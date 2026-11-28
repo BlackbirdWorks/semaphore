@@ -226,9 +226,12 @@ func TestOptionsConnWriteTimeout(t *testing.T) {
 	}
 }
 
+var errRefusedDial = errors.New("the test dialer refuses every connection")
+
 // The bounds are checked by the options, before any connection: the dialer of the rows refuses every connection, so
-// an accepted value ends in ErrUnavailable (the store cannot be reached) and a rejected one in ErrInvalidOptions. A connection that is made
-// with a 10 ms timeout can fail to open on a loaded machine, and that says nothing about whether the value is accepted.
+// an accepted value ends in ErrUnavailable (the store cannot be reached) and a rejected one in ErrInvalidOptions.
+// A connection that is made with a 10 ms timeout can fail to open on a loaded machine, and that says nothing about
+// whether the value is accepted.
 func TestDialConnWriteTimeoutBounds(t *testing.T) {
 	t.Parallel()
 
@@ -256,7 +259,7 @@ func TestDialConnWriteTimeoutBounds(t *testing.T) {
 			prov, err := valkeysegment.Dial(&valkey.ClientOption{
 				InitAddress: []string{"127.0.0.1:1"},
 				DialCtxFn: func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
-					return nil, errors.New("the test dialer refuses every connection")
+					return nil, errRefusedDial
 				},
 			}, &valkeysegment.Options{ConnWriteTimeout: tt.timeout})
 
