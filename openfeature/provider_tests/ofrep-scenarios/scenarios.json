@@ -1,5 +1,5 @@
 {
- "description": "Language neutral scenarios of the OFREP behaviour of the relay: serve flags.yaml, send the context to the evaluation of the flag and to the bulk evaluation, expect these results. body: fields of the response that must equal; absent: fields that must not be there; metadata: entries the metadata must contain; absentMetadata: entries the metadata must not contain; bulk: same (the bulk item has the same fields), error (the item has the errorCode and no value), omitted (no item). source: where the expectation comes from: spec (the pinned document or the OFREP text), provider (an official provider relies on it), relay (engine behaviour that neither defines); basis says why.",
+ "description": "Language neutral scenarios of the OFREP behaviour of the relay: serve flags.yaml, send the context to the evaluation of the flag and to the bulk evaluation, expect these results. body: fields of the response that must equal; bulkBody: fields of the bulk item that differ from body; absent: fields that must not be there; metadata: entries the metadata must contain; absentMetadata: entries the metadata must not contain; bulk: same (the bulk item has the same fields), error (the item has the errorCode and no value), omitted (no item). source: where the expectation comes from: spec (the pinned document or the OFREP text), provider (an official provider relies on it), relay (engine behaviour that neither defines); basis says why.",
  "scenarios": [
   {
    "name": "static boolean",
@@ -311,14 +311,18 @@
    "status": 200,
    "body": {
     "key": "disabled_string",
-    "reason": "DISABLED"
+    "reason": "DISABLED",
+    "variant": "SdkDefault"
    },
    "bulk": "same",
+   "bulkBody": {
+    "variant": ""
+   },
    "absent": [
     "value"
    ],
    "source": "spec",
-   "basis": "reason DISABLED, and the value is absent as for codeDefaultFlag"
+   "basis": "reason DISABLED, and the value is absent as for codeDefaultFlag; the variant is SdkDefault in the single evaluation (the GO Feature Flag providers test for it) and empty in the bulk item, which both providers pass on as they receive it"
   },
   {
    "name": "scheduled rollout that is over",

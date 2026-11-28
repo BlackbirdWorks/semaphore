@@ -2,6 +2,7 @@ package ofrepconformance_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,8 +22,10 @@ const (
 
 // scenario is one row of ../ofrep-scenarios/scenarios.json, the language neutral table of what the relay answers.
 type scenario struct {
-	Context  map[string]any `json:"context"`
-	Body     map[string]any `json:"body"`
+	Context map[string]any `json:"context"`
+	Body    map[string]any `json:"body"`
+	// BulkBody are the fields of the bulk item that differ from Body.
+	BulkBody map[string]any `json:"bulkBody"`
 	Metadata map[string]any `json:"metadata"`
 	Name     string         `json:"name"`
 	// AbsentMetadata are the entries the metadata must not have.
@@ -144,7 +147,11 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 				assert.NotContains(t, item, jsonValueField)
 			case bulkSame:
 				require.True(t, found)
-				assertFields(t, hns.rec, item, &scen, true)
+
+				bulkScen := scen
+				bulkScen.Body = maps.Clone(scen.Body)
+				maps.Copy(bulkScen.Body, scen.BulkBody)
+				assertFields(t, hns.rec, item, &bulkScen, true)
 			}
 		})
 	}
