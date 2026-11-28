@@ -48,6 +48,9 @@ type Options struct {
 	// Dialers replaces the dialer of a connection by name (a test, an embedder); a connection without one is
 	// dialled by the kind it names.
 	Dialers map[string]Dialer
+	// Timer replaces the timer of the wait for a first dial ([time.After] when nil); a test drives it. The wait is
+	// bounded by the lookupTimeout of the connection and by the context of the lookup.
+	Timer func(time.Duration) <-chan time.Time
 	// Secrets reads the secrets and the files of the connections.
 	Secrets bootstrap.LoadOptions
 	// RetryInterval is how often the connections that are needed and down are dialled. Zero means
@@ -80,28 +83,32 @@ type Connections struct {
 	wake chan struct{}
 	// stopped is closed when Run ends: a lookup that waits for a first dial stops waiting then.
 	stopped  chan struct{}
+	timer    func(time.Duration) <-chan time.Time
 	retry    time.Duration
 	stopOnce sync.Once
-	// running is true while Run runs: before it there is no dial to wait for.
-	running atomic.Bool
 }
 
 type connection struct {
-	owner *Connections
 	// first is closed when the first dial of the connection ended, with a client or with an error. A lookup that
 	// finds the connection not connected waits for it, and only until it is closed: once the first dial has ended,
 	// connected or failed, nobody waits any more.
-	first     chan struct{}
-	dial      Dialer
-	handle    atomic.Pointer[handleBox]
-	name      string
-	kind      string
-	firstOnce sync.Once
-	closeMu   sync.Mutex
-	failed    atomic.Bool
-	dialing   atomic.Bool
-	needed    atomic.Bool
-	closed    bool
+	first chan struct{}
+	// gaveUp is closed when a lookup has waited its bound for the first dial: nobody waits for it any more.
+	gaveUp chan struct{}
+	owner  *Connections
+	dial   Dialer
+	handle atomic.Pointer[handleBox]
+	name   string
+	kind   string
+	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
+	wait       time.Duration
+	gaveUpOnce sync.Once
+	firstOnce  sync.Once
+	closeMu    sync.Mutex
+	failed     atomic.Bool
+	dialing    atomic.Bool
+	needed     atomic.Bool
+	closed     bool
 }
 
 type handleBox struct{ h Handle }
@@ -110,7 +117,7 @@ type handleBox struct{ h Handle }
 func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
 	out := &Connections{
 		StoreTable: New(cfg), conns: map[string]*connection{}, log: opts.Logger, retry: opts.RetryInterval,
-		wake: make(chan struct{}, 1), stopped: make(chan struct{}),
+		wake: make(chan struct{}, 1), stopped: make(chan struct{}), timer: opts.Timer,
 	}
 
 	if out.log == nil {
@@ -131,7 +138,15 @@ func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
 		}
 
 		if dial != nil {
-			out.conns[name] = &connection{name: name, kind: kind, dial: dial, owner: out, first: make(chan struct{})}
+			out.conns[name] = &connection{
+				name:   name,
+				kind:   kind,
+				dial:   dial,
+				owner:  out,
+				first:  make(chan struct{}),
+				gaveUp: make(chan struct{}),
+				wait:   lookupBound(&conn),
+			}
 		}
 	}
 
@@ -170,12 +185,7 @@ func (c *Connections) Run(ctx context.Context) {
 	ticker := time.NewTicker(c.retry)
 	defer ticker.Stop()
 
-	c.running.Store(true)
-
-	defer func() {
-		c.running.Store(false)
-		c.stopOnce.Do(func() { close(c.stopped) })
-	}()
+	defer c.stopOnce.Do(func() { close(c.stopped) })
 
 	var dials sync.WaitGroup
 
@@ -426,26 +436,36 @@ func (c *Connections) names() []string {
 	return names
 }
 
-// await waits for the first dial of the connection to end, when one is under way: a connection that became needed
-// with a generation is dialled at once by Run, and a lookup that arrives in that window gets the answer of the dial
-// instead of an error. It returns at once when the first dial has ended, or when Run does not run. The wait ends
-// with ctx.
+// await waits for the first dial of the connection to end: a connection that became needed with a generation is
+// dialled at once by Run, and a lookup that arrives in that window gets the answer of the dial instead of an error.
+// It returns at once when the first dial has ended, when Run has ended, or when a lookup has already waited its bound
+// for this dial. The wait ends with ctx or at the lookupTimeout of the connection (the operator's bound of one
+// lookup call), whichever is first; a lookup that is not served by then answers [ErrNotConnected], as it did before
+// there was a wait. A Run that never starts costs the first lookup one lookupTimeout.
 func (c *connection) await(ctx context.Context) error {
 	select {
 	case <-c.first:
 		return nil
+	case <-c.gaveUp:
+		return nil
+	case <-c.owner.stopped:
+		return nil
 	default:
 	}
 
-	if !c.owner.running.Load() {
-		return nil
+	after := c.owner.timer
+	if after == nil {
+		after = time.After
 	}
 
 	select {
 	case <-c.first:
+	case <-c.gaveUp:
 	case <-c.owner.stopped:
 	case <-ctx.Done():
 		return fmt.Errorf("%w: waiting for the first connection: %w", ErrNotConnected, context.Cause(ctx))
+	case <-after(c.wait):
+		c.gaveUpOnce.Do(func() { close(c.gaveUp) })
 	}
 
 	return nil
@@ -478,4 +498,16 @@ func (l *lazyBinding) get(ctx context.Context) (*flagruntime.Binding, error) {
 	l.inner.CompareAndSwap(nil, b)
 
 	return l.inner.Load(), nil
+}
+
+// lookupBound is the lookupTimeout of a redis or valkey connection: 100ms when unset.
+func lookupBound(conn *bootstrap.Connection) time.Duration {
+	switch {
+	case conn.Redis != nil:
+		return lookupTimeout(conn.Redis.LookupTimeout)
+	case conn.Valkey != nil:
+		return lookupTimeout(conn.Valkey.LookupTimeout)
+	}
+
+	return bootstrap.DefaultLookupTimeout
 }
