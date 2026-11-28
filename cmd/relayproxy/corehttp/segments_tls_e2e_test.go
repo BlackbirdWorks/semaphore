@@ -215,9 +215,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 					assert.NotContains(t, out, address, "the address is never logged with the error")
 					assert.NotContains(t, out, "certificate signed by unknown authority", "no raw TLS error text")
 
-					if kind == kindValkey {
-						assert.Contains(t, out, tt.wantClass, "the dial error is classified")
-					}
+					assert.Contains(t, out, tt.wantClass, "the dial error is classified")
 				})
 			}
 		})
