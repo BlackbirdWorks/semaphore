@@ -7,6 +7,7 @@
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
@@ -116,11 +117,10 @@ function bootstrapText(port, store, opts) {
     .replace('address: ":1031"', `address: "127.0.0.1:${port}"`)
     .replace('path: ./openfeature/provider_tests/store', `path: ${store.dir}`)
     .replace('pollInterval: 1s', `pollInterval: ${opts.poll || '1s'}`);
-  if (opts.stream) {
-    text = text.replace(
-      'server:\n',
-      `server:\n  ofrepEventStream: {baseUrl: "http://127.0.0.1:${port}", inactivityDelaySec: 120}\n`,
-    );
+  if (opts.stream || opts.streamBaseUrl) {
+    // the base URL a client is told to open the stream at: the relay itself, or the balancer in front of it
+    const baseUrl = opts.streamBaseUrl || `http://127.0.0.1:${port}`;
+    text = text.replace('server:\n', `server:\n  ofrepEventStream: {baseUrl: "${baseUrl}", inactivityDelaySec: 120}\n`);
   }
   if (opts.adminKeys && opts.adminKeys.length > 0) {
     text += `auth:\n  adminKeys: [${opts.adminKeys.join(', ')}]\n`;
@@ -192,6 +192,34 @@ async function startRelay(store, opts = {}) {
     }
   }
   throw lastErr;
+}
+
+const STREAM_PATH = '/stream/v1/sse/flag/change';
+
+// startBalancer listens on a free port and forwards every request to the relay that routeOf(path) returns (a
+// function from the URL path to a base URL, set once the relays are up). It streams the response, so the change
+// stream passes through.
+async function startBalancer() {
+  const route = { to: () => { throw new Error('the balancer has no route yet'); } };
+  const server = http.createServer((req, res) => {
+    const target = new URL(route.to(req.url.split('?')[0]));
+    const upstream = http.request(
+      { host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers },
+      (answer) => {
+        res.writeHead(answer.statusCode, answer.headers);
+        answer.pipe(res);
+      },
+    );
+    upstream.on('error', () => res.destroy());
+    res.on('close', () => upstream.destroy());
+    req.pipe(upstream);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    route: (to) => { route.to = to; },
+    stop: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),
+  };
 }
 
 // startFixtureRelay serves flags.yaml, to the key API_KEY, and returns the relay.
@@ -268,6 +296,8 @@ module.exports = {
   loadSequences,
   scenarioType,
   sleep,
+  STREAM_PATH,
+  startBalancer,
   startFixtureRelay,
   startRelay,
   waitUntil,

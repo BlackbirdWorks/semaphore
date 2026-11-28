@@ -50,4 +50,4 @@ A runner reads the `documents` (name to flag YAML), the `contexts` (name to eval
 
 After a sequence, the provider runner also asserts for every provider that it sent no `If-None-Match` on its first request and always the tag of its last full answer afterwards, that a `304` carries that tag and a `200` a different one, and that it emitted exactly the events the sequence expected.
 
-A sequence that needs two relays (one held behind, one that notifies) is not run by a provider runner: a provider talks to one relay. The raw HTTP runner runs it.
+A sequence with two relays (one that notifies, one held behind) is the deployment behind a load balancer: the provider runner starts a small reverse proxy (`startBalancer` in `js/harness.js`) that sends the change stream path to the relay that notifies and everything else to the replica, both relays advertise the proxy as the stream address, and the provider talks to the proxy only. The step `relay` that is not the notifier is the proxy.

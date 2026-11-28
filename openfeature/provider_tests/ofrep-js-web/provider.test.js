@@ -11,7 +11,7 @@ const { OpenFeature, ProviderEvents } = require('@openfeature/web-sdk');
 
 const {
   API_KEY, LiveStore, defaultFor, expectedDetails, loadScenarios, loadSequences, scenarioType, startFixtureRelay,
-  startRelay, waitUntil,
+  startRelay, startBalancer, STREAM_PATH, waitUntil,
 } = require('../ofrep-scenarios/js/harness');
 
 const POLL_INTERVAL_MS = 200;
@@ -138,30 +138,36 @@ describe('scenarios, one evaluation context each', () => {
   });
 });
 
-// A sequence is run by one provider per (relay, flag set key, context), against the relay it names. A sequence
-// that needs two relays (one held behind, one notifying) cannot be given to a provider that talks to one.
+// A sequence is run by one provider per (relay, flag set key, context). A sequence with a relay that notifies
+// (`stream`) and a replica that is held behind is the deployment behind a load balancer: a balancer sends the change
+// stream to the notifier and everything else to the replica, and the provider talks to the balancer only.
 const sequenceFile = loadSequences();
-const relaysOf = (seq) => new Set(seq.steps.filter((step) => step.relay).map((step) => step.relay));
-const runnable = sequenceFile.sequences.filter((seq) => relaysOf(seq).size === 1);
-const notRun = sequenceFile.sequences.filter((seq) => relaysOf(seq).size > 1);
 
 describe('sequences', () => {
-  test('the sequences that are not run need two relays', () => {
-    expect(notRun.map((seq) => [...relaysOf(seq)].sort())).toEqual(notRun.map(() => ['a', 'b']));
-    expect(notRun).toHaveLength(3);
-  });
-
-  test.each(runnable.map((seq) => [seq.name, seq]))('%s', async (_name, seq) => {
+  test.each(sequenceFile.sequences.map((seq) => [seq.name, seq]))('%s', async (_name, seq) => {
     const store = new LiveStore(sequenceFile.documents);
     store.publish(seq.store);
     const relays = {};
-    const probes = new Map();
-    const stopRelays = [];
-    for (const [name, opts] of Object.entries(seq.relays || { a: {} })) {
-      const relay = await startRelay(store, opts);
-      relays[name] = relay.url;
-      stopRelays.push(relay.stop);
+    const stopAll = [];
+    const specs = Object.entries(seq.relays || { a: {} });
+    const behind = specs.length > 1;
+    const balancer = behind ? await startBalancer() : null;
+    if (balancer) {
+      stopAll.push(balancer.stop);
     }
+    for (const [name, opts] of specs) {
+      const relay = await startRelay(store, behind ? { ...opts, streamBaseUrl: balancer.url } : opts);
+      relays[name] = relay.url;
+      stopAll.push(relay.stop);
+    }
+    if (balancer) {
+      const notifier = specs.find(([, opts]) => opts.stream)[0];
+      const replica = specs.find(([, opts]) => !opts.stream)[0];
+      const [notifierUrl, replicaUrl] = [relays[notifier], relays[replica]];
+      balancer.route((path) => (path === STREAM_PATH ? notifierUrl : replicaUrl));
+      relays[replica] = balancer.url;
+    }
+    const probes = new Map();
     let published = false;
     try {
       for (const step of seq.steps) {
@@ -179,11 +185,11 @@ describe('sequences', () => {
         // connect: the provider opens the stream the bulk response advertises; the event step observes it
       }
       for (const probe of probes.values()) {
-        await settle(probe, Boolean(Object.values(seq.relays || {}).some((opts) => opts.stream)));
+        await settle(probe, specs.some(([, opts]) => opts.stream));
       }
     } finally {
       await OpenFeature.clearProviders();
-      for (const stop of stopRelays) {
+      for (const stop of stopAll.reverse()) {
         await stop();
       }
       store.close();
@@ -234,7 +240,8 @@ describe('sequences', () => {
           expect(flagsChanged).toContain(name);
         }
       }
-      if (step.expect.status === 304) {
+      // a provider that follows the stream does not poll: its conditional requests are the refetches of the event step
+      if (step.expect.status === 304 && !specs.some(([, opts]) => opts.stream)) {
         await waitUntil(() => {
           const answered = probe.log.slice(probe.publishMark).filter((entry) => entry.ifNoneMatch !== null);
           expect(answered.map((entry) => [entry.status, entry.etag === entry.ifNoneMatch]))
