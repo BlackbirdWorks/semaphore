@@ -172,21 +172,21 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 
 	for _, set := range current.FlagSets {
 		if prev != nil {
-			if old, ok := prev.views[set]; ok {
+			if old, ok := prev.views[set]; ok && old.date.Equal(current.ConfigDate) {
 				views[set] = old
 
 				continue
 			}
 		}
 
-		views[set] = &view{adapter: a, set: set}
+		views[set] = &view{adapter: a, set: set, date: current.ConfigDate}
 	}
 
 	if public := current.Public; public != nil {
-		if old, reused := prev.viewOf(public); reused {
+		if old, reused := prev.viewOf(public); reused && old.date.Equal(current.ConfigDate) {
 			views[public] = old
 		} else {
-			views[public] = &view{adapter: a, set: public}
+			views[public] = &view{adapter: a, set: public, date: current.ConfigDate}
 		}
 	}
 
@@ -224,6 +224,9 @@ func (a *Adapter) lookup(apiKey string) (*view, error) {
 
 // view is the flag set of one runtime, the handlers read from.
 type view struct {
+	// date is the configuration date of the runtime the view was made for: read with the flag set and its ETag from
+	// that one runtime, never from a newer one.
+	date    time.Time
 	adapter *Adapter
 	set     *flagruntime.FlagSet
 }
@@ -279,10 +282,9 @@ func (v *view) GetCacheRefreshDate() time.Time { return v.set.ModifiedAt }
 // ConfigETag is the identity of the configuration of the flag set.
 func (v *view) ConfigETag() string { return v.set.ConfigETag() }
 
-// ConfigModified is the date of the configuration of the flag set: the createdAt of the manifest generation the relay
-// serves now, the same for every flag set and on every replica of that generation. It is read on the configuration
-// sync path only, never by an evaluation.
-func (v *view) ConfigModified() time.Time { return v.adapter.holder.Load().ConfigDate }
+// ConfigModified is the date of the configuration of the flag set: the createdAt of the manifest generation of the
+// runtime the view was made for, the same for every flag set and on every replica of that generation.
+func (v *view) ConfigModified() time.Time { return v.date }
 
 // GetEvaluationContextEnrichment returns a copy of the enrichment of the flag set.
 func (v *view) GetEvaluationContextEnrichment() map[string]any {

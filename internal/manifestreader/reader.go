@@ -237,7 +237,12 @@ func (r *Reader) Run(ctx context.Context) error {
 		}
 
 		result := r.roundResult(before)
-		r.refresh.complete(&result)
+		if r.refresh.complete(&result) {
+			// calls arrived while the round ran: the next round starts at once, with no spread
+			r.requested = true
+
+			continue
+		}
 
 		woken, err := r.sleepOrRefresh(ctx, r.wait)
 		if err != nil {

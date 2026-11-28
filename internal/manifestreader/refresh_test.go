@@ -229,3 +229,38 @@ func TestReader_RefreshDuringARoundSeesWhatWasPublishedAfterItsRead(t *testing.T
 	require.NoError(t, got.err)
 	assert.Equal(t, uint64(2), got.result.Generation, "the first request was served by the round that was running")
 }
+
+// A refresh that arrives during the fetch spread delay of a scheduled round cuts the delay short and is served by the
+// round that starts at once after it: it is not left waiting for a full poll interval.
+//
+// It proves: the refresh returns without a tick of the scheduler once the delay ended, and its result holds the
+// generation. It cannot prove that the refresh was served by a round that started after it arrived (the content does
+// not change in between); the deterministic row for that is TestRefreshCallsDuringARoundShareTheNextRound, and the
+// one above it for the content published after the manifest read.
+func TestReader_RefreshDuringTheSpreadDelayIsServedByTheNextRound(t *testing.T) {
+	t.Parallel()
+
+	store := newFakeStore()
+	publish(t, store, 1, threeObjects()...)
+
+	rdr := startRig(t, store, &manifestreader.Config{PollInterval: time.Hour, FetchSpread: time.Hour}, fixedJitter(0.9))
+	changed := threeObjects()
+	changed[0].content = `{"alpha":2}`
+	publish(t, store, 2, changed...)
+
+	// the tick of the scheduler starts a scheduled round: it reads generation 2 and waits out the spread delay
+	rdr.sched.release <- struct{}{}
+
+	select {
+	case <-rdr.sched.entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the round did not reach the spread delay")
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	result, err := rdr.reader.Refresh(ctx)
+	require.NoError(t, err, "the refresh is served without waiting for a poll interval")
+	assert.Equal(t, uint64(2), result.Generation)
+}

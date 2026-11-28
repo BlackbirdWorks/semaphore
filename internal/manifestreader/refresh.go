@@ -103,8 +103,10 @@ func (t *refresher) begin() {
 	t.mu.Unlock()
 }
 
-// complete gives the result of a round to the calls that began it, if any.
-func (t *refresher) complete(result *RefreshResult) {
+// complete gives the result of a round to the calls that began it, if any. It reports whether calls wait for the next
+// round: that round must start at once, whoever consumed the wake request (the delay that spreads the fetches takes
+// it too), so the loop checks this and not the channel.
+func (t *refresher) complete(result *RefreshResult) bool {
 	t.mu.Lock()
 	call := t.running
 	t.running = nil
@@ -125,6 +127,16 @@ func (t *refresher) complete(result *RefreshResult) {
 
 		close(call.done)
 	}
+
+	if later {
+		// the loop starts the next round without a wait: a request that is left would only start another one
+		select {
+		case <-t.wake:
+		default:
+		}
+	}
+
+	return later
 }
 
 // roundResult is what a round left in the status, compared with the generation held before it.
