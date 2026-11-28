@@ -241,3 +241,48 @@ func TestBulkEvaluationKeyRemovedByTheCheck(t *testing.T) {
 	assert.Equal(t, wantErr.Code, gotErr.Code)
 	assert.Equal(t, wantErr.Message, gotErr.Message)
 }
+
+// The single flag evaluation does not take part in the configuration check (the parameters are those of the bulk
+// operation): a request that names another configuration, or a key that the next generation removes, is answered
+// from what the relay serves, and no check starts.
+func TestSingleEvaluationIgnoresTheConfigurationParameters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		wantValue string
+		removed   bool
+	}{
+		{name: "a configuration the replica has not loaded", wantValue: valueOld},
+		{name: "a key the next generation removes", removed: true, wantValue: valueOld},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolver := newBehindResolver(t)
+			resolver.removed = tt.removed
+			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+				"/ofrep/v1/evaluate/flags/f?flagConfigEtag="+loadedETag,
+				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.SetPathValue("flagKey", "f")
+
+			rec := httptest.NewRecorder()
+
+			require.NoError(t, ctrl.Evaluate(rec, req))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var body struct {
+				Value string `json:"value"`
+			}
+
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, tt.wantValue, body.Value)
+			assert.EqualValues(t, 0, resolver.refreshes.Load(), "no check starts")
+		})
+	}
+}

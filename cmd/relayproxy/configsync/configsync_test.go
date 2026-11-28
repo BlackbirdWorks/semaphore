@@ -306,24 +306,73 @@ func TestGateWaiterEndsWithItsContext(t *testing.T) {
 	assert.EqualValues(t, 1, refresher.calls.Load())
 }
 
-func TestGateRespectsTheRequestContextDuringTheCheck(t *testing.T) {
+// The end of the wait of the request that runs a shared check does not end the wait of the others: each request is
+// bounded by its own context, and the check goes on for the ones that still wait.
+func TestGateWaitersAreBoundedByTheirOwnContext(t *testing.T) {
 	t.Parallel()
 
 	var (
 		clk       manualClock
-		refresher countingRefresher
+		counting  countingRefresher
+		calls     atomic.Int64
+		armedByN  = make(chan struct{}, 2)
+		claimant  = make(chan time.Time, 1)
+		follower  = make(chan time.Time, 1)
+		refresher = &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 2)}
 	)
+
+	// the first slot timer is the one of the claimant: only that one fires
+	gate := configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
+		armedByN <- struct{}{}
+
+		if calls.Add(1) == 1 {
+			return claimant
+		}
+
+		return follower
+	})
+
+	require.True(t, gate.CheckNow(t.Context(), &counting))
+	clk.advance(100 * time.Millisecond)
+
+	claimantCtx, cancel := context.WithCancel(t.Context())
+	claimantResult := make(chan bool, 1)
+	followerResult := make(chan bool, 1)
+
+	go func() { claimantResult <- gate.CheckNow(claimantCtx, refresher) }()
+
+	<-armedByN
+
+	go func() { followerResult <- gate.CheckNow(t.Context(), refresher) }()
+
+	<-armedByN
+
+	claimant <- time.Time{}
+
+	<-refresher.entered
+
+	cancel()
+	assert.False(t, <-claimantResult, "the claimant stopped waiting with its context")
+
+	close(refresher.release)
+	assert.True(t, <-followerResult, "the follower waited for the check that went on")
+	assert.EqualValues(t, 1, refresher.calls.Load(), "one check for both")
+}
+
+type failingRefresher struct{ err error }
+
+func (f failingRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
+	return service.RefreshOutcome{}, f.err
+}
+
+func TestGateReportsAFailedCheck(t *testing.T) {
+	t.Parallel()
+
+	var clk manualClock
 
 	gate := newGate(&clk, newTimers())
 
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	assert.True(t, gate.CheckNow(ctx, &refresher), "the refresher answered although the context ended")
-
-	box := refresher.err.Load()
-	require.NotNil(t, box)
-	require.ErrorIs(t, box.err, context.Canceled)
+	assert.False(t, gate.CheckNow(t.Context(), failingRefresher{err: service.ErrNotPolling}))
 }
 
 // blockingRefresher holds every check until it is released.

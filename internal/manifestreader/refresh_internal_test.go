@@ -64,8 +64,9 @@ func startRefreshReader(t *testing.T, store ObjectStore) *Reader {
 	return reader
 }
 
-// Calls that arrive while a refresh round runs share it: one request to the store, one result for all.
-func TestRefreshCallsShareOneRound(t *testing.T) {
+// Calls that arrive while a refresh round runs are served by the next round, and share it: the round that runs read
+// the manifest before they arrived. The first call, the second round and the third one are three rounds in all.
+func TestRefreshCallsDuringARoundShareTheNextRound(t *testing.T) {
 	t.Parallel()
 
 	const callers = 3
@@ -73,9 +74,22 @@ func TestRefreshCallsShareOneRound(t *testing.T) {
 	store := &gatedStore{entered: make(chan struct{}, 4), release: make(chan struct{})}
 	reader := startRefreshReader(t, store)
 
-	results := make(chan RefreshResult, callers)
+	results := make(chan RefreshResult, callers+1)
 
 	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		result, err := reader.Refresh(t.Context())
+		assert.NoError(t, err)
+
+		results <- result
+	})
+
+	select {
+	case <-store.entered:
+	case <-time.After(refreshBound):
+		require.FailNow(t, "the refresh round did not start")
+	}
 
 	for range callers {
 		wg.Go(func() {
@@ -86,18 +100,12 @@ func TestRefreshCallsShareOneRound(t *testing.T) {
 		})
 	}
 
-	select {
-	case <-store.entered:
-	case <-time.After(refreshBound):
-		require.FailNow(t, "the refresh round did not start")
-	}
-
 	require.Eventually(t, func() bool {
 		reader.refresh.mu.Lock()
 		defer reader.refresh.mu.Unlock()
 
-		return reader.refresh.current != nil && reader.refresh.current.waiters == callers
-	}, refreshBound, time.Millisecond, "the callers joined the round")
+		return reader.refresh.pending != nil && reader.refresh.pending.waiters == callers
+	}, refreshBound, time.Millisecond, "the callers joined the next round")
 
 	close(store.release)
 	wg.Wait()
@@ -110,7 +118,7 @@ func TestRefreshCallsShareOneRound(t *testing.T) {
 		assert.Equal(t, uint64(0), result.Generation)
 	}
 
-	assert.Equal(t, int64(2), store.gets.Load(), "the first round and one shared refresh round")
+	assert.Equal(t, int64(3), store.gets.Load(), "the first round, the one that runs, and one shared round after it")
 }
 
 // A refresh before Run and after it ended is refused, and a refresh whose context ends stops waiting.

@@ -229,6 +229,7 @@ func (r *Reader) Run(ctx context.Context) error {
 	for {
 		before := r.Status().Manifest.Generation
 
+		r.refresh.begin()
 		r.round(ctx)
 
 		if ctx.Err() != nil {

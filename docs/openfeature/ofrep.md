@@ -40,8 +40,9 @@ The `ETag` is a hash of the response body, so it follows what the client receive
 
 The bulk operation accepts `flagConfigEtag` and `flagConfigLastModified` (query). A provider sends them only on a re-fetch that a change notification triggered, with the values of the notification (`etag`, `lastModified`).
 
-- The relay names the configuration of a flag set in its notification: `etag` is a hash of the flags of the flag set (the same on every replica that serves the same content), `lastModified` is the `createdAt` of the manifest that built it (unix seconds, the same on every replica). A manifest without `createdAt` gives no `lastModified`: the `etag` alone decides.
-- If the request names a configuration the replica has not loaded (another `etag`, or a `lastModified` later than the date of its configuration), the replica checks its control plane, and answers with what it has afterwards. The check starts after the request arrived: the request is never answered from the state it found. It skips the fetch spreading that scheduled polls use. A flag set or key that the new generation removed gets the answer a new request gets.
+- The relay names the configuration of a flag set in its notification: `etag` is a hash of the flags of the flag set (the same on every replica that serves the same content), `lastModified` is the `createdAt` of the manifest generation the relay serves (unix seconds; every flag set of a generation has the same value, and every replica on that generation agrees). A manifest without `createdAt` gives no `lastModified`: the `etag` alone decides.
+- `flagConfigEtag` takes precedence: when the request sends it, the replica compares the `etag` only and ignores `flagConfigLastModified`. The date decides only when no `etag` is sent.
+- If the request names a configuration the replica has not loaded (another `etag`, or, with no `etag` sent, a `lastModified` later than the date of its configuration), the replica checks its control plane, and answers with what it has afterwards. The check starts after the request arrived: the request is never answered from the state it found. It skips the fetch spreading that scheduled polls use. A flag set or key that the new generation removed gets the answer a new request gets.
 - The wait is bounded to 2 seconds and ends with the request context. When the bound ends, the answer is what the replica has (the provider's own polling corrects it later). The answer is never an error: when the check finds nothing newer (a made-up value, a notification from a replica that is ahead), the answer is the current configuration.
 - A replica starts at most one such check per second for the whole relay, however many requests carry a value it does not know. A request that finds no slot free waits for the next one; requests that arrive before it starts share it. See [control-plane polling](../concepts/control-plane-polling.md#client-triggered-rounds).
 - A value that is not a unix time or an ISO 8601 date-time is ignored. Without the parameters nothing changes and nothing is allocated.
@@ -66,7 +67,7 @@ A key reaches the flags of its flag set only, for a single and a bulk evaluation
 
 - A flag that exists in another flag set is `404` `FLAG_NOT_FOUND` (single) or absent from the bulk response; a flag of the same name in two flag sets returns the value of each set's own flag.
 - Flags published without an API key (the public flag set) are served to requests without a key only, and a keyed request never sees them.
-- An unknown or missing key is `401`; an admin key is `403`.
+- An unknown key is `401`, and so is a missing key unless the relay publishes a public (keyless) flag set: then a request without a key is served that set. An admin key is `403`.
 
 ### JavaScript SDK examples
 

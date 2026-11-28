@@ -2,6 +2,7 @@ package manifestreader_test
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -154,4 +155,77 @@ func TestReader_RefreshSkipsTheFetchSpread(t *testing.T) {
 	for _, wait := range rdr.sched.waited() {
 		assert.Equal(t, time.Hour, wait, "the scheduler was asked for the wait between the rounds only")
 	}
+}
+
+// A refresh requested while a round runs is served by a round that starts after the request: the round that runs read
+// the manifest before, so the content published after that read is seen by the request, never the older one.
+func TestReader_RefreshDuringARoundSeesWhatWasPublishedAfterItsRead(t *testing.T) {
+	t.Parallel()
+
+	store := newFakeStore()
+	publish(t, store, 1, threeObjects()...)
+
+	rdr := startRig(t, store, &manifestreader.Config{})
+
+	changed := func(gen int) []obj {
+		objs := threeObjects()
+		objs[0].content = fmt.Sprintf(`{"alpha":%d}`, gen)
+
+		return objs
+	}
+
+	entered := make(chan string, 8)
+	release := make(chan struct{})
+	store.gate = func(ctx context.Context, key string) {
+		entered <- key
+
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+
+	publish(t, store, 2, changed(2)...)
+
+	type outcome struct {
+		err    error
+		result manifestreader.RefreshResult
+	}
+
+	first := make(chan outcome, 1)
+
+	go func() {
+		result, err := rdr.reader.Refresh(t.Context())
+		first <- outcome{result: result, err: err}
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the round did not reach its download")
+	}
+
+	// the round read the manifest of generation 2; generation 3 is published after that read
+	publish(t, store, 3, changed(3)...)
+
+	second := make(chan outcome, 1)
+
+	go func() {
+		result, err := rdr.reader.Refresh(t.Context())
+		second <- outcome{result: result, err: err}
+	}()
+
+	close(release)
+
+	select {
+	case got := <-second:
+		require.NoError(t, got.err)
+		assert.Equal(t, uint64(3), got.result.Generation, "the request sees the generation published after the read")
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the second refresh did not return")
+	}
+
+	got := <-first
+	require.NoError(t, got.err)
+	assert.Equal(t, uint64(2), got.result.Generation, "the first request was served by the round that was running")
 }

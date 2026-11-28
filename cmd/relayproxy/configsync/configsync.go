@@ -101,7 +101,7 @@ type Gate struct {
 type round struct {
 	at   time.Time
 	done chan struct{}
-	// ok is set before done closes: the check finished within the bound of the request that ran it.
+	// ok is set before done closes: the check finished within its bound.
 	ok      bool
 	claimed bool
 }
@@ -136,14 +136,10 @@ func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
 	}
 
 	if g.claim(rnd) {
-		// the check itself runs in the poll loop of the relay and is shared with every other caller: the context
-		// only ends this request's wait
-		_, err := refresher.Refresh(ctx)
-		rnd.ok = err == nil
-
-		close(rnd.done)
-
-		return rnd.ok
+		// the check runs in the poll loop of the relay and is shared with every request that joined the round: it is
+		// bounded by [Wait] from its start, not by the context of the request that started it, so the end of that
+		// request's wait does not end the wait of the others
+		go g.run(context.WithoutCancel(ctx), refresher, rnd)
 	}
 
 	select {
@@ -152,6 +148,17 @@ func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// run is the check of a round: it ends the wait of every request that joined it.
+func (*Gate) run(ctx context.Context, refresher service.Refresher, rnd *round) {
+	ctx, cancel := context.WithTimeout(ctx, Wait)
+	defer cancel()
+
+	_, err := refresher.Refresh(ctx)
+	rnd.ok = err == nil
+
+	close(rnd.done)
 }
 
 // join returns the check the request waits for, and how long until its slot. A check that has not started yet is
