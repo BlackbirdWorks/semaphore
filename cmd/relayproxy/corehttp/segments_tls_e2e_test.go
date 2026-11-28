@@ -211,6 +211,11 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 					require.Eventually(t, func() bool { return strings.Contains(logs.String(), wantLine) },
 						eventually, poll, "the failure is logged once the dial fails")
 
+					// the dial of go-redis ends after the lookups gave up waiting for it (their bound is the lookupTimeout):
+					// the line that names the class is written when it ends
+					require.Eventually(t, func() bool { return strings.Contains(logs.String(), "is not reachable") },
+						eventually, poll, "the dial error is logged")
+
 					out := logs.String()
 					assert.NotContains(t, out, address, "the address is never logged with the error")
 					assert.NotContains(t, out, "certificate signed by unknown authority", "no raw TLS error text")
