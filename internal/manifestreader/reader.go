@@ -88,6 +88,7 @@ type Reader struct {
 
 // held is the accepted manifest. etag is its own ETag, which is not the one of a rejected manifest read later.
 type held struct {
+	createdAt  time.Time
 	ident      map[string]identity
 	channel    string
 	etag       string
@@ -758,9 +759,13 @@ func (r *Reader) adopt(manifest *controlplane.Manifest, ident map[string]identit
 	r.groups = order
 
 	r.noteRoutes(order)
+
 	r.held = &held{
 		generation: manifest.Generation, channel: manifest.Channel, ident: ident, raw: obj.Bytes, etag: obj.ETag,
 		objects: manifest.Objects,
+	}
+	if manifest.CreatedAt != nil {
+		r.held.createdAt = *manifest.CreatedAt
 	}
 }
 
@@ -1032,6 +1037,7 @@ func (r *Reader) publish(ctx context.Context) {
 
 	snap := &Snapshot{
 		Generation: r.held.generation, Channel: r.held.channel, Objects: objects, Revision: r.revision,
+		CreatedAt: r.held.createdAt,
 	}
 
 	r.send(ctx, snap)

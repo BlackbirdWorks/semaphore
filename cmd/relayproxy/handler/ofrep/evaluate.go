@@ -38,6 +38,12 @@ type EvaluateCtrl struct {
 // Option customizes an EvaluateCtrl.
 type Option func(*EvaluateCtrl)
 
+// WithConfigGate sets the gate that starts the control plane checks of the bulk evaluations that name a newer
+// configuration; the default is a gate on the clock of the process.
+func WithConfigGate(gate *configsync.Gate) Option {
+	return func(h *EvaluateCtrl) { h.configGate = gate }
+}
+
 // WithLegacyMetadataOnly stops the controller from adding the Semaphore metadata keys
 // (semaphore_cacheable) next to the legacy ones.
 func WithLegacyMetadataOnly(legacyOnly bool) Option {
@@ -55,7 +61,7 @@ func NewOFREPEvaluate(
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
 		eventStream:    eventStream,
-		configGate:     new(configsync.Gate),
+		configGate:     configsync.NewGate(),
 	}
 	for _, opt := range opts {
 		opt(&ctrl)
@@ -200,13 +206,18 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 		return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(httpErr))
 	}
 
-	if target, named := configsync.FromRequest(r); named && h.behind(flagset, target) && h.checkControlPlane(ctx) {
-		// the authentication of the request resolved the flag set it holds: look it up again, in the runtime that
-		// the check left
+	if target, named := configsync.FromRequest(r); named && h.behind(flagset, target) {
+		// whatever the check finds, and even when the wait ends first, the request is answered from the runtime the
+		// relay serves now: a key that the new generation removed gets the answer a new request would get
+		h.checkControlPlane(ctx)
+
+		// the authentication of the request resolved the flag set it holds: look it up again
 		fresh, freshErr := helper.FlagSet(h.flagsetManager, helper.APIKey(r))
-		if freshErr == nil {
-			flagset = fresh
+		if freshErr != nil {
+			return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(freshErr))
 		}
+
+		flagset = fresh
 	}
 
 	var allFlagsResp flagstate.AllFlags

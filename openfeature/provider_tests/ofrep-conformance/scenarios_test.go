@@ -119,7 +119,7 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 			})
 			res.wantStatus(t, scen.Status)
 			assertFields(t, hns.rec, decodeObject(t, res.body), &scen, true)
-			res.bodyAsserted()
+			res.wantValidBody(t)
 		})
 
 		t.Run("bulk: "+scen.Name, func(t *testing.T) {
@@ -131,7 +131,7 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 			res.wantStatus(t, http.StatusOK)
 			require.Equal(t, http.StatusOK, res.status, string(res.body))
 
-			defer res.bodyAsserted()
+			defer res.wantValidBody(t)
 
 			item, found := parseBulkFlags(t, res.body)[scen.Flag]
 

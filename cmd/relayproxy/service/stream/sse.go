@@ -112,14 +112,20 @@ type ConfigIdentity struct {
 // BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration.
 func (s *SSEServiceImpl) BroadcastConfigChange(flagsetName string, config ConfigIdentity) error {
 	now := clock.Now()
-	if config.ModifiedAt.IsZero() {
+	if config.ModifiedAt.IsZero() && config.ETag == "" {
 		config.ModifiedAt = now
+	}
+
+	// a configuration with no date has no lastModified: a provider then sends the etag only
+	var modified int64
+	if !config.ModifiedAt.IsZero() {
+		modified = config.ModifiedAt.Unix()
 	}
 
 	data, err := json.Marshal(model.OFREPSSEEvent{
 		Type:         model.OFREPSSEEventTypeRefetchEvaluation,
 		ETag:         config.ETag,
-		LastModified: config.ModifiedAt.Unix(),
+		LastModified: modified,
 	})
 	if err != nil {
 		return fmt.Errorf("sse: failed to marshal OFREP event for stream %q: %w", flagsetName, err)

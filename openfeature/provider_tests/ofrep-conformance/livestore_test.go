@@ -91,8 +91,12 @@ func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 
 	key, sum, size := s.object(t, flagSets.String())
 
+	// createdAt is the date of the configuration: the same for every relay that reads the generation, and later for
+	// a later generation
+	created := time.Date(2026, 1, 1, 0, s.generation, 0, 0, time.UTC).Format(time.RFC3339)
+
 	manifest.WriteString("apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: " +
-		strconv.Itoa(s.generation) + "\nobjects:\n")
+		strconv.Itoa(s.generation) + "\ncreatedAt: " + created + "\nobjects:\n")
 	manifest.WriteString(objectEntry("flagsets", "flagSets", key, sum, size))
 	manifest.WriteString(documents.String())
 

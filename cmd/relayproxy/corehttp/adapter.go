@@ -279,8 +279,8 @@ func (v *view) GetCacheRefreshDate() time.Time { return v.set.ModifiedAt }
 // ConfigETag is the identity of the configuration of the flag set.
 func (v *view) ConfigETag() string { return v.set.ConfigETag() }
 
-// ConfigModified is the date the configuration of the flag set was built.
-func (v *view) ConfigModified() time.Time { return v.set.ModifiedAt }
+// ConfigModified is the date of the configuration of the flag set: the createdAt of the manifest that built it.
+func (v *view) ConfigModified() time.Time { return v.set.ConfigDate }
 
 // GetEvaluationContextEnrichment returns a copy of the enrichment of the flag set.
 func (v *view) GetEvaluationContextEnrichment() map[string]any {

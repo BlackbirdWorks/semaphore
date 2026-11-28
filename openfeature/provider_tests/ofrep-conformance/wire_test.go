@@ -191,11 +191,11 @@ func conformanceWire(t *testing.T, hns *harness) {
 
 			if tt.wantKey != "" {
 				assert.Equal(t, tt.wantKey, parsed[jsonKeyField])
-				res.bodyAsserted()
+				res.wantValidBody(t)
 			}
 
 			if tt.wantItemKeys != nil {
-				res.bodyAsserted()
+				res.wantValidBody(t)
 			}
 		})
 	}
@@ -309,7 +309,7 @@ func conformanceEventStreams(t *testing.T, hns *harness) {
 	assert.Equal(t, "sse", payload.EventStreams[0].Type)
 	assert.Equal(t, streamInactivitySec, payload.EventStreams[0].InactivityDelaySec)
 	assert.Equal(t, streamBaseURL+"/stream/v1/sse/flag/change?apiKey="+validToken, payload.EventStreams[0].URL)
-	res.bodyAsserted()
+	res.wantValidBody(t)
 
 	plain := hns.send(t, &request{
 		method: http.MethodPost, url: hns.base + bulkFlagsPath, headers: keyHeader(), body: userOneCtxJSON,

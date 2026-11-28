@@ -29,7 +29,7 @@ type Change struct {
 // ConfigIdentity names the configuration of a flag set: what a change notification tells a client, so that a replica
 // can tell whether it serves that configuration.
 type ConfigIdentity struct {
-	// ModifiedAt is the date the flag set was built ([FlagSet.ModifiedAt]).
+	// ModifiedAt is the date of the configuration ([FlagSet.ConfigDate]), zero when the manifest has none.
 	ModifiedAt time.Time
 	// ETag is the identity of the content of the flag set ([FlagSet.ConfigETag]).
 	ETag string

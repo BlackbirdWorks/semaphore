@@ -37,10 +37,15 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 			},
 		},
 		{
-			name:   "no date: the date of the broadcast",
+			name:   "an identity with no date: no lastModified",
 			config: stream.ConfigIdentity{ETag: "abc"},
+			want:   model.OFREPSSEEvent{Type: model.OFREPSSEEventTypeRefetchEvaluation, ETag: "abc"},
+		},
+		{
+			name:   "nothing known: the date of the broadcast",
+			config: stream.ConfigIdentity{},
 			want: model.OFREPSSEEvent{
-				Type: model.OFREPSSEEventTypeRefetchEvaluation, ETag: "abc", LastModified: clocktest.Instant().Unix(),
+				Type: model.OFREPSSEEventTypeRefetchEvaluation, LastModified: clocktest.Instant().Unix(),
 			},
 		},
 	}

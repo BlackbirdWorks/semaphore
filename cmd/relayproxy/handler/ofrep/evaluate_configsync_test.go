@@ -3,6 +3,7 @@ package ofrep_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/configsync"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
@@ -24,13 +26,18 @@ import (
 )
 
 const (
-	servedETag  = "etag-served"
-	loadedETag  = "etag-loaded"
-	valueOld    = "old"
-	valueFresh  = "fresh"
-	oldFlagYAML = "f:\n  variations: {a: old}\n  defaultRule: {variation: a}\n"
-	newFlagYAML = "f:\n  variations: {a: fresh}\n  defaultRule: {variation: a}\n"
+	servedETag   = "etag-served"
+	loadedETag   = "etag-loaded"
+	valueOld     = "old"
+	valueFresh   = "fresh"
+	oldFlagYAML  = "f:\n  variations: {a: old}\n  defaultRule: {variation: a}\n"
+	newFlagYAML  = "f:\n  variations: {a: fresh}\n  defaultRule: {variation: a}\n"
+	nextFlagYAML = "f:\n  variations: {a: newest}\n  defaultRule: {variation: a}\n"
+	nextETag     = "etag-next"
+	valueNext    = "newest"
 )
+
+var errKeyRemoved = errors.New("flagset not found for API key")
 
 // versionedSet is a flag set that knows the configuration it serves.
 type versionedSet struct {
@@ -48,12 +55,19 @@ type behindResolver struct {
 	*mock.Resolver
 
 	fresh     service.FlagSet
+	next      service.FlagSet
 	refreshes atomic.Int64
+	// removed makes the check load a generation that grants no flag set to the key
+	removed bool
 }
 
 func (b *behindResolver) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	b.refreshes.Add(1)
 	b.Set = b.fresh
+
+	if b.removed {
+		b.Set, b.Err = nil, errKeyRemoved
+	}
 
 	return service.RefreshOutcome{Changed: true, Applied: true}, ctx.Err()
 }
@@ -71,10 +85,13 @@ func newBehindResolver(t *testing.T) *behindResolver {
 	oldCfg, freshCfg := mock.FileConfig(write(oldFlagYAML)), mock.FileConfig(write(newFlagYAML))
 	oldSet := mock.Engine{GoFeatureFlag: mock.NewClient(t, &oldCfg)}
 	freshSet := mock.Engine{GoFeatureFlag: mock.NewClient(t, &freshCfg)}
+	nextCfg := mock.FileConfig(write(nextFlagYAML))
+	nextSet := mock.Engine{GoFeatureFlag: mock.NewClient(t, &nextCfg)}
 
 	return &behindResolver{
 		Resolver: &mock.Resolver{Set: versionedSet{FlagSet: oldSet, etag: servedETag}, Default: true},
 		fresh:    versionedSet{FlagSet: freshSet, etag: loadedETag},
+		next:     versionedSet{FlagSet: nextSet, etag: nextETag},
 	}
 }
 
@@ -126,25 +143,101 @@ func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
 	}
 }
 
-func TestBulkEvaluationChecksOnceForAMadeUpConfiguration(t *testing.T) {
+// simulatedGate is a gate whose clock moves when a request waits for its slot: the slot comes at once.
+func simulatedGate() (*configsync.Gate, func() time.Duration) {
+	var nanos atomic.Int64
+
+	now := func() time.Time { return time.Unix(0, nanos.Load()) }
+	gate := configsync.NewGateWith(now, func(d time.Duration) <-chan time.Time {
+		nanos.Add(int64(d))
+
+		ch := make(chan time.Time, 1)
+		ch <- time.Time{}
+
+		return ch
+	})
+
+	return gate, func() time.Duration { return time.Duration(nanos.Load()) }
+}
+
+func bulkRequest(t *testing.T, ctrl *ofrep.EvaluateCtrl, query string) (*httptest.ResponseRecorder, error) {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags"+query,
+		strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+	rec := httptest.NewRecorder()
+	err := ctrl.BulkEvaluate(rec, req)
+
+	return rec, err
+}
+
+// A client that names a configuration that never comes costs the control plane at most one check per interval, and
+// every request is answered.
+func TestBulkEvaluationHostileClientBudget(t *testing.T) {
 	t.Parallel()
 
-	resolver := newBehindResolver(t)
-	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
-
-	// the clock of the package is frozen: the requests come within one interval
 	const requests = 40
 
-	for range requests {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
-			"/ofrep/v1/evaluate/flags?flagConfigEtag=made-up", strings.NewReader(`{"context":{}}`))
-		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	resolver := newBehindResolver(t)
+	gate, elapsed := simulatedGate()
+	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithConfigGate(gate))
 
-		require.NoError(t, ctrl.BulkEvaluate(rec, req))
+	for range requests {
+		rec, err := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up")
+		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, rec.Code)
 	}
 
-	assert.EqualValues(t, 1, resolver.refreshes.Load(), "one control plane check for %d requests (interval %s)",
-		requests, configsync.MinInterval)
+	assert.LessOrEqual(t, resolver.refreshes.Load(), int64(elapsed()/configsync.MinInterval)+1,
+		"checks <= elapsed / interval + 1")
+}
+
+// The second of two behind requests, 100 ms apart, with a publish between them, is answered with the new values: it
+// waits for a check that starts after it arrived, it is not answered from the state the first check left.
+func TestBulkEvaluationAfterAPublishBetweenTwoRequests(t *testing.T) {
+	t.Parallel()
+
+	resolver := newBehindResolver(t)
+	gate, _ := simulatedGate()
+	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithConfigGate(gate))
+
+	first, err := bulkRequest(t, &ctrl, "?flagConfigEtag="+loadedETag)
+	require.NoError(t, err)
+	assert.Contains(t, first.Body.String(), valueFresh)
+
+	// a newer generation is published
+	resolver.fresh = resolver.next
+
+	second, err := bulkRequest(t, &ctrl, "?flagConfigEtag="+nextETag)
+	require.NoError(t, err)
+	assert.Contains(t, second.Body.String(), valueNext)
+	assert.EqualValues(t, 2, resolver.refreshes.Load())
+}
+
+// A key that the generation the check loads no longer grants gets the answer a new request gets.
+func TestBulkEvaluationKeyRemovedByTheCheck(t *testing.T) {
+	t.Parallel()
+
+	resolver := newBehindResolver(t)
+	resolver.removed = true
+	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+
+	_, fresh := bulkRequest(t, &ctrl, "")
+	require.NoError(t, fresh, "the key is granted before the check")
+
+	_, behind := bulkRequest(t, &ctrl, "?flagConfigEtag="+loadedETag)
+	require.Error(t, behind)
+
+	// what a new request gets from the same relay
+	_, again := bulkRequest(t, &ctrl, "")
+	require.Error(t, again)
+
+	var wantErr, gotErr *helper.HTTPError
+
+	require.ErrorAs(t, again, &wantErr)
+	require.ErrorAs(t, behind, &gotErr)
+	assert.Equal(t, wantErr.Code, gotErr.Code)
+	assert.Equal(t, wantErr.Message, gotErr.Message)
 }

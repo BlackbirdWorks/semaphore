@@ -40,10 +40,10 @@ The `ETag` is a hash of the response body, so it follows what the client receive
 
 The bulk operation accepts `flagConfigEtag` and `flagConfigLastModified` (query). A provider sends them only on a re-fetch that a change notification triggered, with the values of the notification (`etag`, `lastModified`).
 
-- The relay names the configuration of a flag set in its notification: `etag` is a hash of the flags of the flag set (the same on every replica that serves the same content), `lastModified` is the time (unix seconds) the replica built that configuration.
-- If the request names a configuration the replica has not loaded (another `etag`, or a `lastModified` later than its own build), the replica checks its control plane at once, shares that check with other requests, and answers with what it has afterwards. It does not wait for the fetch spreading that scheduled polls use.
-- The wait is bounded to 2 seconds and ends with the request context. The answer is never an error: when the check finds nothing newer (a made-up value, a notification from a replica that is ahead), the answer is the current configuration.
-- A replica starts at most one such check per second for the whole relay, however many requests carry a value it does not know. A request that arrives while a check runs waits for that check.
+- The relay names the configuration of a flag set in its notification: `etag` is a hash of the flags of the flag set (the same on every replica that serves the same content), `lastModified` is the `createdAt` of the manifest that built it (unix seconds, the same on every replica). A manifest without `createdAt` gives no `lastModified`: the `etag` alone decides.
+- If the request names a configuration the replica has not loaded (another `etag`, or a `lastModified` later than the date of its configuration), the replica checks its control plane, and answers with what it has afterwards. The check starts after the request arrived: the request is never answered from the state it found. It skips the fetch spreading that scheduled polls use. A flag set or key that the new generation removed gets the answer a new request gets.
+- The wait is bounded to 2 seconds and ends with the request context. When the bound ends, the answer is what the replica has (the provider's own polling corrects it later). The answer is never an error: when the check finds nothing newer (a made-up value, a notification from a replica that is ahead), the answer is the current configuration.
+- A replica starts at most one such check per second for the whole relay, however many requests carry a value it does not know. A request that finds no slot free waits for the next one; requests that arrive before it starts share it. See [control-plane polling](../concepts/control-plane-polling.md#client-triggered-rounds).
 - A value that is not a unix time or an ISO 8601 date-time is ignored. Without the parameters nothing changes and nothing is allocated.
 - `If-None-Match` still decides `304` after the check: a provider that sends its previous tag with the parameters gets the new body (`200`) from a replica that was behind, not a `304` from the old configuration.
 
@@ -55,6 +55,8 @@ With `server.ofrepEventStream` set, the bulk response has `eventStreams: [{"type
 2. A change is published. Every relay that serves the flag set sends `{"type": "refetchEvaluation", "etag": "...", "lastModified": 1771622898}`.
 3. The provider evaluates in bulk again with `flagConfigEtag`, `flagConfigLastModified` and its last `ETag` in `If-None-Match`.
 4. It receives the new values (`200`) or `304` when the change does not touch its result.
+
+**The stream URL is a secret.** It carries the API key in its query string, because a browser `EventSource` cannot send headers. The relay masks `apiKey` in its access logs and records it in no trace attribute and no metric label (tests pin the logs and the spans). Keep it out of the logs of any proxy or load balancer in front of the relay, mind that the browser can expose it through history or a `Referer` header, and use keys that grant flag evaluation only (never an admin key).
 
 The relay sends no response level `metadata` (the document makes it optional metadata of the flag set, and a flag set has none). Flag `metadata` holds the entries of the flag that are booleans, strings and numbers, the only types the document allows; an entry that holds an object, a list or null is not sent.
 

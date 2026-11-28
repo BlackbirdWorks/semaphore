@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +25,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
-	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 const (
@@ -220,7 +218,6 @@ func startRelayFromConfig(
 	core, err = relaycore.New(ctx, cfg, &relaycore.Deps{
 		Registerer: metrics.Registry,
 		Broadcast:  streams.Broadcast,
-		Now:        buildClock(),
 		Secrets:    load,
 		Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) {
 			select {
@@ -323,15 +320,5 @@ func waitReadyz(t *testing.T, baseURL string) {
 			)
 		case <-timer.C:
 		}
-	}
-}
-
-// buildClock dates the flag sets of a relay: every build of the relay is a minute after its previous one, so that a
-// relay that loaded fewer generations has an older configuration (the process clock of the tests is frozen).
-func buildClock() func() time.Time {
-	var builds atomic.Int64
-
-	return func() time.Time {
-		return clocktest.Instant().Add(time.Duration(builds.Add(1)) * time.Minute)
 	}
 }

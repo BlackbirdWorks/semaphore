@@ -130,7 +130,8 @@ func Content(snap *manifestreader.Snapshot) *flagruntime.Content {
 		}
 	}
 
-	return &flagruntime.Content{Objects: objects, Generation: snap.Generation, Revision: snap.Revision}
+	return &flagruntime.Content{Objects: objects, Generation: snap.Generation, Revision: snap.Revision,
+		CreatedAt: snap.CreatedAt}
 }
 
 func objectState(state manifestreader.State) flagruntime.ObjectState {

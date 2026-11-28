@@ -2,6 +2,7 @@ package manifestreader
 
 import (
 	"slices"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
@@ -63,6 +64,9 @@ type ObjectState struct {
 // Snapshot is the immutable result of one generation of the manifest. A later snapshot of the same
 // generation carries a state change of an object (a retried object that succeeded or failed again).
 type Snapshot struct {
+	// CreatedAt is the createdAt of the manifest, the same on every replica that reads it; zero when the manifest has
+	// none.
+	CreatedAt time.Time
 	// Objects maps the name of every object of the manifest to its state. Never change it.
 	Objects map[string]ObjectState
 	// Channel is the channel of the manifest.

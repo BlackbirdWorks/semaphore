@@ -350,7 +350,7 @@ func runSingleFlagCase(
 		var parsed map[string]any
 		require.NoError(t, json.Unmarshal(res.body, &parsed))
 
-		defer res.bodyAsserted()
+		defer res.wantValidBody(t)
 
 		for key, want := range testCase.wantFields {
 			got, exists := parsed[key]
@@ -506,7 +506,7 @@ func conformanceBulk(t *testing.T, hns *harness) {
 		res.wantStatus(t, http.StatusOK)
 		require.NoError(t, spec.ValidateResponse(bulkFlagsPath, http.MethodPost, res.status, res.header, res.body))
 		assertActiveBulkFlags(t, res.body)
-		res.bodyAsserted()
+		res.wantValidBody(t)
 
 		etag := res.header.Get("ETag")
 		res.wantStrongETag(t)
@@ -638,7 +638,7 @@ func conformanceBulk(t *testing.T, hns *harness) {
 
 			valErr := spec.ValidateResponse(bulkFlagsPath, http.MethodPost, res.status, res.header, res.body)
 			assertBulkValidResponse(t, res.body, valErr, tt)
-			res.bodyAsserted()
+			res.wantValidBody(t)
 		})
 	}
 }
@@ -789,7 +789,7 @@ disabled_flag:
 			var singleParsed map[string]any
 			require.NoError(t, json.Unmarshal(single.body, &singleParsed))
 
-			defer single.bodyAsserted()
+			defer single.wantValidBody(t)
 
 			if tt.wantReason != "" {
 				assert.Equal(t, tt.wantReason, singleParsed[jsonReasonField])
@@ -808,7 +808,7 @@ disabled_flag:
 			require.NoError(t, spec.ValidateResponse(bulkFlagsPath, http.MethodPost, bulk.status, bulk.header,
 				bulk.body))
 
-			defer bulk.bodyAsserted()
+			defer bulk.wantValidBody(t)
 
 			flags := parseBulkFlags(t, bulk.body)
 			entry, ok := flags[tt.flagKey]

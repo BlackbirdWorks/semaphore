@@ -105,64 +105,65 @@ func (c *countingRefresher) Refresh(ctx context.Context) (service.RefreshOutcome
 
 type errBox struct{ err error }
 
-func TestLimiterAllowsOneStartPerInterval(t *testing.T) {
-	t.Parallel()
+// manualClock is the clock of a gate that a test moves.
+type manualClock struct{ nanos atomic.Int64 }
 
-	var limiter configsync.Limiter
+func (m *manualClock) Now() time.Time { return time.Unix(0, m.nanos.Load()) }
 
-	start := time.Unix(5000, 0)
-	offsets := []time.Duration{
-		0, 400 * time.Millisecond, 999 * time.Millisecond, // the first starts, the next two are inside its interval
-		time.Second, 1400 * time.Millisecond, // one interval after the first start
-		2 * time.Second, // one interval after the second start
-	}
-	want := []bool{true, false, false, true, false, true}
+func (m *manualClock) advance(d time.Duration) { m.nanos.Add(int64(d)) }
 
-	got := make([]bool, 0, len(want))
-	for _, offset := range offsets {
-		got = append(got, limiter.Allow(start.Add(offset)))
-	}
-
-	assert.Equal(t, want, got)
+// timers are the slot timers of a gate: the test sees how long each waits for, and fires it.
+type timers struct {
+	armed chan time.Duration
+	fired chan chan time.Time
 }
 
-func TestGateStartsOneCheckForManyRequests(t *testing.T) {
+func newTimers() *timers {
+	return &timers{armed: make(chan time.Duration, 128), fired: make(chan chan time.Time, 128)}
+}
+
+func (t *timers) after(d time.Duration) <-chan time.Time {
+	signal := make(chan time.Time, 1)
+
+	t.armed <- d
+
+	t.fired <- signal
+
+	return signal
+}
+
+// fire fires the oldest timer that is armed.
+func (t *timers) fire() { (<-t.fired) <- time.Time{} }
+
+func newGate(clk *manualClock, slots *timers) *configsync.Gate {
+	return configsync.NewGateWith(clk.Now, slots.after)
+}
+
+func TestGateChecksAtOnceWhenASlotIsFree(t *testing.T) {
 	t.Parallel()
 
 	var (
-		gate      configsync.Gate
+		clk       manualClock
 		refresher countingRefresher
 	)
 
-	// the clock of this package is frozen: no interval passes between the requests
-	got := make([]bool, 0, 50)
-	for range 50 {
-		got = append(got, gate.CheckNow(t.Context(), &refresher))
-	}
+	slots := newTimers()
+	gate := newGate(&clk, slots)
 
-	assert.Equal(t, 1, countTrue(got))
-	assert.EqualValues(t, 1, refresher.calls.Load(), "one control plane check, however many requests")
-}
-
-func countTrue(values []bool) int {
-	total := 0
-
-	for _, v := range values {
-		if v {
-			total++
-		}
-	}
-
-	return total
+	assert.True(t, gate.CheckNow(t.Context(), &refresher))
+	assert.EqualValues(t, 1, refresher.calls.Load())
+	assert.Empty(t, slots.armed, "no timer was needed")
 }
 
 func TestGateBoundsTheWait(t *testing.T) {
 	t.Parallel()
 
 	var (
-		gate      configsync.Gate
+		clk       manualClock
 		refresher countingRefresher
 	)
+
+	gate := newGate(&clk, newTimers())
 
 	require.True(t, gate.CheckNow(t.Context(), &refresher))
 
@@ -172,18 +173,153 @@ func TestGateBoundsTheWait(t *testing.T) {
 	assert.Greater(t, time.Until(*deadline), configsync.Wait-time.Minute/2)
 }
 
-func TestGateRespectsTheRequestContext(t *testing.T) {
+// A request that is behind never returns before a check that started after it arrived: when the slot is taken it
+// waits for the next one, it is not answered from the state it found.
+func TestGateWaitsForTheNextSlot(t *testing.T) {
 	t.Parallel()
 
 	var (
-		gate      configsync.Gate
+		clk       manualClock
 		refresher countingRefresher
 	)
+
+	slots := newTimers()
+	gate := newGate(&clk, slots)
+
+	require.True(t, gate.CheckNow(t.Context(), &refresher))
+
+	clk.advance(100 * time.Millisecond)
+
+	result := make(chan bool, 1)
+
+	go func() { result <- gate.CheckNow(t.Context(), &refresher) }()
+
+	assert.Equal(t, configsync.MinInterval-100*time.Millisecond, <-slots.armed, "the wait is the rest of the interval")
+	assert.EqualValues(t, 1, refresher.calls.Load(), "no check started before the slot")
+
+	slots.fire()
+
+	assert.True(t, <-result)
+	assert.EqualValues(t, 2, refresher.calls.Load())
+}
+
+// Requests that arrive before the next check starts share it, so a burst costs one check.
+func TestGateSharesTheCheckThatHasNotStarted(t *testing.T) {
+	t.Parallel()
+
+	const waiting = 49
+
+	var (
+		clk       manualClock
+		wait      sync.WaitGroup
+		refresher = &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 2)}
+		results   = make(chan bool, waiting+1)
+	)
+
+	slots := newTimers()
+	gate := newGate(&clk, slots)
+
+	// the first request starts a check at once and waits for it
+	wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher) })
+	<-refresher.entered
+
+	for range waiting {
+		wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher) })
+	}
+
+	for range waiting {
+		assert.Equal(t, configsync.MinInterval, <-slots.armed)
+	}
+
+	for range waiting {
+		slots.fire()
+	}
+
+	close(refresher.release)
+	wait.Wait()
+
+	for range waiting + 1 {
+		assert.True(t, <-results)
+	}
+
+	elapsed := clk.Now().Sub(time.Unix(0, 0))
+
+	assert.EqualValues(t, 2, refresher.calls.Load(), "one check for the first request, one shared by the others")
+	assert.LessOrEqual(t, refresher.calls.Load(), int64(elapsed/configsync.MinInterval)+2)
+}
+
+// A client that sends a made-up value on every request costs the control plane at most one check per interval,
+// and every request is answered within the bound.
+func TestGateHostileClientBudget(t *testing.T) {
+	t.Parallel()
+
+	const requests = 50
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	// simulated time: a slot timer moves the clock to the slot and fires at once
+	gate := configsync.NewGateWith(clk.Now, func(d time.Duration) <-chan time.Time {
+		clk.advance(d)
+
+		ch := make(chan time.Time, 1)
+		ch <- time.Time{}
+
+		return ch
+	})
+
+	for range requests {
+		assert.True(t, gate.CheckNow(t.Context(), &refresher))
+		clk.advance(10 * time.Millisecond)
+	}
+
+	elapsed := clk.Now().Sub(time.Unix(0, 0))
+	assert.LessOrEqual(t, refresher.calls.Load(), int64(elapsed/configsync.MinInterval)+1,
+		"checks <= elapsed / MinInterval + 1")
+	assert.Equal(t, int64(requests), refresher.calls.Load(), "each request got a check of its own, one per slot")
+}
+
+func TestGateWaiterEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	slots := newTimers()
+	gate := newGate(&clk, slots)
+
+	require.True(t, gate.CheckNow(t.Context(), &refresher))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan bool, 1)
+
+	go func() { result <- gate.CheckNow(ctx, &refresher) }()
+
+	<-slots.armed
+	cancel()
+
+	assert.False(t, <-result, "the wait ended with the context, the slot never came")
+	assert.EqualValues(t, 1, refresher.calls.Load())
+}
+
+func TestGateRespectsTheRequestContextDuringTheCheck(t *testing.T) {
+	t.Parallel()
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	gate := newGate(&clk, newTimers())
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	assert.True(t, gate.CheckNow(ctx, &refresher))
+	assert.True(t, gate.CheckNow(ctx, &refresher), "the refresher answered although the context ended")
 
 	box := refresher.err.Load()
 	require.NotNil(t, box)
@@ -200,35 +336,12 @@ type blockingRefresher struct {
 func (b *blockingRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
 	b.calls.Add(1)
 
-	b.entered <- struct{}{}
+	select {
+	case b.entered <- struct{}{}:
+	default:
+	}
 
 	<-b.release
 
 	return service.RefreshOutcome{}, nil
-}
-
-func TestGateSharesTheCheckThatRuns(t *testing.T) {
-	t.Parallel()
-
-	var (
-		gate      configsync.Gate
-		wait      sync.WaitGroup
-		refresher = &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 2)}
-		results   = make(chan bool, 2)
-	)
-
-	// the first request starts a check and waits for it
-	wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher) })
-	<-refresher.entered
-
-	// a request that arrives while it runs waits for it too, however recent the last start was
-	wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher) })
-	<-refresher.entered
-
-	close(refresher.release)
-	wait.Wait()
-
-	assert.True(t, <-results)
-	assert.True(t, <-results)
-	assert.EqualValues(t, 2, refresher.calls.Load())
 }

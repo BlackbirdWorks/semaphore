@@ -78,73 +78,120 @@ func (t Target) Behind(set service.ConfigVersioned) bool {
 		return t.etag != set.ConfigETag()
 	}
 
-	return t.hasModified && t.modified > set.ConfigModified().Unix()
+	// a configuration with no date (a manifest without createdAt) cannot be compared: the etag decides
+	date := set.ConfigModified()
+
+	return t.hasModified && !date.IsZero() && t.modified > date.Unix()
 }
 
-// Limiter allows one start per [MinInterval]. The zero value is ready to use.
-type Limiter struct {
+// Gate starts the control plane checks that requests ask for. A request that is behind is answered only after a check
+// that started after it arrived (or when its wait ends), so it never takes the state it found as the answer to a
+// notification. The checks are at least [MinInterval] apart: a request that finds no slot free waits for the next
+// one, and the requests that arrive before that check starts share it.
+type Gate struct {
 	last    time.Time
+	next    *round
+	now     func() time.Time
+	after   func(time.Duration) <-chan time.Time
 	mu      sync.Mutex
 	started bool
 }
 
-// Allow reports whether a check may start at now, and counts it as started when it may.
-func (l *Limiter) Allow(now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	if l.started && now.Sub(l.last) < MinInterval {
-		return false
-	}
-
-	l.last, l.started = now, true
-
-	return true
+// round is one check that waits for its slot, or runs.
+type round struct {
+	at   time.Time
+	done chan struct{}
+	// ok is set before done closes: the check finished within the bound of the request that ran it.
+	ok      bool
+	claimed bool
 }
 
-// Gate starts the control plane checks of the requests: at most one per [MinInterval], and requests share the
-// check that runs. The zero value is ready to use.
-type Gate struct {
-	limiter  Limiter
-	mu       sync.Mutex
-	inFlight int
+// NewGate returns a gate on the clock of the process and on real timers.
+func NewGate() *Gate { return NewGateWith(clock.Now, time.After) }
+
+// NewGateWith returns a gate that reads the time from now and waits for a slot with after (a timer that fires once
+// after the duration): tests give it a clock and timers they drive.
+func NewGateWith(now func() time.Time, after func(time.Duration) <-chan time.Time) *Gate {
+	return &Gate{now: now, after: after}
 }
 
-// CheckNow asks the control plane for the latest configuration and waits for the answer, at most [Wait] and never
-// longer than ctx. It reports whether it waited for a check. A request that finds no check running within
-// [MinInterval] of the last one started returns false at once.
+// CheckNow asks the control plane for the latest configuration for a request that is behind, and waits for the
+// answer: for the slot of its check (at most one check starts per [MinInterval]) and for the check itself, in all at
+// most [Wait] and never longer than ctx. It reports whether a check that started after the request arrived finished;
+// false means the wait ended first, and the caller answers with what the relay has.
 func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
-	if !g.enter() {
-		return false
-	}
-
-	defer g.leave()
-
-	waitCtx, cancel := context.WithTimeout(ctx, Wait)
+	ctx, cancel := context.WithTimeout(ctx, Wait)
 	defer cancel()
 
-	// the check itself runs in the poll loop of the relay and is shared with every other caller: the context only
-	// ends this request's wait. The outcome does not matter, what the relay serves afterwards is what it answers.
-	_, _ = refresher.Refresh(waitCtx)
+	rnd, delay := g.join()
 
-	return true
+	if delay > 0 {
+		select {
+		case <-g.after(delay):
+		case <-rnd.done:
+			return rnd.ok
+		case <-ctx.Done():
+			return false
+		}
+	}
+
+	if g.claim(rnd) {
+		// the check itself runs in the poll loop of the relay and is shared with every other caller: the context
+		// only ends this request's wait
+		_, err := refresher.Refresh(ctx)
+		rnd.ok = err == nil
+
+		close(rnd.done)
+
+		return rnd.ok
+	}
+
+	select {
+	case <-rnd.done:
+		return rnd.ok
+	case <-ctx.Done():
+		return false
+	}
 }
 
-func (g *Gate) enter() bool {
+// join returns the check the request waits for, and how long until its slot. A check that has not started yet is
+// shared: it starts after every request that joins it arrived.
+func (g *Gate) join() (*round, time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	if g.inFlight == 0 && !g.limiter.Allow(clock.Now()) {
+	now := g.now()
+
+	if g.next != nil {
+		return g.next, max(g.next.at.Sub(now), 0)
+	}
+
+	slot := now
+	if g.started && g.last.Add(MinInterval).After(now) {
+		slot = g.last.Add(MinInterval)
+	}
+
+	g.next = &round{at: slot, done: make(chan struct{})}
+
+	return g.next, slot.Sub(now)
+}
+
+// claim makes the caller the one that runs the round, and starts the interval of the next one.
+func (g *Gate) claim(rnd *round) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if rnd.claimed {
 		return false
 	}
 
-	g.inFlight++
+	rnd.claimed = true
+
+	if g.next == rnd {
+		g.next = nil
+	}
+
+	g.last, g.started = g.now(), true
 
 	return true
-}
-
-func (g *Gate) leave() {
-	g.mu.Lock()
-	g.inFlight--
-	g.mu.Unlock()
 }

@@ -74,7 +74,11 @@ type request struct {
 type response struct {
 	header http.Header
 	rec    *recorder
-	body   []byte
+	spec   *ofrepconformance.Spec
+	// template and method identify the operation of the exchange in the document.
+	template string
+	method   string
+	body     []byte
 	// observed are the requirements the exchange exercised, claimed one kind at a time by the assertions.
 	observed []string
 	status   int
@@ -135,10 +139,15 @@ func (r *response) claimETag() {
 	r.rec.add(ids)
 }
 
-// bodyAsserted claims the schema and the value branches of the body: call it after asserting on the content of the
-// body.
-func (r *response) bodyAsserted() {
-	r.claim(ofrepconformance.KindSchema, ofrepconformance.KindBranch)
+// wantValidBody asserts that the body is valid against the schema the document defines for the response, and then
+// claims the schema and the value branches of the body. It is the only place that claims them.
+func (r *response) wantValidBody(t *testing.T) {
+	t.Helper()
+
+	err := r.spec.ValidateResponse(r.template, r.method, r.status, r.header, r.body)
+	if assert.NoError(t, err, "body: %s", string(r.body)) {
+		r.claim(ofrepconformance.KindSchema, ofrepconformance.KindBranch)
+	}
 }
 
 // post sends a JSON POST request and returns what the relay answered.
@@ -195,9 +204,12 @@ func (h *harness) send(t *testing.T, call *request) *response {
 	respBody, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 
-	observed := h.observe(t, req, resp.StatusCode, resp.Header, respBody)
+	template, observed := h.observe(t, req, resp.StatusCode, resp.Header, respBody)
 
-	return &response{status: resp.StatusCode, header: resp.Header, body: respBody, observed: observed, rec: h.rec}
+	return &response{
+		status: resp.StatusCode, header: resp.Header, body: respBody, observed: observed, rec: h.rec,
+		spec: h.spec, template: template, method: req.Method,
+	}
 }
 
 // postRaw reads the raw HTTP/1.1 wire bytes after the header block before net/http strips 304 bodies.
@@ -258,16 +270,19 @@ func (h *harness) postRaw(
 	defer func() { _ = resp.Body.Close() }()
 
 	wireBody := raw[headerEnd+crlfPairLen:]
-	observed := h.observe(t, req, resp.StatusCode, resp.Header, wireBody)
+	template, observed := h.observe(t, req, resp.StatusCode, resp.Header, wireBody)
 
 	return &response{
 		status: resp.StatusCode, header: resp.Header, body: wireBody, observed: observed, rec: h.rec,
+		spec: h.spec, template: template, method: http.MethodPost,
 	}
 }
 
 // observe validates the response against the pinned document, when the document defines it, and returns the
 // requirements it exercised: they are recorded when a case asserts on them.
-func (h *harness) observe(t *testing.T, req *http.Request, status int, hdr http.Header, body []byte) []string {
+func (h *harness) observe(
+	t *testing.T, req *http.Request, status int, hdr http.Header, body []byte,
+) (string, []string) {
 	t.Helper()
 
 	path := req.URL.Path
@@ -280,12 +295,12 @@ func (h *harness) observe(t *testing.T, req *http.Request, status int, hdr http.
 	case strings.HasPrefix(path, singleFlagPrefix):
 		template = singleFlagPath
 	default:
-		return nil
+		return "", nil
 	}
 
 	// the document defines the POST operations only: another method is no operation of the protocol
 	if req.Method != http.MethodPost {
-		return nil
+		return "", nil
 	}
 
 	require.True(t, h.spec.HasResponse(template, req.Method, status),
@@ -295,7 +310,7 @@ func (h *harness) observe(t *testing.T, req *http.Request, status int, hdr http.
 	require.NoError(t, h.spec.ValidateResponse(template, req.Method, status, hdr, body),
 		"%s %s -> %d: %s", req.Method, req.URL.Path, status, string(body))
 
-	return h.spec.Observed(template, req.Method, &ofrepconformance.Exchange{
+	return template, h.spec.Observed(template, req.Method, &ofrepconformance.Exchange{
 		ReqHeaders:    req.Header,
 		RespHeaders:   hdr,
 		Query:         req.URL.Query(),

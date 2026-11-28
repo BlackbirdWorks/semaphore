@@ -264,7 +264,7 @@ func (r *sequenceRun) claim(t *testing.T, res *response, want *expectation) {
 	checksBody := len(want.Values)+len(want.Absent)+len(want.NoValue)+len(want.Reasons)+len(want.FlagMetadata) > 0
 
 	if checksBody || want.ErrorCode != "" {
-		res.bodyAsserted()
+		res.wantValidBody(t)
 	}
 }
 

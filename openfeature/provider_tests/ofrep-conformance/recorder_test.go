@@ -42,6 +42,6 @@ func TestRecorderCountsOnlyWhatACaseAsserted(t *testing.T) {
 	assert.True(t, hns.rec.has(header))
 	assert.False(t, hns.rec.has(schema), "the body was not asserted")
 
-	res.bodyAsserted()
+	res.wantValidBody(t)
 	assert.True(t, hns.rec.has(schema))
 }

@@ -96,7 +96,8 @@ type SegmentUser interface {
 type ConfigVersioned interface {
 	// ConfigETag is the identity of the configuration of the flag set, the one the change notification carries.
 	ConfigETag() string
-	// ConfigModified is the date the configuration of the flag set was built.
+	// ConfigModified is the date of the configuration of the flag set (the createdAt of its manifest, the same on every
+	// replica), zero when it has none.
 	ConfigModified() time.Time
 }
 
