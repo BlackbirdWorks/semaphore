@@ -21,8 +21,8 @@ const (
 
 // scenario is one row of ../ofrep-scenarios/scenarios.json, the language neutral table of what the relay answers.
 type scenario struct {
-	Context map[string]any `json:"context"`
-	Body    map[string]any `json:"body"`
+	Context  map[string]any `json:"context"`
+	Body     map[string]any `json:"body"`
 	Metadata map[string]any `json:"metadata"`
 	Name     string         `json:"name"`
 	// AbsentMetadata are the entries the metadata must not have.
