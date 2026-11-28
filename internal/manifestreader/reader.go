@@ -80,12 +80,15 @@ type Reader struct {
 	// spread is set by accept when the manifest replaces a held one: the object fetches of that generation
 	// wait a random delay.
 	spread bool
+	// requested is set when the round that runs was asked for by [Reader.Refresh]: its fetches are not spread.
+	requested bool
 	// dirty is set when the state of a name changed since the last snapshot.
 	dirty bool
 }
 
 // held is the accepted manifest. etag is its own ETag, which is not the one of a rejected manifest read later.
 type held struct {
+	createdAt  time.Time
 	ident      map[string]identity
 	channel    string
 	etag       string
@@ -235,10 +238,13 @@ func (r *Reader) Run(ctx context.Context) error {
 		result := r.roundResult(before)
 		r.refresh.complete(&result)
 
-		_, err := r.sleepOrRefresh(ctx, r.wait)
+		woken, err := r.sleepOrRefresh(ctx, r.wait)
 		if err != nil {
 			return nil
 		}
+
+		// a poll that someone asked for does not wait to spread the fetches: the caller waits for its result
+		r.requested = woken
 	}
 }
 
@@ -753,9 +759,13 @@ func (r *Reader) adopt(manifest *controlplane.Manifest, ident map[string]identit
 	r.groups = order
 
 	r.noteRoutes(order)
+
 	r.held = &held{
 		generation: manifest.Generation, channel: manifest.Channel, ident: ident, raw: obj.Bytes, etag: obj.ETag,
 		objects: manifest.Objects,
+	}
+	if manifest.CreatedAt != nil {
+		r.held.createdAt = *manifest.CreatedAt
 	}
 }
 
@@ -1027,6 +1037,7 @@ func (r *Reader) publish(ctx context.Context) {
 
 	snap := &Snapshot{
 		Generation: r.held.generation, Channel: r.held.channel, Objects: objects, Revision: r.revision,
+		CreatedAt: r.held.createdAt,
 	}
 
 	r.send(ctx, snap)

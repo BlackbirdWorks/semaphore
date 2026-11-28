@@ -194,7 +194,7 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 
 	fset := &FlagSet{
 		Flags: flags, Name: spec.name, State: phase, Hash: hash, APIKeys: len(spec.keys), Rejected: sum.rejected,
-		ModifiedAt: st.now, Segments: segments, flagSigs: sigs, uses: flagUses(refs, segments),
+		ModifiedAt: st.now, ConfigDate: st.created, Segments: segments, flagSigs: sigs, uses: flagUses(refs, segments),
 	}
 	fset.dynTerms = dynamicTerms(st.b.svc, flags, fset.uses, segments)
 
@@ -223,6 +223,7 @@ func frozenSet(old *setState, spec *setSpec, notes []Problem, now time.Time) *se
 		APIKeys:    len(spec.keys),
 		Rejected:   old.fs.Rejected,
 		ModifiedAt: now,
+		ConfigDate: old.fs.ConfigDate,
 	}
 
 	if fset.State == StateServing {

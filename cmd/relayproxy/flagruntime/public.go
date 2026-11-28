@@ -95,6 +95,7 @@ func mergePublic(names []string, sources []*FlagSet, now time.Time) (*FlagSet, e
 		fset.Flags, fset.Hash, fset.State = sources[0].Flags, sources[0].Hash, sources[0].State
 		fset.Segments, fset.flagSigs, fset.uses = sources[0].Segments, sources[0].flagSigs, sources[0].uses
 		fset.dynTerms = sources[0].dynTerms
+		fset.ConfigDate = sources[0].ConfigDate
 
 		return fset, nil
 	}
@@ -125,6 +126,10 @@ func mergePublic(names []string, sources []*FlagSet, now time.Time) (*FlagSet, e
 
 		fset.Hash = fset.Hash*publicHashFactor + source.Hash
 		fset.Rejected += source.Rejected
+
+		if source.ConfigDate.After(fset.ConfigDate) {
+			fset.ConfigDate = source.ConfigDate
+		}
 
 		switch source.State {
 		case StatePending:
