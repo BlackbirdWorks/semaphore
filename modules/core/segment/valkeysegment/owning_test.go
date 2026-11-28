@@ -2,6 +2,9 @@ package valkeysegment_test
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
+	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -194,7 +197,7 @@ func TestOptionsConnWriteTimeout(t *testing.T) {
 		timeout time.Duration
 	}{
 		{name: "unset", timeout: 0},
-		{name: "the lower bound", timeout: valkeysegment.MinConnWriteTimeout},
+		{name: "a comfortable value", timeout: 2 * time.Second},
 		{name: "the upper bound", timeout: valkeysegment.MaxConnWriteTimeout},
 		{name: "below the lower bound", timeout: time.Millisecond, wantErr: valkeysegment.ErrInvalidOptions},
 		{name: "negative", timeout: -time.Second, wantErr: valkeysegment.ErrInvalidOptions},
@@ -219,6 +222,46 @@ func TestOptionsConnWriteTimeout(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NoError(t, prov.Shutdown(context.Background()))
+		})
+	}
+}
+
+// The bounds are checked by the options, before any connection: the dialer of the rows refuses every connection, so
+// an accepted value ends in ErrUnavailable (the store cannot be reached) and a rejected one in ErrInvalidOptions. A connection that is made
+// with a 10 ms timeout can fail to open on a loaded machine, and that says nothing about whether the value is accepted.
+func TestDialConnWriteTimeoutBounds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		timeout time.Duration
+	}{
+		{name: "the lower bound", timeout: valkeysegment.MinConnWriteTimeout, wantErr: valkeysegment.ErrUnavailable},
+		{name: "the upper bound", timeout: valkeysegment.MaxConnWriteTimeout, wantErr: valkeysegment.ErrUnavailable},
+		{
+			name: "just below the lower bound", timeout: valkeysegment.MinConnWriteTimeout - 1,
+			wantErr: valkeysegment.ErrInvalidOptions,
+		},
+		{
+			name: "just above the upper bound", timeout: valkeysegment.MaxConnWriteTimeout + 1,
+			wantErr: valkeysegment.ErrInvalidOptions,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			prov, err := valkeysegment.Dial(&valkey.ClientOption{
+				InitAddress: []string{"127.0.0.1:1"},
+				DialCtxFn: func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
+					return nil, errors.New("the test dialer refuses every connection")
+				},
+			}, &valkeysegment.Options{ConnWriteTimeout: tt.timeout})
+
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Nil(t, prov)
 		})
 	}
 }
