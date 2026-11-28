@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,6 +62,9 @@ func (r *Runtime) FlagSetByName(name string) (*FlagSet, bool) {
 // definition and the content of its sources are unchanged.
 type FlagSet struct {
 	ModifiedAt time.Time
+	// ConfigDate is the createdAt of the manifest that last rebuilt the flag set: a property of the content, the same
+	// on every replica. Zero when the manifest has none.
+	ConfigDate time.Time
 	change     *changeMemo
 	Flags      map[string]*flagdef.InternalFlag
 	// Segments is what the rules of the flag set can use as segments, nil when the flag set has none.
@@ -83,6 +87,14 @@ type FlagSet struct {
 	Rejected   int
 	changeOnce sync.Once
 }
+
+// ConfigETag is the identity of the configuration the flag set serves: the hash of its flags (and of the segments
+// they use), in hexadecimal. It depends on the content only, so every replica that serves the same content has the
+// same value, and a rebuild that changes nothing keeps it.
+func (f *FlagSet) ConfigETag() string { return strconv.FormatUint(f.Hash, hexBase) }
+
+// hexBase is the base of the text form of [FlagSet.ConfigETag].
+const hexBase = 16
 
 // Flag returns the flag with a name. It does not allocate.
 func (f *FlagSet) Flag(name string) (*flagdef.InternalFlag, bool) {

@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -163,4 +164,55 @@ func Test_Tracing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The API key of a stream request is in its query string (a browser EventSource cannot send headers): neither the
+// span nor the access record of the request holds it.
+func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
+	t.Parallel()
+
+	const secret = "secret-key-value"
+
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+	t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+
+	conf := testConfig(t)
+	conf.settings.Debug = true
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	srv := newTestServer(t, conf, &service.Services{MonitoringService: failingMonitoring()}, logger,
+		api.WithTracing(provider, propagation.TraceContext{}))
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath+"?apiKey="+secret, http.NoBody)
+	req.RequestURI = healthPath + "?apiKey=" + secret
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+
+	for _, kv := range spans[0].Attributes() {
+		assert.NotContains(t, kv.Value.String(), secret, "span attribute %s", kv.Key)
+	}
+
+	require.NotEmpty(t, logs.All())
+
+	var requests []any
+
+	for _, entry := range logs.All() {
+		assert.NotContains(t, entry.Message, secret)
+
+		for key, value := range entry.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(value), secret, "log field %s", key)
+		}
+
+		if request, ok := entry.ContextMap()["request"]; ok {
+			requests = append(requests, request)
+		}
+	}
+
+	assert.Contains(t, requests, "GET "+healthPath+"?apiKey=REDACTED")
 }

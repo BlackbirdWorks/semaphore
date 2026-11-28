@@ -1,6 +1,10 @@
 package flagruntime
 
-import "github.com/blackbirdworks/semaphore/controlplane"
+import (
+	"time"
+
+	"github.com/blackbirdworks/semaphore/controlplane"
+)
 
 // ObjectState is the state of an [Object] in a [Content].
 type ObjectState string
@@ -37,6 +41,9 @@ const (
 type Content struct {
 	// Objects are the objects by manifest object name.
 	Objects map[string]Object
+	// CreatedAt is the createdAt of the manifest: the date of the configuration, the same on every replica. Zero when
+	// the manifest has none.
+	CreatedAt time.Time
 	// Generation is the manifest generation of the content, at least 1.
 	Generation uint64
 	// Revision is the sequence number of the snapshot the content comes from, zero when it has none. A caller that

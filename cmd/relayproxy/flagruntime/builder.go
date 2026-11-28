@@ -114,6 +114,7 @@ func (b *Builder) Commit(built *Built) {
 // stage is the working state of one Build.
 type stage struct {
 	now     time.Time // the clock at the start of the build: the ModifiedAt of the flag sets it rebuilds
+	created time.Time // the createdAt of the manifest: the ConfigDate of the flag sets it rebuilds
 	b       *Builder
 	prev    *state
 	objects map[string]*objState
@@ -189,6 +190,7 @@ func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
 		segs:    b.cur.segs,
 		gen:     content.Generation,
 		now:     b.now(),
+		created: content.CreatedAt,
 		built:   &Built{flagSet: map[string]*parsedFlags{}, docSet: map[string]*parsedDoc{}},
 	}
 

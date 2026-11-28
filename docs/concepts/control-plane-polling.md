@@ -34,11 +34,13 @@ Per replica and per control-plane connection:
 | A new manifest that changes `K` objects | the manifest GET (200) plus `K` object GETs, once |
 | Two entries with the same checksum | fetched once |
 | Objects that failed | the manifest GET plus 1 GET for each failing object that is due, on a growing, capped schedule (see [Backoff](#backoff)); for an object that failed for good, one every 5 minutes (plus 1 more for each other entry that lists the same checksum, only when the first fails) |
+| A client asked for a configuration the replica has not loaded (see [Client-triggered rounds](#client-triggered-rounds)) | at most 1 more conditional manifest GET per second per replica, on top of the poll, and the objects of a new generation as above |
 | Any situation | 0 LIST, 0 HEAD |
 
 "One request" means one logical conditional GET. When a GET fails (5xx, throttling, a dropped connection) the S3
 client retries it: those retries are extra attempts, and each attempt is counted once by the request metric. The
-steady-state budget (every round answered `304`, no failing object) is exactly one request per round. With failing
+steady-state budget (every round answered `304`, no failing object) is exactly one request per round of the schedule;
+client-triggered rounds are the only additions, and they are bounded (below). With failing
 objects a round costs the manifest GET plus the object retries, and nothing else.
 
 The request numbers do not depend on how many objects, flag sets or API keys the manifest lists. With 60 s polling a replica
@@ -213,6 +215,27 @@ wait       = max(regular wait, random(0, 1) x ceiling)
 Example, a permanently missing object, jitter draws of 0.5, 60 s polls: tried in round 0, 1, 2, 4, 7, 10 (6 GETs in
 11 rounds instead of 11). A denied object: rounds 0, 5, 10 (3 GETs).
 
+## Client-triggered rounds
+
+A provider that was told of a change (the event stream of the OFREP bulk evaluation) re-fetches with `flagConfigEtag`
+and `flagConfigLastModified`. A replica that has not loaded that configuration polls its control plane at once, through
+the loop that polls on schedule (there is no second poll path), and answers the client with what it then serves. The
+same applies to keyless (public) flag sets: no key is needed to trigger it.
+
+- Budget: at most one such round per second (`MinInterval`) for the whole replica, however many clients ask and
+  whatever they send. A client with a made-up value costs one conditional manifest GET per second, plus the object GETs
+  of a new generation if there is one; it never costs one per request.
+- A request that finds no slot free waits for the next one (a round that starts after it arrived), and requests that
+  arrive before that round starts share it. A request never waits more than 2 seconds (`Wait`), and ends with its own
+  context. When the bound ends, the request is answered with what the replica has, and the provider's own polling
+  corrects it later.
+- A client-triggered round and the admin refresh skip the fetch-spread delay (below): the client waits at most 2
+  seconds, and a delay of up to 5 seconds would answer it with the old state. A scheduled round keeps the delay.
+- After a publish to many replicas: scheduled rounds still spread over the poll interval and the fetch window, so the
+  object requests do not arrive together. Clients that were notified by one replica and reach another that is behind
+  make that replica fetch at once, so the load on the store is bounded by the number of replicas that have clients,
+  each at most one round per second, not by the number of clients.
+
 ## Fetch spreading
 
 When a new generation replaces content that the reader already holds, the reader waits `random(0, 1) x
@@ -222,6 +245,8 @@ manifest do not send their object requests in the same instant. It costs no requ
 - No delay on a cold start with no content: nothing is served yet, so the first manifest is fetched at once.
 - No delay for the retry of a failed object in the same generation.
 - `DisableFetchSpread` turns it off.
+- A round that a refresh asked for (the admin refresh, a [client-triggered round](#client-triggered-rounds)) has no
+  delay, and a refresh that arrives during the delay ends it.
 - Phase shift: the delay is inside the round, and the wait to the next round starts after the round ends, so a
   replica that waited `d` polls `d` later from then on (up to 5 s). The shift is permanent and different for every
   replica, which is the point: replicas drift apart instead of polling together. It does not change the number of
