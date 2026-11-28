@@ -77,7 +77,7 @@ func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions)
 		if err != nil && !serverReplied(err) {
 			_ = client.Close()
 
-			return nil, fmt.Errorf("probe the redis store: %w", err)
+			return nil, fmt.Errorf("probe the redis store: %w", dialClass(err))
 		}
 
 		return &redisHandle{
