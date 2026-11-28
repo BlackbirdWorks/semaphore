@@ -323,9 +323,12 @@ func TestGateWaitersAreBoundedByTheirOwnContext(t *testing.T) {
 
 	// the first slot timer is the one of the claimant: only that one fires
 	gate := configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
+		// count before the signal: the follower starts after the signal, so it always counts later
+		isClaimant := calls.Add(1) == 1
+
 		armedByN <- struct{}{}
 
-		if calls.Add(1) == 1 {
+		if isClaimant {
 			return claimant
 		}
 

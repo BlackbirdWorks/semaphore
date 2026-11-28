@@ -33,6 +33,16 @@ type refreshCall struct {
 }
 
 // refresher is the trigger of the polling loop. The zero value is not usable: use [newRefresher].
+//
+// The state under mu is the truth: pending is the registered callers that no round has begun for. The wake channel is
+// only a signal derived from it, written and drained under mu only (by register, begin and complete). Invariants:
+//
+//   - a registered caller is always served by a round that begins after its registration, or released by stop or its
+//     context: registration and its signal are one locked section, and complete reports "callers pending" from the
+//     state, so the loop starts the next round at once whoever consumed the signal (a wait that it cuts short does);
+//   - no round runs because of a signal without a registered caller: begin drains the signal of the callers it takes,
+//     and complete drains the one of the callers it leaves to the next round (the loop starts it without a wait), so a
+//     signal exists only while pending is not empty.
 type refresher struct {
 	// pending is the call that the next round to start serves: a round that already started never serves a call that
 	// arrived after it (it read the manifest before the request).
@@ -78,12 +88,13 @@ func (r *Reader) Refresh(ctx context.Context) (RefreshResult, error) {
 
 	call.waiters++
 
-	trigger.mu.Unlock()
-
+	// the signal is part of the registration: the loop never sees a registered caller without it
 	select {
 	case trigger.wake <- struct{}{}:
 	default:
 	}
+
+	trigger.mu.Unlock()
 
 	select {
 	case <-call.done:
@@ -100,40 +111,40 @@ func (r *Reader) Refresh(ctx context.Context) (RefreshResult, error) {
 func (t *refresher) begin() {
 	t.mu.Lock()
 	t.running, t.pending = t.pending, nil
+
+	// the signal of the calls this round serves is spent
+	t.drain()
 	t.mu.Unlock()
 }
 
+// drain empties the wake signal. The caller holds mu.
+func (t *refresher) drain() {
+	select {
+	case <-t.wake:
+	default:
+	}
+}
+
 // complete gives the result of a round to the calls that began it, if any. It reports whether calls wait for the next
-// round: that round must start at once, whoever consumed the wake request (the delay that spreads the fetches takes
-// it too), so the loop checks this and not the channel.
+// round, from the state and not from the signal (the delay that spreads the fetches may have taken it): the loop then
+// starts that round at once, with no wait.
 func (t *refresher) complete(result *RefreshResult) bool {
 	t.mu.Lock()
 	call := t.running
 	t.running = nil
 	later := t.pending != nil
+
+	if later {
+		// the loop does not wait: a signal that is left would only start another round
+		t.drain()
+	}
+
 	t.mu.Unlock()
 
 	if call != nil {
 		call.result = *result
 
-		// the calls that waited for this round are answered: they need no round of their own. A call that arrived
-		// while the round ran keeps its wake request.
-		if !later {
-			select {
-			case <-t.wake:
-			default:
-			}
-		}
-
 		close(call.done)
-	}
-
-	if later {
-		// the loop starts the next round without a wait: a request that is left would only start another one
-		select {
-		case <-t.wake:
-		default:
-		}
 	}
 
 	return later

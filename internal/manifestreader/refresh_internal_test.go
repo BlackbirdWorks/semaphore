@@ -180,3 +180,36 @@ func TestRefreshStopsWaitingWithItsContext(t *testing.T) {
 
 	close(store.release)
 }
+
+// The signal of the refresher is derived from the registered callers: a round that takes the callers spends it, a
+// round that ends with callers pending reports it and leaves no signal behind (the loop starts the next round at
+// once), and a round that ends with nobody pending reports none. No round runs because of a signal alone.
+func TestRefresherSignalFollowsTheRegisteredCalls(t *testing.T) {
+	t.Parallel()
+
+	register := func(trigger *refresher) {
+		trigger.mu.Lock()
+		defer trigger.mu.Unlock()
+
+		trigger.pending = &refreshCall{done: make(chan struct{}), waiters: 1}
+		trigger.wake <- struct{}{}
+	}
+
+	trigger := newRefresher()
+	result := RefreshResult{}
+
+	// callers registered before the round are served by it, and their signal is spent
+	register(trigger)
+	trigger.begin()
+	assert.Empty(t, trigger.wake, "the signal of the calls the round serves is spent")
+
+	// a caller registered while the round runs: the round ends, reports it, and the next one starts at once
+	register(trigger)
+	assert.True(t, trigger.complete(&result), "a caller waits for the next round")
+	assert.Empty(t, trigger.wake, "no signal is left to start a second round")
+
+	// the next round serves it; nobody is left
+	trigger.begin()
+	assert.False(t, trigger.complete(&result), "nobody waits")
+	assert.Empty(t, trigger.wake, "no signal without a registered caller")
+}
