@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"strings"
@@ -50,6 +51,7 @@ connections:
     tls: {enable: true, serverName: x, caBundleFile: /ca.pem}
     timeouts: {connect: 200ms}
   notpem: {type: redis, addresses: ["127.0.0.1:1"], tls: {enable: true, caBundleFile: /notpem}}
+  quick: {type: redis, addresses: ["127.0.0.1:1"], lookupTimeout: 10ms}
   badca: {type: redis, addresses: ["127.0.0.1:1"], tls: {enable: true, caBundleFile: /no/such/ca.pem}}
 `
 	waitFor = 10 * time.Second
@@ -128,11 +130,11 @@ func readFile(t *testing.T) func(string) ([]byte, error) {
 	}
 }
 
-func parseDoc(t *testing.T) *bootstrap.Config {
-	t.Helper()
+func parseDoc(tb testing.TB) *bootstrap.Config {
+	tb.Helper()
 
 	cfg, err := bootstrap.Parse([]byte(fileDoc), nil, bootstrap.LoadOptions{LookupEnv: secretEnv})
-	require.NoError(t, err)
+	require.NoError(tb, err)
 
 	return cfg
 }
@@ -763,4 +765,370 @@ func TestConnectionsRedisProbe(t *testing.T) {
 	cancel()
 	<-done
 	require.NoError(t, conns.Shutdown(t.Context()))
+}
+
+// gatedDial is a dialer that blocks on a channel: every call announces itself on entered, then waits for the test to
+// give it its answer on release.
+type gatedDial struct {
+	entered chan struct{}
+	release chan error
+	handle  *fakeHandle
+	dial    segmentstore.Dialer
+}
+
+func newGatedDial() *gatedDial {
+	gated := &gatedDial{
+		entered: make(chan struct{}, 8), release: make(chan error, 8),
+		handle: &fakeHandle{source: segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})},
+	}
+
+	gated.dial = func(ctx context.Context) (segmentstore.Handle, error) {
+		gated.entered <- struct{}{}
+
+		select {
+		case err := <-gated.release:
+			if err != nil {
+				return nil, err
+			}
+
+			return gated.handle, nil
+		case <-ctx.Done():
+			return nil, fmt.Errorf("gated dial: %w", ctx.Err())
+		}
+	}
+
+	return gated
+}
+
+// runGated starts the loop with a gated dialer for the connection and binds a generation to it.
+func runGated(t *testing.T, gated *gatedDial) *flagruntime.Binding {
+	t.Helper()
+
+	// the wait never ends by itself: these tests end it by the dial or by the context
+	binding, start := gatedRig(t, gated, connCache, func(time.Duration) <-chan time.Time { return nil })
+	start()
+
+	return binding
+}
+
+// gatedRig binds a generation to the gated connection and returns the function that starts the loop and waits for
+// its first pass, so that a test can look up before the loop runs. timer replaces the timer of the wait (nil: real).
+func gatedRig(
+	t *testing.T, gated *gatedDial, conn string, timer func(time.Duration) <-chan time.Time,
+) (*flagruntime.Binding, func()) {
+	t.Helper()
+
+	// a probe connection shows that the loop runs: it is dialled by the first pass
+	probed := make(chan struct{}, 1)
+
+	conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+		RetryInterval: tick, Timer: timer,
+		Dialers: map[string]segmentstore.Dialer{
+			conn: gated.dial,
+			connFast: func(context.Context) (segmentstore.Handle, error) {
+				select {
+				case probed <- struct{}{}:
+				default:
+				}
+
+				return nil, errDial
+			},
+		},
+	})
+
+	_, err := conns.Bind(connFast, segment.MissingNotMember, nil)
+	require.NoError(t, err)
+
+	binding, err := conns.Bind(conn, segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	require.NoError(t, err)
+
+	start := func() {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			conns.Run(ctx)
+		}()
+
+		t.Cleanup(func() {
+			cancel()
+			<-done
+		})
+
+		awaitSignal(t, probed)
+	}
+
+	return binding, start
+}
+
+type lookupResult struct {
+	err   error
+	state segment.State
+}
+
+// lookupAsync runs one lookup and reports its result.
+func lookupAsync(ctx context.Context, binding *flagruntime.Binding) <-chan lookupResult {
+	out := make(chan lookupResult, 1)
+
+	go func() {
+		lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}}
+		err := binding.Provider.Contains(ctx, lookups)
+
+		out <- lookupResult{err: err, state: lookups[0].State}
+	}()
+
+	return out
+}
+
+func awaitSignal(t *testing.T, ch <-chan struct{}) {
+	t.Helper()
+
+	select {
+	case <-ch:
+	case <-time.After(waitFor):
+		require.FailNow(t, "the signal did not arrive")
+	}
+}
+
+func awaitLookup(t *testing.T, ch <-chan lookupResult) lookupResult {
+	t.Helper()
+
+	select {
+	case got := <-ch:
+		return got
+	case <-time.After(waitFor):
+		require.FailNow(t, "the lookup did not end")
+	}
+
+	return lookupResult{}
+}
+
+// A lookup that arrives while the first dial of its connection is under way waits for the dial, and gets the answer of
+// the store, not an error.
+func TestLookupDuringTheFirstDialWaitsForIt(t *testing.T) {
+	t.Parallel()
+
+	gated := newGatedDial()
+	binding := runGated(t, gated)
+
+	awaitSignal(t, gated.entered)
+
+	result := lookupAsync(t.Context(), binding)
+
+	gated.release <- nil
+
+	got := awaitLookup(t, result)
+	require.NoError(t, got.err)
+	assert.Equal(t, segment.Member, got.state)
+}
+
+// When the first dial fails, the lookup that waited gets the store error: not connected.
+func TestLookupDuringTheFirstDialGetsTheStoreErrorWhenItFails(t *testing.T) {
+	t.Parallel()
+
+	gated := newGatedDial()
+	binding := runGated(t, gated)
+
+	awaitSignal(t, gated.entered)
+
+	result := lookupAsync(t.Context(), binding)
+
+	gated.release <- errDial
+
+	got := awaitLookup(t, result)
+	require.ErrorIs(t, got.err, segmentstore.ErrNotConnected)
+	assert.Equal(t, segment.Unknown, got.state)
+}
+
+// A caller whose context ends while it waits leaves at once, with the cause of the context.
+func TestLookupLeavesWhenItsContextEndsDuringTheFirstDial(t *testing.T) {
+	t.Parallel()
+
+	gated := newGatedDial()
+	binding := runGated(t, gated)
+
+	awaitSignal(t, gated.entered)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	result := lookupAsync(ctx, binding)
+
+	cancel()
+
+	got := awaitLookup(t, result)
+	require.ErrorIs(t, got.err, context.Canceled)
+	require.ErrorIs(t, got.err, segmentstore.ErrNotConnected)
+}
+
+// After the first outcome nobody waits: a dial that failed once and is being tried again does not hold the lookups.
+func TestLookupsDoNotWaitAfterTheFirstDialEnded(t *testing.T) {
+	t.Parallel()
+
+	gated := newGatedDial()
+	binding := runGated(t, gated)
+
+	awaitSignal(t, gated.entered)
+
+	gated.release <- errDial
+
+	// the retry is under way and blocked: the lookup answers at once
+	awaitSignal(t, gated.entered)
+
+	got := awaitLookup(t, lookupAsync(t.Context(), binding))
+	require.ErrorIs(t, got.err, segmentstore.ErrNotConnected)
+
+	gated.release <- nil
+
+	require.Eventually(t, func() bool {
+		return (<-lookupAsync(t.Context(), binding)).err == nil
+	}, waitFor, tick, "the retry connects")
+}
+
+// BenchmarkLookupOnAConnectedStore pins the connected path: a bound lookup waits for nothing and allocates nothing
+// that the wait for a first dial could add.
+func BenchmarkLookupOnAConnectedStore(b *testing.B) {
+	gated := newGatedDial()
+	conns := segmentstore.NewConnections(parseDoc(b), segmentstore.Options{
+		RetryInterval: tick, Dialers: map[string]segmentstore.Dialer{connCache: gated.dial},
+	})
+
+	ctx, cancel := context.WithCancel(b.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		conns.Run(ctx)
+	}()
+
+	b.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	binding, err := conns.Bind(connCache, segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	require.NoError(b, err)
+
+	gated.release <- nil
+
+	require.Eventually(b, func() bool { return stateOf(conns, connCache) == stateConnected }, waitFor, tick)
+
+	lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}}
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		_ = binding.Provider.Contains(ctx, lookups)
+	}
+}
+
+// fakeTimer is the timer of the wait for a first dial: each wait is announced, and the test ends it.
+type fakeTimer struct {
+	waits     chan chan time.Time
+	durations chan time.Duration
+}
+
+func newFakeTimer() *fakeTimer {
+	return &fakeTimer{waits: make(chan chan time.Time, 8), durations: make(chan time.Duration, 8)}
+}
+
+func (f *fakeTimer) after(d time.Duration) <-chan time.Time {
+	tick := make(chan time.Time, 1)
+
+	f.durations <- d
+
+	f.waits <- tick
+
+	return tick
+}
+
+// A first dial that outlasts the cap: the lookup that waited answers the store error at the cap, and the lookups
+// that come while the same dial is still under way do not wait at all (no second wait is started).
+func TestLookupStopsWaitingAtTheCapAndNobodyWaitsAfterIt(t *testing.T) {
+	t.Parallel()
+
+	gated := newGatedDial()
+	timer := newFakeTimer()
+
+	binding, start := gatedRig(t, gated, connCache, timer.after)
+	start()
+
+	awaitSignal(t, gated.entered)
+
+	first := lookupAsync(t.Context(), binding)
+	capWait := <-timer.waits
+
+	capWait <- time.Time{}
+
+	got := awaitLookup(t, first)
+	require.ErrorIs(t, got.err, segmentstore.ErrNotConnected)
+	assert.Equal(t, segment.Unknown, got.state)
+
+	// the dial is still blocked: later lookups answer at once, without a timer of their own
+	got = awaitLookup(t, lookupAsync(t.Context(), binding))
+	require.ErrorIs(t, got.err, segmentstore.ErrNotConnected)
+	assert.Empty(t, timer.waits, "nobody waits for this dial any more")
+}
+
+// A lookup that arrives before the loop has started waits for the dial like one that arrives during it.
+func TestLookupBeforeTheLoopStartsWaitsForTheFirstDial(t *testing.T) {
+	t.Parallel()
+
+	gated := newGatedDial()
+	timer := newFakeTimer()
+
+	binding, start := gatedRig(t, gated, connCache, timer.after)
+
+	result := lookupAsync(t.Context(), binding)
+
+	<-timer.waits // the lookup waits, and the loop has not started
+
+	start()
+	awaitSignal(t, gated.entered)
+
+	gated.release <- nil
+
+	got := awaitLookup(t, result)
+	require.NoError(t, got.err)
+	assert.Equal(t, segment.Member, got.state)
+}
+
+// The wait for a first dial is bounded by the lookupTimeout of the connection and by nothing else: 10ms for a
+// connection that sets it, the default 100ms for one that does not. A dial that outlasts it gives the store error at
+// that bound, never later.
+func TestFirstDialWaitIsTheLookupTimeoutOfTheConnection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		conn     string
+		wantWait time.Duration
+	}{
+		{name: "10ms", conn: "quick", wantWait: 10 * time.Millisecond},
+		{name: "50ms", conn: "tuned", wantWait: 50 * time.Millisecond},
+		{name: "the default", conn: connCache, wantWait: 100 * time.Millisecond},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gated := newGatedDial()
+			timer := newFakeTimer()
+
+			binding, start := gatedRig(t, gated, tt.conn, timer.after)
+			start()
+			awaitSignal(t, gated.entered)
+
+			result := lookupAsync(t.Context(), binding)
+
+			assert.Equal(t, tt.wantWait, <-timer.durations)
+
+			(<-timer.waits) <- time.Time{}
+
+			got := awaitLookup(t, result)
+			require.ErrorIs(t, got.err, segmentstore.ErrNotConnected)
+		})
+	}
 }
