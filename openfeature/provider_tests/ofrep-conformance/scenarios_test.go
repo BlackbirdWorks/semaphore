@@ -2,7 +2,6 @@ package ofrepconformance_test
 
 import (
 	"encoding/json"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,8 +23,6 @@ const (
 type scenario struct {
 	Context map[string]any `json:"context"`
 	Body    map[string]any `json:"body"`
-	// BulkBody are the fields of the bulk item that differ from Body.
-	BulkBody map[string]any `json:"bulkBody"`
 	Metadata map[string]any `json:"metadata"`
 	Name     string         `json:"name"`
 	// AbsentMetadata are the entries the metadata must not have.
@@ -125,6 +122,53 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 			res.wantValidBody(t)
 		})
 
+		// the bulk item of a flag says what the single evaluation says: a difference between the two cannot hide in a
+		// scenario that checks only the fields it names
+		t.Run("same answer, single and bulk: "+scen.Name, func(t *testing.T) {
+			t.Parallel()
+
+			single := hns.send(t, &request{
+				method: http.MethodPost, url: base + singleFlagPrefix + scen.Flag,
+				headers: keyHeader(), body: string(body),
+			})
+			bulk := hns.send(t, &request{
+				method: http.MethodPost, url: base + bulkFlagsPath, headers: keyHeader(), body: string(body),
+			})
+			require.Equal(t, http.StatusOK, bulk.status, string(bulk.body))
+
+			singleAnswer := decodeObject(t, single.body)
+			item, found := parseBulkFlags(t, bulk.body)[scen.Flag]
+
+			if scen.Status == http.StatusNotFound {
+				assert.False(t, found, "the bulk response has an item for %s", scen.Flag)
+
+				return
+			}
+
+			require.True(t, found)
+
+			fields := []string{jsonValueField, "variant", jsonReasonField, "metadata"}
+			if scen.Status != http.StatusOK {
+				// an error answer of the single endpoint has the error code only
+				fields = []string{jsonErrorCodeField, jsonValueField}
+			}
+
+			// the cacheable keys are a hint of the single evaluation: the bulk endpoints never send them (endpoints.md)
+			for _, key := range []string{"semaphore_cacheable", "gofeatureflag_cacheable"} {
+				if meta, isMap := singleAnswer["metadata"].(map[string]any); isMap {
+					delete(meta, key)
+
+					if len(meta) == 0 {
+						delete(singleAnswer, "metadata")
+					}
+				}
+			}
+
+			for _, field := range fields {
+				assert.Equal(t, singleAnswer[field], item[field], "field %s of %v and %v", field, singleAnswer, item)
+			}
+		})
+
 		t.Run("bulk: "+scen.Name, func(t *testing.T) {
 			t.Parallel()
 
@@ -147,11 +191,7 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 				assert.NotContains(t, item, jsonValueField)
 			case bulkSame:
 				require.True(t, found)
-
-				bulkScen := scen
-				bulkScen.Body = maps.Clone(scen.Body)
-				maps.Copy(bulkScen.Body, scen.BulkBody)
-				assertFields(t, hns.rec, item, &bulkScen, true)
+				assertFields(t, hns.rec, item, &scen, true)
 			}
 		})
 	}

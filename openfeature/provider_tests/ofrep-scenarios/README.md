@@ -31,7 +31,7 @@ A suite asserts what the OpenFeature SDK surfaces, not the wire fields. The mapp
 - Any other answer: the value, variant and reason of the answer.
 - Flag metadata: the boolean, string and number entries (the SDK drops objects, arrays and `null`).
 - A bulk item the response does not have (`"bulk": "omitted"`): `FLAG_NOT_FOUND` with reason `ERROR`.
-- `bulkBody` overrides `body` for the bulk item (a disabled flag has the variant `SdkDefault` in the single evaluation and none in the bulk item).
+- The bulk item of a flag has the same value, variant, reason, error code and metadata as its single answer (the conformance suite checks it for every scenario).
 
 Every default value differs from the expected value, so a value that came from the default fails the assertion.
 

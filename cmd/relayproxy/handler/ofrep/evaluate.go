@@ -232,11 +232,17 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	for key, val := range allFlagsResp.GetFlags() {
 		flagNames = append(flagNames, key)
 
+		variant := val.VariationType
+		if val.Reason == flagdef.ReasonDisabled {
+			// the single evaluation of a disabled flag answers SdkDefault: the item says the same
+			variant = flagdef.VariationSDKDefault
+		}
+
 		response.Flags = append(response.Flags, model.OFREPFlagBulkEvaluateSuccessResponse{
 			Key:          key,
 			Value:        ofrepValue(val.Reason, val.Value),
 			Reason:       ofrepBulkReason(val.Reason),
-			Variant:      val.VariationType,
+			Variant:      variant,
 			Metadata:     h.bulkMetadata(&val),
 			ErrorCode:    val.ErrorCode,
 			ErrorDetails: val.ErrorDetails,

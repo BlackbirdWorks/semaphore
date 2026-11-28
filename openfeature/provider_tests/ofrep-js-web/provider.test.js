@@ -122,7 +122,7 @@ describe('scenarios, one evaluation context each', () => {
     const got = client[DETAILS[type]](scenario.flag, fallback);
     const want = scenario.bulk === 'omitted'
       ? { value: fallback, variant: undefined, reason: 'ERROR', errorCode: 'FLAG_NOT_FOUND' }
-      : expectedDetails(scenario, fallback, true);
+      : expectedDetails(scenario, fallback);
 
     expect(got.flagKey).toBe(scenario.flag);
     expect(got.value).toEqual(want.value);

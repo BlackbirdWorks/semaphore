@@ -211,8 +211,8 @@ async function startFixtureRelay() {
 // expectedDetails maps the wire answer of a scenario to what the OpenFeature SDK surfaces for a typed evaluation:
 // an error answer gives the default value, reason ERROR and the error code; an answer with no value (a disabled
 // flag) gives the default value with the reason of the answer; otherwise the answer itself.
-function expectedDetails(scenario, defaultValue, bulk = false) {
-  const body = bulk ? { ...scenario.body, ...scenario.bulkBody } : scenario.body;
+function expectedDetails(scenario, defaultValue) {
+  const { body } = scenario;
   if (body.errorCode) {
     return { value: defaultValue, variant: undefined, reason: 'ERROR', errorCode: body.errorCode };
   }
