@@ -55,6 +55,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.maxRetries` | integer |  |  | restart | at least -1 | Only for `redis`. |
 | `connections.<name>.password` | secret |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.poolSize` | integer |  |  | restart | at least 1 | Only for `redis`. |
+| `connections.<name>.script` | boolean |  |  | restart |  | Only for `redis`. |
 | `connections.<name>.timeouts.read` | duration |  |  | restart |  |  |
 | `connections.<name>.timeouts.write` | duration |  |  | restart |  |  |
 | `connections.<name>.tls` | object |  |  | restart |  | Only for `redis`, `valkey`. |

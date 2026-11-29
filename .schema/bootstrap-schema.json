@@ -1937,6 +1937,9 @@
                 "timeouts": {
                     "$ref": "#/$defs/RedisTimeouts"
                 },
+                "atomic": {
+                    "type": "boolean"
+                },
                 "maxRetries": {
                     "type": "integer",
                     "minimum": -1
@@ -1978,7 +1981,7 @@
                 "cluster": {
                     "type": "boolean"
                 },
-                "atomic": {
+                "script": {
                     "type": "boolean"
                 }
             },

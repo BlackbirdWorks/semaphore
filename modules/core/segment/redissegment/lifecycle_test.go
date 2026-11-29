@@ -30,7 +30,7 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 			name: "atomic is one script that checks the key and the ids (loaded by the first call)",
 			opts: &redissegment.Options{
 				MissingKey: redissegment.MissingUnknown,
-				Atomic:     true,
+				Script:     true,
 				Segments:   twoSegments(),
 			},
 			lookups:      []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, "zed")},
@@ -41,7 +41,7 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 			name: "a script for each set in the same pipeline",
 			opts: &redissegment.Options{
 				MissingKey: redissegment.MissingUnknown,
-				Atomic:     true,
+				Script:     true,
 				Segments:   twoSegments(),
 			},
 			lookups: []segment.Lookup{lk(segBeta, idAlice), lk(segChurned, idAlice), lk(segBeta, "zed")},
@@ -61,7 +61,7 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 		{
 			name: "atomic without a key check has nothing to protect",
 			opts: &redissegment.Options{
-				Atomic: true, MissingKey: redissegment.MissingNotMember, Segments: twoSegments(),
+				Script: true, MissingKey: redissegment.MissingNotMember, Segments: twoSegments(),
 			},
 			lookups:      []segment.Lookup{lk(segBeta, idAlice)},
 			wantCommands: [][]string{{cmdBeta + " alice"}},
@@ -70,7 +70,7 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 		{
 			name: "atomic with only a keys segment has nothing to protect",
 			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-				Atomic: true,
+				Script: true,
 				Segments: map[string]redissegment.SegmentOptions{
 					"f": {Layout: redissegment.LayoutKeys, Key: flagPrefix},
 				},
@@ -144,7 +144,7 @@ func TestAtomicScriptReplies(t *testing.T) {
 			prov := newProvider(
 				t,
 				store,
-				&redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: true, Segments: twoSegments()},
+				&redissegment.Options{MissingKey: redissegment.MissingUnknown, Script: true, Segments: twoSegments()},
 			)
 			lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, "zed")}
 

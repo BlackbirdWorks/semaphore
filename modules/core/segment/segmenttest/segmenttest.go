@@ -61,6 +61,17 @@ type Backend interface {
 	Heal()
 }
 
+// Racer is the handle through which the suite makes a segment appear while a lookup is in progress. A fixture gives
+// one when its store can do that; the case of [segment.AtomicExistencer] needs it.
+type Racer interface {
+	// LoadDuringLookup unloads the segment seg now, and arranges that its members appear (the segment is loaded with
+	// exactly those members) while the next lookup of seg runs: after the store has received the first command of
+	// the lookup that names the segment, and before the last one runs. A store with transactions makes the set
+	// visible to the whole transaction, as it would be if the set had been created just before it. The members
+	// appear once.
+	LoadDuringLookup(seg string, members []string)
+}
+
 // Data is the members of the segments the provider must hold.
 type Data map[string][]string
 
@@ -77,6 +88,11 @@ type Fixture struct {
 	// Unsupported lists the faults that the backend cannot arrange, with a reason for each: only CapPartial and
 	// CapHang can be waived, and only with a Backend. The run must declare the same waivers (see [Run]).
 	Unsupported Waivers
+	// Racer (optional) arranges that a segment is created while a lookup runs. The case of
+	// [segment.AtomicExistencer] runs only for a fixture that has one, whose Missing is segment.MissingUnknown and
+	// whose provider reports [segment.HasAtomicExistence]; a provider that does not report it keeps the non-atomic
+	// behaviour that it documents, and the case is skipped for it.
+	Racer Racer
 	// Close (optional) releases the provider after the case.
 	Close func()
 	// Missing is what the provider answers for a segment that does not exist: the default (empty) is
@@ -118,6 +134,7 @@ const (
 	CasePrefilled        = "prefilled-states-are-reset"
 	CaseAfterShutdown    = "a-call-after-shutdown-answers-nothing"
 	CaseLongID           = "an-over-long-id-is-never-a-member"
+	CaseAtomicExistence  = "a-segment-loaded-during-a-lookup-is-seen-whole"
 )
 
 const (
@@ -272,6 +289,7 @@ func cases() []testCase {
 		{name: CasePrefilled, run: casePrefilled, need: CapPartial},
 		{name: CaseAfterShutdown, run: caseAfterShutdown, need: capShutdown},
 		{name: CaseLongID, run: caseLongID},
+		{name: CaseAtomicExistence, run: caseAtomicExistence, need: capAtomic},
 	}
 }
 
@@ -290,6 +308,10 @@ func CaseNames() []string {
 // capShutdown is not a fault: the case applies to the providers that implement [segment.Shutdowner].
 const capShutdown Capability = "shutdown"
 
+// capAtomic is not a fault either: the case applies to the providers that report [segment.HasAtomicExistence], and
+// needs the Racer of the fixture.
+const capAtomic Capability = "atomic-existence"
+
 // outcome is what one case did.
 type outcome struct {
 	unsupported string
@@ -306,15 +328,15 @@ func runOne(factory Factory, declared Waivers, tcase testCase) outcome {
 	}
 
 	if problem := checkFixture(&fixture, declared); problem != "" {
-		closeFixture(fixture)
+		closeFixture(&fixture)
 
 		return outcome{invalid: problem}
 	}
 
-	prepared := prepare(fixture)
+	prepared := prepare(&fixture)
 
 	if reason, skip := prepared.skips(tcase); skip {
-		closeFixture(fixture)
+		closeFixture(&fixture)
 
 		return outcome{unsupported: reason}
 	}
@@ -406,10 +428,13 @@ type prepared struct {
 	shutdown func(context.Context) error
 	waived   Waivers
 	fixture  Fixture
+	atomic   bool // the provider that was given reports an atomic existence check
 }
 
-func prepare(fixture Fixture) prepared {
-	prep := prepared{fixture: fixture, waived: fixture.Unsupported}
+func prepare(fixture *Fixture) prepared {
+	prep := prepared{
+		fixture: *fixture, waived: fixture.Unsupported, atomic: segment.HasAtomicExistence(fixture.Provider),
+	}
 
 	if shutdowner, ok := fixture.Provider.(segment.Shutdowner); ok {
 		prep.shutdown = shutdowner.Shutdown
@@ -432,6 +457,10 @@ func (p *prepared) skips(tcase testCase) (string, bool) {
 		return "", false
 	}
 
+	if tcase.need == capAtomic {
+		return p.atomicSkip()
+	}
+
 	if tcase.need == "" || tcase.need == CapFail {
 		return "", false
 	}
@@ -441,7 +470,21 @@ func (p *prepared) skips(tcase testCase) (string, bool) {
 	return reason, waived
 }
 
-func closeFixture(fixture Fixture) {
+// atomicSkip says why the case of the atomic existence check does not apply to the fixture.
+func (p *prepared) atomicSkip() (string, bool) {
+	switch {
+	case !p.atomic:
+		return "the provider does not report an atomic existence check", true
+	case p.fixture.Racer == nil:
+		return "the fixture has no Racer", true
+	case p.fixture.Missing.Effective() != segment.MissingUnknown:
+		return "a missing segment is not unknown in this fixture, so there is no existence check", true
+	}
+
+	return "", false
+}
+
+func closeFixture(fixture *Fixture) {
 	if fixture.Close != nil {
 		fixture.Close()
 	}
@@ -496,7 +539,7 @@ func runCase(tcase testCase, prep *prepared) []string {
 		prep.fixture.Backend.Release()
 	}
 
-	closeFixture(prep.fixture)
+	closeFixture(&prep.fixture)
 
 	// a goroutine that is winding down needs the scheduler, not the bound of a call that never answers: on a loaded
 	// machine a short bound made a goroutine that was about to end a failure
@@ -758,6 +801,36 @@ func casePositions(cas *scene) {
 	cas.assert.Equal([]segment.State{
 		segment.Member, segment.Member, segment.NotMember, segment.NotMember, segment.Member, segment.NotMember,
 	}, statesOf(lookups), "the answers are in the positions of the lookups")
+}
+
+// caseAtomicExistence unloads a segment, makes it appear while the lookup runs, and asks for a member of the new set
+// and for an id that is not in it, in one call. A provider that answers from one read gives either the state before
+// (both Unknown) or the state after (the member is a member, the other is not): never a mix, and never a NotMember for
+// the member.
+func caseAtomicExistence(cas *scene) {
+	const (
+		lateMember = "late-member"
+		stranger   = "never-a-member"
+	)
+
+	cas.fx.Racer.LoadDuringLookup(beta, []string{lateMember})
+
+	lookups := []segment.Lookup{lookup(beta, lateMember), lookup(beta, stranger)}
+
+	cas.require.NoError(cas.call(background(), lookups))
+	cas.assert.Contains(
+		[][]segment.State{{segment.Unknown, segment.Unknown}, {segment.Member, segment.NotMember}},
+		statesOf(lookups),
+		"a segment that is loaded during a lookup is seen whole or not at all",
+	)
+
+	again := []segment.Lookup{lookup(beta, lateMember), lookup(beta, stranger)}
+
+	cas.require.NoError(cas.call(background(), again))
+	cas.assert.Equal(
+		[]segment.State{segment.Member, segment.NotMember}, statesOf(again),
+		"the segment is loaded for the next lookup",
+	)
 }
 
 func caseUnknownSegment(cas *scene) {

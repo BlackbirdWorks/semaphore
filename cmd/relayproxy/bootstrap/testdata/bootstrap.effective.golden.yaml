@@ -91,6 +91,7 @@ connections:
       connect: 2s
       read: 500ms
       write: 500ms
+    atomic: true
     maxRetries: 2
     poolSize: 20
     type: redis
@@ -99,7 +100,6 @@ connections:
     addresses:
       - redis:6379
     db: 2
-    atomic: true
   segments-valkey:
     tls:
       serverName: valkey.internal

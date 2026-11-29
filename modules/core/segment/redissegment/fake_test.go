@@ -22,23 +22,38 @@ type fakeReply struct {
 // fakeStore is an in-memory stand-in for the client: it answers SMISMEMBER and EXISTS from its data and records the
 // commands of every pipeline.
 type fakeStore struct {
-	sets      map[string]map[string]bool
-	keys      map[string]bool
-	values    map[string]string // string keys: the version keys
+	late      map[string][]string // sets that appear when a command names their key, see arrive
+	values    map[string]string   // string keys: the version keys
 	reply     func(args []any) *fakeReply
 	unknown   map[string]bool
 	exec      func(ctx context.Context) error
+	keys      map[string]bool
 	scripts   map[string]bool
+	sets      map[string]map[string]bool
 	pipelines [][]string
-	pageSize  int  // the most members of an SSCAN page, zero means one page with every member
-	honourCtx bool // Exec fails when its context has ended, as a client does
-	unstamped bool // a failed exec leaves the completed commands without the error, as a cluster client does
-	completed int  // when exec fails, this many commands (from the first) got their reply before the failure
+	txs       int // pipelines played as a transaction
+	pageSize  int // the most members of an SSCAN page, zero means one page with every member
+	completed int // when exec fails, this many commands (from the first) got their reply before the failure
 	mu        sync.Mutex
+	honourCtx bool // Exec fails when its context has ended, as a client does
+	noTx      bool // the store refuses MULTI, as an ACL user without +multi does
+	unstamped bool // a failed exec leaves the completed commands without the error, as a cluster client does
 }
 
 func (f *fakeStore) Pipeline() redis.Pipeliner { //nolint:ireturn // the Client interface returns it
 	return &fakePipe{store: f}
+}
+
+// TxPipelined runs fn on a pipeline that the store plays as one transaction: see fakePipe.Exec.
+func (f *fakeStore) TxPipelined(ctx context.Context, fn func(redis.Pipeliner) error) ([]redis.Cmder, error) {
+	pipe := &fakePipe{store: f, tx: true}
+
+	err := fn(pipe)
+	if err != nil {
+		return nil, err
+	}
+
+	return pipe.Exec(ctx)
 }
 
 // commands returns the commands of each pipeline, each as "name arg arg".
@@ -59,7 +74,18 @@ type fakePipe struct {
 
 	store *fakeStore
 	cmds  []*redis.Cmd
+	tx    bool
 }
+
+func (p *fakePipe) Process(_ context.Context, cmd redis.Cmder) error {
+	if rc, ok := cmd.(*redis.Cmd); ok {
+		p.cmds = append(p.cmds, rc)
+	}
+
+	return nil
+}
+
+func (p *fakePipe) Len() int { return len(p.cmds) }
 
 func (p *fakePipe) Do(ctx context.Context, args ...any) *redis.Cmd {
 	cmd := redis.NewCmd(ctx, args...)
@@ -105,11 +131,67 @@ func (p *fakePipe) Exec(ctx context.Context) ([]redis.Cmder, error) {
 		}
 	}
 
+	if p.tx {
+		store.mu.Lock()
+		store.txs++
+		store.mu.Unlock()
+
+		if store.noTx {
+			refused := serverError{msg: "ERR unknown command 'MULTI'"}
+
+			p.fail(refused)
+
+			return nil, refused
+		}
+
+		// a transaction runs its commands with nothing in between: a set that is created while they are queued is
+		// there for all of them
+		for _, cmd := range p.cmds {
+			store.arrive(cmd)
+		}
+
+		for _, cmd := range p.cmds {
+			store.play(cmd)
+		}
+
+		return nil, nil
+	}
+
 	for _, cmd := range p.cmds {
 		store.play(cmd)
+		store.arrive(cmd)
 	}
 
 	return nil, nil
+}
+
+// arrive creates the set that a test arranged to appear when a command names its key: the commands after it see
+// the set. Each set is created once.
+func (f *fakeStore) arrive(cmd *redis.Cmd) {
+	key := keyOf(cmd.Args())
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	members, ok := f.late[key]
+	if !ok {
+		return
+	}
+
+	delete(f.late, key)
+
+	f.sets[key] = map[string]bool{}
+	for _, id := range members {
+		f.sets[key][id] = true
+	}
+}
+
+// txCount is the number of pipelines that the store played as a transaction.
+func (f *fakeStore) txCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.txs
 }
 
 // fail plays what a client does when the pipeline fails: it reads the replies in order, and at the end stamps the

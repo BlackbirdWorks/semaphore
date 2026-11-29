@@ -4,7 +4,7 @@
 
 ## Which type to choose
 
-See [Segments - dynamic](segments-dynamic.md) for the comparison of the `redis` and `valkey` types. In short: `valkey` batches concurrent calls on a connection; `redis` has the `Atomic` script mode.
+See [Segments - dynamic](segments-dynamic.md) for the comparison of the `redis` and `valkey` types. In short: `valkey` batches concurrent calls on a connection; `redis` has the same atomic check (`MULTI`/`EXEC`, `atomic`) and a Lua script form (`script`).
 
 ## Use it
 
@@ -57,7 +57,7 @@ With `missingKey: unknown` a set segment needs two answers: does the key exist, 
 | Standalone with replica reads (`SendToReplicas`; valkey-go refuses `ReplicaOnly` for a standalone client) | off (INFO line) | on, lookups go to the primary | off |
 
 - A client wrapper that hides `Mode()` around a cluster client is not supported: the provider then sends every transaction in one `DoMulti` with commands of other slots, and valkey-go refuses it.
-- The `redis` type closes the same gap with a Lua script (`atomic: true`, off by default).
+- The `redis` type closes the same gap the same way (`MULTI`/`EXEC`, `atomic`, on by default), and has a Lua script form (`script: true`). Both implement `segment.AtomicExistencer` (see [Segments - dynamic](segments-dynamic.md#atomic-existence-interface)).
 
 ## One round trip per call
 
