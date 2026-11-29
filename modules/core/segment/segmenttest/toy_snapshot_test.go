@@ -6,6 +6,7 @@ import (
 	"iter"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -22,6 +23,7 @@ type brokenSource struct {
 	defect string
 	mu     sync.Mutex
 	calls  int
+	passes int
 }
 
 const (
@@ -31,6 +33,7 @@ const (
 	defEmitsAfterError  = "yields members after its error"
 	defVersionEveryCall = "the version changes on every call"
 	defGlobalVersion    = "one version for every segment"
+	defSecondCopy       = "copies the whole stream into a list before it yields it, from the second pass on"
 )
 
 func (b *brokenSource) Version(ctx context.Context, name string) (string, error) {
@@ -65,6 +68,15 @@ func (b *brokenSource) Version(ctx context.Context, name string) (string, error)
 }
 
 func (b *brokenSource) Members(ctx context.Context, name string) iter.Seq2[string, error] {
+	b.mu.Lock()
+	b.passes++
+	buffered := b.defect == defSecondCopy && b.passes > 1
+	b.mu.Unlock()
+
+	if buffered {
+		return b.buffered(ctx, name)
+	}
+
 	return func(yield func(string, error) bool) {
 		streamCtx := ctx
 		if b.defect == defIgnoresCtx {
@@ -83,6 +95,29 @@ func (b *brokenSource) Members(ctx context.Context, name string) iter.Seq2[strin
 			if err != nil && b.defect == defEmitsAfterError {
 				yield("after-error", nil)
 
+				return
+			}
+		}
+	}
+}
+
+// buffered streams like a source that builds a second copy of the segment: every member is copied into a list first.
+func (b *brokenSource) buffered(ctx context.Context, name string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		var list []string
+
+		for id, err := range b.inner.Members(ctx, name) {
+			if err != nil {
+				yield("", err)
+
+				return
+			}
+
+			list = append(list, strings.Clone(id))
+		}
+
+		for _, id := range list {
+			if !yield(id, nil) {
 				return
 			}
 		}
@@ -132,6 +167,7 @@ func TestSnapshotSuiteCatchesBrokenSources(t *testing.T) {
 			},
 		},
 		{defect: defEmitsAfterError, wantCases: []string{segmenttest.CaseSnapEmptyVsMissing}},
+		{defect: defSecondCopy, wantCases: []string{segmenttest.CaseSnapLargeStreamed}},
 	}
 
 	for _, tt := range tests {
