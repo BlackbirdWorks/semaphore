@@ -52,6 +52,14 @@ final class Scenarios {
         return out;
     }
 
+    /** The answers of a provider that differ from the scenarios, by scenario name (provider-answers.json). */
+    static Map<String, JsonNode> providerAnswers(String provider) throws IOException {
+        JsonNode file = JSON.readTree(Files.readString(DIR.resolve("provider-answers.json")));
+        Map<String, JsonNode> out = new java.util.LinkedHashMap<>();
+        file.path("providers").path(provider).path("answers").fields().forEachRemaining(e -> out.put(e.getKey(), e.getValue()));
+        return out;
+    }
+
     static String flagsYaml() throws IOException {
         return Files.readString(DIR.resolve("flags.yaml"));
     }

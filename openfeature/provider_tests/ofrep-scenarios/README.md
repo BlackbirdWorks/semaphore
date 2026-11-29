@@ -7,7 +7,9 @@ Language neutral description of what the relay answers, shared by every suite th
 | `flags.yaml` | The flags every scenario evaluates. A suite serves this file as its only flag source, to the API key `authorized_token`. |
 | `scenarios.json` | One flag and one evaluation context per entry, with the expected single and bulk answer (fields in the `description` of the file). |
 | `sequences.json` | Flag documents, evaluation contexts and sequences of steps that need time: a store that changes, relays that follow it, a change stream. |
+| `provider-answers.json` | What a provider surfaces for a scenario where it does not follow the answer of the relay (by scenario name). A suite asserts it exactly; see [Provider answers](#provider-answers). |
 | `js/harness.js` | The JavaScript helper of the provider suites: starts the real relay binary on a free port, writes the store, reads these files. |
+| `py/harness.py` | The same for the Python suite. The Go, Java and .NET suites have their own relay starter and scenario reader in their projects (`ofrep_relay_test.go`, `Relay.java` and `Scenarios.java`, `Relay.cs` and `Scenarios.cs`). |
 
 Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says where the expectation comes from.
 
@@ -19,8 +21,23 @@ Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says 
 | `go-integration-tests` (`TestOFREPProviderScenarios`) | OFREP provider for Go | every scenario, single evaluation |
 | `ofrep-js-server` | `@openfeature/ofrep-provider` | every scenario, single evaluation |
 | `ofrep-js-web` | `@openfeature/ofrep-web-provider` | every scenario (bulk evaluation, one context change per scenario) and the sequences one provider can express |
+| `ofrep-java-tests` | `dev.openfeature.contrib.providers:ofrep` | every scenario, single evaluation |
+| `ofrep-dotnet-tests` | `OpenFeature.Providers.Ofrep` | every scenario, single evaluation |
+| `ofrep-python` | `openfeature-provider-ofrep` | every scenario, single evaluation |
 
-The provider suites start the relay binary (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides the path). Run them with `task provider-tests`.
+The provider suites start the relay binary (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides the path), each on a free port. Every starter counts a relay as ready only after it logged its own address and while it is still running, and stops it with a signal, then a kill after a bound (the stop that needed the kill fails the suite). Run them with `task provider-tests`.
+
+## Sequences per provider
+
+The sequences need bulk evaluation, `ETag` and `If-None-Match`, or the change stream: features of a web provider. A provider that evaluates one flag per call has none of them, so it runs no sequence:
+
+| Suite | Sequences | Why |
+| --- | --- | --- |
+| `ofrep-conformance` | all 14, every step | raw HTTP |
+| `ofrep-js-web` | all 14, every step except the list below | web provider: bulk, `ETag`, change stream |
+| `go-integration-tests`, `ofrep-js-server`, `ofrep-java-tests`, `ofrep-dotnet-tests`, `ofrep-python` | none | the provider evaluates one flag per call: it sends no bulk request, no `If-None-Match`, and opens no stream |
+
+The single evaluation suites also do not use the bulk fields of a scenario (`bulk`): the bulk answer of every scenario is checked by `ofrep-conformance` and, through the web provider, by `ofrep-js-web`.
 
 ## What a provider sees
 
@@ -34,6 +51,10 @@ A suite asserts what the OpenFeature SDK surfaces, not the wire fields. The mapp
 - The bulk item of a flag has the same value, variant, reason, error code and metadata as its single answer (the conformance suite checks it for every scenario).
 
 Every default value differs from the expected value, so a value that came from the default fails the assertion.
+
+## Provider answers
+
+`provider-answers.json` lists the scenarios where an official provider does not surface what the answer of the relay says, with the exact answer of the provider and where it comes from in the provider source. The Java provider (0.0.2) answers `FLAG_NOT_FOUND` for the disabled flag and `INVALID_CONTEXT` for the three targeting key errors; the .NET provider (0.1.7) surfaces no reason for those three errors. The relay answers as the pinned OFREP document says, and the other providers read the answers as the scenarios expect, so these entries are open questions for the owner (relay or provider), not accepted states. A suite fails when an entry names no scenario or the provider does not answer it as the entry says.
 
 ## Step types of `sequences.json`
 

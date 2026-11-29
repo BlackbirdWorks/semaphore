@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.fasterxml.jackson.databind.JsonNode;
 import dev.openfeature.contrib.providers.ofrep.OfrepProvider;
 import dev.openfeature.contrib.providers.ofrep.OfrepProviderOptions;
 import dev.openfeature.sdk.Client;
@@ -19,6 +20,8 @@ import dev.openfeature.sdk.Value;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -35,19 +38,9 @@ import org.junit.jupiter.api.TestFactory;
 class OfrepProviderTest {
     private static final String DEFAULT_STRING = "the-default";
     private static final int DEFAULT_NUMBER = -1;
-    /**
-     * What this provider (0.0.2, Resolver.java) surfaces for the scenarios where it does not follow the OFREP answer of
-     * the relay, by scenario name: the SDK error code, with the default value and reason ERROR. A response with no
-     * value (a disabled flag) is FLAG_NOT_FOUND in handleResolved, and every 400 is INVALID_CONTEXT in resolve, whatever
-     * the errorCode of the body. The relay answers as the pinned OFREP document says (the four other providers read
-     * these answers as the scenarios expect); whether the relay or the provider changes is the owner's decision, so
-     * the answer of the provider is pinned here exactly.
-     */
-    private static final Map<String, String> PROVIDER_ERRORS = Map.of(
-            "disabled flag", "FLAG_NOT_FOUND",
-            "rollout without a targeting key", "INVALID_CONTEXT",
-            "rollout with an empty targeting key", "INVALID_CONTEXT",
-            "rollout with a targeting key that is a number", "INVALID_CONTEXT");
+    /** The answers of this provider that differ from the scenarios, by scenario name (provider-answers.json). */
+    private static Map<String, JsonNode> answers;
+    private static final Set<String> ANSWERED = ConcurrentHashMap.newKeySet();
     private static final AtomicInteger RAN = new AtomicInteger();
     private static List<Scenarios.Scenario> scenarios;
     private static Relay relay;
@@ -56,6 +49,7 @@ class OfrepProviderTest {
     @BeforeAll
     static void start() throws Exception {
         scenarios = Scenarios.load();
+        answers = Scenarios.providerAnswers("java");
         relay = Relay.start(Scenarios.flagsYaml());
         OpenFeatureAPI.getInstance().setProviderAndWait(OfrepProvider.constructProvider(OfrepProviderOptions.builder()
                 .baseUrl(relay.url)
@@ -70,6 +64,8 @@ class OfrepProviderTest {
         relay.close();
         // every scenario of the file ran
         assertEquals(scenarios.size(), RAN.get(), "scenarios run");
+        // every entry of the file names a scenario, and the provider answered it as the entry says
+        assertEquals(answers.keySet(), ANSWERED, "provider answers used");
     }
 
     @TestFactory
@@ -163,11 +159,13 @@ class OfrepProviderTest {
         }
 
         assertEquals(s.flag(), got.getFlagKey());
-        if (PROVIDER_ERRORS.containsKey(s.name())) {
+        JsonNode answer = answers.get(s.name());
+        if (answer != null) {
+            ANSWERED.add(s.name());
             assertEquals(fallback, gotValue, "value");
-            assertEquals("ERROR", got.getReason(), "reason");
+            assertEquals(answer.get("reason").asText(), got.getReason(), "reason");
             assertNull(got.getVariant(), "variant");
-            assertEquals(PROVIDER_ERRORS.get(s.name()), got.getErrorCode().name(), "error code");
+            assertEquals(answer.get("errorCode").asText(), got.getErrorCode().name(), "error code");
             assertNotNull(got.getErrorMessage());
             return;
         }

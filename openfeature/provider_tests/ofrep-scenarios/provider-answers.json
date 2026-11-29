@@ -1,0 +1,50 @@
+{
+ "description": "What an official OFREP provider surfaces for a scenario where it does not follow the answer of the relay (which is the answer of the pinned OFREP document). A suite asserts these answers exactly, by scenario name, and fails when an entry names no scenario or one that the provider now answers as the scenario expects. Whether the relay or the provider changes is not decided here: an entry is a question to the owner, not an accepted state. errorCode: the error code the SDK surfaces; reason: the reason the SDK surfaces (null: none).",
+ "providers": {
+  "java": {
+   "provider": "dev.openfeature.contrib.providers:ofrep 0.0.2",
+   "answers": {
+    "disabled flag": {
+     "errorCode": "FLAG_NOT_FOUND",
+     "reason": "ERROR",
+     "why": "Resolver.handleResolved: a 200 answer with no value is FLAG_NOT_FOUND; the relay omits the value of a disabled flag as the document says (codeDefaultFlag), and the other four providers use the default value with the reason DISABLED"
+    },
+    "rollout without a targeting key": {
+     "errorCode": "INVALID_CONTEXT",
+     "reason": "ERROR",
+     "why": "Resolver.resolve: every 400 is INVALID_CONTEXT, the errorCode of the body is not read"
+    },
+    "rollout with an empty targeting key": {
+     "errorCode": "INVALID_CONTEXT",
+     "reason": "ERROR",
+     "why": "Resolver.resolve: every 400 is INVALID_CONTEXT, the errorCode of the body is not read"
+    },
+    "rollout with a targeting key that is a number": {
+     "errorCode": "INVALID_CONTEXT",
+     "reason": "ERROR",
+     "why": "Resolver.resolve: every 400 is INVALID_CONTEXT, the errorCode of the body is not read"
+    }
+   }
+  },
+  "dotnet": {
+   "provider": "OpenFeature.Providers.Ofrep 0.1.7",
+   "answers": {
+    "rollout without a targeting key": {
+     "errorCode": "TARGETING_KEY_MISSING",
+     "reason": null,
+     "why": "OfrepProvider.cs: the reason is the reason of the answer body (reason: response.Reason), and the error body of the document has none; the 404 is thrown and gets ERROR"
+    },
+    "rollout with an empty targeting key": {
+     "errorCode": "TARGETING_KEY_MISSING",
+     "reason": null,
+     "why": "OfrepProvider.cs: the reason is the reason of the answer body (reason: response.Reason), and the error body of the document has none; the 404 is thrown and gets ERROR"
+    },
+    "rollout with a targeting key that is a number": {
+     "errorCode": "TARGETING_KEY_MISSING",
+     "reason": null,
+     "why": "OfrepProvider.cs: the reason is the reason of the answer body (reason: response.Reason), and the error body of the document has none; the 404 is thrown and gets ERROR"
+    }
+   }
+  }
+ }
+}

@@ -20,16 +20,10 @@ public class OfrepProviderTests
     private const string DefaultString = "the-default";
     private const int DefaultNumber = -1;
 
-    /// <summary>
-    /// The scenarios whose error answer (400 TARGETING_KEY_MISSING, a body with no reason, as the OFREP document says)
-    /// this provider (0.1.7, OfrepProvider.cs: <c>reason: response.Reason</c>) surfaces with no reason, where it sets
-    /// ERROR for the 404 it throws for. The error code is the exact one. Whether the relay or the provider changes is
-    /// the owner's decision, so the answer of the provider is pinned here exactly.
-    /// </summary>
-    private static readonly HashSet<string> NoReasonOnError =
-    [
-        "rollout without a targeting key", "rollout with an empty targeting key", "rollout with a targeting key that is a number",
-    ];
+    /// <summary>The answers of this provider that differ from the scenarios, by scenario name (provider-answers.json).</summary>
+    private static readonly IReadOnlyDictionary<string, JsonObject> Answers = Scenarios.ProviderAnswers("dotnet");
+
+    private static readonly HashSet<string> Answered = [];
 
     private static readonly IReadOnlyList<Scenario> All = Scenarios.Load();
     private static int _ran;
@@ -54,6 +48,8 @@ public class OfrepProviderTests
         _relay.Dispose();
         // every scenario of the file ran
         Assert.That(_ran, Is.EqualTo(All.Count), "scenarios run");
+        // every entry of the file names a scenario, and the provider answered it as the entry says
+        Assert.That(Answered, Is.EquivalentTo(Answers.Keys), "provider answers used");
     }
 
     /// <summary>The type the scenario is evaluated as: the type of its value, or the type its flag key names.</summary>
@@ -238,8 +234,22 @@ public class OfrepProviderTests
         Assert.That(Canonical(got), Is.EqualTo(Canonical(hasValue ? s.Body["value"] : fallback)), "value");
         if (errorCode != null)
         {
-            Assert.That(gotReason, Is.EqualTo(NoReasonOnError.Contains(s.Name) ? null : Reason.Error), "reason");
-            Assert.That(ErrorName(gotError), Is.EqualTo(errorCode), "error code");
+            if (Answers.TryGetValue(s.Name, out var answer))
+            {
+                lock (Answered)
+                {
+                    Answered.Add(s.Name);
+                }
+
+                Assert.That(gotReason, Is.EqualTo(answer["reason"]?.GetValue<string>()), "reason");
+                Assert.That(ErrorName(gotError), Is.EqualTo(answer["errorCode"]!.GetValue<string>()), "error code");
+            }
+            else
+            {
+                Assert.That(gotReason, Is.EqualTo(Reason.Error), "reason");
+                Assert.That(ErrorName(gotError), Is.EqualTo(errorCode), "error code");
+            }
+
             Assert.That(gotMessage, Is.Not.Null);
         }
         else

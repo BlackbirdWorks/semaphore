@@ -1,7 +1,47 @@
 #!/bin/bash
 
 # exit when any command fails
-set -e
+set -euo pipefail
+
+ROOT=$(pwd)
+TESTS="${ROOT}/openfeature/provider_tests"
+RETRY="${ROOT}/.github/ci-scripts/retry.sh"
+# the attempts of every download: Maven, NuGet, PyPI, npm and the Go module proxy fail on a dropped connection
+ATTEMPTS=3
+
+# CI runs every language: a toolchain that is missing there is a failure. Locally a language whose toolchain is missing
+# is skipped with a message.
+require() {
+  local label=$1
+  shift
+  local tool
+  for tool in "$@"; do
+    if ! command -v "${tool}" >/dev/null 2>&1; then
+      if [[ "${CI:-}" == "true" ]]; then
+        echo "ERROR: ${label}: ${tool} is not installed, and CI runs every provider suite" >&2
+        exit 1
+      fi
+      echo "SKIPPED: ${label}: ${tool} is not installed (CI runs this suite)"
+      return 1
+    fi
+  done
+}
+
+banner() {
+  echo "------------------------------------------------------------------------------------------------"
+  echo "------------- $1"
+  echo "------------------------------------------------------------------------------------------------"
+}
+
+# section runs a suite and prints the seconds it took
+section() {
+  local label=$1
+  shift
+  banner "${label}"
+  local started=${SECONDS}
+  "$@"
+  echo "== ${label}: $((SECONDS - started)) s"
+}
 
 # wait_relay_proxy is a function waiting for the relay proxy to be started
 wait_relay_proxy () {
@@ -15,62 +55,87 @@ wait_relay_proxy () {
 }
 
 # build and launch relay proxies
-# the two relay proxies serve the same store: the first one enriches the evaluation context, the second one
-# is the target of the API key tests.
+# the first two relay proxies serve the same store: the first one enriches the evaluation context, the second one
+# is the target of the API key tests. The third one (extras) has the exporters the tests read and a store they change.
 task build-relayproxy
-./out/bin/semaphore --config $(pwd)/openfeature/provider_tests/bootstrap.yaml &
-RELAY_PROXY_PID=$!
-./out/bin/semaphore --config $(pwd)/openfeature/provider_tests/bootstrap-authenticated.yaml &
-RELAY_PROXY_PID_AUTHENTICATED=$!
+WORK=$(mktemp -d)
+RELAY_PIDS=()
+cleanup() {
+  local pid
+  for pid in "${RELAY_PIDS[@]}"; do
+    kill "${pid}" 2>/dev/null || true
+  done
+  rm -rf "${WORK}"
+}
+trap cleanup EXIT
+
+./out/bin/semaphore --config "${TESTS}/bootstrap.yaml" &
+RELAY_PIDS+=($!)
+./out/bin/semaphore --config "${TESTS}/bootstrap-authenticated.yaml" &
+RELAY_PIDS+=($!)
+
+# the extras relay: one flag set per provider suite, each with its own flags, published by extras/publish.sh
+export PROVIDER_EXTRAS_DIR="${WORK}/extras"
+export PROVIDER_EXTRAS_URL="http://127.0.0.1:1033"
+mkdir -p "${PROVIDER_EXTRAS_DIR}"
+for suite in go js java dotnet; do
+  "${TESTS}/extras/publish.sh" "${PROVIDER_EXTRAS_DIR}/store" "${suite}" "${TESTS}/extras/flags-v1.yaml"
+done
+sed "s#@DIR@#${PROVIDER_EXTRAS_DIR}#g" "${TESTS}/bootstrap-extras.yaml" >"${WORK}/bootstrap-extras.yaml"
+./out/bin/semaphore --config "${WORK}/bootstrap-extras.yaml" &
+RELAY_PIDS+=($!)
 
 # Waiting for the relay proxies to be ready
 wait_relay_proxy 1031
 wait_relay_proxy 1032
+wait_relay_proxy 1033
 
-# Launch java integration tests
-echo "------------------------------------------------------------------------------------------------"
-echo "----------- JAVA PROVIDER TESTS ----------------------------------------------------------------"
-echo "------------------------------------------------------------------------------------------------"
-mvn -f $(pwd)/openfeature/provider_tests/java-integration-tests/pom.xml test
+# The suites below that start their own relay (the OFREP provider suites) use the binary built above, one relay per
+# suite or sequence, on free ports.
 
-# Launch js integration tests
-echo "------------------------------------------------------------------------------------------------"
-echo "--------- JAVASCRIPT PROVIDER TESTS ------------------------------------------------------------"
-echo "------------------------------------------------------------------------------------------------"
-./.github/ci-scripts/retry.sh 3 npm install --prefix $(pwd)/openfeature/provider_tests/js-integration-tests/
-npm run test --prefix $(pwd)/openfeature/provider_tests/js-integration-tests/
+java_suites() {
+  # the downloads first, with retries: the dependencies, the plugins and the test provider, then the tests offline
+  local dir
+  for dir in java-integration-tests ofrep-java-tests; do
+    (cd "${TESTS}/${dir}" && "${RETRY}" "${ATTEMPTS}" mvn test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
+    (cd "${TESTS}/${dir}" && mvn -o test)
+  done
+}
 
-# Launch GO integration test
-echo "------------------------------------------------------------------------------------------------"
-echo "------------- GO PROVIDER TESTS ----------------------------------------------------------------"
-echo "------------------------------------------------------------------------------------------------"
-CURRENT_FOLDER=$(pwd)
-cd openfeature/provider_tests/go-integration-tests
-"${CURRENT_FOLDER}/.github/ci-scripts/retry.sh" 3 env GOWORK=off go mod download
-GOWORK=off go test . -tags=integration -skip '^TestOFREP'
-cd "${CURRENT_FOLDER}"
+dotnet_suites() {
+  "${RETRY}" "${ATTEMPTS}" dotnet restore --locked-mode "${TESTS}/dotnet-integration-tests"
+  dotnet test --no-restore "${TESTS}/dotnet-integration-tests"
+  "${RETRY}" "${ATTEMPTS}" dotnet restore --locked-mode "${TESTS}/ofrep-dotnet-tests"
+  dotnet test --no-restore "${TESTS}/ofrep-dotnet-tests"
+}
 
-# Launch .NET integration test
-echo "------------------------------------------------------------------------------------------------"
-echo "------------- .NET PROVIDER TESTS --------------------------------------------------------------"
-echo "------------------------------------------------------------------------------------------------"
-dotnet test openfeature/provider_tests/dotnet-integration-tests
+js_suites() {
+  local suite
+  for suite in js-integration-tests ofrep-js-server ofrep-js-web; do
+    "${RETRY}" "${ATTEMPTS}" npm ci --no-audit --no-fund --prefix "${TESTS}/${suite}"
+    npm test --prefix "${TESTS}/${suite}"
+  done
+}
 
-# The official OFREP providers, driven by the shared scenarios of ofrep-scenarios. Each suite starts the relays it needs
-# itself (the binary built above, one per suite or sequence, on free ports), so they do not use the two relays above.
-echo "------------------------------------------------------------------------------------------------"
-echo "------------- OFREP PROVIDERS: GO --------------------------------------------------------------"
-echo "------------------------------------------------------------------------------------------------"
-(cd openfeature/provider_tests/go-integration-tests && GOWORK=off go test -count=1 -run '^TestOFREP' .)
+go_suites() {
+  (
+    cd "${TESTS}/go-integration-tests"
+    "${RETRY}" "${ATTEMPTS}" env GOWORK=off go mod download
+    # the GO Feature Flag provider suites, then the official OFREP provider
+    GOWORK=off go test -count=1 -tags=integration -skip '^TestOFREP' .
+    GOWORK=off go test -count=1 -run '^TestOFREP' .
+  )
+}
 
-for suite in ofrep-js-server ofrep-js-web; do
-  echo "------------------------------------------------------------------------------------------------"
-  echo "------------- OFREP PROVIDERS: ${suite} -------------------------------------------------------"
-  echo "------------------------------------------------------------------------------------------------"
-  ./.github/ci-scripts/retry.sh 3 npm ci --no-audit --no-fund --prefix "$(pwd)/openfeature/provider_tests/${suite}"
-  npm test --prefix "$(pwd)/openfeature/provider_tests/${suite}"
-done
+python_suites() {
+  local venv="${WORK}/python-venv"
+  python3 -m venv "${venv}"
+  "${RETRY}" "${ATTEMPTS}" "${venv}/bin/pip" install --require-hashes --no-deps -r "${TESTS}/ofrep-python/requirements.txt"
+  (cd "${TESTS}/ofrep-python" && "${venv}/bin/python" -m pytest)
+}
 
-# Stop the relay proxy PID
-kill ${RELAY_PROXY_PID}
-kill ${RELAY_PROXY_PID_AUTHENTICATED}
+if require "Java" java mvn; then section "JAVA: GO Feature Flag provider and OFREP provider" java_suites; fi
+if require "JavaScript" node npm; then section "JAVASCRIPT: GO Feature Flag provider and OFREP providers" js_suites; fi
+if require "Go" go; then section "GO: GO Feature Flag provider and OFREP provider" go_suites; fi
+if require ".NET" dotnet; then section ".NET: GO Feature Flag providers and OFREP provider" dotnet_suites; fi
+if require "Python" python3; then section "PYTHON: OFREP provider" python_suites; fi
