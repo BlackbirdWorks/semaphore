@@ -1,6 +1,6 @@
 status: 200
 Content-Type: application/json
-Etag: "380-691c925d409830ec8913683fbe1177366204ebad"
+Etag: "cfg-0000000023a4598f"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
 Vary: Origin
 X-Gofeatureflag-Version: v0.0.0-golden

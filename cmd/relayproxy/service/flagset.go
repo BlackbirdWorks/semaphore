@@ -117,6 +117,21 @@ type FlagChanger interface {
 	FlagChange() (flags map[string]uint32, hash uint32, err error)
 }
 
+// FlagChangeTagger is a [FlagSet] that knows the ETag of the body of the flag change answer without building it: the
+// tag is made once for the flag set, from the encoding that the endpoint writes.
+type FlagChangeTagger interface {
+	// FlagChangeTag returns the ETag of the flag change body, the same as the one of a hash of the bytes that the
+	// endpoint sends, and the error of [FlagChanger.FlagChange].
+	FlagChangeTag() (string, error)
+}
+
+// ConfigTagger is a [FlagSet] that knows the ETag of the answer of the flag configuration endpoint without building it.
+type ConfigTagger interface {
+	// ConfigTag returns the ETag of the configuration of flagsToList (every flag when empty), and whether the flag set
+	// can tell it. Two flag sets that give the same tag give the same flags, segments and enrichment in the answer.
+	ConfigTag(flagsToList []string) (string, bool)
+}
+
 // EvaluationIdentity is what makes the answer of a bulk evaluation: the flag set and the evaluation environment its
 // flags are evaluated in. Two flag sets with the same identity answer the same request with the same states, as long as
 // the flags of the request are pre-taggable (see [EvaluationTagger]).

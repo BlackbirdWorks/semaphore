@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	ofrephandler "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
@@ -41,14 +40,14 @@ func newEndpoints(resolver service.FlagSetResolver) *endpoints {
 	ctrl := ofrephandler.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrephandler.EventStream{})
 
 	return &endpoints{
-		bulk: middleware.ETag()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bulk: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			err := ctrl.BulkEvaluate(w, r)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 
 				return
 			}
-		})),
+		}),
 		one:  ctrl,
 		eval: controller.NewFlagEval(resolver, &metric.Metrics{}),
 		all:  controller.NewAllFlags(resolver, &metric.Metrics{}),

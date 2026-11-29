@@ -54,9 +54,13 @@ type enrichment struct {
 	configured map[string]any
 	// id is the hash of values, and hashable tells that it could be made: see [Evaluator.PreTag].
 	id uint64
+	// configuredID is the hash of configured, which is what the configuration body shows (the environment is not in
+	// it), and configuredHashable tells that it could be made: see [Evaluator.ConfigTag].
+	configuredID uint64
 	// eventFields tells that the enrichment sets an attribute that an evaluation event reads.
-	eventFields bool
-	hashable    bool
+	eventFields        bool
+	hashable           bool
+	configuredHashable bool
 }
 
 // newEnrichment copies the configured enrichment deeply: the caller keeps its map, and nothing it changes later
@@ -75,12 +79,17 @@ func newEnrichment(configured map[string]any, environment string) *enrichment {
 
 	id, hashable := hashEnrichment(values)
 
+	shown := flagdef.CloneMetadata(configured)
+	shownID, shownHashable := hashEnrichment(shown)
+
 	return &enrichment{
-		values:      values,
-		configured:  flagdef.CloneMetadata(configured),
-		eventFields: ffcontext.HasReservedKey(values) || anonymous,
-		id:          id,
-		hashable:    hashable,
+		values:             values,
+		configured:         shown,
+		eventFields:        ffcontext.HasReservedKey(values) || anonymous,
+		id:                 id,
+		configuredID:       shownID,
+		hashable:           hashable,
+		configuredHashable: shownHashable,
 	}
 }
 

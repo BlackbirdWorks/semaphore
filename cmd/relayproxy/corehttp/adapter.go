@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -235,6 +237,8 @@ var (
 	_ service.FlagSet          = (*view)(nil)
 	_ service.EventAcceptor    = (*view)(nil)
 	_ service.FlagChanger      = (*view)(nil)
+	_ service.FlagChangeTagger = (*view)(nil)
+	_ service.ConfigTagger     = (*view)(nil)
 	_ service.SegmentUser      = (*view)(nil)
 	_ service.ConfigVersioned  = (*view)(nil)
 	_ service.EvaluationTagger = (*view)(nil)
@@ -328,6 +332,40 @@ func (v *view) FlagChange() (map[string]uint32, uint32, error) {
 
 	return change.Flags, change.Hash, nil
 }
+
+// FlagChangeTag is the ETag of the flag change body, made once for the flag set.
+func (v *view) FlagChangeTag() (string, error) {
+	tag, err := v.set.ChangeTag(middleware.BodyTag)
+	if err != nil {
+		return "", fmt.Errorf("tagging the flag change of %q: %w", v.set.Name, err)
+	}
+
+	return tag, nil
+}
+
+// ConfigTag is the ETag of the configuration of the listed flags: the hash of what the answer is made of, in double
+// quotes.
+func (v *view) ConfigTag(flagsToList []string) (string, bool) {
+	sum, ok := v.adapter.eval.ConfigTag(v.set, flagsToList)
+	if !ok {
+		return "", false
+	}
+
+	var buf [2 + len(configTagPrefix) + hexBase]byte
+
+	tag := append(buf[:0], '"')
+	tag = append(tag, configTagPrefix...)
+	tag = strconv.AppendUint(tag, sum, hexBase)
+	tag = append(tag, '"')
+
+	return string(tag), true
+}
+
+// configTagPrefix starts the tag of a configuration: it is not the form of the tag of a body.
+const configTagPrefix = "cfg-"
+
+// hexBase is the base of the digits of a configuration tag.
+const hexBase = 16
 
 // EncodedValue returns the encoding of a variation value that the flag set made when its flags were loaded, or nil.
 func (v *view) EncodedValue(flagKey, variation string) flagstate.EncodedValue {
