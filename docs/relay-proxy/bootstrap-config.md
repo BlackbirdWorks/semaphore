@@ -573,7 +573,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 
 Process-level settings of the segment resolver (cache, breaker, timeouts). The segment definitions are not in this file: they are published with the flags and arrive through the control plane. A definition names one of the `redis` or `valkey` connections above.
 
-The relay validates this section and serves the `lookup` mode with it (see [Segments - dynamic](../configure-flags/segments-dynamic.md#lifecycle)). A change of this section needs a restart. `resolver.shutdownGrace` bounds the stop of a resolver at shutdown; a reload never stops the shared clients.
+The relay validates this section and serves the `lookup` mode with it (see [Segments - dynamic](../configure-flags/segments-dynamic.md#what-happens-when-the-store-is-down)). A change of this section needs a restart. `resolver.shutdownGrace` bounds the stop of a resolver at shutdown; a reload never stops the shared clients.
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
