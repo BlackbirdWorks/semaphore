@@ -30,6 +30,20 @@ Streaming endpoints are listed in [Flag change streams](#flag-change-streams).
 - `POST /v1/flag/configuration` lists, for each flag whose rules use [segments](../configure-flags/segments.md), the sorted `segments` it uses and `requiresServerEvaluation`: `true` when one of them is [dynamic](../configure-flags/segments-dynamic.md#cacheable-and-flag-configuration) (its members live in a store) or cannot be resolved by the flag set: only the relay can answer. A flag that uses no segment has neither field, and no member of any segment is ever listed.
 - An evaluation of a flag that uses a dynamic segment is never cacheable: the OFREP single evaluation carries neither `semaphore_cacheable` nor `gofeatureflag_cacheable`, and `POST /v1/feature/{key}/eval` answers `"cacheable": false`. The bulk endpoints (`/ofrep/v1/evaluate/flags`, `/v1/allflags`) never send the cacheable keys.
 
+### Conditional requests (ETag)
+
+Three endpoints send an `ETag` with a `200` and answer `304` with no body to a request whose `If-None-Match` holds it (one tag, a comma separated list of strong or weak tags, or `*`). A refused request, an error answer and a body that cannot be encoded carry no `ETag`, and a request that holds a tag never turns an error into a `304`. The tag is strong, in double quotes: treat it as opaque.
+
+| Endpoint | The tag names | What the relay does for a request that holds it |
+| --- | --- | --- |
+| `GET /v1/flag/change` | the bytes of the body: a length and the SHA-1 of the body, computed once for the flag set (again after a reload that changes it) | Answers `304`. It builds no body. |
+| `POST /v1/flag/configuration` | what the body is made of: the flags it lists (each with its encoding and the segments its rules use) and the enrichment of the flag set. It does not change with the members of a segment, with a flag the request does not list, with the name of the flag set or with `Last-Modified` | Answers `304` with `Last-Modified`. It builds no body. |
+| `POST /ofrep/v1/evaluate/flags` | the bytes of the body: a length and the SHA-1 of the body | See [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation). |
+
+The bodies of the flag change and configuration answers are not held to be hashed: the tag is known before the body is built, and the body goes straight to the client. A flag set that cannot tell its tag before it builds the body (an enrichment that has no JSON form, for the configuration) sends no `ETag`. The body of the bulk answer is the exception: its tag is a hash of the body, so that a client keeps its cache when a change leaves its answer as it was (see the page of OFREP); the relay encodes it once into a buffer that it reuses between requests (a buffer larger than 1 MiB is not kept), tags it, and writes it with one call.
+
+The relay keeps one string for each flag set (the flag change tag), which goes with the flag set when a reload replaces it. The configuration tag is computed for each request and kept nowhere. It is a 64-bit FNV-1a hash of what the body shows (the listed flags, the segments their rules use, the enrichment as the body shows it), not a collision-resistant one: it does not protect against someone who can write flag content, who already decides the body.
+
 ## OpenAPI documentation
 
 The OpenAPI 3.1 document is generated from the typed operations registered by the relay proxy. The relay does not serve Swagger UI or the document at runtime. The document is committed as `cmd/relayproxy/api/testdata/openapi.golden.json` and a test compares it with the operations the relay registers. The document covers the entire API, including monitoring endpoints, and advertises no server.

@@ -15,8 +15,10 @@ go get github.com/blackbirdworks/semaphore
 >   `github.com/xitongsys/parquet-go v1.6.2`, which has the AWS Athena v3 (Trino) incompatibility. It only matters if
 >   you import a parquet exporter.
 >
-> `go get github.com/blackbirdworks/semaphore@<version>` needs a published version: no release tag exists on
-> the repository yet, so use a pseudo-version of a commit of `main` (`@main`) until one is tagged.
+> `go get github.com/blackbirdworks/semaphore@<version>` needs a published version:
+>
+> - No release tag exists on the repository yet, so use a pseudo-version of a commit of `main` (`@main`) until one is tagged.
+>
 > To get the same behaviour as this repository, repeat the replacement in your `go.mod`:
 >
 > ```

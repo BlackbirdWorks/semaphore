@@ -6,10 +6,13 @@
 ## Keys are absolute bucket keys
 
 The manifest key (`controlPlane.manifest.key`) and the `key` of every object entry are absolute bucket keys, exactly as
-the publisher wrote them. A key prefix is applied by the publisher only: the reader never adds one, and fetches
-exactly the key it is given. A key that is empty or starts with `/` is not requested: an object entry fails with
-`invalid-key` (the manifest key is refused when the reader is built, and an entry with an empty key makes the whole
-manifest invalid).
+the publisher wrote them.
+
+- A key prefix is applied by the publisher only: the reader never adds one, and fetches exactly the key it is given.
+- A key that is empty or starts with `/` is not requested.
+  - An object entry fails with `invalid-key`.
+  - The manifest key is refused when the reader is built.
+  - An entry with an empty key makes the whole manifest invalid.
 
 ## What it does
 
@@ -37,28 +40,34 @@ Per replica and per control-plane connection:
 | A client asked for a configuration the replica has not loaded (see [Client-triggered rounds](#client-triggered-rounds)) | at most 1 more conditional manifest GET per second per replica, on top of the poll, and the objects of a new generation as above |
 | Any situation | 0 LIST, 0 HEAD |
 
-"One request" means one logical conditional GET. When a GET fails (5xx, throttling, a dropped connection) the S3
-client retries it: those retries are extra attempts, and each attempt is counted once by the request metric. The
-steady-state budget (every round answered `304`, no failing object) is exactly one request per round of the schedule;
-client-triggered rounds are the only additions, and they are bounded (below). With failing
-objects a round costs the manifest GET plus the object retries, and nothing else.
+"One request" means one logical conditional GET.
+
+- When a GET fails (5xx, throttling, a dropped connection) the S3 client retries it. Those retries are extra
+  attempts, and each attempt is counted once by the request metric.
+- The steady-state budget (every round answered `304`, no failing object) is exactly one request per round of the
+  schedule.
+- Client-triggered rounds are the only additions, and they are bounded (below).
+- With failing objects a round costs the manifest GET plus the object retries, and nothing else.
 
 The request numbers do not depend on how many objects, flag sets or API keys the manifest lists. With 60 s polling a replica
 makes 1 440 requests a day; 200 replicas make 288 000. The manifest may list up to `maxObjects` entries (default
 20000): a bigger manifest is rejected whole, one at the limit is accepted.
 
-The poll interval is at least 1 s (default 60 s). It is spread by a jitter (default +/-10 %, always in [0, 1)), and
-every wait is kept between 1 s and `interval x (1 + jitter)`. The first round is delayed by a random start phase,
-`jitter x min(interval, 5 s)`, so replicas started together do not poll together. There is no start phase when the
-jitter is disabled or when restored state served a snapshot at once.
+- The poll interval is at least 1 s (default 60 s).
+- It is spread by a jitter (default +/-10 %, always in [0, 1)). Every wait is kept between 1 s and
+  `interval x (1 + jitter)`.
+- The first round is delayed by a random start phase, `jitter x min(interval, 5 s)`, so replicas started together do
+  not poll together.
+- There is no start phase when the jitter is disabled or when restored state served a snapshot at once.
 
 ## A poll round
 
 1. Send the conditional GET of the manifest with the ETag of the last manifest read.
-2. `304`: when no object is failing, nothing else happens (no download, no parsing, no snapshot). Otherwise each
-   failing object is fetched again (see below). Nothing that grows with the size of the manifest runs in such a round
-   as long as no object changes state. A round in which an object recovers or fails in another way rebuilds the
-   snapshot and the status, which costs time and memory proportional to the size of the manifest.
+2. `304`: when no object is failing, nothing else happens (no download, no parsing, no snapshot).
+   - Otherwise each failing object is fetched again (see below).
+   - Nothing that grows with the size of the manifest runs in such a round as long as no object changes state.
+   - A round in which an object recovers or fails in another way rebuilds the snapshot and the status, which costs
+     time and memory proportional to the size of the manifest.
 3. `200`: decode and validate the manifest with the `controlplane` package. An invalid manifest is rejected whole.
 4. Apply the generation rules.
 5. Fetch the objects whose checksum is not held, at most 4 at a time (configurable, at most 16), verify each
@@ -104,10 +113,15 @@ A cached object is also checked against the size of each entry that uses it: an 
 the content has fails with `size-mismatch`, and the others that share the checksum are not affected.
 
 The checks of one entry (`invalid-key`, `invalid-size`, `too-large`, `unknown-connection`) apply to that entry only,
-even when another entry lists the same checksum, or the content is already held: an entry that fails them is failed
-with its own reason and never takes the result of a sibling. Such a failure needs no request and is final until the
-manifest changes. When every route to a checksum fails, the failure is retryable if any route failed retryably, and
-its reason is the most actionable one: `denied`, then `checksum-mismatch`, `size-mismatch`, `missing`, then the rest.
+even when another entry lists the same checksum, or the content is already held.
+
+- An entry that fails them is failed with its own reason and never takes the result of a sibling.
+- Such a failure needs no request and is final until the manifest changes.
+
+When every route to a checksum fails:
+
+- The failure is retryable if any route failed retryably.
+- Its reason is the most actionable one: `denied`, then `checksum-mismatch`, `size-mismatch`, `missing`, then the rest.
 
 A failed object is tried again on its own schedule (see [Backoff](#backoff)), and only that object: the verified ones
 are not fetched again. When it succeeds, a new snapshot of the **same generation** is published with the new state. A consumer must accept a state
@@ -153,32 +167,44 @@ The reader never stops the process.
 | Fetch spreading window (`FetchSpread`) | 5 s | Never above the poll interval |
 
 Cost of a large manifest: decoding 20000 entries takes about 190 ms and allocates about 144 MB, on a commodity
-machine. The decoder builds a tree of the whole document before the entry count is checked, so a hostile manifest near
-the byte cap can allocate far more before it is rejected. The manifest byte cap is what bounds that cost. This cost
-is paid only when the manifest changes, never on a `304`.
+machine.
 
-Worst-case memory: about the total-size cap for the current content, plus the last good content that stale names still
-carry, plus the concurrent downloads times the object limit in flight. A carried object was within the limits when it
-was loaded, but the carried bytes of several older generations are not bounded by the total-size cap: they are bounded
-by the number of objects times the object limit. A checksum listed with several sizes counts with the largest size
-against the total-size cap. Object bodies are read into one
-buffer sized from the listed size.
+- The decoder builds a tree of the whole document before the entry count is checked, so a hostile manifest near the
+  byte cap can allocate far more before it is rejected.
+- The manifest byte cap is what bounds that cost.
+- This cost is paid only when the manifest changes, never on a `304`.
+
+Worst-case memory is the sum of:
+
+- about the total-size cap for the current content
+- the last good content that stale names still carry
+- the concurrent downloads times the object limit in flight
+
+Details:
+
+- A carried object was within the limits when it was loaded. The carried bytes of several older generations are not
+  bounded by the total-size cap: they are bounded by the number of objects times the object limit.
+- A checksum listed with several sizes counts with the largest size against the total-size cap.
+- Object bodies are read into one buffer sized from the listed size.
 
 ## Delivery and status
 
 - Snapshots go through a Go channel of size 1 with latest-wins delivery: a snapshot that was not consumed is replaced
   by a newer one, and the poller never waits for the consumer.
-- The status is an immutable value readable at any time: last poll result and reason, held generation, last sync, the
-  state counts and the failed objects (name, state, reason, no bytes), the counts of polls and `304` answers, the verified objects held in memory (count and bytes), and
-  the hooks that panicked.
+- The status is an immutable value readable at any time. It holds:
+  - the last poll result and reason, the held generation and the last sync
+  - the state counts and the failed objects (name, state, reason, no bytes)
+  - the counts of polls and `304` answers
+  - the verified objects held in memory (count and bytes)
+  - the hooks that panicked
 - Hooks (restore, save, round) run on the poller and must not block. Their arguments are read-only and shared with
   the reader: copy what you keep. The save hook always gets the manifest that was accepted, with its own ETag.
-- After a restart from saved state, the saved objects are served at once, nothing is fetched before the first poll of
-the live manifest, and an object that was not saved is `missing` with reason `not-restored` until it is fetched.
-Restoring is not a poll round: the round hook runs for live polls only. A saved manifest that is not accepted is
-dropped with its objects.
-The saved ETag is used only if the saved manifest is accepted. Otherwise the
-  first poll is an unconditional GET.
+- After a restart from saved state:
+  - The saved objects are served at once. Nothing is fetched before the first poll of the live manifest.
+  - An object that was not saved is `missing` with reason `not-restored` until it is fetched.
+  - Restoring is not a poll round: the round hook runs for live polls only.
+  - A saved manifest that is not accepted is dropped with its objects.
+  - The saved ETag is used only if the saved manifest is accepted. Otherwise the first poll is an unconditional GET.
 - Logs and the status carry object names and reason codes only: never object bytes, keys or error text of the store.
 
 ## Backoff
@@ -218,26 +244,30 @@ Example, a permanently missing object, jitter draws of 0.5, 60 s polls: tried in
 ## Client-triggered rounds
 
 A provider that was told of a change (the event stream of the OFREP bulk evaluation) re-fetches with `flagConfigEtag`
-and `flagConfigLastModified`. A replica that has not loaded that configuration polls its control plane at once, through
-the loop that polls on schedule (there is no second poll path), and answers the client with what it then serves. The
-same applies to keyless (public) flag sets: no key is needed to trigger it.
+and `flagConfigLastModified`.
+
+- A replica that has not loaded that configuration polls its control plane at once, through the loop that polls on
+  schedule (there is no second poll path).
+- It answers the client with what it then serves.
+- The same applies to keyless (public) flag sets: no key is needed to trigger it.
 
 - Budget: at most one such round per second (`MinInterval`) for the whole replica, however many clients ask and
   whatever they send. A client with a made-up value costs one conditional manifest GET per second, plus the object GETs
   of a new generation if there is one; it never costs one per request.
-- A request that finds no slot free waits for the next one (a round that starts after it arrived), and requests that
-  arrive before that round starts share it. A request never waits more than 2 seconds (`Wait`), and ends with its own
-  context. When the bound ends, the request is answered with what the replica has, and the provider's own polling
-  corrects it later.
+- A request that finds no slot free waits for the next one (a round that starts after it arrived), and requests that arrive before that round starts share it.
+  - A request never waits more than 2 seconds (`Wait`), and ends with its own context.
+  - When the bound ends, the request is answered with what the replica has, and the provider's own polling corrects it later.
 - A refresh that arrives while a round runs is served by the next round, never by the one that runs: that round read
   the manifest before the request arrived. The admin refresh can therefore take up to two rounds (the one that runs,
   then its own, which starts at once).
 - A client-triggered round and the admin refresh skip the fetch-spread delay (below): the client waits at most 2
   seconds, and a delay of up to 5 seconds would answer it with the old state. A scheduled round keeps the delay.
-- After a publish to many replicas: scheduled rounds still spread over the poll interval and the fetch window, so the
-  object requests do not arrive together. Clients that were notified by one replica and reach another that is behind
-  make that replica fetch at once, so the load on the store is bounded by the number of replicas that have clients,
-  each at most one round per second, not by the number of clients.
+- After a publish to many replicas:
+  - Scheduled rounds still spread over the poll interval and the fetch window, so the object requests do not arrive
+    together.
+  - Clients that were notified by one replica and reach another that is behind make that replica fetch at once.
+  - So the load on the store is bounded by the number of replicas that have clients, each at most one round per
+    second, not by the number of clients.
 
 ## Fetch spreading
 
@@ -251,10 +281,9 @@ manifest do not send their object requests in the same instant. It costs no requ
 - A round that a refresh asked for (the admin refresh, a [client-triggered round](#client-triggered-rounds)) has no
   delay. A refresh that arrives during the delay ends it, and the caller is answered by the round that starts right
   after it.
-- Phase shift: the delay is inside the round, and the wait to the next round starts after the round ends, so a
-  replica that waited `d` polls `d` later from then on (up to 5 s). The shift is permanent and different for every
-  replica, which is the point: replicas drift apart instead of polling together. It does not change the number of
-  requests.
+- Phase shift: the delay is inside the round, and the wait to the next round starts after the round ends, so a replica that waited `d` polls `d` later from then on (up to 5 s).
+  - The shift is permanent and different for every replica, which is the point: replicas drift apart instead of polling together.
+  - It does not change the number of requests.
 - The delay is counted in the virtual time of the object schedule like any other wait.
 
 ## State directory
@@ -272,10 +301,15 @@ the reader through the `Hooks` (`Restore`, `Save`, `StateStatus`): the reader do
 | The manifest copy is missing or corrupt, empty directory | A cold start: the manifest and the objects |
 | The directory is refused (see below) | A cold start; nothing is read from or written to the directory |
 
-The restored snapshot is published before any request: verified objects are `ok`, objects that are not there are
-`missing` (reason `not-restored`), and a name that was served stale when the state was saved is `stale` again with the
-bytes it was served with. When the store is back the first round fetches what is missing, and the name is `ok`. A
-restored object is checked like a fetched one (the listed size, the object limit): one that fails is failed locally
+The restored snapshot is published before any request:
+
+- Verified objects are `ok`.
+- Objects that are not there are `missing` (reason `not-restored`).
+- A name that was served stale when the state was saved is `stale` again with the bytes it was served with.
+
+When the store is back the first round fetches what is missing, and the name is `ok`.
+
+A restored object is checked like a fetched one (the listed size, the object limit). One that fails is failed locally
 (`size-mismatch`, `too-large`) and is never served; nothing is requested for it.
 
 **Layout** (version 1; the directory is created with mode `0700`, files are `0600`)
@@ -291,18 +325,24 @@ restored object is checked like a fetched one (the listed size, the object limit
 **Guarantees**
 
 - Crash safe. A write goes to a temporary file in the same directory, is fsynced, renamed over its name, and the
-  directory is fsynced. The order is: object files, fsync of `objects/`, the manifest (temporary file, fsync,
-  rename), fsync of the directory, and only then the garbage collection. A manifest on disk never names an object
-  that was not durable. A crash or a power loss at any step leaves the old state or the new one, never a mix: the
-  tests cut the power after every file operation against a model that drops whatever was not fsynced.
-- Temporary files. Every temporary file has a random name (`.tmp-` and exactly 16 lower case hex digits, one
-  definition used both to create and to recognise them: `.tmp-abc`, a name of another length or a decimal name such as
-  `.tmp-1`, which never shipped, belong to somebody else and are never removed or accepted as ours) and is created exclusively,
-  with up to 8 tries for a free name: two writers on one directory never share a temporary name, and a file is never
-  removed to make room for another. The leftovers of a crashed writer are removed by that pattern, after a save,
-  only where the lock gives this store the directory; without a lock another writer may be in the middle of a write,
-  so its temporary files are not ours and stay (they are never read, and a crash leaves at most a few). Names that do
-  not match the pattern stay always.
+  directory is fsynced.
+  - The order is: object files, fsync of `objects/`, the manifest (temporary file, fsync, rename), fsync of the
+    directory, and only then the garbage collection.
+  - A manifest on disk never names an object that was not durable.
+  - A crash or a power loss at any step leaves the old state or the new one, never a mix.
+  - The tests cut the power after every file operation against a model that drops whatever was not fsynced.
+- Temporary files.
+  - Every temporary file has a random name: `.tmp-` and exactly 16 lower case hex digits. One definition is used both
+    to create and to recognise them.
+  - `.tmp-abc`, a name of another length or a decimal name such as `.tmp-1` (which never shipped) belong to somebody
+    else. They are never removed or accepted as ours.
+  - A temporary file is created exclusively, with up to 8 tries for a free name. Two writers on one directory never
+    share a temporary name, and a file is never removed to make room for another.
+  - The leftovers of a crashed writer are removed by that pattern, after a save, only where the lock gives this store
+    the directory.
+  - Without a lock another writer may be in the middle of a write, so its temporary files are not ours and stay. They
+    are never read, and a crash leaves at most a few.
+  - Names that do not match the pattern stay always.
 - Nothing unverified is served. On load the manifest copy must match its digest and every object its sha256 and
   its recorded size. A file that fails is ignored on its own: a bad object costs one GET, a bad manifest copy a
   cold start.
@@ -311,49 +351,64 @@ restored object is checked like a fetched one (the listed size, the object limit
   or `MaxObjectBytes`, and lists above `MaxObjects` are discarded without being read.
 - Cost proportional to the change: an object that is already on disk is not written again, and an unchanged
   snapshot writes nothing. One changed object is two file writes (the object and the manifest).
-- Bounded disk use. `MaxBytes` (default 1 GiB, the default `maxTotalBytes`) bounds the objects, the manifest copy
-  comes on top. The current objects come first, then the stale ones that still fit. When the current objects alone
-  do not fit, the stale ones are dropped first and the current ones are kept in this order: the objects already on
-  disk that the snapshot still needs come first, and the remaining budget goes to the new objects, smallest first
-  (ties by checksum). This favours not losing what a restart can already restore over the count of contents: a
-  cached 10-byte object is kept ahead of two new objects that total 10 bytes. "On disk" is what a listing of
-  `objects/` finds as regular files named by a checksum when the write begins (the name and the type are trusted,
-  not the content: a wrong file is caught by its checksum at restore, and every write that is not known to be
-  durable puts the object there again), also after a failed write. Such a write is a partial save: it is counted
-  as its own result (`partial`), not as an error.
+- Bounded disk use. `MaxBytes` (default 1 GiB, the default `maxTotalBytes`) bounds the objects. The manifest copy
+  comes on top.
+  - The current objects come first, then the stale ones that still fit.
+  - When the current objects alone do not fit, the stale ones are dropped first and the current ones are kept in
+    this order:
+    1. The objects already on disk that the snapshot still needs come first.
+    2. The remaining budget goes to the new objects, smallest first (ties by checksum).
+  - This favours not losing what a restart can already restore over the count of contents: a cached 10-byte object is
+    kept ahead of two new objects that total 10 bytes.
+  - "On disk" is what a listing of `objects/` finds as regular files named by a checksum when the write begins, also
+    after a failed write.
+    - The name and the type are trusted, not the content: a wrong file is caught by its checksum at restore.
+    - Every write that is not known to be durable puts the object there again.
+  - Such a write is a partial save: it is counted as its own result (`partial`), not as an error.
 - The order of a write never changes: the lock is held, then the `VERSION` file is validated, then the destinations
   are checked, then the budget is applied, then the objects are written, then the manifest, and last what the
-  manifest does not reference is removed. A directory whose `VERSION` is foreign or unreadable (checked on every
-  write, on the live store and after a reopen) is left exactly as it is: nothing is probed, removed or written, and
-  the save fails with reason `unsafe`.
-- Polling never waits for the disk. `Save` only queues the snapshot; one background writer writes the latest one
-  (latest wins), so a slow or full disk delays nothing. A failed write (full disk, I/O error, permission) is
-  reported in the status and the metrics, the next snapshot tries again, and polling goes on. The result of a
-  write that ends after a round reaches `Status` one round late.
-- Self-healing. Before each write the store lists `objects/` and the directory and checks the type of every file it
-  trusts (a regular file): a vanished object or manifest copy, or a name that became a directory or a symbolic link,
-  is written again even when the new state adds no checksum, on a store that stays open as well as after a restart.
-  After ANY failed write the next write opens the directory again (a new lock, the symbolic links checked again)
-  and forgets what it believed about the disk, then rebuilds the layout and writes every object again. A reopen
-  that fails is retried by the next write. This is the safer rule: whatever the error was, nothing is trusted that
-  the failed write may have left half done.
+  manifest does not reference is removed.
+  - A directory whose `VERSION` is foreign or unreadable (checked on every write, on the live store and after a
+    reopen) is left exactly as it is: nothing is probed, removed or written.
+  - The save fails with reason `unsafe`.
+- Polling never waits for the disk.
+  - `Save` only queues the snapshot. One background writer writes the latest one (latest wins), so a slow or full disk
+    delays nothing.
+  - A failed write (full disk, I/O error, permission) is reported in the status and the metrics, the next snapshot
+    tries again, and polling goes on.
+  - The result of a write that ends after a round reaches `Status` one round late.
+- Self-healing.
+  - Before each write the store lists `objects/` and the directory and checks the type of every file it trusts (a
+    regular file).
+  - A vanished object or manifest copy, or a name that became a directory or a symbolic link, is written again even
+    when the new state adds no checksum, on a store that stays open as well as after a restart.
+  - After ANY failed write the next write opens the directory again (a new lock, the symbolic links checked again) and
+    forgets what it believed about the disk, then rebuilds the layout and writes every object again.
+  - A reopen that fails is retried by the next write.
+  - Why: this is the safer rule. Whatever the error was, nothing is trusted that the failed write may have left half
+    done.
 - Any write that does not complete, whether it failed or was rejected as unsafe, makes the next write open the
   directory again by path: a rejected directory that was moved aside and replaced is left alone, and the
   replacement is used; one left in place stays rejected on every write and is never modified.
-- A directory under the name of an object or of the manifest copy is replaced when it is empty. One with content is
-  never removed, and a symbolic link is replaced itself (a rename never follows it): the object is left out of the
-  save before the budget is applied, so it never takes the place of an object that could be kept; the save is
-  partial. For the manifest copy the save fails with reason `unsafe`.
+- A directory under the name of an object or of the manifest copy is replaced when it is empty.
+  - One with content is never removed.
+  - A symbolic link is replaced itself (a rename never follows it).
+  - The object is left out of the save before the budget is applied, so it never takes the place of an object that
+    could be kept. The save is partial.
+  - For the manifest copy the save fails with reason `unsafe`.
 - A state directory that `Open` creates, with its parents, is made durable at once (the parent of each created
-  directory is flushed), so the first save survives a power loss. A flush that fails (not for lack of permission)
-  is remembered by the opener (`OSFS` value), that is by the running store, not by the process or the disk: the
-  path exists afterwards, but the next `Open` with the same opener flushes what is left, until it works, and fails
-  with `ErrParentSync` meanwhile (`New` tries once more itself; `parent-sync` in the disabled status,
-  `ParentSync = pending` while a save waits for it). A fresh process cannot know, and treats an existing path as
-  flushed. A parent that cannot be opened for the flush because of permissions (write and search, no read) is
-  skipped: the directory is a cache, so persistence stays on, the store logs once at warn level with the path (through the logger it was given), and
-  `State.ParentSync` is `skipped`. After a power loss the directory entry itself may then be missing, and the reader
-  starts as on a first run.
+  directory is flushed), so the first save survives a power loss.
+  - A flush that fails (not for lack of permission) is remembered by the opener (`OSFS` value), that is by the running
+    store, not by the process or the disk.
+  - The path exists afterwards, but the next `Open` with the same opener flushes what is left, until it works, and
+    fails with `ErrParentSync` meanwhile. `New` tries once more itself.
+  - The disabled status shows `parent-sync`, and `ParentSync = pending` while a save waits for it.
+  - A fresh process cannot know, and treats an existing path as flushed.
+  - A parent that cannot be opened for the flush because of permissions (write and search, no read) is skipped. The
+    directory is a cache, so persistence stays on.
+    - The store logs once at warn level with the path (through the logger it was given).
+    - `State.ParentSync` is `skipped`.
+    - After a power loss the directory entry itself may then be missing, and the reader starts as on a first run.
 - `Flush` returns when the writer is done with a snapshot: written, failed or replaced. The failure is in the status.
 
 **The directory must be ours.** Nothing is ever written to, changed in or deleted from a directory that is not.
@@ -368,53 +423,87 @@ restored object is checked like a fetched one (the listed size, the object limit
 - The owner of the directory does not matter: a Kubernetes `fsGroup` volume is owned by root and group-writable, and
   is accepted. A directory that is not world-writable and that the process can read, write and lock is accepted;
   its mode is never changed. A directory that does not exist is created with mode `0700`.
-- Nothing is created in a directory before it is known to be ours. The open inspects the directory read-only first
-  (no lock file, nothing written): a directory that is foreign from the start is refused there, and there is nothing to
-  clean up. Only a directory that is ours or empty gets its lock file opened and locked, and it is inspected again
-  under the lock. When that second inspection refuses, a lock file that this open created is removed (one that was
-  there stays): on Unix while it is still locked and then released, and an opener that had the same file open
-  checks that the file it locked is still the file at the path (same inode) and retries if it is not; on Windows,
-  which cannot remove an open file and has no lock, it is closed first. A lock file that cannot be removed is logged
-  at warn level and never replaces the reason of the refusal.
+- Nothing is created in a directory before it is known to be ours.
+  - The open inspects the directory read-only first (no lock file, nothing written). A directory that is foreign from
+    the start is refused there, and there is nothing to clean up.
+  - Only a directory that is ours or empty gets its lock file opened and locked, and it is inspected again under the
+    lock.
+  - When that second inspection refuses, a lock file that this open created is removed (one that was there stays).
+    - On Unix this happens while it is still locked, and then it is released. An opener that had the same file open
+      checks that the file it locked is still the file at the path (same inode) and retries if it is not.
+    - On Windows, which cannot remove an open file and has no lock, it is closed first.
+  - A lock file that cannot be removed is logged at warn level and never replaces the reason of the refusal.
 - Garbage collection removes only names this package writes (a checksum in lower case hex, `.tmp-` and hex), under a
   `VERSION` it wrote or recognised.
-- Two processes on one directory by mistake: the second fails with `ErrLocked`. Where the system has no `flock`
-  (not unix) there is no lock: two writers can delete each other's objects (each one's garbage collection removes
-  the other's new object before its manifest is renamed). Nothing is corrupted, because every file is complete or
-  absent and everything read back is verified, but the restore is then partial and the missing objects are
-  fetched again.
-- Windows (compile-checked, not run there: the test binary builds with `GOOS=windows`, nothing was run on Windows
-  or under wine). Every rule that is expressed in POSIX terms lives in `platform_other.go`, with its Windows variant
-  in `platform_windows.go`; the rules that every system can express stay where they are applied.
+- Two processes on one directory by mistake: the second fails with `ErrLocked`.
+  - Where the system has no `flock` (not unix) there is no lock: two writers can delete each other's objects (each
+    one's garbage collection removes the other's new object before its manifest is renamed).
+  - Nothing is corrupted, because every file is complete or absent and everything read back is verified.
+  - The restore is then partial and the missing objects are fetched again.
+- Windows (compile-checked, not run there: the test binary builds with `GOOS=windows`, nothing was run on Windows or
+  under wine).
+  - Every rule that is expressed in POSIX terms lives in `platform_other.go`, with its Windows variant in
+    `platform_windows.go`.
+  - The rules that every system can express stay where they are applied.
 
   | Rule | Linux and macOS | Windows |
   |---|---|---|
-  | Directory flush (parents of a created directory, layout steps) | `fsync` of the directory | none: a directory handle cannot be flushed; no guarantee that a directory entry survives a power loss, a restart reads what is there, verifies it and fetches what is missing |
-  | World-writable directory refused | mode bit `0002` | skipped: Go reports the bits from attributes (`0777`), not from the access list, so the rule cannot be expressed |
+  | Directory flush (parents of a created directory, layout steps) | `fsync` of the directory | none (note 1) |
+  | World-writable directory refused | mode bit `0002` | skipped (note 2) |
   | Owner of the directory | not checked (a root-owned group-writable volume is fine) | not checked |
-  | Exclusive lock (`ErrLocked`) | `flock` | none (`golang.org/x/sys` is not a direct dependency, so there is no `LockFileEx`): two writers can delete each other's objects, the restore is then partial, never corrupt. Temporary files have random names created exclusively, so two writers never share one, and the leftovers of a crashed writer are not removed (see below) |
+  | Exclusive lock (`ErrLocked`) | `flock` | none (note 3) |
   | Full disk / read-only errors | `ENOSPC`, `EROFS` | the same, plus `ERROR_DISK_FULL`, `ERROR_HANDLE_DISK_FULL`, `ERROR_WRITE_PROTECT` |
   | Symbolic link or reparse point as the directory or a layout name | refused | refused (symbolic links, and junctions where Go reports them as irregular) |
   | Only a regular file is read, names cannot leave the directory (`os.Root`) | yes | yes |
-  | Write: temporary file, fsync, close, rename over the name | yes, and the rename is atomic | files are closed before the rename and `os.Rename` replaces the destination, but Go's contract does not promise atomicity there: a crash in the middle of a save can leave a manifest copy or an object file that fails its digest or checksum, and the restore discards it (a bad manifest copy is a cold start, a bad object costs one GET) |
+  | Write: temporary file, fsync, close, rename over the name | yes, and the rename is atomic | see note 4 |
 
-  So on Windows the protections that apply are: the checks of type and name, temporary-file replacement with digest and
-  checksum verification, the foreign-directory rules (`VERSION`, foreign files, symbolic links), and the
-  bounded reads. Not applied: directory durability, the lock, the removal of a crashed writer's temporary files, and the
-  world-writable rule.
+  Notes on the Windows column:
 
-**Caller policy.** `statedir.OpenOrDisable` is the constructor the relay uses. On `ErrUnsafe`, `ErrLocked`,
-`ErrForeignVersion` (or any other failure to open) the relay runs without a state directory: it never fails to
-start. The helper logs once at error level and returns hooks that only report the refusal: the status has
-`State.Restore = "disabled"` and `State.DisabledReason` (`unsafe`, `locked`, `foreign-version`, `parent-sync`, `error`), and the
-restore metric shows `result="disabled"`.
+  1. Directory flush: a directory handle cannot be flushed. There is no guarantee that a directory entry survives a
+     power loss. A restart reads what is there, verifies it and fetches what is missing.
+  2. World-writable rule: Go reports the bits from attributes (`0777`), not from the access list, so the rule cannot
+     be expressed.
+  3. Lock: `golang.org/x/sys` is not a direct dependency, so there is no `LockFileEx`.
+     - Two writers can delete each other's objects. The restore is then partial, never corrupt.
+     - Temporary files have random names created exclusively, so two writers never share one.
+     - The leftovers of a crashed writer are not removed (see below).
+  4. Write: files are closed before the rename and `os.Rename` replaces the destination, but Go's contract does not
+     promise atomicity there.
+     - A crash in the middle of a save can leave a manifest copy or an object file that fails its digest or checksum.
+     - The restore discards it: a bad manifest copy is a cold start, a bad object costs one GET.
+
+  So on Windows the protections that apply are:
+
+  - the checks of type and name
+  - temporary-file replacement with digest and checksum verification
+  - the foreign-directory rules (`VERSION`, foreign files, symbolic links)
+  - the bounded reads
+
+  Not applied on Windows:
+
+  - directory durability
+  - the lock
+  - the removal of a crashed writer's temporary files
+  - the world-writable rule
+
+**Caller policy.** `statedir.OpenOrDisable` is the constructor the relay uses.
+
+- On `ErrUnsafe`, `ErrLocked`, `ErrForeignVersion` (or any other failure to open) the relay runs without a state
+  directory: it never fails to start.
+- The helper logs once at error level and returns hooks that only report the refusal.
+- The status has `State.Restore = "disabled"` and `State.DisabledReason` (`unsafe`, `locked`, `foreign-version`,
+  `parent-sync`, `error`).
+- The restore metric shows `result="disabled"`.
 
 ## Metrics
 
 All series carry the `connection` label (a constant label, so several connections register on one registry). The
-collector reads the reader status at scrape time. There is deliberately no per-object or per-flag series: the
-number of series would grow with the manifest (up to 20000 objects) and with every flag. Per-object detail
-(name, state, reason, checksum) is in the status. Series by closed sets (state, result) are the only ones.
+collector reads the reader status at scrape time.
+
+- There is deliberately no per-object or per-flag series: the number of series would grow with the manifest (up to
+  20000 objects) and with every flag.
+- Per-object detail (name, state, reason, checksum) is in the status.
+- Series by closed sets (state, result) are the only ones.
 
 | Series | Type | Labels | Meaning |
 |---|---|---|---|
@@ -456,12 +545,16 @@ They are not registered by `NewMetrics`: the relay registers them when it runs t
 - `operation`: `get`, `list`, `head`, `put`, `delete` or `other`
 - `result`: `ok`, `not_modified`, `not_found`, `throttled`, `client_error`, `redirect`, `server_error` or `error`
 
-A request retried after a `503` counts twice: one poll of the reader, two requests handed to the transport, two observations and
-two counts (a test with the retries of the SDK on checks it). The counter is fed by the same observer, so the
-independent count in the tests is a counting `RoundTripper` under the SDK. It counts the requests the SDK hands to the
-transport (a refused connection is one), not packets: a replay by the Go transport of an idempotent request that got no
-response is below it and is not counted (see [Connections](connections.md)). A `304` is `not_modified`, never an error. The only labels are the
-connection name and the two closed sets: there is no per-flag or per-object series. With the manifest reader the
-steady state is one `get`/`not_modified` per interval per connection.
+A request retried after a `503` counts twice: one poll of the reader, two requests handed to the transport, two
+observations and two counts (a test with the retries of the SDK on checks it).
+
+- The counter is fed by the same observer, so the independent count in the tests is a counting `RoundTripper` under
+  the SDK.
+- It counts the requests the SDK hands to the transport (a refused connection is one), not packets.
+- A replay by the Go transport of an idempotent request that got no response is below it and is not counted (see
+  [Connections](connections.md)).
+- A `304` is `not_modified`, never an error.
+- The only labels are the connection name and the two closed sets: there is no per-flag or per-object series.
+- With the manifest reader the steady state is one `get`/`not_modified` per interval per connection.
 
 See also [Connections](connections.md).

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
@@ -40,7 +41,8 @@ type FlagChangeInput struct {
 
 // FlagChangeOutput is the response of the flag change endpoint.
 type FlagChangeOutput struct {
-	Body FlagChangeResponse
+	Body   FlagChangeResponse
+	Status int
 }
 
 // Handle is the endpoint to poll if you want to know if there is a configuration change in the flags.
@@ -58,6 +60,14 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		)
 	}
 
+	// the tag of the body is known for the flag set: a request that holds it is answered with no body built
+	if tagger, tags := flagset.(service.FlagChangeTagger); tags {
+		tag, tagErr := tagger.FlagChangeTag()
+		if tagErr == nil && middleware.Revalidate(ctx, tag) {
+			return &FlagChangeOutput{Body: FlagChangeResponse{Flags: nil, Hash: 0}, Status: http.StatusNotModified}, nil
+		}
+	}
+
 	flagHashes, hash, err := changer.FlagChange()
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -66,5 +76,5 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		)
 	}
 
-	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes}}, nil
+	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes}, Status: http.StatusOK}, nil
 }

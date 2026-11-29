@@ -17,12 +17,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
 	"github.com/blackbirdworks/semaphore/exporter/logsexporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	cmodel "github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
@@ -65,8 +67,10 @@ func NewClient(tb testing.TB, cfg *ffclient.Config) *ffclient.GoFeatureFlag {
 type Engine struct{ *ffclient.GoFeatureFlag }
 
 var (
-	_ service.FlagSet     = Engine{}
-	_ service.FlagChanger = Engine{}
+	_ service.FlagSet          = Engine{}
+	_ service.FlagChanger      = Engine{}
+	_ service.FlagChangeTagger = Engine{}
+	_ service.ConfigTagger     = Engine{}
 )
 
 // RawVariation evaluates one flag without a type.
@@ -116,6 +120,52 @@ func (e Engine) FlagChange() (map[string]uint32, uint32, error) {
 	}
 
 	return hashes, evalcore.Hash(string(table)), nil
+}
+
+// FlagChangeTag is the tag of the body that the flag change endpoint sends for the flags of the engine.
+func (e Engine) FlagChangeTag() (string, error) {
+	flags, hash, err := e.FlagChange()
+	if err != nil {
+		return "", err
+	}
+
+	body, err := json.Marshal(struct {
+		Flags map[string]uint32 `json:"flags"`
+		Hash  uint32            `json:"hash"`
+	}{Flags: flags, Hash: hash})
+	if err != nil {
+		return "", fmt.Errorf("encoding the flag change: %w", err)
+	}
+
+	return middleware.BodyTag(append(body, '\n')), nil
+}
+
+// ConfigTag is a tag of the encoding of the listed flags: the test double stands for the hash that the flag set of the
+// runtime makes of what the configuration answer holds.
+func (e Engine) ConfigTag(flagsToList []string) (string, bool) {
+	flags, err := e.GoFeatureFlag.GetFlagsFromCache()
+	if err != nil {
+		return "", false
+	}
+
+	if len(flagsToList) > 0 {
+		listed := make(map[string]flagdef.Flag, len(flagsToList))
+
+		for _, key := range flagsToList {
+			if flag, ok := flags[key]; ok {
+				listed[key] = flag
+			}
+		}
+
+		flags = listed
+	}
+
+	encoded, err := json.Marshal(flags)
+	if err != nil {
+		return "", false
+	}
+
+	return `"cfg-` + fmt.Sprintf("%016x", evalcore.Hash(string(encoded))) + `"`, true
 }
 
 // Named is a flag set of a fixture with several flag sets.

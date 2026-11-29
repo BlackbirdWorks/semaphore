@@ -1,9 +1,9 @@
 # Publish
 
-`semaphore-cli publish` is the reference publisher of the [control plane documents](../go-module/controlplane.md): it reads a
-directory of flag files and flag-set documents, builds the manifest and writes both to S3 or to a directory ([file store](#file-store)) with the
-[`s3publish`](../go-module/s3publish.md) package, so that a relay polling the manifest never sees a half-written state.
-An external control plane uses the same package.
+`semaphore-cli publish` is the reference publisher of the [control plane documents](../go-module/controlplane.md).
+
+- It reads a directory of flag files and flag-set documents, builds the manifest and writes both to S3 or to a directory ([file store](#file-store)) with the [`s3publish`](../go-module/s3publish.md) package, so that a relay polling the manifest never sees a half-written state.
+- An external control plane uses the same package.
 
 ## Source directory
 
@@ -53,9 +53,9 @@ semaphore-cli publish ./flags-repo --config /etc/semaphore/bootstrap.yaml
 | `--replace-invalid-manifest` | Replace a manifest in the bucket that cannot be read, is invalid or is over the limits. Needs `--generation`. See [Recovery](#recovery-from-an-invalid-manifest). |
 | `--output`, `-o` | `text` (default) or `json`. |
 
-With `--output json` a failure writes one JSON object on stdout and exits with the usual code; the final `error executing command`
-line of the process goes to stderr, so stdout is one JSON document. A missing or extra argument and a flag that does not parse
-are reported the same way, whatever the order of the flags (JSON mode is read from the raw arguments, the last `-o`/`--output` wins):
+With `--output json` a failure writes one JSON object on stdout and exits with the usual code. The final `error executing command` line of the process goes to stderr, so stdout is one JSON document.
+
+A missing or extra argument and a flag that does not parse are reported the same way, whatever the order of the flags (JSON mode is read from the raw arguments, the last `-o`/`--output` wins):
 
 ```json
 {"error": {"code": "invalid", "message": "...", "details": ["bad.variations: is required"]}}
@@ -84,12 +84,11 @@ The output lists names, keys, sizes and counts. It never prints API keys, creden
    taken together, source references, duplicate names and API keys across documents, object limit), the
    [limits](#limits) and the [engine check](#what-is-checked-in-a-flag-file). A failure writes nothing and sends nothing.
 2. The current manifest is read (one `GetObject`) with its ETag.
-3. Each object gets its content-addressed key `objects/sha256/<2 hex>/<hex>.<ext>` (after the prefix). A `HeadObject` checks
-   it; an absent object is created with `PutObject` and `If-None-Match: *` (and its sha256, so that S3 verifies the upload).
-   An existing object must have the same size and the same sha256: when the store reports no sha256 or a composite one, the
-   object is read and hashed. A mismatch is an error (exit 5); an object is never overwritten, and never accepted on its size
-   alone. Up to 8 objects are handled at a time; the result does not depend on the order of completion, and the first
-   failure cancels the others.
+3. Each object gets its content-addressed key `objects/sha256/<2 hex>/<hex>.<ext>` (after the prefix).
+   - A `HeadObject` checks it. An absent object is created with `PutObject` and `If-None-Match: *` (and its sha256, so that S3 verifies the upload).
+   - An existing object must have the same size and the same sha256. When the store reports no sha256 or a composite one, the object is read and hashed.
+   - A mismatch is an error (exit 5). An object is never overwritten, and never accepted on its size alone.
+   - Up to 8 objects are handled at a time. The result does not depend on the order of completion, and the first failure cancels the others.
 4. Before the manifest is replaced, the [history copy](#history) of the manifest that is being replaced is checked and written
    if it is absent (one `GetObject`, and a `PutObject` only when it is missing).
 5. The manifest is written, alone, after every object: `If-Match: <ETag read in step 2>`, or `If-None-Match: *` for the first manifest.
@@ -98,12 +97,11 @@ The output lists names, keys, sizes and counts. It never prints API keys, creden
 Guarantees:
 
 - A reader never sees a manifest that lists an object that is not there: objects are written first and are immutable.
-- Two publishers that write different manifests over the same one cannot both win: exactly one conditional write succeeds,
-  the other gets a conflict (exit code 3) and changes nothing visible. A `409 ConditionalRequestConflict` and a manifest
-  deleted in between count as a conflict too. After a failed condition the manifest is read once: if it is the whole
-  manifest we tried to write (same channel, generation, entries and `createdAt`), an earlier attempt of ours committed (the
-  SDK retried a request whose answer was lost) and that is success. Two publishers that write the identical manifest both
-  succeed.
+- Two publishers that write different manifests over the same one cannot both win: exactly one conditional write succeeds.
+  - The other gets a conflict (exit code 3) and changes nothing visible.
+  - A `409 ConditionalRequestConflict` and a manifest deleted in between count as a conflict too.
+  - After a failed condition the manifest is read once. If it is the whole manifest we tried to write (same channel, generation, entries and `createdAt`), an earlier attempt of ours committed (the SDK retried a request whose answer was lost) and that is success.
+  - Two publishers that write the identical manifest both succeed.
 - The generation strictly increases. A lower or equal `--generation` is refused.
 - After a conflict (exit 3) the command does not retry: you decide. With no `--generation`, running it again reads the
   winner's manifest and publishes over it with the next generation, so the last writer wins, by intent. With an explicit
@@ -133,25 +131,33 @@ The reader rejects more than the format does, so the publisher refuses the same 
 
 ## What is checked in a flag file
 
-Beyond the structural rules of `controlplane.ValidateFlags`, every flag file goes through the engine of the relay: the same
-decoder (`ConvertToFlagStruct`), `DTO.Convert` and `IsValid` that the relay applies when it loads a flag file and that
-`semaphore-cli lint` applies. That compiles the targeting queries and rejects, for example, a query that does not parse, a
-rule that names no variation or percentage, a variation that is not declared, and percentages that sum to zero. The error
-names the file and the flag. (The engine accepts percentages that do not sum to 100; so does the publisher.)
+Beyond the structural rules of `controlplane.ValidateFlags`, every flag file goes through the engine of the relay: the same decoder (`ConvertToFlagStruct`), `DTO.Convert` and `IsValid` that the relay applies when it loads a flag file and that `semaphore-cli lint` applies.
 
-The error says where and what kind of failure it is, never what the file holds: the file, the flag key, the line, column or
-byte the decoder gives, the kind of value found and the type expected, and the category of the engine's reason (for
-example `invalid query`). It does not repeat a value, an API key or the text of a query, in text or in JSON output, even
-when the decoder or the engine would quote them.
+- That compiles the targeting queries and rejects, for example:
+  - a query that does not parse
+  - a rule that names no variation or percentage
+  - a variation that is not declared
+  - percentages that sum to zero
+- The error names the file and the flag.
+- The engine accepts percentages that do not sum to 100; so does the publisher.
+
+The error says where and what kind of failure it is, never what the file holds:
+
+- the file, the flag key, the line, column or byte the decoder gives
+- the kind of value found and the type expected
+- the category of the engine's reason (for example `invalid query`)
+
+It does not repeat a value, an API key or the text of a query, in text or in JSON output, even when the decoder or the engine would quote them.
 
 ## Flag sets without API keys
 
 A flag set with no `apiKeys` is [public](../relay-proxy/bootstrap-config.md#public-flags): the relay merges all of them into
 one public namespace and rejects a generation in which two of them define the same flag key.
 
-- `publish` and `publish verify` check this before any upload: every flag key that two or more keyless flag sets define is
-  an error that names the flag key, the flag sets and the flag objects whose definition each serves (a later source of a
-  flag set wins on a duplicate key, as in the relay). `publish` uploads nothing and exits with 2; `publish verify` reports one problem for each flag key (`invalid-content`, object `objects`) and exits with 5.
+- `publish` and `publish verify` check this before any upload: every flag key that two or more keyless flag sets define is an error.
+  - The error names the flag key, the flag sets and the flag objects whose definition each serves (a later source of a flag set wins on a duplicate key, as in the relay).
+  - `publish` uploads nothing and exits with 2.
+  - `publish verify` reports one problem for each flag key (`invalid-content`, object `objects`) and exits with 5.
 - A flag key shared between a keyless flag set and a flag set with keys is fine.
 - Fix it by giving the flags different keys, or by giving one of the flag sets an API key.
 
@@ -176,21 +182,21 @@ engine check: flag shared: defined in the keyless flag sets public-one (flag obj
   | `publish verify` | `GetObject` | `s3:GetObject`, plus `s3:GetObjectVersion` for a manifest entry that pins a `versionId` |
   | both | | `s3:ListBucket`, see below |
 
-  No `LIST`, `DELETE` or ACL call is made. `s3:ListBucket` is not called either, but it changes what S3 answers for a key that
-  does not exist: with it S3 answers `404`, without it `403 AccessDenied` (documented S3 behaviour). The tool cannot tell that
-  403 from a real access error, so it never guesses: a missing manifest or a new object without `s3:ListBucket` stops the
-  publish with exit code 4 and a message that says `S3 also answers 403 for a key that does not exist when the identity lacks
-  s3:ListBucket`. `verify` fails the same way (exit code 4, no report) when it cannot read the manifest, and reports an object that
-  it cannot read as `unreadable` with the same note. Nothing is written and nothing is
-  taken for "present". Grant `s3:ListBucket` for the first publish of a channel and for new objects.
+  No `LIST`, `DELETE` or ACL call is made.
+
+  - `s3:ListBucket` is not called either, but it changes what S3 answers for a key that does not exist: with it S3 answers `404`, without it `403 AccessDenied` (documented S3 behaviour).
+  - The tool cannot tell that 403 from a real access error, so it never guesses. A missing manifest or a new object without `s3:ListBucket` stops the publish with exit code 4 and a message that says `S3 also answers 403 for a key that does not exist when the identity lacks s3:ListBucket`.
+  - `verify` fails the same way (exit code 4, no report) when it cannot read the manifest, and reports an object that it cannot read as `unreadable` with the same note.
+  - Nothing is written and nothing is taken for "present".
+  - Grant `s3:ListBucket` for the first publish of a channel and for new objects.
 - `caBundleFile` of a connection is not available in `--config` mode yet (the bootstrap file has no such setting): the system
   roots are used.
 
 ## Publishing over a manifest with a bad entry
 
-An existing manifest that lists an entry the relay fails alone (a size of 0, a size over the limit) is a valid manifest: `publish`
-writes the next generation over it with the usual `If-Match`, with no flag. `--replace-invalid-manifest` is only for a manifest
-that is invalid as a whole (not readable, wrong header, too many entries, over the total size).
+An existing manifest that lists an entry the relay fails alone (a size of 0, a size over the limit) is a valid manifest: `publish` writes the next generation over it with the usual `If-Match`, with no flag.
+
+`--replace-invalid-manifest` is only for a manifest that is invalid as a whole (not readable, wrong header, too many entries, over the total size).
 
 ## Recovery from an invalid manifest
 
@@ -211,11 +217,16 @@ the manifest in the bucket is valid.
 semaphore-cli publish verify --config /etc/semaphore/bootstrap.yaml
 ```
 
-Reads the manifest and every listed object of the connection (reads only) and checks the limits, the size, the sha256, the
-content of each document and that every flag-set source resolves, the flag-set documents taken together. Problems are listed per object with a stable code: `missing`, `unreadable`,
-`invalid-entry`, `size-mismatch`, `checksum-mismatch`, `invalid-content` (or the code of a validation problem such as `unresolved-source`),
-`manifest-invalid`. Objects of other connections are listed as skipped, and the text output says so. Same `--output` and target
-flags as `publish`.
+Reads the manifest and every listed object of the connection (reads only) and checks:
+
+- the limits, the size and the sha256
+- the content of each document
+- that every flag-set source resolves, the flag-set documents taken together
+
+Problems are listed per object with a stable code: `missing`, `unreadable`, `invalid-entry`, `size-mismatch`, `checksum-mismatch`, `invalid-content` (or the code of a validation problem such as `unresolved-source`), `manifest-invalid`.
+
+- Objects of other connections are listed as skipped, and the text output says so.
+- Same `--output` and target flags as `publish`.
 
 `publish verify` lists at most 20 cross-document problems (name collisions and reference errors share the limit), then one last problem that counts the others (`and N more`).
 
@@ -236,10 +247,8 @@ flags as `publish`.
 - Flag files also go through the engine check (below), so a stored file that the relay would not load is `invalid-content`
   even when its size and checksum match. A flag file listed with `format: toml` is accepted as far as the structure goes
   and checked by the engine.
-- The report lists problems in manifest order (entries are sorted by name), cross-document problems at the position of
-  their entry; a problem that belongs to no entry comes last. "checked N objects" (`checked` in JSON) counts the objects
-  whose bytes were read and compared with the listed size and checksum; an object that is missing or cannot be read is a
-  problem and is not counted.
+- The report lists problems in manifest order (entries are sorted by name), cross-document problems at the position of their entry. A problem that belongs to no entry comes last.
+- "checked N objects" (`checked` in JSON) counts the objects whose bytes were read and compared with the listed size and checksum. An object that is missing or cannot be read is a problem and is not counted.
 - A clean report is about the objects of the connection that were read. It does not say anything about the objects that
   are skipped.
 
@@ -261,13 +270,11 @@ Every manifest that goes live is also kept, write-once, next to the live one:
   - A history copy exists only for a manifest that was live. A failed object upload, a failed or lost manifest write
     (conflict, exit 3) leaves no copy of the generation that did not go live, so no generation is ever mistaken for one
     that was published.
-  - If the copy cannot be written after the manifest went live, the manifest stays live and complete, and the command
-    fails with exit 4, says `history copy of the manifest could not be written` and prints
-    `generation N is live; only its history copy failed` on stderr (exit 4 here does not mean "nothing was written"). Run the same command again: a
-    publish or a rollback first checks the copy of the manifest in the bucket and writes it from the bytes it read, so the
-    live manifest has its copy again. That check also runs when the content has not changed ("no change"), but not with
-    `--dry-run`. And a manifest is never replaced before its own copy exists, so at most the newest generation can lack
-    its copy, and only until the next command.
+  - If the copy cannot be written after the manifest went live, the manifest stays live and complete.
+    - The command fails with exit 4, says `history copy of the manifest could not be written` and prints `generation N is live; only its history copy failed` on stderr (exit 4 here does not mean "nothing was written").
+    - Run the same command again: a publish or a rollback first checks the copy of the manifest in the bucket and writes it from the bytes it read, so the live manifest has its copy again.
+    - That check also runs when the content has not changed ("no change"), but not with `--dry-run`.
+    - A manifest is never replaced before its own copy exists, so at most the newest generation can lack its copy, and only until the next command.
 - A manifest written by an earlier version of the tool has no copy; it gets one by the next `publish` or `rollback`.
   Generations before that cannot be rolled back to.
 - The copies are never listed or deleted by the tool. Keep them as long as you want to be able to roll back (see
@@ -296,10 +303,10 @@ The target flags (`--config`, `--bucket`, ...) are the ones of `publish`. `--rep
 What it does:
 
 1. Reads the live manifest (`GetObject`, with its ETag) and the history copy of generation `N`.
-2. Checks every object that copy lists in the bucket of the connection: it must exist with the listed size and sha256 (the
-   same check as `publish`; an object is read and hashed when the store reports no sha256). Objects of other connections
-   are not checked, and the rollback still writes: the output lists them as skipped, and a `warning: ... NOT checked` line
-   names them on stderr. Make sure those objects exist before you rely on the rollback.
+2. Checks every object that copy lists in the bucket of the connection: it must exist with the listed size and sha256 (the same check as `publish`; an object is read and hashed when the store reports no sha256).
+   - Objects of other connections are not checked, and the rollback still writes.
+   - The output lists them as skipped, and a `warning: ... NOT checked` line names them on stderr.
+   - Make sure those objects exist before you rely on the rollback.
 3. Writes the new manifest with the objects of generation `N`, with the conditional write of `publish` (`If-Match` the ETag
    read), then its history copy. Nothing is uploaded: objects are immutable.
 
@@ -350,9 +357,9 @@ semaphore-cli publish ./flags-repo --config bootstrap.yaml --channel canary   # 
 
 - `--channel` picks the channel. Without it, the channel is `stable` (explicit flags) or the one of `--config`
   (`controlPlane.manifest.channel`), so existing setups do not change.
-- The manifest key follows the channel: `<prefix>manifests/<channel>.yaml`. With `--config`, the key of the file belongs to
-  the channel of the file: `--channel` with the same channel keeps that key; another channel gets the default key of that
-  channel (the default is always `.yaml`). Without `--config`, `--manifest-key` overrides the default key.
+- The manifest key follows the channel: `<prefix>manifests/<channel>.yaml`.
+  - With `--config`, the key of the file belongs to the channel of the file: `--channel` with the same channel keeps that key; another channel gets the default key of that channel (the default is always `.yaml`).
+  - Without `--config`, `--manifest-key` overrides the default key.
 - A channel name must not be empty, contain a slash or a backslash, or be `.` or `..` (exit 2), because it is a part of the
   history key.
 - The publisher refuses to write a manifest to a key that holds a manifest of another channel (exit 2,
@@ -388,9 +395,10 @@ file.
 What it does:
 
 1. Reads the live manifest of `--from` and of `--to` (`GetObject`, with the ETag of the target).
-2. Checks every object of the source manifest in the bucket of the connection: it must exist with the listed size and sha256,
-   as `rollback` does. Objects of other connections (this client reads one bucket) are not checked, but the promote still writes: the
-   output lists them as skipped, and a `warning: ... NOT checked` line on stderr names them. Check them yourself before you promote.
+2. Checks every object of the source manifest in the bucket of the connection: it must exist with the listed size and sha256, as `rollback` does.
+   - Objects of other connections (this client reads one bucket) are not checked, but the promote still writes.
+   - The output lists them as skipped, and a `warning: ... NOT checked` line on stderr names them.
+   - Check them yourself before you promote.
 3. Writes the target manifest with the objects of the source, with the conditional write of `publish` (`If-Match` the ETag
    read), then its history copy. Nothing is uploaded, and the source channel is never written.
 
@@ -437,11 +445,13 @@ credentials or document content.
 
 ## Signing
 
-`publish`, `publish rollback` and `publish promote` sign the manifest they write when given `--signing-key-id` and one of
-`--signing-key-file` and `--signing-key-env` (the key is never a flag value). `publish keygen --private-key FILE` creates a key pair:
-the private key file is written with mode 0600, never printed and never overwritten. The publisher signs only what it wrote itself: `rollback` and `promote` refuse (exit 5) a source manifest that
-no trusted key signed, unless `--sign-unverified-content` says that you inspected it; `--trusted-key ID=FILE` adds a
-public key to trust, for example the one before a rotation. See [What the publisher signs](../relay-proxy/manifest-signing.md#what-the-publisher-signs).
+`publish`, `publish rollback` and `publish promote` sign the manifest they write when given `--signing-key-id` and one of `--signing-key-file` and `--signing-key-env` (the key is never a flag value).
+
+- `publish keygen --private-key FILE` creates a key pair: the private key file is written with mode 0600, never printed and never overwritten.
+- The publisher signs only what it wrote itself. `rollback` and `promote` refuse (exit 5) a source manifest that no trusted key signed, unless `--sign-unverified-content` says that you inspected it.
+- `--trusted-key ID=FILE` adds a public key to trust, for example the one before a rotation.
+
+See [What the publisher signs](../relay-proxy/manifest-signing.md#what-the-publisher-signs).
 
 ## Streams
 
@@ -449,9 +459,8 @@ One rule holds for every `semaphore-cli` command:
 
 - **stdout carries results only.** That is the command output and the reports, including a `publish verify` text report that
   lists problems. With `--output json` it is exactly one JSON value: the result, the `verify` report, or the error object.
-- **stderr carries every diagnostic.** That is usage and parse errors, and the final `error executing command` line of
-  every command (an unknown flag or subcommand, a bad argument count, `lint`, `evaluate`, `config`, `publish`). With
-  `--output json` the error object is on stdout and the final line is still on stderr, so no other text reaches stdout.
+- **stderr carries every diagnostic.** That is usage and parse errors, and the final `error executing command` line of every command (an unknown flag or subcommand, a bad argument count, `lint`, `evaluate`, `config`, `publish`).
+  - With `--output json` the error object is on stdout and the final line is still on stderr, so no other text reaches stdout.
 
 | Case | stdout | stderr | Exit code |
 |---|---|---|---|
@@ -524,27 +533,29 @@ The upload protocol is the one above, with files for objects:
 - Keys are relative paths below `path`, mapped exactly as the relay maps them. A key that is empty, absolute, has a `..`
   element, or leaves the directory through a symbolic link is refused (exit 2). A key that names a directory or a symbolic
   link that a write would replace is refused too.
-- Objects first, manifest last. Every file is written aside under a unique name that starts with `.tmp-`, in the directory of
-  its final name (so on the same file system), flushed with `fsync`, then renamed over the final name; the directory is
-  flushed after the rename, and so is every directory the publish creates. A reader sees the old file or the new one, never a
-  partial file. Missing parent directories are created with mode `0755`, files get `0644` (the umask can only remove
-  bits): nothing is world-writable. On Windows there is no directory flush, and the rename replaces the file; it can fail
-  with an access error while the relay has that file open, and repeating the publish is safe.
+- Objects first, manifest last.
+  - Every file is written aside under a unique name that starts with `.tmp-`, in the directory of its final name (so on the same file system), flushed with `fsync`, then renamed over the final name.
+  - The directory is flushed after the rename, and so is every directory the publish creates.
+  - A reader sees the old file or the new one, never a partial file.
+  - Missing parent directories are created with mode `0755`, files get `0644` (the umask can only remove bits): nothing is world-writable.
+  - On Windows there is no directory flush, and the rename replaces the file. It can fail with an access error while the relay has that file open, and repeating the publish is safe.
 - A killed publish leaves at most a `.tmp-*` file. The relay never lists the directory and reads only the keys of the
   manifest, so it ignores them; they are safe to delete.
-- Names the store keeps for itself, and names that are not portable, are refused in a key (exit 2), on every platform: a
-  path component that is `.semaphore-publish.lock` or starts with `.tmp-`, a Windows device name (`CON`, `PRN`, `AUX`, `NUL`,
-  `COM0` to `COM9`, `LPT0` to `LPT9`, with or without an extension), a name that ends with a dot or a space, and the characters
-  `< > : " | ? *` and control characters. The relay itself reads any clean relative key. Keys that differ only by letter
-  case name the same file on a case-insensitive file system (the default on macOS and Windows): do not rely on case.
-- "Manifest changed since read" is a lock. The conditional write (create only when there is no manifest, else replace only
-  if it still has the content that was read) runs under an exclusive lock on `.semaphore-publish.lock` in the directory
-  (`flock` on Linux, macOS and the BSDs, `LockFileEx` on Windows). Of two concurrent publishers exactly one wins; the other
-  fails with the conflict error and exit code 3, as on S3.
-- A busy lock does not hang the command: it is tried again every 50 ms. After 2 seconds the command prints `waiting for the
-  publish lock <path>` once on stderr, and it keeps waiting until the lock is free or the command is interrupted (exit 1, the
-  error says the wait for the publish lock ended). A stopped publisher that holds the lock keeps the others waiting: stop it.
-  The system drops the lock when its process ends.
+- Names the store keeps for itself, and names that are not portable, are refused in a key (exit 2), on every platform:
+  - a path component that is `.semaphore-publish.lock` or starts with `.tmp-`
+  - a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, with or without an extension)
+  - a name that ends with a dot or a space
+  - the characters `< > : " | ? *` and control characters
+- The relay itself reads any clean relative key.
+- Keys that differ only by letter case name the same file on a case-insensitive file system (the default on macOS and Windows): do not rely on case.
+- "Manifest changed since read" is a lock.
+  - The conditional write (create only when there is no manifest, else replace only if it still has the content that was read) runs under an exclusive lock on `.semaphore-publish.lock` in the directory (`flock` on Linux, macOS and the BSDs, `LockFileEx` on Windows).
+  - Of two concurrent publishers exactly one wins. The other fails with the conflict error and exit code 3, as on S3.
+- A busy lock does not hang the command: it is tried again every 50 ms.
+  - After 2 seconds the command prints `waiting for the publish lock <path>` once on stderr.
+  - It keeps waiting until the lock is free or the command is interrupted (exit 1, the error says the wait for the publish lock ended).
+  - A stopped publisher that holds the lock keeps the others waiting: stop it.
+  - The system drops the lock when its process ends.
 - Limits of the lock: it is advisory (a writer that does not use `semaphore-cli publish` or `s3publish` over this store is not
   excluded), it holds on one host, and it is not reliable on network file systems that do not support these locks (NFS
   before version 4, or mounted without locks): publish to such a store from one host only.

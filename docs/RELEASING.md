@@ -1,10 +1,10 @@
 # Releasing Semaphore
 
-A release is cut from the GitHub UI: run the `Release` workflow (`.github/workflows/release.yml`) on `main`
-and choose the bump (`minor` or `major`). The workflow finds the latest stable tag, computes
-the next version, creates and pushes the annotated tag, then builds and publishes that tag in the same run.
-Nobody types a version or a tag by hand. It uses the repository `GITHUB_TOKEN` only: no other secret,
-no other registry, nothing is pushed to a branch or to another repository.
+A release is cut from the GitHub UI: run the `Release` workflow (`.github/workflows/release.yml`) on `main` and choose the bump (`minor` or `major`).
+
+- The workflow finds the latest stable tag, computes the next version, creates and pushes the annotated tag, then builds and publishes that tag in the same run.
+- Nobody types a version or a tag by hand.
+- It uses the repository `GITHUB_TOKEN` only: no other secret, no other registry, nothing is pushed to a branch or to another repository.
 
 Nothing has been released yet; everything below applies once the first release is published.
 
@@ -22,7 +22,11 @@ Nothing has been released yet; everything below applies once the first release i
 | CLI image | `ghcr.io/blackbirdworks/semaphore-cli:v<version>` (+ `v<major>.<minor>`, `v<major>`, `latest` for stable releases only) | GitHub Container Registry |
 | Documentation site | Built from `docs/` with VitePress (stable releases only, deployed in parallel with `release`) | GitHub Pages (`https://semaphore.blackbirdworks.dev/`) |
 
-All images run as uid `65532` and use `/usr/local/bin/semaphore` as `ENTRYPOINT` (the CLI image uses `/semaphore-cli`). Pass arguments directly (`docker run IMAGE --config /path`), or override with `--entrypoint`. Images carry `org.opencontainers.image.*` labels (`source` = this repository, `license`, `version`, `revision`). Images are not attested or signed; release archives are (see below).
+All images run as uid `65532` and use `/usr/local/bin/semaphore` as `ENTRYPOINT` (the CLI image uses `/semaphore-cli`).
+
+- Pass arguments directly (`docker run IMAGE --config /path`), or override with `--entrypoint`.
+- Images carry `org.opencontainers.image.*` labels (`source` = this repository, `license`, `version`, `revision`).
+- Images are not attested or signed; release archives are (see below).
 
 Not published (no destination owned by the project):
 
@@ -57,7 +61,11 @@ Not published (no destination owned by the project):
 - **Branch and tag guards**: releases run only from `main` (dry runs may start from any ref), and the workflow refuses to overwrite an existing tag.
 - **Version source**: binaries read the tag via `-X main.version`; nothing else stores the version.
 
-**Pre-releases** (`-alpha.N`, `-beta.N`, `-rc.N`, e.g., `v0.2.0-rc.1`) are not offered by the bump selector. An owner can push one manually (`git tag -s v0.2.0-rc.1 -m v0.2.0-rc.1 && git push origin v0.2.0-rc.1`); any pushed `v*` tag runs `release` directly, and any other suffix is refused. Pre-releases create a GitHub pre-release and push images tagged only with the exact version (e.g., `v0.2.0-rc.1` plus variant suffixes), never `latest` or rolling tags.
+**Pre-releases** (`-alpha.N`, `-beta.N`, `-rc.N`, e.g., `v0.2.0-rc.1`) are not offered by the bump selector.
+
+- An owner can push one manually (`git tag -s v0.2.0-rc.1 -m v0.2.0-rc.1 && git push origin v0.2.0-rc.1`).
+- Any pushed `v*` tag runs `release` directly, and any other suffix is refused.
+- Pre-releases create a GitHub pre-release and push images tagged only with the exact version (e.g., `v0.2.0-rc.1` plus variant suffixes), never `latest` or rolling tags.
 
 The first release has no previous tag, so the workflow writes a short fixed release note instead of a changelog (the git history includes commits from the project this one derives from). Later releases generate a changelog between tags.
 
@@ -96,10 +104,10 @@ tar xzf semaphore_${V}_Linux_x86_64.tar.gz && go version -m ./semaphore | grep -
 docker run --rm ghcr.io/blackbirdworks/semaphore:v$V --version
 ```
 
-`semaphore --version` (or `-v`) and `semaphore-cli --version` print the name and version, commit,
-build date, Go version and FIPS 140 mode, and exit without reading any configuration. The version
-is also returned in the `X-SEMAPHORE-VERSION` response header and exposed by the `semaphore_build_info`
-metric; `go version -m <binary>` shows the `-X main.version=` linker flag.
+`semaphore --version` (or `-v`) and `semaphore-cli --version` print the name and version, commit, build date, Go version and FIPS 140 mode, and exit without reading any configuration.
+
+- The version is also returned in the `X-SEMAPHORE-VERSION` response header and exposed by the `semaphore_build_info` metric.
+- `go version -m <binary>` shows the `-X main.version=` linker flag.
 
 ## Roll back or delete a bad release
 
@@ -142,7 +150,10 @@ Supported platforms are 64-bit only (`amd64` and `arm64`); there are no 32-bit a
 
 This repository has no tags on GitHub. A clone of the original project (or a local clone that fetched its tags) has hundreds (`v1.59.1`, etc.). Because GoReleaser derives snapshot versions from the nearest tag, such a clone builds `1.59.2-next`, while a clean checkout without tags builds `0.0.1-next`.
 
-The release workflow reads only the tags in this repository's checkout (`v0.1.0` -> `0.1.0`, image tags `v0.1.0`, `v0.1`, `v0`, `latest`). Because the previous-tag lookup finds none, the first release uses a fixed note instead of a changelog (git history includes commits from the original project). Do not push or fetch the original project's tags into this repository.
+The release workflow reads only the tags in this repository's checkout (`v0.1.0` -> `0.1.0`, image tags `v0.1.0`, `v0.1`, `v0`, `latest`).
+
+- Because the previous-tag lookup finds none, the first release uses a fixed note instead of a changelog (git history includes commits from the original project).
+- Do not push or fetch the original project's tags into this repository.
 
 ## Secrets and permissions
 
