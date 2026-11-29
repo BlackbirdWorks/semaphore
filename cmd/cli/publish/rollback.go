@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
@@ -71,10 +70,7 @@ func runRollback(ctx context.Context, streams *helper.Streams, generation uint64
 		return withCode(err)
 	}
 
-	if len(res.Skipped) > 0 {
-		_, _ = fmt.Fprintf(streams.Stderr, "warning: %d object(s) belong to other connections and were NOT checked "+
-			"(this client reads one bucket): %s\n", len(res.Skipped), strings.Join(res.Skipped, ", "))
-	}
+	warnSkipped(streams.Stderr, res)
 
 	return printRollback(streams.Stdout, opts.Output, res)
 }
@@ -105,13 +101,7 @@ func printRollback(w io.Writer, format string, res *s3publish.Result) error {
 			HistoryKey: res.HistoryKey, Generation: res.Generation, PreviousGeneration: res.Previous,
 			RolledBackTo: res.RolledBackTo, Changed: res.Changed, Written: res.Written, DryRun: res.DryRun,
 			Checked: res.Present, Skipped: append([]string{}, res.Skipped...), Requests: requestsOf(res.Requests),
-			Objects: make([]jsonObject, 0, len(res.Objects)),
-		}
-		for _, o := range res.Objects {
-			out.Objects = append(
-				out.Objects,
-				jsonObject{Name: o.Name, Status: string(o.Status), Key: o.Key, Size: o.Size},
-			)
+			Objects: jsonObjects(res),
 		}
 
 		return writeJSON(w, out)

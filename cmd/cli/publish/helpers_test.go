@@ -26,12 +26,14 @@ const (
 	bootstrapPath    = "/etc/bootstrap.yaml"
 	opOpen           = "open"
 	optChannel       = "--channel"
+	optManifestKey   = "--manifest-key"
 	optEndpoint      = "--endpoint"
 	optPrefix        = "--prefix"
 	chanCanary       = "canary"
 	connEU           = "flags-eu"
 	verifyWord       = "verify"
 	rollbackWord     = "rollback"
+	promoteWord      = "promote"
 	badFile          = "flags/bad.yaml"
 	regionUSEast     = "us-east-1"
 	srcDir           = "src"
@@ -142,7 +144,7 @@ func sourceDirArg(args []string) string {
 			}
 
 			return ""
-		case arg == verifyWord, arg == rollbackWord:
+		case arg == verifyWord, arg == rollbackWord, arg == promoteWord:
 			return ""
 		case strings.HasPrefix(arg, "-"):
 			if !strings.Contains(arg, "=") && takesValue(arg) && i+1 < len(args) {
@@ -159,7 +161,7 @@ func sourceDirArg(args []string) string {
 func takesValue(flag string) bool {
 	switch flag {
 	case "-o", "--output", "-c", "--config", "--bucket", optPrefix, "--region", optEndpoint, optChannel,
-		"--connection", "--manifest-key", "--generation", "--to":
+		"--connection", optManifestKey, "--generation", "--to", "--from":
 		return true
 	}
 
