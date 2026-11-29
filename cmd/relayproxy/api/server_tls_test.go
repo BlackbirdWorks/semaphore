@@ -3,7 +3,10 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +25,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/tlscert"
@@ -282,6 +286,29 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// reportedFingerprint is the fingerprint of the api listener in /info.
+func reportedFingerprint(t *testing.T, port int, pairs ...tlstest.Pair) string {
+	t.Helper()
+
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: tlstest.ClientConfig(pairs...)}}
+	defer client.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		"https://"+net.JoinHostPort("localhost", strconv.Itoa(port))+info, http.NoBody)
+	require.NoError(t, err)
+
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+
+	defer func() { _ = resp.Body.Close() }()
+
+	var body model.InfoResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.Len(t, body.Listeners, 1)
+
+	return body.Listeners[0].Fingerprint
+}
+
 func TestServerTLS_reloadReport(t *testing.T) {
 	t.Parallel()
 
@@ -294,17 +321,23 @@ func TestServerTLS_reloadReport(t *testing.T) {
 		wantLog      string
 		wantAbsent   string
 		replacement  tlstest.Pair
+		wantPair     tlstest.Pair
 		wantFailures float64
 		wantSerial   int64
 	}{
 		{
-			name: "a new pair is logged", replacement: second,
-			wantLog: "tls certificate reloaded", wantAbsent: "reload failed", wantFailures: 0, wantSerial: 62,
+			name:         "a new pair is logged",
+			replacement:  second,
+			wantLog:      "tls certificate reloaded",
+			wantAbsent:   "reload failed",
+			wantFailures: 0,
+			wantSerial:   62,
+			wantPair:     second,
 		},
 		{
 			name: "a broken pair is logged and counted", replacement: garbage,
 			wantLog: "tls certificate reload failed, keeping the last good one", wantAbsent: "tls certificate reloaded",
-			wantFailures: 1, wantSerial: 61,
+			wantFailures: 1, wantSerial: 61, wantPair: first,
 		},
 	}
 
@@ -360,6 +393,11 @@ func TestServerTLS_reloadReport(t *testing.T) {
 			offset.Store(int64(tlscert.DefaultInterval))
 
 			assert.Equal(t, tt.wantSerial, serial())
+
+			// /info names the pair in use now, and keeps the last good one when the reload failed
+			sum := sha256.Sum256(tt.wantPair.Cert.Raw)
+
+			assert.Equal(t, hex.EncodeToString(sum[:]), reportedFingerprint(t, port, first, second))
 			assert.Contains(t, logs.String(), tt.wantLog)
 			assert.NotContains(t, logs.String(), tt.wantAbsent)
 
