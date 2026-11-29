@@ -94,10 +94,10 @@ Before any call the publisher refuses what the reader rejects, with `ErrInvalid`
 
 ## Publishing to a directory
 
-`API` is the three calls of an S3 client. For a file store, `controlplane/filepublish` has a `Store` that implements it over
-a directory, so the same `Publisher` and the same protocol write a `file` connection: `filepublish.New(dir)` and
-`s3publish.New(store, &cfg)` (any non-empty `Bucket`). The write rules (rename, lock, permissions) are in the
-[publish page](../tooling/publish.md#file-store).
+`API` is the three calls of an S3 client.
+
+- For a file store, `controlplane/filepublish` has a `Store` that implements it over a directory, so the same `Publisher` and the same protocol write a `file` connection: `filepublish.New(dir)` and `s3publish.New(store, &cfg)` (any non-empty `Bucket`).
+- The write rules (rename, lock, permissions) are in the [publish page](../tooling/publish.md#file-store).
 
 ## Checking flag files with the engine
 
@@ -210,10 +210,10 @@ A `Publisher` serves one channel: `Config.Channel`, at `Config.ManifestKey` (def
   Two publishers that write the identical whole manifest both succeed: the second finds its own manifest in the bucket
   (the write is idempotent).
 - The generation strictly increases.
-- After `ErrConflict` the caller decides; the library does not retry. With an automatic generation (`Generation` zero) a
-  repeat reads the manifest of the winner and publishes over it with the next generation: the last writer wins, by
-  intent. With an explicit generation the repeat fails until the generation is higher than the winner's. The CLI exits 3
-  and does not retry on its own.
+- After `ErrConflict` the caller decides; the library does not retry.
+  - With an automatic generation (`Generation` zero) a repeat reads the manifest of the winner and publishes over it with the next generation: the last writer wins, by intent.
+  - With an explicit generation the repeat fails until the generation is higher than the winner's.
+  - The CLI exits 3 and does not retry on its own.
 - Failures of the store: a transient one (a timeout, a 5xx) is safe to repeat, and the repeat converges, because nothing
   visible changed before the manifest and objects are content-addressed. A permanent one (access denied, a missing
   bucket) fails the same way again: fix the cause first.

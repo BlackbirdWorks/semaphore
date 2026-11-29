@@ -14,7 +14,9 @@ A flag set lists the `Segments` documents that its rules can use in `segmentSour
 - The members of a static segment are read once for each version of the document, held as a hash set in memory and shared by the flag sets that list the document.
 - A rule over a static segment is answered from that set: no call to a provider and no allocation more than the same rule over an `in [...]` list.
 
-- **A flag set is built only when every one of its sources resolves** (the flags objects and the `Segments` objects). A new flag set whose segment source never loaded stays `pending` and serves no flag; only a flag set with an earlier valid build keeps serving it, flags and catalog together, so a change of another source never builds it against an incomplete catalog.
+- **A flag set is built only when every one of its sources resolves** (the flags objects and the `Segments` objects).
+  - A new flag set whose segment source never loaded stays `pending` and serves no flag.
+  - Only a flag set with an earlier valid build keeps serving it, flags and catalog together, so a change of another source never builds it against an incomplete catalog.
 - **A reload that changes the members** builds a new catalog for the flag sets that list the document and the next request uses it.
   - A flag set that does not list the document is not rebuilt.
   - The flags that use a changed segment are reported as updated to the change streams (WebSocket, SSE, OFREP event stream) and their hash in `/v1/flag/change` changes.

@@ -153,10 +153,10 @@ Run a newer generation on a few replicas first, then give it to everyone.
 4. Promote: `semaphore-cli publish promote --from canary --to stable --config bootstrap.yaml`. Add `--dry-run` to check the
    objects first. Stable gets its own next generation (not the number of canary) with the content of canary, and its replicas
    converge on it. A second run says `no change`.
-5. A replica that reports `channel-mismatch` found another channel in the manifest at its key: check that `manifest.key`
-   and `manifest.channel` of the replica agree, and that nobody copied a manifest of one channel over the key of another. The
-   replica keeps its last known good content meanwhile. `publish` and `promote` refuse to write over a key that holds another
-   channel.
+5. A replica that reports `channel-mismatch` found another channel in the manifest at its key.
+   - Check that `manifest.key` and `manifest.channel` of the replica agree, and that nobody copied a manifest of one channel over the key of another.
+   - The replica keeps its last known good content meanwhile.
+   - `publish` and `promote` refuse to write over a key that holds another channel.
 6. To undo a promotion, `semaphore-cli publish rollback --to <generation>` on the stable channel (see
    [Roll back](#roll-back)).
 

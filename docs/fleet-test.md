@@ -1,8 +1,9 @@
 # Fleet test
 
-An end-to-end test that runs one relay proxy on a generated fleet: many flag sets, each with many flags of every shape
-that matters for cost. It evaluates every flag set in parallel, publishes a reload in the middle of the run, and checks
-every result against what the generator predicts. It is the first part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84).
+An end-to-end test that runs one relay proxy on a generated fleet: many flag sets, each with many flags of every shape that matters for cost.
+
+- It evaluates every flag set in parallel, publishes a reload in the middle of the run, and checks every result against what the generator predicts.
+- It is the first part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84).
 
 The code is in `internal/fleet` (the generator and the tests). The relay is the in-process one of `internal/loadtest/relay`,
 started on a bootstrap file with `StartDocument`; the content is published with `controlplane/s3publish`, on a directory

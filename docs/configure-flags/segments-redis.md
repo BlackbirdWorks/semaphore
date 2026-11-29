@@ -129,7 +129,9 @@ The memory of the cache is **segments x `MaxEntries` x (about 110 bytes + the by
 
 ### Ids that are not looked up
 
-- An id longer than `MaxIDBytes` stays **Unknown**, is **never sent to the store and never cached**, and is counted in the observation (`Oversized`, reason `oversized`). The call returns no error for it: the engine applies the failure policy of the segment, as for any lookup that cannot be answered. Unknown, not NotMember, so that a rule that denies fails closed.
+- An id longer than `MaxIDBytes` stays **Unknown**, is **never sent to the store and never cached**, and is counted in the observation (`Oversized`, reason `oversized`).
+  - The call returns no error for it: the engine applies the failure policy of the segment, as for any lookup that cannot be answered.
+  - Unknown, not NotMember, so that a rule that denies fails closed.
 - With `trimLower`, an id that is not valid UTF-8 stays Unknown too (reason `invalid`) and is not sent. Lowering would replace its invalid bytes with U+FFFD, and two different ids could meet a member that holds that character.
 - `trimLower` trims the white space around the id and lowers it with the Unicode tables of Go (`strings.ToLower`, one rune at a time: it is not full case folding). The loader of the members must lower in exactly the same way. Use ASCII ids when you can.
 
@@ -158,7 +160,10 @@ Each segment has a breaker.
 
 ## Missing key
 
-Redis and Valkey delete a set that becomes empty, so an emptied segment and a missing one are the same. By default nobody is in a segment that does not exist (replace a segment atomically with a rename, not by deleting it and adding the members again). With `MissingKey: unknown` the provider adds an `EXISTS` of the set key to the same pipeline and answers unknown for a set that does not exist:
+Redis and Valkey delete a set that becomes empty, so an emptied segment and a missing one are the same.
+
+- By default nobody is in a segment that does not exist (replace a segment atomically with a rename, not by deleting it and adding the members again).
+- With `MissingKey: unknown` the provider adds an `EXISTS` of the set key to the same pipeline and answers unknown for a set that does not exist:
 
 | `MissingKey` | A non-member of a set whose key does not exist is |
 |---|---|
@@ -172,9 +177,16 @@ A member is always a member. The `keys` layout cannot tell a missing member from
 The `SMISMEMBER` and the `EXISTS` of a pipeline are two commands, and the key can change between them, in both directions:
 
 - The key is deleted between them: a non member reads as unknown (the safe direction).
-- The key is created between them (a segment is loaded for the first time, or recreated after a `DEL`): the `SMISMEMBER` saw no key and answered no for everyone, the `EXISTS` then sees the key, and a lookup that is a member of the new set reads as **not a member**, until the answer leaves the cache (`NegativeTTL`) or `Invalidate` runs. It is never a false member.
+- The key is created between them (a segment is loaded for the first time, or recreated after a `DEL`):
+  - the `SMISMEMBER` saw no key and answered no for everyone
+  - the `EXISTS` then sees the key
+  - a lookup that is a member of the new set reads as **not a member**, until the answer leaves the cache (`NegativeTTL`) or `Invalidate` runs
+  - it is never a false member
 
-The check that closes both gaps is on by default with `MissingKey: unknown` (`Atomic` unset or `true`; `atomic: false` in the relay proxy, `Atomic: &false` in Go turns it off). The `SMISMEMBER` and the `EXISTS` of a set then run in one `MULTI`/`EXEC`: the lookup answers from one state of the set (unknown for a set that is not loaded, the membership of a set that is) and never mixes two.
+The check that closes both gaps is on by default with `MissingKey: unknown` (`Atomic` unset or `true`; `atomic: false` in the relay proxy, `Atomic: &false` in Go turns it off).
+
+- The `SMISMEMBER` and the `EXISTS` of a set then run in one `MULTI`/`EXEC`.
+- The lookup answers from one state of the set (unknown for a set that is not loaded, the membership of a set that is) and never mixes two.
 
 | `Atomic` | Set lookup | Cost |
 |---|---|---|
@@ -203,7 +215,9 @@ With `MissingKey: notMember` (the default) no existence check is sent, so there 
 
 ## Failure behaviour
 
-When a call returns an error, the engine keeps the answers (member or not member) that the provider set before it failed and treats the others as unknown; a provider that panics is not trusted at all. The provider and the resolver never apply a failure policy: they leave what they cannot answer unknown and the engine applies `onError` of the segment definition and of the rule.
+When a call returns an error, the engine keeps the answers (member or not member) that the provider set before it failed and treats the others as unknown. A provider that panics is not trusted at all.
+
+The provider and the resolver never apply a failure policy: they leave what they cannot answer unknown and the engine applies `onError` of the segment definition and of the rule.
 
 | Cause | Lookups | Error |
 |---|---|---|

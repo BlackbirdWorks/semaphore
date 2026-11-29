@@ -50,13 +50,18 @@ Client-side caching is not used: lookups go through `DoMulti`, which valkey-go n
 
 With `missingKey: unknown` a set segment needs two answers: does the key exist, and which ids are members. They are asked in one transaction, on by default:
 
-- A set segment is `MULTI`, `EXISTS`, `SMISMEMBER`, `EXEC`, in the same `DoMulti` as the rest of the call (still one write on a single node). The server runs the two commands with nothing in between, so a set that is removed or expires during the call is "missing" for both: the lookups stay unknown (the `missingKey` rule), never a non-member of a set that was there.
+- A set segment is `MULTI`, `EXISTS`, `SMISMEMBER`, `EXEC`, in the same `DoMulti` as the rest of the call (still one write on a single node).
+  - The server runs the two commands with nothing in between, so a set that is removed or expires during the call is "missing" for both.
+  - The lookups stay unknown (the `missingKey` rule), never a non-member of a set that was there.
 - Off (`atomic: false` in the relay proxy, `Atomic: &false` in Go): `EXISTS` then `SMISMEMBER` outside a transaction. A set that disappears between them answers non-member for a former member, and the resolver may cache it.
 - With `missingKey: notMember` (the default) no existence check is sent, so there is nothing to make atomic: a vanished set is a non-member by that rule.
 - Cost: 4 commands for a set instead of 2 (a keys segment is one `EXISTS` per id either way). Measured on one Valkey node, one caller: about 10 to 20 percent more time for a call, and three more allocations (1, 10 and 100 ids in one set).
 - Cluster: `EXISTS` and `SMISMEMBER` name the same key, so they hash to one slot and the transaction runs on one node. valkey-go refuses a `DoMulti` that mixes a transaction with commands of other slots, so on a cluster client each transaction is sent in its own `DoMulti`, in parallel with the others and with the rest of the call.
 - A transaction is not a read: it goes to the primary and never to a replica, so `SendToReplicas` has no effect on set segments with the check on. Turn the check off to read sets from replicas.
-- Replica reads: a `DoMulti` with `MULTI` always goes to the primary. When `Dial` sees replica reads (`SendToReplicas` or `ReplicaOnly`) and `Atomic` is not set, the check is off and one INFO line says so, so the set lookups keep going to the replicas. An explicit `Atomic: true` wins, and those lookups go to the primary. `New` cannot see the replica reads of its client and defaults to on.
+- Replica reads: a `DoMulti` with `MULTI` always goes to the primary.
+  - When `Dial` sees replica reads (`SendToReplicas` or `ReplicaOnly`) and `Atomic` is not set, the check is off and one INFO line says so, so the set lookups keep going to the replicas.
+  - An explicit `Atomic: true` wins, and those lookups go to the primary.
+  - `New` cannot see the replica reads of its client and defaults to on.
 
 | Client | `Atomic` unset | `Atomic: true` | `Atomic: false` |
 |---|---|---|---|
@@ -87,7 +92,10 @@ With `missingKey: unknown` a set segment needs two answers: does the key exist, 
 - With `pipelining: always` (default) a cancel by the caller also ends the call at once and a disconnect inside a batch keeps the replies already read.
 - With `auto` it does not (see Client settings).
 - A client you pass to `New` should be created with `AlwaysPipelining`.
-- `Shutdown` stops new calls, waits for the calls in flight until its context ends, then closes an owned client in the background: that ends a call still in flight. It returns the error of its context when the context ends first, in the wait or in the close, and a close that hangs on a silent peer ends later by itself. It is safe to call twice. `Close` waits for the close.
+- `Shutdown` stops new calls, waits for the calls in flight until its context ends, then closes an owned client in the background: that ends a call still in flight.
+  - It returns the error of its context when the context ends first, in the wait or in the close.
+  - A close that hangs on a silent peer ends later by itself.
+  - It is safe to call twice. `Close` waits for the close.
 - Errors, status and metrics hold classes and counts only: never an id, a key, an address or a password.
 
 ## Limits
@@ -97,7 +105,9 @@ With `missingKey: unknown` a set segment needs two answers: does the key exist, 
   - The `redis` type (go-redis) drops such a connection and returns an error: use it when the store sits behind a proxy that you do not trust.
 - **RESP set for an array:** valkey-go has no public way to tell a RESP3 set from an array (`IsArray` is true for both), so a set reply of the right length with 0 and 1 values is read as the array it stands for. A wrong length or value is still a protocol error.
 - **Close that never returns:** `Shutdown` returns at its deadline, but a client close that never returns leaves one goroutine until it does.
-- **Full ring:** when a slow peer stops reading until the ring of a connection is full (1024 calls waiting), valkey-go waits for a slot without looking at the context, so the call timeout does not end the wait. It ends when the connection is closed because of the `ConnWriteTimeout` of the client option (about 10 seconds by default): set a lower value if you need a tighter bound.
+- **Full ring:** when a slow peer stops reading until the ring of a connection is full (1024 calls waiting), valkey-go waits for a slot without looking at the context, so the call timeout does not end the wait.
+  - It ends when the connection is closed because of the `ConnWriteTimeout` of the client option (about 10 seconds by default).
+  - Set a lower value if you need a tighter bound.
 - **Set created or removed during a call:** with the atomic check (default) both commands see one state of the set. Without it, `EXISTS` runs before `SMISMEMBER`: a set created in between is unknown or answered by `SMISMEMBER`, and a set removed in between answers non-member (see [Atomic existence check](#atomic-existence-check)).
 - Needs `SMISMEMBER` (Valkey 7.2 or Redis 6.2). `Init` checks the commands that your layouts use.
 - The relay proxy does not use this provider yet (issue 16).

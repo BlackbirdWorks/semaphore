@@ -264,12 +264,20 @@ With `missingKey: unknown` a lookup needs two facts of the store: is the segment
 
 - A segment that is created or removed while a lookup runs is then seen whole or not at all: the lookup is unknown (not loaded), or answered from one state of the members. Never a non-member that matches no state of the set.
 - `redissegment` (`MULTI`/`EXEC` by default, or the script) and `valkeysegment` (`MULTI`/`EXEC`) implement it. `AtomicExistence` reports what the provider does now: `false` when `atomic` is off, with `missingKey: notMember` (no existence check is sent), for a go-redis client without transactions, and for a provider that does not implement the interface.
-- A provider that reports `false` keeps its documented non-atomic behaviour: the two reads can see two states of the set, and an answer given in between can be cached. `segment.HasAtomicExistence(provider)` tells a caller, and `resolver.Resolver` forwards the answer of the store behind it (`false` for a store without the interface). The resolver never turns the capability on.
-- The conformance suite (`segmenttest`) has the case `a-segment-loaded-during-a-lookup-is-seen-whole`: for a provider that reports `true`, a fixture with a `Racer` makes a segment appear while a lookup runs, and the lookups must be both unknown, or the member and the non-member of the new set. A provider that reports `false`, or a fixture without a `Racer`, is skipped with a reason.
+- A provider that reports `false` keeps its documented non-atomic behaviour: the two reads can see two states of the set, and an answer given in between can be cached.
+  - `segment.HasAtomicExistence(provider)` tells a caller.
+  - `resolver.Resolver` forwards the answer of the store behind it (`false` for a store without the interface).
+  - The resolver never turns the capability on.
+- The conformance suite (`segmenttest`) has the case `a-segment-loaded-during-a-lookup-is-seen-whole`.
+  - For a provider that reports `true`, a fixture with a `Racer` makes a segment appear while a lookup runs, and the lookups must be both unknown, or the member and the non-member of the new set.
+  - A provider that reports `false`, or a fixture without a `Racer`, is skipped with a reason.
 
 ## Configure in the relay
 
-The stores are `redis` and `valkey` [connections](../relay-proxy/bootstrap-config.md#connections-name) of the bootstrap file, because the clients own their connections and caching. The resolver settings are its `segments.resolver` section (see [its keys](../relay-proxy/bootstrap-config.md#segments)). The options of the providers are keys of the connection with the same names.
+The stores are `redis` and `valkey` [connections](../relay-proxy/bootstrap-config.md#connections-name) of the bootstrap file, because the clients own their connections and caching.
+
+- The resolver settings are its `segments.resolver` section (see [its keys](../relay-proxy/bootstrap-config.md#segments)).
+- The options of the providers are keys of the connection with the same names.
 
 - The relay checks the connections and the section at the start, and `semaphore-cli config validate` checks them too.
 - The password is a `fromEnv` or `fromFile` reference. It is never printed.

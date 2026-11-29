@@ -24,10 +24,10 @@ flag runtime. It is one object with no global state.
 
 ## Start
 
-1. `New` takes the loaded bootstrap file and the injected dependencies (logger, metrics registerer, scheduler,
-   secrets, state directory file system). It builds everything, opens the state directory and starts the exporters
-   and notifiers. It starts none of the loops. An error names the setting at fault, for example
-   `connections.control.path`, and never holds a credential.
+1. `New` takes the loaded bootstrap file and the injected dependencies (logger, metrics registerer, scheduler, secrets, state directory file system).
+   - It builds everything, opens the state directory and starts the exporters and notifiers.
+   - It starts none of the loops.
+   - An error names the setting at fault, for example `connections.control.path`, and never holds a credential.
 2. `Run` starts the reader, the source, the engine and the state directory writer, and blocks until its context ends
    or `Shutdown` is called.
 
@@ -48,14 +48,14 @@ admin keys of the file.
 
 Three tests prove what a reload costs. The figures are from a commodity 8-thread Linux machine.
 
-- Store requests: a reload that leaves the control plane unchanged reads no object. The bootstrap reload (SIGHUP) makes
-  no request at all. A refresh (`POST /admin/v1/retriever/refresh`) and a scheduled poll make one conditional GET of the
-  manifest, answered 304. A cold start reads the manifest and each object once (`task test-e2e`, gopherstack, counting
-  transport).
-- Memory: with a reader still holding the old runtime, a swap of 5000 flag sets x 100 flags holds 1.54 x the live heap
-  of one generation (58 MB; the bound is 2 x). After the reader lets go it is 1.08 x. A change of one flags object
-  (ten flag sets) adds 0.78 MB, 1.3% of one generation (`go test -tags=bench -run TestScaleMemoryDuringSwap
-  ./cmd/relayproxy/flagruntime`).
+- Store requests:
+  - A reload that leaves the control plane unchanged reads no object.
+  - The bootstrap reload (SIGHUP) makes no request at all.
+  - A refresh (`POST /admin/v1/retriever/refresh`) and a scheduled poll make one conditional GET of the manifest, answered 304.
+  - A cold start reads the manifest and each object once (`task test-e2e`, gopherstack, counting transport).
+- Memory: with a reader still holding the old runtime, a swap of 5000 flag sets x 100 flags holds 1.54 x the live heap of one generation (58 MB; the bound is 2 x).
+  - After the reader lets go it is 1.08 x.
+  - A change of one flags object (ten flag sets) adds 0.78 MB, 1.3% of one generation (`go test -tags=bench -run TestScaleMemoryDuringSwap ./cmd/relayproxy/flagruntime`).
 - Latency: `task test-reload-load` sends 1000 evaluation requests per second over HTTP for 60 s to a relay proxy on a file store while a reload that changes the flags runs every 200 ms (299 reloads, none failed).
   - 60,000 requests, no failure.
   - p50 / p99 of the requests due during a reload: 0.58 ms / 1.18 ms (9,117 requests).
@@ -103,10 +103,9 @@ seam; the tests of the handlers implement it on engine clients.
   - `Close` is bounded by its context.
   - The end to end test follows an SSE client.
 - **Flag change**: the hashes of a flag set are computed once per flag set and reused by every poll.
-- **Refresh**: `/admin/v1/retriever/refresh` (admin key) polls the control plane now through the loop that polls on
-  schedule, shares one poll between the calls that arrive together, and answers when the engine has decided the
-  generation the poll found: `applied` says that the relay serves it, `rejection` gives the code when the engine
-  refused it and kept the last known good.
+- **Refresh**: `/admin/v1/retriever/refresh` (admin key) polls the control plane now through the loop that polls on schedule.
+  - It shares one poll between the calls that arrive together.
+  - It answers when the engine has decided the generation the poll found: `applied` says that the relay serves it, `rejection` gives the code when the engine refused it and kept the last known good.
 - **Read only**: a result of an evaluation and the flags of a flag set are shared between requests. The handlers
   serialize them and never change them.
 
