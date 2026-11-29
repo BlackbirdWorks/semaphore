@@ -3,6 +3,8 @@ package s3publish_test
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -156,6 +158,82 @@ func TestPublisher_Signing(t *testing.T) {
 		assert.True(t, res.Written)
 		verifies(t, fake, verifier, manifestKey)
 		verifies(t, fake, verifier, historyKey(2))
+	})
+
+	t.Run("a stored document with a huge foreign entry still yields a document a reader accepts", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		fake.Seed(sigFile, foreignDoc(t, 1, 65000))
+
+		_, err := manifestsig.Parse(mustBody(t, fake, sigFile))
+		require.NoError(t, err, "the stored document is within the parse limit")
+
+		_, err = newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		require.NoError(t, err)
+		verifies(t, fake, verifier, manifestKey)
+		verifies(t, fake, verifier, historyKey(1))
+		assertDocumentWithinLimit(t, fake)
+	})
+
+	t.Run("a window full of maximum size foreign entries yields a document a reader accepts", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		fake.Seed(sigFile, foreignDoc(t, manifestsig.MaxSignatures-1, 9100))
+
+		pub := newPublisher(t, fake, sign)
+
+		for _, label := range []string{"a", "b", "c"} {
+			_, err := pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, label)})
+			require.NoError(t, err)
+			verifies(t, fake, verifier, manifestKey)
+			assertDocumentWithinLimit(t, fake)
+		}
+	})
+
+	t.Run("a stored entry with oversize fields is not carried when the document is rewritten", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		fake.Seed(
+			sigFile,
+			bytes.Replace(foreignDoc(t, 1, 5000), []byte(`"signatures":[`), []byte(`"signatures":[7,`), 1),
+		)
+
+		_, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		require.NoError(t, err)
+		verifies(t, fake, verifier, manifestKey)
+
+		parsed, err := manifestsig.Parse(mustBody(t, fake, sigFile))
+		require.NoError(t, err)
+		assert.Len(t, parsed.Signatures, 1)
+	})
+
+	t.Run("a warning names a generation taken from the live manifest only when none was requested", func(t *testing.T) {
+		t.Parallel()
+
+		for _, requested := range []uint64{0, 100} {
+			fake := newFake()
+
+			_, err := newPublisher(
+				t,
+				fake,
+				nil,
+			).Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+			require.NoError(t, err)
+
+			res, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{
+				Objects: standardObjects(t, "b"), Generation: requested,
+			})
+			require.NoError(t, err)
+
+			taken := slices.ContainsFunc(
+				res.Warnings,
+				func(w string) bool { return strings.Contains(w, "was taken from") },
+			)
+			assert.Equal(t, requested == 0, taken, "requested %d: %v", requested, res.Warnings)
+		}
 	})
 
 	t.Run("a malformed signature object is replaced", func(t *testing.T) {
@@ -355,4 +433,38 @@ func TestPublisher_SigningRacingPublishers(t *testing.T) {
 
 	verifies(t, fake, verifier, manifestKey)
 	fake.AssertConsistent(t)
+}
+
+// foreignDoc is a compact signature document that Parse accepts, with count entries of a key nobody trusts whose
+// algorithm is size bytes long.
+func foreignDoc(t *testing.T, count, size int) []byte {
+	t.Helper()
+
+	sigs := make([]manifestsig.Signature, 0, count)
+
+	for i := range count {
+		sigs = append(sigs, manifestsig.Signature{
+			Algorithm:      strings.Repeat("x", size),
+			KeyID:          "foreign",
+			ManifestSHA256: manifestsig.DigestOf([]byte(strconv.Itoa(i))),
+			Signature:      base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize)),
+		})
+	}
+
+	out, err := json.Marshal(manifestsig.Document{Version: manifestsig.DocumentVersion, Signatures: sigs})
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(out), manifestsig.MaxDocumentBytes)
+
+	return out
+}
+
+// assertDocumentWithinLimit checks that the signature object of the live manifest is one a reader parses.
+func assertDocumentWithinLimit(t *testing.T, fake *s3fake.Fake) {
+	t.Helper()
+
+	data := mustBody(t, fake, sigFile)
+	assert.LessOrEqual(t, len(data), manifestsig.MaxDocumentBytes)
+
+	_, err := manifestsig.Parse(data)
+	require.NoError(t, err)
 }

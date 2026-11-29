@@ -265,3 +265,67 @@ func TestDocument_Marshal(t *testing.T) {
 	assert.True(t, strings.HasSuffix(string(out), "}\n"))
 	assert.Equal(t, "manifests/stable.yaml.sig", manifestsig.KeyFor("manifests/stable.yaml"))
 }
+
+func TestParseLenient(t *testing.T) {
+	t.Parallel()
+
+	good := manifestsig.Signature{
+		Algorithm: manifestsig.AlgorithmEd25519, KeyID: "k", ManifestSHA256: manifestsig.DigestOf(manifestBytes()),
+		Signature: base64.StdEncoding.EncodeToString(make([]byte, 64)),
+	}
+	long := good
+	long.Algorithm = strings.Repeat("x", 33)
+
+	entry, err := json.Marshal(good)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		data    string
+		want    []manifestsig.Signature
+		wantNil bool
+	}{
+		{name: "empty", data: "", wantNil: true},
+		{name: "not json", data: "garbage", wantNil: true},
+		{name: "other version", data: `{"version":2,"signatures":[]}`, wantNil: true},
+		{name: "unreadable envelope", data: `{"version":1,"signatures":"x"}`, wantNil: true},
+		{name: "well formed", data: string(docOf(t, good)), want: []manifestsig.Signature{good}},
+		{
+			name: "entry of the wrong type", data: `{"version":1,"signatures":[` + string(entry) + `,7,` +
+				`{"algorithm":7,"keyId":"k"},` + string(entry) + `]}`,
+			want: []manifestsig.Signature{good, good},
+		},
+		{name: "oversize algorithm", data: string(docOf(t, long, good)), want: []manifestsig.Signature{good}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := manifestsig.ParseLenient([]byte(tt.data))
+			if tt.wantNil {
+				assert.Nil(t, doc)
+
+				return
+			}
+
+			require.NotNil(t, doc)
+			assert.Equal(t, tt.want, doc.Signatures)
+		})
+	}
+}
+
+// TestParse_WrongTypedEntry: the lenient salvage of an entry must not loosen the strict reader.
+func TestParse_WrongTypedEntry(t *testing.T) {
+	t.Parallel()
+
+	data := []byte(`{"version":1,"signatures":[{"algorithm":7,"keyId":"k"}]}`)
+
+	_, err := manifestsig.Parse(data)
+	require.ErrorIs(t, err, manifestsig.ErrMalformed)
+
+	trusted, _ := seeded(1)
+	verifier, err := manifestsig.NewVerifier(manifestsig.PublicKey{ID: idOld, Key: trusted})
+	require.NoError(t, err)
+	require.ErrorIs(t, verifier.Verify(manifestBytes(), data), manifestsig.ErrMalformed)
+}

@@ -29,11 +29,10 @@ type Config struct {
 	// Signer, when set, signs every manifest this publisher writes (publish, rollback and promote) and its history
 	// copy: the detached signature document is written at ManifestKey + ".sig" before the manifest, so a reader
 	// that verifies never sees a manifest without a signature of its exact bytes. A publication that changes nothing
-	// still writes the signature of the live manifest when it is missing. Nil writes no signature.
+	// writes no signature: to start signing a channel, publish a change or a higher Generation. Nil writes no signature.
 	//
-	// The publisher signs only bytes that it produced in this run, or that it recognises as exactly what it would
-	// write now (a publication with no change). The manifest it replaces is never signed; its history copy gets the
-	// signatures that the live manifest already had, copied, or none.
+	// The publisher signs only bytes that it produced in this run. The manifest it replaces is never signed; its
+	// history copy gets the signatures that the live manifest already had, copied, or none.
 	Signer *manifestsig.Signer
 	// Bucket is the bucket of the connection.
 	Bucket string

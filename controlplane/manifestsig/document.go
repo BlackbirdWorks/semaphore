@@ -25,6 +25,10 @@ const (
 	MaxSignatures = 8
 	// MaxKeyIDBytes bounds a key id.
 	MaxKeyIDBytes = 64
+	// maxSalvagedAlgorithmBytes and maxSalvagedSignatureBytes bound the fields of an entry that [ParseLenient] keeps:
+	// a longer one is garbage that a writer does not carry forward. [Parse] does not apply them.
+	maxSalvagedAlgorithmBytes = 32
+	maxSalvagedSignatureBytes = 1024
 
 	ed25519SignatureBytes = 64
 )
@@ -130,18 +134,23 @@ func ParseLenient(data []byte) *Document {
 		return nil
 	}
 
-	var doc Document
+	var envelope struct {
+		Signatures []json.RawMessage `json:"signatures"`
+		Version    int               `json:"version"`
+	}
 
-	err := json.Unmarshal(data, &doc)
-	if err != nil || doc.Version != DocumentVersion {
+	err := json.Unmarshal(data, &envelope)
+	if err != nil || envelope.Version != DocumentVersion {
 		return nil
 	}
 
-	kept := make([]Signature, 0, len(doc.Signatures))
+	kept := make([]Signature, 0, len(envelope.Signatures))
 
-	for i := range doc.Signatures {
-		if doc.Signatures[i].check() == nil {
-			kept = append(kept, doc.Signatures[i])
+	for _, raw := range envelope.Signatures {
+		var entry Signature
+
+		if json.Unmarshal(raw, &entry) == nil && entry.check() == nil && entry.withinSalvageBounds() {
+			kept = append(kept, entry)
 		}
 	}
 
@@ -179,6 +188,10 @@ func (s *Signature) check() error {
 	}
 
 	return nil
+}
+
+func (s *Signature) withinSalvageBounds() bool {
+	return len(s.Algorithm) <= maxSalvagedAlgorithmBytes && len(s.Signature) <= maxSalvagedSignatureBytes
 }
 
 // Marshal encodes the document as indented JSON with a final newline.

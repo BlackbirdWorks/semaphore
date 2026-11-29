@@ -17,12 +17,14 @@ import (
 // write before it gives up with ErrConflict.
 const signatureAttempts = 3
 
+var errDocumentTooLarge = errors.New("the new signatures do not fit in a signature document")
+
 // ensureSignature makes sure that the signature document of the manifest bytes at key (key + ".sig") holds a
 // signature of body by the configured signer, and does nothing without one. Call it only with bytes the publisher
-// produced in this run, or that it recognises as exactly what it would write now: it signs whatever it is given. The
-// document keeps the signatures of the last manifests, so the write that comes before the manifest never leaves a
-// reader that still holds the old manifest without a signature of it. The write is conditional (create-only, or on
-// the ETag read), so a second publisher cannot drop an entry that was just added.
+// produced in this run (the manifest it is about to write, or the history copy of one it just wrote): it signs
+// whatever it is given. The document keeps the signatures of the last manifests, so the write that comes before the
+// manifest never leaves a reader that still holds the old manifest without a signature of it. The write is
+// conditional (create-only, or on the ETag read), so a second publisher cannot drop an entry that was just added.
 func (p *Publisher) ensureSignature(ctx context.Context, key string, body []byte) error {
 	signer := p.cfg.Signer
 	if signer == nil {
@@ -128,7 +130,7 @@ func (p *Publisher) mergeSignatures(ctx context.Context, sigKey string, entries 
 		doc.Add(entries[i])
 	}
 
-	out, err := doc.Marshal()
+	out, err := marshalWithin(doc, entries)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrSignature, err)
 	}
@@ -145,6 +147,32 @@ func (p *Publisher) mergeSignatures(ctx context.Context, sigKey string, entries 
 	}
 
 	return false, fmt.Errorf("%w: %w", ErrSignature, &OperationError{Operation: opPut, Key: sigKey, Err: err})
+}
+
+// marshalWithin encodes the document so that a reader accepts its size: it drops the oldest entry that is not one of
+// the new entries until the document is within [manifestsig.MaxDocumentBytes]. A reader rejects a larger document
+// whole, so a manifest committed with it would be unverifiable. It fails when the new entries alone do not fit.
+func marshalWithin(doc *manifestsig.Document, entries []manifestsig.Signature) ([]byte, error) {
+	for {
+		out, err := doc.Marshal()
+		if err != nil {
+			return nil, fmt.Errorf("encode: %w", err)
+		}
+
+		if len(out) <= manifestsig.MaxDocumentBytes {
+			return out, nil
+		}
+
+		drop := slices.IndexFunc(doc.Signatures, func(held manifestsig.Signature) bool {
+			return !slices.Contains(entries, held)
+		})
+		if drop < 0 {
+			return nil, fmt.Errorf("%w: %d bytes, the limit is %d", errDocumentTooLarge, len(out),
+				manifestsig.MaxDocumentBytes)
+		}
+
+		doc.Signatures = slices.Delete(slices.Clone(doc.Signatures), drop, drop+1)
+	}
 }
 
 // heldDocument returns the document stored, and whether a reader accepts it as it is. A document that a reader

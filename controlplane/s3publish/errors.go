@@ -44,10 +44,9 @@ var (
 	ErrHistoryConflict = errors.New("s3publish: the history copy of a generation holds other content")
 	// ErrSignature wraps the failure to read or write a signature document (Config.Signer is set). It has two stages.
 	// When it comes from the signature of the manifest about to be written, it is returned before the manifest is
-	// written, so the live manifest is unchanged (Result.Written is false); when that manifest is already live (a
-	// publication with no change), repeating the command writes it. When it comes from the signature of the history
-	// copy of a manifest that was just written, the live manifest is already committed, Result.Written is true and
-	// the error also matches ErrHistory; repeat the command to write the missing signature. Publish, Rollback and
+	// written, so the live manifest is unchanged (Result.Written is false). When it comes from the signature of the
+	// history copy of a manifest that was just written, the live manifest is already committed, Result.Written is
+	// true and the error also matches ErrHistory; repeat the command to write the missing signature. Publish, Rollback and
 	// Promote can all return it at either stage, so check Result.Written to learn whether the manifest changed.
 	ErrSignature = errors.New("s3publish: the signature document could not be written")
 	// ErrUnverified is returned by Rollback and Promote when Config.Signer is set and the manifest they would copy

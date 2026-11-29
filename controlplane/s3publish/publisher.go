@@ -308,7 +308,7 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	res.Changed = true
 	prep.manifest.Generation = generation
 
-	p.warnTakenGeneration(ctx, cur, generation, res)
+	p.warnTakenGeneration(ctx, cur, req.Generation, generation, res)
 
 	err = p.ensureObjects(ctx, prep.items, req.DryRun, res)
 	if err != nil {
@@ -336,10 +336,13 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	return res, p.writeHistory(ctx, generation, body, res)
 }
 
-// warnTakenGeneration says, with a signer, that the generation of the new manifest was derived from a live manifest
-// that has no valid signature by a trusted key: it is the one field of the new manifest that is not publisher input.
-func (p *Publisher) warnTakenGeneration(ctx context.Context, cur *current, generation uint64, res *Result) {
-	if cur == nil || cur.manifest == nil || p.cfg.Signer == nil || p.liveSigned(ctx, cur) {
+// warnTakenGeneration says, with a signer and no requested generation, that the generation of the new manifest was
+// derived from a live manifest that has no valid signature by a trusted key: it is the one field of the new manifest
+// that is not publisher input.
+func (p *Publisher) warnTakenGeneration(
+	ctx context.Context, cur *current, requested, generation uint64, res *Result,
+) {
+	if requested != 0 || cur == nil || cur.manifest == nil || p.cfg.Signer == nil || p.liveSigned(ctx, cur) {
 		return
 	}
 
