@@ -1,6 +1,8 @@
 package api
 
 import (
+	"io/fs"
+
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
@@ -15,6 +17,10 @@ const (
 	// ServerModeUnixSocket is the Unix Socket server mode.
 	ServerModeUnixSocket ServerMode = "unixsocket"
 )
+
+// DefaultUnixSocketMode is the mode of the socket file when the settings give none: read and write for the owner and
+// the group.
+const DefaultUnixSocketMode fs.FileMode = 0o660
 
 // Settings is what the HTTP layer reads of the configuration of the relay proxy: the listeners, the optional
 // endpoints, the toggles of the middleware and the telemetry. It is built once at startup, its values are final (the
@@ -43,6 +49,9 @@ type Settings struct {
 	// MonitoringPort is the port of the dedicated monitoring listener, 0 when the API listener serves the
 	// monitoring endpoints.
 	MonitoringPort int
+	// UnixSocketMode is the permission bits of the socket file, applied before the socket can be reached; 0 means
+	// [DefaultUnixSocketMode].
+	UnixSocketMode fs.FileMode
 	// EnableH2C makes the API listener accept HTTP/2 over cleartext.
 	EnableH2C bool
 	// Debug is the debug log level: the errors of the requests carry their details.

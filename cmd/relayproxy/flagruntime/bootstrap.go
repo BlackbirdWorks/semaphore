@@ -14,6 +14,7 @@ const (
 	SettingVersion           = "version"
 	SettingServerListeners   = "server.listeners"
 	SettingServerUnixSocket  = "server.unixSocketPath"
+	SettingServerUnixMode    = "server.unixSocketMode"
 	SettingServerShutdown    = "server.shutdown"
 	SettingConnections       = "connections"
 	SettingControlPlane      = "controlPlane"
@@ -90,6 +91,8 @@ func rules() []rule {
 			differs(func(c *bootstrap.Config) any { return c.Server.Listeners })),
 		restartRule("server.unixSocketPath", SettingServerUnixSocket,
 			differs(func(c *bootstrap.Config) any { return c.Server.UnixSocketPath })),
+		restartRule("server.unixSocketMode", SettingServerUnixMode,
+			differs(func(c *bootstrap.Config) any { return c.Server.UnixSocketMode })),
 		restartRule("server.shutdown", SettingServerShutdown,
 			differs(func(c *bootstrap.Config) any { return c.Server.Shutdown })),
 		restartRule("server.ops", SettingServerOps, differs(func(c *bootstrap.Config) any { return c.Server.Ops })),

@@ -14,7 +14,11 @@ import (
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 )
 
-const roleAPI = "api"
+const (
+	roleAPI  = "api"
+	roleOps  = "ops"
+	sockPath = "/run/s.sock"
+)
 
 func listeners(l ...bootstrap.Listener) bootstrap.Config {
 	return bootstrap.Config{Server: bootstrap.Server{Listeners: l}}
@@ -54,7 +58,7 @@ func TestSettingsFrom(t *testing.T) {
 			name: "api and ops on one host",
 			cfg: listeners(
 				bootstrap.Listener{Name: roleAPI, Address: "0.0.0.0:1", Role: bootstrap.RoleAPI},
-				bootstrap.Listener{Name: "ops", Address: "0.0.0.0:2", Role: bootstrap.RoleOps}),
+				bootstrap.Listener{Name: roleOps, Address: "0.0.0.0:2", Role: bootstrap.RoleOps}),
 			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Host: "0.0.0.0", Port: 1, MonitoringPort: 2,
 				MonitoringHost: new("0.0.0.0"), Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
@@ -62,7 +66,7 @@ func TestSettingsFrom(t *testing.T) {
 			name: "ops on another host",
 			cfg: listeners(
 				bootstrap.Listener{Name: roleAPI, Address: "0.0.0.0:1", Role: bootstrap.RoleAPI},
-				bootstrap.Listener{Name: "ops", Address: "127.0.0.1:2", Role: bootstrap.RoleOps}),
+				bootstrap.Listener{Name: roleOps, Address: "127.0.0.1:2", Role: bootstrap.RoleOps}),
 			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Host: "0.0.0.0", Port: 1, MonitoringPort: 2,
 				MonitoringHost: new("127.0.0.1"), Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
@@ -84,8 +88,34 @@ func TestSettingsFrom(t *testing.T) {
 		{name: "port zero", cfg: listeners(bootstrap.Listener{Address: ":0"}), wantErr: true},
 		{name: "no port", cfg: listeners(bootstrap.Listener{Address: "localhost"}), wantErr: true},
 		{
-			name:    "a unix socket",
-			cfg:     bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: "/run/s.sock"}},
+			name: "a unix socket with a mode",
+			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath, UnixSocketMode: "0600"}},
+			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
+				UnixSocketMode: 0o600, Telemetry: opentelemetry.Settings{Version: "v"}},
+		},
+		{
+			name: "a unix socket without a mode has the default mode",
+			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath}},
+			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
+				UnixSocketMode: api.DefaultUnixSocketMode, Telemetry: opentelemetry.Settings{Version: "v"}},
+		},
+		{
+			name: "a unix socket and an ops listener",
+			cfg: bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath,
+				Listeners: []bootstrap.Listener{{Name: roleOps, Address: "127.0.0.1:2", Role: bootstrap.RoleOps}}}},
+			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
+				UnixSocketMode: api.DefaultUnixSocketMode, MonitoringPort: 2, MonitoringHost: new("127.0.0.1"),
+				Telemetry: opentelemetry.Settings{Version: "v"}},
+		},
+		{
+			name: "a unix socket and an api listener",
+			cfg: bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath,
+				Listeners: []bootstrap.Listener{{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI}}}},
+			wantErr: true,
+		},
+		{
+			name:    "a unix socket with a mode that is not octal",
+			cfg:     bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath, UnixSocketMode: "rw"}},
 			wantErr: true,
 		},
 	}

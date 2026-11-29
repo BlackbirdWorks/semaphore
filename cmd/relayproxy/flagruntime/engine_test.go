@@ -368,6 +368,9 @@ func TestEngineContentAndBootstrapInOneRound(t *testing.T) {
 }
 
 // bootstrapBase is the configuration the process started with in the pendingRestart tests.
+// socketLine is the unix socket line of bootstrapBase.
+const socketLine = "unixSocketPath: /run/a.sock"
+
 const bootstrapBase = `
 version: 2
 auth:
@@ -424,6 +427,14 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 				flagruntime.SettingControlPlaneState,
 				flagruntime.SettingServerUnixSocket,
 			},
+		},
+		{
+			name: "a changed unix socket mode is reported",
+			edits: [][2]string{
+				{socketLine, socketLine + "\n  unixSocketMode: \"0600\""},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerUnixMode},
 		},
 		{
 			name:        "a changed connection and manifest are reported",

@@ -19,8 +19,8 @@ import (
 var ErrListeners = errors.New("corehttp: the listeners of the file are not supported")
 
 // SettingsFrom returns the settings of the HTTP layer from a bootstrap file. The server serves one api listener
-// and at most one ops listener, on its own address; a unix socket is not served yet. version is the version of the
-// binary.
+// and at most one ops listener, on its own address; a unix socket replaces the api listener. version is the version
+// of the binary.
 func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 	settings := api.Settings{
 		Version:                  version,
@@ -47,8 +47,16 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 
 	settings.OfrepEventStream = stream
 
-	if cfg.Server.UnixSocketPath != "" {
-		return api.Settings{}, fmt.Errorf("%w: server.unixSocketPath", ErrListeners)
+	socket := cfg.Server.UnixSocketPath != ""
+	if socket {
+		mode, modeErr := bootstrap.ParseUnixSocketMode(cfg.Server.UnixSocketMode)
+		if modeErr != nil {
+			return api.Settings{}, fmt.Errorf("%w: server.unixSocketMode: %w", ErrListeners, modeErr)
+		}
+
+		settings.Mode = api.ServerModeUnixSocket
+		settings.UnixSocketPath = cfg.Server.UnixSocketPath
+		settings.UnixSocketMode = mode
 	}
 
 	var apiHost, opsHost string
@@ -69,6 +77,11 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 
 			settings.MonitoringPort, opsHost = port, host
 		default:
+			if socket {
+				return api.Settings{}, fmt.Errorf(
+					"%w: server.unixSocketPath and the api listener %q are alternatives", ErrListeners, listener.Name)
+			}
+
 			if settings.Port != 0 {
 				return api.Settings{}, fmt.Errorf("%w: more than one api listener", ErrListeners)
 			}

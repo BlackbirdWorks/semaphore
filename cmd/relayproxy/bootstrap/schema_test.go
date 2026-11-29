@@ -295,6 +295,7 @@ func TestSchemaDefaults(t *testing.T) {
 		{def: "Retry", property: "maxAttempts", want: float64(3)},
 		{def: "Timeouts", property: "connect", want: "10s"},
 		{def: "Logging", property: "level", want: "info"},
+		{def: "Server", property: "unixSocketMode", want: "0660"},
 		{def: "Metrics", property: "enabled", want: true},
 		{def: "Credentials", property: typeKey, want: "chain"},
 	}
