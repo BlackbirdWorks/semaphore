@@ -477,3 +477,57 @@ func TestManifestKeyFor(t *testing.T) {
 		})
 	}
 }
+
+// A manifest that cannot be used (a broken document, another apiVersion) stops promote with ErrPreviousManifest; the
+// error does not offer ReplaceInvalidManifest, which promote does not have, while Publish still does.
+func TestPublisher_Promote_UnusableManifest(t *testing.T) {
+	t.Parallel()
+
+	otherVersion := []byte("apiVersion: semaphore.blackbirdworks.io/v99\nkind: Manifest\nchannel: canary\ngeneration: 1\n")
+
+	tests := []struct {
+		name    string
+		key     string
+		body    []byte
+		wantGet []string
+	}{
+		{name: "source is not a document", key: canaryKey, body: []byte("{{{"), wantGet: []string{"GET " + canaryKey}},
+		{name: "source has another apiVersion", key: canaryKey, body: otherVersion, wantGet: []string{"GET " + canaryKey}},
+		{
+			name: "target is not a document", key: manifestKey, body: []byte("{{{"),
+			wantGet: []string{"GET " + canaryKey, "GET " + manifestKey},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFake()
+			pub := newPublisher(t, fake, nil)
+			source := newPublisher(t, fake, func(c *s3publish.Config) { c.Channel = canaryChannel })
+			publishLabels(t, pub, nil, []string{"a"})
+			publishLabels(t, source, nil, []string{"c"})
+			fake.Seed(tt.key, tt.body)
+			fake.ResetCalls()
+
+			_, err := pub.Promote(t.Context(), s3publish.PromoteRequest{From: canaryChannel})
+			require.ErrorIs(t, err, s3publish.ErrPreviousManifest)
+			require.ErrorContains(t, err, tt.key)
+			assert.NotContains(t, err.Error(), "ReplaceInvalidManifest")
+			assert.NotContains(t, err.Error(), "--replace-invalid-manifest")
+			assert.Equal(t, tt.wantGet, fake.Calls(), "nothing is written")
+		})
+	}
+
+	t.Run("publish still says how to replace", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		fake.Seed(manifestKey, []byte("{{{"))
+
+		_, err := newPublisher(t, fake, nil).Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		require.ErrorIs(t, err, s3publish.ErrPreviousManifest)
+		require.ErrorContains(t, err, "ReplaceInvalidManifest")
+		require.ErrorContains(t, err, "--replace-invalid-manifest")
+	})
+}

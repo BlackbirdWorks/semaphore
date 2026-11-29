@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -62,9 +63,11 @@ type Fake struct {
 	OmitChecksums bool
 }
 
-// New returns an empty bucket. When PutObject successfully writes manifestKey, each object that the manifest lists
-// must exist with its listed size and checksum, or a violation is recorded (see Fake.AssertConsistent). Seed,
-// Remove and writes to other keys are not checked: they are the deliberate bypass for fixtures and fault injection.
+// New returns an empty bucket. When PutObject successfully writes manifestKey, or any other manifest key (a .yaml
+// or .json key under a "manifests/" directory: the manifest of another channel and the history copies), each
+// object that the manifest lists must exist with its listed size and checksum, or a violation is recorded (see
+// Fake.AssertConsistent). Seed, Remove and writes to other keys are not checked: they are the deliberate bypass
+// for fixtures and fault injection.
 func New(manifestKey string) *Fake {
 	return &Fake{objects: map[string]*fakeObject{}, versions: map[string]*fakeObject{}, manifestKey: manifestKey}
 }
@@ -285,7 +288,7 @@ func (f *Fake) PutObject(
 	}
 
 	etag := f.storeLocked(key, body)
-	if key == f.manifestKey {
+	if f.isManifestKey(key) {
 		f.checkInvariantLocked(key)
 	}
 
@@ -386,6 +389,18 @@ func (f *Fake) checkPut(input *s3.PutObjectInput, key string, body []byte) error
 	}
 
 	return nil
+}
+
+// isManifestKey reports whether a write to key is a manifest write that the fake checks: the key given to New, or a
+// .yaml or .json key in a "manifests/" directory, which is where every channel keeps its manifest and its history.
+func (f *Fake) isManifestKey(key string) bool {
+	if key == f.manifestKey {
+		return true
+	}
+
+	inDir := strings.HasPrefix(key, "manifests/") || strings.Contains(key, "/manifests/")
+
+	return inDir && (strings.HasSuffix(key, ".yaml") || strings.HasSuffix(key, ".json"))
 }
 
 // checkInvariantLocked records a violation when the manifest at key lists an object that is not in the bucket.

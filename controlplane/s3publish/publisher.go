@@ -231,6 +231,12 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	}
 
 	cur, err := p.readManifest(ctx, req.ReplaceInvalidManifest)
+	if errors.Is(err, ErrPreviousManifest) {
+		// Only Publish can replace an invalid manifest, so only its error says how.
+		return nil, fmt.Errorf("%w; to replace it set Request.ReplaceInvalidManifest "+
+			"(CLI: --replace-invalid-manifest) together with an explicit generation", err)
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -440,9 +446,7 @@ func (p *Publisher) readManifest(ctx context.Context, replace bool) (*current, e
 			return &current{etag: etag, invalid: decodeErr}, nil
 		}
 
-		return nil, fmt.Errorf("%w: %s: %w; to replace it set Request.ReplaceInvalidManifest "+
-			"(CLI: --replace-invalid-manifest) together with an explicit generation",
-			ErrPreviousManifest, p.cfg.ManifestKey, decodeErr)
+		return nil, fmt.Errorf("%w: %s: %w", ErrPreviousManifest, p.cfg.ManifestKey, decodeErr)
 	}
 
 	if manifest.Channel != p.cfg.Channel {

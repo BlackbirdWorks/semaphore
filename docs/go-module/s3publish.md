@@ -172,7 +172,7 @@ for every call, and nothing is written. History and rollback are per channel.
 `Promote(ctx, PromoteRequest{From: "canary"})` on the publisher of the target channel reads the manifest of `From` (at
 `FromManifestKey`, default `ManifestKeyFor(Config.Prefix, From)`), checks that every object it lists in the bucket of
 `Config.Connection` exists with the listed size and sha256 (`ErrObjectMissing`, `ErrObjectMismatch`; other connections are
-in `Result.Skipped`), and writes the target manifest with the same objects, the generation of the target plus one (or
+in `Result.Skipped`, unchecked: Promote still writes, so the caller must warn about them as the CLI does), and writes the target manifest with the same objects, the generation of the target plus one (or
 `PromoteRequest.Generation`, which must be higher), the conditional write of `Publish`, and the history copy. The generation
 does not depend on the generation of the source. Nothing is uploaded and the source is never written. When the target already
 lists these objects, `Result.Changed` is false and nothing is written. `Result.PromotedFrom` and `Result.SourceGeneration`

@@ -264,6 +264,12 @@ func TestE2E_ChannelsCanaryThenPromote(t *testing.T) {
 	assert.False(t, res.Changed)
 	assert.Equal(t, uint64(2), res.Generation)
 
+	stable.poll(t)
+	assert.Equal(t, uint64(2), stable.reader.Status().Manifest.Generation, "the stable group did not move")
+
+	value, _ = stable.served(t)
+	assert.EqualValues(t, 3, value)
+
 	// 4. history is per channel
 	assert.Equal(t, plane.srv.GetObject(t, plane.bucket, chKeyStab),
 		plane.srv.GetObject(t, plane.bucket, "manifests/history/stable/2.yaml"))

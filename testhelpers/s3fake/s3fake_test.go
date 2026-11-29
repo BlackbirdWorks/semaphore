@@ -228,6 +228,47 @@ func TestManifestInvariant(t *testing.T) {
 	})
 }
 
+// A manifest of another channel, with or without a prefix, and a history copy are checked like the manifest key.
+func TestManifestKeysOtherThanTheGivenOneAreChecked(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		key     string
+		checked bool
+	}{
+		{key: "manifests/canary.yaml", checked: true},
+		{key: "acme/manifests/canary.yaml", checked: true},
+		{key: "manifests/history/canary/3.yaml", checked: true},
+		{key: "manifests/canary.json", checked: true},
+		{key: "objects/canary.yaml"},
+		{key: "manifests/canary.txt"},
+		{key: "xmanifests/canary.yaml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			t.Parallel()
+
+			body, err := controlplane.MarshalManifest(&controlplane.Manifest{
+				Channel: "canary", Generation: 1,
+				Objects: []controlplane.ManifestObject{{
+					Name: "a", Kind: controlplane.KindFlags, Connection: "c", Key: "objects/a",
+					Format: controlplane.FormatYAML, Checksum: controlplane.ChecksumOf([]byte("abc")), Size: 3,
+				}},
+			})
+			require.NoError(t, err)
+
+			fake := s3fake.New(manifestKey)
+			require.NoError(t, put(t, fake, tt.key, body, nil))
+
+			if tt.checked {
+				assert.NotEmpty(t, fake.Violations())
+			} else {
+				assert.Empty(t, fake.Violations())
+			}
+		})
+	}
+}
+
 func TestETagIsTheQuotedHexMD5LikeS3(t *testing.T) {
 	t.Parallel()
 

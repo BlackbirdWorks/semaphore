@@ -389,7 +389,8 @@ What it does:
 
 1. Reads the live manifest of `--from` and of `--to` (`GetObject`, with the ETag of the target).
 2. Checks every object of the source manifest in the bucket of the connection: it must exist with the listed size and sha256,
-   as `rollback` does. Objects of other connections are listed as skipped and not checked.
+   as `rollback` does. Objects of other connections (this client reads one bucket) are not checked, but the promote still writes: the
+   output lists them as skipped, and a `warning: ... NOT checked` line on stderr names them. Check them yourself before you promote.
 3. Writes the target manifest with the objects of the source, with the conditional write of `publish` (`If-Match` the ETag
    read), then its history copy. Nothing is uploaded, and the source channel is never written.
 
