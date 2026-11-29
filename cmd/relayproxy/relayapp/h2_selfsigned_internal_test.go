@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -79,6 +80,10 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 	files := t.TempDir()
 	certFile, keyFile := pair.WriteFiles(t, files)
 	env := map[string]string{"CERT_PEM": string(pair.CertPEM), "KEY_PEM": string(pair.KeyPEM)}
+	envB64 := map[string]string{
+		"CERT_B64": base64.StdEncoding.EncodeToString(pair.CertPEM),
+		"KEY_B64":  base64.StdEncoding.EncodeToString(pair.KeyPEM),
+	}
 
 	tests := []struct {
 		env        map[string]string
@@ -98,6 +103,11 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 		{
 			name: "cert and key from the environment", env: env,
 			extra:   h2Listener + ", tls: {cert: {fromEnv: CERT_PEM}, key: {fromEnv: KEY_PEM}}}\n",
+			wantTLS: true, wantSource: "env",
+		},
+		{
+			name: "cert and key from the environment, base64", env: envB64,
+			extra:   h2Listener + ", tls: {cert: {fromEnvB64: CERT_B64}, key: {fromEnvB64: KEY_B64}}}\n",
 			wantTLS: true, wantSource: "env",
 		},
 		{
