@@ -1,6 +1,7 @@
 package corehttp
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -76,6 +77,7 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 			}
 
 			settings.MonitoringPort, opsHost = port, host
+			settings.MonitoringTLS = tlsSettings(listener)
 		default:
 			if socket {
 				return api.Settings{}, fmt.Errorf(
@@ -88,6 +90,7 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 
 			settings.Port, apiHost = port, host
 			settings.EnableH2C = slices.Contains(listener.Protocols, bootstrap.ProtocolH2C)
+			settings.TLS = tlsSettings(listener)
 		}
 	}
 
@@ -98,6 +101,26 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 	}
 
 	return settings, nil
+}
+
+// tlsSettings returns the TLS settings of a listener, nil when it has no tls block. The minimum version "1.3" is TLS
+// 1.3, anything else (the default "1.2" included) is TLS 1.2.
+func tlsSettings(listener *bootstrap.Listener) *api.TLS {
+	if listener.TLS == nil {
+		return nil
+	}
+
+	minVersion := uint16(tls.VersionTLS12)
+	if listener.TLS.MinVersion == bootstrap.TLSVersion13 {
+		minVersion = tls.VersionTLS13
+	}
+
+	return &api.TLS{
+		CertFile:   listener.TLS.CertFile,
+		KeyFile:    listener.TLS.KeyFile,
+		MinVersion: minVersion,
+		HTTP2:      slices.Contains(listener.Protocols, bootstrap.ProtocolH2),
+	}
 }
 
 // splitAddress splits host:port into the host and a port in [1, 65535].

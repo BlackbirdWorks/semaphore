@@ -2,6 +2,7 @@ package api
 
 import (
 	"io/fs"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
@@ -22,6 +23,19 @@ const (
 // the group.
 const DefaultUnixSocketMode fs.FileMode = 0o660
 
+// TLS is the certificate of a listener. The server reads the files at start (a failure stops the start) and looks at
+// them again when a handshake finds [tlscert.DefaultInterval] over since the last look.
+type TLS struct {
+	// Now is the clock of the reload interval, [clock.Now] when nil.
+	Now func() time.Time
+	// CertFile and KeyFile are the PEM files of the certificate chain and of the key.
+	CertFile, KeyFile string
+	// MinVersion is the lowest TLS version accepted (a crypto/tls constant), TLS 1.2 when zero.
+	MinVersion uint16
+	// HTTP2 serves HTTP/2 over TLS next to HTTP/1.1 (the protocol h2); without it the listener is HTTPS with HTTP/1.1.
+	HTTP2 bool
+}
+
 // Settings is what the HTTP layer reads of the configuration of the relay proxy: the listeners, the optional
 // endpoints, the toggles of the middleware and the telemetry. It is built once at startup, its values are final (the
 // defaults and the deprecated aliases are resolved), and the server never changes it.
@@ -41,6 +55,10 @@ type Settings struct {
 	UnixSocketMode *fs.FileMode
 	// UnixSocketPath is the path of the socket in the unix socket mode.
 	UnixSocketPath string
+	// TLS makes the API listener serve TLS, nil for cleartext. The unix socket never does.
+	TLS *TLS
+	// MonitoringTLS is the same for the monitoring listener.
+	MonitoringTLS *TLS
 	// OfrepEventStream is what the OFREP bulk evaluation advertises of the stream of flag changes.
 	OfrepEventStream ofrep.EventStream
 	// Telemetry is the OpenTelemetry configuration.
