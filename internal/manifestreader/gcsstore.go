@@ -2,6 +2,7 @@ package manifestreader
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -168,6 +169,24 @@ func (s *GCSStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 // starts with "No such object".
 const bucketMissing = "the specified bucket does not exist"
 
+// missingBucket reports the 404 for a bucket. The library keeps the raw JSON document of a failed download in Body and
+// fills Message for the other calls only, so both are read.
+func missingBucket(apiErr *googleapi.Error) bool {
+	message := apiErr.Message
+
+	var doc struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+
+	if json.Unmarshal([]byte(apiErr.Body), &doc) == nil && doc.Error.Message != "" {
+		message = doc.Error.Message
+	}
+
+	return strings.HasPrefix(strings.ToLower(message), bucketMissing)
+}
+
 // classifyGCS maps the error of a read to the results of [ObjectStore].
 func classifyGCS(ctx context.Context, err error, conditional bool) error {
 	if ctx.Err() != nil {
@@ -187,7 +206,7 @@ func classifyGCS(ctx context.Context, err error, conditional bool) error {
 		return &FetchError{Err: cloudStatus(apiErr.Code), Reason: ReasonError}
 	}
 
-	if apiErr.Code == http.StatusNotFound && strings.HasPrefix(strings.ToLower(apiErr.Message), bucketMissing) {
+	if apiErr.Code == http.StatusNotFound && missingBucket(apiErr) {
 		return &FetchError{Err: ErrCloudNoContainer, Reason: ReasonDenied}
 	}
 

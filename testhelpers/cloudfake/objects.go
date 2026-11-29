@@ -1,9 +1,13 @@
-package manifestreader_test
+// Package cloudfake holds fakes of the two cloud object stores the control plane reads: the media download of the
+// Google Cloud Storage JSON API and the Get Blob request of Azure Blob Storage. Each fake is an http.Handler and a
+// storetest.Backend, with the faults and hangs the conformance suites arrange.
+package cloudfake
 
 import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
 )
@@ -29,7 +33,11 @@ type cloudObjects struct {
 	hangs    map[string]cloudHang
 	next     int64
 	mu       sync.Mutex
+	down     atomic.Bool
 }
+
+// GoDown makes every later request fail with 503: the service is unreachable.
+func (c *cloudObjects) GoDown() { c.down.Store(true) }
 
 func newCloudObjects() *cloudObjects {
 	return &cloudObjects{
@@ -129,14 +137,4 @@ func serveCloudBody(w http.ResponseWriter, r *http.Request, content []byte, hang
 	}
 
 	_, _ = w.Write(content[half:])
-}
-
-const (
-	caseContentAddressedName = "etag-is-content-addressed"
-	reasonCloudETag          = "the ETag is a generation or a version of the blob: the same bytes written again give another one"
-)
-
-// cloudWaivers is what the cloud stores do not offer: a content-addressed ETag.
-func cloudWaivers() storetest.Waivers {
-	return storetest.NewWaivers().With(storetest.CapContentAddressedETag, reasonCloudETag)
 }
