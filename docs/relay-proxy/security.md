@@ -23,10 +23,12 @@ What the relay does for a request with a bad key:
 
 - The key is checked before anything else: before the body is read, decoded or decompressed, before the evaluation
   context is built, before a stream or a queue slot exists.
-- The relay does not read the body of the request. On HTTP/1 a refused request that has a body gets `Connection: close`,
-  so the server closes the connection instead of reading up to 256 KiB of the body to reuse it. A body with a
-  `Content-Length` costs the server nothing; a chunked body costs at most 256 KiB, the bound of `net/http`. On HTTP/2
-  the stream is reset and the connection is kept.
+- The relay does not read the body of the request.
+  - On HTTP/1 a refused request that has a body gets `Connection: close`, so the server closes the connection instead
+    of reading up to 256 KiB of the body to reuse it.
+  - A body with a `Content-Length` costs the server nothing.
+  - A chunked body costs at most 256 KiB, the bound of `net/http`.
+  - On HTTP/2 the stream is reset and the connection is kept.
 - The request line and the headers, the key included, are limited to 1 MiB (`MaxHeaderBytes`, the default of Go).
 - A key longer than the longest configured key is refused without being hashed. The cap comes from your keys, so no
   valid key is ever refused for its length or its shape: a plain string and a UUID work the same.

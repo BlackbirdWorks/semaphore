@@ -4,10 +4,11 @@ This project was named GO Feature Flag ("GOFF") before it became **Semaphore**. 
 `GO Feature Flag` by Thomas Poignant (MIT); see [NOTICE](../../NOTICE)
 and [UPSTREAM.md](../../UPSTREAM.md).
 
-The wire protocol did not change: standard OpenFeature SDKs and GO Feature Flag OpenFeature providers keep working
-against the relay proxy without changes. Operator- and client-facing names now use Semaphore names; legacy names are
-still accepted (or emitted alongside new ones) unless the table says otherwise. The relay proxy reads one version 2
-[bootstrap file](../relay-proxy/bootstrap-config.md): the legacy configuration file and environment names are gone.
+The wire protocol did not change: standard OpenFeature SDKs and GO Feature Flag OpenFeature providers keep working against the relay proxy without changes.
+
+- Operator- and client-facing names now use Semaphore names.
+- Legacy names are still accepted (or emitted alongside new ones) unless the table says otherwise.
+- The relay proxy reads one version 2 [bootstrap file](../relay-proxy/bootstrap-config.md): the legacy configuration file and environment names are gone.
 
 When the relay proxy *reads* the legacy evaluation context key, it logs **one** warning per process. When both names are
 set, the Semaphore name wins.

@@ -3,7 +3,9 @@
 The dependency update merged into this repository upgraded `github.com/diegoholiveira/jsonlogic/v3` from `v3.10.2` to `v3.11.0`.
 This aligns number coercion, `substr`, `cat`, and `missing` / `missing_some` with the reference `json-logic-js` implementation.
 
-A JsonLogic targeting rule (`query` written as JsonLogic) that relied on the old Go results can now evaluate differently. Rules that do not use these operators are unaffected. A rule that fails to evaluate is logged (`error while evaluating the jsonlogic query`) and counts as **not matching**, falling through to the next rule or the default rule.
+A JsonLogic targeting rule (`query` written as JsonLogic) that relied on the old Go results can now evaluate differently. Rules that do not use these operators are unaffected.
+
+A rule that fails to evaluate is logged (`error while evaluating the jsonlogic query`) and counts as **not matching**, falling through to the next rule or the default rule.
 
 The table shows the result of each rule with the given data across both versions:
 

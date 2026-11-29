@@ -1,8 +1,9 @@
 # Fleet test
 
-An end-to-end test that runs one relay proxy on a generated fleet: many flag sets, each with many flags of every shape
-that matters for cost. It evaluates every flag set in parallel, publishes a reload in the middle of the run, and checks
-every result against what the generator predicts. It is the first part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84).
+An end-to-end test that runs one relay proxy on a generated fleet: many flag sets, each with many flags of every shape that matters for cost.
+
+- It evaluates every flag set in parallel, publishes a reload in the middle of the run, and checks every result against what the generator predicts.
+- It is the first part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84).
 
 The code is in `internal/fleet` (the generator and the tests). The relay is the in-process one of `internal/loadtest/relay`,
 started on a bootstrap file with `StartDocument`; the content is published with `controlplane/s3publish`, on a directory
@@ -42,11 +43,11 @@ The engine is never run to get an expectation. Each result follows from how the 
 - The time shapes are placed relative to the pinned instant: a progressive rollout before its window serves its initial
   variation, after it its end variation; a scheduled step in the past is applied and one in the future is not; an
   experimentation window that is over serves the default of the caller (reason `DISABLED`, variant `SdkDefault`).
-- A percentage split is exact too. The documented bucketing (FNV-1a 32 bit of the flag key followed by the targeting
-  key, modulo the sum of the weights times 1000; the variations in reverse name order, each as wide as its weight)
-  is computed by the generator with the standard library, never by the engine. A table of golden values, taken once
-  from the engine, pins that function. A progressive rollout inside its window is exact the same way: the instant is a
-  quarter of the way, so the end variation goes to the keys whose bucket is below 25%.
+- A percentage split is exact too.
+  - The documented bucketing is FNV-1a 32 bit of the flag key followed by the targeting key, modulo the sum of the weights times 1000. The variations go in reverse name order, each as wide as its weight.
+  - It is computed by the generator with the standard library, never by the engine.
+  - A table of golden values, taken once from the engine, pins that function.
+  - A progressive rollout inside its window is exact the same way: the instant is a quarter of the way, so the end variation goes to the keys whose bucket is below 25%.
 - The reason is part of the expectation: `STATIC`, `DEFAULT` (the default rule of a flag with rules), `SPLIT`,
   `TARGETING_MATCH`, `TARGETING_MATCH_SPLIT` or `DISABLED`. The OFREP endpoints report `STATIC` for `DEFAULT` and `SPLIT`
   for `TARGETING_MATCH_SPLIT`.
@@ -65,13 +66,14 @@ The scenario (`runFleet`, run by one test per store kind, see below) does the fo
    flag one OFREP single request and one `/v1/feature/{key}/eval` request, with the API key of its own flag set.
 3. After about half a pass it publishes generation 2 and refreshes the relay, which answers the generation it serves.
    The workers do one more full pass that starts after that.
-4. Checks every result: the variant, the value, the reason and the error code, each exactly. A result is compared with the
-   expectation of the generations that may have served it: before the reload was published only generation 1; after the
-   refresh returned only generation 2; in between either one, never anything else. A bulk response must have exactly the
-   flags of its set, each once, and all of them from one generation (some flags old and some new in one response fails).
-   After the reload every flag is checked against generation 2, so the changed flags are seen in their new state and the
-   others unchanged; the number of results that differ between the generations and were served after the reload must reach
-   the number the generator predicts.
+4. Checks every result: the variant, the value, the reason and the error code, each exactly.
+   - A result is compared with the expectation of the generations that may have served it:
+     - before the reload was published: only generation 1
+     - after the refresh returned: only generation 2
+     - in between: either one, never anything else
+   - A bulk response must have exactly the flags of its set, each once, and all of them from one generation (some flags old and some new in one response fails).
+   - After the reload every flag is checked against generation 2, so the changed flags are seen in their new state and the others unchanged.
+   - The number of results that differ between the generations and were served after the reload must reach the number the generator predicts.
 5. Asks, for each flag set, for a flag of another set with its own key: the answer must be 404 `FLAG_NOT_FOUND`. The flag
    keys carry the name of the set, so a bulk response with a flag of another set fails.
 6. Fails on any request that did not return 200 and on any result that differs.
@@ -208,10 +210,12 @@ only the full size is behind the variable.
 
 ## Scheduled run
 
-The workflow `.github/workflows/pgo.yml` (every Monday, and by hand with `workflow_dispatch`) runs the full size on the
-file store, the other stores, the event accounting and the memory test and, with Docker, on the S3 emulator, all with
-`-race`. A failure fails the job, which shows as a failed scheduled run of the workflow. The same workflow produces the PGO
-profile from the same fleet: see [PGO](pgo.md).
+The workflow `.github/workflows/pgo.yml` (every Monday, and by hand with `workflow_dispatch`) runs the full size on:
+
+- the file store, the other stores, the event accounting and the memory test
+- with Docker, the S3 emulator
+
+All of it runs with `-race`. A failure fails the job, which shows as a failed scheduled run of the workflow. The same workflow produces the PGO profile from the same fleet: see [PGO](pgo.md).
 
 ## Not in this test yet
 
