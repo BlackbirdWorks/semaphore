@@ -140,6 +140,8 @@ does not know. A comment line (`: heartbeat`) is sent every 30 seconds to keep a
   its flag set, or one event with the current id if it is not. Several missed changes make one event: it means "fetch
   again".
 - An unknown, malformed, over-long (more than 128 characters) or foreign id is "behind": one event, never an error.
+- A replica that has not loaded the newest configuration yet sends the id of its own, older one. The client fetches
+  again, then gets a second event with the newer id when the replica catches up.
 - A connection without the header gets no event until the next change, as before.
 - A browser `EventSource` sends the header by itself. Other clients keep the last `id` they saw and send it.
 - The relay sends no `retry:` field: the reconnection delay is the choice of the client (see step 4).
@@ -226,8 +228,9 @@ answer: a server-side provider that evaluates one flag per call makes one bulk r
 is valid) to learn it, or is configured with the URL.
 
 A change published between the bulk request and the moment the stream is connected is lost: a new connection without
-`Last-Event-ID` gets no event for what happened before it. Once the stream is connected, a client MUST send one conditional request (the same as in step 2) before it trusts the
-cache: a `304` confirms it, a `200` is the change it missed. A server-side provider marks its cached entries stale at
+`Last-Event-ID` gets no event for what happened before it. Once the stream is connected, a client MUST send one
+conditional request (the same as in step 2) before it trusts the cache: a `304` confirms it, a `200` is the change it
+missed. A server-side provider marks its cached entries stale at
 that point.
 
 ```http
@@ -307,10 +310,10 @@ A server-side provider that holds single results marks them stale on the event i
 ### 4. The stream drops
 
 The relay does not replay events, it tells the client where it stands: a reconnecting client that sends
-`Last-Event-ID` gets one event if its flag set moved (see [resume](#resume-with-last-event-id)). When the connection ends, or
-the client sees no event for the `inactivityDelaySec` it was told (the heartbeat comments are lines of the stream, but
-the `EventSource` of a browser does not deliver them; with no `inactivityDelaySec` the client picks its own bound), do
-these things:
+`Last-Event-ID` gets one event if its flag set moved (see [resume](#resume-with-last-event-id)). When the connection
+ends, or the client sees no event for the `inactivityDelaySec` it was told (the heartbeat comments are lines of the
+stream, but the `EventSource` of a browser does not deliver them; with no `inactivityDelaySec` the client picks its own
+bound), do these things:
 
 1. While the stream is down, a cacheable single result is no longer safe to hold without bound: give every entry a
    maximum age (the polling interval of the application) and re-evaluate an entry that is older. A client-side provider
@@ -321,9 +324,12 @@ these things:
 
 After the reconnection, a client that did not send `Last-Event-ID` MUST refetch before it trusts the cache again: an
 event may have been lost in the gap, and the relay cannot tell it. A client that sent the id of its last event is told
-by the relay (one event, see [resume](#resume-with-last-event-id)); it still refetches when the id was unknown to it. A client-side provider sends one conditional
-request: `304` costs almost nothing, and a `200` is the change that the lost event announced. A server-side provider has
-no tag for single results: it marks every cached entry stale, as for an event. Then stop polling at the fast rate.
+by the relay: it refetches when it gets an event, and the cache is current when it gets none (see
+[resume](#resume-with-last-event-id)).
+
+A client-side provider sends one conditional request: `304` costs almost nothing, and a `200` is the change that the
+lost event announced. A server-side provider has no tag for single results: it marks every cached entry stale, as for
+an event. Then stop polling at the fast rate.
 
 ### 5. Poll only, with no stream
 
