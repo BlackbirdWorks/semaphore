@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
@@ -55,8 +57,11 @@ type acceleratorRig struct {
 	wire    *countingWire
 	win     *windows
 	publish *publication
-	queue   string
-	bucket  string
+	// docFor is the bootstrap file of the rig with the given eventAccelerator setting of the manifest.
+	docFor func(setting string) string
+	queue  string
+	bucket string
+	opts   bootstrap.LoadOptions
 }
 
 const acceleratorInterval = time.Second
@@ -97,11 +102,13 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 
 	awsDoc := "\n    endpoint: " + srv.Endpoint + "\n    region: " + gopherstack.Region +
 		"\n    credentials:\n      type: static\n      accessKeyId: {fromEnv: AK}\n      secretAccessKey: {fromEnv: SK}\n"
-	doc := "version: 2\nconnections:\n  " + connName + ":\n    type: s3" + awsDoc + "    bucket: " + bucket +
-		"\n    pathStyle: true\n  events:\n    type: sqs" + awsDoc + "    queueUrl: " + *created.QueueUrl + "\n" +
-		"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + manifestKey + ", channel: " + channelName +
-		", jitter: 0" + accelerator + "}\nexporters:\n  tracked: {kind: log}\nnotifiers:\n" +
-		"  hook: {kind: webhook, endpointUrl: {fromEnv: " + hookEnv + "}}\n"
+	docFor := func(setting string) string {
+		return "version: 2\nconnections:\n  " + connName + ":\n    type: s3" + awsDoc + "    bucket: " + bucket +
+			"\n    pathStyle: true\n  events:\n    type: sqs" + awsDoc + "    queueUrl: " + *created.QueueUrl + "\n" +
+			"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + manifestKey + ", channel: " +
+			channelName + ", jitter: 0" + setting + "}\nexporters:\n  tracked: {kind: log}\nnotifiers:\n" +
+			"  hook: {kind: webhook, endpointUrl: {fromEnv: " + hookEnv + "}}\n"
+	}
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
@@ -119,7 +126,7 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 	pub := twoSets(t, func(key string, data []byte) { srv.PutObject(t, bucket, key, data) })
 	pub.publish()
 
-	harness.start(t, parse(t, doc, opts), rdeps)
+	harness.start(t, parse(t, docFor(accelerator), opts), rdeps)
 	harness.settle(t)
 	harness.awaitGeneration(t, 1)
 
@@ -129,6 +136,8 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 		sqs:     queues,
 		wire:    wire,
 		win:     win,
+		docFor:  docFor,
+		opts:    opts,
 		queue:   *created.QueueUrl,
 		bucket:  bucket,
 		publish: pub,
@@ -271,4 +280,51 @@ func TestE2E_EventAcceleratorOff(t *testing.T) {
 
 	accel.poll(t)
 	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, accel.s3Requests())
+}
+
+// A reload of the bootstrap file that adds, changes or removes the event accelerator leaves it as it runs: the setting
+// is listed in pendingRestart, the queue is still read, and no request is made.
+func TestE2E_EventAcceleratorReload(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		start       string
+		reload      string
+		wantRunning bool
+	}{
+		{
+			name:        "the interval changed",
+			start:       acceleratorOn,
+			reload:      ", eventAccelerator: {connection: events, minInterval: 30s}",
+			wantRunning: true,
+		},
+		{name: "the accelerator removed", start: acceleratorOn, reload: "", wantRunning: true},
+		{name: "the accelerator added", start: "", reload: acceleratorOn, wantRunning: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			accel := startAccelerated(t, tt.start)
+			accel.s3Requests()
+
+			require.NoError(t, accel.core.Reload(parse(t, accel.docFor(tt.reload), accel.opts)))
+			assert.Equal(
+				t,
+				flagruntime.OutcomeApplied,
+				accel.awaitRound(t).Outcome,
+				"the pending restart is a new status",
+			)
+
+			assert.Contains(t, accel.core.Status().Source.Runtime.PendingRestart, flagruntime.SettingControlPlaneMan)
+			assert.Equal(t, tt.wantRunning, accel.core.Status().Accelerator != nil)
+			assert.Equal(t, requestCounts{}, accel.s3Requests(), "a reload costs no request")
+
+			if tt.wantRunning {
+				assert.Equal(t, eventaccel.StateListening, accel.core.Status().Accelerator.State)
+			}
+		})
+	}
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
@@ -218,6 +219,8 @@ type rigOptions struct {
 	// broadcast sees every change the core hands to the streams.
 	broadcast     func(flagruntime.Change)
 	serverOptions []api.Option
+	// streamOptions are added to the options of the change streams (a jitter source).
+	streamOptions []stream.Option
 	listenFails   bool
 	watchDrain    bool
 }
@@ -300,6 +303,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 			Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) { rig.rounds <- res }},
 		},
 		ServerOptions: serverOpts,
+		StreamOptions: ropts.streamOptions,
 		ShutdownContext: func(parent context.Context) (context.Context, context.CancelFunc) {
 			shutdown, cancelShutdown := context.WithCancel(context.WithoutCancel(parent))
 			rig.hardStop <- cancelShutdown

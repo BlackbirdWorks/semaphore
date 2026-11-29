@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
@@ -35,6 +36,11 @@ func TestConfigInfo(t *testing.T) {
 	synced := now.Add(-90 * time.Second)
 
 	status := relaycore.Status{
+		Accelerator: &eventaccel.Status{
+			State: eventaccel.StateUnreachable, LastMessage: synced, ReceiveErrors: 3, MinInterval: 10 * time.Second,
+			Messages: map[string]uint64{"matched": 2, "skipped": 5, "malformed": 1},
+			Polls:    map[string]uint64{"requested": 2, "unneeded": 0},
+		},
 		Reloads: relaycore.ReloadStats{
 			Applied: 2, Rejected: 1, LastSuccess: synced,
 			LastRound:    &relaycore.RoundSummary{At: now, Outcome: outIgnore, Code: "unchanged", Generation: 4},
@@ -67,6 +73,11 @@ func TestConfigInfo(t *testing.T) {
 	}
 
 	want := model.ConfigInfo{
+		EventAccelerator: &model.EventAcceleratorInfo{
+			State: "unreachable", LastMessage: &synced, ReceiveErrors: 3, MinIntervalSeconds: 10,
+			Messages: map[string]uint64{"matched": 2, "skipped": 5, "malformed": 1},
+			Polls:    map[string]uint64{"requested": 2, "unneeded": 0},
+		},
 		Public:       model.PublicInfo{Sets: []string{}, Flags: 0, Present: false},
 		LastReload:   model.ReloadInfo{At: &now, Outcome: outIgnore, Code: "unchanged", Generation: 4},
 		LastApplied:  model.ReloadInfo{At: &synced, Outcome: outApply, Code: outApply, Generation: 4},
