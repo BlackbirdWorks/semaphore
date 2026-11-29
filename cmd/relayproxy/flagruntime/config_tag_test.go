@@ -163,47 +163,62 @@ func TestEvaluator_ConfigTag(t *testing.T) {
 }
 
 // ChangeTag tags the body of the flag change answer once for the flag set, whoever asks, and it is the tag of the bytes
-// that the endpoint writes.
+// that the endpoint writes. A nil flag set has no tag.
 func TestFlagSet_ChangeTag(t *testing.T) {
 	t.Parallel()
 
 	run := preTagRuntime(t)
 
-	var calls atomic.Int64
-
-	tagOf := func(body []byte) string {
-		calls.Add(1)
-
-		return strconv.Itoa(len(body)) + ":" + string(body[len(body)-12:])
+	tests := []struct {
+		set       *flagruntime.FlagSet
+		name      string
+		wantEmpty bool
+		wantCalls int64
+	}{
+		{name: "a flag set with segments", set: run.FlagSets["a"], wantCalls: 1},
+		{name: "a flag set of one flag", set: run.FlagSets[cleanSetName], wantCalls: 1},
+		{name: "no flag set", set: nil, wantEmpty: true, wantCalls: 0},
 	}
 
-	set := run.FlagSets["a"]
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	change, err := set.Change()
-	require.NoError(t, err)
+			var calls atomic.Int64
 
-	body, err := json.Marshal(change)
-	require.NoError(t, err)
+			tagOf := func(body []byte) string {
+				calls.Add(1)
 
-	want := tagOf(append(body, '\n'))
+				return strconv.Itoa(len(body)) + ":" + string(body)
+			}
 
-	calls.Store(0)
+			first, err := tt.set.ChangeTag(tagOf)
+			require.NoError(t, err)
 
-	first, err := set.ChangeTag(tagOf)
-	require.NoError(t, err)
+			second, err := tt.set.ChangeTag(tagOf)
+			require.NoError(t, err)
 
-	second, err := set.ChangeTag(tagOf)
-	require.NoError(t, err)
+			assert.Equal(t, first, second)
+			assert.Equal(t, tt.wantCalls, calls.Load(), "the body is tagged once for the flag set")
+			assert.Equal(t, tt.wantEmpty, first == "")
 
-	assert.Equal(t, want, first, "the tag of the body and its final newline")
-	assert.Equal(t, want, second)
-	assert.EqualValues(t, 1, calls.Load(), "the body is tagged once for the flag set")
+			if tt.wantEmpty {
+				return
+			}
 
-	none, err := (*flagruntime.FlagSet)(nil).ChangeTag(tagOf)
-	require.NoError(t, err)
-	assert.Empty(t, none, "no flag set, no tag")
+			change, err := tt.set.Change()
+			require.NoError(t, err)
 
-	other, err := run.FlagSets[cleanSetName].ChangeTag(tagOf)
-	require.NoError(t, err)
-	assert.NotEqual(t, want, other, "another flag set, another body")
+			body, err := json.Marshal(change)
+			require.NoError(t, err)
+
+			wantBody := string(body) + "\n"
+			assert.Equal(
+				t,
+				strconv.Itoa(len(wantBody))+":"+wantBody,
+				first,
+				"the bytes of the document and its final newline",
+			)
+		})
+	}
 }
