@@ -23,9 +23,12 @@ root/
   objects/sha256/ab/ab12....json
 ```
 
-`semaphore-cli publish` writes a file store (see [publish](../tooling/publish.md#file-store)): the objects first and the manifest last, as for S3. A publisher of your own writes each file atomically (write a
-temporary file in the same directory, then rename it over the final name). The reader survives a non-atomic writer
-(see [Partial writes](#partial-writes)), but an atomic one costs nothing.
+`semaphore-cli publish` writes a file store (see [publish](../tooling/publish.md#file-store)): the objects first and
+the manifest last, as for S3.
+
+- A publisher of your own writes each file atomically: write a temporary file in the same directory, then rename it
+  over the final name.
+- The reader survives a non-atomic writer (see [Partial writes](#partial-writes)), but an atomic one costs nothing.
 
 ## Keys and containment
 
@@ -45,18 +48,23 @@ Every path is resolved with `os.Root`, so it cannot leave the root:
 
 A link inside that stays inside is followed because a ConfigMap mount is a tree of such links.
 
-Hard links are not symbolic links and cannot be told apart: a hard link inside the root to a file outside it is
-an ordinary file of the root and is read. The store cannot prevent that. Whoever can create files in the root is
-trusted: mount the directory read-only into the relay, and give write access to the control plane only.
-A path that crosses a mount point inside the root is followed, too.
+Hard links are not symbolic links and cannot be told apart.
+
+- A hard link inside the root to a file outside it is an ordinary file of the root and is read. The store cannot
+  prevent that.
+- Whoever can create files in the root is trusted: mount the directory read-only into the relay, and give write
+  access to the control plane only.
+- A path that crosses a mount point inside the root is followed, too.
 
 ## What is served
 
-Only regular files. A directory, device, socket or FIFO is refused without being read (`denied`, cause
-`ErrNotRegular`). The file is opened without blocking, so a FIFO cannot hang a poll, and the type is read from the
-open file, not from an earlier lookup. `Limit` is enforced from the size the file has when it is opened (too large:
-no read at all) and again while reading: the store never reads more than `limit + 1` bytes, so a file that grows
-during the read is still refused.
+Only regular files.
+
+- A directory, device, socket or FIFO is refused without being read (`denied`, cause `ErrNotRegular`).
+- The file is opened without blocking, so a FIFO cannot hang a poll. The type is read from the open file, not from an
+  earlier lookup.
+- `Limit` is enforced from the size the file has when it is opened (too large: no read at all) and again while
+  reading. The store never reads more than `limit + 1` bytes, so a file that grows during the read is still refused.
 
 | Situation | Result |
 |---|---|
@@ -99,10 +107,12 @@ Guarantees:
   the reader holds. The size, the modification time and the inode of the file are not used for that decision.
 - **A change is seen at the next poll.** A rewrite in place that keeps the size, the modification time and the inode
   still changes the digest. This is tested.
-- **The ETag always describes the bytes returned with it.** A file replaced, rewritten or cut in place between the two
-  passes gives the bytes the read pass saw with the ETag of exactly those bytes (tested with a writer that rewrites
-  the file in place while readers read it, and with a change injected between the two passes). A torn read has a
-  hash of its own; the reader's checksum check, or the failure to decode the manifest, then rejects it.
+- **The ETag always describes the bytes returned with it.**
+  - A file replaced, rewritten or cut in place between the two passes gives the bytes the read pass saw with the ETag
+    of exactly those bytes. It is tested with a writer that rewrites the file in place while readers read it, and
+    with a change injected between the two passes.
+  - A torn read has a hash of its own. The reader's checksum check, or the failure to decode the manifest, then
+    rejects it.
 - **The ETag is the same on every machine and after a restart**, so the one saved in the state directory is valid for the next
   process.
 
@@ -117,9 +127,11 @@ Why not a stat-based validator (size + modification time + inode), however it is
 - Network file systems (NFS and others) cache attributes for seconds and can serve stale sizes and times, and the
   client's clock is not the server's.
 - Tools that preserve times (`rsync -t`, `cp -p`, `tar`) and in-place rewrites keep the modification time and the
-  inode while the content changes. A validator that includes the change time (`ctime`) is not fooled by that, but
-  it is still subject to the granularity, the racy window and attribute caching above, and it changes on a
-  `chmod` or a hard link without any change of content (a false "changed" costs only a read, which is safe).
+  inode while the content changes.
+  - A validator that includes the change time (`ctime`) is not fooled by that.
+  - It is still subject to the granularity, the racy window and attribute caching above.
+  - It changes on a `chmod` or a hard link without any change of content (a false "changed" costs only a read, which
+    is safe).
 
 A wrong "not modified" on the manifest would hide a new generation, so the store hashes. A stat is used only for what
 cannot be wrong: the type and the size limit before any read. The tests rewrite a file in place with the same size,
@@ -164,12 +176,20 @@ mount/
 ```
 
 An update writes a new timestamped directory, renames a new `..data` link over the old one, and removes the old
-directory. The store follows these links (all relative and inside the mount), so `manifest.yaml` resolves to the files of
-the current directory. The swap is atomic: a read sees the old directory or the new one. A read that started on the old
-directory just before it was removed can find the file missing; that poll is a failed poll and the next one succeeds.
-Remember that a mounted ConfigMap is updated after a delay that depends on the kubelet synchronization period and on
-the propagation of its cache (there is no fixed bound), that a ConfigMap is limited to
-1 MiB, and that a `subPath` mount never updates: mount the whole directory.
+directory.
+
+- The store follows these links (all relative and inside the mount), so `manifest.yaml` resolves to the files of the
+  current directory.
+- The swap is atomic: a read sees the old directory or the new one.
+- A read that started on the old directory just before it was removed can find the file missing. That poll is a failed
+  poll and the next one succeeds.
+
+Remember:
+
+- A mounted ConfigMap is updated after a delay that depends on the kubelet synchronization period and on the
+  propagation of its cache (there is no fixed bound).
+- A ConfigMap is limited to 1 MiB.
+- A `subPath` mount never updates: mount the whole directory.
 
 ## Request budget
 
@@ -190,12 +210,14 @@ The counts do not depend on the number of objects, flag sets or API keys. The co
   cancel or a deadline stops a read of a large file after the chunk in progress (unit-tested with a context that
   ends during the hashing pass and during the read pass). A network file system that hangs inside a read hangs that
   poll until the call returns.
-- Linux, macOS and the BSDs are the supported platforms (a socket is refused on all of them: the open fails with
-  `ENXIO` on Linux and `EOPNOTSUPP` on macOS and the BSDs). The code builds for Windows, where `os.Root` rules apply:
-  names such as `NUL` and `COM1` are refused (as a generic error, never read), symbolic links need a privilege to
-  create, and a file that is open for writing may be locked against reading. Permission denial by mode bits does not
-  exist on Windows. Plan 9 and `js` are not supported: `os.Root` does not track directories there, so containment
-  is not guaranteed.
+- Linux, macOS and the BSDs are the supported platforms.
+  - A socket is refused on all of them: the open fails with `ENXIO` on Linux and `EOPNOTSUPP` on macOS and the BSDs.
+- The code builds for Windows, where `os.Root` rules apply:
+  - Names such as `NUL` and `COM1` are refused (as a generic error, never read).
+  - Symbolic links need a privilege to create.
+  - A file that is open for writing may be locked against reading.
+  - Permission denial by mode bits does not exist on Windows.
+- Plan 9 and `js` are not supported: `os.Root` does not track directories there, so containment is not guaranteed.
 - A process that runs as root (or on a file system without permission bits) reads a file whatever its mode. The
   `denied` of the tests does not rely on modes: it is a link that leaves the root.
 - `os.Root` does not stop a path from crossing a mount point or reaching a device inside the root; the store
@@ -229,9 +251,16 @@ func TestConformance_MyStore(t *testing.T) {
 - A case that needs a capability the backend cannot arrange is reported as unsupported, with the reason, and logged.
   `Run` fails when the fixture declares other waivers than the test passed, so a store cannot drop a guarantee
   without its test saying so, and every waiver needs a reason. There is no silent skip.
-- Capabilities: `deny`, `transient`, `throttle`, `hang` (a read that does not answer), `hang-body` (an answer whose
-  body stalls), `versions`, `version-check` (a version id that does not exist is refused; an emulator without versions ignores it), `key-validation` (unclean keys are refused), `content-addressed-etag`, `nested-keys`, `reserved-name-chars` (keys with a question mark or a colon; the file
-  store waives it on Windows, where file names cannot contain them).
+- Capabilities:
+  - `deny`, `transient`, `throttle`
+  - `hang` (a read that does not answer)
+  - `hang-body` (an answer whose body stalls)
+  - `versions`
+  - `version-check` (a version id that does not exist is refused; an emulator without versions ignores it)
+  - `key-validation` (unclean keys are refused)
+  - `content-addressed-etag`, `nested-keys`
+  - `reserved-name-chars` (keys with a question mark or a colon; the file store waives it on Windows, where file
+    names cannot contain them)
 - The cases are in the table below. A case with a capability in the `Needs` column runs only for a store that does
   not waive that capability; the others always run. A test compares this table with `storetest.CaseNames()` and
   `storetest.CaseNeeds`, so the table cannot drift from the code.
@@ -271,28 +300,37 @@ func TestConformance_MyStore(t *testing.T) {
 | `gets-leave-no-goroutine-behind` | - | reads of every outcome leave no goroutine |
 | `concurrent-gets` | - | 16 readers, conditional and not |
 
-- Every case is also checked for leaked goroutines: the goroutines of a case carry a pprof label, and when the case
-  is over the goroutine profile is read (with a bounded number of yields, no sleeps) and any goroutine of the case
-  that is still there fails it. The loops of an idle HTTP connection are not counted; a connection whose response body
-  was left open is. The check runs after the cleanup of the fixture, so a worker the fixture stops is not a leak.
-  The run as a whole is checked the same way. Limit: only goroutines started by a goroutine of the case carry its
-  labels; a worker that the store started before the case is not attributed to it, and the fixture of such a store
-  has to check its workers itself.
+- Every case is also checked for leaked goroutines.
+  - The goroutines of a case carry a pprof label. When the case is over the goroutine profile is read (with a bounded
+    number of yields, no sleeps) and any goroutine of the case that is still there fails it.
+  - The loops of an idle HTTP connection are not counted; a connection whose response body was left open is.
+  - The check runs after the cleanup of the fixture, so a worker the fixture stops is not a leak.
+  - The run as a whole is checked the same way.
+  - Limit: only goroutines started by a goroutine of the case carry its labels. A worker that the store started
+    before the case is not attributed to it, and the fixture of such a store has to check its workers itself.
 - `storetest.Check(name, fixture)` runs one case with a recording test and returns its failures: the tests of this
   package use it on stores with one defect each (a stale ETag, a constant ETag, an ignored limit, a body with
   "not modified", an ignored context, a truncated body, a leaked goroutine, an aliased slice, and others) to show
   that the suite fails for each.
-- - The suite assumes only what the contract says. It accepts any ETag scheme (hashes, row versions, per-key generation
-  numbers), the empty object returned as nil or empty bytes, a backend that admits one read at a time, a store that
-  answers a current ETag before it looks at the size, and a store that lets an abandoned request finish after its
-  context ended. `Check` is used on stores of exactly these kinds in the tests of the suite, which must pass them.
+- The suite assumes only what the contract says. It accepts:
+  - any ETag scheme (hashes, row versions, per-key generation numbers)
+  - the empty object returned as nil or empty bytes
+  - a backend that admits one read at a time
+  - a store that answers a current ETag before it looks at the size
+  - a store that lets an abandoned request finish after its context ended
+
+  `Check` is used on stores of exactly these kinds in the tests of the suite, which must pass them.
 - The suite runs today against the in-memory fake, the file store and the S3 store (the last one with the `docker`
   build tag, on the emulator).
 
-What a store must do when the context ends: end the read when `Done` closes, with an error that wraps
-`context.Canceled` or `context.DeadlineExceeded`, and return no object. `Deadline()` may be used to set a deadline on the
-I/O the store starts, but only as an optimisation: a store that copies it into a one-shot deadline must still watch
-`Done`. The suite signals a deadline the way a context does (Done closes, Err is `DeadlineExceeded`, Deadline reports a
+What a store must do when the context ends:
+
+- End the read when `Done` closes, with an error that wraps `context.Canceled` or `context.DeadlineExceeded`.
+- Return no object.
+- `Deadline()` may be used to set a deadline on the I/O the store starts, but only as an optimisation: a store that
+  copies it into a one-shot deadline must still watch `Done`.
+
+The suite signals a deadline the way a context does (Done closes, Err is `DeadlineExceeded`, Deadline reports a
 deadline that has passed) without a timer, so a store that watches only a one-shot copy of `Deadline()` fails it.
 
 What the reader needs of an ETag, and nothing more:
@@ -308,10 +346,15 @@ such a store waives `content-addressed-etag`. The file store, the S3 store and t
 ## Writing a reader
 
 `storetest` checks one `Get`. The suite in `internal/manifestreader/readertest` checks the connection type as the relay
-uses it: it runs a real manifest reader on the store, publishes through the same backend handle (`Put` and `Delete`
-only, so a backend that cannot fail or hang a read still runs it) and asserts the snapshots, the status and the
-requests the store receives. A new connection type (`http`, an object store, a git host, a ConfigMap, a database) passes
-`storetest.Run` and `readertest.Run`:
+uses it:
+
+- It runs a real manifest reader on the store.
+- It publishes through the same backend handle (`Put` and `Delete` only, so a backend that cannot fail or hang a read
+  still runs it).
+- It asserts the snapshots, the status and the requests the store receives.
+
+A new connection type (`http`, an object store, a git host, a ConfigMap, a database) passes `storetest.Run` and
+`readertest.Run`:
 
 ```go
 func TestReaderConformance_MyStore(t *testing.T) {
@@ -324,10 +367,12 @@ func TestReaderConformance_MyStore(t *testing.T) {
 }
 ```
 
-The package that runs the suite pins its clock in `TestMain` (`clocktest.Freeze`). The documents of the suite are of
-every kind a manifest lists: a flag file, a flag-set document and a segment definition, so a store that serves one
-kind serves all. The suite takes the ETag a store gave and checks that the reader sends it back; it never compares an
-ETag with a literal, so row versions, commit SHAs and generation numbers pass.
+The package that runs the suite pins its clock in `TestMain` (`clocktest.Freeze`).
+
+- The documents of the suite are of every kind a manifest lists: a flag file, a flag-set document and a segment
+  definition, so a store that serves one kind serves all.
+- The suite takes the ETag a store gave and checks that the reader sends it back.
+- It never compares an ETag with a literal, so row versions, commit SHAs and generation numbers pass.
 
 The cases that change, damage or remove an object run three times, once for each kind (flag file, flag-set document,
 segment definition), so a segment definition is read, changed, missing, corrupt and last known good like a flag file.
@@ -354,9 +399,12 @@ Cases:
 - `steady-state-costs-one-conditional-request`: with a flag file, a segment definition and 1, 20 and 80 flag sets, every round of a steady state is exactly
   one conditional request of the manifest, no object request and no snapshot.
 
-`readertest.Check(name, fixture)` runs one case with a recording test and returns its failures; the tests of the
-package use it on a conforming store with generation-number ETags (which must pass every case) and on stores with one
-defect each, which must fail the named case with its own message: for every case there is such a store (for example no
-ETag, a constant ETag, a missing object returned as an empty one, a delete that does nothing, a conditional read that is
-always answered in full).
+`readertest.Check(name, fixture)` runs one case with a recording test and returns its failures. The tests of the
+package use it on:
+
+- A conforming store with generation-number ETags, which must pass every case.
+- Stores with one defect each, which must fail the named case with its own message. For every case there is such a
+  store (for example no ETag, a constant ETag, a missing object returned as an empty one, a delete that does nothing,
+  a conditional read that is always answered in full).
+
 The suite runs against the in-memory fake and the file store, and against the S3 store with the `docker` build tag.
