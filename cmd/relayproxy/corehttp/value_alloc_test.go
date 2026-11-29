@@ -24,16 +24,21 @@ func assertValueAllocationsBudget(t *testing.T) {
 	single := newValueRoutes(t, 10, kinds["object-2KiB"])
 	bulk := newValueRoutes(t, 100, kinds["object-2KiB"])
 	arrays := newValueRoutes(t, 100, kinds["array"])
+	scalars := newValueRoutes(t, 100, kinds["boolean"])
 
-	ofrepSingle := func() {
-		req := valueRequest(t, "/ofrep/v1/evaluate/flags/flag-0", flagBody)
-		req.SetPathValue("flagKey", "flag-0")
-		require.NoError(t, single.ofrep.Evaluate(httptest.NewRecorder(), req))
+	ofrepSingle := func(routes *valueRoutes) func() {
+		return func() {
+			req := valueRequest(t, "/ofrep/v1/evaluate/flags/flag-0", flagBody)
+			req.SetPathValue("flagKey", "flag-0")
+			require.NoError(t, routes.ofrep.Evaluate(httptest.NewRecorder(), req))
+		}
 	}
-	v1Single := func() {
-		req := valueRequest(t, "/v1/feature/flag-0/eval", evalBody)
-		req.SetPathValue("flagKey", "flag-0")
-		require.NoError(t, single.eval.Handler(httptest.NewRecorder(), req))
+	v1Single := func(routes *valueRoutes) func() {
+		return func() {
+			req := valueRequest(t, "/v1/feature/flag-0/eval", evalBody)
+			req.SetPathValue("flagKey", "flag-0")
+			require.NoError(t, routes.eval.Handler(httptest.NewRecorder(), req))
+		}
 	}
 	ofrepBulk := func(routes *valueRoutes) func() {
 		return func() {
@@ -56,8 +61,8 @@ func assertValueAllocationsBudget(t *testing.T) {
 		wantAllocs     float64
 		wantRaceAllocs float64
 	}{
-		{name: "OFREP single, object of 2 KiB", run: ofrepSingle, wantAllocs: 51, wantRaceAllocs: 61},
-		{name: "version 1 single, object of 2 KiB", run: v1Single, wantAllocs: 44, wantRaceAllocs: 55},
+		{name: "OFREP single, object of 2 KiB", run: ofrepSingle(single), wantAllocs: 51, wantRaceAllocs: 61},
+		{name: "version 1 single, object of 2 KiB", run: v1Single(single), wantAllocs: 44, wantRaceAllocs: 55},
 		{name: "OFREP bulk of 100 objects of 2 KiB", run: ofrepBulk(bulk), wantAllocs: 151, wantRaceAllocs: 220},
 		{
 			name:           "version 1 all flags of 100 objects of 2 KiB",
@@ -66,6 +71,10 @@ func assertValueAllocationsBudget(t *testing.T) {
 			wantRaceAllocs: 341,
 		},
 		{name: "OFREP bulk of 100 arrays", run: ofrepBulk(arrays), wantAllocs: 551, wantRaceAllocs: 562},
+		{name: "OFREP single, boolean", run: ofrepSingle(scalars), wantAllocs: 51, wantRaceAllocs: 60},
+		{name: "version 1 single, boolean", run: v1Single(scalars), wantAllocs: 44, wantRaceAllocs: 52},
+		{name: "OFREP bulk of 100 booleans", run: ofrepBulk(scalars), wantAllocs: 151, wantRaceAllocs: 165},
+		{name: "version 1 all flags of 100 booleans", run: allFlags(scalars), wantAllocs: 257, wantRaceAllocs: 270},
 		{name: "version 1 all flags of 100 arrays", run: allFlags(arrays), wantAllocs: 657, wantRaceAllocs: 674},
 	}
 

@@ -113,7 +113,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	var body any = flagValue
 	if stored, ok := flagValue.Value.(flagstate.EncodedValue); ok {
-		body = newStoredEval(&flagValue, stored)
+		body = &storedEval{result: flagValue, stored: stored}
 	}
 
 	werr := helper.WriteJSON(w, http.StatusOK, body)
@@ -126,20 +126,16 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 
 // storedEval is the answer of the evaluation of a flag whose value is a stored encoding. It writes the fields, tags and
 // order of [coremodel.RawVarResult] with the stored bytes as the value: a value that is boxed in an interface and has a
-// type of its own costs the encoder one allocation more than raw bytes.
+// type of its own costs the encoder one allocation more than raw bytes. It holds a copy of the result: a pointer to the
+// result of the handler would move that result to the heap for every request, stored value or not.
 type storedEval struct {
-	result *coremodel.RawVarResult
 	stored flagstate.EncodedValue
-}
-
-// newStoredEval is the stored form of the answer, a pointer so that the encoder does not copy it.
-func newStoredEval(result *coremodel.RawVarResult, stored flagstate.EncodedValue) *storedEval {
-	return &storedEval{result: result, stored: stored}
+	result coremodel.RawVarResult
 }
 
 // MarshalJSONTo is the streaming method that encoding/json calls (see [flagstate.ObjectWriter]).
 func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
-	r := e.result
+	r := &e.result
 
 	w := flagstate.NewObjectWriter(enc)
 	w.Key("trackEvents")
