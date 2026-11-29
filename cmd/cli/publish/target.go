@@ -42,7 +42,7 @@ func (flags *targetFlags) explicit() []string {
 	var set []string
 
 	for _, p := range []struct{ name, value string }{
-		{"--bucket", flags.bucket}, {"--region", flags.region}, {"--endpoint", flags.endpoint}, {"--channel", flags.channel},
+		{"--bucket", flags.bucket}, {"--region", flags.region}, {"--endpoint", flags.endpoint},
 		{"--connection", flags.connection}, {"--manifest-key", flags.manifestKey},
 	} {
 		if p.value != "" {
@@ -59,7 +59,20 @@ type target struct {
 	// root is the directory of a file store; empty for S3.
 	root string
 	name string
-	cfg  s3publish.Config
+	// configChannel and configKey are the channel and the manifest key of the bootstrap file; empty without --config.
+	configChannel string
+	configKey     string
+	cfg           s3publish.Config
+}
+
+// keyFor returns the manifest key of a channel for s3publish.PromoteRequest.FromManifestKey: the key of the
+// bootstrap file for its own channel, empty (the default key of the channel) for any other.
+func (t *target) keyFor(channel string) string {
+	if t.configChannel != "" && channel == t.configChannel {
+		return t.configKey
+	}
+
+	return ""
 }
 
 // sourceLimits returns the limits that the loader applies while it reads the tree: the ones of the publisher.
@@ -146,7 +159,21 @@ func targetFromConfig(flags *targetFlags, deps *Deps) (*target, error) {
 		out.MaxObjects = *plane.Manifest.MaxObjects
 	}
 
-	return &target{spec: spec, name: plane.Connection, cfg: out}, nil
+	return withChannel(&target{spec: spec, name: plane.Connection, cfg: out}, flags.channel), nil
+}
+
+// withChannel records the channel and key of the bootstrap file, and applies --channel over them: another channel
+// than the one of the file has the default manifest key of that channel, because the key of the file belongs to its
+// own channel.
+func withChannel(t *target, channel string) *target {
+	t.configChannel, t.configKey = t.cfg.Channel, t.cfg.ManifestKey
+
+	if channel != "" && channel != t.cfg.Channel {
+		t.cfg.Channel = channel
+		t.cfg.ManifestKey = ""
+	}
+
+	return t
 }
 
 // fileTarget is the target of a file connection: the root directory stands for the bucket.
@@ -159,7 +186,7 @@ func fileTarget(flags *targetFlags, plane *bootstrap.ControlPlane, conn *bootstr
 		out.MaxObjects = *plane.Manifest.MaxObjects
 	}
 
-	return &target{root: conn.Path, name: plane.Connection, cfg: out}
+	return withChannel(&target{root: conn.Path, name: plane.Connection, cfg: out}, flags.channel)
 }
 
 func orDefault(v, def string) string {

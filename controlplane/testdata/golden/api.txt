@@ -441,11 +441,14 @@ func (e *OperationError) Error() string
 func (e *OperationError) Unwrap() error
 func (p *Publisher) HistoryKey(generation uint64) string
 func (p *Publisher) ManifestKey() string
+func (p *Publisher) Promote(ctx "context".Context, req PromoteRequest) (*Result, error)
 func (p *Publisher) Publish(ctx "context".Context, req Request) (*Result, error)
 func (p *Publisher) Rollback(ctx "context".Context, req RollbackRequest) (*Result, error)
 func (p *Publisher) Verify(ctx "context".Context) (*Report, error)
 func (r *Report) OK() bool
 func (r Requests) Total() int
+func CheckChannel(channel string) error
+func ManifestKeyFor(prefix, channel string) string
 func New(api API, cfg *Config) (*Publisher, error)
 type API interface {
 	GetObject(ctx "context".Context, in *"github.com/aws/aws-sdk-go-v2/service/s3".GetObjectInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/s3".Options)) (*"github.com/aws/aws-sdk-go-v2/service/s3".GetObjectOutput, error)
@@ -510,6 +513,19 @@ type Problem struct {
 
 	Detail	string
 }
+type PromoteRequest struct {
+	CreatedAt	*"time".Time
+
+	From	string
+
+	FromManifestKey	string
+
+	Generation	uint64
+
+	CreateTarget	bool
+
+	DryRun	bool
+}
 type Publisher struct {
 	// contains filtered or unexported fields
 }
@@ -551,17 +567,21 @@ type Result struct {
 
 	ManifestETag	string
 
+	HistoryKey	string
+
+	PromotedFrom	string
+
 	Objects	[]ObjectResult
 
 	Warnings	[]string
-
-	HistoryKey	string
 
 	Skipped	[]string
 
 	Requests	Requests
 
 	Generation	uint64
+
+	SourceGeneration	uint64
 
 	RolledBackTo	uint64
 
@@ -616,6 +636,10 @@ var (
 	ErrNoHistory	= "errors".New("s3publish: no history copy of that generation")
 
 	ErrHistoryCorrupt	= "errors".New("s3publish: the history copy is not usable")
+
+	ErrNoSource	= "errors".New("s3publish: the source channel has no manifest")
+
+	ErrNoTarget	= "errors".New("s3publish: the target channel has no manifest")
 
 	ErrObjectMissing	= "errors".New("s3publish: an object of the generation no longer exists")
 )

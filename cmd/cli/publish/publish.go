@@ -28,7 +28,7 @@ func HelpVars() kong.Vars {
 		"helpPubPrefix":   "key prefix of the objects and of the default manifest key",
 		"helpPubRegion":   "AWS region (without --config)",
 		"helpPubEndpoint": "S3 endpoint, for emulators and S3 compatible stores (without --config)",
-		"helpPubChannel":  "channel of the manifest (without --config; default stable)",
+		"helpPubChannel":  "channel of the manifest (default stable, or the channel of --config)",
 		"helpPubConn":     "connection name written in the manifest (without --config; default control)",
 		"helpPubMKey":     "manifest key (without --config; default <prefix>manifests/<channel>.yaml)",
 		"helpOut":         "output format: text or json",
@@ -38,6 +38,10 @@ func HelpVars() kong.Vars {
 		"helpPubVerify":   "Check the manifest and every object it lists in the bucket",
 		"helpPubRollback": "Write a new, higher generation whose objects equal an older generation (from its history copy)",
 		"helpPubTo":       "generation to restore (a generation that has a history copy)",
+		"helpPubPromote":  "Write a new generation of one channel with the live objects of another channel",
+		"helpPromFrom":    "source channel: its live manifest is copied",
+		"helpPromTo":      "target channel: receives the new generation",
+		"helpPromCreate":  "allow promote to write the first manifest of the target channel",
 	}
 }
 
@@ -64,6 +68,7 @@ type Cmd struct {
 	Verify VerifyCmd `cmd:"" help:"${helpPubVerify}"`
 
 	Rollback RollbackCmd `cmd:"" help:"${helpPubRollback}"`
+	Promote  PromoteCmd  `cmd:"" help:"${helpPubPromote}"`
 }
 
 // SetDashVerifyDir records whether a bare "verify" directory appeared after "--" so it is not confused with
@@ -456,6 +461,7 @@ func codeOf(err error) int {
 		return helper.ExitTransport
 	case errors.Is(err, s3publish.ErrPreviousManifest), errors.Is(err, s3publish.ErrObjectMismatch),
 		errors.Is(err, s3publish.ErrNoManifest), errors.Is(err, s3publish.ErrNoHistory),
+		errors.Is(err, s3publish.ErrNoSource), errors.Is(err, s3publish.ErrNoTarget),
 		errors.Is(err, s3publish.ErrHistoryCorrupt), errors.Is(err, s3publish.ErrObjectMissing),
 		errors.Is(err, s3publish.ErrHistoryConflict):
 		return helper.ExitVerify

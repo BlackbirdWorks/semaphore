@@ -100,7 +100,7 @@ func New(api API, cfg *Config) (*Publisher, error) {
 	}
 
 	if conf.ManifestKey == "" {
-		conf.ManifestKey = conf.Prefix + "manifests/" + conf.Channel + ".yaml"
+		conf.ManifestKey = ManifestKeyFor(conf.Prefix, conf.Channel)
 	}
 
 	conf.MaxObjects = defaultInt(conf.MaxObjects, controlplane.DefaultMaxObjects)
@@ -118,8 +118,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("%w: bucket, channel and connection are required", ErrConfig)
 	}
 
-	if strings.ContainsAny(c.Channel, "/\\") || c.Channel == "." || c.Channel == ".." {
-		return fmt.Errorf("%w: channel %q must not contain a slash and must not be a dot segment", ErrConfig, c.Channel)
+	err := CheckChannel(c.Channel)
+	if err != nil {
+		return err
 	}
 
 	if strings.HasPrefix(c.Prefix, "/") {
@@ -147,6 +148,30 @@ func defaultBytes(value, def int64) int64 {
 	}
 
 	return value
+}
+
+// CheckChannel checks a channel name, which enters the manifest key and the history keys: it must not contain a
+// slash or a backslash and must not be a dot segment. The error wraps ErrConfig.
+func CheckChannel(channel string) error {
+	if channel == "" {
+		return fmt.Errorf("%w: the channel is required", ErrConfig)
+	}
+
+	if strings.ContainsAny(channel, "/\\") || channel == "." || channel == ".." {
+		return fmt.Errorf("%w: channel %q must not contain a slash and must not be a dot segment", ErrConfig, channel)
+	}
+
+	return nil
+}
+
+// ManifestKeyFor returns the default manifest key of a channel: prefix + "manifests/" + channel + ".yaml". A prefix
+// that is not empty and has no trailing slash gets one, as in Config.Prefix. The channel is not checked here.
+func ManifestKeyFor(prefix, channel string) string {
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+
+	return prefix + "manifests/" + channel + ".yaml"
 }
 
 // ManifestKey returns the key of the manifest.
@@ -206,6 +231,12 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	}
 
 	cur, err := p.readManifest(ctx, req.ReplaceInvalidManifest)
+	if errors.Is(err, ErrPreviousManifest) {
+		// Only Publish can replace an invalid manifest, so only its error says how.
+		return nil, fmt.Errorf("%w; to replace it set Request.ReplaceInvalidManifest "+
+			"(CLI: --replace-invalid-manifest) together with an explicit generation", err)
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -415,13 +446,12 @@ func (p *Publisher) readManifest(ctx context.Context, replace bool) (*current, e
 			return &current{etag: etag, invalid: decodeErr}, nil
 		}
 
-		return nil, fmt.Errorf("%w: %s: %w; to replace it set Request.ReplaceInvalidManifest "+
-			"(CLI: --replace-invalid-manifest) together with an explicit generation",
-			ErrPreviousManifest, p.cfg.ManifestKey, decodeErr)
+		return nil, fmt.Errorf("%w: %s: %w", ErrPreviousManifest, p.cfg.ManifestKey, decodeErr)
 	}
 
 	if manifest.Channel != p.cfg.Channel {
-		return nil, fmt.Errorf("%w: %q, want %q", ErrChannelMismatch, manifest.Channel, p.cfg.Channel)
+		return nil, fmt.Errorf("%w: %s holds channel %q, want %q",
+			ErrChannelMismatch, p.cfg.ManifestKey, manifest.Channel, p.cfg.Channel)
 	}
 
 	return &current{manifest: manifest, etag: etag, body: body}, nil

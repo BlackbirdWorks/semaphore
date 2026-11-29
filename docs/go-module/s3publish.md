@@ -53,6 +53,8 @@ fmt.Println(res.Generation, res.Uploaded, res.Present, res.Written)
 | `(*Publisher).Publish(ctx, Request) (*Result, error)` | Validate, upload absent objects, write the manifest last. |
 | `(*Publisher).Verify(ctx) (*Report, error)` | Read the manifest and every object of the connection; per-object problems in the report. |
 | `(*Publisher).Rollback(ctx, RollbackRequest) (*Result, error)` | Write a new, higher generation with the objects of an older one, from its [history copy](#history-and-rollback). Nothing is uploaded. |
+| `(*Publisher).Promote(ctx, PromoteRequest) (*Result, error)` | Write a new generation of this channel with the objects that another channel (`From`) lists now. See [Channels and promote](#channels-and-promote). |
+| `CheckChannel(name) error`, `ManifestKeyFor(prefix, channel) string` | The rule for a channel name (`ErrConfig`) and the default manifest key of a channel. |
 | `(*Publisher).HistoryKey(generation) string` | The key of the history copy of a generation. |
 | `Request.DryRun` | The same reads and no write. |
 | `Request.Generation` | Zero: the generation in the bucket plus one. An explicit value must be higher. |
@@ -64,7 +66,7 @@ fmt.Println(res.Generation, res.Uploaded, res.Present, res.Written)
 
 Errors (test with `errors.Is` and `errors.As`): `ErrInvalid` (wraps the `controlplane` error), `ErrConfig`, `ErrConflict`,
 `ErrGeneration`, `ErrChannelMismatch`, `ErrPreviousManifest`, `ErrObjectMismatch`, `ErrNoManifest`, the history errors
-(`ErrHistory`, `ErrHistoryConflict`, `ErrNoHistory`, `ErrHistoryCorrupt`, `ErrObjectMissing`) and `*OperationError`
+(`ErrHistory`, `ErrHistoryConflict`, `ErrNoHistory`, `ErrHistoryCorrupt`, `ErrObjectMissing`), `ErrNoSource` and `ErrNoTarget` (promote) and `*OperationError`
 (operation, key and the client error). A missing bucket (`NoSuchBucket`, any 404 that is not `NoSuchKey` or `NotFound`) is an
 `*OperationError`, never "no manifest" and never a conflict.
 
@@ -159,6 +161,27 @@ manifest with the same objects and the next generation (or `RollbackRequest.Gene
 `ErrNoHistory`, an unusable copy (it does not decode, or holds another generation or channel) is `ErrHistoryCorrupt`, and a
 lost race is `ErrConflict`. `Result.RolledBackTo` is `n`. Keep `objects/` and `manifests/history/` as long as you want to be
 able to restore.
+
+## Channels and promote
+
+A `Publisher` serves one channel: `Config.Channel`, at `Config.ManifestKey` (default `ManifestKeyFor(Prefix, Channel)`,
+`<Prefix>manifests/<channel>.yaml`). A channel name must not be empty, contain a slash or a backslash, or be `.` or `..`
+(`ErrConfig`, from `New` and `CheckChannel`). A manifest key that holds a manifest of another channel is `ErrChannelMismatch`
+for every call, and nothing is written. History and rollback are per channel.
+
+`Promote(ctx, PromoteRequest{From: "canary"})` on the publisher of the target channel reads the manifest of `From` (at
+`FromManifestKey`, default `ManifestKeyFor(Config.Prefix, From)`), checks that every object it lists in the bucket of
+`Config.Connection` exists with the listed size and sha256 (`ErrObjectMissing`, `ErrObjectMismatch`; other connections are
+in `Result.Skipped`, unchecked: Promote still writes, so the caller must warn about them as the CLI does), and writes the target manifest with the same objects, the generation of the target plus one (or
+`PromoteRequest.Generation`, which must be higher), the conditional write of `Publish`, and the history copy. The generation
+does not depend on the generation of the source. Nothing is uploaded and the source is never written. When the target already
+lists these objects, `Result.Changed` is false and nothing is written. `Result.PromotedFrom` and `Result.SourceGeneration`
+say what was copied.
+
+- A source without a manifest is `ErrNoSource`. A target without a manifest is `ErrNoTarget`, unless
+  `PromoteRequest.CreateTarget` is set: then the first manifest of the target is written (generation 1, create-only).
+- `From` equal to `Config.Channel`, or the same manifest key for both, is `ErrInvalid`; an invalid `From` is `ErrConfig`.
+- A lost race is `ErrConflict`; a failed history copy after the manifest went live is `ErrHistory` with `Result.Written` true.
 
 ## Guarantees
 
