@@ -27,7 +27,7 @@ const (
 
 // Published segments are accepted by the relay: a flag set that lists them is served, the object is in the status
 // that /info shows, a bad version keeps the last good content, and an object that was never good degrades only the
-// flag sets that list it. The evaluation of segments follows in a later change.
+// flag sets that list it. Their evaluation is covered by the corehttp segments e2e test.
 func TestE2E_PublishedSegmentsAreAcceptedByTheRelay(t *testing.T) {
 	t.Parallel()
 
