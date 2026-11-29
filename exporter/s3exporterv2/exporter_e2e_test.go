@@ -26,6 +26,7 @@ import (
 )
 
 const (
+	formatJSON            = "json"
 	jsonFileSuffixPattern = `-[0-9]+\.json$`
 )
 
@@ -48,10 +49,37 @@ func events(n int) []exporter.ExportableEvent {
 	return res
 }
 
+// flushedEvents returns flushes batches of perFlush events with different user keys, and their JSON lines.
+func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []string) {
+	batches := make([][]exporter.ExportableEvent, 0, flushes)
+	lines := make([]string, 0, flushes*perFlush)
+
+	for flush := range flushes {
+		batch := make([]exporter.ExportableEvent, 0, perFlush)
+
+		for i := range perFlush {
+			event := &exporter.FeatureEvent{
+				Kind: "feature", ContextKind: "user", Key: fixtures.FlagKeyMy, Source: "SERVER",
+				UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+			}
+			line, _ := event.FormatInJSON()
+
+			batch = append(batch, event)
+			lines = append(lines, strings.TrimSuffix(string(line), "\n"))
+		}
+
+		batches = append(batches, batch)
+	}
+
+	return batches, lines
+}
+
 func TestE2E_Export(t *testing.T) {
 	t.Parallel()
 	srv := gopherstack.Connect(t)
 	hostname, _ := os.Hostname()
+
+	flushes, flushLines := flushedEvents(6, 3)
 
 	tests := []struct {
 		check        func(t *testing.T, content []byte, nbEvents int)
@@ -61,26 +89,44 @@ func TestE2E_Export(t *testing.T) {
 		filename     string
 		csvTemplate  string
 		wantKeyRegex string
-		nbEvents     int
+		// batches, when set, replaces nbEvents: one Export call per batch, all inside the frozen clock of the package.
+		batches [][]exporter.ExportableEvent
+		// wantLines are all the lines of all the objects of a row with batches (in any order).
+		wantLines []string
+		nbEvents  int
+		wantKeys  int
 	}{
 		{
-			name: "json default format", format: "", s3Path: "exports/json", nbEvents: 3,
+			name: "6 flushes in one second with the default name give 6 objects", format: formatJSON,
+			s3Path:  "flushes/default",
+			batches: flushes, wantLines: flushLines, wantKeys: 6,
+			wantKeyRegex: "^flushes/default/flag-variation-" + regexp.QuoteMeta(hostname) + jsonFileSuffixPattern,
+		},
+		{
+			name: "6 flushes in one second with the timestamp in the filename give 6 objects", format: formatJSON,
+			s3Path: "flushes/custom", filename: "c-{{ .Timestamp }}.{{ .Format }}",
+			batches: flushes, wantLines: flushLines, wantKeys: 6,
+			wantKeyRegex: `^flushes/custom/c-[0-9]{25}\.json$`,
+		},
+		{
+			name: "json default format", format: "", s3Path: "exports/json", nbEvents: 3, wantKeys: 1,
 			wantKeyRegex: "^exports/json/flag-variation-" + regexp.QuoteMeta(hostname) + jsonFileSuffixPattern,
 			check:        checkJSON,
 		},
 		{
-			name: "json explicit with custom filename", format: "JSON", s3Path: "a/b/c", nbEvents: 5,
+			name: "json explicit with custom filename", format: "JSON", s3Path: "a/b/c", nbEvents: 5, wantKeys: 1,
 			filename:     "custom-{{ .Hostname }}-{{ .Timestamp }}.{{ .Format }}",
 			wantKeyRegex: "^a/b/c/custom-" + regexp.QuoteMeta(hostname) + jsonFileSuffixPattern,
 			check:        checkJSON,
 		},
 		{
-			name: "empty S3Path gives a key starting with a slash", format: "json", s3Path: "", nbEvents: 1,
+			name: "empty S3Path gives a key starting with a slash", format: formatJSON, s3Path: "", nbEvents: 1,
+			wantKeys:     1,
 			wantKeyRegex: "^/flag-variation-" + regexp.QuoteMeta(hostname) + jsonFileSuffixPattern,
 			check:        checkJSON,
 		},
 		{
-			name: "csv default template", format: "csv", s3Path: "exports/csv", nbEvents: 4,
+			name: "csv default template", format: "csv", s3Path: "exports/csv", nbEvents: 4, wantKeys: 1,
 			wantKeyRegex: "^exports/csv/flag-variation-" + regexp.QuoteMeta(hostname) + `-[0-9]+\.csv$`,
 			check: func(t *testing.T, content []byte, n int) {
 				t.Helper()
@@ -104,6 +150,7 @@ func TestE2E_Export(t *testing.T) {
 		},
 		{
 			name: "csv custom template and fixed filename", format: "csv", s3Path: "exports/csv2", nbEvents: 2,
+			wantKeys: 1,
 			filename: "fixed.csv", csvTemplate: "{{ .UserKey }},{{ .Key }},{{ .Value }}\n",
 			wantKeyRegex: "^exports/csv2/fixed.csv$",
 			check: func(t *testing.T, content []byte, _ int) {
@@ -112,7 +159,7 @@ func TestE2E_Export(t *testing.T) {
 			},
 		},
 		{
-			name: "parquet", format: "parquet", s3Path: "exports/parquet", nbEvents: 6,
+			name: "parquet", format: "parquet", s3Path: "exports/parquet", nbEvents: 6, wantKeys: 1,
 			wantKeyRegex: "^exports/parquet/flag-variation-" + regexp.QuoteMeta(hostname) + `-[0-9]+\.parquet$`,
 			check: func(t *testing.T, content []byte, count int) {
 				t.Helper()
@@ -147,15 +194,39 @@ func TestE2E_Export(t *testing.T) {
 			t.Parallel()
 			bucket := srv.CreateBucket(t, "exp")
 			cfg := srv.MustAwsConfig(t)
-			e := &s3exporterv2.Exporter{
+			exp := &s3exporterv2.Exporter{
 				Bucket: bucket, AwsConfig: &cfg, Format: tt.format, S3Path: tt.s3Path,
 				Filename: tt.filename, CsvTemplate: tt.csvTemplate,
 			}
-			require.NoError(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), events(tt.nbEvents)))
+
+			batches := tt.batches
+			if len(batches) == 0 {
+				batches = [][]exporter.ExportableEvent{events(tt.nbEvents)}
+			}
+
+			for _, batch := range batches {
+				require.NoError(t, exp.Export(context.Background(), slog.New(slog.DiscardHandler), batch))
+			}
 
 			keys := srv.ListKeys(t, bucket, "")
-			require.Len(t, keys, 1, "keys: %v", keys)
-			assert.Regexp(t, tt.wantKeyRegex, keys[0])
+			require.Len(t, keys, tt.wantKeys, "keys: %v", keys)
+
+			for _, key := range keys {
+				assert.Regexp(t, tt.wantKeyRegex, key)
+			}
+
+			if len(tt.batches) > 0 {
+				got := make([]string, 0, len(tt.wantLines))
+
+				for _, key := range keys {
+					got = append(got, strings.Split(strings.TrimSpace(string(srv.GetObject(t, bucket, key))), "\n")...)
+				}
+
+				assert.ElementsMatch(t, tt.wantLines, got, "events lost or duplicated")
+
+				return
+			}
+
 			tt.check(t, srv.GetObject(t, bucket, keys[0]), tt.nbEvents)
 		})
 	}
@@ -216,7 +287,7 @@ func TestE2E_Export_EachCallCreatesAFile(t *testing.T) {
 	bucket := srv.CreateBucket(t, "multi")
 	cfg := srv.MustAwsConfig(t)
 	e := &s3exporterv2.Exporter{Bucket: bucket, AwsConfig: &cfg, S3Path: "p"}
-	// distinct fixed names: the default timestamp-based name may collide within the same second
+	// distinct fixed names keep the keys of this test exact
 	for _, name := range []string{"one.json", "two.json", "three.json"} {
 		e.Filename = name
 		require.NoError(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), events(2)))

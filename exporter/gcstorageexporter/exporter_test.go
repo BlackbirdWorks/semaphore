@@ -3,10 +3,16 @@ package gcstorageexporter_test
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
+	"io"
 	"log/slog"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,29 +25,46 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+type exportFields struct {
+	Bucket      string
+	Format      string
+	Path        string
+	Filename    string
+	CsvTemplate string
+}
+
+type exportCase struct {
+	fields       exportFields
+	name         string
+	expectedName string
+	events       []exporter.ExportableEvent
+	// batches, when set, replaces events: one Export call per batch, all inside the frozen clock of the package.
+	batches [][]exporter.ExportableEvent
+	// wantLines are all the lines of all the objects of a row with batches (in any order).
+	wantLines []string
+	// wantObjects is the number of objects in the bucket; zero means one object.
+	wantObjects int
+	wantErr     bool
+}
+
 func TestGoogleStorage_Export(t *testing.T) {
 	t.Parallel()
 
 	hostname, _ := os.Hostname()
+	flushes, flushLines := flushedEvents(4, 3)
 
-	type fields struct {
-		Bucket      string
-		Format      string
-		Path        string
-		Filename    string
-		CsvTemplate string
-	}
-
-	tests := []struct {
-		fields       fields
-		name         string
-		expectedName string
-		events       []exporter.ExportableEvent
-		wantErr      bool
-	}{
+	tests := []exportCase{
+		{
+			name:         "4 flushes in one second give 4 objects",
+			fields:       exportFields{Bucket: fixtures.PlaceholderTest},
+			batches:      flushes,
+			wantLines:    flushLines,
+			wantObjects:  4,
+			expectedName: fixtures.FlagVariationPrefixPattern + hostname + "-[0-9]{25}\\.json$",
+		},
 		{
 			name: "All default test",
-			fields: fields{
+			fields: exportFields{
 				Bucket: fixtures.PlaceholderTest,
 			},
 			events: []exporter.ExportableEvent{
@@ -60,7 +83,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 		},
 		{
 			name: "With S3 Path",
-			fields: fields{
+			fields: exportFields{
 				Path:   "random/path",
 				Bucket: fixtures.PlaceholderTest,
 			},
@@ -80,7 +103,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 		},
 		{
 			name: "All default CSV",
-			fields: fields{
+			fields: exportFields{
 				Format: protocol.FormatCSV,
 				Bucket: fixtures.PlaceholderTest,
 			},
@@ -100,7 +123,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Custom CSV",
-			fields: fields{
+			fields: exportFields{
 				Format:      protocol.FormatCSV,
 				CsvTemplate: "{{ .Kind}};{{ .ContextKind}}\n",
 				Bucket:      fixtures.PlaceholderTest,
@@ -121,7 +144,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Custom FileName",
-			fields: fields{
+			fields: exportFields{
 				Format:   "json",
 				Filename: "{{ .Format}}-test-{{ .Timestamp}}",
 				Bucket:   fixtures.PlaceholderTest,
@@ -142,7 +165,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Invalid format",
-			fields: fields{
+			fields: exportFields{
 				Format: "xxx",
 				Bucket: fixtures.PlaceholderTest,
 			},
@@ -162,7 +185,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Empty Bucket",
-			fields: fields{
+			fields: exportFields{
 				Format: "xxx",
 			},
 			events: []exporter.ExportableEvent{
@@ -181,7 +204,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Invalid filename template",
-			fields: fields{
+			fields: exportFields{
 				Filename: "{{ .InvalidField}}",
 				Bucket:   fixtures.PlaceholderTest,
 			},
@@ -201,7 +224,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Invalid csv formatter",
-			fields: fields{
+			fields: exportFields{
 				Format:      protocol.FormatCSV,
 				CsvTemplate: "{{ .Foo}}",
 			},
@@ -220,71 +243,165 @@ func TestGoogleStorage_Export(t *testing.T) {
 			wantErr: true,
 		},
 	}
-	for _, tt := range tests {
+	for i := range tests {
+		tt := &tests[i]
+
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
-			// init mock httpclient
-			handler := GoogleCloudStorageHandler{}
-
-			serv := httptest.NewTLSServer(handler.handler())
-			httpclient := http.Client{
-				Transport: &http.Transport{
-					TLSClientConfig: &tls.Config{
-						InsecureSkipVerify: true,
-					},
-				},
-			}
-
-			// init DeprecatedExporterV1
-			gcsExp := gcstorageexporter.Exporter{
-				Bucket: tt.fields.Bucket,
-				Options: []option.ClientOption{
-					option.WithEndpoint(serv.URL),
-					option.WithoutAuthentication(),
-					option.WithHTTPClient(&httpclient),
-				},
-				Format:      tt.fields.Format,
-				Path:        tt.fields.Path,
-				Filename:    tt.fields.Filename,
-				CsvTemplate: tt.fields.CsvTemplate,
-			}
-
-			err := gcsExp.Export(
-				context.Background(),
-				slog.Default(),
-				tt.events,
-			)
-			if tt.wantErr {
-				assert.Error(t, err, "Export should error")
-
-				return
-			}
-
-			require.NoError(t, err, "Export should not error")
-
-			extractedFileName := handler.r.URL.Query().Get("name")
-			assert.Regexp(t, tt.expectedName, extractedFileName)
-
-			// check that the bucket name is in the URL
-			assert.Equal(t, "/upload/storage/v1/b/"+tt.fields.Bucket+"/o", handler.r.URL.Path)
+			runExportCase(t, tt)
 		})
 	}
 }
 
-type GoogleCloudStorageHandler struct {
-	r *http.Request
+func runExportCase(t *testing.T, tt *exportCase) {
+	t.Helper()
+
+	// init mock httpclient
+	handler := GoogleCloudStorageHandler{objects: map[string]string{}}
+
+	serv := httptest.NewTLSServer(handler.handler(t))
+
+	t.Cleanup(serv.Close)
+
+	httpclient := http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true,
+			},
+		},
+	}
+
+	// init DeprecatedExporterV1
+	gcsExp := gcstorageexporter.Exporter{
+		Bucket: tt.fields.Bucket,
+		Options: []option.ClientOption{
+			option.WithEndpoint(serv.URL),
+			option.WithoutAuthentication(),
+			option.WithHTTPClient(&httpclient),
+		},
+		Format:      tt.fields.Format,
+		Path:        tt.fields.Path,
+		Filename:    tt.fields.Filename,
+		CsvTemplate: tt.fields.CsvTemplate,
+	}
+
+	batches := tt.batches
+	if len(batches) == 0 {
+		batches = [][]exporter.ExportableEvent{tt.events}
+	}
+
+	var err error
+
+	for _, batch := range batches {
+		err = gcsExp.Export(context.Background(), slog.New(slog.DiscardHandler), batch)
+		if err != nil {
+			break
+		}
+	}
+
+	if tt.wantErr {
+		assert.Error(t, err, "Export should error")
+
+		return
+	}
+
+	require.NoError(t, err, "Export should not error")
+
+	handler.mu.Lock()
+	defer handler.mu.Unlock()
+
+	assert.Len(t, handler.objects, max(tt.wantObjects, 1))
+
+	got := make([]string, 0, len(tt.wantLines))
+
+	for name, content := range handler.objects {
+		assert.Regexp(t, tt.expectedName, name)
+
+		got = append(got, strings.Split(strings.TrimSpace(content), "\n")...)
+	}
+
+	if len(tt.batches) > 0 {
+		assert.ElementsMatch(t, tt.wantLines, got, "events lost or duplicated")
+	}
+
+	// check that the bucket name is in the URL
+	assert.Equal(t, "/upload/storage/v1/b/"+tt.fields.Bucket+"/o", handler.lastPath)
 }
 
-func (g *GoogleCloudStorageHandler) handler() http.Handler {
+// GoogleCloudStorageHandler is a GCS server that keeps every uploaded object (name and content) and the path of the
+// last upload.
+type GoogleCloudStorageHandler struct {
+	objects  map[string]string
+	lastPath string
+	mu       sync.Mutex
+}
+
+func (g *GoogleCloudStorageHandler) handler(t *testing.T) http.Handler {
+	t.Helper()
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		g.r = r
+		_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		// a multipart upload: the first part is the metadata, the second one the content
+		reader := multipart.NewReader(r.Body, params["boundary"])
+
+		_, err = reader.NextPart()
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		part, err := reader.NextPart()
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		content, err := io.ReadAll(part)
+		assert.NoError(t, err)
+
+		g.mu.Lock()
+		g.objects[r.URL.Query().Get("name")] = string(content)
+		g.lastPath = r.URL.Path
+		g.mu.Unlock()
+
 		// Return a minimal but valid GCS object response so the client's writer
 		// can decode it on Close() without reporting an upload error.
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"name":"test-object","bucket":"test"}`))
 	})
+}
+
+// flushedEvents returns flushes batches of perFlush events with different user keys, and their JSON lines.
+func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []string) {
+	batches := make([][]exporter.ExportableEvent, 0, flushes)
+	lines := make([]string, 0, flushes*perFlush)
+
+	for flush := range flushes {
+		batch := make([]exporter.ExportableEvent, 0, perFlush)
+
+		for i := range perFlush {
+			event := &exporter.FeatureEvent{
+				Kind: "feature", ContextKind: "user", Key: fixtures.UserKeyRandom, Source: "SERVER",
+				UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+			}
+			line, _ := event.FormatInJSON()
+
+			batch = append(batch, event)
+			lines = append(lines, strings.TrimSuffix(string(line), "\n"))
+		}
+
+		batches = append(batches, batch)
+	}
+
+	return batches, lines
 }
 
 // TestGoogleStorage_Export_UploadError ensures that a failed upload is reported
@@ -307,7 +424,8 @@ func TestGoogleStorage_Export_UploadError(t *testing.T) {
 	}
 
 	gcsExp := gcstorageexporter.Exporter{
-		Bucket: fixtures.PlaceholderTest,
+		Bucket:   fixtures.PlaceholderTest,
+		Filename: "upload.json", // a fixed name: the default one changes with every export
 		Options: []option.ClientOption{
 			option.WithEndpoint(serv.URL),
 			option.WithoutAuthentication(),
@@ -331,12 +449,10 @@ func TestGoogleStorage_Export_UploadError(t *testing.T) {
 			},
 		},
 	)
-	hostname, _ := os.Hostname()
 	assert.EqualError(
 		t,
 		err,
-		"error: [GCP Exporter] impossible to copy the file from flag-variation-"+hostname+
-			"-1749988800.json to bucket test: googleapi: Error 500: boom",
+		"error: [GCP Exporter] impossible to copy the file from upload.json to bucket test: googleapi: Error 500: boom",
 	)
 }
 
