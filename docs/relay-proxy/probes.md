@@ -16,24 +16,21 @@ contain a key, a secret or the bytes of an object. The relay binary serves them 
 
 ## Readiness rules
 
-- The relay is **not ready** until the first round of the engine that carried the bootstrap file has ended, whatever its
-  outcome (`starting`; a file with no admin keys swaps nothing, and still counts) and the first manifest outcome is
-  known (`waiting-for-manifest`): a manifest applied, even one that lists zero objects, or the verified copy of the state
-  directory. Without a manifest and without a state copy the relay retries with backoff and stays up.
-- A generation that uses dynamic segments needs the segment stores (`redis`, `valkey`) of their connections. The relay is
-  not ready while one of them has no outcome of its first dial (`waiting-for-segment-stores`). A connected store and a
-  failed one are both outcomes: a store that is down does not keep the relay out of rotation, and its segments answer
-  by their failure policy (`STORE_ERROR`) as [Segments - dynamic](../configure-flags/segments-dynamic.md) says. The wait
-  ends at the latest at `timeouts.connect` of the connection (5 seconds when it is unset, the default dial timeout of the
-  clients; for `redis` the probe `PING` that follows the dial adds `timeouts.read`, 3 seconds when it is unset); a dial that does not return by then counts as
-  failed. A relay with no dynamic segments, or with static segments only, does not wait.
+- The relay is **not ready** until both of these have happened:
+  - The first round of the engine that carried the bootstrap file has ended, whatever its outcome (`starting`; a file with no admin keys swaps nothing, and still counts).
+  - The first manifest outcome is known (`waiting-for-manifest`): a manifest applied, even one that lists zero objects, or the verified copy of the state directory.
+- Without a manifest and without a state copy the relay retries with backoff and stays up.
+- A generation that uses dynamic segments needs the segment stores (`redis`, `valkey`) of their connections.
+  - The relay is not ready while one of them has no outcome of its first dial (`waiting-for-segment-stores`).
+  - A connected store and a failed one are both outcomes: a store that is down does not keep the relay out of rotation, and its segments answer by their failure policy (`STORE_ERROR`) as [Segments - dynamic](../configure-flags/segments-dynamic.md) says.
+  - The wait ends at the latest at `timeouts.connect` of the connection (5 seconds when it is unset, the default dial timeout of the clients). For `redis` the probe `PING` that follows the dial adds `timeouts.read`, 3 seconds when it is unset.
+  - A dial that does not return by then counts as failed.
+  - A relay with no dynamic segments, or with static segments only, does not wait.
 - The wait is the setting `segments.waitForStores` of the [bootstrap file](bootstrap-config.md#segments), on by default.
-  Turn it off when the relay must take traffic as soon as a generation is applied, whatever its stores do: `/readyz`
-  then behaves as if there were no stores (ready once a generation is applied), and a lookup that arrives during the
-  first dial waits at most the `lookupTimeout` of the connection, then answers by the failure policy of the segment
-  (not a member, with `STORE_ERROR` in the metadata). With the wait on or off, a store that is down at the start
-  never keeps the relay unready beyond the bound above, and evaluations never hang or answer a 5xx: they answer by
-  the failure policy.
+  - Turn it off when the relay must take traffic as soon as a generation is applied, whatever its stores do.
+  - `/readyz` then behaves as if there were no stores (ready once a generation is applied).
+  - A lookup that arrives during the first dial waits at most the `lookupTimeout` of the connection, then answers by the failure policy of the segment (not a member, with `STORE_ERROR` in the metadata).
+  - With the wait on or off, a store that is down at the start never keeps the relay unready beyond the bound above, and evaluations never hang or answer a 5xx: they answer by the failure policy.
 - Once ready the relay **stays ready** through any later S3 or manifest outage and serves the last known good content. A later reload that adds a connection
   whose first dial is still running does not make it unready either.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
@@ -47,13 +44,30 @@ Reasons (closed list): `starting`, `waiting-for-manifest`, `waiting-for-segment-
 
 ## `/info` config section
 
-`config` holds: `generation` (applied manifest generation), `snapshot`, `reader` (the manifest reader's last outcome `accepted`, `invalid`, `lower-generation`, `generation-conflict` or `channel-mismatch`, its closed `reason` and time `at`), `lastReload` (the most recent round of any
-outcome), `lastApplied` and `lastRejected` (outcome, code, generation, time), `reloads` (rounds by outcome), `staleness` (last confirmation by the control plane, last successful
-reload, age in seconds), `flagSets` (state `ready`, `degraded` or `pending`, problems, flags, number of API keys,
-rejected flags, and `segments` with the number of `static` and `dynamic` segments and, when the flag set has dynamic segments, `dynamicStates` with how many are `valid` (served), how many are `rejected` (the connections cannot serve them: they answer `NOT_CONFIGURED`), and among the valid ones how many are `healthy` and how many have a `storeError` now; left out when the flag set has none), `segmentStores` (each connection that can serve segments: `name`, `kind`, `state`: `idle`, `connecting`, `connected`, `error`, `closed`), `segmentBindings` (`live`: the shared bindings of the dynamic segments; `snapshots`: for each connection the held sets of the `snapshot` mode by state, `loaded`, `stale`, `missing`, `neverLoaded`, and their total `members`; left out when no dynamic segment is served), `objects` (state, reason, checksum held and listed, rejected flags, and `kept`: the rejected flags still served from an earlier version of the object), `unknownFields` (when non-zero: `kind`, `count`, and bounded `fields` paths per document kind), `state` (the state directory: `enabled`, `lastSaveError`, `saves`, `saveErrors`, and `keptFlags`: the flags a restart would not restore), `withdrawn` and `pendingRestart`.
-The free text of a failure (the detail of a round, the text of a problem) is not served, because it can quote the content
-of an object: `/info` shows closed codes, and the text is in the logs. `lastRejected` stays until a later applied round supersedes it, then it is absent; ignored (unchanged) rounds do not clear
-it. It works with zero flag sets.
+`config` holds:
+
+- `generation` (applied manifest generation), `snapshot`.
+- `reader`: the manifest reader's last outcome (`accepted`, `invalid`, `lower-generation`, `generation-conflict` or `channel-mismatch`), its closed `reason` and time `at`.
+- `lastReload` (the most recent round of any outcome), `lastApplied` and `lastRejected` (outcome, code, generation, time).
+- `reloads` (rounds by outcome).
+- `staleness` (last confirmation by the control plane, last successful reload, age in seconds).
+- `flagSets`: state `ready`, `degraded` or `pending`, problems, flags, number of API keys, rejected flags, and `segments`.
+  - `segments` has the number of `static` and `dynamic` segments.
+  - When the flag set has dynamic segments, it also has `dynamicStates`: how many are `valid` (served), how many are `rejected` (the connections cannot serve them: they answer `NOT_CONFIGURED`), and among the valid ones how many are `healthy` and how many have a `storeError` now. It is left out when the flag set has none.
+- `segmentStores`: each connection that can serve segments, with `name`, `kind`, `state` (`idle`, `connecting`, `connected`, `error`, `closed`).
+- `segmentBindings`:
+  - `live`: the shared bindings of the dynamic segments.
+  - `snapshots`: for each connection the held sets of the `snapshot` mode by state (`loaded`, `stale`, `missing`, `neverLoaded`), and their total `members`.
+  - It is left out when no dynamic segment is served.
+- `objects`: state, reason, checksum held and listed, rejected flags, and `kept` (the rejected flags still served from an earlier version of the object).
+- `unknownFields` (when non-zero): `kind`, `count`, and bounded `fields` paths per document kind.
+- `state` (the state directory): `enabled`, `lastSaveError`, `saves`, `saveErrors`, and `keptFlags` (the flags a restart would not restore).
+- `withdrawn` and `pendingRestart`.
+
+The free text of a failure (the detail of a round, the text of a problem) is not served, because it can quote the content of an object: `/info` shows closed codes, and the text is in the logs.
+
+- `lastRejected` stays until a later applied round supersedes it, then it is absent. Ignored (unchanged) rounds do not clear it.
+- It works with zero flag sets.
 
 ## Metrics
 
@@ -91,29 +105,50 @@ it. It works with zero flag sets.
 | `semaphore_config_encoded_bytes` | | bytes held by the stored encodings of object and array variation values in the running generation (each flags object counted once; worst case in [Performance](../performance.md)) |
 | `semaphore_config_reader_rejections_total` | `reason` (`channel-mismatch`, `decode`, `duplicate-name`, `generation-conflict`, `invalid`, `invalid-checksum`, `invalid-name`, `invalid-value`, `lower-generation`, `missing-value`, `signature-invalid`, `signature-malformed`, `signature-mismatch`, `signature-missing`, `signature-unknown-key`, `too-large-total`, `too-many-objects`, `unsupported-version`, `wrong-kind`) | manifests rejected by the manifest reader before reaching the engine, by closed reason |
 
-Cardinality: the segment series are labelled by `connection` (a name of the bootstrap file) and by closed lists (`result`, `reason`, `state`), never by a flag set, member, key or id. The series by segment name are off unless `observability.metrics.perSegmentLabels` is `true`; the names that have a series are the live dynamic segments of the served generation (a name that is gone loses its series and frees its slot), at most `maxSegmentLabels` of them (default 100) in sorted order, and every other name is counted under `segment="other"` (a segment that is itself named `other` shares it); a series of a name that comes back starts at zero. The series cost one atomic load and atomic adds per segment, no lock. The `snapshot` mode answers from memory without the resolver, so the resolver series cover the `lookup` mode only; `semaphore_segment_snapshot_*` cover the snapshot mode. A request that reaches dynamic segments writes one span `segmentLookups` when tracing is on (`observability.tracing.otlpEndpoint`), with `semaphore.segment.connections`, `semaphore.segment.lookups`, `semaphore.segment.unanswered` and `semaphore.segment.result` (`answered`, `unanswered`, `failed`) and no id. The span is on exactly when tracing is (`opentelemetry.Enabled`, the predicate that starts the exporter). The span is a child of the span of the evaluation (`flagEvaluation`, or `AllFlagsState` for a bulk request) of the request, in the same trace: with the default sampler `parentbased_always_off` it is recorded when the request is sampled (the caller sent a sampled `traceparent`), and not otherwise.
+Cardinality: the segment series are labelled by `connection` (a name of the bootstrap file) and by closed lists (`result`, `reason`, `state`), never by a flag set, member, key or id.
 
-Health of a store that nothing has asked: opening a connection probes the store (a `PING` for `redis`, the handshake of the client for `valkey`), so a store that cannot be reached is never healthy: the connection is `error` in `/info`, dialled again every second, and its segments are `store_error`. Any reply of the store proves it reachable, a permission error included (the read-only ACL has no `PING`). A connected store that no lookup has reached yet (a `lookup` segment with no `version.key`) reads healthy until the first lookup fails; a `snapshot` segment, and a `lookup` segment with a `version.key`, are contacted by the refresh loop and show `store_error` within one interval.
+- The series by segment name are off unless `observability.metrics.perSegmentLabels` is `true`.
+  - The names that have a series are the live dynamic segments of the served generation (a name that is gone loses its series and frees its slot).
+  - At most `maxSegmentLabels` of them (default 100), in sorted order. Every other name is counted under `segment="other"` (a segment that is itself named `other` shares it).
+  - A series of a name that comes back starts at zero.
+- The series cost one atomic load and atomic adds per segment, no lock.
+- The `snapshot` mode answers from memory without the resolver, so the resolver series cover the `lookup` mode only. `semaphore_segment_snapshot_*` cover the snapshot mode.
+
+Tracing:
+
+- A request that reaches dynamic segments writes one span `segmentLookups` when tracing is on (`observability.tracing.otlpEndpoint`).
+- The span has `semaphore.segment.connections`, `semaphore.segment.lookups`, `semaphore.segment.unanswered` and `semaphore.segment.result` (`answered`, `unanswered`, `failed`) and no id.
+- The span is on exactly when tracing is (`opentelemetry.Enabled`, the predicate that starts the exporter).
+- The span is a child of the span of the evaluation (`flagEvaluation`, or `AllFlagsState` for a bulk request) of the request, in the same trace.
+- With the default sampler `parentbased_always_off` it is recorded when the request is sampled (the caller sent a sampled `traceparent`), and not otherwise.
+
+Health of a store that nothing has asked: opening a connection probes the store (a `PING` for `redis`, the handshake of the client for `valkey`), so a store that cannot be reached is never healthy.
+
+- The connection is `error` in `/info`, dialled again every second, and its segments are `store_error`.
+- Any reply of the store proves it reachable, a permission error included (the read-only ACL has no `PING`).
+- A connected store that no lookup has reached yet (a `lookup` segment with no `version.key`) reads healthy until the first lookup fails.
+- A `snapshot` segment, and a `lookup` segment with a `version.key`, are contacted by the refresh loop and show `store_error` within one interval.
 
 The generation of the manifest the reader fetched (`semaphore_manifest_generation`: the engine may have rejected it; the generation served is `semaphore_config_generation{layer="applied"}`), the S3 requests and the exporters have their own metrics
 (`semaphore_manifest_*`, `semaphore_s3_requests_total`, `semaphore_exporter_*`).
 
-Rejected flags: `semaphore_flag_rejected_total` counts a rejected flag **once**, in the applied generation whose content
-brought the rejection (a new version of its object, or a flag that was valid before). A poll or a generation that leaves
-the rejection as it was counts nothing, so the counter never grows with the poll interval; `rate()` shows new rejections.
-The rejections still present are the gauge `semaphore_flags_rejected` and, per flag set and object, `rejected` and `kept` in
-`/info` (`semaphore_object_status` counts objects by state: an object with a rejected flag is still `ok`). The flag set is not a
-label: the flag sets that have a problem are in `semaphore_resource_status`. Object names appear only in
-`semaphore_resource_status{kind="object"}` (not `ok` only, at most 100): there is no per-object series for every object.
-The age starts when this process first saw the object not `ok`, and a restart from the state directory starts it again.
+Rejected flags: `semaphore_flag_rejected_total` counts a rejected flag **once**, in the applied generation whose content brought the rejection (a new version of its object, or a flag that was valid before).
+
+- A poll or a generation that leaves the rejection as it was counts nothing, so the counter never grows with the poll interval. `rate()` shows new rejections.
+- The rejections still present are the gauge `semaphore_flags_rejected` and, per flag set and object, `rejected` and `kept` in `/info`.
+  - `semaphore_object_status` counts objects by state: an object with a rejected flag is still `ok`.
+- The flag set is not a label: the flag sets that have a problem are in `semaphore_resource_status`.
+- Object names appear only in `semaphore_resource_status{kind="object"}` (not `ok` only, at most 100): there is no per-object series for every object.
+- The age starts when this process first saw the object not `ok`, and a restart from the state directory starts it again.
 
 The age is the only value computed per scrape: each scrape subtracts the recorded start time from the current time. The
 other values are computed when a generation is built, not per scrape, and nothing was added to the request path.
 
-Cardinality: no label carries a flag or a key. The counts per state are computed once per swapped runtime, by the first read
-(`semaphore_config_summaries_total` counts them; probes and scrapes that meet it together wait for the one build), not per
-scrape, and a scrape evaluates no flag: its cost does not grow with the number of flags per flag set.
-Per-flag-set series exist only for flag sets that are not ready.
+Cardinality: no label carries a flag or a key.
+
+- The counts per state are computed once per swapped runtime, by the first read (`semaphore_config_summaries_total` counts them; probes and scrapes that meet it together wait for the one build), not per scrape.
+- A scrape evaluates no flag: its cost does not grow with the number of flags per flag set.
+- Per-flag-set series exist only for flag sets that are not ready.
 
 ## Reload log line
 
@@ -125,8 +160,12 @@ Every reload writes one `runtime reload` line (`log/slog`), and an unchanged pol
 - Rejected (level warn): `outcome=rejected`, `generation`, the stable `code` and the `detail`. The running generation
   stays (last known good). `detail` is free text and can quote the content of an object, as the page says for `/info`.
 
-The lines carry counts, codes and paths, and never an API key or an admin key. Only the `detail` of a rejected line can
-quote object content. When the unknown-field count for a document kind (`flagSets`, `flags`, `manifest`, `segments`) changes, the relay also writes one `"unknown fields in control-plane documents"` warn line with `kind`, `count`, and `fields`, or `"unknown fields cleared in control-plane documents"` at level info when it returns to zero.
+The lines carry counts, codes and paths, and never an API key or an admin key. Only the `detail` of a rejected line can quote object content.
+
+When the unknown-field count for a document kind (`flagSets`, `flags`, `manifest`, `segments`) changes, the relay also writes one of these lines, with `kind`, `count`, and `fields`:
+
+- `"unknown fields in control-plane documents"` as a warn line.
+- `"unknown fields cleared in control-plane documents"` at level info when it returns to zero.
 
 ## Admin key equal to a flag-set key
 
@@ -147,10 +186,11 @@ still applied (a published key can never make the relay unready or stuck), and:
 If every admin key is disabled this way the relay still serves flags and stays ready; the admin endpoints answer `401`
 until the bootstrap file or the published document is fixed.
 
-The routing is derived again from the content the relay holds each time the admin keys change, so a reload of the
-bootstrap file (`SIGHUP`) that rotates the admin key makes the flag-set key route again, and a reload that introduces a
-collision disables the key, without publishing anything. The check is made when a generation is built or the admin keys
-change; evaluation requests do no extra work (the routing table simply does not hold the key).
+The routing is derived again from the content the relay holds each time the admin keys change.
+
+- So a reload of the bootstrap file (`SIGHUP`) that rotates the admin key makes the flag-set key route again, and a reload that introduces a collision disables the key, without publishing anything.
+- The check is made when a generation is built or the admin keys change.
+- Evaluation requests do no extra work (the routing table simply does not hold the key).
 
 ## Kubernetes
 
