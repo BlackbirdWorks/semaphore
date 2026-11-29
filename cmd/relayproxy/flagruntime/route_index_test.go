@@ -1,6 +1,7 @@
 package flagruntime_test
 
 import (
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
@@ -203,4 +205,56 @@ func TestRoute_IndexAcrossGenerations(t *testing.T) {
 
 	close(stop)
 	wg.Wait()
+}
+
+// An admin key read through fromEnvB64 is in the key index like any other: it routes as an admin key, and a key that
+// differs from it by one byte is unknown.
+func TestRoute_AdminKeyFromEnvB64(t *testing.T) {
+	t.Parallel()
+
+	const uuidKey = "9b2f6c52-7d0e-4f0e-8a51-0f3c2f8d6a11"
+
+	env := map[string]string{"KEY_B64": base64.StdEncoding.EncodeToString([]byte(uuidKey))}
+	opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
+		value, ok := env[name]
+
+		return value, ok
+	}}
+
+	harness := newRigLogger(t, slog.New(slog.DiscardHandler), flagruntime.Hooks{}, flagruntime.WithSecretOptions(opts))
+	harness.start()
+
+	res := harness.feed(content(1, objs{
+		flagsName: flagsObj(1, "f"),
+		setsName:  setsObj(t, fset("one", src(flagsName), tenantKeyText)),
+	}))
+	require.Equal(t, flagruntime.OutcomeApplied, res.Outcome, res.Detail)
+
+	cfg, err := bootstrap.Parse([]byte("version: 2\nauth:\n  adminKeys: [{fromEnvB64: KEY_B64}]\n"), nil, opts)
+	require.NoError(t, err)
+
+	harness.eng.Reload(cfg)
+	harness.nextRound()
+
+	run := harness.holder.Load()
+
+	tests := []struct {
+		name      string
+		key       string
+		wantRoute flagruntime.Route
+	}{
+		{name: "the decoded admin key", key: uuidKey, wantRoute: flagruntime.RouteAdmin},
+		{name: "last byte changed", key: uuidKey[:35] + "2", wantRoute: flagruntime.RouteUnknown},
+		{name: "the encoded form is not a key", key: env["KEY_B64"], wantRoute: flagruntime.RouteUnknown},
+		{name: "a flag set key still routes", key: tenantKeyText, wantRoute: flagruntime.RouteFlagSet},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, route := run.Route(tt.key)
+			assert.Equal(t, tt.wantRoute, route)
+		})
+	}
 }
