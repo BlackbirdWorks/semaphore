@@ -27,17 +27,24 @@ func BenchmarkRoute(b *testing.B) {
 
 	run := runtimeWith(b, bigSets(b, sets))
 
-	for _, bench := range []struct{ name, key string }{
-		{name: "hit", key: "key-00001234"},
-		{name: "miss", key: "key-nonexistent"},
+	for _, bench := range []struct {
+		name, key string
+		wantRoute flagruntime.Route
+	}{
+		{name: "hit", key: "key-00001234", wantRoute: flagruntime.RouteFlagSet},
+		{name: "miss", key: "key-nonexistent", wantRoute: flagruntime.RouteUnknown},
 	} {
 		b.Run(bench.name, func(b *testing.B) {
+			_, route := run.Route(bench.key)
+			require.Equal(b, bench.wantRoute, route, "the lookup measured is the one that the row names")
+
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, route := run.Route(bench.key)
-				require.NotEqual(b, flagruntime.RouteAdmin, route)
+				_, route = run.Route(bench.key)
 			}
+
+			require.Equal(b, bench.wantRoute, route)
 		})
 	}
 }

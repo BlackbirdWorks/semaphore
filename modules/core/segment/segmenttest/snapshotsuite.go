@@ -76,14 +76,16 @@ const (
 	snapLarge      = 200_000
 	snapMid        = 5_000
 	snapAllocSlack = 1 << 20
-	snapSmall      = 10
-	snapStream     = 300
-	snapMedium     = 50
-	snapOver       = snapSmall + 1
-	snapByteLimit  = 20
-	snapPulls      = 3
-	snapTwoPulls   = 2
-	snapListed     = 20
+	// snapAllocReadings is how many readings of the allocation of a call the large case takes, and keeps the least of.
+	snapAllocReadings = 5
+	snapSmall         = 10
+	snapStream        = 300
+	snapMedium        = 50
+	snapOver          = snapSmall + 1
+	snapByteLimit     = 20
+	snapPulls         = 3
+	snapTwoPulls      = 2
+	snapListed        = 20
 )
 
 // probe wraps a source: it counts the calls, can fail the stream after n members and calls a hook inside it.
@@ -165,7 +167,8 @@ func idsOf(prefix string, n int) []string {
 // RunSnapshotSource runs the conformance suite of [segment.SnapshotSource] against the implementation that the
 // factory builds, once per case, and drives a [snapshot.Holder] over it for the cases of the holder contract (exact
 // call counts, last known good, cancellation, the memory guard, one copy of a large set). Call it from a test that
-// is not parallel: one case measures allocations of the whole process.
+// is not parallel: one case reads the allocation counter of the whole process, and takes the least of several
+// readings so that what other goroutines allocate meanwhile does not count.
 func RunSnapshotSource(t *testing.T, factory SnapshotFactory) {
 	t.Helper()
 
@@ -527,6 +530,9 @@ func wantMissing(fix SnapshotFixture) segment.State {
 	return segment.NotMember
 }
 
+// totalAlloc returns the bytes that the process allocated while run ran. The counter is the one of the whole process:
+// whatever else allocates meanwhile (the goroutines of a store or a client that an earlier case left winding down)
+// is added to the call under test, so a single reading is an upper bound, never the cost of the call.
 func totalAlloc(run func()) uint64 {
 	var before, after runtime.MemStats
 
@@ -536,6 +542,21 @@ func totalAlloc(run func()) uint64 {
 	runtime.ReadMemStats(&after)
 
 	return after.TotalAlloc - before.TotalAlloc
+}
+
+// leastAlloc is the least of several readings of totalAlloc. Allocations that the call does not make can only add to
+// a reading, never take from it, and the call itself allocates the same each time (a fresh run per reading), so the
+// least reading is the cost of the call as soon as one reading is free of foreign allocations. A call that builds a
+// second copy has it in every reading, so the least reading still shows it: this is not a looser bound, it is a
+// reading that a stray allocation of another goroutine cannot raise.
+func leastAlloc(run func()) uint64 {
+	least := totalAlloc(run)
+
+	for range snapAllocReadings - 1 {
+		least = min(least, totalAlloc(run))
+	}
+
+	return least
 }
 
 func snapLargeStreamed(t caseT, fix SnapshotFixture) {
@@ -550,7 +571,7 @@ func snapLargeStreamed(t caseT, fix SnapshotFixture) {
 	)
 
 	// one pass of the source into one set is the least that any holder can allocate
-	wantMax := totalAlloc(func() {
+	wantMax := leastAlloc(func() {
 		var builder segment.MemberSetBuilder
 
 		for id, err := range fix.Source.Members(context.Background(), "alpha") {
@@ -565,11 +586,16 @@ func snapLargeStreamed(t caseT, fix SnapshotFixture) {
 	require.NoError(t, streamErr)
 	require.Equal(t, snapLarge, reference.Len())
 
-	holder := newHolder(t, fix.Source, fix.options(snapshot.Options{}))
+	var (
+		holder     *snapshot.Holder
+		refreshErr error
+	)
 
-	var refreshErr error
-
-	got := totalAlloc(func() { refreshErr = holder.Refresh(context.Background()) })
+	// each reading is the first pull of a new holder: a holder that is current pulls nothing
+	got := leastAlloc(func() {
+		holder = newHolder(t, fix.Source, fix.options(snapshot.Options{}))
+		refreshErr = holder.Refresh(context.Background())
+	})
 
 	require.NoError(t, refreshErr)
 

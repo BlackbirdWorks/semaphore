@@ -513,7 +513,14 @@ func TestContainsContext(t *testing.T) {
 
 			go func() { errs <- prov.Contains(ctx, lookups) }()
 
-			<-entered
+			select {
+			case <-entered:
+			case err := <-errs:
+				require.Fail(t, "the call ended before the server got the command", "%v", err)
+			case <-time.After(callTimeout):
+				require.Fail(t, "the server did not get the command")
+			}
+
 			cancel()
 
 			select {

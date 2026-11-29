@@ -129,6 +129,12 @@ func TestExporter_ConcurrentFirstExportsInitialiseOnce(t *testing.T) {
 
 	const callers = 8
 
+	want := struct {
+		errs  []error
+		loads int32
+		puts  int32
+	}{errs: make([]error, callers), loads: 1, puts: callers}
+
 	var puts atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -168,9 +174,9 @@ func TestExporter_ConcurrentFirstExportsInitialiseOnce(t *testing.T) {
 
 	wg.Wait()
 
-	assert.Equal(t, make([]error, callers), errs)
-	assert.Equal(t, int32(1), loads.Load(), "one successful initialisation")
-	assert.Equal(t, int32(callers), puts.Load(), "every call uploaded its file")
+	assert.Equal(t, want.errs, errs)
+	assert.Equal(t, want.loads, loads.Load(), "one successful initialisation")
+	assert.Equal(t, want.puts, puts.Load(), "every call uploaded its file")
 }
 
 func connectionConfigFor(endpoint string) *aws.Config {
