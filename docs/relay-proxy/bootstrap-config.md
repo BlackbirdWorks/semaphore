@@ -392,7 +392,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | `valkey` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands (see [Valkey](../configure-flags/segments-valkey.md#atomic-existence-check)) |
 | `valkey` | `forceSingleClient` | boolean | `false` | one address only; keeps valkey-go from probing for a cluster |
 | `valkey` | `timeouts.connect` | duration | valkey-go default (`5s`) | positive; one dial attempt (connect, TLS, authentication and the handshake) must end within it, or it counts as failed and is tried again: a store that needs longer never connects until it is raised |
-| `valkey` | `timeouts.io` | duration | ten `lookupTimeout`s, at least `1s` | `1s` to `1m` and `lookupTimeout` or more; the read and write timeout of a connection (`ConnWriteTimeout`); it bounds each command of the handshake that opens the connection, not only the lookups, which is why it is never below `1s`; it also ends the wait behind a peer that stopped reading |
+| `valkey` | `timeouts.io` | duration | ten `lookupTimeout`s, at least `1s` | `1s` to `1m` and `lookupTimeout` or more; the read and write timeout of a connection (`ConnWriteTimeout`); it bounds the handshake that opens the connection (together with `timeouts.connect`), not only the lookups, which is why it is never below `1s`: a file with a smaller value that was accepted before is refused now, raise it to `1s` or remove it; it also ends the wait behind a peer that stopped reading |
 
 ### `segments`
 

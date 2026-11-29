@@ -306,8 +306,9 @@ func (c *slowLink) Read(buf []byte) (int, error) {
 }
 
 // ordinaryLatency is the time that each reply of the handshake takes on the link of the test: a TLS link to another
-// region, or a loaded host.
-const ordinaryLatency = 500 * time.Millisecond
+// region, or a loaded host. It is a tenth of the lowest ConnWriteTimeout, so a runner that pauses for most of a
+// second between valkey-go reading its clock and the budget being measured still passes the rows that must connect.
+const ordinaryLatency = 100 * time.Millisecond
 
 // ConnWriteTimeout bounds each command of the handshake too (valkey-go has no separate handshake timeout), so the
 // lowest value that the options accept must carry a handshake whose replies take ordinaryLatency. The last row is the
@@ -395,6 +396,21 @@ func TestNew(t *testing.T) {
 	}
 }
 
+// gatedDeadline passes no deadline to the connection until armed is set.
+type gatedDeadline struct {
+	net.Conn
+
+	armed *atomic.Bool
+}
+
+func (c *gatedDeadline) SetDeadline(deadline time.Time) error {
+	if !c.armed.Load() {
+		deadline = time.Time{}
+	}
+
+	return c.Conn.SetDeadline(deadline)
+}
+
 func TestClientOptionConnWriteTimeoutEndsASilentPeer(t *testing.T) {
 	t.Parallel()
 
@@ -420,8 +436,23 @@ func TestClientOptionConnWriteTimeoutEndsASilentPeer(t *testing.T) {
 			clientOpt := srv.clientOption()
 			clientOpt.ConnWriteTimeout = tt.timeout
 
+			// the deadline of the client option is held back until Dial has returned: the handshake of a loaded runner
+			// can take longer than it, and this test is about the call that comes after
+			var armed atomic.Bool
+
+			dial := clientOpt.DialCtxFn
+			clientOpt.DialCtxFn = func(ctx context.Context, addr string, d *net.Dialer, cfg *tls.Config) (net.Conn, error) {
+				conn, err := dial(ctx, addr, d, cfg)
+				if err != nil {
+					return nil, err
+				}
+
+				return &gatedDeadline{Conn: conn, armed: &armed}, nil
+			}
+
 			prov, dialErr := valkeysegment.Dial(clientOpt, opts)
 			require.NoError(t, dialErr)
+			armed.Store(true)
 			t.Cleanup(func() {
 				srv.Release()
 

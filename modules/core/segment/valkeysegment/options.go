@@ -106,12 +106,11 @@ type Options struct {
 	// stays on the shared connection. A positive value is valkey-go's own threshold.
 	BlockingPipeline int
 	// ConnWriteTimeout is the read and write timeout of each connection of the client (valkey-go
-	// ClientOption.ConnWriteTimeout). It bounds each command of the connection, the commands of the handshake that
-	// opens it included (valkey-go has no separate handshake timeout). It also ends the wait of a call behind a
-	// peer that stopped reading until the
-	// ring of the connection is full, which the call timeout does not. Zero keeps the ConnWriteTimeout of the client
-	// option, and when that is zero too uses DefaultConnWriteTimeout(Timeout). Otherwise it is from
-	// MinConnWriteTimeout to MaxConnWriteTimeout.
+	// ClientOption.ConnWriteTimeout). It bounds each command of the connection and the handshake that opens it
+	// (valkey-go has no separate handshake timeout; the dial timeout can end the handshake sooner). It also ends the
+	// wait of a call behind a peer that stopped reading until the ring of the connection is full, which the call
+	// timeout does not. Zero keeps the ConnWriteTimeout of the client option, and when that is zero too uses
+	// DefaultConnWriteTimeout(Timeout). Otherwise it is from MinConnWriteTimeout to MaxConnWriteTimeout.
 	ConnWriteTimeout time.Duration
 	// Retry lets valkey-go send a read again after a network error. Default false: a retry runs behind the call
 	// timeout of the provider and sends the lookups twice.
