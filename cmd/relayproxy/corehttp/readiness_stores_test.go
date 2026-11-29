@@ -69,7 +69,7 @@ func TestReadiness_WaitsOnlyForTheStoresOfTheServedGeneration(t *testing.T) {
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocGood)}
 	rig.sets = []controlplane.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
+		APIKeys: controlplane.PlainKeys(tenantKey),
 	}}
 
 	rig.publish(t)
@@ -81,7 +81,9 @@ func TestReadiness_WaitsOnlyForTheStoresOfTheServedGeneration(t *testing.T) {
 	delete(rig.flags, dynFlagsObject)
 
 	rig.segments = nil
-	rig.sets = []controlplane.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
+	rig.sets = []controlplane.FlagSet{
+		{Name: setName, Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(tenantKey)},
+	}
 
 	rig.publish(t)
 	rig.poll(t)

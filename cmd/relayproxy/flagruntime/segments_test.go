@@ -34,9 +34,9 @@ func withSegmentSources(tb testing.TB) flagruntime.Object {
 			Name:           "a",
 			Sources:        src("f1"),
 			SegmentSources: []string{segObject},
-			APIKeys:        []string{keyA},
+			APIKeys:        controlplane.PlainKeys(keyA),
 		},
-		controlplane.FlagSet{Name: "b", Sources: src("f2"), APIKeys: []string{keyB}},
+		controlplane.FlagSet{Name: "b", Sources: src("f2"), APIKeys: controlplane.PlainKeys(keyB)},
 	)
 }
 
@@ -251,7 +251,10 @@ func TestTheCheckOfTheCliPicksTheFlagsThatTheRelayServes(t *testing.T) {
 
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
 			published := objs{
-				setsName: setsObj(t, controlplane.FlagSet{Name: "s", Sources: tt.sources, APIKeys: []string{keyA}}),
+				setsName: setsObj(
+					t,
+					controlplane.FlagSet{Name: "s", Sources: tt.sources, APIKeys: controlplane.PlainKeys(keyA)},
+				),
 			}
 			maps.Copy(published, files)
 

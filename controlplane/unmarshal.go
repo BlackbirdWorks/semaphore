@@ -292,8 +292,8 @@ func (w *walker) walk(path string, node *yaml.Node, typ reflect.Type, depth int)
 		typ = typ.Elem()
 	}
 
-	if typ.PkgPath() == "time" && typ.Name() == "Time" {
-		return w.walkTime(path, node)
+	if handled, err := w.walkLeaf(path, node, typ); handled {
+		return err
 	}
 
 	switch typ.Kind() { //nolint:exhaustive // the other kinds are not part of the format
@@ -306,6 +306,19 @@ func (w *walker) walk(path string, node *yaml.Node, typ reflect.Type, depth int)
 	default:
 		return w.walkScalar(path, node, typ)
 	}
+}
+
+// walkLeaf checks the values that are a scalar although their type is not: a timestamp, and the plain form of an
+// API key. handled is false for any other type.
+func (w *walker) walkLeaf(path string, node *yaml.Node, typ reflect.Type) (bool, error) {
+	switch {
+	case typ.PkgPath() == "time" && typ.Name() == "Time":
+		return true, w.walkTime(path, node)
+	case typ == reflect.TypeFor[APIKey]() && node.Kind == yaml.ScalarNode:
+		return true, w.walkScalar(path, node, reflect.TypeFor[string]())
+	}
+
+	return false, nil
 }
 
 func (w *walker) walkTime(path string, node *yaml.Node) error {

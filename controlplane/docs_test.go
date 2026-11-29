@@ -29,7 +29,7 @@ func docFlagSet() *controlplane.FlagSetDocument {
 	return &controlplane.FlagSetDocument{FlagSets: []controlplane.FlagSet{
 		{
 			Name: "checkout", Sources: []string{nameCheckoutFlags},
-			APIKeys: []string{apiKeyOne, "0b0f58a6-5e2c-45f0-a1b1-1d4a2f0c7e22"},
+			APIKeys: controlplane.PlainKeys(apiKeyOne, "0b0f58a6-5e2c-45f0-a1b1-1d4a2f0c7e22"),
 		},
 		{Name: "no-keys-yet", Sources: []string{nameCheckoutFlags}},
 	}}

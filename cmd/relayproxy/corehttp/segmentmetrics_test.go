@@ -50,7 +50,7 @@ func TestE2E_DynamicSegmentsAreObservable(t *testing.T) {
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocGood)}
 	rig.sets = []controlplane.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
+		APIKeys: controlplane.PlainKeys(tenantKey),
 	}}
 
 	rig.publish(t)
@@ -110,7 +110,7 @@ func TestE2E_SnapshotSegmentsAreObservable(t *testing.T) {
 		segHeaderYAML + "  - name: audience\n    connection: audiences\n")}
 	rig.sets = []controlplane.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
+		APIKeys: controlplane.PlainKeys(tenantKey),
 	}}
 
 	rig.publish(t)

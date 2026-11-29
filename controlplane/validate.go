@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"math"
 	"slices"
@@ -178,7 +179,7 @@ func ValidateFlagSet(doc *FlagSetDocument, manifest *Manifest) error {
 
 	objects := objectNamesOf(manifest)
 	names := map[string]string{}
-	keys := map[string]string{}
+	keys := newKeyOwners()
 
 	validateFlagSets(&probs, "", doc, manifest != nil, &objects, names, keys)
 
@@ -196,7 +197,7 @@ func ValidateFlagSetDocuments(docs []*FlagSetDocument, manifest *Manifest) error
 
 	objects := objectNamesOf(manifest)
 	names := map[string]string{}
-	keys := map[string]string{}
+	keys := newKeyOwners()
 
 	for i, doc := range docs {
 		if doc == nil {
@@ -246,7 +247,8 @@ func validateFlagSets(
 	doc *FlagSetDocument,
 	resolve bool,
 	objects *objectNames,
-	names, keys map[string]string,
+	names map[string]string,
+	keys *keyOwners,
 ) {
 	for i := range doc.FlagSets {
 		set := &doc.FlagSets[i]
@@ -322,25 +324,100 @@ func validateSegmentSources(
 	}
 }
 
-// validateAPIKeys checks the keys of one flag set; keys maps a key to the path of its first use.
-func validateAPIKeys(probs *problems, owner entry, path string, set *FlagSet, keys map[string]string) {
-	for i, key := range set.APIKeys {
+// keyOwners maps the keys of the flag sets of a validation to the path of their first use. A hashed entry is
+// compared by digest: with the digests of the other entries and with the digest of every plain key, so an entry
+// that stands for the key of another flag set is a duplicate too. The digests never leave this value.
+type keyOwners struct {
+	plain   map[string]string
+	digests map[[sha256.Size]byte]string
+}
+
+func newKeyOwners() *keyOwners {
+	return &keyOwners{plain: map[string]string{}, digests: map[[sha256.Size]byte]string{}}
+}
+
+// validateAPIKeys checks the keys of one flag set; keys holds the first use of every key and digest.
+func validateAPIKeys(probs *problems, owner entry, path string, set *FlagSet, keys *keyOwners) {
+	ids := map[string]struct{}{}
+
+	for i := range set.APIKeys {
+		key := &set.APIKeys[i]
 		keyPath := path + ".apiKeys[" + strconv.Itoa(i) + "]"
 
-		if key == "" {
-			probs.addf(owner, CodeInvalidValue, keyPath, "is empty")
-
-			continue
+		switch {
+		case key.Hashed() && key.Plain != "":
+			probs.addf(owner, CodeInvalidValue, keyPath, "is both a plain key and an entry")
+		case key.Hashed():
+			validateKeyEntry(probs, owner, keyPath, key, ids, keys)
+		default:
+			validatePlainKey(probs, owner, keyPath, key.Plain, keys)
 		}
-
-		if first, dup := keys[key]; dup {
-			probs.addf(owner, CodeDuplicateKey, keyPath, "duplicate of %s", first)
-
-			continue
-		}
-
-		keys[key] = keyPath
 	}
+}
+
+func validatePlainKey(probs *problems, owner entry, keyPath, key string, keys *keyOwners) {
+	if key == "" {
+		probs.addf(owner, CodeInvalidValue, keyPath, "is empty")
+
+		return
+	}
+
+	if first, dup := keys.plain[key]; dup {
+		probs.addf(owner, CodeDuplicateKey, keyPath, "duplicate of %s", first)
+
+		return
+	}
+
+	keys.plain[key] = keyPath
+
+	digest := HashKey(key)
+	if first, dup := keys.digests[digest]; dup {
+		probs.addf(owner, CodeDuplicateKey, keyPath, "duplicate of %s", first)
+
+		return
+	}
+
+	keys.digests[digest] = keyPath
+}
+
+// validateKeyEntry checks an entry {id, sha256, expires}. Texts of problems never hold a digest.
+func validateKeyEntry(
+	probs *problems, owner entry, keyPath string, key *APIKey, ids map[string]struct{}, keys *keyOwners,
+) {
+	switch {
+	case key.ID == "":
+		probs.addf(owner, CodeMissingValue, keyPath+".id", "is required")
+	case !ValidKeyID(key.ID):
+		probs.addf(owner, CodeInvalidValue, keyPath+".id",
+			"must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,%d}$", MaxKeyIDLength-1)
+	default:
+		if _, dup := ids[key.ID]; dup {
+			probs.addf(owner, CodeDuplicateName, keyPath+".id", "duplicate id %q in this flag set", key.ID)
+		}
+
+		ids[key.ID] = struct{}{}
+	}
+
+	if key.SHA256 == "" {
+		probs.addf(owner, CodeMissingValue, keyPath+".sha256", "is required")
+
+		return
+	}
+
+	digest, ok := ParseDigest(key.SHA256)
+	if !ok {
+		probs.addf(owner, CodeInvalidValue, keyPath+".sha256", "must be %d hexadecimal digits", DigestHexLength)
+
+		return
+	}
+
+	if first, dup := keys.digests[digest]; dup {
+		probs.addf(owner, CodeDuplicateKey, keyPath+".sha256", "duplicate of %s", first)
+
+		return
+	}
+
+	keys.digests[digest] = keyPath + ".sha256"
 }
 
 // ValidateFlags checks a flag file with the structural rules of the engine's own validation, so that a flag

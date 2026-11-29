@@ -80,7 +80,9 @@ func TestE2E_UnknownFieldsInAllThreePlaces(t *testing.T) {
 		segsObject: []byte("apiVersion: semaphore/v1\nkind: Segments\nextraSeg: true\n" +
 			"segments:\n  - name: beta\n    members: [u1]\n"),
 	}
-	rig.sets = []controlplane.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
+	rig.sets = []controlplane.FlagSet{
+		{Name: setName, Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(tenantKey)},
+	}
 
 	// Also inject an unknown field into the flagSets object and the manifest itself.
 	setsWithExtra := []byte("apiVersion: semaphore/v1\nkind: FlagSet\nextraSetField: " + secretValue +

@@ -51,7 +51,7 @@ func standardObjects(t *testing.T, label string) []s3publish.Object {
 		{
 			Name: nameSets, Kind: controlplane.KindFlagSets, Format: controlplane.FormatYAML,
 			Body: flagSetBody(t, controlplane.FlagSet{
-				Name: "checkout", Sources: []string{nameFlags}, APIKeys: []string{"canary-api-key-0001"},
+				Name: "checkout", Sources: []string{nameFlags}, APIKeys: controlplane.PlainKeys("canary-api-key-0001"),
 			}),
 		},
 	}

@@ -23,6 +23,52 @@ flagSets:
 
 The full format is in the [flag-set document reference](../reference/schema.md#flag-set-document).
 
+## API key entries
+
+An `apiKeys` list takes two forms of entry, in the same list:
+
+- **A plain string.** The key itself, whatever its text (a UUID is one common choice). Plain keys, UUIDs included, stay
+  supported: nothing requires the other form, and a document with plain keys only behaves as before.
+- **An entry `{id, sha256, expires}`.** The document holds the SHA-256 digest of the key, not the key.
+
+```yaml
+apiKeys:
+  - 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10       # plain key
+  - id: web-2026                                # entry
+    sha256: 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+    expires: 2027-01-01T00:00:00Z               # optional, RFC 3339
+```
+
+| Field | Rule |
+|---|---|
+| `id` | Required. 1 to 64 characters: letters and digits, then letters, digits, `.`, `-` and `_`. Unique within the flag set. Names the entry in logs and problems. |
+| `sha256` | Required. The 64 hexadecimal digits of the SHA-256 digest of the key, in lower or upper case. |
+| `expires` | Optional. From this instant the entry is rejected; before it, the entry is accepted. Without it the entry never expires. |
+
+How the relay checks a key:
+
+- A key that matches a plain key is accepted as before. Any other key is hashed with SHA-256 and the digest is looked up
+  among the entries; on a hit the stored digest is compared with a constant-time comparison.
+- A flag set can have several active entries (and plain keys) at once. To rotate, add the new entry, move the clients,
+  then remove the old one: the removal applies with the next generation, without a restart, and the other entries keep
+  working.
+- An expired entry answers `401`, like an unknown key. The relay checks the expiry on every request, with its clock.
+- A flag set whose keys are all entries is not public: only a flag set with no `apiKeys` at all serves requests without
+  a key.
+- An `id` or `sha256` that breaks the rule above makes the flag-set entry invalid: the relay keeps the last valid
+  definition of that flag set (see [live reload](live-reload.md)). An `id` used twice in a flag set is reported as
+  `duplicate-name`.
+- A digest that is listed twice, or that is the digest of a plain key, counts as a duplicate key. Between two flag sets
+  the rule is the one of plain keys: the flag set that holds it in the running generation keeps it, else the first in
+  the document; the other flag set loses it and reports `duplicate-key`.
+- An entry whose digest is the digest of an admin key never routes: the admin key stays an admin key.
+- The key is a high-entropy random token. A plain SHA-256 digest of a low-entropy secret can be guessed by brute force.
+- Logs, `/info` and metrics never hold a key. An entry is named by its `id`; a plain key has no id and is never
+  logged.
+- A WebSocket or SSE stream that was opened with an entry closes at the next generation (the client reconnects). Streams of plain keys are not affected.
+
+Compute the digest with `printf %s 'the-key' | sha256sum`.
+
 ## When to use flag sets
 
 - **Team isolation:** let separate teams (such as frontend and backend) manage their own flags independently, even reusing the same flag key without collisions.

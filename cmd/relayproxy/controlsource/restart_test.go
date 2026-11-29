@@ -304,8 +304,8 @@ func TestRestart_StateRestoredWithTheStoreDownServesTheLastKnownGood(t *testing.
 	plan := &listing{
 		flags: map[string][]byte{"flags-a": flagsYAML(1, restartFlag), "flags-b": flagsYAML(2, restartFlag)},
 		sets: []controlplane.FlagSet{
-			{Name: "one", Sources: []string{"flags-a"}, APIKeys: []string{"key-one"}},
-			{Name: "two", Sources: []string{"flags-b"}, APIKeys: []string{"key-two"}},
+			{Name: "one", Sources: []string{"flags-a"}, APIKeys: controlplane.PlainKeys("key-one")},
+			{Name: "two", Sources: []string{"flags-b"}, APIKeys: controlplane.PlainKeys("key-two")},
 		},
 		gen: 1,
 	}

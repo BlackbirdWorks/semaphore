@@ -127,7 +127,7 @@ func aclRig(t *testing.T, store *valkeyStore, kind, user, password string) *v2 {
 	rig.segments = map[string][]byte{segObjectName: []byte(aclSegmentsYAML)}
 	rig.sets = []controlplane.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
+		APIKeys: controlplane.PlainKeys(tenantKey),
 	}}
 
 	rig.publish(t)

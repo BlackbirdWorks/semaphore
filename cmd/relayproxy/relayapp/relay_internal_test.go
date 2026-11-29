@@ -113,7 +113,7 @@ func (s *store) publish(value int) {
 	s.t.Helper()
 
 	s.publishDocs([]controlplane.FlagSet{
-		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
+		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(tenantKey)},
 	}, map[string]string{flagsObject: flagYAML(value)})
 }
 

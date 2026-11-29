@@ -196,9 +196,9 @@ func TestInfo_DegradedGolden(t *testing.T) {
 
 	rig.flags["flags-bad"] = []byte(flagsYAML)
 	rig.sets = []controlplane.FlagSet{
-		{Name: "tenant", Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
-		{Name: "shaky", Sources: []string{"flags-bad"}, APIKeys: []string{"shaky-key"}},
-		{Name: "gone", Sources: []string{flagsObject}, APIKeys: []string{"gone-key"}},
+		{Name: "tenant", Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(tenantKey)},
+		{Name: "shaky", Sources: []string{"flags-bad"}, APIKeys: controlplane.PlainKeys("shaky-key")},
+		{Name: "gone", Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys("gone-key")},
 	}
 	rig.publish(t)
 	rig.tick(t)

@@ -479,12 +479,19 @@ func (e *Engine) assemble(built *Built, boot *bootPlan) *Runtime {
 	base := e.cur
 	status := *base.Status
 	next := &Runtime{
-		FlagSets: base.FlagSets, ByKey: base.ByKey, AdminKeys: base.AdminKeys, ConfigDate: base.ConfigDate,
-		Generation: base.Generation, Public: base.Public, Snapshot: e.snapshot + 1,
+		FlagSets:   base.FlagSets,
+		ByKey:      base.ByKey,
+		ByDigest:   base.ByDigest,
+		AdminKeys:  base.AdminKeys,
+		ConfigDate: base.ConfigDate,
+		Generation: base.Generation,
+		Public:     base.Public,
+		Snapshot:   e.snapshot + 1,
 	}
 
 	if built != nil {
 		next.FlagSets, next.ByKey, next.Generation = built.Runtime.FlagSets, built.Runtime.ByKey, built.Runtime.Generation
+		next.ByDigest = built.Runtime.ByDigest
 		next.ConfigDate = built.Runtime.ConfigDate
 		status.FlagSets, status.Objects = built.Runtime.Status.FlagSets, built.Runtime.Status.Objects
 		status.Entries, status.Withdrawn = built.Runtime.Status.Entries, built.Runtime.Status.Withdrawn

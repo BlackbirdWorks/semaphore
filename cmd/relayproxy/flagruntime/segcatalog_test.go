@@ -209,7 +209,10 @@ func twoSegmentSources(t *testing.T) flagruntime.Object {
 	return setsObj(
 		t,
 		controlplane.FlagSet{
-			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject, segTwo}, APIKeys: []string{keyA},
+			Name:           "a",
+			Sources:        src("f1"),
+			SegmentSources: []string{segObject, segTwo},
+			APIKeys:        controlplane.PlainKeys(keyA),
 		},
 	)
 }

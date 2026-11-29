@@ -36,7 +36,7 @@ func scaleListing() *listing {
 		for slot := range scaleSetsPerObject {
 			set := fmt.Sprintf("set-%04d-%d", obj, slot)
 			plan.sets = append(plan.sets, controlplane.FlagSet{
-				Name: set, Sources: []string{name}, APIKeys: []string{"key-" + set},
+				Name: set, Sources: []string{name}, APIKeys: controlplane.PlainKeys("key-" + set),
 			})
 		}
 	}

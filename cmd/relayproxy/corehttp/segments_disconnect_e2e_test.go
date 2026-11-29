@@ -186,7 +186,7 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 			rig.segments = map[string][]byte{segObjectName: []byte(segDocGood)}
 			rig.sets = []controlplane.FlagSet{{
 				Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
-				APIKeys: []string{tenantKey},
+				APIKeys: controlplane.PlainKeys(tenantKey),
 			}}
 
 			rig.publish(t)

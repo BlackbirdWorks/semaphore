@@ -69,7 +69,7 @@ func runScenario(t *testing.T, store *storeFixture, deps func(*relaycore.Deps)) 
 	// 3. a new flag set with a new key works after one poll
 	pub.sets = append(
 		pub.sets,
-		controlplane.FlagSet{Name: "three", Sources: []string{objB}, APIKeys: []string{"key-three"}},
+		controlplane.FlagSet{Name: "three", Sources: []string{objB}, APIKeys: controlplane.PlainKeys("key-three")},
 	)
 	pub.publish()
 	harness.poll(t)

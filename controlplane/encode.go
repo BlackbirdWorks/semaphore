@@ -46,6 +46,10 @@ func (e encoder) encode(path string, value reflect.Value) (*yaml.Node, error) {
 
 		return e.encode(path, value.Elem())
 	case reflect.Struct:
+		if key, ok := reflect.TypeAssert[APIKey](value); ok {
+			return e.encodeAPIKey(path, &key)
+		}
+
 		if when, ok := reflect.TypeAssert[time.Time](value); ok {
 			return scalarNode(tagTimestamp, when.Format(time.RFC3339Nano), 0), nil
 		}
@@ -58,6 +62,40 @@ func (e encoder) encode(path string, value reflect.Value) (*yaml.Node, error) {
 	default:
 		return e.encodeScalar(path, value)
 	}
+}
+
+// encodeAPIKey writes the plain form as a string and the entry form as the mapping id, sha256, expires: the order of
+// the fields of the document, whatever the order of the Go fields.
+func (e encoder) encodeAPIKey(path string, key *APIKey) (*yaml.Node, error) {
+	if !key.Hashed() {
+		return e.encodeScalar(path, reflect.ValueOf(key.Plain))
+	}
+
+	node := &yaml.Node{Kind: yaml.MappingNode, Tag: tagMap}
+
+	for _, field := range []struct {
+		name  string
+		value reflect.Value
+	}{
+		{"id", reflect.ValueOf(key.ID)}, {"sha256", reflect.ValueOf(key.SHA256)},
+	} {
+		child, err := e.encode(joinPath(path, field.name), field.value)
+		if err != nil {
+			return nil, err
+		}
+
+		node.Content = append(node.Content, e.keyNode(field.name), child)
+	}
+
+	if key.Expires != nil {
+		node.Content = append(
+			node.Content,
+			e.keyNode("expires"),
+			scalarNode(tagTimestamp, key.Expires.Format(time.RFC3339Nano), 0),
+		)
+	}
+
+	return node, nil
 }
 
 func (e encoder) encodeStruct(path string, value reflect.Value) (*yaml.Node, error) {

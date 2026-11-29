@@ -281,7 +281,7 @@ func setsObject(tb testing.TB, sets ...controlplane.FlagSet) manifestreader.Obje
 }
 
 func fset(name string, sources []string, keys ...string) controlplane.FlagSet {
-	return controlplane.FlagSet{Name: name, Sources: sources, APIKeys: keys}
+	return controlplane.FlagSet{Name: name, Sources: sources, APIKeys: controlplane.PlainKeys(keys...)}
 }
 
 func snapshot(gen uint64, objects map[string]manifestreader.ObjectState) *manifestreader.Snapshot {

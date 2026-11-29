@@ -291,7 +291,9 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		streams: corehttp.NewStreams(context.Background()),
 		dir:     dir,
 		flags:   map[string][]byte{flagsObject: []byte(flagsYAML)},
-		sets:    []controlplane.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
+		sets: []controlplane.FlagSet{
+			{Name: setName, Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(tenantKey)},
+		},
 		put: func(key string, data []byte) {
 			path := filepath.Join(dir, key)
 			require.NoError(tb, os.MkdirAll(filepath.Dir(path), 0o750))

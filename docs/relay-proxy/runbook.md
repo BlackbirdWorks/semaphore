@@ -121,6 +121,10 @@ poll, so replicas change at different times.
 5. Check `config.flagSets[].apiKeys` (the number of keys) and that `config.flagSets[].problems` is empty. A key that two
    flag sets hold is reported as `duplicate-key`, and the later flag set loses it.
 
+An entry `{id, sha256, expires}` rotates the same way, see [API key entries](../concepts/flagset.md#api-key-entries):
+add the new entry, and set `expires` on the old one to end it at a given instant without a second publish. Plain keys
+stay supported.
+
 An admin key rotates in the bootstrap file: add the new reference, send `SIGHUP`, remove the old one, send `SIGHUP`.
 A key that is both an admin key and a flag-set key is disabled: `config.disabledAdminKeys` counts these.
 

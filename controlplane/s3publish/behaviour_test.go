@@ -42,7 +42,7 @@ func TestPublishValidatesFlagSetDocumentsTogether(t *testing.T) {
 		}
 	}
 	setOf := func(name, key string) controlplane.FlagSet {
-		return controlplane.FlagSet{Name: name, Sources: []string{nameFlags}, APIKeys: []string{key}}
+		return controlplane.FlagSet{Name: name, Sources: []string{nameFlags}, APIKeys: controlplane.PlainKeys(key)}
 	}
 
 	tests := []struct {
@@ -142,7 +142,7 @@ func TestVerifyValidatesFlagSetDocumentsTogether(t *testing.T) {
 	}
 	shop := func(extra string, key string) []controlplane.FlagSet {
 		return []controlplane.FlagSet{
-			{Name: "shop-" + extra, Sources: []string{nameFlags}, APIKeys: []string{key}},
+			{Name: "shop-" + extra, Sources: []string{nameFlags}, APIKeys: controlplane.PlainKeys(key)},
 		}
 	}
 

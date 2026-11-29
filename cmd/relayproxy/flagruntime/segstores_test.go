@@ -196,7 +196,7 @@ func TestARejectedDynamicDefinitionAnswersNotConfigured(t *testing.T) {
 		"f1":      obj(flagruntime.KindFlags, []byte(useFlagsYAML)),
 		segObject: segObj(audienceDoc("nowhere", "")),
 		setsName: setsObj(t, controlplane.FlagSet{
-			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: controlplane.PlainKeys(keyA),
 		}),
 	}))
 

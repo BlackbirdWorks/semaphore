@@ -23,7 +23,7 @@ func docOf(sets ...controlplane.FlagSet) *controlplane.FlagSetDocument {
 func flagSetOf(name, key string) controlplane.FlagSet {
 	set := controlplane.FlagSet{Name: name, Sources: []string{nameCheckoutFlags}}
 	if key != "" {
-		set.APIKeys = []string{key}
+		set.APIKeys = controlplane.PlainKeys(key)
 	}
 
 	return set

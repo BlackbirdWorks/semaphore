@@ -182,7 +182,7 @@ func wantFlagSetV1() *controlplane.FlagSetDocument {
 			{
 				Name:    frozenSetCheckout,
 				Sources: []string{frozenSource},
-				APIKeys: []string{"6f1f1b7e-6a0e-4d4c-9d8e-2f6f3f1a0b11"},
+				APIKeys: controlplane.PlainKeys("6f1f1b7e-6a0e-4d4c-9d8e-2f6f3f1a0b11"),
 			},
 			{Name: frozenSetEmpty, Sources: []string{frozenSource}},
 		},

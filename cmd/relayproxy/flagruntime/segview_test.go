@@ -117,7 +117,7 @@ func viewContent(tb testing.TB, doc string) *flagruntime.Content {
 		"f1":      obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
 		segObject: segObj(doc),
 		setsName: setsObj(tb, controlplane.FlagSet{
-			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: controlplane.PlainKeys(keyA),
 		}),
 	})
 }

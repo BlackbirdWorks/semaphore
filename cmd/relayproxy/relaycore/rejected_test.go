@@ -45,8 +45,12 @@ func TestCore_Status(t *testing.T) {
 			deps, harness := newDeps(t, secretOptions(map[string]string{hookEnv: deadURL}))
 
 			pub := &publication{
-				t: t, put: filePut(t, dir), flags: map[string][]byte{},
-				sets: []controlplane.FlagSet{{Name: "one", Sources: []string{objA}, APIKeys: []string{"key-one"}}},
+				t:     t,
+				put:   filePut(t, dir),
+				flags: map[string][]byte{},
+				sets: []controlplane.FlagSet{
+					{Name: "one", Sources: []string{objA}, APIKeys: controlplane.PlainKeys("key-one")},
+				},
 			}
 
 			harness.start(t, parse(t, fileDoc(dir, ""), secretOptions(map[string]string{hookEnv: deadURL})), deps)

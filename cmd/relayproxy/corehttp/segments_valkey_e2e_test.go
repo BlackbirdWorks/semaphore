@@ -187,7 +187,7 @@ func valkeyRig(tb testing.TB, address string) *v2 {
 func valkeyRigSets() []controlplane.FlagSet {
 	return []controlplane.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
+		APIKeys: controlplane.PlainKeys(tenantKey),
 	}}
 }
 

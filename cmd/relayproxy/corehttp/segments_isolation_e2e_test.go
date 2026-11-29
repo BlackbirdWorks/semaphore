@@ -43,13 +43,13 @@ uses-secret:
 			Name:           setName,
 			Sources:        []string{dynFlagsObject},
 			SegmentSources: []string{segObjectName},
-			APIKeys:        []string{tenantKey},
+			APIKeys:        controlplane.PlainKeys(tenantKey),
 		},
 		{
 			Name:           "other",
 			Sources:        []string{"flags-other"},
 			SegmentSources: []string{otherSegs},
-			APIKeys:        []string{otherKey},
+			APIKeys:        controlplane.PlainKeys(otherKey),
 		},
 	}
 
@@ -109,7 +109,7 @@ typo-flag:
 	}
 	rig.sets = []controlplane.FlagSet{{
 		Name: setName, Sources: []string{dynFlagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
+		APIKeys: controlplane.PlainKeys(tenantKey),
 	}}
 
 	rig.publish(t)

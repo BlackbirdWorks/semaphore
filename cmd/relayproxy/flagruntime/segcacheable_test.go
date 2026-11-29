@@ -74,9 +74,12 @@ func useRuntime(t *testing.T) *flagruntime.Runtime {
 		segObject: segObj(useSegments),
 		setsName: setsObj(t,
 			controlplane.FlagSet{
-				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+				Name:           "a",
+				Sources:        src("f1"),
+				SegmentSources: []string{segObject},
+				APIKeys:        controlplane.PlainKeys(keyA),
 			},
-			controlplane.FlagSet{Name: "bare", Sources: src("f1"), APIKeys: []string{keyB}},
+			controlplane.FlagSet{Name: "bare", Sources: src("f1"), APIKeys: controlplane.PlainKeys(keyB)},
 		),
 	})).Runtime
 }
@@ -289,7 +292,10 @@ func TestPlaceholderReportsTheSegmentsOfItsSources(t *testing.T) {
 
 	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
-	invalid := setsObj(t, controlplane.FlagSet{Name: "a", SegmentSources: []string{segObject}, APIKeys: []string{keyA}})
+	invalid := setsObj(
+		t,
+		controlplane.FlagSet{Name: "a", SegmentSources: []string{segObject}, APIKeys: controlplane.PlainKeys(keyA)},
+	)
 	all := objs{"f1": flagsObj(1, "x"), setsName: invalid}
 
 	steps := []struct {

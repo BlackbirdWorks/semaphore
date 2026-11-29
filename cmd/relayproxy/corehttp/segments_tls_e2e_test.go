@@ -189,7 +189,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 					rig.segments = map[string][]byte{segObjectName: []byte(aclSegmentsYAML)}
 					rig.sets = []controlplane.FlagSet{{
 						Name: setName, Sources: []string{flagsObject, dynFlagsObject},
-						SegmentSources: []string{segObjectName}, APIKeys: []string{tenantKey},
+						SegmentSources: []string{segObjectName}, APIKeys: controlplane.PlainKeys(tenantKey),
 					}}
 
 					rig.publish(t)

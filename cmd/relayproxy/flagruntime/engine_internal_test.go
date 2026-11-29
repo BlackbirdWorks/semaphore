@@ -38,7 +38,11 @@ func TestEngineTrackingStaysBoundedUnderCreateAndWithdrawCycles(t *testing.T) {
 
 			eng := NewEngine(nil, svc, NewHolder())
 			flags := Object{Kind: KindFlags, Format: controlplane.FormatYAML, Bytes: []byte(internalFlags)}
-			stay := controlplane.FlagSet{Name: stayName, Sources: []string{"f1"}, APIKeys: []string{keyStay}}
+			stay := controlplane.FlagSet{
+				Name:    stayName,
+				Sources: []string{"f1"},
+				APIKeys: controlplane.PlainKeys(keyStay),
+			}
 			generation := uint64(0)
 
 			round := func(sets ...controlplane.FlagSet) {
@@ -58,7 +62,14 @@ func TestEngineTrackingStaysBoundedUnderCreateAndWithdrawCycles(t *testing.T) {
 			for cycle := range cycles {
 				name := fmt.Sprintf("tmp-%d", cycle)
 
-				round(stay, controlplane.FlagSet{Name: name, Sources: []string{"f1"}, APIKeys: []string{"key-" + name}})
+				round(
+					stay,
+					controlplane.FlagSet{
+						Name:    name,
+						Sources: []string{"f1"},
+						APIKeys: controlplane.PlainKeys("key-" + name),
+					},
+				)
 				round(stay)
 			}
 
@@ -149,7 +160,11 @@ func TestAnnouncedInvariantHoldsAtEveryStep(t *testing.T) {
 			t.Cleanup(svc.Close)
 
 			eng := NewEngine(nil, svc, NewHolder())
-			stay := controlplane.FlagSet{Name: stayName, Sources: []string{anchorName}, APIKeys: []string{keyStay}}
+			stay := controlplane.FlagSet{
+				Name:    stayName,
+				Sources: []string{anchorName},
+				APIKeys: controlplane.PlainKeys(keyStay),
+			}
 			anchor := Object{Kind: KindFlags, Format: controlplane.FormatYAML, Bytes: []byte(internalFlags)}
 
 			// the "stay" flag set is known from the start and never changes
@@ -177,7 +192,7 @@ func TestAnnouncedInvariantHoldsAtEveryStep(t *testing.T) {
 						controlplane.FlagSet{
 							Name:    tmpName,
 							Sources: []string{"tmpflags"},
-							APIKeys: []string{"key-tmp"},
+							APIKeys: controlplane.PlainKeys("key-tmp"),
 						},
 					)
 				}
@@ -308,7 +323,7 @@ func TestRoundResultCountsTheEventsLeftWaiting(t *testing.T) {
 						Bytes:  []byte(flags),
 					}
 					sets = append(sets, controlplane.FlagSet{
-						Name: name, Sources: []string{name + "flags"}, APIKeys: []string{"key-" + name},
+						Name: name, Sources: []string{name + "flags"}, APIKeys: controlplane.PlainKeys("key-" + name),
 					})
 				}
 

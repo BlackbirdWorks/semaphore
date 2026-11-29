@@ -317,7 +317,7 @@ func TestValidateFlagSet(t *testing.T) {
 		},
 		{
 			name:   "empty key",
-			mutate: func(d *controlplane.FlagSetDocument) { d.FlagSets[1].APIKeys = []string{""} },
+			mutate: func(d *controlplane.FlagSetDocument) { d.FlagSets[1].APIKeys = controlplane.PlainKeys("") },
 			want:   []problem{set(controlplane.CodeInvalidValue, "no-keys-yet", 1, "flagSets[1].apiKeys[0]")},
 		},
 		{

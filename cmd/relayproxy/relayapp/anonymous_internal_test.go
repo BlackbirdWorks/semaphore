@@ -106,7 +106,11 @@ func publicSets(open ...string) []controlplane.FlagSet {
 	sets := make([]controlplane.FlagSet, 0, 1+len(open))
 	sets = append(
 		sets,
-		controlplane.FlagSet{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
+		controlplane.FlagSet{
+			Name:    tenantSet,
+			Sources: []string{flagsObject},
+			APIKeys: controlplane.PlainKeys(tenantKey),
+		},
 	)
 
 	for _, name := range open {
@@ -174,8 +178,12 @@ func TestRunServesThePublicFlags(t *testing.T) {
 
 	// generation 4 gives the flag set a key: nothing is public any more
 	rig.store.publishDocs([]controlplane.FlagSet{
-		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
-		{Name: openSet, Sources: []string{openObject}, APIKeys: []string{"55555555-5555-4555-8555-555555555555"}},
+		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(tenantKey)},
+		{
+			Name:    openSet,
+			Sources: []string{openObject},
+			APIKeys: controlplane.PlainKeys("55555555-5555-4555-8555-555555555555"),
+		},
 	}, map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(101)})
 	rig.pollNext(4)
 
@@ -533,8 +541,12 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 
 	// generation 4: the public flag set gets a key, and the flag set of the key changes
 	rig.store.publishDocs([]controlplane.FlagSet{
-		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
-		{Name: openSet, Sources: []string{openObject}, APIKeys: []string{"55555555-5555-4555-8555-555555555555"}},
+		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(tenantKey)},
+		{
+			Name:    openSet,
+			Sources: []string{openObject},
+			APIKeys: controlplane.PlainKeys("55555555-5555-4555-8555-555555555555"),
+		},
 	}, map[string]string{flagsObject: flagYAML(2), openObject: flagYAML(101)})
 	rig.pollNext(4)
 
@@ -592,8 +604,8 @@ const (
 // keyedSets are the flag sets with keys: the tenant with the given keys, and another flag set with its own key.
 func keyedSets(tenantKeys ...string) []controlplane.FlagSet {
 	return []controlplane.FlagSet{
-		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: tenantKeys},
-		{Name: otherSetName, Sources: []string{otherFlags}, APIKeys: []string{otherSetKey}},
+		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(tenantKeys...)},
+		{Name: otherSetName, Sources: []string{otherFlags}, APIKeys: controlplane.PlainKeys(otherSetKey)},
 	}
 }
 

@@ -40,7 +40,7 @@ func manyContent(tb testing.TB, gen uint64, n int, flags, doc string) *flagrunti
 	for i := range sets {
 		sets[i] = controlplane.FlagSet{
 			Name: fmt.Sprintf("s%d", i), Sources: src("f1"), SegmentSources: []string{segObject},
-			APIKeys: []string{fmt.Sprintf("key-%d", i)},
+			APIKeys: controlplane.PlainKeys(fmt.Sprintf("key-%d", i)),
 		}
 	}
 
@@ -1497,7 +1497,10 @@ func plainContent(tb testing.TB, gen uint64, doc string) *flagruntime.Content {
 	return content(gen, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
 		segObject: segObj(doc),
-		setsName:  setsObj(tb, controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}}),
+		setsName: setsObj(
+			tb,
+			controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: controlplane.PlainKeys(keyA)},
+		),
 	})
 }
 

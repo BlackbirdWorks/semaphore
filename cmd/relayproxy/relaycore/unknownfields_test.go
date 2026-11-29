@@ -128,7 +128,7 @@ func TestCore_UnknownFieldsLoggedOnChange(t *testing.T) {
 	// Removing all unknown fields in generation 3 logs cleared once per previously non-zero kind.
 	cleanSets, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{
 		FlagSets: []controlplane.FlagSet{
-			{Name: unknownTestSet, Sources: []string{objA}, APIKeys: []string{unknownTestKey}},
+			{Name: unknownTestSet, Sources: []string{objA}, APIKeys: controlplane.PlainKeys(unknownTestKey)},
 		},
 	})
 	require.NoError(t, err)
@@ -156,7 +156,7 @@ func TestCore_ManifestUnknownFieldsLoggedWhenRoundRejected(t *testing.T) {
 		t.Helper()
 
 		flagSets := []controlplane.FlagSet{
-			{Name: unknownTestSet, Sources: []string{objA}, APIKeys: []string{unknownTestKey}},
+			{Name: unknownTestSet, Sources: []string{objA}, APIKeys: controlplane.PlainKeys(unknownTestKey)},
 		}
 		if twoPublicSets {
 			flagSets = append(flagSets,
@@ -260,7 +260,7 @@ func TestCore_UnknownFieldsLogsWhenPathChangesWithSameCount(t *testing.T) {
 
 	setsBytes, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{
 		FlagSets: []controlplane.FlagSet{
-			{Name: unknownTestSet, Sources: []string{objA}, APIKeys: []string{unknownTestKey}},
+			{Name: unknownTestSet, Sources: []string{objA}, APIKeys: controlplane.PlainKeys(unknownTestKey)},
 		},
 	})
 	require.NoError(t, err)

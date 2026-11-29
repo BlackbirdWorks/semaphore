@@ -106,7 +106,7 @@ func TestGettingStartedFlagSetDocument(t *testing.T) {
 	require.Len(t, found.FlagSets, 1)
 	assert.Equal(t, "web", found.FlagSets[0].Name)
 	assert.Equal(t, []string{"checkout"}, found.FlagSets[0].Sources)
-	assert.Equal(t, []string{"8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10"}, found.FlagSets[0].APIKeys)
+	assert.Equal(t, controlplane.PlainKeys("8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10"), found.FlagSets[0].APIKeys)
 }
 
 // Every fenced block of the getting-started page is marked: a shell block is run, a text block is the output of the

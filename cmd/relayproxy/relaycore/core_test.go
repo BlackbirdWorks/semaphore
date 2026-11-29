@@ -57,8 +57,8 @@ func twoSets(t *testing.T, put func(string, []byte)) *publication {
 		t: t, put: put,
 		flags: map[string][]byte{objA: flagsYAML(1), objB: flagsYAML(2)},
 		sets: []controlplane.FlagSet{
-			{Name: "one", Sources: []string{objA}, APIKeys: []string{"key-one"}},
-			{Name: "two", Sources: []string{objB}, APIKeys: []string{"key-two"}},
+			{Name: "one", Sources: []string{objA}, APIKeys: controlplane.PlainKeys("key-one")},
+			{Name: "two", Sources: []string{objB}, APIKeys: controlplane.PlainKeys("key-two")},
 		},
 	}
 }

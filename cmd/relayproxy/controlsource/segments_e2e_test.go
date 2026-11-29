@@ -37,8 +37,13 @@ func TestE2E_PublishedSegmentsAreAcceptedByTheRelay(t *testing.T) {
 		flags:    map[string][]byte{objA: flagValueYAML(1), objB: flagValueYAML(2)},
 		segments: map[string][]byte{objPeople: []byte(peopleDoc)},
 		sets: []controlplane.FlagSet{
-			{Name: setOne, Sources: []string{objA}, SegmentSources: []string{objPeople}, APIKeys: []string{keyOne}},
-			{Name: setTwo, Sources: []string{objB}, APIKeys: []string{keyTwo}},
+			{
+				Name:           setOne,
+				Sources:        []string{objA},
+				SegmentSources: []string{objPeople},
+				APIKeys:        controlplane.PlainKeys(keyOne),
+			},
+			{Name: setTwo, Sources: []string{objB}, APIKeys: controlplane.PlainKeys(keyTwo)},
 		},
 	}
 	pub.publish()
@@ -80,7 +85,10 @@ func TestE2E_PublishedSegmentsAreAcceptedByTheRelay(t *testing.T) {
 	pub.segments[objPeople] = []byte(peopleDocTwo)
 	pub.segments[objBroken] = []byte(brokenDoc)
 	pub.sets = append(pub.sets, controlplane.FlagSet{
-		Name: "three", Sources: []string{objB}, SegmentSources: []string{objBroken}, APIKeys: []string{"key-three"},
+		Name:           "three",
+		Sources:        []string{objB},
+		SegmentSources: []string{objBroken},
+		APIKeys:        controlplane.PlainKeys("key-three"),
 	})
 	pub.publish()
 	rig.poll(t)

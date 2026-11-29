@@ -52,6 +52,7 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 	next.flagSets = maps.Clone(st.prev.flagSets)
 	next.setStatus = maps.Clone(st.prev.setStatus)
 	next.byKey = maps.Clone(st.prev.byKey)
+	next.byDigest = maps.Clone(st.prev.byDigest)
 
 	names := slices.Sorted(maps.Keys(affected))
 	for idx, name := range names {
@@ -68,6 +69,8 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 		for _, key := range set.spec.keys {
 			next.byKey[key] = set.fs
 		}
+
+		set.spec.route(next.byDigest, set.fs)
 
 		st.built.Rebuilt = append(st.built.Rebuilt, Rebuilt{Name: name, Old: old.fs, New: set.fs})
 	}
@@ -193,7 +196,7 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 	}
 
 	fset := &FlagSet{
-		Flags: flags, Name: spec.name, State: phase, Hash: hash, APIKeys: len(spec.keys), Rejected: sum.rejected,
+		Flags: flags, Name: spec.name, State: phase, Hash: hash, APIKeys: spec.keyCount(), Rejected: sum.rejected,
 		ModifiedAt: st.now, Segments: segments, flagSigs: sigs, uses: flagUses(refs, segments),
 	}
 	fset.dynTerms = dynamicTerms(st.b.svc, flags, fset.uses, segments)
@@ -202,7 +205,7 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 		spec: spec, fs: fset, inputs: inputs, segInputs: segInputs, notes: notes,
 		status: &FlagSetStatus{
 			Name: spec.name, State: phase, Sources: spec.sources, Problems: sum.problems, Flags: len(flags),
-			APIKeys: len(spec.keys), Rejected: sum.rejected, Segments: withUnresolved(segments.counts(), fset.uses),
+			APIKeys: spec.keyCount(), Rejected: sum.rejected, Segments: withUnresolved(segments.counts(), fset.uses),
 		},
 	}
 }
@@ -220,7 +223,7 @@ func frozenSet(old *setState, spec *setSpec, notes []Problem, now time.Time) *se
 		Name:       old.fs.Name,
 		State:      old.fs.State,
 		Hash:       old.fs.Hash,
-		APIKeys:    len(spec.keys),
+		APIKeys:    spec.keyCount(),
 		Rejected:   old.fs.Rejected,
 		ModifiedAt: now,
 	}
@@ -230,7 +233,7 @@ func frozenSet(old *setState, spec *setSpec, notes []Problem, now time.Time) *se
 	}
 
 	status := *old.status
-	status.State, status.APIKeys, status.Problems = fset.State, len(spec.keys), slices.Clone(notes)
+	status.State, status.APIKeys, status.Problems = fset.State, spec.keyCount(), slices.Clone(notes)
 
 	return &setState{
 		spec:      spec,
@@ -255,10 +258,10 @@ func (st *stage) placeholderSet(spec *setSpec, notes []Problem) *setState {
 
 	return &setState{
 		spec: spec, notes: notes, placeholder: true, segInputs: segInputs,
-		fs: &FlagSet{Name: spec.name, State: StatePending, APIKeys: len(spec.keys), ModifiedAt: now},
+		fs: &FlagSet{Name: spec.name, State: StatePending, APIKeys: spec.keyCount(), ModifiedAt: now},
 		status: &FlagSetStatus{
 			Name: spec.name, State: StatePending, Sources: spec.sources, Problems: slices.Clone(notes),
-			APIKeys: len(spec.keys), Segments: st.placeholderCounts(spec),
+			APIKeys: spec.keyCount(), Segments: st.placeholderCounts(spec),
 		},
 	}
 }

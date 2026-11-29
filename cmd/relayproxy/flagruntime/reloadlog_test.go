@@ -179,8 +179,11 @@ func TestBuilder_ObjectSince(t *testing.T) {
 				var err error
 
 				built, err = b.Build(context.Background(), content(uint64(idx+1), objs{
-					"f1":     step,
-					setsName: setsObj(t, controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}}),
+					"f1": step,
+					setsName: setsObj(
+						t,
+						controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: controlplane.PlainKeys(keyA)},
+					),
 				}))
 				require.NoError(t, err)
 

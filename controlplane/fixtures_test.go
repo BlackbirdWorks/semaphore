@@ -127,7 +127,7 @@ func fixtureFlagSet() *controlplane.FlagSetDocument {
 		{
 			Name:    "checkout",
 			Sources: []string{nameCheckoutFlags},
-			APIKeys: []string{apiKeyOne},
+			APIKeys: controlplane.PlainKeys(apiKeyOne),
 		},
 		{Name: "no-keys-yet", Sources: []string{nameCheckoutFlags}},
 	}}

@@ -82,8 +82,8 @@ func TestE2E_UnsupportedObjectVersionDegradesOnlyThatObject(t *testing.T) {
 	)
 
 	rig.sets = []controlplane.FlagSet{
-		{Name: "one", Sources: []string{flagsObject}, APIKeys: []string{keyOne}},
-		{Name: setTwo, Sources: []string{flagsB}, APIKeys: []string{keyTwo}},
+		{Name: "one", Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(keyOne)},
+		{Name: setTwo, Sources: []string{flagsB}, APIKeys: controlplane.PlainKeys(keyTwo)},
 	}
 	rig.flags = map[string][]byte{
 		flagsObject: featureFlagsYAML("gen1-a"),

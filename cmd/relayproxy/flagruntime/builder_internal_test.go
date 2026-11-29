@@ -63,13 +63,16 @@ func TestBuilderStateStaysBoundedUnderCreateAndWithdrawCycles(t *testing.T) {
 		return built
 	}
 
-	build(controlplane.FlagSet{Name: stayName, Sources: []string{"f1"}, APIKeys: []string{keyStay}})
+	build(controlplane.FlagSet{Name: stayName, Sources: []string{"f1"}, APIKeys: controlplane.PlainKeys(keyStay)})
 
 	for cycle := range cycles {
 		name := fmt.Sprintf("tmp-%d", cycle)
-		stay := controlplane.FlagSet{Name: stayName, Sources: []string{"f1"}, APIKeys: []string{keyStay}}
+		stay := controlplane.FlagSet{Name: stayName, Sources: []string{"f1"}, APIKeys: controlplane.PlainKeys(keyStay)}
 
-		build(stay, controlplane.FlagSet{Name: name, Sources: []string{"f1"}, APIKeys: []string{"key-" + name}})
+		build(
+			stay,
+			controlplane.FlagSet{Name: name, Sources: []string{"f1"}, APIKeys: controlplane.PlainKeys("key-" + name)},
+		)
 		build(stay)
 	}
 
@@ -98,7 +101,10 @@ func TestParseCacheHoldsTheRunningPointersOfUnchangedFlags(t *testing.T) {
 	t.Cleanup(svc.Close)
 
 	builder := NewBuilder(svc, BuilderOptions{})
-	doc := internalDoc(t, controlplane.FlagSet{Name: "a", Sources: []string{"f1"}, APIKeys: []string{"key-a"}})
+	doc := internalDoc(
+		t,
+		controlplane.FlagSet{Name: "a", Sources: []string{"f1"}, APIKeys: controlplane.PlainKeys("key-a")},
+	)
 	flagsOf := func(y int) Object {
 		data := []byte(fmt.Sprintf("x:\n  variations:\n    v: 1\n  defaultRule:\n    variation: v\ny:\n"+
 			"  variations:\n    v: %d\n  defaultRule:\n    variation: v\n", y))

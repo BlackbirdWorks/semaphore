@@ -286,8 +286,8 @@ func TestE2E_PublishedFlagSetsAreServedLive(t *testing.T) {
 		t: t, srv: srv, bucket: srv.CreateBucket(t, "cs"), wire: &wireLog{},
 		flags: map[string][]byte{objA: flagValueYAML(1), objB: flagValueYAML(2)},
 		sets: []controlplane.FlagSet{
-			{Name: "one", Sources: []string{objA}, APIKeys: []string{"key-one"}},
-			{Name: "two", Sources: []string{objB}, APIKeys: []string{"key-two"}},
+			{Name: "one", Sources: []string{objA}, APIKeys: controlplane.PlainKeys("key-one")},
+			{Name: "two", Sources: []string{objB}, APIKeys: controlplane.PlainKeys("key-two")},
 		},
 	}
 	pub.publish()
@@ -333,7 +333,7 @@ func TestE2E_PublishedFlagSetsAreServedLive(t *testing.T) {
 	// 3. a new flag set with a new key works after one poll; it lists an object that is already held
 	pub.sets = append(
 		pub.sets,
-		controlplane.FlagSet{Name: "three", Sources: []string{objB}, APIKeys: []string{"key-three"}},
+		controlplane.FlagSet{Name: "three", Sources: []string{objB}, APIKeys: controlplane.PlainKeys("key-three")},
 	)
 	pub.publish()
 	pub.wire.take()
@@ -367,7 +367,7 @@ func TestE2E_PublishedFlagSetsAreServedLive(t *testing.T) {
 	pub.flags[objC] = flagValueYAML(3)
 	pub.sets = append(
 		pub.sets,
-		controlplane.FlagSet{Name: "four", Sources: []string{objC}, APIKeys: []string{"key-four"}},
+		controlplane.FlagSet{Name: "four", Sources: []string{objC}, APIKeys: controlplane.PlainKeys("key-four")},
 	)
 	previous := rig.holder.Load()
 	pub.flags[objB] = flagValueYAML(20)

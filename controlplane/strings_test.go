@@ -119,7 +119,9 @@ func TestStringsRoundTripEveryPosition(t *testing.T) {
 
 			flags := stringsFlags(text)
 			set := &controlplane.FlagSetDocument{
-				FlagSets: []controlplane.FlagSet{{Name: text, Sources: []string{text}, APIKeys: []string{text}}},
+				FlagSets: []controlplane.FlagSet{
+					{Name: text, Sources: []string{text}, APIKeys: controlplane.PlainKeys(text)},
+				},
 			}
 			manifest := &controlplane.Manifest{
 				Channel:    text,
@@ -155,7 +157,7 @@ func TestStringsRoundTripEveryPosition(t *testing.T) {
 				require.NoError(t, err, "%s", data)
 				assert.Equal(
 					t,
-					controlplane.FlagSet{Name: text, Sources: []string{text}, APIKeys: []string{text}},
+					controlplane.FlagSet{Name: text, Sources: []string{text}, APIKeys: controlplane.PlainKeys(text)},
 					gotSet.FlagSets[0],
 				)
 

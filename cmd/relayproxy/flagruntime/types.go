@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"crypto/sha256"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -38,6 +39,9 @@ type Runtime struct {
 	// ByKey routes an API key to its flag set. It is rebuilt for every generation that changes a flag set
 	// or a key: O(keys), not O(flags).
 	ByKey map[string]*FlagSet
+	// ByDigest routes the SHA-256 digest of an API key to its entry {id, sha256, expires}. It is empty when no
+	// flag set has such an entry.
+	ByDigest map[[sha256.Size]byte]*KeyEntry
 	// AdminKeys are the admin keys of the bootstrap file.
 	AdminKeys map[string]struct{}
 	// Public is the flag set that serves the requests without an API key: the flag sets published without a key,

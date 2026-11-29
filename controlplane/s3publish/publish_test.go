@@ -535,9 +535,18 @@ func TestPublishValidationFailureWritesNothing(t *testing.T) {
 
 	good := standardObjects(t, "a")
 	unresolved := flagSetBody(t, controlplane.FlagSet{Name: "x", Sources: []string{nameNope}})
-	dupKey := flagSetBody(t,
-		controlplane.FlagSet{Name: nameOne, Sources: []string{nameFlags}, APIKeys: []string{"same-key-canary"}},
-		controlplane.FlagSet{Name: nameTwo, Sources: []string{nameFlags}, APIKeys: []string{"same-key-canary"}},
+	dupKey := flagSetBody(
+		t,
+		controlplane.FlagSet{
+			Name:    nameOne,
+			Sources: []string{nameFlags},
+			APIKeys: controlplane.PlainKeys("same-key-canary"),
+		},
+		controlplane.FlagSet{
+			Name:    nameTwo,
+			Sources: []string{nameFlags},
+			APIKeys: controlplane.PlainKeys("same-key-canary"),
+		},
 	)
 
 	tests := []struct {

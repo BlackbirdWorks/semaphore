@@ -3,11 +3,13 @@ package flagruntime
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
@@ -153,7 +155,8 @@ func uniqueKeys(keys []string) ([]string, int) {
 }
 
 // newSpec makes the definition of an entry. The keys of a flag set are unique: a key listed twice is one route,
-// and the second listing is reported by the caller (repeats).
+// and the second listing is reported by the caller (repeats). The entries {id, sha256, expires} are kept apart from
+// the plain keys; one digest listed twice is one route as well.
 func newSpec(entry *controlplane.FlagSet) (*setSpec, int) {
 	sum := hashString(entry.Name)
 	for _, source := range entry.Sources {
@@ -166,16 +169,52 @@ func newSpec(entry *controlplane.FlagSet) (*setSpec, int) {
 		sum = mixString(mixString(sum, "segmentSource"), source)
 	}
 
-	for _, key := range entry.APIKeys {
-		sum = mixString(sum, key)
+	var plain []string
+
+	var hashed []hashedKey
+
+	seenDigests := map[[sha256.Size]byte]struct{}{}
+	repeatedDigests := 0
+
+	for i := range entry.APIKeys {
+		key := &entry.APIKeys[i]
+		if !key.Hashed() {
+			sum = mixString(sum, key.Plain)
+			plain = append(plain, key.Plain)
+
+			continue
+		}
+
+		digest, ok := controlplane.ParseDigest(key.SHA256)
+		if !ok {
+			continue // not routable: the entry is invalid before this definition is used
+		}
+
+		item := hashedKey{id: key.ID, digest: digest}
+		if key.Expires != nil {
+			item.expires = key.Expires.UnixNano()
+		}
+
+		sum = mixString(mixString(mixString(sum, "hashedKey"), key.ID), strconv.FormatInt(item.expires, 10))
+		sum = mixString(sum, string(digest[:]))
+
+		if _, repeated := seenDigests[digest]; repeated {
+			repeatedDigests++
+
+			continue
+		}
+
+		seenDigests[digest] = struct{}{}
+
+		hashed = append(hashed, item)
 	}
 
-	keys, repeats := uniqueKeys(entry.APIKeys)
+	keys, repeats := uniqueKeys(plain)
 
 	return &setSpec{
 		name: entry.Name, sources: entry.Sources, segSources: entry.SegmentSources, declKeys: keys, keys: keys,
-		declHash: sum,
-	}, repeats
+		declHashed: hashed, hashed: hashed, declHash: sum,
+	}, repeats + repeatedDigests
 }
 
 // repeatedKeys reports the keys that an entry lists more than once, by position and never by value.
@@ -211,6 +250,7 @@ func (st *stage) fullPass(ctx context.Context, namesVer uint64) (*state, error) 
 	next.setStatus = make(map[string]*FlagSetStatus, len(col.cands))
 	next.rev = make(map[string][]string, len(st.objects))
 	next.byKey = make(map[string]*FlagSet, len(prev.byKey))
+	next.byDigest = make(map[[sha256.Size]byte]*KeyEntry, len(prev.byDigest))
 
 	for idx, cand := range col.cands {
 		if idx%checkEvery == 0 && ctx.Err() != nil {
@@ -227,6 +267,8 @@ func (st *stage) fullPass(ctx context.Context, namesVer uint64) (*state, error) 
 		for _, key := range set.spec.keys {
 			next.byKey[key] = set.fs
 		}
+
+		set.spec.route(next.byDigest, set.fs)
 
 		if set.frozen || set.placeholder {
 			continue // its sources are not read: a changed source does not rebuild it
@@ -360,6 +402,7 @@ func (st *stage) collectInvalid(
 		spec := &setSpec{
 			name: old.spec.name, sources: old.spec.sources, segSources: old.spec.segSources,
 			declKeys: old.spec.declKeys, keys: old.spec.declKeys, declHash: old.spec.declHash,
+			declHashed: old.spec.declHashed, hashed: old.spec.declHashed,
 		}
 
 		notes = append([]Problem{{
@@ -396,7 +439,19 @@ var nameRule = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // routable says whether the name and every API key of an entry are valid, so its keys can be routed.
 func routable(entry *controlplane.FlagSet) bool {
-	return nameRule.MatchString(entry.Name) && !slices.Contains(entry.APIKeys, "")
+	if !nameRule.MatchString(entry.Name) {
+		return false
+	}
+
+	return !slices.ContainsFunc(entry.APIKeys, func(key controlplane.APIKey) bool {
+		if !key.Hashed() {
+			return key.Plain == ""
+		}
+
+		_, ok := controlplane.ParseDigest(key.SHA256)
+
+		return key.Plain != "" || !ok || !controlplane.ValidKeyID(key.ID)
+	})
 }
 
 // resolveKeys gives every API key to one flag set. A key held by several flag sets stays with the flag set that
@@ -407,7 +462,11 @@ func (st *stage) resolveKeys(cands []*candidate, entries []EntryProblem) []Entry
 
 	var conflicts []string
 
+	hasHashed := false
+
 	for _, cand := range cands {
+		hasHashed = hasHashed || len(cand.spec.declHashed) > 0
+
 		for _, key := range cand.spec.declKeys {
 			if first, taken := owner[key]; !taken {
 				owner[key] = cand.spec.name
@@ -417,13 +476,104 @@ func (st *stage) resolveKeys(cands []*candidate, entries []EntryProblem) []Entry
 		}
 	}
 
-	if len(conflicts) == 0 {
+	if len(conflicts) > 0 {
+		st.preferHeld(owner, conflicts, cands)
+	}
+
+	var lostDigests map[[sha256.Size]byte]string
+
+	if hasHashed {
+		lostDigests = st.resolveDigests(cands, owner)
+	}
+
+	if len(conflicts) == 0 && len(lostDigests) == 0 {
 		return entries
 	}
 
-	st.preferHeld(owner, conflicts, cands)
+	return dropLostKeys(cands, owner, lostDigests, entries)
+}
 
-	return dropLostKeys(cands, owner, entries)
+// resolveDigests gives every digest to one flag set, where the digests of the entries and the digests of the plain
+// keys share one space: a presented key that two flag sets could accept is held by one of them. As for plain keys,
+// the flag set that holds it in the running runtime keeps it, else the first in document order. It returns the
+// digests that are contested, with the flag set that keeps them. A plain key that loses its digest to another flag
+// set is given to that set in owner, so dropLostKeys removes it. Nothing here is printed or logged.
+func (st *stage) resolveDigests(cands []*candidate, owner map[string]string) map[[sha256.Size]byte]string {
+	winners := pickDigestWinners(st.digestClaims(cands, owner))
+
+	for _, cand := range cands {
+		for _, key := range cand.spec.declKeys {
+			if win, contested := winners[controlplane.HashKey(key)]; contested && owner[key] == cand.spec.name {
+				owner[key] = win
+			}
+		}
+	}
+
+	return winners
+}
+
+// digestClaim is a flag set that holds a digest, and whether the running runtime already gave it the digest.
+type digestClaim struct {
+	name string
+	held bool
+}
+
+// digestClaims lists, for every digest, the flag sets that hold it in document order: through an entry, or through a
+// plain key that the flag set keeps.
+func (st *stage) digestClaims(cands []*candidate, owner map[string]string) map[[sha256.Size]byte][]digestClaim {
+	claims := map[[sha256.Size]byte][]digestClaim{}
+
+	add := func(digest [sha256.Size]byte, name string, held bool) {
+		list := claims[digest]
+		if len(list) > 0 && list[len(list)-1].name == name {
+			return // one flag set holding a digest twice is no conflict
+		}
+
+		claims[digest] = append(list, digestClaim{name: name, held: held})
+	}
+
+	for _, cand := range cands {
+		name := cand.spec.name
+
+		for _, key := range cand.spec.declKeys {
+			if owner[key] == name {
+				held := st.prev.byKey[key]
+				add(controlplane.HashKey(key), name, held != nil && held.Name == name)
+			}
+		}
+
+		for _, item := range cand.spec.declHashed {
+			held := st.prev.byDigest[item.digest]
+			add(item.digest, name, held != nil && held.Set.Name == name)
+		}
+	}
+
+	return claims
+}
+
+// pickDigestWinners gives each contested digest to the flag set that already holds it, else to the first claim.
+func pickDigestWinners(claims map[[sha256.Size]byte][]digestClaim) map[[sha256.Size]byte]string {
+	winners := map[[sha256.Size]byte]string{}
+
+	for digest, list := range claims {
+		if len(list) < minKeysToCheck {
+			continue
+		}
+
+		winner := list[0].name
+
+		for _, item := range list {
+			if item.held {
+				winner = item.name
+
+				break
+			}
+		}
+
+		winners[digest] = winner
+	}
+
+	return winners
 }
 
 // preferHeld gives a contested key back to the flag set that holds it in the running runtime.
@@ -464,7 +614,9 @@ func (st *stage) preferHeld(owner map[string]string, conflicts []string, cands [
 }
 
 // dropLostKeys removes from every definition the keys that another flag set holds, and reports it.
-func dropLostKeys(cands []*candidate, owner map[string]string, entries []EntryProblem) []EntryProblem {
+func dropLostKeys(
+	cands []*candidate, owner map[string]string, lostDigests map[[sha256.Size]byte]string, entries []EntryProblem,
+) []EntryProblem {
 	const reason = "an API key of this flag set is held by another flag set"
 
 	for _, cand := range cands {
@@ -476,11 +628,23 @@ func dropLostKeys(cands []*candidate, owner map[string]string, entries []EntryPr
 			}
 		}
 
-		if len(kept) == len(cand.spec.declKeys) {
+		keptHashed := cand.spec.declHashed
+
+		if len(lostDigests) > 0 {
+			keptHashed = make([]hashedKey, 0, len(cand.spec.declHashed))
+
+			for _, item := range cand.spec.declHashed {
+				if win, contested := lostDigests[item.digest]; !contested || win == cand.spec.name {
+					keptHashed = append(keptHashed, item)
+				}
+			}
+		}
+
+		if len(kept) == len(cand.spec.declKeys) && len(keptHashed) == len(cand.spec.declHashed) {
 			continue
 		}
 
-		cand.spec.keys = kept
+		cand.spec.keys, cand.spec.hashed = kept, keptHashed
 		cand.notes = append(slices.Clone(cand.notes), Problem{Code: controlplane.CodeDuplicateKey, Reason: reason})
 		entries = append(entries, EntryProblem{
 			Object: cand.object, Name: cand.spec.name, Index: cand.index, Code: controlplane.CodeDuplicateKey,
@@ -495,7 +659,7 @@ func dropLostKeys(cands []*candidate, owner map[string]string, entries []EntryPr
 // same source objects (by pointer, so a changed, stale or removed object makes a new flag set).
 func (st *stage) reusable(old *setState, cand *candidate) bool {
 	if old.spec.declHash != cand.spec.declHash || len(old.spec.sources) != len(cand.spec.sources) ||
-		!slices.Equal(old.spec.keys, cand.spec.keys) || !slices.Equal(old.notes, cand.notes) ||
+		!old.spec.sameKeys(cand.spec) || !slices.Equal(old.notes, cand.notes) ||
 		len(
 			old.spec.segSources,
 		) != len(

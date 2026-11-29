@@ -292,7 +292,10 @@ Document of kind `FlagSet`. File: `.schema/flagset-schema.json`.
 |---|---|---|---|---|---|
 | `apiVersion` | string | yes |  |  | APIVersion is the document version, "semaphore/v1". Empty means the current version when marshalling. |
 | `flagSets` | list of object | yes |  |  | FlagSets are the flag-set definitions. |
-| `flagSets[].apiKeys` | list of string |  |  |  | APIKeys are plain inline keys (UUIDs). They are secrets: never log them. |
+| `flagSets[].apiKeys` | list of string or object |  |  |  | APIKeys are the keys that evaluate against the flag set: plain inline keys (any string) or entries {id, sha256, expires} that hold the digest of the key. Plain keys are secrets: never log them. |
+| `flagSets[].apiKeys[].expires` | string |  |  | format date-time | From this instant the entry is rejected. Optional. |
+| `flagSets[].apiKeys[].id` | string | yes |  | matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Names the entry in logs and metrics. Unique within the flag set. |
+| `flagSets[].apiKeys[].sha256` | string | yes |  | matches `^[0-9a-fA-F]{64}$` | Hexadecimal SHA-256 digest of the API key. |
 | `flagSets[].name` | string | yes |  |  | Name is the unique name of the flag set. |
 | `flagSets[].segmentSources` | list of string |  |  |  | SegmentSources are names of manifest objects of kind segments; the segments that the rules of this flag set name with segment("name") are defined there. A name must be defined once in all the sources of a flag set. |
 | `flagSets[].sources` | list of string | yes |  |  | Sources are names of manifest objects of kind flags; a later source wins on a duplicate flag key. |

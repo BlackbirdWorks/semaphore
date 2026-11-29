@@ -17,6 +17,12 @@ import (
 
 const modulePath = "github.com/blackbirdworks/semaphore"
 
+// JSON Schema types of the API key schema.
+const (
+	jsonString = "string"
+	jsonObject = "object"
+)
+
 // Control-plane schema files, in the order of the reference page.
 const (
 	ManifestSchemaFile = "manifest-schema.json"
@@ -28,7 +34,7 @@ const (
 // the Go types of the controlplane package and the comments of their fields. root is the relative path from the
 // working directory to the root of the repository.
 func ControlPlaneSchemas(root string) (map[string][]byte, error) {
-	reflector := &jsonschema.Reflector{FieldNameTag: "json"}
+	reflector := &jsonschema.Reflector{FieldNameTag: "json", Mapper: keySchema}
 	// The comment map is keyed by the import path joined with the directory as given, so the base climbs as many
 	// levels as the root does.
 	base := modulePath + strings.Repeat("/_", strings.Count(filepath.ToSlash(root), ".."))
@@ -69,6 +75,38 @@ func ControlPlaneSchemas(root string) (map[string][]byte, error) {
 	}
 
 	return out, nil
+}
+
+// keySchema describes an API key of a flag set, which is a string or an entry {id, sha256, expires}.
+func keySchema(typ reflect.Type) *jsonschema.Schema {
+	if typ != reflect.TypeFor[controlplane.APIKey]() {
+		return nil
+	}
+
+	props := jsonschema.NewProperties()
+	props.Set("id", &jsonschema.Schema{
+		Type: jsonString, Pattern: `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`,
+		Description: "Names the entry in logs and metrics. Unique within the flag set.",
+	})
+	props.Set("sha256", &jsonschema.Schema{
+		Type: jsonString, Pattern: `^[0-9a-fA-F]{64}$`,
+		Description: "Hexadecimal SHA-256 digest of the API key.",
+	})
+	props.Set("expires", &jsonschema.Schema{
+		Type: jsonString, Format: "date-time",
+		Description: "From this instant the entry is rejected. Optional.",
+	})
+
+	return &jsonschema.Schema{
+		Description: "A plain key (any string), or an entry that holds the digest of the key.",
+		OneOf: []*jsonschema.Schema{
+			{Type: jsonString},
+			{
+				Type: jsonObject, Properties: props, Required: []string{"id", "sha256"},
+				AdditionalProperties: jsonschema.FalseSchema,
+			},
+		},
+	}
 }
 
 // reloadCell is the Reload cell of a bootstrap key: `live` when a reload applies it in place, `restart` when it waits

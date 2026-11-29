@@ -5,7 +5,7 @@
 | Key | Where it lives | What it allows |
 |---|---|---|
 | Admin key | `auth.adminKeys` in the bootstrap file. A plain string, `{fromEnv: NAME}` or `{fromFile: PATH}`. | The admin endpoints (`X-API-Key` header, see [advanced usage](advanced-usage.md)). It does not evaluate flags: a flag handler refuses it. |
-| API key of a flag set | `apiKeys` in the flag-set document, a list of plain strings. | Evaluation of the flags of that one flag set. It never opens an admin endpoint. |
+| API key of a flag set | `apiKeys` in the flag-set document: plain strings (any text, UUIDs included) or entries `{id, sha256, expires}` that hold the digest, see [API key entries](../concepts/flagset.md#api-key-entries). | Evaluation of the flags of that one flag set. It never opens an admin endpoint. |
 
 - The bootstrap file is never published. Admin keys never appear in the manifest or in a document.
 - A key that is both an admin key and the API key of a flag set grants nothing while the clash exists. See the
@@ -16,13 +16,17 @@
 
 ## Plain keys in published documents
 
-The flag-set document holds the API keys as plain strings, as the configuration file of version 1 did. Whoever can read
-the object can use the keys. The protection is the store:
+A flag-set document can hold the API keys as plain strings, as the configuration file of version 1 did; plain keys
+stay supported and nothing requires the entry form. Whoever can read the object can use the plain keys. The protection
+is the store:
 
 - Give the relay read access to the control-plane bucket and nothing more. Give write access to the publisher only.
 - Turn on encryption at rest on the bucket.
 - Restrict who can list and read the bucket, as for any secret.
 - Rotate a key by publishing a new document, see the [runbook](runbook.md#rotate-an-api-key).
+
+To keep a key out of the document, publish an entry `{id, sha256, expires}` with its digest instead, see
+[API key entries](../concepts/flagset.md#api-key-entries).
 
 API keys of an SDK client are not secrets of the same weight as an admin key: they identify a flag set and can be read
 by a client of that flag set. Treat the admin keys as secrets.

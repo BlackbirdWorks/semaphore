@@ -225,9 +225,13 @@ func Example() {
 		return
 	}
 
-	set := &controlplane.FlagSetDocument{FlagSets: []controlplane.FlagSet{{
-		Name: "cart", Sources: []string{"cart-flags"}, APIKeys: []string{"9b2c4f3a-7d1e-4e0b-8a55-3c6d2f1e9a07"},
-	}}}
+	set := &controlplane.FlagSetDocument{FlagSets: []controlplane.FlagSet{
+		{
+			Name:    "cart",
+			Sources: []string{"cart-flags"},
+			APIKeys: controlplane.PlainKeys("9b2c4f3a-7d1e-4e0b-8a55-3c6d2f1e9a07"),
+		},
+	}}
 
 	setBody, err := controlplane.MarshalFlagSet(set)
 	if err != nil {

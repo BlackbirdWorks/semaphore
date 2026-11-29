@@ -55,7 +55,7 @@ func setsObj(tb testing.TB, sets ...controlplane.FlagSet) flagruntime.Object {
 }
 
 func fset(name string, sources []string, keys ...string) controlplane.FlagSet {
-	return controlplane.FlagSet{Name: name, Sources: sources, APIKeys: keys}
+	return controlplane.FlagSet{Name: name, Sources: sources, APIKeys: controlplane.PlainKeys(keys...)}
 }
 
 func src(names ...string) []string { return names }

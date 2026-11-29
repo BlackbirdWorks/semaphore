@@ -42,7 +42,7 @@ func objectsWithSegments(t *testing.T, doc *controlplane.SegmentsDocument) []s3p
 			Name: nameSets, Kind: controlplane.KindFlagSets, Format: controlplane.FormatYAML,
 			Body: flagSetBody(t, controlplane.FlagSet{
 				Name: "checkout", Sources: []string{nameFlags}, SegmentSources: []string{nameSegments},
-				APIKeys: []string{"canary-api-key-0001"},
+				APIKeys: controlplane.PlainKeys("canary-api-key-0001"),
 			}),
 		},
 	}

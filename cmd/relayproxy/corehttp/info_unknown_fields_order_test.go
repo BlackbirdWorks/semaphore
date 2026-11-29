@@ -86,7 +86,7 @@ func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 				"a-b": unknownFlagFile("flag-ab", "f", tt.countAB),
 			}
 			rig.sets = []controlplane.FlagSet{
-				{Name: setName, Sources: []string{"a", "a-b"}, APIKeys: []string{tenantKey}},
+				{Name: setName, Sources: []string{"a", "a-b"}, APIKeys: controlplane.PlainKeys(tenantKey)},
 			}
 			rig.publish(t)
 			rig.poll(t)

@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
 const (
@@ -206,5 +208,45 @@ func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
 	case <-conn.closed:
 	case <-time.After(keyedBound):
 		assert.Fail(t, "the close did not run once it was released")
+	}
+}
+
+// A stream that was opened with an entry {id, sha256, expires} closes at the next generation, as the page of the flag
+// sets says; a stream of a plain key stays.
+func TestStreams_RevalidateKeys_Entries(t *testing.T) {
+	t.Parallel()
+
+	websockets := stream.NewWebsocketService()
+	streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
+		Websocket: websockets, SSE: stream.NewSSEService(), Label: t.Name(),
+	})
+
+	t.Cleanup(func() { _ = streams.Close(context.Background()) })
+
+	const entryKey = "k-7c1d9e52a0b84f3d8e6a21b5c4d3f9a8"
+
+	byEntry, byPlain := newCloseSignal(), newCloseSignal()
+	registerKeyed(t, websockets, byEntry, entryKey)
+	registerKeyed(t, websockets, byPlain, keyOther)
+
+	run := keyedRuntime(map[string]string{keyOther: keyedSetA})
+	run.ByDigest = map[[sha256.Size]byte]*flagruntime.KeyEntry{
+		controlplane.HashKey(entryKey): {Set: &flagruntime.FlagSet{Name: keyedSetA}, ID: "web-1"},
+	}
+
+	streams.Revalidate(run)
+
+	assert.Equal(t, 1, streams.Connected().Websocket)
+
+	select {
+	case <-byEntry.closed:
+	case <-time.After(keyedBound):
+		assert.Fail(t, "the stream of the entry was not closed")
+	}
+
+	select {
+	case <-byPlain.closed:
+		assert.Fail(t, "the stream of the plain key was closed")
+	case <-time.After(waitForClose(false)):
 	}
 }

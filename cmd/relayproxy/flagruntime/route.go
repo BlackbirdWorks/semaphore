@@ -64,30 +64,61 @@ func (r Route) Err() error {
 }
 
 // Route resolves an API key: the flag set it routes to (nil unless the route is [RouteFlagSet] or [RoutePending])
-// and the route. A flag set key wins over an admin key.
+// and the route. A flag set key wins over an admin key, and an admin key wins over an entry {id, sha256, expires}
+// whose digest is the digest of that admin key.
 //
-// The lookup is one read of two immutable maps: no lock, no allocation. Go compares the key with the stored key
+// A plain key is one read of an immutable map: no lock, no allocation. Go compares the key with the stored key
 // only after the hash of the bucket matched, so the time depends on the key as the time of any map lookup does;
-// the keys are random identifiers (UUIDs) and the relay answers the same 401 whatever the mismatch, so the lookup
-// is no weaker than the map lookup of version 1. No key is copied, logged or put in an error.
+// the relay answers the same 401 whatever the mismatch. A key that is not a plain key, and only when a flag set
+// has an entry, is hashed with SHA-256 and looked up by digest, the digests being compared in constant time. An
+// expired entry is unknown. No key is copied, logged or put in an error.
 func (r *Runtime) Route(key string) (*FlagSet, Route) {
+	match := r.Lookup(key)
+
+	return match.Set, match.Route
+}
+
+// Match is the answer of [Runtime.Lookup].
+type Match struct {
+	// Set is the flag set the key routes to; see [Runtime.Route].
+	Set *FlagSet
+	// KeyID is the id of the entry that matched, for logs and metrics. It is empty for a plain key, an admin key
+	// and an unknown key: a plain key has no id and is never logged.
+	KeyID string
+	// Route is the route of the key.
+	Route Route
+}
+
+// Lookup is [Runtime.Route] with the id of the entry of the key.
+func (r *Runtime) Lookup(key string) Match {
 	if key == "" {
-		return r.routePublic()
+		set, route := r.routePublic()
+
+		return Match{Set: set, Route: route}
 	}
 
 	if fs, ok := r.ByKey[key]; ok {
-		if fs.State == StatePending {
-			return fs, RoutePending
-		}
-
-		return fs, RouteFlagSet
+		return Match{Set: fs, Route: setRoute(fs)}
 	}
 
 	if _, ok := r.AdminKeys[key]; ok {
-		return nil, RouteAdmin
+		return Match{Route: RouteAdmin}
 	}
 
-	return nil, RouteUnknown
+	if entry, ok := r.lookupDigest(key); ok {
+		return Match{Set: entry.Set, KeyID: entry.ID, Route: setRoute(entry.Set)}
+	}
+
+	return Match{Route: RouteUnknown}
+}
+
+// setRoute is the route of a key of a flag set.
+func setRoute(fs *FlagSet) Route {
+	if fs.State == StatePending {
+		return RoutePending
+	}
+
+	return RouteFlagSet
 }
 
 // routePublic routes a request without a key: to the public flag set when the generation has one, with the route a

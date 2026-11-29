@@ -64,6 +64,11 @@ const (
 	EntryFlag	EntryKind	= "flag"
 )
 const (
+	MaxKeyIDLength	= 64
+
+	DigestHexLength	= 2 * "crypto/sha256".Size
+)
+const (
 	MaxSegmentMembers	= 100_000
 
 	MaxSegmentMemberBytes	= 4 << 20
@@ -106,7 +111,11 @@ func (e *FieldError) Error() string
 func (e *KindError) Error() string
 func (e *UnsupportedVersionError) Error() string
 func (e *ValidationError) Error() string
+func (k *APIKey) UnmarshalYAML(node *"gopkg.in/yaml.v3".Node) error
+func (k APIKey) Hashed() bool
 func ChecksumOf(data []byte) Checksum
+func HashKey(key string) ["crypto/sha256".Size]byte
+func HashKeyHex(key string) string
 func MarshalFlagSet(d *FlagSetDocument) ([]byte, error)
 func MarshalFlagSetJSON(d *FlagSetDocument) ([]byte, error)
 func MarshalFlags(f Flags) ([]byte, error)
@@ -116,10 +125,13 @@ func MarshalManifestJSON(m *Manifest) ([]byte, error)
 func MarshalSegments(d *SegmentsDocument) ([]byte, error)
 func MarshalSegmentsJSON(d *SegmentsDocument) ([]byte, error)
 func ObjectKey(sum Checksum, ext string) (string, error)
+func ParseDigest(text string) (["crypto/sha256".Size]byte, bool)
+func PlainKeys(keys ...string) []APIKey
 func UnmarshalFlagSet(data []byte) (*FlagSetDocument, DecodeInfo, error)
 func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error)
 func UnmarshalManifest(data []byte) (*Manifest, DecodeInfo, error)
 func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error)
+func ValidKeyID(id string) bool
 func ValidateFlagSet(doc *FlagSetDocument, manifest *Manifest) error
 func ValidateFlagSetDocuments(docs []*FlagSetDocument, manifest *Manifest) error
 func ValidateFlags(flags Flags) error
@@ -127,6 +139,15 @@ func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error
 func ValidateSegments(doc *SegmentsDocument) error
 func VerifyChecksum(data []byte, want Checksum) error
 func WithMaxObjects(limit int) ValidateOption
+type APIKey struct {
+	Expires	*"time".Time	`json:"expires,omitempty" yaml:"expires,omitempty"`
+
+	Plain	string	`json:"-" yaml:"-"`
+
+	ID	string	`json:"id" yaml:"id"`
+
+	SHA256	string	`json:"sha256" yaml:"sha256"`
+}
 type Checksum struct {
 	Algorithm	string	`json:"algorithm" yaml:"algorithm"`
 
@@ -186,7 +207,7 @@ type FlagSet struct {
 
 	SegmentSources	[]string	`json:"segmentSources,omitempty" yaml:"segmentSources,omitempty"`
 
-	APIKeys	[]string	`json:"apiKeys,omitempty" yaml:"apiKeys,omitempty"`
+	APIKeys	[]APIKey	`json:"apiKeys,omitempty" yaml:"apiKeys,omitempty"`
 }
 type FlagSetDocument struct {
 	APIVersion	string	`json:"apiVersion" yaml:"apiVersion"`

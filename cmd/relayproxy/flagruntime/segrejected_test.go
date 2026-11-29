@@ -51,7 +51,7 @@ func policyRuntime(t *testing.T, connection string) *flagruntime.Runtime {
 		"f1":      obj(flagruntime.KindFlags, []byte(policyFlagsYAML)),
 		segObject: segObj(doc),
 		setsName: setsObj(t, controlplane.FlagSet{
-			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: controlplane.PlainKeys(keyA),
 		}),
 	})).Runtime
 }
@@ -118,7 +118,7 @@ func TestManyRejectedDefinitionsAreAllCounted(t *testing.T) {
 		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
 		segObject: segObj(doc.String()),
 		setsName: setsObj(t, controlplane.FlagSet{
-			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: controlplane.PlainKeys(keyA),
 		}),
 	}))
 
@@ -148,7 +148,10 @@ func BenchmarkBuildRejectedDefinitions(b *testing.B) {
 			"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
 			segObject: segObj(doc.String()),
 			setsName: setsObj(b, controlplane.FlagSet{
-				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+				Name:           "a",
+				Sources:        src("f1"),
+				SegmentSources: []string{segObject},
+				APIKeys:        controlplane.PlainKeys(keyA),
 			}),
 		})
 

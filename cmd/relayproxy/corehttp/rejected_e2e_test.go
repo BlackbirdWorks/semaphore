@@ -108,7 +108,7 @@ func TestNewConfigCollector_RejectedFlags(t *testing.T) {
 		}
 
 		rig.sets = []controlplane.FlagSet{
-			{Name: setName, Sources: []string{flagsObject, flagsB}, APIKeys: []string{tenantKey}},
+			{Name: setName, Sources: []string{flagsObject, flagsB}, APIKeys: controlplane.PlainKeys(tenantKey)},
 		}
 		rig.publish(t)
 		rig.tick(t)
@@ -196,7 +196,7 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 	rig := newV2With(t, &v2Options{cold: true, logger: newTestLogger(logs)})
 
 	rig.sets = []controlplane.FlagSet{
-		{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{adminKey, tenantKey}},
+		{Name: setName, Sources: []string{flagsObject}, APIKeys: controlplane.PlainKeys(adminKey, tenantKey)},
 	}
 	rig.publish(t)
 	rig.tick(t)

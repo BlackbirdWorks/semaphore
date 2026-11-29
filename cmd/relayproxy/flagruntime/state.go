@@ -1,6 +1,8 @@
 package flagruntime
 
 import (
+	"crypto/sha256"
+
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -48,6 +50,9 @@ type setSpec struct {
 	segSources []string
 	declKeys   []string // keys as declared
 	keys       []string // keys the flag set holds (declared minus the ones another flag set holds)
+	// declHashed are the entries {id, sha256, expires} as declared, and hashed the ones the flag set holds.
+	declHashed []hashedKey
+	hashed     []hashedKey
 	declHash   uint64
 }
 
@@ -74,6 +79,7 @@ type state struct {
 	sets      map[string]*setState
 	flagSets  map[string]*FlagSet
 	byKey     map[string]*FlagSet
+	byDigest  map[[sha256.Size]byte]*KeyEntry
 	rev       map[string][]string
 	objects   map[string]*objState
 	setStatus map[string]*FlagSetStatus
@@ -92,6 +98,7 @@ func emptyState() *state {
 		sets:      map[string]*setState{},
 		flagSets:  map[string]*FlagSet{},
 		byKey:     map[string]*FlagSet{},
+		byDigest:  map[[sha256.Size]byte]*KeyEntry{},
 		rev:       map[string][]string{},
 		objStatus: map[string]*ObjectStatus{},
 		setStatus: map[string]*FlagSetStatus{},

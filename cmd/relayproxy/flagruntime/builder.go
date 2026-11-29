@@ -450,6 +450,7 @@ func (st *stage) finish(content *Content, next *state, namesVersion uint64) {
 	st.built.Runtime = &Runtime{
 		FlagSets:   next.flagSets,
 		ByKey:      next.byKey,
+		ByDigest:   next.byDigest,
 		AdminKeys:  map[string]struct{}{},
 		Generation: content.Generation,
 		ConfigDate: content.CreatedAt,

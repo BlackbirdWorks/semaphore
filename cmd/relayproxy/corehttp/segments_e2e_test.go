@@ -80,7 +80,7 @@ func TestE2E_StaticSegmentsTargetThroughOFREP(t *testing.T) {
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocOne)}
 	rig.sets = []controlplane.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, segFlagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
+		APIKeys: controlplane.PlainKeys(tenantKey),
 	}}
 
 	_, plainBefore := ofrepValue(t, rig, "bool-flag", "user-1")

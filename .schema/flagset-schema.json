@@ -25,10 +25,40 @@
                 },
                 "apiKeys": {
                     "items": {
-                        "type": "string"
+                        "oneOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "properties": {
+                                    "id": {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+                                        "description": "Names the entry in logs and metrics. Unique within the flag set."
+                                    },
+                                    "sha256": {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-fA-F]{64}$",
+                                        "description": "Hexadecimal SHA-256 digest of the API key."
+                                    },
+                                    "expires": {
+                                        "type": "string",
+                                        "format": "date-time",
+                                        "description": "From this instant the entry is rejected. Optional."
+                                    }
+                                },
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                    "id",
+                                    "sha256"
+                                ]
+                            }
+                        ],
+                        "description": "A plain key (any string), or an entry that holds the digest of the key."
                     },
                     "type": "array",
-                    "description": "APIKeys are plain inline keys (UUIDs). They are secrets: never log them."
+                    "description": "APIKeys are the keys that evaluate against the flag set: plain inline keys (any string) or entries\n{id, sha256, expires} that hold the digest of the key. Plain keys are secrets: never log them."
                 }
             },
             "additionalProperties": false,

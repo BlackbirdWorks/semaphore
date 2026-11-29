@@ -37,7 +37,7 @@ func TestDetachingASegmentSourceIsAChangeOfTheFlagsThatUseIt(t *testing.T) {
 	require.NoError(t, err)
 
 	detached := setsObj(t,
-		controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}},
+		controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: controlplane.PlainKeys(keyA)},
 		fset("b", src("f2"), keyB),
 	)
 
@@ -168,7 +168,10 @@ func TestQueuedRemovalAndRestoreOfAFlagThatUsesSegments(t *testing.T) {
 			sets := func(sources ...string) flagruntime.Object {
 				return setsObj(t,
 					controlplane.FlagSet{
-						Name: "a", Sources: sources, SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+						Name:           "a",
+						Sources:        sources,
+						SegmentSources: []string{segObject},
+						APIKeys:        controlplane.PlainKeys(keyA),
 					},
 					fset("b", src("f2"), keyB),
 				)

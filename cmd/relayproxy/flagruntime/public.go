@@ -43,7 +43,7 @@ func (st *stage) buildPublic(next *state) error {
 	keyless := 0
 
 	for _, set := range next.sets {
-		if len(set.spec.declKeys) == 0 {
+		if set.spec.keyless() {
 			keyless++
 		}
 	}
@@ -57,7 +57,7 @@ func (st *stage) buildPublic(next *state) error {
 	names := make([]string, 0, keyless)
 
 	for name, set := range next.sets {
-		if len(set.spec.declKeys) == 0 {
+		if set.spec.keyless() {
 			names = append(names, name)
 		}
 	}

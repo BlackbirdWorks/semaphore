@@ -192,7 +192,7 @@ func TestServer_FlagSetLifecycle(t *testing.T) {
 
 	// a flag set whose source is not published: its key routes to it, it serves no flag
 	rig.sets = append(rig.sets, controlplane.FlagSet{Name: pendingName, Sources: []string{"not-published"},
-		APIKeys: []string{pendingKey}})
+		APIKeys: controlplane.PlainKeys(pendingKey)})
 	rig.publish(t)
 	rig.poll(t)
 

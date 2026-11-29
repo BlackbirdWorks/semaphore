@@ -381,7 +381,11 @@ type storedObject struct {
 
 // objects are the documents of the flag set: the flag set itself, its flags and, with a store, its segments.
 func (r *Relay) objects(flagsYAML string) ([]storedObject, error) {
-	flagSet := controlplane.FlagSet{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{APIKey}}
+	flagSet := controlplane.FlagSet{
+		Name:    setName,
+		Sources: []string{flagsObject},
+		APIKeys: controlplane.PlainKeys(APIKey),
+	}
 	if r.store != nil && r.store.SegmentsDoc != "" {
 		flagSet.SegmentSources = []string{segmentsObject}
 	}
