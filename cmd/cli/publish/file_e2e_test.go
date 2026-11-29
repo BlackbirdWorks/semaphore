@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/controlplane/filepublish"
 	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -141,8 +142,20 @@ func awaitFlag(t *testing.T, base, flag string, want bool) {
 	}, fileWait, fileTick)
 }
 
-func flagsDefaulting(variation string) string {
-	return strings.Replace(fileFlagsDoc, `variation: "off"`, `variation: "`+variation+`"`, 1)
+// awaitRejection waits until the relay has rejected the manifest it reads with the reason.
+func (*fileRig) awaitRejection(t *testing.T, core *relaycore.Core, reason string) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		manifest := core.Status().Source.Reader.Manifest
+		assert.Equal(c, manifestreader.OutcomeInvalid, manifest.Outcome)
+		assert.Equal(c, reason, manifest.Reason)
+	}, fileWait, fileTick)
+}
+
+// flagsOn is the flags document with the flag defaulting to "on".
+func flagsOn() string {
+	return strings.Replace(fileFlagsDoc, `variation: "off"`, `variation: "on"`, 1)
 }
 
 func TestFileStorePublishThenRelayServesAndFollowsAChange(t *testing.T) {
@@ -156,7 +169,7 @@ func TestFileStorePublishThenRelayServesAndFollowsAChange(t *testing.T) {
 	base, _ := rig.relayOn(t)
 	awaitValue(t, base, false)
 
-	rig.writeFlags(t, flagsDefaulting("on"))
+	rig.writeFlags(t, flagsOn())
 
 	out, code = rig.run(t, rig.src, "--config", rig.config)
 	require.Zero(t, code, out)
@@ -348,7 +361,7 @@ func TestFileStoreAPublishKilledBeforeTheManifestLeavesThePreviousGeneration(t *
 	assert.Equal(t, uint64(1), core.Status().Source.Runtime.Generation)
 
 	// the objects of the killed run are on disk but unreferenced: the next publish reuses them and goes live
-	rig.writeFlags(t, flagsDefaulting("on"))
+	rig.writeFlags(t, flagsOn())
 
 	out, code = rig.run(t, rig.src, "--config", rig.config)
 	require.Zero(t, code, out)

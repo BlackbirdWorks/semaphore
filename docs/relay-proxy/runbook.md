@@ -71,6 +71,10 @@ What to do:
 
 - `lower-generation` or `stale-generation`: the publisher wrote a generation that is not higher than the held one.
   Publish again with a higher generation.
+- `signature-missing`, `signature-malformed`, `signature-mismatch`, `signature-unknown-key`, `signature-invalid`
+  (only with `controlPlane.manifest.signatures.required`): the manifest has no valid signature by a trusted key; the relay
+  keeps the held generation. Publish with `--signing-key-id` and a signing key, or check that the key id is in the relay's
+  `keys`. See [Manifest signing](manifest-signing.md).
 - `generation-conflict`: two writers published the same generation with other content. Publish a higher generation.
 - `invalid` or `invalid-content`: read the `reason` or `detail` in the log, fix the document, publish a new generation.
 - Validate before you publish with the `controlplane` package; `semaphore-cli publish` does it.

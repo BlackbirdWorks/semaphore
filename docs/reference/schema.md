@@ -81,6 +81,12 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `controlPlane.manifest.key` | string |  |  | restart |  |  |
 | `controlPlane.manifest.maxObjects` | integer |  | `20000` | restart | at least 1 |  |
 | `controlPlane.manifest.pollInterval` | duration |  | `60s` | restart |  |  |
+| `controlPlane.manifest.signatures` | object |  |  | restart |  |  |
+| `controlPlane.manifest.signatures.keys` | list of object |  |  | restart |  |  |
+| `controlPlane.manifest.signatures.keys[].id` | string | yes |  | restart |  |  |
+| `controlPlane.manifest.signatures.keys[].publicKey` | string |  |  | restart |  |  |
+| `controlPlane.manifest.signatures.keys[].publicKeyFile` | string |  |  | restart |  |  |
+| `controlPlane.manifest.signatures.required` | boolean |  |  | restart |  |  |
 | `controlPlane.stateDir` | string |  |  | restart |  |  |
 | `evaluation` | object |  |  | restart |  |  |
 | `evaluation.contextEnrichment` | map |  |  | restart |  | Merged into the context of every evaluation. Values: strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity). |

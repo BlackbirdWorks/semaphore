@@ -427,6 +427,10 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 | `manifest.pollInterval` | duration | `60s` | at least `1s` (checked by the loader and `config validate`, not by the JSON Schema; `publish` does not check it); overrides the connection's `poll.interval` |
 | `manifest.jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `manifest.maxObjects` | integer | `20000` | 1 or more |
+| `manifest.signatures.required` | boolean | `false` | `true` verifies the signature of every manifest before it is applied (see [Manifest signing](manifest-signing.md)); `false` never requests the signature object |
+| `manifest.signatures.keys[].id` | string | required | the key id the publisher writes in its signatures: 1 to 64 characters of `A-Z a-z 0-9 . _ -`, unique in the list |
+| `manifest.signatures.keys[].publicKey` | string | none | the PEM (PKIX) text of an ed25519 public key; set exactly one of `publicKey` and `publicKeyFile` |
+| `manifest.signatures.keys[].publicKeyFile` | string | none | the path of a file with the PEM (PKIX) public key, read at start |
 | `stateDir` | string | none | a directory path |
 
 **Selecting a channel.** A replica group reads one manifest and belongs to one channel. Set `manifest.key` to the key of the

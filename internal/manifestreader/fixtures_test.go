@@ -25,6 +25,7 @@ const (
 	otherChannel  = "canary"
 	connElsewhere = "elsewhere"
 
+	contentAlphaFirst   = `{"alpha":1}`
 	contentAlphaChanged = `{"alpha":"changed"}`
 	contentAlphaSecond  = `{"alpha":"second"}`
 
@@ -147,7 +148,7 @@ func coldCalls(tb testing.TB, objs ...obj) []call {
 // threeObjects returns the three objects most scenarios start from.
 func threeObjects() []obj {
 	return []obj{
-		{name: nameAlpha, content: `{"alpha":1}`},
+		{name: nameAlpha, content: contentAlphaFirst},
 		{name: nameBeta, content: `{"beta":2}`},
 		{name: nameGamma, content: `{"gamma":3}`},
 	}
