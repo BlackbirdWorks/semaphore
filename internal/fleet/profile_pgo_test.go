@@ -217,8 +217,11 @@ func TestFleet_Profile(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	for w := range workers {
-		wg.Go(func() { work.work(ctx, w, workers) })
+	// a flag set is served by one worker: no more workers than sets
+	active := min(workers, len(flt.Sets))
+
+	for w := range active {
+		wg.Go(func() { work.work(ctx, w, active) })
 	}
 
 	// the warm-up: the profile starts once the first requests are done
