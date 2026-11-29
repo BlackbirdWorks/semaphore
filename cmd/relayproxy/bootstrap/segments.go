@@ -28,7 +28,10 @@ const (
 // Segments configures the process-level settings of the segment stores. The segment definitions are published
 // content: they come from the control plane, not from this file.
 type Segments struct {
-	Resolver SegmentResolver `json:"resolver,omitzero" yaml:"resolver"`
+	// WaitForStores makes /readyz wait for the first dial outcome (connected or failed) of every segment store that the
+	// served generation needs. Default true. False makes the relay ready as soon as a generation is applied.
+	WaitForStores *bool           `json:"waitForStores,omitempty" yaml:"waitForStores,omitempty"`
+	Resolver      SegmentResolver `json:"resolver,omitzero"       yaml:"resolver"`
 }
 
 // SegmentResolver is the settings of the resolver that sits in front of the stores.
@@ -68,6 +71,8 @@ type SegmentTuning struct {
 }
 
 func (s *Segments) applyDefaults() {
+	s.WaitForStores = orDefault(s.WaitForStores, true)
+
 	r := &s.Resolver
 	r.CallTimeout = orDefault(r.CallTimeout, Duration(DefaultSegmentCallTimeout))
 	r.ShutdownGrace = orDefault(r.ShutdownGrace, Duration(DefaultSegmentShutdownGrace))
@@ -102,4 +107,10 @@ func (c *Config) EffectiveResolver() SegmentResolver {
 	section.applyDefaults()
 
 	return section.Resolver
+}
+
+// EffectiveWaitForStores reports whether /readyz waits for the first dial outcome of the segment stores in use:
+// segments.waitForStores, true when unset.
+func (c *Config) EffectiveWaitForStores() bool {
+	return c.Segments == nil || c.Segments.WaitForStores == nil || *c.Segments.WaitForStores
 }

@@ -371,6 +371,7 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
+| `waitForStores` | boolean | `true` | `/readyz` waits for the first dial outcome (connected or failed) of every `redis` or `valkey` connection that the served generation uses, at most `timeouts.connect` of the connection; `false` makes the relay ready as soon as a generation is applied (see [Probes](probes.md#readiness-rules)) |
 | `resolver.callTimeout` | duration | `2s` | positive |
 | `resolver.shutdownGrace` | duration | `5s` | positive |
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
@@ -668,6 +669,7 @@ controlPlane:
     maxObjects: 20000
   stateDir: /var/lib/semaphore
 segments:
+  waitForStores: true
   resolver:
     callTimeout: 2s
     shutdownGrace: 5s

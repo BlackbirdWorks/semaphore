@@ -27,6 +27,13 @@ contain a key, a secret or the bytes of an object. The relay binary serves them 
   ends at the latest at `timeouts.connect` of the connection (5 seconds when it is unset, the default dial timeout of the
   clients; for `redis` the probe `PING` that follows the dial adds `timeouts.read`, 3 seconds when it is unset); a dial that does not return by then counts as
   failed. A relay with no dynamic segments, or with static segments only, does not wait.
+- The wait is the setting `segments.waitForStores` of the [bootstrap file](bootstrap-config.md#segments), on by default.
+  Turn it off when the relay must take traffic as soon as a generation is applied, whatever its stores do: `/readyz`
+  then behaves as if there were no stores (ready once a generation is applied), and a lookup that arrives during the
+  first dial waits at most the `lookupTimeout` of the connection, then answers by the failure policy of the segment
+  (not a member, with `STORE_ERROR` in the metadata). With the wait on or off, a store that is down at the start
+  never keeps the relay unready beyond the bound above, and evaluations never hang or answer a 5xx: they answer by
+  the failure policy.
 - Once ready the relay **stays ready** through any later S3 or manifest outage and serves the last known good content. A later reload that adds a connection
   whose first dial is still running does not make it unready either.
   Staleness shows in `/info` and the metrics, never in `/readyz`.

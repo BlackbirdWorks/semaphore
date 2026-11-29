@@ -210,7 +210,7 @@ type storeRig struct {
 	dialers sync.WaitGroup
 }
 
-func newStoreRig(t *testing.T) *storeRig {
+func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
 	t.Helper()
 
 	cfg, err := bootstrap.Parse([]byte(storesDoc), nil, bootstrap.LoadOptions{})
@@ -244,7 +244,7 @@ func newStoreRig(t *testing.T) *storeRig {
 	}
 
 	rig.conns = segmentstore.NewConnections(cfg, segmentstore.Options{Dialers: dialers})
-	rig.ready = corehttp.NewReadiness(rig.src)
+	rig.ready = corehttp.NewReadiness(rig.src, opts...)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -298,6 +298,7 @@ func TestReadiness_SegmentStores(t *testing.T) {
 		outcome   error
 		name      string
 		wantBody  string
+		opts      []corehttp.ReadinessOption
 		wantFirst int
 		bind      bool
 	}{
@@ -305,6 +306,9 @@ func TestReadiness_SegmentStores(t *testing.T) {
 			wantBody: bodyWaitingStores},
 		{name: "blocked first dial then failed", bind: true, outcome: errRefused,
 			wantFirst: http.StatusServiceUnavailable, wantBody: bodyWaitingStores},
+		{name: "blocked first dial with the wait turned off", bind: true, opts: []corehttp.ReadinessOption{
+			corehttp.WaitForSegmentStores(false),
+		}, wantFirst: http.StatusOK, wantBody: bodyServing},
 		{name: "no dynamic segment", bind: false, wantFirst: http.StatusOK, wantBody: bodyServing},
 	}
 
@@ -312,7 +316,7 @@ func TestReadiness_SegmentStores(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newStoreRig(t)
+			rig := newStoreRig(t, tt.opts...)
 
 			if tt.bind {
 				rig.need(t, "first")

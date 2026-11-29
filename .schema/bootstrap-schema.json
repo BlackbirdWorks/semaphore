@@ -2233,6 +2233,9 @@
         },
         "Segments": {
             "properties": {
+                "waitForStores": {
+                    "type": "boolean"
+                },
                 "resolver": {
                     "$ref": "#/$defs/SegmentResolver"
                 }

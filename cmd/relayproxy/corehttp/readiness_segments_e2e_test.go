@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -152,4 +153,69 @@ func TestE2E_ReadyzWaitsForTheFirstDialOfTheSegmentStore(t *testing.T) {
 	}
 
 	assert.True(t, isMember(evalOFREP(t, rig, "dyn-flag", "alice")))
+}
+
+// A store that never answers (the proxy holds the connection and is never opened) does not keep the relay out of
+// rotation for ever, and does not break the evaluations. With segments.waitForStores on, /readyz is 503 with the reason
+// until the dial ends at timeouts.connect, then 200; with it off, /readyz is 200 at once. Either way a flag that uses
+// the segment answers by the failure policy: not a member, with the store status in the metadata, and no 5xx.
+func TestE2E_ReadyzWithAStoreThatNeverAnswers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		extra     string
+		wantBody  string
+		wantFirst int
+	}{
+		{
+			name: "wait on", extra: resolverSection, wantFirst: http.StatusServiceUnavailable,
+			wantBody: `{"ready":false,"reason":"waiting-for-segment-stores"}`,
+		},
+		{
+			name:      "wait off",
+			extra:     strings.Replace(resolverSection, "segments:\n", "segments:\n  waitForStores: false\n", 1),
+			wantFirst: http.StatusOK,
+			wantBody:  bodyServing,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := startValkey(t)
+			store.add(t, "aud", "alice")
+
+			proxy := newGateProxy(t, store.address)
+
+			rig := newV2With(t, &v2Options{
+				connections: "  audiences: {type: valkey, addresses: [\"" + proxy.address() + "\"], " +
+					"forceSingleClient: true, lookupTimeout: 250ms, timeouts: {connect: 3s}}\n",
+				extra: tt.extra, cold: true,
+			})
+			rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
+			rig.segments = map[string][]byte{segObjectName: []byte(valkeySegDoc)}
+			rig.sets = valkeyRigSets()
+
+			rig.publish(t)
+			rig.poll(t)
+
+			rig.wantProbe(t, "/readyz", tt.wantFirst, tt.wantBody)
+
+			// the evaluation answers by the failure policy whether or not the store was reached: the lookup waits at
+			// most its lookupTimeout for the dial that is held, then the segment is not a member
+			got := evalOFREP(t, rig, "dyn-flag", "alice")
+			assert.False(t, got.Value)
+			assert.Equal(t, "STORE_ERROR", got.Metadata[flagruntime.MetadataSegmentStatus])
+			assert.Equal(t, "core", got.Metadata["team"])
+
+			// the dial ends at its bound: the relay is ready (it was already, with the wait off)
+			rig.awaitReady(t)
+
+			got = evalOFREP(t, rig, "dyn-flag", "alice")
+			assert.False(t, got.Value)
+			assert.Equal(t, "STORE_ERROR", got.Metadata[flagruntime.MetadataSegmentStatus])
+		})
+	}
 }

@@ -59,13 +59,30 @@ type Readiness struct {
 	shutting  atomic.Bool
 	started   atomic.Bool
 	everReady atomic.Bool
+	// noStoreWait turns the wait for the segment stores off (segments.waitForStores: false).
+	noStoreWait bool
 }
 
 var _ service.Probes = (*Readiness)(nil)
 
+// ReadinessOption changes how [NewReadiness] builds the readiness.
+type ReadinessOption func(*Readiness)
+
+// WaitForSegmentStores sets whether /readyz waits for the first dial outcome of the segment stores in use (the default
+// is true: segments.waitForStores). False makes the relay ready as soon as a generation is applied.
+func WaitForSegmentStores(wait bool) ReadinessOption {
+	return func(r *Readiness) { r.noStoreWait = !wait }
+}
+
 // NewReadiness returns the readiness of a core.
-func NewReadiness(src StatusSource) *Readiness {
-	return &Readiness{src: src, sums: &summaries{}}
+func NewReadiness(src StatusSource, opts ...ReadinessOption) *Readiness {
+	r := &Readiness{src: src, sums: &summaries{}}
+
+	for _, opt := range opts {
+		opt(r)
+	}
+
+	return r
 }
 
 // BeginShutdown makes /readyz answer 503 shutting-down. Call it first on SIGTERM, before the listeners close.
@@ -84,7 +101,7 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 	}
 
 	if current != nil && current.Generation > 0 && !r.everReady.Load() {
-		if awaitingFirstDial(status.Segments.Stores) {
+		if !r.noStoreWait && awaitingFirstDial(status.Segments.Stores) {
 			return http.StatusServiceUnavailable, notReady(ReasonWaitingForSegmentStores)
 		}
 
