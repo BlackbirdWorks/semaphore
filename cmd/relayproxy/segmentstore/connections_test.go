@@ -10,9 +10,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1131,4 +1133,159 @@ func TestFirstDialWaitIsTheLookupTimeoutOfTheConnection(t *testing.T) {
 			require.ErrorIs(t, got.err, segmentstore.ErrNotConnected)
 		})
 	}
+}
+
+// A dialer that ignores its context cannot keep the first dial open for ever: the dial bound (timeouts.connect) gives
+// the connection its first outcome, an error, and the connection stops being pending. The dialer is never called a
+// second time while an earlier call has not returned, so a store that never answers holds one call, not one for each
+// retry.
+func TestConnectionsFirstDialIsBoundedByTheConnectTimeout(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := bootstrap.Parse([]byte(`version: 2
+connections:
+  slow: {type: valkey, addresses: ["127.0.0.1:1"], timeouts: {connect: 20ms}}
+`), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	var (
+		hung       = make(chan struct{})
+		entered    = make(chan struct{}, 4)
+		running    atomic.Int32
+		overlaps   atomic.Int32
+		dialerDone sync.WaitGroup
+		logs       = &lockedBuffer{}
+	)
+
+	conns := segmentstore.NewConnections(cfg, segmentstore.Options{
+		RetryInterval: tick,
+		Dialers: map[string]segmentstore.Dialer{"slow": func(context.Context) (segmentstore.Handle, error) {
+			dialerDone.Add(1)
+			defer dialerDone.Done()
+
+			if running.Add(1) > 1 {
+				overlaps.Add(1)
+			}
+
+			defer running.Add(-1)
+
+			select {
+			case entered <- struct{}{}:
+			default: // the test reads the first two calls only: a later retry must never block the dialer
+			}
+
+			<-hung
+
+			return nil, errDial
+		}},
+		Logger: slog.New(slog.NewTextHandler(logs, nil)),
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		conns.Run(ctx)
+	}()
+
+	// the loop ends, the dialer is let go, and the test waits for its call to return
+	t.Cleanup(func() {
+		cancel()
+		<-done
+
+		select {
+		case <-hung:
+		default:
+			close(hung)
+		}
+
+		dialerDone.Wait()
+	})
+
+	_, err = conns.Bind("slow", segment.MissingNotMember, nil)
+	require.NoError(t, err)
+	awaitSignal(t, entered)
+
+	require.Eventually(t, func() bool {
+		return stateOf(conns, "slow") == stateError
+	}, waitFor, tick)
+
+	assert.False(t, conns.States()[0].FirstDialPending)
+
+	// a call that outlives its bound is reported once, whatever the number of retries that found it running
+	require.Eventually(t, func() bool { return strings.Contains(logs.String(), stuckLine) }, waitFor, tick)
+
+	// the call returns: the next retry calls the dialer again, and no two calls ever ran together
+	close(hung)
+	awaitSignal(t, entered)
+	assert.Zero(t, overlaps.Load())
+	assert.Equal(t, 1, strings.Count(logs.String(), stuckLine))
+}
+
+const stuckLine = "a segment store dial has not returned"
+
+// lockedBuffer is a log destination that the test reads while the loop writes.
+type lockedBuffer struct {
+	buf strings.Builder
+	mu  sync.Mutex
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
+}
+
+// When the loop has ended nothing dials any more: a connection whose first dial never had an outcome stops being
+// pending, so a readiness that waits for it cannot wait for ever. While the loop runs it is pending.
+func TestConnectionsFirstDialIsNotPendingOnceTheLoopEnded(t *testing.T) {
+	t.Parallel()
+
+	gated := newGatedDial()
+	conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+		RetryInterval: tick, Dialers: map[string]segmentstore.Dialer{connCache: gated.dial},
+	})
+
+	_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	require.NoError(t, err)
+
+	pending := func() bool {
+		for _, state := range conns.States() {
+			if state.Name == connCache {
+				return state.FirstDialPending
+			}
+		}
+
+		return false
+	}
+
+	// bound but no loop yet: the first dial is awaited
+	assert.True(t, pending())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		conns.Run(ctx)
+	}()
+
+	awaitSignal(t, gated.entered)
+	assert.True(t, pending())
+
+	cancel()
+	<-done
+
+	assert.False(t, pending())
 }

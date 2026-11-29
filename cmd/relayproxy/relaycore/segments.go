@@ -1,6 +1,8 @@
 package relaycore
 
 import (
+	"slices"
+
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -29,10 +31,19 @@ type SegmentSetHealth struct {
 // segmentsStatus reads the live state: the connections, the views of the runtime that is served and the counters.
 // It evaluates nothing and calls no store.
 func (c *Core) segmentsStatus() SegmentsStatus {
-	rt := c.holder.Load()
-	out := SegmentsStatus{Stores: c.segs.States(), Resolver: c.segObs.Stats(), Bindings: rt.SegmentBindings()}
+	served := c.holder.Load()
+	out := SegmentsStatus{Stores: c.segs.States(), Resolver: c.segObs.Stats(), Bindings: served.SegmentBindings()}
 
-	for name, set := range rt.FlagSets {
+	// the readiness waits for the connections that the served generation uses: a connection that an earlier
+	// generation bound, and this one dropped, has its state shown and is not waited for
+	used := served.SegmentConnections()
+	for i := range out.Stores {
+		if !slices.Contains(used, out.Stores[i].Name) {
+			out.Stores[i].FirstDialPending = false
+		}
+	}
+
+	for name, set := range served.FlagSets {
 		if set.Segments == nil || set.Segments.View == nil {
 			continue
 		}

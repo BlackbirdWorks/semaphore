@@ -6,6 +6,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 )
 
@@ -16,6 +17,9 @@ const (
 	// ReasonWaitingForManifest: the bootstrap snapshot is applied and no manifest was applied yet (nor a verified
 	// copy in the state directory).
 	ReasonWaitingForManifest = "waiting-for-manifest"
+	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
+	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
+	ReasonWaitingForSegmentStores = "waiting-for-segment-stores"
 	// ReasonShuttingDown: the relay stops.
 	ReasonShuttingDown = "shutting-down"
 )
@@ -32,7 +36,7 @@ const (
 
 // Reasons are the closed reasons of a 503.
 func Reasons() []string {
-	return []string{ReasonStarting, ReasonWaitingForManifest, ReasonShuttingDown}
+	return []string{ReasonStarting, ReasonWaitingForManifest, ReasonWaitingForSegmentStores, ReasonShuttingDown}
 }
 
 // ReadyStates are the closed states of a 200 of /readyz.
@@ -44,8 +48,10 @@ type StatusSource interface {
 }
 
 // Readiness is the readiness state machine of a core. It follows the uptime rules: the relay is not ready until
-// the bootstrap snapshot and a first manifest (or the verified copy of the state directory) are applied; from then
-// on it stays ready whatever the control plane does, until [Readiness.BeginShutdown] or [relaycore.Core.Shutdown].
+// the bootstrap snapshot and a first manifest (or the verified copy of the state directory) are applied and every
+// segment store that the served generation needs has had the outcome of its first dial (connected or failed, so a
+// store that is down does not keep the relay out of rotation); from then on it stays ready whatever the
+// control plane does, until [Readiness.BeginShutdown] or [relaycore.Core.Shutdown].
 // Degraded and stale content never makes it unready. It owns no goroutine and reads the status on demand.
 type Readiness struct {
 	src       StatusSource
@@ -53,13 +59,30 @@ type Readiness struct {
 	shutting  atomic.Bool
 	started   atomic.Bool
 	everReady atomic.Bool
+	// noStoreWait turns the wait for the segment stores off (segments.waitForStores: false).
+	noStoreWait bool
 }
 
 var _ service.Probes = (*Readiness)(nil)
 
+// ReadinessOption changes how [NewReadiness] builds the readiness.
+type ReadinessOption func(*Readiness)
+
+// WaitForSegmentStores sets whether /readyz waits for the first dial outcome of the segment stores in use (the default
+// is true: segments.waitForStores). False makes the relay ready as soon as a generation is applied.
+func WaitForSegmentStores(wait bool) ReadinessOption {
+	return func(r *Readiness) { r.noStoreWait = !wait }
+}
+
 // NewReadiness returns the readiness of a core.
-func NewReadiness(src StatusSource) *Readiness {
-	return &Readiness{src: src, sums: &summaries{}}
+func NewReadiness(src StatusSource, opts ...ReadinessOption) *Readiness {
+	r := &Readiness{src: src, sums: &summaries{}}
+
+	for _, opt := range opts {
+		opt(r)
+	}
+
+	return r
 }
 
 // BeginShutdown makes /readyz answer 503 shutting-down. Call it first on SIGTERM, before the listeners close.
@@ -77,7 +100,11 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 		r.started.Store(true)
 	}
 
-	if current != nil && current.Generation > 0 {
+	if current != nil && current.Generation > 0 && !r.everReady.Load() {
+		if !r.noStoreWait && awaitingFirstDial(status.Segments.Stores) {
+			return http.StatusServiceUnavailable, notReady(ReasonWaitingForSegmentStores)
+		}
+
 		r.everReady.Store(true)
 	}
 
@@ -117,6 +144,17 @@ func (r *Readiness) state(status *relaycore.Status) string {
 	}
 
 	return ReadyServing
+}
+
+// awaitingFirstDial reports whether a store that is needed has no first dial outcome yet.
+func awaitingFirstDial(stores []segmentstore.ConnectionState) bool {
+	for i := range stores {
+		if stores[i].FirstDialPending {
+			return true
+		}
+	}
+
+	return false
 }
 
 func notReady(reason string) model.ReadyResponse {

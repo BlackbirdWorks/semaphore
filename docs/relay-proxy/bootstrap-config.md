@@ -351,7 +351,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | both | `lookupTimeout` | duration | `100ms` | positive; bounds one lookup call |
 | `redis` | `cluster` | boolean | `false` | a single address that is a cluster endpoint; several addresses are a cluster already |
 | `redis` | `db` | integer | `0` | 0 or more; not with a cluster |
-| `redis` | `timeouts.connect`, `timeouts.read`, `timeouts.write` | duration | go-redis defaults | positive |
+| `redis` | `timeouts.connect`, `timeouts.read`, `timeouts.write` | duration | go-redis defaults (`5s`, `3s`, `3s`) | positive; one dial attempt (connect, TLS, authentication and the probe `PING`) must end within `timeouts.connect` plus `timeouts.read`, or it counts as failed and is tried again |
 | `redis` | `maxRetries` | integer | go-redis default | -1 or more (-1 turns the retries off) |
 | `redis` | `poolSize` | integer | go-redis default | 1 or more |
 | `redis` | `atomic` | boolean | `false` | one Lua script for each set segment |
@@ -360,7 +360,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | `valkey` | `retry` | boolean | `false` | |
 | `valkey` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands (see [Valkey](../configure-flags/segments-valkey.md#atomic-existence-check)) |
 | `valkey` | `forceSingleClient` | boolean | `false` | one address only; keeps valkey-go from probing for a cluster |
-| `valkey` | `timeouts.connect` | duration | valkey-go default | positive |
+| `valkey` | `timeouts.connect` | duration | valkey-go default (`5s`) | positive; one dial attempt (connect, TLS, authentication and the handshake) must end within it, or it counts as failed and is tried again: a store that needs longer never connects until it is raised |
 | `valkey` | `timeouts.io` | duration | ten `lookupTimeout`s, at least `1s` | `10ms` to `1m` and `lookupTimeout` or more; the read and write timeout of a connection (`ConnWriteTimeout`); it also ends the wait behind a peer that stopped reading |
 
 ### `segments`
@@ -371,6 +371,7 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
+| `waitForStores` | boolean | `true` | `/readyz` waits for the first dial outcome (connected or failed) of every `redis` or `valkey` connection that the served generation uses, at most `timeouts.connect` of the connection (`timeouts.read` more for `redis`; see the connection settings above); `false` makes the relay ready as soon as a generation is applied (see [Probes](probes.md#readiness-rules)) |
 | `resolver.callTimeout` | duration | `2s` | positive |
 | `resolver.shutdownGrace` | duration | `5s` | positive |
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
@@ -668,6 +669,7 @@ controlPlane:
     maxObjects: 20000
   stateDir: /var/lib/semaphore
 segments:
+  waitForStores: true
   resolver:
     callTimeout: 2s
     shutdownGrace: 5s

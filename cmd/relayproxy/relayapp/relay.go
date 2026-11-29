@@ -350,7 +350,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 	rel := &relay{
 		core:        core,
 		streams:     streams,
-		ready:       corehttp.NewReadiness(core),
+		ready:       corehttp.NewReadiness(core, corehttp.WaitForSegmentStores(cfg.EffectiveWaitForStores())),
 		log:         logger,
 		failedCtx:   failedCtx,
 		fail:        fail,

@@ -3,7 +3,6 @@
 package corehttp_test
 
 import (
-	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -87,7 +86,7 @@ func TestE2E_ValkeySnapshotSegmentLifecycle(t *testing.T) {
 	proxy.setDown(true)
 
 	awaitEval(t, rig, "alice", isStale, "the held set keeps answering with STALE when the store is gone")
-	rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
+	rig.awaitReady(t)
 
 	proxy.setDown(false)
 

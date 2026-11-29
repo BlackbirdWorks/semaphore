@@ -14,12 +14,15 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
 // DefaultRetryInterval is how often a connection that is needed and not connected is dialled again.
 const DefaultRetryInterval = time.Second
 
 var (
+	// errDialRunning is the answer of an attempt that finds the dialer call of the previous attempt still running.
+	errDialRunning = errors.New("the previous dialer call has not returned")
 	// ErrNotConnected is the error of a lookup on a connection that is not connected yet: the lookups stay Unknown
 	// and the segments answer STORE_ERROR until the connection is up.
 	ErrNotConnected = errors.New("the segment store is not connected")
@@ -67,6 +70,9 @@ type ConnectionState struct {
 	// State is "idle" (no segment uses it), "connecting", "connected", "error" (the last dial failed) or "closed"
 	// (after Shutdown).
 	State string `json:"state"`
+	// FirstDialPending is true while the connection is needed, the dial loop runs and its first dial has no outcome
+	// yet (neither a client nor an error). The readiness waits for it; it is not part of the JSON.
+	FirstDialPending bool `json:"-"`
 }
 
 // Connections owns the stores of the process: one client for each connection of the bootstrap file that a valid
@@ -98,17 +104,27 @@ type connection struct {
 	owner  *Connections
 	dial   Dialer
 	handle atomic.Pointer[handleBox]
-	name   string
-	kind   string
+	// callStart is when the running dialer call started.
+	callStart atomic.Pointer[time.Time]
+	name      string
+	kind      string
 	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
-	wait       time.Duration
+	wait time.Duration
+	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection (see dialBound).
+	dialBound  time.Duration
 	gaveUpOnce sync.Once
 	firstOnce  sync.Once
 	closeMu    sync.Mutex
 	failed     atomic.Bool
-	dialing    atomic.Bool
-	needed     atomic.Bool
-	closed     bool
+	// stuckLogged is true once the warning for the running dialer call is written.
+	stuckLogged atomic.Bool
+	dialing     atomic.Bool
+	// calling is true while a call of the dialer is running, even one that its attempt gave up on: a dialer that
+	// ignores its context is called again only after it returned, so a blackholed store holds one goroutine, not one
+	// for each retry.
+	calling atomic.Bool
+	needed  atomic.Bool
+	closed  bool
 }
 
 type handleBox struct{ h Handle }
@@ -146,6 +162,8 @@ func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
 				first:  make(chan struct{}),
 				gaveUp: make(chan struct{}),
 				wait:   lookupBound(&conn),
+
+				dialBound: dialBound(&conn),
 			}
 		}
 	}
@@ -212,6 +230,15 @@ func (c *Connections) States() []ConnectionState {
 		conn := c.conns[name]
 		state := "idle"
 
+		var pending bool
+
+		select {
+		case <-conn.first:
+		case <-c.stopped: // the loop ended: no dial is coming, so the first dial has no outcome to wait for
+		default:
+			pending = conn.needed.Load()
+		}
+
 		conn.closeMu.Lock()
 		closed := conn.closed
 		conn.closeMu.Unlock()
@@ -227,7 +254,9 @@ func (c *Connections) States() []ConnectionState {
 			state = "connecting"
 		}
 
-		out = append(out, ConnectionState{Name: name, Kind: conn.kind, State: state})
+		out = append(out, ConnectionState{
+			Name: name, Kind: conn.kind, State: state, FirstDialPending: pending && state == "connecting",
+		})
 	}
 
 	return out
@@ -363,7 +392,28 @@ func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
 
 // dial connects one connection and keeps the client.
 func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
-	res := dialUntil(ctx, conn.dial)
+	dialCtx, cancel := context.WithTimeout(ctx, conn.dialBound)
+	defer cancel()
+
+	res := dialUntil(dialCtx, conn)
+	if errors.Is(res.err, errDialRunning) {
+		// the dialer call of an earlier attempt has not returned: no second call piles up behind it. A call that
+		// runs past its bound is a dialer that ignores its context: say so once for that call.
+		start := conn.callStart.Load()
+		if start != nil && time.Since(*start) > conn.dialBound && ctx.Err() == nil &&
+			conn.stuckLogged.CompareAndSwap(false, true) {
+			c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store dial has not returned: no new dial until it does",
+				slog.String("connection", name), slog.String("kind", conn.kind),
+				slog.Duration("running", time.Since(*start).Round(time.Millisecond)))
+		}
+
+		return
+	}
+
+	if res.err != nil && ctx.Err() == nil && dialCtx.Err() != nil {
+		// the bound ended the dial: the store did not answer in time, like a store that cannot be reached
+		res.err = fmt.Errorf("%w: the dial did not end within %s", valkeysegment.ErrUnavailable, conn.dialBound)
+	}
 
 	// the first outcome, whichever it is, ends the wait of the lookups; a retry later waits for nobody
 	defer conn.firstOnce.Do(func() { close(conn.first) })
@@ -402,11 +452,21 @@ type dialed struct {
 // dialUntil runs a dial that may ignore its context (the client of a store that dials while it is created) and
 // returns when it ends or when ctx does, whichever is first. A client that arrives after ctx ended is closed by the
 // goroutine of the dial, so nothing is left open.
-func dialUntil(ctx context.Context, dial Dialer) dialed {
+func dialUntil(ctx context.Context, conn *connection) dialed {
+	if !conn.calling.CompareAndSwap(false, true) {
+		return dialed{err: errDialRunning}
+	}
+
+	started := time.Now()
+	conn.callStart.Store(&started)
+	conn.stuckLogged.Store(false)
+
 	result := make(chan dialed, 1)
 
 	go func() {
-		handle, err := dial(ctx)
+		defer conn.calling.Store(false)
+
+		handle, err := conn.dial(ctx)
 		result <- dialed{handle: handle, err: err}
 	}()
 
@@ -498,6 +558,40 @@ func (l *lazyBinding) get(ctx context.Context) (*flagruntime.Binding, error) {
 	l.inner.CompareAndSwap(nil, b)
 
 	return l.inner.Load(), nil
+}
+
+// DefaultDialBound is the bound of one dial when timeouts.connect is unset: the default dial timeout of go-redis and
+// valkey-go. DefaultReadBound is the default read timeout of go-redis.
+const (
+	DefaultDialBound = 5 * time.Second
+	DefaultReadBound = 3 * time.Second
+)
+
+// dialBound is the bound of one dial attempt: timeouts.connect of the connection ([DefaultDialBound] when unset), and
+// for redis, which probes with a PING after the dial, timeouts.read ([DefaultReadBound] when unset) on top.
+func dialBound(conn *bootstrap.Connection) time.Duration {
+	switch {
+	case conn.Redis != nil:
+		connect, read := DefaultDialBound, DefaultReadBound
+
+		if t := conn.Redis.Timeouts; t != nil {
+			connect, read = orBound(t.Connect, connect), orBound(t.Read, read)
+		}
+
+		return connect + read
+	case conn.Valkey != nil && conn.Valkey.Timeouts != nil:
+		return orBound(conn.Valkey.Timeouts.Connect, DefaultDialBound)
+	}
+
+	return DefaultDialBound
+}
+
+func orBound(d *bootstrap.Duration, def time.Duration) time.Duration {
+	if v := durationOf(d); v > 0 {
+		return v
+	}
+
+	return def
 }
 
 // lookupBound is the lookupTimeout of a redis or valkey connection: 100ms when unset.
