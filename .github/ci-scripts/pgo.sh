@@ -15,6 +15,7 @@
 #   PGO_REQUESTS     profiled requests of the workload (default 2000000)
 #   PGO_SIZE         fleet size, small or full (default full)
 #   PGO_BENCH_COUNT  runs of every benchmark, interleaved per round (default 10)
+#   PGO_BENCH_TIME   -test.benchtime of every run (default 100ms: the whole set takes long at the default 1s)
 #   PGO_BENCH_CPUS   CPUs the benchmark binaries are pinned to with taskset (default 2,3); empty: not pinned
 set -euo pipefail
 export LC_ALL=C
@@ -35,7 +36,12 @@ profile() {
 	# The relay runs in the test process next to the client of the workload. Keep the samples whose stack goes through
 	# the HTTP server of the relay: the client goroutines and the test code are dropped. PGO matches on function names,
 	# so the profile of the in-process relay applies to the relay binary.
-	go tool pprof -proto -focus='net/http\.\(\*conn\)\.serve$' -output "$out" "$tmp/raw.pb.gz" > /dev/null
+	# The frame of Evaluator.RawVariation is hidden (its callers and callees stay): with it, the compiler inlines it into
+	# its caller and its 144-byte result then escapes, which adds one allocation (72 to 216 B/op, 2 to 3 allocs/op) to
+	# the corehttp single evaluation benchmark. AGENTS.md forbids more allocations on the hot path. Remove the hide when
+	# the result no longer escapes after inlining (flagruntime/evaluator.go).
+	go tool pprof -proto -focus='net/http\.\(\*conn\)\.serve$' -hide='flagruntime\.\(\*Evaluator\)\.RawVariation$' \
+		-output "$out" "$tmp/raw.pb.gz" > /dev/null
 	ls -l "$out"
 	go tool pprof -top -nodecount=15 "$out" 2> /dev/null | sed -n 4,22p
 }
@@ -68,7 +74,7 @@ overlap() {
 }
 
 bench() {
-	local out=$1 count=${PGO_BENCH_COUNT:-10} cpus=${PGO_BENCH_CPUS-2,3}
+	local out=$1 count=${PGO_BENCH_COUNT:-10} btime=${PGO_BENCH_TIME:-100ms} cpus=${PGO_BENCH_CPUS-2,3}
 	shift
 	local pin=()
 	[[ -n "$cpus" ]] && command -v taskset > /dev/null && pin=(taskset -c "$cpus")
@@ -97,7 +103,7 @@ bench() {
 				name=$(echo "${pkg#./}" | tr '/.' '__')
 				[[ "$pkg" == . ]] && name=root
 				bin="$out/$v/$name.test"
-				(cd "$root/${pkg#./}" && "${pin[@]}" "$bin" -test.run '^$' -test.bench . -test.benchmem -test.count 1 -test.cpu 1) \
+				(cd "$root/${pkg#./}" && "${pin[@]}" "$bin" -test.run '^$' -test.bench . -test.benchmem -test.count 1 -test.cpu 1 -test.benchtime "$btime") \
 					>> "$out/$v/$name.txt" || { echo "::error::$v $name benchmark failed" >&2; exit 1; }
 			done
 		done

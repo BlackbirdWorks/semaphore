@@ -22,6 +22,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Performance](performance.md) (throughput and latency, single and bulk evaluation, HTTP/1.1 and HTTP/2)
 - [Scale](scale.md) (thousands of flag sets, reloaded in place: what is tested and how to run the full size)
 - [Fleet test](fleet-test.md) (a seeded fleet of flag sets evaluated in parallel through one relay, with a reload; sizes and run time)
+- [PGO](pgo.md) (profile-guided optimisation of the relay: how the profile is produced, reviewed and used; the measured gain)
 - [Advanced usage](relay-proxy/advanced-usage.md) (manual refresh, flag validation, FIPS)
 
 ## Concepts
