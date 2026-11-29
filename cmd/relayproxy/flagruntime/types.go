@@ -86,6 +86,12 @@ type FlagSet struct {
 	APIKeys    int
 	Rejected   int
 	changeOnce sync.Once
+	// preTags is the memo of PreTaggable, made by the first call.
+	preTags    *preTagTable
+	preTagOnce sync.Once
+	// sorted is the sorted keys of the flags, made by the first call of sortedKeys.
+	sorted     []string
+	sortedOnce sync.Once
 }
 
 // ConfigETag is the identity of the configuration the flag set serves: the hash of its flags (and of the segments

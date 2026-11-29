@@ -1,6 +1,6 @@
 status: 200
 Content-Type: application/json
-Etag: "77-15d2a41dc5e3cf8ffa82e32db0de136740d20041"
+Etag: "pt1-db98387fe0b373fd6a633211b531da9b"
 Vary: Origin
 
 {"flags":[{"key":"bucket-flag","value":"b","reason":"SPLIT","variant":"b"}]}

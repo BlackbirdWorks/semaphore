@@ -1,6 +1,6 @@
 status: 200
 Content-Type: application/json
-Etag: "124-1409c19302b5e5c1269e90d1aff9159c4f3ea07d"
+Etag: "pt1-2f1cb6a4f1f38e6c2fddd2ecdcbe5c9f"
 Vary: Origin
 
 {"flags":[{"key":"json-flag","value":{"items":[1,2],"name":"on","nested":{"deep":true}},"reason":"STATIC","variant":"on"}]}

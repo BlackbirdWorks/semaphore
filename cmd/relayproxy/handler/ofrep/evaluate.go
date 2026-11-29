@@ -223,42 +223,34 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 		flagset = fresh
 	}
 
-	var allFlagsResp flagstate.AllFlags
-	if len(evalCtx.ExtractGOFFProtectedFields().FlagList) > 0 {
-		// if we have a list of flags to evaluate in the evaluation context, we evaluate only those flags.
-		allFlagsResp = flagset.GetFlagStates(ctx, evalCtx, evalCtx.ExtractGOFFProtectedFields().FlagList)
-	} else {
-		allFlagsResp = flagset.AllFlagsState(ctx, evalCtx)
+	flagList := evalCtx.ExtractGOFFProtectedFields().FlagList
+
+	// when every flag of the request has an answer that nothing but the request and the flag set decides, the tag of
+	// the answer is known before any flag is evaluated: a client that holds it is answered without an evaluation
+	tag := ""
+
+	if tagger, ok := flagset.(service.EvaluationTagger); ok {
+		if identity, taggable := tagger.EvaluationIdentity(flagList); taggable {
+			if tag, taggable = h.bulkTag(r, &identity, request.Context, flagList); taggable {
+				if answerNotModified(w, r, tag) {
+					return nil
+				}
+			}
+		}
 	}
 
-	flagNames := make([]string, 0, len(allFlagsResp.GetFlags()))
-	for key, val := range allFlagsResp.GetFlags() {
-		flagNames = append(flagNames, key)
-
-		variant := val.VariationType
-		if val.Reason == flagdef.ReasonDisabled {
-			// the single evaluation of a disabled flag answers SdkDefault: the item says the same
-			variant = flagdef.VariationSDKDefault
-		}
-
-		response.Flags = append(response.Flags, model.OFREPFlagBulkEvaluateSuccessResponse{
-			Key:          key,
-			Value:        ofrepValue(val.Reason, val.Value),
-			Reason:       ofrepBulkReason(val.Reason),
-			Variant:      variant,
-			Metadata:     h.bulkMetadata(&val),
-			ErrorCode:    val.ErrorCode,
-			ErrorDetails: val.ErrorDetails,
-		})
+	if ordered, ok := flagset.(service.OrderedEvaluator); ok {
+		// the flags come in key order: no table of the states, no sort
+		collect := bulkCollector{ctrl: h, flags: response.Flags}
+		ordered.EachFlagState(ctx, evalCtx, flagList, &collect)
+		response.Flags = collect.flags
+	} else {
+		response.Flags = h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
 	}
 
 	if ctx.Err() == nil {
-		h.metrics.IncAllFlag(flagNames...)
+		h.metrics.IncAllFlag(h.countedNames(response.Flags)...)
 	}
-
-	slices.SortFunc(response.Flags, func(a, b model.OFREPFlagBulkEvaluateSuccessResponse) int {
-		return cmp.Compare(a.Key, b.Key)
-	})
 
 	span.SetAttributes(
 		attribute.Int("AllFlagsState.numberEvaluation", len(response.Flags)),
@@ -268,7 +260,85 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 		response.EventStreams = h.buildEventStreams(r)
 	}
 
+	if tag != "" {
+		w.Header().Set("ETag", tag)
+	}
+
 	return writeJSON(w, http.StatusOK, response)
+}
+
+// bulkItem is the entry of a flag in the answer of a bulk evaluation.
+func (h *EvaluateCtrl) bulkItem(key string, val *flagstate.FlagState) model.OFREPFlagBulkEvaluateSuccessResponse {
+	variant := val.VariationType
+	if val.Reason == flagdef.ReasonDisabled {
+		// the single evaluation of a disabled flag answers SdkDefault: the item says the same
+		variant = flagdef.VariationSDKDefault
+	}
+
+	return model.OFREPFlagBulkEvaluateSuccessResponse{
+		Key:          key,
+		Value:        ofrepValue(val.Reason, val.Value),
+		Reason:       ofrepBulkReason(val.Reason),
+		Variant:      variant,
+		Metadata:     h.bulkMetadata(val),
+		ErrorCode:    val.ErrorCode,
+		ErrorDetails: val.ErrorDetails,
+	}
+}
+
+// bulkCollector collects the states of an ordered bulk evaluation as the entries of the answer.
+type bulkCollector struct {
+	ctrl  *EvaluateCtrl
+	flags []model.OFREPFlagBulkEvaluateSuccessResponse
+}
+
+// Expect makes room for the entries, once.
+func (c *bulkCollector) Expect(count int) {
+	c.flags = slices.Grow(c.flags, count)
+}
+
+// Visit adds the entry of a flag.
+func (c *bulkCollector) Visit(key string, state flagstate.FlagState) {
+	c.flags = append(c.flags, c.ctrl.bulkItem(key, &state))
+}
+
+// bulkFlagsSorted evaluates the flags of a flag set that does not evaluate in order, and sorts the entries by key.
+func (h *EvaluateCtrl) bulkFlagsSorted(
+	ctx context.Context, flagset service.FlagSet, evalCtx ffcontext.EvaluationContext, flagList []string,
+) []model.OFREPFlagBulkEvaluateSuccessResponse {
+	var states flagstate.AllFlags
+	if len(flagList) > 0 {
+		// if we have a list of flags to evaluate in the evaluation context, we evaluate only those flags.
+		states = flagset.GetFlagStates(ctx, evalCtx, flagList)
+	} else {
+		states = flagset.AllFlagsState(ctx, evalCtx)
+	}
+
+	flags := make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0, len(states.GetFlags()))
+
+	for key, val := range states.GetFlags() {
+		flags = append(flags, h.bulkItem(key, &val))
+	}
+
+	slices.SortFunc(flags, func(a, b model.OFREPFlagBulkEvaluateSuccessResponse) int {
+		return cmp.Compare(a.Key, b.Key)
+	})
+
+	return flags
+}
+
+// countedNames are the names of the flags that the bulk metric counts: none unless the metric has a series by flag.
+func (h *EvaluateCtrl) countedNames(flags []model.OFREPFlagBulkEvaluateSuccessResponse) []string {
+	if !h.metrics.ShouldCollectBulkMetrics() {
+		return nil
+	}
+
+	names := make([]string, 0, len(flags))
+	for i := range flags {
+		names = append(names, flags[i].Key)
+	}
+
+	return names
 }
 
 // behind reports whether the flag set serves another configuration than the one the request names (the

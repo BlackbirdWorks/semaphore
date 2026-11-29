@@ -116,6 +116,48 @@ type FlagChanger interface {
 	FlagChange() (flags map[string]uint32, hash uint32, err error)
 }
 
+// EvaluationIdentity is what makes the answer of a bulk evaluation: the flag set and the evaluation environment its
+// flags are evaluated in. Two flag sets with the same identity answer the same request with the same states, as long as
+// the flags of the request are pre-taggable (see [EvaluationTagger]).
+type EvaluationIdentity struct {
+	// Name is the name of the flag set.
+	Name string
+	// State is the state of the flag set.
+	State string
+	// Content is the hash of the flags of the flag set and of the segments they use.
+	Content uint64
+	// Enrichment is the hash of the enrichment merged into every evaluation of the flag set.
+	Enrichment uint64
+	// Flags is the number of flags of the flag set.
+	Flags int
+}
+
+// EvaluationTagger is a [FlagSet] that can tag the answer of a bulk evaluation before it evaluates: the OFREP bulk
+// evaluation then answers a request that carries the tag with a 304, without evaluating a flag.
+type EvaluationTagger interface {
+	// EvaluationIdentity returns the identity of the bulk evaluation of flagsToEvaluate (every flag when empty), and
+	// whether it can be tagged: every flag that it evaluates has an answer that is a function of the identity and of the
+	// request context alone (no scheduled rollout, experimentation, progressive rollout or dynamic segment).
+	EvaluationIdentity(flagsToEvaluate []string) (EvaluationIdentity, bool)
+}
+
+// StateVisitor receives the states of a bulk evaluation.
+type StateVisitor interface {
+	// Expect is called once, before the first Visit, with the most states that will be visited.
+	Expect(count int)
+	// Visit receives the state of one flag.
+	Visit(key string, state flagstate.FlagState)
+}
+
+// OrderedEvaluator is a [FlagSet] that evaluates a bulk request in ascending key order, without building the table of
+// the states.
+type OrderedEvaluator interface {
+	// EachFlagState evaluates flagsToEvaluate (every flag when empty), each flag once, and hands each state to visit in
+	// ascending key order. A name that the flag set does not hold is left out. The states are READ-ONLY, as the ones of
+	// GetFlagStates are.
+	EachFlagState(ctx context.Context, evalCtx ffcontext.Context, flagsToEvaluate []string, visit StateVisitor)
+}
+
 // RefreshOutcome is what a refresh on request found.
 type RefreshOutcome struct {
 	Result            string
