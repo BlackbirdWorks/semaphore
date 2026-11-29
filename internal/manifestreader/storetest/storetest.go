@@ -40,6 +40,9 @@ const (
 	CapHangBody Capability = "hang-body"
 	// CapVersions is [Backend.PutVersion]: the object keeps versions and a read can name one.
 	CapVersions Capability = "versions"
+	// CapVersionCheck is that a read naming a version that does not exist fails with [manifestreader.ErrNotFound]. An
+	// emulator that has no versions ignores the version id and answers with the current object.
+	CapVersionCheck Capability = "version-check"
 	// CapKeyValidation is that the store refuses a key that is not a clean relative path, as a file store does.
 	// The keys of an object store are opaque and it has nothing to refuse.
 	CapKeyValidation Capability = "key-validation"

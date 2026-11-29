@@ -11,14 +11,16 @@ import (
 
 // Connection types.
 const (
-	TypeS3       = "s3"
-	TypeKinesis  = "kinesis"
-	TypeSQS      = "sqs"
-	TypeRedshift = "redshift"
-	TypeFile     = "file"
-	TypeHTTP     = "http"
-	TypeRedis    = "redis"
-	TypeValkey   = "valkey"
+	TypeS3               = "s3"
+	TypeKinesis          = "kinesis"
+	TypeSQS              = "sqs"
+	TypeRedshift         = "redshift"
+	TypeFile             = "file"
+	TypeHTTP             = "http"
+	TypeGoogleStorage    = "googleStorage"
+	TypeAzureBlobStorage = "azureBlobStorage"
+	TypeRedis            = "redis"
+	TypeValkey           = "valkey"
 )
 
 // Credential types.
@@ -44,6 +46,7 @@ type Connection struct {
 	Redshift *RedshiftConnection `json:"-" yaml:"-"`
 	File     *FileConnection     `json:"-" yaml:"-"`
 	HTTP     *HTTPConnection     `json:"-" yaml:"-"`
+	Cloud    *CloudConnection    `json:"-" yaml:"-"`
 	Redis    *RedisConnection    `json:"-" yaml:"-"`
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
 }
@@ -63,6 +66,10 @@ func (c Connection) Type() string {
 		return TypeFile
 	case c.HTTP != nil:
 		return TypeHTTP
+	case c.Cloud.GoogleStorage() != nil:
+		return TypeGoogleStorage
+	case c.Cloud.AzureBlobStorage() != nil:
+		return TypeAzureBlobStorage
 	case c.Redis != nil:
 		return TypeRedis
 	case c.Valkey != nil:
@@ -94,11 +101,15 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[FileConnection](), nil
 	case TypeHTTP:
 		return reflect.TypeFor[HTTPConnection](), nil
+	case TypeGoogleStorage:
+		return reflect.TypeFor[GoogleStorageConnection](), nil
+	case TypeAzureBlobStorage:
+		return reflect.TypeFor[AzureBlobStorageConnection](), nil
 	case TypeRedis:
 		return reflect.TypeFor[RedisConnection](), nil
 	case TypeValkey:
 		return reflect.TypeFor[ValkeyConnection](), nil
-	case "webhook", keyKafka, "postgres", "mysql", "dynamodb", "gcs", "azureBlob", "pubsub",
+	case "webhook", keyKafka, "postgres", "mysql", "dynamodb", "pubsub",
 		"bigquery":
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedType, name)
 	}
@@ -136,6 +147,14 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.HTTP = new(HTTPConnection)
 
 		return decodeVariant(node, c.HTTP)
+	case reflect.TypeFor[GoogleStorageConnection]():
+		c.Cloud = &CloudConnection{Google: new(GoogleStorageConnection)}
+
+		return decodeVariant(node, c.Cloud.Google)
+	case reflect.TypeFor[AzureBlobStorageConnection]():
+		c.Cloud = &CloudConnection{Azure: new(AzureBlobStorageConnection)}
+
+		return decodeVariant(node, c.Cloud.Azure)
 	case reflect.TypeFor[RedisConnection]():
 		c.Redis = new(RedisConnection)
 
@@ -166,6 +185,10 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 		return c.File, nil
 	case c.HTTP != nil:
 		return c.HTTP, nil
+	case c.Cloud.GoogleStorage() != nil:
+		return c.Cloud.Google, nil
+	case c.Cloud.AzureBlobStorage() != nil:
+		return c.Cloud.Azure, nil
 	case c.Redis != nil:
 		return c.Redis, nil
 	case c.Valkey != nil:
@@ -196,6 +219,8 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"RedshiftConnection",
 		"FileConnection",
 		"HTTPConnection",
+		defGoogleStorage,
+		defAzureBlobStorage,
 		"RedisConnection",
 		"ValkeyConnection",
 	}
