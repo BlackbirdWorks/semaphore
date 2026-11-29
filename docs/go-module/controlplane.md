@@ -96,10 +96,12 @@ flagSets:
 
 ### Segments document
 
-An object of kind `segments` in the manifest. A flag set lists it in `segmentSources`. A segment has no `type`:
-with a `connection` it is a dynamic segment (its members are in a store, and the store kind is the one of the
-connection in the relay bootstrap file, which a publisher cannot see: only the shape of the name is checked); without
-one it is a static segment with its `members` inline. Give exactly one of the two.
+An object of kind `segments` in the manifest. A flag set lists it in `segmentSources`.
+
+- A segment has no `type`.
+- With a `connection` it is a dynamic segment: its members are in a store, and the store kind is the one of the connection in the relay bootstrap file, which a publisher cannot see (only the shape of the name is checked).
+- Without one it is a static segment with its `members` inline.
+- Give exactly one of the two.
 
 <!-- controlplane-doc: segments -->
 ```yaml
@@ -135,22 +137,22 @@ segments:
 - `name`: 1 to 64 characters of `a-z`, `0-9`, `_` and `-` (the name that `segment("name")` uses), unique in the document.
 - Static segment: `members` (at most 100000 members, 4 MiB in all, each 1 to 4096 bytes, no duplicate). An empty list
   is a static segment with no member.
-- Dynamic segment: `mode` is `snapshot` (default, not written) or `lookup`; `key` and `layout` (`set`, default, or
-  `keys`) say where the members are; the `keys` layout is lookup only, so `layout: keys` with `snapshot` is rejected.
-  `missingKey` is `notMember` (default) or `unknown`. `version` is `value` or `key` (not both) with an optional
-  `interval` (`100ms` to `24h`, needs `key`). `cache` (`maxEntries`, `ttl`) is for the `lookup` mode only.
+- Dynamic segment:
+  - `mode` is `snapshot` (default, not written) or `lookup`.
+  - `key` and `layout` (`set`, default, or `keys`) say where the members are. The `keys` layout is lookup only, so `layout: keys` with `snapshot` is rejected.
+  - `missingKey` is `notMember` (default) or `unknown`.
+  - `version` is `value` or `key` (not both) with an optional `interval` (`100ms` to `24h`, needs `key`).
+  - `cache` (`maxEntries`, `ttl`) is for the `lookup` mode only.
 - `onError`: `unknown` (default), `notMember` or `member`.
-- The relay tracks segments objects: it decodes and validates each one, keeps its last good content when a later
-  version is invalid, shows it in `/info`, and resolves the `segmentSources` of the flag sets that list it. A segment
-  source that is unresolved (removed, or never good) degrades the flag sets that list it: they keep their last good
-  flags, or are not served when they never had any. The definitions of a good segments object are used for evaluation:
-  the relay hands them to the engine as the segment catalog of the flag sets that list it.
-- `semaphore-cli publish` and `publish verify` also run the engine checks of the `flagcheck` package: a segment
-  definition that the engine rejects, a `segment("name")` of a rule of a flag that the flag set serves (the later
-  source wins on a duplicate flag key, as in the relay) that no segment source of the flag set defines, and a name that
-  two segment sources of one flag set define are errors. `verify` skips the objects of other connections: the names
-  that such a segment source could define are unknown, so nothing is reported as undefined while one is not read, and
-  the report lists the skipped objects.
+- The relay tracks segments objects.
+  - It decodes and validates each one, keeps its last good content when a later version is invalid, shows it in `/info`, and resolves the `segmentSources` of the flag sets that list it.
+  - A segment source that is unresolved (removed, or never good) degrades the flag sets that list it: they keep their last good flags, or are not served when they never had any.
+  - The definitions of a good segments object are used for evaluation: the relay hands them to the engine as the segment catalog of the flag sets that list it.
+- `semaphore-cli publish` and `publish verify` also run the engine checks of the `flagcheck` package. These are errors:
+  - a segment definition that the engine rejects
+  - a `segment("name")` of a rule of a flag that the flag set serves that no segment source of the flag set defines (the later source wins on a duplicate flag key, as in the relay)
+  - a name that two segment sources of one flag set define
+- `verify` skips the objects of other connections: the names that such a segment source could define are unknown, so nothing is reported as undefined while one is not read, and the report lists the skipped objects.
 
 ### Flag object
 
@@ -348,11 +350,17 @@ A reader that wants a last-known-good per entry uses the `FieldError` fields, no
 - Of two objects or flag sets with one name, the first in document order keeps the name and the later one has the
   problem. Of an API key held by two flag sets, the first flag set keeps the key and the later one has the problem
   (`duplicate-key`); the key itself is never printed.
-- `ValidateFlags` uses the structural rules of the engine's own validation, so an accepted flag is not dropped when
-  the relay loads it: variations present, none null, all of one type (an integer above the int64 range has no type in the engine's YAML loader, so it is refused whatever the file format; write such a value as a float or a string); a default rule; enabled targeting rules with a
-  query and an outcome; declared variations; finite, non-negative percentages with a non-zero sum; progressive
-  rollouts with both steps, variations and dates in order; the same checks on scheduled steps (whose rules may update
-  a named rule partially). A disabled targeting rule is not checked. Queries are compiled by the engine, not here.
+- `ValidateFlags` uses the structural rules of the engine's own validation, so an accepted flag is not dropped when the relay loads it:
+  - variations present, none null, all of one type
+    - An integer above the int64 range has no type in the engine's YAML loader, so it is refused whatever the file format. Write such a value as a float or a string.
+  - a default rule
+  - enabled targeting rules with a query and an outcome
+  - declared variations
+  - finite, non-negative percentages with a non-zero sum
+  - progressive rollouts with both steps, variations and dates in order
+  - the same checks on scheduled steps (whose rules may update a named rule partially)
+- A disabled targeting rule is not checked.
+- Queries are compiled by the engine, not here.
 
 ## Wire rules
 
