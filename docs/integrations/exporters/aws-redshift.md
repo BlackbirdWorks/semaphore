@@ -110,10 +110,11 @@ The IAM identity used by Semaphore also needs these Redshift Data API permission
 
 ## How events are inserted
 
-- Each flush uses multi-row `INSERT` statements with named parameters, split to stay under Redshift Data API limits (at most 500 rows and ~100KB per statement).
-- Statements run via `BatchExecuteStatement` in a **single transaction** (up to 40 statements and ~1MB). If any statement fails, that transaction rolls back and events are retried on the next flush.
-- Larger flushes split across multiple transactions; if a later transaction fails, retrying re-inserts already committed rows (at-least-once delivery).
-- Because the Redshift Data API is asynchronous, the exporter waits up to 5 minutes per transaction before cancelling and retrying on the next flush.
+- Each flush inserts the events in multi-row `INSERT` statements run in one transaction through the Data API. If a
+  statement fails, the transaction rolls back and the events are retried on the next flush.
+- A larger flush is split across transactions, so a retry can insert rows that were already committed (at-least-once
+  delivery).
+- The exporter waits up to 5 minutes per transaction before it cancels and retries on the next flush.
 
 ### Values that do not fit in the table
 
