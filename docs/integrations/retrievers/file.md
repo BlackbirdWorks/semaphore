@@ -53,4 +53,6 @@ protects the current flags:
   still parses.
 
 To remove every flag on purpose, write `{}` (a comment-only file in TOML), not an empty file. To publish a new version, write it to a temporary file in the
-same directory and rename it into place: the rename is atomic, so a reader sees the old file or the new one, never a mix.
+same directory and rename it into place. On POSIX systems a rename within one file system is atomic, so a reader sees the
+old file or the new one, never a mix. Where the rename is not atomic (some non-Unix platforms and network file systems),
+the checks above still apply to a read that overlaps the replacement.
