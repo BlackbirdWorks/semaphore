@@ -13,7 +13,7 @@
     {
       "key": "disable-flag",
       "reason": "DISABLED",
-      "variant": ""
+      "variant": "SdkDefault"
     },
     {
       "key": "flag-only-for-admin",

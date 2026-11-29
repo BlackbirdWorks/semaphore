@@ -37,7 +37,7 @@ mvn -f $(pwd)/openfeature/provider_tests/java-integration-tests/pom.xml test
 echo "------------------------------------------------------------------------------------------------"
 echo "--------- JAVASCRIPT PROVIDER TESTS ------------------------------------------------------------"
 echo "------------------------------------------------------------------------------------------------"
-npm install --prefix $(pwd)/openfeature/provider_tests/js-integration-tests/
+./.github/ci-scripts/retry.sh 3 npm install --prefix $(pwd)/openfeature/provider_tests/js-integration-tests/
 npm run test --prefix $(pwd)/openfeature/provider_tests/js-integration-tests/
 
 # Launch GO integration test
@@ -46,7 +46,8 @@ echo "------------- GO PROVIDER TESTS ------------------------------------------
 echo "------------------------------------------------------------------------------------------------"
 CURRENT_FOLDER=$(pwd)
 cd openfeature/provider_tests/go-integration-tests
-GOWORK=off go test . -tags=integration
+"${CURRENT_FOLDER}/.github/ci-scripts/retry.sh" 3 env GOWORK=off go mod download
+GOWORK=off go test . -tags=integration -skip '^TestOFREP'
 cd "${CURRENT_FOLDER}"
 
 # Launch .NET integration test
@@ -54,6 +55,21 @@ echo "--------------------------------------------------------------------------
 echo "------------- .NET PROVIDER TESTS --------------------------------------------------------------"
 echo "------------------------------------------------------------------------------------------------"
 dotnet test openfeature/provider_tests/dotnet-integration-tests
+
+# The official OFREP providers, driven by the shared scenarios of ofrep-scenarios. Each suite starts the relays it needs
+# itself (the binary built above, one per suite or sequence, on free ports), so they do not use the two relays above.
+echo "------------------------------------------------------------------------------------------------"
+echo "------------- OFREP PROVIDERS: GO --------------------------------------------------------------"
+echo "------------------------------------------------------------------------------------------------"
+(cd openfeature/provider_tests/go-integration-tests && GOWORK=off go test -count=1 -run '^TestOFREP' .)
+
+for suite in ofrep-js-server ofrep-js-web; do
+  echo "------------------------------------------------------------------------------------------------"
+  echo "------------- OFREP PROVIDERS: ${suite} -------------------------------------------------------"
+  echo "------------------------------------------------------------------------------------------------"
+  ./.github/ci-scripts/retry.sh 3 npm ci --no-audit --no-fund --prefix "$(pwd)/openfeature/provider_tests/${suite}"
+  npm test --prefix "$(pwd)/openfeature/provider_tests/${suite}"
+done
 
 # Stop the relay proxy PID
 kill ${RELAY_PROXY_PID}

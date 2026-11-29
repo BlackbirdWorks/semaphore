@@ -311,14 +311,15 @@
    "status": 200,
    "body": {
     "key": "disabled_string",
-    "reason": "DISABLED"
+    "reason": "DISABLED",
+    "variant": "SdkDefault"
    },
    "bulk": "same",
    "absent": [
     "value"
    ],
    "source": "spec",
-   "basis": "reason DISABLED, and the value is absent as for codeDefaultFlag"
+   "basis": "reason DISABLED, and the value is absent as for codeDefaultFlag; the variant is SdkDefault, in the single evaluation and in the bulk item (the GO Feature Flag providers test for it)"
   },
   {
    "name": "scheduled rollout that is over",
