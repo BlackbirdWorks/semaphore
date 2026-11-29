@@ -27,6 +27,10 @@ Commands:
     Write a new, higher generation whose objects equal an older generation (from
     its history copy)
 
+  publish promote --from=CHANNEL --to=CHANNEL [flags]
+    Write a new generation of one channel with the live objects of another
+    channel
+
   config validate <file> [flags]
     Check a bootstrap file with the loader of the relay proxy
 

@@ -355,11 +355,17 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 |---|---|---|---|
 | `connection` | string | required | name of an `s3` connection that sets a `bucket`, or of a `file` connection |
 | `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute) |
-| `manifest.channel` | string | `stable` | the expected channel name, not blank |
+| `manifest.channel` | string | `stable` | the expected channel name, not blank. A manifest of another channel is rejected as a whole (`channel-mismatch`) and the last known good content is kept |
 | `manifest.pollInterval` | duration | `60s` | at least `1s` (checked by the loader and `config validate`, not by the JSON Schema; `publish` does not check it); overrides the connection's `poll.interval` |
 | `manifest.jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `manifest.maxObjects` | integer | `20000` | 1 or more |
 | `stateDir` | string | none | a directory path |
+
+**Selecting a channel.** A replica group reads one manifest and belongs to one channel. Set `manifest.key` to the key of the
+channel (`manifests/canary.yaml`, or `SEMAPHORE_MANIFEST_KEY`) and `manifest.channel` to its name (`canary`); the default
+channel is `stable`, so a group on another channel must set both. If the manifest at the key carries another channel, the
+reader rejects it whole, keeps what it serves and shows `channel-mismatch` in `/info` (`config.reader`) and the rejection
+metric. See [Channels](../tooling/publish.md#channels) and [Promote](../tooling/publish.md#promote).
 
 `controlPlane.stateDir` is where the relay keeps the generation it serves, so that a restart while the control plane is
 unreachable serves it at once. The directory holds **what the relay serves**, and only that:

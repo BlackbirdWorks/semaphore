@@ -32,7 +32,8 @@ const (
 	KindFlags = controlplane.KindFlags
 	// KindFlagSets is an object of flag-set documents.
 	KindFlagSets = controlplane.KindFlagSets
-	// KindSegments is an object of segments documents: accepted and validated, not used for evaluation yet.
+	// KindSegments is an object of segments documents: accepted, validated and used for evaluation (the relay
+	// builds the segment catalog of each flag set from it, see segcatalog.go).
 	KindSegments = controlplane.KindSegments
 )
 

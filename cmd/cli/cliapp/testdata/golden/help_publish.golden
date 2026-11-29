@@ -25,8 +25,8 @@ Flags:
       --region=STRING          AWS region (without --config)
       --endpoint=STRING        S3 endpoint, for emulators and S3 compatible
                                stores (without --config)
-      --channel=STRING         channel of the manifest (without --config;
-                               default stable)
+      --channel=STRING         channel of the manifest (default stable, or the
+                               channel of --config)
       --connection=STRING      connection name written in the manifest (without
                                --config; default control)
       --manifest-key=STRING    manifest key (without --config; default
@@ -49,3 +49,7 @@ Commands:
   publish rollback --to=GENERATION [flags]
     Write a new, higher generation whose objects equal an older generation (from
     its history copy)
+
+  publish promote --from=CHANNEL --to=CHANNEL [flags]
+    Write a new generation of one channel with the live objects of another
+    channel
