@@ -108,7 +108,12 @@ func (s *Store) TLSConfig(minVersion uint16) *tls.Config {
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			s.refresh()
 
-			return s.current.Load(), nil
+			cert := s.current.Load()
+			if s.gen != nil && s.now().After(cert.Leaf.NotAfter) {
+				return nil, ErrExpired
+			}
+
+			return cert, nil
 		},
 	}
 }

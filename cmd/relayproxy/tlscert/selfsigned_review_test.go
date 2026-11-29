@@ -358,3 +358,67 @@ func TestStore_TLSConfigMinVersion(t *testing.T) {
 		}
 	}
 }
+
+// Once the certificate has ended, a handshake that overlaps the renewal waits for it: no handshake gets a certificate
+// that ended before the instant it asked.
+func TestNewSelfSigned_noExpiredCertificateAcrossTheEnd(t *testing.T) {
+	t.Parallel()
+
+	start := clocktest.Instant()
+	end := start.Add(tlscert.Validity)
+
+	var (
+		now      atomic.Int64
+		renewals atomic.Int64
+	)
+
+	now.Store(start.UnixNano())
+
+	store, err := tlscert.NewSelfSigned(tlscert.SelfSignedConfig{
+		Now:     func() time.Time { return time.Unix(0, now.Load()) },
+		OnRenew: func(tlscert.Info) { renewals.Add(1) },
+	})
+	require.NoError(t, err)
+
+	first := store.Info().Fingerprint
+	config := store.TLSConfig(tls.VersionTLS12)
+
+	// no handshake saw the renewal window: the certificate in use ends one second from now
+	now.Store(end.Add(-time.Second).UnixNano())
+
+	const dialers = 64
+
+	var (
+		wg      sync.WaitGroup
+		release = make(chan struct{})
+	)
+
+	for i := range dialers {
+		wg.Go(func() {
+			<-release
+
+			if i%2 == 0 {
+				now.Store(end.Add(time.Second).UnixNano())
+			}
+
+			for range 20 {
+				instant := time.Unix(0, now.Load())
+
+				cert, certErr := config.GetCertificate(&tls.ClientHelloInfo{})
+				if certErr != nil || cert == nil {
+					assert.Fail(t, "no certificate", "%v", certErr)
+
+					return
+				}
+
+				assert.False(t, instant.After(cert.Leaf.NotAfter), "a certificate that ended is never served")
+			}
+		})
+	}
+
+	close(release)
+	wg.Wait()
+
+	assert.Equal(t, int64(1), renewals.Load())
+	assert.NotEqual(t, first, store.Info().Fingerprint)
+}

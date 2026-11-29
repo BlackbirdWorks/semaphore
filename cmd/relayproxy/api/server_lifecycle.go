@@ -265,7 +265,7 @@ func (s *Server) serveOptions(ctx context.Context, name string, settings *TLS, h
 func (s *Server) certificateStore(ctx context.Context, name string, settings *TLS) (*tlscert.Store, error) {
 	switch {
 	case settings.CertFile != "":
-		return s.filesStore(ctx, settings)
+		return s.filesStore(ctx, name, settings)
 	case settings.CertPEM != "":
 		store, err := tlscert.NewStatic([]byte(settings.CertPEM), []byte(settings.KeyPEM.Reveal()))
 		if err != nil {
@@ -278,7 +278,10 @@ func (s *Server) certificateStore(ctx context.Context, name string, settings *TL
 	return s.selfSignedStore(ctx, name, settings)
 }
 
-func (s *Server) filesStore(ctx context.Context, settings *TLS) (*tlscert.Store, error) {
+func (s *Server) filesStore(ctx context.Context, name string, settings *TLS) (*tlscert.Store, error) {
+	// store is set before the first handshake can reload: OnReload runs on a handshake
+	var store *tlscert.Store
+
 	store, err := tlscert.New(tlscert.Config{
 		Now:      settings.Now,
 		CertFile: settings.CertFile,
@@ -287,6 +290,10 @@ func (s *Server) filesStore(ctx context.Context, settings *TLS) (*tlscert.Store,
 			if err == nil {
 				s.logger.LogAttrs(ctx, slog.LevelInfo, "tls certificate reloaded",
 					slog.String("certFile", settings.CertFile))
+
+				// /info and the expiry gauge follow the pair now in use
+				info := store.Info()
+				s.recordCertificate(name, &info)
 
 				return
 			}

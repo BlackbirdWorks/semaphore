@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
@@ -18,6 +19,10 @@ import (
 // ErrListeners is wrapped by the error of [SettingsFrom] when the listeners of the file are more than the server
 // serves. The server fails closed: it does not start with a listener it would ignore.
 var ErrListeners = errors.New("corehttp: the listeners of the file are not supported")
+
+// ErrEmptyPEM is wrapped by the error of [SettingsWithSecrets] when tls.cert or tls.key resolves to nothing, or to
+// white space only: the listener would otherwise fall back to a generated certificate.
+var ErrEmptyPEM = errors.New("corehttp: the secret is empty")
 
 // SettingsFrom returns the settings of the HTTP layer from a bootstrap file. The server serves one api listener
 // and at most one ops listener, on its own address; a unix socket replaces the api listener. version is the version
@@ -196,10 +201,34 @@ func tlsSettings(listener *bootstrap.Listener, host string, secrets bootstrap.Lo
 			return nil, fmt.Errorf("key: %w", err)
 		}
 
+		certErr := nonEmpty("cert", block.Cert, cert)
+		if certErr != nil {
+			return nil, certErr
+		}
+
+		keyErr := nonEmpty("key", block.Key, key)
+		if keyErr != nil {
+			return nil, keyErr
+		}
+
 		out.CertPEM, out.KeyPEM = cert.Reveal(), key
 	}
 
 	return out, nil
+}
+
+// nonEmpty refuses a resolved secret that is empty or only white space. The error names the key and the variable,
+// never the value.
+func nonEmpty(key string, ref bootstrap.Secret, resolved bootstrap.ResolvedSecret) error {
+	if strings.TrimSpace(resolved.Reveal()) != "" {
+		return nil
+	}
+
+	if name, ok := ref.EnvName(); ok {
+		return fmt.Errorf("%s: %w: environment variable %s is empty", key, ErrEmptyPEM, name)
+	}
+
+	return fmt.Errorf("%s: %w", key, ErrEmptyPEM)
 }
 
 // listenerAddress splits the address of the listener at index, an error names the key.

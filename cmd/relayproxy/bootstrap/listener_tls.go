@@ -3,8 +3,9 @@ package bootstrap
 import "fmt"
 
 // TLS is the certificate of a listener. It has one source: a pair of files (read at start and again when they change),
-// a pair of secrets (certificate and key as PEM from fromEnv or fromFile, read at start), or none, which makes the
-// relay generate a self-signed certificate in memory at start. See the documentation of the bootstrap file.
+// a pair of secrets (certificate and key as PEM from fromEnv, read at start; fromFile is refused, use certFile and
+// keyFile), or none, which makes the relay generate a self-signed certificate in memory at start. See the
+// documentation of the bootstrap file.
 type TLS struct {
 	// SelfSigned tunes the generated certificate; only without files and without cert and key.
 	SelfSigned *SelfSigned `json:"selfSigned,omitempty" yaml:"selfSigned,omitempty"`

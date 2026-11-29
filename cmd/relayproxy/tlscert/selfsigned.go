@@ -50,6 +50,10 @@ const (
 	SourceSelfSigned Source = "selfSigned"
 )
 
+// ErrExpired is the error of a handshake that finds the generated certificate ended and no replacement: the renewal
+// failed, and a certificate that has ended is never served.
+var ErrExpired = errors.New("tlscert: the generated certificate has expired and could not be renewed")
+
 // ErrGenerate is wrapped by the error of the generation of a certificate. It never holds key material.
 var ErrGenerate = errors.New("tlscert: cannot generate the certificate")
 
@@ -146,15 +150,33 @@ func (s *Store) Info() Info {
 	return info
 }
 
-// renew replaces a generated certificate that is due. A failure keeps the certificate in use and is tried again at the
-// next handshake.
+// renew replaces a generated certificate that is due. A failure keeps the certificate in use and is tried again after
+// [retryAfter]. Inside the renewal window the certificate in use is still valid: a handshake that finds a renewal
+// running does not wait for it. Once the certificate has ended, the handshake waits for the renewal in progress.
 func (s *Store) renew() {
+	now := s.now()
+
 	due := s.nextAt.Load()
-	if s.now().UnixNano() < due || !s.mu.TryLock() {
+	if now.UnixNano() < due {
 		return
 	}
-	defer s.mu.Unlock()
 
+	if now.After(s.current.Load().Leaf.NotAfter) {
+		s.mu.Lock()
+		s.replace(due)
+		s.mu.Unlock()
+
+		return
+	}
+
+	if s.mu.TryLock() {
+		s.replace(due)
+		s.mu.Unlock()
+	}
+}
+
+// replace makes the new certificate, unless another handshake did while this one waited for mu. It holds mu.
+func (s *Store) replace(due int64) {
 	if s.nextAt.Load() != due {
 		return
 	}
