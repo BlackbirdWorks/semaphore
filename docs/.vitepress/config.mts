@@ -277,6 +277,7 @@ export default withMermaid({
         items: [
           { text: 'OpenFeature Overview', link: '/openfeature/' },
           { text: 'OpenFeature OFREP', link: '/openfeature/ofrep' },
+          { text: 'Caching in an SDK', link: '/openfeature/client-caching' },
           { text: 'Flag Usage Tracking', link: '/tracking/flag-usage-tracking' },
           { text: 'Tracking API', link: '/tracking/tracking-api' },
         ],

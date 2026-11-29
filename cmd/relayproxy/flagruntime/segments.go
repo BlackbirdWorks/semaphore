@@ -8,11 +8,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// A segments object is accepted and checked, not used yet: the relay decodes it strictly, validates it with the rules
-// of the control-plane format, keeps its last good content when a later version is invalid, and reports it in the
+// A segments object is accepted, checked and used for evaluation: the relay decodes it strictly, validates it with the
+// rules of the control-plane format, keeps its last good content when a later version is invalid, and reports it in the
 // status. Its name resolves for the segmentSources of the flag sets, so a flag set that lists a good segments object
-// is served; a flag set that lists one that was never good is an invalid entry and keeps the flags it had. The
-// evaluation of segments follows in a later change.
+// is served, and the definitions of the object are handed to the engine as the segment catalog of that flag set
+// (segcatalog.go); a flag set that lists one that was never good is an invalid entry and keeps the flags it had.
 
 // segState is the state of one segments object.
 type segState struct {
