@@ -240,7 +240,19 @@ func newStoreRig(t *testing.T) *storeRig {
 	rig.conns = segmentstore.NewConnections(cfg, segmentstore.Options{Dialers: dialers})
 	rig.ready = corehttp.NewReadiness(rig.src)
 
-	go rig.conns.Run(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		rig.conns.Run(ctx)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
 
 	return rig
 }
@@ -313,7 +325,7 @@ func TestReadiness_SegmentStores(t *testing.T) {
 				polled, _ := rig.ask()
 
 				return polled == http.StatusOK
-			}, waitBound, time.Millisecond)
+			}, waitBound, 20*time.Millisecond)
 
 			code, body = rig.ask()
 			assert.Equal(t, http.StatusOK, code)
@@ -336,7 +348,7 @@ func TestReadiness_SegmentStoresLatch(t *testing.T) {
 		code, _ := rig.ask()
 
 		return code == http.StatusOK
-	}, waitBound, time.Millisecond)
+	}, waitBound, 20*time.Millisecond)
 
 	rig.need(t, "second")
 

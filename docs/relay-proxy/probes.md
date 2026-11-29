@@ -25,7 +25,7 @@ contain a key, a secret or the bytes of an object. The relay binary serves them 
   failed one are both outcomes: a store that is down does not keep the relay out of rotation, and its segments answer
   by their failure policy (`STORE_ERROR`) as [Segments - dynamic](../configure-flags/segments-dynamic.md) says. The wait
   ends at the latest at `timeouts.connect` of the connection (5 seconds when it is unset, the default dial timeout of the
-  clients); a dial that does not return by then counts as
+  clients; for `redis` the probe `PING` that follows the dial adds `timeouts.read`, 3 seconds when it is unset); a dial that does not return by then counts as
   failed. A relay with no dynamic segments, or with static segments only, does not wait.
 - Once ready the relay **stays ready** through any later S3 or manifest outage and serves the last known good content. A later reload that adds a connection
   whose first dial is still running does not make it unready either.

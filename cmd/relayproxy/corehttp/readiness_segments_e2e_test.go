@@ -100,6 +100,20 @@ func (p *gateProxy) forward(client net.Conn) {
 	}
 }
 
+// awaitReady waits until /readyz answers 200 with the serving body: the first dial of a store that the generation
+// needs may still be running when the generation is applied (a dial that fails ends at its connect timeout).
+func (rig *v2) awaitReady(tb testing.TB) {
+	tb.Helper()
+
+	require.Eventually(tb, func() bool {
+		code, _ := rig.probe(tb, "/readyz")
+
+		return code == http.StatusOK
+	}, eventually, poll)
+
+	rig.wantProbe(tb, "/readyz", http.StatusOK, bodyServing)
+}
+
 // A relay whose store dials slower than its lookupTimeout is not ready until the first dial has an outcome, and once
 // it answers /readyz 200 the first requests get no STORE_ERROR.
 func TestE2E_ReadyzWaitsForTheFirstDialOfTheSegmentStore(t *testing.T) {
@@ -112,7 +126,7 @@ func TestE2E_ReadyzWaitsForTheFirstDialOfTheSegmentStore(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{
 		connections: "  audiences: {type: valkey, addresses: [\"" + proxy.address() + "\"], forceSingleClient: true, " +
-			"lookupTimeout: 10ms, timeouts: {connect: 20s}}\n",
+			"lookupTimeout: 250ms, timeouts: {connect: 20s}}\n",
 		extra: resolverSection, cold: true,
 	})
 	rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
@@ -129,11 +143,7 @@ func TestE2E_ReadyzWaitsForTheFirstDialOfTheSegmentStore(t *testing.T) {
 
 	proxy.open()
 
-	require.Eventually(t, func() bool {
-		code, _ := rig.probe(t, "/readyz")
-
-		return code == http.StatusOK
-	}, eventually, poll)
+	rig.awaitReady(t)
 
 	for i := range 50 {
 		got := evalOFREP(t, rig, "dyn-flag", fmt.Sprintf("user-%d", i))

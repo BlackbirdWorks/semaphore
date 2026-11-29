@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
 // DefaultRetryInterval is how often a connection that is needed and not connected is dialled again.
@@ -105,7 +106,7 @@ type connection struct {
 	kind   string
 	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
 	wait time.Duration
-	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection.
+	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection (see dialBound).
 	dialBound  time.Duration
 	gaveUpOnce sync.Once
 	firstOnce  sync.Once
@@ -384,6 +385,10 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	defer cancel()
 
 	res := dialUntil(dialCtx, conn.dial)
+	if res.err != nil && ctx.Err() == nil && dialCtx.Err() != nil {
+		// the bound ended the dial: the store did not answer in time, like a store that cannot be reached
+		res.err = fmt.Errorf("%w: the dial did not end within %s", valkeysegment.ErrUnavailable, conn.dialBound)
+	}
 
 	// the first outcome, whichever it is, ends the wait of the lookups; a retry later waits for nobody
 	defer conn.firstOnce.Do(func() { close(conn.first) })
@@ -521,25 +526,37 @@ func (l *lazyBinding) get(ctx context.Context) (*flagruntime.Binding, error) {
 }
 
 // DefaultDialBound is the bound of one dial when timeouts.connect is unset: the default dial timeout of go-redis and
-// valkey-go.
-const DefaultDialBound = 5 * time.Second
+// valkey-go. DefaultReadBound is the default read timeout of go-redis.
+const (
+	DefaultDialBound = 5 * time.Second
+	DefaultReadBound = 3 * time.Second
+)
 
-// dialBound is timeouts.connect of a redis or valkey connection, [DefaultDialBound] when unset.
+// dialBound is the bound of one dial attempt: timeouts.connect of the connection ([DefaultDialBound] when unset), and
+// for redis, which probes with a PING after the dial, timeouts.read ([DefaultReadBound] when unset) on top.
 func dialBound(conn *bootstrap.Connection) time.Duration {
-	var connect *bootstrap.Duration
-
 	switch {
-	case conn.Redis != nil && conn.Redis.Timeouts != nil:
-		connect = conn.Redis.Timeouts.Connect
-	case conn.Valkey != nil && conn.Valkey.Timeouts != nil:
-		connect = conn.Valkey.Timeouts.Connect
-	}
+	case conn.Redis != nil:
+		connect, read := DefaultDialBound, DefaultReadBound
 
-	if d := durationOf(connect); d > 0 {
-		return d
+		if t := conn.Redis.Timeouts; t != nil {
+			connect, read = orBound(t.Connect, connect), orBound(t.Read, read)
+		}
+
+		return connect + read
+	case conn.Valkey != nil && conn.Valkey.Timeouts != nil:
+		return orBound(conn.Valkey.Timeouts.Connect, DefaultDialBound)
 	}
 
 	return DefaultDialBound
+}
+
+func orBound(d *bootstrap.Duration, def time.Duration) time.Duration {
+	if v := durationOf(d); v > 0 {
+		return v
+	}
+
+	return def
 }
 
 // lookupBound is the lookupTimeout of a redis or valkey connection: 100ms when unset.

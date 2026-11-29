@@ -1160,7 +1160,19 @@ connections:
 		}},
 	})
 
-	go conns.Run(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		conns.Run(ctx)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
 
 	_, err = conns.Bind("slow", segment.MissingNotMember, nil)
 	require.NoError(t, err)
