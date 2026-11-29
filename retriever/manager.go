@@ -1,6 +1,7 @@
 package retriever
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,6 +23,14 @@ const (
 )
 
 var errPersistentFile = errors.New("impossible to use the persistent flag configuration file")
+
+// ErrEmptyContent is reported when, on a refresh, a retriever returns no bytes or only white space, or content
+// that decodes to no document at all (YAML or JSON: only comments, `---`, `null`, a byte order mark). An empty
+// read is the signature of a source that is being rewritten, so the manager keeps the current flags and
+// retries on the next refresh. An explicitly empty document (`{}`, or in TOML a file of only comments) still
+// means "no flags". The check applies to each retriever result before the merge: one empty retriever fails
+// the whole refresh.
+var ErrEmptyContent = errors.New("the retriever returned empty content, keeping the current flags")
 
 var (
 	errErrorWhileInitializingThe = errors.New("error while initializing the retrievers")
@@ -281,7 +290,7 @@ func (m *Manager) retrieveFlagsAndUpdateCache(ctx context.Context, isInit bool) 
 		_ = m.initRetrievers(ctx, m.onErrorRetriever)
 	}
 
-	newFlags, err := retrieve(ctx, m.retrievers, m.config.FileFormat)
+	newFlags, err := retrieve(ctx, m.retrievers, m.config.FileFormat, isInit)
 	if err != nil {
 		return err
 	}
@@ -348,7 +357,7 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 			// we found the configuration file on the disk
 			r := &fileretriever.Retriever{Path: m.config.PersistentFlagConfigurationFile}
 
-			newFlags, retrieveErr := retrieve(ctx, []Retriever{r}, m.config.FileFormat)
+			newFlags, retrieveErr := retrieve(ctx, []Retriever{r}, m.config.FileFormat, true)
 			if retrieveErr != nil {
 				return retrieveErr
 			}
@@ -364,7 +373,11 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 }
 
 // retrieve is a function that will retrieve the flags from all the retrievers in parallel.
-func retrieve(ctx context.Context, retrievers []Retriever, fileFormat string) (map[string]dto.DTO, error) {
+// On a refresh (isInit false) an empty read is refused with ErrEmptyContent; on the first load it keeps
+// meaning "no flags".
+func retrieve(
+	ctx context.Context, retrievers []Retriever, fileFormat string, isInit bool,
+) (map[string]dto.DTO, error) {
 	// Results is the type that will receive the results when calling
 	// all the retrievers.
 	type Results struct {
@@ -398,7 +411,18 @@ func retrieve(ctx context.Context, retrievers []Retriever, fileFormat string) (m
 				return
 			}
 
+			if !isInit && len(bytes.TrimSpace(rawValue)) == 0 {
+				resultsChan <- Results{Error: ErrEmptyContent, Value: nil, Index: index}
+
+				return
+			}
+
 			convertedFlag, err := cache.ConvertToFlagStruct(rawValue, getOutputFormat(r, fileFormat))
+			if err == nil && !isInit && convertedFlag == nil {
+				// No document at all (comments, `---`, `null`): not the explicit `{}`.
+				err = ErrEmptyContent
+			}
+
 			resultsChan <- Results{Error: err, Value: convertedFlag, Index: index}
 		})
 	}
