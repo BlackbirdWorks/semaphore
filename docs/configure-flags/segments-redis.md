@@ -41,7 +41,7 @@ redis-cli SADD 'semaphore:segment:{beta}:tmp' alice carol dave   # in batches
 redis-cli RENAME 'semaphore:segment:{beta}:tmp' 'semaphore:segment:{beta}'
 ```
 
-`RENAME` is atomic: a reader sees the old set or the new one, never a missing key. The `semaphore-cli segment` tooling (issue 17) will do this for you. Deleting the live key and then rebuilding it is not atomic: for a moment the segment is not loaded (see Missing key).
+`RENAME` is atomic: a reader sees the old set or the new one, never a missing key. `semaphore-cli segment import` does this for you, see [Segment](../tooling/segment.md). Deleting the live key and then rebuilding it is not atomic: for a moment the segment is not loaded (see Missing key).
 
 ## Use it
 
@@ -89,6 +89,8 @@ client, err := ffclient.New(&ffclient.Config{ /* ... */ Segments: catalog, Segme
 | `resolver` `Normalize` | `none` (the other value is `trimLower`) |
 | `resolver` and `redissegment` `MaxIDBytes` (longest id that is looked up) | 512 |
 | `redissegment` `MaxIDsPerCommand` (ids in one `SMISMEMBER`; not applied to `Script`) | 1000 |
+
+`Options.Default` sets the values of the segments that `Options.Segments` does not name.
 
 ## Cache, coalescing and breaker
 
