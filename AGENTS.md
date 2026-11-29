@@ -132,3 +132,13 @@ Tags, releases and images are created only by the release workflow, run by hand 
 - Keep `docs/**/*.md` valid plain Markdown (no VitePress frontmatter outside `docs/index.md`, relative `.md` links, no blank lines inside HTML `<table>` blocks).
 - When adding, removing, or renaming a page, update `docs/README.md` and the sidebar in `docs/.vitepress/config.mts`, then check with `task docs-build`.
 - **No machine specs**: keep benchmark/perf hardware vague (e.g. "commodity 4-core / 8-thread Linux machine"). Never include CPU models, exact RAM, hostnames, local paths, or kernel patch versions.
+- **Readable blocks**: break dense text up. A reviewer can check each rule below by looking at the page.
+  - No paragraph or bullet runs longer than about four lines at normal width (about 340 characters). A block that is longer gets a short lead sentence and sub-bullets.
+  - One rule per bullet. A bullet that holds a rule and its exception, or two conditions, becomes a lead bullet with one sub-bullet for each.
+  - Lead sentence first, then the sub-bullets. The lead says what the block is about; the sub-bullets hold the details, one each.
+  - A matrix of cases (for example redirect target against followed or refused) is a small table, not a long sentence.
+  - The reason ("why") is a separate short bullet or note that starts with `Why:`, apart from the rule it explains.
+  - One short example for a rule where it helps, as a code span or a small block, next to the rule.
+  - A table that is wider than the content column scrolls inside it (`docs/.vitepress/theme/custom.css`). Check a new wide table in the built site at 1280 px and 1920 px: nothing may cover it, including the "On this page" outline.
+  - A generated page (for example `docs/reference/schema.md`) is changed through its generator, then regenerated with its task (`task docs-schema`). Never edit it by hand.
+  - Rewriting a page for readability changes form only: every fact, number, default, limit, condition, key name, command and code block stays.
