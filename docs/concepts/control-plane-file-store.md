@@ -82,6 +82,9 @@ disappears is a retryable error until it is back.
 
 ## Change detection and its exact guarantees
 
+The reader polls: once per poll interval it asks the store whether the manifest changed. There is no file watch on the
+directory (it could not be tested without timing), so a change is seen at the next poll, never earlier.
+
 The ETag of an object is the quoted sha256 of its bytes: `"<64 hex digits>"`. A conditional read (the reader sends the
 ETag it holds) is answered like this:
 
@@ -301,3 +304,59 @@ What the reader needs of an ETag, and nothing more:
 
 Equal bytes need not give an equal ETag: a row version, a commit SHA or a generation number is a valid ETag, and
 such a store waives `content-addressed-etag`. The file store, the S3 store and the fake have it.
+
+## Writing a reader
+
+`storetest` checks one `Get`. The suite in `internal/manifestreader/readertest` checks the connection type as the relay
+uses it: it runs a real manifest reader on the store, publishes through the same backend handle (`Put` and `Delete`
+only, so a backend that cannot fail or hang a read still runs it) and asserts the snapshots, the status and the
+requests the store receives. A new connection type (`http`, an object store, a git host, a ConfigMap, a database) passes
+`storetest.Run` and `readertest.Run`:
+
+```go
+func TestReaderConformance_MyStore(t *testing.T) {
+	t.Parallel()
+
+	readertest.Run(t, "mystore", func(t *testing.T) readertest.Fixture {
+		store, backend := newStoreAndBackend(t) // the same fixture as for storetest
+		return readertest.Fixture{Store: store, Backend: backend}
+	})
+}
+```
+
+The package that runs the suite pins its clock in `TestMain` (`clocktest.Freeze`). The documents of the suite are of
+every kind a manifest lists: a flag file, a flag-set document and a segment definition, so a store that serves one
+kind serves all. The suite takes the ETag a store gave and checks that the reader sends it back; it never compares an
+ETag with a literal, so row versions, commit SHAs and generation numbers pass.
+
+The cases that change, damage or remove an object run three times, once for each kind (flag file, flag-set document,
+segment definition), so a segment definition is read, changed, missing, corrupt and last known good like a flag file.
+
+Cases:
+
+- `reads-every-kind`: the manifest and one document of each kind are read as published; a cold start requests the
+  manifest first, without an ETag, then each document once.
+- `a-change-reads-only-the-changed-object`: a new generation costs the conditional manifest request and one request for
+  the changed document.
+- `checksum-mismatch`: bytes that are not the listed checksum are never served: the object is missing with the reason
+  `checksum-mismatch`.
+- `missing-object`: an object the manifest lists and the store lacks is missing with the reason `missing`.
+- `invalid-manifest`: an undecodable manifest delivers no snapshot, keeps the held generation and documents, and a
+  corrected manifest is read after it.
+- `unsupported-api-version`: a manifest of another `apiVersion` is rejected as invalid with the reason
+  `unsupported-version`, and the held content stays.
+- `unsupported-object-version`: a document of a newer content version is stale with its last known good bytes and is
+  never requested.
+- `last-known-good`: a document that fails to verify keeps its last good bytes as stale, and becomes ok when the
+  store holds the listed bytes.
+- `manifest-gone-keeps-the-snapshot`: a manifest that disappears is a not-found poll; the held generation and
+  documents stay.
+- `steady-state-costs-one-conditional-request`: with a flag file, a segment definition and 1, 20 and 80 flag sets, every round of a steady state is exactly
+  one conditional request of the manifest, no object request and no snapshot.
+
+`readertest.Check(name, fixture)` runs one case with a recording test and returns its failures; the tests of the
+package use it on a conforming store with generation-number ETags (which must pass every case) and on stores with one
+defect each, which must fail the named case with its own message: for every case there is such a store (for example no
+ETag, a constant ETag, a missing object returned as an empty one, a delete that does nothing, a conditional read that is
+always answered in full).
+The suite runs against the in-memory fake and the file store, and against the S3 store with the `docker` build tag.
