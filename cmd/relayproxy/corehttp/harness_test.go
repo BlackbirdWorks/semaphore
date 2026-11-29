@@ -391,7 +391,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		}
 	}
 
-	rig.ready = corehttp.NewReadiness(core)
+	rig.ready = corehttp.NewReadiness(core, corehttp.WaitForSegmentStores(cfg.EffectiveWaitForStores()))
 
 	srv, err := corehttp.New(core, &corehttp.Config{
 		Settings: &api.Settings{}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,

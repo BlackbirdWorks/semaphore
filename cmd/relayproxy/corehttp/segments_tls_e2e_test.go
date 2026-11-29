@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,7 +196,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 					rig.poll(t)
 
 					awaitFlag(t, rig, "f-set", tt.wantMember, "the lookups over TLS")
-					rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
+					rig.awaitReady(t)
 
 					if tt.wantMember {
 						assert.Equal(t, "connected", infoOf(t, rig).SegmentStores[0].State)

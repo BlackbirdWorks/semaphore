@@ -349,6 +349,18 @@ func (r *Runtime) liveBindings() []*segBinding {
 	return out
 }
 
+// SegmentConnections returns the names of the connections that the flag sets of the runtime use, sorted. A connection
+// that an earlier generation bound and this one does not use is not in it.
+func (r *Runtime) SegmentConnections() []string {
+	names := map[string]struct{}{}
+
+	for _, b := range r.liveBindings() {
+		names[b.connection] = struct{}{}
+	}
+
+	return slices.Sorted(maps.Keys(names))
+}
+
 // SegmentBindingsStatus is the shared bindings of the dynamic segments that the runtime serves.
 type SegmentBindingsStatus struct {
 	// Connections is the state of the held sets of each connection, sorted by name.

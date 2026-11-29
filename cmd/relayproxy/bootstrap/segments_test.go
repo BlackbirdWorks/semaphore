@@ -2,6 +2,7 @@ package bootstrap_test
 
 import (
 	"bytes"
+	"strconv"
 	"testing"
 	"time"
 
@@ -29,6 +30,11 @@ func TestSegmentConfigErrors(t *testing.T) {
 			name:    "definitions are not part of the bootstrap file",
 			doc:     segmentsHead + "segments:\n  definitions: {}\n",
 			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.definitions", wantLine: 6,
+		},
+		{
+			name:    "a misspelled readiness setting",
+			doc:     segmentsHead + "segments:\n  waitForStore: false\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.waitForStore", wantLine: 6,
 		},
 		{
 			name:    "invalid normalization",
@@ -338,6 +344,39 @@ func TestStoreAddressesAccepted(t *testing.T) {
 			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 			require.NoError(t, err)
 			assert.Equal(t, tcase.wantAddresses, cfg.Connections["v"].Redis.Addresses)
+		})
+	}
+}
+
+// segments.waitForStores is on unless the file turns it off, with or without a segments section.
+func TestWaitForStores(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		doc  string
+		want bool
+	}{
+		{name: "no segments section", doc: control, want: true},
+		{name: "empty segments section", doc: segmentsHead + "segments: {}\n", want: true},
+		{name: "on", doc: segmentsHead + "segments: {waitForStores: true}\n", want: true},
+		{name: "off", doc: segmentsHead + "segments: {waitForStores: false}\n", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, cfg.EffectiveWaitForStores())
+
+			var out bytes.Buffer
+			require.NoError(t, cfg.Print(&out))
+
+			if cfg.Segments != nil {
+				assert.Contains(t, out.String(), "waitForStores: "+strconv.FormatBool(tt.want))
+			}
 		})
 	}
 }

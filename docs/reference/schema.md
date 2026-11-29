@@ -235,6 +235,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `segments.resolver.maxIdBytes` | integer |  |  | restart | at least 1 |  |
 | `segments.resolver.maxOverdue` | integer |  |  | restart | at least 1 |  |
 | `segments.resolver.shutdownGrace` | duration |  |  | restart |  |  |
+| `segments.waitForStores` | boolean |  |  | restart |  |  |
 | `server` | object |  |  | per key |  |  |
 | `server.hideBanner` | boolean |  |  | restart |  |  |
 | `server.listeners` | list of object |  |  | restart |  |  |

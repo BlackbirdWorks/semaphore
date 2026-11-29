@@ -249,6 +249,7 @@ controlPlane:
   connection: control
   stateDir: /var/lib/semaphore
 segments:
+  waitForStores: true
   resolver:
     callTimeout: 2s
     shutdownGrace: 5s
