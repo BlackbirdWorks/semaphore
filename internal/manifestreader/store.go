@@ -3,6 +3,7 @@ package manifestreader
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // Sentinel results of an [ObjectStore] call. Every other failure is a [*FetchError].
@@ -89,6 +90,9 @@ type FetchError struct {
 	// Throttled marks a throttling answer (429, SlowDown): the reader backs off one step further than for
 	// another error.
 	Throttled bool
+	// RetryAfter is the wait the backend asked for (an HTTP Retry-After), already bounded by the store; zero for
+	// none. The reader waits at least that long (at most BackoffMax) before its next try.
+	RetryAfter time.Duration
 }
 
 // Error implements error.

@@ -38,6 +38,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Events and notifiers](concepts/events-and-notifiers.md)
 - [Control-plane polling](concepts/control-plane-polling.md)
 - [Control-plane file store](concepts/control-plane-file-store.md)
+- [Control-plane HTTP store](concepts/control-plane-http-store.md)
 - [Retrievers](concepts/retriever.md), [exporters](concepts/exporter.md), [notifiers](concepts/notifier.md)
 
 ## Configure flags

@@ -261,7 +261,9 @@ type v2Options struct {
 	// connections are more connections of the bootstrap file, as indented lines of its connections block.
 	connections string
 	// extra is more top-level sections of the bootstrap file.
-	extra       string
+	extra string
+	// flags is the content of the flags object of the first generation; empty keeps flagsYAML.
+	flags       string
 	cold        bool
 	noAdminKeys bool
 }
@@ -305,6 +307,10 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 		require.NoError(tb, rig.streams.Close(ctx))
 	})
+
+	if opts.flags != "" {
+		rig.flags[flagsObject] = []byte(opts.flags)
+	}
 
 	if !opts.cold {
 		rig.publish(tb)

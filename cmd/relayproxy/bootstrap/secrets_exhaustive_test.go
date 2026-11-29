@@ -138,6 +138,9 @@ func notifierFixture(kind, keys string, writes ...string) secretFixture {
 
 // secretRules is the table of fixtures, by position. Adding a Secret to any struct of the configuration fails
 // TestEverySecretPositionHasAFixture until a rule is written here.
+// posHTTPHeaders is the position of the header secrets of an http connection.
+const posHTTPHeaders = "HTTPConnection.Headers[*]"
+
 func secretRules() map[string][]secretFixture {
 	static := "type: static, accessKeyId: V, secretAccessKey: V"
 	staticWrites := []string{"Credentials.AccessKeyID", "Credentials.SecretAccessKey"}
@@ -156,7 +159,15 @@ func secretRules() map[string][]secretFixture {
 			"Credentials.ExternalID"),
 		"RedisConnection.Password":  {storeFixture("redis", "RedisConnection.Password")},
 		"ValkeyConnection.Password": {storeFixture("valkey", "ValkeyConnection.Password")},
-		"Exporter.EndpointURL":      {exporterFixture("webhook", "endpointUrl: V", webhookURL...)},
+		posHTTPHeaders: {{
+			name:   "http",
+			writes: []string{posHTTPHeaders, posHTTPHeaders},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: http, url: \"https://h.example/c\", headers: {A: " +
+					value + ", B: " + value + "}}\n"
+			},
+		}},
+		"Exporter.EndpointURL": {exporterFixture("webhook", "endpointUrl: V", webhookURL...)},
 		"Exporter.Secret": {exporterFixture("webhook", "endpointUrl: V, secret: V",
 			"Exporter.EndpointURL", "Exporter.Secret")},
 		"Exporter.Headers[*]": {exporterFixture("webhook", "endpointUrl: V, headers: {A: V, B: V}",

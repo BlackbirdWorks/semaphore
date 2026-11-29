@@ -239,6 +239,10 @@ func (c *Core) releaseAll(ctx context.Context) {
 		}
 	}
 
+	for _, idler := range c.idlers {
+		idler.CloseIdleConnections()
+	}
+
 	_ = c.factory.Replace(map[string]connection.Spec{})
 
 	if c.svc != nil {

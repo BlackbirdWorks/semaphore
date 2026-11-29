@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
@@ -50,8 +52,11 @@ type EvaluatorConfig struct {
 type enrichment struct {
 	values     map[string]any
 	configured map[string]any
+	// id is the hash of values, and hashable tells that it could be made: see [Evaluator.PreTag].
+	id uint64
 	// eventFields tells that the enrichment sets an attribute that an evaluation event reads.
 	eventFields bool
+	hashable    bool
 }
 
 // newEnrichment copies the configured enrichment deeply: the caller keeps its map, and nothing it changes later
@@ -68,10 +73,14 @@ func newEnrichment(configured map[string]any, environment string) *enrichment {
 
 	_, anonymous := values["anonymous"]
 
+	id, hashable := hashEnrichment(values)
+
 	return &enrichment{
 		values:      values,
 		configured:  flagdef.CloneMetadata(configured),
 		eventFields: ffcontext.HasReservedKey(values) || anonymous,
+		id:          id,
+		hashable:    hashable,
 	}
 }
 
@@ -547,6 +556,104 @@ func (e *Evaluator) GetFlagStates(
 	}
 
 	return states
+}
+
+// StateVisitor receives the states of [Evaluator.EachFlagState].
+type StateVisitor interface {
+	// Expect is called once, before the first Visit, with the most states that will be visited.
+	Expect(count int)
+	// Visit receives the state of one flag. The state is valid during the call only (the next flag reuses it): the
+	// visitor copies what it keeps. The metadata map of the state belongs to the visitor.
+	Visit(key string, state *flagstate.FlagState)
+}
+
+// EachFlagState evaluates the flags named in keys, or every flag when there are none, and hands the state of each to
+// visit, in ascending key order, each flag once: it is [Evaluator.GetFlagStates] without the table of the states, for a
+// caller that wants them sorted. A name that the flag set does not hold is left out. The values and the nested metadata
+// containers of the states are shared with the flags and READ-ONLY (see [Evaluator]); the metadata map of a state
+// belongs to the visit.
+func (e *Evaluator) EachFlagState(
+	ctx context.Context, set *FlagSet, evalCtx ffcontext.Context, keys []string,
+	visit StateVisitor,
+) {
+	if set == nil {
+		return
+	}
+
+	flagCtx := flagdef.Context{
+		EvaluationContextEnrichment: e.enrichmentFor(set).values,
+		DefaultSdkValue:             nil,
+		Service:                     e.svc,
+		RequestContext:              ctx,
+	}
+
+	// one batch for the dynamic segments of all the flags of the request
+	prefetch := set.prefetchFlags(ctx, evalCtx, flagCtx.EvaluationContextEnrichment, keys)
+
+	order := set.sortedKeys()
+	if len(keys) != 0 {
+		order = sortedUnique(keys)
+	}
+
+	// a name that the flag set does not hold has no state: a long list of unknown names asks for no room
+	visit.Expect(min(len(order), len(set.Flags)))
+
+	// one state for the whole request: a state that is passed to an interface method would escape for every flag
+	var state flagstate.FlagState
+
+	for _, key := range order {
+		flag, ok := set.Flag(key)
+		if !ok {
+			continue
+		}
+
+		flagCtx.SegmentCatalog = set.SegmentCatalogFor(key)
+
+		flagCtx.Segments = nil
+		if prefetch != nil && set.usesServed(key) {
+			flagCtx.Segments = prefetch
+		}
+
+		state = flagstate.FromFlagEvaluation(key, evalCtx, flagCtx, flag)
+		if set.usesDynamicSegment(key) {
+			dropCacheableKeys(state.Metadata)
+		}
+
+		visit.Visit(key, &state)
+	}
+}
+
+// sortedKeys returns the keys of the flags in ascending order, made once for the flag set. The slice is shared and
+// READ-ONLY.
+func (f *FlagSet) sortedKeys() []string {
+	f.sortedOnce.Do(func() {
+		f.sorted = slices.Sorted(maps.Keys(f.Flags))
+	})
+
+	return f.sorted
+}
+
+// sortedUnique returns the keys in ascending order, each once. A list that is sorted already (and has no duplicate) is
+// returned as it is, without a copy; the keys are never changed.
+func sortedUnique(keys []string) []string {
+	if slices.IsSortedFunc(keys, strictCompare) {
+		return keys
+	}
+
+	out := slices.Clone(keys)
+	slices.Sort(out)
+
+	return slices.Compact(out)
+}
+
+// strictCompare orders a key after the one before it only when it is greater: [slices.IsSortedFunc] then refuses a
+// duplicate as it refuses a key that is out of order.
+func strictCompare(a, b string) int {
+	if a <= b {
+		return -1
+	}
+
+	return 1
 }
 
 func addState(

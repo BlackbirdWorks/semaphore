@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
-	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -930,22 +929,22 @@ func awaitRead(t TB, done <-chan readResult) error {
 }
 
 // awaitIdle checks that no request of the hang is left. A store may return as soon as its context ends and let
-// the request it abandoned finish by itself, so the count is given the bounded, clock-free settling of the leak
-// check before it must be zero.
+// the request it abandoned finish by itself (a server learns that its client is gone from the connection, later), so
+// the count is awaited on the departures of the hang, within the bound of the suite, before it must be zero.
 func awaitIdle(t TB, hang *Hang, msg string) {
 	t.Helper()
 
-	for range settleRounds {
-		if hang.Active() == 0 {
+	deadline := time.After(waitBound(t))
+
+	for hang.Active() != 0 {
+		select {
+		case <-hang.Left():
+		case <-deadline:
+			assert.Equal(t, 0, hang.Active(), msg)
+
 			return
 		}
-
-		for range yieldsPerRound {
-			runtime.Gosched()
-		}
 	}
-
-	assert.Equal(t, 0, hang.Active(), msg)
 }
 
 func caseCancelWhileReading(t TB, fixture Fixture) {

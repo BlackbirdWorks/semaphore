@@ -68,6 +68,16 @@ func (r *Reader) ceiling(exp int) time.Duration {
 	return time.Duration(min(float64(r.cfg.PollInterval)*math.Pow(backoffFactor, float64(exp)), limit))
 }
 
+// retryAfterOf is the wait that the failed Get asked for, zero when it asked for none.
+func retryAfterOf(err error) time.Duration {
+	fetchErr, ok := errors.AsType[*FetchError](err)
+	if !ok {
+		return 0
+	}
+
+	return max(fetchErr.RetryAfter, 0)
+}
+
 func isThrottled(err error) bool {
 	fetchErr, ok := errors.AsType[*FetchError](err)
 
@@ -78,7 +88,10 @@ func isThrottled(err error) bool {
 // backoff and the wait is the regular, jittered interval. After n failures in a row the wait is a full jitter
 // draw in [0, ceiling(n)) with ceiling(n) = min(BackoffMax, PollInterval x 2^n), n + 1 for a throttle, and never
 // shorter than the regular wait: a failure never makes the reader poll faster.
-func (r *Reader) planWait(poll PollStatus, throttled bool) {
+//
+// retryAfter is the wait a store asked for with a failure (an HTTP Retry-After): it is a floor for the wait, capped
+// at BackoffMax, so a server can slow the reader down but never stop it for longer than any other failure would.
+func (r *Reader) planWait(poll PollStatus, throttled bool, retryAfter time.Duration) {
 	r.pollCounts[poll.Result]++
 
 	base := r.next()
@@ -93,7 +106,7 @@ func (r *Reader) planWait(poll PollStatus, throttled bool) {
 		}
 
 		full := time.Duration(float64(r.ceiling(exp)) * r.jitterValue())
-		r.wait = max(base, full)
+		r.wait = max(base, full, min(retryAfter, r.cfg.BackoffMax))
 		r.backoff = BackoffStatus{Wait: r.wait, Failures: r.pollFails, Throttled: throttled}
 	default:
 		r.pollFails = 0
@@ -119,6 +132,8 @@ func (r *Reader) noteFailure(sum string, res result) {
 	if res.retryable {
 		delay = time.Duration(float64(r.ceiling(state.fails-1)) * r.jitterValue())
 	}
+
+	delay = max(delay, min(res.retryAfter, r.cfg.BackoffMax))
 
 	state.at = r.vnow + delay
 }
