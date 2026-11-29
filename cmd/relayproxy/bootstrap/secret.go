@@ -277,18 +277,32 @@ func (s Secret) resolveB64(opts LoadOptions) (ResolvedSecret, error) {
 	return ResolvedSecret{}, fmt.Errorf("%w: environment variable %s is not set", ErrSecretUnresolved, s.value)
 }
 
+const (
+	// quantum is the length of a group of base64 characters.
+	quantum = 4
+	// maxPadding is the most "=" that a group carries.
+	maxPadding = 2
+)
+
 // decodeBase64 accepts the standard and the URL-safe alphabet, with or without padding, and ignores white space
 // anywhere (a value wrapped by base64 without -w0 has line breaks). Trailing CR and LF of the decoded value are
 // removed, as for fromFile. The error is deliberately opaque.
 func decodeBase64(text string) (string, error) {
-	clean := strings.TrimRight(strings.Map(func(r rune) rune {
+	clean := strings.Map(func(r rune) rune {
 		switch r {
 		case ' ', '\t', '\r', '\n':
 			return -1
 		}
 
 		return r
-	}, text), "=")
+	}, text)
+
+	body, ok := stripPadding(clean)
+	if !ok {
+		return "", ErrSecretUnresolved
+	}
+
+	clean = body
 
 	b, err := base64.RawStdEncoding.DecodeString(clean)
 	if err != nil {
@@ -302,6 +316,23 @@ func decodeBase64(text string) (string, error) {
 	// Same rule as fromFile: a trailing line break is not part of a key or token ("base64 < file" of a one-line file
 	// ends in one). For a PEM it is harmless.
 	return strings.TrimRight(string(b), "\r\n"), nil
+}
+
+// stripPadding removes the padding of a value. No padding is accepted; with padding the value must be a whole number
+// of 4-character groups with exactly the padding that its last group needs (one or two "="), and "=" may not appear
+// elsewhere. A value of only padding is refused. An empty value stays empty.
+func stripPadding(text string) (string, bool) {
+	body := strings.TrimRight(text, "=")
+	pad := len(text) - len(body)
+
+	switch {
+	case pad == 0:
+		return body, true
+	case body == "" || pad > maxPadding || len(text)%quantum != 0 || len(body)%quantum != quantum-pad:
+		return "", false
+	}
+
+	return body, true
 }
 
 // ref gives the printable form: the reference for fromEnv, fromEnvB64 and fromFile, the marker otherwise.
