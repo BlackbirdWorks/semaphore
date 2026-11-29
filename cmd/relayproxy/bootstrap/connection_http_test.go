@@ -21,6 +21,12 @@ const (
 	httpPathURL   = "connections.h.url"
 	httpPathLimit = "connections.h.maxRedirects"
 	canaryToken   = "token-CANARY-value"
+	// pathManifestKey and pathExporterConn are error paths the tests of other files also name.
+	pathManifestKey  = "controlPlane.manifest.key"
+	pathExporterConn = "exporters.e.connection"
+	envToken         = "TOKEN"
+	caPath           = "/etc/ca.pem"
+	pemText          = "PEM"
 )
 
 func TestHTTPConnection_Validation(t *testing.T) {
@@ -54,8 +60,10 @@ func TestHTTPConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: httpPathURL,
 		},
 		{
-			name: "credentials in the url", doc: httpDocHead + "    url: \"https://u:" + canaryToken + "@files.example.com/c\"\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: httpPathURL,
+			name:     "credentials in the url",
+			doc:      httpDocHead + "    url: \"https://u:" + canaryToken + "@files.example.com/c\"\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: httpPathURL,
 		},
 		{
 			name: "a query in the url", doc: httpDocHead + "    url: \"https://files.example.com/c?x=1\"\n",
@@ -66,30 +74,38 @@ func TestHTTPConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: httpPathURL,
 		},
 		{
-			name: "a header that is not a token", doc: httpDocHead + httpURLLine + "    headers: {\"Bad Name\": {fromEnv: TOKEN}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.h.headers.Bad Name",
+			name:     "a header that is not a token",
+			doc:      httpDocHead + httpURLLine + "    headers: {\"Bad Name\": {fromEnv: TOKEN}}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "connections.h.headers.Bad Name",
 		},
 		{
-			name: "a header the store sets itself", doc: httpDocHead + httpURLLine + "    headers: {If-None-Match: {fromEnv: TOKEN}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.h.headers.If-None-Match",
+			name:     "a header the store sets itself",
+			doc:      httpDocHead + httpURLLine + "    headers: {If-None-Match: {fromEnv: TOKEN}}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "connections.h.headers.If-None-Match",
 		},
 		{
-			name: "a header written twice in two cases",
-			doc:  httpDocHead + httpURLLine + "    headers: {X-A: {fromEnv: A}, x-a: {fromEnv: B}}\n",
+			name:    "a header written twice in two cases",
+			doc:     httpDocHead + httpURLLine + "    headers: {X-A: {fromEnv: A}, x-a: {fromEnv: B}}\n",
 			wantErr: bootstrap.ErrDuplicateKey, wantPath: "connections.h.headers.x-a",
 		},
 		{
-			name: "an inline header secret", doc: httpDocHead + httpURLLine + "    headers: {Authorization: " + canaryToken + "}\n",
-			wantErr: bootstrap.ErrInlineSecret, wantPath: "connections.h.headers.Authorization",
+			name:     "an inline header secret",
+			doc:      httpDocHead + httpURLLine + "    headers: {Authorization: " + canaryToken + "}\n",
+			wantErr:  bootstrap.ErrInlineSecret,
+			wantPath: "connections.h.headers.Authorization",
 		},
 		{
-			name: "a header secret from a bad variable name",
-			doc:  httpDocHead + httpURLLine + "    headers: {Authorization: {fromEnv: \"not a name\"}}\n",
+			name:    "a header secret from a bad variable name",
+			doc:     httpDocHead + httpURLLine + "    headers: {Authorization: {fromEnv: \"not a name\"}}\n",
 			wantErr: bootstrap.ErrInvalidSecret, wantPath: "connections.h.headers.Authorization.fromEnv",
 		},
 		{
-			name: "a TLS version that does not exist", doc: httpDocHead + httpURLLine + "    tls: {minVersion: \"1.1\"}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.h.tls.minVersion",
+			name:     "a TLS version that does not exist",
+			doc:      httpDocHead + httpURLLine + "    tls: {minVersion: \"1.1\"}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "connections.h.tls.minVersion",
 		},
 		{
 			name: "too many redirects", doc: httpDocHead + httpURLLine + "    maxRedirects: 11\n",
@@ -100,18 +116,18 @@ func TestHTTPConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: httpPathLimit,
 		},
 		{
-			name: "a connect timeout above the request timeout",
-			doc:  httpDocHead + httpURLLine + "    timeouts: {connect: 10s, request: 5s}\n",
+			name:    "a connect timeout above the request timeout",
+			doc:     httpDocHead + httpURLLine + "    timeouts: {connect: 10s, request: 5s}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.h.timeouts.connect",
 		},
 		{
-			name: "a header timeout above the request timeout",
-			doc:  httpDocHead + httpURLLine + "    timeouts: {responseHeader: 40s, request: 30s}\n",
+			name:    "a header timeout above the request timeout",
+			doc:     httpDocHead + httpURLLine + "    timeouts: {responseHeader: 40s, request: 30s}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.h.timeouts.responseHeader",
 		},
 		{
-			name: "a timeout that is not a duration",
-			doc:  httpDocHead + httpURLLine + "    timeouts: {request: 30}\n",
+			name:    "a timeout that is not a duration",
+			doc:     httpDocHead + httpURLLine + "    timeouts: {request: 30}\n",
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "connections.h.timeouts.request",
 		},
 		{
@@ -119,27 +135,33 @@ func TestHTTPConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.h.bucket",
 		},
 		{
-			name: "no way to skip the verification", doc: httpDocHead + httpURLLine + "    tls: {insecureSkipVerify: true}\n",
-			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.h.tls.insecureSkipVerify",
+			name:     "no way to skip the verification",
+			doc:      httpDocHead + httpURLLine + "    tls: {insecureSkipVerify: true}\n",
+			wantErr:  bootstrap.ErrUnknownKey,
+			wantPath: "connections.h.tls.insecureSkipVerify",
 		},
 		{
 			name: "a control plane on it",
 			doc:  httpDocHead + httpURLLine + "controlPlane: {connection: h, manifest: {key: manifests/stable.yaml}}\n",
 		},
 		{
-			name: "a manifest key that leaves the url",
-			doc:  httpDocHead + httpURLLine + "controlPlane: {connection: h, manifest: {key: ../stable.yaml}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "controlPlane.manifest.key",
+			name:    "a manifest key that leaves the url",
+			doc:     httpDocHead + httpURLLine + "controlPlane: {connection: h, manifest: {key: ../stable.yaml}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
 		},
 		{
 			name: "a manifest key that is too long",
-			doc:  httpDocHead + httpURLLine + "controlPlane: {connection: h, manifest: {key: " + fmt.Sprintf("%01025d", 0) + "}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "controlPlane.manifest.key",
+			doc: httpDocHead + httpURLLine + "controlPlane: {connection: h, manifest: {key: " + fmt.Sprintf(
+				"%01025d",
+				0,
+			) + "}}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathManifestKey,
 		},
 		{
-			name: "an s3 exporter on it",
-			doc:  httpDocHead + httpURLLine + "exporters: {e: {kind: s3, connection: h}}\n",
-			wantErr: bootstrap.ErrWrongConnectionType, wantPath: "exporters.e.connection",
+			name:    "an s3 exporter on it",
+			doc:     httpDocHead + httpURLLine + "exporters: {e: {kind: s3, connection: h}}\n",
+			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathExporterConn,
 		},
 	}
 
@@ -204,7 +226,11 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
     maxRedirects: 5
 `
 
-	opts := options(envMap{"TOKEN": "Bearer " + canaryToken}, fileMap{"/run/team": "blue\n", "/etc/ca.pem": "PEM"}, false)
+	opts := options(
+		envMap{envToken: "Bearer " + canaryToken},
+		fileMap{"/run/team": "blue\n", caPath: pemText},
+		false,
+	)
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
@@ -213,9 +239,9 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, &manifestreader.HTTPStoreConfig{
-		BaseURL: "https://files.example.com/control",
-		Headers: map[string]string{"Authorization": "Bearer " + canaryToken, "X-Team": "blue"},
-		CABundlePEM: []byte("PEM"), MinTLSVersion: tls.VersionTLS13,
+		BaseURL:     "https://files.example.com/control",
+		Headers:     map[string]string{"Authorization": "Bearer " + canaryToken, "X-Team": "blue"},
+		CABundlePEM: []byte(pemText), MinTLSVersion: tls.VersionTLS13,
 		ConnectTimeout: 2 * time.Second, HeaderTimeout: 5 * time.Second, RequestTimeout: 9 * time.Second,
 		MaxRedirects: 5,
 	}, got)
@@ -234,15 +260,15 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 		wantContain string
 	}{
 		{
-			name: "a variable that is not set", opts: options(envMap{}, fileMap{"/etc/ca.pem": "PEM"}, false),
+			name: "a variable that is not set", opts: options(envMap{}, fileMap{caPath: pemText}, false),
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "headers.Authorization",
 		},
 		{
-			name: "a bundle that cannot be read", opts: options(envMap{"TOKEN": canaryToken}, fileMap{}, false),
+			name: "a bundle that cannot be read", opts: options(envMap{envToken: canaryToken}, fileMap{}, false),
 			wantContain: "tls.caBundleFile",
 		},
 		{
-			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{"TOKEN": canaryToken}.lookup},
+			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken}.lookup},
 			wantErr: bootstrap.ErrNoReader, wantContain: "tls.caBundleFile",
 		},
 	}
@@ -251,7 +277,11 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(doc), nil, options(envMap{"TOKEN": "x"}, fileMap{"/etc/ca.pem": "PEM"}, false))
+			cfg, err := bootstrap.Parse(
+				[]byte(doc),
+				nil,
+				options(envMap{envToken: "x"}, fileMap{caPath: pemText}, false),
+			)
 			require.NoError(t, err)
 
 			store, err := bootstrap.NewHTTPStore(cfg.Connections["h"].HTTP, tt.opts)
@@ -270,7 +300,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 	t.Run("a bundle with no certificate is refused when the store is built", func(t *testing.T) {
 		t.Parallel()
 
-		opts := options(envMap{"TOKEN": "x"}, fileMap{"/etc/ca.pem": "not pem"}, false)
+		opts := options(envMap{envToken: "x"}, fileMap{caPath: "not pem"}, false)
 
 		cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 		require.NoError(t, err)
@@ -286,9 +316,10 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 	t.Parallel()
 
-	const doc = httpDocHead + httpURLLine + "    headers: {Authorization: {fromEnv: TOKEN}, X-Inline: " + canaryToken + "}\n"
+	const doc = httpDocHead + httpURLLine +
+		"    headers: {Authorization: {fromEnv: TOKEN}, X-Inline: " + canaryToken + "}\n"
 
-	opts := options(envMap{"TOKEN": canaryToken}, nil, true)
+	opts := options(envMap{envToken: canaryToken}, nil, true)
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
@@ -300,7 +331,7 @@ func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 	require.NoError(t, err)
 
 	for name, out := range map[string]string{
-		"json": string(asJSON), "yaml": string(asYAML), "%v": fmt.Sprintf("%v", cfg.Connections["h"].HTTP.Headers),
+		"as json": string(asJSON), "as yaml": string(asYAML), "%v": fmt.Sprintf("%v", cfg.Connections["h"].HTTP.Headers),
 		"%+v": fmt.Sprintf("%+v", cfg.Connections["h"]), "%#v": fmt.Sprintf("%#v", cfg.Connections["h"].HTTP.Headers),
 	} {
 		assert.NotContains(t, out, "CANARY", name)

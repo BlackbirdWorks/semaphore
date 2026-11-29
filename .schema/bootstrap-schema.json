@@ -1255,8 +1255,7 @@
                 "maxRedirects": {
                     "type": "integer",
                     "maximum": 10,
-                    "minimum": 0,
-                    "default": 3
+                    "minimum": 0
                 },
                 "type": {
                     "type": "string",

@@ -105,8 +105,8 @@ func segmentsObject(
 	return doc, nil
 }
 
-// objectStores builds the store of each s3, file and http connection of the bootstrap file. The S3 clients come from the one
-// connection factory of the relay.
+// objectStores builds the store of each s3, file and http connection of the bootstrap file. The S3 clients come from
+// the one connection factory of the relay.
 func objectStores(
 	cfg *bootstrap.Config, secrets bootstrap.LoadOptions, deps *Deps,
 ) (map[string]manifestreader.ObjectStore, error) {

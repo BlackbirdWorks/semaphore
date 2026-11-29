@@ -30,6 +30,7 @@ const (
 	keyPath = "path"
 
 	keyConnection        = "connection"
+	keyConnect           = "connect"
 	keyEndpointURL       = "endpointUrl"
 	keyGoogleCredentials = "googleCredentials"
 	keyRoleARN           = "roleArn"

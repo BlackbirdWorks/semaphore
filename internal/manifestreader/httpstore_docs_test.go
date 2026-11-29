@@ -33,10 +33,22 @@ func TestHTTPStoreDocsStateTheDefaultsAndLimits(t *testing.T) {
 		name string
 		want string
 	}{
-		{name: "connect timeout", want: "| `timeouts.connect` | `" + shortDuration(manifestreader.DefaultHTTPConnectTimeout) + "` |"},
-		{name: "header timeout", want: "| `timeouts.responseHeader` | `" + shortDuration(manifestreader.DefaultHTTPHeaderTimeout) + "` |"},
-		{name: "request timeout", want: "| `timeouts.request` | `" + shortDuration(manifestreader.DefaultHTTPRequestTimeout) + "` |"},
-		{name: "redirects", want: "| `maxRedirects` | `" + strconv.Itoa(manifestreader.DefaultHTTPMaxRedirects) + "` |"},
+		{
+			name: "connect timeout",
+			want: "| `timeouts.connect` | `" + shortDuration(manifestreader.DefaultHTTPConnectTimeout) + "` |",
+		},
+		{
+			name: "header timeout",
+			want: "| `timeouts.responseHeader` | `" + shortDuration(manifestreader.DefaultHTTPHeaderTimeout) + "` |",
+		},
+		{
+			name: "request timeout",
+			want: "| `timeouts.request` | `" + shortDuration(manifestreader.DefaultHTTPRequestTimeout) + "` |",
+		},
+		{
+			name: "redirects",
+			want: "| `maxRedirects` | `" + strconv.Itoa(manifestreader.DefaultHTTPMaxRedirects) + "` |",
+		},
 		{name: "most redirects", want: "from `0` (none) to `" + strconv.Itoa(manifestreader.MaxHTTPRedirects) + "`"},
 		{name: "key length", want: "longer than `" + strconv.Itoa(manifestreader.MaxHTTPKeyBytes) + "` bytes"},
 		{name: "Retry-After bound", want: "at most `" + shortDuration(manifestreader.MaxHTTPRetryAfter) + "`"},

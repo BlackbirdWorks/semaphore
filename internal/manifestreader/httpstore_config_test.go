@@ -3,7 +3,6 @@ package manifestreader_test
 import (
 	"crypto/tls"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,7 +11,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-const canaryURLSecret = "url-pass-CANARY"
+const (
+	canaryURLSecret = "url-pass-CANARY"
+	msgNotToken     = "not an HTTP token"
+	msgSetByStore   = "is set by the store"
+)
 
 // TestHTTPStore_BaseURLRules: https is required; cleartext http is accepted for a loopback host, or when the setting
 // allows it; a URL with credentials, a query or a fragment is refused and the message never repeats the URL.
@@ -34,7 +37,11 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 		{name: "http to LOCALHOST", base: "http://LOCALHOST/c"},
 		{name: "http to a host that is not loopback", base: "http://files.example.com/c", wantError: true},
 		{name: "http to a private address", base: "http://10.0.0.5/c", wantError: true},
-		{name: "http to a name that only starts like localhost", base: "http://localhost.example.com/c", wantError: true},
+		{
+			name:      "http to a name that only starts like localhost",
+			base:      "http://localhost.example.com/c",
+			wantError: true,
+		},
 		{name: "http to a host that is not loopback, allowed", base: "http://files.example.com/c", allow: true},
 		{name: "credentials", base: "https://user:" + canaryURLSecret + "@files.example.com/c", wantError: true},
 		{name: "a user name only", base: "https://" + canaryURLSecret + "@files.example.com/c", wantError: true},
@@ -45,7 +52,7 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 		{name: "another scheme", base: "ftp://files.example.com/c", wantError: true},
 		{name: "no scheme", base: "files.example.com/c", wantError: true},
 		{name: "no host", base: "https:///c", wantError: true},
-		{name: "empty", base: "", wantError: true},
+		{name: "an empty URL", base: "", wantError: true},
 		{name: "not a URL", base: "https://[::1", wantError: true},
 		{name: "an opaque URL", base: "https:files.example.com", wantError: true},
 	}
@@ -88,16 +95,32 @@ func TestHTTPStore_HeaderRules(t *testing.T) {
 		{name: "none", headers: nil},
 		{name: "an authorization header", headers: map[string]string{"Authorization": canaryHeaderSecret}},
 		{name: "a custom header, any case", headers: map[string]string{"x-api-token": "abc"}},
-		{name: "a name that is not a token", headers: map[string]string{"Bad Name": "v"}, wantErr: "not an HTTP token"},
-		{name: "an empty name", headers: map[string]string{"": "v"}, wantErr: "not an HTTP token"},
-		{name: "a colon in the name", headers: map[string]string{"A:B": "v"}, wantErr: "not an HTTP token"},
+		{name: "a name that is not a token", headers: map[string]string{"Bad Name": "v"}, wantErr: msgNotToken},
+		{name: "an empty name", headers: map[string]string{"": "v"}, wantErr: msgNotToken},
+		{name: "a colon in the name", headers: map[string]string{"A:B": "v"}, wantErr: msgNotToken},
 		{name: "Host", headers: map[string]string{"host": "evil.example"}, wantErr: "Host is set by the store"},
-		{name: "If-None-Match", headers: map[string]string{"If-None-Match": "x"}, wantErr: "is set by the store"},
-		{name: "If-Modified-Since", headers: map[string]string{"if-modified-since": "x"}, wantErr: "is set by the store"},
-		{name: "Accept-Encoding", headers: map[string]string{"Accept-Encoding": "gzip"}, wantErr: "is set by the store"},
-		{name: "Range", headers: map[string]string{"Range": "bytes=0-1"}, wantErr: "is set by the store"},
-		{name: "a line break in the value", headers: map[string]string{"A": canaryHeaderSecret + "\r\nX: y"}, wantErr: "control character"},
-		{name: "a NUL in the value", headers: map[string]string{"A": canaryHeaderSecret + "\x00"}, wantErr: "control character"},
+		{name: "If-None-Match", headers: map[string]string{"If-None-Match": "x"}, wantErr: msgSetByStore},
+		{
+			name:    "If-Modified-Since",
+			headers: map[string]string{"if-modified-since": "x"},
+			wantErr: msgSetByStore,
+		},
+		{
+			name:    "Accept-Encoding",
+			headers: map[string]string{"Accept-Encoding": "gzip"},
+			wantErr: msgSetByStore,
+		},
+		{name: "Range", headers: map[string]string{"Range": "bytes=0-1"}, wantErr: msgSetByStore},
+		{
+			name:    "a line break in the value",
+			headers: map[string]string{"A": canaryHeaderSecret + "\r\nX: y"},
+			wantErr: "control character",
+		},
+		{
+			name:    "a NUL in the value",
+			headers: map[string]string{"A": canaryHeaderSecret + "\x00"},
+			wantErr: "control character",
+		},
 		{name: "an empty value", headers: map[string]string{"A": ""}, wantErr: "empty"},
 		{
 			name:    "the same header twice in two cases",
@@ -140,7 +163,8 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 			name: "no redirects", mod: func(c *manifestreader.HTTPStoreConfig) { c.MaxRedirects = 0 },
 		},
 		{
-			name: "the most redirects", mod: func(c *manifestreader.HTTPStoreConfig) { c.MaxRedirects = manifestreader.MaxHTTPRedirects },
+			name: "the most redirects",
+			mod:  func(c *manifestreader.HTTPStoreConfig) { c.MaxRedirects = manifestreader.MaxHTTPRedirects },
 		},
 		{
 			name:    "more redirects than the bound",
@@ -197,5 +221,5 @@ func TestHTTPStore_NeverPrintsAHeaderOrACredential(t *testing.T) {
 
 	assert.Equal(t, "HTTPStore{https://files.example.com/control}", fmt.Sprintf("%v", store))
 	assert.Equal(t, "HTTPStore{https://files.example.com/control}", fmt.Sprintf("%+v", store))
-	assert.False(t, strings.Contains(fmt.Sprintf("%#v", store), "Authorization"))
+	assert.NotContains(t, fmt.Sprintf("%#v", store), "Authorization")
 }

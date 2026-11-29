@@ -15,7 +15,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-const httpLimit = 1 << 20
+const (
+	httpLimit        = 1 << 20
+	encodingIdentity = "identity"
+	etagABC          = `"abc"`
+	tagETagABC       = `etag:"abc"`
+)
 
 // httpSeen is one request that reached a test server.
 type httpSeen struct {

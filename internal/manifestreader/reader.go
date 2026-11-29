@@ -1236,7 +1236,11 @@ func (r *Reader) fetch(ctx context.Context, entry *controlplane.ManifestObject) 
 	default:
 		fetchErr, ok := errors.AsType[*FetchError](err)
 		if ok {
-			return result{reason: fetchErr.Reason, retryable: fetchErr.Retryable, retryAfter: max(fetchErr.RetryAfter, 0)}
+			return result{
+				reason:     fetchErr.Reason,
+				retryable:  fetchErr.Retryable,
+				retryAfter: max(fetchErr.RetryAfter, 0),
+			}
 		}
 
 		return result{reason: ReasonError, retryable: true}

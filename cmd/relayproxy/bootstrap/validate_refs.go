@@ -308,8 +308,12 @@ func (v *validator) manifestKey(conn Connection, found bool, key string) {
 	case conn.File != nil && !manifestreader.ValidFileKey(key):
 		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a clean relative path below the directory")
 	case conn.HTTP != nil && !manifestreader.ValidHTTPKey(key):
-		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a clean relative path of at most %d bytes below the URL",
-			manifestreader.MaxHTTPKeyBytes)
+		v.failf(
+			"controlPlane.manifest.key",
+			ErrInvalidValue,
+			"expected a clean relative path of at most %d bytes below the URL",
+			manifestreader.MaxHTTPKeyBytes,
+		)
 	case conn.S3 != nil && !manifestreader.ValidKey(key):
 		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a bucket key without a leading slash")
 	}

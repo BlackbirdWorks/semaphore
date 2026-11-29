@@ -39,8 +39,9 @@ type HTTPConnection struct {
 	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
 	// MaxRedirects is the number of redirects followed, to the same host and never to a lower scheme. Default 3,
 	// 0 follows none.
-	MaxRedirects *int   `json:"maxRedirects,omitempty" jsonschema:"minimum=0,maximum=10,default=3" yaml:"maxRedirects,omitempty"`
-	Type         string `json:"type"                   jsonschema:"enum=http"                     yaml:"type"`
+	MaxRedirects *int `json:"maxRedirects,omitempty" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
+
+	Type string `json:"type" jsonschema:"enum=http" yaml:"type"`
 	// URL is the base URL: a key is read at <url>/<key>. https, or http for a loopback host (or with
 	// allowCleartext). No credentials, query or fragment.
 	URL string `json:"url,omitempty" yaml:"url,omitempty"`
@@ -68,43 +69,79 @@ func (h *HTTPConnection) applyDefaults() {
 }
 
 // validate checks the connection at the path.
-func (h *HTTPConnection) validate(v *validator, path string) {
-	if strings.TrimSpace(h.URL) == "" {
-		v.fail(path+".url", ErrMissingValue)
-	} else if err := manifestreader.ValidHTTPBaseURL(h.URL, h.AllowCleartext); err != nil {
-		// the message names the rule, never the URL: it may have been written with credentials
-		v.failf(path+".url", ErrInvalidValue, "%s", strings.TrimPrefix(err.Error(), manifestreader.ErrInvalidConfig.Error()+": "))
+func (h *HTTPConnection) validate(val *validator, path string) {
+	h.validateURL(val, path+".url")
+	h.validateHeaders(val, path+".headers")
+
+	if h.TLS != nil {
+		val.oneOf(path+".tls.minVersion", h.TLS.MinVersion, TLSVersion12, TLSVersion13)
 	}
 
+	if h.MaxRedirects != nil && (*h.MaxRedirects < 0 || *h.MaxRedirects > manifestreader.MaxHTTPRedirects) {
+		val.failf(path+".maxRedirects", ErrInvalidValue, "expected an integer between 0 and %d",
+			manifestreader.MaxHTTPRedirects)
+	}
+
+	h.validateTimeouts(val, path+".timeouts")
+}
+
+func (h *HTTPConnection) validateURL(val *validator, path string) {
+	if strings.TrimSpace(h.URL) == "" {
+		val.fail(path, ErrMissingValue)
+
+		return
+	}
+
+	err := manifestreader.ValidHTTPBaseURL(h.URL, h.AllowCleartext)
+	if err != nil {
+		// the message names the rule, never the URL: it may have been written with credentials
+		val.failf(
+			path,
+			ErrInvalidValue,
+			"%s",
+			strings.TrimPrefix(err.Error(), manifestreader.ErrInvalidConfig.Error()+": "),
+		)
+	}
+}
+
+func (h *HTTPConnection) validateHeaders(val *validator, path string) {
 	seen := map[string]string{}
 
 	for _, name := range slices.Sorted(maps.Keys(h.Headers)) {
-		base := path + ".headers." + name
+		base := path + "." + name
 
-		if err := manifestreader.CheckHTTPHeaderName(name); err != nil {
-			v.failf(base, ErrInvalidValue, "%s", strings.TrimPrefix(err.Error(), manifestreader.ErrHTTPHeader.Error()+": "))
-		} else if first, dup := seen[strings.ToLower(name)]; dup {
-			v.failf(base, ErrDuplicateKey, "same header as %s", first)
+		err := manifestreader.CheckHTTPHeaderName(name)
+
+		switch first, dup := seen[strings.ToLower(name)]; {
+		case err != nil:
+			val.failf(
+				base,
+				ErrInvalidValue,
+				"%s",
+				strings.TrimPrefix(err.Error(), manifestreader.ErrHTTPHeader.Error()+": "),
+			)
+		case dup:
+			val.failf(base, ErrDuplicateKey, "same header as %s", first)
 		}
 
 		seen[strings.ToLower(name)] = name
 
-		v.secret(base, h.Headers[name])
+		val.secret(base, h.Headers[name])
+	}
+}
+
+func (h *HTTPConnection) validateTimeouts(val *validator, path string) {
+	timeouts := h.Timeouts
+	if timeouts == nil || timeouts.Request == nil {
+		return
 	}
 
-	if h.TLS != nil {
-		v.oneOf(path+".tls.minVersion", h.TLS.MinVersion, TLSVersion12, TLSVersion13)
-	}
-
-	if h.MaxRedirects != nil && (*h.MaxRedirects < 0 || *h.MaxRedirects > manifestreader.MaxHTTPRedirects) {
-		v.failf(path+".maxRedirects", ErrInvalidValue, "expected an integer between 0 and %d", manifestreader.MaxHTTPRedirects)
-	}
-
-	if t := h.Timeouts; t != nil && t.Request != nil {
-		for name, limit := range map[string]*Duration{"connect": t.Connect, "responseHeader": t.ResponseHeader} {
-			if limit != nil && *limit > *t.Request {
-				v.failf(path+".timeouts."+name, ErrInvalidValue, "expected at most the request timeout")
-			}
+	for _, phase := range []struct {
+		limit *Duration
+		key   string
+	}{{timeouts.Connect, keyConnect}, {timeouts.ResponseHeader, "responseHeader"}} {
+		if phase.limit != nil && *phase.limit > *timeouts.Request {
+			val.failf(path+"."+phase.key, ErrInvalidValue, "expected at most the request timeout")
 		}
 	}
 }

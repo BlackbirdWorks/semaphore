@@ -2,9 +2,9 @@ package relaycore_test
 
 import (
 	"context"
-	"encoding/json"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +23,8 @@ import (
 const (
 	httpControlPath = "/control/"
 	segsName        = "people"
+	apiKeyOne       = "key-one"
+	setOneName      = "one"
 	flagBeta        = "f"
 )
 
@@ -42,30 +44,6 @@ type objectServer struct {
 	hits     []httpHit
 	mu       sync.Mutex
 	down     bool
-}
-
-func (o *objectServer) put(key string, data []byte) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.files[key] = append([]byte(nil), data...)
-}
-
-func (o *objectServer) goDown() {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.down = true
-}
-
-func (o *objectServer) take() []httpHit {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	out := o.hits
-	o.hits = nil
-
-	return out
 }
 
 func (o *objectServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +80,30 @@ func (o *objectServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(hit.status)
+}
+
+func (o *objectServer) put(key string, data []byte) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.files[key] = append([]byte(nil), data...)
+}
+
+func (o *objectServer) goDown() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.down = true
+}
+
+func (o *objectServer) take() []httpHit {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	out := o.hits
+	o.hits = nil
+
+	return out
 }
 
 func startObjectServer(t *testing.T) (*objectServer, string) {
@@ -155,7 +157,9 @@ const segmentFlags = `f:
 `
 
 func segmentsDoc(members string) []byte {
-	return []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [" + members + "]\n")
+	return []byte(
+		"apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [" + members + "]\n",
+	)
 }
 
 // TestE2E_HTTPStore_SegmentsFlagsAndSets: a segment definition, a flag file and a flag set, each changed on the HTTP
@@ -174,7 +178,12 @@ func TestE2E_HTTPStore_SegmentsFlagsAndSets(t *testing.T) {
 		flags:    map[string][]byte{objA: []byte(segmentFlags), objB: flagsYAML(2)},
 		segments: map[string][]byte{segsName: segmentsDoc("alice")},
 		sets: []controlplane.FlagSet{
-			{Name: "one", Sources: []string{objA}, SegmentSources: []string{segsName}, APIKeys: []string{"key-one"}},
+			{
+				Name:           setOneName,
+				Sources:        []string{objA},
+				SegmentSources: []string{segsName},
+				APIKeys:        []string{apiKeyOne},
+			},
 			{Name: "two", Sources: []string{objB}, APIKeys: []string{"key-two"}},
 		},
 	}
@@ -186,7 +195,7 @@ func TestE2E_HTTPStore_SegmentsFlagsAndSets(t *testing.T) {
 	harness.awaitGeneration(t, 1)
 
 	evaluate := func(user string) any {
-		set, route := harness.core.Holder().Load().Route("key-one")
+		set, route := harness.core.Holder().Load().Route(apiKeyOne)
 		require.NotNil(t, set, "route %v", route)
 
 		res, _ := harness.core.Evaluator().
@@ -238,9 +247,9 @@ func TestE2E_HTTPStore_SegmentsFlagsAndSets(t *testing.T) {
 
 	assert.EqualValues(t, 7, evaluate("alice"), "the last good flag is still served")
 
-	status, err := json.Marshal(harness.core.Status())
-	require.NoError(t, err)
-	assert.Contains(t, string(status), manifestreader.ReasonError)
-	assert.NotContains(t, string(status), "CANARY")
-	assert.NotContains(t, string(status), base)
+	status := fmt.Sprintf("%+v", harness.core.Status())
+
+	assert.Contains(t, status, manifestreader.ReasonError)
+	assert.NotContains(t, status, "CANARY")
+	assert.NotContains(t, status, base)
 }

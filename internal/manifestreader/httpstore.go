@@ -66,6 +66,8 @@ const (
 	tagDigest       = "sha256:"
 	tagSeparator    = "|"
 	encodingNone    = "identity"
+	schemeHTTP      = "http"
+	schemeHTTPS     = "https"
 )
 
 // HTTPStoreConfig is the setting of an [HTTPStore].
@@ -85,11 +87,11 @@ type HTTPStoreConfig struct {
 	RequestTimeout time.Duration
 	// MaxRetryAfter bounds the Retry-After that is passed on. Zero means [MaxHTTPRetryAfter].
 	MaxRetryAfter time.Duration
-	// MinTLSVersion is a tls.Version constant. Zero, and anything below TLS 1.2, mean TLS 1.2.
-	MinTLSVersion uint16
 	// MaxRedirects is the number of redirects followed: zero follows none. A negative value means
 	// [DefaultHTTPMaxRedirects].
 	MaxRedirects int
+	// MinTLSVersion is a tls.Version constant. Zero, and anything below TLS 1.2, mean TLS 1.2.
+	MinTLSVersion uint16
 	// AllowCleartext lets the store use http:// for a host that is not a loopback address.
 	AllowCleartext bool
 }
@@ -227,20 +229,29 @@ func parseBaseURL(raw string, allowCleartext bool) (*url.URL, error) {
 		return nil, fmt.Errorf("%w: the URL has a query or a fragment", ErrInvalidConfig)
 	}
 
-	switch base.Scheme {
-	case "https":
-	case "http":
-		if !allowCleartext && !isLoopbackHost(base.Hostname()) {
-			return nil, fmt.Errorf(
-				"%w: cleartext http is allowed for a loopback host only: use https or set allowCleartext",
-				ErrInvalidConfig,
-			)
-		}
-	default:
-		return nil, fmt.Errorf("%w: expected an absolute http or https URL", ErrInvalidConfig)
+	err = checkScheme(base, allowCleartext)
+	if err != nil {
+		return nil, err
 	}
 
 	return base, nil
+}
+
+// checkScheme applies the rule of the scheme: https always, http for a loopback host or when it is allowed.
+func checkScheme(base *url.URL, allowCleartext bool) error {
+	switch base.Scheme {
+	case schemeHTTPS:
+		return nil
+	case schemeHTTP:
+		if allowCleartext || isLoopbackHost(base.Hostname()) {
+			return nil
+		}
+
+		return fmt.Errorf(
+			"%w: cleartext http is allowed for a loopback host only: use https or set allowCleartext", ErrInvalidConfig)
+	}
+
+	return fmt.Errorf("%w: expected an absolute http or https URL", ErrInvalidConfig)
 }
 
 // isLoopbackHost reports "localhost" and the loopback addresses of both families.
@@ -333,7 +344,7 @@ func followSameHost(limit int) func(*http.Request, []*http.Request) error {
 			return fmt.Errorf("%w: more than %d redirects", ErrHTTPRedirectRefused, limit)
 		case !strings.EqualFold(req.URL.Hostname(), first.Hostname()):
 			return fmt.Errorf("%w: to another host", ErrHTTPRedirectRefused)
-		case first.Scheme == "https" && req.URL.Scheme != "https":
+		case first.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS:
 			return fmt.Errorf("%w: to a lower scheme", ErrHTTPRedirectRefused)
 		case req.URL.User != nil:
 			return fmt.Errorf("%w: to an address with credentials", ErrHTTPRedirectRefused)
@@ -345,18 +356,6 @@ func followSameHost(limit int) func(*http.Request, []*http.Request) error {
 
 // ValidHTTPKey reports whether key is a clean relative slash path of at most [MaxHTTPKeyBytes] bytes.
 func ValidHTTPKey(key string) bool { return len(key) <= MaxHTTPKeyBytes && ValidFileKey(key) }
-
-// keyURL is the address of a key. Every element of the key is escaped as one path segment, so a "%", "?", "#" or
-// ";" in a key is data and never a delimiter, and the key cannot leave the base path (a valid key has no "." or ".."
-// element and does not start with a slash: see [ValidHTTPKey]).
-func (s *HTTPStore) keyURL(key string) string {
-	parts := strings.Split(key, "/")
-	for i, part := range parts {
-		parts[i] = url.PathEscape(part)
-	}
-
-	return s.origin + s.base + "/" + strings.Join(parts, "/")
-}
 
 // Get implements [ObjectStore]. See [HTTPStore] for the rules.
 func (s *HTTPStore) Get(ctx context.Context, req GetRequest) (Object, error) {
@@ -373,7 +372,7 @@ func (s *HTTPStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 		return Object{}, ErrNotFound
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.keyURL(req.Key), nil)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.keyURL(req.Key), http.NoBody)
 	if err != nil {
 		return Object{}, &FetchError{Err: ErrHTTPKeyRefused, Reason: ReasonDenied}
 	}
@@ -395,6 +394,18 @@ func (s *HTTPStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	return s.answer(resp, req.ETag, max(req.Limit, 0))
+}
+
+// keyURL is the address of a key. Every element of the key is escaped as one path segment, so a "%", "?", "#" or
+// ";" in a key is data and never a delimiter, and the key cannot leave the base path (a valid key has no "." or ".."
+// element and does not start with a slash: see [ValidHTTPKey]).
+func (s *HTTPStore) keyURL(key string) string {
+	parts := strings.Split(key, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+
+	return s.origin + s.base + "/" + strings.Join(parts, "/")
 }
 
 // setValidator makes the request conditional from the tag the reader holds. A tag the store does not know (a
@@ -482,7 +493,9 @@ func readOK(resp *http.Response, held string, limit int64) (Object, error) {
 	tag := tagDigest + hex.EncodeToString(sum[:])
 
 	modified := strings.TrimSpace(resp.Header.Get("Last-Modified"))
-	if _, parseErr := http.ParseTime(modified); parseErr == nil {
+
+	_, parseErr := http.ParseTime(modified)
+	if parseErr == nil {
 		tag = tagLastModified + modified + tagSeparator + hex.EncodeToString(sum[:])
 	}
 

@@ -3,6 +3,7 @@ package manifestreader_test
 import (
 	"bytes"
 	"compress/gzip"
+	"maps"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -32,7 +33,12 @@ func TestHTTPStore_KeyBecomesPath(t *testing.T) {
 		key      string
 		wantURI  string
 	}{
-		{name: "a plain key", basePath: "/control", key: "manifests/stable.yaml", wantURI: "/control/manifests/stable.yaml"},
+		{
+			name:     "a plain key",
+			basePath: "/control",
+			key:      "manifests/stable.yaml",
+			wantURI:  "/control/manifests/stable.yaml",
+		},
 		{name: "a trailing slash on the base", basePath: "/control/", key: "a.json", wantURI: "/control/a.json"},
 		{name: "no base path", basePath: "", key: "a/b.json", wantURI: "/a/b.json"},
 		{name: "a nested base", basePath: "/a/b/c", key: "x", wantURI: "/a/b/c/x"},
@@ -44,14 +50,29 @@ func TestHTTPStore_KeyBecomesPath(t *testing.T) {
 		{name: "a fragment injection", basePath: "/c", key: "a.json#frag", wantURI: "/c/a.json%23frag"},
 		{name: "a percent is data", basePath: "/c", key: "percent%.json", wantURI: "/c/percent%25.json"},
 		{name: "an encoded slash is data", basePath: "/c", key: "p%2Fx", wantURI: "/c/p%252Fx"},
-		{name: "an encoded dot dot is data", basePath: "/c", key: "%2e%2e/secret", wantURI: "/c/%252e%252e/secret"},
+		{
+			name:     "an encoded parent element is data",
+			basePath: "/c",
+			key:      "%2e%2e/secret",
+			wantURI:  "/c/%252e%252e/secret",
+		},
 		{name: "a semicolon and a plus", basePath: "/c", key: "a;b+c=d&e", wantURI: "/c/a%3Bb+c=d&e"},
-		{name: "a colon in the first element", basePath: "/c", key: "http:/evil.example/x", wantURI: "/c/http:/evil.example/x"},
+		{
+			name:     "a colon in the first element",
+			basePath: "/c",
+			key:      "http:/evil.example/x",
+			wantURI:  "/c/http:/evil.example/x",
+		},
 		{name: "an authority look-alike", basePath: "/c", key: "@evil.example/x", wantURI: "/c/@evil.example/x"},
 		{name: "a non ASCII name", basePath: "/c", key: "ünï/é.json", wantURI: "/c/%C3%BCn%C3%AF/%C3%A9.json"},
 		{name: "a leading dot name", basePath: "/c", key: ".hidden", wantURI: "/c/.hidden"},
 		{name: "dots inside a name", basePath: "/c", key: "dots..in..name", wantURI: "/c/dots..in..name"},
-		{name: "a key of the longest length", basePath: "/c", key: strings.Repeat("k", manifestreader.MaxHTTPKeyBytes), wantURI: "/c/" + strings.Repeat("k", manifestreader.MaxHTTPKeyBytes)},
+		{
+			name:     "a key of the longest length",
+			basePath: "/c",
+			key:      strings.Repeat("k", manifestreader.MaxHTTPKeyBytes),
+			wantURI:  "/c/" + strings.Repeat("k", manifestreader.MaxHTTPKeyBytes),
+		},
 	}
 
 	for _, tt := range tests {
@@ -78,9 +99,9 @@ func TestHTTPStore_RefusedKeysNeverReachTheServer(t *testing.T) {
 	t.Parallel()
 
 	keys := map[string]string{
-		"empty":                    "",
+		"an empty key":             "",
 		"dot":                      ".",
-		"dot dot":                  "..",
+		"two dots":                 "..",
 		"parent":                   "../outside",
 		"parent inside":            "a/../../outside",
 		"parent that stays inside": "a/../b",
@@ -163,20 +184,44 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 			},
 		},
 		{
-			name: "408 is retryable", status: http.StatusRequestTimeout,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true, cause: manifestreader.ErrHTTPStatus},
+			name:   "408 is retryable",
+			status: http.StatusRequestTimeout,
+			want: httpWant{
+				fetchError: true,
+				reason:     manifestreader.ReasonError,
+				retryable:  true,
+				cause:      manifestreader.ErrHTTPStatus,
+			},
 		},
 		{
-			name: "500 is retryable", status: http.StatusInternalServerError,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true, cause: manifestreader.ErrHTTPStatus},
+			name:   "500 is retryable",
+			status: http.StatusInternalServerError,
+			want: httpWant{
+				fetchError: true,
+				reason:     manifestreader.ReasonError,
+				retryable:  true,
+				cause:      manifestreader.ErrHTTPStatus,
+			},
 		},
 		{
-			name: "503 is retryable", status: http.StatusServiceUnavailable,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true, cause: manifestreader.ErrHTTPStatus},
+			name:   "503 is retryable",
+			status: http.StatusServiceUnavailable,
+			want: httpWant{
+				fetchError: true,
+				reason:     manifestreader.ReasonError,
+				retryable:  true,
+				cause:      manifestreader.ErrHTTPStatus,
+			},
 		},
 		{
-			name: "599 is retryable", status: 599,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true, cause: manifestreader.ErrHTTPStatus},
+			name:   "599 is retryable",
+			status: 599,
+			want: httpWant{
+				fetchError: true,
+				reason:     manifestreader.ReasonError,
+				retryable:  true,
+				cause:      manifestreader.ErrHTTPStatus,
+			},
 		},
 		{
 			name: "400 is an error that does not pass", status: http.StatusBadRequest,
@@ -213,9 +258,7 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 			t.Parallel()
 
 			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				for name, values := range tt.header {
-					w.Header()[name] = values
-				}
+				maps.Copy(w.Header(), tt.header)
 
 				w.WriteHeader(tt.status)
 
@@ -253,14 +296,31 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 		{name: "seconds on a 500", status: 500, value: " 5 ", wantWait: 5 * time.Second},
 		{name: "zero", status: 429, value: "0", wantWait: 0, wantThrott: true},
 		{name: "negative", status: 503, value: "-30", wantWait: 0},
-		{name: "above the default bound", status: 429, value: "86400", wantWait: manifestreader.MaxHTTPRetryAfter, wantThrott: true},
+		{
+			name:       "above the default bound",
+			status:     429,
+			value:      "86400",
+			wantWait:   manifestreader.MaxHTTPRetryAfter,
+			wantThrott: true,
+		},
 		{name: "a huge number", status: 503, value: "9223372036854775807", wantWait: manifestreader.MaxHTTPRetryAfter},
 		{name: "a number that does not fit", status: 503, value: "99999999999999999999999", wantWait: 0},
-		{name: "above a configured bound", status: 503, value: "120", bound: 10 * time.Second, wantWait: 10 * time.Second},
+		{
+			name:     "above a configured bound",
+			status:   503,
+			value:    "120",
+			bound:    10 * time.Second,
+			wantWait: 10 * time.Second,
+		},
 		{name: "below a configured bound", status: 503, value: "3", bound: 10 * time.Second, wantWait: 3 * time.Second},
 		{name: "a date in the future", status: 503, value: date(90 * time.Second), wantWait: 90 * time.Second},
 		{name: "a date in the past", status: 429, value: date(-time.Hour), wantWait: 0, wantThrott: true},
-		{name: "a date beyond the bound", status: 503, value: date(48 * time.Hour), wantWait: manifestreader.MaxHTTPRetryAfter},
+		{
+			name:     "a date beyond the bound",
+			status:   503,
+			value:    date(48 * time.Hour),
+			wantWait: manifestreader.MaxHTTPRetryAfter,
+		},
 		{name: "text", status: 503, value: "soon", wantWait: 0},
 		{name: "none", status: 503, value: "", wantWait: 0},
 	}
@@ -276,7 +336,7 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 
 				w.WriteHeader(tt.status)
 			}))
-			store := storeOn(t, srv.URL, func(c *manifestreader.HTTPStoreConfig) { c.MaxRetryAfter = tt.bound })
+			store := storeOn(t, srv.URL, func(cfg *manifestreader.HTTPStoreConfig) { cfg.MaxRetryAfter = tt.bound })
 
 			obj, err := getHTTP(t.Context(), store, "a", "")
 
@@ -297,7 +357,11 @@ func TestHTTPStore_Body(t *testing.T) {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(body[:len(body)/2]))
 
-			w.(http.Flusher).Flush() // no Content-Length: the answer is chunked
+			// no Content-Length: the answer is chunked
+			flusher, canFlush := w.(http.Flusher)
+			if canFlush {
+				flusher.Flush()
+			}
 
 			_, _ = w.Write([]byte(body[len(body)/2:]))
 		})
@@ -314,10 +378,30 @@ func TestHTTPStore_Body(t *testing.T) {
 		want    httpWant
 		limit   int64
 	}{
-		{name: "an announced length at the limit", handler: serveBody("0123456789"), limit: 10, want: httpWant{body: "0123456789"}},
-		{name: "an announced length over the limit", handler: serveBody("0123456789"), limit: 9, want: httpWant{tooLarge: true}},
-		{name: "a chunked body at the limit", handler: chunked("0123456789"), limit: 10, want: httpWant{body: "0123456789"}},
-		{name: "a chunked body over the limit", handler: chunked("0123456789"), limit: 9, want: httpWant{tooLarge: true}},
+		{
+			name:    "an announced length at the limit",
+			handler: serveBody("0123456789"),
+			limit:   10,
+			want:    httpWant{body: "0123456789"},
+		},
+		{
+			name:    "an announced length over the limit",
+			handler: serveBody("0123456789"),
+			limit:   9,
+			want:    httpWant{tooLarge: true},
+		},
+		{
+			name:    "a chunked body at the limit",
+			handler: chunked("0123456789"),
+			limit:   10,
+			want:    httpWant{body: "0123456789"},
+		},
+		{
+			name:    "a chunked body over the limit",
+			handler: chunked("0123456789"),
+			limit:   9,
+			want:    httpWant{tooLarge: true},
+		},
 		{name: "an empty body", handler: serveBody(""), limit: 10, want: httpWant{body: ""}},
 		{name: "an empty body and a limit of zero", handler: serveBody(""), limit: 0, want: httpWant{body: ""}},
 		{name: "a body and a limit of zero", handler: serveBody("x"), limit: 0, want: httpWant{tooLarge: true}},
@@ -380,7 +464,7 @@ func TestHTTPStore_Compression(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, plain, string(obj.Bytes))
-		assert.Equal(t, []string{"identity"}, log.all()[0].header.Values("Accept-Encoding"))
+		assert.Equal(t, []string{encodingIdentity}, log.all()[0].header.Values("Accept-Encoding"))
 	})
 
 	tests := []struct {
@@ -391,7 +475,7 @@ func TestHTTPStore_Compression(t *testing.T) {
 		{name: "gzip is refused, not decoded", encoding: "gzip", wantErr: true},
 		{name: "br is refused", encoding: "br", wantErr: true},
 		{name: "a list is refused", encoding: "gzip, br", wantErr: true},
-		{name: "identity is the bytes", encoding: "identity"},
+		{name: "identity is the bytes", encoding: encodingIdentity},
 		{name: "IDENTITY is the bytes", encoding: "IDENTITY"},
 		{name: "no encoding is the bytes", encoding: ""},
 	}
@@ -437,8 +521,8 @@ func TestHTTPStore_Validators(t *testing.T) {
 
 	type reply struct {
 		headers map[string]string
-		status  int
 		body    string
+		status  int
 	}
 
 	tests := []struct {
@@ -452,17 +536,17 @@ func TestHTTPStore_Validators(t *testing.T) {
 		want                                 httpWant
 	}{
 		{
-			name: "no tag held: an unconditional request, the tag is the ETag of the server",
-			reply: reply{status: 200, body: "v1", headers: map[string]string{"ETag": `"abc"`}},
-			wantTag: `etag:"abc"`, want: httpWant{body: "v1"},
+			name:    "no tag held: an unconditional request, the tag is the ETag of the server",
+			reply:   reply{status: 200, body: "v1", headers: map[string]string{headerETag: etagABC}},
+			wantTag: tagETagABC, want: httpWant{body: "v1"},
 		},
 		{
-			name: "an ETag held: If-None-Match, 304 is not modified", held: `etag:"abc"`,
-			wantIfNoneMatch: `"abc"`, reply: reply{status: 304}, want: httpWant{notModified: true},
+			name: "an ETag held: If-None-Match, 304 is not modified", held: tagETagABC,
+			wantIfNoneMatch: etagABC, reply: reply{status: 304}, want: httpWant{notModified: true},
 		},
 		{
-			name: "an ETag held, the object changed", held: `etag:"abc"`, wantIfNoneMatch: `"abc"`,
-			reply: reply{status: 200, body: "v2", headers: map[string]string{"ETag": `"def"`}},
+			name: "an ETag held, the object changed", held: tagETagABC, wantIfNoneMatch: etagABC,
+			reply:   reply{status: 200, body: "v2", headers: map[string]string{headerETag: `"def"`}},
 			wantTag: `etag:"def"`, want: httpWant{body: "v2"},
 		},
 		{
@@ -470,18 +554,26 @@ func TestHTTPStore_Validators(t *testing.T) {
 			reply: reply{status: 304}, want: httpWant{notModified: true},
 		},
 		{
-			name: "a server that ignores If-None-Match and sends the same ETag: not modified", held: `etag:"abc"`,
-			wantIfNoneMatch: `"abc"`, reply: reply{status: 200, body: "v1", headers: map[string]string{"ETag": `"abc"`}},
-			want: httpWant{notModified: true},
+			name:            "a server that ignores If-None-Match and sends the same ETag: not modified",
+			held:            tagETagABC,
+			wantIfNoneMatch: etagABC,
+			reply:           reply{status: 200, body: "v1", headers: map[string]string{headerETag: etagABC}},
+			want:            httpWant{notModified: true},
 		},
 		{
-			name: "an ETag wins over a modification date", held: "",
-			reply: reply{status: 200, body: "v1", headers: map[string]string{"ETag": `"abc"`, "Last-Modified": date}},
-			wantTag: `etag:"abc"`, want: httpWant{body: "v1"},
+			name: "an ETag wins over a modification date",
+			held: "",
+			reply: reply{
+				status:  200,
+				body:    "v1",
+				headers: map[string]string{headerETag: etagABC, headerLastModified: date},
+			},
+			wantTag: tagETagABC,
+			want:    httpWant{body: "v1"},
 		},
 		{
-			name: "no ETag: the date and the digest are the tag",
-			reply: reply{status: 200, body: "v1", headers: map[string]string{"Last-Modified": date}},
+			name:    "no ETag: the date and the digest are the tag",
+			reply:   reply{status: 200, body: "v1", headers: map[string]string{headerLastModified: date}},
 			wantTag: lmTag(date, "v1"), want: httpWant{body: "v1"},
 		},
 		{
@@ -489,29 +581,36 @@ func TestHTTPStore_Validators(t *testing.T) {
 			wantIfModifiedSince: date, reply: reply{status: 304}, want: httpWant{notModified: true},
 		},
 		{
-			name: "a date held, the object changed", held: "lm:" + date + "|" + digestA, wantIfModifiedSince: date,
-			reply: reply{status: 200, body: "v2", headers: map[string]string{"Last-Modified": "Mon, 16 Jun 2025 12:00:00 GMT"}},
-			wantTag: lmTag("Mon, 16 Jun 2025 12:00:00 GMT", "v2"), want: httpWant{body: "v2"},
+			name:                "a date held, the object changed",
+			held:                "lm:" + date + "|" + digestA,
+			wantIfModifiedSince: date,
+			reply: reply{
+				status:  200,
+				body:    "v2",
+				headers: map[string]string{headerLastModified: "Mon, 16 Jun 2025 12:00:00 GMT"},
+			},
+			wantTag: lmTag("Mon, 16 Jun 2025 12:00:00 GMT", "v2"),
+			want:    httpWant{body: "v2"},
 		},
 		{
 			name: "a date held, a server that ignores the condition, the same date and bytes: not modified",
 			held: lmTag(date, "v1"), wantIfModifiedSince: date,
-			reply: reply{status: 200, body: "v1", headers: map[string]string{"Last-Modified": date}},
+			reply: reply{status: 200, body: "v1", headers: map[string]string{headerLastModified: date}},
 			want:  httpWant{notModified: true},
 		},
 		{
 			name: "a date held, a server that ignores the condition, the same date and other bytes: changed",
 			held: lmTag(date, "v1"), wantIfModifiedSince: date,
-			reply: reply{status: 200, body: "v2", headers: map[string]string{"Last-Modified": date}},
+			reply:   reply{status: 200, body: "v2", headers: map[string]string{headerLastModified: date}},
 			wantTag: lmTag(date, "v2"), want: httpWant{body: "v2"},
 		},
 		{
-			name: "a date that is not a date is not a validator",
-			reply: reply{status: 200, body: "v1", headers: map[string]string{"Last-Modified": "yesterday"}},
+			name:    "a date that is not a date is not a validator",
+			reply:   reply{status: 200, body: "v1", headers: map[string]string{headerLastModified: "yesterday"}},
 			wantTag: digestOf("v1"), want: httpWant{body: "v1"},
 		},
 		{
-			name: "neither: the digest of the body is the tag, and nothing is asked",
+			name:  "neither: the digest of the body is the tag, and nothing is asked",
 			reply: reply{status: 200, body: "v1"}, wantTag: digestOf("v1"), want: httpWant{body: "v1"},
 		},
 		{
@@ -589,7 +688,7 @@ func TestHTTPStore_ALastModifiedTagCannotSeeARewriteThatKeepsTheDate(t *testing.
 
 	body := "v1"
 	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Last-Modified", date)
+		w.Header().Set(headerLastModified, date)
 
 		if r.Header.Get("If-Modified-Since") == date {
 			w.WriteHeader(http.StatusNotModified)
@@ -643,7 +742,7 @@ func TestHTTPStore_CostOfACheck(t *testing.T) {
 
 			srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if tt.etag != "" {
-					w.Header().Set("ETag", tt.etag)
+					w.Header().Set(headerETag, tt.etag)
 
 					if r.Header.Get("If-None-Match") == tt.etag {
 						w.WriteHeader(http.StatusNotModified)
@@ -653,6 +752,7 @@ func TestHTTPStore_CostOfACheck(t *testing.T) {
 				}
 
 				bodies.Add(1)
+
 				_, _ = w.Write([]byte(body))
 			}))
 			store := storeOn(t, srv.URL, nil)

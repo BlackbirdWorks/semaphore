@@ -126,3 +126,13 @@ func checkPolling(rcfg *manifestreader.Config) error {
 
 	return nil
 }
+
+// tunedReaderConfig is the configuration of the reader, as the dependencies of the core adjust it.
+func tunedReaderConfig(plane *bootstrap.ControlPlane, deps *Deps) *manifestreader.Config {
+	rcfg := readerConfig(plane)
+	if deps.TuneReader != nil {
+		deps.TuneReader(rcfg)
+	}
+
+	return rcfg
+}

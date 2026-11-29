@@ -33,7 +33,11 @@ const (
 	validatorNone
 )
 
-const httpBasePath = "/control/"
+const (
+	httpBasePath       = "/control/"
+	headerLastModified = "Last-Modified"
+	headerETag         = "ETag"
+)
 
 type httpEntry struct {
 	mtime   time.Time
@@ -94,53 +98,33 @@ func keyOfPath(escaped string) (string, bool) {
 }
 
 func (b *httpBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	key, ok := keyOfPath(r.URL.EscapedPath())
-	if !ok || r.URL.RawQuery != "" || r.Method != http.MethodGet {
+	key, found := keyOfPath(r.URL.EscapedPath())
+	if !found || r.URL.RawQuery != "" || r.Method != http.MethodGet {
 		http.NotFound(w, r)
 
 		return
 	}
 
-	b.mu.Lock()
-	fault, hang, entry := b.faults[key], b.hangs[key], b.objects[key]
+	view := b.view(key)
 
-	var content []byte
-
-	var mtime time.Time
-
-	if entry != nil {
-		content, mtime = append([]byte(nil), entry.content...), entry.mtime
-	}
-	b.mu.Unlock()
-
-	switch fault {
-	case storetest.FaultDenied:
-		http.Error(w, "denied", http.StatusForbidden)
-
+	if failWith(w, view.fault) {
 		return
-	case storetest.FaultTransient:
-		http.Error(w, "unavailable", http.StatusServiceUnavailable)
-
-		return
-	case storetest.FaultThrottled:
-		w.Header().Set("Retry-After", "30")
-		http.Error(w, "slow down", http.StatusTooManyRequests)
-
-		return
-	case storetest.FaultNone:
 	}
 
+	hang := view.hang
 	if hang.hang != nil && !hang.body && hang.hang.Block(r.Context()) != nil {
 		return
 	}
 
-	if entry == nil {
+	if !view.found {
 		http.NotFound(w, r)
 
 		return
 	}
 
-	if b.notModified(w, r, content, mtime) {
+	content := view.content
+
+	if b.notModified(w, r, content, view.mtime) {
 		return
 	}
 
@@ -156,7 +140,8 @@ func (b *httpBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	half := len(content) / 2
 	_, _ = w.Write(content[:half])
 
-	if flusher, ok := w.(http.Flusher); ok {
+	flusher, canFlush := w.(http.Flusher)
+	if canFlush {
 		flusher.Flush()
 	}
 
@@ -167,40 +152,43 @@ func (b *httpBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(content[half:])
 }
 
-// notModified sets the validator headers of the kind and answers 304 when the request holds the current one.
-func (b *httpBackend) notModified(w http.ResponseWriter, r *http.Request, content []byte, mtime time.Time) bool {
-	switch b.kind {
-	case validatorETag:
-		tag := digestTag(content)
-		w.Header().Set("ETag", tag)
-
-		if r.Header.Get("If-None-Match") == tag {
-			w.WriteHeader(http.StatusNotModified)
-
-			return true
-		}
-	case validatorLastModified:
-		w.Header().Set("Last-Modified", mtime.UTC().Format(http.TimeFormat))
-
-		since, err := http.ParseTime(r.Header.Get("If-Modified-Since"))
-		if err == nil && !mtime.After(since) {
-			w.WriteHeader(http.StatusNotModified)
-
-			return true
-		}
-	case validatorNone:
-	}
-
-	return false
+// httpView is what the server knows about a key at the moment of a request.
+type httpView struct {
+	mtime   time.Time
+	hang    httpHang
+	content []byte
+	fault   storetest.Fault
+	found   bool
 }
 
-// write stores the object. A new modification time is a second later than any before: a real write changes it.
-func (b *httpBackend) write(key string, content []byte) {
+func (b *httpBackend) view(key string) httpView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.clockAt = b.clockAt.Add(time.Second)
-	b.objects[key] = &httpEntry{content: append([]byte(nil), content...), mtime: b.clockAt}
+	out := httpView{fault: b.faults[key], hang: b.hangs[key]}
+
+	if entry := b.objects[key]; entry != nil {
+		out.found, out.content, out.mtime = true, append([]byte(nil), entry.content...), entry.mtime
+	}
+
+	return out
+}
+
+// failWith answers a fault of the key, and tells whether it did.
+func failWith(w http.ResponseWriter, fault storetest.Fault) bool {
+	switch fault {
+	case storetest.FaultDenied:
+		http.Error(w, "denied", http.StatusForbidden)
+	case storetest.FaultTransient:
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	case storetest.FaultThrottled:
+		w.Header().Set("Retry-After", "30")
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	case storetest.FaultNone:
+		return false
+	}
+
+	return true
 }
 
 func (b *httpBackend) Put(key string, content []byte) error {
@@ -210,7 +198,7 @@ func (b *httpBackend) Put(key string, content []byte) error {
 }
 
 // Overwrite is a rewrite in place: on a real file server it changes the modification time too, unless a tool puts
-// it back (see TestHTTPStore_LastModifiedCannotSeeARewriteThatKeepsTheDate).
+// it back (see TestHTTPStore_ALastModifiedTagCannotSeeARewriteThatKeepsTheDate).
 func (b *httpBackend) Overwrite(key string, content []byte) error {
 	b.write(key, content)
 
@@ -239,6 +227,44 @@ func (b *httpBackend) Hang(key string) (*storetest.Hang, error) { return b.hangO
 
 func (b *httpBackend) HangBody(key string) (*storetest.Hang, error) { return b.hangOf(key, true), nil }
 
+func (*httpBackend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
+
+// notModified sets the validator headers of the kind and answers 304 when the request holds the current one.
+func (b *httpBackend) notModified(w http.ResponseWriter, r *http.Request, content []byte, mtime time.Time) bool {
+	switch b.kind {
+	case validatorETag:
+		tag := digestTag(content)
+		w.Header().Set(headerETag, tag)
+
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+
+			return true
+		}
+	case validatorLastModified:
+		w.Header().Set(headerLastModified, mtime.UTC().Format(http.TimeFormat))
+
+		since, err := http.ParseTime(r.Header.Get("If-Modified-Since"))
+		if err == nil && !mtime.After(since) {
+			w.WriteHeader(http.StatusNotModified)
+
+			return true
+		}
+	case validatorNone:
+	}
+
+	return false
+}
+
+// write stores the object. A new modification time is a second later than any before: a real write changes it.
+func (b *httpBackend) write(key string, content []byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.clockAt = b.clockAt.Add(time.Second)
+	b.objects[key] = &httpEntry{content: append([]byte(nil), content...), mtime: b.clockAt}
+}
+
 func (b *httpBackend) hangOf(key string, body bool) *storetest.Hang {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -248,8 +274,6 @@ func (b *httpBackend) hangOf(key string, body bool) *storetest.Hang {
 
 	return hang
 }
-
-func (*httpBackend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
 
 const (
 	reasonHTTPNoVersions = "a file over HTTP has no versions"
@@ -288,19 +312,24 @@ func httpFixtureOf(kind validators) func(*testing.T) storetest.Fixture {
 	}
 }
 
-var httpVariants = []struct {
+type httpVariant struct {
 	name string
 	kind validators
-}{
-	{name: "http-etag", kind: validatorETag},
-	{name: "http-last-modified", kind: validatorLastModified},
-	{name: "http-no-validator", kind: validatorNone},
+}
+
+// httpVariants are the three kinds of server the suites run against.
+func httpVariants() []httpVariant {
+	return []httpVariant{
+		{name: "http-etag", kind: validatorETag},
+		{name: "http-last-modified", kind: validatorLastModified},
+		{name: "http-no-validator", kind: validatorNone},
+	}
 }
 
 func TestConformance_HTTPStore(t *testing.T) {
 	t.Parallel()
 
-	for _, variant := range httpVariants {
+	for _, variant := range httpVariants() {
 		t.Run(variant.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -324,7 +353,7 @@ func TestConformance_HTTPStore(t *testing.T) {
 func TestReaderConformance_HTTPStore(t *testing.T) {
 	t.Parallel()
 
-	for _, variant := range httpVariants {
+	for _, variant := range httpVariants() {
 		t.Run(variant.name, func(t *testing.T) {
 			t.Parallel()
 

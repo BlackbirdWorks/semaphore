@@ -48,7 +48,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.path` | string | yes |  | restart | matches `\S` | Only for `file`. |
 | `connections.<name>.allowCleartext` | boolean |  |  | restart |  | Only for `http`. |
 | `connections.<name>.headers` | map of secret |  |  | restart |  | Only for `http`. |
-| `connections.<name>.maxRedirects` | integer |  | `3` | restart | at least 0; at most 10 | Only for `http`. |
+| `connections.<name>.maxRedirects` | integer |  |  | restart | at least 0; at most 10 | Only for `http`. |
 | `connections.<name>.timeouts.responseHeader` | duration |  |  | restart |  |  |
 | `connections.<name>.tls` | object |  |  | restart |  | Only for `http`, `redis`, `valkey`. |
 | `connections.<name>.tls.caBundleFile` | string |  |  | restart |  |  |
