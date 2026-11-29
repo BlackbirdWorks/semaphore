@@ -67,6 +67,9 @@ type ConnectionState struct {
 	// State is "idle" (no segment uses it), "connecting", "connected", "error" (the last dial failed) or "closed"
 	// (after Shutdown).
 	State string `json:"state"`
+	// FirstDialPending is true while the connection is needed and its first dial has no outcome yet (neither a
+	// client nor an error). The readiness waits for it; it is not part of the JSON.
+	FirstDialPending bool `json:"-"`
 }
 
 // Connections owns the stores of the process: one client for each connection of the bootstrap file that a valid
@@ -101,7 +104,9 @@ type connection struct {
 	name   string
 	kind   string
 	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
-	wait       time.Duration
+	wait time.Duration
+	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection.
+	dialBound  time.Duration
 	gaveUpOnce sync.Once
 	firstOnce  sync.Once
 	closeMu    sync.Mutex
@@ -146,6 +151,8 @@ func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
 				first:  make(chan struct{}),
 				gaveUp: make(chan struct{}),
 				wait:   lookupBound(&conn),
+
+				dialBound: dialBound(&conn),
 			}
 		}
 	}
@@ -212,6 +219,14 @@ func (c *Connections) States() []ConnectionState {
 		conn := c.conns[name]
 		state := "idle"
 
+		var pending bool
+
+		select {
+		case <-conn.first:
+		default:
+			pending = conn.needed.Load()
+		}
+
 		conn.closeMu.Lock()
 		closed := conn.closed
 		conn.closeMu.Unlock()
@@ -227,7 +242,9 @@ func (c *Connections) States() []ConnectionState {
 			state = "connecting"
 		}
 
-		out = append(out, ConnectionState{Name: name, Kind: conn.kind, State: state})
+		out = append(out, ConnectionState{
+			Name: name, Kind: conn.kind, State: state, FirstDialPending: pending && state == "connecting",
+		})
 	}
 
 	return out
@@ -363,7 +380,10 @@ func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
 
 // dial connects one connection and keeps the client.
 func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
-	res := dialUntil(ctx, conn.dial)
+	dialCtx, cancel := context.WithTimeout(ctx, conn.dialBound)
+	defer cancel()
+
+	res := dialUntil(dialCtx, conn.dial)
 
 	// the first outcome, whichever it is, ends the wait of the lookups; a retry later waits for nobody
 	defer conn.firstOnce.Do(func() { close(conn.first) })
@@ -498,6 +518,28 @@ func (l *lazyBinding) get(ctx context.Context) (*flagruntime.Binding, error) {
 	l.inner.CompareAndSwap(nil, b)
 
 	return l.inner.Load(), nil
+}
+
+// DefaultDialBound is the bound of one dial when timeouts.connect is unset: the default dial timeout of go-redis and
+// valkey-go.
+const DefaultDialBound = 5 * time.Second
+
+// dialBound is timeouts.connect of a redis or valkey connection, [DefaultDialBound] when unset.
+func dialBound(conn *bootstrap.Connection) time.Duration {
+	var connect *bootstrap.Duration
+
+	switch {
+	case conn.Redis != nil && conn.Redis.Timeouts != nil:
+		connect = conn.Redis.Timeouts.Connect
+	case conn.Valkey != nil && conn.Valkey.Timeouts != nil:
+		connect = conn.Valkey.Timeouts.Connect
+	}
+
+	if d := durationOf(connect); d > 0 {
+		return d
+	}
+
+	return DefaultDialBound
 }
 
 // lookupBound is the lookupTimeout of a redis or valkey connection: 100ms when unset.

@@ -9,7 +9,7 @@ contain a key, a secret or the bytes of an object. The relay binary serves them 
 | Endpoint | 200 | 503 |
 | --- | --- | --- |
 | `/livez` | `{"live": true}` while the process serves. Never depends on the control plane or a flag set. | never |
-| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-manifest`, `shutting-down`) |
+| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-manifest`, `waiting-for-segment-stores`, `shutting-down`) |
 | `/startupz` | `{"ready": true}` once the first bootstrap round has ended | `{"ready": false, "reason": "starting"}` |
 | `/health` | `{"initialized": true}`, always, as in v1 | never |
 | `/info` | the v1 fields plus a `config` section | never |
@@ -20,7 +20,15 @@ contain a key, a secret or the bytes of an object. The relay binary serves them 
   outcome (`starting`; a file with no admin keys swaps nothing, and still counts) and the first manifest outcome is
   known (`waiting-for-manifest`): a manifest applied, even one that lists zero objects, or the verified copy of the state
   directory. Without a manifest and without a state copy the relay retries with backoff and stays up.
-- Once ready the relay **stays ready** through any later S3 or manifest outage and serves the last known good content.
+- A generation that uses dynamic segments needs the segment stores (`redis`, `valkey`) of their connections. The relay is
+  not ready while one of them has no outcome of its first dial (`waiting-for-segment-stores`). A connected store and a
+  failed one are both outcomes: a store that is down does not keep the relay out of rotation, and its segments answer
+  by their failure policy (`STORE_ERROR`) as [Segments - dynamic](../configure-flags/segments-dynamic.md) says. The wait
+  ends at the latest at `timeouts.connect` of the connection (5 seconds when it is unset, the default dial timeout of the
+  clients); a dial that does not return by then counts as
+  failed. A relay with no dynamic segments, or with static segments only, does not wait.
+- Once ready the relay **stays ready** through any later S3 or manifest outage and serves the last known good content. A later reload that adds a connection
+  whose first dial is still running does not make it unready either.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
 - A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, or a flag set that is
   degraded or pending makes the state `degraded`, never unready.
@@ -28,7 +36,7 @@ contain a key, a secret or the bytes of an object. The relay binary serves them 
 - `shutting-down` is answered first on shutdown, before the listeners close, and stays until the process exits; the
   relay keeps serving during the drain delay, see [Shutdown in Kubernetes](#shutdown-in-kubernetes).
 
-Reasons (closed list): `starting`, `waiting-for-manifest`, `shutting-down`. States of a 200: `empty`, `serving`, `degraded`.
+Reasons (closed list): `starting`, `waiting-for-manifest`, `waiting-for-segment-stores`, `shutting-down`. States of a 200: `empty`, `serving`, `degraded`.
 
 ## `/info` config section
 

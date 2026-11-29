@@ -1132,3 +1132,43 @@ func TestFirstDialWaitIsTheLookupTimeoutOfTheConnection(t *testing.T) {
 		})
 	}
 }
+
+// A dialer that ignores its context cannot keep the first dial open for ever: the dial bound (timeouts.connect) gives
+// the connection its first outcome, an error, and the connection stops being pending.
+func TestConnectionsFirstDialIsBoundedByTheConnectTimeout(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := bootstrap.Parse([]byte(`version: 2
+connections:
+  slow: {type: valkey, addresses: ["127.0.0.1:1"], timeouts: {connect: 20ms}}
+`), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	hung := make(chan struct{})
+
+	t.Cleanup(func() { close(hung) })
+
+	entered := make(chan struct{}, 1)
+	conns := segmentstore.NewConnections(cfg, segmentstore.Options{
+		RetryInterval: time.Hour,
+		Dialers: map[string]segmentstore.Dialer{"slow": func(context.Context) (segmentstore.Handle, error) {
+			entered <- struct{}{}
+
+			<-hung
+
+			return nil, errDial
+		}},
+	})
+
+	go conns.Run(t.Context())
+
+	_, err = conns.Bind("slow", segment.MissingNotMember, nil)
+	require.NoError(t, err)
+	awaitSignal(t, entered)
+
+	require.Eventually(t, func() bool {
+		return stateOf(conns, "slow") == stateError
+	}, waitFor, tick)
+
+	assert.False(t, conns.States()[0].FirstDialPending)
+}

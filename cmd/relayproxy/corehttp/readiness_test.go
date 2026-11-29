@@ -1,17 +1,24 @@
 package corehttp_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 const (
@@ -163,6 +170,177 @@ func TestReadiness(t *testing.T) {
 func TestReadiness_ClosedLists(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"starting", "waiting-for-manifest", "shutting-down"}, corehttp.Reasons())
+	assert.Equal(
+		t,
+		[]string{"starting", "waiting-for-manifest", "waiting-for-segment-stores", "shutting-down"},
+		corehttp.Reasons(),
+	)
 	assert.Equal(t, []string{"empty", "serving", "degraded"}, corehttp.ReadyStates())
+}
+
+const (
+	bodyWaitingStores = `{"ready":false,"reason":"waiting-for-segment-stores"}`
+	storesDoc         = `version: 2
+connections:
+  first: {type: valkey, addresses: ["127.0.0.1:1"]}
+  second: {type: valkey, addresses: ["127.0.0.1:1"]}
+`
+)
+
+var errRefused = errors.New("dial refused")
+
+// storeHandle is a connected store that serves nothing.
+type storeHandle struct{}
+
+func (storeHandle) Bind(segment.MissingKey, []flagruntime.BoundDefinition) (*flagruntime.Binding, error) {
+	return &flagruntime.Binding{}, nil
+}
+
+func (storeHandle) Close() error { return nil }
+
+// storeRig is a real set of connections whose dialers block on a channel until the test gives their outcome.
+type storeRig struct {
+	conns   *segmentstore.Connections
+	entered chan string
+	release map[string]chan error
+	ready   *corehttp.Readiness
+	src     *fakeStatus
+}
+
+func newStoreRig(t *testing.T) *storeRig {
+	t.Helper()
+
+	cfg, err := bootstrap.Parse([]byte(storesDoc), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	rig := &storeRig{
+		entered: make(chan string, 4), src: &fakeStatus{},
+		release: map[string]chan error{"first": make(chan error, 1), "second": make(chan error, 1)},
+	}
+
+	dialers := map[string]segmentstore.Dialer{}
+
+	for name, release := range rig.release {
+		dialers[name] = func(ctx context.Context) (segmentstore.Handle, error) {
+			rig.entered <- name
+
+			select {
+			case outcome := <-release:
+				if outcome != nil {
+					return nil, outcome
+				}
+
+				return storeHandle{}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+	}
+
+	rig.conns = segmentstore.NewConnections(cfg, segmentstore.Options{Dialers: dialers})
+	rig.ready = corehttp.NewReadiness(rig.src)
+
+	go rig.conns.Run(t.Context())
+
+	return rig
+}
+
+// need binds a generation to the connection and waits for its first dial to start.
+func (r *storeRig) need(t *testing.T, name string) {
+	t.Helper()
+
+	_, err := r.conns.Bind(name, segment.MissingNotMember, nil)
+	require.NoError(t, err)
+	require.Equal(t, name, <-r.entered)
+}
+
+// ask answers /readyz on a status whose stores are the live states of the connections.
+func (r *storeRig) ask() (int, string) {
+	status := runtimeStatus(2, 1, serving(), nil)
+	status.Segments.Stores = r.conns.States()
+	r.src.set(status)
+
+	code, body := r.ready.Ready()
+
+	got, err := json.Marshal(body)
+	if err != nil {
+		return code, err.Error()
+	}
+
+	return code, string(got)
+}
+
+// TestReadiness_SegmentStores: the relay is not ready while a store that the generation needs has no first dial
+// outcome; a connected store and a failed one are both outcomes; a relay with no dynamic segment is ready at once.
+func TestReadiness_SegmentStores(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		outcome   error
+		name      string
+		wantBody  string
+		wantFirst int
+		bind      bool
+	}{
+		{name: "blocked first dial then connected", bind: true, wantFirst: http.StatusServiceUnavailable,
+			wantBody: bodyWaitingStores},
+		{name: "blocked first dial then failed", bind: true, outcome: errRefused,
+			wantFirst: http.StatusServiceUnavailable, wantBody: bodyWaitingStores},
+		{name: "no dynamic segment", bind: false, wantFirst: http.StatusOK, wantBody: bodyServing},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newStoreRig(t)
+
+			if tt.bind {
+				rig.need(t, "first")
+			}
+
+			code, body := rig.ask()
+			assert.Equal(t, tt.wantFirst, code)
+			assert.JSONEq(t, tt.wantBody, body)
+
+			if !tt.bind {
+				return
+			}
+
+			rig.release["first"] <- tt.outcome
+
+			require.Eventually(t, func() bool {
+				polled, _ := rig.ask()
+
+				return polled == http.StatusOK
+			}, waitBound, time.Millisecond)
+
+			code, body = rig.ask()
+			assert.Equal(t, http.StatusOK, code)
+			assert.JSONEq(t, bodyServing, body)
+		})
+	}
+}
+
+// TestReadiness_SegmentStoresLatch: once ready, a reload that adds a connection whose first dial blocks does not make
+// the relay unready.
+func TestReadiness_SegmentStoresLatch(t *testing.T) {
+	t.Parallel()
+
+	rig := newStoreRig(t)
+	rig.need(t, "first")
+
+	rig.release["first"] <- nil
+
+	require.Eventually(t, func() bool {
+		code, _ := rig.ask()
+
+		return code == http.StatusOK
+	}, waitBound, time.Millisecond)
+
+	rig.need(t, "second")
+
+	code, body := rig.ask()
+	assert.Equal(t, http.StatusOK, code)
+	assert.JSONEq(t, bodyServing, body)
 }

@@ -404,8 +404,9 @@ func probeOperation(id, path, summary, description string) *huma.Operation {
 				Content:     map[string]*huma.MediaType{contentJSON: {Schema: &huma.Schema{Type: typeObject}}},
 			},
 			statusKey(http.StatusServiceUnavailable): {
-				Description: "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-manifest|shutting-down\"}",
-				Content:     map[string]*huma.MediaType{contentJSON: {Schema: &huma.Schema{Type: typeObject}}},
+				Description: "Not ready: {\"ready\": false, \"reason\": " +
+					"\"starting|waiting-for-manifest|waiting-for-segment-stores|shutting-down\"}",
+				Content: map[string]*huma.MediaType{contentJSON: {Schema: &huma.Schema{Type: typeObject}}},
 			},
 		},
 	}
