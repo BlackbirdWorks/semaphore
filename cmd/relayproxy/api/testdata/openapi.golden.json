@@ -587,8 +587,60 @@
               }
             ],
             "type": "object"
+          },
+          "listeners": {
+            "items": {
+              "$ref": "#/components/schemas/ListenerInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
+        "type": "object"
+      },
+      "ListenerInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate": {
+            "type": "string"
+          },
+          "fingerprintSha256": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notAfter": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "notBefore": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "notBefore",
+          "notAfter",
+          "name",
+          "source",
+          "fingerprintSha256",
+          "names"
+        ],
         "type": "object"
       },
       "ManifestDefinitionSuccessResponse": {
