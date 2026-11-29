@@ -1,6 +1,7 @@
 package semaphore_test
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,7 +11,9 @@ import (
 
 	ffclient "github.com/blackbirdworks/semaphore"
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -170,4 +173,32 @@ func TestPIFlagChange_WithoutConfigChange(t *testing.T) {
 			assert.JSONEq(t, string(want), jsonOf(t, out.Body))
 		})
 	}
+}
+
+// plainFlagSet is a flag set that keeps no hashes of its flags: only the methods of service.FlagSet are promoted.
+type plainFlagSet struct{ service.FlagSet }
+
+// The endpoint never computes the hashes itself: a flag set that keeps none fails the request.
+func TestAPIFlagChange_FlagSetWithoutHashesFails(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "flags.yaml")
+
+	content, err := os.ReadFile(testdataDir + configFlagsYaml)
+	require.NoError(t, err)
+	writeFlagFile(t, path, content)
+
+	cfg := mock.FileConfig(path)
+	sets := mock.NewDefault(t, &cfg).WithWrap(func(engine mock.Engine) service.FlagSet {
+		return plainFlagSet{FlagSet: engine}
+	})
+	ctrl := controller.NewAPIFlagChange(sets, &metric.Metrics{})
+
+	_, handlerErr := ctrl.Handle(t.Context(), &controller.FlagChangeInput{Request: controller.NewRequest("", "")})
+	require.Error(t, handlerErr)
+
+	httpErr := &helper.HTTPError{}
+	require.ErrorAs(t, handlerErr, &httpErr)
+	assert.Equal(t, http.StatusInternalServerError, httpErr.Code)
+	assert.Equal(t, controller.ErrNoFlagChange.Error(), httpErr.Message)
 }

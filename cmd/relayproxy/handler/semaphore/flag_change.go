@@ -2,6 +2,7 @@ package semaphore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -9,6 +10,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 )
+
+// ErrNoFlagChange is the failure of a flag set that keeps no hashes of its flags: the endpoint never computes them.
+var ErrNoFlagChange = errors.New("the flag set keeps no hashes of its flags")
 
 // FlagChangeAPICtrl is the controller of the endpoint to poll to know if the flags changed.
 type FlagChangeAPICtrl struct {
@@ -46,7 +50,15 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		return nil, fmt.Errorf("getting the flag set of the flag change: %w", httpErr)
 	}
 
-	flagHashes, hash, err := flagset.FlagChange()
+	changer, ok := flagset.(service.FlagChanger)
+	if !ok {
+		return nil, fmt.Errorf(
+			"reading the flag change: %w",
+			helper.NewHTTPError(http.StatusInternalServerError, ErrNoFlagChange.Error()),
+		)
+	}
+
+	flagHashes, hash, err := changer.FlagChange()
 	if err != nil {
 		return nil, fmt.Errorf(
 			"reading the flag change: %w",

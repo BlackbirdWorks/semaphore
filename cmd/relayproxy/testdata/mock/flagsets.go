@@ -64,7 +64,10 @@ func NewClient(tb testing.TB, cfg *ffclient.Config) *ffclient.GoFeatureFlag {
 // request, so the context is not used.
 type Engine struct{ *ffclient.GoFeatureFlag }
 
-var _ service.FlagSet = Engine{}
+var (
+	_ service.FlagSet     = Engine{}
+	_ service.FlagChanger = Engine{}
+)
 
 // RawVariation evaluates one flag without a type.
 func (e Engine) RawVariation(

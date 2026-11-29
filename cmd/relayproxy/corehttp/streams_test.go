@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -430,14 +431,17 @@ func TestAdapter_FlagChangeIsComputedOnce(t *testing.T) {
 	flagSet, err := corehttp.NewAdapter(rig.core).FlagSet(tenantKey)
 	require.NoError(t, err)
 
-	first, hash, err := flagSet.FlagChange()
+	changer, ok := flagSet.(service.FlagChanger)
+	require.True(t, ok, "the flag set of a core keeps the hashes")
+
+	first, hash, err := changer.FlagChange()
 	require.NoError(t, err)
 	assert.Len(t, first, len(rig.core.Holder().Load().FlagSets[setName].Flags))
 
 	var sink uint32
 
 	allocs := testing.AllocsPerRun(100, func() {
-		again, againHash, againErr := flagSet.FlagChange()
+		again, againHash, againErr := changer.FlagChange()
 		if againErr != nil || againHash != hash || len(again) != len(first) {
 			sink++
 		}
