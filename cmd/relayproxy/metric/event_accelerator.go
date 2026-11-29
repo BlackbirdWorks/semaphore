@@ -8,10 +8,16 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
 
+// The labels of the series of the event accelerator.
+const (
+	labelConnection = "connection"
+	labelResult     = "result"
+)
+
 // EventAccelerator exposes the status of the event accelerator of the manifest reader as Prometheus series, read at
-// scrape time. The labels are the name of the connection (fixed by the bootstrap file) and two closed sets: the result of
-// a message and the result of a request of a poll. It is registered only when the accelerator is configured: without
-// it the output of the relay has none of these series.
+// scrape time. The labels are the name of the connection (fixed by the bootstrap file) and two closed sets: the
+// result of a message and the result of a request of a poll. It is registered only when the accelerator is
+// configured: without it the output of the relay has none of these series.
 type EventAccelerator struct {
 	status   func() eventaccel.Status
 	messages *prom.Desc
@@ -27,22 +33,30 @@ var _ prom.Collector = (*EventAccelerator)(nil)
 func NewEventAccelerator(
 	reg prom.Registerer, connectionName string, status func() eventaccel.Status,
 ) (*EventAccelerator, error) {
-	constLabels := prom.Labels{"connection": connectionName}
+	constLabels := prom.Labels{labelConnection: connectionName}
 	name := func(suffix string) string { return prom.BuildFQName(SubSystem, "manifest_events", suffix) }
 
 	collector := &EventAccelerator{
 		status: status,
-		messages: prom.NewDesc(name("messages_total"),
+		messages: prom.NewDesc(
+			name("messages_total"),
 			"Messages of the event accelerator queue by result (matched: the manifest was written, skipped: nothing to "+
-				"poll for, malformed: not an S3 event notification).", []string{"result"}, constLabels),
+				"poll for, malformed: not an S3 event notification).",
+			[]string{labelResult},
+			constLabels,
+		),
 		polls: prom.NewDesc(name("polls_total"),
 			"Requests of a poll made by the event accelerator, by result (requested: the reader was asked, unneeded: "+
-				"the reader had read that manifest already).", []string{"result"}, constLabels),
+				"the reader had read that manifest already).", []string{labelResult}, constLabels),
 		errors: prom.NewDesc(name("receive_errors_total"),
 			"Receives from the event accelerator queue that failed; the polling of the manifest is not affected.",
 			nil, constLabels),
-		up: prom.NewDesc(name("up"),
-			"1 while the event accelerator queue answers, 0 otherwise; the relay is ready either way.", nil, constLabels),
+		up: prom.NewDesc(
+			name("up"),
+			"1 while the event accelerator queue answers, 0 otherwise; the relay is ready either way.",
+			nil,
+			constLabels,
+		),
 	}
 
 	err := reg.Register(collector)

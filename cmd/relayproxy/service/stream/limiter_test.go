@@ -24,18 +24,18 @@ func TestLimiter_Acquire(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		max             int
-		preOpened       int
-		simultaneous    int
-		drain           bool
-		transport       stream.Transport
-		wantOK          int
-		wantRefused     int
-		wantReason      stream.Reason
-		wantOpen        int
 		wantOpenByKind  [2]int64
+		wantOK          int
+		simultaneous    int
+		preOpened       int
+		wantRefused     int
+		wantOpen        int
+		max             int
 		wantRefusedCap  uint64
 		wantRefusedDrop uint64
+		drain           bool
+		transport       stream.Transport
+		wantReason      stream.Reason
 	}{
 		{
 			name: "under the cap takes a slot", max: 2, preOpened: 1, simultaneous: 1, wantOK: 1, wantOpen: 2,
@@ -50,8 +50,16 @@ func TestLimiter_Acquire(t *testing.T) {
 			wantOpenByKind: [2]int64{51, 0},
 		},
 		{
-			name: "websocket and SSE share the cap", max: 2, preOpened: 2, simultaneous: 1, transport: stream.TransportWebsocket,
-			wantRefused: 1, wantReason: stream.ReasonCap, wantOpen: 2, wantOpenByKind: [2]int64{2, 0}, wantRefusedCap: 1,
+			name:           "websocket and SSE share the cap",
+			max:            2,
+			preOpened:      2,
+			simultaneous:   1,
+			transport:      stream.TransportWebsocket,
+			wantRefused:    1,
+			wantReason:     stream.ReasonCap,
+			wantOpen:       2,
+			wantOpenByKind: [2]int64{2, 0},
+			wantRefusedCap: 1,
 		},
 		{
 			name: "a replica that drains refuses for draining", max: 5, simultaneous: 1, drain: true, wantRefused: 1,
@@ -75,7 +83,7 @@ func TestLimiter_Acquire(t *testing.T) {
 			limiter := stream.NewLimiter(stream.WithMaxStreams(tt.max))
 
 			for range tt.preOpened {
-				slot, _, ok := limiter.Acquire(stream.TransportSSE)
+				slot, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
 				require.True(t, ok)
 
 				t.Cleanup(slot.Release)
@@ -96,7 +104,7 @@ func TestLimiter_Acquire(t *testing.T) {
 				group.Go(func() {
 					<-start
 
-					slot, why, ok := limiter.Acquire(tt.transport)
+					slot, why, ok := limiter.Acquire(t.Context(), tt.transport)
 					if ok {
 						granted.Add(1)
 						t.Cleanup(slot.Release)
@@ -154,7 +162,7 @@ func TestSlot_Release(t *testing.T) {
 
 			limiter := stream.NewLimiter(stream.WithMaxStreams(1))
 
-			slot, _, ok := limiter.Acquire(stream.TransportSSE)
+			slot, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
 			require.True(t, ok)
 
 			var cancelled atomic.Int32
@@ -168,7 +176,7 @@ func TestSlot_Release(t *testing.T) {
 			assert.Equal(t, tt.wantOpen, limiter.Open())
 			assert.Equal(t, tt.wantCancelled, cancelled.Load())
 
-			next, _, nextOK := limiter.Acquire(stream.TransportWebsocket)
+			next, _, nextOK := limiter.Acquire(t.Context(), stream.TransportWebsocket)
 			assert.Equal(t, tt.wantNextOK, nextOK)
 
 			if nextOK {
@@ -196,7 +204,7 @@ func TestSlot_Bind(t *testing.T) {
 
 			limiter := stream.NewLimiter(stream.WithJitter(fixed(0)))
 
-			slot, _, ok := limiter.Acquire(stream.TransportSSE)
+			slot, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
 			require.True(t, ok)
 
 			var cancelled atomic.Int32
@@ -224,14 +232,14 @@ func TestLimiter_Drain(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr        error
 		name           string
-		window         time.Duration
 		jitters        []float64
-		streams        int
-		failOnWait     int
 		wantWaits      []time.Duration
 		wantClosedAt   []int
-		wantErr        error
+		window         time.Duration
+		streams        int
+		failOnWait     int
 		wantRefusesNew bool
 	}{
 		{
@@ -284,7 +292,7 @@ func TestLimiter_Drain(t *testing.T) {
 			var closed atomic.Int32
 
 			for range tt.streams {
-				slot, _, ok := limiter.Acquire(stream.TransportSSE)
+				slot, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
 				require.True(t, ok)
 
 				slot.Bind(func() { closed.Add(1) })
@@ -317,7 +325,7 @@ func TestLimiter_Drain(t *testing.T) {
 			assert.Equal(t, tt.wantWaits, waits)
 			assert.Equal(t, tt.wantClosedAt, closedAt)
 
-			_, reason, ok := limiter.Acquire(stream.TransportSSE)
+			_, reason, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
 			assert.Equal(t, !tt.wantRefusesNew, ok)
 			assert.Equal(t, stream.ReasonDraining, reason)
 		})
@@ -329,24 +337,33 @@ func TestLimiter_RetryAfter(t *testing.T) {
 
 	tests := []struct {
 		name      string
+		wantValue string
 		min       time.Duration
 		max       time.Duration
 		jitter    float64
-		wantValue string
 	}{
 		{name: "the start of the window", min: time.Second, max: 15 * time.Second, jitter: 0, wantValue: "1"},
 		{name: "the middle of the window", min: time.Second, max: 15 * time.Second, jitter: 0.5, wantValue: "8"},
 		{name: "the end of the window", min: time.Second, max: 15 * time.Second, jitter: 0.999999, wantValue: "15"},
 		{name: "whole seconds round up", min: time.Second, max: 2500 * time.Millisecond, jitter: 0.9, wantValue: "3"},
 		{name: "a window that is off says one second", min: 0, max: 0, jitter: 0.9, wantValue: "1"},
-		{name: "a source above one stays in the window", min: time.Second, max: 5 * time.Second, jitter: 9, wantValue: "5"},
+		{
+			name:      "a source above one stays in the window",
+			min:       time.Second,
+			max:       5 * time.Second,
+			jitter:    9,
+			wantValue: "5",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			limiter := stream.NewLimiter(stream.WithReconnectWindow(tt.min, tt.max), stream.WithJitter(fixed(tt.jitter)))
+			limiter := stream.NewLimiter(
+				stream.WithReconnectWindow(tt.min, tt.max),
+				stream.WithJitter(fixed(tt.jitter)),
+			)
 
 			assert.Equal(t, []string{tt.wantValue}, limiter.RetryAfter())
 		})
@@ -358,8 +375,8 @@ func TestTransport_String(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		transport stream.Transport
 		want      string
+		transport stream.Transport
 	}{
 		{name: "sse", transport: stream.TransportSSE, want: "sse"},
 		{name: "websocket", transport: stream.TransportWebsocket, want: "websocket"},
@@ -378,8 +395,8 @@ func TestReason_String(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		reason stream.Reason
 		want   string
+		reason stream.Reason
 	}{
 		{name: "cap", reason: stream.ReasonCap, want: "cap"},
 		{name: "draining", reason: stream.ReasonDraining, want: "draining"},

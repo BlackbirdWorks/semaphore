@@ -58,15 +58,15 @@ const AnonymousStreamPrefix = "anonymous:"
 
 // SSEServiceImpl is the implementation of SSEService backed by r3labs/sse.
 type SSEServiceImpl struct {
-	server          *sse.Server
+	jitter          func() float64
 	activeStreams   map[string]int
 	anonymous       map[*anonymousClient]struct{}
 	keyed           map[*keyedClient]struct{}
 	done            chan struct{}
 	now             func() time.Time
+	server          *sse.Server
 	heartbeats      sync.WaitGroup
 	hasher          keyHasher
-	jitter          func() float64
 	writeTimeout    time.Duration
 	reconnectMin    time.Duration
 	reconnectMax    time.Duration

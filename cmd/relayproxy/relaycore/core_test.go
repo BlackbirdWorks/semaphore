@@ -143,7 +143,9 @@ func TestNewErrors(t *testing.T) {
 					controlDoc("s3c", ""), secretOptions(env))
 				cfg.ControlPlane.Manifest.Accelerator = &bootstrap.EventAccelerator{Connection: "queue"}
 				cfg.ControlPlane.Connection = "files"
-				cfg.Connections["files"] = bootstrap.Connection{File: &bootstrap.FileConnection{Type: "file", Path: dir}}
+				cfg.Connections["files"] = bootstrap.Connection{
+					File: &bootstrap.FileConnection{Type: "file", Path: dir},
+				}
 
 				return cfg
 			},

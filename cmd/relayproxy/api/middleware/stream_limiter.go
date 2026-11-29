@@ -33,7 +33,7 @@ func StreamLimiter(limiter *stream.Limiter, transport stream.Transport) Func {
 		}
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			slot, reason, ok := limiter.Acquire(transport)
+			slot, reason, ok := limiter.Acquire(r.Context(), transport)
 			if !ok {
 				refuseStream(w, r, limiter, reason)
 

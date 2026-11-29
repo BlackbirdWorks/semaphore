@@ -14,30 +14,30 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 )
 
+const (
+	bodyStreamCap      = `{"message":"Too many open streams, retry later"}` + "\n"
+	bodyStreamDraining = `{"message":"Shutting down, retry later"}` + "\n"
+)
+
 func TestStreamLimiter(t *testing.T) {
 	t.Parallel()
 
-	const (
-		bodyCap      = `{"message":"Too many open streams, retry later"}` + "\n"
-		bodyDraining = `{"message":"Shutting down, retry later"}` + "\n"
-	)
-
 	tests := []struct {
 		name           string
-		nilLimiter     bool
-		max            int
-		preOpened      int
-		drain          bool
-		panics         bool
-		drainInside    bool
-		jitter         float64
-		wantStatus     int
 		wantRetryAfter string
 		wantBody       string
-		wantCalled     bool
+		max            int
+		preOpened      int
+		jitter         float64
+		wantStatus     int
 		wantOpenInside int
 		wantOpenAfter  int
 		wantRefused    uint64
+		nilLimiter     bool
+		drain          bool
+		panics         bool
+		drainInside    bool
+		wantCalled     bool
 		wantCtxEnded   bool
 	}{
 		{
@@ -48,18 +48,23 @@ func TestStreamLimiter(t *testing.T) {
 			name: "no limiter lets everything through", nilLimiter: true, wantStatus: http.StatusOK, wantCalled: true,
 		},
 		{
-			name: "a stream over the cap is refused with 503, a Retry-After and no handler", max: 2, preOpened: 2,
-			jitter: 0.5, wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8", wantBody: bodyCap,
-			wantOpenInside: 0, wantOpenAfter: 2, wantRefused: 1,
+			name: "a stream over the cap is refused with 503 and a Retry-After and no handler", max: 2, preOpened: 2,
+			jitter: 0.5, wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8", wantBody: bodyStreamCap,
+			wantOpenAfter: 2, wantRefused: 1,
 		},
 		{
 			name: "the retry after is jittered within the window", max: 1, preOpened: 1, jitter: 0.999,
-			wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "15", wantBody: bodyCap, wantOpenAfter: 1,
+			wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "15", wantBody: bodyStreamCap, wantOpenAfter: 1,
 			wantRefused: 1,
 		},
 		{
-			name: "a replica that drains refuses new streams", max: 2, drain: true,
-			wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "1", wantBody: bodyDraining, wantRefused: 1,
+			name:           "a replica that drains refuses new streams",
+			max:            2,
+			drain:          true,
+			wantStatus:     http.StatusServiceUnavailable,
+			wantRetryAfter: "1",
+			wantBody:       bodyStreamDraining,
+			wantRefused:    1,
 		},
 		{
 			name: "the drain of the shutdown ends the context of the stream", max: 1, drainInside: true,
@@ -82,22 +87,30 @@ func TestStreamLimiter(t *testing.T) {
 			)
 
 			for range tt.preOpened {
-				_, _, ok := limiter.Acquire(stream.TransportSSE)
-				assert.True(t, ok)
+				_, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
+				require.True(t, ok)
 			}
 
 			if tt.drain {
-				assert.NoError(t, limiter.Drain(t.Context(), 0, nil))
+				require.NoError(t, limiter.Drain(t.Context(), 0, nil))
 			}
 
-			called, openInside, ctxEnded := false, 0, false
+			var (
+				called, ctxEnded bool
+				openInside       int
+				drainErr         error
+			)
+
 			handler := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 				called, openInside = true, limiter.Open()
 
 				if tt.drainInside {
 					// one stream, so the one wait is the end of the window
-					assert.NoError(t, limiter.Drain(r.Context(), time.Second, func(context.Context, time.Duration) error { return nil }))
-
+					drainErr = limiter.Drain(
+						r.Context(),
+						time.Second,
+						func(context.Context, time.Duration) error { return nil },
+					)
 					ctxEnded = r.Context().Err() != nil
 				}
 
@@ -106,9 +119,9 @@ func TestStreamLimiter(t *testing.T) {
 				}
 			})
 
-			var mw middleware.Func = middleware.StreamLimiter(limiter, stream.TransportSSE)
+			wrapped := middleware.StreamLimiter(limiter, stream.TransportSSE)(handler)
 			if tt.nilLimiter {
-				mw = middleware.StreamLimiter(nil, stream.TransportSSE)
+				wrapped = middleware.StreamLimiter(nil, stream.TransportSSE)(handler)
 			}
 
 			rec := httptest.NewRecorder()
@@ -117,9 +130,10 @@ func TestStreamLimiter(t *testing.T) {
 			func() {
 				defer func() { _ = recover() }()
 
-				mw(handler).ServeHTTP(rec, req)
+				wrapped.ServeHTTP(rec, req)
 			}()
 
+			require.NoError(t, drainErr)
 			assert.Equal(t, tt.wantStatus, rec.Code)
 			assert.Equal(t, tt.wantCalled, called)
 			assert.Equal(t, tt.wantOpenInside, openInside)
@@ -127,11 +141,15 @@ func TestStreamLimiter(t *testing.T) {
 			assert.Equal(t, tt.wantBody, rec.Body.String())
 			assert.Equal(t, tt.wantRetryAfter, rec.Header().Get("Retry-After"))
 
-			if !tt.nilLimiter {
-				assert.Equal(t, tt.wantOpenAfter, limiter.Open())
-				assert.Equal(t, tt.wantRefused, limiter.Stats().Refused[stream.TransportSSE][stream.ReasonCap]+
-					limiter.Stats().Refused[stream.TransportSSE][stream.ReasonDraining])
+			if tt.nilLimiter {
+				return
 			}
+
+			stats := limiter.Stats()
+
+			assert.Equal(t, tt.wantOpenAfter, limiter.Open())
+			assert.Equal(t, tt.wantRefused, stats.Refused[stream.TransportSSE][stream.ReasonCap]+
+				stats.Refused[stream.TransportSSE][stream.ReasonDraining])
 		})
 	}
 }
@@ -144,7 +162,7 @@ type sinkWriter struct {
 
 func (w *sinkWriter) Header() http.Header { return w.header }
 
-func (w *sinkWriter) Write(p []byte) (int, error) { return len(p), nil }
+func (*sinkWriter) Write(data []byte) (int, error) { return len(data), nil }
 
 func (w *sinkWriter) WriteHeader(status int) { w.status = status }
 
@@ -152,13 +170,14 @@ func (w *sinkWriter) WriteHeader(status int) { w.status = status }
 func BenchmarkStreamLimiter(b *testing.B) {
 	limiter := stream.NewLimiter(stream.WithMaxStreams(1), stream.WithReconnectWindow(time.Second, 15*time.Second))
 
-	slot, _, ok := limiter.Acquire(stream.TransportSSE)
+	slot, _, ok := limiter.Acquire(b.Context(), stream.TransportSSE)
 	require.True(b, ok)
 	b.Cleanup(slot.Release)
 
-	handler := middleware.StreamLimiter(limiter, stream.TransportSSE)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		require.FailNow(b, "the handler ran over the cap")
-	}))
+	ran := false
+	handler := middleware.StreamLimiter(limiter, stream.TransportSSE)(http.HandlerFunc(
+		func(http.ResponseWriter, *http.Request) { ran = true },
+	))
 	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/stream", nil)
 	sink := &sinkWriter{header: http.Header{}}
 
@@ -173,4 +192,6 @@ func BenchmarkStreamLimiter(b *testing.B) {
 			require.Equal(b, http.StatusServiceUnavailable, sink.status)
 		}
 	}
+
+	require.False(b, ran, "the handler ran over the cap")
 }

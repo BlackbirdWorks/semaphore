@@ -34,12 +34,12 @@ type StreamsConfig struct {
 	SSE       stream.SSEService
 	// Labels is the context whose profiler labels the workers keep; nil means none.
 	Labels context.Context //nolint:containedctx // only its profiler labels are read
+	// Limiter caps and drains the open streams; nil makes a limiter without a cap.
+	Limiter *stream.Limiter
 	// Label is the value of the pprof label of the workers; it tells the goroutines of one Streams apart.
 	Label string
 	// MaxPending bounds the flag sets that wait for a service; 0 means [DefaultMaxPending].
 	MaxPending int
-	// Limiter caps and drains the open streams; nil makes a limiter without a cap.
-	Limiter *stream.Limiter
 }
 
 // Streams are the SSE and websocket services of the streams of flag changes. A core calls [Streams.Broadcast] for
@@ -110,8 +110,17 @@ func (s *Streams) Limiter() *stream.Limiter { return s.limiter }
 // Drain makes the replica refuse new streams and ends the open ones one by one over the window, so that their clients
 // reconnect elsewhere at different moments. wait is the wait of the shutdown; the waits add up to the window. See
 // [stream.Limiter.Drain].
-func (s *Streams) Drain(ctx context.Context, window time.Duration, wait func(context.Context, time.Duration) error) error {
-	return s.limiter.Drain(ctx, window, wait)
+func (s *Streams) Drain(
+	ctx context.Context,
+	window time.Duration,
+	wait func(context.Context, time.Duration) error,
+) error {
+	err := s.limiter.Drain(ctx, window, wait)
+	if err != nil {
+		return fmt.Errorf("draining the change streams: %w", err)
+	}
+
+	return nil
 }
 
 // Revalidate gives an open stream the rights of a new request. It closes the streams of the clients without a key

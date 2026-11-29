@@ -403,9 +403,9 @@
           }
         },
         "required": [
-          "state",
           "messages",
           "polls",
+          "state",
           "receiveErrors",
           "minIntervalSeconds"
         ],

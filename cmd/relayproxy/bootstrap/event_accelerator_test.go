@@ -35,8 +35,13 @@ func TestEventAccelerator(t *testing.T) {
 	}{
 		{name: "absent: off", doc: accelDoc("s3c", "")},
 		{
-			name: "a queue connection turns it on with the default window", wantOn: true,
-			doc: accelDoc("s3c", ", eventAccelerator: {connection: events}"), wantInterval: bootstrap.DefaultAcceleratorInterval,
+			name:   "a queue connection turns it on with the default window",
+			wantOn: true,
+			doc: accelDoc(
+				"s3c",
+				", eventAccelerator: {connection: events}",
+			),
+			wantInterval: bootstrap.DefaultAcceleratorInterval,
 		},
 		{
 			name: "an interval", wantOn: true, wantInterval: 30 * time.Second,
@@ -47,32 +52,42 @@ func TestEventAccelerator(t *testing.T) {
 			doc: accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 1s}"),
 		},
 		{
-			name: "an interval below one second", wantErr: bootstrap.ErrInvalidValue, wantPath: acceleratorPath + ".minInterval",
-			doc: accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 500ms}"),
+			name:     "an interval below one second",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: acceleratorPath + ".minInterval",
+			doc:      accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 500ms}"),
 		},
 		{
-			name: "an interval above one hour", wantErr: bootstrap.ErrInvalidValue, wantPath: acceleratorPath + ".minInterval",
-			doc: accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 2h}"),
+			name:     "an interval above one hour",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: acceleratorPath + ".minInterval",
+			doc:      accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 2h}"),
 		},
 		{
 			name: "no connection", wantErr: bootstrap.ErrMissingValue, wantPath: acceleratorPath + ".connection",
 			doc: accelDoc("s3c", ", eventAccelerator: {minInterval: 5s}"),
 		},
 		{
-			name: "a connection that is not defined", wantErr: bootstrap.ErrDanglingReference,
-			wantPath: acceleratorPath + ".connection", doc: accelDoc("s3c", ", eventAccelerator: {connection: nowhere}"),
+			name:     "a connection that is not defined",
+			wantErr:  bootstrap.ErrDanglingReference,
+			wantPath: acceleratorPath + ".connection",
+			doc:      accelDoc("s3c", ", eventAccelerator: {connection: nowhere}"),
 		},
 		{
 			name: "a connection that is not a queue", wantErr: bootstrap.ErrWrongConnectionType,
 			wantPath: acceleratorPath + ".connection", doc: accelDoc("s3c", ", eventAccelerator: {connection: s3c}"),
 		},
 		{
-			name: "a queue connection without a queue URL", wantErr: bootstrap.ErrMissingValue,
-			wantPath: acceleratorPath + ".connection", doc: accelDoc("s3c", ", eventAccelerator: {connection: noqueue}"),
+			name:     "a queue connection without a queue URL",
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: acceleratorPath + ".connection",
+			doc:      accelDoc("s3c", ", eventAccelerator: {connection: noqueue}"),
 		},
 		{
-			name: "a control plane that is not an s3 bucket", wantErr: bootstrap.ErrInvalidValue, wantPath: acceleratorPath,
-			doc: accelDoc("disk", ", eventAccelerator: {connection: events}"),
+			name:     "a control plane that is not an s3 bucket",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: acceleratorPath,
+			doc:      accelDoc("disk", ", eventAccelerator: {connection: events}"),
 		},
 		{
 			name: "an unknown key", wantErr: bootstrap.ErrUnknownKey,
@@ -87,10 +102,7 @@ func TestEventAccelerator(t *testing.T) {
 			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, options(nil, nil, false))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-
-				if tt.wantPath != "" {
-					assert.ErrorContains(t, err, tt.wantPath)
-				}
+				require.ErrorContains(t, err, tt.wantPath)
 
 				return
 			}

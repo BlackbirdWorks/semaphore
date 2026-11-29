@@ -82,21 +82,3 @@ type PublicInfo struct {
 	Flags   int      `json:"flags"`
 	Present bool     `json:"present"`
 }
-
-// EventAcceleratorInfo is the state of the event accelerator. It holds no queue address and no error text.
-type EventAcceleratorInfo struct {
-	// LastMessage is when the last notification that named the manifest was read; absent when there was none.
-	LastMessage *time.Time `json:"lastMessage,omitempty"`
-	// State is starting, listening (the queue answers), unreachable (it does not: the polling goes on as it is) or
-	// stopped.
-	State string `json:"state"`
-	// Messages counts the messages of the queue by result: matched, skipped, malformed.
-	Messages map[string]uint64 `json:"messages"`
-	// Polls counts the requests of a poll by result: requested (the reader was asked), unneeded (it had read that
-	// manifest already).
-	Polls map[string]uint64 `json:"polls"`
-	// ReceiveErrors counts the receives that failed.
-	ReceiveErrors uint64 `json:"receiveErrors"`
-	// MinIntervalSeconds is the window of a burst of notifications, and the shortest time between two requests.
-	MinIntervalSeconds float64 `json:"minIntervalSeconds"`
-}

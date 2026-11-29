@@ -57,6 +57,12 @@ func TestAPIKey(t *testing.T) {
 	}
 }
 
+const (
+	headerKey    = "header-key"
+	bearerHeader = "Bearer bearer-key"
+	queryKeyURL  = "/?apiKey=query-key"
+)
+
 func TestStreamAPIKey(t *testing.T) {
 	t.Parallel()
 
@@ -67,22 +73,27 @@ func TestStreamAPIKey(t *testing.T) {
 		authorization string
 		wantKey       string
 	}{
-		{name: "X-API-Key header", url: "/", xAPIKey: "header-key", wantKey: "header-key"},
-		{name: "bearer token", url: "/", authorization: "Bearer bearer-key", wantKey: "bearer-key"},
+		{name: "X-API-Key header", url: "/", xAPIKey: headerKey, wantKey: headerKey},
+		{name: "bearer token", url: "/", authorization: bearerHeader, wantKey: "bearer-key"},
 		{name: "plain string key in the query", url: "/?apiKey=plain-key", wantKey: "plain-key"},
 		{
-			name: "X-API-Key wins over the bearer token and the query", url: "/?apiKey=query-key",
-			xAPIKey: "header-key", authorization: "Bearer bearer-key", wantKey: "header-key",
+			name: "X-API-Key wins over the bearer token and the query", url: queryKeyURL,
+			xAPIKey: headerKey, authorization: bearerHeader, wantKey: headerKey,
 		},
 		{
-			name: "the bearer token wins over the query", url: "/?apiKey=query-key",
-			authorization: "Bearer bearer-key", wantKey: "bearer-key",
+			name: "the bearer token wins over the query", url: queryKeyURL,
+			authorization: bearerHeader, wantKey: "bearer-key",
 		},
 		{
-			name: "a non bearer Authorization header is ignored", url: "/?apiKey=query-key",
+			name: "a non bearer Authorization header is ignored", url: queryKeyURL,
 			authorization: "Basic dXNlcjpwYXNz", wantKey: "query-key",
 		},
-		{name: "an empty bearer token falls back to the query", url: "/?apiKey=query-key", authorization: "Bearer  ", wantKey: "query-key"},
+		{
+			name:          "an empty bearer token falls back to the query",
+			url:           queryKeyURL,
+			authorization: "Bearer  ",
+			wantKey:       "query-key",
+		},
 		{name: "nothing", url: "/", wantKey: ""},
 	}
 	for _, tt := range tests {

@@ -13,13 +13,17 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 )
 
+// refusedHelp is the help text of semaphore_streams_refused_total.
+const refusedHelp = "Change streams refused with 503 and a Retry-After, by transport and reason (cap: the replica " +
+	"has as many streams as server.streams.maxConnections, draining: the replica is shutting down)."
+
 func TestNewStreams(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name  string
-		stats stream.Stats
 		want  string
+		stats stream.Stats
 	}{
 		{
 			name: "no stream: every series exists at zero, with the two closed label sets",
@@ -31,7 +35,7 @@ semaphore_streams_max 0
 # TYPE semaphore_streams_open gauge
 semaphore_streams_open{transport="sse"} 0
 semaphore_streams_open{transport="websocket"} 0
-# HELP semaphore_streams_refused_total Change streams refused with 503 and a Retry-After, by transport and reason (cap: the replica has as many streams as server.streams.maxConnections, draining: the replica is shutting down).
+# HELP semaphore_streams_refused_total ` + refusedHelp + `
 # TYPE semaphore_streams_refused_total counter
 semaphore_streams_refused_total{reason="cap",transport="sse"} 0
 semaphore_streams_refused_total{reason="cap",transport="websocket"} 0
@@ -53,7 +57,7 @@ semaphore_streams_max 100
 # TYPE semaphore_streams_open gauge
 semaphore_streams_open{transport="sse"} 7
 semaphore_streams_open{transport="websocket"} 3
-# HELP semaphore_streams_refused_total Change streams refused with 503 and a Retry-After, by transport and reason (cap: the replica has as many streams as server.streams.maxConnections, draining: the replica is shutting down).
+# HELP semaphore_streams_refused_total ` + refusedHelp + `
 # TYPE semaphore_streams_refused_total counter
 semaphore_streams_refused_total{reason="cap",transport="sse"} 5
 semaphore_streams_refused_total{reason="cap",transport="websocket"} 2

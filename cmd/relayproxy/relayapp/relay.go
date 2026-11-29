@@ -315,19 +315,16 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		return nil, fmt.Errorf("server settings: %w", err)
 	}
 
-	metrics := &metric.Metrics{}
-
-	if enabled := cfg.Observability.Metrics.Enabled; enabled == nil || *enabled {
-		metrics, err = metric.NewMetrics(metric.MetricsOpts{
-			Version: opts.Build.Version, EnableBulkMetricFlagNames: cfg.Observability.Metrics.PerFlagLabels,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
-		}
+	metrics, err := newMetrics(cfg, opts.Build.Version)
+	if err != nil {
+		return nil, err
 	}
 
-	// the workers outlive the start: only their profiler labels come from ctx
-	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger, opts.StreamOptions)...)
+	streams, err := newStreams(ctx, cfg, logger, opts, metrics)
+	if err != nil {
+		return nil, err
+	}
+
 	deps := opts.Deps
 	deps.Logger = logger
 	deps.Secrets = opts.Load
@@ -335,13 +332,6 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 
 	if metrics.Enabled() {
 		deps.Registerer = metrics.Registry
-
-		_, err = metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
-		if err != nil {
-			_ = streams.Close(ctx)
-
-			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
-		}
 	}
 
 	// the lifetime of the core and of the server ends with their own stop, not with the signal
@@ -478,6 +468,41 @@ func (r *relay) Shutdown(ctx context.Context) error {
 	}
 
 	return err
+}
+
+// newMetrics makes the metrics of the file: none (the zero value) when the file turns them off.
+func newMetrics(cfg *bootstrap.Config, version string) (*metric.Metrics, error) {
+	if enabled := cfg.Observability.Metrics.Enabled; enabled != nil && !*enabled {
+		return &metric.Metrics{}, nil
+	}
+
+	metrics, err := metric.NewMetrics(metric.MetricsOpts{
+		Version: version, EnableBulkMetricFlagNames: cfg.Observability.Metrics.PerFlagLabels,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
+	}
+
+	return metrics, nil
+}
+
+// newStreams builds the change streams of the file, with their series when there are metrics.
+func newStreams(
+	ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts *runOptions, metrics *metric.Metrics,
+) (*corehttp.Streams, error) {
+	// the workers outlive the start: only their profiler labels come from ctx
+	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger, opts.StreamOptions)...)
+
+	if metrics.Enabled() {
+		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
+		if err != nil {
+			_ = streams.Close(ctx)
+
+			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
+		}
+	}
+
+	return streams, nil
 }
 
 // streamOptions are the options of the change streams: the cap and the reconnect window of the file (with the

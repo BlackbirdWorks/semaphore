@@ -43,10 +43,10 @@ func TestSQSQueue_Receive(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		client       *fakeSQS
-		wantMessages []eventaccel.Message
 		wantErr      error
+		client       *fakeSQS
+		name         string
+		wantMessages []eventaccel.Message
 	}{
 		{
 			name: "long polls for up to ten messages and returns them",
@@ -87,13 +87,18 @@ func TestSQSQueue_Delete(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		client      *fakeSQS
-		wantHandles []string
 		wantErr     error
+		client      *fakeSQS
+		name        string
+		wantHandles []string
 	}{
 		{name: "deletes the messages in one batch", client: &fakeSQS{}, wantHandles: []string{"1", "2"}},
-		{name: "an error of the queue", client: &fakeSQS{err: errQueueDown}, wantHandles: []string{"1", "2"}, wantErr: errQueueDown},
+		{
+			name:        "an error of the queue",
+			client:      &fakeSQS{err: errQueueDown},
+			wantHandles: []string{"1", "2"},
+			wantErr:     errQueueDown,
+		},
 	}
 
 	for _, tt := range tests {

@@ -35,12 +35,13 @@ const (
 	outcomeMalformed
 )
 
-// envelope is the form of a message body: an S3 notification, or the SNS envelope that holds one in its Message.
+// envelope is the form of a message body: an S3 notification, or the SNS envelope that holds one in its Message. The
+// names of the fields are the ones of the documents; the decoder matches them without regard to case.
 type envelope struct {
-	Type    string   `json:"Type"`
-	Message string   `json:"Message"`
-	Event   string   `json:"Event"`
-	Records []record `json:"Records"`
+	Type    string   `json:"type"`
+	Message string   `json:"message"`
+	Event   string   `json:"event"`
+	Records []record `json:"records"`
 }
 
 type record struct {
@@ -103,7 +104,8 @@ func classify(body, bucket, key string) (outcome, string) {
 
 // matches reports whether the record is a write of the object key of the bucket. The key of an event is URL encoded.
 func (r *record) matches(bucket, key string) bool {
-	if r.EventSource != "aws:s3" || !strings.HasPrefix(strings.TrimPrefix(r.EventName, eventPrefix), objectCreated) || r.S3.Bucket.Name != bucket {
+	if r.EventSource != "aws:s3" || !strings.HasPrefix(strings.TrimPrefix(r.EventName, eventPrefix), objectCreated) ||
+		r.S3.Bucket.Name != bucket {
 		return false
 	}
 

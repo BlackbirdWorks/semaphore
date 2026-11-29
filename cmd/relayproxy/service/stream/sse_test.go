@@ -228,8 +228,8 @@ func TestSSEService_Comments(t *testing.T) {
 	tests := []struct {
 		name              string
 		query             string
-		heartbeatInterval time.Duration
 		wantRetry         string
+		heartbeatInterval time.Duration
 		jitter            float64
 		reconnectMin      time.Duration
 		reconnectMax      time.Duration

@@ -91,7 +91,10 @@ func (c *Config) applyDefaults() {
 		manifest.MaxObjects = orDefault(manifest.MaxObjects, DefaultMaxObjects)
 
 		if manifest.Accelerator != nil {
-			manifest.Accelerator.MinInterval = orDefault(manifest.Accelerator.MinInterval, Duration(DefaultAcceleratorInterval))
+			manifest.Accelerator.MinInterval = orDefault(
+				manifest.Accelerator.MinInterval,
+				Duration(DefaultAcceleratorInterval),
+			)
 		}
 	}
 }

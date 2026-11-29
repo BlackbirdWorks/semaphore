@@ -54,9 +54,9 @@ type acceleratorRig struct {
 	sqs     *sqs.Client
 	wire    *countingWire
 	win     *windows
+	publish *publication
 	queue   string
 	bucket  string
-	publish *publication
 }
 
 const acceleratorInterval = time.Second
@@ -70,7 +70,10 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 	cfg := srv.MustAwsConfig(t)
 	queues := sqs.NewFromConfig(cfg)
 
-	created, err := queues.CreateQueue(t.Context(), &sqs.CreateQueueInput{QueueName: aws.String(gopherstack.UniqueName(t, "events"))})
+	created, err := queues.CreateQueue(
+		t.Context(),
+		&sqs.CreateQueueInput{QueueName: aws.String(gopherstack.UniqueName(t, "events"))},
+	)
 	require.NoError(t, err)
 
 	attrs, err := queues.GetQueueAttributes(t.Context(), &sqs.GetQueueAttributesInput{
@@ -80,13 +83,16 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 
 	bucket := srv.CreateBucket(t, "accel")
 
-	_, err = s3.NewFromConfig(cfg).PutBucketNotificationConfiguration(t.Context(), &s3.PutBucketNotificationConfigurationInput{
-		Bucket: aws.String(bucket),
-		NotificationConfiguration: &s3types.NotificationConfiguration{QueueConfigurations: []s3types.QueueConfiguration{{
-			QueueArn: aws.String(attrs.Attributes[string(sqstypes.QueueAttributeNameQueueArn)]),
-			Events:   []s3types.Event{"s3:ObjectCreated:*"},
-		}}},
-	})
+	_, err = s3.NewFromConfig(cfg).
+		PutBucketNotificationConfiguration(t.Context(), &s3.PutBucketNotificationConfigurationInput{
+			Bucket: aws.String(bucket),
+			NotificationConfiguration: &s3types.NotificationConfiguration{
+				QueueConfigurations: []s3types.QueueConfiguration{{
+					QueueArn: aws.String(attrs.Attributes[string(sqstypes.QueueAttributeNameQueueArn)]),
+					Events:   []s3types.Event{"s3:ObjectCreated:*"},
+				}},
+			},
+		})
 	require.NoError(t, err)
 
 	awsDoc := "\n    endpoint: " + srv.Endpoint + "\n    region: " + gopherstack.Region +
@@ -94,8 +100,8 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 	doc := "version: 2\nconnections:\n  " + connName + ":\n    type: s3" + awsDoc + "    bucket: " + bucket +
 		"\n    pathStyle: true\n  events:\n    type: sqs" + awsDoc + "    queueUrl: " + *created.QueueUrl + "\n" +
 		"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + manifestKey + ", channel: " + channelName +
-		", jitter: 0" + accelerator + "}\nexporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " +
-		hookEnv + "}}\n"
+		", jitter: 0" + accelerator + "}\nexporters:\n  tracked: {kind: log}\nnotifiers:\n" +
+		"  hook: {kind: webhook, endpointUrl: {fromEnv: " + hookEnv + "}}\n"
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
@@ -103,6 +109,7 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 	rdeps, harness := newDeps(t, opts)
 	wire := &countingWire{}
 	win := newWindows(acceleratorInterval)
+
 	rdeps.Connection = append(rdeps.Connection, connection.WithRoundTripper(wire))
 	rdeps.TuneAccelerator = func(cfg *eventaccel.Config) {
 		cfg.Wait = win.wait
@@ -117,7 +124,14 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 	harness.awaitGeneration(t, 1)
 
 	return &acceleratorRig{
-		rig: harness, srv: srv, sqs: queues, wire: wire, win: win, queue: *created.QueueUrl, bucket: bucket, publish: pub,
+		rig:     harness,
+		srv:     srv,
+		sqs:     queues,
+		wire:    wire,
+		win:     win,
+		queue:   *created.QueueUrl,
+		bucket:  bucket,
+		publish: pub,
 	}
 }
 
@@ -135,7 +149,7 @@ func (a *acceleratorRig) s3Requests() requestCounts {
 }
 
 // awaitMessages waits until the accelerator has read n messages of the queue, whatever they said.
-func (a *acceleratorRig) awaitMessages(t *testing.T, n uint64) eventaccel.Status {
+func (a *acceleratorRig) awaitMessages(t *testing.T, count uint64) eventaccel.Status {
 	t.Helper()
 
 	var status eventaccel.Status
@@ -144,7 +158,7 @@ func (a *acceleratorRig) awaitMessages(t *testing.T, n uint64) eventaccel.Status
 		status = *a.core.Status().Accelerator
 
 		return status.Messages[eventaccel.ResultMatched]+status.Messages[eventaccel.ResultSkipped]+
-			status.Messages[eventaccel.ResultMalformed] >= n
+			status.Messages[eventaccel.ResultMalformed] >= count
 	}, waitBound, time.Millisecond)
 
 	return status
@@ -159,49 +173,60 @@ const acceleratorOn = ", eventAccelerator: {connection: events, minInterval: 1s}
 func TestE2E_EventAccelerator(t *testing.T) {
 	t.Parallel()
 
-	rg := startAccelerated(t, acceleratorOn)
-	cold := rg.s3Requests()
-	assert.Equal(t, requestCounts{Total: 4, Manifest: 1, Objects: 3}, cold, "the cold start: the manifest and three objects")
+	accel := startAccelerated(t, acceleratorOn)
+	cold := accel.s3Requests()
+	assert.Equal(
+		t,
+		requestCounts{Total: 4, Manifest: 1, Objects: 3},
+		cold,
+		"the cold start: the manifest and three objects",
+	)
 
 	// the queue holds the notifications of the objects and the manifest of generation 1: the accelerator read them
 	// while the relay started, and the manifest was read already, so nothing is polled for them
-	started := rg.awaitMessages(t, 4)
+	started := accel.awaitMessages(t, 4)
 	assert.Equal(t, uint64(1), started.Messages[eventaccel.ResultMatched])
 	assert.Equal(t, uint64(3), started.Messages[eventaccel.ResultSkipped])
 
-	rg.win.end <- struct{}{}
-	assert.Eventually(t, func() bool { return rg.core.Status().Accelerator.Polls[eventaccel.PollUnneeded] == 1 },
+	accel.win.end <- struct{}{}
+
+	assert.Eventually(t, func() bool { return accel.core.Status().Accelerator.Polls[eventaccel.PollUnneeded] == 1 },
 		waitBound, time.Millisecond)
-	assert.Equal(t, requestCounts{}, rg.s3Requests(), "a notification of a manifest that was read costs nothing")
+	assert.Equal(t, requestCounts{}, accel.s3Requests(), "a notification of a manifest that was read costs nothing")
 
 	// generation 2 changes one flags object: S3 notifies the new object and the manifest
-	rg.publish.flags[objA] = flagsYAML(7)
-	rg.publish.publish()
+	accel.publish.flags[objA] = flagsYAML(7)
+	accel.publish.publish()
 
-	rg.awaitMessages(t, 4+4)
-	rg.win.end <- struct{}{}
-	rg.awaitGeneration(t, 2)
-	rg.settle(t)
+	accel.awaitMessages(t, 4+4)
+
+	accel.win.end <- struct{}{}
+
+	accel.awaitGeneration(t, 2)
+	accel.settle(t)
 
 	// the reader polled once and fetched the object that changed: no tick of the scheduler was needed
-	assert.Equal(t, requestCounts{Total: 2, Manifest: 1, Objects: 1}, rg.s3Requests(),
+	assert.Equal(t, requestCounts{Total: 2, Manifest: 1, Objects: 1}, accel.s3Requests(),
 		"one manifest GET (200) and the flags object that changed")
 
-	status := rg.core.Status().Accelerator
+	status := accel.core.Status().Accelerator
 	assert.Equal(t, eventaccel.StateListening, status.State)
 	assert.Equal(t, uint64(1), status.Polls[eventaccel.PollRequested])
 
 	// a message that is no notification is read, counted, and the queue is not stuck on it
-	_, err := rg.sqs.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: aws.String(rg.queue), MessageBody: aws.String("not json")})
+	_, err := accel.sqs.SendMessage(
+		t.Context(),
+		&sqs.SendMessageInput{QueueUrl: aws.String(accel.queue), MessageBody: aws.String("not json")},
+	)
 	require.NoError(t, err)
 
-	malformed := rg.awaitMessages(t, 4+4+1)
+	malformed := accel.awaitMessages(t, 4+4+1)
 	assert.Equal(t, uint64(1), malformed.Messages[eventaccel.ResultMalformed])
-	assert.Equal(t, requestCounts{}, rg.s3Requests())
+	assert.Equal(t, requestCounts{}, accel.s3Requests())
 
 	// the scheduled poll is what it was: one conditional GET answered 304
-	rg.poll(t)
-	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, rg.s3Requests())
+	accel.poll(t)
+	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, accel.s3Requests())
 }
 
 // A queue that is gone does not touch the polling: the accelerator says it is unreachable, counts the failed receives,
@@ -209,29 +234,29 @@ func TestE2E_EventAccelerator(t *testing.T) {
 func TestE2E_EventAcceleratorQueueDown(t *testing.T) {
 	t.Parallel()
 
-	rg := startAccelerated(t, acceleratorOn)
-	rg.awaitMessages(t, 4)
-	rg.wire.take()
+	accel := startAccelerated(t, acceleratorOn)
+	accel.awaitMessages(t, 4)
+	accel.wire.take()
 
-	_, err := rg.sqs.DeleteQueue(t.Context(), &sqs.DeleteQueueInput{QueueUrl: aws.String(rg.queue)})
+	_, err := accel.sqs.DeleteQueue(t.Context(), &sqs.DeleteQueueInput{QueueUrl: aws.String(accel.queue)})
 	require.NoError(t, err)
 
 	select {
-	case <-rg.win.backoffs:
+	case <-accel.win.backoffs:
 	case <-time.After(waitBound):
 		require.FailNow(t, "the accelerator did not wait after a failed receive")
 	}
 
-	status := rg.core.Status().Accelerator
+	status := accel.core.Status().Accelerator
 	assert.Equal(t, eventaccel.StateUnreachable, status.State)
 	assert.GreaterOrEqual(t, status.ReceiveErrors, uint64(1))
 
-	rg.poll(t)
-	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, rg.s3Requests(),
+	accel.poll(t)
+	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, accel.s3Requests(),
 		"the scheduled poll is one conditional GET, whatever the queue does")
 
 	// the relay keeps serving
-	value, _ := rg.value("key-one")
+	value, _ := accel.value("key-one")
 	assert.NotNil(t, value)
 }
 
@@ -239,11 +264,11 @@ func TestE2E_EventAcceleratorQueueDown(t *testing.T) {
 func TestE2E_EventAcceleratorOff(t *testing.T) {
 	t.Parallel()
 
-	rg := startAccelerated(t, "")
-	rg.wire.take()
+	accel := startAccelerated(t, "")
+	accel.wire.take()
 
-	assert.Nil(t, rg.core.Status().Accelerator)
+	assert.Nil(t, accel.core.Status().Accelerator)
 
-	rg.poll(t)
-	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, rg.s3Requests())
+	accel.poll(t)
+	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, accel.s3Requests())
 }

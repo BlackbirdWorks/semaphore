@@ -11,9 +11,12 @@ func randomFraction() float64 {
 
 	_, _ = rand.Read(buf[:])
 
-	const mantissaBits = 53
+	const (
+		wordBits     = 64
+		mantissaBits = 53
+	)
 
-	return float64(binary.BigEndian.Uint64(buf[:])>>(64-mantissaBits)) / (1 << mantissaBits)
+	return float64(binary.BigEndian.Uint64(buf[:])>>(wordBits-mantissaBits)) / (1 << mantissaBits)
 }
 
 // clampFraction keeps a value of a jitter source in [0, 1].

@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
 
+// pathMetrics is the setting that a metric that can not be registered is reported against.
+const pathMetrics = "observability.metrics"
+
 // assembleAccelerator builds the event accelerator of the manifest reader when the file asks for it: it reads the queue
 // of an sqs connection (the connection is built once, by the factory, like every other), and asks the reader to poll
 // when an S3 notification names the manifest. Without the setting it builds nothing and no request is ever made. The
@@ -71,7 +74,7 @@ func (c *Core) registerAcceleratorMetrics(cfg *bootstrap.Config) error {
 
 	c.accelMetrics, err = metric.NewEventAccelerator(c.registry, cfg.ControlPlane.Connection, c.accel.Status)
 	if err != nil {
-		return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the accelerator metrics: %w", err)}
+		return &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the accelerator metrics: %w", err)}
 	}
 
 	return nil

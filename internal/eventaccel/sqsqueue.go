@@ -69,7 +69,10 @@ func (q *SQSQueue) Delete(ctx context.Context, messages []Message) error {
 		})
 	}
 
-	_, err := q.client.DeleteMessageBatch(ctx, &sqs.DeleteMessageBatchInput{QueueUrl: aws.String(q.url), Entries: entries})
+	_, err := q.client.DeleteMessageBatch(
+		ctx,
+		&sqs.DeleteMessageBatchInput{QueueUrl: aws.String(q.url), Entries: entries},
+	)
 	if err != nil {
 		return fmt.Errorf("delete from the queue: %w", err)
 	}

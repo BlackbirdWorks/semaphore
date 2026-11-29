@@ -269,6 +269,9 @@ func TestReader_RefreshDuringTheSpreadDelayIsServedByTheNextRound(t *testing.T) 
 // A nudge polls at once with no tick of the scheduler, through the loop that polls on schedule: one conditional GET of
 // the manifest, and the fetches of a new generation wait their spreading delay (a refresh does not wait). It does
 // nothing when the reader has read that ETag already, and when the reader is not polling.
+// heldPlain makes a row of TestReader_Nudge name the ETag the reader holds, as the store gave it.
+const heldPlain = "plain"
+
 func TestReader_Nudge(t *testing.T) {
 	t.Parallel()
 
@@ -276,14 +279,14 @@ func TestReader_Nudge(t *testing.T) {
 		name           string
 		etag           string
 		useHeldETag    string
-		notStarted     bool
-		stopped        bool
-		changeObject   bool
 		publishGen     uint64
-		wantNudged     bool
 		wantGeneration uint64
 		wantCalls      int
 		wantSpread     time.Duration
+		notStarted     bool
+		stopped        bool
+		changeObject   bool
+		wantNudged     bool
 	}{
 		{
 			name: "a new generation is polled at once: one conditional GET of the manifest", publishGen: 2,
@@ -294,7 +297,7 @@ func TestReader_Nudge(t *testing.T) {
 			wantGeneration: 2, wantCalls: 1,
 		},
 		{
-			name: "a nudge that names the ETag the reader read is turned down", useHeldETag: "plain",
+			name: "a nudge that names the ETag the reader read is turned down", useHeldETag: heldPlain,
 			wantNudged: false, wantGeneration: 1, wantCalls: 0,
 		},
 		{
@@ -338,7 +341,7 @@ func TestReader_Nudge(t *testing.T) {
 			etag := tt.etag
 
 			switch tt.useHeldETag {
-			case "plain":
+			case heldPlain:
 				etag = held
 			case "weak":
 				etag = `W/"` + strings.Trim(held, `"`) + `"`
@@ -363,6 +366,7 @@ func TestReader_Nudge(t *testing.T) {
 				if tt.wantSpread > 0 {
 					rdr.settle()
 					assert.Equal(t, tt.wantSpread, rdr.sched.waited()[len(rdr.sched.waited())-1], "the spreading delay")
+
 					rdr.sched.release <- struct{}{}
 				}
 

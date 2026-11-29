@@ -20,9 +20,10 @@ type Transport uint8
 const (
 	TransportSSE Transport = iota
 	TransportWebsocket
-
-	transports = 2
 )
+
+// transports is the number of kinds of change stream.
+const transports = 2
 
 // String is the label of the transport.
 func (t Transport) String() string {
@@ -42,9 +43,10 @@ const (
 	ReasonCap Reason = iota
 	// ReasonDraining is a refusal because the replica is shutting down and does not take new streams.
 	ReasonDraining
-
-	reasons = 2
 )
+
+// reasons is the number of reasons of a refusal.
+const reasons = 2
 
 // String is the label of the reason.
 func (r Reason) String() string {
@@ -116,11 +118,11 @@ type Slot struct {
 }
 
 // Acquire takes a slot for a stream of the transport, or says why it can not: the replica is draining, or it has as
-// many open streams as its cap. The count is exact: a slot is taken by one compare and swap of the total, so that
-// N+1 streams that ask together never get more than N slots.
-func (l *Limiter) Acquire(transport Transport) (*Slot, Reason, bool) {
+// many open streams as its cap. ctx is the request, for the log. The count is exact: a slot is taken by one compare
+// and swap of the total, so that N+1 streams that ask together never get more than N slots.
+func (l *Limiter) Acquire(ctx context.Context, transport Transport) (*Slot, Reason, bool) {
 	if l.draining.Load() {
-		l.refuse(transport, ReasonDraining)
+		l.refuse(ctx, transport, ReasonDraining)
 
 		return nil, ReasonDraining, false
 	}
@@ -128,7 +130,7 @@ func (l *Limiter) Acquire(transport Transport) (*Slot, Reason, bool) {
 	for {
 		current := l.total.Load()
 		if l.max > 0 && current >= l.max {
-			l.refuse(transport, ReasonCap)
+			l.refuse(ctx, transport, ReasonCap)
 
 			return nil, ReasonCap, false
 		}
@@ -176,14 +178,14 @@ func (s *Slot) Release() {
 	cancel := s.cancel
 	s.mu.Unlock()
 
-	l := s.limiter
+	limiter := s.limiter
 
-	l.mu.Lock()
-	delete(l.slots, s)
-	l.mu.Unlock()
+	limiter.mu.Lock()
+	delete(limiter.slots, s)
+	limiter.mu.Unlock()
 
-	l.open[s.transport].Add(-1)
-	l.total.Add(-1)
+	limiter.open[s.transport].Add(-1)
+	limiter.total.Add(-1)
 
 	if cancel != nil {
 		cancel()
@@ -202,35 +204,12 @@ func (s *Slot) close() {
 	}
 }
 
-// refuse counts a refusal and writes the line of the log when the last one is old enough.
-func (l *Limiter) refuse(transport Transport, reason Reason) {
-	l.refused[transport][reason].Add(1)
-	l.unlogged.Add(1)
-
-	now := clock.Now().UnixNano()
-
-	last := l.logged.Load()
-	if now-last < int64(refusalLogEvery) || !l.logged.CompareAndSwap(last, now) {
-		return
-	}
-
-	l.log.LogAttrs(context.Background(), slog.LevelWarn,
-		"change streams refused: the client is told to come back later (one line per minute at most)",
-		slog.String("reason", reason.String()), slog.Uint64("refused", l.unlogged.Swap(0)),
-		slog.Int64("open", l.total.Load()), slog.Int64("cap", l.max))
-}
-
 // RetryAfter is the Retry-After header value of a refusal: whole seconds within the reconnect window (one second when
 // the window is off), drawn from the jitter source. The slice is shared, a caller must not change it.
 func (l *Limiter) RetryAfter() []string {
 	seconds := (l.reconnectDelay() + time.Second - 1) / time.Second
 
 	return l.retryAfter[min(max(int(seconds), 1), len(l.retryAfter)-1)]
-}
-
-// reconnectDelay is a delay within the reconnect window.
-func (l *Limiter) reconnectDelay() time.Duration {
-	return reconnectDelay(l.reconnectMin, l.reconnectMax, l.jitter)
 }
 
 // Stats are the counts that the metrics read.
@@ -268,7 +247,11 @@ func (l *Limiter) Open() int { return int(l.total.Load()) }
 // not at the same instant. wait is the wait of the shutdown (it returns an error when its context ends); the waits add
 // up to the window. A window of zero or less ends no stream: the streams close with the server. It returns when the
 // window is over or ctx ended; a stream that is still open then is closed with the server.
-func (l *Limiter) Drain(ctx context.Context, window time.Duration, wait func(context.Context, time.Duration) error) error {
+func (l *Limiter) Drain(
+	ctx context.Context,
+	window time.Duration,
+	wait func(context.Context, time.Duration) error,
+) error {
 	l.draining.Store(true)
 
 	if window <= 0 {
@@ -309,4 +292,27 @@ func (l *Limiter) Drain(ctx context.Context, window time.Duration, wait func(con
 	}
 
 	return nil
+}
+
+// refuse counts a refusal and writes the line of the log when the last one is old enough.
+func (l *Limiter) refuse(ctx context.Context, transport Transport, reason Reason) {
+	l.refused[transport][reason].Add(1)
+	l.unlogged.Add(1)
+
+	now := clock.Now().UnixNano()
+
+	last := l.logged.Load()
+	if now-last < int64(refusalLogEvery) || !l.logged.CompareAndSwap(last, now) {
+		return
+	}
+
+	l.log.LogAttrs(ctx, slog.LevelWarn,
+		"change streams refused: the client is told to come back later (one line per minute at most)",
+		slog.String("reason", reason.String()), slog.Uint64("refused", l.unlogged.Swap(0)),
+		slog.Int64("open", l.total.Load()), slog.Int64("cap", l.max))
+}
+
+// reconnectDelay is a delay within the reconnect window.
+func (l *Limiter) reconnectDelay() time.Duration {
+	return reconnectDelay(l.reconnectMin, l.reconnectMax, l.jitter)
 }

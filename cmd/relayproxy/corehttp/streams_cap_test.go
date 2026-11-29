@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 )
 
 const (
+	apiKeyHeader     = "X-Api-Key"
 	ssePath          = "/stream/v1/sse/flag/change"
 	wsPath           = "/stream/v1/ws/flag/change"
 	bodyStreamCap    = `{"message":"Too many open streams, retry later"}` + "\n"
@@ -53,13 +53,13 @@ func TestStreamCap(t *testing.T) {
 		path           string
 		header         string
 		key            string
-		wantStatus     int
 		wantRetryAfter string
 		wantBody       string
+		wantStatus     int
 		wantRefused    uint64
 	}{
 		{
-			name: "SSE over the cap with the key in X-API-Key", path: ssePath, header: "X-API-Key", key: tenantKey,
+			name: "SSE over the cap with the key in X-API-Key", path: ssePath, header: apiKeyHeader, key: tenantKey,
 			wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8", wantBody: bodyStreamCap, wantRefused: 1,
 		},
 		{
@@ -68,12 +68,16 @@ func TestStreamCap(t *testing.T) {
 			wantBody: bodyStreamCap, wantRefused: 1,
 		},
 		{
-			name: "the WebSocket shares the cap", path: wsPath, header: "X-API-Key", key: tenantKey,
+			name: "the WebSocket shares the cap", path: wsPath, header: apiKeyHeader, key: tenantKey,
 			wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8", wantBody: bodyStreamCap, wantRefused: 1,
 		},
 		{
-			name: "a bad key is refused with 401 and takes no slot", path: ssePath,
-			header: "X-API-Key", key: "wrong-key-0000", wantStatus: http.StatusUnauthorized, wantBody: bodyStreamUnauth,
+			name:       "a bad key is refused with 401 and takes no slot",
+			path:       ssePath,
+			header:     apiKeyHeader,
+			key:        "wrong-key-0001",
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   bodyStreamUnauth,
 		},
 	}
 
@@ -89,7 +93,7 @@ func TestStreamCap(t *testing.T) {
 			server := httptest.NewServer(handler)
 			t.Cleanup(server.Close)
 
-			first := openStream(t, server.URL, "X-API-Key", tenantKey)
+			first := openStream(t, server.URL, apiKeyHeader, tenantKey)
 			assert.Equal(t, 1, rig.streams.Limiter().Open())
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+tt.path, http.NoBody)
@@ -115,7 +119,7 @@ func TestStreamCap(t *testing.T) {
 			require.NoError(t, first.Body.Close())
 			assert.Eventually(t, func() bool { return rig.streams.Limiter().Open() == 0 }, waitBound, time.Millisecond)
 
-			second := openStream(t, server.URL, "X-API-Key", tenantKey)
+			second := openStream(t, server.URL, apiKeyHeader, tenantKey)
 			assert.Equal(t, 1, rig.streams.Limiter().Open())
 			require.NoError(t, second.Body.Close())
 		})
@@ -136,11 +140,15 @@ func TestStreamCapSimultaneous(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
+	type answer struct {
+		err    error
+		status int
+	}
+
 	var (
-		served, refused atomic.Int64
-		start           = make(chan struct{})
-		group           sync.WaitGroup
-		opened          = make(chan *http.Response, clients)
+		start   = make(chan struct{})
+		answers = make(chan answer, clients)
+		group   sync.WaitGroup
 	)
 
 	for range clients {
@@ -148,42 +156,49 @@ func TestStreamCapSimultaneous(t *testing.T) {
 			<-start
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+ssePath, http.NoBody)
-			if !assert.NoError(t, err) {
+			if err != nil {
+				answers <- answer{err: err}
+
 				return
 			}
 
-			req.Header.Set("X-API-Key", tenantKey)
+			req.Header.Set(apiKeyHeader, tenantKey)
 
 			resp, err := http.DefaultClient.Do(req)
-			if !assert.NoError(t, err) {
-				return
-			}
-
-			if resp.StatusCode == http.StatusServiceUnavailable {
-				refused.Add(1)
-				assert.NoError(t, resp.Body.Close())
+			if err != nil {
+				answers <- answer{err: err}
 
 				return
 			}
 
-			served.Add(1)
-			opened <- resp
+			// the streams that were served stay open until the test ends: they hold the slots
+			t.Cleanup(func() { _ = resp.Body.Close() })
+
+			answers <- answer{status: resp.StatusCode}
 		})
 	}
 
 	close(start)
 	group.Wait()
-	close(opened)
+	close(answers)
 
-	assert.Equal(t, int64(capacity), served.Load())
-	assert.Equal(t, int64(1), refused.Load())
-	assert.Equal(t, capacity, rig.streams.Limiter().Open())
+	var served, refused int
 
-	for resp := range opened {
-		assert.NoError(t, resp.Body.Close())
+	for got := range answers {
+		require.NoError(t, got.err)
+
+		if got.status == http.StatusServiceUnavailable {
+			refused++
+
+			continue
+		}
+
+		served++
 	}
 
-	assert.Eventually(t, func() bool { return rig.streams.Limiter().Open() == 0 }, waitBound, time.Millisecond)
+	assert.Equal(t, capacity, served)
+	assert.Equal(t, 1, refused)
+	assert.Equal(t, capacity, rig.streams.Limiter().Open())
 }
 
 // The cost of a stream that is refused for the cap: the headers and the constant body, nothing else.
@@ -194,14 +209,14 @@ func BenchmarkStreamCapRefusal(b *testing.B) {
 	}})
 	handler, _ := rig.chain(b)
 
-	slot, _, ok := rig.streams.Limiter().Acquire(stream.TransportSSE)
+	slot, _, ok := rig.streams.Limiter().Acquire(b.Context(), stream.TransportSSE)
 	require.True(b, ok)
 	b.Cleanup(slot.Release)
 
 	req, err := http.NewRequestWithContext(b.Context(), http.MethodGet, ssePath, http.NoBody)
 	require.NoError(b, err)
 
-	req.Header.Set("X-API-Key", tenantKey)
+	req.Header.Set(apiKeyHeader, tenantKey)
 
 	sink := &sinkWriter{header: http.Header{}}
 
