@@ -2,12 +2,14 @@ package relaycore
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
@@ -151,4 +153,75 @@ func tunedReaderConfig(plane *bootstrap.ControlPlane, deps *Deps) *manifestreade
 	}
 
 	return rcfg
+}
+
+// readerOptions are the options of the manifest reader: the logger, the hooks of the state directory, the stores of the
+// connections, the signature verification when it is required, and the scheduler and the jitter source when the
+// dependencies give them.
+func (c *Core) readerOptions(
+	plane *bootstrap.ControlPlane, stores map[string]manifestreader.ObjectStore, hooks manifestreader.Hooks, deps *Deps,
+) ([]manifestreader.Option, error) {
+	sigOpts, err := signatureOptions(plane, deps.Secrets)
+	if err != nil {
+		return nil, err
+	}
+
+	opts := []manifestreader.Option{
+		manifestreader.WithLogger(c.log), manifestreader.WithHooks(hooks), manifestreader.WithObjectStores(stores),
+	}
+	opts = append(opts, sigOpts...)
+
+	if deps.Scheduler != nil {
+		opts = append(opts, manifestreader.WithScheduler(deps.Scheduler))
+	}
+
+	// the reader and the poll of the segments draw from one source, from two goroutines: it is serialized once
+	if c.jitter != nil {
+		opts = append(opts, manifestreader.WithJitter(c.jitter))
+	}
+
+	return opts, nil
+}
+
+// signatureOptions is the option that turns the verification of the manifest signature on, and none when it is off.
+// A public key file is read here, at start, so an unreadable or wrong key stops the relay with the path of the key.
+func signatureOptions(plane *bootstrap.ControlPlane, opts bootstrap.LoadOptions) ([]manifestreader.Option, error) {
+	sigs := plane.Manifest.Signatures
+	if sigs == nil || !sigs.Required {
+		return nil, nil
+	}
+
+	keys := make([]manifestsig.PublicKey, 0, len(sigs.Keys))
+
+	for i := range sigs.Keys {
+		path := fmt.Sprintf("controlPlane.manifest.signatures.keys[%d]", i)
+		text := []byte(sigs.Keys[i].PublicKey)
+
+		if sigs.Keys[i].PublicKeyFile != "" {
+			if opts.ReadFile == nil {
+				return nil, &BuildError{Path: path + ".publicKeyFile", Err: bootstrap.ErrNoReader}
+			}
+
+			data, err := opts.ReadFile(sigs.Keys[i].PublicKeyFile)
+			if err != nil {
+				return nil, &BuildError{Path: path + ".publicKeyFile", Err: err}
+			}
+
+			text = data
+		}
+
+		key, err := manifestsig.ParsePublicKey(text)
+		if err != nil {
+			return nil, &BuildError{Path: path, Err: err}
+		}
+
+		keys = append(keys, manifestsig.PublicKey{ID: sigs.Keys[i].ID, Key: key})
+	}
+
+	verifier, err := manifestsig.NewVerifier(keys...)
+	if err != nil {
+		return nil, &BuildError{Path: "controlPlane.manifest.signatures.keys", Err: err}
+	}
+
+	return []manifestreader.Option{manifestreader.WithSignatureVerifier(verifier)}, nil
 }

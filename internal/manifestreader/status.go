@@ -120,6 +120,21 @@ type Status struct {
 // [Config.MaxTotalBytes]: it is rejected whole, before any object request.
 const ReasonTotalTooLarge = "too-large-total"
 
+// Rejection reasons of a manifest whose signature does not pass (only with a [WithSignatureVerifier] reader). They
+// carry no key id and no key material.
+const (
+	// ReasonSignatureMissing: there is no signature document, or it is empty.
+	ReasonSignatureMissing = "signature-missing"
+	// ReasonSignatureMalformed: the signature document cannot be decoded.
+	ReasonSignatureMalformed = "signature-malformed"
+	// ReasonSignatureMismatch: no signature in the document is for the bytes of this manifest.
+	ReasonSignatureMismatch = "signature-mismatch"
+	// ReasonSignatureUnknownKey: the signature for these bytes is by a key id that is not trusted.
+	ReasonSignatureUnknownKey = "signature-unknown-key"
+	// ReasonSignatureInvalid: a trusted key id signed, and the signature does not verify.
+	ReasonSignatureInvalid = "signature-invalid"
+)
+
 // RejectionReasons returns the closed, sorted set of reader rejection reasons exported in metrics.
 func RejectionReasons() []string {
 	return []string{
@@ -133,6 +148,11 @@ func RejectionReasons() []string {
 		string(controlplane.CodeInvalidValue),
 		OutcomeLowerGeneration,
 		string(controlplane.CodeMissingValue),
+		ReasonSignatureInvalid,
+		ReasonSignatureMalformed,
+		ReasonSignatureMismatch,
+		ReasonSignatureMissing,
+		ReasonSignatureUnknownKey,
 		ReasonTotalTooLarge,
 		string(controlplane.CodeTooManyObjects),
 		string(controlplane.CodeUnsupportedVersion),

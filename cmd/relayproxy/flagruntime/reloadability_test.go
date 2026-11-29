@@ -28,6 +28,18 @@ func TestReloadOf(t *testing.T) {
 			wantName:  flagruntime.SettingControlPlaneMan,
 		},
 		{
+			name:      "signature switch",
+			path:      "controlPlane.manifest.signatures.required",
+			wantFound: true,
+			wantName:  flagruntime.SettingControlPlaneMan,
+		},
+		{
+			name:      "trusted signature key",
+			path:      "controlPlane.manifest.signatures.keys[].publicKeyFile",
+			wantFound: true,
+			wantName:  flagruntime.SettingControlPlaneMan,
+		},
+		{
 			name:      "state dir",
 			path:      "controlPlane.stateDir",
 			wantFound: true,

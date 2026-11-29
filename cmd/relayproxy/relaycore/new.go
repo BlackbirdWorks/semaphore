@@ -115,16 +115,9 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		hooks.Save = persist.offer
 	}
 
-	opts := []manifestreader.Option{
-		manifestreader.WithLogger(c.log), manifestreader.WithHooks(hooks), manifestreader.WithObjectStores(stores),
-	}
-	if deps.Scheduler != nil {
-		opts = append(opts, manifestreader.WithScheduler(deps.Scheduler))
-	}
-
-	// the reader and the poll of the segments draw from one source, from two goroutines: it is serialized once
-	if c.jitter != nil {
-		opts = append(opts, manifestreader.WithJitter(c.jitter))
+	opts, err := c.readerOptions(plane, stores, hooks, deps)
+	if err != nil {
+		return err
 	}
 
 	c.reader, err = manifestreader.New(stores[plane.Connection], rcfg, opts...)
