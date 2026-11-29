@@ -74,7 +74,9 @@ semaphore-cli segment import --config relay.yaml --segment vip --from s3://ids-b
 semaphore-cli segment import --config relay.yaml --segment vip --from s3://ids-bucket/lists/vip/ --max-objects 200
 ```
 
-`--from s3://<bucket>/<key>` reads one object. `--from s3://<bucket>/<prefix>/` (a slash at the end) reads every object under the prefix, in key order, as one input: a line break is put between two objects, so the last line of one never joins the first of the next. The formats, the normalisation, the limits and the counts are the ones of a file.
+- `--from s3://<bucket>/<key>` reads one object.
+- `--from s3://<bucket>/<prefix>/` (a slash at the end) reads every object under the prefix, in key order, as one input: a line break is put between two objects, so the last line of one never joins the first of the next.
+- The formats, the normalisation, the limits and the counts are the ones of a file.
 
 - **Connection.** The S3 client is the one of the `s3` connection of the bootstrap file: credentials, region, endpoint
   and TLS come from it and there are no flags for them.
@@ -117,7 +119,10 @@ Keeps the segment in step with an object or a prefix: it checks the source and r
   - `segment stat` shows the lock and its ttl (`import lock: held, ttl ...`). A lock that a dead run left expires by
     its ttl (`--temp-ttl`).
 - **Failure.** A failed round (the source, the store or the import) keeps the previous set. It is retried at the next interval; after repeated failures the pause doubles, up to 16 intervals (never above 24 h), and comes back to the interval after a good round.
-- **Health.** Each round logs one line to standard error with the outcome (`changed`, `unchanged`, `skipped`, `failed` or `stopped`), the counts and the duration. `unchanged`, `changed` and `stopped` (the signal that ends the command arrived during the round) are info lines; `skipped` and `failed` are warnings, with the reason or the error text. No id is ever logged.
+- **Health.** Each round logs one line to standard error with the outcome (`changed`, `unchanged`, `skipped`, `failed` or `stopped`), the counts and the duration.
+  - `unchanged`, `changed` and `stopped` (the signal that ends the command arrived during the round) are info lines.
+  - `skipped` and `failed` are warnings, with the reason or the error text.
+  - No id is ever logged.
 - **Lifecycle.** The command runs until its context ends.
   - The first SIGINT or SIGTERM stops the import in flight before its swap (or lets a swap that was sent finish). A
     second signal ends the process at once.
@@ -156,7 +161,11 @@ semaphore-cli segment import --config relay.yaml --segments segments-v2.yaml --s
 semaphore-cli publish ./control --config relay.yaml                                                              # ./control/segments/ now says key: audience:vip-v2
 ```
 
-The relay reloads the definition and reads the new key: no version bump and no version key is needed. A snapshot segment pulls the new set at once on the reload, not after an interval; a lookup segment does not serve the answers that it cached for the old key. The old list stays where it was until you remove it, so going back is publishing the old key again.
+The relay reloads the definition and reads the new key: no version bump and no version key is needed.
+
+- A snapshot segment pulls the new set at once on the reload, not after an interval.
+- A lookup segment does not serve the answers that it cached for the old key.
+- The old list stays where it was until you remove it, so going back is publishing the old key again.
 
 Choose the in-place import when the key must not change and a short mixed read (see above) is fine. Choose the new key when readers must see the old list or the new one with no mix, or when you want to keep the old list for a rollback.
 
@@ -199,7 +208,9 @@ The protocol is safe by construction, not by narrow windows:
    - If no answer ever comes, the command exits 6 with
      `swap state unknown: run semaphore-cli segment stat, then import again`: the live set may or may not be the new
      one, and the version was not bumped.
-5. **Version bump**, when the definition has `version.key`: the swap comes first, the bump second, with three tries. If it still fails, the command exits 1 with `set replaced, version not bumped: run semaphore-cli segment bump`: that command bumps the version key alone (`segment bump --segment <name>`, same flags), so that the relays read the set again.
+5. **Version bump**, when the definition has `version.key`: the swap comes first, the bump second, with three tries.
+   - If it still fails, the command exits 1 with `set replaced, version not bumped: run semaphore-cli segment bump`.
+   - That command bumps the version key alone (`segment bump --segment <name>`, same flags), so that the relays read the set again.
 6. **`UNLINK old`** (skipped only for an explicit empty import), which frees the old set in the background. A server without `UNLINK` (Redis before 4.0) gets `DEL`; the report says so, and warns when the replaced set had more than 100,000 members, because `DEL` of a large set can block the server.
 
 Interruption: a cancelled context, a lost connection or SIGINT/SIGTERM before step 4 leaves the live set untouched.
@@ -286,7 +297,10 @@ Key layouts (see [Redis](../configure-flags/segments-redis.md) and [Valkey](../c
   - A key whose tag cannot be shared is refused.
 - The record of the source (`<key>:import:source`) is a string, the fingerprint of the input of the last import that had one. It is in the slot of the set and is written by the swap script; the writer ACL below covers it.
 - The version key is a string: the time of the last change (RFC 3339), a dot and 16 random hex characters. The random part makes every bump a different value whatever the clock says, so a relay that compares the token always sees a change. Keep it outside the prefix of a `keys` segment, or `stat` counts it.
-- The tool refuses (exit 2) a segment whose keys can meet those of another segment of the same document on the same connection: no key, version key or member prefix of another segment may be one of the keys that an import of the segment uses (`<key>:import:...`), and two segments may not share a key. It removes only keys that it created under its own token.
+- The tool refuses (exit 2) a segment whose keys can meet those of another segment of the same document on the same connection:
+  - no key, version key or member prefix of another segment may be one of the keys that an import of the segment uses (`<key>:import:...`)
+  - two segments may not share a key
+- It removes only keys that it created under its own token.
 - The temporary key and the lock have a ttl from the first batch (`--temp-ttl`, refreshed by each batch). The live key has no ttl: `PERSIST` removes the one that `RENAME` carries over.
 
 ACL of the relay (read only) and of the writer, side by side. The writer line lists every command the tool sends:
@@ -310,7 +324,9 @@ ACL SETUSER segwriter on >secret ~semaphore:segment:* ~audiences:* resetchannels
   - Every write is safe to send twice: a batch is a set insertion, the swap and the unlock are idempotent by the token
     of the run, an edit is a set insertion or removal.
   - The tool sends a batch or the swap again itself (three tries, 100 ms then 200 ms) when the reply is lost.
-- A batch is one script call of at most `--batch-size` members (scripts add them 1000 at a time), so no command runs long and no other command waits for the import. There is no `KEYS`, no `SCAN` and no script over the whole set. `UNLINK` frees the old set in the background; the `DEL` fallback of a server without `UNLINK` can block while it frees a large set.
+- A batch is one script call of at most `--batch-size` members (scripts add them 1000 at a time), so no command runs long and no other command waits for the import.
+  - There is no `KEYS`, no `SCAN` and no script over the whole set.
+  - `UNLINK` frees the old set in the background. The `DEL` fallback of a server without `UNLINK` can block while it frees a large set.
 
 ## Measured
 

@@ -53,9 +53,9 @@ semaphore-cli publish ./flags-repo --config /etc/semaphore/bootstrap.yaml
 | `--replace-invalid-manifest` | Replace a manifest in the bucket that cannot be read, is invalid or is over the limits. Needs `--generation`. See [Recovery](#recovery-from-an-invalid-manifest). |
 | `--output`, `-o` | `text` (default) or `json`. |
 
-With `--output json` a failure writes one JSON object on stdout and exits with the usual code; the final `error executing command`
-line of the process goes to stderr, so stdout is one JSON document. A missing or extra argument and a flag that does not parse
-are reported the same way, whatever the order of the flags (JSON mode is read from the raw arguments, the last `-o`/`--output` wins):
+With `--output json` a failure writes one JSON object on stdout and exits with the usual code. The final `error executing command` line of the process goes to stderr, so stdout is one JSON document.
+
+A missing or extra argument and a flag that does not parse are reported the same way, whatever the order of the flags (JSON mode is read from the raw arguments, the last `-o`/`--output` wins):
 
 ```json
 {"error": {"code": "invalid", "message": "...", "details": ["bad.variations: is required"]}}
@@ -194,9 +194,9 @@ engine check: flag shared: defined in the keyless flag sets public-one (flag obj
 
 ## Publishing over a manifest with a bad entry
 
-An existing manifest that lists an entry the relay fails alone (a size of 0, a size over the limit) is a valid manifest: `publish`
-writes the next generation over it with the usual `If-Match`, with no flag. `--replace-invalid-manifest` is only for a manifest
-that is invalid as a whole (not readable, wrong header, too many entries, over the total size).
+An existing manifest that lists an entry the relay fails alone (a size of 0, a size over the limit) is a valid manifest: `publish` writes the next generation over it with the usual `If-Match`, with no flag.
+
+`--replace-invalid-manifest` is only for a manifest that is invalid as a whole (not readable, wrong header, too many entries, over the total size).
 
 ## Recovery from an invalid manifest
 
@@ -247,10 +247,8 @@ Problems are listed per object with a stable code: `missing`, `unreadable`, `inv
 - Flag files also go through the engine check (below), so a stored file that the relay would not load is `invalid-content`
   even when its size and checksum match. A flag file listed with `format: toml` is accepted as far as the structure goes
   and checked by the engine.
-- The report lists problems in manifest order (entries are sorted by name), cross-document problems at the position of
-  their entry; a problem that belongs to no entry comes last. "checked N objects" (`checked` in JSON) counts the objects
-  whose bytes were read and compared with the listed size and checksum; an object that is missing or cannot be read is a
-  problem and is not counted.
+- The report lists problems in manifest order (entries are sorted by name), cross-document problems at the position of their entry. A problem that belongs to no entry comes last.
+- "checked N objects" (`checked` in JSON) counts the objects whose bytes were read and compared with the listed size and checksum. An object that is missing or cannot be read is a problem and is not counted.
 - A clean report is about the objects of the connection that were read. It does not say anything about the objects that
   are skipped.
 
@@ -359,9 +357,9 @@ semaphore-cli publish ./flags-repo --config bootstrap.yaml --channel canary   # 
 
 - `--channel` picks the channel. Without it, the channel is `stable` (explicit flags) or the one of `--config`
   (`controlPlane.manifest.channel`), so existing setups do not change.
-- The manifest key follows the channel: `<prefix>manifests/<channel>.yaml`. With `--config`, the key of the file belongs to
-  the channel of the file: `--channel` with the same channel keeps that key; another channel gets the default key of that
-  channel (the default is always `.yaml`). Without `--config`, `--manifest-key` overrides the default key.
+- The manifest key follows the channel: `<prefix>manifests/<channel>.yaml`.
+  - With `--config`, the key of the file belongs to the channel of the file: `--channel` with the same channel keeps that key; another channel gets the default key of that channel (the default is always `.yaml`).
+  - Without `--config`, `--manifest-key` overrides the default key.
 - A channel name must not be empty, contain a slash or a backslash, or be `.` or `..` (exit 2), because it is a part of the
   history key.
 - The publisher refuses to write a manifest to a key that holds a manifest of another channel (exit 2,
@@ -397,9 +395,10 @@ file.
 What it does:
 
 1. Reads the live manifest of `--from` and of `--to` (`GetObject`, with the ETag of the target).
-2. Checks every object of the source manifest in the bucket of the connection: it must exist with the listed size and sha256,
-   as `rollback` does. Objects of other connections (this client reads one bucket) are not checked, but the promote still writes: the
-   output lists them as skipped, and a `warning: ... NOT checked` line on stderr names them. Check them yourself before you promote.
+2. Checks every object of the source manifest in the bucket of the connection: it must exist with the listed size and sha256, as `rollback` does.
+   - Objects of other connections (this client reads one bucket) are not checked, but the promote still writes.
+   - The output lists them as skipped, and a `warning: ... NOT checked` line on stderr names them.
+   - Check them yourself before you promote.
 3. Writes the target manifest with the objects of the source, with the conditional write of `publish` (`If-Match` the ETag
    read), then its history copy. Nothing is uploaded, and the source channel is never written.
 
@@ -460,9 +459,8 @@ One rule holds for every `semaphore-cli` command:
 
 - **stdout carries results only.** That is the command output and the reports, including a `publish verify` text report that
   lists problems. With `--output json` it is exactly one JSON value: the result, the `verify` report, or the error object.
-- **stderr carries every diagnostic.** That is usage and parse errors, and the final `error executing command` line of
-  every command (an unknown flag or subcommand, a bad argument count, `lint`, `evaluate`, `config`, `publish`). With
-  `--output json` the error object is on stdout and the final line is still on stderr, so no other text reaches stdout.
+- **stderr carries every diagnostic.** That is usage and parse errors, and the final `error executing command` line of every command (an unknown flag or subcommand, a bad argument count, `lint`, `evaluate`, `config`, `publish`).
+  - With `--output json` the error object is on stdout and the final line is still on stderr, so no other text reaches stdout.
 
 | Case | stdout | stderr | Exit code |
 |---|---|---|---|
