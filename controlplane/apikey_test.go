@@ -1,12 +1,15 @@
 package controlplane_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
@@ -438,4 +441,135 @@ func TestValidKeyID(t *testing.T) {
 			assert.Equal(t, tt.want, controlplane.ValidKeyID(tt.id))
 		})
 	}
+}
+
+// An APIKey written with encoding/json or yaml.v3 and read back is the same key: a plain key stays a plain string.
+func TestAPIKey_RoundTrip(t *testing.T) {
+	t.Parallel()
+
+	expires := time.Date(2027, time.January, 2, 3, 4, 5, 0, time.UTC)
+	digest := controlplane.HashKeyHex(tokenKey)
+
+	tests := []struct {
+		name     string
+		key      controlplane.APIKey
+		wantJSON string
+		wantYAML string
+	}{
+		{
+			name: "a plain key", key: controlplane.APIKey{Plain: plainKey},
+			wantJSON: `"` + plainKey + `"`, wantYAML: plainKey + "\n",
+		},
+		{
+			name: "a plain key that looks like a number", key: controlplane.APIKey{Plain: "12345"},
+			wantJSON: `"12345"`, wantYAML: "\"12345\"\n",
+		},
+		{
+			name: "an entry", key: controlplane.APIKey{ID: idWeb1, SHA256: digest},
+			wantJSON: `{"id":"` + idWeb1 + `","sha256":"` + digest + `"}`,
+			wantYAML: "id: " + idWeb1 + "\nsha256: " + digest + "\n",
+		},
+		{
+			name: "an entry with an expiry", key: controlplane.APIKey{ID: idWeb1, SHA256: digest, Expires: &expires},
+			wantJSON: `{"expires":"2027-01-02T03:04:05Z","id":"` + idWeb1 + `","sha256":"` + digest + `"}`,
+			wantYAML: "expires: 2027-01-02T03:04:05Z\nid: " + idWeb1 + "\nsha256: " + digest + "\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			asJSON, err := json.Marshal(tt.key)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.wantJSON, string(asJSON))
+
+			var fromJSON controlplane.APIKey
+
+			require.NoError(t, json.Unmarshal(asJSON, &fromJSON))
+			assert.Equal(t, tt.key, fromJSON)
+
+			asYAML, err := yaml.Marshal(tt.key)
+			require.NoError(t, err)
+			assert.YAMLEq(t, tt.wantYAML, string(asYAML))
+
+			var fromYAML controlplane.APIKey
+
+			require.NoError(t, yaml.Unmarshal(asYAML, &fromYAML))
+			assert.Equal(t, tt.key, fromYAML)
+		})
+	}
+}
+
+func TestAPIKey_UnmarshalJSON(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		data    string
+		want    controlplane.APIKey
+		wantErr bool
+	}{
+		{name: "a string", data: `"` + textABC + `"`, want: controlplane.APIKey{Plain: textABC}},
+		{name: "an object", data: `{"id":"a","sha256":"b"}`, want: controlplane.APIKey{ID: "a", SHA256: "b"}},
+		{name: "an unknown field", data: `{"id":"a","plain":"x"}`, wantErr: true},
+		{name: "a number", data: `5`, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got controlplane.APIKey
+
+			err := json.Unmarshal([]byte(tt.data), &got)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// A key formatted by mistake (%v, %+v, %#v, %s) never shows the plain key.
+func TestAPIKey_String(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		key  controlplane.APIKey
+		want string
+	}{
+		{name: "a plain key", key: controlplane.APIKey{Plain: plainKey}, want: "APIKey(plain)"},
+		{name: "entry", key: controlplane.APIKey{ID: idWeb1, SHA256: "ab"}, want: "APIKey(" + idWeb1 + ")"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.key.String())
+			assert.Equal(t, "<"+tt.want+">", fmt.Sprintf("<%v>", tt.key))
+			assert.Equal(t, "<"+tt.want+">", fmt.Sprintf("<%+v>", &tt.key))
+			assert.Equal(t, "<"+tt.want+">", fmt.Sprintf("<%#v>", tt.key))
+			assert.NotContains(t, fmt.Sprintf("%v", []controlplane.APIKey{tt.key}), plainKey)
+		})
+	}
+}
+
+func TestAPIKey_MarshalAmbiguous(t *testing.T) {
+	t.Parallel()
+
+	key := controlplane.APIKey{Plain: plainKey, ID: idWeb1}
+
+	_, err := json.Marshal(key)
+	require.ErrorIs(t, err, controlplane.ErrAmbiguousKey)
+	assert.NotContains(t, err.Error(), plainKey)
+
+	_, err = yaml.Marshal(key)
+	require.ErrorIs(t, err, controlplane.ErrAmbiguousKey)
 }

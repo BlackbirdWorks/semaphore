@@ -70,7 +70,7 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 
-	h.sseService.ServeKeyed(w, r, apiKey, func() bool {
+	h.sseService.ServeKeyed(w, r, stream.KeyIdentity(apiKey), func() bool {
 		current, nameErr := h.flagsetManager.FlagSetName(apiKey)
 
 		return nameErr == nil && current == flagsetName

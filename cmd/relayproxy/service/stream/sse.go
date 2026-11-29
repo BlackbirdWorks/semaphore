@@ -33,9 +33,10 @@ type SSEService interface {
 	// ServeHTTP handles incoming SSE client connections. The request must
 	// carry a "stream" query parameter set to the target flagset name.
 	ServeHTTP(w http.ResponseWriter, r *http.Request)
-	// ServeKeyed is ServeHTTP for a client that authenticated with an API key: the service keeps an identifier of the
-	// key (never the key), so that [SSEService.DisconnectRevoked] can end the stream when the key does not route to the
-	// flag set anymore. The stream is still shared by every client of the flag set: a message is published once.
+	// ServeKeyed is ServeHTTP for a client that authenticated with an API key, given as its [KeyIdentity]: the service
+	// keeps an identifier of the key (never the key), so that [SSEService.DisconnectRevoked] can end the stream when
+	// the key does not route to the flag set anymore. The stream is still shared by every client of the flag set: a
+	// message is published once.
 	// stillValid is called once the client is registered: a key that was revoked while the request was being set up is
 	// then refused (a revalidation that ran before the registration could not see the client).
 	ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey string, stillValid func() bool)

@@ -1,8 +1,11 @@
 package controlplane
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -115,3 +118,92 @@ func (k *APIKey) UnmarshalYAML(node *yaml.Node) error {
 
 	return nil
 }
+
+// entryForm is [APIKey] without its methods and without the plain key: the mapping form.
+type entryForm APIKey
+
+// MarshalJSON writes the plain form as a JSON string and the entry form as the mapping {id, sha256, expires}.
+func (k APIKey) MarshalJSON() ([]byte, error) {
+	var (
+		out []byte
+		err error
+	)
+
+	switch {
+	case !k.Hashed():
+		out, err = json.Marshal(k.Plain)
+	case k.Plain != "":
+		return nil, ErrAmbiguousKey
+	default:
+		out, err = json.Marshal(entryForm(k))
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("encode API key: %w", err)
+	}
+
+	return out, nil
+}
+
+// UnmarshalJSON reads either form: a JSON string is a plain key, a JSON object is an entry. An object with a field
+// other than id, sha256 and expires is refused.
+func (k *APIKey) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+
+	if len(trimmed) > 0 && trimmed[0] == '{' {
+		var raw entryForm
+
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		dec.DisallowUnknownFields()
+
+		err := dec.Decode(&raw)
+		if err != nil {
+			return fmt.Errorf("decode API key: %w", err)
+		}
+
+		*k = APIKey(raw)
+
+		return nil
+	}
+
+	var plain string
+
+	err := json.Unmarshal(trimmed, &plain)
+	if err != nil {
+		return fmt.Errorf("decode API key: %w", err)
+	}
+
+	*k = APIKey{Plain: plain}
+
+	return nil
+}
+
+// ErrAmbiguousKey is returned when an [APIKey] is written that is both a plain key and an entry.
+var ErrAmbiguousKey = errors.New("controlplane: API key is both a plain key and an entry")
+
+// MarshalYAML writes the plain form as a string and the entry form as the mapping {id, sha256, expires}. A key
+// that is both is refused: writing one form would drop the other.
+func (k APIKey) MarshalYAML() (any, error) {
+	if !k.Hashed() {
+		return k.Plain, nil
+	}
+
+	if k.Plain != "" {
+		return nil, ErrAmbiguousKey
+	}
+
+	return entryForm(k), nil
+}
+
+// String names the key for a log line or an error that formats it with %v or %s: the id of an entry, and never a
+// plain key.
+func (k APIKey) String() string {
+	if k.Hashed() {
+		return "APIKey(" + k.ID + ")"
+	}
+
+	return "APIKey(plain)"
+}
+
+// GoString is [APIKey.String] for %#v.
+func (k APIKey) GoString() string { return k.String() }

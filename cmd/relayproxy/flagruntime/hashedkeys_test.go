@@ -49,6 +49,13 @@ func at(offset time.Duration) *time.Time {
 	return &when
 }
 
+// utc is the first instant of a year, as an expires.
+func utc(year int) *time.Time {
+	when := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+	return &when
+}
+
 func buildSets(t *testing.T, sets ...controlplane.FlagSet) *flagruntime.Runtime {
 	t.Helper()
 
@@ -128,6 +135,32 @@ func TestRuntime_Lookup(t *testing.T) {
 			keys:      []controlplane.APIKey{entry(hashedKeyID, hashedKey, at(-time.Hour))},
 			probe:     hashedKey,
 			wantRoute: flagruntime.RouteUnknown,
+		},
+		{
+			name:      "an entry that expired in the year 1600 is rejected",
+			keys:      []controlplane.APIKey{entry(hashedKeyID, hashedKey, utc(1600))},
+			probe:     hashedKey,
+			wantRoute: flagruntime.RouteUnknown,
+		},
+		{
+			name:      "an entry that expired in the year 1 is rejected",
+			keys:      []controlplane.APIKey{entry(hashedKeyID, hashedKey, utc(1))},
+			probe:     hashedKey,
+			wantRoute: flagruntime.RouteUnknown,
+		},
+		{
+			name:      "an entry that expired at the Unix epoch is rejected",
+			keys:      []controlplane.APIKey{entry(hashedKeyID, hashedKey, utc(1970))},
+			probe:     hashedKey,
+			wantRoute: flagruntime.RouteUnknown,
+		},
+		{
+			name:        "an entry that expires in the year 9999 is accepted",
+			keys:        []controlplane.APIKey{entry(hashedKeyID, hashedKey, utc(9999))},
+			probe:       hashedKey,
+			wantKeyID:   hashedKeyID,
+			wantSetName: firstSetName,
+			wantRoute:   flagruntime.RouteFlagSet,
 		},
 		{
 			name: "an expired entry leaves the plain key working", keys: append(controlplane.PlainKeys(uuidKey),
@@ -420,16 +453,22 @@ func TestKeyEntry_Expired(t *testing.T) {
 	t.Parallel()
 
 	now := clocktest.Instant()
+	yearOne := time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	epoch := time.Unix(0, 0).UTC()
+	yearMax := time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		expires     time.Time
+		expires     *time.Time
 		name        string
 		wantExpired bool
 	}{
-		{name: "never", expires: time.Time{}, wantExpired: false},
-		{name: "later", expires: now.Add(time.Nanosecond), wantExpired: false},
-		{name: "at the instant", expires: now, wantExpired: true},
-		{name: "earlier", expires: now.Add(-time.Nanosecond), wantExpired: true},
+		{name: "never", expires: nil, wantExpired: false},
+		{name: "later", expires: at(time.Nanosecond), wantExpired: false},
+		{name: "at the instant", expires: at(0), wantExpired: true},
+		{name: "earlier", expires: at(-time.Nanosecond), wantExpired: true},
+		{name: "the year 1", expires: &yearOne, wantExpired: true},
+		{name: "the epoch", expires: &epoch, wantExpired: true},
+		{name: "the year 9999", expires: &yearMax, wantExpired: false},
 	}
 
 	for _, tt := range tests {

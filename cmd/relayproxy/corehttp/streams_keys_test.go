@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 const (
@@ -42,7 +43,7 @@ func keyedRuntime(routes map[string]string) *flagruntime.Runtime {
 func registerKeyed(t *testing.T, svc *stream.WebsocketServiceImpl, conn stream.WebsocketConnector, key string) {
 	t.Helper()
 
-	svc.RegisterKeyed(conn, keyedSetA, key)
+	svc.RegisterKeyed(conn, keyedSetA, stream.KeyIdentity(key))
 	require.True(t, svc.Activate(conn))
 }
 
@@ -211,42 +212,74 @@ func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
 	}
 }
 
-// A stream that was opened with an entry {id, sha256, expires} closes at the next generation, as the page of the flag
-// sets says; a stream of a plain key stays.
+// A stream opened with an entry {id, sha256, expires} follows the entry, as a stream of a plain key follows its key: it
+// stays while the entry routes to its flag set, and closes when the entry is removed, expired or moved.
 func TestStreams_RevalidateKeys_Entries(t *testing.T) {
 	t.Parallel()
 
-	websockets := stream.NewWebsocketService()
-	streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
-		Websocket: websockets, SSE: stream.NewSSEService(), Label: t.Name(),
-	})
-
-	t.Cleanup(func() { _ = streams.Close(context.Background()) })
-
 	const entryKey = "k-7c1d9e52a0b84f3d8e6a21b5c4d3f9a8"
 
-	byEntry, byPlain := newCloseSignal(), newCloseSignal()
-	registerKeyed(t, websockets, byEntry, entryKey)
-	registerKeyed(t, websockets, byPlain, keyOther)
+	now := clocktest.Instant()
+	later, earlier := now.Add(time.Hour), now.Add(-time.Hour)
 
-	run := keyedRuntime(map[string]string{keyOther: keyedSetA})
-	run.ByDigest = map[[sha256.Size]byte]*flagruntime.KeyEntry{
-		controlplane.HashKey(entryKey): {Set: &flagruntime.FlagSet{Name: keyedSetA}, ID: "web-1"},
+	entry := func(set string, expires *time.Time) map[[sha256.Size]byte]*flagruntime.KeyEntry {
+		return map[[sha256.Size]byte]*flagruntime.KeyEntry{
+			controlplane.HashKey(entryKey): {Set: &flagruntime.FlagSet{Name: set}, ID: "web-1", Expires: expires},
+		}
 	}
 
-	streams.Revalidate(run)
-
-	assert.Equal(t, 1, streams.Connected().Websocket)
-
-	select {
-	case <-byEntry.closed:
-	case <-time.After(keyedBound):
-		assert.Fail(t, "the stream of the entry was not closed")
+	tests := []struct {
+		entries     map[[sha256.Size]byte]*flagruntime.KeyEntry
+		name        string
+		wantRevoked bool
+	}{
+		{name: "the entry stays", entries: entry(keyedSetA, nil), wantRevoked: false},
+		{name: "the entry expires later", entries: entry(keyedSetA, &later), wantRevoked: false},
+		{name: "the entry expired", entries: entry(keyedSetA, &earlier), wantRevoked: true},
+		{name: "the entry expires now", entries: entry(keyedSetA, &now), wantRevoked: true},
+		{name: "the entry moved to another flag set", entries: entry(keyedSetB, nil), wantRevoked: true},
+		{name: "the entry is removed", entries: nil, wantRevoked: true},
 	}
 
-	select {
-	case <-byPlain.closed:
-		assert.Fail(t, "the stream of the plain key was closed")
-	case <-time.After(waitForClose(false)):
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			websockets := stream.NewWebsocketService()
+			streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
+				Websocket: websockets, SSE: stream.NewSSEService(), Label: t.Name(),
+			})
+
+			t.Cleanup(func() { _ = streams.Close(context.Background()) })
+
+			byEntry, byPlain := newCloseSignal(), newCloseSignal()
+			registerKeyed(t, websockets, byEntry, entryKey)
+			registerKeyed(t, websockets, byPlain, keyOther)
+
+			run := keyedRuntime(map[string]string{keyOther: keyedSetA})
+			run.ByDigest = tt.entries
+
+			streams.Revalidate(run)
+
+			wantConnected := 2
+			if tt.wantRevoked {
+				wantConnected = 1
+			}
+
+			assert.Equal(t, wantConnected, streams.Connected().Websocket)
+
+			select {
+			case <-byEntry.closed:
+				assert.True(t, tt.wantRevoked, "the stream of the entry was closed")
+			case <-time.After(waitForClose(tt.wantRevoked)):
+				assert.False(t, tt.wantRevoked, "the stream of the entry was not closed")
+			}
+
+			select {
+			case <-byPlain.closed:
+				assert.Fail(t, "the stream of the plain key was closed")
+			case <-time.After(waitForClose(false)):
+			}
+		})
 	}
 }

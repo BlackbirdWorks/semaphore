@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
@@ -120,9 +121,27 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 	s.ws.DisconnectAnonymous(keep)
 	s.sse.DisconnectAnonymous(keep)
 
+	// the streams are known by the identity of their key: the digest of a plain key is computed here, and the digest of
+	// an entry is the one the runtime holds. An expired entry does not route anymore.
 	routes := func(yield func(string, string) bool) {
 		for key, set := range current.ByKey {
-			if !yield(key, set.Name) {
+			if !yield(stream.KeyIdentity(key), set.Name) {
+				return
+			}
+		}
+
+		if len(current.ByDigest) == 0 {
+			return
+		}
+
+		now := clock.Now()
+
+		for digest, entry := range current.ByDigest {
+			if entry.Expired(now) {
+				continue
+			}
+
+			if !yield(stream.DigestIdentity(&digest), entry.Set.Name) {
 				return
 			}
 		}

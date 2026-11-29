@@ -164,7 +164,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	if apiKey == "" {
 		f.websocketService.RegisterAnonymous(safeConn, flagsetName)
 	} else {
-		f.websocketService.RegisterKeyed(safeConn, flagsetName, apiKey)
+		f.websocketService.RegisterKeyed(safeConn, flagsetName, stream.KeyIdentity(apiKey))
 	}
 
 	defer f.websocketService.Deregister(safeConn)

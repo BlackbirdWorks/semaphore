@@ -10,18 +10,20 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// hashedKey is an entry {id, sha256, expires} of a flag set as the builder keeps it. expires is the Unix time in
-// nanoseconds; zero means the entry does not expire.
+// hashedKey is an entry {id, sha256, expires} of a flag set as the builder keeps it. expires is in UTC and is read
+// only when hasExpiry is set: an entry without expires never expires, and every instant is a valid expires, the year
+// 1 and the year 9999 included.
 type hashedKey struct {
-	id      string
-	digest  [sha256.Size]byte
-	expires int64
+	expires   time.Time
+	id        string
+	digest    [sha256.Size]byte
+	hasExpiry bool
 }
 
 // KeyEntry is the routing of an entry {id, sha256, expires}. It is immutable.
 type KeyEntry struct {
-	// Expires is the instant from which the entry is rejected; zero means never.
-	Expires time.Time
+	// Expires is the instant from which the entry is rejected; nil means never.
+	Expires *time.Time
 	// Set is the flag set of the entry.
 	Set *FlagSet
 	// ID names the entry in logs and metrics. A plain key has no id and no KeyEntry.
@@ -31,15 +33,16 @@ type KeyEntry struct {
 
 // Expired says whether the entry is rejected at the instant now: an entry expires at its Expires instant.
 func (e *KeyEntry) Expired(now time.Time) bool {
-	return !e.Expires.IsZero() && !now.Before(e.Expires)
+	return e.Expires != nil && !now.Before(*e.Expires)
 }
 
 // route adds the entries of the spec to the table, for the flag set.
 func (s *setSpec) route(table map[[sha256.Size]byte]*KeyEntry, set *FlagSet) {
 	for _, item := range s.hashed {
 		entry := &KeyEntry{Set: set, ID: item.id, digest: item.digest}
-		if item.expires != 0 {
-			entry.Expires = time.Unix(0, item.expires).UTC()
+		if item.hasExpiry {
+			expires := item.expires
+			entry.Expires = &expires
 		}
 
 		table[item.digest] = entry

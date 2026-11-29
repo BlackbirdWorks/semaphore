@@ -9,7 +9,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
@@ -191,11 +191,14 @@ func newSpec(entry *controlplane.FlagSet) (*setSpec, int) {
 		}
 
 		item := hashedKey{id: key.ID, digest: digest}
+		expires := "never"
+
 		if key.Expires != nil {
-			item.expires = key.Expires.UnixNano()
+			item.hasExpiry, item.expires = true, key.Expires.UTC()
+			expires = item.expires.Format(time.RFC3339Nano)
 		}
 
-		sum = mixString(mixString(mixString(sum, "hashedKey"), key.ID), strconv.FormatInt(item.expires, 10))
+		sum = mixString(mixString(mixString(sum, "hashedKey"), key.ID), expires)
 		sum = mixString(sum, string(digest[:]))
 
 		if _, repeated := seenDigests[digest]; repeated {

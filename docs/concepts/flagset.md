@@ -65,7 +65,10 @@ How the relay checks a key:
 - The key is a high-entropy random token. A plain SHA-256 digest of a low-entropy secret can be guessed by brute force.
 - Logs, `/info` and metrics never hold a key. An entry is named by its `id`; a plain key has no id and is never
   logged.
-- A WebSocket or SSE stream that was opened with an entry closes at the next generation (the client reconnects). Streams of plain keys are not affected.
+- A WebSocket or SSE stream opened with an entry follows the entry like a stream of a plain key: it stays open while the
+  entry routes to its flag set, and it closes at the next generation after the entry is removed, has expired or has
+  moved to another flag set (the client reconnects). An expired entry is refused on every request at once, but a stream
+  that is already open is closed only when the next generation applies.
 
 Compute the digest with `printf %s 'the-key' | sha256sum`.
 

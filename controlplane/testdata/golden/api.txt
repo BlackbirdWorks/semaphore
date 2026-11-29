@@ -111,8 +111,13 @@ func (e *FieldError) Error() string
 func (e *KindError) Error() string
 func (e *UnsupportedVersionError) Error() string
 func (e *ValidationError) Error() string
+func (k *APIKey) UnmarshalJSON(data []byte) error
 func (k *APIKey) UnmarshalYAML(node *"gopkg.in/yaml.v3".Node) error
+func (k APIKey) GoString() string
 func (k APIKey) Hashed() bool
+func (k APIKey) MarshalJSON() ([]byte, error)
+func (k APIKey) MarshalYAML() (any, error)
+func (k APIKey) String() string
 func ChecksumOf(data []byte) Checksum
 func HashKey(key string) ["crypto/sha256".Size]byte
 func HashKeyHex(key string) string
@@ -357,6 +362,7 @@ var (
 
 	ErrDecode	= "errors".New("controlplane: decode")
 )
+var ErrAmbiguousKey = "errors".New("controlplane: API key is both a plain key and an entry")
 
 ## controlplane/flagcheck
 func (*Error) Is(target error) bool

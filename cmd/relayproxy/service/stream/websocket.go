@@ -20,7 +20,7 @@ type KeyedWebsocketService interface {
 	// the key (never the key), so that [WebsocketService.DisconnectRevoked] can close the connection when the key does
 	// not route to the flag set anymore. The connection is inactive: it receives nothing until
 	// [WebsocketService.Activate]. The caller checks the key again between the two, so that a key that was revoked by a
-	// swap that ran before the registration never receives a change.
+	// swap that ran before the registration never receives a change. apiKey is the [KeyIdentity] of the key.
 	RegisterKeyed(c WebsocketConnector, flagsetName, apiKey string)
 	// Activate makes a connection of RegisterKeyed receive the changes of its flag set. It returns false when the
 	// connection is not waiting anymore (its key was revoked or it left): the caller ends the connection.
