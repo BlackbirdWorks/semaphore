@@ -464,6 +464,8 @@ func (st *stage) finish(content *Content, next *state, namesVersion uint64) {
 		},
 	}
 
+	st.built.Runtime.indexKeys()
+
 	slices.SortFunc(st.built.Rebuilt, func(left, right Rebuilt) int { return cmp.Compare(left.Name, right.Name) })
 	st.built.Stats.Rebuilt = len(st.built.Rebuilt)
 

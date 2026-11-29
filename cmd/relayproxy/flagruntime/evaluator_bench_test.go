@@ -2,6 +2,7 @@ package flagruntime_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,7 @@ func BenchmarkRoute(b *testing.B) {
 	}{
 		{name: "hit", key: "key-00001234", wantRoute: flagruntime.RouteFlagSet},
 		{name: "miss", key: "key-nonexistent", wantRoute: flagruntime.RouteUnknown},
+		{name: "miss-64k", key: strings.Repeat("k", 64<<10), wantRoute: flagruntime.RouteUnknown},
 	} {
 		b.Run(bench.name, func(b *testing.B) {
 			_, route := run.Route(bench.key)

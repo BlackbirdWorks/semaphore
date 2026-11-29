@@ -20,10 +20,24 @@ import (
 // skipURL is what we use as a default.
 // Some endpoints are excluded from the logs to avoid flooding the logs and
 // because they are not bringing a lot of value.
-func skipURL(u *url.URL) bool {
+func skipURL(target *url.URL) bool {
 	skipperURL := []string{"/health", "/info", "/metrics"}
+
+	// the URL is skipped when its text is a prefix of one of the paths: a text longer than the longest of them is not,
+	// and it is not built (a client chooses the length of its path and query, and a copy of it costs the same).
+	longest := 0
 	for _, ignoredPath := range skipperURL {
-		if strings.HasPrefix(ignoredPath, u.String()) {
+		longest = max(longest, len(ignoredPath))
+	}
+
+	if len(target.Path) > longest || len(target.RawQuery) > longest || len(target.Opaque) > longest ||
+		len(target.Host) > longest {
+		return false
+	}
+
+	text := target.String()
+	for _, ignoredPath := range skipperURL {
+		if strings.HasPrefix(ignoredPath, text) {
 			return true
 		}
 	}
@@ -103,15 +117,20 @@ type RequestRecord struct {
 	Status    int
 }
 
-// LogRequest logs a request at the level of its status: server errors are errors, client errors warnings,
-// the rest is debug. Nothing is built when the level is disabled.
+// LogRequest logs a request at the level of its status: server errors are errors, client errors warnings
+// (a refused API key, 401, is debug), the rest is debug. Nothing is built when the level is disabled.
 func LogRequest(ctx context.Context, logger *slog.Logger, r *RequestRecord) {
 	var level slog.Level
 
-	switch n := r.Status; {
-	case n >= http.StatusInternalServerError:
+	switch status := r.Status; {
+	case status >= http.StatusInternalServerError:
 		level = slog.LevelError
-	case n >= http.StatusBadRequest:
+	case status == http.StatusUnauthorized:
+		// a refused API key is logged at the debug level only: the keys are shipped in external clients, so a stream
+		// of wrong keys is expected traffic, and a warning per refusal would let a client flood the log. The
+		// requests metric counts them (code 401, by route).
+		level = slog.LevelDebug
+	case status >= http.StatusBadRequest:
 		level = slog.LevelWarn
 	default:
 		level = slog.LevelDebug

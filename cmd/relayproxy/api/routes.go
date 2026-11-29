@@ -246,8 +246,9 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 		optionalKey(userAuth, operationOFREPBulk(api)),
 		"/ofrep/v1/evaluate/flags",
 		helper.Handle(cFlagEvalOFREP.BulkEvaluate, debug),
-		middleware.ETag(),
+		// the key is checked first: a refused request must not reach the buffer and the hash of the ETag.
 		userAuth.HTTP(),
+		middleware.ETag(),
 	)
 	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
 		helper.Handle(cFlagEvalOFREP.Evaluate, debug), userAuth.HTTP())

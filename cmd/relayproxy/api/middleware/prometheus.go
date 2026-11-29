@@ -2,9 +2,11 @@ package middleware
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -121,6 +123,11 @@ func Prometheus(cfg PrometheusConfig) (Func, error) {
 		}
 	}
 
+	// the host and the path of a request that no route serves come from the client: the number of values of these
+	// labels is bounded, the others are counted as "other". The method is the client's too: only the standard ones
+	// have a label.
+	hosts, paths := newLabelGuard(maxClientLabelValues), newLabelGuard(maxClientLabelValues)
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reqSize := approximateRequestSize(r)
@@ -131,11 +138,15 @@ func Prometheus(cfg PrometheusConfig) (Func, error) {
 
 			elapsed := time.Since(start).Seconds()
 
+			// only a request that was served (below 400) takes a new slot: a flood of refused requests (a wrong key, a
+			// path that no route serves) can not fill the slots and turn the label of a real host into "other".
+			admit := rec.Status() < http.StatusBadRequest
+
 			values := [...]string{
 				strconv.Itoa(rec.Status()),
-				r.Method,
-				r.Host,
-				strings.ToValidUTF8(RoutePattern(r), "�"),
+				methodValue(r.Method),
+				hosts.value(r.Host, admit),
+				routeValue(r, paths, admit),
 			}
 
 			durObs, durErr := requestDuration.GetMetricWithLabelValues(values[:]...)
@@ -159,6 +170,83 @@ func Prometheus(cfg PrometheusConfig) (Func, error) {
 			}
 		})
 	}, nil
+}
+
+// maxClientLabelValues is how many distinct values of a label that the client chooses (the host, the path that no
+// route serves) get a series each.
+const maxClientLabelValues = 64
+
+// otherLabel is the value of a label that is past its limit.
+const otherLabel = "other"
+
+// routeValue is the url label of a request: its route, or its path when no route serves it (a guarded value: the path
+// is the client's).
+func routeValue(r *http.Request, paths *labelGuard, admit bool) string {
+	route := RoutePattern(r)
+
+	_, pattern, found := strings.Cut(r.Pattern, " ")
+	if !found {
+		pattern = r.Pattern
+	}
+
+	if pattern == "" || pattern == "/" {
+		route = paths.value(route, admit)
+	}
+
+	return strings.ToValidUTF8(route, "\uFFFD")
+}
+
+// methodValue is the method label of a request: the method when it is a standard one, "other" for a token that the
+// client made up (any token is a valid method for net/http: a series for each would grow without bound).
+func methodValue(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete,
+		http.MethodConnect, http.MethodOptions, http.MethodTrace:
+		return method
+	default:
+		return otherLabel
+	}
+}
+
+// labelGuard limits the number of values of a label that the client chooses: the first limit values that come with a
+// served request are kept, every other value is "other". Its memory is bounded by the limit.
+type labelGuard struct {
+	seen  map[string]struct{}
+	limit int
+	mu    sync.RWMutex
+}
+
+func newLabelGuard(limit int) *labelGuard {
+	return &labelGuard{seen: make(map[string]struct{}, limit), limit: limit}
+}
+
+func (g *labelGuard) value(label string, admit bool) string {
+	g.mu.RLock()
+	_, ok := g.seen[label]
+	g.mu.RUnlock()
+
+	if ok {
+		return label
+	}
+
+	if !admit {
+		return otherLabel
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if _, ok = g.seen[label]; ok {
+		return label
+	}
+
+	if len(g.seen) >= g.limit {
+		return otherLabel
+	}
+
+	g.seen[strings.Clone(label)] = struct{}{}
+
+	return label
 }
 
 func approximateRequestSize(r *http.Request) int {
@@ -221,6 +309,22 @@ func (r *recorder) Write(b []byte) (int, error) {
 	}
 
 	written, err := r.ResponseWriter.Write(b)
+	r.size += int64(written)
+
+	if err != nil {
+		return written, fmt.Errorf("writing the response body: %w", err)
+	}
+
+	return written, nil
+}
+
+// WriteString sends a string body without copying it when the writer behind takes one (a refusal is a constant).
+func (r *recorder) WriteString(str string) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+
+	written, err := io.WriteString(r.ResponseWriter, str)
 	r.size += int64(written)
 
 	if err != nil {

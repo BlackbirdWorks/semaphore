@@ -46,6 +46,22 @@ The relay proxy can push notifications to your application whenever the flag con
 
 Pass the API key with the `apiKey` query parameter, for example `ws://localhost:1031/stream/v1/ws/flag/change?apiKey=<your-api-key>`.
 
+### SSE event ids and resume
+
+- Every `refetchEvaluation` event has an `id`: the `etag` of the configuration of the flag set it announces. It is the
+  same on every relay replica and after a restart.
+- Reconnect with `Last-Event-ID: <id>` (a browser `EventSource` does it by itself): nothing is sent if the flag set is
+  still at that id, one event with the current id if it moved, however many changes were missed.
+- An unknown, malformed, over-long (more than 128 characters) or foreign id is "behind": one event, never an error.
+- A connection without the header gets no event until the next change.
+- The relay sends no `retry:` field. Comments (`: connected`, `: heartbeat`) carry no id.
+
+```shell
+curl -N -H 'Last-Event-ID: 4d03adc000220cbd' 'http://localhost:1031/stream/v1/sse/flag/change?apiKey=<your-api-key>'
+```
+
+See [client caching](../openfeature/client-caching.md#resume-with-last-event-id) for the wire format.
+
 ### Streams with flag sets
 
 When running with [flag sets](../concepts/flagset.md), each stream is scoped to a single flag set:

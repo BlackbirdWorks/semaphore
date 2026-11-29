@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,7 +31,9 @@ func (m *namedManager) FlagSetName(apiKey string) (string, error) {
 func TestStreamAuthorizer(t *testing.T) {
 	t.Parallel()
 
-	authenticated := func() mock.Keys { return mock.Keys{Evaluation: []string{"valid-api-key"}} }
+	authenticated := func() mock.Keys {
+		return mock.Keys{Evaluation: []string{"valid-api-key", uuidKey}}
+	}
 
 	tests := []struct {
 		manager     service.FlagSetResolver
@@ -42,6 +45,23 @@ func TestStreamAuthorizer(t *testing.T) {
 		exposeError bool
 	}{
 		{name: "valid apiKey", conf: authenticated(), query: "?apiKey=valid-api-key", wantStatus: http.StatusOK},
+		{name: "UUID shaped apiKey", conf: authenticated(), query: "?apiKey=" + uuidKey, wantStatus: http.StatusOK},
+		{
+			name: "apiKey after other parameters", conf: authenticated(), query: "?a=1&b=%zz&apiKey=valid-api-key",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "first apiKey wins", conf: authenticated(), query: "?apiKey=nope&apiKey=valid-api-key",
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+		},
+		{
+			name: "64 KiB apiKey", conf: authenticated(), query: "?apiKey=" + strings.Repeat("k", 64<<10),
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+		},
+		{
+			name: "no apiKey", conf: authenticated(), query: "?other=1", wantStatus: http.StatusUnauthorized,
+			wantBody: messageUnauthorized + "\n",
+		},
 		{
 			name: "invalid apiKey", conf: authenticated(), query: "?apiKey=nope", wantStatus: http.StatusUnauthorized,
 			wantBody: messageUnauthorized + "\n",

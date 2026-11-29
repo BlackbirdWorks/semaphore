@@ -6,11 +6,12 @@ import (
 	"net/http"
 )
 
-// maxDumpedRequestBytes is the part of a request body that is read ahead for the dump, the rest is not dumped.
-const maxDumpedRequestBytes = 5 << 20
+// maxDumpedRequestBytes is the part of a request body that is kept for the dump, the rest is not dumped.
+const maxDumpedRequestBytes = 16 << 10
 
-// BodyDump gives the body of every request that is not skipped to dump, once the request is handled. The body is
-// read before the handler, which reads it from a copy.
+// BodyDump gives the part of the body of every request that is not skipped to dump, once the request is handled. The
+// body is not read ahead: the dump holds what the handler read (at most maxDumpedRequestBytes), so a request that the
+// handler refuses without reading its body (a refused API key) costs the dump nothing.
 func BodyDump(skipper func(r *http.Request) bool, dump func(r *http.Request, body []byte)) Func {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -20,18 +21,29 @@ func BodyDump(skipper func(r *http.Request) bool, dump func(r *http.Request, bod
 				return
 			}
 
-			var buf bytes.Buffer
-			// a failed read is the handler's to report: it reads the same body.
-			_, _ = io.Copy(&buf, io.LimitReader(r.Body, maxDumpedRequestBytes))
-			body := buf.Bytes()
-			orig := r.Body
-			r.Body = struct {
-				io.Reader
-				io.Closer
-			}{Reader: io.MultiReader(bytes.NewReader(body), orig), Closer: orig}
+			capture := &headBuffer{}
+			if r.Body != nil {
+				r.Body = struct {
+					io.Reader
+					io.Closer
+				}{Reader: io.TeeReader(r.Body, capture), Closer: r.Body}
+			}
 
 			next.ServeHTTP(w, r)
-			dump(r, body)
+			dump(r, capture.buf.Bytes())
 		})
 	}
+}
+
+// headBuffer keeps the first bytes that are written to it, and drops the rest.
+type headBuffer struct {
+	buf bytes.Buffer
+}
+
+func (h *headBuffer) Write(p []byte) (int, error) {
+	if room := maxDumpedRequestBytes - h.buf.Len(); room > 0 {
+		h.buf.Write(p[:min(len(p), room)])
+	}
+
+	return len(p), nil
 }

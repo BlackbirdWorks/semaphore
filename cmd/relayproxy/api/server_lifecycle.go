@@ -369,6 +369,10 @@ func (s *Server) serve(
 		// ReadTimeout is a defence against slow clients (gosec G112). There is no WriteTimeout: the streams
 		// (SSE, websocket) are long-lived.
 		ReadTimeout: s.readTimeout,
+		// the size of the request line and the headers, the API key of the request included: 1 MiB, the default of
+		// net/http, stated here so that it does not change with the Go version. It also bounds a key that the relay
+		// reads, hashes or compares. The body is not part of it.
+		MaxHeaderBytes: http.DefaultMaxHeaderBytes,
 	}
 
 	if opts.h2c || opts.tls != nil {
