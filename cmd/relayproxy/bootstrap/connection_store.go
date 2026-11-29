@@ -23,8 +23,9 @@ type RedisTimeouts struct {
 type ValkeyTimeouts struct {
 	// Connect is the dial timeout.
 	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
-	// IO is the read and write timeout of each connection (valkey-go `ConnWriteTimeout`), from 10ms to 1m, and not
-	// below lookupTimeout. Unset means ten lookup timeouts, at least 1s.
+	// IO is the read and write timeout of each connection (valkey-go `ConnWriteTimeout`), from 1s to 1m, and not
+	// below lookupTimeout. It also bounds each command of the handshake that opens a connection. Unset means ten
+	// lookup timeouts, at least 1s.
 	IO *Duration `json:"io,omitempty" yaml:"io,omitempty"`
 }
 

@@ -114,19 +114,19 @@ func TestStoreConnectionErrors(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
 		},
 		{
+			name:    "valkey io timeout just below the lower bound",
+			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], timeouts: {io: 999ms}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
+		},
+		{
 			name:    "valkey io timeout above the bound",
 			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], timeouts: {io: 2m}}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
 		},
 		{
-			name:    "valkey io timeout below the default lookup timeout",
-			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], timeouts: {io: 50ms}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
-		},
-		{
 			name: "valkey io timeout below the lookup timeout",
-			doc: "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], lookupTimeout: 150ms," +
-				" timeouts: {io: 20ms}}\n",
+			doc: "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], lookupTimeout: 3s," +
+				" timeouts: {io: 2s}}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
 		},
 		{
@@ -244,7 +244,7 @@ func TestValkeyAtomic(t *testing.T) {
 		{name: "unset stays unset (the provider decides)", setting: ""},
 		{name: "explicitly on", setting: ", atomic: true", wantSet: true, wantAtomic: true},
 		{name: "explicitly off", setting: ", atomic: false", wantSet: true},
-		{name: "io timeout at the lookup timeout", setting: ", timeouts: {io: 100ms}"},
+		{name: "io timeout at the lower bound", setting: ", timeouts: {io: 1s}"},
 	}
 
 	for _, tt := range tests {
