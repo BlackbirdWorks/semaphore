@@ -49,20 +49,7 @@ func (r *Reader) verifySignature(ctx context.Context, obj Object) bool {
 		return true
 	}
 
-	var reason string
-
-	switch {
-	case errors.Is(err, manifestsig.ErrMissing):
-		reason = ReasonSignatureMissing
-	case errors.Is(err, manifestsig.ErrMalformed):
-		reason = ReasonSignatureMalformed
-	case errors.Is(err, manifestsig.ErrUnknownKey):
-		reason = ReasonSignatureUnknownKey
-	case errors.Is(err, manifestsig.ErrInvalid):
-		reason = ReasonSignatureInvalid
-	default:
-		reason = ReasonSignatureMismatch
-	}
+	reason := signatureReason(err)
 
 	r.unsigned = &obj
 	r.reject(ctx, OutcomeInvalid, reason)
@@ -85,4 +72,20 @@ func (r *Reader) recheckSignature(ctx context.Context) bool {
 	}
 
 	return r.accept(ctx, *r.unsigned, false)
+}
+
+// signatureReason maps an error of verification to its closed rejection reason.
+func signatureReason(err error) string {
+	switch {
+	case errors.Is(err, manifestsig.ErrMissing):
+		return ReasonSignatureMissing
+	case errors.Is(err, manifestsig.ErrMalformed):
+		return ReasonSignatureMalformed
+	case errors.Is(err, manifestsig.ErrUnknownKey):
+		return ReasonSignatureUnknownKey
+	case errors.Is(err, manifestsig.ErrInvalid):
+		return ReasonSignatureInvalid
+	}
+
+	return ReasonSignatureMismatch
 }

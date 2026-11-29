@@ -554,35 +554,97 @@ func TestReader_SignatureOfARestoredManifest(t *testing.T) {
 
 	alpha := obj{name: nameAlpha, content: contentAlphaFirst}
 	raw := mustMarshal(t, manifestOf(t, 1, alpha))
-	hooks := manifestreader.Hooks{Restore: func() (*manifestreader.Restored, error) {
-		return &manifestreader.Restored{ETag: etagOf(raw), Manifest: raw, Objects: [][]byte{[]byte(alpha.content)}}, nil
-	}}
+	tampered := mustMarshal(t, manifestOf(t, 2, alpha))
+	good := sigDocBytes(t, sigSigner(t, idFirst, 1).Sign(raw))
+	other := sigDocBytes(t, sigSigner(t, idFirst, 1).Sign(tampered))
+	gone := sigDocBytes(t, sigSigner(t, "retired", 9).Sign(raw))
+	forged := sigDocBytes(t, sigSigner(t, idFirst, 7).Sign(raw))
 
 	tests := []struct {
-		arrange    func(t *testing.T, store *fakeStore)
-		name       string
-		wantReason string
+		wantReasons map[string]uint64
+		name        string
+		manifest    []byte
+		signature   []byte
+		noVerifier  bool
+		wantServed  bool
 	}{
+		{name: "a valid pair is served offline", manifest: raw, signature: good, wantServed: true},
 		{
-			name: "the manifest verifies at the first poll",
-			arrange: func(t *testing.T, s *fakeStore) {
-				t.Helper()
-
-				s.put(keyOf(t, alpha), []byte(alpha.content))
-				putSigDoc(t, s, sigSigner(t, idFirst, 1).Sign(raw))
-				s.put(manifestKey, raw)
-			},
+			name: "a tampered manifest is refused", manifest: tampered, signature: good,
+			wantReasons: map[string]uint64{manifestreader.ReasonSignatureMismatch: 1},
 		},
 		{
-			name: "no signature: the restored content is kept",
-			arrange: func(t *testing.T, s *fakeStore) {
-				t.Helper()
-
-				s.put(keyOf(t, alpha), []byte(alpha.content))
-				s.put(manifestKey, raw)
-			},
-			wantReason: manifestreader.ReasonSignatureMissing,
+			name: "a signature for other bytes is refused", manifest: raw, signature: other,
+			wantReasons: map[string]uint64{manifestreader.ReasonSignatureMismatch: 1},
 		},
+		{
+			name: "a key that is not trusted any more is refused", manifest: raw, signature: gone,
+			wantReasons: map[string]uint64{manifestreader.ReasonSignatureUnknownKey: 1},
+		},
+		{
+			name: "a forged signature under a trusted id is refused", manifest: raw, signature: forged,
+			wantReasons: map[string]uint64{manifestreader.ReasonSignatureInvalid: 1},
+		},
+		{
+			name: "a state without a signature is refused", manifest: raw,
+			wantReasons: map[string]uint64{manifestreader.ReasonSignatureMissing: 1},
+		},
+		{
+			name: "a garbled signature document is refused", manifest: raw, signature: []byte("{"),
+			wantReasons: map[string]uint64{manifestreader.ReasonSignatureMalformed: 1},
+		},
+		{name: "verification off: served without a signature", manifest: raw, noVerifier: true, wantServed: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			hooks := manifestreader.Hooks{Restore: func() (*manifestreader.Restored, error) {
+				return &manifestreader.Restored{
+					ETag: etagOf(tt.manifest), Manifest: tt.manifest, Signature: tt.signature,
+					Objects: [][]byte{[]byte(alpha.content)},
+				}, nil
+			}}
+
+			opts := []manifestreader.Option{manifestreader.WithHooks(hooks)}
+			if !tt.noVerifier {
+				opts = append(opts, trusting(t))
+			}
+
+			// the store is empty: the restored state is all there is
+			store := newFakeStore()
+			rdr := launchRig(t, store, &manifestreader.Config{DisableJitter: true}, opts...)
+			rdr.settle()
+
+			if tt.wantServed {
+				assert.Equal(t, snapOf(1, allOK(t, alpha)), rdr.snapshot())
+			} else {
+				assert.Nil(t, rdr.snapshot(), "nothing is served")
+			}
+
+			wantReasons := tt.wantReasons
+			if wantReasons == nil {
+				wantReasons = map[string]uint64{}
+			}
+
+			assert.Equal(t, wantReasons, rejections(rdr))
+		})
+	}
+}
+
+func TestReader_SignatureIsHandedToSave(t *testing.T) {
+	t.Parallel()
+
+	alpha := obj{name: nameAlpha, content: contentAlphaFirst}
+
+	tests := []struct {
+		name       string
+		noVerifier bool
+		wantSig    bool
+	}{
+		{name: "verification on: the verifying document is saved", wantSig: true},
+		{name: "verification off: none", noVerifier: true},
 	}
 
 	for _, tt := range tests {
@@ -590,37 +652,44 @@ func TestReader_SignatureOfARestoredManifest(t *testing.T) {
 			t.Parallel()
 
 			store := newFakeStore()
-			tt.arrange(t, store)
+			putSigned(t, store, sigSigner(t, idFirst, 1), 1, nil, alpha)
 
-			rdr := launchRig(
-				t,
-				store,
-				&manifestreader.Config{DisableJitter: true},
-				manifestreader.WithHooks(hooks),
-				trusting(t),
-			)
-			rdr.settle()
+			saved := make(chan manifestreader.Persist, 4)
+			hooks := manifestreader.Hooks{Save: func(p manifestreader.Persist) { saved <- p }}
+			opts := []manifestreader.Option{manifestreader.WithHooks(hooks)}
 
-			assert.Equal(t, snapOf(1, allOK(t, alpha)), rdr.snapshot(), "the restored generation is served at once")
-
-			calls := store.takeCalls()
-			assert.Equal(
-				t,
-				[]call{manifestCall("")},
-				callsFor(calls, manifestKey),
-				"the first poll reads the manifest whole",
-			)
-			assert.Equal(t, []call{{Key: sigKey}}, callsFor(calls, sigKey), "and its signature")
-
-			status := rdr.reader.Status()
-			if tt.wantReason == "" {
-				assert.Equal(t, manifestreader.OutcomeAccepted, status.Manifest.Outcome)
-
-				return
+			if !tt.noVerifier {
+				opts = append(opts, trusting(t))
 			}
 
-			assert.Equal(t, tt.wantReason, status.Manifest.Reason)
-			assert.Equal(t, uint64(1), status.Manifest.Generation)
+			rdr := launchRig(t, store, &manifestreader.Config{DisableJitter: true}, opts...)
+			rdr.settle()
+
+			persist := <-saved
+
+			var want []byte
+
+			if tt.wantSig {
+				store.mu.Lock()
+				want = bytes.Clone(store.objects[sigKey])
+				store.mu.Unlock()
+			}
+
+			assert.Equal(t, want, persist.Signature)
 		})
 	}
+}
+
+func sigDocBytes(tb testing.TB, sigs ...manifestsig.Signature) []byte {
+	tb.Helper()
+
+	doc := &manifestsig.Document{}
+	for _, sig := range sigs {
+		doc.Add(sig)
+	}
+
+	out, err := doc.Marshal()
+	require.NoError(tb, err)
+
+	return out
 }

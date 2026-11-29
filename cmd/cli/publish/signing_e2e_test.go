@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,7 @@ import (
 const (
 	flagSignID   = "--signing-key-id"
 	flagSignFile = "--signing-key-file"
+	releaseID    = "release"
 )
 
 // keyPair creates a key pair with publish keygen and returns the paths of the private and the public key.
@@ -104,6 +106,25 @@ func TestKeygenCmd(t *testing.T) {
 		assert.Equal(t, helper.ExitFailure, code, out)
 
 		kept, err := os.ReadFile(private)
+		require.NoError(t, err)
+		assert.Equal(t, "keep", string(kept))
+	})
+
+	t.Run("a public key file that exists leaves no private key behind", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		dir := t.TempDir()
+		private, public := filepath.Join(dir, "a.key"), filepath.Join(dir, "a.pub")
+		require.NoError(t, os.WriteFile(public, []byte("keep"), 0o600))
+
+		out, code := rig.run(t, "keygen", "--private-key", private, "--public-key", public)
+		assert.Equal(t, helper.ExitFailure, code, out)
+
+		_, err := os.Stat(private)
+		require.ErrorIs(t, err, os.ErrNotExist, "no half of a pair is left")
+
+		kept, err := os.ReadFile(public)
 		require.NoError(t, err)
 		assert.Equal(t, "keep", string(kept))
 	})
@@ -282,7 +303,7 @@ func TestFileStoreSignedPublishesAreServedAndOthersAreRejected(t *testing.T) {
 	awaitValue(t, base, false)
 
 	// the key is rotated: the next generation is signed by the second key, which the relay also trusts
-	rig.writeFlags(t, flagsDefaulting("on"))
+	rig.writeFlags(t, flagsOn())
 
 	out, code = rig.run(t, publishArgs(signWith("second", secondKey)...)...)
 	require.Zero(t, code, out)
@@ -316,4 +337,71 @@ func TestFileStoreSignedPublishesAreServedAndOthersAreRejected(t *testing.T) {
 	require.NoError(t, os.Rename(path+".tmp", path))
 	rig.awaitRejection(t, core, manifestreader.ReasonSignatureMismatch)
 	assert.Equal(t, uint64(3), core.Status().Source.Runtime.Generation)
+}
+
+func TestFileStoreSignedRollbackPromoteAndHistoryAreServed(t *testing.T) {
+	t.Parallel()
+
+	rig := newFileRig(t)
+	key, pub := rig.keyPair(t, releaseID)
+	rig.signingConfig(t, map[string]string{releaseID: pub})
+
+	sign := []string{flagSignID, releaseID, flagSignFile, key}
+	withSigning := func(args ...string) []string { return slices.Concat(args, sign) }
+	onConfig := func(args ...string) []string { return append(args, "--config", rig.config) }
+
+	// generation 1 (off), generation 2 (on)
+	out, code := rig.run(t, onConfig(append(withSigning(), rig.src)...)...)
+	require.Zero(t, code, out)
+
+	base, core := rig.relayOn(t)
+	awaitValue(t, base, false)
+
+	rig.writeFlags(t, flagsOn())
+
+	out, code = rig.run(t, onConfig(append(withSigning(), rig.src)...)...)
+	require.Zero(t, code, out)
+	awaitValue(t, base, true)
+
+	// a rollback writes generation 3 with the objects of generation 1, signed
+	out, code = rig.run(t, onConfig(withSigning("rollback", "--to", "1")...)...)
+	require.Zero(t, code, out)
+	awaitValue(t, base, false)
+
+	// a canary publication is promoted: generation 4 of stable, signed
+	out, code = rig.run(t, onConfig(append(withSigning("--channel", "canary"), rig.src)...)...)
+	require.Zero(t, code, out)
+
+	out, code = rig.run(t, onConfig(withSigning("promote", "--from", "canary", "--to", "stable")...)...)
+	require.Zero(t, code, out)
+	awaitValue(t, base, true)
+	assert.Equal(t, uint64(4), core.Status().Source.Runtime.Generation)
+
+	// the history copy of generation 1 carries a signature that verifies
+	public, err := os.ReadFile(pub)
+	require.NoError(t, err)
+
+	pubKey, err := manifestsig.ParsePublicKey(public)
+	require.NoError(t, err)
+
+	verifier, err := manifestsig.NewVerifier(manifestsig.PublicKey{ID: releaseID, Key: pubKey})
+	require.NoError(t, err)
+
+	historyKey := filepath.Join(rig.store, "manifests", "history", "stable", "1.yaml")
+	history, err := os.ReadFile(historyKey)
+	require.NoError(t, err)
+
+	doc, err := os.ReadFile(historyKey + manifestsig.KeySuffix)
+	require.NoError(t, err)
+	require.NoError(t, verifier.Verify(history, doc))
+
+	// an unsigned rollback is rejected and the relay keeps serving generation 4
+	out, code = rig.run(t, onConfig("rollback", "--to", "1")...)
+	require.Zero(t, code, out)
+	rig.awaitRejection(t, core, manifestreader.ReasonSignatureMismatch)
+	assert.Equal(t, uint64(4), core.Status().Source.Runtime.Generation)
+
+	got, err := evaluate(t.Context(), base, e2eFlagNew)
+	require.NoError(t, err)
+	assert.True(t, got)
 }

@@ -153,8 +153,9 @@ func (*fileRig) awaitRejection(t *testing.T, core *relaycore.Core, reason string
 	}, fileWait, fileTick)
 }
 
-func flagsDefaulting(variation string) string {
-	return strings.Replace(fileFlagsDoc, `variation: "off"`, `variation: "`+variation+`"`, 1)
+// flagsOn is the flags document with the flag defaulting to "on".
+func flagsOn() string {
+	return strings.Replace(fileFlagsDoc, `variation: "off"`, `variation: "on"`, 1)
 }
 
 func TestFileStorePublishThenRelayServesAndFollowsAChange(t *testing.T) {
@@ -168,7 +169,7 @@ func TestFileStorePublishThenRelayServesAndFollowsAChange(t *testing.T) {
 	base, _ := rig.relayOn(t)
 	awaitValue(t, base, false)
 
-	rig.writeFlags(t, flagsDefaulting("on"))
+	rig.writeFlags(t, flagsOn())
 
 	out, code = rig.run(t, rig.src, "--config", rig.config)
 	require.Zero(t, code, out)
@@ -360,7 +361,7 @@ func TestFileStoreAPublishKilledBeforeTheManifestLeavesThePreviousGeneration(t *
 	assert.Equal(t, uint64(1), core.Status().Source.Runtime.Generation)
 
 	// the objects of the killed run are on disk but unreferenced: the next publish reuses them and goes live
-	rig.writeFlags(t, flagsDefaulting("on"))
+	rig.writeFlags(t, flagsOn())
 
 	out, code = rig.run(t, rig.src, "--config", rig.config)
 	require.Zero(t, code, out)

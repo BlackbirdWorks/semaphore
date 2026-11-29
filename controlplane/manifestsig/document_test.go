@@ -47,6 +47,9 @@ func TestVerifier_Verify(t *testing.T) {
 	flipped := good
 	flipped.Signature = base64.StdEncoding.EncodeToString(make([]byte, 64))
 
+	upperAlgorithm := good
+	upperAlgorithm.Algorithm = "ED25519"
+
 	otherAlgorithm := good
 	otherAlgorithm.Algorithm = "ed448"
 
@@ -94,6 +97,18 @@ func TestVerifier_Verify(t *testing.T) {
 		{name: "no algorithm", doc: docOf(t, manifestsig.Signature{
 			KeyID: idOld, ManifestSHA256: good.ManifestSHA256, Signature: good.Signature,
 		}), manifest: manifestBytes(), wantErr: manifestsig.ErrMalformed},
+		{
+			name:     "data after the document",
+			doc:      append(docOf(t, good), []byte(`{"version":1}`)...),
+			manifest: manifestBytes(),
+			wantErr:  manifestsig.ErrMalformed,
+		},
+		{
+			name:     "an algorithm name in another case is another algorithm",
+			doc:      docOf(t, upperAlgorithm),
+			manifest: manifestBytes(),
+			wantErr:  manifestsig.ErrUnknownKey,
+		},
 		{
 			name:     "too large",
 			doc:      []byte(strings.Repeat(" ", manifestsig.MaxDocumentBytes+1)),

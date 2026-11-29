@@ -93,7 +93,7 @@ func TestE2E_FileStoreSigned(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "control")
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 
-	first, firstPub := signingKey(t, "first", 1)
+	first, firstPub := signingKey(t, idFirstKey, 1)
 	second, secondPub := signingKey(t, "second", 2)
 
 	runSigningScenario(
@@ -207,4 +207,125 @@ func TestNew_SignatureKeys(t *testing.T) {
 			assert.Equal(t, tt.wantPath, build.Path)
 		})
 	}
+}
+
+const idFirstKey = "first"
+
+// trustedKey is a key id and the PEM text of its public key.
+type trustedKey struct {
+	id  string
+	pub string
+}
+
+// trustingDoc is a bootstrap file that requires signatures by the keys, or none when there are no keys.
+func trustingDoc(doc string, keys ...trustedKey) string {
+	if len(keys) == 0 {
+		return doc
+	}
+
+	section := "  manifest: {key: " + manifestKey + ", channel: " + channelName + ", jitter: 0}\n"
+
+	var signed strings.Builder
+
+	signed.WriteString("  manifest:\n    key: " + manifestKey + "\n    channel: " + channelName + "\n    jitter: 0\n" +
+		"    signatures:\n      required: true\n      keys:\n")
+
+	for _, key := range keys {
+		signed.WriteString("        - id: " + key.id + "\n          publicKey: |")
+
+		for line := range strings.SplitSeq(strings.TrimSpace(key.pub), "\n") {
+			signed.WriteString("\n            " + line)
+		}
+
+		signed.WriteString("\n")
+	}
+
+	return strings.Replace(doc, section, signed.String(), 1)
+}
+
+func TestE2E_SignedStateRestore(t *testing.T) {
+	t.Parallel()
+
+	first, firstPub := signingKey(t, idFirstKey, 1)
+	_, secondPub := signingKey(t, "second", 2)
+
+	tests := []struct {
+		signer       *manifestsig.Signer
+		name         string
+		wantReason   string
+		firstRun     []trustedKey
+		secondRun    []trustedKey
+		wantRestored bool
+	}{
+		{
+			name:     "a signed state restores offline under the keys that signed it",
+			firstRun: []trustedKey{{idFirstKey, firstPub}}, secondRun: []trustedKey{{idFirstKey, firstPub}},
+			signer: first, wantRestored: true,
+		},
+		{
+			name:     "a state signed by a key that is no longer trusted is not restored",
+			firstRun: []trustedKey{{idFirstKey, firstPub}}, secondRun: []trustedKey{{"second", secondPub}},
+			signer: first, wantReason: manifestreader.ReasonSignatureUnknownKey,
+		},
+		{
+			name:     "a state saved while verification was off is not restored once it is required",
+			firstRun: nil, secondRun: []trustedKey{{idFirstKey, firstPub}},
+			wantReason: manifestreader.ReasonSignatureMissing,
+		},
+		{
+			name:     "verification off: the unsigned state restores as before",
+			firstRun: nil, secondRun: nil, wantRestored: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
+			opts := secretOptions(map[string]string{hookEnv: deadURL})
+
+			pub := twoSets(t, filePut(t, dir))
+			pub.signer = tt.signer
+			pub.publish()
+
+			// the first run saves what it serves
+			deps, harness := newDeps(t, opts)
+			harness.start(t, parse(t, trustingDoc(fileDoc(dir, state), tt.firstRun...), opts), deps)
+			harness.settle(t)
+			harness.awaitGeneration(t, 1)
+			require.NoError(t, harness.core.Shutdown(t.Context()))
+			harness.awaitRun(t)
+
+			// the store is gone: only the state directory is left
+			require.NoError(t, os.RemoveAll(filepath.Join(dir, "manifests")))
+
+			deps, harness = newDeps(t, opts)
+			harness.start(t, parse(t, trustingDoc(fileDoc(dir, state), tt.secondRun...), opts), deps)
+			harness.settle(t)
+
+			if tt.wantRestored {
+				harness.awaitGeneration(t, 1)
+
+				got, _ := harness.value("key-one")
+				assert.EqualValues(t, 1, got)
+
+				return
+			}
+
+			status := harness.core.Status().Source
+			assert.Zero(t, status.Runtime.Generation, "nothing is served from a state that no trusted key signed")
+			assert.Equal(t, uint64(1), rejectionCount(status.Reader.Rejections, tt.wantReason))
+		})
+	}
+}
+
+func rejectionCount(counts []manifestreader.RejectionCount, reason string) uint64 {
+	for _, count := range counts {
+		if count.Reason == reason {
+			return count.Count
+		}
+	}
+
+	return 0
 }

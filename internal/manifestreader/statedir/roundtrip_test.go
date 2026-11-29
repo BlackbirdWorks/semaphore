@@ -17,6 +17,7 @@ func TestStore_RoundTrip(t *testing.T) {
 	tests := []struct {
 		name        string
 		wantRestore wantRestored
+		wantSig     string
 		persist     manifestreader.Persist
 		wantStatus  manifestreader.StateStatus
 	}{
@@ -25,6 +26,15 @@ func TestStore_RoundTrip(t *testing.T) {
 			persist:     persistOf(`"e0"`, "manifest-0"),
 			wantRestore: wantRestored{etag: `"e0"`, manifest: "manifest-0"},
 			wantStatus:  manifestreader.StateStatus{Enabled: true, Restore: manifestreader.RestoreRestored},
+		},
+		{
+			name:        "the signature document that verified the manifest comes back with it",
+			persist:     withSignature(persistOf(`"e4"`, "manifest-4", contentAlpha), "signature-doc"),
+			wantRestore: wantRestored{etag: `"e4"`, manifest: "manifest-4", objects: []string{contentAlpha}},
+			wantSig:     "signature-doc",
+			wantStatus: manifestreader.StateStatus{
+				Enabled: true, Restore: manifestreader.RestoreRestored, RestoredObjects: 1,
+			},
 		},
 		{
 			name:    "ok objects, two names with one content are one object",
@@ -74,6 +84,7 @@ func TestStore_RoundTrip(t *testing.T) {
 			restored, status, err := restoreOf(t, fsys)
 			require.NoError(t, err)
 			assertRestored(t, tt.wantRestore, restored)
+			assert.Equal(t, tt.wantSig, string(restored.Signature))
 			assert.Equal(t, tt.wantStatus, status)
 		})
 	}

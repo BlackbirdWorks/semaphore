@@ -82,6 +82,10 @@ func (k KeygenCmd) generate(format string, out io.Writer, random io.Reader) erro
 
 	err = createNew(publicPath, publicPEM, publicKeyMode)
 	if err != nil {
+		// the pair is made whole or not at all: a private key without its public key is not left behind (it was
+		// created just now, so it is ours to remove)
+		_ = os.Remove(k.PrivateKey)
+
 		return err
 	}
 
@@ -112,12 +116,15 @@ func createNew(path string, data []byte, mode os.FileMode) error {
 	_, err = file.Write(data)
 	if err != nil {
 		_ = file.Close()
+		_ = os.Remove(path)
 
 		return fmt.Errorf("keygen: write %s: %w", path, err)
 	}
 
 	err = file.Close()
 	if err != nil {
+		_ = os.Remove(path)
+
 		return fmt.Errorf("keygen: close %s: %w", path, err)
 	}
 

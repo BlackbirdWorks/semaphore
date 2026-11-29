@@ -54,6 +54,7 @@ type Reader struct {
 	sigKey       string
 	sigETag      string
 	sig          []byte
+	restoredSig  []byte
 	log          *slog.Logger
 	names        map[string]*nameState
 	pollCounts   map[string]uint64
@@ -99,6 +100,7 @@ type held struct {
 	channel    string
 	etag       string
 	raw        []byte
+	sig        []byte
 	objects    []controlplane.ManifestObject
 	generation uint64
 }
@@ -339,6 +341,10 @@ func (r *Reader) restore(ctx context.Context) {
 		return
 	}
 
+	if !r.restoredTrusted(ctx, restored) {
+		return
+	}
+
 	for _, content := range restored.Objects {
 		sum := controlplane.ChecksumOf(content).Value
 		if _, ok := r.cache[sum]; !ok {
@@ -349,14 +355,10 @@ func (r *Reader) restore(ctx context.Context) {
 	}
 
 	r.restoredStale = restored.Stale
+	r.restoredSig = restored.Signature
 	accepted := r.accept(ctx, Object{Bytes: restored.Manifest, ETag: restored.ETag}, true)
 	r.restoredStale = nil
-
-	if accepted && r.verifier != nil {
-		// the restored manifest is served at once, but it carries no signature: the first poll reads it again and
-		// verifies it, or the manifest that replaces it
-		r.seen = ""
-	}
+	r.restoredSig = nil
 
 	if !accepted {
 		// the saved ETag names bytes that were not accepted: the first poll must read the manifest, and the saved
@@ -369,6 +371,33 @@ func (r *Reader) restore(ctx context.Context) {
 	}
 
 	r.storeStatus(ctx, PollStatus{Result: PollNone}, false)
+}
+
+// restoredTrusted reports whether the restored state may be served. Without verification it always may. With it, the
+// saved manifest must verify against the saved signature document and the keys trusted now, offline: a state
+// directory that holds no signature, a signature that does not fit the manifest, or one by a key that is not trusted
+// any more (or never was) is not restored, and the reader starts as with no state. The state directory is not an
+// authority: whoever can write it must not get a manifest served that no trusted key signed.
+func (r *Reader) restoredTrusted(ctx context.Context, restored *Restored) bool {
+	if r.verifier == nil {
+		return true
+	}
+
+	err := r.verifier.Verify(restored.Manifest, restored.Signature)
+	if err == nil {
+		return true
+	}
+
+	r.rejectCounts[RejectionReason(OutcomeInvalid, signatureReason(err))]++
+
+	r.log.LogAttrs(
+		ctx,
+		slog.LevelWarn,
+		"manifest reader: restored state is not signed by a trusted key, starting empty",
+		slog.String("reason", signatureReason(err)),
+	)
+
+	return false
 }
 
 // Hook names, as reported in [Status.HookPanics].
@@ -594,6 +623,14 @@ func (r *Reader) accept(ctx context.Context, obj Object, restoring bool) bool {
 	r.spread = r.held != nil
 
 	r.adopt(manifest, ident, obj)
+
+	switch {
+	case r.verifier == nil:
+	case restoring:
+		r.held.sig = r.restoredSig
+	default:
+		r.held.sig = r.sig
+	}
 
 	r.restoreStale(restoring)
 
@@ -1094,7 +1131,7 @@ func (r *Reader) publish(ctx context.Context) {
 	r.send(ctx, snap)
 
 	if r.hooks.Save != nil {
-		persist := Persist{Snapshot: snap, ETag: r.held.etag, Manifest: r.held.raw}
+		persist := Persist{Snapshot: snap, ETag: r.held.etag, Manifest: r.held.raw, Signature: r.held.sig}
 
 		r.safe(ctx, hookSave, func() { r.hooks.Save(persist) })
 	}

@@ -2,9 +2,13 @@ package manifestsig_test
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"strings"
 	"testing"
@@ -84,6 +88,12 @@ func TestParsePublicKey(t *testing.T) {
 	private, err := manifestsig.EncodePrivateKey(priv)
 	require.NoError(t, err)
 
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	ecDER, err := x509.MarshalPKIXPublicKey(&ecKey.PublicKey)
+	require.NoError(t, err)
+
 	tests := []struct {
 		name    string
 		input   []byte
@@ -91,6 +101,11 @@ func TestParsePublicKey(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "round trip", input: good, wantKey: pub},
+		{
+			name:    "a PKIX key that is not ed25519",
+			input:   pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: ecDER}),
+			wantErr: true,
+		},
 		{name: "not PEM", input: []byte("hello"), wantErr: true},
 		{name: "a private key block", input: private, wantErr: true},
 		{

@@ -181,6 +181,10 @@ type Restored struct {
 	// ETag and Manifest are the last accepted manifest as it was saved.
 	ETag     string
 	Manifest []byte
+	// Signature is the signature document that verified Manifest when it was saved (nil when verification was off).
+	// A reader that verifies signatures restores the state only when this document verifies the manifest against
+	// the keys it trusts now.
+	Signature []byte
 	// Objects are the saved verified objects. The reader hashes them: a corrupted one is simply not found by
 	// its checksum and fetched again.
 	Objects [][]byte
@@ -206,6 +210,8 @@ type Persist struct {
 	// was read later.
 	ETag     string
 	Manifest []byte
+	// Signature is the signature document that verified Manifest: nil when verification is off.
+	Signature []byte
 }
 
 // Hooks are the seams the state directory (package statedir) plugs into. Every field is optional. A hook runs on the

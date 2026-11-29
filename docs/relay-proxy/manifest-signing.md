@@ -9,8 +9,8 @@ signature is one more object next to the manifest.
 The signature covers the exact bytes of the manifest as stored, never a re-marshalled form. The manifest lists the
 SHA-256 checksum and the size of every object it names, and the relay checks every download against its entry. Every
 object the relay loads from the control plane (flag files, flag-set documents, segment definitions) is named in the
-manifest and bound to it by that checksum, and so is every object it restores from the state directory (it hashes the
-bytes again). A valid signature over the manifest therefore covers the whole generation.
+manifest and bound to it by that checksum (the reader has one request path for objects and checks size and checksum on
+it), and so is every object it restores from the state directory (it hashes the bytes again). A valid signature over the manifest therefore covers the whole generation.
 
 The signature object is at the manifest key plus `.sig` (`manifests/stable.yaml.sig`). It is a small JSON document:
 
@@ -102,10 +102,23 @@ names the reason and the generation held, never a key or a key id.
 | `signature-invalid` | the key id is trusted and the signature does not verify (the manifest or the signature was changed) |
 
 At start with no state to restore, a relay whose first manifest is rejected behaves as for an invalid manifest today: it
-has no content and reports the reason. A manifest restored from the state directory is served at once (it was accepted
-by an earlier run, and the directory holds no signature); the relay reads the manifest again on its first poll and
-verifies it. If that manifest has no valid signature, the relay keeps serving the restored generation until a manifest
-that verifies replaces it.
+has no content and reports the reason.
+
+The rule is one sentence: with `required: true` the relay never serves a generation whose manifest bytes were not
+verified against a key it trusts now, except content it verified earlier in the same process. For the
+[state directory](../concepts/control-plane-polling.md) this means:
+
+- With verification on, the state directory keeps the signature document that verified the saved manifest, next to it.
+- At start the relay verifies the saved manifest against the saved signature document and the keys in the bootstrap file,
+  offline: a restart with the store unreachable still serves the last generation, as without signing.
+- A saved manifest that has no signature (the state was written while verification was off), whose signature does not
+  fit it (the file was changed), or that was signed only by a key that is no longer in `keys` is not restored. The relay
+  then starts as if there were no state: it has no content until the first poll reads a manifest that verifies. The
+  rejection counts in `semaphore_config_reader_rejections_total` with the signature reason, and a warn log line says
+  that the restored state was not signed by a trusted key.
+- The state directory is not a trusted place: whoever can write it cannot get a manifest served without a trusted key.
+  What is saved is only ever written again from a verified manifest.
+- With verification off the signature is neither saved nor checked, and a restored manifest is served as before.
 
 A manifest that failed only because its signature was not there yet is verified again when the signature object
 changes, even though the ETag of the manifest did not: the relay keeps the rejected bytes, and a poll that finds the
@@ -140,11 +153,20 @@ Objects cannot be swapped under a valid manifest, because their checksums are in
 It does not protect against:
 
 - **A replay of an old manifest.** An old manifest keeps its valid signature, and so does its signature document entry.
-  The relay refuses a lower generation than the one it holds in memory (`lower-generation`), but a restarted relay with
-  no state directory has no generation to compare with and accepts whatever verifies. Restrict write access to the store,
-  and keep the history copies as they are.
+  The relay refuses a lower generation than the one it holds (`lower-generation`), and it holds a generation only in
+  memory and, with a state directory, from the last restore: a relay that starts with no verified generation (no state
+  directory, an empty one, or one that was not restored because of its signature) accepts whatever verifies, an old
+  generation included. The same holds for the history copies, which stay signed. Restrict write access to the store.
+- **A manifest of another deployment under the same key.** The signature covers the bytes of the manifest and nothing
+  else: it names no bucket and no manifest key. The channel is inside the signed bytes, and a relay that sets
+  `controlPlane.manifest.channel` refuses a manifest of another channel (`channel-mismatch`), so a signed `beta` manifest
+  copied to the `stable` key is refused. A signed manifest of the same channel from another bucket or system that is signed
+  by the same key is accepted. Use one key per deployment and per environment, and never share a signing key.
 - **A stolen private key**, or a publisher that signs what it should not.
 - **A trusted key that stays configured** after it should have been removed.
+- **Segment membership.** Segment definitions are objects of the manifest and are covered. The members of a dynamic
+  segment live in the segment stores (Redis or Valkey) named in the bootstrap file, are not part of the manifest and are
+  not signed; protect those stores by access control.
 - **Reading the store.** Documents are not encrypted; a signature is not confidentiality (see [Security](security.md)).
 - **An object of a connection that is not the manifest connection.** Such an object is still bound by its checksum in the
   signed manifest; the signature does not authenticate the server that answers for it, only the content.
