@@ -76,10 +76,12 @@ replaces one `304` per replica).
 
 ## Check it with the request metric
 
-`semaphore_s3_requests_total{connection,operation,result}` counts every attempt of every request of a connection. In
-steady state the series `operation="get",result="not_modified"` of the control-plane connection grows by one per
-interval and replica, and no other series of that connection grows. After a generation change the series
-`result="ok"` grows by `1 + K` once per replica. A request that the store client retries counts once for each attempt.
+`semaphore_s3_requests_total{connection,operation,result}` counts every attempt of every request of a connection.
+
+- In steady state the series `operation="get",result="not_modified"` of the control-plane connection grows by one per interval and replica, and no other series of that connection grows.
+- After a generation change the series `result="ok"` grows by `1 + K` once per replica.
+- A request that the store client retries counts once for each attempt.
+
 See [the polling page](control-plane-polling.md#request-metric) for the labels.
 
 ## Pickup latency

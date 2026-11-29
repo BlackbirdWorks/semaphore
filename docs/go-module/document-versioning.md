@@ -24,11 +24,11 @@ A flag object has no header: its format (`yaml`, `json`, `toml`) and its content
   manifest the relay keeps the held one and logs the outcome `invalid`. The reason is `wrong-kind` for another `kind`
   (a flag-set document in the place of the manifest) and `unsupported-version` for an `apiVersion` that the reader does
   not support.
-- An object whose `version` is higher than the reader supports is an entry-level validation problem with the code
-  `unsupported-version` (`Kind: EntryObject`). The manifest still applies: the other objects update as usual, and only
-  that entry degrades to `stale` (keeping its last-known-good content) or `missing` (when never loaded) with reason
-  `unsupported-version`; the flag sets that depend on it become `degraded` with `source-degraded` while keeping their
-  last-known-good definitions. Once the object returns to `version: 1` (or the relay is upgraded), it recovers.
+- An object whose `version` is higher than the reader supports is an entry-level validation problem with the code `unsupported-version` (`Kind: EntryObject`).
+  - The manifest still applies: the other objects update as usual.
+  - Only that entry degrades to `stale` (keeping its last-known-good content) or `missing` (when never loaded) with reason `unsupported-version`.
+  - The flag sets that depend on it become `degraded` with `source-degraded` while keeping their last-known-good definitions.
+  - Once the object returns to `version: 1` (or the relay is upgraded), it recovers.
 
 ## Compatibility matrix
 

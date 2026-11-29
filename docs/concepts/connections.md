@@ -85,11 +85,12 @@ On a reload the factory compares identities:
 Every HTTP attempt made through a connection client is reported once (a request retried after a 503 counts twice).
 The clients do not follow redirects, so a redirect is one observation, not several.
 
-An observation is an attempt made by the SDK, not a write on the wire. The Go HTTP transport may transparently
-replay an idempotent request (`GET`, `HEAD`) on a kept-alive connection that died before any response byte; the
-replay is not observed again. The first send got no response, so the service processed at most one of them. No
-transport setting avoids this without disabling keep-alive, which the clients keep.
-The relay exposes it as `semaphore_s3_requests_total{connection,operation,result}`.
+An observation is an attempt made by the SDK, not a write on the wire.
+
+- The Go HTTP transport may transparently replay an idempotent request (`GET`, `HEAD`) on a kept-alive connection that died before any response byte. The replay is not observed again.
+- The first send got no response, so the service processed at most one of them.
+- No transport setting avoids this without disabling keep-alive, which the clients keep.
+- The relay exposes it as `semaphore_s3_requests_total{connection,operation,result}`.
 
 `operation` is `get`, `list`, `head`, `put`, `delete` or `other`.
 
