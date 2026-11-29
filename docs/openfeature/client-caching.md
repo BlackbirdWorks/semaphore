@@ -34,6 +34,11 @@ A result is not cacheable when:
   never cacheable, even when the evaluation did not reach the segment (`cmd/relayproxy/flagruntime/evaluator.go`);
 - the evaluation failed: flag not found, a type mismatch, a missing targeting key, a configuration error.
 
+A disabled flag is cacheable: the answer has the reason `DISABLED`, no `value` and the variant `SdkDefault`, and carries the
+marker (unless the flag is also `scheduled` or has an `experimentation` window). The client uses its own default value.
+Enabling the flag is a published change, so the change event ends the entry. A flag whose `experimentation` window is over
+also answers `DISABLED`, but it has no marker.
+
 A flag with percentage splits and query rules only stays cacheable: for the same context and the same flag the answer is
 the same until the flag changes. The OFREP bulk evaluation (`POST /ofrep/v1/evaluate/flags`) and the version 1 bulk
 evaluations (`POST /v1/allflags`) do not carry the marker for any flag.
@@ -92,9 +97,11 @@ The relay has two streams of flag changes, both `GET`:
 - `/stream/v1/ws/flag/change`: a WebSocket, kept for the GO Feature Flag web provider (the older path `/ws/v1/flag/change`
   is a deprecated alias). Its message names the flags that were `added`, `updated` and `deleted`.
 
-Both are authenticated with the API key in the `apiKey` query parameter. With `server.ofrepEventStream.baseUrl` set, the
-bulk response has an `eventStreams` entry with that URL, key included, and the `inactivityDelaySec` that the operator
-configured:
+Both are authenticated with the API key in the `apiKey` query parameter (the `X-API-Key` header is not read on a stream:
+the answer is `401`). A relay with no evaluation keys serves the streams without a key. Only a relay with
+`server.ofrepEventStream.baseUrl` set advertises a stream: the bulk response then has an `eventStreams` entry with that
+URL, the key of the request included (none when the request had none), and the `inactivityDelaySec` that the operator
+configured (left out when it is `0`):
 
 ```json
 "eventStreams":[{"type":"sse","url":"http://127.0.0.1:1051/stream/v1/sse/flag/change?apiKey=example-key-web","inactivityDelaySec":120}]
@@ -151,7 +158,8 @@ The official OFREP web provider works this way; see [what the official providers
 1. Evaluate the flag. If the metadata has `semaphore_cacheable` or `gofeatureflag_cacheable` set to `true`, store the
    result under the cache key and serve it without a request.
 2. Keep it until a change event arrives for the flag set, or until the SDK drops the entry for its own reasons (size,
-   context change).
+   context change). While the stream is down, or when there is none, also drop it after a maximum age (steps 4 and 5 of
+   the [sequence](#sequence)).
 3. On a change event, the SDK does not know which flag changed. Mark every cached entry stale, and re-evaluate each one
    when it is next used. The single evaluation has no `ETag`, so a revalidation is a full evaluation.
 
@@ -187,7 +195,14 @@ that changes with time. The stream is an optimisation on top of polling, not a r
 ### 1. Start-up
 
 Evaluate in bulk (a client-side provider) or evaluate on demand (a server-side provider). Keep the `ETag`. Read
-`eventStreams` from the bulk answer and connect to the first entry of type `sse`.
+`eventStreams` from the bulk answer and connect to the first entry of type `sse`. The stream URL is only in the bulk
+answer: a server-side provider that evaluates one flag per call makes one bulk request (any context, `{"context":{}}`
+is valid) to learn it, or is configured with the URL.
+
+A change published between the bulk request and the moment the stream is connected is lost, as nothing is replayed.
+Once the stream is connected, a client MUST send one conditional request (the same as in step 2) before it trusts the
+cache: a `304` confirms it, a `200` is the change it missed. A server-side provider marks its cached entries stale at
+that point.
 
 ```http
 POST /ofrep/v1/evaluate/flags HTTP/1.1
@@ -224,6 +239,11 @@ Etag: "293-5f7da2a4ee57439457bd9c365c048511fd4c8872"
 ```
 
 `304` means "keep the cache". Keep the tag too.
+
+Run one refetch at a time for a flag set. An event that arrives while a refetch is in flight can name a configuration
+that the answer being received does not have: when that refetch ends, run another one (with the values of the newest
+event) instead of taking the answer as current. The refetch carries `flagConfigEtag`, so the relay never answers it from
+an older configuration than the event named; a change that is published after the answer is announced by its own event.
 
 ### 3. A change
 
@@ -262,21 +282,27 @@ A server-side provider that holds single results marks them stale on the event i
 
 The relay does not replay events: an event sent while a client was not connected is lost. When the connection ends, or
 the client sees no event for the `inactivityDelaySec` it was told (the heartbeat comments are lines of the stream, but
-the `EventSource` of a browser does not deliver them), do two things:
+the `EventSource` of a browser does not deliver them; with no `inactivityDelaySec` the client picks its own bound), do
+these things:
 
-1. Poll with the stored tag, at the polling interval, so that the cache is never older than the interval. This is the
+1. While the stream is down, a cacheable single result is no longer safe to hold without bound: give every entry a
+   maximum age (the polling interval of the application) and re-evaluate an entry that is older. A client-side provider
+   polls with the stored tag, at the polling interval, so that the cache is never older than the interval. This is the
    same request as in step 2.
 2. Reconnect to the stream URL, with a delay that grows between attempts and a random part, so that the clients of a
    relay that restarted do not come back at the same moment. The relay sends no hint for this delay.
 
-After the reconnection, send one conditional request before you trust the cache again: an event may have been lost in
-the gap. `304` costs almost nothing, and a `200` is the change that the lost event announced. Then stop polling at the
-fast rate.
+After the reconnection, a client MUST refetch before it trusts the cache again, whatever the stream did: an event may have
+been lost in the gap, and the relay cannot tell the client that one was. A client-side provider sends one conditional
+request: `304` costs almost nothing, and a `200` is the change that the lost event announced. A server-side provider has
+no tag for single results: it marks every cached entry stale, as for an event. Then stop polling at the fast rate.
 
 ### 5. Poll only, with no stream
 
 A client that cannot hold a connection (or a relay without `server.ofrepEventStream`: then `eventStreams` is absent)
-runs step 2 on its own, with the interval as the only bound of staleness. The same request, the same `304`. For a client
+runs step 2 on its own, with the interval as the only bound of staleness. The same request, the same `304`. A server-side
+provider with no stream has no event to end an entry: it gives every cached single result a maximum age and re-evaluates
+after it, even when the marker is present. For a client
 that evaluates in process, `GET /v1/flag/change` is the cheap form of the question "did anything change": it returns
 the flag hashes, and `304` when none did.
 
