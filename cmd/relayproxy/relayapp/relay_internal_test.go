@@ -204,6 +204,9 @@ type rigOptions struct {
 	reads        chan string
 	drainWait    func(ctx context.Context, delay time.Duration) error
 	onDraining   func(ctx context.Context)
+	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
+	// store is not filled again.
+	shareStore *store
 	// readFile replaces the reading of the bootstrap file (a gate of the test).
 	readFile func(string) ([]byte, error)
 	// lookupEnv is the environment of the relay, empty when nil.
@@ -223,6 +226,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	t.Helper()
 
 	dir := t.TempDir()
+
 	rig := &relayRig{
 		store:    &store{t: t, dir: dir},
 		sched:    &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
@@ -238,7 +242,12 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		timeoutEnd: make(chan context.CancelFunc, 1), timeoutFor: make(chan time.Duration, 1),
 		hardStop: make(chan context.CancelFunc, 1), label: t.Name(), started: make(chan *relay, 1),
 	}
-	rig.store.publish(1)
+	if ropts.shareStore != nil {
+		rig.store = ropts.shareStore
+	} else {
+		rig.store.publish(1)
+	}
+
 	rig.manifestKey = ropts.manifestKey
 	rig.writeConfig(ropts.extra)
 

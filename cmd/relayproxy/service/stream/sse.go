@@ -2,11 +2,9 @@ package stream
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,7 +12,6 @@ import (
 
 	"github.com/r3labs/sse/v2"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
@@ -109,34 +106,16 @@ type ConfigIdentity struct {
 	ETag       string
 }
 
-// BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration.
+// BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration. The event id is the
+// ETag of the configuration (see [eventFrame]), so a client can resume with it on any replica.
 func (s *SSEServiceImpl) BroadcastConfigChange(flagsetName string, config ConfigIdentity) error {
-	now := clock.Now()
-	if config.ModifiedAt.IsZero() && config.ETag == "" {
-		config.ModifiedAt = now
-	}
-
-	// a configuration with no date has no lastModified: a provider then sends the etag only
-	var modified int64
-	if !config.ModifiedAt.IsZero() {
-		modified = config.ModifiedAt.Unix()
-	}
-
-	data, err := json.Marshal(model.OFREPSSEEvent{
-		Type:         model.OFREPSSEEventTypeRefetchEvaluation,
-		ETag:         config.ETag,
-		LastModified: modified,
-	})
+	built, err := eventFrame(config)
 	if err != nil {
 		return fmt.Errorf("sse: failed to marshal OFREP event for stream %q: %w", flagsetName, err)
 	}
 
 	for _, streamID := range []string{flagsetName, AnonymousStreamPrefix + flagsetName} {
-		s.server.Publish(streamID, &sse.Event{
-			ID:    []byte(strconv.FormatInt(now.UnixNano(), 10)),
-			Event: []byte("message"),
-			Data:  data,
-		})
+		s.server.Publish(streamID, &sse.Event{ID: []byte(built.id), Event: []byte(eventName), Data: built.data})
 	}
 
 	return nil
@@ -414,8 +393,13 @@ func (s *SSEServiceImpl) serve(w http.ResponseWriter, r *http.Request, revoked *
 	// revocation when there is one).
 	defer writer.teardown()
 
+	// the library answers 400 to a Last-Event-ID that is not a number, and replays nothing: the header is the
+	// service's, an id it does not know is never an error
+	lastID := r.Header.Get(lastEventIDHeader)
+	r.Header.Del(lastEventIDHeader)
+
 	if flusher, ok := w.(http.Flusher); ok {
-		w = &connectedCommentWriter{ResponseWriter: w, flusher: flusher}
+		w = &connectedCommentWriter{ResponseWriter: w, flusher: flusher, resume: newResume(r.Context(), lastID)}
 	}
 
 	s.server.ServeHTTP(w, r)
@@ -457,15 +441,17 @@ func (s *SSEServiceImpl) sendHeartbeats(interval time.Duration) {
 	}
 }
 
-// connectedCommentWriter sends an SSE comment right after the response headers.
-// Some browsers (e.g. Firefox) fire the EventSource "open" event only once the first
-// bytes of the body are received: without it, clients stay "connecting" until the first event.
+// connectedCommentWriter sends an SSE comment right after the response headers, and the catch-up event of a client
+// that resumes. Some browsers (e.g. Firefox) fire the EventSource "open" event only once the first bytes of the body
+// are received: without it, clients stay "connecting" until the first event.
 type connectedCommentWriter struct {
 	http.ResponseWriter
 
 	flusher http.Flusher
-	status  int
-	sent    bool
+	// resume is nil for a client that did not send a Last-Event-ID.
+	resume *resume
+	status int
+	sent   bool
 }
 
 func (w *connectedCommentWriter) WriteHeader(statusCode int) {
@@ -473,10 +459,33 @@ func (w *connectedCommentWriter) WriteHeader(statusCode int) {
 	w.ResponseWriter.WriteHeader(statusCode)
 }
 
+// Write drops the frame of the live event that the catch-up already told (see [resume.suppress]).
+func (w *connectedCommentWriter) Write(data []byte) (int, error) {
+	if w.resume != nil && w.resume.drop(data) {
+		return len(data), nil
+	}
+
+	written, err := w.ResponseWriter.Write(data)
+	if err != nil {
+		return written, fmt.Errorf("writing the stream: %w", err)
+	}
+
+	return written, nil
+}
+
+// Flush is called by the library once the client is subscribed to the stream: this is where the connection comment
+// and the catch-up are written, so a change that lands later reaches the subscription and a change that landed earlier
+// is seen by the comparison.
 func (w *connectedCommentWriter) Flush() {
 	if !w.sent && w.status == http.StatusOK {
 		w.sent = true
 		_, _ = io.WriteString(w.ResponseWriter, ": connected\n\n")
+
+		if w.resume != nil {
+			if frame := w.resume.catchUp(); frame != "" {
+				_, _ = io.WriteString(w.ResponseWriter, frame)
+			}
+		}
 	}
 
 	w.flusher.Flush()
