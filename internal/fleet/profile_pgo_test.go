@@ -45,8 +45,6 @@ const (
 	mixTotal  = 20
 	// flagStride spreads the flags over the requests of a worker.
 	flagStride = 31
-	// keyTargeting is the targeting key of an OFREP context.
-	keyTargeting = "targetingKey"
 )
 
 // profileWork is the shared state of one profile run.
@@ -85,17 +83,13 @@ func newProfileWork(t *testing.T, flt *fleet.Fleet, base string, profiled int64)
 		for i := range set.Contexts {
 			evc := &set.Contexts[i]
 
-			ofrepBody, err := json.Marshal(map[string]any{bodyContext: map[string]any{
-				keyTargeting: evc.Key, "plan": evc.Plan, attrCountry: evc.Country,
-			}})
+			ofrepBody, err := json.Marshal(map[string]any{bodyContext: ofrepContext(evc)})
 			require.NoError(t, err)
 
-			v1Body, err := json.Marshal(map[string]any{
-				"evaluationContext": map[string]any{"key": evc.Key, "custom": evc.Attrs()}, "defaultValue": sdkDefault,
-			})
+			evalBody, err := json.Marshal(v1Body(v1Context(evc.Key, evc)))
 			require.NoError(t, err)
 
-			ofrep, evalV1 = append(ofrep, ofrepBody), append(evalV1, v1Body)
+			ofrep, evalV1 = append(ofrep, ofrepBody), append(evalV1, evalBody)
 		}
 
 		work.ofrepBodies, work.v1Bodies = append(work.ofrepBodies, ofrep), append(work.v1Bodies, evalV1)
@@ -205,7 +199,7 @@ func TestFleet_Profile(t *testing.T) {
 	store, err := filepublish.New(dir)
 	require.NoError(t, err)
 
-	pub, err := s3publish.New(store, &s3publish.Config{Bucket: "fleet", Channel: channel, Connection: connection})
+	pub, err := s3publish.New(store, &s3publish.Config{Bucket: storeBucket, Channel: channel, Connection: connection})
 	require.NoError(t, err)
 
 	_, err = publish(t.Context(), pub, flt, fleet.First)
