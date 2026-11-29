@@ -36,9 +36,9 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 	return nil
 }
 
-// objectStores builds the store of every connection that can hold objects: the S3 connections and the file ones.
+// objectStores builds the store of every connection that can hold objects: the S3, file and http connections.
 func objectStores(
-	factory *connection.Factory, cfg *bootstrap.Config,
+	factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 ) (map[string]manifestreader.ObjectStore, error) {
 	stores := make(map[string]manifestreader.ObjectStore)
 
@@ -52,6 +52,13 @@ func objectStores(
 			store, err := manifestreader.NewFileStore(conn.File.Path)
 			if err != nil {
 				return nil, &BuildError{Path: "connections." + name + ".path", Err: err}
+			}
+
+			stores[name] = store
+		case conn.HTTP != nil:
+			store, err := bootstrap.NewHTTPStore(conn.HTTP, opts)
+			if err != nil {
+				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
@@ -118,4 +125,14 @@ func checkPolling(rcfg *manifestreader.Config) error {
 	}
 
 	return nil
+}
+
+// tunedReaderConfig is the configuration of the reader, as the dependencies of the core adjust it.
+func tunedReaderConfig(plane *bootstrap.ControlPlane, deps *Deps) *manifestreader.Config {
+	rcfg := readerConfig(plane)
+	if deps.TuneReader != nil {
+		deps.TuneReader(rcfg)
+	}
+
+	return rcfg
 }

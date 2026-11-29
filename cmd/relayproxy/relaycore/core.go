@@ -213,14 +213,16 @@ const (
 type Core struct {
 	log     *slog.Logger
 	factory *connection.Factory
-	svc     *flagdef.Service
-	holder  *flagruntime.Holder
-	engine  *flagruntime.Engine
-	eval    *flagruntime.Evaluator
-	reader  *manifestreader.Reader
-	source  *controlsource.Source
-	events  *events.Runtime
-	state   *statedir.Store
+	// idlers are the stores that keep a pool of idle connections, closed when the core is released.
+	idlers []interface{ CloseIdleConnections() }
+	svc    *flagdef.Service
+	holder *flagruntime.Holder
+	engine *flagruntime.Engine
+	eval   *flagruntime.Evaluator
+	reader *manifestreader.Reader
+	source *controlsource.Source
+	events *events.Runtime
+	state  *statedir.Store
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
 	// segObs counts what the resolvers of the dynamic segments do, for each connection.

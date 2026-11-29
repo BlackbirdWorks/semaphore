@@ -452,6 +452,14 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			wantPending: []string{flagruntime.SettingConnections, flagruntime.SettingControlPlaneMan},
 		},
 		{
+			name: "a connection that became an http one is reported",
+			edits: [][2]string{
+				{"main: {type: s3, bucket: b}", "main: {type: http, url: \"https://files.example.com/c\"}"},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingConnections},
+		},
+		{
 			name: "a removed control plane is reported",
 			edits: [][2]string{
 				{"controlPlane:\n  connection: main\n  stateDir: /var/a\n  manifest: {key: m.yaml}\n", ""},
