@@ -36,17 +36,15 @@ Three endpoints send an `ETag` with a `200` and answer `304` with no body to a r
 
 | Endpoint | The tag names | What the relay does for a request that holds it |
 | --- | --- | --- |
-| `GET /v1/flag/change` | the bytes of the body: a length and the SHA-1 of the body, computed once for the flag set (again after a reload that changes it) | Answers `304`. It builds no body. |
-| `POST /v1/flag/configuration` | what the body is made of: the flags it lists (each with its encoding and the segments its rules use) and the enrichment of the flag set. It does not change with the members of a segment, with a flag the request does not list, with the name of the flag set or with `Last-Modified` | Answers `304` with `Last-Modified`. It builds no body. |
+| `GET /v1/flag/change` | the body of the flag set, computed once and again after a reload that changes it | Answers `304`. It builds no body. |
+| `POST /v1/flag/configuration` | what the body is made of: the flags it lists and the enrichment of the flag set. It does not change with the members of a segment or with a flag the request does not list | Answers `304` with `Last-Modified`. It builds no body. |
 | `POST /ofrep/v1/evaluate/flags` | the bytes of the body: a length and the SHA-1 of the body | See [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation). |
 
-The bodies of the flag change and configuration answers are not held to be hashed: the tag is known before the body is built, and the body goes straight to the client. A flag set that cannot tell its tag before it builds the body (an enrichment that has no JSON form, for the configuration) sends no `ETag`. The body of the bulk answer is the exception: its tag is a hash of the body, so that a client keeps its cache when a change leaves its answer as it was (see the page of OFREP); the relay encodes it once into a buffer that it reuses between requests (a buffer larger than 1 MiB is not kept), tags it, and writes it with one call.
-
-The relay keeps one string for each flag set (the flag change tag), which goes with the flag set when a reload replaces it. The configuration tag is computed for each request and kept nowhere. It is a 64-bit FNV-1a hash of what the body shows (the listed flags, the segments their rules use, the enrichment as the body shows it), not a collision-resistant one: it does not protect against someone who can write flag content, who already decides the body.
+The flag change and configuration answers are not built for a request that holds the tag. A flag set that cannot tell its tag before it builds the body (an enrichment that has no JSON form, for the configuration) sends no `ETag`.
 
 ## OpenAPI documentation
 
-The OpenAPI 3.1 document is generated from the typed operations registered by the relay proxy. The relay does not serve Swagger UI or the document at runtime. The document is committed as `cmd/relayproxy/api/testdata/openapi.golden.json` and a test compares it with the operations the relay registers. The document covers the entire API, including monitoring endpoints, and advertises no server.
+The OpenAPI 3.1 document is generated from the operations the relay registers and committed as `cmd/relayproxy/api/testdata/openapi.golden.json`. The relay does not serve Swagger UI or the document at runtime.
 
 ## Flag change streams
 
@@ -68,7 +66,8 @@ Pass the API key in the `X-API-Key` header or as a bearer token (it is then in n
   still at that id, one event with the current id if it moved, however many changes were missed.
 - An unknown, malformed, over-long (more than 128 characters) or foreign id is "behind": one event, never an error.
 - A connection without the header gets no event until the next change.
-- Every stream sends one `retry:` field after `: connected`, a reconnect delay of its own (see [Change stream limits](stream-limits.md)). Comments (`: connected`, `: heartbeat`) carry no id.
+- Every stream sends one `retry:` field after `: connected`: a reconnect delay of its own, see
+  [Change stream limits](stream-limits.md). Comments (`: connected`, `: heartbeat`) carry no id.
 
 ```shell
 curl -N -H 'Last-Event-ID: 4d03adc000220cbd' 'http://localhost:1031/stream/v1/sse/flag/change?apiKey=<your-api-key>'
@@ -84,7 +83,6 @@ When running with [flag sets](../concepts/flagset.md), each stream is scoped to 
 - The API key **must belong to a flag set**. A missing or unknown key returns `401`; a valid key not associated with any flag set (such as an `auth.adminKeys` key) returns `400` before the WebSocket upgrade.
 - To watch multiple flag sets, open **one connection per flag set**, each using an API key for that flag set.
 
-> [!WARNING]
 ### Open streams follow the keys
 
 An open stream has the rights of a new request. After a generation that removes an API key, moves it to another flag

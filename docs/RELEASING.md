@@ -135,25 +135,12 @@ docker run --rm ghcr.io/blackbirdworks/semaphore:v$V --version
 
 ## First version
 
-By owner decision, the first release is `v0.1.0`. When the repository has no stable `vMAJOR.MINOR.PATCH` tag, the workflow produces `v0.1.0` for any bump, so the first run can use the default choice.
+The first release is `v0.1.0`: when the repository has no stable `vMAJOR.MINOR.PATCH` tag, the workflow produces
+`v0.1.0` for any bump. The Go module path stays free of a `/v2` suffix until `v1.0.0` is decided. Supported platforms
+are 64-bit only (`amd64` and `arm64`).
 
-Reasons:
-
-- Semaphore has a different surface (renamed binary, image, metrics, config files), so reusing upstream `1.x` numbers would imply a drop-in successor.
-- `0.x` signals that early releases do not yet carry a stable API promise.
-- The Go module path (`github.com/blackbirdworks/semaphore`) stays free of a `/v2` suffix until `v1.0.0` is decided.
-- A tag fetched by the Go module proxy can never be reused.
-
-Supported platforms are 64-bit only (`amd64` and `arm64`); there are no 32-bit archives or images.
-
-### Tags and snapshot versions
-
-This repository has no tags on GitHub. A clone of the original project (or a local clone that fetched its tags) has hundreds (`v1.59.1`, etc.). Because GoReleaser derives snapshot versions from the nearest tag, such a clone builds `1.59.2-next`, while a clean checkout without tags builds `0.0.1-next`.
-
-The release workflow reads only the tags in this repository's checkout (`v0.1.0` -> `0.1.0`, image tags `v0.1.0`, `v0.1`, `v0`, `latest`).
-
-- Because the previous-tag lookup finds none, the first release uses a fixed note instead of a changelog (git history includes commits from the original project).
-- Do not push or fetch the original project's tags into this repository.
+The release workflow reads only the tags of this repository (`v0.1.0` gives `0.1.0` and the image tags `v0.1.0`,
+`v0.1`, `v0` and `latest`). Do not push or fetch the tags of the original project into this repository.
 
 ## Secrets and permissions
 

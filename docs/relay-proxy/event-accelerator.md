@@ -41,18 +41,18 @@ controlPlane:
 - S3 sends `s3:ObjectCreated:*` for the bucket (a prefix filter on the manifest key keeps the queue small) to an SNS
   topic, and every replica has its own SQS queue subscribed to the topic.
 - The relay reads plain S3 notifications and the SNS envelope around them (raw message delivery may be on or off).
-- Why one queue per replica: SQS gives each message to one reader. Replicas that share a queue would each get a part of
-  the notifications, and the others would wait for their poll. SNS fan-out gives every queue every message.
+- Use one queue per replica: SQS gives each message to one reader, so replicas that share a queue each get only a part
+  of the notifications. SNS fan-out gives every queue every message.
 
 ## What it costs
 
 - A notification of the manifest makes at most one extra conditional `GET` of the manifest, through the same reader and
   the same S3 client as the polling. A `304` is billed as a `GET`.
-- The notifications of a burst are one request: they wait `minInterval`, then the reader polls once. The bound is one
-  extra poll per `minInterval` and replica (6 a minute at the default).
-- A notification that names a manifest the reader has read already costs no request.
-- Object notifications, other keys, other buckets, test events and messages that are not S3 notifications cost none.
-- The queue costs about 3 receives a minute when it is quiet (long polling).
+- The notifications of a burst are one request: the reader polls once, `minInterval` after the first. The bound is one
+  extra poll per `minInterval` and replica.
+- A notification of a manifest the replica has read already, of another object or bucket, or that is not an S3
+  notification costs no request.
+- The queue costs about 3 receives a minute when it is quiet.
 
 ## When something fails
 

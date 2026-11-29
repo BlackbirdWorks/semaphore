@@ -132,6 +132,12 @@ Tags, releases and images are created only by the release workflow, run by hand 
 - Keep `docs/**/*.md` valid plain Markdown (no VitePress frontmatter outside `docs/index.md`, relative `.md` links, no blank lines inside HTML `<table>` blocks).
 - When adding, removing, or renaming a page, update `docs/README.md` and the sidebar in `docs/.vitepress/config.mts`, then check with `task docs-build`.
 - **No machine specs**: keep benchmark/perf hardware vague (e.g. "commodity 4-core / 8-thread Linux machine"). Never include CPU models, exact RAM, hostnames, local paths, or kernel patch versions.
+- **Audience**: docs are for users of the product (people who run or integrate it), not for its maintainers.
+  - A page says what the feature is and when you need it, in one or two sentences.
+  - It shows a working example first: a configuration snippet, a command, or a request and its answer.
+  - It lists the settings a user changes, with their defaults, and the few limits and warnings a user must know (an outage, data loss, a security mistake). The schema reference holds every key: link to it instead of repeating it.
+  - Implementation mechanics, measurements, edge-case catalogues and design reasoning stay out of the docs. Git history keeps them.
+  - Every example is validated against the code or loaded by a test (`internal/docstest` loads bootstrap files and control-plane documents that pages show).
 - **Readable blocks**: break dense text up. A reviewer can check each rule below by looking at the page.
   - No paragraph or bullet runs longer than about four lines at normal width (about 340 characters). A block that is longer gets a short lead sentence and sub-bullets.
   - One rule per bullet. A bullet that holds a rule and its exception, or two conditions, becomes a lead bullet with one sub-bullet for each.

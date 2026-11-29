@@ -29,8 +29,7 @@ server:
 
 - The cap counts the SSE and the WebSocket streams together, per replica. It is not shared between replicas.
 - A change of these keys on `SIGHUP` is listed in `pendingRestart` as `server.streams` and applies after a restart.
-- Why: every open stream holds a connection and a few kilobytes. Size the cap from the memory and the file limit of the
-  replica, and keep it below what a load balancer in front of it allows per backend.
+- Size the cap from the memory and the file limit of the replica. An open stream holds a connection and about 20 KiB.
 
 ## What a client sees
 
@@ -44,8 +43,6 @@ server:
 - Every SSE stream sends `retry: <milliseconds>` once, after `: connected`. The value is drawn for each connection from
   the window `reconnectMin` to `reconnectMax`. A browser `EventSource` uses it for its next reconnection.
 - `Retry-After` is whole seconds drawn from the same window. A window of `0s` sends no `retry:` field and `Retry-After: 1`.
-- Why `503`: a browser `EventSource` does not retry a status other than `200` by itself, and the OFREP providers then fall
-  back to their own backoff or to polling. Answering `200` and closing would make a provider think the stream is live.
 - A refused client still evaluates and polls as before: only the push of changes waits.
 
 ## Shutdown

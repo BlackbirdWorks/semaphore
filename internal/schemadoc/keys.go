@@ -498,7 +498,15 @@ func mergeAllowed(base, more string) string {
 
 	if strings.HasPrefix(base, prefix) && strings.HasPrefix(more, prefix) && !strings.Contains(base, ";") &&
 		!strings.Contains(more, ";") {
-		return base + ", " + strings.TrimPrefix(more, prefix)
+		values := strings.Split(strings.TrimPrefix(base, prefix), ", ")
+
+		for value := range strings.SplitSeq(strings.TrimPrefix(more, prefix), ", ") {
+			if !slices.Contains(values, value) {
+				values = append(values, value)
+			}
+		}
+
+		return prefix + strings.Join(values, ", ")
 	}
 
 	return unionText(base, more, "; ")
