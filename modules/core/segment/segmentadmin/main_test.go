@@ -1,14 +1,12 @@
 package segmentadmin_test
 
 import (
-	"bytes"
 	"fmt"
 	"os"
-	"runtime/pprof"
-	"strings"
 	"testing"
 
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/leakwait"
 )
 
 func TestMain(m *testing.M) {
@@ -16,13 +14,14 @@ func TestMain(m *testing.M) {
 
 	code := m.Run()
 
-	var stacks bytes.Buffer
-
-	_ = pprof.Lookup("goroutine").WriteTo(&stacks, 2)
-
+	// Close of a client returns before the goroutines of the client ended, so wait for them (bounded).
 	for _, lib := range []string{"valkey-go", "go-redis"} {
-		if strings.Contains(stacks.String(), lib) {
-			fmt.Fprintln(os.Stderr, "goroutine leak: a client of", lib, "is still running")
+		if left := leakwait.Wait(leakwait.Bound, leakwait.Contains(lib)); len(left) > 0 {
+			fmt.Fprintln(os.Stderr, "goroutine leak: a client of", lib, "is still running:")
+
+			for _, stack := range left {
+				fmt.Fprintln(os.Stderr, stack+"\n")
+			}
 
 			code = 1
 		}
