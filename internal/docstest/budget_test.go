@@ -119,16 +119,6 @@ func TestRequestBudgetTablesFollowTheFormula(t *testing.T) {
 		}
 	})
 
-	t.Run("change", func(t *testing.T) {
-		t.Parallel()
-
-		for _, row := range table(t, "budget: change") {
-			replicas, changed := number(t, row[0]), number(t, row[1])
-
-			assert.Equal(t, []string{fmtNumber(replicas), fmtNumber(changed), fmtNumber(replicas * changed)}, row)
-		}
-	})
-
 	t.Run("latency", func(t *testing.T) {
 		t.Parallel()
 

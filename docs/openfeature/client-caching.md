@@ -2,16 +2,12 @@
 
 This page is for the author of an SDK, a provider or a client that talks to the relay over HTTP. It says how the signals
 that the relay sends today fit together: the cacheable marker of a result, the `ETag` and `If-None-Match` of the
-conditional endpoints, and the change stream. Everything on the page exists in the code of the repository, and
-[What is not there yet](#what-is-not-there-yet) lists what a client must not rely on. The page is pinned to the code by
-`internal/docstest/client_caching_test.go`: a renamed key, header or path fails that test.
+conditional endpoints, and the change stream. [What is not there yet](#what-is-not-there-yet) lists what a client must not rely on.
 
-The exchanges below were captured from a relay started on a local file store (see
-[getting started with a file store](../relay-proxy/getting-started-file-store.md)), with two flags in the flag set `web`:
-`checkout-banner` (a static flag) and `holiday-promo` (a flag with an `experimentation` window). The flag set serves the
-API key `example-key-web`, and the relay advertises its stream with `server.ofrepEventStream.baseUrl`. The `Date`,
-`Vary`, `X-Semaphore-Version` and `X-Gofeatureflag-Version` headers are left out. Header names are case-insensitive: the
-relay writes `Etag`, an SDK must read it in any case.
+The exchanges below use the flag set `web` of [getting started with a file store](../relay-proxy/getting-started-file-store.md), with
+two flags: `checkout-banner` (static) and `holiday-promo` (with an `experimentation` window). The flag set serves the API
+key `example-key-web`, and the relay advertises its stream with `server.ofrepEventStream.baseUrl`. Header names are
+case-insensitive: the relay writes `Etag`, an SDK must read it in any case.
 
 ## What the relay sends
 
@@ -26,12 +22,11 @@ result that is not cacheable has neither key: the value is never `false`. Read e
 
 A result is not cacheable when:
 
-- the flag has a `scheduled` rollout, or an `experimentation` window (`modules/core/flagdef/internal_flag.go`,
-  `isCacheable`): its value depends on the time of the evaluation, even before a step is due and after the window;
+- the flag has a `scheduled` rollout, or an `experimentation` window: its value depends on the time of the evaluation, even before a step is due and after the window;
 - the rule that decided the result has a `progressiveRollout` (the rule that matched, or the default rule);
 - the evaluation looked at a segment and the lookup was not healthy (the result carries the `semaphore_segmentStatus` key);
 - the flag has a rule that uses a dynamic segment (the members live in a store and change without a new flag): the flag is
-  never cacheable, even when the evaluation did not reach the segment (`cmd/relayproxy/flagruntime/evaluator.go`);
+  never cacheable, even when the evaluation did not reach the segment;
 - the evaluation failed: flag not found, a type mismatch, a missing targeting key, a configuration error.
 
 A disabled flag is cacheable: the answer has the reason `DISABLED`, no `value` and the variant `SdkDefault`, and carries the
@@ -87,7 +82,7 @@ not alter the answer for this context (another flag, a rule that matches another
 the tag is of the body, a flag that changes with time (a progressive rollout, a scheduled step) gives a new tag on the
 first request after its value changed for this context, with no publish and no notification.
 
-The flag change and configuration endpoints answer `304` without building their body: the relay knows the tag from the flag set (and, for the configuration, from the list of flags of the request). The tag of the configuration is the same on every replica that serves the same flags, and after a restart. A configuration tag that a client holds from an earlier version of the relay is not accepted once: the next request gets the full answer and the new tag. The configuration tag is a 64-bit non-cryptographic hash of what the answer is made of: it detects honest changes, not a crafted collision by someone who can write flag content (who already decides the answer).
+The flag change and configuration endpoints answer `304` without building their body. The configuration tag is the same on every replica that serves the same flags, and after a restart.
 
 ### The change stream
 
@@ -366,9 +361,6 @@ The suites in `openfeature/provider_tests/` run the official providers against a
 - The GO Feature Flag providers for Go, JavaScript server, Java and .NET evaluate in process from
   `POST /v1/flag/configuration` and detect a change by polling `GET /v1/flag/change`. The web provider uses
   `POST /v1/allflags` with the WebSocket or SSE stream.
-- The suites assert that the legacy key `gofeatureflag_cacheable` is in the metadata of the evaluations (with
-  `evaluation.disableSemaphoreMetadata: true`, the setting those suites use). They do not assert that a provider caches
-  on it.
 
 ## What is not there yet
 

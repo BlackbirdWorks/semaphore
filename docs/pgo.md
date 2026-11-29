@@ -46,30 +46,16 @@ build and benchmark steps of the weekly workflow.
 
 ## The hidden frame
 
-With `Evaluator.RawVariation` in the profile, the compiler inlines it and its result escapes. The single evaluation of
-`corehttp` goes from 2 to 3 allocs/op (72 to 216 B/op), `EvaluationTracking` by one. AGENTS.md forbids that.
-
-- `pgo.sh profile` applies the hide to every profile, so the weekly refresh keeps it.
-- Remove the hide once the result stays on the stack after inlining (`cmd/relayproxy/flagruntime/evaluator.go`).
-- Check: build `corehttp` with a profile made with and without `-hide`, run `-test.benchmem`, compare with `benchstat`.
+With `Evaluator.RawVariation` in the profile, the compiler inlines it and its result escapes, which adds an allocation
+per evaluation. `pgo.sh profile` hides that frame in every profile, so the weekly refresh keeps it. Remove the hide once
+the result stays on the stack after inlining (`cmd/relayproxy/flagruntime/evaluator.go`).
 
 ## Measured gain
 
-The time gain is not measured. No result of this page shows one.
-
-- Bytes and allocations per operation do not change (relay handlers, `-benchmem`, 10 runs: every row equal or within
-  0.2%, geomean 0.00%). That is the only measured effect.
-- Time: the machine was shared (load average 3 to 5, the protocol asks for under 3) and the spread of the runs is 20% to
-  70%. Every row of `corehttp` and `handler/ofrep` is `~` (no significant change). The time geomeans (-2%, +8%) are noise.
-- No row shows a significant slowdown of 3% or more. A gain of a few percent is what PGO usually gives; it cannot be seen
-  under this noise.
-
-To measure it, use a quiet machine (see [Measure it yourself](#measure-it-yourself)):
-
-```shell
-uptime                        # load average under 3
-task pgo-bench                # no profile against the committed profile, 10 runs, pinned CPUs
-```
+Bytes and allocations per operation do not change with the profile. The time gain was not measurable on a shared
+machine: no row shows a significant slowdown, and a gain of a few percent, which PGO usually gives, is below the noise.
+To measure it, use a quiet machine (load average under 3) and run `task pgo-bench`, see
+[Measure it yourself](#measure-it-yourself).
 
 ## The weekly workflow
 

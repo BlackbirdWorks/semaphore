@@ -1,115 +1,87 @@
 # Connections
 
-> Status: the relay builds every AWS client and file store through the connection factory, from the connections of the
-> [bootstrap file](../relay-proxy/bootstrap-config.md).
+A **connection** is a named backend of the [bootstrap file](../relay-proxy/bootstrap-config.md): one S3 bucket, one
+directory, one HTTP endpoint. The control plane and the exporters refer to it by name.
 
-## What a connection is
+## Example
 
-A **connection** is a named backend with its own endpoint, region, credentials, timeouts and retry settings. For S3 it
-is one bucket. Several connections (other buckets, endpoints, accounts) are the normal case, and components refer to
-them by name.
+Two S3 connections, one on AWS and one on an S3 compatible store, and the control plane that reads from the first:
 
-## One client per connection
+```yaml
+version: 2
+connections:
+  control:
+    type: s3
+    region: eu-west-1
+    bucket: acme-flags
+    credentials:
+      type: assumeRole
+      roleArn: arn:aws:iam::123456789012:role/semaphore-reader
+  archive:
+    type: s3
+    endpoint: http://minio.internal:9000
+    region: us-east-1
+    bucket: acme-events
+    pathStyle: true
+    credentials:
+      type: static
+      accessKeyId: {fromEnv: ARCHIVE_ACCESS_KEY_ID}
+      secretAccessKey: {fromEnv: ARCHIVE_SECRET_ACCESS_KEY}
+controlPlane:
+  connection: control
+  manifest: {key: manifests/stable.yaml, channel: stable}
+```
 
-- Exactly one AWS client exists per connection per process. The factory builds it on first use and hands the same
-  instance to every caller, so the connection pool, the retryer and the request metric label are one per connection.
-- Two connections never share a client, even with equal settings.
-- The factory counts the clients it built per connection, so a test can assert the invariant.
-- Endpoint and region are per connection: two connections can target two emulators in one process, with no
-  environment variable set and no global state.
-- The spec is the only source of region and endpoint. `region` is required. `AWS_REGION`, `AWS_ENDPOINT_URL`,
-  `AWS_ENDPOINT_URL_S3`, `AWS_DEFAULTS_MODE`, `AWS_PROFILE` and the shared config files are ignored. The only
-  exception is the credentials chain (see below).
-- Connection names must not be empty.
-- `AWS_CA_BUNDLE`, the proxy variables and every other process-level AWS setting do not affect a connection, except as the source of `chain` credentials (and of `assumeRole` without source keys).
-  - The SDK default chain is used only to obtain a credentials provider.
-  - The data-plane HTTP client is built from the spec. It does not use a proxy; use `caBundleFile` for private CAs.
+## Settings you change
 
-## Fields
+Every key, its default and its allowed values are in the [schema reference](../reference/schema.md). The usual ones:
 
-S3 connection:
+| Key | What it does |
+|---|---|
+| `type` | `s3`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `kinesis`, `sqs`, `redshift`, `redis` or `valkey` |
+| `region` | AWS region (required for AWS kinds) |
+| `endpoint`, `pathStyle` | Point an S3 kind at an emulator or S3 compatible store |
+| `credentials.type` | `chain` (default), `static`, `assumeRole` or `webIdentity` |
+| `caBundleFile` | PEM file of extra certificate authorities, for a private store |
+| `timeouts`, `retry` | Connect and request timeouts, retry attempts and backoff |
 
-| Field | Default | Meaning |
-|---|---|---|
-| `bucket` | none | Bucket of the connection (required by the components that use one) |
-| `endpoint` | AWS endpoint of the region | Base URL, for emulators and S3 compatible stores |
-| `region` | required | AWS region |
-| `pathStyle` | `false` | Path-style addressing |
-| `credentials` | `chain` | See below |
-| `caBundleFile` | none | PEM file of extra certificate authorities, trusted in addition to the system roots (TLS emulators, private stores). It is read and parsed once, when the spec is accepted: a missing, empty or certificate-less file refuses the `Set`/`Replace`, and a file that changes or disappears later has no effect until the next reload. The factory identity includes a digest of the content, so a changed bundle rebuilds the client on the next reload |
-| `connectTimeout` | 30s | TCP connect timeout only (the TLS handshake has a fixed 10s limit) |
-| `requestTimeout` | none | Wait for the response headers of one HTTP attempt. It does not cut the reading of a body: only the caller's context does |
-| `retry.maxAttempts` | SDK default (3) | Attempts per operation, the first one included |
-| `retry.maxBackoff` | SDK default (20s) | Longest wait between two attempts |
-| `requestChecksumCalculation` | SDK default (`whenSupported`) | `whenSupported` or `whenRequired` |
-| `responseChecksumValidation` | SDK default (`whenSupported`) | `whenSupported` or `whenRequired` |
-
-The two checksum settings exist for S3 compatible stores that reject the checksum headers the SDK sends by default.
-
-Kinesis, SQS and Redshift connections take the same fields except `bucket`, `pathStyle` and the checksum settings.
+The `file`, `http` and cloud kinds are described with their [stores](control-plane-polling.md).
 
 ## Credentials
 
-| Type | Fields | Behaviour |
-|---|---|---|
-| `chain` (default) | none | The SDK default chain (environment, shared files, container and instance roles). The only type that reads the process environment |
-| `static` | `accessKeyId`, `secretAccessKey`, `sessionToken` | Fixed keys |
-| `assumeRole` | `roleArn`, `sessionName`, `externalId`, `stsEndpoint`, optional static source keys | Assumes the role; the source is the static keys when given (`accessKeyId` and `secretAccessKey` together), the chain otherwise |
-| `webIdentity` | `roleArn`, `tokenFile`, `sessionName`, `stsEndpoint` | Assumes the role with a web identity token file |
+| Type | Use it for |
+|---|---|
+| `chain` (default) | The AWS default chain: environment, shared files, container and instance roles |
+| `static` | Fixed `accessKeyId` and `secretAccessKey` (and `sessionToken`) |
+| `assumeRole` | Assume `roleArn`; the source is the static keys when given, the chain otherwise |
+| `webIdentity` | Assume `roleArn` with a web identity `tokenFile` |
 
-- Secret values arrive already resolved, as `connection.Secret` (`NewSecret`, `Reveal`).
-  - Every fmt verb, JSON (also as a map key), YAML and slog print `[REDACTED]`.
-  - A `Secret` is not meant to be a map key: as a key it encodes to the same marker, so entries collide (deliberate, the value is never emitted).
-  - `%p`, reflection and `unsafe` cannot be covered.
-- The credentials provider in the returned AWS config prints `[REDACTED]` too.
-- Limit of the `chain` type: the SDK validates every `AWS_*` variable and the shared files when it loads the chain, and no option skips that.
-  - An invalid variable (even an unrelated one such as `AWS_DEFAULTS_MODE`) makes the chain connection fail to build, with an error naming the connection.
-  - Static, `webIdentity` and `assumeRole` with source keys never load the chain.
-- The STS endpoint is separate from the connection endpoint.
-- STS calls of `assumeRole` and `webIdentity` use the HTTP transport of the connection (so its `caBundleFile`, and no `AWS_CA_BUNDLE`, proxy or endpoint variable).
-  - Only the credential lookups of the `chain` type (and of `assumeRole` without source keys) use the SDK's own HTTP client, which honours `AWS_CA_BUNDLE`.
-  - An `AWS_CA_BUNDLE` without a certificate then fails the build of the connection.
-- STS calls are not counted in the request metric.
+- Use `fromEnv` or `fromFile` for secret values. A secret is never written to logs, errors or the status.
+- Only `chain` (and `assumeRole` without source keys) reads the process environment. An invalid `AWS_*` variable
+  makes such a connection fail to build, with an error that names the connection.
+- Region and endpoint come from the connection only: `AWS_REGION`, `AWS_ENDPOINT_URL`, `AWS_PROFILE` and the shared
+  config files are ignored.
+- The requests of a connection use no proxy and ignore `AWS_CA_BUNDLE` (only the credential lookup of the `chain` type
+  reads it): set `caBundleFile` for a private certificate authority.
 
-## Identity and reload
+## Reload
 
-Every connection has an identity: a fingerprint of everything that affects its client (endpoint, region, bucket,
-path style, credential settings including a hash of the secret values, timeouts, retry, checksum settings). It never
-contains a secret in clear. Credential fields that the chosen type ignores do not count, and an empty type equals
-`chain`.
-
-On a reload the factory compares identities:
-
-- unchanged: the same client is kept, nothing is rebuilt;
-- changed: a new client is built on next use;
-- removed: the connection is dropped;
-- dropped or replaced: the idle connections of the old client are closed;
-- invalid: the whole reload is refused and nothing changes.
+Connections are read at start. A change in the bootstrap file waits for a restart and is listed as `connections` in
+`pendingRestart`. A `caBundleFile` is read when the connection is accepted: a missing, empty or certificate-less
+file is refused.
 
 ## Request metric
 
-Every HTTP attempt made through a connection client is reported once (a request retried after a 503 counts twice).
-The clients do not follow redirects, so a redirect is one observation, not several.
-
-An observation is an attempt made by the SDK, not a write on the wire.
-
-- The Go HTTP transport may transparently replay an idempotent request (`GET`, `HEAD`) on a kept-alive connection that died before any response byte. The replay is not observed again.
-- The first send got no response, so the service processed at most one of them.
-- No transport setting avoids this without disabling keep-alive, which the clients keep.
-- The relay exposes it as `semaphore_s3_requests_total{connection,operation,result}`.
-
-`operation` is `get`, `list`, `head`, `put`, `delete` or `other`.
+`semaphore_s3_requests_total{connection,operation,result}` counts every HTTP attempt of a connection (a retried
+request counts twice). `operation` is `get`, `list`, `head`, `put`, `delete` or `other`.
 
 | `result` | HTTP outcome |
 |---|---|
 | `ok` | 2xx |
-| `not_modified` | 304 answer to a conditional request (`If-None-Match`); not a failure |
+| `not_modified` | 304 to a conditional request, not a failure |
 | `not_found` | 404 |
-| `throttled` | 429, or a throttling error code such as `SlowDown` (also on a 503) |
-| `redirect` | any 3xx other than 304 (not followed) |
-| `client_error` | any other 4xx (403, 400, ...) |
+| `throttled` | 429 or a throttling error code such as `SlowDown` |
+| `redirect` | any other 3xx (not followed) |
+| `client_error` | any other 4xx |
 | `server_error` | 5xx that is not a throttle |
-| `error` | no usable answer: transport error, timeout, cancellation, undecodable 2xx |
-
-The SDK returns a 304 as an error. `connection.IsNotModified(err)` tells it from a failure; callers check it before
-any logging or counting.
+| `error` | no usable answer: transport error, timeout, cancellation |

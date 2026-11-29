@@ -28,7 +28,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.credentials.sessionName` | string |  |  | restart |  | Only for `assumeRole`, `webIdentity`. |
 | `connections.<name>.credentials.sessionToken` | secret |  |  | restart |  | Only for `static`. |
 | `connections.<name>.credentials.tokenFile` | string | for `webIdentity` |  | restart |  | Only for `webIdentity`. |
-| `connections.<name>.credentials.type` | string |  | `chain` | restart | one of `chain`, `static`, `assumeRole`, `webIdentity`, `chain`, `static`, `assumeRole`, `webIdentity`, `chain`, `static`, `assumeRole`, `webIdentity`, `chain`, `static`, `assumeRole`, `webIdentity` |  |
+| `connections.<name>.credentials.type` | string |  | `chain` | restart | one of `chain`, `static`, `assumeRole`, `webIdentity` |  |
 | `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.pathStyle` | boolean |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.poll` | object |  |  | restart |  | Only for `s3`. |
