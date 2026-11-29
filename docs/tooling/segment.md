@@ -152,10 +152,6 @@ The relay reloads the definition and reads the new key: no version bump and no v
 
 Choose the in-place import when the key must not change and a short mixed read (see above) is fine. Choose the new key when readers must see the old list or the new one with no mix, or when you want to keep the old list for a rollback.
 
-The old list stays until you remove it, so going back is publishing the old key again. Choose the in-place import when
-the key must not change and a short mixed read is fine. Choose the new key when readers must see the old list or the
-new one with no mix.
-
 If the swap gets no answer, the command exits 6 with `swap state unknown: run semaphore-cli segment stat, then import
 again`. If the set was replaced but the version could not be bumped, it exits 1 with
 `set replaced, version not bumped: run semaphore-cli segment bump`. A failure before the swap leaves the live set
