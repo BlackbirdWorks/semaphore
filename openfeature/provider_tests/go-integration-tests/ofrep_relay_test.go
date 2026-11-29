@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,6 +23,7 @@ const (
 	ofrepAPIKey       = "authorized_token"
 	ofrepReadyTimeout = 20 * time.Second
 	ofrepReadyTick    = 50 * time.Millisecond
+	ofrepStopTimeout  = 10 * time.Second
 	ofrepStartTries   = 3
 	ofrepDirMode      = 0o750
 	ofrepFileMode     = 0o600
@@ -140,7 +142,15 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
 	t.Cleanup(func() {
 		_ = cmd.Process.Signal(os.Interrupt)
 
-		<-exited
+		select {
+		case <-exited:
+		case <-time.After(ofrepStopTimeout):
+			_ = cmd.Process.Kill()
+
+			<-exited
+
+			assert.Fail(t, "the relay did not exit after the interrupt and was killed", output.String())
+		}
 	})
 
 	client := &http.Client{Timeout: ofrepReadyTimeout}

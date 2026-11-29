@@ -21,6 +21,7 @@ const READY_TIMEOUT_MS = 20000;
 const POLL_MS = 50;
 const START_ATTEMPTS = 3;
 const SYNC_TIMEOUT_MS = 15000;
+const STOP_TIMEOUT_MS = 10000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -30,14 +31,14 @@ const loadScenarios = () => readJSON('scenarios.json').scenarios;
 const loadSequences = () => readJSON('sequences.json');
 const loadFlagsYAML = () => fs.readFileSync(path.join(SCENARIOS_DIR, 'flags.yaml'), 'utf8');
 
-// waitUntil runs check every POLL_MS until it returns without throwing, and rethrows the last failure after the bound.
+// waitUntil runs check every POLL_MS until it returns without throwing, and rethrows the last failure after the bound, and a failure marked fatal at once.
 async function waitUntil(check, timeoutMs = SYNC_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
       return await check();
     } catch (err) {
-      if (Date.now() > deadline) {
+      if (err.fatal || Date.now() > deadline) {
         throw err;
       }
     }
@@ -96,7 +97,7 @@ class LiveStore {
       documents += objectEntry(`flags-${set.name}`, 'flags', key, sum, size);
     }
     const [key, sum, size] = this.object(flagSets);
-    const created = new Date(Date.UTC(2026, 0, 1, 0, this.generation)).toISOString().replace('.000Z', 'Z');
+    const created = new Date(this.createdAtMs()).toISOString().replace('.000Z', 'Z');
     const manifest =
       `apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: ${this.generation}\n` +
       `createdAt: ${created}\nobjects:\n${objectEntry('flagsets', 'flagSets', key, sum, size)}${documents}`;
@@ -104,6 +105,11 @@ class LiveStore {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(`${target}.tmp`, manifest);
     fs.renameSync(`${target}.tmp`, target);
+  }
+
+  // createdAtMs is the date of the configuration of the current generation.
+  createdAtMs() {
+    return Date.UTC(2026, 0, 1, 0, this.generation);
   }
 
   close() {
@@ -155,11 +161,23 @@ async function startOnce(store, opts) {
   child.stderr.on('data', (chunk) => { log += chunk; });
   const url = `http://127.0.0.1:${port}`;
   const stop = async () => {
+    let killed = false;
     if (exitCode === undefined) {
       child.kill('SIGTERM');
+      let timer;
+      const bound = new Promise((resolve) => { timer = setTimeout(() => resolve('timeout'), STOP_TIMEOUT_MS); });
+      const outcome = await Promise.race([exited, bound]);
+      clearTimeout(timer);
+      if (outcome === 'timeout') {
+        child.kill('SIGKILL');
+        killed = true;
+        await exited;
+      }
     }
-    await exited;
     fs.rmSync(cfgDir, { recursive: true, force: true });
+    if (killed) {
+      throw new Error(`the relay at ${url} did not exit ${STOP_TIMEOUT_MS} ms after SIGTERM and was killed: ${log}`);
+    }
   };
   try {
     await waitUntil(async () => {
@@ -196,18 +214,41 @@ async function startRelay(store, opts = {}) {
 
 const STREAM_PATH = '/stream/v1/sse/flag/change';
 
-// startBalancer listens on a free port and forwards every request to the relay that routeOf(path) returns (a
+// startBalancer listens on a free port and forwards every request to the relay that route.to(path) returns (a
 // function from the URL path to a base URL, set once the relays are up). It streams the response, so the change
-// stream passes through.
+// stream passes through, and it records what the provider opened and was told: streamRequests (the URL of every
+// request of the change stream) and events (the data of every event the stream carried, parsed).
 async function startBalancer() {
   const route = { to: () => { throw new Error('the balancer has no route yet'); } };
+  const streamRequests = [];
+  const events = [];
   const server = http.createServer((req, res) => {
-    const target = new URL(route.to(req.url.split('?')[0]));
+    const path = req.url.split('?')[0];
+    const isStream = path === STREAM_PATH;
+    if (isStream) {
+      streamRequests.push(new URL(req.url, 'http://balancer'));
+    }
+    const target = new URL(route.to(path));
     const upstream = http.request(
       { host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers },
       (answer) => {
         res.writeHead(answer.statusCode, answer.headers);
-        answer.pipe(res);
+        let pending = '';
+        answer.on('data', (chunk) => {
+          if (isStream) {
+            pending += chunk;
+            const frames = pending.split('\n\n');
+            pending = frames.pop();
+            for (const frame of frames) {
+              const data = frame.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim());
+              if (data.length > 0) {
+                events.push(JSON.parse(data.join('\n')));
+              }
+            }
+          }
+          res.write(chunk);
+        });
+        answer.on('end', () => res.end());
       },
     );
     upstream.on('error', () => res.destroy());
@@ -217,9 +258,59 @@ async function startBalancer() {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
     url: `http://127.0.0.1:${server.address().port}`,
+    events,
+    streamRequests,
     route: (to) => { route.to = to; },
     stop: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),
   };
+}
+
+// The fields of the files. A runner refuses a field or a step it does not know, so a new one cannot be skipped
+// without anybody noticing.
+const SCENARIO_FIELDS = [
+  'name', 'flag', 'context', 'status', 'body', 'bulk', 'absent', 'metadata', 'absentMetadata', 'source', 'basis',
+];
+const SEQUENCE_FIELDS = ['name', 'source', 'basis', 'relays', 'store', 'steps'];
+const STEP_FIELDS = {
+  publish: ['do', 'store'],
+  request: ['do', 'relay', 'key', 'context', 'single', 'ifNoneMatch', 'query', 'save', 'eventually', 'expect'],
+  connect: ['do', 'relay', 'key', 'stream'],
+  event: ['do', 'stream', 'save'],
+};
+const EXPECT_FIELDS = [
+  'status', 'etag', 'emptyBody', 'values', 'absent', 'noValue', 'reasons', 'errorCode', 'eventStreams', 'metadata',
+  'flagMetadata',
+];
+
+function assertKnown(object, allowed, where) {
+  const unknown = Object.keys(object).filter((field) => !allowed.includes(field));
+  if (unknown.length > 0) {
+    throw new Error(`${where}: unknown field ${unknown.join(', ')}`);
+  }
+}
+
+// checkedScenarios is the list of scenarios of the file, with every field known.
+function checkedScenarios() {
+  const { scenarios } = readJSON('scenarios.json');
+  scenarios.forEach((scenario) => assertKnown(scenario, SCENARIO_FIELDS, `scenario ${scenario.name}`));
+  return scenarios;
+}
+
+// checkedSequences is the content of sequences.json, with every sequence, step and expectation field known.
+function checkedSequences() {
+  const file = loadSequences();
+  file.sequences.forEach((seq) => {
+    assertKnown(seq, SEQUENCE_FIELDS, `sequence ${seq.name}`);
+    seq.steps.forEach((step, idx) => {
+      const where = `sequence ${seq.name}, step ${idx}`;
+      if (!STEP_FIELDS[step.do]) {
+        throw new Error(`${where}: unknown step ${step.do}`);
+      }
+      assertKnown(step, STEP_FIELDS[step.do], where);
+      assertKnown(step.expect || {}, EXPECT_FIELDS, `${where}, expect`);
+    });
+  });
+  return file;
 }
 
 // startFixtureRelay serves flags.yaml, to the key API_KEY, and returns the relay.
@@ -297,6 +388,8 @@ module.exports = {
   scenarioType,
   sleep,
   STREAM_PATH,
+  checkedScenarios,
+  checkedSequences,
   startBalancer,
   startFixtureRelay,
   startRelay,

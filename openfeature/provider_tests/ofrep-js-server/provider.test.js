@@ -9,15 +9,16 @@ const { OFREPProvider } = require('@openfeature/ofrep-provider');
 const { OpenFeature } = require('@openfeature/server-sdk');
 
 const {
-  API_KEY, defaultFor, expectedDetails, loadScenarios, scenarioType, startFixtureRelay,
+  API_KEY, defaultFor, expectedDetails, checkedScenarios, scenarioType, startFixtureRelay,
 } = require('../ofrep-scenarios/js/harness');
 
-const scenarios = loadScenarios();
+const scenarios = checkedScenarios();
 const DETAILS = {
   boolean: 'getBooleanDetails', string: 'getStringDetails', number: 'getNumberDetails', object: 'getObjectDetails',
 };
 
 describe('OFREP provider for Node.js', () => {
+  let ran = 0;
   let relay;
   let client;
 
@@ -32,9 +33,12 @@ describe('OFREP provider for Node.js', () => {
   afterAll(async () => {
     await OpenFeature.close();
     await relay.stop();
+    // every scenario of the file ran
+    expect(ran).toBe(scenarios.length);
   });
 
   test.each(scenarios.map((scenario) => [scenario.name, scenario]))('single: %s', async (_name, scenario) => {
+    ran += 1;
     const type = scenarioType(scenario);
     const fallback = defaultFor(type, scenario);
     const got = await client[DETAILS[type]](scenario.flag, fallback, scenario.context);
@@ -50,12 +54,15 @@ describe('OFREP provider for Node.js', () => {
     } else {
       expect(got.errorMessage).toBeUndefined();
     }
-    // The provider keeps the primitive entries of the flag metadata and drops objects, arrays and null.
+    // As in the conformance suite: a scenario without metadata does not check it. The provider keeps the primitive
+    // entries of the flag metadata and drops objects, arrays and null.
     for (const [key, value] of Object.entries(scenario.metadata || {})) {
       expect(got.flagMetadata[key]).toEqual(value);
     }
-    for (const key of scenario.absentMetadata || []) {
-      expect(got.flagMetadata).not.toHaveProperty(key);
+    if (scenario.metadata) {
+      for (const key of scenario.absentMetadata || []) {
+        expect(got.flagMetadata).not.toHaveProperty(key);
+      }
     }
   });
 });

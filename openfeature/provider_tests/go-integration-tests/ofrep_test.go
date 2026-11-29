@@ -1,10 +1,12 @@
 package integrationtests_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/open-feature/go-sdk-contrib/providers/ofrep"
@@ -28,7 +30,12 @@ type ofrepScenario struct {
 	Metadata       map[string]any `json:"metadata"`
 	Name           string         `json:"name"`
 	Flag           string         `json:"flag"`
+	Bulk           string         `json:"bulk"`
+	Source         string         `json:"source"`
+	Basis          string         `json:"basis"`
 	AbsentMetadata []string       `json:"absentMetadata"`
+	Absent         []string       `json:"absent"`
+	Status         int            `json:"status"`
 }
 
 func loadOFREPScenarios(t *testing.T) []ofrepScenario {
@@ -37,11 +44,15 @@ func loadOFREPScenarios(t *testing.T) []ofrepScenario {
 	raw, err := os.ReadFile(filepath.Join(ofrepScenarios, "scenarios.json"))
 	require.NoError(t, err)
 
+	// a field the runner does not know is an error: it would be skipped without anybody noticing
 	var file struct {
-		Scenarios []ofrepScenario `json:"scenarios"`
+		Description string          `json:"description"`
+		Scenarios   []ofrepScenario `json:"scenarios"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &file))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	require.NoError(t, decoder.Decode(&file))
 	require.NotEmpty(t, file.Scenarios)
 
 	return file.Scenarios
@@ -192,10 +203,18 @@ func TestOFREPProviderScenarios(t *testing.T) {
 	require.NoError(t, of.SetNamedProviderAndWait(ofrepDomain, provider))
 
 	client := of.NewClient(ofrepDomain)
+	scenarios := loadOFREPScenarios(t)
 
-	for _, scen := range loadOFREPScenarios(t) {
+	var ran atomic.Int32
+
+	// the parent finishes after its parallel subtests: every scenario of the file ran
+	t.Cleanup(func() { assert.Equal(t, len(scenarios), int(ran.Load()), "scenarios run") })
+
+	for _, scen := range scenarios {
 		t.Run(scen.Name, func(t *testing.T) {
 			t.Parallel()
+
+			ran.Add(1)
 
 			got, fallback := evaluateOFREP(t, client, &scen)
 			want := wantOFREP(&scen, fallback)
@@ -210,8 +229,11 @@ func TestOFREPProviderScenarios(t *testing.T) {
 				assert.Equal(t, wantValue, got.metadata[key], "metadata %s", key)
 			}
 
-			for _, key := range scen.AbsentMetadata {
-				assert.NotContains(t, got.metadata, key, "metadata %s", key)
+			// as in the conformance suite, a scenario without metadata does not check it
+			if len(scen.Metadata) > 0 {
+				for _, key := range scen.AbsentMetadata {
+					assert.NotContains(t, got.metadata, key, "metadata %s", key)
+				}
 			}
 		})
 	}
