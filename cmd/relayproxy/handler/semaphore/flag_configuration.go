@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
@@ -237,6 +238,16 @@ func (h *FlagConfigurationAPICtrl) Handle(
 	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, input.APIKey())
 	if httpErr != nil {
 		return nil, fmt.Errorf("getting the flag set of the flag configuration: %w", httpErr)
+	}
+
+	// the tag of the answer is known from what it is made of: a request that holds it is answered with nothing built
+	if tagger, ok := flagset.(service.ConfigTagger); ok {
+		if tag, known := tagger.ConfigTag(reqBody.Flags); known && middleware.Revalidate(ctx, tag) {
+			return &FlagConfigurationOutput{
+				Status:       http.StatusNotModified,
+				LastModified: flagset.GetCacheRefreshDate().Format(time.RFC1123),
+			}, nil
+		}
 	}
 
 	flags, err := flagset.GetFlagsFromCache()

@@ -55,8 +55,17 @@ type changeMemo struct {
 	err error
 	// sums is the 64-bit hash of each flag (and of the segments it uses): the key of the answer of a bulk evaluation of a
 	// list of flags is made from them.
-	sums   map[string]uint64
+	sums map[string]uint64
+	// plain is the 64-bit hash of the encoding of each flag alone: the configuration endpoint encodes the flag and not
+	// the members of its segments, so its tag does not follow them.
+	plain  map[string]uint64
 	change FlagChange
+}
+
+// changeTag is the memoized tag of the body of the flag change answer.
+type changeTag struct {
+	err error
+	tag string
 }
 
 // Change returns the flag change answer: the hashes are those of the JSON encoding of the flags, byte for byte as
@@ -97,6 +106,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		table  bytes.Buffer
 		hashes = make(map[string]uint32, len(keys))
 		sums   = make(map[string]uint64, len(keys))
+		plain  = make(map[string]uint64, len(keys))
 	)
 
 	table.WriteByte('{')
@@ -122,6 +132,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 
 		hashes[key] = evalcore.Hash(string(flagJSON))
 		sums[key] = hashBytes(flagJSON)
+		plain[key] = sums[key]
 
 		if sig, ok := sigs[key]; ok {
 			// the flag uses segments: its hash changes with the members of those segments
@@ -137,5 +148,100 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		whole += "#" + strconv.FormatUint(sigsHash(sigs), 16)
 	}
 
-	return &changeMemo{change: FlagChange{Hash: evalcore.Hash(whole), Flags: hashes}, sums: sums}
+	return &changeMemo{change: FlagChange{Hash: evalcore.Hash(whole), Flags: hashes}, sums: sums, plain: plain}
+}
+
+// ChangeTag returns the tag of the body that the flag change endpoint sends for this flag set: tagOf of the JSON
+// document `{"flags":{...},"hash":n}` and its final newline, byte for byte what the endpoint writes. The flag set is
+// immutable, so the document is encoded and tagged once, by the first call, and every later call returns the same
+// string without allocating; every caller passes the same tagOf. A flag set that a later generation carries over by
+// pointer keeps its tag. The error is the one of [FlagSet.Change]; a nil flag set has no tag.
+func (f *FlagSet) ChangeTag(tagOf func(body []byte) string) (string, error) {
+	if f == nil {
+		return "", nil
+	}
+
+	f.changeTagOnce.Do(func() {
+		change, err := f.Change()
+		if err != nil {
+			f.changeTag = changeTag{err: err}
+
+			return
+		}
+
+		body, err := json.Marshal(change)
+		if err != nil {
+			f.changeTag = changeTag{err: fmt.Errorf("encoding the flag change: %w", err)}
+
+			return
+		}
+
+		f.changeTag = changeTag{tag: tagOf(append(body, '\n'))}
+	})
+
+	return f.changeTag.tag, f.changeTag.err
+}
+
+// ConfigTag returns what the configuration endpoint answer is made of, as a 64-bit hash, and whether it is known: the
+// flags it lists (every flag of the flag set when keys is empty, else the ones of keys that the flag set holds), each
+// with its own encoding and the segments its rules use, and the enrichment of the evaluator. Two flag sets (on two
+// replicas, before and after a restart) with the same result give the same body for the same keys. It does not follow
+// what the body does not hold: the members of a segment, the other flags of the set, the name and the state. It does
+// not allocate, and costs the number of flags it lists.
+func (e *Evaluator) ConfigTag(set *FlagSet, keys []string) (uint64, bool) {
+	if set == nil {
+		return 0, false
+	}
+
+	enr := e.enrichmentFor(set)
+	if !enr.hashable {
+		return 0, false
+	}
+
+	memo := set.changeMemo()
+	if memo.err != nil {
+		return 0, false
+	}
+
+	sum := mixUint(mixString(fnvOffset, configTagScheme), enr.id)
+
+	if len(keys) == 0 {
+		for _, key := range set.sortedKeys() {
+			sum = set.mixConfigFlag(sum, memo, key)
+		}
+
+		return sum, true
+	}
+
+	for _, key := range keys {
+		sum = set.mixConfigFlag(sum, memo, key)
+	}
+
+	return sum, true
+}
+
+// configTagScheme is part of every configuration tag: a change of what the body looks like for the same flags must
+// change it.
+const configTagScheme = "config-v1"
+
+// mixConfigFlag mixes a flag of the configuration answer into the hash; a key the flag set does not hold is not in the
+// answer, so it adds nothing.
+func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64 {
+	plain, found := memo.plain[key]
+	if !found {
+		return sum
+	}
+
+	sum = mixUint(mixString(sum, key), plain)
+
+	use := f.uses[key]
+	for _, name := range use.names {
+		sum = mixString(sum, name)
+	}
+
+	if use.dynamic || use.unresolved {
+		sum = mixUint(sum, 1)
+	}
+
+	return mixUint(sum, uint64(len(use.names)))
 }

@@ -147,6 +147,8 @@ type v2 struct {
 	// segments are the segments objects that publish writes, by name.
 	segments map[string][]byte
 	url      string
+	// handler is the handler of the API server that url serves, for a test that sends requests without a socket.
+	handler http.Handler
 	dir      string
 	metrics  *metric.Metrics
 	ready    *corehttp.Readiness
@@ -405,6 +407,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	require.NoError(tb, err)
 
 	rig.url = serve(tb, &srv)
+	rig.handler = srv.Handler()
 
 	return rig
 }

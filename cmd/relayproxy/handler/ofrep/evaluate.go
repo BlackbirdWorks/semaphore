@@ -1,6 +1,7 @@
 package ofrep
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -8,12 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sync"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/configsync"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
@@ -35,6 +36,8 @@ type EvaluateCtrl struct {
 	metrics        *metric.Metrics
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
 	memo        *tagMemo
+	// bodies holds the buffers that the bulk answers are encoded into.
+	bodies      *sync.Pool
 	eventStream EventStream
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
@@ -75,6 +78,7 @@ func NewOFREPEvaluate(
 		eventStream:    eventStream,
 		configGate:     configsync.NewGate(),
 		memo:           newTagMemo(DefaultBulkTagMemo),
+		bodies:         &sync.Pool{New: func() any { return new(bytes.Buffer) }},
 	}
 	for _, opt := range opts {
 		opt(&ctrl)
@@ -231,11 +235,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	response.Flags = h.bulkFlags(ctx, flagset, evalCtx, flagList)
 	h.noteBulk(ctx, span, r, &response)
 
-	if memoizable && ctx.Err() == nil {
-		return h.writeMemoized(w, key, &response)
-	}
-
-	return writeJSON(w, http.StatusOK, &response)
+	return h.writeTagged(w, r, key, memoizable && ctx.Err() == nil, &response)
 }
 
 // singleMetadata is the metadata of the answer to a single evaluation. It is a map the engine made for this evaluation
@@ -296,21 +296,6 @@ func (h *EvaluateCtrl) bulkFlags(
 	ordered.EachFlagState(ctx, evalCtx, flagList, &collect)
 
 	return collect.flags
-}
-
-// writeMemoized sends the answer and remembers its tag, the one that the ETag middleware gives its body, for the next
-// request that holds it.
-func (h *EvaluateCtrl) writeMemoized(
-	w http.ResponseWriter, key tagHash, response *model.OFREPBulkEvaluateSuccessResponse,
-) error {
-	tagger := middleware.NewBodyTagger()
-
-	err := writeJSON(&memoizedWriter{ResponseWriter: w, tagger: tagger}, http.StatusOK, response)
-	if err == nil {
-		h.memo.put(key, tagger.Tag())
-	}
-
-	return err
 }
 
 // bulkItem is the entry of a flag in the answer of a bulk evaluation.

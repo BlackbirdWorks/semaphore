@@ -438,132 +438,147 @@ func TestCORS(t *testing.T) {
 	}
 }
 
-// TestETag checks the ETag through its two entry points: a [http.Handler] and a huma operation. Every row first asks
-// for the document to know its ETag, then sends the request of the row.
-func TestETag(t *testing.T) {
+// TestValidator checks the middleware of an operation whose handler names the tag of its answer: the tag goes with a
+// 200 and a 304 only, a 304 has no body, and the handler builds nothing for a request that holds the tag.
+func TestValidator(t *testing.T) {
 	t.Parallel()
 
+	const tag = `"v1"`
+
 	tests := []struct {
-		name       string
-		entry      string
-		condition  string
-		wantBody   string
-		wantStatus int
-		failing    bool
-		wantETag   bool
+		name        string
+		tag         string
+		ifNoneMatch []string
+		status      int
+		failing     bool
+		wantBody    string
+		wantStatus  int
+		wantETag    string
+		wantBuilt   int
 	}{
-		{name: "no condition", entry: fixtures.KindHTTP, wantStatus: http.StatusOK, wantBody: okTrue, wantETag: true},
 		{
-			name:       "matching",
-			entry:      fixtures.KindHTTP,
-			condition:  etagLower,
-			wantStatus: http.StatusNotModified,
-			wantETag:   true,
+			name: "no condition", tag: tag, wantStatus: http.StatusOK, wantBody: `{"name":"x"}` + "\n",
+			wantETag: tag, wantBuilt: 1,
+		},
+		{name: "matching", tag: tag, ifNoneMatch: []string{tag}, wantStatus: http.StatusNotModified, wantETag: tag},
+		{
+			name: "matching weak", tag: tag, ifNoneMatch: []string{"W/" + tag}, wantStatus: http.StatusNotModified,
+			wantETag: tag,
 		},
 		{
-			name:       "matching weak",
-			entry:      fixtures.KindHTTP,
-			condition:  "weak",
-			wantStatus: http.StatusNotModified,
-			wantETag:   true,
+			name: "matching in a list", tag: tag, ifNoneMatch: []string{`"a", ` + tag}, wantStatus: http.StatusNotModified,
+			wantETag: tag,
 		},
 		{
-			name:       other,
-			entry:      fixtures.KindHTTP,
-			condition:  other,
-			wantStatus: http.StatusOK,
-			wantBody:   okTrue,
-			wantETag:   true,
+			name: "matching on the second line", tag: tag, ifNoneMatch: []string{`"a"`, tag},
+			wantStatus: http.StatusNotModified, wantETag: tag,
+		},
+		{name: "star", tag: tag, ifNoneMatch: []string{"*"}, wantStatus: http.StatusNotModified, wantETag: tag},
+		{
+			name: "another tag", tag: tag, ifNoneMatch: []string{`"v0"`}, wantStatus: http.StatusOK,
+			wantBody: `{"name":"x"}` + "\n", wantETag: tag, wantBuilt: 1,
 		},
 		{
-			name:       "error untouched",
-			entry:      fixtures.KindHTTP,
-			failing:    true,
-			wantStatus: http.StatusTeapot,
-			wantBody:   tea,
+			name: "no tag named", ifNoneMatch: []string{tag}, wantStatus: http.StatusOK, wantBody: `{"name":"x"}` + "\n",
+			wantBuilt: 1,
 		},
 		{
-			name:       "huma no condition",
-			entry:      humaName,
-			wantStatus: http.StatusOK,
-			wantBody:   `{"name":"x"}` + "\n",
-			wantETag:   true,
+			name: "an error answer carries no tag", tag: tag, failing: true, wantStatus: http.StatusTeapot,
+			wantBody: `{"Message":"tea","Code":418}` + "\n", wantBuilt: 1,
 		},
 		{
-			name:       "huma matching",
-			entry:      humaName,
-			condition:  etagLower,
-			wantStatus: http.StatusNotModified,
-			wantETag:   true,
-		},
-		{
-			name:       "huma other",
-			entry:      humaName,
-			condition:  other,
-			wantStatus: http.StatusOK,
-			wantBody:   `{"name":"x"}` + "\n",
-			wantETag:   true,
-		},
-		{
-			name:       "huma error untouched",
-			entry:      humaName,
-			failing:    true,
-			wantStatus: http.StatusTeapot,
-			wantBody:   `{"Message":"tea","Code":418}` + "\n",
+			name: "an answer with another status carries no tag", tag: tag, status: http.StatusAccepted,
+			wantStatus: http.StatusAccepted, wantBody: `{"name":"x"}` + "\n", wantBuilt: 1,
 		},
 	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var handler http.Handler
+			built := 0
 
-			switch {
-			case tt.entry == humaName && tt.failing:
-				handler = humaHandler(func(context.Context, *struct{}) (*document, error) {
+			handler := humaHandler(func(ctx context.Context, _ *struct{}) (*document, error) {
+				// a handler that fails after it named the tag: the error answer must not carry it
+				if middleware.Revalidate(ctx, tt.tag) && !tt.failing {
+					return &document{Status: http.StatusNotModified}, nil
+				}
+
+				built++
+
+				if tt.failing {
 					return nil, helper.NewHTTPError(http.StatusTeapot, tea)
-				}, middleware.ETagHuma())
-			case tt.entry == humaName:
-				handler = humaHandler(okDocument, middleware.ETagHuma())
-			case tt.failing:
-				handler = middleware.ETag()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					w.WriteHeader(http.StatusTeapot)
-					_, _ = w.Write([]byte(tea))
-				}))
-			default:
-				handler = middleware.ETag()(newOK())
-			}
+				}
 
-			// the ETag of the document
-			etag := serve(
-				handler,
-				httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil),
-			).Header().
-				Get(protocol.HeaderETag)
-			if tt.wantETag {
-				require.NotEmpty(t, etag)
-			}
+				out := &document{Status: http.StatusOK}
+				if tt.status != 0 {
+					out.Status = tt.status
+				}
+
+				out.Body.Name = "x"
+
+				return out, nil
+			}, middleware.Validator())
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
-
-			switch tt.condition {
-			case etagLower:
-				req.Header.Set(protocol.HeaderIfNoneMatch, etag)
-			case "weak":
-				req.Header.Set(protocol.HeaderIfNoneMatch, "W/"+etag)
-			case other:
-				req.Header.Set(protocol.HeaderIfNoneMatch, `"x"`)
+			for _, line := range tt.ifNoneMatch {
+				req.Header.Add(protocol.HeaderIfNoneMatch, line)
 			}
 
 			rec := serve(handler, req)
+
 			assert.Equal(t, tt.wantStatus, rec.Code)
 			assert.Equal(t, tt.wantBody, rec.Body.String())
+			assert.Equal(t, tt.wantETag, rec.Header().Get(protocol.HeaderETag))
+			assert.Equal(t, tt.wantBuilt, built)
+		})
+	}
+}
 
-			if tt.wantETag {
-				assert.Equal(t, etag, rec.Header().Get(protocol.HeaderETag))
-			} else {
-				assert.Empty(t, rec.Header().Get(protocol.HeaderETag))
-			}
+// TestRevalidate checks the answer of a handler that runs without the middleware: it names nothing and never matches.
+func TestRevalidate(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		tag  string
+		want bool
+	}{
+		{name: "a tag", tag: `"v1"`, want: false},
+		{name: "no tag", tag: "", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, middleware.Revalidate(t.Context(), tt.tag))
+		})
+	}
+}
+
+// TestBodyTag checks the tag of a body: strong, the length and the SHA-1 in hexadecimal.
+func TestBodyTag(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "empty", body: "", want: `"0-da39a3ee5e6b4b0d3255bfef95601890afd80709"`},
+		{
+			name: "the flag change body of the golden answers",
+			body: `{"flags":{"test-flag":1012343640,"test-flag2":4000570807},"hash":2288668776}` + "\n",
+			want: `"77-acddbd6524b942c89c572237829efa3fef4c15de"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, middleware.BodyTag([]byte(tt.body)))
 		})
 	}
 }

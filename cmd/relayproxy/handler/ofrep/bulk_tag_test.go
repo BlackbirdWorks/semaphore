@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
@@ -235,9 +234,7 @@ func (subject *relay) send(tb testing.TB, req request) answer {
 	var handlerErr error
 
 	rec := httptest.NewRecorder()
-	middleware.ETag()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handlerErr = subject.ctrl.BulkEvaluate(w, r)
-	})).ServeHTTP(rec, httpReq)
+	handlerErr = subject.ctrl.BulkEvaluate(rec, httpReq)
 
 	require.NoError(tb, handlerErr)
 

@@ -1,11 +1,9 @@
 package middleware
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha1" //nolint:gosec // the ETag is a content fingerprint, not a security feature
 	"encoding/hex"
-	"hash"
 	"io"
 	"net/http"
 	"strconv"
@@ -14,72 +12,31 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// etagBuffer keeps the status and the body of a response until its ETag is known. It is the core of the two entry
-// points: [ETag] for a [http.Handler], [ETagHuma] for a huma operation.
-type etagBuffer struct {
-	hash   hash.Hash
-	buf    bytes.Buffer
-	len    int
-	status int
+const (
+	// headerETag is the validator header of a response.
+	headerETag = "ETag"
+	// headerIfNoneMatch is the conditional header of a request.
+	headerIfNoneMatch = "If-None-Match"
+	// maxTagLen is the room of a tag of [BodyTag]: two quotes, a length, a dash and the 40 digits of a SHA-1.
+	maxTagLen = 2 + 20 + 1 + 2*sha1.Size
+)
+
+// BodyTag is the ETag of a response body: strong, the length of the body and its SHA-1 in hexadecimal, in double
+// quotes. It does not allocate but for the tag it returns.
+func BodyTag(body []byte) string {
+	//nolint:gosec // G401: SHA-1 is used as an HTTP ETag content fingerprint, not for security
+	sum := sha1.Sum(body)
+
+	var buf [maxTagLen]byte
+
+	tag := append(buf[:0], '"')
+	tag = strconv.AppendInt(tag, int64(len(body)), 10)
+	tag = append(tag, '-')
+	tag = hex.AppendEncode(tag, sum[:])
+	tag = append(tag, '"')
+
+	return string(tag)
 }
-
-// newSHA1 is the hash of the tags of the bodies.
-//
-//nolint:gosec // G401: SHA-1 is used as an HTTP ETag content fingerprint, not for security
-func newSHA1() hash.Hash { return sha1.New() }
-
-func newETagBuffer() *etagBuffer { return &etagBuffer{hash: newSHA1()} }
-
-func (b *etagBuffer) Write(data []byte) (int, error) {
-	if b.status == 0 {
-		b.status = http.StatusOK
-	}
-
-	n, _ := b.buf.Write(data)
-	_, _ = b.hash.Write(data)
-	b.len += n
-
-	return n, nil
-}
-
-func (b *etagBuffer) setStatus(status int) { b.status = status }
-
-// answer returns the ETag of the response, and whether it has to be sent: a 2xx response with a body gets one,
-// and a request that carries it in If-None-Match gets a 304 instead of the body.
-func (b *etagBuffer) answer(ifNoneMatch []string) (string, bool) {
-	if b.status/100 != 2 || b.status == http.StatusNoContent || b.buf.Len() == 0 {
-		return "", false
-	}
-
-	etag := bodyETag(b.len, b.hash.Sum(nil))
-
-	return etag, ETagMatchesAny(ifNoneMatch, etag)
-}
-
-// bodyETag is the tag that [ETag] gives a response body of length bytes whose SHA-1 is sum: strong, the length and the
-// digest in hexadecimal.
-func bodyETag(length int, sum []byte) string {
-	return `"` + strconv.Itoa(length) + "-" + hex.EncodeToString(sum) + `"`
-}
-
-// BodyTagger computes the tag that [ETag] gives to the body that is written to it, for a handler that has to know the
-// tag of its own answer.
-type BodyTagger struct {
-	hash hash.Hash
-	len  int
-}
-
-// NewBodyTagger returns a tagger of an empty body.
-func NewBodyTagger() *BodyTagger { return &BodyTagger{hash: newSHA1()} }
-
-// Add adds bytes to the body.
-func (b *BodyTagger) Add(data []byte) {
-	_, _ = b.hash.Write(data)
-	b.len += len(data)
-}
-
-// Tag is the tag of the body written so far.
-func (b *BodyTagger) Tag() string { return bodyETag(b.len, b.hash.Sum(nil)) }
 
 // ETagMatchesAny is [ETagMatches] for the lines of the If-None-Match header of a request: several lines are one
 // comma separated list (RFC 9110 section 5.3).
@@ -113,105 +70,88 @@ func ETagMatches(ifNoneMatch, etag string) bool {
 	return false
 }
 
-// ETag adds a strong ETag to the 2xx responses with a body, and answers 304 when the request carries it in
-// If-None-Match. The body is buffered to be hashed: only the routes that serve a small document use it.
-func ETag() Func {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			bufWriter := &etagWriter{ResponseWriter: w, etagBuffer: newETagBuffer()}
-			next.ServeHTTP(bufWriter, r)
+// validatorKey is the key of the [validatorSlot] in the context of a request.
+type validatorKey struct{}
 
-			h := w.Header()
-			if h.Get("ETag") == "" {
-				if etag, notModified := bufWriter.answer(r.Header.Values("If-None-Match")); etag != "" {
-					h.Set("ETag", etag)
-
-					if notModified {
-						w.WriteHeader(http.StatusNotModified)
-
-						return
-					}
-				}
-			}
-
-			if bufWriter.status != 0 {
-				w.WriteHeader(bufWriter.status)
-				_, _ = w.Write(bufWriter.buf.Bytes())
-			}
-		})
-	}
+// validatorSlot is what the handler of an operation tells [Validator]: the tag of the answer it is about to send.
+type validatorSlot struct {
+	request huma.Context
+	tag     string
 }
 
-// etagWriter hands the status and the body of the response to the buffer.
-type etagWriter struct {
-	http.ResponseWriter
-	*etagBuffer
-}
-
-func (w *etagWriter) WriteHeader(status int) { w.setStatus(status) }
-
-func (w *etagWriter) Write(p []byte) (int, error) { return w.etagBuffer.Write(p) }
-
-// Flush does nothing: the response is sent when the handler returns.
-func (*etagWriter) Flush() {}
-
-// Unwrap lets [http.ResponseController] reach the underlying writer.
-func (w *etagWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-// etagContext is the huma context that downstream handlers see: its status and its body go to the buffer.
-// hctx lets etagContext embed the huma context without the field shadowing its Context method.
+// hctx lets validatorContext embed the huma context without the field shadowing its Context method.
 type hctx = huma.Context
 
-type etagContext struct {
+// validatorContext is the huma context that the handler of an operation sees: the status of the answer decides whether
+// the tag that the handler named is sent. The body is never held: it goes straight to the client.
+type validatorContext struct {
 	hctx
-	*etagBuffer
+
+	slot   *validatorSlot
+	status int
 }
 
-func (c *etagContext) SetStatus(code int) { c.setStatus(code) }
+// SetStatus sends the tag of the answer with a 200 or a 304, before the status commits the headers. Any other status
+// (an error answer included) carries no validator, whatever the handler named.
+func (c *validatorContext) SetStatus(code int) {
+	c.status = code
 
-func (c *etagContext) Status() int { return c.status }
+	if c.slot.tag != "" && (code == http.StatusOK || code == http.StatusNotModified) {
+		c.hctx.SetHeader(headerETag, c.slot.tag)
+	}
 
-func (c *etagContext) BodyWriter() io.Writer { return c.etagBuffer }
+	c.hctx.SetStatus(code)
+}
 
-// WithContext keeps the buffering for the contexts derived from this one.
+// Status returns the status of the answer.
+func (c *validatorContext) Status() int { return c.status }
+
+// BodyWriter drops what is written to a 304: it has no body.
+func (c *validatorContext) BodyWriter() io.Writer {
+	if c.status == http.StatusNotModified {
+		return io.Discard
+	}
+
+	return c.hctx.BodyWriter()
+}
+
+// WithContext keeps the validator for the contexts derived from this one.
 //
 //nolint:ireturn // the signature is fixed by huma.Context
-func (c *etagContext) WithContext(ctx context.Context) huma.Context {
-	return &etagContext{hctx: huma.WithContext(c.hctx, ctx), etagBuffer: c.etagBuffer}
+func (c *validatorContext) WithContext(ctx context.Context) huma.Context {
+	return &validatorContext{hctx: huma.WithContext(c.hctx, ctx), slot: c.slot, status: c.status}
 }
 
-// ETagHuma is [ETag] for a huma operation, register it in the middleware of the operation.
-func ETagHuma() func(huma.Context, func(huma.Context)) {
+// Validator is the middleware of an operation whose handler knows the tag of its answer before it builds it (see
+// [Revalidate]): the answer is not buffered nor hashed, and the tag is sent with a 200 or a 304 only.
+func Validator() func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		etagCtx := &etagContext{hctx: ctx, etagBuffer: newETagBuffer()}
-		next(etagCtx)
+		slot := &validatorSlot{request: ctx}
 
-		if etag, notModified := etagCtx.answer(requestLines(ctx, "If-None-Match")); etag != "" {
-			ctx.SetHeader("ETag", etag)
-
-			if notModified {
-				ctx.SetStatus(http.StatusNotModified)
-
-				return
-			}
-		}
-
-		if etagCtx.status != 0 {
-			ctx.SetStatus(etagCtx.status)
-			_, _ = ctx.BodyWriter().Write(etagCtx.buf.Bytes())
-		}
+		next(&validatorContext{hctx: huma.WithValue(ctx, validatorKey{}, slot), slot: slot})
 	}
 }
 
-// requestLines returns every line of a header of the request.
-func requestLines(ctx huma.Context, name string) []string {
-	var lines []string
+// Revalidate names tag as the ETag of the answer that the handler sends if it succeeds, and reports whether the
+// request holds it in If-None-Match: the handler then answers 304 (the status the middleware sends the tag with) and
+// builds nothing. The handler calls it after every check that can refuse the request, and only with the tag of the
+// answer it would send now. Without [Validator] in the operation (or with an empty tag) it names nothing and reports
+// false.
+func Revalidate(ctx context.Context, tag string) bool {
+	slot, ok := ctx.Value(validatorKey{}).(*validatorSlot)
+	if !ok || tag == "" {
+		return false
+	}
 
-	ctx.EachHeader(func(key, value string) {
-		if strings.EqualFold(key, name) {
-			lines = append(lines, value)
+	slot.tag = tag
+
+	matched := false
+
+	slot.request.EachHeader(func(key, value string) {
+		if !matched && strings.EqualFold(key, headerIfNoneMatch) {
+			matched = ETagMatches(value, tag)
 		}
 	})
 
-	return lines
+	return matched
 }

@@ -1,12 +1,16 @@
 package ofrep
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
+	"github.com/blackbirdworks/semaphore/internal/protocol"
 )
 
 // Answering a bulk evaluation without evaluating it.
@@ -99,20 +103,53 @@ func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
-// memoizedWriter hands the body of the answer to the tagger as it is written.
-type memoizedWriter struct {
-	http.ResponseWriter
+// maxPooledBody is the largest buffer that goes back to the pool of the controller: a larger one is left to the
+// collector, so what the relay keeps between requests is bounded.
+const maxPooledBody = 1 << 20
 
-	tagger *middleware.BodyTagger
-}
+// writeTagged sends the answer with its ETag, the one of its body, and a 304 when the request holds it. The tag is a
+// hash of the body (a client keeps its cache when a change leaves the answer as it was), so the body is complete before
+// the header that carries the tag is sent: it is encoded once into a pooled buffer, tagged, and written with one call,
+// with no buffer of its own for the response and no second copy. When remember is set the tag is kept for the inputs of
+// the answer (see [tagMemo]).
+func (h *EvaluateCtrl) writeTagged(
+	w http.ResponseWriter, r *http.Request, key tagHash, remember bool, response *model.OFREPBulkEvaluateSuccessResponse,
+) error {
+	buf, _ := h.bodies.Get().(*bytes.Buffer)
+	buf.Reset()
 
-func (m *memoizedWriter) Write(data []byte) (int, error) {
-	m.tagger.Add(data)
+	defer func() {
+		if buf.Cap() <= maxPooledBody {
+			h.bodies.Put(buf)
+		}
+	}()
 
-	written, err := m.ResponseWriter.Write(data)
+	err := json.NewEncoder(buf).Encode(response)
 	if err != nil {
-		return written, fmt.Errorf("writing the bulk answer: %w", err)
+		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
 	}
 
-	return written, nil
+	tag := middleware.BodyTag(buf.Bytes())
+	if remember {
+		h.memo.put(key, tag)
+	}
+
+	header := w.Header()
+	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	header.Set("ETag", tag)
+
+	if middleware.ETagMatchesAny(r.Header.Values("If-None-Match"), tag) {
+		w.WriteHeader(http.StatusNotModified)
+
+		return nil
+	}
+
+	w.WriteHeader(http.StatusOK)
+
+	_, err = w.Write(buf.Bytes())
+	if err != nil {
+		return fmt.Errorf("writing the OFREP response: %w", err)
+	}
+
+	return nil
 }

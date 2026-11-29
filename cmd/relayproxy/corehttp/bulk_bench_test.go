@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	ofrephandler "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
@@ -19,7 +18,7 @@ import (
 
 const benchBulkBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
 
-// bulkRoute is the bulk evaluation of a flag set of many flags through the handler and the ETag middleware, on the core
+// bulkRoute is the bulk evaluation of a flag set of many flags through the handler, on the core
 // of the relay, without the HTTP server: what a request costs the relay.
 type bulkRoute struct {
 	handler http.Handler
@@ -32,14 +31,14 @@ func newBulkRoute(tb testing.TB, flags int) bulkRoute {
 
 	rig := newV2With(tb, &v2Options{flags: loadtest.ManyFlagsYAML(flags)})
 	ctrl := ofrephandler.NewOFREPEvaluate(corehttp.NewAdapter(rig.core), &metric.Metrics{}, ofrephandler.EventStream{})
-	route := bulkRoute{handler: middleware.ETag()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	route := bulkRoute{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		err := ctrl.BulkEvaluate(w, r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 
 			return
 		}
-	}))}
+	})}
 
 	first := httptest.NewRecorder()
 	route.handler.ServeHTTP(first, route.request(tb, ""))

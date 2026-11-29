@@ -232,12 +232,12 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 		optionalKey(userAuth, operationFlagChange()),
 		cFlagChangeAPI.Handle,
 		userAuth.Huma(),
-		middleware.ETagHuma(),
+		middleware.Validator(),
 	)
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
 	controller.BodyOpts(configuration, s.readTimeout)
-	register(routes, configuration, cFlagConfiguration.Handle, userAuth.Huma(), middleware.ETagHuma())
+	register(routes, configuration, cFlagConfiguration.Handle, userAuth.Huma(), middleware.Validator())
 	setRequestBody(api, configuration.OperationID, jsonBody(api,
 		"List of flags to get the configuration from.", false, controller.FlagConfigurationRequest{}))
 
@@ -246,9 +246,7 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 		optionalKey(userAuth, operationOFREPBulk(api)),
 		"/ofrep/v1/evaluate/flags",
 		helper.Handle(cFlagEvalOFREP.BulkEvaluate, debug),
-		// the key is checked first: a refused request must not reach the buffer and the hash of the ETag.
 		userAuth.HTTP(),
-		middleware.ETag(),
 	)
 	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
 		helper.Handle(cFlagEvalOFREP.Evaluate, debug), userAuth.HTTP())
