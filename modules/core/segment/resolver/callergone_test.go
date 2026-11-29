@@ -214,7 +214,14 @@ func TestACallerThatLeavesAfterAStoreFailureIsAFailedCall(t *testing.T) {
 			wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segSlow, idAlice)}) })
 			require.Equal(t, segSlow, <-store.entered)
 
-			wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segBad, idAlice)}) })
+			// the caller of segBad accounts its own failed call after the observer ran the hook, so it is awaited
+			badCaller := make(chan struct{})
+
+			wg.Go(func() {
+				defer close(badCaller)
+
+				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBad, idAlice)})
+			})
 			require.Equal(t, segBad, <-store.entered)
 
 			// the caller of the test joins both flights; the failure of the second ends its context
@@ -237,6 +244,8 @@ func TestACallerThatLeavesAfterAStoreFailureIsAFailedCall(t *testing.T) {
 			case <-time.After(leaveBound):
 				require.FailNow(t, "the caller was held past the end of its context")
 			}
+
+			<-badCaller
 
 			assert.Equal(t, tt.wantFailed, hook.Snapshot().Failed)
 		})
