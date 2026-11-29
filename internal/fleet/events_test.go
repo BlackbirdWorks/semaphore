@@ -244,9 +244,11 @@ func publicObjects(t *testing.T) []fleet.Object {
 type eventDriver struct {
 	client  *http.Client
 	trigger chan struct{}
-	base    string
-	once    sync.Once
-	sent    atomic.Int64
+	// gate holds the last evaluation of the passes until the reload is served: traffic is left for the new generation.
+	gate chan struct{}
+	base string
+	once sync.Once
+	sent atomic.Int64
 	// ingested sums ingestedContentCount of the answers of the collector.
 	ingested atomic.Int64
 	// at is the number of requests after which the reload is published.
@@ -342,11 +344,20 @@ func (d *eventDriver) pass(ctx context.Context, sets []*fleet.Set, contexts, pas
 	tracked := 0
 
 	for _, set := range sets {
-		for i := range min(contexts, len(set.Contexts)) {
+		lastContext := min(contexts, len(set.Contexts)) - 1
+
+		for i := range lastContext + 1 {
 			evc := &set.Contexts[i]
 			user := fmt.Sprintf("%s-p%d", evc.Key, pass)
 
 			for _, flag := range set.Flags {
+				if pass == evalPasses && i == lastContext && flag == set.Flags[len(set.Flags)-1] {
+					select {
+					case <-d.gate:
+					case <-ctx.Done():
+					}
+				}
+
 				if ctx.Err() != nil {
 					return want, tracked, fmt.Errorf("cancelled: %w", ctx.Err())
 				}
@@ -453,7 +464,8 @@ func runEvents(t *testing.T, sink *eventSink) {
 	transport := &http.Transport{MaxIdleConnsPerHost: workers}
 	drv := &eventDriver{
 		client: &http.Client{Transport: transport}, base: rel.BaseURL, trigger: make(chan struct{}),
-		at: int64(len(flt.Sets)*min(contexts, size.Contexts)*size.FlagsPerSet) / 2,
+		gate: make(chan struct{}),
+		at:   int64(len(flt.Sets)*min(contexts, size.Contexts)*size.FlagsPerSet) / 2,
 	}
 
 	var (
@@ -494,7 +506,21 @@ func runEvents(t *testing.T, sink *eventSink) {
 		})
 	}
 
-	<-drv.trigger
+	ended := make(chan struct{})
+
+	go func() {
+		wg.Wait()
+		close(ended)
+	}()
+
+	select {
+	case <-drv.trigger:
+	case <-ended:
+		require.Fail(t, "the workers ended before the reload", "%v", errs)
+	}
+
+	// the workers keep sending while the reload is published and served: the counts bracket the swap
+	sentBefore := drv.sent.Load()
 
 	_, err = publish(t.Context(), pub, flt, fleet.Reload, extra...)
 	require.NoError(t, err)
@@ -503,8 +529,19 @@ func runEvents(t *testing.T, sink *eventSink) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, served)
 
+	sentAfter := drv.sent.Load()
+
+	close(drv.gate)
+
 	stopWorkers()
 	require.Empty(t, errs)
+
+	totalEvals := int64(len(flt.Sets) * min(contexts, size.Contexts) * size.FlagsPerSet * evalPasses)
+
+	assert.GreaterOrEqual(t, sentBefore, drv.at, "the reload was published once the trigger count was reached")
+	assert.Less(t, sentAfter, totalEvals, "evaluations were left for after the reload")
+	assert.Equal(t, totalEvals, drv.sent.Load(), "every evaluation was sent")
+	t.Logf("evaluations sent while the reload was published and served: %d of %d", sentAfter-sentBefore, totalEvals)
 
 	publicWant, err := drv.keyless(t.Context(), flt.Sets[0].Flags[0].Key)
 	require.NoError(t, err)

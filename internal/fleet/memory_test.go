@@ -183,4 +183,7 @@ func TestFleet_Memory(t *testing.T) {
 	t.Logf("heap after the requests: %d (reference %d)", afterRequests, reference)
 
 	assert.LessOrEqual(t, afterRequests, reference+margin, "the heap grew with the requests")
+
+	// the generator is part of the reference: it must stay live up to here, or its release would hide a growth
+	runtime.KeepAlive(flt)
 }

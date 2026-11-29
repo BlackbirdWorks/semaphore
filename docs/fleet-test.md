@@ -126,8 +126,12 @@ What is asserted:
 - For each exporter: `handed` equals `exported` equals the expected count; no failed flush, no drop, nothing queued, state
   `stopped`.
 - No goroutine is left after the stop.
-- The S3 exporter keeps its events in memory until the drain (one flush): it names an object by the second of its flush, so
-  two flushes of one second write the same object, and the first one is lost. The test avoids it.
+- The reload is published while the workers keep sending: the test counts the evaluations sent before the publish and
+  after the refresh, requires some in between, and holds the last evaluation of each worker until the refresh returns, so
+  some traffic is also served by the new generation.
+- The S3 exporter test uses a single flush (every event stays in memory until the drain) because of [#235](https://github.com/BlackbirdWorks/semaphore/issues/235): the S3
+  exporter names an object by the second of its flush, so two flushes of one second write the same object and the first
+  one is lost.
 
 Not covered: the other exporters (Kinesis, SQS, Kafka, Pub/Sub, BigQuery, Redshift, Google Cloud Storage and Azure Blob
 exporters, OpenTelemetry); the evaluation events of the OFREP endpoints; a failing exporter.
@@ -144,22 +148,25 @@ At the full size the events test evaluates 2 contexts of each flag set (120,000 
 - The reference is taken after 2 swaps, which bring caches and pools to their steady state. Then the test swaps 22 times
   (6 at the full size, each one is slower), with a bulk request for every flag set after each swap, and checks that the
   peak after any swap is at most the reference plus 25% of one generation.
-- A retired generation that is not released adds about its whole size at each swap, so it breaks the bound after one or two
-  swaps. After the swaps, 2,000 more bulk requests must not raise the heap above the same bound.
+- A retired generation that is not released adds about its whole size at each swap (3.0 MB at `small`, 61.9 MB at `full`,
+  against a bound of 0.76 MB and 15.5 MB), so it breaks the bound at the first swap. Checked by holding every retired
+  runtime in a test build: the test fails.
+- The generator of the test stays live to the end (`runtime.KeepAlive`), so the reference and the last check count the same
+  objects. After the swaps, 2,000 more bulk requests must not raise the heap above the same bound.
 - No assertion on time.
 
-Measured (the `small` and `full` sizes, without `-race`; with `-race` the numbers are within 1%):
+Measured (the `small` and `full` sizes, without `-race`):
 
 | Size | Flag sets | Flags | One generation (relay) | Per flag set | Per flag | Heap growth after the swaps |
 |---|---|---|---|---|---|---|
-| `small` | 6 | 156 | 3.0 MB | 508 KB | 19.5 KB | 26 KB |
-| `full` | 300 | 30,000 | 61.5 MB | 205 KB | 2.05 KB | 96 KB |
+| `small` | 6 | 156 | 3.0 MB | 509 KB | 19.6 KB | 12 KB |
+| `full` | 300 | 30,000 | 61.9 MB | 206 KB | 2.06 KB | 113 KB |
 
 - At the `small` size the figure is mostly the fixed part of the relay (server, metrics, readers): read the per-flag
   numbers of the `full` size.
-- Right after a swap the relay still holds the retired generation (the reference at the full size is 97 MB); it is
-  released later and the heap falls to about one generation (69 MB after the requests). It does not grow with the number
-  of swaps.
+- At the `full` size the heap right after a refresh is about 10 MB higher than after the first evaluation request that
+  follows (105.0 MB and 97.3 MB, the same at every swap). It does not grow with the number of swaps and is not seen at
+  `small`.
 
 ## Sizes and run time
 
@@ -175,7 +182,7 @@ Measured on a commodity 4-core / 8-thread Linux machine, without `-race` unless 
 | file store | under 1 s | about 40 s (about 195 s with `-race`) |
 | HTTP, Google Cloud Storage, Azure Blob stores | about 1 s each | about 50 s each |
 | events, one exporter | about 1 s | about 15 s |
-| memory | about 2 s (12 s with `-race`) | about 41 s |
+| memory | about 2 s (7 s with `-race`) | about 37 s |
 | S3 store or S3 exporter, on the emulator | about 1 s once the emulator runs (starting it takes a few seconds more) | not measured |
 
 With `-race` at the full size the events test with the file exporter takes about 100 s. The other full-size tests were run without `-race` only.
