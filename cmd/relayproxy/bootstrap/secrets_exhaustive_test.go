@@ -156,6 +156,14 @@ func secretRules() map[string][]secretFixture {
 			"Credentials.ExternalID"),
 		"RedisConnection.Password":  {storeFixture("redis", "RedisConnection.Password")},
 		"ValkeyConnection.Password": {storeFixture("valkey", "ValkeyConnection.Password")},
+		"HTTPConnection.Headers[*]": {{
+			name:   "http",
+			writes: []string{"HTTPConnection.Headers[*]", "HTTPConnection.Headers[*]"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: http, url: \"https://h.example/c\", headers: {A: " +
+					value + ", B: " + value + "}}\n"
+			},
+		}},
 		"Exporter.EndpointURL":      {exporterFixture("webhook", "endpointUrl: V", webhookURL...)},
 		"Exporter.Secret": {exporterFixture("webhook", "endpointUrl: V, secret: V",
 			"Exporter.EndpointURL", "Exporter.Secret")},

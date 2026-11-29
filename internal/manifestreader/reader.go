@@ -383,6 +383,8 @@ func (r *Reader) round(ctx context.Context) {
 	confirmed := false
 	throttled := false
 
+	var retryAfter time.Duration
+
 	switch {
 	case err == nil:
 		confirmed = r.accept(ctx, obj, false)
@@ -400,9 +402,10 @@ func (r *Reader) round(ctx context.Context) {
 	default:
 		poll = failedPoll(err)
 		throttled = isThrottled(err)
+		retryAfter = retryAfterOf(err)
 	}
 
-	r.planWait(poll, throttled)
+	r.planWait(poll, throttled, retryAfter)
 	r.logPoll(ctx, poll)
 	r.finish(ctx, poll, confirmed)
 }
@@ -821,9 +824,11 @@ func (r *Reader) localFailure(entry *controlplane.ManifestObject) string {
 
 // result is the outcome of fetching a group.
 type result struct {
-	reason    string
-	data      []byte
-	retryable bool
+	reason string
+	data   []byte
+	// retryAfter is the wait the store asked for with the failure, zero for none.
+	retryAfter time.Duration
+	retryable  bool
 }
 
 // settle fetches the groups that have no verified content yet (the new ones, and the ones that failed in an
@@ -1231,7 +1236,7 @@ func (r *Reader) fetch(ctx context.Context, entry *controlplane.ManifestObject) 
 	default:
 		fetchErr, ok := errors.AsType[*FetchError](err)
 		if ok {
-			return result{reason: fetchErr.Reason, retryable: fetchErr.Retryable}
+			return result{reason: fetchErr.Reason, retryable: fetchErr.Retryable, retryAfter: max(fetchErr.RetryAfter, 0)}
 		}
 
 		return result{reason: ReasonError, retryable: true}

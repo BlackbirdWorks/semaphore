@@ -161,6 +161,10 @@ func (a *AWS) applyDefaults() {
 }
 
 func (c Connection) applyDefaults() {
+	if h := c.HTTP; h != nil {
+		h.applyDefaults()
+	}
+
 	if k := c.Valkey; k != nil && k.Pipelining == "" {
 		k.Pipelining = PipeliningAlways
 	}

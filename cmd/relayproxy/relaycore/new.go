@@ -88,9 +88,15 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	stores, err := objectStores(c.factory, cfg)
+	stores, err := objectStores(c.factory, cfg, deps.Secrets)
 	if err != nil {
 		return err
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(stores)) {
+		if idler, ok := stores[name].(interface{ CloseIdleConnections() }); ok {
+			c.idlers = append(c.idlers, idler)
+		}
 	}
 
 	rcfg := readerConfig(plane)

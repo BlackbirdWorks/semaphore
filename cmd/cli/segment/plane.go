@@ -105,7 +105,7 @@ func segmentsObject(
 	return doc, nil
 }
 
-// objectStores builds the store of each s3 and file connection of the bootstrap file. The S3 clients come from the one
+// objectStores builds the store of each s3, file and http connection of the bootstrap file. The S3 clients come from the one
 // connection factory of the relay.
 func objectStores(
 	cfg *bootstrap.Config, secrets bootstrap.LoadOptions, deps *Deps,
@@ -132,6 +132,13 @@ func objectStores(
 			store, err := manifestreader.NewFileStore(conn.File.Path)
 			if err != nil {
 				return nil, fmt.Errorf("connections.%s.path: %w", name, err)
+			}
+
+			stores[name] = store
+		case conn.HTTP != nil:
+			store, err := bootstrap.NewHTTPStore(conn.HTTP, secrets)
+			if err != nil {
+				return nil, fmt.Errorf("connections.%s: %w", name, err)
 			}
 
 			stores[name] = store

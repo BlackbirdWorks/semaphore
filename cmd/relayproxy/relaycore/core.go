@@ -213,6 +213,8 @@ const (
 type Core struct {
 	log     *slog.Logger
 	factory *connection.Factory
+	// idlers are the stores that keep a pool of idle connections, closed when the core is released.
+	idlers []interface{ CloseIdleConnections() }
 	svc     *flagdef.Service
 	holder  *flagruntime.Holder
 	engine  *flagruntime.Engine
