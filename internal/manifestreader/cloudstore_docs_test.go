@@ -29,6 +29,11 @@ func TestCloudStoreDocsStateTheDefaultsAndLimits(t *testing.T) {
 		},
 		{name: "timeout bound", want: "at most `" + shortDuration(manifestreader.MaxCloudRequestTimeout) + "`"},
 		{name: "key length", want: "at most `" + strconv.Itoa(manifestreader.MaxCloudKeyBytes) + "` bytes"},
+		{name: "emulator variable", want: "`STORAGE_EMULATOR_HOST`"},
+		{name: "universe variable", want: "`GOOGLE_CLOUD_UNIVERSE_DOMAIN`"},
+		{name: "token uri", want: "`token_uri`"},
+		{name: "authority host", want: "`AZURE_AUTHORITY_HOST`"},
+		{name: "challenge", want: "`WWW-Authenticate`"},
 		{name: "Retry-After bound", want: "at most `" + shortDuration(manifestreader.MaxCloudRetryAfter) + "`"},
 	}
 

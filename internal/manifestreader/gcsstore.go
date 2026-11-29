@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -62,6 +64,27 @@ var ErrCloudEmulatorEnv = fmt.Errorf(
 	ErrInvalidConfig,
 )
 
+// ErrCloudUniverseEnv is the cause of a refused configuration: with no endpoint the library builds the host of the
+// requests from GOOGLE_CLOUD_UNIVERSE_DOMAIN (storage.<domain>), and the token goes to that host.
+var ErrCloudUniverseEnv = fmt.Errorf(
+	"%w: GOOGLE_CLOUD_UNIVERSE_DOMAIN is set: unset it and use the endpoint setting",
+	ErrInvalidConfig,
+)
+
+// ErrCloudTokenURI is the cause of a refused key file: its token_uri is not a Google token endpoint, so the signed
+// assertion would be sent to another host.
+var ErrCloudTokenURI = fmt.Errorf(
+	"%w: the token_uri of the key file is not a Google token endpoint",
+	ErrInvalidConfig,
+)
+
+const (
+	universeDomainEnv     = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
+	defaultUniverseDomain = "googleapis.com"
+	googleAccountsHost    = "accounts.google.com"
+	googleAPIsSuffix      = ".googleapis.com"
+)
+
 var _ ObjectStore = (*GCSStore)(nil)
 
 // NewGCSStore checks the setting and returns the store. ctx is used for the lookup of ambient credentials only; it
@@ -72,16 +95,18 @@ func NewGCSStore(ctx context.Context, cfg *GCSStoreConfig) (*GCSStore, error) {
 		return nil, err
 	}
 
-	if os.Getenv("STORAGE_EMULATOR_HOST") != "" {
-		return nil, ErrCloudEmulatorEnv
+	err = checkGoogleEnvironment(cfg.Endpoint)
+	if err != nil {
+		return nil, err
 	}
 
 	var auth []option.ClientOption
 
 	if cfg.CredentialsJSON.IsSet() {
-		if !isServiceAccountKey(cfg.CredentialsJSON.Reveal()) {
-			// no word of the content: it is a secret
-			return nil, fmt.Errorf("%w: the credentials are not a service account key file", ErrInvalidConfig)
+		// no word of the content in the error: it is a secret
+		err = checkServiceAccountKey(cfg.CredentialsJSON.Reveal())
+		if err != nil {
+			return nil, err
 		}
 
 		auth = append(auth, option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(cfg.CredentialsJSON.Reveal())))
@@ -107,7 +132,11 @@ func NewGCSStore(ctx context.Context, cfg *GCSStoreConfig) (*GCSStore, error) {
 		trip = authed
 	}
 
-	opts := []option.ClientOption{storage.WithJSONReads(), option.WithHTTPClient(newCloudClient(trip))}
+	// no client metrics: GCP_STORAGE_GO_ENABLE_OTEL_METRICS would start an exporter to Cloud Monitoring that sends
+	// with the ambient credentials and the default transport, outside the rules of the store
+	opts := []option.ClientOption{
+		storage.WithJSONReads(), storage.WithDisabledClientMetrics(), option.WithHTTPClient(newCloudClient(trip)),
+	}
 
 	if cfg.Endpoint != "" {
 		opts = append(opts, option.WithEndpoint(cfg.Endpoint))
@@ -134,14 +163,65 @@ func NewGCSStore(ctx context.Context, cfg *GCSStoreConfig) (*GCSStore, error) {
 	}, nil
 }
 
-// isServiceAccountKey reports whether the document is a key file of a service account. A file of another kind (a
-// workload identity configuration reads a file or a URL of its own to get a token) is not accepted.
-func isServiceAccountKey(doc string) bool {
-	var kind struct {
-		Type string `json:"type"`
+// checkGoogleEnvironment refuses the variables that move the requests of the library to a host that the setting does
+// not name.
+func checkGoogleEnvironment(endpoint string) error {
+	if os.Getenv("STORAGE_EMULATOR_HOST") != "" {
+		return ErrCloudEmulatorEnv
 	}
 
-	return json.Unmarshal([]byte(doc), &kind) == nil && kind.Type == "service_account"
+	universe := os.Getenv(universeDomainEnv)
+	if endpoint == "" && universe != "" && universe != defaultUniverseDomain {
+		return ErrCloudUniverseEnv
+	}
+
+	return nil
+}
+
+// checkServiceAccountKey checks the document of a key file of a service account once, and says nothing of its content.
+// A file of another kind (a workload identity configuration reads a file or a URL of its own to get a token) is not
+// accepted. The token_uri names the host that receives the signed assertion: the library takes it from the file, so it
+// is checked here.
+func checkServiceAccountKey(doc string) error {
+	var key map[string]any
+
+	if json.Unmarshal([]byte(doc), &key) != nil || key["type"] != "service_account" {
+		return fmt.Errorf("%w: the credentials are not a service account key file", ErrInvalidConfig)
+	}
+
+	// a token_uri that is not a string is not one the library reads
+	if tokenURI, isString := key["token_uri"].(string); isString && tokenURI != "" && !googleTokenEndpoint(tokenURI) {
+		return ErrCloudTokenURI
+	}
+
+	return nil
+}
+
+// googleTokenEndpoint reports whether the address is https on a Google host, or an address on the loopback (an
+// emulator of the token endpoint).
+func googleTokenEndpoint(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil || parsed.Hostname() == "" {
+		return false
+	}
+
+	host := strings.ToLower(parsed.Hostname())
+
+	switch parsed.Scheme {
+	case schemeHTTPS:
+		return host == googleAccountsHost || strings.HasSuffix(host, googleAPIsSuffix) || loopbackHost(host)
+	case schemeHTTP:
+		return loopbackHost(host)
+	}
+
+	return false
+}
+
+// loopbackHost reports a loopback address (a name is no proof: it is not resolved here).
+func loopbackHost(host string) bool {
+	addr, err := netip.ParseAddr(host)
+
+	return err == nil && addr.Unmap().IsLoopback()
 }
 
 // Format implements [fmt.Formatter]: every verb prints the bucket and nothing of the setting.

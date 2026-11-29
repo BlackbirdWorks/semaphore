@@ -49,18 +49,53 @@ Rules:
   identity, the Azure CLI). A shared access signature (SAS) and a connection string are not accepted, so no token
   travels in a URL and no error, log line or status can hold one.
 - The library of Google reads `STORAGE_EMULATOR_HOST` and would send every request to that host without credentials.
-  The relay refuses to start while it is set: use `endpoint`.
+  The relay refuses to start while it is set: use `endpoint`. It also reads `GOOGLE_CLOUD_UNIVERSE_DOMAIN` and, with
+  no `endpoint`, would send the requests and the token to `storage.<that domain>`: the relay refuses to start while it
+  is set to anything but `googleapis.com` and no `endpoint` is given. With an `endpoint` the variable changes nothing
+  of where requests go.
 - Where the requests go. `endpoint` is the only address the store connects to for objects: a redirect to another host,
   to a lower scheme or past three hops is refused (a credential is added to every request, a redirect included), and
   an `http` endpoint is connected to over a loopback address only (checked for the address that is dialled, not the
   name) and never through a proxy. An `https` endpoint uses the proxy variables of the environment (`HTTPS_PROXY`,
   `NO_PROXY`), unlike the [HTTP store](control-plane-http-store.md), which never uses a proxy: a host behind a
-  corporate proxy has to reach the cloud through it.
+  corporate proxy has to reach the cloud through it. The connection is TLS 1.2 or later and checked against the
+  trust store of the host (the Go variables `SSL_CERT_FILE` and `SSL_CERT_DIR` are honoured); there is no setting for
+  another certificate authority.
 - An `endpoint` sends the credentials to that address. With a Google `credentialsJson` the token goes there; with no
   key it goes nowhere. With Azure and no `accountKey`, the token of the ambient credentials goes to the `endpoint` (only
   over `https`): set an `endpoint` for a private endpoint or another cloud of Azure, never for an address you do not
-  trust. The libraries fetch their tokens by themselves (the metadata server, the token endpoint of the key file, the
-  authority host of Azure): the rules above do not cover those requests.
+  trust. A `WWW-Authenticate` challenge in an answer of the store is ignored: it can neither make the store ask for a
+  token for another resource nor send a request again.
+- Token requests. The libraries fetch their tokens with their own client, not with the transport above: it follows the
+  proxy variables and the redirects of the standard library, and these requests are not limited to the `endpoint`.
+  They go to the hosts below, which no answer of the store can change.
+  - Google, `credentialsJson`: the `token_uri` of the key file receives the signed assertion. The relay refuses a key
+    file whose `token_uri` is not `https` on `googleapis.com` or `accounts.google.com` (or an address on the loopback,
+    for an emulator of the token endpoint), so a key file that was altered cannot send the assertion elsewhere. The key
+    file's `universe_domain` is honoured, but a universe other than `googleapis.com` makes the library refuse every
+    request unless `GOOGLE_CLOUD_UNIVERSE_DOMAIN` names the same universe (and an `endpoint` is given, see above).
+    `client_x509_cert_url` and the other fields are not used.
+  - Google, ambient credentials (no `credentialsJson`, no `endpoint`): `GOOGLE_APPLICATION_CREDENTIALS` names the
+    credentials file, and unlike `credentialsJson` it may be of any type, including a workload identity configuration
+    that reads a file, a URL or a program of its own for a token; the well-known file of `gcloud` is read when the
+    variable is not set; the metadata server is the last resort (`http://169.254.169.254`, plain http by design, at
+    the address of `GCE_METADATA_HOST` when that is set). `GOOGLE_API_USE_CLIENT_CERTIFICATE` and
+    `GOOGLE_API_USE_MTLS_ENDPOINT` can move the requests, when there is no `endpoint`, to Google's mTLS host; the
+    transport of the store holds no client certificate. With an `endpoint` they change nothing. With an `endpoint` and
+    no `credentialsJson` the library still looks for ambient credentials when it starts (a file read, and possibly a
+    probe of the metadata server) but never sends them.
+  - The metrics export of the Google library (`GCP_STORAGE_GO_ENABLE_OTEL_METRICS`) is turned off in the store. The
+    tracing variable `GO_STORAGE_DEV_OTEL_TRACING` makes the library read the bucket metadata in the background, through
+    the same transport and the same `endpoint`, as a second request.
+  - Azure, no `accountKey`: the default Azure credential chain reads `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
+    `AZURE_CLIENT_SECRET`, `AZURE_CLIENT_CERTIFICATE_PATH`, `AZURE_USERNAME`, `AZURE_PASSWORD`,
+    `AZURE_FEDERATED_TOKEN_FILE`, `AZURE_TOKEN_CREDENTIALS`, `IDENTITY_ENDPOINT`, `IDENTITY_HEADER`, `MSI_ENDPOINT`,
+    `IMDS_ENDPOINT` and the Kubernetes token proxy variables. `AZURE_AUTHORITY_HOST` (https only) is the host that
+    receives the client secret or certificate; the managed identity endpoint is plain http at `169.254.169.254` or at
+    the address of `IDENTITY_ENDPOINT`; the chain can run the Azure CLI (`az`) and the Azure Developer CLI (`azd`) of
+    the host. With an `accountKey` none of these is read.
+  - The relay only takes these variables from its own environment: treat who can set them as who can choose where the
+    credentials go.
 - Secrets are never printed: not by the store, the connection, a dump of the configuration or an error.
 - A key is a clean relative path (no `.`, `..`, empty or backslash elements, valid UTF-8, no control character, no
   trailing dot, fewer than 254 slashes) and the whole object name, prefix included, is at most `1024` bytes. Another

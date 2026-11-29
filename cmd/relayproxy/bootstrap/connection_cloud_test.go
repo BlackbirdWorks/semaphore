@@ -88,6 +88,48 @@ func TestCloudConnection_Validation(t *testing.T) {
 			wantPath: pathEnd,
 		},
 		{
+			name:     "azure, cleartext to another host",
+			doc:      azDocHead + "    endpoint: http://blob.example.com/acct\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathEnd,
+		},
+		{
+			name:     "azure, a signature in the query",
+			doc:      azDocHead + "    endpoint: https://blob.example.com/acct?sig=" + canaryToken + "\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathEnd,
+		},
+		{
+			name:     "gcs, a fragment",
+			doc:      gcsDocHead + "    endpoint: https://storage.example.com/#" + canaryToken + "\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathEnd,
+		},
+		{
+			name:     "gcs, an empty query mark",
+			doc:      gcsDocHead + "    endpoint: https://storage.example.com/?\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathEnd,
+		},
+		{
+			name:     "gcs, credentials in the endpoint",
+			doc:      gcsDocHead + "    endpoint: https://" + canaryToken + "@storage.example.com/\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathEnd,
+		},
+		{
+			name:     "gcs, another scheme",
+			doc:      gcsDocHead + "    endpoint: ftp://127.0.0.1/\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathEnd,
+		},
+		{
+			name:     "gcs, a mapped address that is not a loopback name",
+			doc:      gcsDocHead + "    endpoint: http://[::ffff:10.0.0.1]/\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathEnd,
+		},
+		{
 			name: "gcs, a request timeout above the bound", doc: gcsDocHead + "    timeouts: {request: 11m}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathTime,
 		},

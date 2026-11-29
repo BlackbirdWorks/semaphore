@@ -270,6 +270,10 @@ func (t *azureTransport) Do(req *http.Request) (*http.Response, error) {
 		exchange.record(resp)
 	}
 
+	// the answer of the store never steers the credentials: with this header the library would ask for a token for
+	// the resource and the claims the answer names, and send the request again with it
+	resp.Header.Del("WWW-Authenticate")
+
 	return resp, nil
 }
 
