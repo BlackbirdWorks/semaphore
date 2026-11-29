@@ -50,7 +50,7 @@ table below against these manifests and against the scenario files, so the page 
 
 - Tracking events sent to `POST /v1/data/collector` reached no exporter. An exporter of event type `tracking` now gets them,
   and an exporter of event type `feature` still gets the evaluation events only. A caller without an API key (the public flag set)
-  cannot send tracking events: they are refused and counted as not public.
+  can send them too.
 - A flag that does not set `trackEvents` tracks its events, and the flag configuration left the field out. The .NET
   provider reads the field as a plain boolean and never sent the evaluation events of such a flag. The configuration
   now carries the effective value.

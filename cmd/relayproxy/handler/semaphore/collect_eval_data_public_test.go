@@ -96,24 +96,39 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 	}
 }
 
-// A tracking event has no flag key, so the public filter cannot apply to it: a caller without a key (the public flag
-// set) is refused, the event is counted as not public, and the answer counts only what was ingested. A caller with a
-// key gets its tracking events to the exporters.
-func TestCollectEvalData_PublicScopeRefusesTrackingEvents(t *testing.T) {
+// A tracking event has no flag key, so the public filter does not apply to it: a caller without a key (the public flag
+// set) gets its tracking events to the exporters, as a caller with a key does, and they are counted as ingested. The
+// feature events in the same batch are still kept to the public flags.
+func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 	t.Parallel()
 
-	body := `{"meta":{},"events":[{"kind":"tracking","contextKind":"user","userKey":"u","creationDate":1,` +
-		`"key":"clicked","evaluationContext":{"targetingKey":"u"},"trackingEventDetails":{"value":1}}]}`
+	tracking := `{"kind":"tracking","contextKind":"user","userKey":"u","creationDate":1,` +
+		`"key":"clicked","evaluationContext":{"targetingKey":"u"},"trackingEventDetails":{"value":1}}`
+	private := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1,"key":"private",` +
+		`"variation":"v","value":true,"default":false}`
 
 	tests := []struct {
 		name         string
+		body         string
 		public       bool
 		wantIngested int
 		wantTracked  int
+		wantAccepted int
 		wantDropped  int
 	}{
-		{name: "the public flag set", public: true, wantIngested: 0, wantTracked: 0, wantDropped: 1},
-		{name: "a flag set with a key", public: false, wantIngested: 1, wantTracked: 1, wantDropped: 0},
+		{
+			name: "the public flag set", body: `{"meta":{},"events":[` + tracking + `]}`, public: true,
+			wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 0,
+		},
+		{
+			name: "a flag set with a key", body: `{"meta":{},"events":[` + tracking + `]}`, public: false,
+			wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 0,
+		},
+		{
+			name: "the public flag set, a tracking event and an event of a private flag",
+			body: `{"meta":{},"events":[` + tracking + `,` + private + `]}`, public: true,
+			wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -124,12 +139,13 @@ func TestCollectEvalData_PublicScopeRefusesTrackingEvents(t *testing.T) {
 			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{})
 
 			out, err := ctrl.Handle(context.Background(), &controller.CollectEvalDataInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(body),
+				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(tt.body),
 			})
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantIngested, out.Body.IngestedContentCount)
 			assert.Equal(t, tt.wantTracked, set.tracked)
+			assert.Equal(t, tt.wantAccepted, set.accepted)
 			assert.Equal(t, tt.wantDropped, set.dropped)
 		})
 	}

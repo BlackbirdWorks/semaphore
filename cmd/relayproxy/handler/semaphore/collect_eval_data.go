@@ -151,12 +151,8 @@ func collectOne(
 	meta exporter.FeatureEventMetadata, tells bool, logger *slog.Logger,
 ) eventCounts {
 	if event["kind"] == "tracking" {
-		switch collectTracking(ctx, flagset, filter, event, logger) {
-		case trackingCollected:
+		if collectTracking(ctx, flagset, event, logger) {
 			return eventCounts{tracked: 1}
-		case trackingRefused:
-			return eventCounts{refused: 1}
-		case trackingInvalid:
 		}
 
 		return eventCounts{}
@@ -169,36 +165,22 @@ func collectOne(
 	return eventCounts{evaluated: 1}
 }
 
-// trackingOutcome is what became of a tracking event.
-type trackingOutcome int
-
-const (
-	// trackingCollected: the event was handed to the exporters.
-	trackingCollected trackingOutcome = iota
-	// trackingRefused: the caller has no key, a tracking event has no flag key to check against the public flags.
-	trackingRefused
-	// trackingInvalid: the event could not be converted, it is logged and left out.
-	trackingInvalid
-)
-
-// collectTracking hands a tracking event to the flag set, unless the caller has no key.
+// collectTracking hands a tracking event to the flag set. The caller needs no key of its own: a caller without a key
+// is a caller of the public flag set, and a tracking event has no flag key to check against the public flags. It
+// reports whether the event could be converted: one that could not is logged and left out.
 func collectTracking(
-	ctx context.Context, flagset service.FlagSet, filter *publicFilter, event map[string]any, logger *slog.Logger,
-) trackingOutcome {
-	if filter.refusesTracking() {
-		return trackingRefused
-	}
-
+	ctx context.Context, flagset service.FlagSet, event map[string]any, logger *slog.Logger,
+) bool {
 	trackingEv, err := convertTrackingEvent(ctx, event, logger)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "impossible to convert the event to a tracking event", cmdlog.Err(err))
 
-		return trackingInvalid
+		return false
 	}
 
 	flagset.CollectTrackingEventData(trackingEv)
 
-	return trackingCollected
+	return true
 }
 
 // collectFeature converts a feature event and hands it to the flag set. It reports whether the event counts as
@@ -313,18 +295,6 @@ func newPublicFilter(flagset service.FlagSet) *publicFilter {
 // refuses reports whether the event is for a flag that is not public, and counts it.
 func (f *publicFilter) refuses(event map[string]any) bool {
 	if f.scope == nil || f.scope.HasFlag(flagKeyOf(event)) {
-		return false
-	}
-
-	f.refused++
-
-	return true
-}
-
-// refusesTracking reports whether a tracking event is refused, and counts it: the events of a caller without a key
-// (the public flag set) never reach the tracking exporters.
-func (f *publicFilter) refusesTracking() bool {
-	if f.scope == nil {
 		return false
 	}
 

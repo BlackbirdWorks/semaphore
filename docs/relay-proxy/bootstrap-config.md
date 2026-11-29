@@ -433,7 +433,11 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
   OFREP), reads their configuration, change hashes and manifest, follows their changes on the streams, and sends
   evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
   exist, and an evaluation event for any other flag key is dropped and counted (`semaphore_events_dropped_total` with
-  `reason="not_public"`), with the same answer as for any other batch. A tracking event has no flag key, so it is never accepted from a caller without a key: it is refused and counted the same way, and not counted in `ingestedContentCount`. The admin endpoints need an admin key.
+  `reason="not_public"`), with the same answer as for any other batch. The admin endpoints need an admin key.
+- **Tracking events without a key:** a caller without a key can send tracking events to `POST /v1/data/collector`, as it can send evaluation events (a request without a key is refused when no flag set is public).
+  - They have no flag key, so nothing is dropped for them, and they go to the exporters of event type `tracking`.
+  - Example: `{"events":[{"kind":"tracking","key":"checkout","userKey":"u1","creationDate":1700000000,"evaluationContext":{},"trackingEventDetails":{}}]}` without an API key is counted in `ingestedContentCount`.
+  - Security: with a public flag set, anyone who can reach the relay can write tracking events to the tracking exporters.
 - `/info` shows the status of the namespace: `"public": {"present": true, "flags": 12, "sets": ["pricing", "web"]}`.
 
 ### `controlPlane`
