@@ -118,7 +118,7 @@ Content-Type: text/event-stream
 
 : connected
 
-id: 1795939143219983377
+id: 4d03adc000220cbd
 data: {"type":"refetchEvaluation","etag":"4d03adc000220cbd","lastModified":1795939141}
 event: message
 
@@ -130,6 +130,32 @@ not the `ETag` header of an answer: it is the identity of the flag configuration
 checks its control plane, bounded, before it answers, so a client that is told of a change is not answered from the old
 state (see [configuration parameters](ofrep.md#configuration-parameters)). A client must ignore an event whose `type` it
 does not know. A comment line (`: heartbeat`) is sent every 30 seconds to keep an idle connection open through proxies.
+
+### Resume with `Last-Event-ID`
+
+- Every event has an `id`: the `etag` of the configuration the event announces. Heartbeat and `: connected` comments have none.
+- The id is derived from the flag set, so it is the same on every relay replica and after a restart. A client may
+  reconnect to any replica.
+- A client that reconnects with `Last-Event-ID: <id>` gets, at once, nothing if the id is the current configuration of
+  its flag set, or one event with the current id if it is not. Several missed changes make one event: it means "fetch
+  again".
+- An unknown, malformed, over-long (more than 128 characters) or foreign id is "behind": one event, never an error.
+- A connection without the header gets no event until the next change, as before.
+- A browser `EventSource` sends the header by itself. Other clients keep the last `id` they saw and send it.
+- The relay sends no `retry:` field: the reconnection delay is the choice of the client (see step 4).
+
+```shell
+curl -N -H 'Last-Event-ID: 4d03adc000220cbd' 'http://127.0.0.1:1031/stream/v1/sse/flag/change?apiKey=<your-api-key>'
+```
+
+```text
+: connected
+
+id: 8a3f9c0011b2e4d7
+data: {"type":"refetchEvaluation","etag":"8a3f9c0011b2e4d7","lastModified":1795939141}
+event: message
+
+```
 
 ## What an SDK does with it
 
@@ -199,8 +225,8 @@ Evaluate in bulk (a client-side provider) or evaluate on demand (a server-side p
 answer: a server-side provider that evaluates one flag per call makes one bulk request (any context, `{"context":{}}`
 is valid) to learn it, or is configured with the URL.
 
-A change published between the bulk request and the moment the stream is connected is lost, as nothing is replayed.
-Once the stream is connected, a client MUST send one conditional request (the same as in step 2) before it trusts the
+A change published between the bulk request and the moment the stream is connected is lost: a new connection without
+`Last-Event-ID` gets no event for what happened before it. Once the stream is connected, a client MUST send one conditional request (the same as in step 2) before it trusts the
 cache: a `304` confirms it, a `200` is the change it missed. A server-side provider marks its cached entries stale at
 that point.
 
@@ -280,7 +306,8 @@ A server-side provider that holds single results marks them stale on the event i
 
 ### 4. The stream drops
 
-The relay does not replay events: an event sent while a client was not connected is lost. When the connection ends, or
+The relay does not replay events, it tells the client where it stands: a reconnecting client that sends
+`Last-Event-ID` gets one event if its flag set moved (see [resume](#resume-with-last-event-id)). When the connection ends, or
 the client sees no event for the `inactivityDelaySec` it was told (the heartbeat comments are lines of the stream, but
 the `EventSource` of a browser does not deliver them; with no `inactivityDelaySec` the client picks its own bound), do
 these things:
@@ -290,10 +317,11 @@ these things:
    polls with the stored tag, at the polling interval, so that the cache is never older than the interval. This is the
    same request as in step 2.
 2. Reconnect to the stream URL, with a delay that grows between attempts and a random part, so that the clients of a
-   relay that restarted do not come back at the same moment. The relay sends no hint for this delay.
+   relay that restarted do not come back at the same moment. The relay sends no `retry:` hint for this delay.
 
-After the reconnection, a client MUST refetch before it trusts the cache again, whatever the stream did: an event may have
-been lost in the gap, and the relay cannot tell the client that one was. A client-side provider sends one conditional
+After the reconnection, a client that did not send `Last-Event-ID` MUST refetch before it trusts the cache again: an
+event may have been lost in the gap, and the relay cannot tell it. A client that sent the id of its last event is told
+by the relay (one event, see [resume](#resume-with-last-event-id)); it still refetches when the id was unknown to it. A client-side provider sends one conditional
 request: `304` costs almost nothing, and a `200` is the change that the lost event announced. A server-side provider has
 no tag for single results: it marks every cached entry stale, as for an event. Then stop polling at the fast rate.
 
@@ -341,8 +369,6 @@ The suites in `openfeature/provider_tests/` run the official providers against a
 These belong to later parts of [issue #12](https://github.com/BlackbirdWorks/semaphore/issues/12). Do not build on
 them:
 
-- **Event ids and resume.** An SSE event has an `id` line, a time in nanoseconds, but the relay ignores a
-  `Last-Event-ID` request header and replays nothing. A client that reconnects must refetch (step 4).
 - **The API key in a header for the streams.** Both streams read the key from the `apiKey` query parameter only, and the
   advertised URL contains it. The relay masks the parameter in its access logs; a proxy in front of it may not.
 - **A flag-set version in the event.** The payload has `type`, `etag` and `lastModified`. It names no changed flag and
