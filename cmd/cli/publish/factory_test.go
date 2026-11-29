@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/publish"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
 
@@ -213,14 +214,18 @@ func TestPublishAndVerifyIgnoreTheReaderPollingBounds(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr error // nil: the command succeeds
 		name    string
 		setting string
 		verify  bool
 	}{
 		{name: "publish, sub-second interval", setting: "pollInterval: 500ms"},
 		{name: "publish, jitter of one", setting: "jitter: 1"},
-		{name: "verify, sub-second interval", setting: "pollInterval: 500ms", verify: true},
-		{name: "verify, jitter of one", setting: "jitter: 1", verify: true},
+		{
+			name: "verify, sub-second interval", setting: "pollInterval: 500ms", verify: true,
+			wantErr: s3publish.ErrNoManifest,
+		},
+		{name: "verify, jitter of one", setting: "jitter: 1", verify: true, wantErr: s3publish.ErrNoManifest},
 	}
 
 	for _, tcase := range tests {
@@ -239,6 +244,13 @@ func TestPublishAndVerifyIgnoreTheReaderPollingBounds(t *testing.T) {
 
 			_, _, err := rig.run(t, args...)
 			require.NotErrorIs(t, err, bootstrap.ErrInvalidValue)
+
+			if tcase.wantErr == nil {
+				require.NoError(t, err, "the dry run of a publication succeeds")
+			} else {
+				require.ErrorIs(t, err, tcase.wantErr, "the empty bucket has no manifest to verify")
+			}
+
 			require.Len(t, rig.specs, 1, "the destination was resolved and the factory asked for a client")
 		})
 	}

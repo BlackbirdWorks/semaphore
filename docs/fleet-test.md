@@ -84,7 +84,7 @@ There is no sleep and no wall-clock assertion: the run waits on the relay's own 
 | Size | Flag sets | Flags per set | Flags | Contexts per set | Requests | Runs |
 |---|---|---|---|---|---|---|
 | `small` | 6 | 26 | 156 | 8 | about 2,600 per pass | by default, in the pull request tests |
-| `full` | 300 | 100 | 30,000 | 8 | about 480,000 per pass | only when asked (`SEMAPHORE_FLEET_SIZE=full`); a scheduled run is a later part of #84 |
+| `full` | 300 | 100 | 30,000 | 8 | about 480,000 per pass | every week in the `PGO and fleet run` workflow (`SEMAPHORE_FLEET_SIZE=full`), and when asked |
 
 Measured on a commodity 4-core / 8-thread Linux machine, the file store test:
 
@@ -114,7 +114,13 @@ SEMAPHORE_FLEET_SIZE=full go test -run 'TestFleet_FileStore' -v -timeout 30m ./i
 `SEMAPHORE_FLEET_SIZE` is `small` (default) or `full`. The generator tests (`go test ./internal/fleet`) run every time;
 only the full size is behind the variable.
 
+## Scheduled run
+
+The workflow `.github/workflows/pgo.yml` (every Monday, and by hand with `workflow_dispatch`) runs the full size on the
+file store and, with Docker, on the S3 emulator, both with `-race`. A failure fails the job, which shows as a failed
+scheduled run of the workflow. The same workflow produces the PGO profile from the same fleet: see [PGO](pgo.md).
+
 ## Not in this test yet
 
-The other retriever stores and the exporters, the change stream and `/v1/flag/configuration`, event accounting, memory
-bounds, and the profile-guided optimization workflow of the issue are not part of this test.
+The other retriever stores and the exporters, the change stream and `/v1/flag/configuration`, event accounting and memory
+bounds are not part of this test.

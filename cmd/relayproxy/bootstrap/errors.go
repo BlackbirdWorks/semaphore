@@ -41,8 +41,8 @@ var (
 	// ErrUnsupportedType is returned for a connection type that is planned but not supported yet.
 	ErrUnsupportedType = errors.New("type not supported yet")
 	// ErrInlineSecret is returned for an inline secret when inline secrets are not enabled.
-	ErrInlineSecret = errors.New("inline secret not allowed, use fromEnv or fromFile")
-	// ErrInvalidSecret is returned for a secret that is neither a scalar nor a fromEnv or fromFile reference.
+	ErrInlineSecret = errors.New("inline secret not allowed, use fromEnv, fromEnvB64 or fromFile")
+	// ErrInvalidSecret is returned for a secret that is neither a scalar nor a fromEnv, fromEnvB64 or fromFile reference.
 	ErrInvalidSecret = errors.New("invalid secret")
 	// ErrDuplicateKey is returned when an admin key appears twice. The key is never printed.
 	ErrDuplicateKey = errors.New("duplicate key")

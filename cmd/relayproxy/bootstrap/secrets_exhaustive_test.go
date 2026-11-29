@@ -2,6 +2,7 @@ package bootstrap_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -279,6 +280,7 @@ func secretVariants() []secretVariant {
 	return []secretVariant{
 		{name: "inline", value: exhaustiveCanary, inline: true},
 		{name: "fromEnv", value: "{fromEnv: CANARYVAR}"},
+		{name: "fromEnvB64", value: "{fromEnvB64: CANARYVAR_B64}"},
 		{name: "fromFile", value: "{fromFile: /run/canary}"},
 	}
 }
@@ -290,6 +292,10 @@ func exhaustiveOptions(inline bool) bootstrap.LoadOptions {
 		LookupEnv: func(name string) (string, bool) {
 			if isOverrideName(name) {
 				return "", false
+			}
+
+			if strings.HasSuffix(name, "_B64") {
+				return base64.StdEncoding.EncodeToString([]byte(exhaustiveCanary)), true
 			}
 
 			return exhaustiveCanary, true
