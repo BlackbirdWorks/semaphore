@@ -278,7 +278,8 @@ func (s Secret) resolveB64(opts LoadOptions) (ResolvedSecret, error) {
 }
 
 // decodeBase64 accepts the standard and the URL-safe alphabet, with or without padding, and ignores white space
-// anywhere (a value wrapped by base64 without -w0 has line breaks). The error is deliberately opaque.
+// anywhere (a value wrapped by base64 without -w0 has line breaks). Trailing CR and LF of the decoded value are
+// removed, as for fromFile. The error is deliberately opaque.
 func decodeBase64(text string) (string, error) {
 	clean := strings.TrimRight(strings.Map(func(r rune) rune {
 		switch r {
@@ -298,7 +299,9 @@ func decodeBase64(text string) (string, error) {
 		return "", ErrSecretUnresolved
 	}
 
-	return string(b), nil
+	// Same rule as fromFile: a trailing line break is not part of a key or token ("base64 < file" of a one-line file
+	// ends in one). For a PEM it is harmless.
+	return strings.TrimRight(string(b), "\r\n"), nil
 }
 
 // ref gives the printable form: the reference for fromEnv, fromEnvB64 and fromFile, the marker otherwise.

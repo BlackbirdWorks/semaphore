@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,6 +31,7 @@ func TestSecretResolve(t *testing.T) {
 
 	const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 
+	pemTrimmed := strings.TrimRight(pem, "\n") // a decoded value loses trailing line breaks, as fromFile
 	std := base64.StdEncoding.EncodeToString([]byte(pem))
 	wrapped := std[:20] + "\r\n" + std[20:40] + "\n" + std[40:] + "\n"
 	urlSafe := base64.URLEncoding.EncodeToString([]byte("\xfb\xff\xbe?>"))
@@ -47,6 +49,18 @@ func TestSecretResolve(t *testing.T) {
 		"B64_ODD":     "QUJDR",
 		"B64_EMPTY":   "",
 		"B64_BLANK":   " \n",
+		"B64_NL_KEY":  base64.StdEncoding.EncodeToString([]byte("token-1\r\n\n")),
+		"B64_NL_ONLY": base64.StdEncoding.EncodeToString([]byte("\n")),
+		"B64_MIXED":   "+_+_",
+		"B64_MIDPAD":  "QUJD=QUJD",
+		"B64_NBSP":    "QUJD\u00a0",
+		"B64_ZWSP":    "QUJD\u200b",
+		"B64_VT":      "QUJD\v",
+		"B64_FF":      "QUJD\f",
+		"B64_BOM":     "\ufeffQUJD",
+		"B64_BINARY":  base64.StdEncoding.EncodeToString([]byte("a\x00b\xff")),
+		"B64_ALNUM":   "QUJDRA",
+		"B64_BIG":     strings.Repeat("QUJD", 1<<18),
 	}
 	files := fileMap{"/run/token": "from-file\n"}
 
@@ -87,17 +101,45 @@ func TestSecretResolve(t *testing.T) {
 			opts:    bootstrap.LoadOptions{},
 			wantErr: bootstrap.ErrNoReader,
 		},
-		{name: "b64 standard", doc: "{fromEnvB64: B64_STD}", opts: options(env, files, false), want: pem},
-		{name: "b64 without padding", doc: "{fromEnvB64: B64_RAW}", opts: options(env, files, false), want: pem},
+		{name: "b64 standard", doc: "{fromEnvB64: B64_STD}", opts: options(env, files, false), want: pemTrimmed},
+		{name: "b64 without padding", doc: "{fromEnvB64: B64_RAW}", opts: options(env, files, false), want: pemTrimmed},
 		{name: "b64 url-safe", doc: "{fromEnvB64: B64_URL}", opts: options(env, files, false), want: "\xfb\xff\xbe?>"},
-		{name: "b64 wrapped lines", doc: "{fromEnvB64: B64_WRAPPED}", opts: options(env, files, false), want: pem},
+		{
+			name: "b64 wrapped lines",
+			doc:  "{fromEnvB64: B64_WRAPPED}",
+			opts: options(env, files, false),
+			want: pemTrimmed,
+		},
 		{
 			name: "b64 surrounding white space",
 			doc:  "{fromEnvB64: B64_SPACED}",
 			opts: options(env, files, false),
-			want: pem,
+			want: pemTrimmed,
 		},
 		{name: "b64 uuid key", doc: "{fromEnvB64: B64_UUID}", opts: options(env, files, false), want: uuid},
+		{
+			name: "b64 trailing line break removed",
+			doc:  "{fromEnvB64: B64_NL_KEY}",
+			opts: options(env, files, false),
+			want: "token-1",
+		},
+		{name: "b64 line break only", doc: "{fromEnvB64: B64_NL_ONLY}", opts: options(env, files, false), want: ""},
+		{
+			name: "b64 binary kept",
+			doc:  "{fromEnvB64: B64_BINARY}",
+			opts: options(env, files, false),
+			want: "a\x00b\xff",
+		},
+		{
+			name: "b64 valid in both alphabets",
+			doc:  "{fromEnvB64: B64_ALNUM}",
+			opts: options(env, files, false),
+			want: "ABCD",
+		},
+		{
+			name: "b64 one MiB", doc: "{fromEnvB64: B64_BIG}", opts: options(env, files, false),
+			want: strings.Repeat("ABC", 1<<18),
+		},
 		{name: "b64 empty", doc: "{fromEnvB64: B64_EMPTY}", opts: options(env, files, false), want: ""},
 		{name: "b64 white space only", doc: "{fromEnvB64: B64_BLANK}", opts: options(env, files, false), want: ""},
 		{
@@ -109,6 +151,34 @@ func TestSecretResolve(t *testing.T) {
 			name: "b64 invalid length", doc: "{fromEnvB64: B64_ODD}", opts: options(env, files, false),
 			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_ODD is not valid base64",
 			wantNoText: "QUJDR",
+		},
+		{
+			name: "b64 mixed alphabets", doc: "{fromEnvB64: B64_MIXED}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_MIXED is not valid base64",
+		},
+		{
+			name: "b64 padding in the middle", doc: "{fromEnvB64: B64_MIDPAD}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_MIDPAD is not valid base64",
+		},
+		{
+			name: "b64 no-break space", doc: "{fromEnvB64: B64_NBSP}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_NBSP is not valid base64",
+		},
+		{
+			name: "b64 zero-width space", doc: "{fromEnvB64: B64_ZWSP}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_ZWSP is not valid base64",
+		},
+		{
+			name: "b64 vertical tab", doc: "{fromEnvB64: B64_VT}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_VT is not valid base64",
+		},
+		{
+			name: "b64 form feed", doc: "{fromEnvB64: B64_FF}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_FF is not valid base64",
+		},
+		{
+			name: "b64 byte order mark", doc: "{fromEnvB64: B64_BOM}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_BOM is not valid base64",
 		},
 		{
 			name: "b64 unset", doc: "{fromEnvB64: NOPE}", opts: options(env, files, false),

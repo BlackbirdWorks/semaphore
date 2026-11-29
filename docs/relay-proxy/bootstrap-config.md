@@ -109,9 +109,10 @@ cert: {fromEnvB64: TLS_CERT_B64}                   # variable holds the value ba
 - Exactly one form per reference (`fromEnv`, `fromEnvB64`, `fromFile` where accepted). A mix is a validation error that
   names the keys.
 - `fromEnvB64` is accepted wherever `fromEnv` is. Decoding: standard base64, also the URL-safe alphabet and missing
-  padding; white space and line breaks are ignored (a value wrapped by `base64` without `-w0` decodes).
+  padding; white space (space, tab, CR, LF) is ignored anywhere (a value wrapped by `base64` without `-w0` decodes).
+  Trailing line breaks of the decoded value are removed, as `fromFile` does; the decoded value must be text.
 - A `fromEnvB64` value that does not decode stops the start; the error names the key and the variable, never the value.
-  An unset, empty or decoded-empty variable is an error as for `fromEnv`. The variable is read once at start.
+  An unset variable is an error as for `fromEnv`; an empty or decoded-empty one is handled as an empty `fromEnv` value by each setting. The variable is read once at start.
 
 - An inline plain string is rejected (`inline secret not allowed`) unless the loader runs with the development flag
   (`LoadOptions.AllowInlineSecrets`).
@@ -260,6 +261,8 @@ tls:
 export TLS_CERT_B64="$(base64 -w0 < tls.crt)"
 export TLS_KEY_B64="$(base64 -w0 < tls.key)"
 ```
+
+On macOS and BSD, which have no `-w0`, use `base64 < tls.key | tr -d '\n'`.
 
 ```yaml
 # certificate files, TLS 1.3 only
