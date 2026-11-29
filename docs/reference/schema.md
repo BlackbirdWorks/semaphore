@@ -15,6 +15,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `auth` | object |  |  | live |  |  |
 | `auth.adminKeys` | list of string or object |  |  | live |  |  |
 | `auth.adminKeys[].fromEnv` | string |  |  | live | length at least 1 |  |
+| `auth.adminKeys[].fromEnvB64` | string |  |  | live | length at least 1 |  |
 | `auth.adminKeys[].fromFile` | string |  |  | live | length at least 1 |  |
 | `connections` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
 | `connections.<name>.bucket` | string | yes |  | restart | matches `\S` | Only for `googleStorage`, `s3`. |

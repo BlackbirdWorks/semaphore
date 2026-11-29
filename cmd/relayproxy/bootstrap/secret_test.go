@@ -2,6 +2,7 @@ package bootstrap_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -27,15 +28,36 @@ func secretOf(t *testing.T, doc string) bootstrap.Secret {
 func TestSecretResolve(t *testing.T) {
 	t.Parallel()
 
-	env := envMap{"TOKEN": "from-env"}
+	const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+
+	std := base64.StdEncoding.EncodeToString([]byte(pem))
+	wrapped := std[:20] + "\r\n" + std[20:40] + "\n" + std[40:] + "\n"
+	urlSafe := base64.URLEncoding.EncodeToString([]byte("\xfb\xff\xbe?>"))
+	uuid := "9b2f6c52-7d0e-4f0e-8a51-0f3c2f8d6a11"
+
+	env := envMap{
+		"TOKEN":       "from-env",
+		"B64_STD":     std,
+		"B64_RAW":     base64.RawStdEncoding.EncodeToString([]byte(pem)),
+		"B64_URL":     urlSafe,
+		"B64_WRAPPED": wrapped,
+		"B64_SPACED":  "  \t" + std + " \n\n",
+		"B64_UUID":    base64.StdEncoding.EncodeToString([]byte(uuid)),
+		"B64_BAD":     "SECRET*value!",
+		"B64_ODD":     "QUJDR",
+		"B64_EMPTY":   "",
+		"B64_BLANK":   " \n",
+	}
 	files := fileMap{"/run/token": "from-file\n"}
 
 	tests := []struct {
-		wantErr    error
-		opts       bootstrap.LoadOptions
 		name       string
 		doc        string
 		want       string
+		wantNoText string // a text that the error must not contain
+		wantText   string
+		wantErr    error
+		opts       bootstrap.LoadOptions
 		wantInline bool
 	}{
 		{name: "env", doc: "{fromEnv: TOKEN}", opts: options(env, files, false), want: "from-env"},
@@ -65,6 +87,37 @@ func TestSecretResolve(t *testing.T) {
 			opts:    bootstrap.LoadOptions{},
 			wantErr: bootstrap.ErrNoReader,
 		},
+		{name: "b64 standard", doc: "{fromEnvB64: B64_STD}", opts: options(env, files, false), want: pem},
+		{name: "b64 without padding", doc: "{fromEnvB64: B64_RAW}", opts: options(env, files, false), want: pem},
+		{name: "b64 url-safe", doc: "{fromEnvB64: B64_URL}", opts: options(env, files, false), want: "\xfb\xff\xbe?>"},
+		{name: "b64 wrapped lines", doc: "{fromEnvB64: B64_WRAPPED}", opts: options(env, files, false), want: pem},
+		{
+			name: "b64 surrounding white space",
+			doc:  "{fromEnvB64: B64_SPACED}",
+			opts: options(env, files, false),
+			want: pem,
+		},
+		{name: "b64 uuid key", doc: "{fromEnvB64: B64_UUID}", opts: options(env, files, false), want: uuid},
+		{name: "b64 empty", doc: "{fromEnvB64: B64_EMPTY}", opts: options(env, files, false), want: ""},
+		{name: "b64 white space only", doc: "{fromEnvB64: B64_BLANK}", opts: options(env, files, false), want: ""},
+		{
+			name: "b64 invalid characters", doc: "{fromEnvB64: B64_BAD}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_BAD is not valid base64",
+			wantNoText: "SECRET",
+		},
+		{
+			name: "b64 invalid length", doc: "{fromEnvB64: B64_ODD}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable B64_ODD is not valid base64",
+			wantNoText: "QUJDR",
+		},
+		{
+			name: "b64 unset", doc: "{fromEnvB64: NOPE}", opts: options(env, files, false),
+			wantErr: bootstrap.ErrSecretUnresolved, wantText: "environment variable NOPE is not set",
+		},
+		{
+			name: "b64 no environment", doc: "{fromEnvB64: B64_STD}", opts: bootstrap.LoadOptions{},
+			wantErr: bootstrap.ErrSecretUnresolved,
+		},
 		{name: "unset", doc: "null", opts: options(env, files, false), wantErr: bootstrap.ErrSecretUnresolved},
 	}
 
@@ -72,18 +125,27 @@ func TestSecretResolve(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := secretOf(t, tcase.doc)
-			assert.Equal(t, tcase.wantInline, s.IsInline())
+			sec := secretOf(t, tcase.doc)
+			assert.Equal(t, tcase.wantInline, sec.IsInline())
 
-			got, err := s.Resolve(tcase.opts)
+			got, err := sec.Resolve(tcase.opts)
 			if tcase.wantErr != nil {
 				require.ErrorIs(t, err, tcase.wantErr)
+				assert.Contains(t, err.Error(), tcase.wantText)
+
+				if tcase.wantNoText != "" {
+					assert.NotContains(t, err.Error(), tcase.wantNoText)
+				}
 
 				return
 			}
 
 			require.NoError(t, err)
 			assert.Equal(t, tcase.want, got.Reveal())
+
+			if name, ok := sec.EnvName(); ok {
+				assert.Contains(t, tcase.doc, name)
+			}
 		})
 	}
 }
@@ -91,13 +153,29 @@ func TestSecretResolve(t *testing.T) {
 func TestSecretRejectsBadForms(t *testing.T) {
 	t.Parallel()
 
-	for _, doc := range []string{"{}", "{fromEnv: A, fromFile: B}", "{other: A}", "[a]", "{fromEnv: ''}"} {
-		t.Run(doc, func(t *testing.T) {
+	tests := []struct {
+		doc      string
+		wantText string
+	}{
+		{doc: "{}"},
+		{doc: "{fromEnv: A, fromFile: B}", wantText: "got fromEnv, fromFile"},
+		{doc: "{fromEnv: A, fromEnvB64: B}", wantText: "got fromEnv, fromEnvB64"},
+		{doc: "{fromEnvB64: A, fromFile: B}", wantText: "got fromEnvB64, fromFile"},
+		{doc: "{other: A}"},
+		{doc: "[a]"},
+		{doc: "{fromEnv: ''}"},
+		{doc: "{fromEnvB64: ''}"},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.doc, func(t *testing.T) {
 			t.Parallel()
 
 			var s bootstrap.Secret
 
-			require.ErrorIs(t, yaml.Unmarshal([]byte(doc), &s), bootstrap.ErrInvalidSecret)
+			err := yaml.Unmarshal([]byte(tcase.doc), &s)
+			require.ErrorIs(t, err, bootstrap.ErrInvalidSecret)
+			assert.Contains(t, err.Error(), tcase.wantText)
 		})
 	}
 }

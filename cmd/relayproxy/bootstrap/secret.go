@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,12 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+)
+
+const (
+	keyFromEnv    = "fromEnv"
+	keyFromEnvB64 = "fromEnvB64"
+	keyFromFile   = "fromFile"
 )
 
 // RedactedValue is what every secret prints instead of its content.
@@ -22,9 +29,11 @@ const (
 	secretInline
 	secretFromEnv
 	secretFromFile
+	secretFromEnvB64
 )
 
-// Secret is a reference to a sensitive value, written in the file as {fromEnv: NAME} or {fromFile: PATH}.
+// Secret is a reference to a sensitive value, written in the file as {fromEnv: NAME}, {fromEnvB64: NAME} (the
+// variable holds the value base64-encoded) or {fromFile: PATH}.
 // A plain scalar is an inline secret: the validation rejects it unless [LoadOptions.AllowInlineSecrets] is set.
 // A Secret never prints its content: every formatting verb and every encoder gives [RedactedValue] for an inline
 // value and the reference form for the others.
@@ -58,28 +67,55 @@ func (s *Secret) UnmarshalYAML(node *yaml.Node) error {
 
 		return nil
 	case yaml.MappingNode:
-		if len(node.Content) != 2 || node.Content[1].Kind != yaml.ScalarNode ||
-			node.Content[1].Tag != tagStr || node.Content[1].Value == "" {
-			return fmt.Errorf(
-				"%w: expected exactly one of fromEnv or fromFile with a non-empty value",
-				ErrInvalidSecret,
-			)
+		ref, err := parseSecretRef(node)
+		if err != nil {
+			return err
 		}
 
-		switch node.Content[0].Value {
-		case "fromEnv":
-			*s = Secret{kind: secretFromEnv, value: node.Content[1].Value}
-		case "fromFile":
-			*s = Secret{kind: secretFromFile, value: node.Content[1].Value}
-		default:
-			return fmt.Errorf("%w: expected exactly one of fromEnv or fromFile", ErrInvalidSecret)
-		}
+		*s = ref
 
 		return nil
 	case yaml.DocumentNode, yaml.SequenceNode, yaml.AliasNode:
 	}
 
-	return fmt.Errorf("%w: expected a mapping with fromEnv or fromFile", ErrInvalidSecret)
+	return fmt.Errorf("%w: expected a mapping with fromEnv, fromEnvB64 or fromFile", ErrInvalidSecret)
+}
+
+// pairWidth is the number of nodes of one key and its value in a mapping.
+const pairWidth = 2
+
+// parseSecretRef reads the mapping form. A mapping with several forms is refused and names the keys.
+func parseSecretRef(node *yaml.Node) (Secret, error) {
+	if len(node.Content) > pairWidth {
+		keys := make([]string, 0, len(node.Content)/pairWidth)
+		for i := 0; i < len(node.Content); i += pairWidth {
+			keys = append(keys, node.Content[i].Value)
+		}
+
+		return Secret{}, fmt.Errorf("%w: expected exactly one of fromEnv, fromEnvB64 or fromFile, got %s",
+			ErrInvalidSecret, strings.Join(keys, ", "))
+	}
+
+	if len(node.Content) != pairWidth || node.Content[1].Kind != yaml.ScalarNode ||
+		node.Content[1].Tag != tagStr || node.Content[1].Value == "" {
+		return Secret{}, fmt.Errorf(
+			"%w: expected exactly one of fromEnv, fromEnvB64 or fromFile with a non-empty value",
+			ErrInvalidSecret,
+		)
+	}
+
+	value := node.Content[1].Value
+
+	switch node.Content[0].Value {
+	case keyFromEnv:
+		return Secret{kind: secretFromEnv, value: value}, nil
+	case keyFromEnvB64:
+		return Secret{kind: secretFromEnvB64, value: value}, nil
+	case keyFromFile:
+		return Secret{kind: secretFromFile, value: value}, nil
+	}
+
+	return Secret{}, fmt.Errorf("%w: expected exactly one of fromEnv, fromEnvB64 or fromFile", ErrInvalidSecret)
 }
 
 // MarshalYAML implements [yaml.Marshaler]: the reference form, or the marker for an inline value.
@@ -129,6 +165,7 @@ func (AdminKey) JSONSchema() *jsonschema.Schema { return secretSchema(true) }
 func secretSchema(allowScalar bool) *jsonschema.Schema {
 	props := jsonschema.NewProperties()
 	props.Set("fromEnv", &jsonschema.Schema{Type: jsonString, MinLength: new(uint64(1))})
+	props.Set("fromEnvB64", &jsonschema.Schema{Type: jsonString, MinLength: new(uint64(1))})
 	props.Set("fromFile", &jsonschema.Schema{Type: jsonString, MinLength: new(uint64(1))})
 
 	ref := &jsonschema.Schema{
@@ -184,8 +221,11 @@ func (ResolvedSecret) MarshalYAML() (any, error) { return RedactedValue, nil }
 // LogValue implements [slog.LogValuer].
 func (ResolvedSecret) LogValue() slog.Value { return slog.StringValue(RedactedValue) }
 
-// EnvName is the name of the environment variable of a fromEnv reference, and false for any other secret.
-func (s Secret) EnvName() (string, bool) { return s.value, s.kind == secretFromEnv }
+// EnvName is the name of the environment variable of a fromEnv or fromEnvB64 reference, and false for any other
+// secret.
+func (s Secret) EnvName() (string, bool) {
+	return s.value, s.kind == secretFromEnv || s.kind == secretFromEnvB64
+}
 
 // Resolve reads the value of the secret through the injected environment and file readers.
 func (s Secret) Resolve(opts LoadOptions) (ResolvedSecret, error) {
@@ -200,6 +240,8 @@ func (s Secret) Resolve(opts LoadOptions) (ResolvedSecret, error) {
 		}
 
 		return ResolvedSecret{}, fmt.Errorf("%w: environment variable %s is not set", ErrSecretUnresolved, s.value)
+	case secretFromEnvB64:
+		return s.resolveB64(opts)
 	case secretFromFile:
 		if opts.ReadFile == nil {
 			return ResolvedSecret{}, fmt.Errorf("%w: %w", ErrSecretUnresolved, ErrNoReader)
@@ -217,15 +259,72 @@ func (s Secret) Resolve(opts LoadOptions) (ResolvedSecret, error) {
 	return ResolvedSecret{}, fmt.Errorf("%w: not set", ErrSecretUnresolved)
 }
 
-// ref gives the printable form: the reference for fromEnv and fromFile, the marker otherwise.
+// resolveB64 reads the variable and decodes it. A value that does not decode is an error that names the variable and
+// carries nothing of the value, not even what the decoder says about it.
+func (s Secret) resolveB64(opts LoadOptions) (ResolvedSecret, error) {
+	if opts.LookupEnv != nil {
+		if v, ok := opts.LookupEnv(s.value); ok {
+			decoded, err := decodeBase64(v)
+			if err != nil {
+				return ResolvedSecret{}, fmt.Errorf("%w: environment variable %s is not valid base64",
+					ErrSecretUnresolved, s.value)
+			}
+
+			return ResolvedSecret{value: decoded}, nil
+		}
+	}
+
+	return ResolvedSecret{}, fmt.Errorf("%w: environment variable %s is not set", ErrSecretUnresolved, s.value)
+}
+
+// decodeBase64 accepts the standard and the URL-safe alphabet, with or without padding, and ignores white space
+// anywhere (a value wrapped by base64 without -w0 has line breaks). The error is deliberately opaque.
+func decodeBase64(text string) (string, error) {
+	clean := strings.TrimRight(strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\t', '\r', '\n':
+			return -1
+		}
+
+		return r
+	}, text), "=")
+
+	b, err := base64.RawStdEncoding.DecodeString(clean)
+	if err != nil {
+		b, err = base64.RawURLEncoding.DecodeString(clean)
+	}
+
+	if err != nil {
+		return "", ErrSecretUnresolved
+	}
+
+	return string(b), nil
+}
+
+// ref gives the printable form: the reference for fromEnv, fromEnvB64 and fromFile, the marker otherwise.
 func (s Secret) ref() any {
 	switch s.kind {
 	case secretFromEnv:
-		return map[string]string{"fromEnv": s.value}
+		return map[string]string{keyFromEnv: s.value}
+	case secretFromEnvB64:
+		return map[string]string{keyFromEnvB64: s.value}
 	case secretFromFile:
-		return map[string]string{"fromFile": s.value}
+		return map[string]string{keyFromFile: s.value}
 	case secretUnset, secretInline:
 	}
 
 	return RedactedValue
+}
+
+// key is the name of the reference form in the file.
+func (s Secret) key() string {
+	switch s.kind {
+	case secretFromEnvB64:
+		return keyFromEnvB64
+	case secretFromFile:
+		return keyFromFile
+	case secretUnset, secretInline, secretFromEnv:
+	}
+
+	return keyFromEnv
 }
