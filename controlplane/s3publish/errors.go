@@ -47,6 +47,11 @@ var (
 	// ErrHistoryCorrupt is returned by Rollback when the history copy cannot be read, is invalid, or is not the
 	// manifest of the requested generation and channel.
 	ErrHistoryCorrupt = errors.New("s3publish: the history copy is not usable")
+	// ErrNoSource is returned by Promote when the source channel has no manifest in the bucket.
+	ErrNoSource = errors.New("s3publish: the source channel has no manifest")
+	// ErrNoTarget is returned by Promote when the target channel has no manifest and the request does not allow
+	// creating it (PromoteRequest.CreateTarget).
+	ErrNoTarget = errors.New("s3publish: the target channel has no manifest")
 	// ErrObjectMissing is returned by Rollback when an object that the target generation lists no longer exists
 	// (for example removed by a retention rule), so the generation cannot be restored.
 	ErrObjectMissing = errors.New("s3publish: an object of the generation no longer exists")
