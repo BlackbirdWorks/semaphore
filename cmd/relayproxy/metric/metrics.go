@@ -58,6 +58,7 @@ type Metrics struct {
 	flagConfigurationCounter prom.Counter
 	flagUpdateCounter        prom.Counter
 	getManifestCounter       prom.Counter
+	tlsReloadFailureCounter  prom.Counter
 	allFlagCounter           prom.Counter
 	flagDeleteCounter        prom.Counter
 	collectEvalDataCounter   prom.Counter
@@ -84,6 +85,7 @@ type metricCounters struct {
 	forceRefreshCounter      prom.Counter
 	flagConfigurationCounter prom.Counter
 	getManifestCounter       prom.Counter
+	tlsReloadFailureCounter  prom.Counter
 }
 
 type metricCounterVecs struct {
@@ -143,6 +145,12 @@ func newMetricCounters() metricCounters {
 		flagConfigurationCounter: prom.NewCounter(prom.CounterOpts{
 			Name:      "flag_configuration_total",
 			Help:      "Counter events for number of configuration api requests.",
+			Subsystem: SubSystem,
+		}),
+		// counts the TLS certificate reloads that failed
+		tlsReloadFailureCounter: prom.NewCounter(prom.CounterOpts{
+			Name:      "tls_certificate_reload_failures_total",
+			Help:      "Counter of the reloads of a listener certificate that failed, the last good one stays in use.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of calls to the manifest endpoint
@@ -217,6 +225,7 @@ func registerMetricCollectors(
 		counterVecs.validateFlagsCounterVec,
 		counters.flagConfigurationCounter,
 		counters.getManifestCounter,
+		counters.tlsReloadFailureCounter,
 		versioncollector.NewCollector(SubSystem, versionOptions(version)...),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		collectors.NewGoCollector(),
@@ -271,6 +280,7 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		validateFlagsCounterVec:  *counterVecs.validateFlagsCounterVec,
 		flagConfigurationCounter: counters.flagConfigurationCounter,
 		getManifestCounter:       counters.getManifestCounter,
+		tlsReloadFailureCounter:  counters.tlsReloadFailureCounter,
 		Registry:                 customRegistry,
 	}, nil
 }
@@ -313,6 +323,13 @@ func (m *Metrics) IncAllFlag(flagNames ...string) {
 func (m *Metrics) IncForceRefresh() {
 	if m.forceRefreshCounter != nil {
 		m.forceRefreshCounter.Inc()
+	}
+}
+
+// IncTLSReloadFailure counts a reload of a listener certificate that failed.
+func (m *Metrics) IncTLSReloadFailure() {
+	if m.tlsReloadFailureCounter != nil {
+		m.tlsReloadFailureCounter.Inc()
 	}
 }
 

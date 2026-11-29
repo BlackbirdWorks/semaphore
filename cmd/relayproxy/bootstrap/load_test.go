@@ -285,9 +285,9 @@ func TestParseErrorsReferences(t *testing.T) {
 			wantErr: bootstrap.ErrUnknownType, wantPath: "notifiers.n.kind", wantLine: 4,
 		},
 		{
-			name:    "reserved h2 protocol",
-			doc:     "version: 2\nserver:\n  listeners:\n    - {name: api, address: \":1\", protocols: [h2]}\n",
-			wantErr: bootstrap.ErrReservedKey, wantPath: "server.listeners[0].protocols[0]", wantLine: 4,
+			name:    "unknown protocol",
+			doc:     "version: 2\nserver:\n  listeners:\n    - {name: api, address: \":1\", protocols: [spdy]}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "server.listeners[0].protocols[0]", wantLine: 4,
 		},
 		{
 			name:    "bad listener address",
@@ -425,7 +425,7 @@ func TestDefaults(t *testing.T) {
 	assert.Equal(t, logFormatDefault, cfg.Observability.Logging.Format)
 	assert.True(t, *cfg.Observability.Metrics.Enabled)
 	assert.Equal(t, "parentbased_always_off", cfg.Observability.Tracing.Sampler)
-	assert.Equal(t, []string{"http1"}, cfg.Server.Listeners[0].Protocols)
+	assert.Equal(t, []string{bootstrap.ProtocolHTTP1}, cfg.Server.Listeners[0].Protocols)
 	assert.Equal(t, "api", cfg.Server.Listeners[0].Role)
 }
 

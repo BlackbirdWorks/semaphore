@@ -13,6 +13,7 @@
 # TYPE semaphore_request_size_bytes histogram
 # TYPE semaphore_requests_total counter
 # TYPE semaphore_response_size_bytes histogram
+# TYPE semaphore_tls_certificate_reload_failures_total counter
 semaphore_request_duration_seconds_count{code="200",host="HOST",method="GET",url="/health"} 2
 semaphore_request_duration_seconds_count{code="200",host="HOST",method="GET",url="/v1/flag/change"} 1
 semaphore_request_duration_seconds_count{code="200",host="HOST",method="POST",url="/ofrep/v1/evaluate/flags/:flagKey"} 1

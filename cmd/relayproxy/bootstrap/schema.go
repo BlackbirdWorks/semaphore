@@ -199,7 +199,7 @@ const (
 // unset and applies the default. The discriminators (type, kind) stay strict, they have no default.
 func allowEmptyEnums(root *jsonschema.Schema) {
 	for _, key := range [][2]string{
-		{"Listener", "role"}, {"Logging", "level"}, {"Logging", keyFormat}, {"Tracing", "sampler"},
+		{"Listener", "role"}, {"TLS", "minVersion"}, {"Logging", "level"}, {"Logging", keyFormat}, {"Tracing", "sampler"},
 		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"},
 		{defS3Connection, "responseChecksumValidation"}, {"Exporter", keyFormat},
 		{"KafkaSASL", "mechanism"}, {"KafkaGSSAPI", "authType"},

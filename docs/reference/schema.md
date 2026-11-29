@@ -244,6 +244,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.listeners[].name` | string | yes |  | restart | matches `^[a-z][a-z0-9-]{0,62}$` |  |
 | `server.listeners[].protocols` | list of string |  |  | restart | no duplicate |  |
 | `server.listeners[].role` | string |  | `api` | restart | one of `api`, `ops` |  |
+| `server.listeners[].tls` | object |  |  | restart |  |  |
+| `server.listeners[].tls.certFile` | string | yes |  | restart |  |  |
+| `server.listeners[].tls.keyFile` | string | yes |  | restart |  |  |
+| `server.listeners[].tls.minVersion` | string |  | `1.2` | restart | one of `1.2`, `1.3` |  |
 | `server.ofrepEventStream` | object |  |  | restart |  |  |
 | `server.ofrepEventStream.baseUrl` | string |  |  | restart |  |  |
 | `server.ofrepEventStream.inactivityDelaySec` | integer |  |  | restart | at least 0 |  |

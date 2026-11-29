@@ -144,7 +144,7 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 		},
 		{
 			name: "protocol",
-			doc:  "version: 2\nserver: {listeners: [{name: a, protocols: [h2]}]}\n",
+			doc:  "version: 2\nserver: {listeners: [{name: a, protocols: [spdy]}]}\n",
 			want: "protocols[0]: not in the enum",
 		},
 		{
