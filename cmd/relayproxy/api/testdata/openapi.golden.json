@@ -1900,7 +1900,7 @@
                 }
               }
             },
-            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-manifest|waiting-for-segment-stores|shutting-down\"}"
+            "description": "Not ready: {\"ready\": false, \"reason\": \"starting\"}"
           }
         },
         "summary": "Startup",

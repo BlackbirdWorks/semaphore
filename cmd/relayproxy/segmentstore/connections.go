@@ -70,8 +70,8 @@ type ConnectionState struct {
 	// State is "idle" (no segment uses it), "connecting", "connected", "error" (the last dial failed) or "closed"
 	// (after Shutdown).
 	State string `json:"state"`
-	// FirstDialPending is true while the connection is needed and its first dial has no outcome yet (neither a
-	// client nor an error). The readiness waits for it; it is not part of the JSON.
+	// FirstDialPending is true while the connection is needed, the dial loop runs and its first dial has no outcome
+	// yet (neither a client nor an error). The readiness waits for it; it is not part of the JSON.
 	FirstDialPending bool `json:"-"`
 }
 
@@ -104,8 +104,10 @@ type connection struct {
 	owner  *Connections
 	dial   Dialer
 	handle atomic.Pointer[handleBox]
-	name   string
-	kind   string
+	// callStart is when the running dialer call started.
+	callStart atomic.Pointer[time.Time]
+	name      string
+	kind      string
 	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
 	wait time.Duration
 	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection (see dialBound).
@@ -114,7 +116,9 @@ type connection struct {
 	firstOnce  sync.Once
 	closeMu    sync.Mutex
 	failed     atomic.Bool
-	dialing    atomic.Bool
+	// stuckLogged is true once the warning for the running dialer call is written.
+	stuckLogged atomic.Bool
+	dialing     atomic.Bool
 	// calling is true while a call of the dialer is running, even one that its attempt gave up on: a dialer that
 	// ignores its context is called again only after it returned, so a blackholed store holds one goroutine, not one
 	// for each retry.
@@ -230,6 +234,7 @@ func (c *Connections) States() []ConnectionState {
 
 		select {
 		case <-conn.first:
+		case <-c.stopped: // the loop ended: no dial is coming, so the first dial has no outcome to wait for
 		default:
 			pending = conn.needed.Load()
 		}
@@ -390,9 +395,19 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	dialCtx, cancel := context.WithTimeout(ctx, conn.dialBound)
 	defer cancel()
 
-	res := dialUntil(dialCtx, conn.dial, &conn.calling)
+	res := dialUntil(dialCtx, conn)
 	if errors.Is(res.err, errDialRunning) {
-		return // the dialer call of an earlier attempt has not returned: no second call piles up behind it
+		// the dialer call of an earlier attempt has not returned: no second call piles up behind it. A call that
+		// runs past its bound is a dialer that ignores its context: say so once for that call.
+		start := conn.callStart.Load()
+		if start != nil && time.Since(*start) > conn.dialBound && ctx.Err() == nil &&
+			conn.stuckLogged.CompareAndSwap(false, true) {
+			c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store dial has not returned: no new dial until it does",
+				slog.String("connection", name), slog.String("kind", conn.kind),
+				slog.Duration("running", time.Since(*start).Round(time.Millisecond)))
+		}
+
+		return
 	}
 
 	if res.err != nil && ctx.Err() == nil && dialCtx.Err() != nil {
@@ -437,17 +452,21 @@ type dialed struct {
 // dialUntil runs a dial that may ignore its context (the client of a store that dials while it is created) and
 // returns when it ends or when ctx does, whichever is first. A client that arrives after ctx ended is closed by the
 // goroutine of the dial, so nothing is left open.
-func dialUntil(ctx context.Context, dial Dialer, calling *atomic.Bool) dialed {
-	if !calling.CompareAndSwap(false, true) {
+func dialUntil(ctx context.Context, conn *connection) dialed {
+	if !conn.calling.CompareAndSwap(false, true) {
 		return dialed{err: errDialRunning}
 	}
+
+	started := time.Now()
+	conn.callStart.Store(&started)
+	conn.stuckLogged.Store(false)
 
 	result := make(chan dialed, 1)
 
 	go func() {
-		defer calling.Store(false)
+		defer conn.calling.Store(false)
 
-		handle, err := dial(ctx)
+		handle, err := conn.dial(ctx)
 		result <- dialed{handle: handle, err: err}
 	}()
 

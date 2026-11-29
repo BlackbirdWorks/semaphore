@@ -127,6 +127,8 @@ func TestE2E_ReadyzWaitsForTheFirstDialOfTheSegmentStore(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{
 		connections: "  audiences: {type: valkey, addresses: [\"" + proxy.address() + "\"], forceSingleClient: true, " +
+			// 250ms, not 10ms: a 10ms lookup against a container exceeded its bound on CI (the latency of the lookup, not
+			// the dial), so the 503 until the gate opens is what proves the gating
 			"lookupTimeout: 250ms, timeouts: {connect: 20s}}\n",
 		extra: resolverSection, cold: true,
 	})

@@ -394,7 +394,7 @@ func operationMetrics() *huma.Operation {
 	}
 }
 
-func probeOperation(id, path, summary, description string) *huma.Operation {
+func probeOperation(id, path, summary, description, reasons string) *huma.Operation {
 	return &huma.Operation{
 		OperationID: id, Method: http.MethodGet, Path: path, Summary: summary, Tags: []string{tagMonitoring},
 		Description: description,
@@ -404,9 +404,8 @@ func probeOperation(id, path, summary, description string) *huma.Operation {
 				Content:     map[string]*huma.MediaType{contentJSON: {Schema: &huma.Schema{Type: typeObject}}},
 			},
 			statusKey(http.StatusServiceUnavailable): {
-				Description: "Not ready: {\"ready\": false, \"reason\": " +
-					"\"starting|waiting-for-manifest|waiting-for-segment-stores|shutting-down\"}",
-				Content: map[string]*huma.MediaType{contentJSON: {Schema: &huma.Schema{Type: typeObject}}},
+				Description: "Not ready: {\"ready\": false, \"reason\": \"" + reasons + "\"}",
+				Content:     map[string]*huma.MediaType{contentJSON: {Schema: &huma.Schema{Type: typeObject}}},
 			},
 		},
 	}
@@ -415,7 +414,7 @@ func probeOperation(id, path, summary, description string) *huma.Operation {
 func operationLivez() *huma.Operation {
 	op := probeOperation("livez", "/livez", "Liveness",
 		"200 `{\"live\": true}` while the process serves. It never depends on the control plane or any flag set. "+
-			"Served by the config v2 runtime. No API key.")
+			"Served by the config v2 runtime. No API key.", "")
 	delete(op.Responses, statusKey(http.StatusServiceUnavailable))
 
 	return op
@@ -424,13 +423,14 @@ func operationLivez() *huma.Operation {
 func operationReadyz() *huma.Operation {
 	return probeOperation("readyz", "/readyz", "Readiness",
 		"200 `{\"ready\": true, \"state\": \"empty|serving|degraded\"}` when the relay is able to serve, else 503 "+
-			"with a reason. Once ready the relay stays ready until shutdown. Served by the config v2 runtime. No API key.")
+			"with a reason. Once ready the relay stays ready until shutdown. Served by the config v2 runtime. No API key.",
+		"starting|waiting-for-manifest|waiting-for-segment-stores|shutting-down")
 }
 
 func operationStartupz() *huma.Operation {
 	return probeOperation("startupz", "/startupz", "Startup",
 		"200 once the first bootstrap round has ended, else 503 `{\"ready\": false, \"reason\": \"starting\"}`. "+
-			"Served by the config v2 runtime. No API key.")
+			"Served by the config v2 runtime. No API key.", "starting")
 }
 
 func operationPprof() *huma.Operation {
