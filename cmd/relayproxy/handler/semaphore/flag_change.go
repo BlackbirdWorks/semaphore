@@ -2,15 +2,17 @@ package semaphore
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 )
+
+// ErrNoFlagChange is the failure of a flag set that keeps no hashes of its flags: the endpoint never computes them.
+var ErrNoFlagChange = errors.New("the flag set keeps no hashes of its flags")
 
 // FlagChangeAPICtrl is the controller of the endpoint to poll to know if the flags changed.
 type FlagChangeAPICtrl struct {
@@ -48,47 +50,21 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		return nil, fmt.Errorf("getting the flag set of the flag change: %w", httpErr)
 	}
 
-	if changer, ok := flagset.(service.FlagChanger); ok {
-		flagHashes, hash, err := changer.FlagChange()
-		if err != nil {
-			return nil, fmt.Errorf(
-				"reading the flag change: %w",
-				helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
-			)
-		}
-
-		return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes}}, nil
+	changer, ok := flagset.(service.FlagChanger)
+	if !ok {
+		return nil, fmt.Errorf(
+			"reading the flag change: %w",
+			helper.NewHTTPError(http.StatusInternalServerError, ErrNoFlagChange.Error()),
+		)
 	}
 
-	flags, err := flagset.GetFlagsFromCache()
+	flagHashes, hash, err := changer.FlagChange()
 	if err != nil {
 		return nil, fmt.Errorf(
-			"reading the flags of the flag change: %w",
+			"reading the flag change: %w",
 			helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
 		)
 	}
 
-	res, err := json.Marshal(flags)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"computing the hash of the flag change: %w",
-			helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
-		)
-	}
-
-	flagHashes := map[string]uint32{}
-
-	for key, flag := range flags {
-		jsonFlag, marshalErr := json.Marshal(flag)
-		if marshalErr != nil {
-			return nil, fmt.Errorf(
-				"encoding the flag change: %w",
-				helper.NewHTTPError(http.StatusInternalServerError, marshalErr.Error()),
-			)
-		}
-
-		flagHashes[key] = evalcore.Hash(string(jsonFlag))
-	}
-
-	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: evalcore.Hash(string(res)), Flags: flagHashes}}, nil
+	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes}}, nil
 }
