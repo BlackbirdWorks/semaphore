@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
@@ -65,12 +66,14 @@ func runRollback(ctx context.Context, streams *helper.Streams, generation uint64
 		To: generation, Generation: opts.Generation, CreatedAt: &created, DryRun: opts.DryRun,
 	})
 	if err != nil {
-		if res != nil && res.Written {
-			// The manifest is live: say so, so that nobody repeats a rollback that happened.
-			_, _ = fmt.Fprintf(streams.Stderr, "generation %d is live; only its history copy failed\n", res.Generation)
-		}
+		noteLive(streams.Stderr, res)
 
 		return withCode(err)
+	}
+
+	if len(res.Skipped) > 0 {
+		_, _ = fmt.Fprintf(streams.Stderr, "warning: %d object(s) belong to other connections and were NOT checked "+
+			"(this client reads one bucket): %s\n", len(res.Skipped), strings.Join(res.Skipped, ", "))
 	}
 
 	return printRollback(streams.Stdout, opts.Output, res)

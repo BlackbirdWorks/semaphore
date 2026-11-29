@@ -134,7 +134,7 @@ A generation of `math.MaxUint64` in the bucket has no successor: a changed publi
    committed and the result is success with its ETag; otherwise `ErrConflict`.
 7. `PutObject` the history copy of the manifest just written, create-only. A refused write is resolved by one
    `GetObject`: the same bytes are success, other bytes are `ErrHistoryConflict`. Any other failure is `ErrHistory`
-   (wrapping the `*OperationError`) and the `*Result` is returned with `Written` true: the manifest is live.
+   (wrapping the `*OperationError`) and the `*Result` is returned with `Written` true: the manifest is live. `Config.Channel` must not contain a slash or be `.` or `..` (`ErrConfig`): it is a segment of the history key.
 
 The manifest is YAML, or JSON when the manifest key ends in `.json`.
 

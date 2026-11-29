@@ -118,6 +118,10 @@ func (c *Config) validate() error {
 		return fmt.Errorf("%w: bucket, channel and connection are required", ErrConfig)
 	}
 
+	if strings.ContainsAny(c.Channel, "/\\") || c.Channel == "." || c.Channel == ".." {
+		return fmt.Errorf("%w: channel %q must not contain a slash and must not be a dot segment", ErrConfig, c.Channel)
+	}
+
 	if strings.HasPrefix(c.Prefix, "/") {
 		return fmt.Errorf("%w: prefix must not start with a slash", ErrConfig)
 	}
@@ -178,6 +182,12 @@ type current struct {
 // Nothing is written when validation fails, when the bucket already holds this exact content (a listed object
 // that is missing is uploaded again), or with DryRun. Repeating a failed Publish is safe: objects are immutable
 // and unreferenced until the manifest is written.
+//
+// The result is non-nil together with an error in one case: the history copy of the manifest failed (ErrHistory,
+// ErrHistoryConflict). Then the manifest is live and complete: Result.Written is true, and repeating Publish writes
+// the missing copy. Check the Result.Written of a result that comes with an error before you treat the call as
+// having written nothing. Before the manifest is replaced, the history copy of the manifest being replaced is checked
+// (one more GET) and written if absent; the copy of the new manifest costs one more PUT.
 func (p *Publisher) Publish(ctx context.Context, req Request) (*Result, error) {
 	counted := &counter{API: p.api}
 

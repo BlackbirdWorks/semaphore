@@ -262,7 +262,8 @@ Every manifest that goes live is also kept, write-once, next to the live one:
     (conflict, exit 3) leaves no copy of the generation that did not go live, so no generation is ever mistaken for one
     that was published.
   - If the copy cannot be written after the manifest went live, the manifest stays live and complete, and the command
-    fails with exit 4 and says `history copy of the manifest could not be written`. Run the same command again: a
+    fails with exit 4, says `history copy of the manifest could not be written` and prints
+    `generation N is live; only its history copy failed` on stderr (exit 4 here does not mean "nothing was written"). Run the same command again: a
     publish or a rollback first checks the copy of the manifest in the bucket and writes it from the bytes it read, so the
     live manifest has its copy again. That check also runs when the content has not changed ("no change"), but not with
     `--dry-run`. And a manifest is never replaced before its own copy exists, so at most the newest generation can lack
@@ -297,7 +298,8 @@ What it does:
 1. Reads the live manifest (`GetObject`, with its ETag) and the history copy of generation `N`.
 2. Checks every object that copy lists in the bucket of the connection: it must exist with the listed size and sha256 (the
    same check as `publish`; an object is read and hashed when the store reports no sha256). Objects of other connections
-   are not checked: the output lists them as skipped.
+   are not checked, and the rollback still writes: the output lists them as skipped, and a `warning: ... NOT checked` line
+   names them on stderr. Make sure those objects exist before you rely on the rollback.
 3. Writes the new manifest with the objects of generation `N`, with the conditional write of `publish` (`If-Match` the ETag
    read), then its history copy. Nothing is uploaded: objects are immutable.
 

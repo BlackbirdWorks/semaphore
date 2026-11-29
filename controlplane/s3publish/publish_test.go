@@ -29,6 +29,8 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		{name: "no bucket", mutate: func(c *s3publish.Config) { c.Bucket = "" }},
 		{name: "no channel", mutate: func(c *s3publish.Config) { c.Channel = "" }},
 		{name: "no connection", mutate: func(c *s3publish.Config) { c.Connection = "" }},
+		{name: "channel with a slash", mutate: func(c *s3publish.Config) { c.Channel = "a/b" }},
+		{name: "channel of dots", mutate: func(c *s3publish.Config) { c.Channel = ".." }},
 		{name: "leading slash prefix", mutate: func(c *s3publish.Config) { c.Prefix = "/x" }},
 	}
 	for _, tt := range tests {

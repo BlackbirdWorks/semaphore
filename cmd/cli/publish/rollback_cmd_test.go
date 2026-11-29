@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	historyOne   = "manifests/history/stable/1.yaml"
-	historyTwo   = "manifests/history/stable/2.yaml"
-	historyThree = "manifests/history/stable/3.yaml"
-	checkoutV2   = `checkout-new:
+	historyOne      = "manifests/history/stable/1.yaml"
+	historyTwo      = "manifests/history/stable/2.yaml"
+	historyThree    = "manifests/history/stable/3.yaml"
+	otherConnection = "elsewhere-conn"
+	checkoutV2      = `checkout-new:
   variations:
     "on": true
     "off": false
@@ -280,4 +281,67 @@ func TestRollbackCmdDirectoryNamedRollback(t *testing.T) {
 	stdout, _, err := rig.run(t, withTarget("./rollback")...)
 	require.NoError(t, err)
 	assert.Contains(t, stdout, publishedGen1)
+}
+
+func TestPublishHistoryCopyFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		fail     string
+		name     string
+		wantCode int
+	}{
+		{name: "the store fails", fail: "InternalError", wantCode: helper.ExitTransport},
+		{name: "the copy is refused and gone", fail: "PreconditionFailed", wantCode: helper.ExitTransport},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newHarness(t, sourceTree())
+			rig.fake.Before = func(call string) error {
+				if call == "PUT "+historyOne+" create" {
+					return apiError(tt.fail)
+				}
+
+				return nil
+			}
+
+			_, stderr, err := rig.run(t, withTarget(srcDir)...)
+			require.Error(t, err)
+			assert.Equal(t, tt.wantCode, helper.ExitCodeOf(err))
+			assert.Contains(t, err.Error(), "history copy of the manifest could not be written")
+			assert.Equal(t, "generation 1 is live; only its history copy failed\n", stderr)
+
+			_, found := rig.fake.Body(manifestKey)
+			assert.True(t, found, "the manifest is live")
+		})
+	}
+}
+
+func TestRollbackWarnsAboutObjectsItDidNotCheck(t *testing.T) {
+	t.Parallel()
+
+	rig := newHarness(t, sourceTree())
+
+	seed := func(key string, generation uint64, name string) {
+		body, err := controlplane.MarshalManifest(&controlplane.Manifest{
+			Channel: chanStable, Generation: generation,
+			Objects: []controlplane.ManifestObject{{
+				Name: name, Kind: controlplane.KindFlags, Connection: otherConnection, Key: "k-" + name, Format: "yaml",
+				Checksum: controlplane.ChecksumOf([]byte("x")), Size: 1,
+			}},
+		})
+		require.NoError(t, err)
+		rig.fake.Seed(key, body)
+	}
+
+	seed(historyOne, 1, "elsewhere")
+	seed(historyTwo, 2, "elsewhere-two")
+	seed(manifestKey, 2, "elsewhere-two")
+
+	_, stderr, err := rig.run(t, withTarget("rollback", "--to", "1")...)
+	require.NoError(t, err)
+	assert.Equal(t, "warning: 1 object(s) belong to other connections and were NOT checked "+
+		"(this client reads one bucket): elsewhere\n", stderr)
 }

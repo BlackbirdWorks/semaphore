@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"time"
@@ -258,10 +259,20 @@ func runPublish(ctx context.Context, streams *helper.Streams, dir string, opts *
 		ReplaceInvalidManifest: opts.Replace,
 	})
 	if err != nil {
+		noteLive(streams.Stderr, res)
+
 		return withCode(err)
 	}
 
 	return printResult(streams.Stdout, opts.Output, res)
+}
+
+// noteLive says on w that the manifest went live although the command failed (only its history copy did), so that
+// nobody repeats a publish or rollback that happened. It prints nothing when no manifest was written.
+func noteLive(w io.Writer, res *s3publish.Result) {
+	if res != nil && res.Written {
+		_, _ = fmt.Fprintf(w, "generation %d is live; only its history copy failed\n", res.Generation)
+	}
 }
 
 // checkObject validates a flag file or a segments document with the engine of the relay (the flagcheck package).
@@ -441,7 +452,7 @@ func codeOf(err error) int {
 	case errors.Is(err, filepublish.ErrKeyRefused), errors.Is(err, filepublish.ErrTooLarge),
 		errors.Is(err, filepublish.ErrUnsupported):
 		return helper.ExitInvalid
-	case errors.As(err, new(*s3publish.OperationError)):
+	case errors.As(err, new(*s3publish.OperationError)), errors.Is(err, s3publish.ErrHistory):
 		return helper.ExitTransport
 	case errors.Is(err, s3publish.ErrPreviousManifest), errors.Is(err, s3publish.ErrObjectMismatch),
 		errors.Is(err, s3publish.ErrNoManifest), errors.Is(err, s3publish.ErrNoHistory),
