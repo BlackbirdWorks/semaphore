@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 )
 
 // Defaults and bounds of [Config].
@@ -180,6 +181,10 @@ type Restored struct {
 	// ETag and Manifest are the last accepted manifest as it was saved.
 	ETag     string
 	Manifest []byte
+	// Signature is the signature document that verified Manifest when it was saved (nil when verification was off).
+	// A reader that verifies signatures restores the state only when this document verifies the manifest against
+	// the keys it trusts now.
+	Signature []byte
 	// Objects are the saved verified objects. The reader hashes them: a corrupted one is simply not found by
 	// its checksum and fetched again.
 	Objects [][]byte
@@ -205,6 +210,8 @@ type Persist struct {
 	// was read later.
 	ETag     string
 	Manifest []byte
+	// Signature is the signature document that verified Manifest: nil when verification is off.
+	Signature []byte
 }
 
 // Hooks are the seams the state directory (package statedir) plugs into. Every field is optional. A hook runs on the
@@ -264,6 +271,15 @@ func WithClock(now func() time.Time) Option {
 			r.now = now
 		}
 	}
+}
+
+// WithSignatureVerifier turns signature verification on: a manifest is accepted only when the signature document
+// at the manifest key plus ".sig" holds a signature of its exact bytes by a key the verifier trusts. Any other
+// outcome rejects the manifest with a signature reason (see [RejectionReasons]) and the reader keeps what it holds,
+// as for an invalid manifest. A nil verifier leaves verification off, and then the signature object is never
+// requested.
+func WithSignatureVerifier(v *manifestsig.Verifier) Option {
+	return func(r *Reader) { r.verifier = v }
 }
 
 // WithHooks sets the hooks.

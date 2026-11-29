@@ -13,6 +13,8 @@ import (
 // RollbackCmd restores the objects of an older generation as a new, higher generation.
 type RollbackCmd struct {
 	To uint64 `help:"${helpPubTo}" name:"to" placeholder:"GENERATION" required:"true"`
+
+	SignUnverified bool `help:"${helpSignUnverified}" name:"sign-unverified-content"`
 }
 
 // Help returns the detailed description of publish rollback for kong's help output.
@@ -21,7 +23,9 @@ func (RollbackCmd) Help() string {
 size and checksum, and writes a new generation, higher than the one in the bucket, with the same objects. Nothing is
 uploaded: objects are immutable. The manifest is written with the same conditional write as publish. Nothing is
 written when the bucket already lists these objects ("no change"). Exit codes as publish; 5 when the history copy
-or an object is missing or corrupted. --dry-run and --generation apply; --replace-invalid-manifest does not.`
+or an object is missing or corrupted, or when signing is on and the history copy has no valid signature by a
+trusted key (the signer's own, or one given with --trusted-key; --sign-unverified-content overrides, after you
+inspected the content). --dry-run and --generation apply; --replace-invalid-manifest does not.`
 }
 
 // Run executes the rollback.
@@ -30,7 +34,7 @@ func (r RollbackCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Strea
 	if parent.Replace {
 		err = fmt.Errorf("%w: --replace-invalid-manifest does not apply to rollback", helper.ErrUsage)
 	} else {
-		err = runRollback(ctx, streams, r.To, parent, deps)
+		err = runRollback(ctx, streams, &r, parent, deps)
 	}
 
 	repErr := helper.ReportJSONError(streams.Stdout, parent.Output == outputJSON, errorDetails, err)
@@ -41,7 +45,7 @@ func (r RollbackCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Strea
 	return nil
 }
 
-func runRollback(ctx context.Context, streams *helper.Streams, generation uint64, opts *Cmd, deps *Deps) error {
+func runRollback(ctx context.Context, streams *helper.Streams, cmd *RollbackCmd, opts *Cmd, deps *Deps) error {
 	err := checkOutput(opts.Output)
 	if err != nil {
 		return err
@@ -62,12 +66,13 @@ func runRollback(ctx context.Context, streams *helper.Streams, generation uint64
 	created := deps.Now().UTC().Truncate(time.Second)
 
 	res, err := pub.Rollback(ctx, s3publish.RollbackRequest{
-		To: generation, Generation: opts.Generation, CreatedAt: &created, DryRun: opts.DryRun,
+		To: cmd.To, Generation: opts.Generation, CreatedAt: &created, DryRun: opts.DryRun,
+		SignUnverified: cmd.SignUnverified,
 	})
 	if err != nil {
 		noteLive(streams.Stderr, res)
 
-		return withCode(err)
+		return withCode(hintUnverified(err))
 	}
 
 	warnSkipped(streams.Stderr, res)
@@ -91,6 +96,7 @@ type jsonRollback struct { //nolint:govet // field order is the order of the JSO
 	Skipped            []string     `json:"skipped"`
 	Requests           jsonRequests `json:"requests"`
 	Objects            []jsonObject `json:"objects"`
+	Warnings           []string     `json:"warnings"`
 }
 
 // printRollback writes the outcome of Rollback.
@@ -101,7 +107,7 @@ func printRollback(w io.Writer, format string, res *s3publish.Result) error {
 			HistoryKey: res.HistoryKey, Generation: res.Generation, PreviousGeneration: res.Previous,
 			RolledBackTo: res.RolledBackTo, Changed: res.Changed, Written: res.Written, DryRun: res.DryRun,
 			Checked: res.Present, Skipped: append([]string{}, res.Skipped...), Requests: requestsOf(res.Requests),
-			Objects: jsonObjects(res),
+			Objects: jsonObjects(res), Warnings: append([]string{}, res.Warnings...),
 		}
 
 		return writeJSON(w, out)
@@ -140,6 +146,10 @@ func printRollback(w io.Writer, format string, res *s3publish.Result) error {
 
 	for _, name := range res.Skipped {
 		line("note: object %s belongs to another connection and was not checked", name)
+	}
+
+	for _, warning := range res.Warnings {
+		line("warning: %s", warning)
 	}
 
 	return out.err

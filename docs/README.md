@@ -39,6 +39,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Control-plane polling](concepts/control-plane-polling.md)
 - [Control-plane file store](concepts/control-plane-file-store.md)
 - [Control-plane HTTP store](concepts/control-plane-http-store.md)
+- [Manifest signing](relay-proxy/manifest-signing.md) (ed25519 signature of the manifest, verified by the relay)
 - [Retrievers](concepts/retriever.md), [exporters](concepts/exporter.md), [notifiers](concepts/notifier.md)
 
 ## Configure flags

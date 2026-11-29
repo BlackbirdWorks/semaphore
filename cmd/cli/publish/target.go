@@ -7,6 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
@@ -35,6 +36,11 @@ type targetFlags struct {
 	channel     string
 	connection  string
 	manifestKey string
+	signKeyID   string
+	signKeyFile string
+	signKeyEnv  string
+	// trustedKeys are "id=file" entries: public keys that rollback and promote trust besides the one of the signer.
+	trustedKeys []string
 }
 
 // explicit lists the flags that only make sense without --config.
@@ -84,6 +90,20 @@ func (t *target) sourceLimits() SourceLimits {
 
 // resolveTarget builds the target from the bootstrap file (--config) or from the explicit flags.
 func resolveTarget(flags *targetFlags, deps *Deps) (*target, error) {
+	tgt, err := resolveWhere(flags, deps)
+	if err != nil {
+		return nil, err
+	}
+
+	err = applySigning(flags, deps, &tgt.cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return tgt, nil
+}
+
+func resolveWhere(flags *targetFlags, deps *Deps) (*target, error) {
 	if flags.config != "" {
 		if set := flags.explicit(); len(set) > 0 {
 			return nil, fmt.Errorf("%w: %s cannot be combined with --config (the file says where to publish)",
@@ -195,4 +215,74 @@ func orDefault(v, def string) string {
 	}
 
 	return v
+}
+
+// applySigning sets the signer of the publisher from the signing flags: the key id and where the private key is
+// (a file or an environment variable, never a value on the command line). No flag leaves signing off.
+func applySigning(flags *targetFlags, deps *Deps, cfg *s3publish.Config) error {
+	if flags.signKeyID == "" && flags.signKeyFile == "" && flags.signKeyEnv == "" {
+		if len(flags.trustedKeys) > 0 {
+			return fmt.Errorf("%w: --trusted-key applies only with a signing key", helper.ErrUsage)
+		}
+
+		return nil
+	}
+
+	if flags.signKeyID == "" || (flags.signKeyFile == "") == (flags.signKeyEnv == "") {
+		return fmt.Errorf(
+			"%w: signing needs --signing-key-id and exactly one of --signing-key-file and --signing-key-env",
+			helper.ErrUsage,
+		)
+	}
+
+	var pemBytes []byte
+
+	if flags.signKeyFile != "" {
+		data, err := deps.ReadFile(flags.signKeyFile)
+		if err != nil {
+			return fmt.Errorf("signing key: %w", err)
+		}
+
+		pemBytes = data
+	} else {
+		value, found := deps.LookupEnv(flags.signKeyEnv)
+		if !found || value == "" {
+			return fmt.Errorf("%w: signing key: environment variable %s is not set", helper.ErrUsage, flags.signKeyEnv)
+		}
+
+		pemBytes = []byte(value)
+	}
+
+	signer, err := manifestsig.NewSigner(flags.signKeyID, pemBytes)
+	if err != nil {
+		return fmt.Errorf("%w: signing key: %w", helper.ErrUsage, err)
+	}
+
+	cfg.Signer = signer
+
+	return applyTrustedKeys(flags, deps, cfg)
+}
+
+// applyTrustedKeys reads the public keys of --trusted-key (id=file) into the configuration.
+func applyTrustedKeys(flags *targetFlags, deps *Deps, cfg *s3publish.Config) error {
+	for _, entry := range flags.trustedKeys {
+		id, file, found := strings.Cut(entry, "=")
+		if !found || id == "" || file == "" {
+			return fmt.Errorf("%w: --trusted-key wants ID=FILE, got %q", helper.ErrUsage, entry)
+		}
+
+		data, err := deps.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("trusted key %s: %w", id, err)
+		}
+
+		key, err := manifestsig.ParsePublicKey(data)
+		if err != nil {
+			return fmt.Errorf("%w: trusted key %s: %w", helper.ErrUsage, id, err)
+		}
+
+		cfg.TrustedKeys = append(cfg.TrustedKeys, manifestsig.PublicKey{ID: id, Key: key})
+	}
+
+	return nil
 }

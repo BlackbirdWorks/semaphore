@@ -2,6 +2,7 @@ package segmenttest
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -506,7 +507,11 @@ func caseDeadline(tcase testCase, bound time.Duration) time.Duration {
 func runCase(tcase testCase, prep *prepared) []string {
 	rep := &reporter{}
 	done := make(chan struct{})
-	label := fmt.Sprintf("%s-%p", tcase.name, rep) // unique to this run: runs in parallel must not see each other
+	// The label is unique to this run for the life of the process, so runs in parallel do not see each other. It holds
+	// a random value, never the address of a value of the run: a goroutine that a failing provider leaves keeps its
+	// label for good, and the address of a reporter that was freed can be given to the reporter of a later run of the
+	// same case, which would then count the old goroutines as its own.
+	label := tcase.name + "-" + rand.Text()
 
 	go func() {
 		defer close(done)

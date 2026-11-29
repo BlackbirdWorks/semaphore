@@ -1746,6 +1746,9 @@
                     "minimum": 1,
                     "default": 20000
                 },
+                "signatures": {
+                    "$ref": "#/$defs/Signatures"
+                },
                 "key": {
                     "type": "string"
                 },
@@ -2374,6 +2377,21 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "Signatures": {
+            "properties": {
+                "keys": {
+                    "items": {
+                        "$ref": "#/$defs/TrustedKey"
+                    },
+                    "type": "array"
+                },
+                "required": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "StoreTLS": {
             "allOf": [
                 {
@@ -2479,6 +2497,24 @@
             },
             "additionalProperties": false,
             "type": "object"
+        },
+        "TrustedKey": {
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "publicKey": {
+                    "type": "string"
+                },
+                "publicKeyFile": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "id"
+            ]
         },
         "ValidateFlags": {
             "properties": {

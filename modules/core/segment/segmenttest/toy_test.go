@@ -426,6 +426,29 @@ func TestAGoroutineThatTheCaseStartsAndLeavesIsAFailure(t *testing.T) {
 	assert.Contains(t, report.Failed, segmenttest.CasePositions)
 }
 
+// The goroutines that a failing provider leaves keep running, and a later run of the same case must not count them
+// as its own: the label of a run cannot be the address of a value that is freed and then reused.
+func TestTheGoroutinesOfAnEarlierRunAreNotCountedByALaterOne(t *testing.T) {
+	t.Parallel()
+
+	_ = segmenttest.Check(toyFactory(t, defectLeaks), nil)
+
+	const laterRuns = 300
+
+	for range laterRuns {
+		runtime.GC() // frees the values of the earlier run, so that their addresses are given out again
+
+		report := segmenttest.Check(func(data segmenttest.Data) (segmenttest.Fixture, error) {
+			return segmenttest.Fixture{
+				Provider: segment.NewMemoryProvider(data).WithMissing(segment.MissingUnknown),
+				Missing:  segment.MissingUnknown,
+			}, nil
+		}, nil)
+
+		require.Empty(t, report.Failed)
+	}
+}
+
 func TestFactoryErrorFailsTheCase(t *testing.T) {
 	t.Parallel()
 
