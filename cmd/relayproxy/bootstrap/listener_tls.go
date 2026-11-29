@@ -3,8 +3,8 @@ package bootstrap
 import "fmt"
 
 // TLS is the certificate of a listener. It has one source: a pair of files (read at start and again when they change),
-// a pair of secrets (certificate and key as PEM from fromEnv, read at start; fromFile is refused, use certFile and
-// keyFile), or none, which makes the relay generate a self-signed certificate in memory at start. See the
+// a pair of secrets (certificate and key as PEM from fromEnv or fromEnvB64, read at start; fromFile is refused, use
+// certFile and keyFile), or none, which makes the relay generate a self-signed certificate in memory at start. See the
 // documentation of the bootstrap file.
 type TLS struct {
 	// SelfSigned tunes the generated certificate; only without files and without cert and key.
@@ -15,9 +15,9 @@ type TLS struct {
 	KeyFile string `json:"keyFile,omitempty" yaml:"keyFile,omitempty"`
 	// MinVersion is the lowest TLS version accepted, "1.2" (default) or "1.3". Quote it in YAML.
 	MinVersion string `json:"minVersion,omitempty" jsonschema:"enum=1.2,enum=1.3,default=1.2" yaml:"minVersion,omitempty"`
-	// Cert is the PEM certificate chain, the leaf first, given as a secret reference (fromEnv). Needs key.
+	// Cert is the PEM certificate chain, the leaf first, given as a secret reference (fromEnv or fromEnvB64). Needs key.
 	Cert Secret `json:"cert,omitzero" yaml:"cert,omitempty"`
-	// Key is the PEM private key of the leaf, given as a secret reference (fromEnv). Needs cert.
+	// Key is the PEM private key of the leaf, given as a secret reference (fromEnv or fromEnvB64). Needs cert.
 	Key Secret `json:"key,omitzero" yaml:"key,omitempty"`
 }
 

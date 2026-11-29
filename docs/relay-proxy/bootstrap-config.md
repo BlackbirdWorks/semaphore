@@ -103,7 +103,20 @@ Connection credentials, webhook URLs and header values are `Secret` values, writ
 ```yaml
 accessKeyId: {fromEnv: DEV_S3_ACCESS_KEY}          # value of the environment variable
 secretAccessKey: {fromFile: /run/secrets/s3-key}   # content of the file, trailing newline removed
+cert: {fromEnvB64: TLS_CERT_B64}                   # variable holds the value base64-encoded; the relay decodes it
 ```
+
+- Exactly one form per reference (`fromEnv`, `fromEnvB64`, `fromFile` where accepted). A mix is a validation error that
+  names the keys.
+- `fromEnvB64` is accepted wherever `fromEnv` is. Decoding: standard base64, also the URL-safe alphabet and missing
+  padding. Padding, when present, must be exactly what the last group needs (`QQ==`, `QUI=`): `QQ=`, `QUJD=` and
+  `====` are refused; white space (space, tab, CR, LF) is ignored anywhere (a value wrapped by `base64` without `-w0` decodes).
+  Trailing line breaks of the decoded value are removed, as `fromFile` does; the decoded value must be text.
+- A `fromEnvB64` value that does not decode stops the start; the error names the key and the variable, never the value.
+  An unset variable is an error as for `fromEnv`; an empty or decoded-empty one is handled as an empty `fromEnv` value by each setting. The variable is read from the process environment, which does not change while the relay runs,
+  so a value is the same on every read. Most settings read it once at start. A reload (`SIGHUP`) of `auth.adminKeys` resolves the
+  references again, as for `fromEnv`: that matters when the reference itself changed in the file. A value that is empty or only white space is the empty case, as an empty `fromEnv`; a value of only padding
+  (`====`) is refused.
 
 - An inline plain string is rejected (`inline secret not allowed`) unless the loader runs with the development flag
   (`LoadOptions.AllowInlineSecrets`).
@@ -174,8 +187,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, `h2`, no duplicates; `h2` without `tls` serves a generated certificate, `h2c` refuses `tls` and `h2` |
 | `server.listeners[].tls.certFile` | string | none | path of the PEM certificate chain, leaf first; goes with `keyFile` |
 | `server.listeners[].tls.keyFile` | string | none | path of the PEM private key; goes with `certFile` |
-| `server.listeners[].tls.cert` | secret | none | PEM certificate chain as `{fromEnv: NAME}`, read once at start; goes with `key`; `fromFile` is refused (use `certFile`) |
-| `server.listeners[].tls.key` | secret | none | PEM private key as `{fromEnv: NAME}`, read once at start; goes with `cert`; never printed; `fromFile` is refused (use `keyFile`) |
+| `server.listeners[].tls.cert` | secret | none | PEM certificate chain as `{fromEnv: NAME}` or `{fromEnvB64: NAME}`, read once at start; goes with `key`; `fromFile` is refused (use `certFile`) |
+| `server.listeners[].tls.key` | secret | none | PEM private key as `{fromEnv: NAME}` or `{fromEnvB64: NAME}`, read once at start; goes with `cert`; never printed; `fromFile` is refused (use `keyFile`) |
 | `server.listeners[].tls.selfSigned.hosts` | list of string | none | extra DNS names and IP addresses of a generated certificate (at most 32); only without files, `cert` and `key` |
 | `server.listeners[].tls.minVersion` | string | `"1.2"` | `"1.2"` or `"1.3"`; quote it in YAML |
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
@@ -212,8 +225,9 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 The certificate has one source per listener:
 
 - `certFile` and `keyFile`: PEM files, read at start and again when they change (see Reload below).
-- `cert` and `key`: PEM text from the environment (`{fromEnv: NAME}`), read once at start.
-  - A variable that is set but empty (or only white space) stops the start; the error names the key and the variable.
+- `cert` and `key`: PEM text from the environment (`{fromEnv: NAME}`, or `{fromEnvB64: NAME}` when the variable holds
+  the PEM base64-encoded), read once at start.
+  - A variable that is set but empty (or only white space, or empty once decoded) stops the start; the error names the key and the variable.
   - `fromFile` is refused here: use `certFile` and `keyFile`, which are read again when they change.
   - The key is a secret: never logged, dumped or put in an error.
   - It can not change while the process runs: restart.
@@ -239,6 +253,25 @@ server:
         cert: {fromEnv: CERT_PEM}
         key: {fromEnv: KEY_PEM}
 ```
+
+```yaml
+# the same, base64-encoded in the environment (no line breaks in a .env file or a CI variable)
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+      tls:
+        cert: {fromEnvB64: TLS_CERT_B64}
+        key: {fromEnvB64: TLS_KEY_B64}
+```
+
+```sh
+export TLS_CERT_B64="$(base64 -w0 < tls.crt)"
+export TLS_KEY_B64="$(base64 -w0 < tls.key)"
+```
+
+On macOS and BSD, which have no `-w0`, use `base64 < tls.key | tr -d '\n'`.
 
 ```yaml
 # certificate files, TLS 1.3 only
@@ -407,8 +440,9 @@ A change of `evaluation` needs a restart (it is listed in `pendingRestart` after
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `adminKeys` | list | empty | plain strings or `{fromEnv: NAME}` / `{fromFile: PATH}` |
-| `adminKeys[].fromEnv` | string | | name of the environment variable that holds the key; one of `fromEnv`, `fromFile` per item |
+| `adminKeys` | list | empty | plain strings or `{fromEnv: NAME}` / `{fromEnvB64: NAME}` / `{fromFile: PATH}` |
+| `adminKeys[].fromEnv` | string | | name of the environment variable that holds the key; one of `fromEnv`, `fromEnvB64`, `fromFile` per item |
+| `adminKeys[].fromEnvB64` | string | | name of the environment variable that holds the key base64-encoded; the relay decodes it |
 | `adminKeys[].fromFile` | string | | path of the file that holds the key, trailing newline removed |
 
 Public flags are not a bootstrap setting: see [Public flags](#public-flags).

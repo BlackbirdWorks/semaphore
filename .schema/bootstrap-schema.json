@@ -15,6 +15,10 @@
                             "type": "string",
                             "minLength": 1
                         },
+                        "fromEnvB64": {
+                            "type": "string",
+                            "minLength": 1
+                        },
                         "fromFile": {
                             "type": "string",
                             "minLength": 1
@@ -2324,6 +2328,10 @@
         "Secret": {
             "properties": {
                 "fromEnv": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "fromEnvB64": {
                     "type": "string",
                     "minLength": 1
                 },
