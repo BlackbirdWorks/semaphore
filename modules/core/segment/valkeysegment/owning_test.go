@@ -275,23 +275,30 @@ func TestDialConnWriteTimeoutBounds(t *testing.T) {
 	}
 }
 
-// slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read that is under
-// a deadline nearer than the latency fails as a timeout, a read under a later deadline (or none) is served at once.
+// slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read under a
+// deadline whose budget is shorter than the latency fails as a timeout, a read under a longer budget (or none) is
+// served at once. The budget is the time that valkey-go leaves between its own reading of the clock and the deadline
+// it sets, measured as SetDeadline is entered (the next statement of the same goroutine): it does not move with the
+// scheduling of the test, and it stays in the time domain of the deadline, which valkey-go sets from the real clock.
 type slowLink struct {
 	net.Conn
 
-	deadline atomic.Pointer[time.Time]
-	latency  time.Duration
+	budget  atomic.Int64 // nanoseconds, zero when there is no deadline
+	latency time.Duration
 }
 
-func (c *slowLink) SetDeadline(dl time.Time) error {
-	c.deadline.Store(&dl)
+func (c *slowLink) SetDeadline(deadline time.Time) error {
+	if deadline.IsZero() {
+		c.budget.Store(0)
+	} else {
+		c.budget.Store(int64(time.Until(deadline)))
+	}
 
-	return c.Conn.SetDeadline(dl)
+	return c.Conn.SetDeadline(deadline)
 }
 
 func (c *slowLink) Read(buf []byte) (int, error) {
-	if dl := c.deadline.Load(); dl != nil && !dl.IsZero() && time.Until(*dl) < c.latency {
+	if budget := c.budget.Load(); budget != 0 && time.Duration(budget) < c.latency {
 		return 0, os.ErrDeadlineExceeded
 	}
 
