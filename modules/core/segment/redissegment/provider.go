@@ -89,17 +89,20 @@ type (
 // waiting on the socket past the timeout of the provider. That is a client without ContextTimeoutEnabled, and one
 // whose read or write timeout is negative: go-redis sets no socket deadline for it. A node client normalises the
 // -2 of a caller to -1, a cluster client keeps the -2 as set, and both read a -1 as the default, so the rule is on
-// the value that the client reports. A client that does not expose its options (a test double) is accepted.
+// the value that the client reports. A positive read, write or dial timeout below [MinSocketTimeout] is refused too:
+// go-redis runs its handshake (HELLO and the init pipeline) under the read and write timeouts (initConn in redis.go)
+// and the dial, TLS handshake included, under the dial timeout, so a small value fails the connection on a link with
+// ordinary latency. A client that does not expose its options (a test double) is accepted.
 func checkContextTimeout(client Client) error {
-	enabled, read, write := true, time.Second, time.Second
+	enabled, read, write, dial := true, time.Second, time.Second, time.Second
 
 	switch typed := client.(type) {
 	case nodeOptions:
 		opts := typed.Options()
-		enabled, read, write = opts.ContextTimeoutEnabled, opts.ReadTimeout, opts.WriteTimeout
+		enabled, read, write, dial = opts.ContextTimeoutEnabled, opts.ReadTimeout, opts.WriteTimeout, opts.DialTimeout
 	case clusterOptions:
 		opts := typed.Options()
-		enabled, read, write = opts.ContextTimeoutEnabled, opts.ReadTimeout, opts.WriteTimeout
+		enabled, read, write, dial = opts.ContextTimeoutEnabled, opts.ReadTimeout, opts.WriteTimeout, opts.DialTimeout
 	}
 
 	if !enabled {
@@ -108,6 +111,16 @@ func checkContextTimeout(client Client) error {
 
 	if read < 0 || write < 0 {
 		return fmt.Errorf("%w: %w", ErrInvalidOptions, ErrSocketDeadlineDisabled)
+	}
+
+	for _, timeout := range []struct {
+		name  string
+		value time.Duration
+	}{{"ReadTimeout", read}, {"WriteTimeout", write}, {"DialTimeout", dial}} {
+		if timeout.value > 0 && timeout.value < MinSocketTimeout {
+			return fmt.Errorf("%w: %w: %s is %s, the least is %s", ErrInvalidOptions, ErrSocketTimeoutTooShort,
+				timeout.name, timeout.value, MinSocketTimeout)
+		}
 	}
 
 	return nil

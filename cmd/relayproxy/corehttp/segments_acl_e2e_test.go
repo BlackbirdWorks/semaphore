@@ -111,7 +111,7 @@ func aclRig(t *testing.T, store *valkeyStore, kind, user, password string) *v2 {
 	require.NoError(t, os.WriteFile(file, []byte(password+"\n"), 0o600))
 
 	conn := "  acl: {type: " + kind + ", addresses: [\"" + store.address + "\"], username: " + user +
-		", password: {fromFile: " + file + "}, lookupTimeout: 300ms, timeouts: {connect: 500ms}"
+		", password: {fromFile: " + file + "}, lookupTimeout: 300ms, timeouts: {connect: 1s}"
 	if kind == kindValkey {
 		conn += ", forceSingleClient: true"
 	}

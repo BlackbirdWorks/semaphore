@@ -44,7 +44,7 @@ connections:
   fast: {type: valkey, addresses: ["127.0.0.1:1"], forceSingleClient: true, atomic: false,
     timeouts: {connect: 200ms, io: 2s}}
   tuned: {type: redis, addresses: ["127.0.0.1:1"], db: 2, maxRetries: -1, poolSize: 4, lookupTimeout: 50ms,
-    keyPrefix: "p:", atomic: true, timeouts: {connect: 100ms, read: 100ms, write: 100ms}}
+    keyPrefix: "p:", atomic: true, timeouts: {connect: 1s, read: 1s, write: 1s}}
   nopass: {type: redis, addresses: ["127.0.0.1:1"], password: {fromEnv: MISSING}}
   goodca:
     type: valkey
@@ -727,7 +727,7 @@ func TestConnectionsRedisProbe(t *testing.T) {
 	stub := startRespStub(t)
 
 	doc := "version: 2\nconnections:\n  control: {type: file, path: /tmp/control}\n  probe: {type: redis, addresses: [\"" +
-		stub.address + "\"], timeouts: {connect: 200ms, read: 200ms, write: 200ms}}\n"
+		stub.address + "\"], timeouts: {connect: 1s, read: 1s, write: 1s}}\n"
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)

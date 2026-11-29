@@ -438,7 +438,8 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | both | `lookupTimeout` | duration | `100ms` | positive; bounds one lookup call |
 | `redis` | `cluster` | boolean | `false` | a single address that is a cluster endpoint; several addresses are a cluster already |
 | `redis` | `db` | integer | `0` | 0 or more; not with a cluster |
-| `redis` | `timeouts.connect`, `timeouts.read`, `timeouts.write` | duration | go-redis defaults (`5s`, `3s`, `3s`) | positive; one dial attempt (connect, TLS, authentication and the probe `PING`) must end within `timeouts.connect` plus `timeouts.read`, or it counts as failed and is tried again |
+| `redis` | `timeouts.connect` | duration | go-redis default (`5s`) | `1s` or more; the dial of one connection (TCP and the TLS handshake); one dial attempt (connect, TLS, authentication and the probe `PING`) must end within `timeouts.connect` plus `timeouts.read`, or it counts as failed and is tried again; a file with a smaller value that was accepted before is refused now: raise it to `1s` or remove it |
+| `redis` | `timeouts.read`, `timeouts.write` | duration | go-redis defaults (`5s`, and the write timeout follows the read timeout) | `1s` or more; the read and write timeout of a socket operation. They bound the handshake that opens a connection (`HELLO` and the commands after it), not only the lookups, which is why they are never below `1s`: a value that is too small fails the handshake on a link with ordinary latency; a file with a smaller value that was accepted before is refused now: raise it to `1s` or remove it |
 | `redis` | `maxRetries` | integer | go-redis default | -1 or more (-1 turns the retries off) |
 | `redis` | `poolSize` | integer | go-redis default | 1 or more |
 | `redis` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands in one pipeline (see [Redis](../configure-flags/segments-redis.md#atomic-existence-check)) |
@@ -705,7 +706,7 @@ connections:
     addresses: ["redis:6379"]
     db: 2
     password: {fromFile: /run/secrets/redis-password}
-    timeouts: {connect: 2s, read: 500ms, write: 500ms}
+    timeouts: {connect: 2s, read: 1s, write: 1s}
     maxRetries: 2
     poolSize: 20
     atomic: true

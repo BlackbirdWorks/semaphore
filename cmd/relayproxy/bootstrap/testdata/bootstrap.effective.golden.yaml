@@ -89,8 +89,8 @@ connections:
   segments-redis:
     timeouts:
       connect: 2s
-      read: 500ms
-      write: 500ms
+      read: 1s
+      write: 1s
     atomic: true
     maxRetries: 2
     poolSize: 20
