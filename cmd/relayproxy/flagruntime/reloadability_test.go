@@ -69,6 +69,18 @@ func TestReloadOf(t *testing.T) {
 			wantFound: true,
 			wantName:  flagruntime.SettingConnections,
 		},
+		{
+			name:      "googleStorage connection credentials",
+			path:      "connections.<name>.credentialsJson",
+			wantFound: true,
+			wantName:  flagruntime.SettingConnections,
+		},
+		{
+			name:      "azureBlobStorage connection container",
+			path:      "connections.<name>.container",
+			wantFound: true,
+			wantName:  flagruntime.SettingConnections,
+		},
 		{name: "prefix of a name is not a match", path: "serverless", wantFound: false},
 		{name: "container with rules below", path: "server", wantFound: false},
 	}

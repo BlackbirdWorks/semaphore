@@ -51,7 +51,7 @@ func exporterKind(kind string) (exporterSpec, bool) {
 			connType: TypeKinesis, allowed: []string{keyConnection, "streamArn", "streamName", keyFormat},
 		}, true
 	case ExporterGoogleStorage:
-		return exporterSpec{allowed: append([]string{"bucket", keyGoogleCredentials}, formats...)}, true
+		return exporterSpec{allowed: append([]string{keyBucket, keyGoogleCredentials}, formats...)}, true
 	case ExporterSQS:
 		return exporterSpec{connType: TypeSQS, allowed: []string{keyConnection, "queueUrl", keyFormat}}, true
 	default:
@@ -76,7 +76,7 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{connType: TypeRedshift, allowed: []string{keyConnection, "database", "clusterIdentifier",
 			"workgroupName", "dbUser", "secretArn", "tableName", "autoMigrate"}}, true
 	case ExporterAzure:
-		return exporterSpec{allowed: append([]string{"accountName", "accountKey", "container"}, formats...)}, true
+		return exporterSpec{allowed: append([]string{keyAccountName, "accountKey", keyContainer}, formats...)}, true
 	case ExporterOTel:
 		return exporterSpec{allowed: []string{"tracerName"}}, true
 	}
@@ -278,7 +278,8 @@ func (v *validator) controlPlane() {
 		return
 	}
 
-	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile, TypeHTTP)
+	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile, TypeHTTP,
+		TypeGoogleStorage, TypeAzureBlobStorage)
 	if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 		v.failf("controlPlane.connection", ErrMissingValue, "connection %q sets no bucket", plane.Connection)
 	}
@@ -368,6 +369,13 @@ func (v *validator) manifestKey(conn Connection, found bool, key string) {
 			ErrInvalidValue,
 			"expected a clean relative path of at most %d bytes below the URL",
 			manifestreader.MaxHTTPKeyBytes,
+		)
+	case conn.Cloud != nil && !manifestreader.ValidCloudName(cloudPrefix(conn.Cloud), key):
+		v.failf(
+			"controlPlane.manifest.key",
+			ErrInvalidValue,
+			"expected a clean relative path without control characters, and the object name (prefix included) at most %d bytes",
+			manifestreader.MaxCloudKeyBytes,
 		)
 	case conn.S3 != nil && !manifestreader.ValidKey(key):
 		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a bucket key without a leading slash")
