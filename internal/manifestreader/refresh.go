@@ -33,8 +33,22 @@ type refreshCall struct {
 }
 
 // refresher is the trigger of the polling loop. The zero value is not usable: use [newRefresher].
+//
+// The state under mu is the truth: pending is the registered callers that no round has begun for. The wake channel is
+// only a signal derived from it, written and drained under mu only (by register, begin and complete). Invariants:
+//
+//   - a registered caller is always served by a round that begins after its registration, or released by stop or its
+//     context: registration and its signal are one locked section, and complete reports "callers pending" from the
+//     state, so the loop starts the next round at once whoever consumed the signal (a wait that it cuts short does);
+//   - no round runs because of a signal without a registered caller: begin drains the signal of the callers it takes,
+//     and complete drains the one of the callers it leaves to the next round (the loop starts it without a wait), so a
+//     signal exists only while pending is not empty.
 type refresher struct {
-	current *refreshCall
+	// pending is the call that the next round to start serves: a round that already started never serves a call that
+	// arrived after it (it read the manifest before the request).
+	pending *refreshCall
+	// running is the call of the round that runs; it holds the calls that arrived before the round started.
+	running *refreshCall
 	// wake asks the loop to poll now; it has room for one request, a second one is the same request.
 	wake chan struct{}
 	// stopped is closed when the loop ended.
@@ -47,9 +61,10 @@ func newRefresher() *refresher {
 }
 
 // Refresh makes the reader poll the manifest now, through the loop that polls on schedule: there is no second poll
-// path. Calls that arrive while a round is waiting to run, or is running, share that round and its result. It
-// returns when the round ended or ctx is done; the round itself is not cancelled by ctx, it is bounded by the request
-// timeout of the reader.
+// path. Calls that arrive while a round is waiting to start share that round and its result. A call that arrives
+// while a round runs is served by the next round: the round that runs read the manifest before the call arrived, so
+// its result is never the answer. It returns when that round ended or ctx is done; the round itself is not cancelled
+// by ctx, it is bounded by the request timeout of the reader.
 func (r *Reader) Refresh(ctx context.Context) (RefreshResult, error) {
 	trigger := r.refresh
 
@@ -65,20 +80,21 @@ func (r *Reader) Refresh(ctx context.Context) (RefreshResult, error) {
 
 	trigger.mu.Lock()
 
-	call := trigger.current
+	call := trigger.pending
 	if call == nil {
 		call = &refreshCall{done: make(chan struct{})}
-		trigger.current = call
+		trigger.pending = call
 	}
 
 	call.waiters++
 
-	trigger.mu.Unlock()
-
+	// the signal is part of the registration: the loop never sees a registered caller without it
 	select {
 	case trigger.wake <- struct{}{}:
 	default:
 	}
+
+	trigger.mu.Unlock()
 
 	select {
 	case <-call.done:
@@ -90,24 +106,48 @@ func (r *Reader) Refresh(ctx context.Context) (RefreshResult, error) {
 	}
 }
 
-// complete gives the result of a round to the waiters, if any.
-func (t *refresher) complete(result *RefreshResult) {
+// begin is called when a round starts: the calls that arrived so far are served by this round, the ones that arrive
+// from now on wait for the next.
+func (t *refresher) begin() {
 	t.mu.Lock()
-	call := t.current
-	t.current = nil
+	t.running, t.pending = t.pending, nil
+
+	// the signal of the calls this round serves is spent
+	t.drain()
+	t.mu.Unlock()
+}
+
+// drain empties the wake signal. The caller holds mu.
+func (t *refresher) drain() {
+	select {
+	case <-t.wake:
+	default:
+	}
+}
+
+// complete gives the result of a round to the calls that began it, if any. It reports whether calls wait for the next
+// round, from the state and not from the signal (the delay that spreads the fetches may have taken it): the loop then
+// starts that round at once, with no wait.
+func (t *refresher) complete(result *RefreshResult) bool {
+	t.mu.Lock()
+	call := t.running
+	t.running = nil
+	later := t.pending != nil
+
+	if later {
+		// the loop does not wait: a signal that is left would only start another round
+		t.drain()
+	}
+
 	t.mu.Unlock()
 
 	if call != nil {
 		call.result = *result
 
-		// the request that was waiting for this round is answered: it needs no round of its own
-		select {
-		case <-t.wake:
-		default:
-		}
-
 		close(call.done)
 	}
+
+	return later
 }
 
 // roundResult is what a round left in the status, compared with the generation held before it.

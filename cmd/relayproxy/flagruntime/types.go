@@ -45,6 +45,9 @@ type Runtime struct {
 	Public *FlagSet
 	// Status is the status tree of this runtime.
 	Status *Status
+	// ConfigDate is the createdAt of the manifest generation this runtime serves: the configuration date of every flag
+	// set of it, the same on every replica that serves the generation. Zero when the manifest has none.
+	ConfigDate time.Time
 	// Generation is the manifest generation of the content.
 	Generation uint64
 	// Snapshot is a local counter, strictly increasing with every successful swap.
@@ -62,9 +65,6 @@ func (r *Runtime) FlagSetByName(name string) (*FlagSet, bool) {
 // definition and the content of its sources are unchanged.
 type FlagSet struct {
 	ModifiedAt time.Time
-	// ConfigDate is the createdAt of the manifest that last rebuilt the flag set: a property of the content, the same
-	// on every replica. Zero when the manifest has none.
-	ConfigDate time.Time
 	change     *changeMemo
 	Flags      map[string]*flagdef.InternalFlag
 	// Segments is what the rules of the flag set can use as segments, nil when the flag set has none.

@@ -229,6 +229,9 @@ same applies to keyless (public) flag sets: no key is needed to trigger it.
   arrive before that round starts share it. A request never waits more than 2 seconds (`Wait`), and ends with its own
   context. When the bound ends, the request is answered with what the replica has, and the provider's own polling
   corrects it later.
+- A refresh that arrives while a round runs is served by the next round, never by the one that runs: that round read
+  the manifest before the request arrived. The admin refresh can therefore take up to two rounds (the one that runs,
+  then its own, which starts at once).
 - A client-triggered round and the admin refresh skip the fetch-spread delay (below): the client waits at most 2
   seconds, and a delay of up to 5 seconds would answer it with the old state. A scheduled round keeps the delay.
 - After a publish to many replicas: scheduled rounds still spread over the poll interval and the fetch window, so the
@@ -246,7 +249,8 @@ manifest do not send their object requests in the same instant. It costs no requ
 - No delay for the retry of a failed object in the same generation.
 - `DisableFetchSpread` turns it off.
 - A round that a refresh asked for (the admin refresh, a [client-triggered round](#client-triggered-rounds)) has no
-  delay, and a refresh that arrives during the delay ends it.
+  delay. A refresh that arrives during the delay ends it, and the caller is answered by the round that starts right
+  after it.
 - Phase shift: the delay is inside the round, and the wait to the next round starts after the round ends, so a
   replica that waited `d` polls `d` later from then on (up to 5 s). The shift is permanent and different for every
   replica, which is the point: replicas drift apart instead of polling together. It does not change the number of
