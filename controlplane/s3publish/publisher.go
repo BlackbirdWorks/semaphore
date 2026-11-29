@@ -518,6 +518,12 @@ func (p *Publisher) writeManifest(
 		return "", nil, invalid("manifest", err)
 	}
 
+	// the signature comes first: a reader that sees the new manifest finds the signature of its bytes
+	err = p.ensureSignature(ctx, p.cfg.ManifestKey, body)
+	if err != nil {
+		return "", nil, err
+	}
+
 	input := &s3.PutObjectInput{
 		Bucket: aws.String(p.cfg.Bucket), Key: aws.String(p.cfg.ManifestKey), Body: bytes.NewReader(body),
 		ContentType: aws.String(contentType(format)),

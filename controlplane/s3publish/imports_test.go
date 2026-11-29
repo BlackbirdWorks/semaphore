@@ -29,6 +29,7 @@ func TestNoEngineAndNoInternalPackagesAreImported(t *testing.T) {
 
 	assert.ElementsMatch(t, []string{
 		"github.com/blackbirdworks/semaphore/controlplane",
+		"github.com/blackbirdworks/semaphore/controlplane/manifestsig",
 		"github.com/blackbirdworks/semaphore/controlplane/s3publish",
 	}, own)
 }

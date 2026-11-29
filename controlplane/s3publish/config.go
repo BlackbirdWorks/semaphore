@@ -1,6 +1,10 @@
 package s3publish
 
-import "time"
+import (
+	"time"
+
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
+)
 
 // DefaultConcurrency is the number of HeadObject and PutObject calls of objects that run at once.
 const DefaultConcurrency = 8
@@ -22,6 +26,11 @@ type Config struct {
 	// objects that it read and whose size, checksum and content were valid; an error is one ProblemInvalidContent
 	// problem for the object "objects".
 	CheckAll func(objects []Object) error
+	// Signer, when set, signs every manifest this publisher writes (publish, rollback and promote) and its history
+	// copy: the detached signature document is written at ManifestKey + ".sig" before the manifest, so a reader
+	// that verifies never sees a manifest without a signature of its exact bytes. A publication that changes nothing
+	// still writes the signature of the live manifest when it is missing. Nil writes no signature.
+	Signer *manifestsig.Signer
 	// Bucket is the bucket of the connection.
 	Bucket string
 	// Prefix is put before every key (objects and default manifest key). Empty or a key prefix without leading

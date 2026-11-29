@@ -32,6 +32,25 @@ func (p *Publisher) writeHistory(ctx context.Context, generation uint64, body []
 	key := p.HistoryKey(generation)
 	res.HistoryKey = key
 
+	err := p.putHistory(ctx, key, body)
+	if err != nil {
+		return err
+	}
+
+	return p.historySignature(ctx, key, body)
+}
+
+// historySignature gives the history copy at key the signature of its bytes, next to it.
+func (p *Publisher) historySignature(ctx context.Context, key string, body []byte) error {
+	err := p.ensureSignature(ctx, key, body)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrHistory, err)
+	}
+
+	return nil
+}
+
+func (p *Publisher) putHistory(ctx context.Context, key string, body []byte) error {
 	_, err := p.api.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(p.cfg.Bucket), Key: aws.String(key), Body: bytes.NewReader(body),
 		ContentType: aws.String(p.manifestContentType()), IfNoneMatch: aws.String(anyETag),
@@ -74,6 +93,12 @@ func (p *Publisher) healHistory(ctx context.Context, cur *current, dryRun bool, 
 		return nil
 	}
 
+	// the manifest that is live also has its signature, whatever signed it before
+	err := p.ensureSignature(ctx, p.cfg.ManifestKey, cur.body)
+	if err != nil {
+		return err
+	}
+
 	generation := cur.manifest.Generation
 	key := p.HistoryKey(generation)
 	res.HistoryKey = key
@@ -93,7 +118,7 @@ func (p *Publisher) healHistory(ctx context.Context, cur *current, dryRun bool, 
 		return fmt.Errorf("%w: %s", ErrHistoryConflict, key)
 	}
 
-	return nil
+	return p.historySignature(ctx, key, cur.body)
 }
 
 // manifestContentType is the content type of the manifest and of its history copies.

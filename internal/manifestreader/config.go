@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 )
 
 // Defaults and bounds of [Config].
@@ -264,6 +265,15 @@ func WithClock(now func() time.Time) Option {
 			r.now = now
 		}
 	}
+}
+
+// WithSignatureVerifier turns signature verification on: a manifest is accepted only when the signature document
+// at the manifest key plus ".sig" holds a signature of its exact bytes by a key the verifier trusts. Any other
+// outcome rejects the manifest with a signature reason (see [RejectionReasons]) and the reader keeps what it holds,
+// as for an invalid manifest. A nil verifier leaves verification off, and then the signature object is never
+// requested.
+func WithSignatureVerifier(v *manifestsig.Verifier) Option {
+	return func(r *Reader) { r.verifier = v }
 }
 
 // WithHooks sets the hooks.

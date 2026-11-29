@@ -35,6 +35,10 @@ func HelpVars() kong.Vars {
 		"helpPubDryRun":   "plan the publication: the same reads, no write",
 		"helpPubGen":      "generation to write (default: the one in the bucket plus one)",
 		"helpPubReplace":  "replace a manifest in the bucket that is invalid or over the limits (needs --generation)",
+		"helpSignID":      "key id written in the signatures; turns signing on (needs --signing-key-file or --signing-key-env)",
+		"helpSignFile":    "file with the PEM private key (PKCS#8) of the signer; the key is never a flag value",
+		"helpSignEnv":     "environment variable with the PEM private key (PKCS#8) of the signer",
+		"helpPubKeygen":   "Create an ed25519 key pair for manifest signing (the private key file gets mode 0600)",
 		"helpPubVerify":   "Check the manifest and every object it lists in the bucket",
 		"helpPubRollback": "Write a new, higher generation whose objects equal an older generation (from its history copy)",
 		"helpPubTo":       "generation to restore (a generation that has a history copy)",
@@ -61,6 +65,9 @@ type Cmd struct {
 	Generation  uint64 `default:"0"               help:"${helpPubGen}"            name:"generation"`
 	DryRun      bool   `help:"${helpPubDryRun}"   name:"dry-run"`
 	Replace     bool   `help:"${helpPubReplace}"  name:"replace-invalid-manifest"`
+	SignKeyID   string `help:"${helpSignID}"      name:"signing-key-id"`
+	SignKeyFile string `help:"${helpSignFile}"    name:"signing-key-file"`
+	SignKeyEnv  string `help:"${helpSignEnv}"     name:"signing-key-env"`
 
 	dashVerifyDir bool
 
@@ -69,6 +76,7 @@ type Cmd struct {
 
 	Rollback RollbackCmd `cmd:"" help:"${helpPubRollback}"`
 	Promote  PromoteCmd  `cmd:"" help:"${helpPubPromote}"`
+	Keygen   KeygenCmd   `cmd:"" help:"${helpPubKeygen}"`
 }
 
 // SetDashVerifyDir records whether a bare "verify" directory appeared after "--" so it is not confused with
@@ -117,6 +125,9 @@ func (c *Cmd) targetFlags() targetFlags {
 		channel:     c.Channel,
 		connection:  c.Connection,
 		manifestKey: c.ManifestKey,
+		signKeyID:   c.SignKeyID,
+		signKeyFile: c.SignKeyFile,
+		signKeyEnv:  c.SignKeyEnv,
 	}
 }
 
@@ -457,7 +468,8 @@ func codeOf(err error) int {
 	case errors.Is(err, filepublish.ErrKeyRefused), errors.Is(err, filepublish.ErrTooLarge),
 		errors.Is(err, filepublish.ErrUnsupported):
 		return helper.ExitInvalid
-	case errors.As(err, new(*s3publish.OperationError)), errors.Is(err, s3publish.ErrHistory):
+	case errors.As(err, new(*s3publish.OperationError)), errors.Is(err, s3publish.ErrHistory),
+		errors.Is(err, s3publish.ErrSignature):
 		return helper.ExitTransport
 	case errors.Is(err, s3publish.ErrPreviousManifest), errors.Is(err, s3publish.ErrObjectMismatch),
 		errors.Is(err, s3publish.ErrNoManifest), errors.Is(err, s3publish.ErrNoHistory),

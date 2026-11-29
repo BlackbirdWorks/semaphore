@@ -42,6 +42,10 @@ var (
 	// ErrHistoryConflict is returned when the history copy of a generation exists with other bytes than the manifest
 	// of that generation. History copies are write-once and never overwritten.
 	ErrHistoryConflict = errors.New("s3publish: the history copy of a generation holds other content")
+	// ErrSignature wraps the failure to read or write a signature document (Config.Signer is set). It is returned
+	// before the manifest is written, so the live manifest is unchanged; when it comes from the signature of a
+	// manifest that is already live (a publication with no change), repeating the command writes it.
+	ErrSignature = errors.New("s3publish: the signature document could not be written")
 	// ErrNoHistory is returned by Rollback when the bucket holds no history copy of the requested generation.
 	ErrNoHistory = errors.New("s3publish: no history copy of that generation")
 	// ErrHistoryCorrupt is returned by Rollback when the history copy cannot be read, is invalid, or is not the
