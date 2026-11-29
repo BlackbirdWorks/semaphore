@@ -245,7 +245,7 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			slow.entered = make(chan struct{}, 1)
 
 			// one dispatcher, two exporters: the factory gives the gated manager to "a-slow" only
-			build := func(name string, cfg exporter.Config, logger *slog.Logger) events.FeatureManager {
+			build := func(name string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
 				if name == "a-slow" {
 					return slow.build(name, cfg, logger)
 				}

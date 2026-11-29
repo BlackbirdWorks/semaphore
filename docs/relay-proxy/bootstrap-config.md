@@ -399,7 +399,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `meta` | map of string | none | metadata added to every event of the exporter |
 | `flushInterval` | duration | `60s` | positive; time between two flushes of the batch |
 | `maxEventInMemory` | integer | `100000` | 1 or more; a batch is flushed when it holds that many events |
-| `eventType` | string | `feature` | `feature`; any other value makes the exporter fail to build (tracking events reach no exporter yet) |
+| `eventType` | string | `feature` | `feature` (the evaluation events) or `tracking` (the events of the OpenFeature Tracking API); any other value makes the exporter fail to build. An exporter gets the events of its own type only |
 | `format` | string | `json` | `json`, `csv`, `parquet`; see below for the kinds that ignore it |
 | `filename` | string | `flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}` | Go template of the object or file name |
 | `csvTemplate` | string | one line of the event fields, separated by `;` | Go template of a CSV row, for `format: csv` |

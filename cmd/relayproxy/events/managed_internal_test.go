@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
-// plainManager is a manager without QueueEvents and without a drop counter: the minimum of [FeatureManager].
+// plainManager is a manager without QueueEvents and without a drop counter: the minimum of [EventManager].
 type plainManager struct {
 	added []Event
 	mu    sync.Mutex
@@ -51,7 +51,7 @@ func (a *asyncManager) DroppedEvents() int64 { return a.dropped }
 
 // managedCase is a row of [TestNewManaged].
 type managedCase struct {
-	manager     FeatureManager
+	manager     EventManager
 	received    func() []string
 	name        string
 	wantKeys    []string
@@ -91,7 +91,9 @@ func TestNewManaged(t *testing.T) {
 			inst := newManaged(&def, tt.manager, entry, 8, 8, slog.New(slog.DiscardHandler))
 			entry.latest.Store(inst)
 
-			inst.offer([]Event{{Key: "1"}, {Key: "2"}, {Key: "3"}})
+			inst.offer([]Event{
+				&exporter.FeatureEvent{Key: "1"}, &exporter.FeatureEvent{Key: "2"}, &exporter.FeatureEvent{Key: "3"},
+			})
 
 			inst.startClose(context.Background())
 			<-inst.finished
@@ -110,7 +112,7 @@ func batchKeys(batches [][]Event) []string {
 
 	for _, batch := range batches {
 		for _, event := range batch {
-			out = append(out, event.Key)
+			out = append(out, event.GetKey())
 		}
 	}
 

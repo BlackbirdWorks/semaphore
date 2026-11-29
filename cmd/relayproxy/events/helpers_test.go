@@ -87,11 +87,11 @@ type fakeManager struct {
 	dropped atomic.Int64
 }
 
-func (f *fakeManager) AddEvent(event *exporter.FeatureEvent) {
-	f.QueueEvents([]*exporter.FeatureEvent{event})
+func (f *fakeManager) AddEvent(event events.Event) {
+	f.QueueEvents([]events.Event{event})
 }
 
-func (f *fakeManager) QueueEvents(batch []*exporter.FeatureEvent) {
+func (f *fakeManager) QueueEvents(batch []events.Event) {
 	if f.entered != nil {
 		select {
 		case f.entered <- struct{}{}:
@@ -104,7 +104,11 @@ func (f *fakeManager) QueueEvents(batch []*exporter.FeatureEvent) {
 	}
 
 	f.mu.Lock()
-	f.events = append(f.events, slices.Clone(batch)...)
+	for _, event := range batch {
+		if feature, ok := event.(*exporter.FeatureEvent); ok {
+			f.events = append(f.events, feature)
+		}
+	}
 	f.mu.Unlock()
 
 	for range batch {
@@ -191,7 +195,7 @@ func newFactory() *factory { return &factory{managers: map[string][]*fakeManager
 
 func (f *factory) build( //nolint:ireturn // it implements events.NewManagerFunc
 	name string, cfg exporter.Config, _ *slog.Logger,
-) events.FeatureManager {
+) events.EventManager {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -642,13 +646,13 @@ func (g *gatedExporter) Export(_ context.Context, _ *slog.Logger, batch []export
 // tapManager wraps an engine manager and signals one token per event it is given, so that a test can wait for the
 // events to reach the manager.
 type tapManager struct {
-	events.FeatureManager
+	events.EventManager
 
 	tap chan struct{}
 }
 
-func (t *tapManager) QueueEvents(batch []*exporter.FeatureEvent) {
-	if async, ok := t.FeatureManager.(exporter.AsyncManager[*exporter.FeatureEvent]); ok {
+func (t *tapManager) QueueEvents(batch []events.Event) {
+	if async, ok := t.EventManager.(exporter.AsyncManager[events.Event]); ok {
 		async.QueueEvents(batch)
 	}
 
@@ -661,7 +665,7 @@ func (t *tapManager) QueueEvents(batch []*exporter.FeatureEvent) {
 }
 
 func (t *tapManager) DroppedEvents() int64 {
-	if counter, ok := t.FeatureManager.(exporter.DroppedEventsCounter); ok {
+	if counter, ok := t.EventManager.(exporter.DroppedEventsCounter); ok {
 		return counter.DroppedEvents()
 	}
 
@@ -672,10 +676,10 @@ func (t *tapManager) DroppedEvents() int64 {
 func tapped() (events.NewManagerFunc, chan struct{}) {
 	tap := make(chan struct{}, 1<<16)
 
-	return func(_ string, cfg exporter.Config, logger *slog.Logger) events.FeatureManager {
+	return func(_ string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
 		return &tapManager{
-			FeatureManager: exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{cfg}, 0, logger),
-			tap:            tap,
+			EventManager: exporter.NewManager[events.Event]([]exporter.Config{cfg}, 0, logger),
+			tap:          tap,
 		}
 	}, tap
 }

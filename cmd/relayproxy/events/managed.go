@@ -20,7 +20,7 @@ import (
 // without blocking, and an instance whose hand-off is full drops (and counts) its own events. The manager may
 // wait (the engine manager waits for room in its store) in the goroutine of its instance only.
 type managed struct {
-	mgr FeatureManager
+	mgr EventManager
 	// finished is closed when the instance finished closing.
 	finished chan struct{}
 	name     *nameEntry
@@ -56,6 +56,8 @@ type managed struct {
 	batch     int
 	closeOnce sync.Once
 	state     atomic.Int32
+	// tracking says that the exporter takes tracking events, and no feature event.
+	tracking bool
 	// finalized says that the counters of the instance were folded in those of its name.
 	finalized atomic.Bool
 }
@@ -89,7 +91,7 @@ func stateName(state int32) string {
 
 // newManaged returns an instance and starts the goroutine of its hand-off.
 func newManaged(
-	def *ExporterDef, mgr FeatureManager, entry *nameEntry, handoff, batch int, logger *slog.Logger,
+	def *ExporterDef, mgr EventManager, entry *nameEntry, handoff, batch int, logger *slog.Logger,
 ) *managed {
 	return newManagedWith(def, mgr, entry, limits{
 		after: time.After, now: time.Now, handoff: handoff, batch: batch, drain: DefaultDrainTimeout,
@@ -98,7 +100,7 @@ func newManaged(
 
 // newManagedWith is [newManaged] with the clock and the drain deadline of a dispatcher.
 func newManagedWith(
-	def *ExporterDef, mgr FeatureManager, entry *nameEntry, sizes limits, logger *slog.Logger,
+	def *ExporterDef, mgr EventManager, entry *nameEntry, sizes limits, logger *slog.Logger,
 ) *managed {
 	life, retire := context.WithCancel(context.Background())
 
@@ -123,9 +125,10 @@ func newManagedWith(
 		finished:    make(chan struct{}),
 		batch:       sizes.batch,
 		logger:      logger,
+		tracking:    def.EventType == EventTypeTracking,
 	}
 
-	if async, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent]); ok {
+	if async, ok := mgr.(exporter.AsyncManager[Event]); ok {
 		inst.queue = async.QueueEvents
 	} else {
 		inst.queue = func(events []Event) {
@@ -213,6 +216,14 @@ func (m *managed) dropOverflow() {
 	m.name.stats.handoff.Add(1)
 }
 
+// wants says whether the exporter takes the event: a tracking exporter takes the tracking events, any other exporter
+// the feature events.
+func (m *managed) wants(event Event) bool {
+	_, isTracking := event.(*exporter.TrackingEvent)
+
+	return isTracking == m.tracking
+}
+
 // offer hands the events to the instance without blocking, as the overflow policy says: dropNewest drops what does
 // not fit, dropOldest makes room by dropping the oldest queued event, block parks what does not fit in the waiting
 // room of the instance (and drops it, counted as a block timeout, when the waiting room is full too). Every drop is
@@ -224,7 +235,18 @@ func (m *managed) offer(events []Event) {
 		parkedAt = m.now()
 	}
 
-	count := uint64(len(events))
+	count := uint64(0)
+
+	for _, event := range events {
+		if m.wants(event) {
+			count++
+		}
+	}
+
+	if count == 0 {
+		return
+	}
+
 	m.instance.handed.Add(count)
 	m.name.stats.handed.Add(count)
 
@@ -238,6 +260,10 @@ func (m *managed) offer(events []Event) {
 	}
 
 	for i, event := range events {
+		if !m.wants(event) {
+			continue
+		}
+
 		select {
 		case m.in <- event:
 			continue
@@ -266,10 +292,13 @@ type parkedBatch struct {
 // parkBatch puts a copy of the events in the waiting room, stamped with its deadline (the block timeout from the
 // time it was offered), or drops them when it is full.
 func (m *managed) parkBatch(events []Event, parkedAt time.Time) {
+	// the batch holds at least the event that found no room, which the exporter wants
+	events = slices.DeleteFunc(slices.Clone(events), func(event Event) bool { return !m.wants(event) })
+
 	m.queued.Add(1)
 
 	select {
-	case m.parked <- parkedBatch{events: slices.Clone(events), deadline: parkedAt.Add(m.pipe.BlockTimeout)}:
+	case m.parked <- parkedBatch{events: events, deadline: parkedAt.Add(m.pipe.BlockTimeout)}:
 	default:
 		m.queued.Add(-1)
 		m.instance.blocked.Add(uint64(len(events)))

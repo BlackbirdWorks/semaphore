@@ -44,7 +44,7 @@ func (discardEvents) Stop()                                {}
 // event pipeline: the tracked evaluation stays within 5 % of the untracked one, and neither allocates more than it
 // did before the pipeline had its overflow policies.
 func BenchmarkEvaluationTracking(b *testing.B) {
-	rig := buildV2(b, &v2Options{cold: true}, func(string, exporter.Config, *slog.Logger) events.FeatureManager {
+	rig := buildV2(b, &v2Options{cold: true}, func(string, exporter.Config, *slog.Logger) events.EventManager {
 		return discardEvents{}
 	})
 	rig.flags = map[string][]byte{flagsObject: []byte(trackingFlags)}

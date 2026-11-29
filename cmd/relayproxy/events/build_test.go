@@ -357,8 +357,8 @@ func TestBuilder_ExporterErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "tracking events are not carried yet", wantErr: events.ErrUnsupportedEventType, wantName: nameBad,
-			exporters: exps{nameBad: {Kind: bootstrap.ExporterLog, EventType: "tracking"}},
+			name: "an event type that is not known", wantErr: events.ErrUnsupportedEventType, wantName: nameBad,
+			exporters: exps{nameBad: {Kind: bootstrap.ExporterLog, EventType: "metrics"}},
 		},
 		{
 			name: "webhook without endpoint", wantErr: events.ErrInvalidSettings, wantName: nameBad,

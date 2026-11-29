@@ -10,7 +10,7 @@ var (
 	ErrUnknownKind = errors.New("events: unknown kind")
 	// ErrInvalidSettings is matched when the settings of an entry do not fit its kind.
 	ErrInvalidSettings = errors.New("events: invalid settings")
-	// ErrUnsupportedEventType is matched by an exporter of an event type the dispatcher does not carry yet.
+	// ErrUnsupportedEventType is matched by an exporter of an event type the relay does not know.
 	ErrUnsupportedEventType = errors.New("events: unsupported event type")
 	// ErrUnknownConnection is matched when an entry names a connection that is not defined.
 	ErrUnknownConnection = errors.New("events: unknown connection")

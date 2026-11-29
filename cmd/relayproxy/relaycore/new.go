@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -215,7 +216,7 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		EvaluationContextEnrichment: cfg.Evaluation.ContextEnrichment,
 		Environment:                 cfg.Evaluation.Environment,
 		DisableSemaphoreMetadata:    cfg.Evaluation.DisableSemaphoreMetadata,
-		TrackEvent:                  func(event events.Event) { c.events.Collect(event) },
+		TrackEvent:                  func(event *exporter.FeatureEvent) { c.events.Collect(event) },
 	})
 
 	// the admin keys of the file reach the first runtime through the first round of the engine

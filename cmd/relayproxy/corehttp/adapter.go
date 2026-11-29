@@ -307,8 +307,8 @@ func (v *view) FlagChange() (map[string]uint32, uint32, error) {
 	return change.Flags, change.Hash, nil
 }
 
-// CollectTrackingEventData drops the event: the exporters of a core take feature events only.
-func (*view) CollectTrackingEventData(*exporter.TrackingEvent) {}
+// CollectTrackingEventData hands the event to the exporters of event type tracking; the others never get it.
+func (v *view) CollectTrackingEventData(event *exporter.TrackingEvent) { v.adapter.collect(event) }
 
 // ForceRefresh is false: a core follows its control plane by polling and does not refresh on request.
 func (*view) ForceRefresh() bool { return false }

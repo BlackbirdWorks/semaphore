@@ -29,16 +29,18 @@ const (
 	DefaultDrainTimeout = 10 * time.Second
 )
 
-// Event is what the evaluation path hands to the dispatcher. The event belongs to the dispatcher from the call
-// of [Dispatcher.Collect]: the caller must not change it afterwards, the exporters read it concurrently.
-type Event = *exporter.FeatureEvent
+// Event is what the evaluation path hands to the dispatcher: a feature event (*exporter.FeatureEvent) or a tracking
+// event (*exporter.TrackingEvent). The event belongs to the dispatcher from the call of [Dispatcher.Collect]: the
+// caller must not change it afterwards, the exporters read it concurrently. An exporter gets the events of its own
+// type only (see [EventTypeFeature] and [EventTypeTracking]).
+type Event = exporter.ExportableEvent
 
-// FeatureManager is the engine manager of feature events.
-type FeatureManager = exporter.Manager[*exporter.FeatureEvent]
+// EventManager is the engine manager of the events of one exporter.
+type EventManager = exporter.Manager[Event]
 
 // NewManagerFunc builds the manager of the exporter name. The default is [exporter.NewManager] with that single
 // exporter, so M exporters are M managers whatever the number of flag sets.
-type NewManagerFunc func(name string, cfg exporter.Config, logger *slog.Logger) FeatureManager
+type NewManagerFunc func(name string, cfg exporter.Config, logger *slog.Logger) EventManager
 
 // DispatcherConfig configures a [Dispatcher]. Zero values take the defaults.
 type DispatcherConfig struct {
@@ -63,8 +65,8 @@ func (c *DispatcherConfig) defaults() {
 	c.Logger = internal.LoggerOrDiscard(c.Logger)
 
 	if c.NewManager == nil {
-		c.NewManager = func(_ string, cfg exporter.Config, logger *slog.Logger) FeatureManager {
-			return exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{cfg}, 0, logger)
+		c.NewManager = func(_ string, cfg exporter.Config, logger *slog.Logger) EventManager {
+			return exporter.NewManager[Event]([]exporter.Config{cfg}, 0, logger)
 		}
 	}
 

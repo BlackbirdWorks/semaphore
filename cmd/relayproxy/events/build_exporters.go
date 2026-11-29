@@ -28,6 +28,14 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
 )
 
+// The types of events an exporter takes (the eventType of its entry).
+const (
+	// EventTypeFeature is the type of the events of the evaluations, the default.
+	EventTypeFeature = "feature"
+	// EventTypeTracking is the type of the events a provider tracks (OpenFeature Tracking API).
+	EventTypeTracking = "tracking"
+)
+
 // Defaults of the exporters. They are the ones of version 1, a test checks them against it.
 const (
 	defaultFormat    = "JSON"
@@ -36,8 +44,6 @@ const (
 	defaultCSV       = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};" +
 		"{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}\n"
 	defaultParquetCodec = "SNAPPY"
-
-	eventTypeFeature = "feature"
 )
 
 // builtExporter is the exporter a builder made: a struct, so that the builders return a concrete type.
@@ -54,6 +60,9 @@ type ExporterDef struct {
 	Name string
 	// Kind is the kind of the exporter.
 	Kind string
+	// EventType is the type of the events the exporter takes: [EventTypeFeature] (also when empty) or
+	// [EventTypeTracking].
+	EventType string
 	// Identity changes when anything that affects the exporter changes: its settings, its secrets and the
 	// connection it uses. An exporter whose identity did not change is kept by a reload.
 	Identity string
@@ -93,7 +102,7 @@ func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, err
 func (b Builder) exporter(
 	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (ExporterDef, error) {
-	if exp.EventType != "" && exp.EventType != eventTypeFeature {
+	if exp.EventType != "" && exp.EventType != EventTypeFeature && exp.EventType != EventTypeTracking {
 		return ExporterDef{}, fmt.Errorf("%w: eventType %q", ErrUnsupportedEventType, exp.EventType)
 	}
 
@@ -132,6 +141,7 @@ func (b Builder) exporter(
 		Now:              nil,
 	}, id.secrets)
 	def.Pipeline = pipe
+	def.EventType = exp.EventType
 
 	return def, nil
 }

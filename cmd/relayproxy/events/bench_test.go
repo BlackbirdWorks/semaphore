@@ -14,15 +14,15 @@ import (
 // discardManager takes the events and keeps nothing: the cost measured is the one of the dispatcher.
 type discardManager struct{}
 
-func (discardManager) AddEvent(*exporter.FeatureEvent)      {}
-func (discardManager) QueueEvents([]*exporter.FeatureEvent) {}
-func (discardManager) Start()                               {}
-func (discardManager) Stop()                                {}
+func (discardManager) AddEvent(events.Event)      {}
+func (discardManager) QueueEvents([]events.Event) {}
+func (discardManager) Start()                     {}
+func (discardManager) Stop()                      {}
 
 func benchDispatcher(b *testing.B, exporters int, gate chan struct{}) *events.Dispatcher {
 	b.Helper()
 
-	newManager := func(string, exporter.Config, *slog.Logger) events.FeatureManager {
+	newManager := func(string, exporter.Config, *slog.Logger) events.EventManager {
 		if gate != nil {
 			return &fakeManager{gate: gate}
 		}

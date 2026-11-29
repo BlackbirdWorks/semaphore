@@ -191,7 +191,7 @@ func TestDispatcher_BlockedExporterDoesNotDelayOthers(t *testing.T) {
 
 			var mu sync.Mutex
 
-			newManager := func(name string, _ exporter.Config, _ *slog.Logger) events.FeatureManager {
+			newManager := func(name string, _ exporter.Config, _ *slog.Logger) events.EventManager {
 				mgr := &fakeManager{name: name, signal: make(chan struct{}, 1<<10), entered: make(chan struct{}, 1)}
 				if name == "x" {
 					mgr.gate = gate
