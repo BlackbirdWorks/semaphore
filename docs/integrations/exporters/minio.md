@@ -31,6 +31,7 @@ exporters:
 ```
 
 - The other keys (`format`, `filename`, `path`, `csvTemplate`, `parquetCompressionCodec`) behave as on the [AWS S3 exporter page](aws-s3.md).
+- With the default `filename`, every flush writes its own object: `{{ .Timestamp}}` is the milliseconds since the epoch followed by 12 random digits. A `filename` without `{{ .Timestamp}}` keeps one object that every flush replaces or appends to as on the AWS S3 page.
 - The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `eventType`, `meta`, `overflowPolicy`, `retry` and the other pipeline settings) are in the [bootstrap file reference](../../relay-proxy/bootstrap-config.md) (section `exporters.<name>`).
 
 ## Configure the Go module

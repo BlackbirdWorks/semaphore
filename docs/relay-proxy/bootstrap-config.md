@@ -288,35 +288,23 @@ server:
 
 #### Generated certificate
 
-- ECDSA P-256 key from `crypto/rand`, random 128-bit serial number, not a CA, key usage `digitalSignature`, extended key
-  usage `serverAuth`.
-- Names: `localhost`, `127.0.0.1`, `::1`, the host name of the machine, the address of the listener when it is a
-  specific IP (not `0.0.0.0` or `::`), and `tls.selfSigned.hosts`. A client that verifies the certificate must dial one
-  of these names: add the name your clients use to `hosts`.
-- Valid for 1 year.
-- Renewal: the first handshake in the last 30 days makes a new certificate, in memory. Open connections keep theirs.
-- While the old certificate is still valid, handshakes that arrive during a renewal get the old one and do not wait.
-- Once the certificate has ended, a handshake waits for the renewal in progress.
-- If generation keeps failing past `notAfter`, the relay never serves the ended certificate: those handshakes fail
-  (logged at error level, retried a minute later) until a renewal works.
-- One certificate per listener: `api` and `ops` each generate their own.
-- `minVersion` applies as for the other sources.
-- A new certificate (and key) is made at every start and at every renewal, so its fingerprint changes.
-- A client that pinned it must pin again after a restart and after a renewal (about 335 days after start).
-- Use files or `cert` and `key` when clients must keep a pin.
+A listener with `h2` and no certificate generates a self-signed ECDSA P-256 certificate in memory, valid for 1 year.
+
+- Names: `localhost`, `127.0.0.1`, `::1`, the host name of the machine, the address of the listener when it is a specific
+  IP, and `tls.selfSigned.hosts`. A client that verifies the certificate must dial one of these names: add the name your
+  clients use to `hosts`.
+- It renews itself in the last 30 days of its life. Open connections keep theirs. A certificate that ended is never
+  served: if renewal keeps failing, handshakes fail (logged at error level, retried a minute later).
+- Each listener (`api`, `ops`) generates its own, at every start and renewal, so its fingerprint changes. A client that
+  pinned it must pin again after a restart and after a renewal. Use files or `cert` and `key` when clients must keep a
+  pin.
 - At start the relay logs one warning per listener with the SHA-256 fingerprint, the names and the end date (never the
   key). `GET /info` lists, per TLS listener, `source`, `fingerprintSha256`, `names`, `notBefore`, `notAfter` and, for a
-  generated certificate, the public certificate as PEM in `certificate`, so that a client can pin it. The gauge
-  `semaphore_tls_certificate_expiry_timestamp_seconds{listener}` is the end of the certificate in Unix seconds, for every source.
-- Without the endpoint, read it with `openssl s_client -connect host:8443 -showcerts`.
-- To pin it, fetch the PEM once over a connection you trust:
-  - take the `certificate` field of the listener in `GET /info`, saved to `relay.pem`;
-  - compare its `fingerprintSha256` with the line of the startup log;
-  - then call with `curl --cacert relay.pem https://host:8443/...`.
-- Fetched over an untrusted network, the PEM and its fingerprint can both be the attacker's: pinning it gives nothing.
-- The certificate names the machine host name, which any client that connects can read.
-- A renewal that fails is logged at error level and tried again a minute later. The certificate in use stays while it
-  is valid.
+  generated certificate, the public certificate as PEM in `certificate`. The gauge
+  `semaphore_tls_certificate_expiry_timestamp_seconds{listener}` is the end of the certificate in Unix seconds.
+- To pin it, take the `certificate` field of the listener in `GET /info` over a connection you trust, save it to
+  `relay.pem`, compare its `fingerprintSha256` with the startup log, then call with
+  `curl --cacert relay.pem https://host:8443/...`. A PEM fetched over an untrusted network gives nothing.
 
 - `protocols` stays `[http1]` by default, also with `tls`: a listener with only a `tls` block is HTTPS with HTTP/1.1.
   Add `h2` to get HTTP/2; an HTTP/1.1 client still works on the same listener.
@@ -328,33 +316,20 @@ server:
 - `tls` works on the `api` and on the `ops` listener, each with its own files. It does not apply to the unix socket:
   `server.unixSocketPath` is a local socket and stays cleartext (its access is the file mode). A file with a socket
   and an `ops` listener with `tls` is valid: the ops listener serves TLS, the socket does not.
-- Reload of files: the certificate and the key are read again, without a restart and without closing any connection, when their
-  content changes. The relay looks at the files at most once every 30 seconds, and only when a handshake arrives after
-  that time: nothing reads the disk on a timer. The handshake that finds the 30 seconds over reads the files before it
-  picks its certificate, so it already gets the new pair (and waits for the read; the handshakes that arrive while the
-  read runs do not wait, they get the pair in use). A change on disk is thus served from the first new connection that
-  comes 30 seconds or more after the previous look; a change made just after a look waits for the next one, up to 30
-  seconds, and a look that fails waits for the next one too. Connections that are open, HTTP/2 connections included,
-  keep the certificate they were made with.
-- A reload that fails (a file removed or unreadable, content that is not a valid pair, a certificate written before its
-  key) keeps the last good certificate, is logged at the `error` level
-  (`tls certificate reload failed, keeping the last good one`) and counted by
-  `semaphore_tls_certificate_reload_failures_total`. The same bad content is counted once, a file that can not be read
-  once at every look. A look that finds a certificate and a key that do not match reads both files once more before it
-  calls that a failure, which covers a rename or a symbolic link swap (the way Kubernetes updates a mounted secret) that
-  lands between the two reads. A writer that rewrites the files in place can still be caught half way: write the key
-  first and the certificate last, or replace both by one rename of a directory or symbolic link.
+- Reload of files: the certificate and the key are read again, without a restart and without closing a connection, when
+  their content changes. The relay looks at the files at most once every 30 seconds, when a handshake arrives. Open
+  connections keep the certificate they were made with.
+- A reload that fails (a file removed or unreadable, content that is not a valid pair) keeps the last good certificate,
+  is logged at the `error` level (`tls certificate reload failed, keeping the last good one`) and counted by
+  `semaphore_tls_certificate_reload_failures_total`. When you replace the files, write the key first and the certificate
+  last, or replace both by one rename of a directory or symbolic link.
 - `http1` is served on a listener with `tls` whether or not it is listed, as on a cleartext listener: `protocols`
   adds `h2` or `h2c`, it does not remove HTTP/1.1.
 - A change of the `tls` block itself (paths, minimum version) or of `protocols` is a change of `server.listeners` and
   needs a restart.
 - Reload of the other sources: `cert` and `key` and the generated certificate do not follow the file: a changed
   variable needs a restart. The generated certificate only renews itself before it ends.
-- HTTP/2 limits are the defaults of the Go standard library (250 concurrent streams per connection, 1 MiB of request
-  headers; the protections against rapid reset and CONTINUATION floods of the Go version of the build apply). The read
-  timeout of the server applies to the request, and an idle connection ends at the same delay; there is no write
-  timeout, so the change streams stay open. A shutdown sends GOAWAY and waits for the requests in flight within the
-  shutdown timeout.
+- HTTP/2 limits are the defaults of the Go standard library (250 concurrent streams per connection, 1 MiB of request headers). There is no write timeout, so the change streams stay open.
 
 Deployment:
 
