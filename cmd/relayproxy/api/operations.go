@@ -333,10 +333,21 @@ func operationSSE(api huma.API) *huma.Operation {
 			"Each event is sent as `event: message` with a `model.OFREPSSEEvent` JSON payload,\n" +
 			"a `refetchEvaluation` event means that the provider must re-fetch its evaluations.\n" +
 			"The stream also sends SSE comment lines (`: connected` when the connection opens,\n" +
-			"`: heartbeat` every 30 seconds), they are ignored by SSE clients.\n" +
+			"`: heartbeat` every 30 seconds), they are ignored by SSE clients. Comments carry no id.\n" +
+			"Every event has an `id`: the ETag of the configuration of the flag set that the event announces (the\n" +
+			"`etag` of its payload). It is the same on every relay replica and after a restart.\n" +
+			"A client that reconnects with `Last-Event-ID` gets, at once, nothing when the id is the current\n" +
+			"configuration of its flag set, and one event with the current id otherwise (changes it missed are\n" +
+			"coalesced). An unknown, malformed, over-long (more than 128 characters) or foreign id is treated as\n" +
+			"behind, never as an error. A connection without the header gets no event until the next change.\n" +
 			"The full URL (including query string) is sensitive and must not be logged\n" +
 			"or persisted by intermediaries.",
 		Security: securityQuery(),
+		Parameters: []*huma.Param{{
+			Name: "Last-Event-ID", In: inHeader,
+			Description: "The id of the last event the client saw (EventSource sends it on reconnection).",
+			Schema:      &huma.Schema{Type: typeString},
+		}},
 		Responses: map[string]*huma.Response{
 			statusKey(http.StatusOK): {
 				Description: "SSE stream of OFREP flag change events",
