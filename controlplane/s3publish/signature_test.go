@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -300,4 +302,51 @@ func TestPublisher_SigningFailures(t *testing.T) {
 			assert.Equal(t, tt.wantManifest, found)
 		})
 	}
+}
+
+// TestPublisher_SigningRacingPublishers: publishers that write the same manifest key at once, a publication racing
+// a rollback among them. Whatever order the writes take, the manifest that is live afterwards has a signature of
+// its exact bytes in the document (the signature is written before the manifest, and by a conditional write that
+// merges, never drops, an entry).
+func TestPublisher_SigningRacingPublishers(t *testing.T) {
+	t.Parallel()
+
+	signer, verifier := signKeys(t)
+	sign := func(c *s3publish.Config) { c.Signer = signer }
+
+	fake := newFake()
+
+	_, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "seed")})
+	require.NoError(t, err)
+
+	const racers = 6
+
+	var group sync.WaitGroup
+
+	pubs := make([]*s3publish.Publisher, racers)
+	requests := make([]s3publish.Request, racers)
+
+	for i := range pubs {
+		pubs[i] = newPublisher(t, fake, sign)
+		requests[i] = s3publish.Request{Objects: standardObjects(t, "r"+strconv.Itoa(i))}
+	}
+
+	for i, pub := range pubs {
+		group.Go(func() {
+			if i == racers-1 {
+				// a rollback of the first generation, racing the publications
+				_, _ = pub.Rollback(t.Context(), s3publish.RollbackRequest{To: 1})
+
+				return
+			}
+
+			// a conflict is an allowed outcome of a race: the invariant is about what is live
+			_, _ = pub.Publish(t.Context(), requests[i])
+		})
+	}
+
+	group.Wait()
+
+	verifies(t, fake, verifier, manifestKey)
+	fake.AssertConsistent(t)
 }

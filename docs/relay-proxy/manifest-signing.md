@@ -116,6 +116,9 @@ verified against a key it trusts now, except content it verified earlier in the 
   then starts as if there were no state: it has no content until the first poll reads a manifest that verifies. The
   rejection counts in `semaphore_config_reader_rejections_total` with the signature reason, and a warn log line says
   that the restored state was not signed by a trusted key.
+- A name that was served stale when the state was saved (its newest object could not be fetched) is not restored with
+  its old content: that content is checked by the checksum of an older manifest that is not saved with a signature. With
+  verification on the name has no content until the first poll fetches its object.
 - The state directory is not a trusted place: whoever can write it cannot get a manifest served without a trusted key.
   What is saved is only ever written again from a verified manifest.
 - With verification off the signature is neither saved nor checked, and a restored manifest is served as before.

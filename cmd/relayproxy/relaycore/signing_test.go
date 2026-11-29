@@ -329,3 +329,45 @@ func rejectionCount(counts []manifestreader.RejectionCount, reason string) uint6
 
 	return 0
 }
+
+// TestE2E_SignedKeyRotationWithStateDirectory follows the rotation procedure of the docs literally: trust the first
+// key and publish with it; trust both and publish with the second; trust only the second and restart with the state
+// directory (the store is gone): the generation signed by the second key is served.
+func TestE2E_SignedKeyRotationWithStateDirectory(t *testing.T) {
+	t.Parallel()
+
+	first, firstPub := signingKey(t, idFirstKey, 1)
+	second, secondPub := signingKey(t, "second", 2)
+	firstTrust, secondTrust := trustedKey{idFirstKey, firstPub}, trustedKey{"second", secondPub}
+
+	dir, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
+	opts := secretOptions(map[string]string{hookEnv: deadURL})
+
+	pub := twoSets(t, filePut(t, dir))
+	pub.signer = first
+	pub.publish()
+
+	run := func(generation uint64, keys ...trustedKey) {
+		t.Helper()
+
+		deps, harness := newDeps(t, opts)
+		harness.start(t, parse(t, trustingDoc(fileDoc(dir, state), keys...), opts), deps)
+		harness.settle(t)
+		harness.awaitGeneration(t, generation)
+		require.NoError(t, harness.core.Shutdown(t.Context()))
+		harness.awaitRun(t)
+	}
+
+	run(1, firstTrust)
+
+	pub.signer = second
+	pub.flags[objA] = flagsYAML(20)
+	pub.publish()
+
+	run(2, firstTrust, secondTrust)
+
+	// the first key is retired and the store is gone: only the state directory is left
+	require.NoError(t, os.RemoveAll(filepath.Join(dir, "manifests")))
+
+	run(2, secondTrust)
+}

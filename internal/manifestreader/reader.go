@@ -354,7 +354,12 @@ func (r *Reader) restore(ctx context.Context) {
 		r.cache[sum] = content
 	}
 
-	r.restoredStale = restored.Stale
+	// The saved stale content is not covered by the signature: its checksums are those of older manifests, which are
+	// not at hand. With verification on it is dropped, and those names are fetched again by the first poll.
+	if r.verifier == nil {
+		r.restoredStale = restored.Stale
+	}
+
 	r.restoredSig = restored.Signature
 	accepted := r.accept(ctx, Object{Bytes: restored.Manifest, ETag: restored.ETag}, true)
 	r.restoredStale = nil
