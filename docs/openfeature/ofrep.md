@@ -107,7 +107,7 @@ With `server.ofrepEventStream` set, the bulk response has `eventStreams: [{"type
 4. It receives the new values (`200`) or `304` when the change does not touch its result.
 
 **The stream URL is a secret.** It carries the API key in its query string, because a browser `EventSource` cannot send
-headers.
+headers. A client that can set headers sends the key in `X-API-Key` or as a bearer token instead, and then it is in no URL.
 
 - The relay masks `apiKey` in its access logs and records it in no trace attribute and no metric label (tests pin the
   logs and the spans).

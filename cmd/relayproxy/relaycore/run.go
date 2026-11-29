@@ -64,6 +64,11 @@ func (c *Core) Run(ctx context.Context) error {
 		}
 	})
 
+	if c.accel != nil {
+		// it only asks the reader to poll: it ends with the run and is joined by it
+		loops.Go(func() { _ = c.accel.Run(runCtx) })
+	}
+
 	// the writer of the state directory outlives the reader: it writes the last snapshot before it returns
 	stateStop := c.runStateWriter(ctx)
 
@@ -219,6 +224,10 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 	if c.readerMetrics != nil {
 		c.registry.Unregister(c.readerMetrics)
+	}
+
+	if c.accelMetrics != nil {
+		c.registry.Unregister(c.accelMetrics)
 	}
 
 	if c.events != nil {

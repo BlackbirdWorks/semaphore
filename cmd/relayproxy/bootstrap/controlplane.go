@@ -7,14 +7,27 @@ type ControlPlane struct {
 	StateDir   string   `json:"stateDir,omitempty" yaml:"stateDir,omitempty"`
 }
 
-// Manifest locates and polls the manifest object.
+// Manifest locates and polls the manifest object. Accelerator (eventAccelerator) makes the reader poll as soon as an S3
+// notification says that the manifest changed; it is off when absent.
 type Manifest struct {
-	PollInterval *Duration   `json:"pollInterval,omitempty" yaml:"pollInterval,omitempty"`
-	Jitter       *float64    `json:"jitter,omitempty"       jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`     //nolint:lll // struct tags can not be wrapped
-	MaxObjects   *int        `json:"maxObjects,omitempty"   jsonschema:"minimum=1,default=20000"                  yaml:"maxObjects,omitempty"` //nolint:lll // struct tags can not be wrapped
-	Signatures   *Signatures `json:"signatures,omitempty"   yaml:"signatures,omitempty"`
-	Key          string      `json:"key,omitempty"          yaml:"key"`
-	Channel      string      `json:"channel,omitempty"      jsonschema:"default=stable"                           yaml:"channel,omitempty"` //nolint:lll // struct tags can not be wrapped
+	PollInterval *Duration         `json:"pollInterval,omitempty" yaml:"pollInterval,omitempty"`
+	Jitter       *float64          `json:"jitter,omitempty"       jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`     //nolint:lll // struct tags can not be wrapped
+	MaxObjects   *int              `json:"maxObjects,omitempty"   jsonschema:"minimum=1,default=20000"                  yaml:"maxObjects,omitempty"` //nolint:lll // struct tags can not be wrapped
+	Signatures   *Signatures       `json:"signatures,omitempty"   yaml:"signatures,omitempty"`
+	Accelerator  *EventAccelerator `json:"eventAccelerator,omitempty" yaml:"eventAccelerator,omitempty"`
+	Key          string            `json:"key,omitempty"          yaml:"key"`
+	Channel      string            `json:"channel,omitempty"      jsonschema:"default=stable"                           yaml:"channel,omitempty"` //nolint:lll // struct tags can not be wrapped
+}
+
+// EventAccelerator is the optional notification of a change of the manifest object: S3 sends an event notification
+// to an SNS topic or straight to an SQS queue, and the queue is read here. The polling at pollInterval stays, whatever
+// the queue does.
+type EventAccelerator struct {
+	// Connection names an sqs connection that sets queueUrl: the queue of this replica.
+	Connection string `json:"connection" yaml:"connection"`
+	// MinInterval is the window in which the notifications of a burst are one request, and the shortest time between
+	// two requests it makes. Default 10s, from 1s to 1h.
+	MinInterval *Duration `json:"minInterval,omitempty" yaml:"minInterval,omitempty"`
 }
 
 // Signatures turns the verification of the manifest signature on. The signature object is at the manifest key plus

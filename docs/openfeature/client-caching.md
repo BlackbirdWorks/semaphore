@@ -144,7 +144,8 @@ does not know. A comment line (`: heartbeat`) is sent every 30 seconds to keep a
   again, then gets a second event with the newer id when the replica catches up.
 - A connection without the header gets no event until the next change, as before.
 - A browser `EventSource` sends the header by itself. Other clients keep the last `id` they saw and send it.
-- The relay sends no `retry:` field: the reconnection delay is the choice of the client (see step 4).
+- The relay sends a `retry:` field once after `: connected`, a reconnection delay of its own for each connection (see
+  [Change stream limits](../relay-proxy/stream-limits.md)); a client that backs off by its own rule keeps it (see step 4).
 
 ```shell
 curl -N -H 'Last-Event-ID: 4d03adc000220cbd' 'http://127.0.0.1:1031/stream/v1/sse/flag/change?apiKey=<your-api-key>'
@@ -320,7 +321,7 @@ bound), do these things:
    polls with the stored tag, at the polling interval, so that the cache is never older than the interval. This is the
    same request as in step 2.
 2. Reconnect to the stream URL, with a delay that grows between attempts and a random part, so that the clients of a
-   relay that restarted do not come back at the same moment. The relay sends no `retry:` hint for this delay.
+   relay that restarted do not come back at the same moment. The relay sends a `retry:` hint, a delay within a window for each connection; a refused stream (`503`) carries a `Retry-After`.
 
 After the reconnection, a client that did not send `Last-Event-ID` MUST refetch before it trusts the cache again: an
 event may have been lost in the gap, and the relay cannot tell it. A client that sent the id of its last event is told

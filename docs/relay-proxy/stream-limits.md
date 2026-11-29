@@ -1,0 +1,74 @@
+# Change stream limits
+
+Each replica caps its open change streams (SSE and the legacy WebSocket) and tells their clients when to come back.
+A stream over the cap is refused with `503` and a `Retry-After`, so the clients of a restarted replica do not return at
+the same moment.
+
+<!-- full-example -->
+```yaml
+version: 2
+connections:
+  control: {type: file, path: /srv/control}
+controlPlane:
+  connection: control
+  manifest: {key: manifests/stable.yaml}
+server:
+  streams:
+    maxConnections: 5000
+    reconnectMin: 2s
+    reconnectMax: 30s
+```
+
+## Settings
+
+| Key | Type | Default | Allowed |
+|---|---|---|---|
+| `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off, or a positive number |
+| `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
+| `server.streams.reconnectMax` | duration | `15s` | `0s` turns the hint off, at most `10m` |
+
+- The cap counts the SSE and the WebSocket streams together, per replica. It is not shared between replicas.
+- A change of these keys on `SIGHUP` is listed in `pendingRestart` as `server.streams` and applies after a restart.
+- Why: every open stream holds a connection and a few kilobytes. Size the cap from the memory and the file limit of the
+  replica, and keep it below what a load balancer in front of it allows per backend.
+
+## What a client sees
+
+| Case | Answer |
+|---|---|
+| Under the cap | `200` and the stream |
+| Over the cap | `503`, `Retry-After`, body `{"message":"Too many open streams, retry later"}` |
+| The replica is shutting down | `503`, `Retry-After`, body `{"message":"Shutting down, retry later"}` |
+| A wrong API key | `401`, as before: it never takes a slot |
+
+- Every SSE stream sends `retry: <milliseconds>` once, after `: connected`. The value is drawn for each connection from
+  the window `reconnectMin` to `reconnectMax`. A browser `EventSource` uses it for its next reconnection.
+- `Retry-After` is whole seconds drawn from the same window. A window of `0s` sends no `retry:` field and `Retry-After: 1`.
+- Why `503`: a browser `EventSource` does not retry a status other than `200` by itself, and the OFREP providers then fall
+  back to their own backoff or to polling. Answering `200` and closing would make a provider think the stream is live.
+- A refused client still evaluates and polls as before: only the push of changes waits.
+
+## Shutdown
+
+- With `server.shutdown.drainDelay` set, the relay refuses new streams from the start of the delay and closes the open
+  streams (SSE and WebSocket) one by one at random moments inside it. Their clients reconnect to other replicas over the delay.
+- With no drain delay all streams close together, at the stop.
+
+## Metrics and logs
+
+- `semaphore_streams_open{transport}` is the number of open streams (`sse`, `websocket`).
+- `semaphore_streams_refused_total{transport,reason}` counts the refusals (`cap`, `draining`).
+- `semaphore_streams_max` is the cap, `0` for none. Alert on `semaphore_streams_open` near it.
+- The log has at most one line a minute about refusals, with the count since the last line. No key is ever in it.
+
+## Keys in headers
+
+A stream takes the API key in `X-API-Key` or as a bearer token, so it is in no URL and no access log:
+
+```shell
+curl -N -H 'X-API-Key: <your-api-key>' http://localhost:1031/stream/v1/sse/flag/change
+```
+
+- A client that cannot set headers (a browser `EventSource`) keeps using the `apiKey` query parameter. The relay masks it
+  in its access logs; keep it out of the logs of any proxy in front of the relay.
+- The header wins when both are sent.

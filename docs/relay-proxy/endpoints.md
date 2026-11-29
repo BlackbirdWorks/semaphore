@@ -58,7 +58,7 @@ The relay proxy can push notifications to your application whenever the flag con
 | WebSocket | `/ws/v1/flag/change`            | **Deprecated** alias of `/stream/v1/ws/flag/change`.        |
 | SSE       | `/stream/v1/sse/flag/change`    | Receives a `refetchEvaluation` event (OFREP ADR-0008).      |
 
-Pass the API key with the `apiKey` query parameter, for example `ws://localhost:1031/stream/v1/ws/flag/change?apiKey=<your-api-key>`.
+Pass the API key in the `X-API-Key` header or as a bearer token (it is then in no URL), or, for a client that cannot set headers (a browser `EventSource`), with the `apiKey` query parameter, for example `ws://localhost:1031/stream/v1/ws/flag/change?apiKey=<your-api-key>`. A replica can cap its open streams: see [Change stream limits](stream-limits.md).
 
 ### SSE event ids and resume
 
@@ -68,7 +68,7 @@ Pass the API key with the `apiKey` query parameter, for example `ws://localhost:
   still at that id, one event with the current id if it moved, however many changes were missed.
 - An unknown, malformed, over-long (more than 128 characters) or foreign id is "behind": one event, never an error.
 - A connection without the header gets no event until the next change.
-- The relay sends no `retry:` field. Comments (`: connected`, `: heartbeat`) carry no id.
+- Every stream sends one `retry:` field after `: connected`, a reconnect delay of its own (see [Change stream limits](stream-limits.md)). Comments (`: connected`, `: heartbeat`) carry no id.
 
 ```shell
 curl -N -H 'Last-Event-ID: 4d03adc000220cbd' 'http://localhost:1031/stream/v1/sse/flag/change?apiKey=<your-api-key>'

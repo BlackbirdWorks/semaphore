@@ -72,6 +72,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "eventAccelerator": {
+            "$ref": "#/components/schemas/EventAcceleratorInfo"
+          },
           "flagSets": {
             "items": {
               "$ref": "#/components/schemas/FlagSetInfo"
@@ -361,6 +364,51 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "EventAcceleratorInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "lastMessage": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "messages": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "minIntervalSeconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "polls": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "receiveErrors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "messages",
+          "polls",
+          "receiveErrors",
+          "minIntervalSeconds"
+        ],
         "type": "object"
       },
       "FlagChangeResponse": {

@@ -83,6 +83,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `controlPlane.connection` | string | yes |  | restart |  |  |
 | `controlPlane.manifest` | object |  |  | restart |  |  |
 | `controlPlane.manifest.channel` | string |  | `stable` | restart |  |  |
+| `controlPlane.manifest.eventAccelerator` | object |  |  | restart |  |  |
+| `controlPlane.manifest.eventAccelerator.connection` | string | yes |  | restart |  |  |
+| `controlPlane.manifest.eventAccelerator.minInterval` | duration |  | `10s` | restart |  |  |
 | `controlPlane.manifest.jitter` | number |  | `0.1` | restart | at least 0; less than 1 |  |
 | `controlPlane.manifest.key` | string |  |  | restart |  |  |
 | `controlPlane.manifest.maxObjects` | integer |  | `20000` | restart | at least 1 |  |

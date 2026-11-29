@@ -381,6 +381,22 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "EventAccelerator": {
+            "properties": {
+                "connection": {
+                    "type": "string"
+                },
+                "minInterval": {
+                    "$ref": "#/$defs/Duration",
+                    "default": "10s"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "connection"
+            ]
+        },
         "Exporter": {
             "allOf": [
                 {
@@ -1836,6 +1852,9 @@
                 },
                 "signatures": {
                     "$ref": "#/$defs/Signatures"
+                },
+                "eventAccelerator": {
+                    "$ref": "#/$defs/EventAccelerator"
                 },
                 "key": {
                     "type": "string"

@@ -9,6 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
@@ -66,6 +67,7 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 	}
 
 	info.Reader = readerInfo(&status.Source.Reader.Manifest)
+	info.EventAccelerator = acceleratorInfo(status.Accelerator)
 	info.LastReload = roundInfo(status.Reloads.LastRound)
 	info.LastApplied = roundInfo(status.Reloads.LastApplied)
 	info.UnknownFields = UnknownFieldsInfo(status)
@@ -134,6 +136,25 @@ func readerInfo(manifest *manifestreader.ManifestStatus) *model.ReaderInfo {
 	if !manifest.At.IsZero() {
 		at := manifest.At
 		out.At = &at
+	}
+
+	return out
+}
+
+// acceleratorInfo is the state of the event accelerator for /info, nil when there is none.
+func acceleratorInfo(status *eventaccel.Status) *model.EventAcceleratorInfo {
+	if status == nil {
+		return nil
+	}
+
+	out := &model.EventAcceleratorInfo{
+		State: status.State, Messages: status.Messages, Polls: status.Polls, ReceiveErrors: status.ReceiveErrors,
+		MinIntervalSeconds: status.MinInterval.Seconds(),
+	}
+
+	if !status.LastMessage.IsZero() {
+		last := status.LastMessage
+		out.LastMessage = &last
 	}
 
 	return out

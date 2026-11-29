@@ -48,6 +48,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.shutdown` | restart | `server.shutdown` |
 | `server.ops` | restart | `server.ops` |
 | `server.ofrepEventStream` | restart | `server.ofrepEventStream` |
+| `server.streams` | restart | `server.streams` |
 | `server.validateFlags` | restart | `server.validateFlags` |
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `connections` | restart | `connections` |
@@ -197,6 +198,9 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
 | `server.ofrepEventStream.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
+| `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off; see [Change stream limits](stream-limits.md) |
+| `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
+| `server.streams.reconnectMax` | duration | `15s` | `0s` turns the reconnect hint off, at most `10m` |
 | `server.validateFlags.maxJsonBodySize` | size | `1MiB` | a size string such as `2MiB`, `64KiB` or `1500B`; `0B` means the default |
 | `server.validateFlags.maxYamlBodySize` | size | `64KiB` | as above |
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
@@ -211,7 +215,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
   caller in the URL, so that a provider subscribes instead of polling. `inactivityDelaySec` is the delay after which a
   client takes the stream as inactive; `0` leaves it out.
 - `server.validateFlags.*` limit the body of `POST /admin/v1/flags/validate` by format. A larger body gets a `413`.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.validateFlags` or `server.hideBanner` on `SIGHUP` is listed
+- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags` or `server.hideBanner` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. The version header is always sent, and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
 
@@ -475,6 +479,8 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 | `manifest.signatures.keys[].id` | string | required | the key id the publisher writes in its signatures: 1 to 64 characters of `A-Z a-z 0-9 . _ -`, unique in the list |
 | `manifest.signatures.keys[].publicKey` | string | none | the PEM (PKIX) text of an ed25519 public key; set exactly one of `publicKey` and `publicKeyFile` |
 | `manifest.signatures.keys[].publicKeyFile` | string | none | the path of a file with the PEM (PKIX) public key, read at start |
+| `manifest.eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`, for an `s3` control plane; see [Event accelerator](event-accelerator.md) |
+| `manifest.eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 | `stateDir` | string | none | a directory path |
 
 **Selecting a channel.** A replica group reads one manifest and belongs to one channel. Set `manifest.key` to the key of the

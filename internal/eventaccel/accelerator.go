@@ -1,0 +1,385 @@
+package eventaccel
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
+
+// ErrInvalidConfig is wrapped by the error of [New] for a configuration the accelerator can not run with.
+var ErrInvalidConfig = errors.New("eventaccel: invalid configuration")
+
+// The state of the accelerator, in [Status.State].
+const (
+	// StateStarting is the state before the first answer of the queue.
+	StateStarting = "starting"
+	// StateListening is the state while the queue answers.
+	StateListening = "listening"
+	// StateUnreachable is the state while the queue does not answer: the polling goes on as it is.
+	StateUnreachable = "unreachable"
+	// StateStopped is the state after [Accelerator.Run] returned, or after a failure inside the accelerator that
+	// stopped it.
+	StateStopped = "stopped"
+)
+
+// The results of a message, in [Status.Messages].
+const (
+	// ResultMatched is a message about a write of the manifest object.
+	ResultMatched = "matched"
+	// ResultSkipped is a valid message that asks for nothing: another object or bucket, another kind of event, a test.
+	ResultSkipped = "skipped"
+	// ResultMalformed is a message that is not an S3 event notification.
+	ResultMalformed = "malformed"
+)
+
+// The results of the request of a poll, in [Status.Polls].
+const (
+	// PollRequested is a poll that the reader was asked for.
+	PollRequested = "requested"
+	// PollUnneeded is a request that the reader turned down: it had read that manifest already, or it was not polling.
+	PollUnneeded = "unneeded"
+)
+
+const (
+	// DefaultMinInterval is the shortest time between two requests of a poll, and the window in which the
+	// notifications of a burst are one.
+	DefaultMinInterval = 10 * time.Second
+	// MinMinInterval and MaxMinInterval bound the interval.
+	MinMinInterval = time.Second
+	MaxMinInterval = time.Hour
+
+	// maxBackoff bounds the wait after a failed receive.
+	maxBackoff     = time.Minute
+	initialBackoff = time.Second
+)
+
+// Poller is the manifest reader as the accelerator sees it: the one way to ask for a poll.
+type Poller interface {
+	// Nudge asks for a poll now. etag is the ETag the notification names, "" when it names none; the reader answers
+	// false when it has read that ETag already or when it is not polling.
+	Nudge(etag string) bool
+}
+
+// Message is one message of the queue.
+type Message struct {
+	// Body is the text of the message.
+	Body string
+	// Handle identifies the message for [Queue.Delete].
+	Handle string
+}
+
+// Queue is the queue that the notifications arrive in.
+type Queue interface {
+	// Receive waits for messages (long polling) and returns them; it returns when ctx ends.
+	Receive(ctx context.Context) ([]Message, error)
+	// Delete removes the messages that were read, so that the queue does not deliver them again.
+	Delete(ctx context.Context, messages []Message) error
+}
+
+// Config configures an [Accelerator].
+type Config struct {
+	// Queue delivers the notifications.
+	Queue Queue
+	// Poller is the manifest reader.
+	Poller Poller
+	// Logger receives the logs; nil discards them.
+	Logger *slog.Logger
+	// Wait is the one timer of the accelerator: it blocks for d or until ctx ends, and returns the error of ctx then.
+	// A test replaces it. nil is a timer.
+	Wait func(ctx context.Context, d time.Duration) error
+	// Jitter returns a value in [0, 1) that spreads the wait after a failed receive; nil is a source of the runtime.
+	Jitter func() float64
+	// Bucket and Key name the manifest object: a notification about another object is skipped.
+	Bucket string
+	Key    string
+	// MinInterval is the window of a burst and the shortest time between two requests of a poll; zero is
+	// [DefaultMinInterval].
+	MinInterval time.Duration
+}
+
+// Status is what the accelerator reports: its state and counts. It holds no queue address, no key and no secret.
+type Status struct {
+	// Messages counts the messages read by result (see the Result constants).
+	Messages map[string]uint64 `json:"messages"`
+	// Polls counts the requests of a poll by result (see the Poll constants).
+	Polls map[string]uint64 `json:"polls"`
+	// State is one of the State constants.
+	State string `json:"state"`
+	// LastMessage is when the last message that named the manifest was read; zero when there was none.
+	LastMessage time.Time `json:"lastMessage,omitzero"`
+	// ReceiveErrors counts the receives that failed.
+	ReceiveErrors uint64 `json:"receiveErrors"`
+	// MinInterval is the window of a burst.
+	MinInterval time.Duration `json:"minInterval"`
+}
+
+// Accelerator turns the notifications of a queue into requests of a poll. Build it with [New], run it once with
+// [Accelerator.Run]. It never changes how the reader polls: it asks, and the reader decides.
+type Accelerator struct {
+	cfg   Config
+	state atomic.Value
+	// signal tells the requester that a notification arrived; it holds one: a burst is one signal.
+	signal chan struct{}
+	// etag is the ETag the notifications of the window name; mixed is set when they name more than one. Guarded by mu.
+	etag string
+	// window counts the notifications of the window.
+	window int
+	mixed  bool
+	mu     sync.Mutex
+
+	messages      [3]atomic.Uint64
+	polls         [2]atomic.Uint64
+	receiveErrors atomic.Uint64
+	lastMessage   atomic.Int64
+	started       atomic.Bool
+}
+
+// New builds an accelerator.
+func New(cfg *Config) (*Accelerator, error) {
+	own := *cfg
+
+	switch {
+	case own.Queue == nil:
+		return nil, fmt.Errorf("%w: no queue", ErrInvalidConfig)
+	case own.Poller == nil:
+		return nil, fmt.Errorf("%w: no poller", ErrInvalidConfig)
+	case own.Bucket == "" || own.Key == "":
+		return nil, fmt.Errorf("%w: no manifest object", ErrInvalidConfig)
+	case own.MinInterval != 0 && (own.MinInterval < MinMinInterval || own.MinInterval > MaxMinInterval):
+		return nil, fmt.Errorf("%w: the interval is not between %s and %s", ErrInvalidConfig, MinMinInterval, MaxMinInterval)
+	}
+
+	if own.MinInterval == 0 {
+		own.MinInterval = DefaultMinInterval
+	}
+
+	if own.Logger == nil {
+		own.Logger = slog.New(slog.DiscardHandler)
+	}
+
+	if own.Wait == nil {
+		own.Wait = timerWait
+	}
+
+	if own.Jitter == nil {
+		own.Jitter = randomFraction
+	}
+
+	acc := &Accelerator{cfg: own, signal: make(chan struct{}, 1)}
+	acc.state.Store(StateStarting)
+
+	return acc, nil
+}
+
+// ErrAlreadyRunning is returned by a second call of [Accelerator.Run].
+var ErrAlreadyRunning = errors.New("eventaccel: already running")
+
+// Run reads the queue until ctx ends, and returns nil then; no goroutine outlives it. A queue that is down, a message
+// that does not parse or a failure inside the accelerator never reach the reader: the accelerator logs, counts, and
+// goes on (or stops, for a failure inside it). It can be called once.
+func (a *Accelerator) Run(ctx context.Context) error {
+	if !a.started.CompareAndSwap(false, true) {
+		return ErrAlreadyRunning
+	}
+
+	defer a.state.Store(StateStopped)
+
+	var requester sync.WaitGroup
+
+	requestCtx, stop := context.WithCancel(ctx)
+
+	requester.Go(func() { a.safely(requestCtx, "requester", a.request) })
+
+	a.safely(ctx, "consumer", a.consume)
+
+	stop()
+	requester.Wait()
+
+	return nil
+}
+
+// safely runs a loop of the accelerator and keeps a panic inside it from reaching the process: it is logged, and the
+// accelerator stops, while the reader polls as before.
+func (a *Accelerator) safely(ctx context.Context, name string, loop func(context.Context)) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			a.state.Store(StateStopped)
+			a.cfg.Logger.LogAttrs(ctx, slog.LevelError, "event accelerator: a loop failed, the accelerator stopped, polling goes on",
+				slog.String("loop", name))
+		}
+	}()
+
+	loop(ctx)
+}
+
+// consume reads the queue: long polls, one message after the other, until ctx ends.
+func (a *Accelerator) consume(ctx context.Context) {
+	delay := initialBackoff
+
+	for ctx.Err() == nil {
+		messages, err := a.cfg.Queue.Receive(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+
+			a.receiveErrors.Add(1)
+			a.setState(ctx, StateUnreachable, err)
+
+			// a wait that grows to a minute, spread so that the replicas of a fleet do not come back together
+			wait := time.Duration(float64(delay) * (0.5 + 0.5*clampFraction(a.cfg.Jitter())))
+
+			if a.cfg.Wait(ctx, wait) != nil {
+				return
+			}
+
+			delay = min(delay*2, maxBackoff)
+
+			continue
+		}
+
+		delay = initialBackoff
+
+		a.setState(ctx, StateListening, nil)
+
+		for i := range messages {
+			a.handle(&messages[i])
+		}
+
+		if len(messages) > 0 {
+			err = a.cfg.Queue.Delete(ctx, messages)
+			if err != nil && ctx.Err() == nil {
+				// the queue delivers them again after its visibility timeout: the same notifications, which the
+				// reader turns down when it has read the manifest
+				a.cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "event accelerator: the messages were not deleted from the queue",
+					slog.String("error", err.Error()))
+			}
+		}
+	}
+}
+
+// handle counts a message, and tells the requester about it when it names the manifest.
+func (a *Accelerator) handle(message *Message) {
+	result, etag := classify(message.Body, a.cfg.Bucket, a.cfg.Key)
+	a.messages[result].Add(1)
+
+	if result != outcomeMatched {
+		return
+	}
+
+	a.lastMessage.Store(clock.Now().UnixNano())
+
+	// the signal and the state change together: the requester takes both under the same lock
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.window == 0 {
+		a.etag = etag
+	} else if a.etag != etag {
+		a.mixed = true
+	}
+
+	a.window++
+
+	select {
+	case a.signal <- struct{}{}:
+	default:
+	}
+}
+
+// request turns the signals into requests of a poll: one for a burst, and never more than one per interval.
+func (a *Accelerator) request(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.signal:
+		}
+
+		// the window: what arrives meanwhile is part of this request
+		if a.cfg.Wait(ctx, a.cfg.MinInterval) != nil {
+			return
+		}
+
+		a.mu.Lock()
+		etag, mixed := a.etag, a.mixed
+		a.etag, a.window, a.mixed = "", 0, false
+
+		// the notifications that came in the window are in this request: their signal is spent
+		select {
+		case <-a.signal:
+		default:
+		}
+
+		a.mu.Unlock()
+
+		// notifications that name several objects versions: the reader decides what to read, whatever the newest is
+		if mixed {
+			etag = ""
+		}
+
+		if a.cfg.Poller.Nudge(etag) {
+			a.polls[0].Add(1)
+		} else {
+			a.polls[1].Add(1)
+		}
+	}
+}
+
+// setState records the state and logs a change, once, not once per failed receive.
+func (a *Accelerator) setState(ctx context.Context, state string, cause error) {
+	previous, _ := a.state.Swap(state).(string)
+	if previous == state {
+		return
+	}
+
+	attrs := []slog.Attr{slog.String("state", state)}
+	level := slog.LevelInfo
+
+	if cause != nil {
+		level = slog.LevelWarn
+
+		attrs = append(attrs, slog.String("error", cause.Error()))
+	}
+
+	a.cfg.Logger.LogAttrs(ctx, level, "event accelerator: the queue changed state, polling goes on as it is", attrs...)
+}
+
+// Status returns the state and the counts. It never blocks.
+func (a *Accelerator) Status() Status {
+	state, _ := a.state.Load().(string)
+
+	status := Status{
+		State: state, MinInterval: a.cfg.MinInterval, ReceiveErrors: a.receiveErrors.Load(),
+		Messages: map[string]uint64{
+			ResultMatched: a.messages[outcomeMatched].Load(), ResultSkipped: a.messages[outcomeSkipped].Load(),
+			ResultMalformed: a.messages[outcomeMalformed].Load(),
+		},
+		Polls: map[string]uint64{PollRequested: a.polls[0].Load(), PollUnneeded: a.polls[1].Load()},
+	}
+
+	if last := a.lastMessage.Load(); last != 0 {
+		status.LastMessage = time.Unix(0, last).UTC()
+	}
+
+	return status
+}
+
+// timerWait is the wait of production: a real timer.
+func timerWait(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("wait: %w", context.Cause(ctx))
+	case <-timer.C:
+		return nil
+	}
+}

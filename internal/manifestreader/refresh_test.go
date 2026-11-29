@@ -3,6 +3,7 @@ package manifestreader_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -263,4 +264,116 @@ func TestReader_RefreshDuringTheSpreadDelayIsServedByTheNextRound(t *testing.T) 
 	result, err := rdr.reader.Refresh(ctx)
 	require.NoError(t, err, "the refresh is served without waiting for a poll interval")
 	assert.Equal(t, uint64(2), result.Generation)
+}
+
+// A nudge polls at once with no tick of the scheduler, through the loop that polls on schedule: one conditional GET of
+// the manifest, and the fetches of a new generation wait their spreading delay (a refresh does not wait). It does
+// nothing when the reader has read that ETag already, and when the reader is not polling.
+func TestReader_Nudge(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		etag           string
+		useHeldETag    string
+		notStarted     bool
+		stopped        bool
+		changeObject   bool
+		publishGen     uint64
+		wantNudged     bool
+		wantGeneration uint64
+		wantCalls      int
+		wantSpread     time.Duration
+	}{
+		{
+			name: "a new generation is polled at once: one conditional GET of the manifest", publishGen: 2,
+			wantNudged: true, wantGeneration: 2, wantCalls: 1,
+		},
+		{
+			name: "a nudge that names the new ETag polls", publishGen: 2, etag: "not-the-held-one", wantNudged: true,
+			wantGeneration: 2, wantCalls: 1,
+		},
+		{
+			name: "a nudge that names the ETag the reader read is turned down", useHeldETag: "plain",
+			wantNudged: false, wantGeneration: 1, wantCalls: 0,
+		},
+		{
+			name: "quotes and a weak prefix are not part of the tag", useHeldETag: "weak", wantNudged: false,
+			wantGeneration: 1, wantCalls: 0,
+		},
+		{
+			name: "the fetches of the new generation wait the spreading delay of a scheduled poll", publishGen: 2,
+			changeObject: true, wantNudged: true, wantGeneration: 2, wantCalls: 2, wantSpread: 2500 * time.Millisecond,
+		},
+		{name: "a reader that does not run is not nudged", notStarted: true, wantNudged: false},
+		{name: "a reader that stopped is not nudged", stopped: true, wantNudged: false, wantGeneration: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newFakeStore()
+			publish(t, store, 1, threeObjects()...)
+
+			if tt.notStarted {
+				idle, err := manifestreader.New(store, &manifestreader.Config{
+					ManifestKey: manifestKey, Connection: connControl, Channel: testChannel,
+				})
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantNudged, idle.Nudge(""))
+
+				return
+			}
+
+			opts := []manifestreader.Option{}
+			if tt.wantSpread > 0 {
+				opts = append(opts, manifestreader.WithJitter(func() float64 { return 0.5 }))
+			}
+
+			rdr := startRig(t, store, &manifestreader.Config{FetchSpread: 5 * time.Second}, opts...)
+			held := etagAt(store, manifestKey)
+			store.takeCalls()
+
+			etag := tt.etag
+
+			switch tt.useHeldETag {
+			case "plain":
+				etag = held
+			case "weak":
+				etag = `W/"` + strings.Trim(held, `"`) + `"`
+			}
+
+			if tt.stopped {
+				rdr.stop()
+			}
+
+			if tt.publishGen != 0 {
+				objs := threeObjects()
+				if tt.changeObject {
+					objs[0].content = `{"alpha":99}`
+				}
+
+				publish(t, store, tt.publishGen, objs...)
+			}
+
+			require.Equal(t, tt.wantNudged, rdr.reader.Nudge(etag))
+
+			if tt.wantNudged {
+				if tt.wantSpread > 0 {
+					rdr.settle()
+					assert.Equal(t, tt.wantSpread, rdr.sched.waited()[len(rdr.sched.waited())-1], "the spreading delay")
+					rdr.sched.release <- struct{}{}
+				}
+
+				rdr.settle()
+			}
+
+			assert.Len(t, store.takeCalls(), tt.wantCalls)
+
+			if !tt.stopped {
+				assert.Equal(t, tt.wantGeneration, rdr.reader.Status().Manifest.Generation)
+			}
+		})
+	}
 }

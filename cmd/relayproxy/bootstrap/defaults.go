@@ -44,6 +44,11 @@ const (
 	MaxRetryElapsed = time.Hour
 	// MaxBatchBytes is the upper bound of the byte limit of a batch of an exporter.
 	MaxBatchBytes = 1 << 30
+	// DefaultAcceleratorInterval is the window of a burst of notifications of the event accelerator.
+	DefaultAcceleratorInterval = 10 * time.Second
+	// MinAcceleratorInterval and MaxAcceleratorInterval bound that window.
+	MinAcceleratorInterval = time.Second
+	MaxAcceleratorInterval = time.Hour
 	// MaxShutdownDuration is the upper bound of the drain delay and of the shutdown timeout.
 	MaxShutdownDuration = 10 * time.Minute
 )
@@ -84,6 +89,10 @@ func (c *Config) applyDefaults() {
 		manifest.PollInterval = orDefault(manifest.PollInterval, Duration(DefaultPollInterval))
 		manifest.Jitter = orDefault(manifest.Jitter, DefaultJitter)
 		manifest.MaxObjects = orDefault(manifest.MaxObjects, DefaultMaxObjects)
+
+		if manifest.Accelerator != nil {
+			manifest.Accelerator.MinInterval = orDefault(manifest.Accelerator.MinInterval, Duration(DefaultAcceleratorInterval))
+		}
 	}
 }
 

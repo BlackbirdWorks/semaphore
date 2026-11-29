@@ -1,0 +1,405 @@
+package eventaccel_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/eventaccel"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+)
+
+func TestMain(m *testing.M) {
+	clocktest.Freeze()
+	m.Run()
+}
+
+const (
+	bucket = "flags"
+	key    = "manifests/stable.yaml"
+)
+
+var errQueueDown = errors.New("the queue is down")
+
+// s3Event is the notification S3 writes for an object, with the ETag of the object.
+func s3Event(name, objectKey, object, etag string) string {
+	return `{"Records":[{"eventSource":"aws:s3","eventName":"` + name + `","s3":{"bucket":{"name":"` + bucket +
+		`"},"object":{"key":"` + objectKey + `","eTag":"` + etag + `"}}}]}`
+}
+
+// snsWrap is the envelope that SNS puts around a message in a queue.
+func snsWrap(message string) string {
+	return `{"Type":"Notification","MessageId":"m","Message":` + quote(message) + `}`
+}
+
+func quote(text string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
+}
+
+// step is one answer of the scripted queue: messages, or an error.
+type step struct {
+	err      error
+	messages []string
+}
+
+// scriptedQueue answers its steps in order, then blocks until the context ends. drained is closed once the last step
+// was answered and its messages deleted.
+type scriptedQueue struct {
+	steps     []step
+	deleteErr error
+	drained   chan struct{}
+	begun     chan struct{}
+	begin     sync.Once
+	deleted   atomic.Int64
+	next      int
+	mu        sync.Mutex
+}
+
+func (q *scriptedQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) {
+	q.begin.Do(func() { close(q.begun) })
+
+	q.mu.Lock()
+
+	if q.next >= len(q.steps) {
+		q.mu.Unlock()
+		<-ctx.Done()
+
+		return nil, ctx.Err()
+	}
+
+	current := q.steps[q.next]
+	q.next++
+	last := q.next == len(q.steps)
+	q.mu.Unlock()
+
+	if current.err != nil {
+		if last {
+			defer close(q.drained)
+		}
+
+		return nil, current.err
+	}
+
+	out := make([]eventaccel.Message, 0, len(current.messages))
+	for _, body := range current.messages {
+		out = append(out, eventaccel.Message{Body: body, Handle: "h"})
+	}
+
+	return out, nil
+}
+
+func (q *scriptedQueue) Delete(_ context.Context, messages []eventaccel.Message) error {
+	q.deleted.Add(int64(len(messages)))
+
+	q.mu.Lock()
+	finished := q.next == len(q.steps)
+	q.mu.Unlock()
+
+	if finished {
+		close(q.drained)
+	}
+
+	return q.deleteErr
+}
+
+// recordingPoller records the nudges, and answers them.
+type recordingPoller struct {
+	panics bool
+	answer bool
+	got    chan string
+}
+
+func (p *recordingPoller) Nudge(etag string) bool {
+	if p.panics {
+		panic("the poller failed")
+	}
+
+	p.got <- etag
+
+	return p.answer
+}
+
+func TestAccelerator_Run(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		steps        []step
+		deleteErr    error
+		pollerAnswer bool
+		pollerPanics bool
+		runTwice     bool
+		wantNudges   []string
+		wantMessages map[string]uint64
+		wantPolls    map[string]uint64
+		wantState    string
+		wantErrors   uint64
+		wantBackoffs int
+		wantMidState string
+	}{
+		{
+			name:  "a write of the manifest asks for one poll with its ETag",
+			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, key, "abc")}}}, pollerAnswer: true,
+			wantNudges: []string{"abc"}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name: "a burst of notifications of one ETag in the window is one poll",
+			steps: []step{{messages: []string{
+				s3Event("ObjectCreated:Put", key, key, "abc"), s3Event("ObjectCreated:Put", key, key, "abc"),
+				s3Event("ObjectCreated:Post", key, key, "abc"), s3Event("ObjectCreated:Put", key, key, "abc"),
+			}}, {messages: []string{s3Event("ObjectCreated:Put", key, key, "abc")}}}, pollerAnswer: true,
+			wantNudges: []string{"abc"}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 5, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name: "a burst that names several versions is one poll that names none",
+			steps: []step{{messages: []string{
+				s3Event("ObjectCreated:Put", key, key, "abc"), s3Event("ObjectCreated:Put", key, key, "def"),
+			}}}, pollerAnswer: true,
+			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 2, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name:  "a notification that names no ETag still asks for a poll",
+			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, key, "")}}}, pollerAnswer: true,
+			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name:  "an SNS envelope around the notification is read",
+			steps: []step{{messages: []string{snsWrap(s3Event("ObjectCreated:Put", key, key, "abc"))}}}, pollerAnswer: true,
+			wantNudges: []string{"abc"}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name:         "an event name with the s3 prefix is read",
+			steps:        []step{{messages: []string{s3Event("s3:ObjectCreated:CompleteMultipartUpload", key, key, "abc")}}},
+			pollerAnswer: true, wantNudges: []string{"abc"}, wantState: eventaccel.StateStopped,
+			wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name: "the URL encoded key of the event is decoded",
+			steps: []step{{messages: []string{
+				s3Event("ObjectCreated:Put", "manifests%2Fstable.yaml", key, "abc"),
+			}}}, pollerAnswer: true,
+			wantNudges: []string{"abc"}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name:  "a reader that has read the manifest already turns the request down",
+			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, key, "abc")}}}, pollerAnswer: false,
+			wantNudges: []string{"abc"}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 0, "unneeded": 1},
+		},
+		{
+			name: "another key, another bucket, a delete, a test event and no record are skipped: no poll",
+			steps: []step{{messages: []string{
+				s3Event("ObjectCreated:Put", "manifests/other.yaml", key, "abc"),
+				strings.Replace(s3Event("ObjectCreated:Put", key, key, "abc"), `"name":"`+bucket, `"name":"other`, 1),
+				s3Event("ObjectRemoved:Delete", key, key, "abc"),
+				`{"Service":"Amazon S3","Event":"s3:TestEvent","Bucket":"` + bucket + `"}`,
+				`{"Records":[]}`,
+				snsWrap(`{"Service":"Amazon S3","Event":"s3:TestEvent"}`),
+			}}}, pollerAnswer: true,
+			wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 0, "skipped": 6, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 0, "unneeded": 0},
+		},
+		{
+			name: "a message that is not a notification is counted malformed: no poll",
+			steps: []step{{messages: []string{
+				"not json", `{}`, `[]`, `{"Records":"x"}`, snsWrap("not json"), snsWrap(snsWrap(s3Event("ObjectCreated:Put", key, key, "a"))),
+				strings.Repeat("a", 300<<10),
+			}}}, pollerAnswer: true,
+			wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 0, "skipped": 0, "malformed": 7},
+			wantPolls:    map[string]uint64{"requested": 0, "unneeded": 0},
+		},
+		{
+			name:  "a queue that is down is counted, waited for with a growing wait, and polling is not asked",
+			steps: []step{{err: errQueueDown}, {err: errQueueDown}, {err: errQueueDown}}, pollerAnswer: true,
+			wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateUnreachable, wantErrors: 3, wantBackoffs: 3,
+			wantMessages: map[string]uint64{"matched": 0, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 0, "unneeded": 0},
+		},
+		{
+			name:         "a queue that comes back is read again",
+			steps:        []step{{err: errQueueDown}, {messages: []string{s3Event("ObjectCreated:Put", key, key, "abc")}}},
+			pollerAnswer: true, wantNudges: []string{"abc"}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening, wantErrors: 1,
+			wantBackoffs: 1,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name:  "a delete that fails changes nothing",
+			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, key, "abc")}}}, deleteErr: errQueueDown,
+			pollerAnswer: true, wantNudges: []string{"abc"}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 1, "unneeded": 0},
+		},
+		{
+			name:  "a poller that panics stops the accelerator and nothing else",
+			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, key, "abc")}}}, pollerPanics: true,
+			wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateStopped,
+			wantMessages: map[string]uint64{"matched": 1, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 0, "unneeded": 0},
+		},
+		{
+			name: "a second run is refused", runTwice: true, wantState: eventaccel.StateStopped,
+			wantMidState: eventaccel.StateStarting,
+			wantMessages: map[string]uint64{"matched": 0, "skipped": 0, "malformed": 0},
+			wantPolls:    map[string]uint64{"requested": 0, "unneeded": 0},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			queue := &scriptedQueue{steps: tt.steps, deleteErr: tt.deleteErr, drained: make(chan struct{}), begun: make(chan struct{})}
+			if len(tt.steps) == 0 {
+				close(queue.drained)
+			}
+
+			poller := &recordingPoller{answer: tt.pollerAnswer, panics: tt.pollerPanics, got: make(chan string, 16)}
+			window := make(chan struct{})
+
+			var backoffs atomic.Int64
+
+			wait := func(ctx context.Context, d time.Duration) error {
+				if d != 10*time.Second {
+					backoffs.Add(1)
+
+					return nil
+				}
+
+				select {
+				case <-window:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+
+			acc, err := eventaccel.New(&eventaccel.Config{
+				Queue: queue, Poller: poller, Bucket: bucket, Key: key, Wait: wait, Jitter: func() float64 { return 0.5 },
+			})
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+
+			go func() { done <- acc.Run(ctx) }()
+
+			if tt.runTwice {
+				<-queue.begun
+
+				require.ErrorIs(t, acc.Run(ctx), eventaccel.ErrAlreadyRunning)
+			}
+
+			<-queue.drained
+
+			// one window per burst: the messages of the script are all read before it ends
+			for range tt.wantNudges {
+				window <- struct{}{}
+				assert.Equal(t, tt.wantNudges[0], <-poller.got)
+			}
+
+			if tt.pollerPanics {
+				window <- struct{}{}
+			}
+
+			assert.Eventually(t, func() bool {
+				return acc.Status().State == tt.wantMidState && backoffs.Load() >= int64(tt.wantBackoffs)
+			}, 5*time.Second, time.Millisecond)
+
+			cancel()
+			require.NoError(t, <-done)
+
+			status := acc.Status()
+			assert.Equal(t, tt.wantState, status.State)
+			assert.Equal(t, tt.wantMessages, status.Messages)
+			assert.Equal(t, tt.wantErrors, status.ReceiveErrors)
+			assert.Equal(t, int64(tt.wantBackoffs), backoffs.Load())
+
+			if !tt.pollerPanics {
+				assert.Equal(t, tt.wantPolls, status.Polls)
+			}
+
+			assert.Equal(t, 10*time.Second, status.MinInterval)
+			assert.Equal(t, tt.wantMessages["matched"] == 0, status.LastMessage.IsZero())
+			assert.Empty(t, poller.got, "no other request of a poll")
+		})
+	}
+}
+
+func TestNew(t *testing.T) {
+	t.Parallel()
+
+	queue := &scriptedQueue{drained: make(chan struct{}), begun: make(chan struct{})}
+	poller := &recordingPoller{got: make(chan string, 1)}
+
+	tests := []struct {
+		name        string
+		cfg         eventaccel.Config
+		wantErr     string
+		wantMinimum time.Duration
+	}{
+		{
+			name: "defaults", cfg: eventaccel.Config{Queue: queue, Poller: poller, Bucket: bucket, Key: key},
+			wantMinimum: eventaccel.DefaultMinInterval,
+		},
+		{
+			name: "an interval", cfg: eventaccel.Config{
+				Queue: queue, Poller: poller, Bucket: bucket, Key: key, MinInterval: 3 * time.Second,
+			}, wantMinimum: 3 * time.Second,
+		},
+		{name: "no queue", cfg: eventaccel.Config{Poller: poller, Bucket: bucket, Key: key}, wantErr: "no queue"},
+		{name: "no poller", cfg: eventaccel.Config{Queue: queue, Bucket: bucket, Key: key}, wantErr: "no poller"},
+		{name: "no bucket", cfg: eventaccel.Config{Queue: queue, Poller: poller, Key: key}, wantErr: "no manifest object"},
+		{name: "no key", cfg: eventaccel.Config{Queue: queue, Poller: poller, Bucket: bucket}, wantErr: "no manifest object"},
+		{
+			name: "an interval below one second", wantErr: "the interval is not between",
+			cfg: eventaccel.Config{Queue: queue, Poller: poller, Bucket: bucket, Key: key, MinInterval: time.Millisecond},
+		},
+		{
+			name: "an interval above one hour", wantErr: "the interval is not between",
+			cfg: eventaccel.Config{Queue: queue, Poller: poller, Bucket: bucket, Key: key, MinInterval: 2 * time.Hour},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			acc, err := eventaccel.New(&tt.cfg)
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, eventaccel.ErrInvalidConfig)
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantMinimum, acc.Status().MinInterval)
+			assert.Equal(t, eventaccel.StateStarting, acc.Status().State)
+		})
+	}
+}

@@ -121,6 +121,37 @@ func TestNewErrors(t *testing.T) {
 			wantPath: "connections." + connName + ".path",
 		},
 		{
+			name: "event accelerator that names a connection that is not there",
+			build: func(t *testing.T) *bootstrap.Config {
+				t.Helper()
+
+				cfg := parse(t, awsDoc+controlDoc("s3c", ""), secretOptions(env))
+				cfg.ControlPlane.Manifest.Accelerator = &bootstrap.EventAccelerator{Connection: "elsewhere"}
+
+				return cfg
+			},
+			env:      env,
+			wantErr:  relaycore.ErrUnknownConnection,
+			wantPath: "controlPlane.manifest.eventAccelerator.connection",
+		},
+		{
+			name: "event accelerator on a control plane that is not an s3 bucket",
+			build: func(t *testing.T) *bootstrap.Config {
+				t.Helper()
+
+				cfg := parse(t, awsDoc+"  queue: {type: sqs, region: us-east-1, queueUrl: \"http://q.example/1/q\"}\n"+
+					controlDoc("s3c", ""), secretOptions(env))
+				cfg.ControlPlane.Manifest.Accelerator = &bootstrap.EventAccelerator{Connection: "queue"}
+				cfg.ControlPlane.Connection = "files"
+				cfg.Connections["files"] = bootstrap.Connection{File: &bootstrap.FileConnection{Type: "file", Path: dir}}
+
+				return cfg
+			},
+			env:      env,
+			wantErr:  relaycore.ErrAcceleratorNeedsS3,
+			wantPath: "controlPlane.manifest.eventAccelerator",
+		},
+		{
 			name: "connection whose spec is invalid carries no credential",
 			build: func(t *testing.T) *bootstrap.Config {
 				t.Helper()
