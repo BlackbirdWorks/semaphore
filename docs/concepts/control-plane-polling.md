@@ -190,13 +190,13 @@ Details:
 ## Delivery and status
 
 - Snapshots go through a Go channel of size 1 with latest-wins delivery: a snapshot that was not consumed is replaced
+  by a newer one, and the poller never waits for the consumer.
 - The status is an immutable value readable at any time. It holds:
   - the last poll result and reason, the held generation and the last sync
   - the state counts and the failed objects (name, state, reason, no bytes)
   - the counts of polls and `304` answers
   - the verified objects held in memory (count and bytes)
   - the hooks that panicked
-  the hooks that panicked.
 - Hooks (restore, save, round) run on the poller and must not block. Their arguments are read-only and shared with
   the reader: copy what you keep. The save hook always gets the manifest that was accepted, with its own ETag.
 - After a restart from saved state:
