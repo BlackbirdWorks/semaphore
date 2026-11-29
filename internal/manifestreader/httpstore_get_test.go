@@ -304,7 +304,11 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 			wantThrott: true,
 		},
 		{name: "a huge number", status: 503, value: "9223372036854775807", wantWait: manifestreader.MaxHTTPRetryAfter},
-		{name: "a number that does not fit", status: 503, value: "99999999999999999999999", wantWait: 0},
+		{
+			name: "a number that does not fit is the longest wait", status: 503, value: "99999999999999999999999",
+			wantWait: manifestreader.MaxHTTPRetryAfter,
+		},
+		{name: "a negative number that does not fit", status: 503, value: "-99999999999999999999999", wantWait: 0},
 		{
 			name:     "above a configured bound",
 			status:   503,
@@ -630,6 +634,49 @@ func TestHTTPStore_Validators(t *testing.T) {
 			reply: reply{status: 200, body: "v1"}, wantTag: digestOf("v1"), want: httpWant{body: "v1"},
 		},
 		{
+			name: "a 304 to a request that made no condition is no answer: a digest is held", held: digestOf("v1"),
+			reply: reply{status: 304},
+			want: httpWant{
+				fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus,
+			},
+		},
+		{
+			name: "a 304 to a request that made no condition is no answer: the ETag cannot be sent",
+			held: "etag:\"a\r\nX-Evil: 1\"", reply: reply{status: 304},
+			want: httpWant{
+				fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus,
+			},
+		},
+		{
+			name: "a date held, answered with a date that is too recent to count",
+			held: "lm:" + date + "|" + digestA, wantIfModifiedSince: date,
+			reply: reply{
+				status:  200,
+				body:    "v3",
+				headers: map[string]string{headerLastModified: date, headerDate: "Sun, 15 Jun 2025 12:00:01 GMT"},
+			},
+			// the date is one second older than the answer: it cannot tell two writes apart
+			wantTag: digestOf("v3"), want: httpWant{body: "v3"},
+		},
+		{
+			name: "a date more than two seconds older than the answer is a validator",
+			reply: reply{
+				status:  200,
+				body:    "v1",
+				headers: map[string]string{headerLastModified: date, headerDate: "Sun, 15 Jun 2025 12:00:02 GMT"},
+			},
+			wantTag: lmTag(date, "v1"), want: httpWant{body: "v1"},
+		},
+		{
+			name: "a date in the future of the answer is no validator",
+			reply: reply{
+				status:  200,
+				body:    "v1",
+				headers: map[string]string{headerLastModified: date, headerDate: "Sun, 15 Jun 2025 11:00:00 GMT"},
+			},
+			wantTag: digestOf("v1"), want: httpWant{body: "v1"},
+		},
+		{
 			name: "a date tag whose date cannot be read makes no condition", held: "lm:garbage|" + digestA,
 			reply: reply{status: 200, body: "v1"}, wantTag: digestOf("v1"), want: httpWant{body: "v1"},
 		},
@@ -710,6 +757,43 @@ func TestHTTPStore_ALastModifiedTagCannotSeeARewriteThatKeepsTheDate(t *testing.
 
 	// the same rewrite, seen by a full answer, is a change: a server with no validator is never wrong
 	obj, err := getHTTP(t.Context(), store, "a", "")
+	require.NoError(t, err)
+	assert.Equal(t, "v2", string(obj.Bytes))
+}
+
+// TestHTTPStore_ASecondWriteInTheSameSecondIsSeen: a server that dates its files to the second answers 304 for a
+// file that was written again in the second of the first answer. The date of such an answer is no validator, so the
+// next check is a full read, and the second write is seen.
+func TestHTTPStore_ASecondWriteInTheSameSecondIsSeen(t *testing.T) {
+	t.Parallel()
+
+	const (
+		written = "Sun, 15 Jun 2025 12:00:00 GMT"
+		served  = "Sun, 15 Jun 2025 12:00:00 GMT"
+	)
+
+	body := "v1"
+	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(headerLastModified, written)
+		w.Header().Set(headerDate, served)
+
+		if r.Header.Get("If-Modified-Since") == written {
+			w.WriteHeader(http.StatusNotModified)
+
+			return
+		}
+
+		_, _ = w.Write([]byte(body))
+	}))
+	store := storeOn(t, srv.URL, nil)
+
+	first, err := getHTTP(t.Context(), store, "a", "")
+	require.NoError(t, err)
+	assert.Equal(t, digestOf("v1"), first.ETag, "a date as old as the answer is not the validator")
+
+	body = "v2"
+
+	obj, err := getHTTP(t.Context(), store, "a", first.ETag)
 	require.NoError(t, err)
 	assert.Equal(t, "v2", string(obj.Bytes))
 }

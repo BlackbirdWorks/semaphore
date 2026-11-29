@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ const (
 	canaryURLSecret = "url-pass-CANARY"
 	msgNotToken     = "not an HTTP token"
 	msgSetByStore   = "is set by the store"
+	msgTimeoutBound = "at most 10m0s"
 )
 
 // TestHTTPStore_BaseURLRules: https is required; cleartext http is accepted for a loopback host, or when the setting
@@ -111,6 +113,10 @@ func TestHTTPStore_HeaderRules(t *testing.T) {
 			wantErr: msgSetByStore,
 		},
 		{name: "Range", headers: map[string]string{"Range": "bytes=0-1"}, wantErr: msgSetByStore},
+		{name: "Keep-Alive", headers: map[string]string{"Keep-Alive": "5"}, wantErr: msgSetByStore},
+		{name: "Proxy-Connection", headers: map[string]string{"Proxy-Connection": "close"}, wantErr: msgSetByStore},
+		{name: "Trailer", headers: map[string]string{"Trailer": "X"}, wantErr: msgSetByStore},
+		{name: "Expect", headers: map[string]string{"Expect": "100-continue"}, wantErr: msgSetByStore},
 		{
 			name:    "a line break in the value",
 			headers: map[string]string{"A": canaryHeaderSecret + "\r\nX: y"},
@@ -170,6 +176,30 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 			name:    "more redirects than the bound",
 			mod:     func(c *manifestreader.HTTPStoreConfig) { c.MaxRedirects = manifestreader.MaxHTTPRedirects + 1 },
 			wantErr: "at most 10 redirects",
+		},
+		{
+			name: "the longest timeout",
+			mod:  func(c *manifestreader.HTTPStoreConfig) { c.RequestTimeout = manifestreader.MaxHTTPTimeout },
+		},
+		{
+			name:    "a timeout above the bound",
+			mod:     func(c *manifestreader.HTTPStoreConfig) { c.RequestTimeout = manifestreader.MaxHTTPTimeout + 1 },
+			wantErr: msgTimeoutBound,
+		},
+		{
+			name:    "a negative connect timeout",
+			mod:     func(c *manifestreader.HTTPStoreConfig) { c.ConnectTimeout = -time.Second },
+			wantErr: "not negative",
+		},
+		{
+			name:    "a header timeout above the bound",
+			mod:     func(c *manifestreader.HTTPStoreConfig) { c.HeaderTimeout = 2 * manifestreader.MaxHTTPTimeout },
+			wantErr: msgTimeoutBound,
+		},
+		{
+			name:    "a Retry-After bound above the bound",
+			mod:     func(c *manifestreader.HTTPStoreConfig) { c.MaxRetryAfter = 2 * manifestreader.MaxHTTPTimeout },
+			wantErr: msgTimeoutBound,
 		},
 		{
 			name:    "a CA bundle that holds no certificate",

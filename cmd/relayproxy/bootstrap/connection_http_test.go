@@ -126,6 +126,16 @@ func TestHTTPConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.h.timeouts.responseHeader",
 		},
 		{
+			name:    "a request timeout above the bound",
+			doc:     httpDocHead + httpURLLine + "    timeouts: {request: 11m}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.h.timeouts.request",
+		},
+		{
+			name:    "a zero timeout",
+			doc:     httpDocHead + httpURLLine + "    timeouts: {connect: 0s}\n",
+			wantErr: bootstrap.ErrInvalidDuration, wantPath: "connections.h.timeouts.connect",
+		},
+		{
 			name:    "a timeout that is not a duration",
 			doc:     httpDocHead + httpURLLine + "    timeouts: {request: 30}\n",
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "connections.h.timeouts.request",

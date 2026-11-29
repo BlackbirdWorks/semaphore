@@ -18,6 +18,7 @@ import (
 const (
 	httpLimit        = 1 << 20
 	encodingIdentity = "identity"
+	headerDate       = "Date"
 	etagABC          = `"abc"`
 	tagETagABC       = `etag:"abc"`
 )

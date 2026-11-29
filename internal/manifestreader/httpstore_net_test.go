@@ -182,7 +182,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		assert.Equal(t, manifestreader.DefaultHTTPMaxRedirects+1, log.count())
 	})
 
-	t.Run("a redirect to the same host on another port is followed", func(t *testing.T) {
+	t.Run("a redirect to the same host on another port is refused and nothing is sent there", func(t *testing.T) {
 		t.Parallel()
 
 		other, otherLog := startHTTP(t, serveBody(bodyPayload))
@@ -193,9 +193,10 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
-		require.NoError(t, err)
-		assert.Equal(t, bodyPayload, string(obj.Bytes))
-		assert.Equal(t, secretAuth, otherLog.all()[0].header.Get(headerAuth))
+		assertHTTP(t, &httpWant{
+			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+		}, obj, err)
+		assert.Zero(t, otherLog.count(), "another port is another service: it receives no header")
 	})
 
 	t.Run("a redirect to another host is not followed and nothing is sent there", func(t *testing.T) {

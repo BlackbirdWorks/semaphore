@@ -44,6 +44,8 @@ controlPlane:
 | `timeouts.request` | `30s` | Bounds one read from the dial to the last byte of the body |
 | `maxRedirects` | `3` | Redirects followed, from `0` (none) to `10` |
 
+Each timeout is at most `10m`.
+
 The manifest key and every object `key` of the manifest are read below `url`. Objects can name other connections,
 including other `http` ones. Connection settings need a restart (`pendingRestart` lists `connections`), like every
 other connection.
@@ -68,11 +70,15 @@ the manifest changed. The store keeps one tag per object and remembers which val
 | Neither | Nothing | One full `GET` of the body | The body hashes (sha256) to the digest the store holds |
 
 - An `ETag` that the server sends is used as it came, weak (`W/"..."`) or strong.
-- The date has a resolution of one second. A server that answers `304` for an unchanged date cannot show a rewrite that
-  keeps the modification time (a tool that sets it back, or two writes in one second). Prefer a server with an `ETag`.
+- The date has a resolution of one second. A `Last-Modified` less than two seconds older than the answer (its `Date`
+  header, or the clock of the relay when it has none) is not used as a validator: the store holds the digest of the body
+  alone, so the next check reads the body and a second write within the same second is seen. The tag then changes once
+  to the date form when the file is older. A server that answers `304` for an unchanged date still cannot show a rewrite
+  that keeps an old modification time (a tool that sets it back). Prefer a server with an `ETag`.
 - A server with neither validator works, at the price of the body on every check. For the manifest this is the size of the
   manifest once per interval; the objects are only read when the manifest changed.
-- A `304` for a request that sent no validator is an error.
+- A `304` for a request that sent no validator (including a held tag the store cannot send) is an error, never "not
+  modified".
 - A tag the store does not know (one saved by another store) makes no condition: the object is read in full.
 
 The cost of a quiet poll does not depend on the number of flag sets, objects or API keys: one conditional request for
@@ -121,8 +127,8 @@ reason (`error`, `denied`, `timeout`, `missing`), never the address or a header.
 ### Retry-After
 
 A `429` or a `5xx` with `Retry-After` (a number of seconds or an HTTP date) asks the reader to wait at least that long
-before it tries again. The store passes on at most `5m`, never a negative wait, and ignores a value that is neither a
-number nor a date. The reader raises its wait to that value and never above its backoff cap (`5m` by default), so a server
+before it tries again. The store passes on at most `5m`, never a negative wait (a number too large for 64 bits is the longest wait), and
+ignores a value that is neither a number nor a date. The reader raises its wait to that value and never above its backoff cap (`5m` by default), so a server
 can slow a relay down and cannot stop it. This holds for the manifest poll and for a failing object. It never shortens
 the normal backoff.
 
@@ -154,13 +160,20 @@ them with no content encoding. This also means that a compressed body cannot gro
 - **Credentials.** `headers` values are secret references read from the environment or a file when the relay starts;
   an inline value is rejected. They are never logged, never in an error, and printed as the reference (or a marker) in
   configuration dumps. `/info` and the reader status never show an address or a header. Names that the store sets itself
-  (`Host`, `Accept-Encoding`, `If-None-Match`, `If-Modified-Since`, `Range` and a few more) are refused, and so is a value
+  (`Host`, `Accept-Encoding`, `If-None-Match`, `If-Modified-Since`, `Range`, the hop-by-hop headers and a few more) are refused, and so is a value
   with a control character.
   The URL cannot carry credentials.
-- **Redirects.** A redirect is followed only to the same host name (a different port of the same host is the same host),
-  never to a lower scheme (`https` to `http`), never to an address with credentials, and at most `maxRedirects` times.
+- **Cleartext, at connect time.** Without `allowCleartext`, a `http://` connection is also refused when the address the
+  host name resolves to is not a loopback address (for example a `localhost` entry that points elsewhere): the check is
+  made on the address that is dialled. The setting names the server, so the rule guards against a mistake in the file or
+  the name service, not against a hostile manifest: a manifest cannot change the host.
+- **No proxy.** The store ignores `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`: it connects to the address it is given, so
+  the headers never travel through a proxy the operator did not name.
+- **Response headers** larger than `64 KiB` fail the read.
+- **Redirects.** A redirect is followed only to the same host name and the same port, never to a lower scheme (`https` to `http`), never to an address with credentials, and at most `maxRedirects` times.
   Anything else fails the read (`denied`, cause "http redirect refused") and **no request is sent** to the other host, so
-  the headers are never sent across a redirect to another host. `http` to `https` is followed.
+  the headers are never sent across a redirect to another host or another service on the same host. `http` to `https` is
+  followed, on any port (the `https` port differs from the `http` one).
 - **Containment.** See [Keys and containment](#keys-and-containment).
 - **Errors.** An error holds no part of the request: no address, no header, no text of the answer.
 

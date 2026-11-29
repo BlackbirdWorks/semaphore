@@ -52,6 +52,7 @@ func TestHTTPStoreDocsStateTheDefaultsAndLimits(t *testing.T) {
 		{name: "most redirects", want: "from `0` (none) to `" + strconv.Itoa(manifestreader.MaxHTTPRedirects) + "`"},
 		{name: "key length", want: "longer than `" + strconv.Itoa(manifestreader.MaxHTTPKeyBytes) + "` bytes"},
 		{name: "Retry-After bound", want: "at most `" + shortDuration(manifestreader.MaxHTTPRetryAfter) + "`"},
+		{name: "timeout bound", want: "Each timeout is at most `" + shortDuration(manifestreader.MaxHTTPTimeout) + "`"},
 		{name: "minimum TLS version", want: "| `tls.minVersion` | `1.2` |"},
 		{name: "cleartext", want: "| `allowCleartext` | `false` |"},
 	}

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
@@ -132,7 +133,20 @@ func (h *HTTPConnection) validateHeaders(val *validator, path string) {
 
 func (h *HTTPConnection) validateTimeouts(val *validator, path string) {
 	timeouts := h.Timeouts
-	if timeouts == nil || timeouts.Request == nil {
+	if timeouts == nil {
+		return
+	}
+
+	for _, phase := range []struct {
+		limit *Duration
+		key   string
+	}{{timeouts.Connect, keyConnect}, {timeouts.ResponseHeader, "responseHeader"}, {timeouts.Request, "request"}} {
+		if phase.limit != nil && time.Duration(*phase.limit) > manifestreader.MaxHTTPTimeout {
+			val.failf(path+"."+phase.key, ErrInvalidValue, "expected at most %s", manifestreader.MaxHTTPTimeout)
+		}
+	}
+
+	if timeouts.Request == nil {
 		return
 	}
 
