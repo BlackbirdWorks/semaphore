@@ -84,7 +84,7 @@ There is no sleep and no wall-clock assertion: the run waits on the relay's own 
 | Size | Flag sets | Flags per set | Flags | Contexts per set | Requests | Runs |
 |---|---|---|---|---|---|---|
 | `small` | 6 | 26 | 156 | 8 | about 2,600 per pass | by default, in the pull request tests |
-| `full` | 300 | 100 | 30,000 | 8 | about 480,000 per pass | only when asked, on a schedule |
+| `full` | 300 | 100 | 30,000 | 8 | about 480,000 per pass | only when asked (`SEMAPHORE_FLEET_SIZE=full`); a scheduled run is a later part of #84 |
 
 Measured on a commodity 4-core / 8-thread Linux machine, the file store test:
 

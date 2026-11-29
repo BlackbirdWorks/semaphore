@@ -36,6 +36,10 @@ func publishDocument(t *testing.T, pub *s3publish.Publisher, flt *fleet.Fleet, g
 	return res.Generation
 }
 
+func newPublisher(store s3publish.API) (*s3publish.Publisher, error) {
+	return s3publish.New(store, &s3publish.Config{Bucket: "b", Channel: "stable", Connection: "control"})
+}
+
 func TestStartDocument(t *testing.T) {
 	t.Parallel()
 
@@ -72,7 +76,7 @@ func TestStartDocument(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			pub, err := s3publish.New(store, &s3publish.Config{Bucket: "b", Channel: "stable", Connection: "control"})
+			pub, err := newPublisher(store)
 			require.NoError(t, err)
 
 			require.EqualValues(t, 1, publishDocument(t, pub, flt, fleet.First))
@@ -100,6 +104,37 @@ func TestStartDocument(t *testing.T) {
 	}
 }
 
+func TestStartDocument_LaterGeneration(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	store, err := filepublish.New(dir)
+	require.NoError(t, err)
+
+	flt, err := fleet.New(
+		&fleet.Config{Now: clock.Now(), Size: fleet.Size{FlagSets: 1, FlagsPerSet: 1, Contexts: 1}, Seed: 1},
+	)
+	require.NoError(t, err)
+
+	pub, err := newPublisher(store)
+	require.NoError(t, err)
+
+	require.EqualValues(t, 1, publishDocument(t, pub, flt, fleet.First))
+	require.EqualValues(t, 2, publishDocument(t, pub, flt, fleet.Reload))
+
+	rel, err := relay.StartDocument(
+		fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir), pub.ManifestKey(), "stable"),
+		nil,
+		&relay.Options{ReadySeconds: 60},
+	)
+	require.NoError(t, err)
+	t.Cleanup(rel.Close)
+
+	served, err := rel.Refresh(t.Context())
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, served)
+}
+
 func TestRelay_Refresh(t *testing.T) {
 	t.Parallel()
 
@@ -112,7 +147,7 @@ func TestRelay_Refresh(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	pub, err := s3publish.New(store, &s3publish.Config{Bucket: "b", Channel: "stable", Connection: "control"})
+	pub, err := newPublisher(store)
 	require.NoError(t, err)
 
 	require.EqualValues(t, 1, publishDocument(t, pub, flt, fleet.First))

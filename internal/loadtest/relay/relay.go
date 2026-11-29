@@ -557,8 +557,8 @@ func (r *Relay) secrets() bootstrap.LoadOptions {
 	}}
 }
 
-// waitApplied waits for the engine to apply the first generation, and fails when it rejects it (a flag file that is
-// not valid).
+// waitApplied waits for the engine to decide the first manifest, whatever its generation, and fails when it rejects
+// it (a flag file that is not valid). A round without content (the bootstrap round) is skipped.
 func waitApplied(rounds <-chan flagruntime.RoundResult, limit time.Duration) error {
 	timeout := time.After(limit)
 
@@ -566,9 +566,9 @@ func waitApplied(rounds <-chan flagruntime.RoundResult, limit time.Duration) err
 		select {
 		case res := <-rounds:
 			switch {
-			case res.Generation != 1:
-				// the bootstrap round, before the first manifest
-			case res.Outcome == flagruntime.OutcomeApplied:
+			case res.Revision == 0:
+				// no content: the bootstrap round, before the first manifest
+			case res.Outcome == flagruntime.OutcomeApplied && res.ContentApplied:
 				return nil
 			case res.Outcome == flagruntime.OutcomeRejected:
 				return fmt.Errorf("%w: the engine rejected the flags", errNotReady)

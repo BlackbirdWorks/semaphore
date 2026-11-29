@@ -429,7 +429,7 @@ func (r *runner) evaluateFlag(
 	case eval.Failed:
 		res.problemf("v1 %s %s: failed %s", flag.Key, evc.Key, eval.ErrorCode)
 	default:
-		got := ofrepResult{Value: eval.Value, Variant: eval.Variation, Reason: eval.Reason}
+		got := ofrepResult{Value: eval.Value, Variant: eval.Variation, Reason: eval.Reason, ErrorCode: eval.ErrorCode}
 		r.judge(res, "v1", flag, evc, verdict(pre, r.phase.Load()), pre, &got, sdkDefault)
 	}
 }
