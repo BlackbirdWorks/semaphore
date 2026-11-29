@@ -71,6 +71,11 @@ func TestHelpGolden(t *testing.T) {
 			args:       []string{cmdPublish, cmdVerify, helpFlag},
 			wantGolden: "help_publish_verify.golden",
 		},
+		{
+			name:       "publish rollback",
+			args:       []string{cmdPublish, "rollback", helpFlag},
+			wantGolden: "help_publish_rollback.golden",
+		},
 	}
 
 	for _, tt := range tests {

@@ -52,6 +52,8 @@ fmt.Println(res.Generation, res.Uploaded, res.Present, res.Written)
 | `New(api API, cfg *Config) (*Publisher, error)` | No S3 call. `Bucket`, `Channel` and `Connection` are required. |
 | `(*Publisher).Publish(ctx, Request) (*Result, error)` | Validate, upload absent objects, write the manifest last. |
 | `(*Publisher).Verify(ctx) (*Report, error)` | Read the manifest and every object of the connection; per-object problems in the report. |
+| `(*Publisher).Rollback(ctx, RollbackRequest) (*Result, error)` | Write a new, higher generation with the objects of an older one, from its [history copy](#history-and-rollback). Nothing is uploaded. |
+| `(*Publisher).HistoryKey(generation) string` | The key of the history copy of a generation. |
 | `Request.DryRun` | The same reads and no write. |
 | `Request.Generation` | Zero: the generation in the bucket plus one. An explicit value must be higher. |
 | `Request.ReplaceInvalidManifest` | Replace a manifest in the bucket that is unreadable, invalid or over the limits. Needs an explicit `Generation`; still `If-Match`. |
@@ -61,7 +63,8 @@ fmt.Println(res.Generation, res.Uploaded, res.Present, res.Written)
 | `Object.Source` | Where a document came from (a path), used only in error messages. |
 
 Errors (test with `errors.Is` and `errors.As`): `ErrInvalid` (wraps the `controlplane` error), `ErrConfig`, `ErrConflict`,
-`ErrGeneration`, `ErrChannelMismatch`, `ErrPreviousManifest`, `ErrObjectMismatch`, `ErrNoManifest` and `*OperationError`
+`ErrGeneration`, `ErrChannelMismatch`, `ErrPreviousManifest`, `ErrObjectMismatch`, `ErrNoManifest`, the history errors
+(`ErrHistory`, `ErrHistoryConflict`, `ErrNoHistory`, `ErrHistoryCorrupt`, `ErrObjectMissing`) and `*OperationError`
 (operation, key and the client error). A missing bucket (`NoSuchBucket`, any 404 that is not `NoSuchKey` or `NotFound`) is an
 `*OperationError`, never "no manifest" and never a conflict.
 
@@ -123,16 +126,44 @@ A generation of `math.MaxUint64` in the bucket has no successor: a changed publi
    expected sha256: `StatusPresent`. When the store reports no sha256, or a composite one, the object is read and hashed; a
    mismatch is `ErrObjectMismatch`. Absent: `PutObject` with `If-None-Match: *` and `ChecksumSHA256`. A `412` there means another
    writer created it: the key is checked again and accepted if it matches. The first error cancels the rest.
-5. `PutObject` the manifest, alone and last: `If-Match: <ETag>`, or `If-None-Match: *` when there was none. `412`,
+5. When a manifest is being replaced, its history copy is made sure of first (see below): `GetObject` of the copy, and a
+   create-only `PutObject` only when it is absent. A copy with other bytes is `ErrHistoryConflict` and nothing is written.
+6. `PutObject` the manifest, alone and after every object: `If-Match: <ETag>`, or `If-None-Match: *` when there was none. `412`,
    `409 ConditionalRequestConflict` and `404 NoSuchKey` (manifest deleted) trigger one `GetObject` of the manifest: if it is
    the whole manifest we tried to write (same channel, generation, entries and `createdAt`), an earlier attempt of ours
    committed and the result is success with its ETag; otherwise `ErrConflict`.
+7. `PutObject` the history copy of the manifest just written, create-only. A refused write is resolved by one
+   `GetObject`: the same bytes are success, other bytes are `ErrHistoryConflict`. Any other failure is `ErrHistory`
+   (wrapping the `*OperationError`) and the `*Result` is returned with `Written` true: the manifest is live. `Config.Channel` must not contain a slash or be `.` or `..` (`ErrConfig`): it is a segment of the history key.
 
 The manifest is YAML, or JSON when the manifest key ends in `.json`.
+
+## History and rollback
+
+Every manifest that goes live is also stored, write-once, at `HistoryKey(generation)`:
+`<Prefix>manifests/history/<channel>/<generation>.<ext>`, `yaml`, or `json` when `Config.ManifestKey` ends in `.json`. The bytes
+are the ones of the live manifest.
+
+The order is objects, live manifest, history copy. A copy therefore exists only for a manifest that was live: a failed
+object upload or a failed or lost manifest write leaves none. When the copy fails after the manifest went live (`ErrHistory`),
+repeating `Publish` or `Rollback` writes it from the bytes of the manifest it read; that check also runs when the content has
+not changed (not with `DryRun`) and runs before a manifest is replaced, so only the newest manifest can lack its copy.
+`Result.HistoryKey` is the copy written or checked. Copies are never listed or deleted.
+
+`Rollback(ctx, RollbackRequest{To: n})` reads the live manifest and the copy of generation `n`, checks that every object of
+the copy in the bucket of `Config.Connection` still exists with the listed size and sha256 (`ErrObjectMissing` or
+`ErrObjectMismatch`, naming it; objects of other connections are in `Result.Skipped` and not checked), and writes a new
+manifest with the same objects and the next generation (or `RollbackRequest.Generation`), with the conditional write of
+`Publish`. It uploads nothing. When the bucket already lists those objects, `Result.Changed` is false and nothing is written.
+`n` of 0 is `ErrInvalid`, `n` above the generation in the bucket is `ErrGeneration`, no manifest is `ErrNoManifest`, no copy is
+`ErrNoHistory`, an unusable copy (it does not decode, or holds another generation or channel) is `ErrHistoryCorrupt`, and a
+lost race is `ErrConflict`. `Result.RolledBackTo` is `n`. Keep `objects/` and `manifests/history/` as long as you want to be
+able to restore.
 
 ## Guarantees
 
 - A manifest in the bucket never lists an object that is not there.
+- A history copy exists only for a manifest that was live, and is never overwritten.
 - Of two publishers that write different manifests over the same one, exactly one wins and the other gets `ErrConflict`.
   Two publishers that write the identical whole manifest both succeed: the second finds its own manifest in the bucket
   (the write is idempotent).

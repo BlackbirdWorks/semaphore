@@ -1,0 +1,42 @@
+Usage: semaphore-cli publish rollback --to=GENERATION [flags]
+
+Write a new, higher generation whose objects equal an older generation (from its
+history copy)
+
+Reads the history copy of generation --to, checks that every object it lists
+still exists with the listed size and checksum, and writes a new generation,
+higher than the one in the bucket, with the same objects. Nothing is uploaded:
+objects are immutable. The manifest is written with the same conditional write
+as publish. Nothing is written when the bucket already lists these objects ("no
+change"). Exit codes as publish; 5 when the history copy or an object is missing
+or corrupted. --dry-run and --generation apply; --replace-invalid-manifest does
+not.
+
+Flags:
+  -h, --help                   Show context-sensitive help.
+  -v, --version                Print the version and exit
+
+  -c, --config=STRING          bootstrap file whose controlPlane connection is
+                               the target
+      --bucket=STRING          bucket (without --config)
+      --prefix=STRING          key prefix of the objects and of the default
+                               manifest key
+      --region=STRING          AWS region (without --config)
+      --endpoint=STRING        S3 endpoint, for emulators and S3 compatible
+                               stores (without --config)
+      --channel=STRING         channel of the manifest (without --config;
+                               default stable)
+      --connection=STRING      connection name written in the manifest (without
+                               --config; default control)
+      --manifest-key=STRING    manifest key (without --config; default
+                               <prefix>manifests/<channel>.yaml)
+  -o, --output="text"          output format: text or json
+      --generation=0           generation to write (default: the one in the
+                               bucket plus one)
+      --dry-run                plan the publication: the same reads, no write
+      --replace-invalid-manifest
+                               replace a manifest in the bucket that is invalid
+                               or over the limits (needs --generation)
+
+      --to=GENERATION          generation to restore (a generation that has a
+                               history copy)

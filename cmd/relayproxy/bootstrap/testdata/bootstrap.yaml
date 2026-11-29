@@ -71,7 +71,7 @@ connections:
     addresses: ["redis:6379"]
     db: 2
     password: {fromFile: /run/secrets/redis-password}
-    timeouts: {connect: 2s, read: 500ms, write: 500ms}
+    timeouts: {connect: 2s, read: 1s, write: 1s}
     maxRetries: 2
     poolSize: 20
     atomic: true

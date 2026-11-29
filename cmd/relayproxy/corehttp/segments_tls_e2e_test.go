@@ -175,7 +175,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 					logs := &logBuffer{}
 
 					conn := "  acl: {type: " + kind + ", addresses: [\"" + address + "\"], lookupTimeout: 300ms, " +
-						"timeouts: {connect: 500ms}" + tt.tls
+						"timeouts: {connect: 1s}" + tt.tls
 					if kind == kindValkey {
 						conn += ", forceSingleClient: true"
 					}

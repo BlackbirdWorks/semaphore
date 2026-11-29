@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
@@ -72,6 +73,18 @@ func (v *validator) redisSettings(path string, r *RedisConnection) {
 
 	if r.MaxRetries != nil && *r.MaxRetries < -1 {
 		v.failf(path+".maxRetries", ErrInvalidValue, "expected an integer from -1 (-1 turns the retries off)")
+	}
+
+	if tm := r.Timeouts; tm != nil {
+		for _, timeout := range []struct {
+			value *Duration
+			name  string
+		}{{tm.Connect, "connect"}, {tm.Read, "read"}, {tm.Write, "write"}} {
+			if timeout.value != nil && time.Duration(*timeout.value) < redissegment.MinSocketTimeout {
+				v.failf(path+".timeouts."+timeout.name, ErrInvalidValue, "expected a duration of at least %s",
+					redissegment.MinSocketTimeout)
+			}
+		}
 	}
 
 	if r.DB != 0 && (r.Cluster || len(r.Addresses) > 1) {

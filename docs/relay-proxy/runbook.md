@@ -129,10 +129,11 @@ A key that is both an admin key and a flag-set key is disabled: `config.disabled
 Publish the earlier content again. The relay never goes back to a lower generation, so a rollback is a new generation
 with the old content.
 
-1. Check out the source of the version you want.
-2. Run `semaphore-cli publish`. Objects with the same bytes have the same key and checksum, so they are not written
-   again. The manifest gets the next generation.
-3. Check `config.generation` on the replicas, and `config.lastApplied`.
+1. Run `semaphore-cli publish rollback --to <generation> --config bootstrap.yaml`. It restores the objects of that
+   generation from its history copy as the next generation and uploads nothing (see [Rollback](../tooling/publish.md#rollback)).
+   Without a history copy, or when an object is gone, check out the source of the version you want and run
+   `semaphore-cli publish`: objects with the same bytes have the same key and checksum, so they are not written again.
+2. Check `config.generation` on the replicas, and `config.lastApplied`.
 
 Do not lower `generation` by hand: the relay ignores the manifest (`lower-generation`).
 
