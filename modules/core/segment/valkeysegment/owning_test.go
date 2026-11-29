@@ -269,6 +269,50 @@ func TestDialConnWriteTimeoutBounds(t *testing.T) {
 	}
 }
 
+// The write timeout is applied: a peer that never answers ends the start of the provider after the configured
+// ConnWriteTimeout (valkey-go applies it to every command of the connection, the handshake included). The failure is
+// not before the timeout, and the bound above it only stops a hang.
+func TestDialAppliesConnWriteTimeout(t *testing.T) {
+	t.Parallel()
+
+	const failureBound = 30 * time.Second
+
+	tests := []struct {
+		name    string
+		timeout time.Duration
+	}{
+		{name: "a short timeout", timeout: 200 * time.Millisecond},
+		{name: "a longer timeout", timeout: 600 * time.Millisecond},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			started := time.Now()
+
+			prov, err := valkeysegment.Dial(&valkey.ClientOption{
+				InitAddress: []string{"127.0.0.1:1"},
+				DialCtxFn: func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
+					// the other end of the pipe is never read: a write blocks until its deadline
+					conn, peer := net.Pipe()
+
+					t.Cleanup(func() { _ = peer.Close() })
+
+					return conn, nil
+				},
+			}, &valkeysegment.Options{ConnWriteTimeout: tt.timeout})
+
+			elapsed := time.Since(started)
+
+			require.ErrorIs(t, err, valkeysegment.ErrUnavailable)
+			assert.Nil(t, prov)
+			assert.GreaterOrEqual(t, elapsed, tt.timeout, "the start failed before the write timeout")
+			assert.Less(t, elapsed, failureBound, "the start did not end")
+		})
+	}
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 
