@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,11 +124,12 @@ func startOFREPRelay(t *testing.T, flagsYAML string) string {
 func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
 	t.Helper()
 
-	var output strings.Builder
+	var output ofrepLog
 
 	cmd := exec.CommandContext(t.Context(), ofrepRelayBinary(t), "--config", cfgPath)
 	cmd.Stdout = &output
 	cmd.Stderr = &output
+	cmd.WaitDelay = ofrepStopTimeout
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	require.NoError(t, cmd.Start())
 
@@ -165,6 +167,12 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
 		case <-deadline.C:
 			require.FailNow(t, "relay not ready", "%s", output.String())
 		case <-time.After(ofrepReadyTick):
+			// /readyz answers for this process only once it logged the address it listens on (another process may
+			// hold the port this one failed to bind), and it is still running
+			if !strings.Contains(output.String(), `"address":"`+strings.TrimPrefix(baseURL, "http://")+`"`) {
+				continue
+			}
+
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, baseURL+"/readyz", http.NoBody)
 			require.NoError(t, err)
 
@@ -173,7 +181,12 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
 				_ = resp.Body.Close()
 
 				if resp.StatusCode == http.StatusOK {
-					return nil
+					select {
+					case <-exited:
+						return fmt.Errorf("relay exited before it was ready: %w", ofrepRelayExitError{output: output.String()})
+					default:
+						return nil
+					}
 				}
 			}
 		}
@@ -183,3 +196,23 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
 type ofrepRelayExitError struct{ output string }
 
 func (e ofrepRelayExitError) Error() string { return e.output }
+
+// ofrepLog is the output of the relay process: written by the process copy goroutines, read by the test.
+type ofrepLog struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (l *ofrepLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.text.Write(p)
+}
+
+func (l *ofrepLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.text.String()
+}
