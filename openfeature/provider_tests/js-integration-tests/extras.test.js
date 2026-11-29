@@ -1,9 +1,5 @@
-// The tests of this file run against the extras relay (bootstrap-extras.yaml, started by integration_tests.sh): it has
-// exporters that write the batches they get to a directory, and a store the tests change with extras/publish.sh. The
-// suite of this provider has its own flag set ("js", API key "extras-js").
-const { execFileSync } = require("node:child_process");
-const fs = require("node:fs");
-const path = require("node:path");
+// The tests of this file run against the extras relay (see ../extras/js/helper.js). The suite of this provider has its
+// own flag set ("js", API key "extras-js").
 const { afterEach, describe, expect, it } = require("@jest/globals");
 const { OpenFeature, ServerProviderEvents } = require("@openfeature/server-sdk");
 const {
@@ -11,66 +7,9 @@ const {
   GoFeatureFlagProvider,
 } = require("@openfeature/go-feature-flag-provider");
 
-const SET = "js";
-const KEY = "extras-js";
-const WAIT_MS = 30000;
-const POLL_MS = 50;
-const RELAY = process.env.PROVIDER_EXTRAS_URL;
-const DIR = process.env.PROVIDER_EXTRAS_DIR;
-const EXTRAS = path.resolve(__dirname, "..", "extras");
+const { extras, until } = require("../extras/js/helper");
 
-// a missing variable fails the suite: the extras relay is started by integration_tests.sh
-if (!RELAY || !DIR) {
-  throw new Error("PROVIDER_EXTRAS_URL and PROVIDER_EXTRAS_DIR are required (integration_tests.sh sets them)");
-}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// until runs check every POLL_MS until it returns a value that is not undefined, and fails after WAIT_MS.
-async function until(what, check) {
-  const deadline = Date.now() + WAIT_MS;
-  for (;;) {
-    const got = await check();
-    if (got !== undefined) {
-      return got;
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`timed out waiting for ${what}`);
-    }
-    await sleep(POLL_MS);
-  }
-}
-
-// publish writes a generation of the flag set of this suite and waits until the relay serves it: the flag
-// extras_string answers wantString.
-async function publish(file, wantString) {
-  execFileSync(path.join(EXTRAS, "publish.sh"), [path.join(DIR, "store"), SET, path.join(EXTRAS, file)]);
-  await until(`the relay to serve ${file}`, async () => {
-    const res = await fetch(`${RELAY}/ofrep/v1/evaluate/flags/extras_string`, {
-      method: "POST",
-      headers: { "X-API-Key": KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ context: { targetingKey: "probe" } }),
-    });
-    const body = await res.json();
-    return body.value === wantString ? true : undefined;
-  });
-}
-
-// eventsOf reads the documents the exporter of that directory ("features" or "tracking") wrote.
-function eventsOf(dir) {
-  const full = path.join(DIR, dir);
-  if (!fs.existsSync(full)) {
-    return [];
-  }
-  return fs
-    .readdirSync(full)
-    .filter((name) => name.endsWith(".json"))
-    .flatMap((name) => fs.readFileSync(path.join(full, name), "utf8").split("\n").filter(Boolean))
-    .map((line) => JSON.parse(line));
-}
-
-const eventWith = (dir, match) =>
-  until(`an event in ${dir}`, async () => eventsOf(dir).find(match));
+const { relay: RELAY, key: KEY, publish, eventWith } = extras("js");
 
 function newProvider(evaluationType) {
   return new GoFeatureFlagProvider({

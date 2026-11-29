@@ -78,7 +78,7 @@ RELAY_PIDS+=($!)
 export PROVIDER_EXTRAS_DIR="${WORK}/extras"
 export PROVIDER_EXTRAS_URL="http://127.0.0.1:1033"
 mkdir -p "${PROVIDER_EXTRAS_DIR}"
-for suite in go js java dotnet; do
+for suite in go js js-web java dotnet; do
   "${TESTS}/extras/publish.sh" "${PROVIDER_EXTRAS_DIR}/store" "${suite}" "${TESTS}/extras/flags-v1.yaml"
 done
 sed "s#@DIR@#${PROVIDER_EXTRAS_DIR}#g" "${TESTS}/bootstrap-extras.yaml" >"${WORK}/bootstrap-extras.yaml"
@@ -111,7 +111,7 @@ dotnet_suites() {
 
 js_suites() {
   local suite
-  for suite in js-integration-tests ofrep-js-server ofrep-js-web; do
+  for suite in js-integration-tests js-web-integration-tests ofrep-js-server ofrep-js-web; do
     "${RETRY}" "${ATTEMPTS}" npm ci --no-audit --no-fund --prefix "${TESTS}/${suite}"
     npm test --prefix "${TESTS}/${suite}"
   done

@@ -52,7 +52,12 @@ func pinned(t *testing.T, what, text, pattern string) string {
 func goMod(t *testing.T, module string) string {
 	t.Helper()
 
-	return pinned(t, module, readFile(t, "go-integration-tests", "go.mod"), `(?m)^\s*`+regexp.QuoteMeta(module)+` (\S+)$`)
+	return pinned(
+		t,
+		module,
+		readFile(t, "go-integration-tests", "go.mod"),
+		`(?m)^\s*`+regexp.QuoteMeta(module)+` (\S+)$`,
+	)
 }
 
 func npm(t *testing.T, dir, name string) string {
@@ -92,9 +97,28 @@ func pip(t *testing.T, file, pkg string) string {
 	return pinned(t, file+" "+pkg, readFile(t, "ofrep-python", file), `(?m)^`+regexp.QuoteMeta(pkg)+`==(\S+?)(?: \\)?$`)
 }
 
-// compatibilityTable is the table of the compatibility page: one row per client, with the version of its package and
-// of its SDK read from the manifests of the suites, and the counts read from the scenario files and the suites.
-func compatibilityTable(t *testing.T) string {
+// clientRow is a row of the compatibility table.
+type clientRow struct {
+	client, pkg, sdk, covers, bulk, change, tracking string
+}
+
+func (r *clientRow) String() string {
+	return fmt.Sprintf("| %s | %s | %s | %s | %s | %s | %s |\n",
+		r.client, r.pkg, r.sdk, r.covers, r.bulk, r.change, r.tracking)
+}
+
+const (
+	oneByOne   = "one flag per call: no bulk request, no `ETag`, no change stream"
+	noTracking = "none: OFREP has no tracking endpoint"
+	inProcess  = "in process evaluation from the bulk configuration"
+	goffTypes  = "bool, string, int, float and object: match, disabled, not found, type mismatch; error codes; API key"
+	goffExtras = "tracking event, evaluation event and bulk configuration (in process evaluation) " +
+		"with exact fields and values; flag change"
+	trackingEvent = "the event reaches an exporter of event type `tracking`"
+)
+
+// ofrepRows are the rows of the OFREP providers.
+func ofrepRows(t *testing.T) []clientRow {
 	t.Helper()
 
 	scenarios := len(loadScenarios(t))
@@ -116,94 +140,143 @@ func compatibilityTable(t *testing.T) string {
 	require.NoError(t, json.Unmarshal([]byte(readFile(t, "ofrep-scenarios", "provider-answers.json")), &answers))
 
 	all := fmt.Sprintf("all %d scenarios", scenarios)
-	oneByOne := "one flag per call: no bulk request, no `ETag`, no change stream"
-	notApplicable := "not applicable: " + oneByOne
-	noTracking := "none: OFREP has no tracking endpoint"
-	evaluation := func(n int) string {
-		if n == 0 {
-			return all + " (single evaluation): value, variant, reason, error code and flag metadata of every one"
-		}
-
-		return fmt.Sprintf("%s (single evaluation): value, variant, reason, error code and flag metadata of every one, "+
-			"except the %d scenarios where the provider answers differently (`ofrep-scenarios/provider-answers.json`)", all, n)
+	single := all + " (single evaluation): value, variant, reason, error code and flag metadata of every one"
+	differing := func(provider string) string {
+		return fmt.Sprintf("%s, except the %d scenarios where the provider answers differently "+
+			"(`ofrep-scenarios/provider-answers.json`)", single, len(answers.Providers[provider].Answers))
 	}
+	notApplicable := "not applicable: " + oneByOne
+	goSDK := "`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk")
+	serverSDK := "`@openfeature/server-sdk` " + npm(t, "ofrep-js-server", "@openfeature/server-sdk")
+	dotnetOfrep := filepath.Join("ofrep-dotnet-tests", "OfrepTests.csproj")
 
-	goff := "bool, string, int, float and object: match, disabled, not found, type mismatch; error codes; API key"
-	goffExtras := "tracking event, evaluation event and bulk configuration (in process evaluation) with exact fields and values; " +
-		"flag change"
-
-	type row struct{ client, pkg, sdk, covers, bulk, change, tracking string }
-
-	rows := []row{
+	return []clientRow{
 		{
-			"Go, OFREP", "`github.com/open-feature/go-sdk-contrib/providers/ofrep` " + goMod(t, "github.com/open-feature/go-sdk-contrib/providers/ofrep"),
-			"`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk"), evaluation(0), oneByOne, notApplicable, noTracking,
+			"Go, OFREP", "`github.com/open-feature/go-sdk-contrib/providers/ofrep` " +
+				goMod(t, "github.com/open-feature/go-sdk-contrib/providers/ofrep"),
+			goSDK, single, oneByOne, notApplicable, noTracking,
 		},
 		{
-			"JavaScript server, OFREP", "`@openfeature/ofrep-provider` " + npm(t, "ofrep-js-server", "@openfeature/ofrep-provider"),
-			"`@openfeature/server-sdk` " + npm(t, "ofrep-js-server", "@openfeature/server-sdk"), evaluation(0), oneByOne, notApplicable, noTracking,
+			"JavaScript server, OFREP",
+			"`@openfeature/ofrep-provider` " + npm(t, "ofrep-js-server", "@openfeature/ofrep-provider"),
+			serverSDK, single, oneByOne, notApplicable, noTracking,
 		},
 		{
-			"JavaScript web, OFREP", "`@openfeature/ofrep-web-provider` " + npm(t, "ofrep-js-web", "@openfeature/ofrep-web-provider"),
+			"JavaScript web, OFREP",
+			"`@openfeature/ofrep-web-provider` " + npm(t, "ofrep-js-web", "@openfeature/ofrep-web-provider"),
 			"`@openfeature/web-sdk` " + npm(t, "ofrep-js-web", "@openfeature/web-sdk"),
 			all + " (one context change each): value, variant, reason, error code and flag metadata",
-			fmt.Sprintf("the provider's own bulk evaluation, `ETag` and `If-None-Match`; all %d sequences, %d of %d steps"+
-				" (the %d others send a request this provider cannot send, see `ofrep-scenarios/README.md`)",
-				len(sequences.Sequences), steps-listed, steps, listed),
-			"`ConfigurationChanged` after a published change, through the change stream the bulk answer advertises", noTracking,
+			fmt.Sprintf("the provider's own bulk evaluation, `ETag` and `If-None-Match`; all %d sequences, "+
+				"%d of %d steps (the %d others send a request this provider cannot send, see "+
+				"`ofrep-scenarios/README.md`)", len(sequences.Sequences), steps-listed, steps, listed),
+			"`ConfigurationChanged` after a published change, through the change stream the bulk answer advertises",
+			noTracking,
 		},
 		{
 			"Java, OFREP", "`dev.openfeature.contrib.providers:ofrep` " + maven(t, "ofrep-java-tests", "ofrep"),
-			"`dev.openfeature:sdk` " + maven(t, "ofrep-java-tests", "sdk"), evaluation(len(answers.Providers["java"].Answers)),
+			"`dev.openfeature:sdk` " + maven(t, "ofrep-java-tests", "sdk"), differing("java"),
 			oneByOne, notApplicable, noTracking,
 		},
 		{
-			".NET, OFREP", "`OpenFeature.Providers.Ofrep` " + nuget(t, filepath.Join("ofrep-dotnet-tests", "OfrepTests.csproj"), "OpenFeature.Providers.Ofrep"),
-			"`OpenFeature` " + nuget(t, filepath.Join("ofrep-dotnet-tests", "OfrepTests.csproj"), "OpenFeature"),
-			evaluation(len(answers.Providers["dotnet"].Answers)), oneByOne, notApplicable, noTracking,
+			".NET, OFREP", "`OpenFeature.Providers.Ofrep` " + nuget(t, dotnetOfrep, "OpenFeature.Providers.Ofrep"),
+			"`OpenFeature` " + nuget(t, dotnetOfrep, "OpenFeature"), differing("dotnet"),
+			oneByOne, notApplicable, noTracking,
 		},
 		{
 			"Python, OFREP", "`openfeature-provider-ofrep` " + pip(t, "requirements.in", "openfeature-provider-ofrep"),
-			"`openfeature-sdk` " + pip(t, "requirements.txt", "openfeature-sdk"), evaluation(0), oneByOne, notApplicable, noTracking,
-		},
-		{
-			"Go, GO Feature Flag", "`github.com/open-feature/go-sdk-contrib/providers/go-feature-flag` " + goMod(t, "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag"),
-			"`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk"), goff + "; " + goffExtras,
-			"in process evaluation from the bulk configuration (`/v1/flag/configuration`)", "polling: `ProviderConfigChange` after a published change, then the new value",
-			"`Track`: the event reaches an exporter of event type `tracking`",
-		},
-		{
-			"JavaScript, GO Feature Flag", "`@openfeature/go-feature-flag-provider` " + npm(t, "js-integration-tests", "@openfeature/go-feature-flag-provider"),
-			"`@openfeature/server-sdk` " + npm(t, "js-integration-tests", "@openfeature/server-sdk"), goff + "; " + goffExtras,
-			"in process evaluation from the bulk configuration", "polling: `ConfigurationChanged` naming the changed flag, then the new value",
-			"`track`: the event reaches an exporter of event type `tracking`",
-		},
-		{
-			"Java, GO Feature Flag", "`dev.openfeature.contrib.providers:go-feature-flag` " + maven(t, "java-integration-tests", "go-feature-flag"),
-			"`dev.openfeature:sdk` " + maven(t, "java-integration-tests", "sdk"), goff + "; " + goffExtras,
-			"in process evaluation from the bulk configuration", "polling: configuration changed event naming the changed flag, then the new value",
-			"`track`: the event reaches an exporter of event type `tracking`",
-		},
-		{
-			".NET, GO Feature Flag (earlier package)", "`OpenFeature.Contrib.GOFeatureFlag` " + nuget(t, filepath.Join("dotnet-integration-tests", "ProviderTests", "ProviderTests.csproj"), "OpenFeature.Contrib.GOFeatureFlag"),
-			"`OpenFeature` " + nuget(t, filepath.Join("dotnet-integration-tests", "ProviderTests", "ProviderTests.csproj"), "OpenFeature"),
-			goff, "none: the package has no in process evaluation", "none: the package has no change detection", "none: the package has no tracking",
-		},
-		{
-			".NET, GO Feature Flag", "`OpenFeature.Providers.GOFeatureFlag` " + nuget(t, filepath.Join("dotnet-integration-tests", "ExtrasTests", "ExtrasTests.csproj"), "OpenFeature.Providers.GOFeatureFlag"),
-			"`OpenFeature` " + nuget(t, filepath.Join("dotnet-integration-tests", "ExtrasTests", "ExtrasTests.csproj"), "OpenFeature"),
-			goffExtras, "in process evaluation from the bulk configuration", "polling: configuration changed event (it names no flag), then the new value",
-			"`Track`: the event reaches an exporter of event type `tracking`",
+			"`openfeature-sdk` " + pip(t, "requirements.txt", "openfeature-sdk"), single,
+			oneByOne, notApplicable, noTracking,
 		},
 	}
+}
+
+// goffRows are the rows of the GO Feature Flag providers.
+func goffRows(t *testing.T) []clientRow {
+	t.Helper()
+
+	goSDK := "`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk")
+	serverSDK := "`@openfeature/server-sdk` " + npm(t, "js-integration-tests", "@openfeature/server-sdk")
+	javaSDK := "`dev.openfeature:sdk` " + maven(t, "java-integration-tests", "sdk")
+	earlier := filepath.Join("dotnet-integration-tests", "ProviderTests", "ProviderTests.csproj")
+	current := filepath.Join("dotnet-integration-tests", "ExtrasTests", "ExtrasTests.csproj")
+	goff := "`github.com/open-feature/go-sdk-contrib/providers/go-feature-flag` " +
+		goMod(t, "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag")
+
+	return []clientRow{
+		{
+			"Go, GO Feature Flag", goff, goSDK, goffTypes + "; " + goffExtras,
+			inProcess + " (`/v1/flag/configuration`)",
+			"polling: `ProviderConfigChange` after a published change, then the new value",
+			"`Track`: " + trackingEvent,
+		},
+		{
+			"JavaScript, GO Feature Flag",
+			"`@openfeature/go-feature-flag-provider` " + npm(
+				t,
+				"js-integration-tests",
+				"@openfeature/go-feature-flag-provider",
+			),
+			serverSDK,
+			goffTypes + "; " + goffExtras,
+			inProcess,
+			"polling: `ConfigurationChanged` naming the changed flag, then the new value",
+			"`track`: " + trackingEvent,
+		},
+		{
+			"JavaScript web, GO Feature Flag",
+			"`@openfeature/go-feature-flag-web-provider` " +
+				npm(t, "js-web-integration-tests", "@openfeature/go-feature-flag-web-provider"),
+			"`@openfeature/web-sdk` " + npm(t, "js-web-integration-tests", "@openfeature/web-sdk"),
+			"every flag of the context from the bulk answer: value, variant, reason, error code; tracking event",
+			"`POST /v1/allflags`: all the flags of the context in one call",
+			"WebSocket and server sent events: `ConfigurationChanged` naming the changed flag, then the new value",
+			"`track`: " + trackingEvent,
+		},
+		{
+			"Java, GO Feature Flag",
+			"`dev.openfeature.contrib.providers:go-feature-flag` " + maven(
+				t,
+				"java-integration-tests",
+				"go-feature-flag",
+			),
+			javaSDK,
+			goffTypes + "; " + goffExtras,
+			inProcess,
+			"polling: configuration changed event naming the changed flag, then the new value",
+			"`track`: " + trackingEvent,
+		},
+		{
+			".NET, GO Feature Flag (earlier package)",
+			"`OpenFeature.Contrib.GOFeatureFlag` " + nuget(t, earlier, "OpenFeature.Contrib.GOFeatureFlag"),
+			"`OpenFeature` " + nuget(t, earlier, "OpenFeature"), goffTypes,
+			"none: the package has no in process evaluation", "none: the package has no change detection",
+			"none: the package has no tracking",
+		},
+		{
+			".NET, GO Feature Flag",
+			"`OpenFeature.Providers.GOFeatureFlag` " + nuget(t, current, "OpenFeature.Providers.GOFeatureFlag"),
+			"`OpenFeature` " + nuget(t, current, "OpenFeature"), goffExtras, inProcess,
+			"polling: configuration changed event (it names no flag), then the new value",
+			"`Track`: " + trackingEvent,
+		},
+	}
+}
+
+// compatibilityTable is the table of the compatibility page: one row per client, with the version of its package and
+// of its SDK read from the manifests of the suites, and the counts read from the scenario files and the suites.
+func compatibilityTable(t *testing.T) string {
+	t.Helper()
 
 	var table strings.Builder
 
-	table.WriteString("| Client | Package and version | SDK | Evaluation, errors, metadata | Bulk and `ETag` | Change notification | Tracking |\n")
+	table.WriteString("| Client | Package and version | SDK | Evaluation, errors, metadata | Bulk and `ETag` | " +
+		"Change notification | Tracking |\n")
 	table.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
 
-	for _, r := range rows {
-		fmt.Fprintf(&table, "| %s | %s | %s | %s | %s | %s | %s |\n", r.client, r.pkg, r.sdk, r.covers, r.bulk, r.change, r.tracking)
+	for _, rows := range [][]clientRow{ofrepRows(t), goffRows(t)} {
+		for idx := range rows {
+			table.WriteString(rows[idx].String())
+		}
 	}
 
 	return table.String()

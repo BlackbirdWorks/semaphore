@@ -91,7 +91,7 @@ func (m *storeManager) Stop() {
 
 	sized, ok := store.(sizeSetter)
 	if ok {
-		sized.SetSizer(func(event exporter.ExportableEvent) int { return exporter.EventSize(event) })
+		sized.SetSizer(exporter.EventSize)
 	}
 
 	store.AddConsumer("c")
@@ -103,14 +103,9 @@ func (m *storeManager) Stop() {
 	m.mu.Unlock()
 
 	export := func(ctx context.Context, batch []exporter.ExportableEvent) error {
-		out := make([]exporter.ExportableEvent, 0, len(batch))
-		for _, event := range batch {
-			out = append(out, event)
-		}
-
 		exp, _ := m.cfg.Exporter.(exporter.Exporter)
 
-		return exp.Export(ctx, nil, out)
+		return exp.Export(ctx, nil, batch)
 	}
 
 	batches, ok := store.(batchStore)

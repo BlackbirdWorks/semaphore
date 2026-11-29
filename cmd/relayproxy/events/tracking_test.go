@@ -17,6 +17,12 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
+const (
+	featureKey  = "flag-1"
+	trackingKey = "clicked-checkout"
+	keyField    = "key"
+)
+
 // lines returns the JSON documents written to the files of dir.
 func lines(tb testing.TB, dir string) []map[string]any {
 	tb.Helper()
@@ -45,10 +51,10 @@ func lines(tb testing.TB, dir string) []map[string]any {
 
 // keysOf returns the key field of the documents.
 func keysOf(docs []map[string]any) []string {
-	out := []string{}
+	out := make([]string, 0, len(docs))
 
 	for _, doc := range docs {
-		key, _ := doc["key"].(string)
+		key, _ := doc[keyField].(string)
 
 		out = append(out, key)
 	}
@@ -61,9 +67,9 @@ func keysOf(docs []map[string]any) []string {
 func TestRuntime_TrackingEvents(t *testing.T) {
 	t.Parallel()
 
-	feature := &exporter.FeatureEvent{Kind: "feature", Key: "flag-1", UserKey: "u1"}
+	feature := &exporter.FeatureEvent{Kind: "feature", Key: featureKey, UserKey: "u1"}
 	tracking := &exporter.TrackingEvent{
-		Kind: "tracking", ContextKind: "user", UserKey: "u2", CreationDate: 1618909178, Key: "clicked-checkout",
+		Kind: "tracking", ContextKind: "user", UserKey: "u2", CreationDate: 1618909178, Key: trackingKey,
 		EvaluationContext: map[string]any{"targetingKey": "u2"},
 		TrackingDetails:   map[string]any{"value": 99.77, "currencyCode": "USD"},
 	}
@@ -78,20 +84,20 @@ func TestRuntime_TrackingEvents(t *testing.T) {
 			name: "one exporter of each type",
 			exporters: "  features: {kind: file, outputDir: %FEATURES%, format: json, flushInterval: 1h}\n" +
 				"  tracked: {kind: file, outputDir: %TRACKING%, format: json, flushInterval: 1h, eventType: tracking}\n",
-			wantFeatures: []string{"flag-1"},
-			wantTracking: []string{"clicked-checkout"},
+			wantFeatures: []string{featureKey},
+			wantTracking: []string{trackingKey},
 		},
 		{
 			name: "an explicit feature type",
 			exporters: "  features: {kind: file, outputDir: %FEATURES%, format: json, flushInterval: 1h, eventType: feature}\n" +
 				"  tracked: {kind: file, outputDir: %TRACKING%, format: json, flushInterval: 1h, eventType: tracking}\n",
-			wantFeatures: []string{"flag-1"},
-			wantTracking: []string{"clicked-checkout"},
+			wantFeatures: []string{featureKey},
+			wantTracking: []string{trackingKey},
 		},
 		{
 			name:         "no tracking exporter drops the tracking events",
 			exporters:    "  features: {kind: file, outputDir: %FEATURES%, format: json, flushInterval: 1h}\n",
-			wantFeatures: []string{"flag-1"},
+			wantFeatures: []string{featureKey},
 			wantTracking: []string{},
 		},
 	}
@@ -102,7 +108,8 @@ func TestRuntime_TrackingEvents(t *testing.T) {
 
 			base := t.TempDir()
 			featuresDir, trackingDir := filepath.Join(base, "features"), filepath.Join(base, "tracking")
-			doc := "version: 2\nexporters:\n" + strings.NewReplacer("%FEATURES%", featuresDir, "%TRACKING%", trackingDir).Replace(tt.exporters)
+			doc := "version: 2\nexporters:\n" + strings.NewReplacer("%FEATURES%", featuresDir, "%TRACKING%", trackingDir).
+				Replace(tt.exporters)
 
 			cfg, opts := parseDoc(t, doc, nil)
 			relay := newRuntime(t, &events.RuntimeConfig{Builder: events.Builder{Secrets: opts}})
@@ -111,8 +118,8 @@ func TestRuntime_TrackingEvents(t *testing.T) {
 			_, err := relay.Reload(context.Background(), events.SpecsFrom(cfg))
 			require.NoError(t, err)
 
-			relay.Collect(feature)
-			relay.Collect(tracking)
+			require.True(t, relay.Collect(feature))
+			require.True(t, relay.Collect(tracking))
 
 			_, err = relay.Shutdown(bounded(t))
 			require.NoError(t, err)
@@ -126,8 +133,8 @@ func TestRuntime_TrackingEvents(t *testing.T) {
 
 			if len(gotTracking) == 1 {
 				assert.Equal(t, map[string]any{
-					"kind": "tracking", "contextKind": "user", "userKey": "u2", "creationDate": float64(1618909178),
-					"key":               "clicked-checkout",
+					labelKind: "tracking", "contextKind": "user", "userKey": "u2", "creationDate": float64(1618909178),
+					"key":               trackingKey,
 					"evaluationContext": map[string]any{"targetingKey": "u2"},
 					"trackingEventDetails": map[string]any{
 						"value": 99.77, "currencyCode": "USD",

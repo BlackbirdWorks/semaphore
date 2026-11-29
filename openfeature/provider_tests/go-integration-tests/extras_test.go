@@ -22,10 +22,12 @@ import (
 
 // The tests of this file run against the extras relay (bootstrap-extras.yaml, started by integration_tests.sh): it has
 // exporters that write the batches they get to a directory, and a store the tests change with extras/publish.sh. The
-// suite of this provider has its own flag set ("go", API key "extras-go").
+// suite of this provider has its own flag sets: "go", API key "extras-go", and "go-change" for the test that changes
+// its flags.
 const (
-	extrasSet        = "go"
-	extrasKey        = "extras-go"
+	attrAge          = "age"
+	attrTier         = "tier"
+	attrEmail        = "email"
 	extrasWait       = 30 * time.Second
 	extrasPollEvery  = 50 * time.Millisecond
 	extrasFlushEvery = 200 * time.Millisecond
@@ -33,22 +35,22 @@ const (
 )
 
 type extrasEnv struct {
-	url, dir string
+	url, dir, set string
 }
 
 // extras returns the address and the work directory of the extras relay; a missing variable fails the test.
-func extras(t *testing.T) extrasEnv {
+func extras(t *testing.T, set string) extrasEnv {
 	t.Helper()
 
-	env := extrasEnv{url: os.Getenv("PROVIDER_EXTRAS_URL"), dir: os.Getenv("PROVIDER_EXTRAS_DIR")}
+	env := extrasEnv{url: os.Getenv("PROVIDER_EXTRAS_URL"), dir: os.Getenv("PROVIDER_EXTRAS_DIR"), set: set}
 	require.NotEmpty(t, env.url, "PROVIDER_EXTRAS_URL: the extras relay is started by integration_tests.sh")
 	require.NotEmpty(t, env.dir, "PROVIDER_EXTRAS_DIR: the extras relay is started by integration_tests.sh")
 
 	return env
 }
 
-// publish writes a generation of the flag set of this suite (the flags of the file ../extras/<file>) and waits until the
-// relay serves it: the flag extras_string answers wantString.
+// publish writes a generation of the flag set of this suite (the flags of the file ../extras/<file>) and waits
+// until the relay serves it: the flag extras_string answers wantString.
 func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 	t.Helper()
 
@@ -58,7 +60,7 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 	flags, err := filepath.Abs(filepath.Join("..", "extras", file))
 	require.NoError(t, err)
 
-	out, err := exec.CommandContext(t.Context(), script, filepath.Join(e.dir, "store"), extrasSet, flags).CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), script, filepath.Join(e.dir, "store"), e.set, flags).CombinedOutput()
 	require.NoError(t, err, string(out))
 
 	require.Eventually(t, func() bool {
@@ -68,7 +70,7 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 			return false
 		}
 
-		req.Header.Set("X-API-Key", extrasKey)
+		req.Header.Set("X-Api-Key", "extras-"+e.set)
 		req.Header.Set("Content-Type", "application/json")
 
 		resp, doErr := http.DefaultClient.Do(req)
@@ -112,15 +114,15 @@ func (e extrasEnv) events(t *testing.T, dir string) []map[string]any {
 	return out
 }
 
-// eventWith waits for the event of that directory whose key is key and returns it.
-func (e extrasEnv) eventWith(t *testing.T, dir, key string) map[string]any {
+// eventWith waits for the event of that directory whose field has that value and returns it.
+func (e extrasEnv) eventWith(t *testing.T, dir, field, value string) map[string]any {
 	t.Helper()
 
 	var found map[string]any
 
 	require.Eventually(t, func() bool {
 		for _, doc := range e.events(t, dir) {
-			if doc["key"] == key {
+			if doc[field] == value {
 				found = doc
 
 				return true
@@ -128,7 +130,7 @@ func (e extrasEnv) eventWith(t *testing.T, dir, key string) map[string]any {
 		}
 
 		return false
-	}, extrasWait, extrasPollEvery, "no event %q in %s", key, dir)
+	}, extrasWait, extrasPollEvery, "no event with %s %q in %s", field, value, dir)
 
 	return found
 }
@@ -139,7 +141,7 @@ func newExtrasProvider(t *testing.T, env extrasEnv, evalType gofeatureflag.Evalu
 
 	provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
 		Endpoint:                     env.url,
-		APIKey:                       extrasKey,
+		APIKey:                       "extras-" + env.set,
 		EvaluationType:               evalType,
 		FlagChangePollingInterval:    extrasChangeEach,
 		DataCollectorCollectInterval: extrasFlushEvery,
@@ -150,24 +152,26 @@ func newExtrasProvider(t *testing.T, env extrasEnv, evalType gofeatureflag.Evalu
 }
 
 func TestExtras_TrackingEvent(t *testing.T) {
-	env := extras(t)
+	t.Parallel()
+
+	env := extras(t, "go")
 	env.publish(t, "flags-v1.yaml", "before")
 
 	provider := newExtrasProvider(t, env, gofeatureflag.EvaluationTypeRemote)
 	domain := t.Name()
 	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
 
-	t.Cleanup(func() { of.Shutdown() })
+	t.Cleanup(provider.Shutdown)
 
 	client := of.NewClient(domain)
-	evalCtx := of.NewEvaluationContext("go-user-1", map[string]any{"email": "go@example.com", "age": 31})
+	evalCtx := of.NewEvaluationContext("go-user-1", map[string]any{attrEmail: "go@example.com", attrAge: 31})
 	details := of.NewTrackingEventDetails(99.77).Add("currencyCode", "USD").Add("items", 3)
 	started := time.Now()
 	checkout := fmt.Sprintf("go-checkout-%d", started.UnixNano())
 
 	client.Track(t.Context(), checkout, evalCtx, details)
 
-	got := env.eventWith(t, "tracking", checkout)
+	got := env.eventWith(t, "tracking", "key", checkout)
 
 	creation, ok := got["creationDate"].(float64)
 	require.True(t, ok)
@@ -183,63 +187,59 @@ func TestExtras_TrackingEvent(t *testing.T) {
 		"contextKind":          "user",
 		"userKey":              "go-user-1",
 		"key":                  checkout,
-		"evaluationContext":    map[string]any{"email": "go@example.com", "age": float64(31)},
+		"evaluationContext":    map[string]any{attrEmail: "go@example.com", attrAge: float64(31)},
 		"trackingEventDetails": map[string]any{"currencyCode": "USD", "items": float64(3)},
 	}, got)
 }
 
 func TestExtras_EvaluationEvent(t *testing.T) {
-	env := extras(t)
+	t.Parallel()
+
+	env := extras(t, "go")
 	env.publish(t, "flags-v1.yaml", "before")
 
 	provider := newExtrasProvider(t, env, gofeatureflag.EvaluationTypeRemote)
 	domain := t.Name()
 	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
 
-	t.Cleanup(func() { of.Shutdown() })
+	t.Cleanup(provider.Shutdown)
 
 	client := of.NewClient(domain)
+	user := fmt.Sprintf("go-user-%d", time.Now().UnixNano())
 	value, err := client.StringValueDetails(t.Context(), "extras_targeted", "default",
-		of.NewEvaluationContext("go-user-2", map[string]any{"tier": "vip"}))
+		of.NewEvaluationContext(user, map[string]any{attrTier: "vip"}))
 	require.NoError(t, err)
 	assert.Equal(t, "vip-plan", value.Value)
 
-	require.Eventually(t, func() bool {
-		for _, doc := range env.events(t, "features") {
-			if doc["userKey"] == "go-user-2" {
-				assert.Equal(t, "feature", doc["kind"])
-				assert.Equal(t, "extras_targeted", doc["key"])
-				assert.Equal(t, "vip", doc["variation"])
-				assert.Equal(t, "vip-plan", doc["value"])
-				assert.Equal(t, false, doc["default"])
-				assert.Equal(t, "user", doc["contextKind"])
-
-				return true
-			}
-		}
-
-		return false
-	}, extrasWait, extrasPollEvery)
+	got := env.eventWith(t, "features", "userKey", user)
+	assert.Equal(t, "feature", got["kind"])
+	assert.Equal(t, "user", got["contextKind"])
+	assert.Equal(t, "extras_targeted", got["key"])
+	assert.Equal(t, "vip", got["variation"])
+	assert.Equal(t, "vip-plan", got["value"])
+	assert.Equal(t, false, got["default"])
 }
 
 // TestExtras_BulkConfiguration runs the provider in process: it fetches the whole flag configuration of the relay
 // (POST /v1/flag/configuration) and evaluates every flag locally.
 func TestExtras_BulkConfiguration(t *testing.T) {
-	env := extras(t)
+	t.Parallel()
+
+	env := extras(t, "go")
 	env.publish(t, "flags-v1.yaml", "before")
 
 	provider := newExtrasProvider(t, env, gofeatureflag.EvaluationTypeInProcess)
 	domain := t.Name()
 	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
 
-	t.Cleanup(func() { of.Shutdown() })
+	t.Cleanup(provider.Shutdown)
 
 	client := of.NewClient(domain)
-	ctx := of.NewEvaluationContext("go-user-3", map[string]any{"tier": "std"})
+	ctx := of.NewEvaluationContext("go-user-3", map[string]any{attrTier: "std"})
 
 	gotBool, err := client.BooleanValueDetails(t.Context(), "extras_bool", false, ctx)
 	require.NoError(t, err)
-	assert.Equal(t, true, gotBool.Value)
+	assert.True(t, gotBool.Value)
 	assert.Equal(t, "On", gotBool.Variant)
 	assert.Equal(t, of.StaticReason, gotBool.Reason)
 
@@ -264,7 +264,7 @@ func TestExtras_BulkConfiguration(t *testing.T) {
 	assert.Equal(t, "config", gotObject.Variant)
 
 	vip, err := client.StringValueDetails(t.Context(), "extras_targeted", "default",
-		of.NewEvaluationContext("go-user-3", map[string]any{"tier": "vip"}))
+		of.NewEvaluationContext("go-user-3", map[string]any{attrTier: "vip"}))
 	require.NoError(t, err)
 	assert.Equal(t, "vip-plan", vip.Value)
 	assert.Equal(t, of.TargetingMatchReason, vip.Reason)
@@ -282,7 +282,9 @@ func TestExtras_BulkConfiguration(t *testing.T) {
 // TestExtras_FlagChange publishes a new generation of the flags and waits for the provider to tell the change (the
 // in process provider polls the relay) and then to evaluate the new value.
 func TestExtras_FlagChange(t *testing.T) {
-	env := extras(t)
+	t.Parallel()
+
+	env := extras(t, "go-change")
 	env.publish(t, "flags-v1.yaml", "before")
 
 	provider := newExtrasProvider(t, env, gofeatureflag.EvaluationTypeInProcess)
@@ -291,16 +293,14 @@ func TestExtras_FlagChange(t *testing.T) {
 	// the provider tells a change when it loads the configuration the first time, and for every new one
 	var changes atomic.Int32
 
+	client := of.NewClient(domain)
 	callback := func(of.EventDetails) { changes.Add(1) }
-	of.AddHandler(of.ProviderConfigChange, &callback)
-
-	t.Cleanup(func() { of.RemoveHandler(of.ProviderConfigChange, &callback) })
+	client.AddHandler(of.ProviderConfigChange, &callback)
 
 	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
 
-	t.Cleanup(func() { of.Shutdown() })
+	t.Cleanup(provider.Shutdown)
 
-	client := of.NewClient(domain)
 	ctx := of.NewEvaluationContext("go-user-4", map[string]any{})
 
 	require.Eventually(t, func() bool { return changes.Load() == 1 }, extrasWait, extrasPollEvery, "the first load")
@@ -311,7 +311,14 @@ func TestExtras_FlagChange(t *testing.T) {
 
 	env.publish(t, "flags-v2.yaml", "after")
 
-	require.Eventually(t, func() bool { return changes.Load() >= 2 }, extrasWait, extrasPollEvery, "the change, events: %d", changes.Load())
+	require.Eventually(
+		t,
+		func() bool { return changes.Load() >= 2 },
+		extrasWait,
+		extrasPollEvery,
+		"the change, events: %d",
+		changes.Load(),
+	)
 
 	after, err := client.StringValueDetails(t.Context(), "extras_string", "default", ctx)
 	require.NoError(t, err)

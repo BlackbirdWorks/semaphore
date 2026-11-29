@@ -183,7 +183,10 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
 				if resp.StatusCode == http.StatusOK {
 					select {
 					case <-exited:
-						return fmt.Errorf("relay exited before it was ready: %w", ofrepRelayExitError{output: output.String()})
+						return fmt.Errorf(
+							"relay exited before it was ready: %w",
+							ofrepRelayExitError{output: output.String()},
+						)
 					default:
 						return nil
 					}
@@ -199,8 +202,8 @@ func (e ofrepRelayExitError) Error() string { return e.output }
 
 // ofrepLog is the output of the relay process: written by the process copy goroutines, read by the test.
 type ofrepLog struct {
-	mu   sync.Mutex
 	text strings.Builder
+	mu   sync.Mutex
 }
 
 func (l *ofrepLog) Write(p []byte) (int, error) {

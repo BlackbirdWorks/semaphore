@@ -15,6 +15,11 @@ set_name=$2
 flags=$3
 manifest="${store}/manifests/stable.yaml"
 mkdir -p "${store}/manifests" "${store}/current"
+
+# one publisher at a time: the generation is read, then written
+exec 9>"${store}/.lock"
+flock 9
+
 cp "${flags}" "${store}/current/${set_name}.yaml"
 
 generation=1

@@ -224,6 +224,19 @@ func (m *managed) wants(event Event) bool {
 	return isTracking == m.tracking
 }
 
+// countWanted is the number of events of the batch the exporter takes.
+func (m *managed) countWanted(events []Event) uint64 {
+	count := uint64(0)
+
+	for _, event := range events {
+		if m.wants(event) {
+			count++
+		}
+	}
+
+	return count
+}
+
 // offer hands the events to the instance without blocking, as the overflow policy says: dropNewest drops what does
 // not fit, dropOldest makes room by dropping the oldest queued event, block parks what does not fit in the waiting
 // room of the instance (and drops it, counted as a block timeout, when the waiting room is full too). Every drop is
@@ -235,14 +248,7 @@ func (m *managed) offer(events []Event) {
 		parkedAt = m.now()
 	}
 
-	count := uint64(0)
-
-	for _, event := range events {
-		if m.wants(event) {
-			count++
-		}
-	}
-
+	count := m.countWanted(events)
 	if count == 0 {
 		return
 	}

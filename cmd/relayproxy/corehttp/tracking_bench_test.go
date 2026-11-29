@@ -35,10 +35,10 @@ untracked:
 // measured is the one of the evaluation and of the pipeline up to the manager.
 type discardEvents struct{}
 
-func (discardEvents) AddEvent(*exporter.FeatureEvent)      {}
-func (discardEvents) QueueEvents([]*exporter.FeatureEvent) {}
-func (discardEvents) Start()                               {}
-func (discardEvents) Stop()                                {}
+func (discardEvents) AddEvent(events.Event)      {}
+func (discardEvents) QueueEvents([]events.Event) {}
+func (discardEvents) Start()                     {}
+func (discardEvents) Stop()                      {}
 
 // BenchmarkEvaluationTracking measures the evaluation of one flag with its tracking off and on. The criterion of the
 // event pipeline: the tracked evaluation stays within 5 % of the untracked one, and neither allocates more than it
