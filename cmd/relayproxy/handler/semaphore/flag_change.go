@@ -2,14 +2,12 @@ package semaphore
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 )
 
 // FlagChangeAPICtrl is the controller of the endpoint to poll to know if the flags changed.
@@ -48,47 +46,13 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		return nil, fmt.Errorf("getting the flag set of the flag change: %w", httpErr)
 	}
 
-	if changer, ok := flagset.(service.FlagChanger); ok {
-		flagHashes, hash, err := changer.FlagChange()
-		if err != nil {
-			return nil, fmt.Errorf(
-				"reading the flag change: %w",
-				helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
-			)
-		}
-
-		return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes}}, nil
-	}
-
-	flags, err := flagset.GetFlagsFromCache()
+	flagHashes, hash, err := flagset.FlagChange()
 	if err != nil {
 		return nil, fmt.Errorf(
-			"reading the flags of the flag change: %w",
+			"reading the flag change: %w",
 			helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
 		)
 	}
 
-	res, err := json.Marshal(flags)
-	if err != nil {
-		return nil, fmt.Errorf(
-			"computing the hash of the flag change: %w",
-			helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
-		)
-	}
-
-	flagHashes := map[string]uint32{}
-
-	for key, flag := range flags {
-		jsonFlag, marshalErr := json.Marshal(flag)
-		if marshalErr != nil {
-			return nil, fmt.Errorf(
-				"encoding the flag change: %w",
-				helper.NewHTTPError(http.StatusInternalServerError, marshalErr.Error()),
-			)
-		}
-
-		flagHashes[key] = evalcore.Hash(string(jsonFlag))
-	}
-
-	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: evalcore.Hash(string(res)), Flags: flagHashes}}, nil
+	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes}}, nil
 }

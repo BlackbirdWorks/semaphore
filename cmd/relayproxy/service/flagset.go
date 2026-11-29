@@ -32,6 +32,10 @@ type FlagSet interface {
 	GetFlagsFromCache() (map[string]flagdef.Flag, error)
 	// GetFlagsFromCacheWithContext is GetFlagsFromCache with the context of the request.
 	GetFlagsFromCacheWithContext(ctx context.Context) (map[string]flagdef.Flag, error)
+	// FlagChange returns the hash of every flag and the hash of the whole table, computed once for the flag set (by the
+	// first call): the flag change endpoint answers with them and never encodes a flag itself. The returned map is
+	// shared: the caller only reads it.
+	FlagChange() (flags map[string]uint32, hash uint32, err error)
 	// GetCacheRefreshDate is the date the flags were last refreshed.
 	GetCacheRefreshDate() time.Time
 	// GetEvaluationContextEnrichment is the enrichment that every evaluation of the flag set gets.
@@ -107,13 +111,6 @@ type ConfigVersioned interface {
 type EventAcceptor interface {
 	// AcceptEventData hands a feature event to the exporters and reports whether it was accepted.
 	AcceptEventData(event *exporter.FeatureEvent) bool
-}
-
-// FlagChanger is a [FlagSet] that keeps the hashes of its flags: the flag change endpoint answers with them instead
-// of encoding every flag again. The returned map is shared: the caller only reads it.
-type FlagChanger interface {
-	// FlagChange returns the hash of every flag and the hash of the whole table.
-	FlagChange() (flags map[string]uint32, hash uint32, err error)
 }
 
 // EvaluationIdentity is what makes the answer of a bulk evaluation: the flag set and the evaluation environment its

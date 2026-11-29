@@ -4,6 +4,7 @@ package mock
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	cmodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
@@ -84,6 +86,33 @@ func (e Engine) GetFlagStates(_ context.Context, evalCtx ffcontext.Context, flag
 // AllFlagsState evaluates every flag.
 func (e Engine) AllFlagsState(_ context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
 	return e.GoFeatureFlag.AllFlagsState(evalCtx)
+}
+
+// FlagChange hashes the JSON encoding of every flag and of the whole table, as the version 1 endpoint did: the test
+// double stands for the flag change memo of the flag set of the runtime.
+func (e Engine) FlagChange() (map[string]uint32, uint32, error) {
+	flags, err := e.GoFeatureFlag.GetFlagsFromCache()
+	if err != nil {
+		return nil, 0, fmt.Errorf("reading the flags: %w", err)
+	}
+
+	table, err := json.Marshal(flags)
+	if err != nil {
+		return nil, 0, fmt.Errorf("encoding the flags: %w", err)
+	}
+
+	hashes := make(map[string]uint32, len(flags))
+
+	for key, flag := range flags {
+		encoded, encErr := json.Marshal(flag)
+		if encErr != nil {
+			return nil, 0, fmt.Errorf("encoding the flag %q: %w", key, encErr)
+		}
+
+		hashes[key] = evalcore.Hash(string(encoded))
+	}
+
+	return hashes, evalcore.Hash(string(table)), nil
 }
 
 // Named is a flag set of a fixture with several flag sets.

@@ -234,7 +234,6 @@ type view struct {
 var (
 	_ service.FlagSet          = (*view)(nil)
 	_ service.EventAcceptor    = (*view)(nil)
-	_ service.FlagChanger      = (*view)(nil)
 	_ service.SegmentUser      = (*view)(nil)
 	_ service.ConfigVersioned  = (*view)(nil)
 	_ service.EvaluationTagger = (*view)(nil)
