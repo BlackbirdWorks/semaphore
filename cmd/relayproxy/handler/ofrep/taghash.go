@@ -1,6 +1,8 @@
 package ofrep
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"math"
 	"math/bits"
 )
@@ -34,9 +36,25 @@ const (
 	byteBits           = 8
 )
 
+// A tagSeed makes the hashes of one memo its own. The mixer is public and the combination of the entries of an object
+// is a sum, so with the constants alone a caller could build two contexts of one hash (a sum of 128-bit values is a
+// knapsack that lattice reduction solves for a hundred entries); with a seed that is drawn when the memo is made and
+// never leaves the process, nobody who sees only tags and answers can.
+type tagSeed struct{ lo, hi uint64 }
+
+// newTagSeed draws a seed at random.
+func newTagSeed() tagSeed {
+	var raw [2 * wordBytes]byte
+
+	// crypto/rand.Read does not return an error: when the system has no randomness the program stops
+	_, _ = rand.Read(raw[:])
+
+	return tagSeed{lo: binary.LittleEndian.Uint64(raw[:wordBytes]), hi: binary.LittleEndian.Uint64(raw[wordBytes:])}
+}
+
 // newTagHash returns the hash of an empty input of a kind.
-func newTagHash(kind uint64) tagHash {
-	h := tagHash{lo: laneLoSeed, hi: laneHiSeed}
+func (s tagSeed) newTagHash(kind uint64) tagHash {
+	h := tagHash{lo: laneLoSeed ^ s.lo, hi: laneHiSeed ^ s.hi}
 	h.word(kind)
 
 	return h
@@ -104,40 +122,40 @@ func (h *tagHash) sub(part tagHash) {
 // summed), the elements of a list in theirs, and a number is its exact 64-bit float, so 1 and 1.0 are one value (the
 // evaluation reads both as the integer 1) and "1" is another. It does not allocate. A value that JSON decoding does not
 // produce has no hash: ok is false.
-func hashValue(value any) (tagHash, bool) {
+func (s tagSeed) hashValue(value any) (tagHash, bool) {
 	switch typed := value.(type) {
 	case nil:
-		return newTagHash(tagNull), true
+		return s.newTagHash(tagNull), true
 	case bool:
-		h := newTagHash(tagBool)
+		h := s.newTagHash(tagBool)
 		h.flag(typed)
 
 		return h, true
 	case float64:
-		h := newTagHash(tagNumber)
+		h := s.newTagHash(tagNumber)
 		h.word(math.Float64bits(typed))
 
 		return h, true
 	case string:
-		h := newTagHash(tagString)
+		h := s.newTagHash(tagString)
 		h.str(typed)
 
 		return h, true
 	case []any:
-		return hashList(typed)
+		return s.hashList(typed)
 	case map[string]any:
-		return hashObject(typed)
+		return s.hashObject(typed)
 	default:
 		return tagHash{}, false
 	}
 }
 
-func hashList(list []any) (tagHash, bool) {
-	sum := newTagHash(tagList)
+func (s tagSeed) hashList(list []any) (tagHash, bool) {
+	sum := s.newTagHash(tagList)
 	sum.word(uint64(len(list)))
 
 	for _, elem := range list {
-		part, ok := hashValue(elem)
+		part, ok := s.hashValue(elem)
 		if !ok {
 			return tagHash{}, false
 		}
@@ -149,16 +167,16 @@ func hashList(list []any) (tagHash, bool) {
 }
 
 // hashObject sums the hashes of the entries, so the order of the keys, which a map does not have, is not part of it.
-func hashObject(object map[string]any) (tagHash, bool) {
+func (s tagSeed) hashObject(object map[string]any) (tagHash, bool) {
 	var sum tagHash
 
 	for key, elem := range object {
-		part, ok := hashValue(elem)
+		part, ok := s.hashValue(elem)
 		if !ok {
 			return tagHash{}, false
 		}
 
-		entry := newTagHash(tagEntry)
+		entry := s.newTagHash(tagEntry)
 		entry.str(key)
 		entry.sub(part)
 
@@ -166,7 +184,7 @@ func hashObject(object map[string]any) (tagHash, bool) {
 		sum.hi += entry.hi
 	}
 
-	h := newTagHash(tagObject)
+	h := s.newTagHash(tagObject)
 	h.word(uint64(len(object)))
 	h.sub(sum)
 

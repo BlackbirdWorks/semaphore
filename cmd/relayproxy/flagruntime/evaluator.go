@@ -595,7 +595,8 @@ func (e *Evaluator) EachFlagState(
 		order = sortedUnique(keys)
 	}
 
-	visit.Expect(len(order))
+	// a name that the flag set does not hold has no state: a long list of unknown names asks for no room
+	visit.Expect(min(len(order), len(set.Flags)))
 
 	// one state for the whole request: a state that is passed to an interface method would escape for every flag
 	var state flagstate.FlagState

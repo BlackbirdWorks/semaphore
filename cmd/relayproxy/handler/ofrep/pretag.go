@@ -1,6 +1,7 @@
 package ofrep
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
@@ -47,12 +48,12 @@ func (h *EvaluateCtrl) bulkKey(
 		return tagHash{}, false
 	}
 
-	ctxHash, ok := hashValue(reqCtx)
+	ctxHash, ok := h.memo.seed.hashValue(reqCtx)
 	if !ok {
 		return tagHash{}, false
 	}
 
-	sum := newTagHash(tagScheme)
+	sum := h.memo.seed.newTagHash(tagScheme)
 	sum.str(preTagScheme)
 
 	// the eventStreams entry: when it is advertised its URL carries the API key of the caller, so two keys of one flag
@@ -108,5 +109,10 @@ type memoizedWriter struct {
 func (m *memoizedWriter) Write(data []byte) (int, error) {
 	m.tagger.Add(data)
 
-	return m.ResponseWriter.Write(data) //nolint:wrapcheck // the writer of the response, errors are the caller's
+	written, err := m.ResponseWriter.Write(data)
+	if err != nil {
+		return written, fmt.Errorf("writing the bulk answer: %w", err)
+	}
+
+	return written, nil
 }

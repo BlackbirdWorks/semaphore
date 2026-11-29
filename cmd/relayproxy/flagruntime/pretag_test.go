@@ -1,6 +1,8 @@
 package flagruntime_test
 
 import (
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -330,6 +332,17 @@ func (c *stateCollector) Visit(key string, state *flagstate.FlagState) {
 	c.states[key] = *state
 }
 
+// unknownNames is count names that no flag set holds, with the given names among them.
+func unknownNames(count int, names ...string) []string {
+	out := slices.Clone(names)
+
+	for i := range count {
+		out = append(out, "unknown-"+strconv.Itoa(i))
+	}
+
+	return out
+}
+
 // EachFlagState hands the state of each flag to the visitor in ascending key order, each flag once, and the states are
 // the ones of GetFlagStates for the same request. A name that the flag set does not hold is left out, a flag set that
 // is not there has no flag.
@@ -375,6 +388,12 @@ func TestEvaluator_EachFlagState(t *testing.T) {
 			wantKeys: []string{plainFlagName}, wantExpect: []int{2},
 		},
 		{name: "only unknown names", set: set, keys: []string{missingFlag}, wantExpect: []int{1}},
+		{
+			// a request can name any number of flags that do not exist: the room is never more than the flags of the set
+			name: "a long list of unknown names and one flag", set: set,
+			keys:     unknownNames(len(every)*50, plainFlagName),
+			wantKeys: []string{plainFlagName}, wantExpect: []int{len(every)},
+		},
 		{name: "no flag set", set: nil, keys: []string{plainFlagName}},
 	}
 

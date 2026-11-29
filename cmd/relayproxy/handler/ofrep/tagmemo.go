@@ -12,6 +12,7 @@ const DefaultBulkTagMemo = 8192
 type tagMemo struct {
 	tags  map[tagHash]string
 	order []tagHash
+	seed  tagSeed
 	next  int
 	mu    sync.RWMutex
 }
@@ -22,7 +23,7 @@ func newTagMemo(size int) *tagMemo {
 		return nil
 	}
 
-	return &tagMemo{tags: make(map[tagHash]string, size), order: make([]tagHash, 0, size)}
+	return &tagMemo{tags: make(map[tagHash]string, size), order: make([]tagHash, 0, size), seed: newTagSeed()}
 }
 
 // get returns the tag remembered for the key.

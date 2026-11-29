@@ -101,10 +101,10 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 // A bulk request that carries the tag of its answer costs no allocation per flag: the allocations of the 304 are the
 // same for 10 and for 100 flags, and a fraction of what the evaluation of the 100 flags allocates, which is the control
 // row (it must allocate, at least once per flag). It is not parallel on purpose: AllocsPerRun counts the allocations of
-// the parallel tests too.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
+// the parallel tests too, and a test that changes the working directory (which is process wide) cannot be parallel.
 func TestBulkEvaluate_Allocations(t *testing.T) {
+	t.Chdir(t.TempDir())
+
 	small := newBulkRoute(t, 10)
 	large := newBulkRoute(t, 100)
 
