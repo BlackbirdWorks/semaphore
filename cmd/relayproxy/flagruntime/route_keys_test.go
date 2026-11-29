@@ -27,7 +27,7 @@ func TestRoute_KeyShapes(t *testing.T) {
 
 	harness := routeRig(t, slog.DiscardHandler, content(1, objs{
 		flagsName: flagsObj(1, "f"),
-		setsName:  setsObj(t, fset("live", src(flagsName), plainKey, uuidKey, oneByte, spaced, longKey)),
+		setsName:  setsObj(t, fset("keyshape-set", src(flagsName), plainKey, uuidKey, oneByte, spaced, longKey)),
 	}))
 	harness.eng.Reload(bootstrapFromYAML(t, "auth:\n  adminKeys:\n    - "+adminUID+"\n"))
 	harness.nextRound()
@@ -53,6 +53,41 @@ func TestRoute_KeyShapes(t *testing.T) {
 		{name: "longer than the longest key", key: longKey + "L", wantRoute: flagruntime.RouteUnknown},
 		{name: "64 KiB", key: strings.Repeat("k", 64<<10), wantRoute: flagruntime.RouteUnknown},
 		{name: "binary bytes", key: "\x00\xff\xfe", wantRoute: flagruntime.RouteUnknown},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, route := run.Route(tt.key)
+			assert.Equal(t, tt.wantRoute, route)
+		})
+	}
+}
+
+// A runtime that the engine did not build has no index: the lookup reads its maps, with the same answers.
+func TestRoute_RuntimeWithoutIndex(t *testing.T) {
+	t.Parallel()
+
+	const uuidKey = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"
+
+	run := &flagruntime.Runtime{
+		ByKey: map[string]*flagruntime.FlagSet{
+			"tenant-key": {Name: "keyshape-set", State: flagruntime.StateServing},
+			uuidKey:      {Name: "waiting", State: flagruntime.StatePending},
+		},
+		AdminKeys: map[string]struct{}{"admin-key": {}},
+	}
+
+	tests := []struct {
+		name      string
+		key       string
+		wantRoute flagruntime.Route
+	}{
+		{name: "plain string key", key: "tenant-key", wantRoute: flagruntime.RouteFlagSet},
+		{name: "UUID shaped key of a pending set", key: uuidKey, wantRoute: flagruntime.RoutePending},
+		{name: "plain admin key", key: "admin-key", wantRoute: flagruntime.RouteAdmin},
+		{name: "unknown key", key: "nobody", wantRoute: flagruntime.RouteUnknown},
 	}
 
 	for _, tt := range tests {

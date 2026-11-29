@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -21,17 +22,17 @@ func QueryValue(rawQuery, name string) string {
 		key, value, _ := strings.Cut(pair, "=")
 		if key != name {
 			// the name of the parameter has no escape in the common case; one that has is decoded below.
-			if !strings.ContainsAny(key, "%+") {
+			if !hasEscape(key) {
 				continue
 			}
 		}
 
-		decodedKey, err := url.QueryUnescape(key)
+		decodedKey, err := queryUnescape(key)
 		if err != nil || decodedKey != name {
 			continue
 		}
 
-		decodedValue, err := url.QueryUnescape(value)
+		decodedValue, err := queryUnescape(value)
 		if err != nil {
 			continue
 		}
@@ -40,4 +41,25 @@ func QueryValue(rawQuery, name string) string {
 	}
 
 	return ""
+}
+
+// hasEscape reports whether a query component holds an escape: a percent sign or a plus. It uses the vectorised byte
+// search: a key of 64 KiB is checked in a few microseconds.
+func hasEscape(text string) bool {
+	return strings.IndexByte(text, '%') >= 0 || strings.IndexByte(text, '+') >= 0
+}
+
+// queryUnescape is [url.QueryUnescape] with a fast path: a component without an escape is returned as it is, without
+// the byte by byte scan of the decoder.
+func queryUnescape(text string) (string, error) {
+	if !hasEscape(text) {
+		return text, nil
+	}
+
+	decoded, err := url.QueryUnescape(text)
+	if err != nil {
+		return "", fmt.Errorf("unescaping a query component: %w", err)
+	}
+
+	return decoded, nil
 }

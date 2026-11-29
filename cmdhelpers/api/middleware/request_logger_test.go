@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -434,6 +435,39 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			if tt.wantErr {
 				assert.Equal(t, errBoom.Error(), got[0].ContextMap()["error"])
 			}
+		})
+	}
+}
+
+const healthPath = "/health"
+
+func TestSkipRequest(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		path  string
+		query string
+		debug bool
+		want  bool
+	}{
+		{name: "health is skipped", path: healthPath, want: true},
+		{name: "metrics is skipped", path: "/metrics", want: true},
+		{name: "info is skipped", path: "/info", want: true},
+		{name: "an evaluation is logged", path: "/v1/allflags"},
+		{name: "debug logs everything", path: healthPath, debug: true},
+		{name: "a 64 KiB path is logged", path: "/" + strings.Repeat("p", 64<<10)},
+		{name: "a 64 KiB query is logged", path: healthPath, query: strings.Repeat("q", 64<<10)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			req.URL.Path, req.URL.RawQuery = tt.path, tt.query
+
+			assert.Equal(t, tt.want, middleware.SkipRequest(tt.debug)(req))
 		})
 	}
 }

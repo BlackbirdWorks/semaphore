@@ -20,10 +20,24 @@ import (
 // skipURL is what we use as a default.
 // Some endpoints are excluded from the logs to avoid flooding the logs and
 // because they are not bringing a lot of value.
-func skipURL(u *url.URL) bool {
+func skipURL(target *url.URL) bool {
 	skipperURL := []string{"/health", "/info", "/metrics"}
+
+	// the URL is skipped when its text is a prefix of one of the paths: a text longer than the longest of them is not,
+	// and it is not built (a client chooses the length of its path and query, and a copy of it costs the same).
+	longest := 0
 	for _, ignoredPath := range skipperURL {
-		if strings.HasPrefix(ignoredPath, u.String()) {
+		longest = max(longest, len(ignoredPath))
+	}
+
+	if len(target.Path) > longest || len(target.RawQuery) > longest || len(target.Opaque) > longest ||
+		len(target.Host) > longest {
+		return false
+	}
+
+	text := target.String()
+	for _, ignoredPath := range skipperURL {
+		if strings.HasPrefix(ignoredPath, text) {
 			return true
 		}
 	}
