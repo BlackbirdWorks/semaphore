@@ -218,8 +218,8 @@ server:
 - At start, a socket file at the path, left by a process that did not clean up, is removed. Anything else at the path (a
   regular file, a directory, a link) is never removed: the relay refuses to start and the error says the path is not a
   socket. A socket that another running relay still listens on is removed too: give each relay its own path.
-- At shutdown the relay removes the socket file when the listener closes, if it is still a socket (a file that took
-  its place is left alone). A relay killed by `SIGKILL` leaves the file; the next start removes it.
+- At shutdown the relay removes the socket file when the listener closes, if it is still the socket this relay created
+  (a file or a socket of another relay that took its place is left alone). A relay killed by `SIGKILL` leaves the file; the next start removes it.
 - Changes to either key are reported in `pendingRestart`; they need a restart.
 
 ## Shutdown

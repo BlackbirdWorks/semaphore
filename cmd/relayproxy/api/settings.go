@@ -36,6 +36,9 @@ type Settings struct {
 	// MonitoringHost is the host the monitoring (ops) listener binds, empty for every interface; nil means Host, the
 	// way it was before the ops listener had an address of its own.
 	MonitoringHost *string
+	// UnixSocketMode is the permission bits of the socket file, applied before the socket can be reached; nil means
+	// [DefaultUnixSocketMode], and a pointer to 0 is a socket nobody but root can open.
+	UnixSocketMode *fs.FileMode
 	// UnixSocketPath is the path of the socket in the unix socket mode.
 	UnixSocketPath string
 	// OfrepEventStream is what the OFREP bulk evaluation advertises of the stream of flag changes.
@@ -49,9 +52,6 @@ type Settings struct {
 	// MonitoringPort is the port of the dedicated monitoring listener, 0 when the API listener serves the
 	// monitoring endpoints.
 	MonitoringPort int
-	// UnixSocketMode is the permission bits of the socket file, applied before the socket can be reached; 0 means
-	// [DefaultUnixSocketMode].
-	UnixSocketMode fs.FileMode
 	// EnableH2C makes the API listener accept HTTP/2 over cleartext.
 	EnableH2C bool
 	// Debug is the debug log level: the errors of the requests carry their details.

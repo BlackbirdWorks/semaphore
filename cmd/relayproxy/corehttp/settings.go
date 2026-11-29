@@ -56,7 +56,7 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 
 		settings.Mode = api.ServerModeUnixSocket
 		settings.UnixSocketPath = cfg.Server.UnixSocketPath
-		settings.UnixSocketMode = mode
+		settings.UnixSocketMode = &mode
 	}
 
 	var apiHost, opsHost string

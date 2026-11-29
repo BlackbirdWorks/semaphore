@@ -93,9 +93,9 @@ func (s *Server) stopWasRequested() bool {
 func (s *Server) startUnixSocketServer(ctx context.Context) {
 	socketPath := s.settings.UnixSocketPath
 
-	mode := s.settings.UnixSocketMode
-	if mode == 0 {
-		mode = DefaultUnixSocketMode
+	mode := DefaultUnixSocketMode
+	if s.settings.UnixSocketMode != nil {
+		mode = *s.settings.UnixSocketMode
 	}
 
 	// Start a http server for monitoring if monitoringport is configured

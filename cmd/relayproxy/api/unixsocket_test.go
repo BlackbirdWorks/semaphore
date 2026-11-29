@@ -277,6 +277,28 @@ func TestListenUnix_CloseKeepsWhatReplacedTheSocket(t *testing.T) {
 	assert.Equal(t, existingBytes, string(got))
 }
 
+// A socket that another listener bound at the same path is not removed when the first listener closes.
+func TestListenUnix_CloseKeepsTheSocketOfAnotherListener(t *testing.T) {
+	t.Parallel()
+
+	skipUnixSocketOnWindows(t)
+
+	path := filepath.Join(shortSocketDir(t), socketName)
+
+	first, err := api.ListenUnix(t.Context(), path, 0o660)
+	require.NoError(t, err)
+
+	second, err := api.ListenUnix(t.Context(), path, 0o660)
+	require.NoError(t, err)
+
+	require.NoError(t, first.Close())
+
+	assert.Equal(t, hello, serveOnce(t, second, path), "the second listener still serves")
+
+	require.NoError(t, second.Close())
+	assert.NoFileExists(t, path)
+}
+
 // The server serves the API on the socket, with the mode of the settings, and removes the file when its context ends.
 func TestServer_UnixSocket(t *testing.T) {
 	t.Parallel()
@@ -285,14 +307,17 @@ func TestServer_UnixSocket(t *testing.T) {
 
 	tests := []struct {
 		prepare  func(t *testing.T, path string)
+		mode     *fs.FileMode
 		name     string
 		wantMode fs.FileMode
-		mode     fs.FileMode
+		// noClient: the mode keeps the test client out, so only the file is checked
+		noClient bool
 	}{
 		{name: "no mode is the default mode", wantMode: api.DefaultUnixSocketMode},
-		{name: "an owner only mode", mode: 0o600, wantMode: 0o600},
+		{name: "an owner only mode", mode: new(fs.FileMode(0o600)), wantMode: 0o600},
+		{name: "mode zero stays zero", mode: new(fs.FileMode(0)), wantMode: 0, noClient: true},
 		{
-			name: "a stale socket is replaced at start", mode: 0o640, wantMode: 0o640,
+			name: "a stale socket is replaced at start", mode: new(fs.FileMode(0o640)), wantMode: 0o640,
 			prepare: func(t *testing.T, path string) { t.Helper(); leaveStaleSocket(t, path) },
 		},
 	}
@@ -329,6 +354,12 @@ func TestServer_UnixSocket(t *testing.T) {
 			client := newUnixSocketHTTPClient(path)
 
 			require.Eventually(t, func() bool {
+				if tt.noClient {
+					info, statErr := os.Lstat(path)
+
+					return statErr == nil && info.Mode().Type() == fs.ModeSocket
+				}
+
 				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, httpUnixHealth, http.NoBody)
 				require.NoError(t, err)
 

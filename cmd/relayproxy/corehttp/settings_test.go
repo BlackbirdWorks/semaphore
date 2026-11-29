@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"io/fs"
 	"net/http"
 	"testing"
 
@@ -91,20 +92,26 @@ func TestSettingsFrom(t *testing.T) {
 			name: "a unix socket with a mode",
 			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath, UnixSocketMode: "0600"}},
 			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
-				UnixSocketMode: 0o600, Telemetry: opentelemetry.Settings{Version: "v"}},
+				UnixSocketMode: new(fs.FileMode(0o600)), Telemetry: opentelemetry.Settings{Version: "v"}},
+		},
+		{
+			name: "a unix socket with mode zero keeps zero",
+			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath, UnixSocketMode: "000"}},
+			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
+				UnixSocketMode: new(fs.FileMode(0)), Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
 		{
 			name: "a unix socket without a mode has the default mode",
 			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath}},
 			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
-				UnixSocketMode: api.DefaultUnixSocketMode, Telemetry: opentelemetry.Settings{Version: "v"}},
+				UnixSocketMode: new(api.DefaultUnixSocketMode), Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
 		{
 			name: "a unix socket and an ops listener",
 			cfg: bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath,
 				Listeners: []bootstrap.Listener{{Name: roleOps, Address: "127.0.0.1:2", Role: bootstrap.RoleOps}}}},
 			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
-				UnixSocketMode: api.DefaultUnixSocketMode, MonitoringPort: 2, MonitoringHost: new("127.0.0.1"),
+				UnixSocketMode: new(api.DefaultUnixSocketMode), MonitoringPort: 2, MonitoringHost: new("127.0.0.1"),
 				Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
 		{

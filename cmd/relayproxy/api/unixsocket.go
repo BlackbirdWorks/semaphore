@@ -67,7 +67,14 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 		return nil, fmt.Errorf("place the unix socket at %s: %w", path, err)
 	}
 
-	return &socketListener{UnixListener: unixListener, path: path}, nil
+	placed, err := os.Lstat(path)
+	if err != nil {
+		_ = unixListener.Close()
+
+		return nil, fmt.Errorf("inspect the unix socket %s: %w", path, err)
+	}
+
+	return &socketListener{UnixListener: unixListener, path: path, placed: placed}, nil
 }
 
 var errNotUnixListener = errors.New("the listener is not a unix listener")
@@ -97,15 +104,18 @@ func removeStaleSocket(path string) error {
 type socketListener struct {
 	*net.UnixListener
 
-	path string
+	// placed is the file this listener put at path: Close removes only that file.
+	placed os.FileInfo
+	path   string
 }
 
-// Close closes the listener and removes the socket file, when it is still a socket.
+// Close closes the listener and removes the socket file, when it is still the socket this listener created: a socket
+// that another listener bound at the same path is left alone.
 func (l *socketListener) Close() error {
 	closeErr := l.UnixListener.Close()
 
 	info, statErr := os.Lstat(l.path)
-	if statErr == nil && info.Mode().Type() == fs.ModeSocket {
+	if statErr == nil && info.Mode().Type() == fs.ModeSocket && os.SameFile(l.placed, info) {
 		_ = os.Remove(l.path)
 	}
 
