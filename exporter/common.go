@@ -2,8 +2,10 @@ package exporter
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/binary"
+	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"text/template"
 
@@ -31,10 +33,27 @@ func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Temp
 	return t
 }
 
-// ComputeFilename is computing the filename to use for the export file.
+// timestampSuffixRange is the range of the random digits that follow the milliseconds in the {{ .Timestamp}} field.
+const timestampSuffixRange = 1_000_000_000_000
+
+// uniqueTimestamp returns the value of the {{ .Timestamp}} field of a file name: the milliseconds since the epoch
+// followed by 12 random decimal digits. Two flushes in the same second, or even in the same millisecond, get different
+// values, so that a store that replaces an object of the same name (S3, GCS, Azure) never loses the events of a flush.
+// The value is only digits, so that it stays valid in a file name or an object key, and it sorts by time.
+func uniqueTimestamp() string {
+	var raw [8]byte
+
+	// crypto/rand.Read never returns an error (Go 1.24 and later): it stops the program if the system has no entropy
+	_, _ = rand.Read(raw[:])
+
+	return fmt.Sprintf("%d%012d", clock.Now().UnixMilli(), binary.BigEndian.Uint64(raw[:])%timestampSuffixRange)
+}
+
+// ComputeFilename is computing the filename to use for the export file. The {{ .Timestamp}} field is unique per call
+// (see uniqueTimestamp); a template without it gives the same name to every call.
 func ComputeFilename(tmpl *template.Template, format string) (string, error) {
 	hostname, _ := os.Hostname()
-	timestamp := strconv.FormatInt(clock.Now().Unix(), 10)
+	timestamp := uniqueTimestamp()
 	format = strings.ToLower(format)
 
 	var buf bytes.Buffer

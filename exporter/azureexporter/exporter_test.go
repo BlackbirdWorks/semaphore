@@ -5,8 +5,10 @@ package azureexporter_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -331,4 +333,71 @@ func tearDown(t *testing.T, container *azurite.Container) {
 
 	err := testcontainers.TerminateContainer(container)
 	require.NoError(t, err)
+}
+
+func TestAzureBlobStorage_Export_FlushesOfOneSecond(t *testing.T) {
+	t.Parallel()
+
+	const flushes = 4
+
+	container, client := setupTest(t)
+	defer tearDown(t, container)
+
+	blobServiceURL, err := container.BlobServiceURL(context.Background())
+	require.NoError(t, err)
+
+	exp := azureexporter.Exporter{
+		Container:   containerName,
+		AccountName: azurite.AccountName,
+		AccountKey:  azurite.AccountKey,
+		ServiceURL:  fmt.Sprintf("%s/%s", blobServiceURL, azurite.AccountName),
+	}
+
+	var want []string
+
+	// the clock of the test package is frozen: every flush has the same second
+	for flush := range flushes {
+		batch := make([]exporter.ExportableEvent, 0, 3)
+
+		for i := range 3 {
+			event := &exporter.FeatureEvent{
+				Kind: "feature", ContextKind: "user", Key: fixtures.FlagKeyMy, Source: "SERVER",
+				UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+			}
+			line, formatErr := event.FormatInJSON()
+			require.NoError(t, formatErr)
+
+			batch = append(batch, event)
+			want = append(want, strings.TrimSuffix(string(line), "\n"))
+		}
+
+		require.NoError(t, exp.Export(context.Background(), slog.New(slog.DiscardHandler), batch))
+	}
+
+	var (
+		blobs int
+		got   []string
+	)
+
+	pager := client.NewListBlobsFlatPager(containerName, nil)
+	for pager.More() {
+		page, nextPageErr := pager.NextPage(context.Background())
+		require.NoError(t, nextPageErr)
+
+		for _, blob := range page.Segment.BlobItems {
+			blobs++
+
+			resp, downloadErr := client.DownloadStream(context.Background(), containerName, *blob.Name, nil)
+			require.NoError(t, downloadErr)
+
+			content, readErr := io.ReadAll(resp.Body)
+			require.NoError(t, readErr)
+			require.NoError(t, resp.Body.Close())
+
+			got = append(got, strings.Split(strings.TrimSpace(string(content)), "\n")...)
+		}
+	}
+
+	assert.Equal(t, flushes, blobs)
+	assert.ElementsMatch(t, want, got)
 }

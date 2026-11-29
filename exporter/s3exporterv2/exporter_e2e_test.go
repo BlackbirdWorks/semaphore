@@ -216,11 +216,67 @@ func TestE2E_Export_EachCallCreatesAFile(t *testing.T) {
 	bucket := srv.CreateBucket(t, "multi")
 	cfg := srv.MustAwsConfig(t)
 	e := &s3exporterv2.Exporter{Bucket: bucket, AwsConfig: &cfg, S3Path: "p"}
-	// distinct fixed names: the default timestamp-based name may collide within the same second
+	// distinct fixed names keep the keys of this test exact
 	for _, name := range []string{"one.json", "two.json", "three.json"} {
 		e.Filename = name
 		require.NoError(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), events(2)))
 	}
 
 	assert.ElementsMatch(t, []string{"p/one.json", "p/two.json", "p/three.json"}, srv.ListKeys(t, bucket, "p/"))
+}
+
+func TestE2E_Export_FlushesOfOneSecond(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		filename string
+		flushes  int
+	}{
+		{name: "default name", filename: "", flushes: 6},
+		{name: "template with the timestamp", filename: "custom-{{ .Timestamp }}.{{ .Format }}", flushes: 4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := gopherstack.Connect(t)
+			bucket := srv.CreateBucket(t, gopherstack.UniqueName(t, "flushes"))
+			cfg := srv.MustAwsConfig(t)
+			e := &s3exporterv2.Exporter{Bucket: bucket, AwsConfig: &cfg, S3Path: "p", Filename: tt.filename}
+
+			var want []string
+
+			// the clock of the test package is frozen: every flush has the same second
+			for flush := range tt.flushes {
+				batch := make([]exporter.ExportableEvent, 0, 3)
+
+				for i := range 3 {
+					event := &exporter.FeatureEvent{
+						Kind: "feature", ContextKind: "user", Key: fixtures.FlagKeyMy, Source: "SERVER",
+						UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+					}
+					line, err := event.FormatInJSON()
+					require.NoError(t, err)
+
+					batch = append(batch, event)
+					want = append(want, strings.TrimSuffix(string(line), "\n"))
+				}
+
+				require.NoError(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), batch))
+			}
+
+			keys := srv.ListKeys(t, bucket, "p/")
+
+			var got []string
+
+			for _, key := range keys {
+				got = append(got, strings.Split(strings.TrimSpace(string(srv.GetObject(t, bucket, key))), "\n")...)
+			}
+
+			assert.Len(t, keys, tt.flushes)
+			assert.ElementsMatch(t, want, got)
+		})
+	}
 }

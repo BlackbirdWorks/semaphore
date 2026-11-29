@@ -3,10 +3,16 @@ package gcstorageexporter_test
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
+	"io"
 	"log/slog"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -345,4 +351,106 @@ func TestGoogleCloudStorage_IsBulk(t *testing.T) {
 
 	exp := gcstorageexporter.Exporter{}
 	assert.True(t, exp.IsBulk(), "exporter is a bulk exporter")
+}
+
+// gcsRecorder is a GCS server that keeps every uploaded object: name and content.
+type gcsRecorder struct {
+	objects map[string]string
+	mu      sync.Mutex
+}
+
+func (g *gcsRecorder) handler(t *testing.T) http.Handler {
+	t.Helper()
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		// a multipart upload: the first part is the metadata, the second one the content
+		reader := multipart.NewReader(r.Body, params["boundary"])
+
+		if _, err = reader.NextPart(); !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		part, err := reader.NextPart()
+		if !assert.NoError(t, err) {
+			w.WriteHeader(http.StatusBadRequest)
+
+			return
+		}
+
+		content, err := io.ReadAll(part)
+		assert.NoError(t, err)
+
+		g.mu.Lock()
+		g.objects[r.URL.Query().Get("name")] = string(content)
+		g.mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"test-object","bucket":"test"}`))
+	})
+}
+
+func TestGoogleStorage_Export_FlushesOfOneSecond(t *testing.T) {
+	t.Parallel()
+
+	const flushes = 4
+
+	rec := &gcsRecorder{objects: map[string]string{}}
+	serv := httptest.NewTLSServer(rec.handler(t))
+
+	t.Cleanup(serv.Close)
+
+	httpclient := http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	}}
+
+	gcsExp := gcstorageexporter.Exporter{
+		Bucket: fixtures.PlaceholderTest,
+		Options: []option.ClientOption{
+			option.WithEndpoint(serv.URL),
+			option.WithoutAuthentication(),
+			option.WithHTTPClient(&httpclient),
+		},
+	}
+
+	var want []string
+
+	// the clock of the test package is frozen: every flush has the same second
+	for flush := range flushes {
+		batch := make([]exporter.ExportableEvent, 0, 3)
+
+		for i := range 3 {
+			event := &exporter.FeatureEvent{
+				Kind: "feature", ContextKind: "user", Key: fixtures.UserKeyRandom, Source: "SERVER",
+				UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+			}
+			line, err := event.FormatInJSON()
+			require.NoError(t, err)
+
+			batch = append(batch, event)
+			want = append(want, strings.TrimSuffix(string(line), "\n"))
+		}
+
+		require.NoError(t, gcsExp.Export(context.Background(), slog.New(slog.DiscardHandler), batch))
+	}
+
+	var got []string
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+
+	for _, content := range rec.objects {
+		got = append(got, strings.Split(strings.TrimSpace(content), "\n")...)
+	}
+
+	assert.Len(t, rec.objects, flushes)
+	assert.ElementsMatch(t, want, got)
 }
