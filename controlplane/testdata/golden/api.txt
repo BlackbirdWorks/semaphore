@@ -439,8 +439,10 @@ const MaxCheckAllProblems = 20
 const MaxHookDetail = 200
 func (e *OperationError) Error() string
 func (e *OperationError) Unwrap() error
+func (p *Publisher) HistoryKey(generation uint64) string
 func (p *Publisher) ManifestKey() string
 func (p *Publisher) Publish(ctx "context".Context, req Request) (*Result, error)
+func (p *Publisher) Rollback(ctx "context".Context, req RollbackRequest) (*Result, error)
 func (p *Publisher) Verify(ctx "context".Context) (*Report, error)
 func (r *Report) OK() bool
 func (r Requests) Total() int
@@ -553,9 +555,15 @@ type Result struct {
 
 	Warnings	[]string
 
+	HistoryKey	string
+
+	Skipped	[]string
+
 	Requests	Requests
 
 	Generation	uint64
+
+	RolledBackTo	uint64
 
 	Previous	uint64
 
@@ -567,6 +575,15 @@ type Result struct {
 	Changed	bool
 
 	Written	bool
+
+	DryRun	bool
+}
+type RollbackRequest struct {
+	CreatedAt	*"time".Time
+
+	To	uint64
+
+	Generation	uint64
 
 	DryRun	bool
 }
@@ -591,5 +608,15 @@ var (
 	ErrManifestKey	= "errors".New("s3publish: an object has the key of the manifest")
 
 	ErrNoManifest	= "errors".New("s3publish: no manifest in the bucket")
+
+	ErrHistory	= "errors".New("s3publish: the history copy of the manifest could not be written")
+
+	ErrHistoryConflict	= "errors".New("s3publish: the history copy of a generation holds other content")
+
+	ErrNoHistory	= "errors".New("s3publish: no history copy of that generation")
+
+	ErrHistoryCorrupt	= "errors".New("s3publish: the history copy is not usable")
+
+	ErrObjectMissing	= "errors".New("s3publish: an object of the generation no longer exists")
 )
 

@@ -234,8 +234,8 @@ func TestE2EPublishFirstRepublishAndNoChange(t *testing.T) {
 
 	assert.Equal(t, uint64(1), res.Generation)
 	assert.Equal(t, 2, res.Uploaded)
-	assert.Equal(t, 3, env.transport.count(http.MethodPut), "two objects and the manifest")
-	assert.Equal(t, s3publish.Requests{Get: 1, Head: 2, Put: 3}, res.Requests)
+	assert.Equal(t, 4, env.transport.count(http.MethodPut), "two objects, the manifest and its history copy")
+	assert.Equal(t, s3publish.Requests{Get: 1, Head: 2, Put: 4}, res.Requests)
 	env.assertBucketState(t, 1, objects[0].Body, objects[1].Body)
 
 	_, etag := env.get(t, manifestKey)
@@ -252,7 +252,7 @@ func TestE2EPublishFirstRepublishAndNoChange(t *testing.T) {
 	assert.Equal(t, uint64(2), res.Generation)
 	assert.Equal(t, 1, res.Uploaded)
 	assert.Equal(t, 1, res.Present, "the unchanged object is found, not uploaded again")
-	assert.Equal(t, 2, env.transport.count(http.MethodPut), "the changed object and the manifest")
+	assert.Equal(t, 3, env.transport.count(http.MethodPut), "the changed object, the manifest and its history copy")
 	env.assertBucketState(t, 2, changed[0].Body, changed[1].Body)
 
 	// Nothing changed: no write at all.
@@ -264,7 +264,7 @@ func TestE2EPublishFirstRepublishAndNoChange(t *testing.T) {
 	assert.False(t, res.Written)
 	assert.Equal(t, uint64(2), res.Generation)
 	assert.Zero(t, env.transport.count(http.MethodPut))
-	assert.Equal(t, 1, env.transport.count(http.MethodGet))
+	assert.Equal(t, 2, env.transport.count(http.MethodGet), "the manifest and the history copy of it")
 
 	// Dry run of a change: reads only.
 	env.transport.reset()

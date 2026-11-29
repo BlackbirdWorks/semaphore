@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"time"
@@ -35,6 +36,8 @@ func HelpVars() kong.Vars {
 		"helpPubGen":      "generation to write (default: the one in the bucket plus one)",
 		"helpPubReplace":  "replace a manifest in the bucket that is invalid or over the limits (needs --generation)",
 		"helpPubVerify":   "Check the manifest and every object it lists in the bucket",
+		"helpPubRollback": "Write a new, higher generation whose objects equal an older generation (from its history copy)",
+		"helpPubTo":       "generation to restore (a generation that has a history copy)",
 	}
 }
 
@@ -59,6 +62,8 @@ type Cmd struct {
 
 	Dir    ApplyCmd  `arg:"" help:"Source directory containing flags/, flagsets/ and segments/."`
 	Verify VerifyCmd `cmd:"" help:"${helpPubVerify}"`
+
+	Rollback RollbackCmd `cmd:"" help:"${helpPubRollback}"`
 }
 
 // SetDashVerifyDir records whether a bare "verify" directory appeared after "--" so it is not confused with
@@ -254,10 +259,20 @@ func runPublish(ctx context.Context, streams *helper.Streams, dir string, opts *
 		ReplaceInvalidManifest: opts.Replace,
 	})
 	if err != nil {
+		noteLive(streams.Stderr, res)
+
 		return withCode(err)
 	}
 
 	return printResult(streams.Stdout, opts.Output, res)
+}
+
+// noteLive says on w that the manifest went live although the command failed (only its history copy did), so that
+// nobody repeats a publish or rollback that happened. It prints nothing when no manifest was written.
+func noteLive(w io.Writer, res *s3publish.Result) {
+	if res != nil && res.Written {
+		_, _ = fmt.Fprintf(w, "generation %d is live; only its history copy failed\n", res.Generation)
+	}
 }
 
 // checkObject validates a flag file or a segments document with the engine of the relay (the flagcheck package).
@@ -437,10 +452,12 @@ func codeOf(err error) int {
 	case errors.Is(err, filepublish.ErrKeyRefused), errors.Is(err, filepublish.ErrTooLarge),
 		errors.Is(err, filepublish.ErrUnsupported):
 		return helper.ExitInvalid
-	case errors.As(err, new(*s3publish.OperationError)):
+	case errors.As(err, new(*s3publish.OperationError)), errors.Is(err, s3publish.ErrHistory):
 		return helper.ExitTransport
 	case errors.Is(err, s3publish.ErrPreviousManifest), errors.Is(err, s3publish.ErrObjectMismatch),
-		errors.Is(err, s3publish.ErrNoManifest):
+		errors.Is(err, s3publish.ErrNoManifest), errors.Is(err, s3publish.ErrNoHistory),
+		errors.Is(err, s3publish.ErrHistoryCorrupt), errors.Is(err, s3publish.ErrObjectMissing),
+		errors.Is(err, s3publish.ErrHistoryConflict):
 		return helper.ExitVerify
 	case errors.Is(err, helper.ErrUsage):
 		return helper.ExitFailure
