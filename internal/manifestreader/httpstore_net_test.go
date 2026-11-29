@@ -253,21 +253,50 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		assert.Zero(t, plainLog.count(), "nothing was sent in cleartext")
 	})
 
-	t.Run("http to https on the same host is followed", func(t *testing.T) {
+	t.Run("http to https is followed on port 443 only: a redirect to another port is refused", func(t *testing.T) {
 		t.Parallel()
 
 		secure := startTLS(t, serveBody(bodyPayload), nil)
-		plain, _ := startHTTP(t, redirectTo(secure.URL+"/c/x"))
-		store := storeOn(
-			t,
-			plain.URL+"/c",
-			func(cfg *manifestreader.HTTPStoreConfig) { cfg.CABundlePEM = pemOf(secure) },
-		)
+		plain, _ := startHTTP(t, redirectTo("https://127.0.0.1:"+portOf(t, secure)+"/c/x"))
+		store := storeOn(t, plain.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+			cfg.CABundlePEM = pemOf(secure)
+			cfg.Headers = map[string]string{headerAuth: secretAuth}
+		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
-		require.NoError(t, err)
-		assert.Equal(t, bodyPayload, string(obj.Bytes))
+		assertHTTP(t, &httpWant{
+			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+		}, obj, err)
+	})
+
+	t.Run("https to https on another port is refused and nothing is sent there", func(t *testing.T) {
+		t.Parallel()
+
+		other := startTLS(t, serveBody(bodyPayload), nil)
+		secure := startTLS(t, redirectTo("https://127.0.0.1:"+portOf(t, other)+"/c/x"), nil)
+		store := storeOn(t, secure.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+			cfg.CABundlePEM = append(pemOf(secure), pemOf(other)...)
+			cfg.Headers = map[string]string{headerAuth: secretAuth}
+		})
+
+		obj, err := getHTTP(t.Context(), store, "a", "")
+
+		assertHTTP(t, &httpWant{
+			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+		}, obj, err)
+	})
+
+	t.Run("http to https:443 is an allowed upgrade: only the network refuses", func(t *testing.T) {
+		t.Parallel()
+
+		plain, _ := startHTTP(t, redirectTo("https://127.0.0.1:443/c/x"))
+		store := storeOn(t, plain.URL+"/c", nil)
+
+		_, err := getHTTP(t.Context(), store, "a", "")
+
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, manifestreader.ErrHTTPRedirectRefused)
 	})
 }
 

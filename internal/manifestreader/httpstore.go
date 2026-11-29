@@ -6,8 +6,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -39,6 +41,9 @@ var (
 	// ErrHTTPEncoding is the cause of an answer with a Content-Encoding other than identity: the store asks for
 	// none and never decodes one.
 	ErrHTTPEncoding = errors.New("manifestreader: http content encoding refused")
+	// ErrHTTPUnboundedBody is the cause of an HTTP/1 answer whose end is marked by nothing but the close of the
+	// connection (no Content-Length, not chunked): a body cut short would look complete.
+	ErrHTTPUnboundedBody = errors.New("manifestreader: http body is not delimited")
 	// ErrHTTPHeader is the cause of a header that cannot be configured. It never names a value.
 	ErrHTTPHeader = errors.New("manifestreader: invalid http header")
 )
@@ -80,11 +85,35 @@ const (
 	schemeHTTPS     = "https"
 )
 
+// HTTPHeaders are the headers of an [HTTPStore]: their values are secrets, so no formatting, logging or encoding of
+// the map shows one. Only the names and the count are printed.
+type HTTPHeaders map[string]string
+
+const headersRedacted = "[redacted]"
+
+// Format implements [fmt.Formatter]: every verb prints the count and never a value.
+func (h HTTPHeaders) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("HTTPHeaders{" + strconv.Itoa(len(h)) + " " + headersRedacted + "}"))
+}
+
+// MarshalJSON implements [json.Marshaler]: a value is never written.
+func (HTTPHeaders) MarshalJSON() ([]byte, error) {
+	out, err := json.Marshal(headersRedacted)
+	if err != nil {
+		return nil, fmt.Errorf("headers: %w", err)
+	}
+
+	return out, nil
+}
+
+// LogValue implements [slog.LogValuer].
+func (HTTPHeaders) LogValue() slog.Value { return slog.StringValue(headersRedacted) }
+
 // HTTPStoreConfig is the setting of an [HTTPStore].
 type HTTPStoreConfig struct {
 	// Headers are sent with every request, for example Authorization. The values are secrets: the store never
 	// prints them, and never sends them to another host.
-	Headers map[string]string
+	Headers HTTPHeaders
 	// BaseURL is the address the keys are resolved below: https://host/prefix. No credentials, query or fragment.
 	BaseURL string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
@@ -350,7 +379,7 @@ func isTokenChar(r rune) bool {
 	return strings.ContainsRune("!#$%&'*+-.^_`|~", r)
 }
 
-func checkHeaders(in map[string]string) (map[string]string, error) {
+func checkHeaders(in HTTPHeaders) (map[string]string, error) {
 	out := make(map[string]string, len(in))
 
 	for name, value := range in {
@@ -375,23 +404,24 @@ func checkHeaders(in map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
-// followSameHost is the redirect policy: at most limit redirects, each to the same host name and port (an upgrade
-// from http to https may change the port), never to a lower scheme (https to http) and never to an address with
-// credentials. Nothing else is followed, so the headers of the
-// configuration only ever reach the host that was configured.
+// followSameHost is the redirect policy: at most limit redirects, each to the same host name and port as the request
+// of the configuration, never to a lower scheme than the hop before (https to http) and never to an address with
+// credentials. The one change of port that is allowed is the upgrade from http to https on port 443. Nothing else is
+// followed, so the headers of the configuration only ever reach the service that was configured.
 func followSameHost(limit int) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		first := via[0].URL
+		previous := via[len(via)-1].URL
 
 		switch {
 		case len(via) > limit:
 			return fmt.Errorf("%w: more than %d redirects", ErrHTTPRedirectRefused, limit)
 		case !strings.EqualFold(req.URL.Hostname(), first.Hostname()):
 			return fmt.Errorf("%w: to another host", ErrHTTPRedirectRefused)
-		case first.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS:
+		case previous.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS:
 			return fmt.Errorf("%w: to a lower scheme", ErrHTTPRedirectRefused)
-		case req.URL.Scheme != schemeHTTPS && effectivePort(req.URL) != effectivePort(first):
-			// another port is another service; only an upgrade to https may change it (80 and 443 differ)
+		case effectivePort(req.URL) != allowedPort(first, req.URL):
+			// another port is another service
 			return fmt.Errorf("%w: to another port", ErrHTTPRedirectRefused)
 		case req.URL.User != nil:
 			return fmt.Errorf("%w: to an address with credentials", ErrHTTPRedirectRefused)
@@ -399,6 +429,16 @@ func followSameHost(limit int) func(*http.Request, []*http.Request) error {
 
 		return nil
 	}
+}
+
+// allowedPort is the one port a redirect may name: the port of the configured request, or 443 for the upgrade of an
+// http request to https. An https request never changes its port.
+func allowedPort(first, target *url.URL) string {
+	if first.Scheme == schemeHTTP && target.Scheme == schemeHTTPS {
+		return "443"
+	}
+
+	return effectivePort(first)
 }
 
 // effectivePort is the port of the address, the default of the scheme when it names none.
@@ -542,6 +582,10 @@ func readOK(resp *http.Response, held string, limit int64) (Object, error) {
 		}
 	}
 
+	if unbounded(resp) {
+		return Object{}, &FetchError{Err: ErrHTTPUnboundedBody, Reason: ReasonDenied}
+	}
+
 	var length *int64
 	if resp.ContentLength >= 0 {
 		length = &resp.ContentLength
@@ -572,6 +616,12 @@ func readOK(resp *http.Response, held string, limit int64) (Object, error) {
 	}
 
 	return Object{Bytes: body, ETag: tag}, nil
+}
+
+// unbounded reports an HTTP/1 answer whose body only the close of the connection delimits: a cut cannot be told from
+// the end. The manifest has no checksum of its own, and the reader keeps the tag of a manifest it rejected.
+func unbounded(resp *http.Response) bool {
+	return resp.ContentLength < 0 && resp.ProtoMajor == 1 && len(resp.TransferEncoding) == 0
 }
 
 // recent reports whether the Last-Modified date is too close to the time of the answer (its Date, else the clock) to

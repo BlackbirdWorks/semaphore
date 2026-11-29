@@ -169,11 +169,15 @@ them with no content encoding. This also means that a compressed body cannot gro
   the name service, not against a hostile manifest: a manifest cannot change the host.
 - **No proxy.** The store ignores `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`: it connects to the address it is given, so
   the headers never travel through a proxy the operator did not name.
+- **Delimited bodies only.** An HTTP/1 answer with neither `Content-Length` nor chunked encoding ends where the connection
+  closes, so a cut cannot be told from the end. The store refuses it (`denied`, cause "http body is not delimited"):
+  the manifest has no checksum of its own, and the reader keeps the tag of a manifest it rejected.
 - **Response headers** larger than `64 KiB` fail the read.
 - **Redirects.** A redirect is followed only to the same host name and the same port, never to a lower scheme (`https` to `http`), never to an address with credentials, and at most `maxRedirects` times.
   Anything else fails the read (`denied`, cause "http redirect refused") and **no request is sent** to the other host, so
-  the headers are never sent across a redirect to another host or another service on the same host. `http` to `https` is
-  followed, on any port (the `https` port differs from the `http` one).
+  the headers are never sent across a redirect to another host or another service on the same host. The one change of
+  port that is allowed is the upgrade from `http` to `https` on port 443. An `https` base never changes its port, and a
+  chain of redirects never goes from `https` back to `http`.
 - **Containment.** See [Keys and containment](#keys-and-containment).
 - **Errors.** An error holds no part of the request: no address, no header, no text of the answer.
 
