@@ -14,4 +14,24 @@ type InfoResponse struct {
 
 	// Config is the state of the config v2 runtime: generation, reloads, flag sets and objects.
 	Config *ConfigInfo `json:"config,omitempty"`
+
+	// Listeners are the listeners that serve TLS, with the certificate each serves now; left out when none does.
+	Listeners []ListenerInfo `json:"listeners,omitempty"`
+}
+
+// ListenerInfo is the certificate a TLS listener serves. It never holds a private key.
+type ListenerInfo struct {
+	// NotBefore and NotAfter are the validity of the certificate.
+	NotBefore time.Time `json:"notBefore"`
+	NotAfter  time.Time `json:"notAfter"`
+	// Name is the name of the listener role: "api" or "ops".
+	Name string `json:"name"`
+	// Source is where the certificate comes from: "files", "env" or "selfSigned".
+	Source string `json:"source"`
+	// Fingerprint is the SHA-256 of the DER certificate, in lower case hexadecimal.
+	Fingerprint string `json:"fingerprintSha256"`
+	// Certificate is the PEM certificate (public part), set for a generated certificate so that a client can pin it.
+	Certificate string `json:"certificate,omitempty"`
+	// Names are the DNS names and IP addresses of the certificate.
+	Names []string `json:"names"`
 }

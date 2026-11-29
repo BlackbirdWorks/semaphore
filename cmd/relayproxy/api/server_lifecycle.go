@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/tlscert"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 )
@@ -152,7 +153,7 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 // startAsHTTPServer launch the API server.
 func (s *Server) startAsHTTPServer(ctx context.Context) {
 	// the certificates are read before anything binds: a bad pair, of either listener, stops the start
-	apiOpts, err := s.serveOptions(ctx, s.settings.TLS, s.settings.EnableH2C)
+	apiOpts, err := s.serveOptions(ctx, "api", s.settings.TLS, s.settings.EnableH2C)
 	if err != nil {
 		s.failTLS(ctx, err)
 
@@ -222,7 +223,7 @@ func (s *Server) monitoringOptions(ctx context.Context) (serveOptions, error) {
 		return serveOptions{}, nil
 	}
 
-	return s.serveOptions(ctx, s.settings.MonitoringTLS, false)
+	return s.serveOptions(ctx, "ops", s.settings.MonitoringTLS, false)
 }
 
 // serveOptions is how a listener speaks: cleartext HTTP/1.1 by default, plus HTTP/2 over cleartext (h2c), or TLS with
@@ -233,37 +234,19 @@ type serveOptions struct {
 	http2 bool
 }
 
-// serveOptions reads the certificate of a TLS listener and returns how the listener speaks. A nil tls is cleartext.
-func (s *Server) serveOptions(ctx context.Context, settings *TLS, h2c bool) (serveOptions, error) {
+// serveOptions reads the certificate of a TLS listener (or generates it) and returns how the listener speaks. A nil
+// tls is cleartext. name is the role of the listener, "api" or "ops".
+func (s *Server) serveOptions(ctx context.Context, name string, settings *TLS, h2c bool) (serveOptions, error) {
 	if settings == nil {
 		return serveOptions{h2c: h2c}, nil
 	}
 
-	cfg := tlscert.Config{
-		Now:      settings.Now,
-		CertFile: settings.CertFile,
-		KeyFile:  settings.KeyFile,
-		OnReload: func(err error) {
-			if err == nil {
-				s.logger.LogAttrs(ctx, slog.LevelInfo, "tls certificate reloaded",
-					slog.String("certFile", settings.CertFile))
-
-				return
-			}
-
-			s.logger.LogAttrs(ctx, slog.LevelError, "tls certificate reload failed, keeping the last good one",
-				cmdlog.Err(err))
-
-			if s.services.Metrics != nil {
-				s.services.Metrics.IncTLSReloadFailure()
-			}
-		},
-	}
-
-	store, err := tlscert.New(cfg)
+	store, err := s.certificateStore(ctx, name, settings)
 	if err != nil {
 		return serveOptions{}, fmt.Errorf("tls: %w", err)
 	}
+
+	s.recordCertificate(name, store.Info())
 
 	minVersion := settings.MinVersion
 	if minVersion == 0 {
@@ -274,6 +257,71 @@ func (s *Server) serveOptions(ctx context.Context, settings *TLS, h2c bool) (ser
 		tls:   store.TLSConfig(minVersion),
 		http2: settings.HTTP2,
 	}, nil
+}
+
+// certificateStore builds the store of one of the three sources: the files, the pair of secrets, or a generated
+// certificate when the listener names neither.
+func (s *Server) certificateStore(ctx context.Context, name string, settings *TLS) (*tlscert.Store, error) {
+	switch {
+	case settings.CertFile != "":
+		return tlscert.New(tlscert.Config{
+			Now:      settings.Now,
+			CertFile: settings.CertFile,
+			KeyFile:  settings.KeyFile,
+			OnReload: func(err error) {
+				if err == nil {
+					s.logger.LogAttrs(ctx, slog.LevelInfo, "tls certificate reloaded",
+						slog.String("certFile", settings.CertFile))
+
+					return
+				}
+
+				s.logger.LogAttrs(ctx, slog.LevelError, "tls certificate reload failed, keeping the last good one",
+					cmdlog.Err(err))
+
+				if s.services.Metrics != nil {
+					s.services.Metrics.IncTLSReloadFailure()
+				}
+			},
+		})
+	case settings.CertPEM != "":
+		return tlscert.NewStatic([]byte(settings.CertPEM), []byte(settings.KeyPEM.Reveal()))
+	}
+
+	store, err := tlscert.NewSelfSigned(tlscert.SelfSignedConfig{
+		Now:      settings.Now,
+		BindHost: settings.BindHost,
+		Hosts:    settings.Hosts,
+		OnRenew: func(info tlscert.Info) {
+			s.recordCertificate(name, info)
+			s.logger.LogAttrs(ctx, slog.LevelInfo, "self-signed tls certificate renewed",
+				slog.String("listener", name), slog.String("fingerprintSha256", info.Fingerprint),
+				slog.Time("notAfter", info.NotAfter))
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("self-signed certificate: %w", err)
+	}
+
+	info := store.Info()
+	s.logger.LogAttrs(ctx, slog.LevelWarn,
+		"listener serves a generated self-signed tls certificate: clients that do not pin it cannot verify the server",
+		slog.String("listener", name), slog.String("fingerprintSha256", info.Fingerprint),
+		slog.Any("names", info.Names), slog.Time("notAfter", info.NotAfter))
+
+	return store, nil
+}
+
+// recordCertificate keeps what /info says of the certificate of a listener, and its expiry metric.
+func (s *Server) recordCertificate(name string, info tlscert.Info) {
+	s.certs.set(model.ListenerInfo{
+		Name: name, Source: string(info.Source), Fingerprint: info.Fingerprint, Certificate: info.PEM,
+		Names: info.Names, NotBefore: info.NotBefore, NotAfter: info.NotAfter,
+	})
+
+	if s.services.Metrics != nil {
+		s.services.Metrics.SetTLSCertificateExpiry(name, info.NotAfter)
+	}
 }
 
 // serve serves the handler on the listener until ctx is done, then it gracefully shuts the server down: the

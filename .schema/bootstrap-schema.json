@@ -2326,6 +2326,18 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "SelfSigned": {
+            "properties": {
+                "hosts": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Server": {
             "properties": {
                 "unixSocketPath": {
@@ -2417,6 +2429,15 @@
         },
         "TLS": {
             "properties": {
+                "cert": {
+                    "$ref": "#/$defs/Secret"
+                },
+                "key": {
+                    "$ref": "#/$defs/Secret"
+                },
+                "selfSigned": {
+                    "$ref": "#/$defs/SelfSigned"
+                },
                 "certFile": {
                     "type": "string"
                 },
@@ -2434,11 +2455,7 @@
                 }
             },
             "additionalProperties": false,
-            "type": "object",
-            "required": [
-                "certFile",
-                "keyFile"
-            ]
+            "type": "object"
         },
         "Timeouts": {
             "properties": {

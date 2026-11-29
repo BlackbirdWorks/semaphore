@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -59,6 +60,7 @@ type Metrics struct {
 	flagUpdateCounter        prom.Counter
 	getManifestCounter       prom.Counter
 	tlsReloadFailureCounter  prom.Counter
+	tlsCertExpiry            *prom.GaugeVec
 	allFlagCounter           prom.Counter
 	flagDeleteCounter        prom.Counter
 	collectEvalDataCounter   prom.Counter
@@ -95,6 +97,7 @@ type metricCounterVecs struct {
 	flagDeleteCounterVec    *prom.CounterVec
 	flagCreateCounterVec    *prom.CounterVec
 	validateFlagsCounterVec *prom.CounterVec
+	tlsCertExpiry           *prom.GaugeVec
 }
 
 func newMetricCounters() metricCounters {
@@ -164,6 +167,12 @@ func newMetricCounters() metricCounters {
 
 func newMetricCounterVecs() metricCounterVecs {
 	return metricCounterVecs{
+		// the end of the certificate each TLS listener serves
+		tlsCertExpiry: prom.NewGaugeVec(prom.GaugeOpts{
+			Name:      "tls_certificate_expiry_timestamp_seconds",
+			Help:      "End of the validity of the certificate a TLS listener serves, in Unix seconds.",
+			Subsystem: SubSystem,
+		}, []string{"listener"}),
 		// counts the number of flag evaluations
 		flagEvaluationCounter: prom.NewCounterVec(prom.CounterOpts{
 			Name:      "flag_evaluations_total",
@@ -223,6 +232,7 @@ func registerMetricCollectors(
 		counterVecs.flagCreateCounterVec,
 		counters.forceRefreshCounter,
 		counterVecs.validateFlagsCounterVec,
+		counterVecs.tlsCertExpiry,
 		counters.flagConfigurationCounter,
 		counters.getManifestCounter,
 		counters.tlsReloadFailureCounter,
@@ -281,6 +291,7 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		flagConfigurationCounter: counters.flagConfigurationCounter,
 		getManifestCounter:       counters.getManifestCounter,
 		tlsReloadFailureCounter:  counters.tlsReloadFailureCounter,
+		tlsCertExpiry:            counterVecs.tlsCertExpiry,
 		Registry:                 customRegistry,
 	}, nil
 }
@@ -330,6 +341,13 @@ func (m *Metrics) IncForceRefresh() {
 func (m *Metrics) IncTLSReloadFailure() {
 	if m.tlsReloadFailureCounter != nil {
 		m.tlsReloadFailureCounter.Inc()
+	}
+}
+
+// SetTLSCertificateExpiry records the end of the validity of the certificate that the named listener serves.
+func (m *Metrics) SetTLSCertificateExpiry(listener string, notAfter time.Time) {
+	if m.tlsCertExpiry != nil {
+		m.tlsCertExpiry.With(prom.Labels{"listener": listener}).Set(float64(notAfter.Unix()))
 	}
 }
 

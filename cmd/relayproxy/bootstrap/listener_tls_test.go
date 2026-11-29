@@ -59,8 +59,56 @@ func TestListener_TLS(t *testing.T) {
 			wantProtocols: []string{bootstrap.ProtocolH2C},
 		},
 		{
-			name: "h2 without tls", doc: head + listener("h2") + "}\n",
-			wantErr: bootstrap.ErrMissingValue, wantErrPath: apiPath + ".protocols[0]",
+			name: "h2 without tls is self-signed", doc: head + listener("h2") + "}\n",
+			wantProtocols: []string{bootstrap.ProtocolH2},
+		},
+		{
+			name:          "tls block without files is self-signed",
+			doc:           head + listener("h2") + ", tls: {minVersion: \"1.3\"}}\n",
+			wantProtocols: []string{bootstrap.ProtocolH2},
+			wantTLS:       &bootstrap.TLS{MinVersion: bootstrap.TLSVersion13},
+		},
+		{
+			name:          "self-signed hosts",
+			doc:           head + listener("h2") + ", tls: {selfSigned: {hosts: [relay.internal, \"10.0.0.7\"]}}}\n",
+			wantProtocols: []string{bootstrap.ProtocolH2},
+			wantTLS: &bootstrap.TLS{
+				MinVersion: bootstrap.TLSVersion12,
+				SelfSigned: &bootstrap.SelfSigned{Hosts: []string{"relay.internal", "10.0.0.7"}},
+			},
+		},
+		{
+			name:        "self-signed host that is not a name",
+			doc:         head + listener("h2") + ", tls: {selfSigned: {hosts: [\"a b\"]}}}\n",
+			wantErr:     bootstrap.ErrInvalidValue,
+			wantErrPath: apiPath + ".tls.selfSigned.hosts[0]",
+		},
+		{
+			name: "self-signed beside files", doc: head + listener("h2") +
+				", tls: {certFile: /c.pem, keyFile: /k.pem, selfSigned: {hosts: [a]}}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantErrPath: apiPath + ".tls.selfSigned",
+		},
+		{
+			name: "files and cert together", doc: head + listener("h2") +
+				", tls: {certFile: /c.pem, keyFile: /k.pem, cert: {fromEnv: C}, key: {fromEnv: K}}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantErrPath: apiPath + ".tls",
+		},
+		{
+			name: "cert without key", doc: head + listener("h2") + ", tls: {cert: {fromEnv: C}}}\n",
+			wantErr: bootstrap.ErrMissingValue, wantErrPath: apiPath + ".tls.key",
+		},
+		{
+			name: "key without cert", doc: head + listener("h2") + ", tls: {key: {fromEnv: K}}}\n",
+			wantErr: bootstrap.ErrMissingValue, wantErrPath: apiPath + ".tls.cert",
+		},
+		{
+			name: "cert from a bad variable name", doc: head + listener("h2") +
+				", tls: {cert: {fromEnv: \"a b\"}, key: {fromEnv: K}}}\n",
+			wantErr: bootstrap.ErrInvalidSecret, wantErrPath: apiPath + ".tls.cert.fromEnv",
+		},
+		{
+			name: "h2c beside h2", doc: head + listener("h2c, h2") + "}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantErrPath: apiPath + ".protocols[0]",
 		},
 		{
 			name: "h2c with tls", doc: head + listener("h2c") + tlsBlock,

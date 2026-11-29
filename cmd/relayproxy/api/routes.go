@@ -290,7 +290,15 @@ func (s *Server) addMonitoringRoutes(routes *routeSet, withPprof bool) {
 	api := routes.api
 
 	register(routes, operationHealth(), controller.NewHealth(s.services.MonitoringService).Handle)
-	register(routes, operationInfo(), controller.NewInfo(s.services.MonitoringService).Handle)
+	info := controller.NewInfo(s.services.MonitoringService)
+	register(routes, operationInfo(), func(ctx context.Context, in *struct{}) (*controller.InfoOutput, error) {
+		out, err := info.Handle(ctx, in)
+		if err == nil {
+			out.Body.Listeners = s.certs.snapshot()
+		}
+
+		return out, err
+	})
 
 	s.addProbeRoutes(routes)
 

@@ -21,8 +21,14 @@ var ErrListeners = errors.New("corehttp: the listeners of the file are not suppo
 
 // SettingsFrom returns the settings of the HTTP layer from a bootstrap file. The server serves one api listener
 // and at most one ops listener, on its own address; a unix socket replaces the api listener. version is the version
-// of the binary.
+// of the binary. A listener whose certificate and key are secrets needs [SettingsWithSecrets].
 func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
+	return SettingsWithSecrets(cfg, version, bootstrap.LoadOptions{})
+}
+
+// SettingsWithSecrets is [SettingsFrom] for a file whose listeners get their certificate and key as secrets: secrets
+// reads them.
+func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstrap.LoadOptions) (api.Settings, error) {
 	settings := api.Settings{
 		Version:                  version,
 		Mode:                     api.ServerModeHTTP,
@@ -77,7 +83,13 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 			}
 
 			settings.MonitoringPort, opsHost = port, host
-			settings.MonitoringTLS = tlsSettings(listener)
+
+			if usesTLS(listener) {
+				settings.MonitoringTLS, err = tlsSettings(listener, host, secrets)
+				if err != nil {
+					return api.Settings{}, fmt.Errorf("server.listeners[%d].tls: %w", i, err)
+				}
+			}
 		default:
 			if socket {
 				return api.Settings{}, fmt.Errorf(
@@ -90,7 +102,13 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 
 			settings.Port, apiHost = port, host
 			settings.EnableH2C = slices.Contains(listener.Protocols, bootstrap.ProtocolH2C)
-			settings.TLS = tlsSettings(listener)
+
+			if usesTLS(listener) {
+				settings.TLS, err = tlsSettings(listener, host, secrets)
+				if err != nil {
+					return api.Settings{}, fmt.Errorf("server.listeners[%d].tls: %w", i, err)
+				}
+			}
 		}
 	}
 
@@ -103,24 +121,52 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 	return settings, nil
 }
 
-// tlsSettings returns the TLS settings of a listener, nil when it has no tls block. The minimum version "1.3" is TLS
-// 1.3, anything else (the default "1.2" included) is TLS 1.2.
-func tlsSettings(listener *bootstrap.Listener) *api.TLS {
-	if listener.TLS == nil {
-		return nil
+// usesTLS reports whether a listener serves TLS: it has a tls block or the protocol h2.
+func usesTLS(listener *bootstrap.Listener) bool {
+	return listener.TLS != nil || slices.Contains(listener.Protocols, bootstrap.ProtocolH2)
+}
+
+// tlsSettings returns the TLS settings of a listener for which [usesTLS] is true. Without files or a cert and key the
+// server generates the certificate. The minimum version
+// "1.3" is TLS 1.3, anything else (the default "1.2" included) is TLS 1.2. The error names the key, never the value.
+func tlsSettings(listener *bootstrap.Listener, host string, secrets bootstrap.LoadOptions) (*api.TLS, error) {
+	block := listener.TLS
+	if block == nil {
+		block = &bootstrap.TLS{}
 	}
 
 	minVersion := uint16(tls.VersionTLS12)
-	if listener.TLS.MinVersion == bootstrap.TLSVersion13 {
+	if block.MinVersion == bootstrap.TLSVersion13 {
 		minVersion = tls.VersionTLS13
 	}
 
-	return &api.TLS{
-		CertFile:   listener.TLS.CertFile,
-		KeyFile:    listener.TLS.KeyFile,
+	out := &api.TLS{
+		CertFile:   block.CertFile,
+		KeyFile:    block.KeyFile,
+		BindHost:   host,
 		MinVersion: minVersion,
 		HTTP2:      slices.Contains(listener.Protocols, bootstrap.ProtocolH2),
 	}
+
+	if block.SelfSigned != nil {
+		out.Hosts = block.SelfSigned.Hosts
+	}
+
+	if block.Cert.IsSet() {
+		cert, err := block.Cert.Resolve(secrets)
+		if err != nil {
+			return nil, fmt.Errorf("cert: %w", err)
+		}
+
+		key, err := block.Key.Resolve(secrets)
+		if err != nil {
+			return nil, fmt.Errorf("key: %w", err)
+		}
+
+		out.CertPEM, out.KeyPEM = cert.Reveal(), key
+	}
+
+	return out, nil
 }
 
 // splitAddress splits host:port into the host and a port in [1, 65535].

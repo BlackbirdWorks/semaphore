@@ -2,12 +2,14 @@ package corehttp_test
 
 import (
 	"crypto/tls"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
@@ -281,6 +283,118 @@ func TestSettingsFromServerSettings(t *testing.T) {
 			assert.Equal(t, tt.wantPprof, got.Pprof)
 			assert.Equal(t, tt.wantStream, got.OfrepEventStream.IsEnabled())
 			assert.Equal(t, tt.wantLimits, got.ValidateFlags)
+		})
+	}
+}
+
+func TestSettingsFrom_tlsSources(t *testing.T) {
+	t.Parallel()
+
+	env := map[string]string{"CERT_PEM": "cert-pem", "KEY_PEM": "key-pem-secret"}
+	secrets := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
+		v, ok := env[name]
+
+		return v, ok
+	}}
+
+	fromEnv := func(name string) bootstrap.Secret {
+		var s bootstrap.Secret
+		require.NoError(t, yaml.Unmarshal([]byte("{fromEnv: "+name+"}"), &s))
+
+		return s
+	}
+
+	tests := []struct {
+		name         string
+		listener     bootstrap.Listener
+		wantErr      error
+		wantTLS      *api.TLS
+		wantKey      string
+		wantErrNoKey string
+	}{
+		{
+			name:     "cleartext by default",
+			listener: bootstrap.Listener{Name: roleAPI, Address: "10.0.0.5:1", Role: bootstrap.RoleAPI},
+		},
+		{
+			name: "h2 without a tls block is self-signed, on the bind address",
+			listener: bootstrap.Listener{Name: roleAPI, Address: "10.0.0.5:1", Role: bootstrap.RoleAPI,
+				Protocols: []string{bootstrap.ProtocolH2}},
+			wantTLS: &api.TLS{BindHost: "10.0.0.5", MinVersion: tls.VersionTLS12, HTTP2: true},
+		},
+		{
+			name: "a tls block with only a minimum version and hosts is self-signed",
+			listener: bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
+				TLS: &bootstrap.TLS{MinVersion: bootstrap.TLSVersion13,
+					SelfSigned: &bootstrap.SelfSigned{Hosts: []string{"relay.internal"}}}},
+			wantTLS: &api.TLS{MinVersion: tls.VersionTLS13, Hosts: []string{"relay.internal"}},
+		},
+		{
+			name: "cert and key from the environment",
+			listener: bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
+				Protocols: []string{bootstrap.ProtocolH2},
+				TLS:       &bootstrap.TLS{Cert: fromEnv("CERT_PEM"), Key: fromEnv("KEY_PEM")}},
+			wantTLS: &api.TLS{CertPEM: "cert-pem", MinVersion: tls.VersionTLS12, HTTP2: true},
+			wantKey: "key-pem-secret",
+		},
+		{
+			name: "cert variable not set",
+			listener: bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
+				TLS: &bootstrap.TLS{Cert: fromEnv("NOPE"), Key: fromEnv("KEY_PEM")}},
+			wantErr: bootstrap.ErrSecretUnresolved,
+		},
+		{
+			name: "key variable not set, the error shows no value",
+			listener: bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
+				TLS: &bootstrap.TLS{Cert: fromEnv("CERT_PEM"), Key: fromEnv("NOPE")}},
+			wantErr:      bootstrap.ErrSecretUnresolved,
+			wantErrNoKey: "cert-pem",
+		},
+		{
+			name: "ops listener with h2 is self-signed too",
+			listener: bootstrap.Listener{Name: roleOps, Address: "127.0.0.1:2", Role: bootstrap.RoleOps,
+				Protocols: []string{bootstrap.ProtocolH2}},
+			wantTLS: &api.TLS{BindHost: "127.0.0.1", MinVersion: tls.VersionTLS12, HTTP2: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := listeners(tt.listener)
+			got, err := corehttp.SettingsWithSecrets(&cfg, "v", secrets)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "key-pem-secret")
+
+				if tt.wantErrNoKey != "" {
+					assert.NotContains(t, err.Error(), tt.wantErrNoKey)
+				}
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			gotTLS := got.TLS
+			if tt.listener.Role == bootstrap.RoleOps {
+				gotTLS = got.MonitoringTLS
+			}
+
+			if tt.wantTLS == nil {
+				assert.Nil(t, gotTLS)
+
+				return
+			}
+
+			require.NotNil(t, gotTLS)
+			assert.Equal(t, tt.wantKey, gotTLS.KeyPEM.Reveal())
+			assert.NotContains(t, fmt.Sprintf("%v %+v %#v", gotTLS, gotTLS, gotTLS), "key-pem-secret")
+
+			gotTLS.KeyPEM = tt.wantTLS.KeyPEM
+			assert.Equal(t, tt.wantTLS, gotTLS)
 		})
 	}
 }

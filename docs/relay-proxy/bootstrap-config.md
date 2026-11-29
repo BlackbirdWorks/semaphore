@@ -172,8 +172,11 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.listeners[].address` | string | required | `host:port`, for example `:1031` |
 | `server.listeners[].role` | string | `api` | `api`, `ops` |
 | `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, `h2`, no duplicates; `h2` needs `tls`, `h2c` refuses it |
-| `server.listeners[].tls.certFile` | string | none | path of the PEM certificate chain, leaf first; required with `tls` |
-| `server.listeners[].tls.keyFile` | string | none | path of the PEM private key; required with `tls` |
+| `server.listeners[].tls.certFile` | string | none | path of the PEM certificate chain, leaf first; goes with `keyFile` |
+| `server.listeners[].tls.keyFile` | string | none | path of the PEM private key; goes with `certFile` |
+| `server.listeners[].tls.cert` | secret | none | PEM certificate chain as `{fromEnv: NAME}` (or `fromFile`); goes with `key` |
+| `server.listeners[].tls.key` | secret | none | PEM private key as `{fromEnv: NAME}` (or `fromFile`); never printed |
+| `server.listeners[].tls.selfSigned.hosts` | list of string | none | extra DNS names and IP addresses of a generated certificate (at most 32); only without files, `cert` and `key` |
 | `server.listeners[].tls.minVersion` | string | `"1.2"` | `"1.2"` or `"1.3"`; quote it in YAML |
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
@@ -201,9 +204,39 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 
 ### TLS and HTTP/2
 
-A listener serves TLS when it has a `tls` block. `h2` in `protocols` adds HTTP/2 over TLS (ALPN `h2`), next to HTTP/1.1.
+A listener serves TLS when it has a `tls` block or `h2` in `protocols`. `h2` adds HTTP/2 over TLS (ALPN `h2`), next to
+HTTP/1.1. Without `tls` and without `h2` a listener stays cleartext HTTP/1.1, as before.
+
+The certificate has one source per listener:
+
+- `certFile` and `keyFile`: PEM files, read at start and again when they change (see Reload below).
+- `cert` and `key`: PEM text from the environment (`{fromEnv: NAME}`) or a file (`{fromFile: PATH}`), read once at start.
+  The key is a secret: it is never logged, dumped or put in an error. It can not change while the process runs: restart.
+- Neither: the relay generates a self-signed certificate in memory at start. Nothing is written to disk.
 
 ```yaml
+# smallest config for HTTP/2 over TLS: a generated self-signed certificate
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+```
+
+```yaml
+# a certificate and key from the environment (PEM text in CERT_PEM and KEY_PEM)
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+      tls:
+        cert: {fromEnv: CERT_PEM}
+        key: {fromEnv: KEY_PEM}
+```
+
+```yaml
+# certificate files, TLS 1.3 only
 server:
   listeners:
     - name: api
@@ -215,16 +248,36 @@ server:
         minVersion: "1.3"
 ```
 
+#### Generated certificate
+
+- ECDSA P-256 key from `crypto/rand`, random 128-bit serial number, not a CA, key usage `digitalSignature`, extended key
+  usage `serverAuth`.
+- Names: `localhost`, `127.0.0.1`, `::1`, the host name of the machine, the address of the listener when it is a
+  specific IP (not `0.0.0.0` or `::`), and `tls.selfSigned.hosts`. A client that verifies the certificate must dial one
+  of these names: add the name your clients use to `hosts`.
+- Valid for 1 year. The relay replaces it, in memory, 30 days before its end (the first handshake after that point makes
+  the new one; open connections keep theirs). A long-running relay never serves an expired certificate.
+- One certificate per listener: `api` and `ops` each generate their own.
+- `minVersion` applies as for the other sources.
+- A new certificate (and key) is made at every start and at every renewal, so its fingerprint changes. A client that
+  pinned the certificate must pin again after a restart. Use files or `cert` and `key` when clients must keep a pin.
+- At start the relay logs one warning per listener with the SHA-256 fingerprint, the names and the end date (never the
+  key). `GET /info` lists, per TLS listener, `source`, `fingerprintSha256`, `names`, `notBefore`, `notAfter` and, for a
+  generated certificate, the public certificate as PEM in `certificate`, so that a client can pin it. The gauge
+  `semaphore_tls_certificate_expiry_timestamp_seconds{listener}` is the end of the certificate in Unix seconds, for every source.
+- Without the endpoint, read it with `openssl s_client -connect host:8443 -showcerts`.
+
 - `protocols` stays `[http1]` by default, also with `tls`: a listener with only a `tls` block is HTTPS with HTTP/1.1.
   Add `h2` to get HTTP/2; an HTTP/1.1 client still works on the same listener.
-- Refused by the validation: `h2` without `tls`, `h2c` with `tls` (use `h2`), a `tls` block without `certFile` or
-  `keyFile`, a `minVersion` other than `"1.2"` and `"1.3"`. Older versions than TLS 1.2 are never accepted.
-- At start the relay reads both files; a file that can not be read, or two files that are not a certificate and its key,
+- Refused by the validation: `h2c` with `tls` or with `h2` (use `h2`), only one of `certFile` and `keyFile` (or of `cert`
+  and `key`), two sources together (files and `cert`/`key`, naming the keys), `selfSigned` beside a pair, a
+  `minVersion` other than `"1.2"` and `"1.3"`. Older versions than TLS 1.2 are never accepted.
+- At start the relay reads both files (or the secrets); a file that can not be read, or two files that are not a certificate and its key,
   stop the start with an error that names the files and never shows key material.
 - `tls` works on the `api` and on the `ops` listener, each with its own files. It does not apply to the unix socket:
   `server.unixSocketPath` is a local socket and stays cleartext (its access is the file mode). A file with a socket
   and an `ops` listener with `tls` is valid: the ops listener serves TLS, the socket does not.
-- Reload: the certificate and the key are read again, without a restart and without closing any connection, when their
+- Reload of files: the certificate and the key are read again, without a restart and without closing any connection, when their
   content changes. The relay looks at the files at most once every 30 seconds, and only when a handshake arrives after
   that time: nothing reads the disk on a timer. The handshake that finds the 30 seconds over reads the files before it
   picks its certificate, so it already gets the new pair (and waits for the read; the handshakes that arrive while the
@@ -244,13 +297,15 @@ server:
   adds `h2` or `h2c`, it does not remove HTTP/1.1.
 - A change of the `tls` block itself (paths, minimum version) or of `protocols` is a change of `server.listeners` and
   needs a restart.
+- Reload of the other sources: `cert` and `key` and the generated certificate do not follow the file: a changed
+  variable needs a restart. The generated certificate only renews itself before it ends.
 
 Deployment:
 
 - Behind an L7 load balancer or ingress that ends TLS, keep the relay listener in cleartext (`http1`, or `h2c` if the
   balancer speaks HTTP/2 to its backends). Certificates then live on the balancer.
 - Direct access, a service mesh without TLS termination, or a balancer that re-encrypts to its backends: use `tls` and
-  `h2`. HTTP/2 over TLS lets an SDK client share one connection for many requests.
+  `h2` (with real certificates, see [Security](security.md)). HTTP/2 over TLS lets an SDK client share one connection for many requests.
 
 ### Unix socket
 

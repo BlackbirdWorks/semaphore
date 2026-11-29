@@ -108,6 +108,17 @@ func storeFixture(kind string, writes ...string) secretFixture {
 	}
 }
 
+func tlsFixture(writes ...string) secretFixture {
+	return secretFixture{
+		name:   "tls",
+		writes: writes,
+		build: func(resource, value string) string {
+			return "server: {listeners: [{name: " + resource + ", address: \":1031\", protocols: [h2], tls: {cert: " +
+				value + ", key: " + value + "}}]}\n"
+		},
+	}
+}
+
 func exporterFixture(kind, keys string, writes ...string) secretFixture {
 	return secretFixture{
 		name:   kind,
@@ -157,6 +168,8 @@ func secretRules() map[string][]secretFixture {
 			"Credentials.AccessKeyID", "Credentials.SecretAccessKey", "Credentials.SessionToken"),
 		"Credentials.ExternalID": credentialsFixtures("type: assumeRole, roleArn: r, externalId: V",
 			"Credentials.ExternalID"),
+		"TLS.Cert":                  {tlsFixture("TLS.Cert", "TLS.Key")},
+		"TLS.Key":                   {tlsFixture("TLS.Cert", "TLS.Key")},
 		"RedisConnection.Password":  {storeFixture("redis", "RedisConnection.Password")},
 		"ValkeyConnection.Password": {storeFixture("valkey", "ValkeyConnection.Password")},
 		posHTTPHeaders: {{
