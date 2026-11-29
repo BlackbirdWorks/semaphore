@@ -163,10 +163,10 @@ Every reload writes one `runtime reload` line (`log/slog`), and an unchanged pol
 
 The lines carry counts, codes and paths, and never an API key or an admin key. Only the `detail` of a rejected line can quote object content.
 
-When the unknown-field count for a document kind (`flagSets`, `flags`, `manifest`, `segments`) changes, the relay also writes one of these lines, with `kind`, `count`, and `fields`:
+When the unknown-field count for a document kind (`flagSets`, `flags`, `manifest`, `segments`) changes, the relay also writes one of these lines:
 
-- `"unknown fields in control-plane documents"` as a warn line.
-- `"unknown fields cleared in control-plane documents"` at level info when it returns to zero.
+- `"unknown fields in control-plane documents"` as a warn line, with `kind`, `count`, and `fields`.
+- `"unknown fields cleared in control-plane documents"` at level info, with `kind`, when it returns to zero.
 
 ## Admin key equal to a flag-set key
 
