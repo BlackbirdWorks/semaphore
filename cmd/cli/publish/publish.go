@@ -35,6 +35,8 @@ func HelpVars() kong.Vars {
 		"helpPubGen":      "generation to write (default: the one in the bucket plus one)",
 		"helpPubReplace":  "replace a manifest in the bucket that is invalid or over the limits (needs --generation)",
 		"helpPubVerify":   "Check the manifest and every object it lists in the bucket",
+		"helpPubRollback": "Write a new, higher generation whose objects equal an older generation (from its history copy)",
+		"helpPubTo":       "generation to restore (a generation that has a history copy)",
 	}
 }
 
@@ -59,6 +61,8 @@ type Cmd struct {
 
 	Dir    ApplyCmd  `arg:"" help:"Source directory containing flags/, flagsets/ and segments/."`
 	Verify VerifyCmd `cmd:"" help:"${helpPubVerify}"`
+
+	Rollback RollbackCmd `cmd:"" help:"${helpPubRollback}"`
 }
 
 // SetDashVerifyDir records whether a bare "verify" directory appeared after "--" so it is not confused with
@@ -440,7 +444,9 @@ func codeOf(err error) int {
 	case errors.As(err, new(*s3publish.OperationError)):
 		return helper.ExitTransport
 	case errors.Is(err, s3publish.ErrPreviousManifest), errors.Is(err, s3publish.ErrObjectMismatch),
-		errors.Is(err, s3publish.ErrNoManifest):
+		errors.Is(err, s3publish.ErrNoManifest), errors.Is(err, s3publish.ErrNoHistory),
+		errors.Is(err, s3publish.ErrHistoryCorrupt), errors.Is(err, s3publish.ErrObjectMissing),
+		errors.Is(err, s3publish.ErrHistoryConflict):
 		return helper.ExitVerify
 	case errors.Is(err, helper.ErrUsage):
 		return helper.ExitFailure

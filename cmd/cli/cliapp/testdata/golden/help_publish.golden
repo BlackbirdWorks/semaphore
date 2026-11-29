@@ -45,3 +45,7 @@ Commands:
 
   publish verify [flags]
     Check the manifest and every object it lists in the bucket
+
+  publish rollback --to=GENERATION [flags]
+    Write a new, higher generation whose objects equal an older generation (from
+    its history copy)

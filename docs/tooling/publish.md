@@ -24,7 +24,7 @@ segments/<name>.yaml|yml|json   a segments document (kind segments)
   distinct documents, stop the loading as soon as the limit is crossed (equal documents count once). An empty document is
   refused by the publisher (an object must have at least one byte).
 - A directory that holds no document is an error.
-- A directory named `verify` is taken as the subcommand: write `./verify`.
+- A directory named `verify` or `rollback` is taken as the subcommand: write `./verify` or `./rollback`.
 
 ## Where to publish
 
@@ -70,7 +70,7 @@ Example output:
 ```text
 published generation 1 (was 0) to manifests/stable.yaml, channel stable
 objects: 2 uploaded, 0 already present, 225 bytes uploaded
-requests: 1 get, 2 head, 3 put
+requests: 1 get, 2 head, 4 put
 manifest etag: "c9d96062-3"
   uploaded      checkout  objects/sha256/85/8500b7b2...c9f7.yaml (96 bytes)
   uploaded      checkout-sets  objects/sha256/c4/c4ef2631...eb5a.yaml (129 bytes)
@@ -90,7 +90,10 @@ The output lists names, keys, sizes and counts. It never prints API keys, creden
    object is read and hashed. A mismatch is an error (exit 5); an object is never overwritten, and never accepted on its size
    alone. Up to 8 objects are handled at a time; the result does not depend on the order of completion, and the first
    failure cancels the others.
-4. The manifest is written last, alone: `If-Match: <ETag read in step 2>`, or `If-None-Match: *` for the first manifest.
+4. Before the manifest is replaced, the [history copy](#history) of the manifest that is being replaced is checked and written
+   if it is absent (one `GetObject`, and a `PutObject` only when it is missing).
+5. The manifest is written, alone, after every object: `If-Match: <ETag read in step 2>`, or `If-None-Match: *` for the first manifest.
+6. The history copy of the manifest just written is created (`If-None-Match: *`).
 
 Guarantees:
 
@@ -110,6 +113,8 @@ Guarantees:
 - Re-publishing identical documents writes no manifest, not even a new generation, but the listed objects are checked, and
   an object that is missing is uploaded again (the output says so). `--generation` higher than the one in the bucket writes
   a new generation anyway.
+- A manifest that did not go live has no history copy, and a manifest that went live gets its history copy at the latest
+  before the next manifest replaces it (see [History](#history)).
 - A missing bucket is an error of the store (exit 4), never "no manifest" and never a conflict.
 - No `LIST` and no `DELETE` is ever sent. After an interrupted publish some objects may exist that no manifest lists: they are
   harmless (immutable, unreferenced, and reused by the next publish of the same content). Old and orphan objects are not
@@ -166,7 +171,8 @@ engine check: flag shared: defined in the keyless flag sets public-one (flag obj
 
   | Command | Calls | IAM actions |
   |---|---|---|
-  | `publish` | `GetObject` (manifest, and objects that must be hashed), `HeadObject`, `PutObject` | `s3:GetObject` (also needed by `HeadObject`), `s3:PutObject` |
+  | `publish` | `GetObject` (manifest, history copies, and objects that must be hashed), `HeadObject`, `PutObject` | `s3:GetObject` (also needed by `HeadObject`), `s3:PutObject` |
+  | `publish rollback` | `GetObject` (manifest, history copies), `HeadObject`, `PutObject` (manifest and history copy only) | `s3:GetObject`, `s3:PutObject` |
   | `publish verify` | `GetObject` | `s3:GetObject`, plus `s3:GetObjectVersion` for a manifest entry that pins a `versionId` |
   | both | | `s3:ListBucket`, see below |
 
@@ -237,6 +243,100 @@ flags as `publish`.
 - A clean report is about the objects of the connection that were read. It does not say anything about the objects that
   are skipped.
 
+## History
+
+Every manifest that goes live is also kept, write-once, next to the live one:
+
+```text
+<prefix>manifests/history/<channel>/<generation>.yaml
+```
+
+- The copy has the exact bytes of the live manifest. Its extension is the format the manifest is written in: `.yaml`, or
+  `.json` when the manifest key ends in `.json` (`--manifest-key manifests/stable.json`). The `<generation>` is a decimal
+  number without leading zeros.
+- It is write-once: the copy is created with `If-None-Match: *` and never overwritten. A copy that exists with the same bytes
+  is fine (a repeated publish); a copy that exists with other bytes is an error (exit 5, `the history copy of a generation
+  holds other content`).
+- The order of a publish is: objects, then the live manifest, then its history copy. The rule it gives:
+  - A history copy exists only for a manifest that was live. A failed object upload, a failed or lost manifest write
+    (conflict, exit 3) leaves no copy of the generation that did not go live, so no generation is ever mistaken for one
+    that was published.
+  - If the copy cannot be written after the manifest went live, the manifest stays live and complete, and the command
+    fails with exit 4 and says `history copy of the manifest could not be written`. Run the same command again: a
+    publish or a rollback first checks the copy of the manifest in the bucket and writes it from the bytes it read, so the
+    live manifest has its copy again. That check also runs when the content has not changed ("no change"), but not with
+    `--dry-run`. And a manifest is never replaced before its own copy exists, so at most the newest generation can lack
+    its copy, and only until the next command.
+- A manifest written by an earlier version of the tool has no copy; it gets one by the next `publish` or `rollback`.
+  Generations before that cannot be rolled back to.
+- The copies are never listed or deleted by the tool. Keep them as long as you want to be able to roll back (see
+  [Rollback](#rollback)).
+- Cost: one more `GetObject` for the check, and one more `PutObject` for the copy (4 `put` instead of 3 in the first example).
+
+## Rollback
+
+```shell
+semaphore-cli publish rollback --to 3 --config /etc/semaphore/bootstrap.yaml
+```
+
+Writes a new generation, higher than the one in the bucket, whose objects equal the ones of generation 3. Relays treat it
+like any new generation, so they converge on the older content with the higher number (a relay never goes back to a
+lower generation).
+
+| Flag | Meaning |
+|---|---|
+| `--to N` | Required. The generation to restore. It must have a history copy. |
+| `--dry-run` | Do all reads and checks, write nothing. |
+| `--generation N` | The new generation. Default: the one in the bucket plus one. It must be higher than the one in the bucket. |
+| `--output`, `-o` | `text` (default) or `json`. |
+
+The target flags (`--config`, `--bucket`, ...) are the ones of `publish`. `--replace-invalid-manifest` does not apply (exit 1).
+
+What it does:
+
+1. Reads the live manifest (`GetObject`, with its ETag) and the history copy of generation `N`.
+2. Checks every object that copy lists in the bucket of the connection: it must exist with the listed size and sha256 (the
+   same check as `publish`; an object is read and hashed when the store reports no sha256). Objects of other connections
+   are not checked: the output lists them as skipped.
+3. Writes the new manifest with the objects of generation `N`, with the conditional write of `publish` (`If-Match` the ETag
+   read), then its history copy. Nothing is uploaded: objects are immutable.
+
+Cases:
+
+| Case | Result |
+|---|---|
+| The bucket already lists the objects of generation `N` (including `N` = the current generation) | `no change`, nothing written, exit 0 |
+| `--to 0`, or `--to` above the generation in the bucket, or `--generation` that does not increase | exit 2 |
+| `--to` missing, or `--replace-invalid-manifest` | usage error, exit 1 |
+| No manifest in the bucket | exit 5 |
+| No history copy of generation `N` | exit 5, names the key |
+| The history copy does not decode, or holds another generation or channel | exit 5, names the key |
+| A listed object no longer exists | exit 5, names the object and its key |
+| A listed object has another size or sha256 | exit 5, names the key |
+| Another publisher changed the manifest first (`412`, `409`, or the manifest was deleted) | The manifest is read again; unless it is the one this rollback wrote, exit 3 and nothing visible changed. Run it again |
+| The history copy of the live manifest has other bytes | exit 5 before anything is written |
+| The new manifest is live but its history copy failed | exit 4; the error says the generation is live. Run any publish or rollback to write it |
+| A store call fails | exit 4, safe to repeat |
+
+Retention: a rollback needs the objects of the old generation. The tool never deletes an object, but a bucket lifecycle rule
+or a manual cleanup can. Do not expire `objects/` and `manifests/history/` earlier than the oldest generation you want to
+be able to restore; when an object is gone the rollback fails, names it, and writes nothing.
+
+Output (text):
+
+```text
+rolled back to generation 3: wrote generation 5 (was 4) to manifests/stable.yaml, channel stable
+checked 2 objects, skipped 0 (other connections)
+requests: 3 get, 2 head, 2 put
+manifest etag: "..."
+history copy: manifests/history/stable/5.yaml
+  present       checkout  objects/sha256/85/8500b7b2...c9f7.yaml (96 bytes)
+```
+
+With `-o json` the object has `channel`, `manifestKey`, `manifestETag`, `historyKey`, `generation`, `previousGeneration`,
+`rolledBackTo`, `changed`, `written`, `dryRun`, `checked`, `skipped`, `requests` and `objects`. Like `publish`, it never prints
+API keys, credentials or document content.
+
 ## Streams
 
 One rule holds for every `semaphore-cli` command:
@@ -267,7 +367,7 @@ One rule holds for every `semaphore-cli` command:
 | 2 | Invalid input: a document, a file that is not regular or is too large, a limit, the source layout, the bootstrap file, a generation that does not increase, a key a file store refuses, or a write to a file store on a platform without a lock |
 | 3 | Conflict: another publisher changed the manifest first. Nothing visible changed; run again |
 | 4 | A call to the store failed (network, access, throttling). Safe to repeat |
-| 5 | The bucket holds a bad state: `verify` found problems, there is no manifest to verify, or the manifest (invalid, over the limits) or an object does not match |
+| 5 | The bucket holds a bad state: `verify` found problems, there is no manifest to verify, or the manifest (invalid, over the limits) or an object does not match; for `rollback`, also no history copy of the generation, a history copy that is unusable or differs from the live manifest of its generation, or an object that is missing |
 
 ## End to end
 
@@ -349,5 +449,5 @@ The upload protocol is the one above, with files for objects:
 
 ## Not yet
 
-Rollback and history, channels and `promote`, signatures, `--manifest-only`, multiple buckets in one publish and garbage
+Channels and `promote`, signatures, `--manifest-only`, multiple buckets in one publish and garbage
 collection of old objects are separate changes.

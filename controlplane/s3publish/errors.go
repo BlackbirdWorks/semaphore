@@ -35,6 +35,21 @@ var (
 	ErrManifestKey = errors.New("s3publish: an object has the key of the manifest")
 	// ErrNoManifest is returned by Verify when the bucket holds no manifest.
 	ErrNoManifest = errors.New("s3publish: no manifest in the bucket")
+	// ErrHistory wraps the failure to write or read the history copy of a manifest. When Publish or Rollback returns
+	// it after the manifest was written, the manifest is live and complete; repeat the command, which writes the
+	// missing copy before anything else.
+	ErrHistory = errors.New("s3publish: the history copy of the manifest could not be written")
+	// ErrHistoryConflict is returned when the history copy of a generation exists with other bytes than the manifest
+	// of that generation. History copies are write-once and never overwritten.
+	ErrHistoryConflict = errors.New("s3publish: the history copy of a generation holds other content")
+	// ErrNoHistory is returned by Rollback when the bucket holds no history copy of the requested generation.
+	ErrNoHistory = errors.New("s3publish: no history copy of that generation")
+	// ErrHistoryCorrupt is returned by Rollback when the history copy cannot be read, is invalid, or is not the
+	// manifest of the requested generation and channel.
+	ErrHistoryCorrupt = errors.New("s3publish: the history copy is not usable")
+	// ErrObjectMissing is returned by Rollback when an object that the target generation lists no longer exists
+	// (for example removed by a retention rule), so the generation cannot be restored.
+	ErrObjectMissing = errors.New("s3publish: an object of the generation no longer exists")
 )
 
 // OperationError is a failed S3 call that is not a conflict: a transport failure, a throttle, an access error.

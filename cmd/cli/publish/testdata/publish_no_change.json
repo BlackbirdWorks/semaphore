@@ -11,10 +11,10 @@
   "present": 2,
   "uploadedBytes": 0,
   "requests": {
-    "get": 1,
+    "get": 2,
     "head": 2,
     "put": 0,
-    "total": 3
+    "total": 4
   },
   "objects": [
     {

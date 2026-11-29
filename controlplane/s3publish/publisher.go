@@ -170,6 +170,8 @@ type current struct {
 	manifest *controlplane.Manifest
 	invalid  error
 	etag     string
+	// body is the exact bytes of the manifest read, the content of its history copy.
+	body []byte
 }
 
 // Publish uploads the objects that are absent, then writes the manifest, as described in the package comment.
@@ -224,7 +226,7 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 			return nil, err
 		}
 
-		return res, nil
+		return res, p.healHistory(ctx, cur, req.DryRun, res)
 	}
 
 	res.Changed = true
@@ -239,7 +241,13 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 		return res, nil
 	}
 
-	etag, err := p.writeManifest(ctx, prep.manifest, cur)
+	// The history copy of the manifest being replaced must exist before it stops being live.
+	err = p.healHistory(ctx, cur, false, res)
+	if err != nil {
+		return nil, err
+	}
+
+	etag, body, err := p.writeManifest(ctx, prep.manifest, cur)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +255,7 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	res.ManifestETag = etag
 	res.Written = true
 
-	return res, nil
+	return res, p.writeHistory(ctx, generation, body, res)
 }
 
 // nextGeneration decides the generation to write and whether the bucket already holds the content.
@@ -406,7 +414,7 @@ func (p *Publisher) readManifest(ctx context.Context, replace bool) (*current, e
 		return nil, fmt.Errorf("%w: %q, want %q", ErrChannelMismatch, manifest.Channel, p.cfg.Channel)
 	}
 
-	return &current{manifest: manifest, etag: etag}, nil
+	return &current{manifest: manifest, etag: etag, body: body}, nil
 }
 
 var (
@@ -462,10 +470,12 @@ func (p *Publisher) read(ctx context.Context, key, versionID string, limit int64
 // writeManifest writes the manifest last, create-only when there was none and If-Match the ETag read otherwise.
 // A failed condition is resolved by one read: when the manifest in the bucket is the one we tried to write, an
 // earlier attempt of ours committed (the SDK retried a request whose answer was lost) and that is success.
-func (p *Publisher) writeManifest(ctx context.Context, manifest *controlplane.Manifest, cur *current) (string, error) {
+func (p *Publisher) writeManifest(
+	ctx context.Context, manifest *controlplane.Manifest, cur *current,
+) (string, []byte, error) {
 	body, format, err := p.marshalManifest(manifest)
 	if err != nil {
-		return "", invalid("manifest", err)
+		return "", nil, invalid("manifest", err)
 	}
 
 	input := &s3.PutObjectInput{
@@ -480,14 +490,16 @@ func (p *Publisher) writeManifest(ctx context.Context, manifest *controlplane.Ma
 
 	out, err := p.api.PutObject(ctx, input)
 	if isPrecondition(err) || (cur != nil && isNotFound(err)) {
-		return p.resolveConflict(ctx, manifest)
+		etag, resolveErr := p.resolveConflict(ctx, manifest)
+
+		return etag, body, resolveErr
 	}
 
 	if err != nil {
-		return "", &OperationError{Operation: opPut, Key: p.cfg.ManifestKey, Err: err}
+		return "", nil, &OperationError{Operation: opPut, Key: p.cfg.ManifestKey, Err: err}
 	}
 
-	return aws.ToString(out.ETag), nil
+	return aws.ToString(out.ETag), body, nil
 }
 
 // resolveConflict reads the manifest after a failed write and returns its ETag when it is ours, else ErrConflict.
