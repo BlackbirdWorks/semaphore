@@ -56,9 +56,7 @@ Like other admin endpoints, this requires an **admin token**.
 
 The relay proxy can be built in **FIPS 140-3** mode for FedRAMP-authorized environments requiring FIPS 140 validated cryptography (controls **SC-13** / **SC-8**).
 
-FIPS builds use Go's native FIPS mode (`GOFIPS140`, Go 1.24+) backed by the [Go Cryptographic Module](https://go.dev/doc/security/fips140) (going through CMVP validation). Building with `GOFIPS140=v1.0.0` sets `GODEBUG=fips140=on` by default, so the binary runs in FIPS mode out of the box without extra runtime configuration.
-
-The pinned module version lives in [`.fips-version`](https://github.com/BlackbirdWorks/semaphore/blob/main/.fips-version) at the repository root, read by the Taskfile target.
+FIPS builds use Go's native FIPS mode (`GOFIPS140`) with the [Go Cryptographic Module](https://go.dev/doc/security/fips140), which is going through CMVP validation. A binary built with `GOFIPS140=v1.0.0` runs in FIPS mode without extra runtime configuration.
 
 > [!NOTE]
 > **Scope**
