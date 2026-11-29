@@ -73,6 +73,8 @@ type FlagSet struct {
 	// flagCatalogs is, for the merged public flag set of several sources, the catalog of the flag set that each flag
 	// comes from: a segment name is looked up in the namespace of the flag set of the flag, never in a merged one.
 	flagCatalogs map[string]*segment.Catalog
+	// enc is the encoded variation values of the flags of the set, made when the flags were loaded; read only.
+	enc encodings
 	// flagSigs is, for each flag of the set that uses segments, a hash of the segments it uses (members included). Two
 	// builds of a flag set that hold the same flag pointer differ for a flag when its signature differs.
 	flagSigs map[string]uint64

@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -22,6 +23,7 @@ type parsedFlags struct {
 	err           error
 	valid         map[string]*flagdef.InternalFlag
 	hashes        map[string]uint64
+	enc           encodings
 	refs          map[string][]string // the names of the segments that a flag uses, only for the flags that use some
 	rejected      []rejection
 	unknownFields []string
@@ -91,6 +93,8 @@ func parseFlags(svc *flagdef.Service, obj *Object) *parsedFlags {
 		}
 	}
 
+	out.enc = encodeFlags(out.valid)
+
 	return out
 }
 
@@ -125,6 +129,7 @@ func contentHash(fl *flagdef.InternalFlag, checksum, key string) uint64 {
 type tables struct {
 	flags    map[string]*flagdef.InternalFlag
 	hashes   map[string]uint64
+	enc      encodings
 	refs     map[string][]string
 	rejected []FlagRejection
 }
@@ -145,12 +150,21 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 
 	hasPrev := prev != nil && prev.loaded
 	if !hasPrev && len(parsed.rejected) == 0 {
-		return tables{flags: parsed.valid, hashes: parsed.hashes, refs: parsed.refs, rejected: rejected}
+		return tables{
+			flags:    parsed.valid,
+			hashes:   parsed.hashes,
+			enc:      parsed.enc,
+			refs:     parsed.refs,
+			rejected: rejected,
+		}
 	}
 
 	flags := make(map[string]*flagdef.InternalFlag, len(parsed.valid)+len(parsed.rejected))
 	hashes := make(map[string]uint64, len(parsed.valid)+len(parsed.rejected))
 	refs := maps.Clone(parsed.refs)
+	enc := make(encodings, len(parsed.enc))
+
+	maps.Copy(enc, parsed.enc)
 
 	for key, candidate := range parsed.valid {
 		flags[key], hashes[key] = candidate, parsed.hashes[key]
@@ -158,6 +172,8 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 		if hasPrev {
 			if old, ok := prev.flags[key]; ok && reflect.DeepEqual(old, candidate) {
 				flags[key], hashes[key] = old, prev.hashes[key]
+				// the running flag keeps its encodings: the bytes are held once
+				keepEncoding(enc, key, prev.enc[key])
 
 				if fresh {
 					// the parse result is not shared yet: it keeps the running pointer too, so the flag is held once
@@ -173,6 +189,8 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 		if hasPrev {
 			if old, ok := prev.flags[rej.flag]; ok {
 				flags[rej.flag], hashes[rej.flag] = old, prev.hashes[rej.flag]
+				keepEncoding(enc, rej.flag, prev.enc[rej.flag])
+
 				report.Kept = true
 
 				copyRef(refs, prev.refs, rej.flag)
@@ -182,5 +200,12 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 		rejected = append(rejected, report)
 	}
 
-	return tables{flags: flags, hashes: hashes, refs: refs, rejected: rejected}
+	return tables{flags: flags, hashes: hashes, enc: enc, refs: refs, rejected: rejected}
+}
+
+// keepEncoding puts the encodings that the running flag holds in a table, when it holds some.
+func keepEncoding(table encodings, key string, held map[string]flagstate.EncodedValue) {
+	if held != nil {
+		table[key] = held
+	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 )
 
@@ -156,31 +157,15 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		)
 	}
 
-	// The metadata of an evaluation is a map the engine made for this evaluation (never the flag's own, which
-	// the other evaluations and the configuration endpoint read), so the cacheable keys are added to it
-	// without a copy: the hot path must not allocate more.
-	metadata := flagValue.Metadata
-	if flagValue.Cacheable {
-		if metadata == nil {
-			metadata = make(map[string]any)
-		}
+	metadata := h.singleMetadata(&flagValue)
 
-		if !h.legacyMetadataOnly {
-			metadata[MetadataCacheable] = true
-		}
-
-		metadata[LegacyMetadataCacheable] = true
-	}
-
-	if !h.legacyMetadataOnly {
-		metadata = flagstate.WithSegmentStatus(metadata, flagValue.SegmentStatus)
-	}
-
-	metadata = documentMetadata(metadata, true)
+	// the encoding of the value that the flag set made when it was loaded, in place of the value
+	enc, _ := flagset.(service.ValueEncoder)
 
 	return writeJSON(w, http.StatusOK, model.OFREPEvaluateSuccessResponse{
-		Key:      flagKey,
-		Value:    ofrepValue(flagValue.Reason, flagValue.Value),
+		Key: flagKey,
+		Value: helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason,
+			ofrepValue(flagValue.Reason, flagValue.Value)),
 		Reason:   ofrepReason(flagValue.Reason),
 		Variant:  flagValue.VariationType,
 		Metadata: metadata,
@@ -252,6 +237,30 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	return writeJSON(w, http.StatusOK, response)
 }
 
+// singleMetadata is the metadata of the answer to a single evaluation. It is a map the engine made for this evaluation
+// (never the flag's own, which the other evaluations and the configuration endpoint read), so the cacheable keys are
+// added to it without a copy: the hot path must not allocate more.
+func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[string]any {
+	metadata := flagValue.Metadata
+	if flagValue.Cacheable {
+		if metadata == nil {
+			metadata = make(map[string]any)
+		}
+
+		if !h.legacyMetadataOnly {
+			metadata[MetadataCacheable] = true
+		}
+
+		metadata[LegacyMetadataCacheable] = true
+	}
+
+	if !h.legacyMetadataOnly {
+		metadata = flagstate.WithSegmentStatus(metadata, flagValue.SegmentStatus)
+	}
+
+	return documentMetadata(metadata, true)
+}
+
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
 func (h *EvaluateCtrl) noteBulk(
 	ctx context.Context, span trace.Span, r *http.Request, response *model.OFREPBulkEvaluateSuccessResponse,
@@ -274,13 +283,15 @@ func (h *EvaluateCtrl) noteBulk(
 func (h *EvaluateCtrl) bulkFlags(
 	ctx context.Context, flagset service.FlagSet, evalCtx ffcontext.EvaluationContext, flagList []string,
 ) []model.OFREPFlagBulkEvaluateSuccessResponse {
+	enc, _ := flagset.(service.ValueEncoder)
+
 	ordered, ok := flagset.(service.OrderedEvaluator)
 	if !ok {
 		return h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
 	}
 
 	// the flags come in key order: no table of the states, no sort
-	collect := bulkCollector{ctrl: h, flags: make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0)}
+	collect := bulkCollector{ctrl: h, enc: enc, flags: make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0)}
 	ordered.EachFlagState(ctx, evalCtx, flagList, &collect)
 
 	return collect.flags
@@ -302,7 +313,9 @@ func (h *EvaluateCtrl) writeMemoized(
 }
 
 // bulkItem is the entry of a flag in the answer of a bulk evaluation.
-func (h *EvaluateCtrl) bulkItem(key string, val *flagstate.FlagState) model.OFREPFlagBulkEvaluateSuccessResponse {
+func (h *EvaluateCtrl) bulkItem(
+	enc service.ValueEncoder, key string, val *flagstate.FlagState,
+) model.OFREPFlagBulkEvaluateSuccessResponse {
 	variant := val.VariationType
 	if val.Reason == flagdef.ReasonDisabled {
 		// the single evaluation of a disabled flag answers SdkDefault: the item says the same
@@ -311,7 +324,7 @@ func (h *EvaluateCtrl) bulkItem(key string, val *flagstate.FlagState) model.OFRE
 
 	return model.OFREPFlagBulkEvaluateSuccessResponse{
 		Key:          key,
-		Value:        ofrepValue(val.Reason, val.Value),
+		Value:        helper.EncodedOr(enc, key, val.VariationType, val.Reason, ofrepValue(val.Reason, val.Value)),
 		Reason:       ofrepBulkReason(val.Reason),
 		Variant:      variant,
 		Metadata:     h.bulkMetadata(val),
@@ -323,6 +336,7 @@ func (h *EvaluateCtrl) bulkItem(key string, val *flagstate.FlagState) model.OFRE
 // bulkCollector collects the states of an ordered bulk evaluation as the entries of the answer.
 type bulkCollector struct {
 	ctrl  *EvaluateCtrl
+	enc   service.ValueEncoder
 	flags []model.OFREPFlagBulkEvaluateSuccessResponse
 }
 
@@ -333,7 +347,7 @@ func (c *bulkCollector) Expect(count int) {
 
 // Visit adds the entry of a flag.
 func (c *bulkCollector) Visit(key string, state *flagstate.FlagState) {
-	c.flags = append(c.flags, c.ctrl.bulkItem(key, state))
+	c.flags = append(c.flags, c.ctrl.bulkItem(c.enc, key, state))
 }
 
 // bulkFlagsSorted evaluates the flags of a flag set that does not evaluate in order, and sorts the entries by key.
@@ -349,9 +363,10 @@ func (h *EvaluateCtrl) bulkFlagsSorted(
 	}
 
 	flags := make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0, len(states.GetFlags()))
+	enc, _ := flagset.(service.ValueEncoder)
 
 	for key, val := range states.GetFlags() {
-		flags = append(flags, h.bulkItem(key, &val))
+		flags = append(flags, h.bulkItem(enc, key, &val))
 	}
 
 	slices.SortFunc(flags, func(a, b model.OFREPFlagBulkEvaluateSuccessResponse) int {

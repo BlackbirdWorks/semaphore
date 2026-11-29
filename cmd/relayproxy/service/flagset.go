@@ -143,6 +143,15 @@ type EvaluationTagger interface {
 	EvaluationIdentity(flagsToEvaluate []string) (EvaluationIdentity, bool)
 }
 
+// ValueEncoder is a [FlagSet] that keeps the JSON encoding of the variation values of its flags, made when the flags
+// were loaded. A response writes the stored bytes where it would encode the value: see [helper.EncodedOr].
+type ValueEncoder interface {
+	// EncodedValue returns the encoding of the value of a variation of a flag, or the zero value when the flag set
+	// keeps none (a scalar, a large value, a flag with scheduled steps, an unknown flag or variation). The result is
+	// shared and read only.
+	EncodedValue(flagKey, variation string) flagstate.EncodedValue
+}
+
 // StateVisitor receives the states of a bulk evaluation.
 type StateVisitor interface {
 	// Expect is called once, before the first Visit, with the most states that will be visited.

@@ -104,6 +104,11 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	flagValue.Metadata = flagstate.WithSegmentStatus(flagValue.Metadata, flagValue.SegmentStatus)
 
+	// the encoding of the value that the flag set made when it was loaded, in place of the value (the result is the
+	// request's own copy: the flag is not touched)
+	enc, _ := flagset.(service.ValueEncoder)
+	flagValue.Value = helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason, flagValue.Value)
+
 	werr := helper.WriteJSON(w, http.StatusOK, flagValue)
 	if werr != nil {
 		return fmt.Errorf("writing the response of the flag evaluation: %w", werr)

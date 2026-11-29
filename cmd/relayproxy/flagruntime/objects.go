@@ -108,6 +108,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 		loaded:        true,
 		flags:         table.flags,
 		hashes:        table.hashes,
+		enc:           table.enc,
 		refs:          table.refs,
 		rejected:      table.rejected,
 		unknownFields: parsed.unknownFields,
@@ -133,6 +134,7 @@ func keepFrom(name string, prev *objState) *objState {
 	if prev != nil && prev.loaded {
 		next.flags, next.checksum, next.format = prev.flags, prev.checksum, prev.format
 		next.rejected, next.hashes, next.content, next.loaded = prev.rejected, prev.hashes, prev.content, true
+		next.enc = prev.enc
 		next.refs = prev.refs
 		next.unknownFields, next.unknownCount = prev.unknownFields, prev.unknownCount
 	}
