@@ -1,0 +1,6 @@
+status: 200
+Content-Type: application/json
+Etag: "820-9d439c5a7604d37f5ce38ff02e7ab58c136bc615"
+Vary: Origin
+
+{"flags":[{"key":"bool-flag","value":false,"reason":"STATIC","variant":"disabled","metadata":{"defaultValue":false,"description":"a boolean","team":"core"}},{"key":"bucket-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"json-flag","value":{"items":[1,2],"name":"on","nested":{"deep":true}},"reason":"STATIC","variant":"on"},{"key":"number-flag","value":42,"reason":"TARGETING_MATCH","variant":"high","metadata":{"evaluatedRuleName":"big"}},{"key":"scheduled-future-flag","value":"old","reason":"STATIC","variant":"old"},{"key":"scheduled-over-flag","value":"new","reason":"STATIC","variant":"new"},{"key":"string-flag","value":"alpha","reason":"STATIC","variant":"a"},{"key":"untracked-flag","value":"alpha","reason":"STATIC","variant":"a"}]}

@@ -1,0 +1,5 @@
+status: 400
+Content-Type: application/json
+Vary: Origin
+
+{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=unexpected end of JSON input"}
