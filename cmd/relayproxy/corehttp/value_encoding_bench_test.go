@@ -164,6 +164,7 @@ func BenchmarkValueEncoding(b *testing.B) {
 				var failures atomic.Int64
 
 				b.ReportAllocs()
+				b.ResetTimer()
 				b.RunParallel(func(pb *testing.PB) {
 					for pb.Next() {
 						rec := httptest.NewRecorder()
