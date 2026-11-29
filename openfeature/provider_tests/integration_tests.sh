@@ -94,10 +94,12 @@ wait_relay_proxy 1033
 # suite or sequence, on free ports.
 
 java_suites() {
-  # the downloads first, with retries: the dependencies, the plugins and the test provider, then the tests offline
+  # the downloads first, with retries: the dependencies and the plugins (a test run that selects no test), and the test
+  # provider of surefire (version of the plugin in the pom.xml files); then the tests offline, which download nothing
   local dir
   for dir in java-integration-tests ofrep-java-tests; do
     (cd "${TESTS}/${dir}" && "${RETRY}" "${ATTEMPTS}" mvn test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
+    (cd "${TESTS}/${dir}" && "${RETRY}" "${ATTEMPTS}" mvn -q dependency:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.6.1)
     (cd "${TESTS}/${dir}" && mvn -o test)
   done
 }
