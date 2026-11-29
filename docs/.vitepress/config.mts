@@ -151,6 +151,7 @@ export default withMermaid({
           { text: 'Documentation Index', link: '/overview' },
           { text: 'Performance', link: '/performance' },
           { text: 'Scale', link: '/scale' },
+          { text: 'Fleet test', link: '/fleet-test' },
           { text: 'Releasing', link: '/RELEASING' },
           { text: 'GitHub Releases', link: 'https://github.com/BlackbirdWorks/semaphore/releases' },
         ],
@@ -338,6 +339,7 @@ export default withMermaid({
         items: [
           { text: 'Performance', link: '/performance' },
           { text: 'Scale', link: '/scale' },
+          { text: 'Fleet test', link: '/fleet-test' },
           { text: 'Releasing', link: '/RELEASING' },
           { text: 'From go-feature-flag (config v1)', link: '/migration/from-go-feature-flag' },
           { text: 'Rename to Semaphore', link: '/migration/rename-to-semaphore' },
