@@ -2,6 +2,7 @@ package relaycore
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"maps"
 	"sync"
@@ -215,14 +216,16 @@ type Core struct {
 	factory *connection.Factory
 	// idlers are the stores that keep a pool of idle connections, closed when the core is released.
 	idlers []interface{ CloseIdleConnections() }
-	svc    *flagdef.Service
-	holder *flagruntime.Holder
-	engine *flagruntime.Engine
-	eval   *flagruntime.Evaluator
-	reader *manifestreader.Reader
-	source *controlsource.Source
-	events *events.Runtime
-	state  *statedir.Store
+	// closers are the stores that hold a client to release (googleStorage, azureBlobStorage).
+	closers []io.Closer
+	svc     *flagdef.Service
+	holder  *flagruntime.Holder
+	engine  *flagruntime.Engine
+	eval    *flagruntime.Evaluator
+	reader  *manifestreader.Reader
+	source  *controlsource.Source
+	events  *events.Runtime
+	state   *statedir.Store
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
 	// segObs counts what the resolvers of the dynamic segments do, for each connection.

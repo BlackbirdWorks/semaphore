@@ -506,6 +506,18 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
+	if conn.GoogleStorage != nil {
+		conn.GoogleStorage.validate(v, path)
+
+		return
+	}
+
+	if conn.AzureBlobStorage != nil {
+		conn.AzureBlobStorage.validate(v, path)
+
+		return
+	}
+
 	if conn.Redis != nil || conn.Valkey != nil {
 		v.storeConnection(path, conn)
 

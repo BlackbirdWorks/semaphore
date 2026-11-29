@@ -159,6 +159,19 @@ func secretRules() map[string][]secretFixture {
 			"Credentials.ExternalID"),
 		"RedisConnection.Password":  {storeFixture("redis", "RedisConnection.Password")},
 		"ValkeyConnection.Password": {storeFixture("valkey", "ValkeyConnection.Password")},
+		"GoogleStorageConnection.CredentialsJSON": {{
+			name: "googleStorage", writes: []string{"GoogleStorageConnection.CredentialsJSON"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: googleStorage, bucket: b, credentialsJson: " + value + "}\n"
+			},
+		}},
+		"AzureBlobStorageConnection.AccountKey": {{
+			name: "azureBlobStorage", writes: []string{"AzureBlobStorageConnection.AccountKey"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: azureBlobStorage, accountName: a, container: c, accountKey: " +
+					value + "}\n"
+			},
+		}},
 		posHTTPHeaders: {{
 			name:   "http",
 			writes: []string{posHTTPHeaders, posHTTPHeaders},

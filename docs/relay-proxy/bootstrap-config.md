@@ -353,7 +353,7 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `connection` | string | required | name of an `s3` connection that sets a `bucket`, of a `file` connection, or of an `http` connection |
+| `connection` | string | required | name of an `s3` connection that sets a `bucket`, of a `file`, `http`, `googleStorage` or `azureBlobStorage` connection |
 | `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute). HTTP: the same, at most 1024 bytes |
 | `manifest.channel` | string | `stable` | the expected channel name, not blank. A manifest of another channel is rejected as a whole (`channel-mismatch`) and the last known good content is kept |
 | `manifest.pollInterval` | duration | `60s` | at least `1s` (checked by the loader and `config validate`, not by the JSON Schema; `publish` does not check it); overrides the connection's `poll.interval` |
@@ -391,15 +391,15 @@ unreachable serves it at once. The directory holds **what the relay serves**, an
 
 ### `connections.<name>`
 
-Every connection has a `type`. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `redis` and `valkey` are supported. Types that are planned
-but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`, `gcs`, `azureBlob`,
+Every connection has a `type`. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are supported. Types that are planned
+but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
 Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs`, `redshift`):
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `redis`, `valkey` |
+| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis`, `valkey` |
 | `endpoint` | string | none (the SDK endpoint) | an `http` or `https` URL without credentials, for emulators |
 | `region` | string | required for `s3` | non-blank; never read from the environment or the shared config files |
 | `caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition, for TLS emulators and private stores |
@@ -436,6 +436,17 @@ Extra keys per type:
 | `http` | `timeouts.responseHeader` | duration | `20s` | positive, at most `10m` and at most `timeouts.request` |
 | `http` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
 | `http` | `maxRedirects` | integer | `3` | 0 to 10; the same origin only (scheme, host and port), plus `http` on port 80 to `https` on port 443; never to a lower scheme |
+| `googleStorage` | `bucket` | string | required | non-blank; a key is read at `<prefix>/<key>`, see [cloud stores](../concepts/control-plane-cloud-stores.md) |
+| `googleStorage` | `prefix` | string | none | a clean relative path put before every key |
+| `googleStorage` | `endpoint` | string | none (Google Cloud Storage) | the JSON API address of an emulator; `https`, or `http` for a loopback host; no credentials, query or fragment |
+| `googleStorage` | `credentialsJson` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the key file of a service account; a set value that is empty is refused |
+| `googleStorage` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
+| `azureBlobStorage` | `accountName` | string | required | non-blank; builds the default endpoint |
+| `azureBlobStorage` | `container` | string | required | non-blank |
+| `azureBlobStorage` | `prefix` | string | none | a clean relative path put before every key |
+| `azureBlobStorage` | `endpoint` | string | `https://<accountName>.blob.core.windows.net` | `https`, or `http` for a loopback host; no credentials, query or fragment |
+| `azureBlobStorage` | `accountKey` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the shared key of the account; a set value that is empty is refused |
+| `azureBlobStorage` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
 | `kinesis` | `stream` | string | none | |
 | `sqs` | `queueUrl` | string | none | an `http` or `https` URL without credentials |
 

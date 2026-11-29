@@ -11,14 +11,16 @@ import (
 
 // Connection types.
 const (
-	TypeS3       = "s3"
-	TypeKinesis  = "kinesis"
-	TypeSQS      = "sqs"
-	TypeRedshift = "redshift"
-	TypeFile     = "file"
-	TypeHTTP     = "http"
-	TypeRedis    = "redis"
-	TypeValkey   = "valkey"
+	TypeS3               = "s3"
+	TypeKinesis          = "kinesis"
+	TypeSQS              = "sqs"
+	TypeRedshift         = "redshift"
+	TypeFile             = "file"
+	TypeHTTP             = "http"
+	TypeGoogleStorage    = "googleStorage"
+	TypeAzureBlobStorage = "azureBlobStorage"
+	TypeRedis            = "redis"
+	TypeValkey           = "valkey"
 )
 
 // Credential types.
@@ -38,14 +40,16 @@ const (
 // Connection is a discriminated union on the "type" key: exactly one member is set.
 // New connection types are added as one member, one case in [connectionVariant] and one in the validation.
 type Connection struct {
-	S3       *S3Connection       `json:"-" yaml:"-"`
-	Kinesis  *KinesisConnection  `json:"-" yaml:"-"`
-	SQS      *SQSConnection      `json:"-" yaml:"-"`
-	Redshift *RedshiftConnection `json:"-" yaml:"-"`
-	File     *FileConnection     `json:"-" yaml:"-"`
-	HTTP     *HTTPConnection     `json:"-" yaml:"-"`
-	Redis    *RedisConnection    `json:"-" yaml:"-"`
-	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
+	S3               *S3Connection               `json:"-" yaml:"-"`
+	Kinesis          *KinesisConnection          `json:"-" yaml:"-"`
+	SQS              *SQSConnection              `json:"-" yaml:"-"`
+	Redshift         *RedshiftConnection         `json:"-" yaml:"-"`
+	File             *FileConnection             `json:"-" yaml:"-"`
+	HTTP             *HTTPConnection             `json:"-" yaml:"-"`
+	GoogleStorage    *GoogleStorageConnection    `json:"-" yaml:"-"`
+	AzureBlobStorage *AzureBlobStorageConnection `json:"-" yaml:"-"`
+	Redis            *RedisConnection            `json:"-" yaml:"-"`
+	Valkey           *ValkeyConnection           `json:"-" yaml:"-"`
 }
 
 // Type returns the discriminator of the set member, or "" for an empty connection.
@@ -63,6 +67,10 @@ func (c Connection) Type() string {
 		return TypeFile
 	case c.HTTP != nil:
 		return TypeHTTP
+	case c.GoogleStorage != nil:
+		return TypeGoogleStorage
+	case c.AzureBlobStorage != nil:
+		return TypeAzureBlobStorage
 	case c.Redis != nil:
 		return TypeRedis
 	case c.Valkey != nil:
@@ -94,11 +102,15 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[FileConnection](), nil
 	case TypeHTTP:
 		return reflect.TypeFor[HTTPConnection](), nil
+	case TypeGoogleStorage:
+		return reflect.TypeFor[GoogleStorageConnection](), nil
+	case TypeAzureBlobStorage:
+		return reflect.TypeFor[AzureBlobStorageConnection](), nil
 	case TypeRedis:
 		return reflect.TypeFor[RedisConnection](), nil
 	case TypeValkey:
 		return reflect.TypeFor[ValkeyConnection](), nil
-	case "webhook", keyKafka, "postgres", "mysql", "dynamodb", "gcs", "azureBlob", "pubsub",
+	case "webhook", keyKafka, "postgres", "mysql", "dynamodb", "pubsub",
 		"bigquery":
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedType, name)
 	}
@@ -136,6 +148,14 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.HTTP = new(HTTPConnection)
 
 		return decodeVariant(node, c.HTTP)
+	case reflect.TypeFor[GoogleStorageConnection]():
+		c.GoogleStorage = new(GoogleStorageConnection)
+
+		return decodeVariant(node, c.GoogleStorage)
+	case reflect.TypeFor[AzureBlobStorageConnection]():
+		c.AzureBlobStorage = new(AzureBlobStorageConnection)
+
+		return decodeVariant(node, c.AzureBlobStorage)
 	case reflect.TypeFor[RedisConnection]():
 		c.Redis = new(RedisConnection)
 
@@ -166,6 +186,10 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 		return c.File, nil
 	case c.HTTP != nil:
 		return c.HTTP, nil
+	case c.GoogleStorage != nil:
+		return c.GoogleStorage, nil
+	case c.AzureBlobStorage != nil:
+		return c.AzureBlobStorage, nil
 	case c.Redis != nil:
 		return c.Redis, nil
 	case c.Valkey != nil:
@@ -196,6 +220,8 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"RedshiftConnection",
 		"FileConnection",
 		"HTTPConnection",
+		"GoogleStorageConnection",
+		"AzureBlobStorageConnection",
 		"RedisConnection",
 		"ValkeyConnection",
 	}

@@ -3,6 +3,7 @@ package relaycore
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"slices"
@@ -88,7 +89,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	stores, err := objectStores(c.factory, cfg, deps.Secrets)
+	stores, err := objectStores(ctx, c.factory, cfg, deps.Secrets)
 	if err != nil {
 		return err
 	}
@@ -341,6 +342,10 @@ func (c *Core) collectIdlers(stores map[string]manifestreader.ObjectStore) {
 	for _, name := range slices.Sorted(maps.Keys(stores)) {
 		if idler, ok := stores[name].(interface{ CloseIdleConnections() }); ok {
 			c.idlers = append(c.idlers, idler)
+		}
+
+		if closer, ok := stores[name].(io.Closer); ok {
+			c.closers = append(c.closers, closer)
 		}
 	}
 }

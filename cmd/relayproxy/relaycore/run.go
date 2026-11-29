@@ -243,6 +243,13 @@ func (c *Core) releaseAll(ctx context.Context) {
 		idler.CloseIdleConnections()
 	}
 
+	for _, closer := range c.closers {
+		err := closer.Close()
+		if err != nil {
+			c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
+		}
+	}
+
 	_ = c.factory.Replace(map[string]connection.Spec{})
 
 	if c.svc != nil {

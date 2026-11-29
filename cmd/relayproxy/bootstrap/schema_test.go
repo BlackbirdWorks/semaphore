@@ -80,7 +80,15 @@ func TestSchemaShape(t *testing.T) {
 	}{
 		{name: "root has the version key", def: "Config", wantProperty: "version", wantRequired: []string{"version"}},
 		{name: "control plane", def: defMaxManifest, wantProperty: "maxObjects"},
-		{name: "connection is a union", def: "Connection", wantOneOf: 8},
+		{name: "connection is a union", def: "Connection", wantOneOf: 10},
+		{
+			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: "credentialsJson",
+			wantRequired: []string{typeKey, "bucket"},
+		},
+		{
+			name: "azureBlobStorage member", def: "AzureBlobStorageConnection", wantProperty: "accountKey",
+			wantRequired: []string{typeKey, "accountName", "container"},
+		},
 		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, "region"}},
 		{name: "secret reference", def: "Secret", wantProperty: "fromEnv"},
 	}

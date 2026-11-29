@@ -51,7 +51,9 @@ func (b *gcsBackend) Fail(key string, fault storetest.Fault) error {
 	return nil
 }
 
-func (b *gcsBackend) Hang(key string) (*storetest.Hang, error) { return b.arrange(b.prefix+key, false), nil }
+func (b *gcsBackend) Hang(key string) (*storetest.Hang, error) {
+	return b.arrange(b.prefix+key, false), nil
+}
 
 func (b *gcsBackend) HangBody(key string) (*storetest.Hang, error) {
 	return b.arrange(b.prefix+key, true), nil

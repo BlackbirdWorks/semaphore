@@ -1,6 +1,7 @@
 package relaycore
 
 import (
+	"context"
 	"log/slog"
 	"maps"
 	"slices"
@@ -36,9 +37,10 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 	return nil
 }
 
-// objectStores builds the store of every connection that can hold objects: the S3, file and http connections.
+// objectStores builds the store of every connection that can hold objects: the S3, file, http, googleStorage and
+// azureBlobStorage connections.
 func objectStores(
-	factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
+	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 ) (map[string]manifestreader.ObjectStore, error) {
 	stores := make(map[string]manifestreader.ObjectStore)
 
@@ -57,6 +59,20 @@ func objectStores(
 			stores[name] = store
 		case conn.HTTP != nil:
 			store, err := bootstrap.NewHTTPStore(conn.HTTP, opts)
+			if err != nil {
+				return nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+
+			stores[name] = store
+		case conn.GoogleStorage != nil:
+			store, err := bootstrap.NewGCSStore(ctx, conn.GoogleStorage, opts)
+			if err != nil {
+				return nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+
+			stores[name] = store
+		case conn.AzureBlobStorage != nil:
+			store, err := bootstrap.NewAzureBlobStore(conn.AzureBlobStorage, opts)
 			if err != nil {
 				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}

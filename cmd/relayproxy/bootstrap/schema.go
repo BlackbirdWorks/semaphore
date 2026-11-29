@@ -25,6 +25,7 @@ func JSONSchema() ([]byte, error) {
 		reflect.TypeFor[S3Connection](), reflect.TypeFor[KinesisConnection](),
 		reflect.TypeFor[SQSConnection](), reflect.TypeFor[RedshiftConnection](), reflect.TypeFor[FileConnection](),
 		reflect.TypeFor[HTTPConnection](), reflect.TypeFor[RedisConnection](), reflect.TypeFor[ValkeyConnection](),
+		reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
 	} {
 		member := r.ReflectFromType(t)
 		maps.Copy(root.Definitions, member.Definitions)
@@ -246,7 +247,9 @@ func addRedshiftExclusions(def *jsonschema.Schema) {
 // requireNonBlank makes the settings that the loader requires (and refuses blank) required in the schema: the
 // region of an S3 connection and the path of a file connection.
 func requireNonBlank(root *jsonschema.Schema) {
-	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}, {"HTTPConnection", "url"}} {
+	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}, {"HTTPConnection", "url"},
+		{"GoogleStorageConnection", "bucket"}, {"AzureBlobStorageConnection", "accountName"},
+		{"AzureBlobStorageConnection", "container"}} {
 		def := root.Definitions[req[0]]
 		def.Required = append(def.Required, req[1])
 

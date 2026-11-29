@@ -60,9 +60,13 @@ func (b *azBackend) Fail(key string, fault storetest.Fault) error {
 	return nil
 }
 
-func (b *azBackend) Hang(key string) (*storetest.Hang, error) { return b.arrange(b.prefix+key, false), nil }
+func (b *azBackend) Hang(key string) (*storetest.Hang, error) {
+	return b.arrange(b.prefix+key, false), nil
+}
 
-func (b *azBackend) HangBody(key string) (*storetest.Hang, error) { return b.arrange(b.prefix+key, true), nil }
+func (b *azBackend) HangBody(key string) (*storetest.Hang, error) {
+	return b.arrange(b.prefix+key, true), nil
+}
 
 func (b *azBackend) PutVersion(key string, content []byte) (string, error) {
 	return azVersionID(b.put(b.prefix+key, content)), nil

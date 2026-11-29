@@ -165,6 +165,14 @@ func (c Connection) applyDefaults() {
 		h.applyDefaults()
 	}
 
+	if g := c.GoogleStorage; g != nil {
+		g.applyDefaults()
+	}
+
+	if a := c.AzureBlobStorage; a != nil {
+		a.applyDefaults()
+	}
+
 	if k := c.Valkey; k != nil && k.Pipelining == "" {
 		k.Pipelining = PipeliningAlways
 	}
