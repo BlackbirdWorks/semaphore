@@ -184,8 +184,16 @@ async function startOnce(store, opts) {
       if (exitCode !== undefined) {
         throw Object.assign(new Error(`relay exited (${exitCode}): ${log}`), { fatal: true });
       }
+      // the answer of /readyz is the answer of this process only once it logged the address it listens on (another
+      // process may hold the port this one failed to bind), and it is still running
+      if (!log.includes(`"address":"127.0.0.1:${port}"`)) {
+        throw new Error(`relay at ${url} has not started: ${log}`);
+      }
       if (!(await isReady(url))) {
         throw new Error(`relay at ${url} is not ready: ${log}`);
+      }
+      if (exitCode !== undefined) {
+        throw Object.assign(new Error(`relay exited (${exitCode}): ${log}`), { fatal: true });
       }
     }, READY_TIMEOUT_MS);
   } catch (err) {
