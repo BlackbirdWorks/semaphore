@@ -28,16 +28,19 @@ const reloadEvery = 3
 const valueRange = 1000
 
 const (
-	hour      = time.Hour
-	twoHours  = 2 * time.Hour
-	colorKey  = "color"
-	pickedNum = 2.5
+	hour     = time.Hour
+	twoHours = 2 * time.Hour
+	// rampWindow is the length of the progressive window inside which the instant is; rampLead is how far into it.
+	rampWindow = 10000 * time.Second
+	rampLead   = 2500 * time.Second
+	colorKey   = "color"
+	pickedNum  = 2.5
 )
 
 // newFlag builds flag number index of a set.
-func newFlag(r *rng, now time.Time, index int, ctxs []Context) *Flag {
+func newFlag(r *rng, now time.Time, set string, index int, ctxs []Context) *Flag {
 	shape := shapes()[index%len(shapes())]
-	flag := &Flag{Key: "f" + pad(index) + "-" + string(shape)}
+	flag := &Flag{Key: set + "-f" + pad(index) + "-" + string(shape)}
 	first := buildDef(r, shape, now, ctxs)
 	flag.defs[0] = first
 	flag.defs[1] = first
@@ -156,8 +159,9 @@ func (b *builder) ramp(def *Def) {
 	}
 
 	if def.Shape == ShapeRampInside {
-		// from 100% to 100% of the end variation: inside the window every key has it
-		ramp.InitialAt, ramp.EndAt, ramp.InitialPct = b.now.Add(-hour), b.now.Add(hour), fullShare
+		// a quarter of the way: the end variation goes to the keys whose bucket is in the first 25% (the window is
+		// 10,000 seconds, so the percentage at the instant is exact: 25,000 of 100,000)
+		ramp.InitialAt, ramp.EndAt = b.now.Add(-rampLead), b.now.Add(rampWindow-rampLead)
 	}
 
 	def.Ramp = ramp

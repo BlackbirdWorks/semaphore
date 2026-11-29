@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,6 +49,9 @@ const (
 	// sdkDefault is the default value that /v1 requests carry, served back for a flag that is not active.
 	sdkDefault = "dflt"
 
+	// bodyContext is the field of an OFREP request that holds the evaluation context.
+	bodyContext = "context"
+
 	reasonDisabled = "DISABLED"
 	variantDefault = "SdkDefault"
 )
@@ -72,12 +76,17 @@ type fleetStore struct {
 	bucket     string
 }
 
-var errStatus = errors.New("unexpected status")
+// statusError is an answer with a status other than 200.
+type statusError struct {
+	Body []byte
+	Code int
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("unexpected status %d: %s", e.Code, e.Body) }
 
 // stats is what one worker saw.
 type stats struct {
 	problems []string
-	tallies  [3]fleet.Tally
 	requests int
 	failures int
 	changed  int
@@ -149,7 +158,7 @@ func (r *runner) post(ctx context.Context, path, key string, body, out any) erro
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w %d: %s", errStatus, resp.StatusCode, raw)
+		return &statusError{Code: resp.StatusCode, Body: raw}
 	}
 
 	return json.Unmarshal(raw, out)
@@ -169,13 +178,64 @@ func verdict(pre, post int32) []int {
 	}
 }
 
-// accept reports whether the result is what the expectation says; inactive is the value of an inactive flag.
-func accept(want *fleet.Expectation, variant, reason string, value, inactive any) bool {
-	if want.Kind == fleet.KindInactive {
-		return variant == variantDefault && reason == reasonDisabled && reflect.DeepEqual(value, inactive)
+// mismatch describes how a result differs from the expectation (variant, value, reason and error code are all
+// compared), or returns "" when it is the expected one. ofrep says which endpoint answered: the OFREP endpoints report
+// a collapsed reason. inactive is the value of an inactive flag.
+func mismatch(want *fleet.Expectation, ofrep bool, got *ofrepResult, inactive any) string {
+	wantReason := want.Reason
+	if ofrep {
+		wantReason = want.OFREPReason()
 	}
 
-	return want.Matches(variant, value, reflect.DeepEqual)
+	wantVariant, wantValue := want.Variant, want.Value
+
+	if want.Kind == fleet.KindInactive {
+		wantVariant, wantValue = variantDefault, inactive
+	}
+
+	switch {
+	case got.Variant != wantVariant:
+		return fmt.Sprintf("variant %q, want %q", got.Variant, wantVariant)
+	case !reflect.DeepEqual(got.Value, wantValue):
+		return fmt.Sprintf("value %v, want %v", got.Value, wantValue)
+	case got.Reason != wantReason:
+		return fmt.Sprintf("reason %q, want %q", got.Reason, wantReason)
+	case got.ErrorCode != "":
+		return fmt.Sprintf("error code %q, want none", got.ErrorCode)
+	}
+
+	return ""
+}
+
+// check compares a result with what generation gen expects for the flag and the context: "" when it is the one.
+func (r *runner) check(
+	what string,
+	flag *fleet.Flag,
+	ctx *fleet.Context,
+	gen int,
+	got *ofrepResult,
+	inactive any,
+) string {
+	if got.Key != "" && got.Key != flag.Key {
+		return fmt.Sprintf("answered for the flag %q", got.Key)
+	}
+
+	want := flag.Expect(gen, ctx, r.fleet.Now())
+
+	return mismatch(&want, what != "v1", got, inactive)
+}
+
+// seenChange counts a result served from the new generation after the reload was observed, for a flag whose result
+// for this context differs between the generations.
+func (r *runner) seenChange(res *stats, flag *fleet.Flag, ctx *fleet.Context, gens []int, pre int32) {
+	if len(gens) != 1 || gens[0] != fleet.Reload || pre != phaseAfter {
+		return
+	}
+
+	first, reload := flag.Expect(fleet.First, ctx, r.fleet.Now()), flag.Expect(fleet.Reload, ctx, r.fleet.Now())
+	if first.Variant != reload.Variant || first.Reason != reload.Reason {
+		res.changed++
+	}
 }
 
 // judge checks one result against the generations that may have served it and records the outcome.
@@ -191,44 +251,26 @@ func (r *runner) judge(
 ) {
 	res.requests++
 
-	var matched []int
+	reasons := make([]string, 0, len(gens))
 
-	wants := make([]fleet.Expectation, len(gens))
+	for _, gen := range gens {
+		why := r.check(what, flag, ctx, gen, got, inactive)
+		if why == "" {
+			r.seenChange(res, flag, ctx, gens, pre)
 
-	for i, gen := range gens {
-		wants[i] = flag.Expect(gen, ctx, r.fleet.Now())
-		if accept(&wants[i], got.Variant, got.Reason, got.Value, inactive) {
-			matched = append(matched, gen)
+			return
 		}
+
+		reasons = append(reasons, fmt.Sprintf("generation %d: %s", gen, why))
 	}
 
-	if len(matched) == 0 {
-		res.problemf(
-			"%s %s %s: got %q %v (%s), want %+v for generations %v",
-			what,
-			flag.Key,
-			ctx.Key,
-			got.Variant,
-			got.Value,
-			got.Reason,
-			wants,
-			gens,
-		)
-
-		return
-	}
-
-	if len(gens) == 1 {
-		res.tallies[gens[0]].Add(&wants[0], got.Variant)
-
-		if gens[0] == fleet.Reload && pre == phaseAfter && flag.Changes() {
-			res.changed++
-		}
-	}
+	res.problemf("%s %s %s: %s", what, flag.Key, ctx.Key, strings.Join(reasons, "; "))
 }
 
 // evaluateSet evaluates every flag of the set for every context through the three endpoints.
 func (r *runner) evaluateSet(ctx context.Context, res *stats, set *fleet.Set) {
+	r.foreign(ctx, res, set)
+
 	for i := range set.Contexts {
 		evc := &set.Contexts[i]
 		evalCtx := map[string]any{"targetingKey": evc.Key, "plan": evc.Plan, attrCountry: evc.Country}
@@ -240,7 +282,7 @@ func (r *runner) evaluateSet(ctx context.Context, res *stats, set *fleet.Set) {
 			Flags []ofrepResult `json:"flags"`
 		}
 
-		err := r.post(ctx, "/ofrep/v1/evaluate/flags", set.APIKey, map[string]any{"context": evalCtx}, &bulk)
+		err := r.post(ctx, "/ofrep/v1/evaluate/flags", set.APIKey, map[string]any{bodyContext: evalCtx}, &bulk)
 		r.count()
 
 		if err != nil {
@@ -259,27 +301,95 @@ func (r *runner) evaluateSet(ctx context.Context, res *stats, set *fleet.Set) {
 	}
 }
 
+// foreign asks for a flag of another set with the key of this one: the answer must be a failure, never a result.
+func (r *runner) foreign(ctx context.Context, res *stats, set *fleet.Set) {
+	i := slices.Index(r.fleet.Sets, set)
+
+	other := r.fleet.Sets[(i+1)%len(r.fleet.Sets)]
+	if other == set {
+		return
+	}
+
+	evc := &set.Contexts[0]
+	body := map[string]any{bodyContext: map[string]any{"targetingKey": evc.Key}}
+
+	var out ofrepResult
+
+	err := r.post(ctx, "/ofrep/v1/evaluate/flags/"+other.Flags[0].Key, set.APIKey, body, &out)
+
+	var status *statusError
+
+	switch {
+	case err == nil:
+		res.problemf("foreign %s: the key evaluated the flag %s of %s", set.Name, other.Flags[0].Key, other.Name)
+	case !errors.As(err, &status):
+		res.problemf("foreign %s: %v", set.Name, err)
+	case status.Code != http.StatusNotFound || !strings.Contains(string(status.Body), "FLAG_NOT_FOUND"):
+		res.problemf("foreign %s: status %d %s, want 404 FLAG_NOT_FOUND", set.Name, status.Code, status.Body)
+	}
+}
+
+// judgeBulk checks a bulk response: exactly the flags of the set, each once, all from one generation.
 func (r *runner) judgeBulk(res *stats, set *fleet.Set, evc *fleet.Context, pre int32, gens []int, got []ofrepResult) {
+	res.requests++
+
 	byKey := make(map[string]*ofrepResult, len(got))
 	for i := range got {
 		byKey[got[i].Key] = &got[i]
 	}
 
-	if len(got) != len(set.Flags) {
-		res.problemf("bulk %s %s: %d flags, want %d", set.Name, evc.Key, len(got), len(set.Flags))
+	if len(got) != len(set.Flags) || len(byKey) != len(set.Flags) {
+		res.problemf(
+			"bulk %s %s: %d flags (%d distinct), want %d",
+			set.Name,
+			evc.Key,
+			len(got),
+			len(byKey),
+			len(set.Flags),
+		)
+
+		return
 	}
 
-	for _, flag := range set.Flags {
-		found, ok := byKey[flag.Key]
-		if !ok {
-			res.problemf("bulk %s %s: flag %s is missing", set.Name, evc.Key, flag.Key)
+	reasons := make([]string, 0, len(gens))
 
-			continue
+	for _, gen := range gens {
+		why := ""
+
+		for _, flag := range set.Flags {
+			found, ok := byKey[flag.Key]
+			if !ok {
+				why = "flag " + flag.Key + " is missing"
+
+				break
+			}
+
+			// a flag that is not active is listed with its reason, and without a value
+			why = r.check("bulk", flag, evc, gen, found, nil)
+			if why != "" {
+				why = flag.Key + ": " + why
+
+				break
+			}
 		}
 
-		// a flag that is not active is listed with its reason, and without a value
-		r.judge(res, "bulk", flag, evc, gens, pre, found, nil)
+		if why == "" {
+			for _, flag := range set.Flags {
+				r.seenChange(res, flag, evc, gens, pre)
+			}
+
+			return
+		}
+
+		reasons = append(reasons, fmt.Sprintf("generation %d: %s", gen, why))
 	}
+
+	res.problemf(
+		"bulk %s %s: no generation explains the whole response: %s",
+		set.Name,
+		evc.Key,
+		strings.Join(reasons, "; "),
+	)
 }
 
 func (r *runner) evaluateFlag(
@@ -294,7 +404,7 @@ func (r *runner) evaluateFlag(
 
 	var single ofrepResult
 
-	err := r.post(ctx, "/ofrep/v1/evaluate/flags/"+flag.Key, set.APIKey, map[string]any{"context": evalCtx}, &single)
+	err := r.post(ctx, "/ofrep/v1/evaluate/flags/"+flag.Key, set.APIKey, map[string]any{bodyContext: evalCtx}, &single)
 	r.count()
 
 	if err != nil {
@@ -498,26 +608,37 @@ func runFleet(t *testing.T, store *fleetStore) {
 		total.failures += seen.failures
 		total.changed += seen.changed
 		total.problems = append(total.problems, seen.problems...)
-
-		for g := range total.tallies {
-			total.tallies[g].Merge(&seen.tallies[g])
-		}
 	}
 
 	assert.Empty(t, total.problems, "%d results differ from the generator", total.failures)
 	assert.Zero(t, total.failures)
 	assert.Greater(t, total.requests, int(run.triggerAt), "requests")
-	assert.Positive(t, total.changed, "results of changed flags served after the reload")
-
-	for _, g := range []int{fleet.First, fleet.Reload} {
-		mean, bound := total.tallies[g].Expected()
-		assert.True(t, total.tallies[g].Check(), "generation %d: %d of %d split results served the first variation, "+
-			"expected %.1f within %.1f", g, total.tallies[g].Hits, total.tallies[g].Samples, mean, bound)
-		assert.Positive(t, total.tallies[g].Samples, "split results of generation %d", g)
-	}
+	assert.GreaterOrEqual(t, total.changed, wantChanged(flt),
+		"results of changed flags served after the reload (the last pass has every one of them)")
 
 	stop()
 	settle(t, baseline)
+}
+
+// wantChanged is the number of results that differ between the generations in one full pass: the last pass of every
+// worker starts after the reload was observed, so it serves all of them from the new generation.
+func wantChanged(flt *fleet.Fleet) int {
+	total := 0
+
+	for _, set := range flt.Sets {
+		for i := range set.Contexts {
+			for _, flag := range set.Flags {
+				first := flag.Expect(fleet.First, &set.Contexts[i], flt.Now())
+				reload := flag.Expect(fleet.Reload, &set.Contexts[i], flt.Now())
+
+				if first.Variant != reload.Variant || first.Reason != reload.Reason {
+					total += 3 // the bulk response, the OFREP answer and the eval answer
+				}
+			}
+		}
+	}
+
+	return total
 }
 
 func getOK(ctx context.Context, r *runner, path string) error {
@@ -535,7 +656,7 @@ func getOK(ctx context.Context, r *runner, path string) error {
 	_ = resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w %d", errStatus, resp.StatusCode)
+		return &statusError{Code: resp.StatusCode}
 	}
 
 	return nil

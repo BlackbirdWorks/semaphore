@@ -26,7 +26,8 @@ const (
 	ShapeRuleSplit Shape = "rule-split"
 	// ShapeRampBefore is a progressive rollout that has not started: its initial variation.
 	ShapeRampBefore Shape = "progressive-before"
-	// ShapeRampInside is a progressive rollout inside its window, ramping from 100% to 100% of its end variation.
+	// ShapeRampInside is a progressive rollout inside its window, a quarter of the way from 0% to 100% of its end
+	// variation: a key whose bucket is below 25% has the end variation.
 	ShapeRampInside Shape = "progressive-inside"
 	// ShapeRampAfter is a progressive rollout that has ended: its end variation.
 	ShapeRampAfter Shape = "progressive-after"

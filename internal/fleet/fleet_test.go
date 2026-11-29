@@ -2,7 +2,9 @@ package fleet_test
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -311,46 +313,51 @@ func TestFlag_Expect(t *testing.T) {
 	tests := []struct {
 		wantVariant func(d *fleet.Def) string
 		shape       fleet.Shape
+		wantReason  string
 		wantKind    fleet.Kind
 	}{
 		{
-			shape:       fleet.ShapeStatic,
+			shape: fleet.ShapeStatic, wantReason: fleet.ReasonStatic,
 			wantKind:    fleet.KindExact,
 			wantVariant: func(d *fleet.Def) string { return d.Default },
 		},
-		{shape: fleet.ShapeAll, wantKind: fleet.KindExact, wantVariant: func(d *fleet.Def) string { return d.Default }},
-		{shape: fleet.ShapeSplit, wantKind: fleet.KindSplit},
 		{
-			shape:       fleet.ShapeRampBefore,
+			shape:       fleet.ShapeAll,
+			wantReason:  fleet.ReasonStatic,
+			wantKind:    fleet.KindExact,
+			wantVariant: func(d *fleet.Def) string { return d.Default },
+		},
+		{shape: fleet.ShapeSplit, wantReason: fleet.ReasonSplit, wantKind: fleet.KindExact},
+		{
+			shape: fleet.ShapeRampBefore, wantReason: fleet.ReasonSplit,
 			wantKind:    fleet.KindExact,
 			wantVariant: func(d *fleet.Def) string { return d.Ramp.Initial },
 		},
 		{
-			shape:       fleet.ShapeRampInside,
+			shape: fleet.ShapeRampInside, wantReason: fleet.ReasonSplit,
+			wantKind: fleet.KindExact,
+		},
+		{
+			shape: fleet.ShapeRampAfter, wantReason: fleet.ReasonSplit,
 			wantKind:    fleet.KindExact,
 			wantVariant: func(d *fleet.Def) string { return d.Ramp.End },
 		},
 		{
-			shape:       fleet.ShapeRampAfter,
-			wantKind:    fleet.KindExact,
-			wantVariant: func(d *fleet.Def) string { return d.Ramp.End },
-		},
-		{
-			shape:       fleet.ShapeStepApplied,
+			shape: fleet.ShapeStepApplied, wantReason: fleet.ReasonStatic,
 			wantKind:    fleet.KindExact,
 			wantVariant: func(d *fleet.Def) string { return d.Steps[0].Default },
 		},
 		{
-			shape:       fleet.ShapeStepPending,
+			shape: fleet.ShapeStepPending, wantReason: fleet.ReasonStatic,
 			wantKind:    fleet.KindExact,
 			wantVariant: func(d *fleet.Def) string { return d.Default },
 		},
 		{
-			shape:       fleet.ShapeWindowIn,
+			shape: fleet.ShapeWindowIn, wantReason: fleet.ReasonStatic,
 			wantKind:    fleet.KindExact,
 			wantVariant: func(d *fleet.Def) string { return d.Default },
 		},
-		{shape: fleet.ShapeWindowOut, wantKind: fleet.KindInactive},
+		{shape: fleet.ShapeWindowOut, wantReason: fleet.ReasonDisabled, wantKind: fleet.KindInactive},
 	}
 
 	for _, tt := range tests {
@@ -364,6 +371,7 @@ func TestFlag_Expect(t *testing.T) {
 				got := flag.Expect(fleet.First, ctx, now)
 
 				require.Equal(t, tt.wantKind, got.Kind)
+				assert.Equal(t, tt.wantReason, got.Reason)
 
 				if tt.wantVariant != nil {
 					assert.Equal(t, tt.wantVariant(flag.Def(fleet.First)), got.Variant)
@@ -412,12 +420,13 @@ func TestFlag_Expect_Rules(t *testing.T) {
 
 			assert.Equal(t, wantOrder, flagOf(t, set, fleet.ShapeRuleOrder).Expect(fleet.First, ctx, now).Variant)
 
-			wantKind := fleet.KindExact
+			// a rule with a split: the bucket picks, and the reason says so; the others get the default
+			wantReason := fleet.ReasonDefault
 			if ctx.Plan == ruleSplit.Def(fleet.First).Rules[0].Preds[0].Values[0] {
-				wantKind = fleet.KindSplit
+				wantReason = fleet.ReasonTargetingMatchSplit
 			}
 
-			assert.Equal(t, wantKind, ruleSplit.Expect(fleet.First, ctx, now).Kind)
+			assert.Equal(t, wantReason, ruleSplit.Expect(fleet.First, ctx, now).Reason)
 		}
 
 		assert.Positive(t, matched, "a context matches the rule of %s", set.Name)
@@ -488,108 +497,130 @@ func TestFlag_Changes(t *testing.T) {
 	assert.Positive(t, changed)
 }
 
-func TestTally(t *testing.T) {
+func TestFlag_Expect_Ramp(t *testing.T) {
 	t.Parallel()
 
-	half := fleet.Expectation{Kind: fleet.KindSplit, Weights: map[string]float64{"a": 50, "b": 50}}
+	flt := newFleet(t, 7, fleet.SizeSmall())
+	now := flt.Now()
+	seen := map[bool]int{}
 
-	tests := []struct {
-		name     string
-		hits     int
-		samples  int
-		want     bool
-		wantSeen int
-	}{
-		{name: "balanced", samples: 400, hits: 200, want: true, wantSeen: 400},
-		{name: "within the tolerance", samples: 400, hits: 200 + 59, want: true, wantSeen: 400},
-		{name: "beyond the tolerance", samples: 400, hits: 200 + 61, want: false, wantSeen: 400},
-		{name: "all the first", samples: 400, hits: 400, want: false, wantSeen: 400},
-	}
+	for _, set := range flt.Sets {
+		flag := flagOf(t, set, fleet.ShapeRampInside)
+		ramp := flag.Def(fleet.First).Ramp
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		// the window is 10,000 s and the instant 2,500 s in: 25% of the buckets have the end variation
+		assert.InDelta(t, 10000.0, ramp.EndAt.Sub(ramp.InitialAt).Seconds(), 0)
+		assert.InDelta(t, 2500.0, now.Sub(ramp.InitialAt).Seconds(), 0)
 
-			var left, right fleet.Tally
+		for i := range set.Contexts {
+			ctx := &set.Contexts[i]
+			atEnd := fleet.Bucket(flag.Key, ctx.Key, 100000) < 25000
 
-			for i := range tt.samples {
-				variant := "b"
-				if i < tt.hits {
-					variant = "a"
-				}
-
-				if i%2 == 0 {
-					left.Add(&half, variant)
-				} else {
-					right.Add(&half, variant)
-				}
+			want := ramp.Initial
+			if atEnd {
+				want = ramp.End
 			}
 
-			left.Merge(&right)
+			assert.Equal(t, want, flag.Expect(fleet.First, ctx, now).Variant)
 
-			assert.Equal(t, tt.want, left.Check())
-			assert.Equal(t, tt.wantSeen, left.Samples)
-			assert.Equal(t, tt.hits, left.Hits)
-
-			mean, bound := left.Expected()
-			assert.InDelta(t, float64(tt.samples)/2, mean, 1e-9)
-			assert.InDelta(t, fleet.Tolerance*10, bound, 1e-9)
-		})
+			seen[atEnd]++
+		}
 	}
 
-	var skipped fleet.Tally
-
-	skipped.Add(&fleet.Expectation{Kind: fleet.KindExact}, "a")
-	assert.Zero(t, skipped.Samples, "an exact expectation is not a split")
+	assert.Positive(t, seen[true], "a context has the end variation")
+	assert.Positive(t, seen[false], "a context has the initial variation")
 }
 
-func TestExpectation_Matches(t *testing.T) {
+// The flag and key of the first golden rows.
+const (
+	goldenFlag = "set-0001-f0004-percent-split"
+	goldenKey  = "set-0001-ctx-0"
+)
+
+func TestBucket(t *testing.T) {
 	t.Parallel()
 
-	equal := func(want, got any) bool { return want == got }
-
+	// golden values, computed once with the hash of the engine for the same inputs
 	tests := []struct {
-		value   any
-		name    string
-		variant string
-		want    fleet.Expectation
-		match   bool
+		flag, key string
+		mod, want uint32
 	}{
-		{
-			name:    "exact",
-			want:    fleet.Expectation{Kind: fleet.KindExact, Variant: "a", Value: 1},
-			variant: "a",
-			value:   1,
-			match:   true,
-		},
-		{
-			name:    "exact, other variant",
-			want:    fleet.Expectation{Kind: fleet.KindExact, Variant: "a", Value: 1},
-			variant: "b",
-			value:   1,
-		},
-		{
-			name:    "exact, other value",
-			want:    fleet.Expectation{Kind: fleet.KindExact, Variant: "a", Value: 1},
-			variant: "a",
-			value:   2,
-		},
-		{
-			name: "split, allowed", variant: "b", value: 2, match: true,
-			want: fleet.Expectation{Kind: fleet.KindSplit, Values: map[string]any{"a": 1, "b": 2}},
-		},
-		{
-			name: "split, not allowed", variant: "c", value: 3,
-			want: fleet.Expectation{Kind: fleet.KindSplit, Values: map[string]any{"a": 1, "b": 2}},
-		},
-		{name: "inactive", want: fleet.Expectation{Kind: fleet.KindInactive}, variant: "a", value: 1},
+		{goldenFlag, goldenKey, 100000, 5866},
+		{goldenFlag, goldenKey, 1000, 866},
+		{goldenFlag, goldenKey, 150000, 105866},
+		{"f", "k", 100000, 44374},
+		{"f", "k", 1000, 374},
+		{"set-0000-f0005-rule-split", "set-0000-ctx-7", 100000, 76853},
+		{"set-0000-f0005-rule-split", "set-0000-ctx-7", 150000, 26853},
+		{"", "a", 100000, 2220},
+		{"flag", "", 100000, 72471},
+		{"set-0299-f0099-percent-split", "set-0299-ctx-3", 100000, 37365},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(tt.flag+"/"+tt.key, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.match, tt.want.Matches(tt.variant, tt.value, equal))
+			assert.Equal(t, tt.want, fleet.Bucket(tt.flag, tt.key, tt.mod))
+		})
+	}
+}
+
+func TestExpectation_Split(t *testing.T) {
+	t.Parallel()
+
+	flt := newFleet(t, 7, fleet.SizeSmall())
+	now := flt.Now()
+
+	// a 50/50 split follows the bucket: the names are sorted and walked in reverse, so the greater name owns the
+	// lower half
+	seen := map[bool]int{}
+
+	for _, set := range flt.Sets {
+		flag := flagOf(t, set, fleet.ShapeSplit)
+		names := slices.Sorted(maps.Keys(flag.Def(fleet.First).Split))
+
+		for i := range set.Contexts {
+			ctx := &set.Contexts[i]
+			want := names[0]
+
+			if fleet.Bucket(flag.Key, ctx.Key, 100000) < 50000 {
+				want = names[1]
+			}
+
+			got := flag.Expect(fleet.First, ctx, now)
+			assert.Equal(t, want, got.Variant)
+			assert.Equal(t, fleet.ReasonSplit, got.Reason)
+
+			seen[got.Variant == names[0]]++
+		}
+	}
+
+	assert.Positive(t, seen[true], "a context gets the first name of a split")
+	assert.Positive(t, seen[false], "a context gets the second name of a split")
+}
+
+func TestExpectation_Reason(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		reason    string
+		wantOFREP string
+	}{
+		{reason: fleet.ReasonStatic, wantOFREP: "STATIC"},
+		{reason: fleet.ReasonDefault, wantOFREP: "STATIC"},
+		{reason: fleet.ReasonSplit, wantOFREP: "SPLIT"},
+		{reason: fleet.ReasonTargetingMatch, wantOFREP: "TARGETING_MATCH"},
+		{reason: fleet.ReasonTargetingMatchSplit, wantOFREP: "SPLIT"},
+		{reason: fleet.ReasonDisabled, wantOFREP: "DISABLED"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.reason, func(t *testing.T) {
+			t.Parallel()
+
+			want := fleet.Expectation{Reason: tt.reason}
+			assert.Equal(t, tt.wantOFREP, want.OFREPReason())
 		})
 	}
 }

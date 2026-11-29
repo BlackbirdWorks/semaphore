@@ -6,8 +6,8 @@
 // template whose outcome for a context follows from how the context was built (a rule that names a plan expects its
 // variation for a context of that plan), and the time shapes (progressive, scheduled, experimentation) are placed
 // before, inside or after their window relative to the instant that the caller gives. A percentage split cannot be
-// predicted for one key without the hash of the engine: such an expectation is a set of allowed variations with their
-// weights, and [Tally] checks the distribution over many keys within a stated tolerance.
+// predicted for one key without the hash: the generator computes the documented bucketing ([Bucket], FNV-1a from the
+// standard library) itself, so a split is as exact as any other expectation.
 //
 // The same seed, size and instant give the same bytes. A [Fleet] holds two generations: the first, and a reload in
 // which a known subset of the flags changed.
@@ -161,7 +161,7 @@ func newSet(now time.Time, seed uint64, index int, size *Size) *Set {
 	set.Flags = make([]*Flag, size.FlagsPerSet)
 
 	for i := range set.Flags {
-		set.Flags[i] = newFlag(r, now, i, set.Contexts)
+		set.Flags[i] = newFlag(r, now, set.Name, i, set.Contexts)
 	}
 
 	return set

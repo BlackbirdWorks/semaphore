@@ -1,41 +1,63 @@
 package fleet
 
 import (
-	"math"
+	"hash/fnv"
+	"maps"
+	"slices"
 	"time"
 )
 
-// Kind says how a result is predicted.
+// Kind says how a result is reported.
 type Kind int
 
 // The kinds of expectation.
 const (
-	// KindExact is one variation, with its value.
+	// KindExact is one variation, with its value and reason.
 	KindExact Kind = iota
-	// KindSplit is one of the variations of a split, each with a weight: which one a key gets is the hash of the
-	// engine, so only the distribution over many keys is checked (see [Tally]).
-	KindSplit
 	// KindInactive is a flag outside its experimentation window: the caller's default value is served.
 	KindInactive
+)
+
+// The reasons of the engine, as a flag evaluation reports them (the OFREP endpoints collapse some of them, see
+// [Expectation.OFREPReason]).
+const (
+	ReasonStatic              = "STATIC"
+	ReasonDefault             = "DEFAULT"
+	ReasonSplit               = "SPLIT"
+	ReasonTargetingMatch      = "TARGETING_MATCH"
+	ReasonTargetingMatchSplit = "TARGETING_MATCH_SPLIT"
+	ReasonDisabled            = "DISABLED"
 )
 
 // Expectation is the result that an evaluation of a flag for a context must give.
 type Expectation struct {
 	// Value is the value of an exact result.
 	Value any
-	// Values are the values of the variations that the result may have, by name.
-	Values map[string]any
-	// Weights are the weights of the variations of a split (KindSplit), by name.
-	Weights map[string]float64
 	// Variant is the variation of an exact result.
 	Variant string
-	// Kind says how the result is predicted.
+	// Reason is the reason of the result: the rule that matched, a split, the default rule of a flag with rules, or a
+	// static answer.
+	Reason string
+	// Kind says how the result is reported.
 	Kind Kind
+}
+
+// OFREPReason is the reason that the OFREP endpoints report: they have no DEFAULT (STATIC) and no
+// TARGETING_MATCH_SPLIT (SPLIT).
+func (e *Expectation) OFREPReason() string {
+	switch e.Reason {
+	case ReasonDefault:
+		return ReasonStatic
+	case ReasonTargetingMatchSplit:
+		return ReasonSplit
+	default:
+		return e.Reason
+	}
 }
 
 // Expect returns the result of the flag for the context in generation gen. now is the instant of the run.
 func (f *Flag) Expect(gen int, ctx *Context, now time.Time) Expectation {
-	return f.Def(gen).expect(ctx, now)
+	return f.Def(gen).expect(f.Key, ctx, now)
 }
 
 func (d *Def) value(name string) any {
@@ -48,34 +70,52 @@ func (d *Def) value(name string) any {
 	return nil
 }
 
-func (d *Def) exact(name string) Expectation {
-	return Expectation{Kind: KindExact, Variant: name, Value: d.value(name)}
+func (d *Def) exact(name, reason string) Expectation {
+	return Expectation{Kind: KindExact, Variant: name, Value: d.value(name), Reason: reason}
 }
 
-func (d *Def) split(weights map[string]float64) Expectation {
-	// a share of 100% gives that variation to every key: the engine does not hash then, and the result is exact
-	total := 0.0
-	for _, weight := range weights {
-		total += weight
+// The size of the hash space of a percentage: the sum of the weights, scaled.
+const percentScale = 1000
+
+// Bucket is the bucket of a key in a percentage rollout: the FNV-1a (32 bit) hash of the flag key followed by the
+// targeting key, modulo the sum of the weights times 1000. This is the documented bucketing of a rollout; the
+// generator computes it here with the standard library so that the expectation of a split is exact and does not come
+// from the engine.
+func Bucket(flagKey, targetingKey string, mod uint32) uint32 {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(flagKey + targetingKey))
+
+	return h.Sum32() % mod
+}
+
+// pick is the variation that the weights give to the key: the buckets follow the names in reverse sorted order, each
+// as wide as its weight times 1000.
+func pick(weights map[string]float64, flagKey, targetingKey string) string {
+	names := slices.Sorted(maps.Keys(weights))
+	sum := 0.0
+
+	for _, name := range names {
+		sum += weights[name]
 	}
 
-	for name, weight := range weights {
-		if weight == total {
-			return d.exact(name)
+	bucket := float64(Bucket(flagKey, targetingKey, uint32(sum*percentScale)))
+	start := 0.0
+
+	for _, name := range slices.Backward(names) {
+		end := start + weights[name]*percentScale
+		if start <= bucket && bucket < end {
+			return name
 		}
+
+		start = end
 	}
 
-	values := make(map[string]any, len(weights))
-	for name := range weights {
-		values[name] = d.value(name)
-	}
-
-	return Expectation{Kind: KindSplit, Weights: weights, Values: values}
+	return names[0]
 }
 
-func (d *Def) expect(ctx *Context, now time.Time) Expectation {
+func (d *Def) expect(flagKey string, ctx *Context, now time.Time) Expectation {
 	if d.Window != nil && (now.Before(d.Window.Start) || now.After(d.Window.End)) {
-		return Expectation{Kind: KindInactive}
+		return Expectation{Kind: KindInactive, Reason: ReasonDisabled}
 	}
 
 	for i := range d.Rules {
@@ -85,23 +125,17 @@ func (d *Def) expect(ctx *Context, now time.Time) Expectation {
 		}
 
 		if r.Split != nil {
-			return d.split(r.Split)
+			return d.exact(pick(r.Split, flagKey, ctx.Key), ReasonTargetingMatchSplit)
 		}
 
-		return d.exact(r.Variation)
+		return d.exact(r.Variation, ReasonTargetingMatch)
 	}
 
 	switch {
 	case d.Ramp != nil:
-		if now.Before(d.Ramp.InitialAt) {
-			return d.exact(d.Ramp.Initial)
-		}
-
-		// inside the window the ramp goes from InitialPct to EndPct of the end variation: both are 100 here, and
-		// after the window it holds EndPct, which is 100 too
-		return d.exact(d.Ramp.End)
+		return d.ramp(flagKey, ctx, now)
 	case d.Split != nil:
-		return d.split(d.Split)
+		return d.exact(pick(d.Split, flagKey, ctx.Key), d.splitReason())
 	}
 
 	def := d.Default
@@ -112,84 +146,53 @@ func (d *Def) expect(ctx *Context, now time.Time) Expectation {
 		}
 	}
 
-	return d.exact(def)
+	return d.exact(def, d.fallbackReason())
 }
 
-// Tally checks the distribution of the results of the splits. A split cannot be predicted for one key: for every
-// result of a split it adds the chance that the first variation (by name) is served, and Check compares the number of
-// times it was served with the sum of the chances, within [Tolerance] standard deviations.
-type Tally struct {
-	// Samples is the number of results added.
-	Samples int
-	// Hits is how many of them served the first variation of their split.
-	Hits int
-	mean float64
-	vari float64
-}
-
-// Tolerance is the number of standard deviations (of a sum of independent draws) that the observed count may be
-// away from the expected one. At six, a correct engine fails a check with a probability of about 2e-9.
-const Tolerance = 6
-
-// Add records a result for a split expectation: variant is the variation that was served.
-func (t *Tally) Add(want *Expectation, variant string) {
-	if want.Kind != KindSplit {
-		return
+// fallbackReason is the reason of the default rule when it serves one variation: DEFAULT when the flag has rules.
+func (d *Def) fallbackReason() string {
+	if len(d.Rules) > 0 {
+		return ReasonDefault
 	}
 
-	first, total := "", 0.0
+	return ReasonStatic
+}
 
-	for name, weight := range want.Weights {
-		total += weight
-
-		if first == "" || name < first {
-			first = name
+// splitReason is the reason of a default rule with weights: a share of 100% for one variation is not dynamic.
+func (d *Def) splitReason() string {
+	for _, weight := range d.Split {
+		if weight == fullShare {
+			return d.fallbackReason()
 		}
 	}
 
-	p := want.Weights[first] / total
-	t.Samples++
-	t.mean += p
-	t.vari += p * (1 - p)
-
-	if variant == first {
-		t.Hits++
-	}
+	return ReasonSplit
 }
 
-// Merge adds the counts of other.
-func (t *Tally) Merge(other *Tally) {
-	t.Samples += other.Samples
-	t.Hits += other.Hits
-	t.mean += other.mean
-	t.vari += other.vari
-}
+// rampBuckets is the hash space of a progressive rollout: 100% scaled.
+const rampBuckets = 100 * percentScale
 
-// Expected returns the expected number of hits and the allowed distance from it.
-func (t *Tally) Expected() (float64, float64) {
-	return t.mean, Tolerance * math.Sqrt(t.vari)
-}
-
-// Check reports whether the observed count is within the tolerance of the expected one.
-func (t *Tally) Check() bool {
-	mean, bound := t.Expected()
-
-	return math.Abs(float64(t.Hits)-mean) <= bound
-}
-
-// Matches reports whether a served variant and value are a result that the expectation allows. An inactive flag
-// matches no variant: the caller checks the way the relay reports it.
-func (e *Expectation) Matches(variant string, value any, equal func(want, got any) bool) bool {
-	switch e.Kind {
-	case KindExact:
-		return variant == e.Variant && equal(e.Value, value)
-	case KindSplit:
-		want, ok := e.Values[variant]
-
-		return ok && equal(want, value)
-	case KindInactive:
-		return false
+// ramp is the result of a progressive rollout: the initial variation before the window, and inside it the end
+// variation goes to the keys whose bucket is below the percentage at the instant, which grows linearly from the
+// initial to the end percentage (after the window it holds the end percentage).
+func (d *Def) ramp(flagKey string, ctx *Context, now time.Time) Expectation {
+	ramp := d.Ramp
+	if now.Before(ramp.InitialAt) {
+		return d.exact(ramp.Initial, ReasonSplit)
 	}
 
-	return false
+	current := ramp.EndPct * percentScale
+
+	if now.Before(ramp.EndAt) {
+		elapsed := now.Unix() - ramp.InitialAt.Unix()
+		length := ramp.EndAt.Unix() - ramp.InitialAt.Unix()
+		perSecond := (ramp.EndPct - ramp.InitialPct) * percentScale / float64(length)
+		current = float64(elapsed)*perSecond + ramp.InitialPct*percentScale
+	}
+
+	if Bucket(flagKey, ctx.Key, rampBuckets) < uint32(current) {
+		return d.exact(ramp.End, ReasonSplit)
+	}
+
+	return d.exact(ramp.Initial, ReasonSplit)
 }

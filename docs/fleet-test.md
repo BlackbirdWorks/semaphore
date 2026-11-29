@@ -42,10 +42,14 @@ The engine is never run to get an expectation. Each result follows from how the 
 - The time shapes are placed relative to the pinned instant: a progressive rollout before its window serves its initial
   variation, after it its end variation; a scheduled step in the past is applied and one in the future is not; an
   experimentation window that is over serves the default of the caller (reason `DISABLED`, variant `SdkDefault`).
-- A split at 100% is exact. A real split depends on the hash of the engine, so it is not predicted per key: every result
-  must be one of the variations of the split, and over all the results of a generation the number of times the first
-  variation (by name) is served must be within 6 standard deviations of the sum of the chances. A correct engine fails
-  that check with a probability of about 2 in a billion; the keys are fixed, so a run gives the same answer every time.
+- A percentage split is exact too. The documented bucketing (FNV-1a 32 bit of the flag key followed by the targeting
+  key, modulo the sum of the weights times 1000; the variations in reverse name order, each as wide as its weight)
+  is computed by the generator with the standard library, never by the engine. A table of golden values, taken once
+  from the engine, pins that function. A progressive rollout inside its window is exact the same way: the instant is a
+  quarter of the way, so the end variation goes to the keys whose bucket is below 25%.
+- The reason is part of the expectation: `STATIC`, `DEFAULT` (the default rule of a flag with rules), `SPLIT`,
+  `TARGETING_MATCH`, `TARGETING_MATCH_SPLIT` or `DISABLED`. The OFREP endpoints report `STATIC` for `DEFAULT` and `SPLIT`
+  for `TARGETING_MATCH_SPLIT`.
 
 The reload is a second generation of the same fleet in which every third flag whose shape shows a change is changed: a
 static flag serves its next variation, a rule serves another variation, a 100% rollout moves to the other variation,
@@ -56,16 +60,22 @@ the first scheduled step serves another variation. Its expectations are generate
 The test (`TestFleet_FileStore`, and `TestE2E_FleetS3Store` under the `docker` tag) does the following:
 
 1. Publishes generation 1 with the real publisher and starts the relay on it; it waits for the relay's own signals (the
-   first generation applied, `/health`, `/readyz`).
+   first generation applied, `/readyz`).
 2. Starts 8 workers. A worker takes some flag sets and, for each set, each context: one OFREP bulk request, then for each
    flag one OFREP single request and one `/v1/feature/{key}/eval` request, with the API key of its own flag set.
 3. After about half a pass it publishes generation 2 and refreshes the relay, which answers the generation it serves.
    The workers do one more full pass that starts after that.
-4. Checks every result. A result is compared with the expectation of the generations that may have served it: before the
-   reload was published only generation 1; after the refresh returned only generation 2; in between either one, never
-   anything else. A flag that the reload changed is seen in its new state after the reload.
-5. Fails on any request that did not return 200, on any result that differs, and on a distribution outside the tolerance.
-6. Stops the relay and checks that no goroutine is left, compared with the count before the run.
+4. Checks every result: the variant, the value, the reason and the error code, each exactly. A result is compared with the
+   expectation of the generations that may have served it: before the reload was published only generation 1; after the
+   refresh returned only generation 2; in between either one, never anything else. A bulk response must have exactly the
+   flags of its set, each once, and all of them from one generation (some flags old and some new in one response fails).
+   After the reload every flag is checked against generation 2, so the changed flags are seen in their new state and the
+   others unchanged; the number of results that differ between the generations and were served after the reload must reach
+   the number the generator predicts.
+5. Asks, for each flag set, for a flag of another set with its own key: the answer must be 404 `FLAG_NOT_FOUND`. The flag
+   keys carry the name of the set, so a bulk response with a flag of another set fails.
+6. Fails on any request that did not return 200 and on any result that differs.
+7. Stops the relay and checks that no goroutine is left, compared with the count before the run.
 
 There is no sleep and no wall-clock assertion: the run waits on the relay's own signals and on the count of requests.
 
