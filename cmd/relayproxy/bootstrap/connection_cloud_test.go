@@ -16,11 +16,14 @@ import (
 
 const (
 	gcsDocHead = "version: 2\nconnections:\n  g:\n    type: googleStorage\n    bucket: control\n"
-	azDocHead  = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n    container: control\n"
-	pathPrefix = "connections.g.prefix"
-	pathEnd    = "connections.g.endpoint"
-	pathTime   = "connections.g.timeouts.request"
-	plane      = "controlPlane: {connection: g, manifest: {key: manifests/stable.yaml}}\n"
+	azDocHead  = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n" +
+		"    container: control\n"
+	pathPrefix   = "connections.g.prefix"
+	pathEnd      = "connections.g.endpoint"
+	pathTime     = "connections.g.timeouts.request"
+	keyCredsJSON = "credentialsJson"
+	kindYAML     = "yaml"
+	plane        = "controlPlane: {connection: g, manifest: {key: manifests/stable.yaml}}\n"
 )
 
 func TestCloudConnection_Validation(t *testing.T) {
@@ -50,22 +53,38 @@ func TestCloudConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrMissingValue, wantPath: "connections.g.bucket",
 		},
 		{
-			name: "azure, no account", doc: "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    container: c\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "connections.g.accountName",
+			name:     "azure, no account",
+			doc:      "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    container: c\n",
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: "connections.g.accountName",
 		},
 		{
-			name: "azure, no container", doc: "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: a\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "connections.g.container",
+			name:     "azure, no container",
+			doc:      "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: a\n",
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: "connections.g.container",
 		},
-		{name: "gcs, a prefix that leaves the bucket", doc: gcsDocHead + "    prefix: ../x\n", wantErr: bootstrap.ErrInvalidValue, wantPath: pathPrefix},
-		{name: "azure, a prefix with a leading slash", doc: azDocHead + "    prefix: /x\n", wantErr: bootstrap.ErrInvalidValue, wantPath: pathPrefix},
+		{
+			name:     "gcs, a prefix that leaves the bucket",
+			doc:      gcsDocHead + "    prefix: ../x\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathPrefix,
+		},
+		{
+			name:     "azure, a prefix with a leading slash",
+			doc:      azDocHead + "    prefix: /x\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathPrefix,
+		},
 		{
 			name: "gcs, cleartext to another host", doc: gcsDocHead + "    endpoint: http://storage.example.com/\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathEnd,
 		},
 		{
-			name: "azure, credentials in the endpoint", doc: azDocHead + "    endpoint: https://u:" + canaryToken + "@blob.example.com\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathEnd,
+			name:     "azure, credentials in the endpoint",
+			doc:      azDocHead + "    endpoint: https://u:" + canaryToken + "@blob.example.com\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathEnd,
 		},
 		{
 			name: "gcs, a request timeout above the bound", doc: gcsDocHead + "    timeouts: {request: 11m}\n",
@@ -81,11 +100,13 @@ func TestCloudConnection_Validation(t *testing.T) {
 		},
 		{
 			name: "azure, an inline key", doc: azDocHead + "    accountKey: " + canaryToken + "\n",
-			wantErr: bootstrap.ErrInlineSecret, wantPath: "connections.g.accountKey",
+			wantErr: bootstrap.ErrInlineSecret, wantPath: "connections.g." + tcAccountkey,
 		},
 		{
-			name: "azure, a key from a bad variable name", doc: azDocHead + "    accountKey: {fromEnv: \"not a name\"}\n",
-			wantErr: bootstrap.ErrInvalidSecret, wantPath: "connections.g.accountKey.fromEnv",
+			name:     "azure, a key from a bad variable name",
+			doc:      azDocHead + "    accountKey: {fromEnv: \"not a name\"}\n",
+			wantErr:  bootstrap.ErrInvalidSecret,
+			wantPath: "connections.g.accountKey.fromEnv",
 		},
 		{
 			name: "gcs, an s3 key", doc: gcsDocHead + "    region: us-east-1\n",
@@ -94,8 +115,10 @@ func TestCloudConnection_Validation(t *testing.T) {
 		{name: "gcs, a control plane on it", doc: gcsDocHead + plane, wantType: bootstrap.TypeGoogleStorage},
 		{name: "azure, a control plane on it", doc: azDocHead + plane, wantType: bootstrap.TypeAzureBlobStorage},
 		{
-			name: "gcs, a manifest key that leaves the prefix", doc: gcsDocHead + "controlPlane: {connection: g, manifest: {key: ../s.yaml}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
+			name:     "gcs, a manifest key that leaves the prefix",
+			doc:      gcsDocHead + "controlPlane: {connection: g, manifest: {key: ../s.yaml}}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathManifestKey,
 		},
 		{
 			name:    "azure, a manifest key that is too long",
@@ -104,7 +127,7 @@ func TestCloudConnection_Validation(t *testing.T) {
 		},
 		{
 			name: "gcs, an s3 exporter on it", doc: gcsDocHead + "exporters: {e: {kind: s3, connection: g}}\n",
-			wantErr: bootstrap.ErrWrongConnectionType, wantPath: "exporters.e.connection",
+			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathExporterConn,
 		},
 		{
 			name: "the old planned name", doc: "version: 2\nconnections:\n  g:\n    type: gcs\n",
@@ -145,16 +168,16 @@ func TestCloudConnection_Defaults(t *testing.T) {
 	az, err := bootstrap.Parse([]byte(azDocHead), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	g, a := gcs.Connections["g"].GoogleStorage, az.Connections["g"].AzureBlobStorage
+	gcsConn, azConn := gcs.Connections["g"].Cloud.Google, az.Connections["g"].Cloud.Azure
 
-	assert.Equal(t, 30*time.Second, time.Duration(*g.Timeouts.Request))
-	assert.Equal(t, 30*time.Second, time.Duration(*a.Timeouts.Request))
-	assert.Equal(t, manifestreader.DefaultCloudRequestTimeout, time.Duration(*g.Timeouts.Request))
-	assert.Empty(t, g.Prefix)
-	assert.Empty(t, g.Endpoint)
-	assert.False(t, g.CredentialsJSON.IsSet())
-	assert.Empty(t, a.Endpoint)
-	assert.False(t, a.AccountKey.IsSet())
+	assert.Equal(t, 30*time.Second, time.Duration(*gcsConn.Timeouts.Request))
+	assert.Equal(t, 30*time.Second, time.Duration(*azConn.Timeouts.Request))
+	assert.Equal(t, manifestreader.DefaultCloudRequestTimeout, time.Duration(*gcsConn.Timeouts.Request))
+	assert.Empty(t, gcsConn.Prefix)
+	assert.Empty(t, gcsConn.Endpoint)
+	assert.False(t, gcsConn.CredentialsJSON.IsSet())
+	assert.Empty(t, azConn.Endpoint)
+	assert.False(t, azConn.AccountKey.IsSet())
 }
 
 // TestCloudConnection_Stores: the secrets are read where the file says, an empty one is refused, and the stores are
@@ -166,18 +189,26 @@ func TestCloudConnection_Stores(t *testing.T) {
 	gcsLoad := func(env envMap, files fileMap) (any, error) {
 		opts := options(env, files, false)
 
-		cfg, err := bootstrap.Parse([]byte(gcsDocHead+"    endpoint: http://127.0.0.1:1/\n    credentialsJson: {fromEnv: TOKEN}\n"), nil, options(envMap{envToken: "x"}, nil, false))
+		cfg, err := bootstrap.Parse(
+			[]byte(gcsDocHead+"    endpoint: http://127.0.0.1:1/\n    credentialsJson: {fromEnv: TOKEN}\n"),
+			nil,
+			options(envMap{envToken: "x"}, nil, false),
+		)
 		require.NoError(t, err)
 
-		return bootstrap.NewGCSStore(t.Context(), cfg.Connections["g"].GoogleStorage, opts)
+		return bootstrap.NewGCSStore(t.Context(), cfg.Connections["g"].Cloud.Google, opts)
 	}
 	azLoad := func(env envMap, files fileMap) (any, error) {
 		opts := options(env, files, false)
 
-		cfg, err := bootstrap.Parse([]byte(azDocHead+"    endpoint: http://127.0.0.1:1/acct\n    accountKey: {fromEnv: TOKEN}\n"), nil, options(envMap{envToken: "x"}, nil, false))
+		cfg, err := bootstrap.Parse(
+			[]byte(azDocHead+"    endpoint: http://127.0.0.1:1/acct\n    accountKey: {fromEnv: TOKEN}\n"),
+			nil,
+			options(envMap{envToken: "x"}, nil, false),
+		)
 		require.NoError(t, err)
 
-		return bootstrap.NewAzureBlobStore(cfg.Connections["g"].AzureBlobStorage, opts)
+		return bootstrap.NewAzureBlobStore(cfg.Connections["g"].Cloud.Azure, opts)
 	}
 
 	tests := []struct {
@@ -191,11 +222,11 @@ func TestCloudConnection_Stores(t *testing.T) {
 		{name: "azure, a key", load: azLoad, env: envMap{envToken: good}, wantPrint: "AzureBlobStore{control}"},
 		{
 			name: "azure, a variable that is not set", load: azLoad, env: envMap{},
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "accountKey",
+			wantErr: bootstrap.ErrSecretUnresolved, wantContain: tcAccountkey,
 		},
 		{
 			name: "azure, an empty variable", load: azLoad, env: envMap{envToken: " \n"},
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "accountKey",
+			wantErr: bootstrap.ErrSecretUnresolved, wantContain: tcAccountkey,
 		},
 		{
 			name: "azure, a key that is not base64", load: azLoad, env: envMap{envToken: "CANARY!"},
@@ -203,11 +234,11 @@ func TestCloudConnection_Stores(t *testing.T) {
 		},
 		{
 			name: "gcs, a variable that is not set", load: gcsLoad, env: envMap{},
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "credentialsJson",
+			wantErr: bootstrap.ErrSecretUnresolved, wantContain: keyCredsJSON,
 		},
 		{
 			name: "gcs, an empty variable", load: gcsLoad, env: envMap{envToken: ""},
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "credentialsJson",
+			wantErr: bootstrap.ErrSecretUnresolved, wantContain: keyCredsJSON,
 		},
 		{
 			name: "gcs, a key file that is no key file", load: gcsLoad, env: envMap{envToken: "CANARY"},
@@ -260,8 +291,8 @@ func TestCloudConnection_DumpsShowReferencesOnly(t *testing.T) {
 			require.NoError(t, err)
 
 			for form, out := range map[string]string{
-				"json": string(asJSON), "yaml": string(asYAML), "%v": fmt.Sprintf("%v", cfg.Connections["g"]),
-				"%+v": fmt.Sprintf("%+v", cfg.Connections["g"]),
+				logFormatDefault: string(asJSON), kindYAML: string(asYAML), "%v": fmt.Sprintf("%v", cfg.Connections["g"]),
+				fmtPlus: fmt.Sprintf(fmtPlus, cfg.Connections["g"]),
 			} {
 				assert.NotContains(t, out, "CANARY", form)
 			}

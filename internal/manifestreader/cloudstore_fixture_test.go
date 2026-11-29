@@ -15,8 +15,13 @@ const (
 	gcsBucket                = cloudfake.GCSBucket
 	azAccount                = cloudfake.AzureAccount
 	azContainer              = cloudfake.AzureContainer
+	keyYAML                  = "m.yaml"
+	keyUnclean               = "a//b"
+	bodyABC                  = "abc"
+	loopback                 = "http://127.0.0.1:1/"
+	hdrContentType           = "Content-Type"
 	caseContentAddressedName = "etag-is-content-addressed"
-	reasonCloudETag          = "the ETag is a generation or a version of the blob: the same bytes written again give another one"
+	reasonCloudETag          = "the ETag is a generation or a version of the blob: the same bytes give another one"
 )
 
 func azKey() string { return cloudfake.AzureKey() }
@@ -63,7 +68,7 @@ func azFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 		require.NoError(t, err)
 
 		t.Cleanup(func() {
-			require.NoError(t, store.Close())
+			store.CloseIdleConnections()
 			srv.Close()
 		})
 

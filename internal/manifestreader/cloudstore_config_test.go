@@ -24,36 +24,83 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-const cloudSecret = "S3CR3T-VALUE-0123456789"
+const (
+	cloudSecret   = "S3CR3T-VALUE-0123456789"
+	msgNoBucket   = "the bucket or container is required"
+	msgBadPrefix  = "the prefix is not a clean relative path"
+	msgBadTimeout = "the request timeout is out of bounds"
+)
 
 func TestNewGCSStore(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		cfg  manifestreader.GCSStoreConfig
 		want string // the text of the error, empty for none
+		cfg  manifestreader.GCSStoreConfig
 	}{
 		{name: "minimal", cfg: manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: "http://127.0.0.1:1/storage/v1/"}},
-		{name: "prefix with a slash", cfg: manifestreader.GCSStoreConfig{Bucket: "b", Prefix: "a/b/", Endpoint: "http://localhost:1/"}},
-		{name: "no bucket", cfg: manifestreader.GCSStoreConfig{Endpoint: "http://127.0.0.1:1/"}, want: "the bucket or container is required"},
-		{name: "blank bucket", cfg: manifestreader.GCSStoreConfig{Bucket: " ", Endpoint: "http://127.0.0.1:1/"}, want: "the bucket or container is required"},
-		{name: "prefix with a dot dot", cfg: manifestreader.GCSStoreConfig{Bucket: "b", Prefix: "a/../b"}, want: "the prefix is not a clean relative path"},
-		{name: "prefix with a leading slash", cfg: manifestreader.GCSStoreConfig{Bucket: "b", Prefix: "/a"}, want: "the prefix is not a clean relative path"},
-		{name: "prefix with an empty element", cfg: manifestreader.GCSStoreConfig{Bucket: "b", Prefix: "a//b"}, want: "the prefix is not a clean relative path"},
-		{name: "cleartext endpoint", cfg: manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: "http://storage.example.com/"}, want: "cleartext http is allowed for a loopback host only"},
-		{name: "endpoint with credentials", cfg: manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: "https://u:p@h.example/"}, want: "the URL carries credentials"},
-		{name: "endpoint with a query", cfg: manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: "https://h.example/?a=b"}, want: "the URL has a query or a fragment"},
-		{name: "negative timeout", cfg: manifestreader.GCSStoreConfig{Bucket: "b", RequestTimeout: -time.Second}, want: "the request timeout is out of bounds"},
+		{
+			name: "prefix with a slash",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Prefix: "a/b/", Endpoint: "http://localhost:1/"},
+		},
+		{
+			name: "no bucket",
+			cfg:  manifestreader.GCSStoreConfig{Endpoint: loopback},
+			want: msgNoBucket,
+		},
+		{
+			name: "blank bucket",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: " ", Endpoint: loopback},
+			want: msgNoBucket,
+		},
+		{
+			name: "prefix with a parent element",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Prefix: "a/../b"},
+			want: msgBadPrefix,
+		},
+		{
+			name: "prefix with a leading slash",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Prefix: "/a"},
+			want: msgBadPrefix,
+		},
+		{
+			name: "prefix with an empty element",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Prefix: keyUnclean},
+			want: msgBadPrefix,
+		},
+		{
+			name: "cleartext endpoint",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: "http://storage.example.com/"},
+			want: "cleartext http is allowed for a loopback host only",
+		},
+		{
+			name: "endpoint with credentials",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: "https://u:p@h.example/"},
+			want: "the URL carries credentials",
+		},
+		{
+			name: "endpoint with a query",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: "https://h.example/?a=b"},
+			want: "the URL has a query or a fragment",
+		},
+		{
+			name: "negative timeout",
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", RequestTimeout: -time.Second},
+			want: msgBadTimeout,
+		},
 		{
 			name: "timeout over the bound",
-			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", RequestTimeout: manifestreader.MaxCloudRequestTimeout + time.Second},
-			want: "the request timeout is out of bounds",
+			cfg: manifestreader.GCSStoreConfig{
+				Bucket:         "b",
+				RequestTimeout: manifestreader.MaxCloudRequestTimeout + time.Second,
+			},
+			want: msgBadTimeout,
 		},
 		{
 			name: "credentials that are no key file",
 			cfg: manifestreader.GCSStoreConfig{
-				Bucket: "b", Endpoint: "http://127.0.0.1:1/", CredentialsJSON: manifestreader.NewSecret(cloudSecret),
+				Bucket: "b", Endpoint: loopback, CredentialsJSON: manifestreader.NewSecret(cloudSecret),
 			},
 			want: "the Google Cloud Storage client cannot be built",
 		},
@@ -82,7 +129,10 @@ func TestNewAzureBlobStore(t *testing.T) {
 	t.Parallel()
 
 	good := manifestreader.AzureBlobStoreConfig{
-		AccountName: "a", Container: "c", Endpoint: "http://127.0.0.1:1/a", AccountKey: manifestreader.NewSecret(azKey()),
+		AccountName: "a",
+		Container:   "c",
+		Endpoint:    "http://127.0.0.1:1/a",
+		AccountKey:  manifestreader.NewSecret(azKey()),
 	}
 
 	tests := []struct {
@@ -91,19 +141,32 @@ func TestNewAzureBlobStore(t *testing.T) {
 		want   string
 	}{
 		{name: "minimal", change: func(*manifestreader.AzureBlobStoreConfig) {}},
-		{name: "no account", change: func(c *manifestreader.AzureBlobStoreConfig) { c.AccountName = "" }, want: "the account name is required"},
-		{name: "no container", change: func(c *manifestreader.AzureBlobStoreConfig) { c.Container = "" }, want: "the bucket or container is required"},
-		{name: "bad prefix", change: func(c *manifestreader.AzureBlobStoreConfig) { c.Prefix = "../x" }, want: "the prefix is not a clean relative path"},
 		{
-			name: "cleartext endpoint", change: func(c *manifestreader.AzureBlobStoreConfig) { c.Endpoint = "http://blob.example.com" },
-			want: "cleartext http is allowed for a loopback host only",
+			name:   "no account",
+			change: func(c *manifestreader.AzureBlobStoreConfig) { c.AccountName = "" },
+			want:   "the account name is required",
+		},
+		{
+			name:   "no container",
+			change: func(c *manifestreader.AzureBlobStoreConfig) { c.Container = "" },
+			want:   msgNoBucket,
+		},
+		{
+			name:   "bad prefix",
+			change: func(c *manifestreader.AzureBlobStoreConfig) { c.Prefix = "../x" },
+			want:   msgBadPrefix,
+		},
+		{
+			name:   "cleartext endpoint",
+			change: func(c *manifestreader.AzureBlobStoreConfig) { c.Endpoint = "http://blob.example.com" },
+			want:   "cleartext http is allowed for a loopback host only",
 		},
 		{
 			name: "timeout over the bound",
 			change: func(c *manifestreader.AzureBlobStoreConfig) {
 				c.RequestTimeout = manifestreader.MaxCloudRequestTimeout + time.Second
 			},
-			want: "the request timeout is out of bounds",
+			want: msgBadTimeout,
 		},
 		{
 			name: "an account key that is no base64",
@@ -124,7 +187,7 @@ func TestNewAzureBlobStore(t *testing.T) {
 			store, err := manifestreader.NewAzureBlobStore(&cfg)
 			if tt.want == "" {
 				require.NoError(t, err)
-				require.NoError(t, store.Close())
+				store.CloseIdleConnections()
 
 				return
 			}
@@ -144,17 +207,23 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	gcsCfg := manifestreader.GCSStoreConfig{Bucket: "b", CredentialsJSON: secret}
 	azCfg := manifestreader.AzureBlobStoreConfig{AccountName: "a", Container: "c", AccountKey: secret}
 
-	gcs, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: "http://127.0.0.1:1/"})
+	gcs, err := manifestreader.NewGCSStore(
+		t.Context(),
+		&manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: loopback},
+	)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = gcs.Close() })
 
-	az, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
-		AccountName: "a", Container: "c", Endpoint: "http://127.0.0.1:1/a", AccountKey: manifestreader.NewSecret(azKey()),
+	azStore, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+		AccountName: "a",
+		Container:   "c",
+		Endpoint:    "http://127.0.0.1:1/a",
+		AccountKey:  manifestreader.NewSecret(azKey()),
 	})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = az.Close() })
+	t.Cleanup(azStore.CloseIdleConnections)
 
 	values := map[string]any{
 		"secret": secret, "secret pointer": &secret, "gcs config": gcsCfg, "gcs config pointer": &gcsCfg,
@@ -167,13 +236,14 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 
 			var logged bytes.Buffer
 
-			slog.New(slog.NewTextHandler(&logged, nil)).Info("x", "value", value)
+			slog.New(slog.NewTextHandler(&logged, nil)).
+				LogAttrs(t.Context(), slog.LevelInfo, "x", slog.Any("value", value))
 
-			asJSON, err := json.Marshal(value)
-			require.NoError(t, err)
+			asJSON, jsonErr := json.Marshal(value)
+			require.NoError(t, jsonErr)
 
-			asYAML, err := yaml.Marshal(value)
-			require.NoError(t, err)
+			asYAML, yamlErr := yaml.Marshal(value)
+			require.NoError(t, yamlErr)
 
 			for _, out := range []string{
 				fmt.Sprintf("%v", value), fmt.Sprintf("%+v", value), fmt.Sprintf("%#v", value), fmt.Sprintf("%s", value),
@@ -185,7 +255,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	}
 
 	assert.Equal(t, "GCSStore{b}", fmt.Sprintf("%+v", gcs))
-	assert.Equal(t, "AzureBlobStore{c}", fmt.Sprintf("%#v", az))
+	assert.Equal(t, "AzureBlobStore{c}", fmt.Sprintf("%#v", azStore))
 }
 
 // serviceAccountKey is a key file whose token endpoint is the test server: the SDK signs an assertion with a key made
@@ -236,7 +306,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: "m.yaml", Limit: 10})
+	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
 
 	assert.Equal(t, manifestreader.Object{ETag: "3", Bytes: []byte("ok")}, obj)
@@ -247,8 +317,8 @@ func TestCloudStore_ContextEnds(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
 		build func(t *testing.T, handler http.Handler) manifestreader.ObjectStore
+		name  string
 	}{{name: "gcs", build: gcsStoreOnPrefix("")}, {name: "azure", build: azStoreOnPrefix("")}}
 
 	for _, tt := range tests {
@@ -260,7 +330,7 @@ func TestCloudStore_ContextEnds(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
-			_, err := store.Get(ctx, manifestreader.GetRequest{Key: "m.yaml", Limit: 10})
+			_, err := store.Get(ctx, manifestreader.GetRequest{Key: keyYAML, Limit: 10})
 
 			require.ErrorIs(t, err, context.Canceled)
 

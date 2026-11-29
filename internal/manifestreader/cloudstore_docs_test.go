@@ -23,7 +23,10 @@ func TestCloudStoreDocsStateTheDefaultsAndLimits(t *testing.T) {
 		name string
 		want string
 	}{
-		{name: "request timeout", want: "| `timeouts.request` | `" + shortDuration(manifestreader.DefaultCloudRequestTimeout) + "` |"},
+		{
+			name: "request timeout",
+			want: "| `timeouts.request` | `" + shortDuration(manifestreader.DefaultCloudRequestTimeout) + "` |",
+		},
 		{name: "timeout bound", want: "at most `" + shortDuration(manifestreader.MaxCloudRequestTimeout) + "`"},
 		{name: "key length", want: "at most `" + strconv.Itoa(manifestreader.MaxCloudKeyBytes) + "` bytes"},
 		{name: "Retry-After bound", want: "at most `" + shortDuration(manifestreader.MaxCloudRetryAfter) + "`"},

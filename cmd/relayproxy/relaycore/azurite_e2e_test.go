@@ -50,7 +50,11 @@ func TestE2E_AzureBlobStore_Azurite(t *testing.T) {
 		doc: fmt.Sprintf(
 			"version: 2\nconnections:\n  %s: {type: azureBlobStorage, accountName: %s, container: %s, endpoint: \"%s\", "+
 				"accountKey: {fromEnv: AZ_KEY}}\n%s",
-			connName, azurite.AccountName, container, service, controlDoc(connName, ""),
+			connName,
+			azurite.AccountName,
+			container,
+			service,
+			controlDoc(connName, ""),
 		),
 		env: map[string]string{"AZ_KEY": azurite.AccountKey},
 	}, nil)

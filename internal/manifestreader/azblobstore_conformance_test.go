@@ -23,7 +23,11 @@ func TestConformance_AzureStore(t *testing.T) {
 
 			report := storetest.Run(t, name, cloudWaivers(), azFixtureOf(prefix))
 
-			assert.Equal(t, map[string]string{caseContentAddressedName: "content-addressed-etag: " + reasonCloudETag}, report.Unsupported)
+			assert.Equal(
+				t,
+				map[string]string{caseContentAddressedName: "content-addressed-etag: " + reasonCloudETag},
+				report.Unsupported,
+			)
 			assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
 		})
 	}

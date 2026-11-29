@@ -72,9 +72,6 @@ func (Secret) MarshalJSON() ([]byte, error) {
 	return out, nil
 }
 
-// MarshalText implements [encoding.TextMarshaler].
-func (Secret) MarshalText() ([]byte, error) { return []byte(secretRedacted), nil }
-
 // MarshalYAML implements the Marshaler of gopkg.in/yaml.v3.
 func (Secret) MarshalYAML() (any, error) { return secretRedacted, nil }
 

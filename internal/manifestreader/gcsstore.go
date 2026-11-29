@@ -109,24 +109,12 @@ func (s *GCSStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 		return Object{}, &FetchError{Err: ErrCloudKeyRefused, Reason: ReasonDenied}
 	}
 
-	handle := s.bucket.Object(cloudName(s.prefix, req.Key))
-
-	if req.VersionID != "" {
-		gen, err := strconv.ParseInt(req.VersionID, 10, 64)
-		if err != nil || gen <= 0 {
-			return Object{}, ErrNotFound // no generation has this form
-		}
-
-		handle = handle.Generation(gen)
+	handle, held, err := s.handle(req)
+	if err != nil {
+		return Object{}, err
 	}
 
-	// an ETag that is not a generation (another store wrote it) makes no condition: the read is a full one
-	held, err := strconv.ParseInt(req.ETag, 10, 64)
-	conditional := err == nil && held > 0
-
-	if conditional {
-		handle = handle.If(storage.Conditions{GenerationNotMatch: held})
-	}
+	conditional := held > 0
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -163,6 +151,29 @@ func (s *GCSStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 	}
 
 	return Object{Bytes: body, ETag: strconv.FormatInt(gen, 10)}, nil
+}
+
+// handle is the object of the request at the version it names, with the precondition of its ETag. held is the
+// generation the ETag holds, or zero when the request is no conditional one: an ETag that is not a generation
+// (another store wrote it) makes no condition, and the read is a full one.
+func (s *GCSStore) handle(req GetRequest) (*storage.ObjectHandle, int64, error) {
+	handle := s.bucket.Object(cloudName(s.prefix, req.Key))
+
+	if req.VersionID != "" {
+		gen, err := strconv.ParseInt(req.VersionID, 10, 64)
+		if err != nil || gen <= 0 {
+			return nil, 0, ErrNotFound // no generation has this form
+		}
+
+		handle = handle.Generation(gen)
+	}
+
+	held, err := strconv.ParseInt(req.ETag, 10, 64)
+	if err == nil && held > 0 {
+		return handle.If(storage.Conditions{GenerationNotMatch: held}), held, nil
+	}
+
+	return handle, 0, nil
 }
 
 // bucketMissing is the start of the message of the 404 for a bucket that does not exist; the one for an object

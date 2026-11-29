@@ -63,7 +63,7 @@ func (a answer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(a.body))
 }
 
-func gcsStoreOn(t *testing.T, handler http.Handler) manifestreader.ObjectStore {
+func gcsStoreOn(t *testing.T, handler http.Handler) *manifestreader.GCSStore {
 	t.Helper()
 
 	srv := httptest.NewServer(handler)
@@ -78,7 +78,7 @@ func gcsStoreOn(t *testing.T, handler http.Handler) manifestreader.ObjectStore {
 	return store
 }
 
-func azStoreOn(t *testing.T, handler http.Handler) manifestreader.ObjectStore {
+func azStoreOn(t *testing.T, handler http.Handler) *manifestreader.AzureBlobStore {
 	t.Helper()
 
 	srv := httptest.NewServer(handler)
@@ -89,7 +89,7 @@ func azStoreOn(t *testing.T, handler http.Handler) manifestreader.ObjectStore {
 		AccountKey: manifestreader.NewSecret(azKey()),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(store.CloseIdleConnections)
 
 	return store
 }
@@ -97,6 +97,7 @@ func azStoreOn(t *testing.T, handler http.Handler) manifestreader.ObjectStore {
 const (
 	hdrRetryAfter = "Retry-After"
 	hdrGeneration = "X-Goog-Generation"
+	tagOne        = `"0x1"`
 	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
 	xmlCode       = "x-ms-error-code"
 )
@@ -105,8 +106,8 @@ func TestGCSStore_Get(t *testing.T) {
 	t.Parallel()
 
 	generation := map[string]string{hdrGeneration: "7"}
-	cond := manifestreader.GetRequest{Key: "m.yaml", ETag: "7", Limit: 100}
-	plain := manifestreader.GetRequest{Key: "m.yaml", Limit: 100}
+	cond := manifestreader.GetRequest{Key: keyYAML, ETag: "7", Limit: 100}
+	plain := manifestreader.GetRequest{Key: keyYAML, Limit: 100}
 
 	tests := []struct {
 		name string
@@ -114,65 +115,141 @@ func TestGCSStore_Get(t *testing.T) {
 		req  manifestreader.GetRequest
 		want wantGet
 	}{
-		{name: "ok", resp: answer{status: 200, body: "abc", headers: generation}, req: plain, want: wantGet{etag: "7", body: "abc"}},
-		{name: "304 for a condition", resp: answer{status: 304}, req: cond, want: wantGet{sentinel: manifestreader.ErrNotModified}},
+		{
+			name: "ok",
+			resp: answer{status: 200, body: bodyABC, headers: generation},
+			req:  plain,
+			want: wantGet{etag: "7", body: bodyABC},
+		},
+		{
+			name: "304 for a condition",
+			resp: answer{status: 304},
+			req:  cond,
+			want: wantGet{sentinel: manifestreader.ErrNotModified},
+		},
 		{
 			name: "304 without a condition", resp: answer{status: 304}, req: plain,
 			want: wantGet{reason: manifestreader.ReasonError},
 		},
 		{
-			name: "an ETag that is no generation is no condition", resp: answer{status: 200, body: "abc", headers: generation},
-			req: manifestreader.GetRequest{Key: "m.yaml", ETag: "\"abc\"", Limit: 100}, want: wantGet{etag: "7", body: "abc"},
+			name: "an ETag that is no generation is no condition",
+			resp: answer{status: 200, body: bodyABC, headers: generation},
+			req: manifestreader.GetRequest{
+				Key:   keyYAML,
+				ETag:  "\"abc\"",
+				Limit: 100,
+			},
+			want: wantGet{etag: "7", body: bodyABC},
 		},
 		{
-			name: "200 with the held generation", resp: answer{status: 200, body: "abc", headers: generation}, req: cond,
+			name: "200 with the held generation",
+			resp: answer{status: 200, body: bodyABC, headers: generation},
+			req:  cond,
 			want: wantGet{sentinel: manifestreader.ErrNotModified},
 		},
 		{
-			name: "200 without a generation", resp: answer{status: 200, body: "abc"}, req: plain,
+			name: "200 without a generation", resp: answer{status: 200, body: bodyABC}, req: plain,
 			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
 		},
-		{name: "404 for the object", resp: answer{status: 404, body: `{"error":{"code":404,"message":"No such object: b/o"}}`}, req: plain, want: wantGet{sentinel: manifestreader.ErrNotFound}},
 		{
-			name: "404 for the bucket", resp: answer{status: 404, body: jsonNoBucket, headers: map[string]string{"Content-Type": "application/json"}}, req: plain,
+			name: "404 for the object",
+			resp: answer{status: 404, body: `{"error":{"code":404,"message":"No such object: b/o"}}`},
+			req:  plain,
+			want: wantGet{sentinel: manifestreader.ErrNotFound},
+		},
+		{
+			name: "404 for the bucket",
+			resp: answer{
+				status:  404,
+				body:    jsonNoBucket,
+				headers: map[string]string{hdrContentType: "application/json"},
+			},
+			req:  plain,
 			want: wantGet{reason: manifestreader.ReasonDenied},
 		},
 		{name: "403", resp: answer{status: 403}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
 		{name: "401", resp: answer{status: 401}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
 		{name: "400", resp: answer{status: 400}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
 		{
-			name: "429 with a wait", resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "12"}}, req: plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true, throttled: true, retryAfter: 12 * time.Second},
+			name: "429 with a wait",
+			resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "12"}},
+			req:  plain,
+			want: wantGet{
+				reason:     manifestreader.ReasonError,
+				retryable:  true,
+				throttled:  true,
+				retryAfter: 12 * time.Second,
+			},
 		},
 		{
-			name: "429 with a wait over the bound", resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "99999"}}, req: plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true, throttled: true, retryAfter: manifestreader.MaxCloudRetryAfter},
+			name: "429 with a wait over the bound",
+			resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "99999"}},
+			req:  plain,
+			want: wantGet{
+				reason:     manifestreader.ReasonError,
+				retryable:  true,
+				throttled:  true,
+				retryAfter: manifestreader.MaxCloudRetryAfter,
+			},
 		},
 		{
 			name: "429 with no wait", resp: answer{status: 429}, req: plain,
 			want: wantGet{reason: manifestreader.ReasonError, retryable: true, throttled: true},
 		},
 		{
-			name: "503 with a wait", resp: answer{status: 503, headers: map[string]string{hdrRetryAfter: "5"}}, req: plain,
+			name: "503 with a wait",
+			resp: answer{status: 503, headers: map[string]string{hdrRetryAfter: "5"}},
+			req:  plain,
 			want: wantGet{reason: manifestreader.ReasonError, retryable: true, retryAfter: 5 * time.Second},
 		},
-		{name: "500", resp: answer{status: 500}, req: plain, want: wantGet{reason: manifestreader.ReasonError, retryable: true}},
-		{name: "408", resp: answer{status: 408}, req: plain, want: wantGet{reason: manifestreader.ReasonError, retryable: true}},
 		{
-			name: "body over the limit", resp: answer{status: 200, body: strings.Repeat("x", 11), headers: generation},
-			req: manifestreader.GetRequest{Key: "m.yaml", Limit: 10}, want: wantGet{sentinel: manifestreader.ErrTooLarge},
+			name: "500",
+			resp: answer{status: 500},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
 		},
 		{
-			name: "body at the limit", resp: answer{status: 200, body: strings.Repeat("x", 10), headers: generation},
-			req: manifestreader.GetRequest{Key: "m.yaml", Limit: 10}, want: wantGet{etag: "7", body: strings.Repeat("x", 10)},
+			name: "408",
+			resp: answer{status: 408},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
 		},
 		{
-			name: "a version that is no generation", resp: answer{status: 200, headers: generation},
-			req: manifestreader.GetRequest{Key: "m.yaml", VersionID: "abc", Limit: 10}, want: wantGet{sentinel: manifestreader.ErrNotFound},
+			name: "body over the limit",
+			resp: answer{status: 200, body: strings.Repeat("x", 11), headers: generation},
+			req: manifestreader.GetRequest{
+				Key:   keyYAML,
+				Limit: 10,
+			},
+			want: wantGet{sentinel: manifestreader.ErrTooLarge},
 		},
 		{
-			name: "an unclean key", resp: answer{status: 200, headers: generation},
-			req: manifestreader.GetRequest{Key: "../m.yaml", Limit: 10}, want: wantGet{reason: manifestreader.ReasonDenied},
+			name: "body at the limit",
+			resp: answer{status: 200, body: strings.Repeat("x", 10), headers: generation},
+			req: manifestreader.GetRequest{
+				Key:   keyYAML,
+				Limit: 10,
+			},
+			want: wantGet{etag: "7", body: strings.Repeat("x", 10)},
+		},
+		{
+			name: "a version that is no generation",
+			resp: answer{status: 200, headers: generation},
+			req: manifestreader.GetRequest{
+				Key:       keyYAML,
+				VersionID: bodyABC,
+				Limit:     10,
+			},
+			want: wantGet{sentinel: manifestreader.ErrNotFound},
+		},
+		{
+			name: "an unclean key",
+			resp: answer{status: 200, headers: generation},
+			req: manifestreader.GetRequest{
+				Key:   "../m.yaml",
+				Limit: 10,
+			},
+			want: wantGet{reason: manifestreader.ReasonDenied},
 		},
 	}
 
@@ -189,9 +266,9 @@ func TestGCSStore_Get(t *testing.T) {
 func TestAzureBlobStore_Get(t *testing.T) {
 	t.Parallel()
 
-	tag := map[string]string{"ETag": `"0x1"`}
-	cond := manifestreader.GetRequest{Key: "m.yaml", ETag: `"0x1"`, Limit: 100}
-	plain := manifestreader.GetRequest{Key: "m.yaml", Limit: 100}
+	tag := map[string]string{"ETag": tagOne}
+	cond := manifestreader.GetRequest{Key: keyYAML, ETag: tagOne, Limit: 100}
+	plain := manifestreader.GetRequest{Key: keyYAML, Limit: 100}
 	code := func(name string) map[string]string { return map[string]string{xmlCode: name} }
 
 	tests := []struct {
@@ -200,42 +277,125 @@ func TestAzureBlobStore_Get(t *testing.T) {
 		req  manifestreader.GetRequest
 		want wantGet
 	}{
-		{name: "ok", resp: answer{status: 200, body: "abc", headers: tag}, req: plain, want: wantGet{etag: `"0x1"`, body: "abc"}},
-		{name: "304 for a condition", resp: answer{status: 304}, req: cond, want: wantGet{sentinel: manifestreader.ErrNotModified}},
-		{name: "304 without a condition", resp: answer{status: 304}, req: plain, want: wantGet{reason: manifestreader.ReasonError}},
-		{name: "200 with the held ETag", resp: answer{status: 200, body: "abc", headers: tag}, req: cond, want: wantGet{sentinel: manifestreader.ErrNotModified}},
 		{
-			name: "200 without an ETag", resp: answer{status: 200, body: "abc"}, req: plain,
+			name: "ok",
+			resp: answer{status: 200, body: bodyABC, headers: tag},
+			req:  plain,
+			want: wantGet{etag: tagOne, body: bodyABC},
+		},
+		{
+			name: "304 for a condition",
+			resp: answer{status: 304},
+			req:  cond,
+			want: wantGet{sentinel: manifestreader.ErrNotModified},
+		},
+		{
+			name: "304 without a condition",
+			resp: answer{status: 304},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonError},
+		},
+		{
+			name: "200 with the held ETag",
+			resp: answer{status: 200, body: bodyABC, headers: tag},
+			req:  cond,
+			want: wantGet{sentinel: manifestreader.ErrNotModified},
+		},
+		{
+			name: "200 without an ETag", resp: answer{status: 200, body: bodyABC}, req: plain,
 			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
 		},
-		{name: "blob not found", resp: answer{status: 404, headers: code("BlobNotFound")}, req: plain, want: wantGet{sentinel: manifestreader.ErrNotFound}},
-		{name: "container not found", resp: answer{status: 404, headers: code("ContainerNotFound")}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
-		{name: "403", resp: answer{status: 403, headers: code("AuthorizationFailure")}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
-		{name: "401", resp: answer{status: 401, headers: code("AuthenticationFailed")}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
 		{
-			name: "429 with a wait", resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "12"}}, req: plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true, throttled: true, retryAfter: 12 * time.Second},
+			name: "blob not found",
+			resp: answer{status: 404, headers: code("BlobNotFound")},
+			req:  plain,
+			want: wantGet{sentinel: manifestreader.ErrNotFound},
 		},
 		{
-			name: "503 ServerBusy", resp: answer{status: 503, headers: map[string]string{xmlCode: "ServerBusy", hdrRetryAfter: "30"}}, req: plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true, throttled: true, retryAfter: 30 * time.Second},
-		},
-		{name: "503 without a code", resp: answer{status: 503}, req: plain, want: wantGet{reason: manifestreader.ReasonError, retryable: true}},
-		{name: "500", resp: answer{status: 500}, req: plain, want: wantGet{reason: manifestreader.ReasonError, retryable: true}},
-		{
-			name: "body over the limit", resp: answer{status: 200, body: strings.Repeat("x", 11), headers: tag},
-			req: manifestreader.GetRequest{Key: "m.yaml", Limit: 10}, want: wantGet{sentinel: manifestreader.ErrTooLarge},
+			name: "container not found",
+			resp: answer{status: 404, headers: code("ContainerNotFound")},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonDenied},
 		},
 		{
-			name: "an unknown version", resp: answer{status: 400, headers: code("InvalidQueryParameterValue")},
-			req: manifestreader.GetRequest{Key: "m.yaml", VersionID: "nope", Limit: 10}, want: wantGet{sentinel: manifestreader.ErrNotFound},
+			name: "403",
+			resp: answer{status: 403, headers: code("AuthorizationFailure")},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonDenied},
 		},
 		{
-			name: "a 400 without a version", resp: answer{status: 400}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied},
+			name: "401",
+			resp: answer{status: 401, headers: code("AuthenticationFailed")},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonDenied},
 		},
 		{
-			name: "an unclean key", resp: answer{status: 200, headers: tag},
-			req: manifestreader.GetRequest{Key: "a//b", Limit: 10}, want: wantGet{reason: manifestreader.ReasonDenied},
+			name: "429 with a wait",
+			resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "12"}},
+			req:  plain,
+			want: wantGet{
+				reason:     manifestreader.ReasonError,
+				retryable:  true,
+				throttled:  true,
+				retryAfter: 12 * time.Second,
+			},
+		},
+		{
+			name: "503 ServerBusy",
+			resp: answer{status: 503, headers: map[string]string{xmlCode: "ServerBusy", hdrRetryAfter: "30"}},
+			req:  plain,
+			want: wantGet{
+				reason:     manifestreader.ReasonError,
+				retryable:  true,
+				throttled:  true,
+				retryAfter: 30 * time.Second,
+			},
+		},
+		{
+			name: "503 without a code",
+			resp: answer{status: 503},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
+		},
+		{
+			name: "500",
+			resp: answer{status: 500},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
+		},
+		{
+			name: "body over the limit",
+			resp: answer{status: 200, body: strings.Repeat("x", 11), headers: tag},
+			req: manifestreader.GetRequest{
+				Key:   keyYAML,
+				Limit: 10,
+			},
+			want: wantGet{sentinel: manifestreader.ErrTooLarge},
+		},
+		{
+			name: "an unknown version",
+			resp: answer{status: 400, headers: code("InvalidQueryParameterValue")},
+			req: manifestreader.GetRequest{
+				Key:       keyYAML,
+				VersionID: "nope",
+				Limit:     10,
+			},
+			want: wantGet{sentinel: manifestreader.ErrNotFound},
+		},
+		{
+			name: "a 400 without a version",
+			resp: answer{status: 400},
+			req:  plain,
+			want: wantGet{reason: manifestreader.ReasonDenied},
+		},
+		{
+			name: "an unclean key",
+			resp: answer{status: 200, headers: tag},
+			req: manifestreader.GetRequest{
+				Key:   keyUnclean,
+				Limit: 10,
+			},
+			want: wantGet{reason: manifestreader.ReasonDenied},
 		},
 	}
 
@@ -290,7 +450,10 @@ func TestCloudStore_Requests(t *testing.T) {
 			req:  manifestreader.GetRequest{Key: "a b/c?d.yaml", ETag: `"0x5"`, VersionID: "v9", Limit: 10},
 			head: map[string]string{"ETag": `"0x9"`},
 			want: seen{
-				path: "/devaccount/control/tenant/a%20b/c%3Fd.yaml", query: "versionid=v9", ifNoneMatch: `"0x5"`, auth: true,
+				path:        "/devaccount/control/tenant/a%20b/c%3Fd.yaml",
+				query:       "versionid=v9",
+				ifNoneMatch: `"0x5"`,
+				auth:        true,
 			},
 		},
 	}
@@ -337,7 +500,7 @@ func azStoreOnPrefix(prefix string) func(*testing.T, http.Handler) manifestreade
 			AccountKey: manifestreader.NewSecret(azKey()),
 		})
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = store.Close() })
+		t.Cleanup(store.CloseIdleConnections)
 
 		return store
 	}

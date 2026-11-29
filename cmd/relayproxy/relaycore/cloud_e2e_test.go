@@ -37,10 +37,16 @@ func TestE2E_AzureBlobStore(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	runScenario(t, &storeFixture{
-		put: func(key string, data []byte) { require.NoError(t, fake.Put(key, data)) }, down: fake.GoDown,
+		put:  func(key string, data []byte) { require.NoError(t, fake.Put(key, data)) },
+		down: fake.GoDown,
 		doc: "version: 2\nconnections:\n  " + connName + ": {type: azureBlobStorage, accountName: " + cloudfake.AzureAccount +
-			", container: " + cloudfake.AzureContainer + ", prefix: " + cloudPrefix + ", endpoint: \"" + fake.Endpoint(srv.URL) +
-			"\", accountKey: {fromEnv: AZ_KEY}}\n" + controlDoc(connName, ""),
+			", container: " + cloudfake.AzureContainer + ", prefix: " + cloudPrefix + ", endpoint: \"" + fake.Endpoint(
+			srv.URL,
+		) +
+			"\", accountKey: {fromEnv: AZ_KEY}}\n" + controlDoc(
+			connName,
+			"",
+		),
 		env: map[string]string{"AZ_KEY": cloudfake.AzureKey()},
 	}, nil)
 }

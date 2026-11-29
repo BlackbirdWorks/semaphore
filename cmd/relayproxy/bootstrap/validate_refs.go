@@ -49,7 +49,7 @@ func exporterKind(kind string) (exporterSpec, bool) {
 			connType: TypeKinesis, allowed: []string{keyConnection, "streamArn", "streamName", keyFormat},
 		}, true
 	case ExporterGoogleStorage:
-		return exporterSpec{allowed: append([]string{"bucket", keyGoogleCredentials}, formats...)}, true
+		return exporterSpec{allowed: append([]string{keyBucket, keyGoogleCredentials}, formats...)}, true
 	case ExporterSQS:
 		return exporterSpec{connType: TypeSQS, allowed: []string{keyConnection, "queueUrl", keyFormat}}, true
 	default:
@@ -74,7 +74,7 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{connType: TypeRedshift, allowed: []string{keyConnection, "database", "clusterIdentifier",
 			"workgroupName", "dbUser", "secretArn", "tableName", "autoMigrate"}}, true
 	case ExporterAzure:
-		return exporterSpec{allowed: append([]string{"accountName", "accountKey", "container"}, formats...)}, true
+		return exporterSpec{allowed: append([]string{keyAccountName, "accountKey", keyContainer}, formats...)}, true
 	case ExporterOTel:
 		return exporterSpec{allowed: []string{"tracerName"}}, true
 	}
@@ -315,7 +315,7 @@ func (v *validator) manifestKey(conn Connection, found bool, key string) {
 			"expected a clean relative path of at most %d bytes below the URL",
 			manifestreader.MaxHTTPKeyBytes,
 		)
-	case (conn.GoogleStorage != nil || conn.AzureBlobStorage != nil) && !manifestreader.ValidCloudKey(key):
+	case conn.Cloud != nil && !manifestreader.ValidCloudKey(key):
 		v.failf(
 			"controlPlane.manifest.key",
 			ErrInvalidValue,

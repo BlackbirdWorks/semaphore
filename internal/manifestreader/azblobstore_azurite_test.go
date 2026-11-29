@@ -3,8 +3,8 @@
 package manifestreader_test
 
 import (
-	"fmt"
 	"crypto/rand"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -108,15 +108,15 @@ func startAzurite(t *testing.T) func(*testing.T) storetest.Fixture {
 		t.Helper()
 
 		container := "c" + strings.ToLower(rand.Text())
-		_, err := client.CreateContainer(t.Context(), container, nil)
-		require.NoError(t, err)
+		_, createErr := client.CreateContainer(t.Context(), container, nil)
+		require.NoError(t, createErr)
 
-		store, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+		store, newErr := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
 			AccountName: azurite.AccountName, Container: container, Endpoint: service,
 			AccountKey: manifestreader.NewSecret(azurite.AccountKey),
 		})
-		require.NoError(t, err)
-		t.Cleanup(func() { require.NoError(t, store.Close()) })
+		require.NoError(t, newErr)
+		t.Cleanup(store.CloseIdleConnections)
 
 		return storetest.Fixture{
 			Store: store, Backend: &azuriteBackend{client: client, tb: t, container: container},
@@ -132,6 +132,8 @@ func TestAzurite(t *testing.T) {
 	fixture := startAzurite(t)
 
 	t.Run("store", func(t *testing.T) {
+		t.Parallel()
+
 		report := storetest.Run(t, "azurite", azuriteWaivers(), fixture)
 
 		const (
@@ -155,6 +157,8 @@ func TestAzurite(t *testing.T) {
 	})
 
 	t.Run("reader", func(t *testing.T) {
+		t.Parallel()
+
 		readertest.Run(t, "azurite", fixture)
 	})
 }

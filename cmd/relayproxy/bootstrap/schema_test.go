@@ -82,11 +82,11 @@ func TestSchemaShape(t *testing.T) {
 		{name: "control plane", def: defMaxManifest, wantProperty: "maxObjects"},
 		{name: "connection is a union", def: "Connection", wantOneOf: 10},
 		{
-			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: "credentialsJson",
+			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: keyCredsJSON,
 			wantRequired: []string{typeKey, "bucket"},
 		},
 		{
-			name: "azureBlobStorage member", def: "AzureBlobStorageConnection", wantProperty: "accountKey",
+			name: "azureBlobStorage member", def: "AzureBlobStorageConnection", wantProperty: tcAccountkey,
 			wantRequired: []string{typeKey, "accountName", "container"},
 		},
 		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, "region"}},

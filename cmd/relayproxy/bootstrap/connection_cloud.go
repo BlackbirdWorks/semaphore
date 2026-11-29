@@ -15,36 +15,61 @@ type CloudTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
+// CloudConnection is the member of a [Connection] of type googleStorage or azureBlobStorage: exactly one of the two is
+// set. They share one pointer so that Connection, which is passed by value, stays small.
+type CloudConnection struct {
+	Google *GoogleStorageConnection
+	Azure  *AzureBlobStorageConnection
+}
+
+// GoogleStorage returns the googleStorage member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) GoogleStorage() *GoogleStorageConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.Google
+}
+
+// AzureBlobStorage returns the azureBlobStorage member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) AzureBlobStorage() *AzureBlobStorageConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.Azure
+}
+
 // GoogleStorageConnection is a connection of type googleStorage: the objects of the control plane are objects of one
 // Google Cloud Storage bucket, read with generation preconditions.
 type GoogleStorageConnection struct {
 	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
-	// CredentialsJSON is the key file of a service account, as a secret reference. Without it the ambient credentials
-	// of the environment are used (application default credentials), or none when endpoint is set.
-	CredentialsJSON Secret `json:"credentialsJson,omitzero" yaml:"credentialsJson,omitempty"`
-	Type            string `json:"type"                     jsonschema:"enum=googleStorage" yaml:"type"`
-	Bucket          string `json:"bucket,omitempty"         yaml:"bucket,omitempty"`
+	Type     string         `json:"type"               jsonschema:"enum=googleStorage" yaml:"type"`
+	Bucket   string         `json:"bucket,omitempty"   yaml:"bucket,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 	// Endpoint overrides the JSON API address, for an emulator: https, or http for a loopback host.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
+	// CredentialsJSON is the key file of a service account, as a secret reference. Without it the ambient credentials
+	// of the environment are used (application default credentials), or none when endpoint is set.
+	CredentialsJSON Secret `json:"credentialsJson,omitzero" yaml:"credentialsJson,omitempty"`
 }
 
 // AzureBlobStorageConnection is a connection of type azureBlobStorage: the objects of the control plane are blobs of
 // one container, read with If-None-Match.
 type AzureBlobStorageConnection struct {
-	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
-	// AccountKey is the shared key of the account, as a secret reference. Without it the default Azure credential chain
-	// of the environment is used.
-	AccountKey  Secret `json:"accountKey,omitzero"     yaml:"accountKey,omitempty"`
-	Type        string `json:"type"                    jsonschema:"enum=azureBlobStorage" yaml:"type"`
-	AccountName string `json:"accountName,omitempty"   yaml:"accountName,omitempty"`
-	Container   string `json:"container,omitempty"     yaml:"container,omitempty"`
+	Timeouts    *CloudTimeouts `json:"timeouts,omitempty"    yaml:"timeouts,omitempty"`
+	Type        string         `json:"type"                  jsonschema:"enum=azureBlobStorage" yaml:"type"`
+	AccountName string         `json:"accountName,omitempty" yaml:"accountName,omitempty"`
+	Container   string         `json:"container,omitempty"   yaml:"container,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 	// Endpoint overrides the address of the blob service, for an emulator or a private endpoint: https, or http for a
 	// loopback host. Default https://<accountName>.blob.core.windows.net.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
+	// AccountKey is the shared key of the account, as a secret reference. Without it the default Azure credential chain
+	// of the environment is used.
+	AccountKey Secret `json:"accountKey,omitzero" yaml:"accountKey,omitempty"`
 }
 
 func (t *CloudTimeouts) applyDefaults() *CloudTimeouts {
@@ -76,8 +101,14 @@ func validateCloud(val *validator, path, prefix, endpoint string, timeouts *Clou
 		}
 	}
 
-	if timeouts != nil && timeouts.Request != nil && time.Duration(*timeouts.Request) > manifestreader.MaxCloudRequestTimeout {
-		val.failf(path+".timeouts.request", ErrInvalidValue, "expected at most %s", manifestreader.MaxCloudRequestTimeout)
+	if timeouts != nil && timeouts.Request != nil &&
+		time.Duration(*timeouts.Request) > manifestreader.MaxCloudRequestTimeout {
+		val.failf(
+			path+".timeouts.request",
+			ErrInvalidValue,
+			"expected at most %s",
+			manifestreader.MaxCloudRequestTimeout,
+		)
 	}
 
 	val.secret(path+"."+keyName, key)
@@ -114,7 +145,11 @@ func resolveCredential(secret Secret, opts LoadOptions) (manifestreader.Secret, 
 }
 
 // NewGCSStore builds the store of a googleStorage connection. ctx is used for the lookup of ambient credentials.
-func NewGCSStore(ctx context.Context, conn *GoogleStorageConnection, opts LoadOptions) (*manifestreader.GCSStore, error) {
+func NewGCSStore(
+	ctx context.Context,
+	conn *GoogleStorageConnection,
+	opts LoadOptions,
+) (*manifestreader.GCSStore, error) {
 	creds, err := resolveCredential(conn.CredentialsJSON, opts)
 	if err != nil {
 		return nil, fmt.Errorf("credentialsJson: %w", err)

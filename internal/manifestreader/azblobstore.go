@@ -2,8 +2,10 @@ package manifestreader
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -66,13 +68,23 @@ func NewAzureBlobStore(cfg *AzureBlobStoreConfig) (*AzureBlobStore, error) {
 		endpoint = "https://" + cfg.AccountName + ".blob.core.windows.net"
 	}
 
-	transport := http.DefaultTransport.(*http.Transport).Clone() //nolint:forcetypeassert // the default is a *http.Transport
-	opts := &container.ClientOptions{ClientOptions: azcore.ClientOptions{
-		Transport: &http.Client{Transport: transport},
-		// a negative value is one try and no retry: the reader owns the retries
-		Retry:     policy.RetryOptions{MaxRetries: -1},
-		Telemetry: policy.TelemetryOptions{ApplicationID: httpUserAgent},
-	}}
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: DefaultHTTPConnectTimeout}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          httpMaxIdle,
+		IdleConnTimeout:       httpIdleTimeout,
+		TLSHandshakeTimeout:   DefaultHTTPConnectTimeout,
+		ResponseHeaderTimeout: DefaultHTTPHeaderTimeout,
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+
+	opts := &container.ClientOptions{}
+	opts.Transport = &http.Client{Transport: transport}
+	// a negative value is one try and no retry: the reader owns the retries
+	opts.Retry = policy.RetryOptions{MaxRetries: -1}
+	opts.Telemetry = policy.TelemetryOptions{ApplicationID: httpUserAgent}
+
 	url := strings.TrimSuffix(endpoint, "/") + "/" + cfg.Container
 
 	client, err := newAzureContainer(url, cfg, opts)
@@ -92,7 +104,11 @@ func NewAzureBlobStore(cfg *AzureBlobStoreConfig) (*AzureBlobStore, error) {
 	}, nil
 }
 
-func newAzureContainer(url string, cfg *AzureBlobStoreConfig, opts *container.ClientOptions) (*container.Client, error) {
+func newAzureContainer(
+	url string,
+	cfg *AzureBlobStoreConfig,
+	opts *container.ClientOptions,
+) (*container.Client, error) {
 	if cfg.AccountKey.IsSet() {
 		cred, err := container.NewSharedKeyCredential(cfg.AccountName, cfg.AccountKey.Reveal())
 		if err != nil {
@@ -126,12 +142,8 @@ func (s *AzureBlobStore) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("AzureBlobStore{" + s.name + "}"))
 }
 
-// Close releases the idle connections of the client. The store is not used after it.
-func (s *AzureBlobStore) Close() error {
-	s.transport.CloseIdleConnections()
-
-	return nil
-}
+// CloseIdleConnections closes the idle connections of the client.
+func (s *AzureBlobStore) CloseIdleConnections() { s.transport.CloseIdleConnections() }
 
 // Get implements [ObjectStore]. See [AzureBlobStore] for the rules.
 func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error) {
@@ -139,22 +151,18 @@ func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error
 		return Object{}, &FetchError{Err: ErrCloudKeyRefused, Reason: ReasonDenied}
 	}
 
-	client := s.container.NewBlobClient(cloudName(s.prefix, req.Key))
-
-	if req.VersionID != "" {
-		versioned, err := client.WithVersionID(req.VersionID)
-		if err != nil {
-			return Object{}, ErrNotFound
-		}
-
-		client = versioned
+	client, err := s.blobClient(req)
+	if err != nil {
+		return Object{}, err
 	}
 
 	opts := &blob.DownloadStreamOptions{}
 
 	if req.ETag != "" {
 		tag := azcore.ETag(req.ETag)
-		opts.AccessConditions = &blob.AccessConditions{ModifiedAccessConditions: &blob.ModifiedAccessConditions{IfNoneMatch: &tag}}
+		opts.AccessConditions = &blob.AccessConditions{
+			ModifiedAccessConditions: &blob.ModifiedAccessConditions{IfNoneMatch: &tag},
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
@@ -197,6 +205,22 @@ func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error
 	}
 
 	return Object{Bytes: body, ETag: tag}, nil
+}
+
+// blobClient is the client of the blob of the request, at the version it names.
+func (s *AzureBlobStore) blobClient(req GetRequest) (*blob.Client, error) {
+	client := s.container.NewBlobClient(cloudName(s.prefix, req.Key))
+
+	if req.VersionID == "" {
+		return client, nil
+	}
+
+	versioned, err := client.WithVersionID(req.VersionID)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+
+	return versioned, nil
 }
 
 // classifyAzure maps the error of a read to the results of [ObjectStore].

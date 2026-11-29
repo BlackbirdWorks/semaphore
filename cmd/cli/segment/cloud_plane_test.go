@@ -21,6 +21,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+const (
+	cloudSegsName = "segs"
+	cloudSegsKey  = "segs.yaml"
+)
+
 // TestRun_planeOverCloudStores reads the manifest and its segments object from the fake of each cloud store, below a
 // prefix, and resolves the segment from them, like the relay does.
 func TestRun_planeOverCloudStores(t *testing.T) {
@@ -33,9 +38,9 @@ func TestRun_planeOverCloudStores(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
 		fake store
 		conn func(endpoint string) string
+		name string
 	}{
 		{
 			name: "googleStorage", fake: cloudfake.NewGCS("pre"),
@@ -61,7 +66,7 @@ func TestRun_planeOverCloudStores(t *testing.T) {
 				APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: planeChannel,
 				Generation: 1,
 				Objects: []controlplane.ManifestObject{{
-					Name: "segs", Kind: controlplane.KindSegments, Connection: planeConn, Key: "segs.yaml",
+					Name: cloudSegsName, Kind: controlplane.KindSegments, Connection: planeConn, Key: cloudSegsKey,
 					Format: controlplane.FormatYAML, Checksum: controlplane.ChecksumOf(doc), Size: int64(len(doc)),
 				}},
 			}
@@ -69,7 +74,7 @@ func TestRun_planeOverCloudStores(t *testing.T) {
 			raw, err := json.Marshal(&manifest)
 			require.NoError(t, err)
 			require.NoError(t, tt.fake.Put("manifest.json", raw))
-			require.NoError(t, tt.fake.Put("segs.yaml", doc))
+			require.NoError(t, tt.fake.Put(cloudSegsKey, doc))
 
 			srv := httptest.NewServer(tt.fake)
 			t.Cleanup(srv.Close)

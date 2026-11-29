@@ -165,11 +165,11 @@ func (c Connection) applyDefaults() {
 		h.applyDefaults()
 	}
 
-	if g := c.GoogleStorage; g != nil {
+	if g := c.Cloud.GoogleStorage(); g != nil {
 		g.applyDefaults()
 	}
 
-	if a := c.AzureBlobStorage; a != nil {
+	if a := c.Cloud.AzureBlobStorage(); a != nil {
 		a.applyDefaults()
 	}
 

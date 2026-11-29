@@ -44,9 +44,6 @@
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
-                "accountKey": {
-                    "$ref": "#/$defs/Secret"
-                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -66,6 +63,9 @@
                 },
                 "endpoint": {
                     "type": "string"
+                },
+                "accountKey": {
+                    "$ref": "#/$defs/Secret"
                 }
             },
             "additionalProperties": false,
@@ -1295,9 +1295,6 @@
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
-                "credentialsJson": {
-                    "$ref": "#/$defs/Secret"
-                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -1313,6 +1310,9 @@
                 },
                 "endpoint": {
                     "type": "string"
+                },
+                "credentialsJson": {
+                    "$ref": "#/$defs/Secret"
                 }
             },
             "additionalProperties": false,

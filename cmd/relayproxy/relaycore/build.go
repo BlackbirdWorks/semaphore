@@ -64,15 +64,15 @@ func objectStores(
 			}
 
 			stores[name] = store
-		case conn.GoogleStorage != nil:
-			store, err := bootstrap.NewGCSStore(ctx, conn.GoogleStorage, opts)
+		case conn.Cloud.GoogleStorage() != nil:
+			store, err := bootstrap.NewGCSStore(ctx, conn.Cloud.Google, opts)
 			if err != nil {
 				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
-		case conn.AzureBlobStorage != nil:
-			store, err := bootstrap.NewAzureBlobStore(conn.AzureBlobStorage, opts)
+		case conn.Cloud.AzureBlobStorage() != nil:
+			store, err := bootstrap.NewAzureBlobStore(conn.Cloud.Azure, opts)
 			if err != nil {
 				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}

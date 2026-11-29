@@ -18,7 +18,9 @@ var (
 	// ErrNoControlPlane is returned when --segments is not given and the bootstrap file has no controlPlane section.
 	ErrNoControlPlane = errors.New("give --segments, or a bootstrap file with a controlPlane section")
 	// ErrNoStore is returned for a connection of the control plane that cannot hold objects.
-	ErrNoStore = errors.New("the connection holds no objects (it must be s3, file, http, googleStorage or azureBlobStorage)")
+	ErrNoStore = errors.New(
+		"the connection holds no objects (it must be s3, file, http, googleStorage or azureBlobStorage)",
+	)
 	// ErrNoSegmentsObject is returned when the manifest lists no segments document.
 	ErrNoSegmentsObject = errors.New("the manifest lists no segments object")
 )
@@ -108,8 +110,8 @@ func segmentsObject(
 	return doc, nil
 }
 
-// objectStores builds the store of each s3, file, http, googleStorage and azureBlobStorage connection of the bootstrap file. The S3 clients come from
-// the one connection factory of the relay.
+// objectStores builds the store of each s3, file, http, googleStorage and azureBlobStorage connection of the
+// bootstrap file. The S3 clients come from the one connection factory of the relay.
 func objectStores(
 	ctx context.Context, cfg *bootstrap.Config, secrets bootstrap.LoadOptions, deps *Deps,
 ) (map[string]manifestreader.ObjectStore, error) {
@@ -145,20 +147,11 @@ func objectStores(
 			}
 
 			stores[name] = store
-		case conn.GoogleStorage != nil:
-			store, err := bootstrap.NewGCSStore(ctx, conn.GoogleStorage, secrets)
+		case conn.Cloud != nil:
+			err := addCloudStore(ctx, stores, name, conn.Cloud, secrets)
 			if err != nil {
-				return nil, fmt.Errorf("connections.%s: %w", name, err)
+				return nil, err
 			}
-
-			stores[name] = store
-		case conn.AzureBlobStorage != nil:
-			store, err := bootstrap.NewAzureBlobStore(conn.AzureBlobStorage, secrets)
-			if err != nil {
-				return nil, fmt.Errorf("connections.%s: %w", name, err)
-			}
-
-			stores[name] = store
 		}
 	}
 
@@ -172,4 +165,30 @@ func closeStores(stores map[string]manifestreader.ObjectStore) {
 			_ = closer.Close()
 		}
 	}
+}
+
+// addCloudStore builds the store of a googleStorage or azureBlobStorage connection.
+func addCloudStore(
+	ctx context.Context, stores map[string]manifestreader.ObjectStore, name string, conn *bootstrap.CloudConnection,
+	secrets bootstrap.LoadOptions,
+) error {
+	if conn.GoogleStorage() != nil {
+		store, err := bootstrap.NewGCSStore(ctx, conn.Google, secrets)
+		if err != nil {
+			return fmt.Errorf("connections.%s: %w", name, err)
+		}
+
+		stores[name] = store
+
+		return nil
+	}
+
+	store, err := bootstrap.NewAzureBlobStore(conn.Azure, secrets)
+	if err != nil {
+		return fmt.Errorf("connections.%s: %w", name, err)
+	}
+
+	stores[name] = store
+
+	return nil
 }
