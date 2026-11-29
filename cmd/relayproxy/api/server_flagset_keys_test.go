@@ -109,6 +109,8 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		{name: fixtures.UserAdmin, key: adminKey, want: http.StatusBadRequest},
 		{name: "authorizedKeys.evaluation", key: "authorized-evaluation-key", want: http.StatusUnauthorized},
 		{name: "unknown", key: "unknown-key", want: http.StatusUnauthorized},
+		// every flag set has keys, so there is no public flag set a caller without a key could use
+		{name: "no", key: "", want: http.StatusUnauthorized},
 	}
 
 	for _, endpoint := range endpoints {
