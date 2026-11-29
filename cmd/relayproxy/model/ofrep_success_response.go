@@ -1,9 +1,7 @@
 package model
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -22,18 +20,6 @@ type OFREPEvaluateSuccessResponse struct {
 	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
-// successWire is an [OFREPEvaluateSuccessResponse] whose value is a stored encoding: the same fields, tags and order,
-// with the value as raw JSON (see [OFREPEvaluateSuccessResponse.MarshalJSONTo]).
-//
-//nolint:govet // fieldalignment: field order is the serialized key order, which the bulk ETag depends on
-type successWire struct {
-	Key      string          `json:"key"`
-	Value    json.RawMessage `json:"value,omitempty"`
-	Reason   string          `json:"reason"`
-	Variant  string          `json:"variant"`
-	Metadata map[string]any  `json:"metadata,omitempty"`
-}
-
 // MarshalJSONTo is the streaming method that encoding/json calls (in the Go versions that build it on
 // encoding/json/v2). A result whose value is a stored encoding is written from a struct that holds the bytes as raw
 // JSON: an interface that holds a value of a type with a method of its own costs the encoder two allocations, the raw
@@ -45,9 +31,43 @@ func (r *OFREPEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) erro
 		return errors.ErrUnsupported
 	}
 
-	wire := successWire{Key: r.Key, Value: stored.Raw(), Reason: r.Reason, Variant: r.Variant, Metadata: r.Metadata}
+	return writeResult(enc, r, stored, nil)
+}
 
-	err := jsonv2.MarshalEncode(enc, &wire)
+// writeResult writes an evaluation result in the key order of [OFREPEvaluateSuccessResponse] with the stored value,
+// then the error fields of a bulk item when there are some.
+func writeResult(
+	enc *jsontext.Encoder, r *OFREPEvaluateSuccessResponse, stored flagstate.EncodedValue,
+	bulk *OFREPFlagBulkEvaluateSuccessResponse,
+) error {
+	w := flagstate.NewObjectWriter(enc)
+	w.Key("key")
+	w.String(r.Key)
+	w.Key("value")
+	w.Raw(stored.Raw())
+	w.Key("reason")
+	w.String(r.Reason)
+	w.Key("variant")
+	w.String(r.Variant)
+
+	if len(r.Metadata) > 0 {
+		w.Key("metadata")
+		w.Any(r.Metadata)
+	}
+
+	if bulk != nil {
+		if bulk.ErrorCode != "" {
+			w.Key("errorCode")
+			w.String(bulk.ErrorCode)
+		}
+
+		if bulk.ErrorDetails != "" {
+			w.Key("errorDetails")
+			w.String(bulk.ErrorDetails)
+		}
+	}
+
+	err := w.End()
 	if err != nil {
 		return fmt.Errorf("encoding an evaluation result: %w", err)
 	}

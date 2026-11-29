@@ -1,31 +1,12 @@
 package flagstate
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
-
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
-
-// stateWire is a [FlagState] whose value is a stored encoding: the same fields, tags and order, with the value as raw
-// JSON. The encoder writes a field of this type without the allocations that it makes for an interface that holds a
-// value of a type of its own (see [flagStates.MarshalJSONTo]).
-//
-//nolint:govet // fieldalignment: field order is the key order of the CLI and API output
-type stateWire struct {
-	Value         json.RawMessage          `json:"value"`
-	Timestamp     int64                    `json:"timestamp"`
-	VariationType string                   `json:"variationType"`
-	TrackEvents   bool                     `json:"trackEvents"`
-	ErrorCode     flagdef.ErrorCode        `json:"errorCode"`
-	ErrorDetails  string                   `json:"errorDetails,omitempty"`
-	Reason        flagdef.ResolutionReason `json:"reason"`
-	Metadata      map[string]any           `json:"metadata,omitempty"`
-}
 
 // flagStates are the states of the flags as the all flags answer holds them (see [AllFlags.MarshalJSONTo]).
 type flagStates map[string]FlagState
@@ -84,9 +65,9 @@ func (s flagStates) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return nil
 }
 
-// encodeState writes the state of a flag: a state whose value is a stored encoding from the raw form, any other as it
-// always was. The copy that the usual way takes the address of is made only there, so that the raw form allocates only
-// the struct that it encodes.
+// encodeState writes the state of a flag: a state whose value is a stored encoding as an object written key by key,
+// any other as it always was. The copy that the usual way takes the address of is made only there, so that the stored
+// form allocates nothing for it.
 func encodeState(enc *jsontext.Encoder, states flagStates, key string) error {
 	state := states[key]
 
@@ -102,18 +83,32 @@ func encodeState(enc *jsontext.Encoder, states flagStates, key string) error {
 		return nil
 	}
 
-	wire := stateWire{
-		Value:         value.Raw(),
-		Timestamp:     state.Timestamp,
-		VariationType: state.VariationType,
-		TrackEvents:   state.TrackEvents,
-		ErrorCode:     state.ErrorCode,
-		ErrorDetails:  state.ErrorDetails,
-		Reason:        state.Reason,
-		Metadata:      state.Metadata,
+	w := NewObjectWriter(enc)
+	w.Key("value")
+	w.Raw(value.Raw())
+	w.Key("timestamp")
+	w.Int(state.Timestamp)
+	w.Key("variationType")
+	w.String(state.VariationType)
+	w.Key("trackEvents")
+	w.Bool(state.TrackEvents)
+	w.Key("errorCode")
+	w.String(state.ErrorCode)
+
+	if state.ErrorDetails != "" {
+		w.Key("errorDetails")
+		w.String(state.ErrorDetails)
 	}
 
-	err := jsonv2.MarshalEncode(enc, &wire)
+	w.Key("reason")
+	w.String(state.Reason)
+
+	if len(state.Metadata) > 0 {
+		w.Key("metadata")
+		w.Any(state.Metadata)
+	}
+
+	err := w.End()
 	if err != nil {
 		return fmt.Errorf("encoding the state of %q: %w", key, err)
 	}

@@ -132,6 +132,12 @@ func TestFlagSet_EncodedBytes(t *testing.T) {
 		})
 	}
 
+	// the status of an object reports what the encodings of its flags hold, once for the object, whatever number of
+	// flag sets lists it
+	assert.Equal(t, len(`{"a":[1,"\u003c"],"b":2}`)+len(`{"z":null}`)+len(`[1,{"k":"v"}]`)+len(`[]`),
+		run.Status.Objects["flags-a"].EncodedBytes)
+	assert.Zero(t, run.Status.Objects["flags-b"].EncodedBytes)
+
 	var none *flagruntime.FlagSet
 
 	assert.False(t, none.EncodedValue("a", "A").Held(), "no flag set holds nothing")

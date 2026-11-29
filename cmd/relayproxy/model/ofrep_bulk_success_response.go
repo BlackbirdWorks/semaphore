@@ -1,11 +1,8 @@
 package model
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 )
@@ -32,20 +29,6 @@ type OFREPFlagBulkEvaluateSuccessResponse struct {
 	ErrorDetails string `json:"errorDetails,omitempty"`
 }
 
-// bulkItemWire is an [OFREPFlagBulkEvaluateSuccessResponse] whose value is a stored encoding: the same fields, tags
-// and order, with the value as raw JSON.
-//
-//nolint:govet // fieldalignment: field order is the serialized key order, which the bulk ETag depends on
-type bulkItemWire struct {
-	Key          string          `json:"key"`
-	Value        json.RawMessage `json:"value,omitempty"`
-	Reason       string          `json:"reason"`
-	Variant      string          `json:"variant"`
-	Metadata     map[string]any  `json:"metadata,omitempty"`
-	ErrorCode    string          `json:"errorCode,omitempty"`
-	ErrorDetails string          `json:"errorDetails,omitempty"`
-}
-
 // MarshalJSONTo is the streaming method of the item: see [OFREPEvaluateSuccessResponse.MarshalJSONTo]. It is defined
 // here too because the method of the embedded result would otherwise be promoted and drop the error fields.
 func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -54,15 +37,5 @@ func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encod
 		return errors.ErrUnsupported
 	}
 
-	wire := bulkItemWire{
-		Key: r.Key, Value: stored.Raw(), Reason: r.Reason, Variant: r.Variant, Metadata: r.Metadata,
-		ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails,
-	}
-
-	err := jsonv2.MarshalEncode(enc, &wire)
-	if err != nil {
-		return fmt.Errorf("encoding a bulk evaluation result: %w", err)
-	}
-
-	return nil
+	return writeResult(enc, &r.OFREPEvaluateSuccessResponse, stored, r)
 }

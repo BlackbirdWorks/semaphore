@@ -1,7 +1,7 @@
 package semaphore
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net/http"
@@ -124,36 +124,56 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// storedEval is the answer of the evaluation of a flag whose value is a stored encoding: the fields, tags and order of
-// [coremodel.RawVarResult], with the value as raw JSON. A value that is boxed in an interface and has a type of its own
-// costs the encoder one allocation more than a raw field.
-//
-//nolint:govet // fieldalignment: field order is the key order of the API output
+// storedEval is the answer of the evaluation of a flag whose value is a stored encoding. It writes the fields, tags and
+// order of [coremodel.RawVarResult] with the stored bytes as the value: a value that is boxed in an interface and has a
+// type of its own costs the encoder one allocation more than raw bytes.
 type storedEval struct {
-	TrackEvents   bool                     `json:"trackEvents"`
-	VariationType string                   `json:"variationType"`
-	Failed        bool                     `json:"failed"`
-	Version       string                   `json:"version"`
-	Reason        flagdef.ResolutionReason `json:"reason"`
-	ErrorCode     flagdef.ErrorCode        `json:"errorCode"`
-	ErrorDetails  string                   `json:"errorDetails,omitempty"`
-	Value         json.RawMessage          `json:"value"`
-	Cacheable     bool                     `json:"cacheable"`
-	Metadata      map[string]any           `json:"metadata,omitempty"`
+	result *coremodel.RawVarResult
+	stored flagstate.EncodedValue
 }
 
 // newStoredEval is the stored form of the answer, a pointer so that the encoder does not copy it.
 func newStoredEval(result *coremodel.RawVarResult, stored flagstate.EncodedValue) *storedEval {
-	return &storedEval{
-		TrackEvents:   result.TrackEvents,
-		VariationType: result.VariationType,
-		Failed:        result.Failed,
-		Version:       result.Version,
-		Reason:        result.Reason,
-		ErrorCode:     result.ErrorCode,
-		ErrorDetails:  result.ErrorDetails,
-		Value:         stored.Raw(),
-		Cacheable:     result.Cacheable,
-		Metadata:      result.Metadata,
+	return &storedEval{result: result, stored: stored}
+}
+
+// MarshalJSONTo is the streaming method that encoding/json calls (see [flagstate.ObjectWriter]).
+func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
+	r := e.result
+
+	w := flagstate.NewObjectWriter(enc)
+	w.Key("trackEvents")
+	w.Bool(r.TrackEvents)
+	w.Key("variationType")
+	w.String(r.VariationType)
+	w.Key("failed")
+	w.Bool(r.Failed)
+	w.Key("version")
+	w.String(r.Version)
+	w.Key("reason")
+	w.String(r.Reason)
+	w.Key("errorCode")
+	w.String(r.ErrorCode)
+
+	if r.ErrorDetails != "" {
+		w.Key("errorDetails")
+		w.String(r.ErrorDetails)
 	}
+
+	w.Key("value")
+	w.Raw(e.stored.Raw())
+	w.Key("cacheable")
+	w.Bool(r.Cacheable)
+
+	if len(r.Metadata) > 0 {
+		w.Key("metadata")
+		w.Any(r.Metadata)
+	}
+
+	err := w.End()
+	if err != nil {
+		return fmt.Errorf("encoding the evaluation of a flag: %w", err)
+	}
+
+	return nil
 }

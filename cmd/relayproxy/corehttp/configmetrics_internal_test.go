@@ -2,6 +2,7 @@ package corehttp
 
 import (
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -60,9 +61,9 @@ func TestConfigCollector_ScrapeCost(t *testing.T) {
 		flagsPerSet int
 		wantSeries  int
 	}{
-		{name: "one flag per set", sets: 5000, flagsPerSet: 1, wantSeries: 63},
-		{name: "thousand flags per set", sets: 5000, flagsPerSet: 1000, wantSeries: 63},
-		{name: "no flag sets", sets: 0, flagsPerSet: 0, wantSeries: 53},
+		{name: "one flag per set", sets: 5000, flagsPerSet: 1, wantSeries: 64},
+		{name: "thousand flags per set", sets: 5000, flagsPerSet: 1000, wantSeries: 64},
+		{name: "no flag sets", sets: 0, flagsPerSet: 0, wantSeries: 54},
 	}
 
 	for _, tt := range tests {
@@ -87,6 +88,41 @@ func TestConfigCollector_ScrapeCost(t *testing.T) {
 	}
 }
 
+// TestConfigCollector_EncodedBytes pins the gauge of the stored encodings: the sum over the objects of the generation,
+// a gauge without labels, 0 when there is no runtime.
+func TestConfigCollector_EncodedBytes(t *testing.T) {
+	t.Parallel()
+
+	withObjects := bigStatus(0, 0)
+	withObjects.Objects["a"] = &flagruntime.ObjectStatus{Name: "a", State: flagruntime.ObjectOK, EncodedBytes: 1000}
+	withObjects.Objects["b"] = &flagruntime.ObjectStatus{Name: "b", State: flagruntime.ObjectOK, EncodedBytes: 234}
+
+	tests := []struct {
+		status *flagruntime.Status
+		name   string
+		want   string
+	}{
+		{name: "objects of the generation", status: withObjects, want: "1234"},
+		{name: "no encoding", status: bigStatus(0, 0), want: "0"},
+		{name: "no runtime", want: "0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			col := collector(tt.status)
+
+			expected := "# HELP semaphore_config_encoded_bytes Bytes held by the stored encodings of object and array " +
+				"variation values in the running generation, each flags object counted once.\n" +
+				"# TYPE semaphore_config_encoded_bytes gauge\nsemaphore_config_encoded_bytes " + tt.want + "\n"
+
+			require.NoError(t, testutil.CollectAndCompare(
+				col, strings.NewReader(expected), "semaphore_config_encoded_bytes"))
+		})
+	}
+}
+
 // TestConfigCollector_NamedSeriesAreCapped pins the cap on the series by name.
 func TestConfigCollector_NamedSeriesAreCapped(t *testing.T) {
 	t.Parallel()
@@ -101,9 +137,9 @@ func TestConfigCollector_NamedSeriesAreCapped(t *testing.T) {
 	col := collector(current)
 
 	// 5 gauges + 3 reloads + 3 flag set counts + 5 object counts + 2 rejected + 2 present + 5 states + 1 age + 3
-	// dynamic segment counts + 1 summary counter + 4 unknown fields + 19 reader rejections = 53, plus the cap
-	// for the degraded flag sets
-	assert.Equal(t, 53+maxNamedResources, testutil.CollectAndCount(col))
+	// dynamic segment counts + 1 summary counter + 4 unknown fields + 19 reader rejections + 1 encoded bytes = 54,
+	// plus the cap for the degraded flag sets
+	assert.Equal(t, 54+maxNamedResources, testutil.CollectAndCount(col))
 }
 
 // TestConfigCollector_NoRuntime pins the series before any runtime exists.
@@ -112,7 +148,7 @@ func TestConfigCollector_NoRuntime(t *testing.T) {
 
 	col := collector(nil)
 
-	assert.Equal(t, 53, testutil.CollectAndCount(col))
+	assert.Equal(t, 54, testutil.CollectAndCount(col))
 }
 
 // TestNewConfigCollectorSharing: the readiness and the metrics summarise a runtime once between them.

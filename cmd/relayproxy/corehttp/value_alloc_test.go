@@ -9,13 +9,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestValueEncoding_AllocationsBudget pins the allocations of the evaluation endpoints for object and array values to
-// what they were before the stored encodings (the figures of the main branch at the time; the stored encodings only
-// remove allocations, so a rise fails the test). It is not parallel on purpose: AllocsPerRun counts the allocations
-// of the parallel tests too.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestValueEncoding_AllocationsBudget(t *testing.T) {
+// assertValueAllocationsBudget pins the allocations of the evaluation endpoints for object and array values to what
+// they were before the stored encodings (the figures of the main branch at the time; the stored encodings only remove
+// allocations, so a rise fails the test). It is called by [TestHotPath_AllocationsBudget], which is not parallel:
+// AllocsPerRun counts the allocations of the parallel tests too.
+func assertValueAllocationsBudget(t *testing.T) {
+	t.Helper()
+
 	const flagBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
 
 	const evalBody = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}},"defaultValue":false}`

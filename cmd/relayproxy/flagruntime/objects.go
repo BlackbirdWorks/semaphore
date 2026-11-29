@@ -168,7 +168,7 @@ func flagsStatus(held *objState) *ObjectStatus {
 	return &ObjectStatus{
 		Name: held.name, Kind: KindFlags, State: held.state, Checksum: held.checksum, Reason: held.reason,
 		Rejected: held.rejected, UnknownFields: held.unknownCount, UnknownFieldPaths: held.unknownFields,
-		Flags: len(held.flags),
+		Flags: len(held.flags), EncodedBytes: held.enc.bytes(),
 	}
 }
 

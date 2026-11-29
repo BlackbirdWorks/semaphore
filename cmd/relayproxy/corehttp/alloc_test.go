@@ -68,6 +68,8 @@ func TestHotPath_AllocationsBudget(t *testing.T) {
 		assert.Positive(t, got, "%s: the measure sees the allocations", tt.name)
 		assert.LessOrEqual(t, got, tt.wantAllocs, "%s: allocations per operation", tt.name)
 	}
+
+	assertValueAllocationsBudget(t)
 }
 
 func BenchmarkAuthenticateFlagSet(b *testing.B) {

@@ -35,7 +35,7 @@ func TestValueEncoding_FixturesFromMain(t *testing.T) {
 	tests := []struct {
 		name string
 	}{
-		{name: "flags"},
+		{name: "rich"},
 		{name: "odd"},
 		{name: "dup"},
 	}

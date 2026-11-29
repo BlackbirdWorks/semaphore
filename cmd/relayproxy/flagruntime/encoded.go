@@ -24,6 +24,19 @@ const (
 // built once, never written to afterwards and shared by every flag set and every generation that holds the flag.
 type encodings map[string]map[string]flagstate.EncodedValue
 
+// bytes is the number of bytes the encodings hold.
+func (e encodings) bytes() int {
+	total := 0
+
+	for _, variations := range e {
+		for _, encoded := range variations {
+			total += encoded.Len()
+		}
+	}
+
+	return total
+}
+
 // encodeFlag encodes the variation values of a flag that a request would encode. budget is what the object may still
 // hold; the bytes kept are taken off it.
 func encodeFlag(flag *flagdef.InternalFlag, budget *int) map[string]flagstate.EncodedValue {
@@ -100,13 +113,5 @@ func (f *FlagSet) EncodedValue(flagKey, variation string) flagstate.EncodedValue
 // EncodedBytes is the number of bytes the encodings of the flag set hold: what it adds to the memory of a generation
 // (the encodings of a flags object are shared by every flag set and generation that lists the object).
 func (f *FlagSet) EncodedBytes() int {
-	total := 0
-
-	for _, variations := range f.enc {
-		for _, encoded := range variations {
-			total += encoded.Len()
-		}
-	}
-
-	return total
+	return f.enc.bytes()
 }
