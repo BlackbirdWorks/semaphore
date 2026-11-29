@@ -43,18 +43,33 @@ A slow exporter fills its own hand-off and store and loses its own events. It do
 
 ## Batches and retry
 
-- A batch is cut when any limit is reached: `maxEventInMemory` events, `flushInterval`, or `maxBytes`. The size of an event is the length of its JSON form, line break included (`exporter.EventSize`). An event larger than `maxBytes` goes alone in its batch. `maxBytes` works with the event store of the engine manager only: a store of your own (the `exporter.EventStore` interface) has no batch reading and no event sizes, so it ignores `maxBytes` and hands the events over in one batch.
+- A batch is cut when any limit is reached: `maxEventInMemory` events, `flushInterval`, or `maxBytes`.
+  - The size of an event is the length of its JSON form, line break included (`exporter.EventSize`).
+  - An event larger than `maxBytes` goes alone in its batch.
+  - `maxBytes` works with the event store of the engine manager only: a store of your own (the `exporter.EventStore` interface) has no batch reading and no event sizes, so it ignores `maxBytes` and hands the events over in one batch.
 - The engine manager hands the exporter batches of at most `maxBytes`. The size of an event is computed once, when the store takes it, and goes with it. A batch that succeeds is consumed: when a later batch of the same flush fails, the batches before it are not sent again.
-- A failed export is retried in the pipeline with exponential backoff and jitter: the wait starts at `retry.initialBackoff`, doubles up to `retry.maxBackoff`, and is cut to between half and the whole of its value at random. The retry stops after `retry.maxAttempts` attempts, or when the time of the flush (waits and attempts, shared by all its batches) would pass `retry.maxElapsed`. While it waits the queues keep accepting events by their policy. A close of the exporter ends a wait at once (see the drain deadline).
+- A failed export is retried in the pipeline with exponential backoff and jitter.
+  - The wait starts at `retry.initialBackoff`, doubles up to `retry.maxBackoff`, and is cut to between half and the whole of its value at random.
+  - The retry stops after `retry.maxAttempts` attempts, or when the time of the flush (waits and attempts, shared by all its batches) would pass `retry.maxElapsed`.
+  - While it waits the queues keep accepting events by their policy.
+  - A close of the exporter ends a wait at once (see the drain deadline).
 - What a batch that exhausts the retry becomes is `retry.onExhausted`:
-  - `keep` (default): the batch is handed back and the engine manager sends it again at its next flush. While an exporter keeps failing, the flushes that the event count triggers are spaced further apart: the pause starts at 1 s, doubles with each failed flush up to `retry.maxBackoff` (30 s when unset), and the first success resets it. A dead endpoint is not hit on every event. Nothing is lost by an outage: the events wait in the store of the manager, and are lost only when it overflows (counted `overflow`, as before this setting existed). With the defaults one flush spends about 2 s on retries, then waits for the next flush.
+  - `keep` (default): the batch is handed back and the engine manager sends it again at its next flush.
+    - While an exporter keeps failing, the flushes that the event count triggers are spaced further apart: the pause starts at 1 s, doubles with each failed flush up to `retry.maxBackoff` (30 s when unset), and the first success resets it. A dead endpoint is not hit on every event.
+    - Nothing is lost by an outage: the events wait in the store of the manager, and are lost only when it overflows (counted `overflow`, as before this setting existed).
+    - With the defaults one flush spends about 2 s on retries, then waits for the next flush.
   - `drop`: the batch is dropped, counted as `retry_exhausted` and logged at error level (the class and the scrubbed message, never a secret). An outage longer than the retry then loses every batch it meets. Use it when stale events are worth less than a bounded queue.
 - `retry.maxAttempts: 1` means one attempt and no retry. The bootstrap file requires at least 1; a pipeline built in code with 0 behaves as 1: one attempt, then `retry.onExhausted` applies (`drop` drops the failed batch, `keep` hands it back).
 - Every attempt counts in `flush_failures_total` and the duration of the flushes.
 
 ## Drain deadline
 
-`drainTimeout` (default `10s`, at most `10m`) is the deadline of the final flush of one exporter, whether a reload removes or changes it, or the relay shuts down. The deadline starts when the exporter leaves the set; within it the hand-off is delivered, the manager is flushed and a retry in progress goes on. At the deadline a retry, even one that is waiting, stops and no new attempt starts, not even the first attempt of a batch still to send; an attempt already running may finish. The exporter is cut and keeps closing in the background, and the events it did not send are counted as `drain`. Each exporter has its own deadline; the shutdown waits for the longest one, inside the deadline of its own context.
+`drainTimeout` (default `10s`, at most `10m`) is the deadline of the final flush of one exporter, whether a reload removes or changes it, or the relay shuts down.
+
+- The deadline starts when the exporter leaves the set. Within it the hand-off is delivered, the manager is flushed and a retry in progress goes on.
+- At the deadline a retry, even one that is waiting, stops and no new attempt starts, not even the first attempt of a batch still to send. An attempt already running may finish.
+- The exporter is cut and keeps closing in the background, and the events it did not send are counted as `drain`.
+- Each exporter has its own deadline. The shutdown waits for the longest one, inside the deadline of its own context.
 
 ## Accounting
 
@@ -97,7 +112,10 @@ The counters are **cumulative per exporter name**: a reload that replaces the in
 
 ## Shutdown and the Start context
 
-- `Shutdown(ctx)` stops accepting events, delivers what the channel holds, closes every exporter (one flush each) and returns a report of what was drained and dropped. The deadline of `ctx` bounds the whole: if it has passed already the workers drop the events still in the channel (counted `drain`), and an exporter still closing at the deadline is cut and keeps closing in the background (`WaitDrains` waits for it).
+- `Shutdown(ctx)` stops accepting events, delivers what the channel holds, closes every exporter (one flush each) and returns a report of what was drained and dropped.
+  - The deadline of `ctx` bounds the whole.
+  - If it has passed already the workers drop the events still in the channel (counted `drain`).
+  - An exporter still closing at the deadline is cut and keeps closing in the background (`WaitDrains` waits for it).
 - A second `Shutdown` does nothing and returns the first report. Late events are dropped and counted (`shutdown`), never panic.
 - The context given to `Start` ends **both** sides: when it ends the dispatcher and the notifications shut down, each with the drain timeout as its deadline. Without a changes channel (`nil`) the notifications still end.
 - Apart from an exporter that was cut, no goroutine of the package is left after the shutdown.
@@ -118,7 +136,8 @@ The counters are **cumulative per exporter name**: a reload that replaces the in
 | exporters | `file`, `webhook`, `log`, `s3`, `kinesis`, `sqs`, `redshift`, `googleStorage`, `kafka`, `pubsub`, `bigquery`, `azureBlobStorage`, `opentelemetry` |
 | notifiers | `slack`, `microsoftteams`, `discord`, `webhook` |
 
-- The defaults of `format`, `filename`, `csvTemplate`, `parquetCompressionCodec`, `logFormat`, `flushInterval` and `maxEventInMemory` are in the [bootstrap file reference](../relay-proxy/bootstrap-config.md#exporters-name). The pipeline settings (`overflowPolicy`, `blockTimeout`, `maxBytes`, `drainTimeout`, `retry`) are listed with their defaults in the [bootstrap file](../relay-proxy/bootstrap-config.md#exporters-name).
+- The defaults of `format`, `filename`, `csvTemplate`, `parquetCompressionCodec`, `logFormat`, `flushInterval` and `maxEventInMemory` are in the [bootstrap file reference](../relay-proxy/bootstrap-config.md#exporters-name).
+- The pipeline settings (`overflowPolicy`, `blockTimeout`, `maxBytes`, `drainTimeout`, `retry`) are listed with their defaults in the [bootstrap file](../relay-proxy/bootstrap-config.md#exporters-name).
 - `format` is accepted for `kinesis`, `kafka` and `sqs`, but those kinds always write JSON: `csv` and `parquet` pass validation and have no effect there. `autoMigrate` is accepted for `bigquery`.
 - `kafka` takes the producer settings as keys; see [Kafka producer settings](../relay-proxy/bootstrap-config.md#exporters-name-kafka).
 - `eventType` is `feature` (default) or `tracking`: an exporter gets the events of its type only. The tracking events come from `POST /v1/data/collector` (the OpenFeature Tracking API of the GO Feature Flag providers); any other `eventType` is rejected with a typed error.
@@ -142,7 +161,10 @@ The counters are **cumulative per exporter name**: a reload that replaces the in
 
 - Secrets are read from the resolved bootstrap secrets (`fromEnv`, `fromFile`).
 - They never appear in logs, errors or the status. The definitions (`ExporterDef`, `NotifierDef`) and the exporters and notifiers they hold print a redaction marker with every verb and as a slog value.
-- The error of an exporter is scrubbed of the secret values of its entry before it is logged, in the raw form and as escaped for JSON, a query or a path, and as base64 (both alphabets, with or without padding). The `user:password` pair of the Kafka SASL settings is scrubbed as well. A secret shorter than 8 characters is not looked for in messages (it would hide ordinary text); this package never logs it.
+- The error of an exporter is scrubbed of the secret values of its entry before it is logged.
+  - It is scrubbed in the raw form, as escaped for JSON, a query or a path, and as base64 (both alphabets, with or without padding).
+  - The `user:password` pair of the Kafka SASL settings is scrubbed as well.
+  - A secret shorter than 8 characters is not looked for in messages (it would hide ordinary text). This package never logs it.
 
 ## Metrics
 
@@ -164,7 +186,12 @@ Names and labels are closed. `exporter` and `notifier` are the names of the entr
 | `semaphore_notifier_queued_changes` | gauge | `notifier`, `kind` |
 | `semaphore_notifier_changes_total` | counter | `notifier`, `kind`, `result` (`delivered`, `error`, `panic`, `dropped`) |
 
-The status snapshot (`Status()`, and `events` in `/info`) is immutable and read without blocking on anything slower than a counter. It has one entry per exporter name, with the state and the `overflowPolicy` of its current instance and the cumulative counters: handed, exported, queued, drops by reason, failures, flushes and the class of the last error (`none`, `timeout`, `canceled`, `panic`, `other`).
+The status snapshot (`Status()`, and `events` in `/info`) is immutable and read without blocking on anything slower than a counter.
+
+- It has one entry per exporter name.
+- Each entry has the state and the `overflowPolicy` of its current instance.
+- Each entry has the cumulative counters: handed, exported, queued, drops by reason, failures, flushes.
+- Each entry has the class of the last error (`none`, `timeout`, `canceled`, `panic`, `other`).
 
 ## Not implemented yet
 
@@ -172,4 +199,8 @@ The status snapshot (`Status()`, and `events` in `/info`) is immutable and read 
 
 ## Cost of tracking
 
-Tracking an evaluation costs one event (one allocation) and one non-blocking send; the pipeline of this page adds nothing to the evaluation path. `BenchmarkEvaluationTracking` (`go test -tags=bench -run '^$' -bench EvaluationTracking ./cmd/relayproxy/corehttp`) measures a flag with tracking off and on, directly and through the HTTP server. A request with tracking on stays within 5 % of one with tracking off; the evaluation alone costs about one event more, and neither allocates more than before the pipeline had its policies.
+Tracking an evaluation costs one event (one allocation) and one non-blocking send; the pipeline of this page adds nothing to the evaluation path.
+
+- `BenchmarkEvaluationTracking` (`go test -tags=bench -run '^$' -bench EvaluationTracking ./cmd/relayproxy/corehttp`) measures a flag with tracking off and on, directly and through the HTTP server.
+- A request with tracking on stays within 5 % of one with tracking off.
+- The evaluation alone costs about one event more, and neither allocates more than before the pipeline had its policies.
