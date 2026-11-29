@@ -201,10 +201,11 @@ func TestUnknownFieldsInfoKeepsTheTenSmallestPaths(t *testing.T) {
 		assert.Equal(t, wantFields, got[0].Fields, tt.name)
 		assert.Equal(t, wantCount, got[0].Count, tt.name)
 
-		// the allocations are counted for the whole process, and tests of the package run in parallel: the least of
-		// many measures is the one that holds no allocation of another test
+		// AllocsPerRun counts the mallocs of the whole process, so a goroutine of another test that runs at that moment
+		// adds to one measurement; the fewest of several single runs is the cost of the call itself
 		allocs[i] = math.MaxFloat64
-		for range 40 {
+
+		for range 20 {
 			allocs[i] = min(allocs[i], testing.AllocsPerRun(1, func() { _ = corehttp.UnknownFieldsInfo(status) }))
 		}
 	}

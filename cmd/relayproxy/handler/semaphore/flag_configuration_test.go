@@ -386,7 +386,7 @@ func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 	var got map[string]any
 
 	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got))
-	assert.Equal(t, string(controller.FlagConfigErrorInvalidRequest), got["errorCode"])
+	assert.Equal(t, controller.FlagConfigErrorInvalidRequest, got["errorCode"])
 	assert.NotContains(t, got, "flags")
 	assert.Contains(t, got["errorDetails"], "impossible to read request body")
 }

@@ -4,7 +4,6 @@ package corehttp_test
 
 import (
 	"context"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -241,7 +240,7 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 					awaitFlag(t, rig, flag, true, flag+" works with the documented line")
 				}
 
-				rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
+				rig.awaitReady(t)
 
 				// the user cannot write, and can read what the line says
 				for cmd, wantOK := range map[string][]string{
@@ -286,7 +285,7 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 						}
 					}
 
-					rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
+					rig.awaitReady(t)
 				})
 			}
 		})
