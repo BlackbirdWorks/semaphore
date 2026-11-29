@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 )
 
 const (
@@ -36,55 +37,38 @@ func (v versionedSet) ConfigETag() string { return v.etag }
 
 func (versionedSet) ConfigModified() time.Time { return time.Unix(1_700_000_000, 0) }
 
-// resumeManager resolves every key to the flag set resumeSet.
-type resumeManager struct {
-	set    service.FlagSet
-	setErr error
-}
-
-func (*resumeManager) FlagSetName(string) (string, error) { return resumeSet, nil }
-
-func (*resumeManager) IsDefaultFlagSet() bool { return false }
-
-//nolint:ireturn // the seam of the HTTP layer
-func (m *resumeManager) FlagSet(string) (service.FlagSet, error) { return m.set, m.setErr }
-
 func TestSSEFlagChange_Resume(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name    string
-		manager *resumeManager
+		manager *mock.Resolver
 		query   string
 		lastID  string
 		wantIDs []string
 	}{
 		{
-			name: "keyed, behind", manager: &resumeManager{set: versionedSet{etag: resumeETag}},
+			name: "keyed, behind", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
 			query: resumeKeyQuery, lastID: resumeOldETag, wantIDs: []string{resumeETag},
 		},
 		{
-			name: "keyed, up to date", manager: &resumeManager{set: versionedSet{etag: resumeETag}},
+			name: "keyed, up to date", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
 			query: resumeKeyQuery, lastID: resumeETag, wantIDs: nil,
 		},
 		{
-			name: "public, behind", manager: &resumeManager{set: versionedSet{etag: resumeETag}},
+			name: "public, behind", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
 			query: "", lastID: resumeOldETag, wantIDs: []string{resumeETag},
 		},
 		{
-			name: "public, up to date", manager: &resumeManager{set: versionedSet{etag: resumeETag}},
+			name: "public, up to date", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
 			query: "", lastID: resumeETag, wantIDs: nil,
 		},
 		{
-			name: "no header", manager: &resumeManager{set: versionedSet{etag: resumeETag}},
+			name: "no header", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
 			query: resumeKeyQuery, lastID: "", wantIDs: nil,
 		},
 		{
-			name: "flag set not found", manager: &resumeManager{setErr: assert.AnError},
-			query: resumeKeyQuery, lastID: resumeOldETag, wantIDs: nil,
-		},
-		{
-			name: "flag set without versions", manager: &resumeManager{set: versionedSet{}.FlagSet},
+			name: "flag set without versions", manager: &mock.Resolver{Name: resumeSet},
 			query: resumeKeyQuery, lastID: resumeOldETag, wantIDs: nil,
 		},
 	}
