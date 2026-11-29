@@ -90,7 +90,7 @@ With `missingKey: unknown` a set segment needs two answers: does the key exist, 
 - The `redis` type keeps the answers of the other commands when one reply has the wrong shape (see [Which type to choose](segments-dynamic.md#which-type-to-choose)).
 - The call ends at its `Timeout` at the latest, with one exception: when a slow peer stops reading until the ring of a connection is full, the wait for a ring slot ignores the deadline (see [Limits](#limits)).
 - With `pipelining: always` (default) a cancel by the caller also ends the call at once and a disconnect inside a batch keeps the replies already read.
-- With `auto` it does not (see Client settings).
+- With `auto` neither holds (see Client settings).
 - A client you pass to `New` should be created with `AlwaysPipelining`.
 - `Shutdown` stops new calls, waits for the calls in flight until its context ends, then closes an owned client in the background: that ends a call still in flight.
   - It returns the error of its context when the context ends first, in the wait or in the close.
