@@ -17,6 +17,8 @@ const (
 	extraConfigFlagYAML = "extra-flag:\n  variations: {on: true, off: false}\n" +
 		"  defaultRule: {name: default, variation: on}\n"
 	cleanFlagName = "clean-flag"
+	// enrichmentEnvKey is the enrichment key that the environment of the evaluator overwrites.
+	enrichmentEnvKey = "env"
 )
 
 // configRuntime is the runtime of the pre-tag tests with the flags of the flag set "a" and of the flag set "clean"
@@ -56,6 +58,21 @@ func TestEvaluator_ConfigTag(t *testing.T) {
 	})
 	otherEnrichment := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "us"},
+	})
+	envA := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		Environment: "prod", EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "A"},
+	})
+	envB := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		Environment: "prod", EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "B"},
+	})
+	noEnvA := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "A"},
+	})
+	noEnvB := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "B"},
+	})
+	otherEnvA := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		Environment: "staging", EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "A"},
 	})
 	unhashable := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{"fn": func() {}},
@@ -139,6 +156,21 @@ func TestEvaluator_ConfigTag(t *testing.T) {
 			name:  "another enrichment",
 			left:  tagged{eval: enriched, set: base.FlagSets["a"], keys: list},
 			right: tagged{eval: otherEnrichment, set: base.FlagSets["a"], keys: list},
+		},
+		{
+			name:  "enrichments that differ only in their env key, with an environment set",
+			left:  tagged{eval: envA, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: envB, set: base.FlagSets["a"], keys: list},
+		},
+		{
+			name:  "enrichments that differ only in their env key, without an environment",
+			left:  tagged{eval: noEnvA, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: noEnvB, set: base.FlagSets["a"], keys: list},
+		},
+		{
+			name: "the environment is not in the body", wantEqual: true,
+			left:  tagged{eval: envA, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: otherEnvA, set: base.FlagSets["a"], keys: list},
 		},
 	}
 

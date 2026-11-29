@@ -42,7 +42,7 @@ Three endpoints send an `ETag` with a `200` and answer `304` with no body to a r
 
 The bodies of the flag change and configuration answers are not held to be hashed: the tag is known before the body is built, and the body goes straight to the client. A flag set that cannot tell its tag before it builds the body (an enrichment that has no JSON form, for the configuration) sends no `ETag`. The body of the bulk answer is the exception: its tag is a hash of the body, so that a client keeps its cache when a change leaves its answer as it was (see the page of OFREP); the relay encodes it once into a buffer that it reuses between requests (a buffer larger than 1 MiB is not kept), tags it, and writes it with one call.
 
-The relay keeps one string for each flag set (the flag change tag), which goes with the flag set when a reload replaces it. The configuration tag is computed for each request and kept nowhere.
+The relay keeps one string for each flag set (the flag change tag), which goes with the flag set when a reload replaces it. The configuration tag is computed for each request and kept nowhere. It is a 64-bit FNV-1a hash of what the body shows (the listed flags, the segments their rules use, the enrichment as the body shows it), not a collision-resistant one: it does not protect against someone who can write flag content, who already decides the body.
 
 ## OpenAPI documentation
 

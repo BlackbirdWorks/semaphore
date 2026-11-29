@@ -71,14 +71,14 @@ Content-Type: application/json
 
 ### Which endpoints answer a conditional request
 
-An `ETag` is strong and in double quotes: treat it as opaque. A request that carries the tag in `If-None-Match` gets `304` with no body when the answer would be the same. The header takes one tag, a comma separated list (weak or strong) or `*`. Only 2xx responses with a body get a tag.
+An `ETag` is strong and in double quotes: treat it as opaque. A request that carries the tag in `If-None-Match` gets `304` with no body when the answer would be the same. The header takes one tag, a comma separated list (weak or strong) or `*`. The tag is sent with `200` and `304` answers; an error answer or any other status carries none.
 
 | Endpoint | `ETag` and `304` | What the tag covers |
 | --- | --- | --- |
 | `POST /ofrep/v1/evaluate/flags` (bulk) | yes | the whole body: every flag of the request for this context, and the `eventStreams` entry; a hash of the body (a length and a SHA-1) |
 | `POST /ofrep/v1/evaluate/flags/{key}` (single) | no | not applicable: a client holds the value while the marker allows it |
 | `GET /v1/flag/change` | yes | the hashes of the flags of the flag set: `{"flags": {"key": hash}, "hash": hash}`; a hash of the body (a length and a SHA-1) |
-| `POST /v1/flag/configuration` | yes | what the answer is made of: the definitions of the flags of the request (the client evaluates in process), the segments their rules use, and the enrichment; it does not change with `Last-Modified` or with a flag the request does not list |
+| `POST /v1/flag/configuration` | yes | what the answer is made of: the definitions of the flags of the request (the client evaluates in process), the segments their rules use, and the enrichment the answer shows (not the environment name); it does not change with `Last-Modified` or with a flag the request does not list |
 | `POST /v1/feature/{flag_key}/eval`, `POST /v1/allflags` | no | not applicable |
 
 The tag of the bulk evaluation follows what the client receives, not what the store holds. A published change that does
@@ -87,7 +87,7 @@ not alter the answer for this context (another flag, a rule that matches another
 the tag is of the body, a flag that changes with time (a progressive rollout, a scheduled step) gives a new tag on the
 first request after its value changed for this context, with no publish and no notification.
 
-The flag change and configuration endpoints answer `304` without building their body: the relay knows the tag from the flag set (and, for the configuration, from the list of flags of the request). The tag of the configuration is the same on every replica that serves the same flags, and after a restart. A configuration tag that a client holds from an earlier version of the relay is not accepted once: the next request gets the full answer and the new tag.
+The flag change and configuration endpoints answer `304` without building their body: the relay knows the tag from the flag set (and, for the configuration, from the list of flags of the request). The tag of the configuration is the same on every replica that serves the same flags, and after a restart. A configuration tag that a client holds from an earlier version of the relay is not accepted once: the next request gets the full answer and the new tag. The configuration tag is a 64-bit non-cryptographic hash of what the answer is made of: it detects honest changes, not a crafted collision by someone who can write flag content (who already decides the answer).
 
 ### The change stream
 

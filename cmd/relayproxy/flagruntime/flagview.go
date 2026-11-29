@@ -189,17 +189,22 @@ func (f *FlagSet) ChangeTag(tagOf func(body []byte) string) (string, error) {
 
 // ConfigTag returns what the configuration endpoint answer is made of, as a 64-bit hash, and whether it is known: the
 // flags it lists (every flag of the flag set when keys is empty, else the ones of keys that the flag set holds), each
-// with its own encoding and the segments its rules use, and the enrichment of the evaluator. Two flag sets (on two
+// with its own encoding and the segments its rules use, and the enrichment that the body shows (the configured one,
+// without the environment that the evaluations add: it is not in the body). Two flag sets (on two
 // replicas, before and after a restart) with the same result give the same body for the same keys. It does not follow
 // what the body does not hold: the members of a segment, the other flags of the set, the name and the state. It does
 // not allocate, and costs the number of flags it lists.
+//
+// The hash is 64-bit FNV-1a, not a collision-resistant one (the old tag was SHA-1 of the body): it guards against a
+// stale answer after an honest change, not against someone who writes flag content, who already decides the body. A
+// crafted collision only lets that writer keep a client on an older configuration.
 func (e *Evaluator) ConfigTag(set *FlagSet, keys []string) (uint64, bool) {
 	if set == nil {
 		return 0, false
 	}
 
 	enr := e.enrichmentFor(set)
-	if !enr.hashable {
+	if !enr.configuredHashable {
 		return 0, false
 	}
 
@@ -208,7 +213,7 @@ func (e *Evaluator) ConfigTag(set *FlagSet, keys []string) (uint64, bool) {
 		return 0, false
 	}
 
-	sum := mixUint(mixString(fnvOffset, configTagScheme), enr.id)
+	sum := mixUint(mixString(fnvOffset, configTagScheme), enr.configuredID)
 
 	if len(keys) == 0 {
 		for _, key := range set.sortedKeys() {

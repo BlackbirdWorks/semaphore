@@ -82,7 +82,7 @@ go run ./internal/loadtest/cmd/soak -target relay -endpoint ofrep-bulk -protocol
 
 ## Conditional requests
 
-- **The flag change and configuration answers are not buffered nor hashed.** The tag of the flag change body is made once for each flag set; the tag of the configuration is a hash of the flags of the request, the segments they use and the enrichment, computed before the body is built. A request that holds the tag is answered `304` with nothing built: the cost no longer depends on the number of flags of the answer (for the configuration, the hash walks the flags that the request lists, one hash step each).
+- **The flag change and configuration answers are not buffered nor hashed.** The tag of the flag change body is made once for each flag set; the tag of the configuration is a hash of the flags of the request, the segments they use and the enrichment the answer shows, computed before the body is built. A request that holds the tag is answered `304` with nothing built: the cost no longer depends on the number of flags of the answer (for the configuration, the hash walks the flags that the request lists, one hash step each).
 - **The bulk answer is encoded once into a reused buffer.** Its tag is a hash of its body (see [ETag on the bulk evaluation](openfeature/ofrep.md#etag-on-the-bulk-evaluation)), so the body is complete before its header is sent. The buffers are pooled; a buffer larger than 1 MiB is not kept. A bulk request that holds a tag the relay remembers is still answered without an evaluation.
 
 HTTP/2 is off by default. The numbers above are for cleartext (`h2c`); `h2` (HTTP/2 over TLS) was not measured, see [TLS and HTTP/2](relay-proxy/bootstrap-config.md#tls-and-http-2).
