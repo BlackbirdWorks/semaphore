@@ -116,8 +116,8 @@ func (v *validator) secret(path string, secret Secret) {
 		v.fail(path, ErrInlineSecret)
 	case secret.kind == secretInline && secret.value == "":
 		v.failf(path, ErrMissingValue, "empty secret")
-	case secret.kind == secretFromEnv && !envNameRE.MatchString(secret.value):
-		v.failf(path+".fromEnv", ErrInvalidSecret, "not a valid environment variable name")
+	case (secret.kind == secretFromEnv || secret.kind == secretFromEnvB64) && !envNameRE.MatchString(secret.value):
+		v.failf(path+"."+secret.key(), ErrInvalidSecret, "not a valid environment variable name")
 	}
 }
 
@@ -444,8 +444,8 @@ func (v *validator) adminKeys() {
 
 // secretRefInvalid checks the reference form of a secret without the inline rule.
 func (v *validator) secretRefInvalid(path string, s Secret) bool {
-	if s.kind == secretFromEnv && !envNameRE.MatchString(s.value) {
-		v.failf(path+".fromEnv", ErrInvalidSecret, "not a valid environment variable name")
+	if (s.kind == secretFromEnv || s.kind == secretFromEnvB64) && !envNameRE.MatchString(s.value) {
+		v.failf(path+"."+s.key(), ErrInvalidSecret, "not a valid environment variable name")
 
 		return true
 	}

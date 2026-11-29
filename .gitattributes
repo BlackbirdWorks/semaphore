@@ -14,4 +14,6 @@
 *.gif binary
 *.ico binary
 *.jar binary
+# PGO CPU profiles (gzip protobuf): never normalize or diff as text.
+*.pgo binary
 *.xcuserstate binary

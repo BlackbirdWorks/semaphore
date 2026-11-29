@@ -37,6 +37,7 @@ run:
   build-tags:
     - docker
     - bench
+    - pgo
 
 issues:
   # Maximum count of issues per linter.

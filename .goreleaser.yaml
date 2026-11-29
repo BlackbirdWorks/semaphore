@@ -10,6 +10,11 @@ builds:
   - id: semaphore
     main: ./cmd/relayproxy
     binary: semaphore
+    # PGO: the Go toolchain applies cmd/relayproxy/default.pgo by itself (docs/pgo.md); `pgo.sh check` below verifies it.
+    hooks:
+      post:
+        # fails the build, and prints the setting in the log, unless the binary was built with cmd/relayproxy/default.pgo
+        - .github/ci-scripts/pgo.sh check {{ .Path }}
     env:
       - CGO_ENABLED=0
     goos:
@@ -26,6 +31,11 @@ builds:
   - id: semaphore-fips
     main: ./cmd/relayproxy
     binary: semaphore-fips
+    # PGO: the Go toolchain applies cmd/relayproxy/default.pgo by itself (docs/pgo.md); `pgo.sh check` below verifies it.
+    hooks:
+      post:
+        # fails the build, and prints the setting in the log, unless the binary was built with cmd/relayproxy/default.pgo
+        - .github/ci-scripts/pgo.sh check {{ .Path }}
     env:
       - CGO_ENABLED=0
       # Version is read from the .fips-version file at the repo root (single source of truth,
