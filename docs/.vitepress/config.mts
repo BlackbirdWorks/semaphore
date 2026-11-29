@@ -175,6 +175,7 @@ export default withMermaid({
         items: [
           { text: 'Overview', link: '/relay-proxy/' },
           { text: 'Bootstrap File', link: '/relay-proxy/bootstrap-config' },
+          { text: 'Manifest Signing', link: '/relay-proxy/manifest-signing' },
           { text: 'Schema Reference', link: '/reference/schema' },
           { text: 'Relay Core', link: '/relay-proxy/relay-core' },
           { text: 'Probes', link: '/relay-proxy/probes' },

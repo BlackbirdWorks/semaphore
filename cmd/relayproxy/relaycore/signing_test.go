@@ -1,0 +1,210 @@
+package relaycore_test
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+)
+
+// signingKey is the key pair of a fixed seed: the signer and the PEM text of the public key.
+func signingKey(t *testing.T, id string, seed byte) (*manifestsig.Signer, string) {
+	t.Helper()
+
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize))
+	text, err := manifestsig.EncodePrivateKey(priv)
+	require.NoError(t, err)
+
+	signer, err := manifestsig.NewSigner(id, text)
+	require.NoError(t, err)
+
+	pub, ok := priv.Public().(ed25519.PublicKey)
+	require.True(t, ok)
+
+	public, err := manifestsig.EncodePublicKey(pub)
+	require.NoError(t, err)
+
+	return signer, string(public)
+}
+
+// runSigningScenario is the path of a signed publisher to the evaluator: a signed manifest is served, an unsigned
+// one is rejected and the old flags keep being served, and a manifest signed with the rotated key is served again.
+func runSigningScenario(
+	t *testing.T, put func(string, []byte), doc string, env map[string]string, first, second *manifestsig.Signer,
+) {
+	t.Helper()
+
+	hookURL, _ := hookServer(t)
+	env[hookEnv] = hookURL
+	opts := secretOptions(env)
+
+	pub := twoSets(t, put)
+	pub.signer = first
+	pub.publish()
+
+	rdeps, harness := newDeps(t, opts)
+	harness.start(t, parse(t, doc, opts), rdeps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	got, _ := harness.value("key-one")
+	assert.EqualValues(t, 1, got)
+
+	// the manifest of generation 2 is not signed: it is rejected, and generation 1 keeps being served
+	pub.flags[objA] = flagsYAML(10)
+	pub.skipSign = true
+	pub.publish()
+	harness.poll(t)
+
+	manifest := harness.core.Status().Source.Reader.Manifest
+	assert.Equal(t, manifestreader.OutcomeInvalid, manifest.Outcome)
+	assert.Equal(t, manifestreader.ReasonSignatureMismatch, manifest.Reason)
+	assert.Equal(t, uint64(1), manifest.Generation)
+
+	got, _ = harness.value("key-one")
+	assert.EqualValues(t, 1, got, "the old flags keep being served")
+
+	// generation 3 is signed by the second key, which the relay trusts next to the first
+	pub.skipSign = false
+	pub.signer = second
+	pub.flags[objA] = flagsYAML(30)
+	pub.publish()
+	harness.poll(t)
+	harness.awaitGeneration(t, 3)
+
+	got, _ = harness.value("key-one")
+	assert.EqualValues(t, 30, got)
+	assert.Equal(t, manifestreader.OutcomeAccepted, harness.core.Status().Source.Reader.Manifest.Outcome)
+}
+
+func TestE2E_FileStoreSigned(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "control")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+
+	first, firstPub := signingKey(t, "first", 1)
+	second, secondPub := signingKey(t, "second", 2)
+
+	runSigningScenario(
+		t,
+		filePut(t, dir),
+		signedDocFor(fileDoc(dir, ""), firstPub, secondPub),
+		map[string]string{},
+		first,
+		second,
+	)
+}
+
+// signedDocFor is a bootstrap file with the signature section for the two public keys.
+func signedDocFor(doc, firstPub, secondPub string) string {
+	pem := func(text string) string {
+		var out strings.Builder
+
+		for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
+			out.WriteString("\n            " + line)
+		}
+
+		return out.String()
+	}
+
+	section := "  manifest: {key: " + manifestKey + ", channel: " + channelName + ", jitter: 0}\n"
+	signed := "  manifest:\n    key: " + manifestKey + "\n    channel: " + channelName + "\n    jitter: 0\n" +
+		"    signatures:\n      required: true\n      keys:\n" +
+		"        - id: first\n          publicKey: |" + pem(firstPub) + "\n" +
+		"        - id: second\n          publicKey: |" + pem(secondPub) + "\n"
+
+	return strings.Replace(doc, section, signed, 1)
+}
+
+func TestNew_SignatureKeys(t *testing.T) {
+	t.Parallel()
+
+	_, public := signingKey(t, "k", 1)
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good.pub")
+	junk := filepath.Join(dir, "junk.pub")
+
+	require.NoError(t, os.WriteFile(good, []byte(public), 0o600))
+	require.NoError(t, os.WriteFile(junk, []byte("junk"), 0o600))
+
+	section := func(entries string, required string) string {
+		return "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" +
+			"controlPlane:\n  connection: " + connName + "\n  manifest:\n    key: " + manifestKey +
+			"\n    channel: " + channelName + "\n    signatures:\n      required: " + required +
+			"\n      keys:\n" + entries
+	}
+
+	tests := []struct {
+		wantErr  error
+		readFile func(string) ([]byte, error)
+		name     string
+		doc      string
+		wantPath string
+	}{
+		{
+			name: "a key file is read at start", doc: section("        - {id: k, publicKeyFile: "+good+"}\n", "true"),
+			readFile: os.ReadFile,
+		},
+		{
+			name:     "keys are not read while the verification is off",
+			doc:      section("        - {id: k, publicKeyFile: "+dir+"/none}\n", "false"),
+			readFile: os.ReadFile,
+		},
+		{
+			name:     "a key file that is not there",
+			doc:      section("        - {id: k, publicKeyFile: "+dir+"/none}\n", "true"),
+			readFile: os.ReadFile,
+			wantPath: "controlPlane.manifest.signatures.keys[0].publicKeyFile",
+			wantErr:  os.ErrNotExist,
+		},
+		{
+			name: "no reader for files", doc: section("        - {id: k, publicKeyFile: "+good+"}\n", "true"),
+			wantPath: "controlPlane.manifest.signatures.keys[0].publicKeyFile", wantErr: bootstrap.ErrNoReader,
+		},
+		{
+			name:     "a key file that is not a public key",
+			doc:      section("        - {id: k, publicKeyFile: "+junk+"}\n", "true"),
+			readFile: os.ReadFile,
+			wantPath: "controlPlane.manifest.signatures.keys[0]",
+			wantErr:  manifestsig.ErrKey,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := secretOptions(map[string]string{hookEnv: deadURL})
+			opts.ReadFile = tt.readFile
+			deps, _ := newDeps(t, opts)
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{SkipRelayChecks: true})
+			require.NoError(t, err)
+
+			core, err := relaycore.New(t.Context(), cfg, deps)
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+				require.NoError(t, core.Shutdown(t.Context()))
+
+				return
+			}
+
+			require.ErrorIs(t, err, tt.wantErr)
+
+			var build *relaycore.BuildError
+			require.ErrorAs(t, err, &build)
+			assert.Equal(t, tt.wantPath, build.Path)
+		})
+	}
+}

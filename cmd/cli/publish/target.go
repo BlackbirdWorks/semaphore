@@ -223,8 +223,10 @@ func applySigning(flags *targetFlags, deps *Deps, cfg *s3publish.Config) error {
 	}
 
 	if flags.signKeyID == "" || (flags.signKeyFile == "") == (flags.signKeyEnv == "") {
-		return fmt.Errorf("%w: signing needs --signing-key-id and exactly one of --signing-key-file and --signing-key-env",
-			helper.ErrUsage)
+		return fmt.Errorf(
+			"%w: signing needs --signing-key-id and exactly one of --signing-key-file and --signing-key-env",
+			helper.ErrUsage,
+		)
 	}
 
 	var pemBytes []byte

@@ -11,13 +11,16 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 )
 
-// privateKeyMode is the mode of the private key file.
-const privateKeyMode = 0o600
+// The modes of the key files: the private key is for its owner only.
+const (
+	privateKeyMode = 0o600
+	publicKeyMode  = 0o644
+)
 
 // KeygenCmd creates a key pair for manifest signing.
 type KeygenCmd struct {
-	PrivateKey string `help:"file to create for the PEM private key (mode 0600, never overwritten)" name:"private-key" required:"true"`
-	PublicKey  string `help:"file to create for the PEM public key (default: the private key file plus .pub)"  name:"public-key"`
+	PrivateKey string `help:"${helpKeygenPrivate}" name:"private-key" required:"true"`
+	PublicKey  string `help:"${helpKeygenPublic}"  name:"public-key"`
 }
 
 // Help returns the detailed description of publish keygen for kong's help output.
@@ -33,6 +36,10 @@ func (k KeygenCmd) Run(_ context.Context, parent *Cmd, streams *helper.Streams, 
 	err := checkOutput(parent.Output)
 	if err == nil {
 		err = k.generate(parent.Output, streams.Stdout, rand.Reader)
+	}
+
+	if err != nil {
+		err = withCode(err)
 	}
 
 	repErr := helper.ReportJSONError(streams.Stdout, parent.Output == outputJSON, errorDetails, err)
@@ -73,7 +80,7 @@ func (k KeygenCmd) generate(format string, out io.Writer, random io.Reader) erro
 		return err
 	}
 
-	err = createNew(publicPath, publicPEM, 0o644)
+	err = createNew(publicPath, publicPEM, publicKeyMode)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,319 @@
+package publish_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/cmd/cli/publish"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+)
+
+const (
+	flagSignID   = "--signing-key-id"
+	flagSignFile = "--signing-key-file"
+)
+
+// keyPair creates a key pair with publish keygen and returns the paths of the private and the public key.
+func (r *fileRig) keyPair(t *testing.T, name string) (string, string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	private := filepath.Join(dir, name+".key")
+	public := filepath.Join(dir, name+".pub")
+
+	out, code := r.run(t, "keygen", "--private-key", private, "--public-key", public)
+	require.Zero(t, code, out)
+
+	return private, public
+}
+
+func TestKeygenCmd(t *testing.T) {
+	t.Parallel()
+
+	t.Run("writes a private key that is never printed and a public key", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		private := filepath.Join(t.TempDir(), "a.key")
+
+		out, code := rig.run(t, "keygen", "--private-key", private)
+		require.Zero(t, code, out)
+
+		info, err := os.Stat(private)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+		text, err := os.ReadFile(private)
+		require.NoError(t, err)
+
+		_, err = manifestsig.NewSigner("a", text)
+		require.NoError(t, err)
+
+		pub, err := os.ReadFile(private + ".pub")
+		require.NoError(t, err)
+
+		_, err = manifestsig.ParsePublicKey(pub)
+		require.NoError(t, err)
+
+		assert.NotContains(t, out, "PRIVATE KEY")
+		assert.NotContains(t, out, strings.TrimSpace(strings.Split(string(text), "\n")[1]))
+		assert.Contains(t, out, "wrote the private key to "+private)
+	})
+
+	t.Run("json output names the files", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		dir := t.TempDir()
+
+		out, code := rig.run(
+			t,
+			"-o",
+			"json",
+			"keygen",
+			"--private-key",
+			filepath.Join(dir, "k"),
+			"--public-key",
+			filepath.Join(dir, "p"),
+		)
+		require.Zero(t, code, out)
+
+		var got map[string]string
+		require.NoError(t, json.Unmarshal([]byte(out), &got))
+		assert.Equal(t, map[string]string{
+			"privateKeyFile": filepath.Join(dir, "k"), "publicKeyFile": filepath.Join(dir, "p"),
+		}, got)
+	})
+
+	t.Run("an existing file is never overwritten", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		private := filepath.Join(t.TempDir(), "a.key")
+		require.NoError(t, os.WriteFile(private, []byte("keep"), 0o600))
+
+		out, code := rig.run(t, "keygen", "--private-key", private)
+		assert.Equal(t, helper.ExitFailure, code, out)
+
+		kept, err := os.ReadFile(private)
+		require.NoError(t, err)
+		assert.Equal(t, "keep", string(kept))
+	})
+
+	t.Run("one file for both keys is a usage error", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		path := filepath.Join(t.TempDir(), "a.key")
+
+		out, code := rig.run(t, "keygen", "--private-key", path, "--public-key", path)
+		assert.Equal(t, helper.ExitFailure, code, out)
+		assert.Contains(t, out, "are the same file")
+	})
+}
+
+func TestPublish_SigningFlags(t *testing.T) {
+	t.Parallel()
+
+	rig := newFileRig(t)
+	private, _ := rig.keyPair(t, "a")
+	notPEM := filepath.Join(t.TempDir(), "junk")
+	require.NoError(t, os.WriteFile(notPEM, []byte("junk"), 0o600))
+
+	tests := []struct {
+		name     string
+		wantText string
+		args     []string
+		wantCode int
+	}{
+		{
+			name:     "an id alone",
+			args:     []string{flagSignID, "a"},
+			wantCode: helper.ExitFailure,
+			wantText: "exactly one of",
+		},
+		{
+			name:     "a file alone",
+			args:     []string{flagSignFile, private},
+			wantCode: helper.ExitFailure,
+			wantText: flagSignID,
+		},
+		{
+			name: "a file and a variable", wantCode: helper.ExitFailure, wantText: "exactly one of",
+			args: []string{flagSignID, "a", flagSignFile, private, "--signing-key-env", "K"},
+		},
+		{
+			name:     "a variable that is not set",
+			wantCode: helper.ExitFailure,
+			wantText: "environment variable K is not set",
+			args:     []string{flagSignID, "a", "--signing-key-env", "K"},
+		},
+		{
+			name: "a file that is not there", wantCode: helper.ExitFailure, wantText: "signing key",
+			args: []string{flagSignID, "a", flagSignFile, filepath.Join(t.TempDir(), "none")},
+		},
+		{
+			name:     "a key that is not PEM",
+			wantCode: helper.ExitFailure,
+			wantText: "signing key: manifestsig: invalid key",
+			args:     []string{flagSignID, "a", flagSignFile, notPEM},
+		},
+		{
+			name: "a bad key id", wantCode: helper.ExitFailure, wantText: "invalid key id",
+			args: []string{flagSignID, "a b", flagSignFile, private},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			deps := publish.DefaultDeps()
+			deps.LookupEnv = func(string) (string, bool) { return "", false }
+
+			args := append(append([]string{}, tt.args...), "--dry-run", rig.src, "--config", rig.config)
+			out, code := rig.runWith(t.Context(), t, deps, args...)
+
+			assert.Equal(t, tt.wantCode, code, out)
+			assert.Contains(t, out, tt.wantText)
+			assert.NotContains(t, out, "BEGIN PRIVATE KEY")
+		})
+	}
+
+	t.Run("the key comes from a variable", func(t *testing.T) {
+		t.Parallel()
+
+		text, err := os.ReadFile(private)
+		require.NoError(t, err)
+
+		deps := publish.DefaultDeps()
+		deps.LookupEnv = func(name string) (string, bool) {
+			if name == "SEMAPHORE_SIGNING_KEY" {
+				return string(text), true
+			}
+
+			return "", false
+		}
+
+		out, code := rig.runWith(
+			t.Context(),
+			t,
+			deps,
+			flagSignID,
+			"a",
+			"--signing-key-env",
+			"SEMAPHORE_SIGNING_KEY",
+			"--dry-run",
+			rig.src,
+			"--config",
+			rig.config,
+		)
+		assert.Zero(t, code, out)
+	})
+}
+
+// signingConfig is the bootstrap file of the rig with the verification of the manifest signature required, trusting
+// the public keys by their ids.
+func (r *fileRig) signingConfig(t *testing.T, keys map[string]string) {
+	t.Helper()
+
+	var list strings.Builder
+
+	for id, path := range keys {
+		pem, err := os.ReadFile(path)
+		require.NoError(t, err)
+
+		list.WriteString("        - id: " + id + "\n          publicKey: |\n")
+
+		for line := range strings.SplitSeq(strings.TrimSpace(string(pem)), "\n") {
+			list.WriteString("            " + line + "\n")
+		}
+	}
+
+	require.NoError(t, os.WriteFile(r.config, []byte(`version: 2
+connections:
+  control: {type: file, path: `+r.store+`}
+controlPlane:
+  connection: control
+  manifest:
+    key: manifests/stable.yaml
+    channel: stable
+    pollInterval: 1s
+    jitter: 0
+    signatures:
+      required: true
+      keys:
+`+list.String()), 0o600))
+}
+
+func TestFileStoreSignedPublishesAreServedAndOthersAreRejected(t *testing.T) {
+	t.Parallel()
+
+	rig := newFileRig(t)
+	firstKey, firstPub := rig.keyPair(t, "first")
+	secondKey, secondPub := rig.keyPair(t, "second")
+	rig.signingConfig(t, map[string]string{"first": firstPub, "second": secondPub})
+
+	signWith := func(id, key string) []string { return []string{flagSignID, id, flagSignFile, key} }
+	publishArgs := func(extra ...string) []string { return append(extra, rig.src, "--config", rig.config) }
+
+	// an unsigned publication is not served by a relay that requires signatures
+	out, code := rig.run(t, publishArgs()...)
+	require.Zero(t, code, out)
+
+	base, core := rig.relayOn(t)
+	rig.awaitRejection(t, core, manifestreader.ReasonSignatureMissing)
+
+	_, err := evaluate(t.Context(), base, e2eFlagNew)
+	require.ErrorIs(t, err, errNotServed)
+
+	// signing the live manifest (no new generation) makes it acceptable
+	out, code = rig.run(t, publishArgs(signWith("first", firstKey)...)...)
+	require.Zero(t, code, out)
+	assert.NotContains(t, out, "published generation 2")
+	awaitValue(t, base, false)
+
+	// the key is rotated: the next generation is signed by the second key, which the relay also trusts
+	rig.writeFlags(t, flagsDefaulting("on"))
+
+	out, code = rig.run(t, publishArgs(signWith("second", secondKey)...)...)
+	require.Zero(t, code, out)
+	awaitValue(t, base, true)
+
+	// an unsigned generation is rejected: the relay keeps serving the signed one
+	rig.writeFlags(t, fileFlagsDoc)
+
+	out, code = rig.run(t, publishArgs()...)
+	require.Zero(t, code, out)
+	rig.awaitRejection(t, core, manifestreader.ReasonSignatureMismatch)
+
+	got, err := evaluate(t.Context(), base, e2eFlagNew)
+	require.NoError(t, err)
+	assert.True(t, got, "the old flags keep being served")
+	assert.Equal(t, uint64(2), core.Status().Source.Runtime.Generation)
+
+	// signing the rejected generation (no new generation: the content is the same) makes the relay accept it
+	out, code = rig.run(t, publishArgs(signWith("first", firstKey)...)...)
+	require.Zero(t, code, out)
+	awaitValue(t, base, false)
+
+	// a manifest that is changed after it was signed is rejected
+	path := filepath.Join(rig.store, "manifests", "stable.yaml")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	tampered := strings.Replace(string(raw), "generation: 3", "generation: 9", 1)
+	require.NotEqual(t, string(raw), tampered)
+	require.NoError(t, os.WriteFile(path+".tmp", []byte(tampered), 0o600))
+	require.NoError(t, os.Rename(path+".tmp", path))
+	rig.awaitRejection(t, core, manifestreader.ReasonSignatureMismatch)
+	assert.Equal(t, uint64(3), core.Status().Source.Runtime.Generation)
+}

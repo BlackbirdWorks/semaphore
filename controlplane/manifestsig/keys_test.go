@@ -1,0 +1,230 @@
+package manifestsig_test
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
+)
+
+// seeded returns the key pair of a fixed seed: no key is committed, and every run uses the same ones.
+func seeded(seed byte) (ed25519.PublicKey, ed25519.PrivateKey) {
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize))
+
+	pub, ok := priv.Public().(ed25519.PublicKey)
+	if !ok {
+		panic("not an ed25519 key")
+	}
+
+	return pub, priv
+}
+
+func signerOf(t *testing.T, id string, seed byte) *manifestsig.Signer {
+	t.Helper()
+
+	_, priv := seeded(seed)
+	text, err := manifestsig.EncodePrivateKey(priv)
+	require.NoError(t, err)
+
+	signer, err := manifestsig.NewSigner(id, text)
+	require.NoError(t, err)
+
+	return signer
+}
+
+func TestGenerateKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		random  func() *bytes.Reader
+		name    string
+		wantErr bool
+	}{
+		{name: "random source", random: func() *bytes.Reader { return bytes.NewReader(bytes.Repeat([]byte{7}, 64)) }},
+		{name: "exhausted source", random: func() *bytes.Reader { return bytes.NewReader(nil) }, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pub, priv, err := manifestsig.GenerateKey(tt.random())
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, pub, ed25519.PublicKeySize)
+			assert.Len(t, priv, ed25519.PrivateKeySize)
+		})
+	}
+
+	_, _, err := manifestsig.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+}
+
+func TestParsePublicKey(t *testing.T) {
+	t.Parallel()
+
+	pub, _ := seeded(1)
+	good, err := manifestsig.EncodePublicKey(pub)
+	require.NoError(t, err)
+
+	_, priv := seeded(1)
+	private, err := manifestsig.EncodePrivateKey(priv)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		input   []byte
+		wantKey ed25519.PublicKey
+		wantErr bool
+	}{
+		{name: "round trip", input: good, wantKey: pub},
+		{name: "not PEM", input: []byte("hello"), wantErr: true},
+		{name: "a private key block", input: private, wantErr: true},
+		{
+			name:    "garbage in a public block",
+			input:   []byte("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"),
+			wantErr: true,
+		},
+		{name: "empty", input: nil, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			key, perr := manifestsig.ParsePublicKey(tt.input)
+			if tt.wantErr {
+				require.ErrorIs(t, perr, manifestsig.ErrKey)
+
+				return
+			}
+
+			require.NoError(t, perr)
+			assert.Equal(t, tt.wantKey, key)
+		})
+	}
+}
+
+func TestNewSigner(t *testing.T) {
+	t.Parallel()
+
+	pub, priv := seeded(2)
+	private, err := manifestsig.EncodePrivateKey(priv)
+	require.NoError(t, err)
+
+	public, err := manifestsig.EncodePublicKey(pub)
+	require.NoError(t, err)
+
+	tests := []struct {
+		wantErr error
+		name    string
+		id      string
+		input   []byte
+	}{
+		{name: "valid", id: "k-1.a_b", input: private},
+		{name: "empty id", id: "", input: private, wantErr: manifestsig.ErrInvalidKeyID},
+		{name: "id with a space", id: "a b", input: private, wantErr: manifestsig.ErrInvalidKeyID},
+		{
+			name:    "id too long",
+			id:      strings.Repeat("a", manifestsig.MaxKeyIDBytes+1),
+			input:   private,
+			wantErr: manifestsig.ErrInvalidKeyID,
+		},
+		{name: "a public key block", id: "k", input: public, wantErr: manifestsig.ErrKey},
+		{name: "not PEM", id: "k", input: []byte("x"), wantErr: manifestsig.ErrKey},
+		{
+			name: "garbage in a private block", id: "k", wantErr: manifestsig.ErrKey,
+			input: []byte("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			signer, serr := manifestsig.NewSigner(tt.id, tt.input)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, serr, tt.wantErr)
+				assert.NotContains(t, serr.Error(), "AAAA", "the error never quotes the key")
+
+				return
+			}
+
+			require.NoError(t, serr)
+			assert.Equal(t, tt.id, signer.ID())
+		})
+	}
+}
+
+func TestSigner_NeverPrintsTheKey(t *testing.T) {
+	t.Parallel()
+
+	signer := signerOf(t, "k", 3)
+	_, priv := seeded(3)
+	raw := hex.EncodeToString(priv)
+
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%d", "%q"} {
+		var out bytes.Buffer
+
+		_, err := fmt.Fprintf(&out, verb, signer)
+		require.NoError(t, err)
+
+		assert.Equal(t, "[REDACTED]", out.String(), verb)
+		assert.NotContains(t, out.String(), raw)
+	}
+
+	assert.Equal(t, "[REDACTED]", signer.String())
+	assert.Equal(t, "[REDACTED]", signer.GoString())
+}
+
+func TestNewVerifier(t *testing.T) {
+	t.Parallel()
+
+	one, _ := seeded(4)
+	two, _ := seeded(5)
+
+	tests := []struct {
+		wantErr error
+		name    string
+		keys    []manifestsig.PublicKey
+	}{
+		{name: "two keys", keys: []manifestsig.PublicKey{{ID: "a", Key: one}, {ID: "b", Key: two}}},
+		{name: "no key", wantErr: manifestsig.ErrKey},
+		{
+			name:    "duplicate id",
+			keys:    []manifestsig.PublicKey{{ID: "a", Key: one}, {ID: "a", Key: two}},
+			wantErr: manifestsig.ErrDuplicateKey,
+		},
+		{name: "bad id", keys: []manifestsig.PublicKey{{ID: "a/b", Key: one}}, wantErr: manifestsig.ErrInvalidKeyID},
+		{name: "short key", keys: []manifestsig.PublicKey{{ID: "a", Key: one[:5]}}, wantErr: manifestsig.ErrKey},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			verifier, err := manifestsig.NewVerifier(tt.keys...)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.NotNil(t, verifier)
+		})
+	}
+}

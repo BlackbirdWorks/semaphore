@@ -63,7 +63,8 @@ func (p *Publisher) putSignature(ctx context.Context, sigKey string, sig *manife
 		input.IfMatch = aws.String(etag)
 
 		// a document that cannot be read is replaced: it is not ours to keep
-		if held, perr := manifestsig.Parse(data); perr == nil {
+		held, perr := manifestsig.Parse(data)
+		if perr == nil {
 			doc = held
 		}
 	}

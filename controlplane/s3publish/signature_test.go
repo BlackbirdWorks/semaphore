@@ -1,0 +1,303 @@
+package s3publish_test
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
+	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
+	"github.com/blackbirdworks/semaphore/testhelpers/s3fake"
+)
+
+const (
+	signKeyID = "release"
+	sigFile   = manifestKey + manifestsig.KeySuffix
+)
+
+func signKeys(t *testing.T) (*manifestsig.Signer, *manifestsig.Verifier) {
+	t.Helper()
+
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{1}, ed25519.SeedSize))
+	text, err := manifestsig.EncodePrivateKey(priv)
+	require.NoError(t, err)
+
+	signer, err := manifestsig.NewSigner(signKeyID, text)
+	require.NoError(t, err)
+
+	pub, ok := priv.Public().(ed25519.PublicKey)
+	require.True(t, ok)
+
+	verifier, err := manifestsig.NewVerifier(manifestsig.PublicKey{ID: signKeyID, Key: pub})
+	require.NoError(t, err)
+
+	return signer, verifier
+}
+
+// verifies reports that the signature object at key + ".sig" holds a signature of the exact bytes at key.
+func verifies(t *testing.T, fake *s3fake.Fake, verifier *manifestsig.Verifier, key string) {
+	t.Helper()
+
+	body, found := fake.Body(key)
+	require.True(t, found, "%s exists", key)
+
+	doc, found := fake.Body(manifestsig.KeyFor(key))
+	require.True(t, found, "%s exists", manifestsig.KeyFor(key))
+	require.NoError(t, verifier.Verify(body, doc))
+}
+
+func indexOf(calls []string, prefix string) int {
+	return slices.IndexFunc(calls, func(call string) bool { return strings.HasPrefix(call, prefix) })
+}
+
+func TestPublisher_Signing(t *testing.T) {
+	t.Parallel()
+
+	signer, verifier := signKeys(t)
+	sign := func(c *s3publish.Config) { c.Signer = signer }
+
+	t.Run("publish writes the signature before the manifest", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		pub := newPublisher(t, fake, sign)
+
+		res, err := pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		require.NoError(t, err)
+		assert.True(t, res.Written)
+
+		calls := fake.Calls()
+		first, second := indexOf(calls, "PUT "+sigFile+" create"), indexOf(calls, "PUT "+manifestKey+" create")
+		assert.Positive(t, first, "the signature is written")
+		assert.Greater(t, second, first, "the manifest comes after its signature: %v", calls)
+
+		verifies(t, fake, verifier, manifestKey)
+		verifies(t, fake, verifier, historyKey(1))
+		fake.AssertConsistent(t)
+	})
+
+	t.Run("a second publication keeps the signature of the manifest it replaces", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		pub := newPublisher(t, fake, sign)
+
+		_, err := pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		require.NoError(t, err)
+
+		first, _ := fake.Body(manifestKey)
+
+		_, err = pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "b")})
+		require.NoError(t, err)
+
+		doc, _ := fake.Body(sigFile)
+		parsed, err := manifestsig.Parse(doc)
+		require.NoError(t, err)
+		assert.Len(t, parsed.Signatures, 2)
+		require.NoError(t, verifier.Verify(first, doc), "a reader that still holds generation 1 finds its signature")
+		verifies(t, fake, verifier, manifestKey)
+		assert.Equal(t, 2, bytes.Count(doc, []byte(`"keyId"`)))
+	})
+
+	t.Run("no signer writes no signature object", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+
+		_, err := newPublisher(t, fake, nil).Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		require.NoError(t, err)
+
+		for _, key := range fake.Keys() {
+			assert.False(t, strings.HasSuffix(key, manifestsig.KeySuffix), key)
+		}
+
+		assert.Equal(t, -1, indexOf(fake.Calls(), "GET "+sigFile))
+	})
+
+	t.Run("a dry run writes nothing", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+
+		_, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{
+			Objects: standardObjects(t, "a"), DryRun: true,
+		})
+		require.NoError(t, err)
+		assert.Empty(t, fake.Keys())
+	})
+
+	t.Run("a publication with no change signs a manifest that has no signature", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		objects := standardObjects(t, "a")
+
+		_, err := newPublisher(t, fake, nil).Publish(t.Context(), s3publish.Request{Objects: objects})
+		require.NoError(t, err)
+
+		_, found := fake.Body(sigFile)
+		require.False(t, found)
+
+		res, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: objects})
+		require.NoError(t, err)
+		assert.False(t, res.Changed)
+		verifies(t, fake, verifier, manifestKey)
+		verifies(t, fake, verifier, historyKey(1))
+	})
+
+	t.Run("a malformed signature object is replaced", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		fake.Seed(sigFile, []byte("garbage"))
+
+		_, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		require.NoError(t, err)
+		verifies(t, fake, verifier, manifestKey)
+	})
+}
+
+func TestPublisher_SigningRollbackAndPromote(t *testing.T) {
+	t.Parallel()
+
+	signer, verifier := signKeys(t)
+	sign := func(c *s3publish.Config) { c.Signer = signer }
+
+	t.Run("rollback signs the generation it writes", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		pub := newPublisher(t, fake, sign)
+
+		for _, label := range []string{"a", "b"} {
+			_, err := pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, label)})
+			require.NoError(t, err)
+		}
+
+		before, _ := fake.Body(manifestKey)
+
+		res, err := pub.Rollback(t.Context(), s3publish.RollbackRequest{To: 1})
+		require.NoError(t, err)
+		assert.Equal(t, uint64(3), res.Generation)
+
+		after, _ := fake.Body(manifestKey)
+		assert.NotEqual(t, before, after)
+		verifies(t, fake, verifier, manifestKey)
+		verifies(t, fake, verifier, historyKey(3))
+		verifies(t, fake, verifier, historyKey(1))
+		fake.AssertConsistent(t)
+	})
+
+	t.Run("promote signs the manifest of the target channel", func(t *testing.T) {
+		t.Parallel()
+
+		fake := newFake()
+		canary := newPublisher(t, fake, func(c *s3publish.Config) { c.Channel = canaryChannel; c.Signer = signer })
+
+		_, err := canary.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		require.NoError(t, err)
+
+		stable := newPublisher(t, fake, sign)
+		res, err := stable.Promote(t.Context(), s3publish.PromoteRequest{From: canaryChannel, CreateTarget: true})
+		require.NoError(t, err)
+		assert.True(t, res.Written)
+
+		verifies(t, fake, verifier, manifestKey)
+		verifies(t, fake, verifier, canaryKey)
+		verifies(t, fake, verifier, historyKey(1))
+	})
+}
+
+func TestPublisher_SigningFailures(t *testing.T) {
+	t.Parallel()
+
+	signer, _ := signKeys(t)
+	sign := func(c *s3publish.Config) { c.Signer = signer }
+
+	tests := []struct {
+		wantErr      error
+		before       func(call string) error
+		name         string
+		wantManifest bool
+	}{
+		{
+			name: "a lost conditional write is retried",
+			before: func() func(string) error {
+				failed := false
+
+				return func(call string) error {
+					if strings.HasPrefix(call, "PUT "+sigFile) && !failed {
+						failed = true
+
+						return s3fake.APIError("PreconditionFailed")
+					}
+
+					return nil
+				}
+			}(),
+			wantManifest: true,
+		},
+		{
+			name: "a signature write that always loses is a conflict, and the manifest is not written",
+			before: func(call string) error {
+				if strings.HasPrefix(call, "PUT "+sigFile) {
+					return s3fake.APIError("PreconditionFailed")
+				}
+
+				return nil
+			},
+			wantErr: s3publish.ErrConflict,
+		},
+		{
+			name: "a signature read that fails",
+			before: func(call string) error {
+				if call == "GET "+sigFile {
+					return s3fake.APIError("InternalError")
+				}
+
+				return nil
+			},
+			wantErr: s3publish.ErrSignature,
+		},
+		{
+			name: "a signature write that fails",
+			before: func(call string) error {
+				if strings.HasPrefix(call, "PUT "+sigFile) {
+					return s3fake.APIError("InternalError")
+				}
+
+				return nil
+			},
+			wantErr: s3publish.ErrSignature,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFake()
+			fake.Before = tt.before
+
+			_, err := newPublisher(
+				t,
+				fake,
+				sign,
+			).Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			_, found := fake.Body(manifestKey)
+			assert.Equal(t, tt.wantManifest, found)
+		})
+	}
+}

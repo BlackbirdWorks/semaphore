@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 )
 
-// unreadableSignature stands for a signature object that is over [manifestsig.MaxDocumentBytes]: it is kept as bytes
+// unreadableSignature returns what stands for a signature object that is over [manifestsig.MaxDocumentBytes]: bytes
 // that no signature document is made of, so the manifest is rejected as malformed and not as missing.
-var unreadableSignature = []byte("\x00")
+func unreadableSignature() []byte { return []byte("\x00") }
 
 // loadSignature reads the signature document with a conditional request and keeps it. It reports whether the
 // document differs from the one held, and whether a failure came from the request timeout. A missing document is
@@ -32,9 +33,9 @@ func (r *Reader) loadSignature(ctx context.Context) (bool, bool, error) {
 	case errors.Is(err, ErrNotFound):
 		r.sig, r.sigETag = nil, ""
 	case errors.Is(err, ErrTooLarge):
-		r.sig, r.sigETag = unreadableSignature, ""
+		r.sig, r.sigETag = unreadableSignature(), ""
 	default:
-		return false, timedOut, err
+		return false, timedOut, fmt.Errorf("manifest reader: signature object: %w", err)
 	}
 
 	return !bytes.Equal(before, r.sig), false, nil

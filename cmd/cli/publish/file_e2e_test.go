@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/controlplane/filepublish"
 	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -138,6 +139,17 @@ func awaitFlag(t *testing.T, base, flag string, want bool) {
 		if assert.NoError(c, err) {
 			assert.Equal(c, want, got)
 		}
+	}, fileWait, fileTick)
+}
+
+// awaitRejection waits until the relay has rejected the manifest it reads with the reason.
+func (*fileRig) awaitRejection(t *testing.T, core *relaycore.Core, reason string) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		manifest := core.Status().Source.Reader.Manifest
+		assert.Equal(c, manifestreader.OutcomeInvalid, manifest.Outcome)
+		assert.Equal(c, reason, manifest.Reason)
 	}, fileWait, fileTick)
 }
 

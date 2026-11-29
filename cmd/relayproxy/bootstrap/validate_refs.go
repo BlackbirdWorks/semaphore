@@ -320,26 +320,34 @@ func (v *validator) signatures(conn Connection, found bool, manifest *Manifest) 
 	seen := map[string]bool{}
 
 	for i := range sigs.Keys {
-		key := &sigs.Keys[i]
-		path := fmt.Sprintf("controlPlane.manifest.signatures.keys[%d]", i)
+		v.trustedKey(fmt.Sprintf("controlPlane.manifest.signatures.keys[%d]", i), &sigs.Keys[i], seen)
+	}
+}
 
-		switch {
-		case manifestsig.CheckKeyID(key.ID) != nil:
-			v.failf(path+".id", ErrInvalidValue, "expected 1 to %d characters of A-Z a-z 0-9 . _ -", manifestsig.MaxKeyIDBytes)
-		case seen[key.ID]:
-			v.failf(path+".id", ErrInvalidValue, "duplicate key id")
-		}
+// trustedKey checks one trusted key: its id (valid, unique among seen) and exactly one source for the key, which is
+// parsed when it is inline.
+func (v *validator) trustedKey(path string, key *TrustedKey, seen map[string]bool) {
+	switch {
+	case manifestsig.CheckKeyID(key.ID) != nil:
+		v.failf(
+			path+".id",
+			ErrInvalidValue,
+			"expected 1 to %d characters of A-Z a-z 0-9 . _ -",
+			manifestsig.MaxKeyIDBytes,
+		)
+	case seen[key.ID]:
+		v.failf(path+".id", ErrInvalidValue, "duplicate key id")
+	}
 
-		seen[key.ID] = true
+	seen[key.ID] = true
 
-		switch {
-		case (key.PublicKey == "") == (key.PublicKeyFile == ""):
-			v.failf(path, ErrInvalidValue, "set exactly one of publicKey and publicKeyFile")
-		case key.PublicKey != "":
-			_, err := manifestsig.ParsePublicKey([]byte(key.PublicKey))
-			if err != nil {
-				v.failf(path+".publicKey", ErrInvalidValue, "expected a PEM ed25519 public key (PKIX)")
-			}
+	switch {
+	case (key.PublicKey == "") == (key.PublicKeyFile == ""):
+		v.failf(path, ErrInvalidValue, "set exactly one of publicKey and publicKeyFile")
+	case key.PublicKey != "":
+		_, err := manifestsig.ParsePublicKey([]byte(key.PublicKey))
+		if err != nil {
+			v.failf(path+".publicKey", ErrInvalidValue, "expected a PEM ed25519 public key (PKIX)")
 		}
 	}
 }
