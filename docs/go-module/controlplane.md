@@ -342,41 +342,26 @@ A reader that wants a last-known-good per entry uses the `FieldError` fields, no
 
 - Codes: `unresolved-source`, `duplicate-key`, `duplicate-name`, `invalid-name`, `unsupported-version`,
   `invalid-checksum`, `invalid-value`, `missing-value`, `too-many-objects`, `undeclared-variation`.
-- An object that has a problem is one with a `FieldError` of kind `object` and its `Index`; the other objects are good.
-  The same holds for flag sets (`flagSet`) and flags (`flag`, by `Name`).
-- An object with a newer content `version` is an entry problem (`unsupported-version`) in the list of the package. The
-  relay reader keeps the manifest, degrades only that entry (`stale` or `missing`, reason `unsupported-version`), and
-  updates the other objects while dependent flag sets keep their last-known-good content.
-- Of two objects or flag sets with one name, the first in document order keeps the name and the later one has the
-  problem. Of an API key held by two flag sets, the first flag set keeps the key and the later one has the problem
-  (`duplicate-key`); the key itself is never printed.
-- `ValidateFlags` uses the structural rules of the engine's own validation, so an accepted flag is not dropped when the relay loads it:
-  - variations present, none null, all of one type
-    - An integer above the int64 range has no type in the engine's YAML loader, so it is refused whatever the file format. Write such a value as a float or a string.
-  - a default rule
-  - enabled targeting rules with a query and an outcome
-  - declared variations
-  - finite, non-negative percentages with a non-zero sum
-  - progressive rollouts with both steps, variations and dates in order
-  - the same checks on scheduled steps (whose rules may update a named rule partially)
-- A disabled targeting rule is not checked.
-- Queries are compiled by the engine, not here.
+- An entry with a problem is a `FieldError` of kind `object`, `flagSet` or `flag` with its `Index` or `Name`; the other
+  entries are good.
+- An object with a newer content `version` is an entry problem (`unsupported-version`). The relay keeps the manifest and
+  degrades only that entry.
+- Of two objects or flag sets with one name, the first in document order keeps the name. Of an API key held by two flag
+  sets, the first flag set keeps the key (`duplicate-key`); the key itself is never printed.
+- `ValidateFlags` uses the structural rules of the engine, so an accepted flag is not dropped when the relay loads it:
+  variations present, none null, all of one type; a default rule; enabled targeting rules with a query and an outcome;
+  declared variations; finite, non-negative percentages with a non-zero sum; valid progressive and scheduled rollouts.
+  An integer above the int64 range is refused: write it as a float or a string. Queries are compiled by the engine, not
+  here.
 
 ## Wire rules
 
-- Output is deterministic: fields in the order of the structs, map keys sorted, in YAML and in JSON alike. The same
-  input gives the same bytes, so checksums and publishing are reproducible.
-- YAML and JSON describe the same document and are read by one reader. Field names are case sensitive. Duplicate keys,
-  non-string keys, NaN and infinity, a second YAML document and data after a JSON value are errors.
-- Numbers keep their type. A float is written with a fraction (`2.0`) and read back as a float; an integer stays an
-  integer and exact, up to the `uint64` range, in both formats. An integer field rejects a fraction and an overflow.
-- Strings are never changed. Every string that a YAML 1.1 or 1.2 reader could read as another type (`yes`, `no`, `on`,
-  `off`, `y`, `n`, `true`, `null`, `007`, `1e3`, `2026-01-01`) and every string with a newline, tab or other control
-  character or with leading or trailing whitespace is double quoted, in values, names and keys.
-- Anchors, aliases and merge keys are accepted on read and never written.
-- Strings must be valid UTF-8. A Marshal function returns `ErrUnsupportedValue` instead of dropping data: a struct field
-  without a `yaml` name, NaN or infinity, a map with non-string keys. A `json.Number` is written as a number.
-- A YAML merge key can bring in `apiVersion` and `kind`. A string with an anchor is not read as a timestamp field.
+- Output is deterministic (struct field order, sorted map keys), so the same input gives the same bytes and checksums are
+  reproducible.
+- YAML and JSON describe the same document. Duplicate keys, non-string keys, NaN and infinity, a second YAML document
+  and data after a JSON value are errors. A Marshal function returns `ErrUnsupportedValue` instead of dropping data.
+- Numbers keep their type: a float is written with a fraction (`2.0`), an integer stays exact.
+- Strings that a YAML reader could read as another type (`yes`, `on`, `null`, `007`, `2026-01-01`) are double quoted.
 
 ## Checksum and object key
 
@@ -406,6 +391,4 @@ A reader that wants a last-known-good per entry uses the `FieldError` fields, no
 
 ## Conformance vectors
 
-`controlplane/testdata/v1/` holds documents any implementation can run against (`valid/`, `invalid/` with the expected
-error, `forward-compatible/` with `.unknown` or `.degraded` expectations). See its `README.md`. A test checks that the examples on
-this page are exactly what the code produces and that they validate.
+`controlplane/testdata/v1/` holds documents any implementation can run against, see its `README.md`.
