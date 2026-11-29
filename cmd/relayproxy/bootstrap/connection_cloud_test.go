@@ -3,6 +3,7 @@ package bootstrap_test
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,6 +127,46 @@ func TestCloudConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
 		},
 		{
+			name: "gcs, a manifest key that fits only without the prefix",
+			doc: gcsDocHead + "    prefix: " + strings.Repeat("p", 1000) +
+				"\ncontrolPlane: {connection: g, manifest: {key: " + strings.Repeat("k", 30) + "}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
+		},
+		{
+			name:    "azure, a manifest key with a line feed",
+			doc:     azDocHead + "controlPlane: {connection: g, manifest: {key: \"a\\nb.yaml\"}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
+		},
+		{
+			name:    "gcs, a manifest key that ends with a dot",
+			doc:     gcsDocHead + "controlPlane: {connection: g, manifest: {key: manifest.}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
+		},
+		{
+			name: "azure, a negative timeout", doc: azDocHead + "    timeouts: {request: -5s}\n",
+			wantErr: bootstrap.ErrInvalidDuration, wantPath: pathTime,
+		},
+		{
+			name: "gcs, an account name", doc: gcsDocHead + "    accountName: acct\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.g.accountName",
+		},
+		{
+			name: "gcs, an account key", doc: gcsDocHead + "    accountKey: {fromEnv: TOKEN}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.g.accountKey",
+		},
+		{
+			name: "gcs, a container", doc: gcsDocHead + "    container: c\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.g.container",
+		},
+		{
+			name: "azure, a bucket", doc: azDocHead + "    bucket: b\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.g.bucket",
+		},
+		{
+			name: "azure, a key file", doc: azDocHead + "    credentialsJson: {fromEnv: TOKEN}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.g.credentialsJson",
+		},
+		{
 			name: "gcs, an s3 exporter on it", doc: gcsDocHead + "exporters: {e: {kind: s3, connection: g}}\n",
 			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathExporterConn,
 		},
@@ -242,7 +283,7 @@ func TestCloudConnection_Stores(t *testing.T) {
 		},
 		{
 			name: "gcs, a key file that is no key file", load: gcsLoad, env: envMap{envToken: "CANARY"},
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: "cannot be built",
+			wantErr: manifestreader.ErrInvalidConfig, wantContain: "not a service account key file",
 		},
 	}
 

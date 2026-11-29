@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+	htransport "google.golang.org/api/transport/http"
 )
 
 // GCSStoreConfig is the setting of a [GCSStore].
@@ -39,15 +41,26 @@ type GCSStoreConfig struct {
 // metadata request.
 //
 // The client is built with the retries of the library turned off: the reader owns the retries and their budget, so a
-// throttled request is not repeated inside the call. An object stored with Content-Encoding gzip is served
-// decompressed by the service and fails the checksum of the manifest: objects of the control plane are stored plain.
+// throttled request is not repeated inside the call. The library would still resume a body that broke with a second
+// request that carries a Range header: the transport refuses it, and the read fails as retryable. A redirect to
+// another host is refused (a token is added to every request), and a cleartext endpoint is dialled over loopback only.
+// An object stored with Content-Encoding gzip is sent compressed and decoded on the way (the answer says nothing of
+// its length), so the bytes the reader sees are the ones that were uploaded before they were compressed.
 type GCSStore struct {
-	client  *storage.Client
-	bucket  *storage.BucketHandle
-	prefix  string
-	name    string
-	timeout time.Duration
+	client    *storage.Client
+	transport *http.Transport
+	bucket    *storage.BucketHandle
+	prefix    string
+	name      string
+	timeout   time.Duration
 }
+
+// ErrCloudEmulatorEnv is the cause of a refused configuration: the library reads STORAGE_EMULATOR_HOST and would send
+// the requests to that host with no credentials and no check of its address.
+var ErrCloudEmulatorEnv = fmt.Errorf(
+	"%w: STORAGE_EMULATOR_HOST is set: unset it and use the endpoint setting",
+	ErrInvalidConfig,
+)
 
 var _ ObjectStore = (*GCSStore)(nil)
 
@@ -59,14 +72,42 @@ func NewGCSStore(ctx context.Context, cfg *GCSStoreConfig) (*GCSStore, error) {
 		return nil, err
 	}
 
-	opts := []option.ClientOption{storage.WithJSONReads()}
-
-	switch {
-	case cfg.CredentialsJSON.IsSet():
-		opts = append(opts, option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(cfg.CredentialsJSON.Reveal())))
-	case cfg.Endpoint != "":
-		opts = append(opts, option.WithoutAuthentication())
+	if os.Getenv("STORAGE_EMULATOR_HOST") != "" {
+		return nil, ErrCloudEmulatorEnv
 	}
+
+	var auth []option.ClientOption
+
+	if cfg.CredentialsJSON.IsSet() {
+		if !isServiceAccountKey(cfg.CredentialsJSON.Reveal()) {
+			// no word of the content: it is a secret
+			return nil, fmt.Errorf("%w: the credentials are not a service account key file", ErrInvalidConfig)
+		}
+
+		auth = append(auth, option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(cfg.CredentialsJSON.Reveal())))
+	}
+
+	// the address of the endpoint is not in the options of the transport: it takes the credentials only
+	base := newCloudTransport(cfg.Endpoint)
+
+	var trip http.RoundTripper = wholeObjectsOnly{next: base}
+
+	if len(auth) > 0 || cfg.Endpoint == "" {
+		// the ambient credentials of the environment, or the key file; none with an endpoint and no key
+		authed, authErr := htransport.NewTransport(
+			context.WithoutCancel(ctx), trip, append(auth, option.WithScopes(storage.ScopeReadOnly))...,
+		)
+		if authErr != nil {
+			base.CloseIdleConnections()
+
+			// the cause is dropped: it may quote the key file
+			return nil, fmt.Errorf("%w: the Google Cloud Storage client cannot be built", ErrInvalidConfig)
+		}
+
+		trip = authed
+	}
+
+	opts := []option.ClientOption{storage.WithJSONReads(), option.WithHTTPClient(newCloudClient(trip))}
 
 	if cfg.Endpoint != "" {
 		opts = append(opts, option.WithEndpoint(cfg.Endpoint))
@@ -74,6 +115,8 @@ func NewGCSStore(ctx context.Context, cfg *GCSStoreConfig) (*GCSStore, error) {
 
 	client, err := storage.NewClient(context.WithoutCancel(ctx), opts...)
 	if err != nil {
+		base.CloseIdleConnections()
+
 		// the cause is dropped: it may quote the key file
 		return nil, fmt.Errorf("%w: the Google Cloud Storage client cannot be built", ErrInvalidConfig)
 	}
@@ -86,8 +129,19 @@ func NewGCSStore(ctx context.Context, cfg *GCSStoreConfig) (*GCSStore, error) {
 	}
 
 	return &GCSStore{
-		client: client, bucket: client.Bucket(cfg.Bucket), prefix: cfg.Prefix, name: cfg.Bucket, timeout: timeout,
+		client: client, transport: base, bucket: client.Bucket(cfg.Bucket), prefix: cfg.Prefix, name: cfg.Bucket,
+		timeout: timeout,
 	}, nil
+}
+
+// isServiceAccountKey reports whether the document is a key file of a service account. A file of another kind (a
+// workload identity configuration reads a file or a URL of its own to get a token) is not accepted.
+func isServiceAccountKey(doc string) bool {
+	var kind struct {
+		Type string `json:"type"`
+	}
+
+	return json.Unmarshal([]byte(doc), &kind) == nil && kind.Type == "service_account"
 }
 
 // Format implements [fmt.Formatter]: every verb prints the bucket and nothing of the setting.
@@ -95,6 +149,8 @@ func (s *GCSStore) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("GCSStore
 
 // Close releases the client. A Get after it fails.
 func (s *GCSStore) Close() error {
+	s.transport.CloseIdleConnections()
+
 	err := s.client.Close()
 	if err != nil {
 		return fmt.Errorf("close the Google Cloud Storage client: %w", err)
@@ -105,7 +161,7 @@ func (s *GCSStore) Close() error {
 
 // Get implements [ObjectStore]. See [GCSStore] for the rules.
 func (s *GCSStore) Get(ctx context.Context, req GetRequest) (Object, error) {
-	if !ValidCloudKey(req.Key) {
+	if !ValidCloudName(s.prefix, req.Key) {
 		return Object{}, &FetchError{Err: ErrCloudKeyRefused, Reason: ReasonDenied}
 	}
 
@@ -147,7 +203,7 @@ func (s *GCSStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 			return Object{}, endedFailure(ctx)
 		}
 
-		return Object{}, err
+		return Object{}, withoutAddress(err)
 	}
 
 	return Object{Bytes: body, ETag: strconv.FormatInt(gen, 10)}, nil

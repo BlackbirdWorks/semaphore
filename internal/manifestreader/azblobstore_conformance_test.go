@@ -13,7 +13,7 @@ func TestConformance_AzureStore(t *testing.T) {
 	t.Parallel()
 
 	for _, prefix := range []string{"", "tenant/a"} {
-		name := "azure"
+		name := nameAzure
 		if prefix != "" {
 			name = "azure-prefix"
 		}
@@ -36,5 +36,5 @@ func TestConformance_AzureStore(t *testing.T) {
 func TestReaderConformance_AzureStore(t *testing.T) {
 	t.Parallel()
 
-	readertest.Run(t, "azure", azFixtureOf(""))
+	readertest.Run(t, nameAzure, azFixtureOf(""))
 }

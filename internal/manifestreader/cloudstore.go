@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Causes carried by the [*FetchError] of a [GCSStore] or an [AzureBlobStore], and by the errors of their
@@ -78,9 +79,23 @@ func (Secret) MarshalYAML() (any, error) { return secretRedacted, nil }
 // LogValue implements [slog.LogValuer].
 func (Secret) LogValue() slog.Value { return slog.StringValue(secretRedacted) }
 
+// maxCloudSegments is the number of path segments a blob name may have (Azure: 254).
+const maxCloudSegments = 254
+
 // ValidCloudKey reports whether key is a clean relative slash path (see [ValidFileKey]) of at most
-// [MaxCloudKeyBytes].
-func ValidCloudKey(key string) bool { return len(key) <= MaxCloudKeyBytes && ValidFileKey(key) }
+// [MaxCloudKeyBytes], with no control character (Google refuses a carriage return and a line feed in a name), no
+// trailing dot (Azure drops it from the address of a blob) and at most 254 segments (Azure).
+func ValidCloudKey(key string) bool {
+	return len(key) <= MaxCloudKeyBytes && ValidFileKey(key) && !strings.HasSuffix(key, ".") &&
+		strings.Count(key, "/") < maxCloudSegments &&
+		!strings.ContainsFunc(key, unicode.IsControl)
+}
+
+// ValidCloudName reports whether key is a valid key whose object name below prefix still fits the limit of the
+// services: the limit holds for the whole name.
+func ValidCloudName(prefix, key string) bool {
+	return ValidCloudKey(key) && len(cloudName(prefix, key)) <= MaxCloudKeyBytes
+}
 
 // ValidCloudPrefix reports whether prefix is empty or a clean relative slash path; one trailing slash is allowed.
 func ValidCloudPrefix(prefix string) bool {

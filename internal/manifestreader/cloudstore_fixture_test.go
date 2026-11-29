@@ -15,6 +15,8 @@ const (
 	gcsBucket                = cloudfake.GCSBucket
 	azAccount                = cloudfake.AzureAccount
 	azContainer              = cloudfake.AzureContainer
+	nameGCS                  = "gcs"
+	nameAzure                = "azure"
 	keyYAML                  = "m.yaml"
 	keyUnclean               = "a//b"
 	bodyABC                  = "abc"

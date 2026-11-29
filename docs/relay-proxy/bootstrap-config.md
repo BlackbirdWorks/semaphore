@@ -354,7 +354,7 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
 | `connection` | string | required | name of an `s3` connection that sets a `bucket`, of a `file`, `http`, `googleStorage` or `azureBlobStorage` connection |
-| `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute). HTTP: the same, at most 1024 bytes |
+| `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute). HTTP: the same, at most 1024 bytes. Google and Azure: the same, with no control character and no trailing dot, and the object name (prefix included) at most 1024 bytes |
 | `manifest.channel` | string | `stable` | the expected channel name, not blank. A manifest of another channel is rejected as a whole (`channel-mismatch`) and the last known good content is kept |
 | `manifest.pollInterval` | duration | `60s` | at least `1s` (checked by the loader and `config validate`, not by the JSON Schema; `publish` does not check it); overrides the connection's `poll.interval` |
 | `manifest.jitter` | number | `0.1` | 0 up to, not including, 1 |

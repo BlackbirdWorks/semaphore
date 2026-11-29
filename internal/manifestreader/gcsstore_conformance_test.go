@@ -13,7 +13,7 @@ func TestConformance_GCSStore(t *testing.T) {
 	t.Parallel()
 
 	for _, prefix := range []string{"", "tenant/a"} {
-		name := "gcs"
+		name := nameGCS
 		if prefix != "" {
 			name = "gcs-prefix"
 		}
@@ -36,5 +36,5 @@ func TestConformance_GCSStore(t *testing.T) {
 func TestReaderConformance_GCSStore(t *testing.T) {
 	t.Parallel()
 
-	readertest.Run(t, "gcs", gcsFixtureOf(""))
+	readertest.Run(t, nameGCS, gcsFixtureOf(""))
 }

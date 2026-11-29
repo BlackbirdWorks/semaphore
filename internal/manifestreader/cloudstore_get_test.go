@@ -506,8 +506,8 @@ func azStoreOnPrefix(prefix string) func(*testing.T, http.Handler) manifestreade
 	}
 }
 
-// TestCloudStore_NoAnswer: a connection that is cut before any answer is a failure that may pass, and the cause names no
-// address.
+// TestCloudStore_NoAnswer: a connection that is cut before any answer is a failure that may pass, and the cause
+// names no address.
 func TestCloudStore_NoAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -526,7 +526,7 @@ func TestCloudStore_NoAnswer(t *testing.T) {
 	tests := []struct {
 		build func(t *testing.T, handler http.Handler) manifestreader.ObjectStore
 		name  string
-	}{{name: "gcs", build: gcsStoreOnPrefix("")}, {name: "azure", build: azStoreOnPrefix("")}}
+	}{{name: nameGCS, build: gcsStoreOnPrefix("")}, {name: nameAzure, build: azStoreOnPrefix("")}}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

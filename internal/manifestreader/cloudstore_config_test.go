@@ -102,7 +102,7 @@ func TestNewGCSStore(t *testing.T) {
 			cfg: manifestreader.GCSStoreConfig{
 				Bucket: "b", Endpoint: loopback, CredentialsJSON: manifestreader.NewSecret(cloudSecret),
 			},
-			want: "the Google Cloud Storage client cannot be built",
+			want: "the credentials are not a service account key file",
 		},
 	}
 
@@ -319,7 +319,7 @@ func TestCloudStore_ContextEnds(t *testing.T) {
 	tests := []struct {
 		build func(t *testing.T, handler http.Handler) manifestreader.ObjectStore
 		name  string
-	}{{name: "gcs", build: gcsStoreOnPrefix("")}, {name: "azure", build: azStoreOnPrefix("")}}
+	}{{name: nameGCS, build: gcsStoreOnPrefix("")}, {name: nameAzure, build: azStoreOnPrefix("")}}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

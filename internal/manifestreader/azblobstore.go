@@ -2,9 +2,7 @@ package manifestreader
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -66,19 +64,10 @@ func NewAzureBlobStore(cfg *AzureBlobStoreConfig) (*AzureBlobStore, error) {
 		endpoint = "https://" + cfg.AccountName + ".blob.core.windows.net"
 	}
 
-	transport := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: DefaultHTTPConnectTimeout}).DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          httpMaxIdle,
-		IdleConnTimeout:       httpIdleTimeout,
-		TLSHandshakeTimeout:   DefaultHTTPConnectTimeout,
-		ResponseHeaderTimeout: DefaultHTTPHeaderTimeout,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
-	}
+	transport := newCloudTransport(endpoint)
 
 	opts := &container.ClientOptions{}
-	opts.Transport = &azureTransport{client: &http.Client{Transport: transport}}
+	opts.Transport = &azureTransport{client: newCloudClient(wholeObjectsOnly{next: transport})}
 	// a negative value is one try and no retry: the reader owns the retries
 	opts.Retry.MaxRetries = -1
 	opts.Telemetry.ApplicationID = httpUserAgent
@@ -145,7 +134,7 @@ func (s *AzureBlobStore) CloseIdleConnections() { s.transport.CloseIdleConnectio
 
 // Get implements [ObjectStore]. See [AzureBlobStore] for the rules.
 func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error) {
-	if !ValidCloudKey(req.Key) {
+	if !ValidCloudName(s.prefix, req.Key) {
 		return Object{}, &FetchError{Err: ErrCloudKeyRefused, Reason: ReasonDenied}
 	}
 
@@ -200,7 +189,7 @@ func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error
 			return Object{}, endedFailure(ctx)
 		}
 
-		return Object{}, err
+		return Object{}, withoutAddress(err)
 	}
 
 	return Object{Bytes: body, ETag: tag}, nil
@@ -247,15 +236,27 @@ func (e *azureExchange) record(resp *http.Response) {
 	e.status, e.code, e.wait = resp.StatusCode, resp.Header.Get("X-Ms-Error-Code"), resp.Header.Get("Retry-After")
 }
 
-func (e *azureExchange) seen() (status int, code, wait string) {
+func (e *azureExchange) seen() azureAnswer {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	return e.status, e.code, e.wait
+	return azureAnswer{status: e.status, code: e.code, wait: e.wait}
+}
+
+// azureAnswer is what [azureExchange.seen] reports.
+type azureAnswer struct {
+	code   string
+	wait   string
+	status int
 }
 
 // azureTransport sends the requests of the library and records the answer in the exchange of the call.
-type azureTransport struct{ client *http.Client }
+type azureTransport struct{ client doer }
+
+// doer sends a request: the client that follows the redirects the store allows.
+type doer interface {
+	Do(req *http.Request) (*http.Response, error)
+}
 
 // Do implements the transport of the library.
 func (t *azureTransport) Do(req *http.Request) (*http.Response, error) {
@@ -278,7 +279,9 @@ func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *a
 		return endedFailure(ctx)
 	}
 
-	status, code, header := exchange.seen()
+	answer := exchange.seen()
+	status, code, header := answer.status, answer.code, answer.wait
+
 	if status == 0 {
 		return transportFailure(err) // no answer: the network, a timeout, the credentials
 	}

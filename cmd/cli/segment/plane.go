@@ -158,11 +158,15 @@ func objectStores(
 	return stores, nil
 }
 
-// closeStores releases the clients of the stores that hold one.
+// closeStores releases the clients and the idle connections of the stores that hold them.
 func closeStores(stores map[string]manifestreader.ObjectStore) {
 	for _, store := range stores {
 		if closer, ok := store.(io.Closer); ok {
 			_ = closer.Close()
+		}
+
+		if idler, ok := store.(interface{ CloseIdleConnections() }); ok {
+			idler.CloseIdleConnections()
 		}
 	}
 }

@@ -315,11 +315,11 @@ func (v *validator) manifestKey(conn Connection, found bool, key string) {
 			"expected a clean relative path of at most %d bytes below the URL",
 			manifestreader.MaxHTTPKeyBytes,
 		)
-	case conn.Cloud != nil && !manifestreader.ValidCloudKey(key):
+	case conn.Cloud != nil && !manifestreader.ValidCloudName(cloudPrefix(conn.Cloud), key):
 		v.failf(
 			"controlPlane.manifest.key",
 			ErrInvalidValue,
-			"expected a clean relative path of at most %d bytes below the prefix",
+			"expected a clean relative path without control characters, and the object name (prefix included) at most %d bytes",
 			manifestreader.MaxCloudKeyBytes,
 		)
 	case conn.S3 != nil && !manifestreader.ValidKey(key):
