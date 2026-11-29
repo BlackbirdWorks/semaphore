@@ -48,6 +48,19 @@ func (s *valueFlagSet) RawVariation(
 	return coremodel.RawVarResult{Value: s.value, VariationType: "v1", Reason: "STATIC"}, nil
 }
 
+// namedResolver counts the lookups of the flag set name.
+type namedResolver struct {
+	*mock.Resolver
+
+	nameLookups atomic.Int64
+}
+
+func (r *namedResolver) FlagSetName(apiKey string) (string, error) {
+	r.nameLookups.Add(1)
+
+	return r.Resolver.FlagSetName(apiKey)
+}
+
 // The span attributes of the evaluation, the value among them, are built only when the span records.
 func TestFlagEval_SpanAttributes(t *testing.T) {
 	// the tracer provider is global: this test cannot run in parallel with the others that set it
@@ -58,10 +71,11 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 		wantAttrs     map[string]string
 		name          string
 		wantFormatted int64
+		wantLookups   int64
 		wantSpans     int
 	}{
 		{
-			name: "recording span", sampler: sdktrace.AlwaysSample(), wantFormatted: 1, wantSpans: 1,
+			name: "recording span", sampler: sdktrace.AlwaysSample(), wantFormatted: 1, wantLookups: 1, wantSpans: 1,
 			wantAttrs: map[string]string{
 				"flagEvaluation.value":       "formatted-value",
 				"flagEvaluation.flagSetName": "default",
@@ -81,7 +95,9 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 		t.Cleanup(func() { otel.SetTracerProvider(previous) })
 
 		value := &formattedValue{}
-		resolver := &mock.Resolver{Set: &valueFlagSet{value: value}, Name: "default", Default: true}
+		resolver := &namedResolver{
+			Resolver: &mock.Resolver{Set: &valueFlagSet{value: value}, Name: "default", Default: true},
+		}
 		ctrl := controller.NewFlagEval(resolver, &metric.Metrics{})
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/test-flag/eval",
@@ -94,6 +110,7 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, tt.name)
 
 		assert.Equal(t, tt.wantFormatted, value.formatted.Load(), tt.name)
+		assert.Equal(t, tt.wantLookups, resolver.nameLookups.Load(), tt.name)
 
 		spans := exporter.GetSpans()
 		require.Len(t, spans, tt.wantSpans, tt.name)

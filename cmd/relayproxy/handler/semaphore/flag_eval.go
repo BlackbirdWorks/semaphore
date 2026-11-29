@@ -94,11 +94,12 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 			// we convert to string because there is no attribute for interface{}
 			attribute.String("flagEvaluation.value", fmt.Sprintf("%v", flagValue.Value)),
 		)
-	}
 
-	flagsetName, flagSetNameErr := h.flagsetMngr.FlagSetName(helper.APIKey(r))
-	if flagSetNameErr == nil {
-		span.SetAttributes(attribute.String("flagEvaluation.flagSetName", flagsetName))
+		// the name lookup only feeds an attribute
+		flagsetName, flagSetNameErr := h.flagsetMngr.FlagSetName(helper.APIKey(r))
+		if flagSetNameErr == nil {
+			span.SetAttributes(attribute.String("flagEvaluation.flagSetName", flagsetName))
+		}
 	}
 
 	flagValue.Metadata = flagstate.WithSegmentStatus(flagValue.Metadata, flagValue.SegmentStatus)
