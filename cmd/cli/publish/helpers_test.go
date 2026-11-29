@@ -31,6 +31,7 @@ const (
 	chanCanary       = "canary"
 	connEU           = "flags-eu"
 	verifyWord       = "verify"
+	rollbackWord     = "rollback"
 	badFile          = "flags/bad.yaml"
 	regionUSEast     = "us-east-1"
 	srcDir           = "src"
@@ -52,6 +53,9 @@ const (
 	canaryKeyID  = "CANARYACCESSKEYID"
 
 	manifestKey = "manifests/stable.yaml"
+
+	// e2eFlagNew is the flag of the flag files of the end-to-end tests.
+	e2eFlagNew = "checkout-new"
 
 	checkoutFlags = `checkout-new:
   variations:
@@ -138,7 +142,7 @@ func sourceDirArg(args []string) string {
 			}
 
 			return ""
-		case arg == verifyWord:
+		case arg == verifyWord, arg == rollbackWord:
 			return ""
 		case strings.HasPrefix(arg, "-"):
 			if !strings.Contains(arg, "=") && takesValue(arg) && i+1 < len(args) {
@@ -155,7 +159,7 @@ func sourceDirArg(args []string) string {
 func takesValue(flag string) bool {
 	switch flag {
 	case "-o", "--output", "-c", "--config", "--bucket", optPrefix, "--region", optEndpoint, optChannel,
-		"--connection", "--manifest-key", "--generation":
+		"--connection", "--manifest-key", "--generation", "--to":
 		return true
 	}
 

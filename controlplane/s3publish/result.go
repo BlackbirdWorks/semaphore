@@ -41,10 +41,17 @@ type Result struct {
 	Objects []ObjectResult
 	// Warnings are notes that do not stop the publication, for example unknown fields in a document.
 	Warnings []string
-	// Requests counts the S3 calls this Publish made.
+	// HistoryKey is the key of the write-once history copy of Generation, empty when none was written or checked.
+	HistoryKey string
+	// Skipped lists, for Rollback, the objects of other connections: this client reads one bucket only and did not
+	// check them.
+	Skipped []string
+	// Requests counts the S3 calls this call made.
 	Requests Requests
 	// Generation is the generation of the manifest written, or in the bucket when nothing changed.
 	Generation uint64
+	// RolledBackTo is the generation whose objects Rollback restored, 0 for Publish.
+	RolledBackTo uint64
 	// Previous is the generation found in the bucket, 0 when there was none.
 	Previous uint64
 	// UploadedBytes is the number of object bytes written (manifest excluded).
