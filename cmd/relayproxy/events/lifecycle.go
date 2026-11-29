@@ -394,12 +394,15 @@ func (d *Dispatcher) Shutdown(ctx context.Context) (ShutdownReport, error) {
 
 	for _, inst := range snap.active {
 		inst.state.CompareAndSwap(stateRunning, stateDraining)
-		inst.startClose(ctx)
 	}
 
-	// the draining instances are published as retired before they are waited for: a WaitDrains that runs
-	// meanwhile waits for them too
+	// the draining instances are published as retired before their close starts: a WaitDrains that runs once an
+	// exporter is closing already sees it, and waits for it
 	d.swap(&dispatchState{retired: slices.Concat(snap.retired, snap.active)})
+
+	for _, inst := range snap.active {
+		inst.startClose(ctx)
+	}
 
 	results := d.waitClosed(ctx, closing)
 
