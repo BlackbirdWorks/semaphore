@@ -1,13 +1,13 @@
 # Profile-guided optimisation (PGO)
 
-The relay proxy is built with a CPU profile of a realistic workload, `cmd/relayproxy/default.pgo`. The Go compiler uses it
+The relay proxy is built with a CPU profile of a realistic workload, `build/pgo/relayproxy.pgo`. The Go compiler uses it
 to inline and devirtualise the hot calls. It is part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84);
 the workload is the generator of the [fleet test](fleet-test.md).
 
 ## Produce the profile
 
 ```shell
-task pgo-profile                                                            # writes cmd/relayproxy/default.pgo, about 3 minutes
+task pgo-profile                                                            # writes build/pgo/relayproxy.pgo, about 3 minutes
 task pgo-profile PGO_OUT=/path/new.pgo PGO_REQUESTS=500000 PGO_SIZE=small   # a smaller one, elsewhere
 ```
 
@@ -25,11 +25,14 @@ The task runs `TestFleet_Profile` (`internal/fleet`). It only exists with the `p
 
 ## Use it
 
-- `default.pgo` sits next to the `main` package, so `go build -pgo=auto` (the default of the toolchain) finds it. Only the
-  relay binary is affected: the CLI and the other commands have no `default.pgo`.
-- `-pgo=auto` is written out in `.goreleaser.yaml` (`semaphore` and `semaphore-fips`) and in `cmd/relayproxy/Dockerfile.local`.
+- The profile is not in the `main` package directory on purpose. A `default.pgo` there makes `go build` (`-pgo=auto`)
+  recompile the whole dependency tree with the profile, into cache entries that no other build shares. Measured on a
+  warm cache: 3.4 s without the profile, 63 s (4m40 CPU) with it. Every plain build, `go run`, and the docs test would pay
+  that. With the profile in `build/pgo/`, ordinary builds and tests are as fast as without PGO.
+- Release builds name the profile: `-pgo=build/pgo/relayproxy.pgo` in `.goreleaser.yaml` (`semaphore` and `semaphore-fips`)
+  and in `cmd/relayproxy/Dockerfile.local`. Run it from the repository root. Only the relay binary uses it.
 - The build proves it: GoReleaser runs `pgo.sh check` after each relay build, and the `build` job of CI runs `task pgo-check`.
-  The check fails unless `go version -m` shows `build -pgo=.../default.pgo`. Without the file, it fails.
+  The check fails unless `go version -m` shows `build -pgo=.../relayproxy.pgo`. A build without the flag fails it.
 - The profile is part of the source, so the same commit gives the same binary. The setting records the profile path:
   without `-trimpath` it is the absolute path of the build directory, so two directories give two different binaries.
 - `.gitattributes` marks `*.pgo` as binary.
@@ -96,13 +99,13 @@ Numbers from a shared runner are indicative. Before merging, run the local proto
 
 ```shell
 git fetch origin automation/pgo-refresh
-git show origin/automation/pgo-refresh:cmd/relayproxy/default.pgo > /path/new.pgo
+git show origin/automation/pgo-refresh:build/pgo/relayproxy.pgo > /path/new.pgo
 task pgo-bench PGO_NEW=/path/new.pgo      # no profile, committed profile, new profile
 ```
 
 ## Review checklist
 
-- `go tool pprof -top cmd/relayproxy/default.pgo` shows relay and engine functions, not test or client code.
+- `go tool pprof -top build/pgo/relayproxy.pgo` shows relay and engine functions, not test or client code.
 - The file stays small (the committed one is about 250 KB).
 - `task pgo-bench` shows no regression against the committed profile and against no profile.
 - `task pgo-check` passes.

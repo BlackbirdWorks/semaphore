@@ -102,7 +102,7 @@ jobs:
       - uses: $/.github/actions/setup-go
       # All modules, relay proxy, jsonschema generator and cli.
       - run: task build
-      # The relay binary must be built with cmd/relayproxy/default.pgo (go version -m shows -pgo=).
+      # The relay binary must be built with build/pgo/relayproxy.pgo (go version -m shows -pgo=).
       - run: task pgo-check
 
   # Smoke-test the FIPS variant so a dependency that breaks under GOFIPS140

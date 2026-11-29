@@ -52,8 +52,8 @@ profile() {
 check() {
 	local bin=$1 info
 	info=$(go version -m "$bin")
-	if ! grep -Eq '^[[:space:]]+build[[:space:]]+-pgo=[^[:space:]]*default\.pgo$' <<< "$info"; then
-		echo "::error::$bin was not built with default.pgo (no -pgo= build setting)" >&2
+	if ! grep -Eq '^[[:space:]]+build[[:space:]]+-pgo=[^[:space:]]*relayproxy\.pgo$' <<< "$info"; then
+		echo "::error::$bin was not built with relayproxy.pgo (no -pgo= build setting)" >&2
 		grep -E 'build[[:space:]]+-pgo' <<< "$info" >&2 || true
 		exit 1
 	fi

@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PGO = os.path.join(HERE, "pgo.sh")
 OPEN_PR = os.path.join(HERE, "pgo-open-pr.sh")
 BODY = os.path.join(HERE, "pgo-pr-body.sh")
-PROFILE = os.path.join(ROOT, "cmd", "relayproxy", "default.pgo")
+PROFILE = os.path.join(ROOT, "build", "pgo", "relayproxy.pgo")
 
 IMPROVED = """### pkg
         │     off     │                 new                 │
@@ -132,7 +132,7 @@ esac
         with open(PROFILE, "rb") as handle:
             self.assertEqual(base64.b64decode(sent["fileChanges"]["additions"][0]["contents"]), handle.read())
         self.assertEqual(sent["expectedHeadOid"], "c" * 40)
-        self.assertEqual(sent["fileChanges"]["additions"][0]["path"], "cmd/relayproxy/default.pgo")
+        self.assertEqual(sent["fileChanges"]["additions"][0]["path"], "build/pgo/relayproxy.pgo")
         self.assertIn("pr create", calls)
 
     def test_open_pull_request_keeps_the_branch_and_is_updated(self):

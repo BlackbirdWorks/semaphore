@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Commit a new default.pgo on the PGO_BRANCH branch and open, or update, the pull request (docs/pgo.md).
+# Commit a new relayproxy.pgo on the PGO_BRANCH branch and open, or update, the pull request (docs/pgo.md).
 #   pgo-open-pr.sh PROFILE BODY_FILE
 # Environment: GH_TOKEN (the workflow token), REPO (owner/name), BASE_SHA (the commit of the default branch that the
 # profile was produced on), PGO_BRANCH (the fixed branch name: a rerun updates the same pull request).
@@ -12,7 +12,7 @@ profile=${1:?profile}
 body=${2:?body file}
 : "${GH_TOKEN:?}" "${REPO:?}" "${BASE_SHA:?}" "${PGO_BRANCH:?}"
 
-path=cmd/relayproxy/default.pgo
+path=build/pgo/relayproxy.pgo
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
