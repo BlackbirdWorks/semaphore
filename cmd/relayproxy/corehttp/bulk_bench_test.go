@@ -33,8 +33,11 @@ func newBulkRoute(tb testing.TB, flags int) bulkRoute {
 	rig := newV2With(tb, &v2Options{flags: loadtest.ManyFlagsYAML(flags)})
 	ctrl := ofrephandler.NewOFREPEvaluate(corehttp.NewAdapter(rig.core), &metric.Metrics{}, ofrephandler.EventStream{})
 	route := bulkRoute{handler: middleware.ETag()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := ctrl.BulkEvaluate(w, r); err != nil {
+		err := ctrl.BulkEvaluate(w, r)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
 		}
 	}))}
 
@@ -63,9 +66,9 @@ func (bulkRoute) request(tb testing.TB, ifNoneMatch string) *http.Request {
 	return req
 }
 
-// BenchmarkBulkEvaluate measures a bulk OFREP evaluation of a flag set of 10, 100 and 1000 flags through the handler and
-// the ETag middleware, on the core of the relay: for the whole flag set, and for a request that carries the tag of the
-// answer in If-None-Match (the 304 of a client that revalidates). It guards the bulk hot path: allocations per
+// BenchmarkBulkEvaluate measures a bulk OFREP evaluation of a flag set of 10, 100 and 1000 flags through the handler
+// and the ETag middleware, on the core of the relay: for the whole flag set, and for a request that carries the tag of
+// the answer in If-None-Match (the 304 of a client that revalidates). It guards the bulk hot path: allocations per
 // operation must not increase.
 func BenchmarkBulkEvaluate(b *testing.B) {
 	for _, flags := range []int{10, 100, 1000} {
@@ -95,9 +98,6 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 	}
 }
 
-// sinkBulkStatus keeps the status of the last answer that the allocation test measured.
-var sinkBulkStatus int
-
 // A bulk request that carries the tag of its answer costs no allocation per flag: the allocations of the 304 are the
 // same for 10 and for 100 flags, and a fraction of what the evaluation of the 100 flags allocates, which is the control
 // row (it must allocate, at least once per flag). It is not parallel on purpose: AllocsPerRun counts the allocations of
@@ -108,22 +108,28 @@ func TestBulkEvaluate_Allocations(t *testing.T) {
 	small := newBulkRoute(t, 10)
 	large := newBulkRoute(t, 100)
 
+	// the status of the last answer is kept, and asserted after the measure: what is measured is the real answer
+	var sink int
+
 	measure := func(route bulkRoute, ifNoneMatch string) float64 {
 		return testing.AllocsPerRun(50, func() {
 			rec := httptest.NewRecorder()
 			route.handler.ServeHTTP(rec, route.request(t, ifNoneMatch))
-			sinkBulkStatus = rec.Code
+			sink = rec.Code
 		})
 	}
 
 	notModifiedSmall := measure(small, small.tag)
-	assert.Equal(t, http.StatusNotModified, sinkBulkStatus, "10 flags, tag")
+
+	assert.Equal(t, http.StatusNotModified, sink, "10 flags, tag")
 
 	notModifiedLarge := measure(large, large.tag)
-	assert.Equal(t, http.StatusNotModified, sinkBulkStatus, "100 flags, tag")
+
+	assert.Equal(t, http.StatusNotModified, sink, "100 flags, tag")
 
 	evaluated := measure(large, "")
-	assert.Equal(t, http.StatusOK, sinkBulkStatus, "100 flags, no tag")
+
+	assert.Equal(t, http.StatusOK, sink, "100 flags, no tag")
 
 	// the race detector adds an allocation or two to a run, whatever the flags
 	assert.InDelta(t, notModifiedSmall, notModifiedLarge, 3, "the 304 does not allocate per flag")

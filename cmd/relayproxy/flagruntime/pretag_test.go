@@ -56,9 +56,15 @@ disabled-flag:
   variations: {a: 1, b: 2}
   defaultRule: {name: default, variation: a}
 `
-	cleanFlagYAML = "clean-flag:\n  variations: {on: true, off: false}\n  defaultRule: {name: default, variation: off}\n"
-	cleanSetName  = "clean"
-	keyC          = "key-c"
+	cleanFlagYAML = "clean-flag:\n  variations: {on: true, off: false}\n" +
+		"  defaultRule: {name: default, variation: off}\n"
+	preTagEditedFlagYAML = "clean-flag:\n  variations: {on: true, off: false}\n" +
+		"  defaultRule: {name: default, variation: on}\n"
+	cleanSetName = "clean"
+	bareSetName  = "bare"
+	missingFlag  = "no-such-flag"
+	regionKey    = "region"
+	keyC         = "key-c"
 )
 
 func preTagRuntime(t *testing.T) *flagruntime.Runtime {
@@ -74,7 +80,7 @@ func preTagRuntime(t *testing.T) *flagruntime.Runtime {
 			controlplane.FlagSet{
 				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 			},
-			controlplane.FlagSet{Name: "bare", Sources: src("f1"), APIKeys: []string{keyB}},
+			controlplane.FlagSet{Name: bareSetName, Sources: src("f1"), APIKeys: []string{keyB}},
 			controlplane.FlagSet{Name: cleanSetName, Sources: src("f2"), APIKeys: []string{keyC}},
 		),
 	})).Runtime
@@ -106,11 +112,16 @@ func TestFlagSet_PreTaggable(t *testing.T) {
 		{name: "progressive rollout of a rule", set: "a", keys: []string{rampRuleName}},
 		{name: "dynamic segment", set: "a", keys: []string{dynFlagName}},
 		{name: "static and dynamic segment", set: "a", keys: []string{mixedFlagName}},
-		{name: "segment that the flag set cannot resolve", set: "bare", keys: []string{staticFlagName}},
+		{name: "segment that the flag set cannot resolve", set: bareSetName, keys: []string{staticFlagName}},
 		{name: "one flag of the list is not", set: "a", keys: []string{plainFlagName, scheduledFlagName}},
 		{name: "every flag of the list is", set: "a", keys: []string{plainFlagName, staticFlagName}, want: true},
-		{name: "name that the flag set does not hold", set: "a", keys: []string{plainFlagName, "no-such-flag"}, want: true},
-		{name: "only unknown names", set: "a", keys: []string{"no-such-flag"}, want: true},
+		{
+			name: "name that the flag set does not hold",
+			set:  "a",
+			keys: []string{plainFlagName, missingFlag},
+			want: true,
+		},
+		{name: "only unknown names", set: "a", keys: []string{missingFlag}, want: true},
 		{name: "every flag of a flag set that has a time flag", set: "a"},
 		{name: "every flag of a flag set that has none", set: cleanSetName, want: true},
 		{name: "list of a flag set that has none", set: cleanSetName, keys: []string{"clean-flag"}, want: true},
@@ -142,14 +153,14 @@ func TestEvaluator_PreTag(t *testing.T) {
 	run := preTagRuntime(t)
 	plain := flagruntime.NewEvaluator(newService(t), nil)
 	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
-		EvaluationContextEnrichment: map[string]any{"region": "eu"},
+		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
 	})
 	other := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
-		EvaluationContextEnrichment: map[string]any{"region": "us"},
+		EvaluationContextEnrichment: map[string]any{regionKey: "us"},
 	})
 	perSet := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
-		EvaluationContextEnrichment: map[string]any{"region": "eu"},
-		FlagSetEnrichment:           map[string]map[string]any{"clean": {"region": "us"}},
+		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
+		FlagSetEnrichment:           map[string]map[string]any{"clean": {regionKey: "us"}},
 	})
 	unhashable := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{"fn": func() {}},
@@ -176,16 +187,26 @@ func TestEvaluator_PreTag(t *testing.T) {
 	require.True(t, ok)
 
 	assert.Equal(t, flagruntime.PreTag{
-		Name: "a", State: flagruntime.StateServing, Content: run.FlagSets["a"].Hash, Enrichment: base.Enrichment,
-		Flags: len(run.FlagSets["a"].Flags),
-	}, base, "name, state, content and size of the flag set")
-	assert.Equal(t, "clean", clean.Name)
-	assert.Equal(t, 1, clean.Flags)
+		Name: "a", State: flagruntime.StateServing, Content: base.Content, Enrichment: base.Enrichment,
+	}, base, "name and state of the flag set, no size for a list")
+	assert.NotEqual(t, run.FlagSets["a"].Hash, base.Content, "a list is not the flag set")
+	assert.Equal(t, flagruntime.PreTag{
+		Name: cleanSetName, State: flagruntime.StateServing, Content: run.FlagSets[cleanSetName].Hash,
+		Enrichment: clean.Enrichment, Flags: 1,
+	}, clean, "every flag: the hash and the size of the flag set")
 	assert.NotEqual(t, base.Enrichment, withEnrichment.Enrichment, "an enrichment")
 	assert.NotEqual(t, withEnrichment.Enrichment, withOther.Enrichment, "another value of the enrichment")
 	assert.NotEqual(t, clean.Enrichment, cleanPerSet.Enrichment, "the enrichment of one flag set")
 	assert.Equal(t, withEnrichment.Enrichment, cleanDefault.Enrichment, "the default enrichment of the others")
 	assert.NotEqual(t, base.Content, clean.Content, "another content")
+
+	otherList, ok := plain.PreTag(run.FlagSets["a"], []string{staticFlagName})
+	require.True(t, ok)
+	assert.NotEqual(t, base.Content, otherList.Content, "another flag")
+
+	twoList, ok := plain.PreTag(run.FlagSets["a"], []string{plainFlagName, missingFlag})
+	require.True(t, ok)
+	assert.NotEqual(t, base.Content, twoList.Content, "a name that the flag set does not hold is part of the list")
 
 	again := preTagRuntime(t)
 	rebuilt, ok := plain.PreTag(again.FlagSets["a"], keys)
@@ -209,6 +230,51 @@ func TestEvaluator_PreTag(t *testing.T) {
 
 		testPreTagAfterAReload(t)
 	})
+
+	t.Run("static segment", func(t *testing.T) {
+		t.Parallel()
+
+		testPreTagAfterASegmentChange(t)
+	})
+}
+
+// A change to the members of a static segment that a requested flag uses changes the content of the list, and a change
+// to the members of a segment that the flag does not use does not.
+func testPreTagAfterASegmentChange(t *testing.T) {
+	t.Helper()
+
+	eval := flagruntime.NewEvaluator(newService(t), nil)
+
+	build := func(members string) *flagruntime.FlagSet {
+		builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
+		segments := segHeader + "  - name: beta\n    members: [" + members + "]\n" +
+			"  - name: audience\n    connection: audiences\n"
+
+		return buildAndCommit(t, builder, content(1, objs{
+			"f1":      obj(flagruntime.KindFlags, []byte(useFlagsYAML)),
+			segObject: segObj(segments),
+			setsName: setsObj(t, controlplane.FlagSet{
+				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+			}),
+		})).Runtime.FlagSets["a"]
+	}
+
+	contentOf := func(set *flagruntime.FlagSet, flag string) uint64 {
+		tag, ok := eval.PreTag(set, []string{flag})
+		require.True(t, ok, flag)
+
+		return tag.Content
+	}
+
+	before, after := build("alice"), build("alice, bob")
+
+	assert.NotEqual(
+		t,
+		contentOf(before, staticFlagName),
+		contentOf(after, staticFlagName),
+		"a flag that uses the segment",
+	)
+	assert.Equal(t, contentOf(before, plainFlagName), contentOf(after, plainFlagName), "a flag that does not")
 }
 
 // A reload that changes a flag changes the content hash of the flag set, and so every tag made from it.
@@ -231,10 +297,13 @@ func testPreTagAfterAReload(t *testing.T) {
 	same, ok := eval.PreTag(build(cleanFlagYAML), nil)
 	require.True(t, ok)
 
-	changed, ok := eval.PreTag(build(cleanFlagYAML+"other-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n"), nil)
+	changed, ok := eval.PreTag(
+		build(cleanFlagYAML+"other-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n"),
+		nil,
+	)
 	require.True(t, ok)
 
-	edited, ok := eval.PreTag(build("clean-flag:\n  variations: {on: true, off: false}\n  defaultRule: {name: default, variation: on}\n"), nil)
+	edited, ok := eval.PreTag(build(preTagEditedFlagYAML), nil)
 	require.True(t, ok)
 
 	assert.Equal(t, before, same, "a rebuild of the same flags")
@@ -252,18 +321,18 @@ type stateCollector struct {
 
 func (c *stateCollector) Expect(count int) { c.expect = append(c.expect, count) }
 
-func (c *stateCollector) Visit(key string, state flagstate.FlagState) {
+func (c *stateCollector) Visit(key string, state *flagstate.FlagState) {
 	if c.states == nil {
 		c.states = map[string]flagstate.FlagState{}
 	}
 
 	c.keys = append(c.keys, key)
-	c.states[key] = state
+	c.states[key] = *state
 }
 
 // EachFlagState hands the state of each flag to the visitor in ascending key order, each flag once, and the states are
-// the ones of GetFlagStates for the same request. A name that the flag set does not hold is left out, a flag set that is
-// not there has no flag.
+// the ones of GetFlagStates for the same request. A name that the flag set does not hold is left out, a flag set that
+// is not there has no flag.
 func TestEvaluator_EachFlagState(t *testing.T) {
 	t.Parallel()
 
@@ -302,10 +371,10 @@ func TestEvaluator_EachFlagState(t *testing.T) {
 			wantKeys: []string{plainFlagName}, wantExpect: []int{1},
 		},
 		{
-			name: "a name that the flag set does not hold", set: set, keys: []string{"no-such-flag", plainFlagName},
+			name: "a name that the flag set does not hold", set: set, keys: []string{missingFlag, plainFlagName},
 			wantKeys: []string{plainFlagName}, wantExpect: []int{2},
 		},
-		{name: "only unknown names", set: set, keys: []string{"no-such-flag"}, wantExpect: []int{1}},
+		{name: "only unknown names", set: set, keys: []string{missingFlag}, wantExpect: []int{1}},
 		{name: "no flag set", set: nil, keys: []string{plainFlagName}},
 	}
 

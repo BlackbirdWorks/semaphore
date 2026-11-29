@@ -1,6 +1,6 @@
 status: 200
 Content-Type: application/json
-Etag: "pt1-1d67a99d25c45537d916c0c0f46edabc"
+Etag: "79-714035ef2bb4fef3512d30a5aa0dd28bd0b1e4f6"
 Vary: Origin
 
 {"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"}]}

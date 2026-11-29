@@ -11,7 +11,9 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/configsync"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
@@ -30,7 +32,9 @@ type EvaluateCtrl struct {
 	configGate     *configsync.Gate
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
-	eventStream    EventStream
+	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
+	memo        *tagMemo
+	eventStream EventStream
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -42,6 +46,13 @@ type Option func(*EvaluateCtrl)
 // configuration; the default is a gate on the clock of the process.
 func WithConfigGate(gate *configsync.Gate) Option {
 	return func(h *EvaluateCtrl) { h.configGate = gate }
+}
+
+// WithBulkTagMemo sets the number of bulk answers whose tag the controller remembers (see [DefaultBulkTagMemo]): the
+// request that holds the tag of a remembered answer is answered 304 with no flag evaluated. A size that is not positive
+// turns the memo off: every request evaluates.
+func WithBulkTagMemo(size int) Option {
+	return func(h *EvaluateCtrl) { h.memo = newTagMemo(size) }
 }
 
 // WithLegacyMetadataOnly stops the controller from adding the Semaphore metadata keys
@@ -62,6 +73,7 @@ func NewOFREPEvaluate(
 		metrics:        metrics,
 		eventStream:    eventStream,
 		configGate:     configsync.NewGate(),
+		memo:           newTagMemo(DefaultBulkTagMemo),
 	}
 	for _, opt := range opts {
 		opt(&ctrl)
@@ -195,10 +207,8 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	}
 
 	// if no flag is not provided, we evaluate all available flags
-	response := model.OFREPBulkEvaluateSuccessResponse{
-		Flags:        make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0),
-		EventStreams: nil,
-	}
+	var response model.OFREPBulkEvaluateSuccessResponse
+
 	tracer := otel.GetTracerProvider().Tracer(configfile.OtelTracerName)
 
 	ctx, span := tracer.Start(r.Context(), "AllFlagsState")
@@ -225,29 +235,27 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 
 	flagList := evalCtx.ExtractGOFFProtectedFields().FlagList
 
-	// when every flag of the request has an answer that nothing but the request and the flag set decides, the tag of
-	// the answer is known before any flag is evaluated: a client that holds it is answered without an evaluation
-	tag := ""
-
-	if tagger, ok := flagset.(service.EvaluationTagger); ok {
-		if identity, taggable := tagger.EvaluationIdentity(flagList); taggable {
-			if tag, taggable = h.bulkTag(r, &identity, request.Context, flagList); taggable {
-				if answerNotModified(w, r, tag) {
-					return nil
-				}
-			}
-		}
+	// when every flag of the request has an answer that nothing but the request and the flag set decides, a client that
+	// holds the tag of the answer is answered without an evaluation (see bulkKey)
+	key, memoizable := h.bulkKey(r, flagset, request.Context, flagList)
+	if memoizable && h.answerNotModified(w, r, key) {
+		return nil
 	}
 
-	if ordered, ok := flagset.(service.OrderedEvaluator); ok {
-		// the flags come in key order: no table of the states, no sort
-		collect := bulkCollector{ctrl: h, flags: response.Flags}
-		ordered.EachFlagState(ctx, evalCtx, flagList, &collect)
-		response.Flags = collect.flags
-	} else {
-		response.Flags = h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
+	response.Flags = h.bulkFlags(ctx, flagset, evalCtx, flagList)
+	h.noteBulk(ctx, span, r, &response)
+
+	if memoizable && ctx.Err() == nil {
+		return h.writeMemoized(w, key, &response)
 	}
 
+	return writeJSON(w, http.StatusOK, response)
+}
+
+// noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
+func (h *EvaluateCtrl) noteBulk(
+	ctx context.Context, span trace.Span, r *http.Request, response *model.OFREPBulkEvaluateSuccessResponse,
+) {
 	if ctx.Err() == nil {
 		h.metrics.IncAllFlag(h.countedNames(response.Flags)...)
 	}
@@ -259,12 +267,38 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	if h.eventStream.IsEnabled() {
 		response.EventStreams = h.buildEventStreams(r)
 	}
+}
 
-	if tag != "" {
-		w.Header().Set("ETag", tag)
+// bulkFlags evaluates the flags of a bulk request and returns their entries in ascending key order: a flag set that
+// evaluates in order hands them over in order, any other is sorted.
+func (h *EvaluateCtrl) bulkFlags(
+	ctx context.Context, flagset service.FlagSet, evalCtx ffcontext.EvaluationContext, flagList []string,
+) []model.OFREPFlagBulkEvaluateSuccessResponse {
+	ordered, ok := flagset.(service.OrderedEvaluator)
+	if !ok {
+		return h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
 	}
 
-	return writeJSON(w, http.StatusOK, response)
+	// the flags come in key order: no table of the states, no sort
+	collect := bulkCollector{ctrl: h, flags: make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0)}
+	ordered.EachFlagState(ctx, evalCtx, flagList, &collect)
+
+	return collect.flags
+}
+
+// writeMemoized sends the answer and remembers its tag, the one that the ETag middleware gives its body, for the next
+// request that holds it.
+func (h *EvaluateCtrl) writeMemoized(
+	w http.ResponseWriter, key tagHash, response *model.OFREPBulkEvaluateSuccessResponse,
+) error {
+	tagger := middleware.NewBodyTagger()
+
+	err := writeJSON(&memoizedWriter{ResponseWriter: w, tagger: tagger}, http.StatusOK, response)
+	if err == nil {
+		h.memo.put(key, tagger.Tag())
+	}
+
+	return err
 }
 
 // bulkItem is the entry of a flag in the answer of a bulk evaluation.
@@ -298,8 +332,8 @@ func (c *bulkCollector) Expect(count int) {
 }
 
 // Visit adds the entry of a flag.
-func (c *bulkCollector) Visit(key string, state flagstate.FlagState) {
-	c.flags = append(c.flags, c.ctrl.bulkItem(key, &state))
+func (c *bulkCollector) Visit(key string, state *flagstate.FlagState) {
+	c.flags = append(c.flags, c.ctrl.bulkItem(key, state))
 }
 
 // bulkFlagsSorted evaluates the flags of a flag set that does not evaluate in order, and sorts the entries by key.

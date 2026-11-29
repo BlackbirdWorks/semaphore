@@ -14,12 +14,14 @@ type PreTag struct {
 	Name string
 	// State is the state of the flag set (a pending flag set serves no flag).
 	State SetState
-	// Content is [FlagSet.Hash]: the hash of the flags and of the segments they use.
+	// Content is [FlagSet.Hash] (the hash of the flags and of the segments they use) for the evaluation of every flag,
+	// and for the evaluation of a list of flags a hash of the list and of those flags alone: a change to another flag
+	// does not change it.
 	Content uint64
 	// Enrichment is the hash of the evaluation context enrichment that the evaluator merges into every evaluation of
 	// the flag set (the environment included).
 	Enrichment uint64
-	// Flags is the number of flags of the flag set.
+	// Flags is the number of flags of the flag set for the evaluation of every flag, zero for a list of flags.
 	Flags int
 }
 
@@ -118,9 +120,38 @@ func (e *Evaluator) PreTag(set *FlagSet, keys []string) (PreTag, bool) {
 		return PreTag{}, false
 	}
 
-	return PreTag{
-		Name: set.Name, State: set.State, Content: set.Hash, Enrichment: enr.id, Flags: len(set.Flags),
-	}, true
+	tag := PreTag{Name: set.Name, State: set.State, Content: set.Hash, Enrichment: enr.id, Flags: len(set.Flags)}
+	if len(keys) == 0 {
+		return tag, true
+	}
+
+	// a list of flags: the answer is made of these flags alone
+	memo := set.changeMemo()
+	if memo.err != nil {
+		return PreTag{}, false
+	}
+
+	tag.Content, tag.Flags = listContent(memo.sums, keys), 0
+
+	return tag, true
+}
+
+// listContent hashes the list of flags and the content of each flag of the flag set that is in it: a name that the flag
+// set does not hold is part of the hash as absent, so adding the flag changes it.
+func listContent(sums map[string]uint64, keys []string) uint64 {
+	content := fnvOffset
+
+	for _, key := range keys {
+		content = mixString(content, key)
+
+		if sum, found := sums[key]; found {
+			content = mixUint(mixUint(content, 1), sum)
+		} else {
+			content = mixUint(content, 0)
+		}
+	}
+
+	return content
 }
 
 // hashEnrichment hashes the enrichment the evaluations merge into their context, in its canonical JSON form (the keys

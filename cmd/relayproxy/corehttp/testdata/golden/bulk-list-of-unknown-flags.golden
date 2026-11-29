@@ -1,6 +1,6 @@
 status: 200
 Content-Type: application/json
-Etag: "pt1-ccb56f5321b4e08dccd7e7db838aa248"
+Etag: "13-040f46273ee52134696cfa5d2df50ad74809d201"
 Vary: Origin
 
 {"flags":[]}

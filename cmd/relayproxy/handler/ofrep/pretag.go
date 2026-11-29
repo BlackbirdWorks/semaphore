@@ -8,64 +8,87 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 )
 
-// The pre-evaluation tag of a bulk evaluation.
+// Answering a bulk evaluation without evaluating it.
 //
-// A bulk answer is a function of: the flag set (its flags, its segments, its enrichment), the evaluation context of the
-// request, the list of flags, the eventStreams entry (the relay setting, and the API key that its URL carries) and the
-// metadata setting of the controller. When every flag that the request evaluates has an answer that depends on nothing
-// else (see [service.EvaluationTagger]), the tag is a hash of exactly these inputs, so the request that carries it is
-// answered with a 304 before any flag is evaluated. The tag is not the one of the ETag middleware (the length and the
-// SHA-1 of the body): its first characters are [preTagScheme], which that tag never has, so a tag of one scheme never
-// matches a tag of the other.
+// The tag of a bulk answer is the one of the ETag middleware: the length and the SHA-1 of the body. It is known only
+// once the body exists, so a request that holds it used to be answered 304 after the evaluation of every flag. A bulk
+// answer is a function of: the flag set (its flags, its segments, its enrichment), the evaluation context of the
+// request, the list of flags and, when the relay advertises its event stream, the API key that the URL of the entry
+// carries. When every flag that the request evaluates has an answer that depends on nothing else (see
+// [service.EvaluationTagger]), these inputs decide the body, so their hash decides its tag: the controller keeps the
+// tag of each answer it sent by the hash of its inputs (see [tagMemo]), and a request that holds the tag of the hash
+// is answered 304 with no flag evaluated. The tags that clients get, and the bodies, are the ones they always got: the
+// memo only skips the evaluation.
 //
-// A change of what the body looks like for the same inputs (a field, a metadata key) must change [preTagScheme].
-const preTagScheme = "pt1"
+// An input that reaches the body and not the hash would make the memo give the tag of another body: [bulkKey] lists
+// the inputs, and a test of the key changes each of them.
 
-// bulkTag returns the pre-evaluation tag of a bulk request whose flags are all pre-taggable, strong and quoted, and
-// whether it could be made: a context value that is not a JSON value has no hash, and the request is then answered as
-// it always was, with the tag of the body.
-func (h *EvaluateCtrl) bulkTag(
-	r *http.Request, id *service.EvaluationIdentity, reqCtx map[string]any, flagList []string,
-) (string, bool) {
+// preTagScheme is part of the key: a change of what the body looks like for the same inputs (a field, a metadata key)
+// must change it, so that no memo entry of the code before the change is trusted. The memo lives in the memory of the
+// process, so a restart does the same.
+const preTagScheme = "bulk-v1"
+
+// bulkKey returns the key of the memo for a bulk request, and whether the request has one: every flag it evaluates is
+// pre-taggable, and every value of its context is a JSON value (the memo is not used otherwise).
+func (h *EvaluateCtrl) bulkKey(
+	r *http.Request, flagset service.FlagSet, reqCtx map[string]any, flagList []string,
+) (tagHash, bool) {
+	if h.memo == nil {
+		return tagHash{}, false
+	}
+
+	tagger, ok := flagset.(service.EvaluationTagger)
+	if !ok {
+		return tagHash{}, false
+	}
+
+	identity, taggable := tagger.EvaluationIdentity(flagList)
+	if !taggable {
+		return tagHash{}, false
+	}
+
 	ctxHash, ok := hashValue(reqCtx)
 	if !ok {
-		return "", false
+		return tagHash{}, false
 	}
 
 	sum := newTagHash(tagScheme)
 	sum.str(preTagScheme)
-	sum.flag(h.legacyMetadataOnly)
 
 	// the eventStreams entry: when it is advertised its URL carries the API key of the caller, so two keys of one flag
-	// set have two bodies. The key only goes into the hash, the tag does not give it back.
-	sum.flag(h.eventStream.IsEnabled())
-
+	// set have two bodies. The key only goes into the hash, the memo does not keep it. The setting of the controller
+	// (the metadata keys, the base URL and the delay of the stream) is the same for every request of a memo: it is
+	// not part of the key.
 	if h.eventStream.IsEnabled() {
-		sum.str(h.eventStream.baseURL)
-		sum.word(uint64(h.eventStream.inactivityDelaySec)) //nolint:gosec // the delay is not negative, see NewEventStream
 		sum.str(helper.APIKey(r))
 	}
 
-	sum.str(id.Name)
-	sum.str(id.State)
-	sum.word(id.Content)
-	sum.word(id.Enrichment)
-	sum.word(uint64(id.Flags)) //nolint:gosec // a length is not negative
+	sum.str(identity.Name)
+	sum.str(identity.State)
+	sum.word(identity.Content)
+	sum.word(identity.Enrichment)
+	sum.count(identity.Flags)
 
 	sum.sub(ctxHash)
 
-	sum.word(uint64(len(flagList))) //nolint:gosec // a length is not negative
+	sum.count(len(flagList))
 
 	for _, key := range flagList {
 		sum.str(key)
 	}
 
-	return `"` + preTagScheme + "-" + sum.hex() + `"`, true
+	return sum, true
 }
 
-// answerNotModified answers 304 when the request carries the tag in If-None-Match, and reports it.
-func answerNotModified(w http.ResponseWriter, r *http.Request, tag string) bool {
-	if !middleware.ETagMatchesAny(r.Header.Values("If-None-Match"), tag) {
+// answerNotModified answers 304 when the request carries the tag that the memo holds for the key, and reports it.
+func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, r *http.Request, key tagHash) bool {
+	held := r.Header.Values("If-None-Match")
+	if len(held) == 0 {
+		return false
+	}
+
+	tag, found := h.memo.get(key)
+	if !found || !middleware.ETagMatchesAny(held, tag) {
 		return false
 	}
 
@@ -73,4 +96,17 @@ func answerNotModified(w http.ResponseWriter, r *http.Request, tag string) bool 
 	w.WriteHeader(http.StatusNotModified)
 
 	return true
+}
+
+// memoizedWriter hands the body of the answer to the tagger as it is written.
+type memoizedWriter struct {
+	http.ResponseWriter
+
+	tagger *middleware.BodyTagger
+}
+
+func (m *memoizedWriter) Write(data []byte) (int, error) {
+	m.tagger.Add(data)
+
+	return m.ResponseWriter.Write(data) //nolint:wrapcheck // the writer of the response, errors are the caller's
 }

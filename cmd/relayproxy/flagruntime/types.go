@@ -65,8 +65,9 @@ func (r *Runtime) FlagSetByName(name string) (*FlagSet, bool) {
 // definition and the content of its sources are unchanged.
 type FlagSet struct {
 	ModifiedAt time.Time
-	change     *changeMemo
-	Flags      map[string]*flagdef.InternalFlag
+	// preTags is the memo of PreTaggable, made by the first call.
+	preTags *preTagTable
+	Flags   map[string]*flagdef.InternalFlag
 	// Segments is what the rules of the flag set can use as segments, nil when the flag set has none.
 	Segments *SetSegments
 	// flagCatalogs is, for the merged public flag set of several sources, the catalog of the flag set that each flag
@@ -79,18 +80,17 @@ type FlagSet struct {
 	// evaluation fetches in one batch before the rules run.
 	dynTerms map[string][]segment.Term
 	// uses is, for each flag of the set that uses segments, the segments it uses and whether one is dynamic.
-	uses       map[string]segUse
-	Name       string
-	State      SetState
+	uses   map[string]segUse
+	change *changeMemo
+	Name   string
+	State  SetState
+	// sorted is the sorted keys of the flags, made by the first call of sortedKeys.
+	sorted     []string
 	Hash       uint64
 	APIKeys    int
 	Rejected   int
 	changeOnce sync.Once
-	// preTags is the memo of PreTaggable, made by the first call.
-	preTags    *preTagTable
 	preTagOnce sync.Once
-	// sorted is the sorted keys of the flags, made by the first call of sortedKeys.
-	sorted     []string
 	sortedOnce sync.Once
 }
 

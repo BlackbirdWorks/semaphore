@@ -52,11 +52,11 @@ type EvaluatorConfig struct {
 type enrichment struct {
 	values     map[string]any
 	configured map[string]any
+	// id is the hash of values, and hashable tells that it could be made: see [Evaluator.PreTag].
+	id uint64
 	// eventFields tells that the enrichment sets an attribute that an evaluation event reads.
 	eventFields bool
-	// id is the hash of values, and hashable tells that it could be made: see [Evaluator.PreTag].
-	id       uint64
-	hashable bool
+	hashable    bool
 }
 
 // newEnrichment copies the configured enrichment deeply: the caller keeps its map, and nothing it changes later
@@ -562,8 +562,9 @@ func (e *Evaluator) GetFlagStates(
 type StateVisitor interface {
 	// Expect is called once, before the first Visit, with the most states that will be visited.
 	Expect(count int)
-	// Visit receives the state of one flag.
-	Visit(key string, state flagstate.FlagState)
+	// Visit receives the state of one flag. The state is valid during the call only (the next flag reuses it): the
+	// visitor copies what it keeps. The metadata map of the state belongs to the visitor.
+	Visit(key string, state *flagstate.FlagState)
 }
 
 // EachFlagState evaluates the flags named in keys, or every flag when there are none, and hands the state of each to
@@ -596,6 +597,9 @@ func (e *Evaluator) EachFlagState(
 
 	visit.Expect(len(order))
 
+	// one state for the whole request: a state that is passed to an interface method would escape for every flag
+	var state flagstate.FlagState
+
 	for _, key := range order {
 		flag, ok := set.Flag(key)
 		if !ok {
@@ -609,12 +613,12 @@ func (e *Evaluator) EachFlagState(
 			flagCtx.Segments = prefetch
 		}
 
-		state := flagstate.FromFlagEvaluation(key, evalCtx, flagCtx, flag)
+		state = flagstate.FromFlagEvaluation(key, evalCtx, flagCtx, flag)
 		if set.usesDynamicSegment(key) {
 			dropCacheableKeys(state.Metadata)
 		}
 
-		visit.Visit(key, state)
+		visit.Visit(key, &state)
 	}
 }
 

@@ -132,8 +132,9 @@ type EvaluationIdentity struct {
 	Flags int
 }
 
-// EvaluationTagger is a [FlagSet] that can tag the answer of a bulk evaluation before it evaluates: the OFREP bulk
-// evaluation then answers a request that carries the tag with a 304, without evaluating a flag.
+// EvaluationTagger is a [FlagSet] that tells, before a bulk evaluation runs, whether its answer is decided by the flag
+// set and the request alone: the OFREP bulk evaluation then keeps the tag of the answers it sent, by the hash of their
+// inputs, and answers a request that carries the tag with a 304, without evaluating a flag.
 type EvaluationTagger interface {
 	// EvaluationIdentity returns the identity of the bulk evaluation of flagsToEvaluate (every flag when empty), and
 	// whether it can be tagged: every flag that it evaluates has an answer that is a function of the identity and of the
@@ -145,8 +146,9 @@ type EvaluationTagger interface {
 type StateVisitor interface {
 	// Expect is called once, before the first Visit, with the most states that will be visited.
 	Expect(count int)
-	// Visit receives the state of one flag.
-	Visit(key string, state flagstate.FlagState)
+	// Visit receives the state of one flag. The state is valid during the call only (the next flag reuses it): the
+	// visitor copies what it keeps. The metadata map of the state belongs to the visitor.
+	Visit(key string, state *flagstate.FlagState)
 }
 
 // OrderedEvaluator is a [FlagSet] that evaluates a bulk request in ascending key order, without building the table of

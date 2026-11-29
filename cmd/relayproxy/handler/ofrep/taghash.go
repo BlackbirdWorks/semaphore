@@ -31,10 +31,7 @@ const (
 	laneHiShift        = 32
 	laneHiTurn         = 23
 	wordBytes          = 8
-	hexDigits          = "0123456789abcdef"
 	byteBits           = 8
-	nibbleBits         = 4
-	hexPerWord         = 16
 )
 
 // newTagHash returns the hash of an empty input of a kind.
@@ -53,6 +50,11 @@ func (h *tagHash) word(w uint64) {
 	h.hi ^= h.hi >> laneHiShift
 }
 
+// count mixes a number of things; a negative one is mixed as zero (a length and a delay are not negative).
+func (h *tagHash) count(n int) {
+	h.word(uint64(max(n, 0)))
+}
+
 // flag mixes a boolean.
 func (h *tagHash) flag(b bool) {
 	if b {
@@ -66,19 +68,19 @@ func (h *tagHash) flag(b bool) {
 
 // str mixes a string and its length, so that the end of a string is part of the hash (("ab","c") and ("a","bc")
 // differ).
-func (h *tagHash) str(s string) {
-	h.word(uint64(len(s))) //nolint:gosec // a length is not negative
+func (h *tagHash) str(text string) {
+	h.word(uint64(len(text)))
 
-	for len(s) >= wordBytes {
-		h.word(word8(s))
+	for len(text) >= wordBytes {
+		h.word(word8(text))
 
-		s = s[wordBytes:]
+		text = text[wordBytes:]
 	}
 
 	var tail uint64
 
-	for i := range len(s) {
-		tail |= uint64(s[i]) << (byteBits * uint(i))
+	for i := range len(text) {
+		tail |= uint64(text[i]) << (byteBits * uint(i))
 	}
 
 	h.word(tail)
@@ -96,23 +98,6 @@ func word8(s string) uint64 {
 func (h *tagHash) sub(part tagHash) {
 	h.word(part.lo)
 	h.word(part.hi)
-}
-
-// hex is the 32 hexadecimal digits of the hash.
-func (h *tagHash) hex() string {
-	var out [2 * hexPerWord]byte
-
-	put := func(offset int, w uint64) {
-		for i := hexPerWord - 1; i >= 0; i-- {
-			out[offset+i] = hexDigits[w&0xf]
-			w >>= nibbleBits
-		}
-	}
-
-	put(0, h.lo)
-	put(hexPerWord, h.hi)
-
-	return string(out[:])
 }
 
 // hashValue is the canonical hash of a decoded JSON value: the keys of an object count in no order (the entries are
@@ -148,8 +133,8 @@ func hashValue(value any) (tagHash, bool) {
 }
 
 func hashList(list []any) (tagHash, bool) {
-	h := newTagHash(tagList)
-	h.word(uint64(len(list))) //nolint:gosec // a length is not negative
+	sum := newTagHash(tagList)
+	sum.word(uint64(len(list)))
 
 	for _, elem := range list {
 		part, ok := hashValue(elem)
@@ -157,10 +142,10 @@ func hashList(list []any) (tagHash, bool) {
 			return tagHash{}, false
 		}
 
-		h.sub(part)
+		sum.sub(part)
 	}
 
-	return h, true
+	return sum, true
 }
 
 // hashObject sums the hashes of the entries, so the order of the keys, which a map does not have, is not part of it.
@@ -182,7 +167,7 @@ func hashObject(object map[string]any) (tagHash, bool) {
 	}
 
 	h := newTagHash(tagObject)
-	h.word(uint64(len(object))) //nolint:gosec // a length is not negative
+	h.word(uint64(len(object)))
 	h.sub(sum)
 
 	return h, true
