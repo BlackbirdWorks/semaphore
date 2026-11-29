@@ -130,7 +130,11 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
 - A version key is read as `v:<value>`, and a version key that does not exist is `absent`, so a stored value can never be taken for a missing key.
 - ACL: the snapshot mode needs `SSCAN` for the set, and `GET` for a version key, on top of the lookup commands. Set `Snapshot: true` on the segment and `Init` probes both at the start, so a missing permission is an `Init` error that names the command.
 - A store kind implements one interface per mode: `Provider` for `lookup`, `SnapshotSource` (a version and a streamed read of the members) for `snapshot`. `segment.RequireMode` is the check for a segment whose store cannot serve its mode; its error names the segment, the mode and the store. The relay runs it when it builds a generation.
-- A version is an opaque string. It comes from the definition (`version.value`, bumped by the publisher), from a key in the store that the writer bumps (`version.key`, polled every `version.interval`), or not at all (time-to-live only). The library models these fields and validates them (`value` and `key` are exclusive, `interval` needs a `key`, 100ms to 24h).
+- A version is an opaque string. It comes from:
+  - the definition (`version.value`, bumped by the publisher)
+  - a key in the store that the writer bumps (`version.key`, polled every `version.interval`)
+  - or not at all (time-to-live only)
+- The library models these fields and validates them (`value` and `key` are exclusive, `interval` needs a `key`, 100ms to 24h).
 - A store that can push changes also implements `ChangeNotifier`; polling the version stays the baseline.
 - Nothing in the library starts a goroutine or a timer for this: the relay calls `Holder.Refresh` (snapshot) and `Resolver.RefreshVersions` (lookup) on its own schedule.
 
@@ -263,7 +267,12 @@ With `missingKey: unknown` a lookup needs two facts of the store: is the segment
 - Nothing in the resolver, the relay or the configuration assumes a provider: a store implements it, or it does not.
 
 - A segment that is created or removed while a lookup runs is then seen whole or not at all: the lookup is unknown (not loaded), or answered from one state of the members. Never a non-member that matches no state of the set.
-- `redissegment` (`MULTI`/`EXEC` by default, or the script) and `valkeysegment` (`MULTI`/`EXEC`) implement it. `AtomicExistence` reports what the provider does now: `false` when `atomic` is off, with `missingKey: notMember` (no existence check is sent), for a go-redis client without transactions, and for a provider that does not implement the interface.
+- `redissegment` (`MULTI`/`EXEC` by default, or the script) and `valkeysegment` (`MULTI`/`EXEC`) implement it.
+- `AtomicExistence` reports what the provider does now. It is `false`:
+  - when `atomic` is off
+  - with `missingKey: notMember` (no existence check is sent)
+  - for a go-redis client without transactions
+  - for a provider that does not implement the interface
 - A provider that reports `false` keeps its documented non-atomic behaviour: the two reads can see two states of the set, and an answer given in between can be cached.
   - `segment.HasAtomicExistence(provider)` tells a caller.
   - `resolver.Resolver` forwards the answer of the store behind it (`false` for a store without the interface).

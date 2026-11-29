@@ -213,9 +213,9 @@ restart the relay.
 
 ## Shutdown in Kubernetes
 
-On `SIGTERM` the relay fails `/readyz` (503 `shutting-down`) and keeps serving for `server.shutdown.drainDelay`, so that
-the endpoint controllers and load balancers stop sending traffic before the listeners close. Then it stops within
-`server.shutdown.timeout` (default `15s`); the order is in the [bootstrap file page](bootstrap-config.md#shutdown).
+On `SIGTERM` the relay fails `/readyz` (503 `shutting-down`) and keeps serving for `server.shutdown.drainDelay`, so that the endpoint controllers and load balancers stop sending traffic before the listeners close.
+
+Then it stops within `server.shutdown.timeout` (default `15s`); the order is in the [bootstrap file page](bootstrap-config.md#shutdown).
 
 - Set `terminationGracePeriodSeconds` to at least `drainDelay + timeout` plus a margin (for example 10 seconds), or the
   kubelet sends `SIGKILL` before the relay finishes. With `drainDelay: 10s` and the default timeout:

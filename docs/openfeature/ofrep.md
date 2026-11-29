@@ -192,7 +192,11 @@ The conformance suite (`task ofrep-conformance`, also part of `go test ./...`) s
 - Authentication: `X-API-Key` and `Authorization: Bearer`, with and without keys (public flag sets), and an admin key.
 - `If-None-Match` (strong, weak, list, `*`) and the `flagConfigEtag` and `flagConfigLastModified` query parameters.
 - The `eventStreams` field of the bulk response.
-- Sequences that need time (`openfeature/provider_tests/ofrep-scenarios/sequences.json`, language neutral: steps to request, publish a new generation, connect to the stream, wait for an event): the `ETag` after published changes, a replica that is held back and a refetch with the configuration parameters, the notification loop, flag set isolation.
+- Sequences that need time (`openfeature/provider_tests/ofrep-scenarios/sequences.json`, language neutral: steps to request, publish a new generation, connect to the stream, wait for an event):
+  - the `ETag` after published changes
+  - a replica that is held back and a refetch with the configuration parameters
+  - the notification loop
+  - flag set isolation
 - The OpenAPI document that the relay publishes about itself agrees with the pinned one for these paths.
 
 A coverage test lists every operation, status code, header, schema, parameter, security scheme and value type of the

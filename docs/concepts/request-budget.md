@@ -8,9 +8,9 @@ buckets.
 
 - Each replica sends one conditional `GET` of the manifest per poll interval for each manifest (`C`, normally 1). The
   store answers `304 Not Modified` when nothing changed. Nothing else is sent: no `LIST`, no `HEAD`, no object `GET`.
-- A new generation costs the manifest `GET` (it answers `200`) plus one `GET` for each source object whose checksum
-  differs from the held one (`K`). Each replica fetches a changed object once, whatever the number of flag sets that
-  list it. A replica waits a random delay of up to 5 s before it fetches, so replicas do not fetch at the same instant.
+- A new generation costs the manifest `GET` (it answers `200`) plus one `GET` for each source object whose checksum differs from the held one (`K`).
+  - Each replica fetches a changed object once, whatever the number of flag sets that list it.
+  - A replica waits a random delay of up to 5 s before it fetches, so replicas do not fetch at the same instant.
 - A start with no saved state costs the manifest `GET` plus one `GET` for each listed object (`N`), 4 at a
   time by default (16 at most). A start with a current [state directory](../relay-proxy/bootstrap-config.md#controlplane) costs the
   conditional manifest `GET` only.

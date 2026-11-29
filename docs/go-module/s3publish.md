@@ -238,9 +238,9 @@ Like the relay, `Verify` fails some entries alone and rejects the manifest for t
 | bad checksum, bad name, unknown kind or format, any other rule of `ValidateManifest` | `manifest-invalid`: nothing is read |
 | not parseable, wrong header, too many entries, distinct objects over the total limit | `manifest-invalid`: nothing is read |
 
-In the first three rows the entry is a `ProblemInvalidEntry`, it is not read, and the other entries are still checked; in the
-others the report holds one `ProblemManifestInvalid` and nothing is read. A publication refuses to write such
-an entry, but a manifest in the bucket that lists one is a valid manifest to publish over (no `ReplaceInvalidManifest`).
+In the first three rows the entry is a `ProblemInvalidEntry`, it is not read, and the other entries are still checked. In the others the report holds one `ProblemManifestInvalid` and nothing is read.
+
+A publication refuses to write such an entry, but a manifest in the bucket that lists one is a valid manifest to publish over (no `ReplaceInvalidManifest`).
 
 `Verify` reads the manifest and each object of `Config.Connection` (the pinned `versionId` of an entry, when it has one; an absent version is `missing`) and reports `Problem{Object, Key, Code, Detail}`.
 

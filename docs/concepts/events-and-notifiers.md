@@ -107,7 +107,9 @@ The counters are **cumulative per exporter name**: a reload that replaces the in
 - A new entry gets a new manager.
 - A changed or removed entry leaves the set: no new event goes to it, its hand-off is delivered, its manager is stopped (which flushes it) and closed. The reload waits for these drains in parallel, for the **drain timeout** (default 10 s), which does not depend on the context of the reload: a cancelled request does not cut the drains.
 - A reload that replaces exporters and notifiers waits for both drains at the same time, each with its deadline measured from the swap: a stuck exporter does not delay the cut of a stuck notifier.
-- A drain that passes the deadline is **cut**: the reload reports its name and returns, and the exporter keeps closing in the background. Its pending events stay `queued` while it runs. When it finishes late, the attempt that was running may finish (those events count as exported); no new attempt starts, so the rest are counted as `drain`: never both.
+- A drain that passes the deadline is **cut**: the reload reports its name and returns, and the exporter keeps closing in the background.
+  - Its pending events stay `queued` while it runs.
+  - When it finishes late, the attempt that was running may finish (those events count as exported). No new attempt starts, so the rest are counted as `drain`: never both.
 - The reload does not hold the lifecycle lock while it waits, so a shutdown starts at once, and honours its own deadline, during a reload that waits for a hung exporter.
 - A batch goes entirely to the old set or entirely to the new one. An event collected before the reload is delivered once to the old exporter or once to the new one, never twice. When a reload leaves **no** exporter, the events a worker takes meanwhile are counted as `no_exporter`.
 - A notifier that is replaced keeps the order of the changes of a flag set: the new instance accepts changes at once but calls its notifier only after the old instance delivered what its queue held (or its drain was cut).
@@ -170,7 +172,12 @@ The counters are **cumulative per exporter name**: a reload that replaces the in
 
 ## Metrics
 
-Names and labels are closed. `exporter` and `notifier` are the names of the entries of the bootstrap file, `kind` their kind. There is no label per flag, per flag set or per event value. The collector (`events.NewCollector`) will be registered by the relay when it switches to config v2; it is not part of the version 1 metrics. Counters never reset on a reload.
+Names and labels are closed.
+
+- `exporter` and `notifier` are the names of the entries of the bootstrap file, `kind` their kind.
+- There is no label per flag, per flag set or per event value.
+- The collector (`events.NewCollector`) will be registered by the relay when it switches to config v2; it is not part of the version 1 metrics.
+- Counters never reset on a reload.
 
 | Metric | Type | Labels |
 | --- | --- | --- |

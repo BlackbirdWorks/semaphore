@@ -112,7 +112,10 @@ All relay proxy series use the `semaphore_` prefix. To also emit series under th
   - `method` is one of the standard methods, else `other`.
   - `host` and the `url` of an unrouted path keep at most 64 values each, for the life of the process. Only a request that was served (status below 400) takes a new value. A refused or unrouted request (`401`, `404`) uses a value that is already known, else `other`.
   - A flood of refused requests can not fill the 64 values. A host whose first requests fail shows as `other` until one of its requests is served.
-- A wrong API key is logged at `debug` only. Count them with `semaphore_requests_total{code="401"}` and alert on its rate, for example `sum(rate(semaphore_requests_total{code="401"}[5m]))`: a rise is a wrong key in a client, or a flood (see [wrong keys and floods](security.md#wrong-keys-and-floods)). `403` and `5xx` are still logged as before.
+- A wrong API key is logged at `debug` only.
+  - Count them with `semaphore_requests_total{code="401"}` and alert on its rate, for example `sum(rate(semaphore_requests_total{code="401"}[5m]))`.
+  - A rise is a wrong key in a client, or a flood (see [wrong keys and floods](security.md#wrong-keys-and-floods)).
+  - `403` and `5xx` are still logged as before.
 
 The metrics of the configuration (generations, reloads, rejected flags, objects by state), the reload log line and the probes are on the [probes page](probes.md#metrics).
 

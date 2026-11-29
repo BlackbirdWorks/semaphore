@@ -254,10 +254,9 @@ and `flagConfigLastModified`.
 - Budget: at most one such round per second (`MinInterval`) for the whole replica, however many clients ask and
   whatever they send. A client with a made-up value costs one conditional manifest GET per second, plus the object GETs
   of a new generation if there is one; it never costs one per request.
-- A request that finds no slot free waits for the next one (a round that starts after it arrived), and requests that
-  arrive before that round starts share it. A request never waits more than 2 seconds (`Wait`), and ends with its own
-  context. When the bound ends, the request is answered with what the replica has, and the provider's own polling
-  corrects it later.
+- A request that finds no slot free waits for the next one (a round that starts after it arrived), and requests that arrive before that round starts share it.
+  - A request never waits more than 2 seconds (`Wait`), and ends with its own context.
+  - When the bound ends, the request is answered with what the replica has, and the provider's own polling corrects it later.
 - A refresh that arrives while a round runs is served by the next round, never by the one that runs: that round read
   the manifest before the request arrived. The admin refresh can therefore take up to two rounds (the one that runs,
   then its own, which starts at once).
@@ -282,10 +281,9 @@ manifest do not send their object requests in the same instant. It costs no requ
 - A round that a refresh asked for (the admin refresh, a [client-triggered round](#client-triggered-rounds)) has no
   delay. A refresh that arrives during the delay ends it, and the caller is answered by the round that starts right
   after it.
-- Phase shift: the delay is inside the round, and the wait to the next round starts after the round ends, so a
-  replica that waited `d` polls `d` later from then on (up to 5 s). The shift is permanent and different for every
-  replica, which is the point: replicas drift apart instead of polling together. It does not change the number of
-  requests.
+- Phase shift: the delay is inside the round, and the wait to the next round starts after the round ends, so a replica that waited `d` polls `d` later from then on (up to 5 s).
+  - The shift is permanent and different for every replica, which is the point: replicas drift apart instead of polling together.
+  - It does not change the number of requests.
 - The delay is counted in the virtual time of the object schedule like any other wait.
 
 ## State directory
