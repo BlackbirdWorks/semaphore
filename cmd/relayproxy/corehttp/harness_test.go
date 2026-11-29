@@ -149,9 +149,9 @@ type v2 struct {
 	url      string
 	// handler is the handler of the API server that url serves, for a test that sends requests without a socket.
 	handler http.Handler
-	dir      string
-	metrics  *metric.Metrics
-	ready    *corehttp.Readiness
+	dir     string
+	metrics *metric.Metrics
+	ready   *corehttp.Readiness
 	// base is the bootstrap file without its admin keys.
 	base string
 	sets []controlplane.FlagSet

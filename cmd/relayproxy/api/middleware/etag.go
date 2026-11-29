@@ -17,6 +17,8 @@ const (
 	headerETag = "ETag"
 	// headerIfNoneMatch is the conditional header of a request.
 	headerIfNoneMatch = "If-None-Match"
+	// decimal is the base of the length in a tag.
+	decimal = 10
 	// maxTagLen is the room of a tag of [BodyTag]: two quotes, a length, a dash and the 40 digits of a SHA-1.
 	maxTagLen = 2 + 20 + 1 + 2*sha1.Size
 )
@@ -30,7 +32,7 @@ func BodyTag(body []byte) string {
 	var buf [maxTagLen]byte
 
 	tag := append(buf[:0], '"')
-	tag = strconv.AppendInt(tag, int64(len(body)), 10)
+	tag = strconv.AppendInt(tag, int64(len(body)), decimal)
 	tag = append(tag, '-')
 	tag = hex.AppendEncode(tag, sum[:])
 	tag = append(tag, '"')

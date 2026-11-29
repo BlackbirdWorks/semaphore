@@ -448,13 +448,13 @@ func TestValidator(t *testing.T) {
 	tests := []struct {
 		name        string
 		tag         string
+		wantBody    string
+		wantETag    string
 		ifNoneMatch []string
 		status      int
-		failing     bool
-		wantBody    string
 		wantStatus  int
-		wantETag    string
 		wantBuilt   int
+		failing     bool
 	}{
 		{
 			name: "no condition", tag: tag, wantStatus: http.StatusOK, wantBody: `{"name":"x"}` + "\n",
@@ -466,8 +466,11 @@ func TestValidator(t *testing.T) {
 			wantETag: tag,
 		},
 		{
-			name: "matching in a list", tag: tag, ifNoneMatch: []string{`"a", ` + tag}, wantStatus: http.StatusNotModified,
-			wantETag: tag,
+			name:        "matching in a list",
+			tag:         tag,
+			ifNoneMatch: []string{`"a", ` + tag},
+			wantStatus:  http.StatusNotModified,
+			wantETag:    tag,
 		},
 		{
 			name: "matching on the second line", tag: tag, ifNoneMatch: []string{`"a"`, tag},
@@ -479,8 +482,11 @@ func TestValidator(t *testing.T) {
 			wantBody: `{"name":"x"}` + "\n", wantETag: tag, wantBuilt: 1,
 		},
 		{
-			name: "no tag named", ifNoneMatch: []string{tag}, wantStatus: http.StatusOK, wantBody: `{"name":"x"}` + "\n",
-			wantBuilt: 1,
+			name:        "no tag named",
+			ifNoneMatch: []string{tag},
+			wantStatus:  http.StatusOK,
+			wantBody:    `{"name":"x"}` + "\n",
+			wantBuilt:   1,
 		},
 		{
 			name: "an error answer carries no tag", tag: tag, failing: true, wantStatus: http.StatusTeapot,

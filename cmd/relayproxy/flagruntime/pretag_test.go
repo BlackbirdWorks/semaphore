@@ -126,7 +126,7 @@ func TestFlagSet_PreTaggable(t *testing.T) {
 		{name: "only unknown names", set: "a", keys: []string{missingFlag}, want: true},
 		{name: "every flag of a flag set that has a time flag", set: "a"},
 		{name: "every flag of a flag set that has none", set: cleanSetName, want: true},
-		{name: "list of a flag set that has none", set: cleanSetName, keys: []string{"clean-flag"}, want: true},
+		{name: "list of a flag set that has none", set: cleanSetName, keys: []string{cleanFlagName}, want: true},
 	}
 
 	for _, tt := range tests {

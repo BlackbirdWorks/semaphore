@@ -15,7 +15,7 @@ import (
 
 // Answering a bulk evaluation without evaluating it.
 //
-// The tag of a bulk answer is the one of the ETag middleware: the length and the SHA-1 of the body. It is known only
+// The tag of a bulk answer is the one of [middleware.BodyTag]: the length and the SHA-1 of the body. It is known only
 // once the body exists, so a request that holds it used to be answered 304 after the evaluation of every flag. A bulk
 // answer is a function of: the flag set (its flags, its segments, its enrichment), the evaluation context of the
 // request, the list of flags and, when the relay advertises its event stream, the API key that the URL of the entry
@@ -113,7 +113,11 @@ const maxPooledBody = 1 << 20
 // with no buffer of its own for the response and no second copy. When remember is set the tag is kept for the inputs of
 // the answer (see [tagMemo]).
 func (h *EvaluateCtrl) writeTagged(
-	w http.ResponseWriter, r *http.Request, key tagHash, remember bool, response *model.OFREPBulkEvaluateSuccessResponse,
+	w http.ResponseWriter,
+	r *http.Request,
+	key tagHash,
+	remember bool,
+	response *model.OFREPBulkEvaluateSuccessResponse,
 ) error {
 	buf, _ := h.bodies.Get().(*bytes.Buffer)
 	buf.Reset()

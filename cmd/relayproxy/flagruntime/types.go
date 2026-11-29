@@ -94,9 +94,6 @@ type FlagSet struct {
 	APIKeys    int
 	Rejected   int
 	changeOnce sync.Once
-	// changeTag is the tag of the body of the flag change answer, made by the first call of ChangeTag.
-	changeTag     changeTag
-	changeTagOnce sync.Once
 	preTagOnce sync.Once
 	sortedOnce sync.Once
 }

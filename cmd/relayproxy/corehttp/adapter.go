@@ -351,11 +351,11 @@ func (v *view) ConfigTag(flagsToList []string) (string, bool) {
 		return "", false
 	}
 
-	var buf [2 + len(configTagPrefix) + 16]byte
+	var buf [2 + len(configTagPrefix) + hexBase]byte
 
 	tag := append(buf[:0], '"')
 	tag = append(tag, configTagPrefix...)
-	tag = strconv.AppendUint(tag, sum, 16)
+	tag = strconv.AppendUint(tag, sum, hexBase)
 	tag = append(tag, '"')
 
 	return string(tag), true
@@ -363,6 +363,9 @@ func (v *view) ConfigTag(flagsToList []string) (string, bool) {
 
 // configTagPrefix starts the tag of a configuration: it is not the form of the tag of a body.
 const configTagPrefix = "cfg-"
+
+// hexBase is the base of the digits of a configuration tag.
+const hexBase = 16
 
 // EncodedValue returns the encoding of a variation value that the flag set made when its flags were loaded, or nil.
 func (v *view) EncodedValue(flagKey, variation string) flagstate.EncodedValue {

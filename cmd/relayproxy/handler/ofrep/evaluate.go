@@ -35,7 +35,7 @@ type EvaluateCtrl struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
-	memo        *tagMemo
+	memo *tagMemo
 	// bodies holds the buffers that the bulk answers are encoded into.
 	bodies      *sync.Pool
 	eventStream EventStream

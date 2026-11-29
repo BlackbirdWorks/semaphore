@@ -1,0 +1,209 @@
+package flagruntime_test
+
+import (
+	"encoding/json"
+	"strconv"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/controlplane"
+)
+
+const (
+	extraConfigFlagYAML = "extra-flag:\n  variations: {on: true, off: false}\n" +
+		"  defaultRule: {name: default, variation: on}\n"
+	cleanFlagName = "clean-flag"
+)
+
+// configRuntime is the runtime of the pre-tag tests with the flags of the flag set "a" and of the flag set "clean"
+// that the caller gives.
+func configRuntime(t *testing.T, aFlags, cleanFlags string) *flagruntime.Runtime {
+	t.Helper()
+
+	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
+
+	return buildAndCommit(t, builder, content(1, objs{
+		"f1":      obj(flagruntime.KindFlags, []byte(aFlags)),
+		"f2":      obj(flagruntime.KindFlags, []byte(cleanFlags)),
+		segObject: segObj(useSegments),
+		setsName: setsObj(t,
+			controlplane.FlagSet{
+				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+			},
+			controlplane.FlagSet{Name: bareSetName, Sources: src("f1"), APIKeys: []string{keyB}},
+			controlplane.FlagSet{Name: cleanSetName, Sources: src("f2"), APIKeys: []string{keyC}},
+		),
+	})).Runtime
+}
+
+// ConfigTag hashes what the answer of the configuration endpoint holds: the flags it lists, each with its encoding
+// and the segments its rules use, and the enrichment. It follows each of them, and nothing the answer does not hold.
+func TestEvaluator_ConfigTag(t *testing.T) {
+	t.Parallel()
+
+	base := configRuntime(t, useFlagsYAML+preTagExtraFlagYAML, cleanFlagYAML)
+	rebuilt := configRuntime(t, useFlagsYAML+preTagExtraFlagYAML, cleanFlagYAML)
+	addedFlag := configRuntime(t, useFlagsYAML+preTagExtraFlagYAML+extraConfigFlagYAML, cleanFlagYAML)
+	editedClean := configRuntime(t, useFlagsYAML+preTagExtraFlagYAML, preTagEditedFlagYAML)
+
+	plain := flagruntime.NewEvaluator(newService(t), nil)
+	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
+	})
+	otherEnrichment := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: map[string]any{regionKey: "us"},
+	})
+	unhashable := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: map[string]any{"fn": func() {}},
+	})
+
+	type tagged struct {
+		eval *flagruntime.Evaluator
+		set  *flagruntime.FlagSet
+		keys []string
+	}
+
+	list := []string{plainFlagName, staticFlagName}
+
+	tests := []struct {
+		name      string
+		left      tagged
+		right     tagged
+		wantEqual bool
+	}{
+		{
+			name: "the same request twice", wantEqual: true,
+			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: plain, set: base.FlagSets["a"], keys: list},
+		},
+		{
+			name: "a rebuild of the same content", wantEqual: true,
+			left:  tagged{eval: plain, set: base.FlagSets["a"]},
+			right: tagged{eval: plain, set: rebuilt.FlagSets["a"]},
+		},
+		{
+			name: "a flag set that holds the same flags under another name", wantEqual: true,
+			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: []string{plainFlagName}},
+			right: tagged{eval: plain, set: base.FlagSets[bareSetName], keys: []string{plainFlagName}},
+		},
+		{
+			name: "a name that the flag set does not hold is not in the answer", wantEqual: true,
+			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: plain, set: base.FlagSets["a"], keys: append([]string{missingFlag}, list...)},
+		},
+		{
+			name: "a flag that is not listed was added", wantEqual: true,
+			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: plain, set: addedFlag.FlagSets["a"], keys: list},
+		},
+		{
+			name:  "a flag was added to the answer of every flag",
+			left:  tagged{eval: plain, set: base.FlagSets["a"]},
+			right: tagged{eval: plain, set: addedFlag.FlagSets["a"]},
+		},
+		{
+			name:  "a listed flag was edited",
+			left:  tagged{eval: plain, set: base.FlagSets[cleanSetName], keys: []string{cleanFlagName}},
+			right: tagged{eval: plain, set: editedClean.FlagSets[cleanSetName], keys: []string{cleanFlagName}},
+		},
+		{
+			name:  "another list",
+			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: []string{plainFlagName}},
+			right: tagged{eval: plain, set: base.FlagSets["a"], keys: list},
+		},
+		{
+			name:  "a list and every flag",
+			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: plain, set: base.FlagSets["a"]},
+		},
+		{
+			name:  "a flag set with other flags",
+			left:  tagged{eval: plain, set: base.FlagSets["a"]},
+			right: tagged{eval: plain, set: base.FlagSets[cleanSetName]},
+		},
+		{
+			name:  "a flag whose segment the flag set cannot resolve",
+			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: []string{staticFlagName}},
+			right: tagged{eval: plain, set: base.FlagSets[bareSetName], keys: []string{staticFlagName}},
+		},
+		{
+			name:  "an enrichment",
+			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: enriched, set: base.FlagSets["a"], keys: list},
+		},
+		{
+			name:  "another enrichment",
+			left:  tagged{eval: enriched, set: base.FlagSets["a"], keys: list},
+			right: tagged{eval: otherEnrichment, set: base.FlagSets["a"], keys: list},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			left, leftOK := tt.left.eval.ConfigTag(tt.left.set, tt.left.keys)
+			right, rightOK := tt.right.eval.ConfigTag(tt.right.set, tt.right.keys)
+
+			require.True(t, leftOK)
+			require.True(t, rightOK)
+			assert.Equal(t, tt.wantEqual, left == right)
+		})
+	}
+
+	_, ok := unhashable.ConfigTag(base.FlagSets["a"], list)
+	assert.False(t, ok, "an enrichment that has no JSON form")
+
+	_, ok = plain.ConfigTag(nil, list)
+	assert.False(t, ok, "no flag set")
+}
+
+// ChangeTag tags the body of the flag change answer once for the flag set, whoever asks, and it is the tag of the bytes
+// that the endpoint writes.
+func TestFlagSet_ChangeTag(t *testing.T) {
+	t.Parallel()
+
+	run := preTagRuntime(t)
+
+	var calls atomic.Int64
+
+	tagOf := func(body []byte) string {
+		calls.Add(1)
+
+		return strconv.Itoa(len(body)) + ":" + string(body[len(body)-12:])
+	}
+
+	set := run.FlagSets["a"]
+
+	change, err := set.Change()
+	require.NoError(t, err)
+
+	body, err := json.Marshal(change)
+	require.NoError(t, err)
+
+	want := tagOf(append(body, '\n'))
+
+	calls.Store(0)
+
+	first, err := set.ChangeTag(tagOf)
+	require.NoError(t, err)
+
+	second, err := set.ChangeTag(tagOf)
+	require.NoError(t, err)
+
+	assert.Equal(t, want, first, "the tag of the body and its final newline")
+	assert.Equal(t, want, second)
+	assert.EqualValues(t, 1, calls.Load(), "the body is tagged once for the flag set")
+
+	none, err := (*flagruntime.FlagSet)(nil).ChangeTag(tagOf)
+	require.NoError(t, err)
+	assert.Empty(t, none, "no flag set, no tag")
+
+	other, err := run.FlagSets[cleanSetName].ChangeTag(tagOf)
+	require.NoError(t, err)
+	assert.NotEqual(t, want, other, "another flag set, another body")
+}

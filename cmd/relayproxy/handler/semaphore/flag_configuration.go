@@ -246,6 +246,12 @@ func (h *FlagConfigurationAPICtrl) Handle(
 			return &FlagConfigurationOutput{
 				Status:       http.StatusNotModified,
 				LastModified: flagset.GetCacheRefreshDate().Format(time.RFC1123),
+				Body: FlagConfigurationResponse{
+					Flags:                       nil,
+					EvaluationContextEnrichment: nil,
+					ErrorCode:                   "",
+					ErrorDetails:                "",
+				},
 			}, nil
 		}
 	}

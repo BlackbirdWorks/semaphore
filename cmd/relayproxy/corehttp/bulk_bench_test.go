@@ -66,7 +66,7 @@ func (bulkRoute) request(tb testing.TB, ifNoneMatch string) *http.Request {
 }
 
 // BenchmarkBulkEvaluate measures a bulk OFREP evaluation of a flag set of 10, 100 and 1000 flags through the handler
-// and the ETag middleware, on the core of the relay: for the whole flag set, and for a request that carries the tag of
+// on the core of the relay: for the whole flag set, and for a request that carries the tag of
 // the answer in If-None-Match (the 304 of a client that revalidates). It guards the bulk hot path: allocations per
 // operation must not increase.
 func BenchmarkBulkEvaluate(b *testing.B) {

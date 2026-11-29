@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
@@ -60,6 +61,9 @@ type changeMemo struct {
 	// the members of its segments, so its tag does not follow them.
 	plain  map[string]uint64
 	change FlagChange
+	// tag is the tag of the body of the flag change answer, made by the first call of ChangeTag.
+	tag     changeTag
+	tagOnce sync.Once
 }
 
 // changeTag is the memoized tag of the body of the flag change answer.
@@ -161,25 +165,26 @@ func (f *FlagSet) ChangeTag(tagOf func(body []byte) string) (string, error) {
 		return "", nil
 	}
 
-	f.changeTagOnce.Do(func() {
-		change, err := f.Change()
-		if err != nil {
-			f.changeTag = changeTag{err: err}
+	memo := f.changeMemo()
+
+	memo.tagOnce.Do(func() {
+		if memo.err != nil {
+			memo.tag = changeTag{err: memo.err}
 
 			return
 		}
 
-		body, err := json.Marshal(change)
+		body, err := json.Marshal(memo.change)
 		if err != nil {
-			f.changeTag = changeTag{err: fmt.Errorf("encoding the flag change: %w", err)}
+			memo.tag = changeTag{err: fmt.Errorf("encoding the flag change: %w", err)}
 
 			return
 		}
 
-		f.changeTag = changeTag{tag: tagOf(append(body, '\n'))}
+		memo.tag = changeTag{tag: tagOf(append(body, '\n'))}
 	})
 
-	return f.changeTag.tag, f.changeTag.err
+	return memo.tag.tag, memo.tag.err
 }
 
 // ConfigTag returns what the configuration endpoint answer is made of, as a 64-bit hash, and whether it is known: the

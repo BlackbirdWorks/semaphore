@@ -61,10 +61,10 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 	}
 
 	// the tag of the body is known for the flag set: a request that holds it is answered with no body built
-	if tagger, ok := flagset.(service.FlagChangeTagger); ok {
+	if tagger, tags := flagset.(service.FlagChangeTagger); tags {
 		tag, tagErr := tagger.FlagChangeTag()
 		if tagErr == nil && middleware.Revalidate(ctx, tag) {
-			return &FlagChangeOutput{Status: http.StatusNotModified}, nil
+			return &FlagChangeOutput{Body: FlagChangeResponse{Flags: nil, Hash: 0}, Status: http.StatusNotModified}, nil
 		}
 	}
 
