@@ -55,6 +55,12 @@ const (
 	// MaxIDsPerCommand is the most ids that one SMISMEMBER (or script) carries: a segment with more ids in a call is
 	// several commands in the same pipeline.
 	MaxIDsPerCommand = 1000
+	// MinSocketTimeout is the least positive read, write or dial timeout of a go-redis client that is accepted.
+	// go-redis runs the handshake that opens a connection (HELLO and the init pipeline) under the read and write
+	// timeouts, and the dial, TLS handshake included, under the dial timeout, and has no separate handshake
+	// timeout: the bound is one second so that a value that is accepted does not fail the connection on a link with
+	// ordinary latency (TLS, another region, a loaded host).
+	MinSocketTimeout = time.Second
 )
 
 // SegmentOptions says where the members of one segment are.
