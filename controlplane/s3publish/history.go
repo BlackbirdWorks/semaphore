@@ -139,7 +139,8 @@ func (p *Publisher) liveSigned(ctx context.Context, cur *current) bool {
 		return false
 	}
 
-	verifier, err := manifestsig.NewVerifier(append([]manifestsig.PublicKey{p.cfg.Signer.Public()}, p.cfg.TrustedKeys...)...)
+	verifier, err := manifestsig.NewVerifier(
+		append([]manifestsig.PublicKey{p.cfg.Signer.Public()}, p.cfg.TrustedKeys...)...)
 
 	return err == nil && verifier.Verify(cur.body, data) == nil
 }

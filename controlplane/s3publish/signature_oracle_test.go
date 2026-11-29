@@ -396,7 +396,12 @@ func TestPublisher_SigningRotation(t *testing.T) {
 		res, err := newPublisher(t, fake, func(c *s3publish.Config) { c.Signer = newSigner }).Publish(
 			t.Context(), s3publish.Request{Objects: standardObjects(t, "c")})
 		require.NoError(t, err)
-		require.Len(t, res.Warnings, 1, "the old signature of the replaced manifest was carried: only the generation is announced")
+		require.Len(
+			t,
+			res.Warnings,
+			1,
+			"the old signature of the replaced manifest was carried: only the generation is announced",
+		)
 		assert.Contains(t, res.Warnings[0], "was taken from the manifest")
 
 		return fake
@@ -467,26 +472,33 @@ func TestPublisher_SigningFirstAdoption(t *testing.T) {
 	signer, verifier := signKeys(t)
 	sign := func(c *s3publish.Config) { c.Signer = signer }
 
-	t.Run("an unsigned manifest is not signed when nothing changes, a higher generation signs a new one", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"an unsigned manifest is not signed when nothing changes, a higher generation signs a new one",
+		func(t *testing.T) {
+			t.Parallel()
 
-		fake := newFake()
-		objects := standardObjects(t, "a")
+			fake := newFake()
+			objects := standardObjects(t, "a")
 
-		_, err := newPublisher(t, fake, nil).Publish(t.Context(), s3publish.Request{Objects: objects})
-		require.NoError(t, err)
+			_, err := newPublisher(t, fake, nil).Publish(t.Context(), s3publish.Request{Objects: objects})
+			require.NoError(t, err)
 
-		res, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: objects})
-		require.NoError(t, err)
-		assert.Len(t, res.Warnings, 2)
-		assert.Empty(t, signedAnywhere(fake, verifier, mustBody(t, fake, manifestKey)))
+			res, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: objects})
+			require.NoError(t, err)
+			assert.Len(t, res.Warnings, 2)
+			assert.Empty(t, signedAnywhere(fake, verifier, mustBody(t, fake, manifestKey)))
 
-		res, err = newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: objects, Generation: 2})
-		require.NoError(t, err)
-		assert.True(t, res.Written)
-		verifies(t, fake, verifier, manifestKey)
-		verifies(t, fake, verifier, historyKey(2))
-	})
+			res, err = newPublisher(
+				t,
+				fake,
+				sign,
+			).Publish(t.Context(), s3publish.Request{Objects: objects, Generation: 2})
+			require.NoError(t, err)
+			assert.True(t, res.Written)
+			verifies(t, fake, verifier, manifestKey)
+			verifies(t, fake, verifier, historyKey(2))
+		},
+	)
 
 	t.Run("an unsigned manifest that differs in its bytes is not signed when nothing changes", func(t *testing.T) {
 		t.Parallel()
