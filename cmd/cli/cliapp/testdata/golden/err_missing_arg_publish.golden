@@ -1,1 +1,1 @@
-  ERROR   error executing command: usage: expected one of "publish <dir> [flags]", "verify", "rollback"
+  ERROR   error executing command: usage: expected one of "publish <dir> [flags]", "verify", "rollback", "promote"

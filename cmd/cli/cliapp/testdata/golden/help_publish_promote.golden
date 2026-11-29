@@ -1,0 +1,47 @@
+Usage: semaphore-cli publish promote --from=CHANNEL --to=CHANNEL [flags]
+
+Write a new generation of one channel with the live objects of another channel
+
+Reads the live manifest of channel --from, checks that every object it lists
+still exists with the listed size and checksum, and writes a new generation
+of channel --to with the same objects. The new generation is the one of
+--to plus one, whatever the generation of --from is. Nothing is uploaded:
+objects are immutable. The manifest is written with the same conditional
+write as publish, followed by its history copy. Nothing is written when --to
+already lists these objects ("no change"). A missing manifest of --from or
+of --to is an error (exit 5); only --create-target lets promote write the
+first manifest of --to (generation 1). The manifest key of a channel is
+<prefix>manifests/<channel>.yaml, or the key of the bootstrap file for the
+channel of that file. Exit codes as publish. --dry-run and --generation apply;
+--channel, --manifest-key and --replace-invalid-manifest do not.
+
+Flags:
+  -h, --help                   Show context-sensitive help.
+  -v, --version                Print the version and exit
+
+  -c, --config=STRING          bootstrap file whose controlPlane connection is
+                               the target
+      --bucket=STRING          bucket (without --config)
+      --prefix=STRING          key prefix of the objects and of the default
+                               manifest key
+      --region=STRING          AWS region (without --config)
+      --endpoint=STRING        S3 endpoint, for emulators and S3 compatible
+                               stores (without --config)
+      --channel=STRING         channel of the manifest (default stable, or the
+                               channel of --config)
+      --connection=STRING      connection name written in the manifest (without
+                               --config; default control)
+      --manifest-key=STRING    manifest key (without --config; default
+                               <prefix>manifests/<channel>.yaml)
+  -o, --output="text"          output format: text or json
+      --generation=0           generation to write (default: the one in the
+                               bucket plus one)
+      --dry-run                plan the publication: the same reads, no write
+      --replace-invalid-manifest
+                               replace a manifest in the bucket that is invalid
+                               or over the limits (needs --generation)
+
+      --from=CHANNEL           source channel: its live manifest is copied
+      --to=CHANNEL             target channel: receives the new generation
+      --create-target          allow promote to write the first manifest of the
+                               target channel
