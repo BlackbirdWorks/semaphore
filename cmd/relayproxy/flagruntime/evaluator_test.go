@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 )
 
 func shapesSet(tb testing.TB) *flagruntime.FlagSet {
@@ -129,7 +130,8 @@ func TestEvaluator_NilFlagSet(t *testing.T) {
 
 	change, err := set.Change()
 	require.NoError(t, err)
-	assert.Equal(t, flagruntime.FlagChange{Hash: change.Hash, Flags: map[string]uint32{}}, change)
+	assert.Equal(t, flagruntime.FlagChange{Hash: evalcore.Hash("{}"), Flags: map[string]uint32{}}, change,
+		"the hash of the canonical empty table, not the one that the call answered")
 	assert.Empty(t, eval.EvaluationContextEnrichment(nil))
 }
 
