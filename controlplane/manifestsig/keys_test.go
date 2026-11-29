@@ -348,3 +348,15 @@ func TestNewVerifier(t *testing.T) {
 		})
 	}
 }
+
+func TestSigner_JSONIsAnEmptyObject(t *testing.T) {
+	t.Parallel()
+
+	signer := signerOf(t, "k", 3)
+
+	for name, value := range map[string]any{"by pointer": signer, "by value": *signer} {
+		out, err := json.Marshal(value)
+		require.NoError(t, err, name)
+		assert.JSONEq(t, `{}`, string(out), name)
+	}
+}

@@ -59,8 +59,7 @@ semaphore-cli publish ./flags --config bootstrap.yaml \
 The flags apply to `publish`, `publish rollback` and `publish promote`; each writes the signature of the exact bytes of
 the manifest it writes (a rollback or a promote writes a new generation, so it signs it with the key it is given). The
 history copy of every generation (`manifests/history/<channel>/<generation>.yaml`) gets its own signature object
-next to it (`<generation>.yaml.sig`). A publication that changes nothing still writes the signature of the live
-manifest when it is missing and the manifest is byte for byte what the publisher would write (see
+next to it (`<generation>.yaml.sig`). A publication that changes nothing writes no signature (see
 [What the publisher signs](#what-the-publisher-signs)). From Go, set `s3publish.Config.Signer` (a
 `manifestsig.Signer`, package `controlplane/manifestsig`). A `Signer` never prints its key, by value or by pointer, in
 `fmt`, JSON, YAML and `slog`.
@@ -73,8 +72,8 @@ for) could otherwise put a manifest of their own there and have the next honest 
 
 | Command | What is signed | What is only copied or verified |
 |---|---|---|
-| `publish` | the new manifest, and its history copy | the manifest it replaces is not signed; its history copy gets the signature entries that the live signature document already holds for exactly those bytes (copied, never made), or stays unsigned with a warning |
-| `publish` with no change | the live manifest and its history copy, only when its bytes are exactly what the publisher writes for its objects (so adding signing to a channel is one publish) | any other live manifest stays unsigned, with a warning; publish a change or an explicit higher `--generation` to replace it |
+| `publish` | the new manifest, and its history copy (the generation is the stored one plus one, so it is read from the store: when the live manifest has no valid signature by a trusted key, a warning names the generation, and `--generation` overrides it) | the manifest it replaces is not signed; its history copy gets the signature entries that the live signature document already holds for exactly those bytes (copied, never made), or stays unsigned with a warning |
+| `publish` with no change | nothing: the live manifest also carries a generation and a creation time that came from the store, so it is not bytes the publisher produced | the history copy gets copied entries only; an unsigned live manifest stays unsigned, with a warning; to turn signing on for a channel, publish a change or the same content with an explicit higher `--generation` |
 | `publish rollback` | the new manifest, and its history copy | the history copy of `--to` must verify against a trusted key, else exit 5 |
 | `publish promote` | the new manifest, and its history copy | the live manifest of `--from` must verify against a trusted key, else exit 5 |
 

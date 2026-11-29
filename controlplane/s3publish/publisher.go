@@ -308,6 +308,8 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	res.Changed = true
 	prep.manifest.Generation = generation
 
+	p.warnTakenGeneration(ctx, cur, generation, res)
+
 	err = p.ensureObjects(ctx, prep.items, req.DryRun, res)
 	if err != nil {
 		return nil, err
@@ -332,6 +334,19 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	res.Written = true
 
 	return res, p.writeHistory(ctx, generation, body, res)
+}
+
+// warnTakenGeneration says, with a signer, that the generation of the new manifest was derived from a live manifest
+// that has no valid signature by a trusted key: it is the one field of the new manifest that is not publisher input.
+func (p *Publisher) warnTakenGeneration(ctx context.Context, cur *current, generation uint64, res *Result) {
+	if cur == nil || cur.manifest == nil || p.cfg.Signer == nil || p.liveSigned(ctx, cur) {
+		return
+	}
+
+	res.Warnings = append(res.Warnings, fmt.Sprintf(
+		"generation %d was taken from the manifest %s, which has no signature by a trusted key: "+
+			"check that generation %d is the one you expect, or pass --generation",
+		generation, p.cfg.ManifestKey, cur.manifest.Generation))
 }
 
 // nextGeneration decides the generation to write and whether the bucket already holds the content.

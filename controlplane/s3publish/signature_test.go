@@ -133,7 +133,7 @@ func TestPublisher_Signing(t *testing.T) {
 		assert.Empty(t, fake.Keys())
 	})
 
-	t.Run("a publication with no change signs a manifest that has no signature", func(t *testing.T) {
+	t.Run("a publication with no change signs nothing, a higher generation does", func(t *testing.T) {
 		t.Parallel()
 
 		fake := newFake()
@@ -148,8 +148,14 @@ func TestPublisher_Signing(t *testing.T) {
 		res, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: objects})
 		require.NoError(t, err)
 		assert.False(t, res.Changed)
+		assert.NotEmpty(t, res.Warnings)
+		assert.Empty(t, signedAnywhere(fake, verifier, mustBody(t, fake, manifestKey)))
+
+		res, err = newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: objects, Generation: 2})
+		require.NoError(t, err)
+		assert.True(t, res.Written)
 		verifies(t, fake, verifier, manifestKey)
-		verifies(t, fake, verifier, historyKey(1))
+		verifies(t, fake, verifier, historyKey(2))
 	})
 
 	t.Run("a malformed signature object is replaced", func(t *testing.T) {

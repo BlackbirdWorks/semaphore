@@ -106,6 +106,8 @@ func TestPublisher_SigningIsNotAnOracle(t *testing.T) {
 		require.Error(t, verifier.Verify(planted, mustBody(t, fake, sigFile)),
 			"a relay that requires signatures does not accept the planted manifest put back")
 		assert.NotEmpty(t, res.Warnings, "the unsigned history copy is announced")
+		assert.Contains(t, strings.Join(res.Warnings, "\n"), "generation 51 was taken from the manifest",
+			"a generation read from unsigned content is announced")
 		verifies(t, fake, verifier, manifestKey)
 		verifies(t, fake, verifier, historyKey(plantedGeneration+1))
 
@@ -274,7 +276,7 @@ func TestPublisher_RollbackRefusesUnverifiedHistory(t *testing.T) {
 		res, err := pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "b")})
 		require.NoError(t, err)
 		require.NotEmpty(t, res.Warnings, "the unsigned history copy of generation 1 is announced")
-		assert.Contains(t, res.Warnings[0], historyKey(1))
+		assert.Contains(t, strings.Join(res.Warnings, "\n"), historyKey(1))
 
 		_, err = pub.Rollback(t.Context(), s3publish.RollbackRequest{To: 1})
 		require.ErrorIs(t, err, s3publish.ErrUnverified)
@@ -394,7 +396,8 @@ func TestPublisher_SigningRotation(t *testing.T) {
 		res, err := newPublisher(t, fake, func(c *s3publish.Config) { c.Signer = newSigner }).Publish(
 			t.Context(), s3publish.Request{Objects: standardObjects(t, "c")})
 		require.NoError(t, err)
-		assert.Empty(t, res.Warnings, "the old signature of the replaced manifest was carried: nothing to warn about")
+		require.Len(t, res.Warnings, 1, "the old signature of the replaced manifest was carried: only the generation is announced")
+		assert.Contains(t, res.Warnings[0], "was taken from the manifest")
 
 		return fake
 	}
@@ -464,7 +467,7 @@ func TestPublisher_SigningFirstAdoption(t *testing.T) {
 	signer, verifier := signKeys(t)
 	sign := func(c *s3publish.Config) { c.Signer = signer }
 
-	t.Run("an unsigned manifest that this publisher would write is signed when nothing changes", func(t *testing.T) {
+	t.Run("an unsigned manifest is not signed when nothing changes, a higher generation signs a new one", func(t *testing.T) {
 		t.Parallel()
 
 		fake := newFake()
@@ -475,9 +478,14 @@ func TestPublisher_SigningFirstAdoption(t *testing.T) {
 
 		res, err := newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: objects})
 		require.NoError(t, err)
-		assert.Empty(t, res.Warnings)
+		assert.Len(t, res.Warnings, 2)
+		assert.Empty(t, signedAnywhere(fake, verifier, mustBody(t, fake, manifestKey)))
+
+		res, err = newPublisher(t, fake, sign).Publish(t.Context(), s3publish.Request{Objects: objects, Generation: 2})
+		require.NoError(t, err)
+		assert.True(t, res.Written)
 		verifies(t, fake, verifier, manifestKey)
-		verifies(t, fake, verifier, historyKey(1))
+		verifies(t, fake, verifier, historyKey(2))
 	})
 
 	t.Run("an unsigned manifest that differs in its bytes is not signed when nothing changes", func(t *testing.T) {
@@ -535,8 +543,8 @@ func TestPublisher_SignatureDocumentRepair(t *testing.T) {
 		fake.Seed(sigFile, text)
 		require.Error(t, verifier.Verify(live, text))
 
-		// nothing changed: the publication repairs the signature of the live manifest
-		_, err = pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a")})
+		// the next generation replaces the stale entry of its own digest and signs the manifest it wrote
+		_, err = pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "a"), Generation: 2})
 		require.NoError(t, err)
 		verifies(t, fake, verifier, manifestKey)
 	})

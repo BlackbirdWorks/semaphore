@@ -299,10 +299,13 @@ func TestFileStoreSignedPublishesAreServedAndOthersAreRejected(t *testing.T) {
 	_, err := evaluate(t.Context(), base, e2eFlagNew)
 	require.ErrorIs(t, err, errNotServed)
 
-	// signing the live manifest (no new generation) makes it acceptable
+	// the publisher never signs a manifest it did not write: the same content under a higher generation is signed
 	out, code = rig.run(t, publishArgs(signWith("first", firstKey)...)...)
 	require.Zero(t, code, out)
-	assert.NotContains(t, out, "published generation 2")
+	assert.Contains(t, out, "no signature by this publisher")
+
+	out, code = rig.run(t, publishArgs(append(signWith("first", firstKey), "--generation", "2")...)...)
+	require.Zero(t, code, out)
 	awaitValue(t, base, false)
 
 	// the key is rotated: the next generation is signed by the second key, which the relay also trusts
@@ -322,10 +325,10 @@ func TestFileStoreSignedPublishesAreServedAndOthersAreRejected(t *testing.T) {
 	got, err := evaluate(t.Context(), base, e2eFlagNew)
 	require.NoError(t, err)
 	assert.True(t, got, "the old flags keep being served")
-	assert.Equal(t, uint64(2), core.Status().Source.Runtime.Generation)
+	assert.Equal(t, uint64(3), core.Status().Source.Runtime.Generation)
 
-	// signing the rejected generation (no new generation: the content is the same) makes the relay accept it
-	out, code = rig.run(t, publishArgs(signWith("first", firstKey)...)...)
+	// the same content under a higher generation, signed, is accepted
+	out, code = rig.run(t, publishArgs(append(signWith("first", firstKey), "--generation", "5")...)...)
 	require.Zero(t, code, out)
 	awaitValue(t, base, false)
 
@@ -334,12 +337,12 @@ func TestFileStoreSignedPublishesAreServedAndOthersAreRejected(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	tampered := strings.Replace(string(raw), "generation: 3", "generation: 9", 1)
+	tampered := strings.Replace(string(raw), "generation: 5", "generation: 9", 1)
 	require.NotEqual(t, string(raw), tampered)
 	require.NoError(t, os.WriteFile(path+".tmp", []byte(tampered), 0o600))
 	require.NoError(t, os.Rename(path+".tmp", path))
 	rig.awaitRejection(t, core, manifestreader.ReasonSignatureMismatch)
-	assert.Equal(t, uint64(3), core.Status().Source.Runtime.Generation)
+	assert.Equal(t, uint64(5), core.Status().Source.Runtime.Generation)
 }
 
 func TestFileStoreSignedRollbackPromoteAndHistoryAreServed(t *testing.T) {
