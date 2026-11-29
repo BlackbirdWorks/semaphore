@@ -151,6 +151,28 @@ func (c *resumeClient) next(t *testing.T) wireEvent {
 	}
 }
 
+// nextNot waits for the next event whose id is not prev: the relay may still announce a state the client was told of
+// (the delivery of a generation is queued after the generation is served), such an event says nothing new.
+func (c *resumeClient) nextNot(t *testing.T, prev string) wireEvent {
+	t.Helper()
+
+	for {
+		if got := c.next(t); got.id != prev {
+			return got
+		}
+	}
+}
+
+// stateID is the id of the state a relay serves: the one a client that is behind is told at once.
+func stateID(t *testing.T, base, key string) string {
+	t.Helper()
+
+	client := dialResume(t, http.DefaultClient, base, key, "behind")
+	defer client.close()
+
+	return client.next(t).id
+}
+
 // until returns the ids of the events up to the one with the id stop.
 func (c *resumeClient) until(t *testing.T, stop string) []string {
 	t.Helper()
@@ -255,10 +277,12 @@ func TestRunResumesTheChangeStreamWithLastEventID(t *testing.T) {
 			observer.awaitConnected(t)
 
 			// move changes the flag set of the stream, and the observer tells the id of the new state
+			state := stateID(t, first.rig.url, tt.key)
 			move := func(rel *resumeRelay) string {
 				rel.publish(tt.change(rel.tenant, rel.open))
+				state = observer.nextNot(t, state).id
 
-				return observer.next(t).id
+				return state
 			}
 
 			// the client sees the first change, then goes away
