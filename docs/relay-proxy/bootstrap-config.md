@@ -171,7 +171,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.listeners[].name` | string | required | name rules |
 | `server.listeners[].address` | string | required | `host:port`, for example `:1031` |
 | `server.listeners[].role` | string | `api` | `api`, `ops` |
-| `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, `h2`, no duplicates; `h2` needs `tls`, `h2c` refuses it |
+| `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, `h2`, no duplicates; `h2` without `tls` serves a generated certificate, `h2c` refuses `tls` and `h2` |
 | `server.listeners[].tls.certFile` | string | none | path of the PEM certificate chain, leaf first; goes with `keyFile` |
 | `server.listeners[].tls.keyFile` | string | none | path of the PEM private key; goes with `certFile` |
 | `server.listeners[].tls.cert` | secret | none | PEM certificate chain as `{fromEnv: NAME}`, read once at start; goes with `key`; `fromFile` is refused (use `certFile`) |
@@ -204,16 +204,19 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 
 ### TLS and HTTP/2
 
-A listener serves TLS when it has a `tls` block or `h2` in `protocols`. An empty `tls: {}` is HTTPS with a generated
-self-signed certificate. `h2` adds HTTP/2 over TLS (ALPN `h2`), next to
-HTTP/1.1. Without `tls` and without `h2` a listener stays cleartext HTTP/1.1, as before.
+- A listener serves TLS when it has a `tls` block or `h2` in `protocols`.
+- An empty `tls: {}` is HTTPS with a generated self-signed certificate.
+- `h2` adds HTTP/2 over TLS (ALPN `h2`), next to HTTP/1.1.
+- Without `tls` and without `h2` a listener stays cleartext HTTP/1.1, as before.
 
 The certificate has one source per listener:
 
 - `certFile` and `keyFile`: PEM files, read at start and again when they change (see Reload below).
-- `cert` and `key`: PEM text from the environment (`{fromEnv: NAME}`), read once at start. `fromFile` is refused here:
-  files are `certFile` and `keyFile`, which are read again when they change, so there is one file form with one behaviour.
-  The key is a secret: it is never logged, dumped or put in an error. It can not change while the process runs: restart.
+- `cert` and `key`: PEM text from the environment (`{fromEnv: NAME}`), read once at start.
+  - A variable that is set but empty (or only white space) stops the start; the error names the key and the variable.
+  - `fromFile` is refused here: use `certFile` and `keyFile`, which are read again when they change.
+  - The key is a secret: never logged, dumped or put in an error.
+  - It can not change while the process runs: restart.
 - Neither: the relay generates a self-signed certificate in memory at start. Nothing is written to disk.
 
 ```yaml
@@ -257,23 +260,30 @@ server:
 - Names: `localhost`, `127.0.0.1`, `::1`, the host name of the machine, the address of the listener when it is a
   specific IP (not `0.0.0.0` or `::`), and `tls.selfSigned.hosts`. A client that verifies the certificate must dial one
   of these names: add the name your clients use to `hosts`.
-- Valid for 1 year. The relay replaces it, in memory, 30 days before its end (the first handshake after that point makes
-  the new one; open connections keep theirs). A long-running relay never serves an expired certificate.
+- Valid for 1 year.
+- Renewal: the first handshake in the last 30 days makes a new certificate, in memory. Open connections keep theirs.
+- While the old certificate is still valid, handshakes that arrive during a renewal get the old one and do not wait.
+- Once the certificate has ended, a handshake waits for the renewal in progress.
+- If generation keeps failing past `notAfter`, the relay never serves the ended certificate: those handshakes fail
+  (logged at error level, retried a minute later) until a renewal works.
 - One certificate per listener: `api` and `ops` each generate their own.
 - `minVersion` applies as for the other sources.
-- A new certificate (and key) is made at every start and at every renewal, so its fingerprint changes. A client that
-  pinned the certificate must pin again after a restart. Use files or `cert` and `key` when clients must keep a pin.
+- A new certificate (and key) is made at every start and at every renewal, so its fingerprint changes.
+- A client that pinned it must pin again after a restart and after a renewal (about 335 days after start).
+- Use files or `cert` and `key` when clients must keep a pin.
 - At start the relay logs one warning per listener with the SHA-256 fingerprint, the names and the end date (never the
   key). `GET /info` lists, per TLS listener, `source`, `fingerprintSha256`, `names`, `notBefore`, `notAfter` and, for a
   generated certificate, the public certificate as PEM in `certificate`, so that a client can pin it. The gauge
   `semaphore_tls_certificate_expiry_timestamp_seconds{listener}` is the end of the certificate in Unix seconds, for every source.
 - Without the endpoint, read it with `openssl s_client -connect host:8443 -showcerts`.
-- To pin it: fetch the PEM once over a connection you trust (`curl -k https://host:8443/info`, the `certificate` field of
-  the listener, saved to `relay.pem`), compare the `fingerprintSha256` with the line of the startup log, then call with
-  `curl --cacert relay.pem https://host:8443/...`. The certificate names the machine host name, which any client that
-  connects can read.
-- A renewal that fails (the generator error is logged at error level) keeps the certificate in use and is tried again a
-  minute later.
+- To pin it, fetch the PEM once over a connection you trust:
+  - take the `certificate` field of the listener in `GET /info`, saved to `relay.pem`;
+  - compare its `fingerprintSha256` with the line of the startup log;
+  - then call with `curl --cacert relay.pem https://host:8443/...`.
+- Fetched over an untrusted network, the PEM and its fingerprint can both be the attacker's: pinning it gives nothing.
+- The certificate names the machine host name, which any client that connects can read.
+- A renewal that fails is logged at error level and tried again a minute later. The certificate in use stays while it
+  is valid.
 
 - `protocols` stays `[http1]` by default, also with `tls`: a listener with only a `tls` block is HTTPS with HTTP/1.1.
   Add `h2` to get HTTP/2; an HTTP/1.1 client still works on the same listener.

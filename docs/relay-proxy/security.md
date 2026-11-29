@@ -57,10 +57,14 @@ keys. Treat it as sensitive.
   private address.
 - Self-signed `h2` (no certificate given): the traffic is encrypted, but a client that does not pin the generated
   certificate cannot tell the relay from an attacker in the middle. A client that skips verification gets encryption
-  without authentication of the server. Pin the certificate (from `GET /info`, `certificate`, or by its SHA-256
-  fingerprint) or use real certificates (`certFile`/`keyFile` or `cert`/`key`) when the network is not trusted. The
-  generated certificate changes at every restart, so a pin does not survive one. The certificate also names the host
-  name of the machine, which any client that connects can read.
+  without authentication of the server.
+  - When the network is not trusted, pin the certificate or use real certificates (`certFile`/`keyFile` or
+    `cert`/`key`).
+  - Get the pin over a connection you trust, or compare its SHA-256 fingerprint with the one in the startup log of the
+    relay. A pin taken from the network you do not trust gives nothing.
+  - The generated certificate changes at every restart and at every renewal (about 335 days after start), so a pin
+    does not survive either.
+  - The certificate names the host name of the machine, which any client that connects can read.
 - Connections to S3 use HTTPS unless `endpoint` says `http://`. Use `http://` for a local emulator only. Add
   `caBundleFile` for a private certificate authority, see [connections](../concepts/connections.md).
 - Connections to Redis and Valkey have TLS off until `tls.enable` is true; the keys `tls.serverName` and
