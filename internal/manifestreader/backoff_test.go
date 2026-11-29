@@ -19,6 +19,13 @@ func throttle() error {
 	}
 }
 
+// asked is a failure of the store that carries the wait the server asked for (an HTTP Retry-After).
+func asked(wait time.Duration) *manifestreader.FetchError {
+	return &manifestreader.FetchError{
+		Err: errTransient, Reason: manifestreader.ReasonError, Retryable: true, RetryAfter: wait,
+	}
+}
+
 func fixedJitter(value float64) manifestreader.Option {
 	return manifestreader.WithJitter(func() float64 { return value })
 }
@@ -78,6 +85,26 @@ func TestReader_ManifestPollBackoff(t *testing.T) {
 			// ceilings 120, 240, 300, times 0.5: 60 (the interval), 120, 150
 			wantWaits:   []time.Duration{sec(60), sec(60), sec(120), sec(150)},
 			wantBackoff: manifestreader.BackoffStatus{Failures: 3, Wait: sec(150)},
+		},
+		{
+			name:   "a wait the server asked for is a floor of the wait",
+			jitter: 0.1, steps: []func(*fakeStore){pollFails(asked(sec(200))), pollFails(asked(sec(90)))},
+			// the draws are 12 s and 24 s: the ask of the server is longer than both, and longer than the interval
+			wantWaits:   []time.Duration{sec(60), sec(200), sec(90)},
+			wantBackoff: manifestreader.BackoffStatus{Failures: 2, Wait: sec(90)},
+		},
+		{
+			name:   "a wait the server asked for never exceeds the cap",
+			jitter: 0.1, steps: []func(*fakeStore){pollFails(asked(time.Hour))},
+			wantWaits:   []time.Duration{sec(60), sec(300)},
+			wantBackoff: manifestreader.BackoffStatus{Failures: 1, Wait: sec(300)},
+		},
+		{
+			name:   "a wait the server asked for does not shorten the backoff",
+			jitter: 0.75, steps: []func(*fakeStore){pollFails(asked(sec(5))), pollFails(asked(-sec(5)))},
+			// ceilings 120 and 240 times 0.75
+			wantWaits:   []time.Duration{sec(60), sec(90), sec(180)},
+			wantBackoff: manifestreader.BackoffStatus{Failures: 2, Wait: sec(180)},
 		},
 		{
 			name:   "a missing manifest is a failure of the poll",
@@ -188,6 +215,21 @@ func TestReader_FailingObjectBackoff(t *testing.T) {
 			jitter: 0, rounds: 5,
 			fail:       func(store *fakeStore, key string) { store.remove(key) },
 			wantRounds: []int{0, 1, 2, 3, 4},
+		},
+		{
+			// the draw is 30 s, the server asked for 200 s: the next try is due at the round that starts after it
+			name: "an object whose server asked for 200 s is tried every fourth round", jitter: 0.5, rounds: 11,
+			fail: func(store *fakeStore, key string) {
+				store.failNext(key, slices.Repeat([]error{asked(sec(200))}, 100)...)
+			},
+			wantRounds: []int{0, 4, 8},
+		},
+		{
+			name: "an object whose server asked for an hour is tried at the cap", jitter: 0.5, rounds: 11,
+			fail: func(store *fakeStore, key string) {
+				store.failNext(key, slices.Repeat([]error{asked(time.Hour)}, 100)...)
+			},
+			wantRounds: []int{0, 5, 10},
 		},
 		{
 			name: "a denied object is tried every 5 minutes", jitter: 0.5, rounds: 11,

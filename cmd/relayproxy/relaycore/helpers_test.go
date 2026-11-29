@@ -81,8 +81,10 @@ type publication struct {
 	t     *testing.T
 	put   func(key string, data []byte)
 	flags map[string][]byte
-	sets  []controlplane.FlagSet
-	gen   uint64
+	// segments are the objects of kind segments, by name; none by default.
+	segments map[string][]byte
+	sets     []controlplane.FlagSet
+	gen      uint64
 }
 
 func (p *publication) entry(name, kind string, data []byte) (controlplane.ManifestObject, []byte) {
@@ -123,6 +125,10 @@ func (p *publication) publish() {
 
 	for name, data := range p.flags {
 		add(name, controlplane.KindFlags, data)
+	}
+
+	for name, data := range p.segments {
+		add(name, controlplane.KindSegments, data)
 	}
 
 	data, err := controlplane.MarshalManifest(manifest)
