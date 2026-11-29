@@ -280,6 +280,7 @@ func TestRunResumesTheChangeStreamWithLastEventID(t *testing.T) {
 			state := stateID(t, first.rig.url, tt.key)
 			move := func(rel *resumeRelay) string {
 				rel.publish(tt.change(rel.tenant, rel.open))
+
 				state = observer.nextNot(t, state).id
 
 				return state
