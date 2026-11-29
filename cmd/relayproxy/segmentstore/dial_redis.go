@@ -22,7 +22,8 @@ type redisHandle struct {
 	client  redis.UniversalClient
 	prefix  string
 	timeout time.Duration
-	atomic  bool
+	atomic  *bool
+	script  bool
 }
 
 // RedisOptions is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts. The relay
@@ -81,7 +82,7 @@ func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions)
 		}
 
 		return &redisHandle{
-			client: client, prefix: conn.KeyPrefix, atomic: conn.Atomic, timeout: lookupTimeout(conn.LookupTimeout),
+			client: client, prefix: conn.KeyPrefix, atomic: conn.Atomic, script: conn.Script, timeout: lookupTimeout(conn.LookupTimeout),
 		}, nil
 	}
 }
@@ -116,7 +117,7 @@ func (h *redisHandle) Bind(
 	}
 
 	prov, err := redissegment.New(h.client, &redissegment.Options{
-		Segments: segs, KeyPrefix: h.prefix, MissingKey: redissegment.MissingKey(missing), Atomic: h.atomic,
+		Segments: segs, KeyPrefix: h.prefix, MissingKey: redissegment.MissingKey(missing), Atomic: h.atomic, Script: h.script,
 		Timeout: h.timeout,
 	})
 	if err != nil {

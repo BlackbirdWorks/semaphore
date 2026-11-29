@@ -30,15 +30,22 @@ type fakeStore struct {
 	exec      func(ctx context.Context) error
 	scripts   map[string]bool
 	pipelines [][]string
-	pageSize  int  // the most members of an SSCAN page, zero means one page with every member
-	honourCtx bool // Exec fails when its context has ended, as a client does
-	unstamped bool // a failed exec leaves the completed commands without the error, as a cluster client does
-	completed int  // when exec fails, this many commands (from the first) got their reply before the failure
+	pageSize  int                 // the most members of an SSCAN page, zero means one page with every member
+	honourCtx bool                // Exec fails when its context has ended, as a client does
+	unstamped bool                // a failed exec leaves the completed commands without the error, as a cluster client does
+	completed int                 // when exec fails, this many commands (from the first) got their reply before the failure
+	late      map[string][]string // sets that appear when a command names their key, see arrive
+	txs       int                 // pipelines played as a transaction
 	mu        sync.Mutex
 }
 
 func (f *fakeStore) Pipeline() redis.Pipeliner { //nolint:ireturn // the Client interface returns it
 	return &fakePipe{store: f}
+}
+
+// TxPipeline is a pipeline that the store plays as one transaction: see fakePipe.Exec.
+func (f *fakeStore) TxPipeline() redis.Pipeliner { //nolint:ireturn // the txClient interface returns it
+	return &fakePipe{store: f, tx: true}
 }
 
 // commands returns the commands of each pipeline, each as "name arg arg".
@@ -59,7 +66,10 @@ type fakePipe struct {
 
 	store *fakeStore
 	cmds  []*redis.Cmd
+	tx    bool
 }
+
+func (p *fakePipe) Len() int { return len(p.cmds) }
 
 func (p *fakePipe) Do(ctx context.Context, args ...any) *redis.Cmd {
 	cmd := redis.NewCmd(ctx, args...)
@@ -105,11 +115,59 @@ func (p *fakePipe) Exec(ctx context.Context) ([]redis.Cmder, error) {
 		}
 	}
 
+	if p.tx {
+		store.mu.Lock()
+		store.txs++
+		store.mu.Unlock()
+
+		// a transaction runs its commands with nothing in between: a set that is created while they are queued is
+		// there for all of them
+		for _, cmd := range p.cmds {
+			store.arrive(cmd)
+		}
+
+		for _, cmd := range p.cmds {
+			store.play(cmd)
+		}
+
+		return nil, nil
+	}
+
 	for _, cmd := range p.cmds {
 		store.play(cmd)
+		store.arrive(cmd)
 	}
 
 	return nil, nil
+}
+
+// arrive creates the set that a test arranged to appear when a command names its key: the commands after it see
+// the set. Each set is created once.
+func (f *fakeStore) arrive(cmd *redis.Cmd) {
+	key := keyOf(cmd.Args())
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	members, ok := f.late[key]
+	if !ok {
+		return
+	}
+
+	delete(f.late, key)
+
+	f.sets[key] = map[string]bool{}
+	for _, id := range members {
+		f.sets[key][id] = true
+	}
+}
+
+// txCount is the number of pipelines that the store played as a transaction.
+func (f *fakeStore) txCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.txs
 }
 
 // fail plays what a client does when the pipeline fails: it reads the replies in order, and at the end stamps the

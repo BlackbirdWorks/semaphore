@@ -97,7 +97,7 @@ func TestE2EConformance(t *testing.T) {
 		{
 			name:   "set layout atomic",
 			layout: redissegment.LayoutSet,
-			opts:   &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: true},
+			opts:   &redissegment.Options{MissingKey: redissegment.MissingUnknown, Script: true},
 		},
 		{name: nameKeysLayout, layout: redissegment.LayoutKeys},
 	}
@@ -161,7 +161,7 @@ func TestE2EAtomicSetSwapNeverReadsAMissingKey(t *testing.T) {
 	require.NoError(t, srv.client.SAdd(ctx, live, "stable").Err())
 
 	prov, err := redissegment.New(srv.client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Atomic: true, Timeout: 5 * time.Second,
+		Script: true, Timeout: 5 * time.Second,
 		Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: live}},
 	})
 	require.NoError(t, err)
@@ -490,10 +490,18 @@ func BenchmarkE2EContains(b *testing.B) {
 
 	require.NoError(b, srv.client.SAdd(ctx, "bench:{beta}", "id0", "id1", "id2", "id3").Err())
 
-	for _, atomicTx := range []bool{false, true} {
-		b.Run("atomic="+strconv.FormatBool(atomicTx), func(b *testing.B) {
+	for _, mode := range []struct {
+		atomic *bool
+		name   string
+		script bool
+	}{
+		{name: "plain", atomic: new(false)},
+		{name: "multi"},
+		{name: "script", script: true},
+	} {
+		b.Run("mode="+mode.name, func(b *testing.B) {
 			prov, err := redissegment.New(srv.client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-				Atomic: atomicTx, Timeout: 5 * time.Second,
+				Atomic: mode.atomic, Script: mode.script, Timeout: 5 * time.Second,
 				Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "bench:{beta}"}},
 			})
 			require.NoError(b, err)

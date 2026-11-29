@@ -186,10 +186,21 @@ func TestE2ECluster(t *testing.T) {
 
 		require.Len(t, slots, len(names), "the segments are in different slots")
 
-		for _, atomicTx := range []bool{false, true} {
+		for _, mode := range []struct {
+			atomic *bool
+			name   string
+			script bool
+		}{
+			{name: "plain", atomic: new(false)},
+			{name: "multi"},
+			{name: "script", script: true},
+		} {
+			atomicTx := mode.name
 			prov, err := redissegment.New(
 				client,
-				&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: atomicTx},
+				&redissegment.Options{
+					MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: mode.atomic, Script: mode.script,
+				},
 			)
 			require.NoError(t, err)
 
@@ -205,10 +216,10 @@ func TestE2ECluster(t *testing.T) {
 				lk(segBeta, idAlice),
 			}
 
-			require.NoError(t, prov.Contains(ctx, lookups), "atomic=%v", atomicTx)
+			require.NoError(t, prov.Contains(ctx, lookups), "mode=%s", atomicTx)
 			assert.Equal(t, []segment.State{
 				segment.Member, segment.NotMember, segment.Member, segment.Member, segment.NotMember, segment.Member,
-			}, states(lookups), "atomic=%v", atomicTx)
+			}, states(lookups), "mode=%s", atomicTx)
 		}
 	})
 
@@ -217,7 +228,7 @@ func TestE2ECluster(t *testing.T) {
 
 		live := "semaphore:segment:{swap}"
 		prov, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-			Atomic: true, Timeout: 5 * time.Second,
+			Script: true, Timeout: 5 * time.Second,
 			Segments: map[string]redissegment.SegmentOptions{"swap": {}},
 		})
 		require.NoError(t, err)

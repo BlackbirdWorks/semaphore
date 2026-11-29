@@ -167,7 +167,7 @@ func dialLoopback(t *testing.T, addr string, timeout time.Duration) *redissegmen
 		DisableIdentity: true,
 		ReadTimeout:     time.Hour,
 		MaxRetries:      -1,
-	}, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
+	}, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 		Timeout: timeout,
 		Segments: map[string]redissegment.SegmentOptions{
 			segBeta: {},
@@ -213,7 +213,7 @@ func TestAClientEndsACallAtItsDeadlineOnTheSocket(t *testing.T) {
 	require.NoError(t, warmErr, "the warm-up sets the connection up")
 	require.Equal(t, "PONG", pong.Val())
 
-	prov, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
+	prov, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 		Timeout:  50 * time.Millisecond,
 		Segments: map[string]redissegment.SegmentOptions{segBeta: {}},
 	})

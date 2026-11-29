@@ -91,19 +91,19 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 		{
 			name:  "two namespaces are both probed",
 			store: &fakeStore{},
-			opts:  &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: two},
+			opts:  &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: two},
 			wantPipelines: [][]string{{
 				cmdPing, smis("audience:{a}"), existsAud, smis("restricted:{s}"), existsRes,
 			}},
 		},
 		{
 			name: "segments of one namespace are probed once", store: &fakeStore{},
-			opts:          &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: sameNamespace},
+			opts:          &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: sameNamespace},
 			wantPipelines: [][]string{{cmdPing, smis("audience:{a}"), existsAud}},
 		},
 		{
 			name: "atomic probes the script on each namespace", store: &fakeStore{},
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: two, Atomic: true},
+			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: two, Script: true},
 			wantPipelines: [][]string{{
 				cmdPing,
 				"eval_ro" + fmt.Sprintf(script, "audience:{a}"), "evalsha_ro" + fmt.Sprintf(sha, "audience:{a}"),
@@ -112,7 +112,7 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 		},
 		{
 			name: "a namespace the client cannot read fails Init", store: denyingKey("restricted:"),
-			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: two},
+			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: two},
 			wantMsg: msgInit + "the command SMISMEMBER is not available: " + msgServer,
 			wantPipelines: [][]string{{
 				cmdPing, smis("audience:{a}"), existsAud, smis("restricted:{s}"), existsRes,
@@ -122,8 +122,8 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			name:  "the cap is shared by the two layouts",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
-				MissingKey: redissegment.MissingUnknown,
-				Segments:   mixed,
+				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
+				Segments: mixed,
 			},
 			wantPipelines: [][]string{wantMixed},
 		},
@@ -131,8 +131,8 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			name:  "at most MaxInitProbes namespaces are probed",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
-				MissingKey: redissegment.MissingUnknown,
-				Segments:   many,
+				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
+				Segments: many,
 			},
 			wantPipelines: [][]string{wantMany},
 		},
@@ -201,7 +201,7 @@ func TestInitChecksTheShapeOfTheReplies(t *testing.T) {
 		},
 		{
 			name: "the script answers a string",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Atomic: true},
+			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
 			reply: func(args []any) *fakeReply {
 				if name, _ := args[0].(string); strings.HasPrefix(name, "eval") {
 					return &fakeReply{value: "OK"}
@@ -247,7 +247,7 @@ func TestAnAtomicSetIsOneScriptWhateverItsSize(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Atomic: true},
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
 	)
 
 	require.NoError(t, prov.Contains(boundedCtx(t), lookups))
@@ -342,7 +342,7 @@ func TestAParseErrorOfTheScriptRetryTrustsNothing(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Atomic: true},
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
 	)
 	lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segChurned, carolID)}
 

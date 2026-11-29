@@ -49,8 +49,11 @@ type RedisConnection struct {
 	DB int `json:"db,omitempty" jsonschema:"minimum=0" yaml:"db,omitempty"`
 	// Cluster makes a single address a cluster (a configuration endpoint). Several addresses are a cluster already.
 	Cluster bool `json:"cluster,omitempty" yaml:"cluster,omitempty"`
-	// Atomic checks the key and the ids of a set segment with one Lua script.
-	Atomic bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
+	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
+	// matters with segments.missingKey unknown. On a cluster each set is a transaction of its own.
+	Atomic *bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
+	// Script makes the atomic check one Lua script instead of MULTI/EXEC. It has no effect with atomic false.
+	Script bool `json:"script,omitempty" yaml:"script,omitempty"`
 }
 
 // Pipelining modes of a valkey connection.

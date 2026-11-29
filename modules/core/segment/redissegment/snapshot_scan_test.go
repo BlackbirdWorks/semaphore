@@ -571,7 +571,7 @@ func TestSnapshotsThatFillTheCapLeaveTheScriptDetection(t *testing.T) {
 	store := &fakeStore{sets: map[string]map[string]bool{}, keys: map[string]bool{}, values: map[string]string{}}
 
 	prov, err := redissegment.New(store, &redissegment.Options{
-		Segments: segs, Atomic: true, MissingKey: redissegment.MissingUnknown,
+		Segments: segs, Script: true, MissingKey: redissegment.MissingUnknown,
 	})
 	require.NoError(t, err)
 	require.NoError(t, prov.Init(context.Background()))
