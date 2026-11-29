@@ -96,7 +96,7 @@ func allCases() []contractCase {
 		{name: "conditional-changed-returns-new-body-and-etag", run: caseConditionalChanged},
 		{name: "unknown-etag-returns-the-object", run: caseUnknownETag},
 		{name: "missing-is-not-found", run: caseMissing},
-		{name: "missing-version-is-not-found", run: caseMissingVersion},
+		{name: "missing-version-is-not-found", run: caseMissingVersion, needs: []Capability{CapVersionCheck}},
 		{name: "version-id-reads-an-older-version", run: caseVersionID, needs: []Capability{CapVersions}},
 		{name: "denied-is-not-retryable", run: caseDenied, needs: []Capability{CapDeny}},
 		{name: "transient-is-retryable", run: caseTransient, needs: []Capability{CapTransient}},

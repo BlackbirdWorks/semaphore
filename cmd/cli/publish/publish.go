@@ -23,18 +23,29 @@ import (
 // HelpVars returns the kong interpolation variables used by [Cmd] help tags.
 func HelpVars() kong.Vars {
 	return kong.Vars{
-		"helpPubConfig":   "bootstrap file whose controlPlane connection is the target",
-		"helpPubBucket":   "bucket (without --config)",
-		"helpPubPrefix":   "key prefix of the objects and of the default manifest key",
-		"helpPubRegion":   "AWS region (without --config)",
-		"helpPubEndpoint": "S3 endpoint, for emulators and S3 compatible stores (without --config)",
-		"helpPubChannel":  "channel of the manifest (default stable, or the channel of --config)",
-		"helpPubConn":     "connection name written in the manifest (without --config; default control)",
-		"helpPubMKey":     "manifest key (without --config; default <prefix>manifests/<channel>.yaml)",
-		"helpOut":         "output format: text or json",
-		"helpPubDryRun":   "plan the publication: the same reads, no write",
-		"helpPubGen":      "generation to write (default: the one in the bucket plus one)",
-		"helpPubReplace":  "replace a manifest in the bucket that is invalid or over the limits (needs --generation)",
+		"helpPubConfig":     "bootstrap file whose controlPlane connection is the target",
+		"helpPubBucket":     "bucket (without --config)",
+		"helpPubPrefix":     "key prefix of the objects and of the default manifest key",
+		"helpPubRegion":     "AWS region (without --config)",
+		"helpPubEndpoint":   "S3 endpoint, for emulators and S3 compatible stores (without --config)",
+		"helpPubChannel":    "channel of the manifest (default stable, or the channel of --config)",
+		"helpPubConn":       "connection name written in the manifest (without --config; default control)",
+		"helpPubMKey":       "manifest key (without --config; default <prefix>manifests/<channel>.yaml)",
+		"helpOut":           "output format: text or json",
+		"helpPubDryRun":     "plan the publication: the same reads, no write",
+		"helpPubGen":        "generation to write (default: the one in the bucket plus one)",
+		"helpPubReplace":    "replace a manifest in the bucket that is invalid or over the limits (needs --generation)",
+		"helpSignID":        "key id written in the signatures; turns signing on (with a signing key file or variable)",
+		"helpKeygenPrivate": "file to create for the PEM private key (mode 0600, never overwritten)",
+		"helpKeygenPublic":  "file to create for the PEM public key (default: the private key file plus .pub)",
+		"helpSignFile":      "file with the PEM private key (PKCS#8) of the signer; the key is never a flag value",
+		"helpSignEnv":       "environment variable with the PEM private key (PKCS#8) of the signer",
+		"helpTrustedKey": "key id and PEM public key file (PKIX) that rollback and promote trust, besides the " +
+			"signer's own, when they verify the manifest they copy from, for example the key before a rotation " +
+			"(repeatable)",
+		"helpSignUnverified": "sign a new generation made from a manifest that has no valid signature by a trusted key; " +
+			"set it only after you inspected that content (off by default)",
+		"helpPubKeygen":   "Create an ed25519 key pair for manifest signing (the private key file gets mode 0600)",
 		"helpPubVerify":   "Check the manifest and every object it lists in the bucket",
 		"helpPubRollback": "Write a new, higher generation whose objects equal an older generation (from its history copy)",
 		"helpPubTo":       "generation to restore (a generation that has a history copy)",
@@ -61,6 +72,11 @@ type Cmd struct {
 	Generation  uint64 `default:"0"               help:"${helpPubGen}"            name:"generation"`
 	DryRun      bool   `help:"${helpPubDryRun}"   name:"dry-run"`
 	Replace     bool   `help:"${helpPubReplace}"  name:"replace-invalid-manifest"`
+	SignKeyID   string `help:"${helpSignID}"      name:"signing-key-id"`
+	SignKeyFile string `help:"${helpSignFile}"    name:"signing-key-file"`
+	SignKeyEnv  string `help:"${helpSignEnv}"     name:"signing-key-env"`
+
+	TrustedKeys []string `help:"${helpTrustedKey}" name:"trusted-key" placeholder:"ID=FILE" sep:"none"`
 
 	dashVerifyDir bool
 
@@ -69,6 +85,7 @@ type Cmd struct {
 
 	Rollback RollbackCmd `cmd:"" help:"${helpPubRollback}"`
 	Promote  PromoteCmd  `cmd:"" help:"${helpPubPromote}"`
+	Keygen   KeygenCmd   `cmd:"" help:"${helpPubKeygen}"`
 }
 
 // SetDashVerifyDir records whether a bare "verify" directory appeared after "--" so it is not confused with
@@ -117,6 +134,10 @@ func (c *Cmd) targetFlags() targetFlags {
 		channel:     c.Channel,
 		connection:  c.Connection,
 		manifestKey: c.ManifestKey,
+		signKeyID:   c.SignKeyID,
+		signKeyFile: c.SignKeyFile,
+		signKeyEnv:  c.SignKeyEnv,
+		trustedKeys: c.TrustedKeys,
 	}
 }
 
@@ -457,13 +478,14 @@ func codeOf(err error) int {
 	case errors.Is(err, filepublish.ErrKeyRefused), errors.Is(err, filepublish.ErrTooLarge),
 		errors.Is(err, filepublish.ErrUnsupported):
 		return helper.ExitInvalid
-	case errors.As(err, new(*s3publish.OperationError)), errors.Is(err, s3publish.ErrHistory):
+	case errors.As(err, new(*s3publish.OperationError)), errors.Is(err, s3publish.ErrHistory),
+		errors.Is(err, s3publish.ErrSignature):
 		return helper.ExitTransport
 	case errors.Is(err, s3publish.ErrPreviousManifest), errors.Is(err, s3publish.ErrObjectMismatch),
 		errors.Is(err, s3publish.ErrNoManifest), errors.Is(err, s3publish.ErrNoHistory),
 		errors.Is(err, s3publish.ErrNoSource), errors.Is(err, s3publish.ErrNoTarget),
 		errors.Is(err, s3publish.ErrHistoryCorrupt), errors.Is(err, s3publish.ErrObjectMissing),
-		errors.Is(err, s3publish.ErrHistoryConflict):
+		errors.Is(err, s3publish.ErrHistoryConflict), errors.Is(err, s3publish.ErrUnverified):
 		return helper.ExitVerify
 	case errors.Is(err, helper.ErrUsage):
 		return helper.ExitFailure

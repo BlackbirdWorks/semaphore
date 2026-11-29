@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strconv"
 	"sync"
@@ -862,5 +863,63 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 
 			assert.Equal(t, tt.wantOrder, order)
 		})
+	}
+}
+
+// stopWatcher wraps a manager: when Stop is entered, it first calls WaitDrains under a context that is done, and
+// reports the result. From the first instruction of Stop the exporter is closing, so a shutdown must already
+// have published it as retired: WaitDrains then has an unfinished exporter to wait for and returns the error of
+// its context, where an empty retired list would make it return nil.
+type stopWatcher struct {
+	events.EventManager
+
+	wait   func(context.Context) error
+	result chan<- error
+}
+
+func (s *stopWatcher) Stop() {
+	s.result <- s.wait(canceled())
+
+	s.EventManager.Stop()
+}
+
+// TestDispatcher_ShutdownPublishesTheExporterBeforeItsStop calls WaitDrains from the Stop of the exporter that a
+// shutdown closes: the exporter is already waited for.
+func TestDispatcher_ShutdownPublishesTheExporterBeforeItsStop(t *testing.T) {
+	t.Parallel()
+
+	// many exporters: the closes start one after the other, so the span between the first Stop and the publication
+	// of the set is long, and the test sees the old order more often
+	const exporters = 40
+
+	var disp *events.Dispatcher
+
+	names := make([]string, exporters)
+	for i := range names {
+		names[i] = "e" + strconv.Itoa(i)
+	}
+
+	fac := newFactory()
+	result := make(chan error, exporters)
+
+	disp = newDispatcher(t, &events.DispatcherConfig{
+		NewManager: func(name string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
+			return &stopWatcher{
+				EventManager: fac.build(name, cfg, logger),
+				wait:         func(ctx context.Context) error { return disp.WaitDrains(ctx) },
+				result:       result,
+			}
+		},
+	})
+	require.NoError(t, disp.Start(context.Background()))
+
+	_, err := disp.Apply(context.Background(), defs(names...))
+	require.NoError(t, err)
+
+	_, err = disp.Shutdown(context.Background())
+	require.NoError(t, err)
+
+	for range exporters {
+		require.ErrorIs(t, await(t, result, "the Stop of an exporter"), context.Canceled)
 	}
 }

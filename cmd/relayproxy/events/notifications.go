@@ -194,13 +194,13 @@ func (n *Notifications) Shutdown(ctx context.Context) error {
 
 	snap := n.state.Load()
 
+	// the draining runs are published as retired before they stop taking changes: a WaitDrains that runs
+	// meanwhile waits for them too
+	n.swap(&notifyState{retired: slices.Concat(snap.retired, snap.active)})
+
 	for _, run := range snap.active {
 		run.close()
 	}
-
-	// the draining runs are published as retired before they are waited for: a WaitDrains that runs meanwhile
-	// waits for them too
-	n.swap(&notifyState{retired: slices.Concat(snap.retired, snap.active)})
 
 	closeRuns(ctx, slices.Concat(snap.active, snap.retired))
 

@@ -18,7 +18,9 @@ type envelope struct {
 	Objects  []objectRef `json:"objects"`
 	Stale    []staleRef  `json:"stale,omitempty"`
 	Manifest []byte      `json:"manifest"`
-	Version  int         `json:"version"`
+	// Signature is the signature document that verified Manifest, when the reader verifies signatures.
+	Signature []byte `json:"signature,omitempty"`
+	Version   int    `json:"version"`
 }
 
 // objectRef names an object file and the size it must have.
@@ -37,7 +39,7 @@ type staleRef struct {
 }
 
 // digestOf is the sha256 over the length-prefixed parts, so no part can shift into another.
-func digestOf(etag string, manifest []byte, objects []objectRef, stale []staleRef) string {
+func digestOf(etag string, manifest, signature []byte, objects []objectRef, stale []staleRef) string {
 	hash := sha256.New()
 
 	write := func(part string) {
@@ -48,6 +50,12 @@ func digestOf(etag string, manifest []byte, objects []objectRef, stale []staleRe
 
 	write(etag)
 	write(string(manifest))
+
+	// a state without a signature (verification off) keeps the digest it always had
+	if len(signature) > 0 {
+		write("sig")
+		write(string(signature))
+	}
 
 	for _, ref := range objects {
 		write(ref.Sum + ":" + strconv.FormatInt(ref.Size, 10))

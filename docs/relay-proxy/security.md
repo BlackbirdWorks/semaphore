@@ -52,9 +52,19 @@ keys. Treat it as sensitive.
 
 ## Transport
 
-- The relay listeners speak plain HTTP (`http1`, and `h2c` on request). `h2` and `tls` are reserved and not available.
-  Terminate TLS in front of the relay (ingress, load balancer or sidecar), and keep the `ops` listener on a private
-  address.
+- The relay listeners speak plain HTTP (`http1`, and `h2c` on request) by default. A listener serves TLS with a `tls`
+  block or the protocol `h2`; see [TLS and HTTP/2](bootstrap-config.md#tls-and-http-2). Keep the `ops` listener on a
+  private address.
+- Self-signed `h2` (no certificate given): the traffic is encrypted, but a client that does not pin the generated
+  certificate cannot tell the relay from an attacker in the middle. A client that skips verification gets encryption
+  without authentication of the server.
+  - When the network is not trusted, pin the certificate or use real certificates (`certFile`/`keyFile` or
+    `cert`/`key`).
+  - Get the pin over a connection you trust, or compare its SHA-256 fingerprint with the one in the startup log of the
+    relay. A pin taken from the network you do not trust gives nothing.
+  - The generated certificate changes at every restart and at every renewal (about 335 days after start), so a pin
+    does not survive either.
+  - The certificate names the host name of the machine, which any client that connects can read.
 - Connections to S3 use HTTPS unless `endpoint` says `http://`. Use `http://` for a local emulator only. Add
   `caBundleFile` for a private certificate authority, see [connections](../concepts/connections.md).
 - Connections to Redis and Valkey have TLS off until `tls.enable` is true; the keys `tls.serverName` and
