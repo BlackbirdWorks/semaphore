@@ -184,6 +184,9 @@ func (ResolvedSecret) MarshalYAML() (any, error) { return RedactedValue, nil }
 // LogValue implements [slog.LogValuer].
 func (ResolvedSecret) LogValue() slog.Value { return slog.StringValue(RedactedValue) }
 
+// EnvName is the name of the environment variable of a fromEnv reference, and false for any other secret.
+func (s Secret) EnvName() (string, bool) { return s.value, s.kind == secretFromEnv }
+
 // Resolve reads the value of the secret through the injected environment and file readers.
 func (s Secret) Resolve(opts LoadOptions) (ResolvedSecret, error) {
 	switch s.kind {

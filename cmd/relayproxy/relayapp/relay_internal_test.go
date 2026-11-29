@@ -205,7 +205,9 @@ type rigOptions struct {
 	drainWait    func(ctx context.Context, delay time.Duration) error
 	onDraining   func(ctx context.Context)
 	// readFile replaces the reading of the bootstrap file (a gate of the test).
-	readFile    func(string) ([]byte, error)
+	readFile func(string) ([]byte, error)
+	// lookupEnv is the environment of the relay, empty when nil.
+	lookupEnv   func(string) (string, bool)
 	extra       string
 	manifestKey string
 	flags       []string
@@ -277,7 +279,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	opts := &runOptions{
 		Args:   append([]string{configFlag, rig.cfgPath}, ropts.flags...),
 		Stdout: rig.stdout, Stderr: rig.stderr,
-		Load:   bootstrap.LoadOptions{ReadFile: readFileOf(ropts)},
+		Load:   bootstrap.LoadOptions{ReadFile: readFileOf(ropts), LookupEnv: ropts.lookupEnv},
 		Reload: rig.reload,
 		Deps: relaycore.Deps{
 			Broadcast: ropts.broadcast,

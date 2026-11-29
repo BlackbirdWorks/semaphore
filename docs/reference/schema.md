@@ -17,7 +17,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `auth.adminKeys[].fromEnv` | string |  |  | live | length at least 1 |  |
 | `auth.adminKeys[].fromFile` | string |  |  | live | length at least 1 |  |
 | `connections` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
-| `connections.<name>.bucket` | string |  |  | restart |  | Only for `s3`. |
+| `connections.<name>.bucket` | string | yes |  | restart | matches `\S` | Only for `googleStorage`, `s3`. |
 | `connections.<name>.caBundleFile` | string |  |  | restart |  | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.credentials` | object |  |  | restart |  | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.credentials.accessKeyId` | secret | for `static` |  | restart |  | Only for `static`. |
@@ -28,7 +28,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.credentials.sessionToken` | secret |  |  | restart |  | Only for `static`. |
 | `connections.<name>.credentials.tokenFile` | string | for `webIdentity` |  | restart |  | Only for `webIdentity`. |
 | `connections.<name>.credentials.type` | string |  | `chain` | restart | one of `chain`, `static`, `assumeRole`, `webIdentity`, `chain`, `static`, `assumeRole`, `webIdentity`, `chain`, `static`, `assumeRole`, `webIdentity`, `chain`, `static`, `assumeRole`, `webIdentity` |  |
-| `connections.<name>.endpoint` | string |  |  | restart |  | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.pathStyle` | boolean |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.poll` | object |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.poll.interval` | duration |  | `60s` | restart |  |  |
@@ -39,10 +39,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.retry` | object or boolean |  |  | restart |  | Only for `kinesis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.retry.maxAttempts` | integer |  | `3` | restart | at least 1; at most 20 |  |
 | `connections.<name>.retry.maxBackoff` | duration |  | `20s` | restart |  |  |
-| `connections.<name>.timeouts` | object |  |  | restart |  | Only for `http`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.timeouts` | object |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `http`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.timeouts.connect` | duration |  | `10s` | restart |  |  |
 | `connections.<name>.timeouts.request` | duration |  | `30s` | restart |  |  |
-| `connections.<name>.type` | string | yes |  | restart | one of `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `redis`, `valkey` | Only for `file`, `http`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.type` | string | yes |  | restart | one of `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis`, `valkey` | Only for `azureBlobStorage`, `file`, `googleStorage`, `http`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.stream` | string |  |  | restart |  | Only for `kinesis`. |
 | `connections.<name>.queueUrl` | string |  |  | restart |  | Only for `sqs`. |
 | `connections.<name>.path` | string | yes |  | restart | matches `\S` | Only for `file`. |
@@ -54,6 +54,11 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.tls.caBundleFile` | string |  |  | restart |  |  |
 | `connections.<name>.tls.minVersion` | string |  | `1.2` | restart | one of `1.2`, `1.3` |  |
 | `connections.<name>.url` | string | yes |  | restart | matches `\S` | Only for `http`. |
+| `connections.<name>.credentialsJson` | secret |  |  | restart |  | Only for `googleStorage`. |
+| `connections.<name>.prefix` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`. |
+| `connections.<name>.accountKey` | secret |  |  | restart |  | Only for `azureBlobStorage`. |
+| `connections.<name>.accountName` | string | yes |  | restart | matches `\S` | Only for `azureBlobStorage`. |
+| `connections.<name>.container` | string | yes |  | restart | matches `\S` | Only for `azureBlobStorage`. |
 | `connections.<name>.addresses` | list of string | yes |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |
@@ -257,9 +262,13 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.listeners[].protocols` | list of string |  |  | restart | no duplicate |  |
 | `server.listeners[].role` | string |  | `api` | restart | one of `api`, `ops` |  |
 | `server.listeners[].tls` | object |  |  | restart |  |  |
-| `server.listeners[].tls.certFile` | string | yes |  | restart |  |  |
-| `server.listeners[].tls.keyFile` | string | yes |  | restart |  |  |
+| `server.listeners[].tls.cert` | secret |  |  | restart |  |  |
+| `server.listeners[].tls.certFile` | string |  |  | restart |  |  |
+| `server.listeners[].tls.key` | secret |  |  | restart |  |  |
+| `server.listeners[].tls.keyFile` | string |  |  | restart |  |  |
 | `server.listeners[].tls.minVersion` | string |  | `1.2` | restart | one of `1.2`, `1.3` |  |
+| `server.listeners[].tls.selfSigned` | object |  |  | restart |  |  |
+| `server.listeners[].tls.selfSigned.hosts` | list of string |  |  | restart |  |  |
 | `server.ofrepEventStream` | object |  |  | restart |  |  |
 | `server.ofrepEventStream.baseUrl` | string |  |  | restart |  |  |
 | `server.ofrepEventStream.inactivityDelaySec` | integer |  |  | restart | at least 0 |  |

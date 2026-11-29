@@ -230,7 +230,7 @@ func TestConformance_MyStore(t *testing.T) {
   `Run` fails when the fixture declares other waivers than the test passed, so a store cannot drop a guarantee
   without its test saying so, and every waiver needs a reason. There is no silent skip.
 - Capabilities: `deny`, `transient`, `throttle`, `hang` (a read that does not answer), `hang-body` (an answer whose
-  body stalls), `versions`, `key-validation` (unclean keys are refused), `content-addressed-etag`, `nested-keys`, `reserved-name-chars` (keys with a question mark or a colon; the file
+  body stalls), `versions`, `version-check` (a version id that does not exist is refused; an emulator without versions ignores it), `key-validation` (unclean keys are refused), `content-addressed-etag`, `nested-keys`, `reserved-name-chars` (keys with a question mark or a colon; the file
   store waives it on Windows, where file names cannot contain them).
 - The cases are in the table below. A case with a capability in the `Needs` column runs only for a store that does
   not waive that capability; the others always run. A test compares this table with `storetest.CaseNames()` and
@@ -243,7 +243,7 @@ func TestConformance_MyStore(t *testing.T) {
 | `conditional-changed-returns-new-body-and-etag` | - | a changed object returns the new bytes and a new ETag |
 | `unknown-etag-returns-the-object` | - | an ETag the store never issued returns the object |
 | `missing-is-not-found` | - | never written, deleted, a deleted object with an ETag, a missing directory |
-| `missing-version-is-not-found` | - | a version that does not exist is not found |
+| `missing-version-is-not-found` | `version-check` | a version that does not exist is not found |
 | `version-id-reads-an-older-version` | `versions` | an older version is read after an overwrite |
 | `denied-is-not-retryable` | `deny` | denied, not retryable, and recovery |
 | `transient-is-retryable` | `transient` | an error that may pass is retryable, and recovery |

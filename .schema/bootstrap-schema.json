@@ -39,10 +39,56 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "AzureBlobStorageConnection": {
+            "properties": {
+                "timeouts": {
+                    "$ref": "#/$defs/CloudTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "azureBlobStorage"
+                    ]
+                },
+                "accountName": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "container": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "accountKey": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "accountName",
+                "container"
+            ]
+        },
         "ByteSize": {
             "type": "string",
             "pattern": "^(\\d+ ?[bB]?|\\d+(\\.\\d+)? ?[kKmMgGtT]i?[bB]?)$",
             "description": "Size string, for example 64KiB or 1MiB. A fraction is allowed above the byte (1.5MiB), not of a byte. The value is at least one byte, or exactly zero, which means the default of the setting."
+        },
+        "CloudTimeouts": {
+            "properties": {
+                "request": {
+                    "$ref": "#/$defs/Duration"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
         },
         "Config": {
             "properties": {
@@ -132,6 +178,12 @@
                 },
                 {
                     "$ref": "#/$defs/HTTPConnection"
+                },
+                {
+                    "$ref": "#/$defs/GoogleStorageConnection"
+                },
+                {
+                    "$ref": "#/$defs/AzureBlobStorageConnection"
                 },
                 {
                     "$ref": "#/$defs/RedisConnection"
@@ -1238,6 +1290,38 @@
                 "path"
             ]
         },
+        "GoogleStorageConnection": {
+            "properties": {
+                "timeouts": {
+                    "$ref": "#/$defs/CloudTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "googleStorage"
+                    ]
+                },
+                "bucket": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "credentialsJson": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "bucket"
+            ]
+        },
         "HTTPConnection": {
             "properties": {
                 "tls": {
@@ -2329,6 +2413,18 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "SelfSigned": {
+            "properties": {
+                "hosts": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Server": {
             "properties": {
                 "unixSocketPath": {
@@ -2435,6 +2531,9 @@
         },
         "TLS": {
             "properties": {
+                "selfSigned": {
+                    "$ref": "#/$defs/SelfSigned"
+                },
                 "certFile": {
                     "type": "string"
                 },
@@ -2449,14 +2548,16 @@
                         ""
                     ],
                     "default": "1.2"
+                },
+                "cert": {
+                    "$ref": "#/$defs/Secret"
+                },
+                "key": {
+                    "$ref": "#/$defs/Secret"
                 }
             },
             "additionalProperties": false,
-            "type": "object",
-            "required": [
-                "certFile",
-                "keyFile"
-            ]
+            "type": "object"
         },
         "Timeouts": {
             "properties": {

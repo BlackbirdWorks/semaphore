@@ -307,7 +307,7 @@ type relay struct {
 // start builds the core, the streams and the server from the file and starts them. The core and the server run until
 // [relay.wait] stops them. It owns nothing when it returns an error.
 func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts *runOptions) (*relay, error) {
-	settings, err := corehttp.SettingsFrom(cfg, opts.Build.Version)
+	settings, err := corehttp.SettingsWithSecrets(cfg, opts.Build.Version, opts.Load)
 	if err != nil {
 		return nil, fmt.Errorf("server settings: %w", err)
 	}

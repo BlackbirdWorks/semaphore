@@ -70,4 +70,4 @@ go run ./internal/loadtest/cmd/soak -target relay -endpoint ofrep-bulk -protocol
 - **h2c reduced throughput by 30 to 60% in this setup** (~60% for single evaluations, 30 to 37% for bulk). On loopback in one process there is no round trip to hide, and HTTP/2 framing, flow control, and stream handling likely cost more CPU per request than HTTP/1.1 keep-alive (not profiled; h2c tail latency at 64 workers was lower because multiplexed streams queued less on the server). Do not enable `server.enableH2C` for speed—use it when clients or proxies already speak h2c and you want fewer connections or end-to-end HTTP/2 behind TLS termination. Results over a real network could differ.
 - **Memory stays flat.** Heap growth remained within a few MiB and goroutine counts did not grow (with the exporter discarding events).
 
-HTTP/2 is off by default and only supports cleartext (`h2c`). The relay proxy does not serve TLS (`h2`); terminate TLS in front of it.
+HTTP/2 is off by default. The numbers above are for cleartext (`h2c`); `h2` (HTTP/2 over TLS) was not measured, see [TLS and HTTP/2](relay-proxy/bootstrap-config.md#tls-and-http-2).

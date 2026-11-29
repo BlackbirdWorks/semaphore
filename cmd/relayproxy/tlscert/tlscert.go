@@ -44,7 +44,10 @@ type Store struct {
 	read     func(string) ([]byte, error)
 	now      func() time.Time
 	onReload func(error)
+	// gen, when set, makes the certificate of a self-signed store, see [NewSelfSigned].
+	gen      *generator
 	current  atomic.Pointer[tls.Certificate]
+	source   Source
 	certFile string
 	keyFile  string
 	// lastCert and lastKey are the content of the last look at the files, guarded by mu.
@@ -59,6 +62,7 @@ type Store struct {
 // New reads the files once and returns the store, or an error when they can not be read or do not form a pair.
 func New(cfg Config) (*Store, error) {
 	store := &Store{
+		source:   SourceFiles,
 		read:     cfg.ReadFile,
 		now:      cfg.Now,
 		onReload: cfg.OnReload,
@@ -104,12 +108,26 @@ func (s *Store) TLSConfig(minVersion uint16) *tls.Config {
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			s.refresh()
 
-			return s.current.Load(), nil
+			cert := s.current.Load()
+			if s.gen != nil && s.now().After(cert.Leaf.NotAfter) {
+				return nil, ErrExpired
+			}
+
+			return cert, nil
 		},
 	}
 }
 
 func (s *Store) refresh() {
+	switch {
+	case s.gen != nil:
+		s.renew()
+
+		return
+	case s.source != SourceFiles:
+		return
+	}
+
 	now := s.now().UnixNano()
 
 	due := s.nextAt.Load()

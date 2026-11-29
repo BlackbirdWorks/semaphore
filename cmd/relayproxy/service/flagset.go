@@ -109,8 +109,9 @@ type EventAcceptor interface {
 	AcceptEventData(event *exporter.FeatureEvent) bool
 }
 
-// FlagChanger is a [FlagSet] that keeps the hashes of its flags: the flag change endpoint answers with them instead
-// of encoding every flag again. The returned map is shared: the caller only reads it.
+// FlagChanger is a [FlagSet] that keeps the hashes of its flags: the flag change endpoint answers with them and never
+// encodes a flag itself, so a flag set that does not implement it cannot answer the endpoint. The hashes are computed
+// once for the flag set, by the first call. The returned map is shared: the caller only reads it.
 type FlagChanger interface {
 	// FlagChange returns the hash of every flag and the hash of the whole table.
 	FlagChange() (flags map[string]uint32, hash uint32, err error)
