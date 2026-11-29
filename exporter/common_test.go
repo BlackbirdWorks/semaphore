@@ -288,9 +288,18 @@ func TestComputeFilename_Unique(t *testing.T) {
 		wantRegex string
 		wantNames int
 	}{
-		{name: "timestamp only", template: "t-{{ .Timestamp}}.{{ .Format}}", wantRegex: `^t-[0-9]{25}\.json$`, wantNames: 200},
-		{name: "default template", template: "", wantRegex: `^flag-variation-.+-[0-9]{25}\.json$`, wantNames: 200},
-		{name: "no timestamp keeps one name", template: "fixed.{{ .Format}}", wantRegex: `^fixed\.json$`, wantNames: 1},
+		{
+			name: "timestamp only", template: "t-{{ .Timestamp}}.{{ .Format}}",
+			wantRegex: `^t-[0-9]{25}\.json$`, wantNames: 200,
+		},
+		{
+			name: "default template", template: "",
+			wantRegex: `^flag-variation-.+-[0-9]{25}\.json$`, wantNames: 200,
+		},
+		{
+			name: "no timestamp keeps one name", template: "fixed.{{ .Format}}",
+			wantRegex: `^fixed\.json$`, wantNames: 1,
+		},
 	}
 
 	for _, tt := range tests {

@@ -53,7 +53,9 @@ func s3Sink(t *testing.T) *eventSink {
 				require.NoError(t, err)
 
 				for _, object := range page.Contents {
-					got, getErr := api.GetObject(t.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: object.Key})
+					got, getErr := api.GetObject(
+						t.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: object.Key},
+					)
 					require.NoError(t, getErr)
 
 					body, readErr := io.ReadAll(got.Body)

@@ -228,25 +228,26 @@ func TestE2E_Export_EachCallCreatesAFile(t *testing.T) {
 func TestE2E_Export_FlushesOfOneSecond(t *testing.T) {
 	t.Parallel()
 
+	srv := gopherstack.Connect(t)
+	bucket := srv.CreateBucket(t, "flushes")
+	cfg := srv.MustAwsConfig(t)
+
 	tests := []struct {
 		name     string
+		path     string
 		filename string
 		flushes  int
 	}{
-		{name: "default name", filename: "", flushes: 6},
-		{name: "template with the timestamp", filename: "custom-{{ .Timestamp }}.{{ .Format }}", flushes: 4},
+		{name: "default name", path: "default", filename: "", flushes: 6},
+		{name: "template with the timestamp", path: "custom", filename: "c-{{ .Timestamp }}.{{ .Format }}", flushes: 4},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := gopherstack.Connect(t)
-			bucket := srv.CreateBucket(t, gopherstack.UniqueName(t, "flushes"))
-			cfg := srv.MustAwsConfig(t)
-			e := &s3exporterv2.Exporter{Bucket: bucket, AwsConfig: &cfg, S3Path: "p", Filename: tt.filename}
-
-			var want []string
+			exp := &s3exporterv2.Exporter{Bucket: bucket, AwsConfig: &cfg, S3Path: tt.path, Filename: tt.filename}
+			want := make([]string, 0, 3*tt.flushes)
 
 			// the clock of the test package is frozen: every flush has the same second
 			for flush := range tt.flushes {
@@ -264,12 +265,12 @@ func TestE2E_Export_FlushesOfOneSecond(t *testing.T) {
 					want = append(want, strings.TrimSuffix(string(line), "\n"))
 				}
 
-				require.NoError(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), batch))
+				require.NoError(t, exp.Export(context.Background(), slog.New(slog.DiscardHandler), batch))
 			}
 
-			keys := srv.ListKeys(t, bucket, "p/")
+			keys := srv.ListKeys(t, bucket, tt.path+"/")
 
-			var got []string
+			got := make([]string, 0, len(want))
 
 			for _, key := range keys {
 				got = append(got, strings.Split(strings.TrimSpace(string(srv.GetObject(t, bucket, key))), "\n")...)

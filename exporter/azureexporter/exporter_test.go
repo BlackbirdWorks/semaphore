@@ -353,7 +353,7 @@ func TestAzureBlobStorage_Export_FlushesOfOneSecond(t *testing.T) {
 		ServiceURL:  fmt.Sprintf("%s/%s", blobServiceURL, azurite.AccountName),
 	}
 
-	var want []string
+	want := make([]string, 0, 3*flushes)
 
 	// the clock of the test package is frozen: every flush has the same second
 	for flush := range flushes {

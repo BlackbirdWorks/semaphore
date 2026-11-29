@@ -52,7 +52,7 @@ func TestExporter_Export_FlushesOfOneSecond(t *testing.T) {
 	}{
 		{name: "default name", filename: "", flushes: 5, wantFiles: 5},
 		{name: "template with the timestamp", filename: "out-{{ .Timestamp}}.{{ .Format}}", flushes: 3, wantFiles: 3},
-		{name: "template without the timestamp appends to one file", filename: "all.{{ .Format}}", flushes: 3, wantFiles: 1},
+		{name: "template without the timestamp appends", filename: "all.{{ .Format}}", flushes: 3, wantFiles: 1},
 	}
 
 	for _, tt := range tests {
@@ -62,7 +62,7 @@ func TestExporter_Export_FlushesOfOneSecond(t *testing.T) {
 			dir := t.TempDir()
 			exp := &fileexporter.Exporter{OutputDir: dir, Filename: tt.filename}
 
-			var want []string
+			want := make([]string, 0, 3*tt.flushes)
 
 			// the clock of the test package is frozen: every flush has the same second
 			for flush := range tt.flushes {
@@ -75,7 +75,7 @@ func TestExporter_Export_FlushesOfOneSecond(t *testing.T) {
 			entries, err := os.ReadDir(dir)
 			require.NoError(t, err)
 
-			var got []string
+			got := make([]string, 0, len(want))
 
 			for _, entry := range entries {
 				content, readErr := os.ReadFile(filepath.Join(dir, entry.Name()))

@@ -372,7 +372,8 @@ func (g *gcsRecorder) handler(t *testing.T) http.Handler {
 		// a multipart upload: the first part is the metadata, the second one the content
 		reader := multipart.NewReader(r.Body, params["boundary"])
 
-		if _, err = reader.NextPart(); !assert.NoError(t, err) {
+		_, err = reader.NextPart()
+		if !assert.NoError(t, err) {
 			w.WriteHeader(http.StatusBadRequest)
 
 			return
@@ -420,7 +421,7 @@ func TestGoogleStorage_Export_FlushesOfOneSecond(t *testing.T) {
 		},
 	}
 
-	var want []string
+	want := make([]string, 0, 3*flushes)
 
 	// the clock of the test package is frozen: every flush has the same second
 	for flush := range flushes {
@@ -441,7 +442,7 @@ func TestGoogleStorage_Export_FlushesOfOneSecond(t *testing.T) {
 		require.NoError(t, gcsExp.Export(context.Background(), slog.New(slog.DiscardHandler), batch))
 	}
 
-	var got []string
+	got := make([]string, 0, len(want))
 
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
