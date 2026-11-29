@@ -102,6 +102,7 @@ type Named struct {
 type FlagSets struct {
 	byKey   map[string]string
 	admin   map[string]struct{}
+	wrap    func(Engine) service.FlagSet
 	sets    map[string]*ffclient.GoFeatureFlag
 	def     *ffclient.GoFeatureFlag
 	defName string
@@ -149,11 +150,23 @@ func (f *FlagSets) WithAdminKeys(keys ...string) *FlagSets {
 	return f
 }
 
+// WithWrap makes the fixture serve what wrap makes of the engine of the flag set of a key: a test double of the flag
+// set that adds to the engine (a counter, a tag).
+func (f *FlagSets) WithWrap(wrap func(Engine) service.FlagSet) *FlagSets {
+	f.wrap = wrap
+
+	return f
+}
+
 // FlagSet returns the flag set of the key.
 //
 //nolint:ireturn // the seam of the HTTP layer
 func (f *FlagSets) FlagSet(apiKey string) (service.FlagSet, error) {
 	if f.def != nil {
+		if f.wrap != nil {
+			return f.wrap(Engine{f.def}), nil
+		}
+
 		return Engine{f.def}, nil
 	}
 
@@ -168,6 +181,10 @@ func (f *FlagSets) FlagSet(apiKey string) (service.FlagSet, error) {
 	name, found := f.byKey[apiKey]
 	if !found {
 		return nil, errFlagSetNotFound
+	}
+
+	if f.wrap != nil {
+		return f.wrap(Engine{f.sets[name]}), nil
 	}
 
 	return Engine{f.sets[name]}, nil

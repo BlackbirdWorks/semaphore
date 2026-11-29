@@ -36,6 +36,17 @@ The `ETag` is a hash of the response body, so it follows what the client receive
 - A tag of one context never validates a context whose result differs. Two contexts with the same result share a tag, which is correct: the bodies are the same.
 - Flag sets never share a tag unless their results for the request are identical.
 
+#### A revalidation that evaluates no flag
+
+A request that holds a tag normally costs the evaluation of every flag it names, because the tag is a hash of the body. The relay skips that evaluation when the answer is decided by the request and the flag set alone:
+
+- The relay remembers the tag of the answers it sent, by a hash of everything that decides the body: the flag set (its name, state, enrichment, and the flags of the request with the segments they use), the evaluation context (the keys of an object count in no order, `1` and `1.0` are one value, `"1"` and `true` are other values), the list of flags, and, with `server.ofrepEventStream` set, the API key (the URL of the stream carries it). The key is only mixed into the hash.
+- A request whose `If-None-Match` holds the remembered tag gets `304` and no body, with no flag evaluated. The tag and the body are the same ones the request would get after the evaluation: nothing changes for the client.
+- With no flag list the hash covers the whole flag set, so any change of the flag set is evaluated again (and still answers `304` when the result for the request is the same). With a flag list it covers the flags of the list only: a published change to another flag keeps the answer remembered.
+- The answer is remembered only when every flag the request evaluates is decided by the flag set and the context: a flag with a scheduled rollout, an experimentation, a progressive rollout (on its default rule or on any rule), a dynamic segment, or a segment that no source defines is evaluated for every request, as before, and the revalidation of a request that names one costs the evaluation. A name the flag set does not hold is not evaluated, so it does not prevent it.
+- The relay keeps the last 8192 answers, the oldest goes first. A request the relay does not remember (it restarted, the answer was dropped, another replica answered it) is evaluated once, answers `304` if its tag is still the tag of the body, and is remembered.
+- A revalidation answered without evaluation is not counted in the bulk evaluation metric (`semaphore_all_flag_evaluations_total`): it evaluated nothing.
+
 ### Configuration parameters
 
 The bulk operation accepts `flagConfigEtag` and `flagConfigLastModified` (query). A provider sends them only on a re-fetch that a change notification triggered, with the values of the notification (`etag`, `lastModified`).
