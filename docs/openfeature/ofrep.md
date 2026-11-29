@@ -200,8 +200,8 @@ The conformance suite (`task ofrep-conformance`, also part of `go test ./...`) s
 - The OpenAPI document that the relay publishes about itself agrees with the pinned one for these paths.
 
 A coverage test lists every operation, status code, header, schema, parameter, security scheme and value type of the
-pinned document and fails when one has no case that asserted on it. A response that a case only received counts for
-nothing, so a new version of the document cannot be adopted with silent gaps.
+pinned document and fails when one has no case that asserted on it, so a new version of the document cannot be adopted
+with silent gaps. A response that a case only received counts for nothing.
 
 Two responses cannot be provoked:
 
