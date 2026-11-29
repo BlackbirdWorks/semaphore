@@ -11,11 +11,11 @@ type StoreTLS struct {
 
 // RedisTimeouts are the go-redis timeouts of a redis connection. An unset timeout keeps the go-redis default.
 type RedisTimeouts struct {
-	// Connect is the dial timeout.
+	// Connect is the dial timeout (TCP and TLS), 1s or more.
 	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
-	// Read is the timeout of a socket read.
+	// Read is the timeout of a socket read, 1s or more. It also bounds the handshake that opens a connection.
 	Read *Duration `json:"read,omitempty" yaml:"read,omitempty"`
-	// Write is the timeout of a socket write.
+	// Write is the timeout of a socket write, 1s or more. It also bounds the handshake that opens a connection.
 	Write *Duration `json:"write,omitempty" yaml:"write,omitempty"`
 }
 
