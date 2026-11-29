@@ -9,12 +9,20 @@ A static segment is a segment of type `file`: its members ship with the flag con
 
 ## In the relay proxy
 
-A flag set lists the `Segments` documents that its rules can use in `segmentSources`. When the relay proxy builds the flag set it makes one catalog of the segments of those documents (a later source wins on a repeated name). The members of a static segment are read once for each version of the document, held as a hash set in memory and shared by the flag sets that list the document. A rule over a static segment is answered from that set: no call to a provider and no allocation more than the same rule over an `in [...]` list.
+A flag set lists the `Segments` documents that its rules can use in `segmentSources`. When the relay proxy builds the flag set it makes one catalog of the segments of those documents (a later source wins on a repeated name).
+
+- The members of a static segment are read once for each version of the document, held as a hash set in memory and shared by the flag sets that list the document.
+- A rule over a static segment is answered from that set: no call to a provider and no allocation more than the same rule over an `in [...]` list.
 
 - **A flag set is built only when every one of its sources resolves** (the flags objects and the `Segments` objects). A new flag set whose segment source never loaded stays `pending` and serves no flag; only a flag set with an earlier valid build keeps serving it, flags and catalog together, so a change of another source never builds it against an incomplete catalog.
-- **A reload that changes the members** builds a new catalog for the flag sets that list the document and the next request uses it; a flag set that does not list the document is not rebuilt. The flags that use a changed segment are reported as updated to the change streams (WebSocket, SSE, OFREP event stream) and their hash in `/v1/flag/change` changes; a segment that no flag uses changes nothing.
+- **A reload that changes the members** builds a new catalog for the flag sets that list the document and the next request uses it.
+  - A flag set that does not list the document is not rebuilt.
+  - The flags that use a changed segment are reported as updated to the change streams (WebSocket, SSE, OFREP event stream) and their hash in `/v1/flag/change` changes.
+  - A segment that no flag uses changes nothing.
 - **The public flag set** keeps, for each flag, the catalog of the flag set that the flag comes from: two public flag sets can define a segment of the same name with different members, and a flag always uses the members of its own flag set.
-- **A segments object that stops being good** (a version that does not decode or validate, or is stale) keeps serving its last good members. The evaluation still reports `HEALTHY`: static members are published content like flags, and a flag that is kept as last known good is not marked in a response either. The degradation is in `/info`: the object shows `invalid` or `stale` with the checksum that it still holds, and the flag sets that list it.
+- **A segments object that stops being good** (a version that does not decode or validate, or is stale) keeps serving its last good members.
+  - The evaluation still reports `HEALTHY`: static members are published content like flags, and a flag that is kept as last known good is not marked in a response either.
+  - The degradation is in `/info`: the object shows `invalid` or `stale` with the checksum that it still holds, and the flag sets that list it.
 - `/info` shows, for each flag set, how many static and dynamic segments it has (`segments`, left out when it has none). A segment source that is not a loaded `Segments` object makes the entry of the flag set invalid: a flag set that was built keeps its last build, a new one stays pending.
 
 ## Published form

@@ -1,10 +1,10 @@
 # Releasing Semaphore
 
-A release is cut from the GitHub UI: run the `Release` workflow (`.github/workflows/release.yml`) on `main`
-and choose the bump (`minor` or `major`). The workflow finds the latest stable tag, computes
-the next version, creates and pushes the annotated tag, then builds and publishes that tag in the same run.
-Nobody types a version or a tag by hand. It uses the repository `GITHUB_TOKEN` only: no other secret,
-no other registry, nothing is pushed to a branch or to another repository.
+A release is cut from the GitHub UI: run the `Release` workflow (`.github/workflows/release.yml`) on `main` and choose the bump (`minor` or `major`).
+
+- The workflow finds the latest stable tag, computes the next version, creates and pushes the annotated tag, then builds and publishes that tag in the same run.
+- Nobody types a version or a tag by hand.
+- It uses the repository `GITHUB_TOKEN` only: no other secret, no other registry, nothing is pushed to a branch or to another repository.
 
 Nothing has been released yet; everything below applies once the first release is published.
 
@@ -57,7 +57,11 @@ Not published (no destination owned by the project):
 - **Branch and tag guards**: releases run only from `main` (dry runs may start from any ref), and the workflow refuses to overwrite an existing tag.
 - **Version source**: binaries read the tag via `-X main.version`; nothing else stores the version.
 
-**Pre-releases** (`-alpha.N`, `-beta.N`, `-rc.N`, e.g., `v0.2.0-rc.1`) are not offered by the bump selector. An owner can push one manually (`git tag -s v0.2.0-rc.1 -m v0.2.0-rc.1 && git push origin v0.2.0-rc.1`); any pushed `v*` tag runs `release` directly, and any other suffix is refused. Pre-releases create a GitHub pre-release and push images tagged only with the exact version (e.g., `v0.2.0-rc.1` plus variant suffixes), never `latest` or rolling tags.
+**Pre-releases** (`-alpha.N`, `-beta.N`, `-rc.N`, e.g., `v0.2.0-rc.1`) are not offered by the bump selector.
+
+- An owner can push one manually (`git tag -s v0.2.0-rc.1 -m v0.2.0-rc.1 && git push origin v0.2.0-rc.1`).
+- Any pushed `v*` tag runs `release` directly, and any other suffix is refused.
+- Pre-releases create a GitHub pre-release and push images tagged only with the exact version (e.g., `v0.2.0-rc.1` plus variant suffixes), never `latest` or rolling tags.
 
 The first release has no previous tag, so the workflow writes a short fixed release note instead of a changelog (the git history includes commits from the project this one derives from). Later releases generate a changelog between tags.
 

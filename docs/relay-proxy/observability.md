@@ -75,7 +75,12 @@ When OpenTelemetry is configured (an OTLP endpoint is set and `OTEL_SDK_DISABLED
 - **Go runtime metrics**: `go.memory.used`, `go.memory.allocated`, `go.goroutine.count`, `go.processor.limit`, `go.schedule.duration`, `go.config.gogc`, etc.
 - **HTTP server metrics**: `http.server.request.duration`, etc., with the `http.route` attribute.
 
-Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment variables, with the SDK's default export interval. Set `OTEL_METRICS_EXPORTER=none` for trace-only backends. Export failures are logged and never block requests; when OpenTelemetry is unconfigured, nothing is initialized and requests incur zero overhead. This does not change the Prometheus [`/metrics`](#metrics) endpoint.
+Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment variables, with the SDK's default export interval.
+
+- Set `OTEL_METRICS_EXPORTER=none` for trace-only backends.
+- Export failures are logged and never block requests.
+- When OpenTelemetry is unconfigured, nothing is initialized and requests incur zero overhead.
+- This does not change the Prometheus [`/metrics`](#metrics) endpoint.
 
 ---
 

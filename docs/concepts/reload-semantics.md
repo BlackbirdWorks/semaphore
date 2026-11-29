@@ -32,15 +32,23 @@ An unchanged poll writes no log line and swaps nothing.
 
 The levels and what each keeps are in [last known good](manifest-and-documents.md#last-known-good). In short:
 
-- A manifest with an unsupported `apiVersion`, wrong `kind`, decode/validation failure (other than an object's content `version`), another channel, or a lower generation is rejected whole by the reader, before the
-  engine sees it. No round runs, so `config.lastRejected` does not change. The reader writes one `"manifest reader: manifest rejected, previous one kept"` log line with `outcome` and `reason`, records `config.reader` (`config.reader.outcome`, `config.reader.reason`, `config.reader.at`), and increments `semaphore_config_reader_rejections_total` by closed `reason` while the held state keeps serving.
+- A manifest is rejected whole by the reader, before the engine sees it, when it has:
+  - an unsupported `apiVersion`
+  - a wrong `kind`
+  - a decode or validation failure (other than an object's content `version`)
+  - another channel
+  - a lower generation
+- No round runs, so `config.lastRejected` does not change. The reader:
+  - writes one `"manifest reader: manifest rejected, previous one kept"` log line with `outcome` and `reason`
+  - records `config.reader` (`config.reader.outcome`, `config.reader.reason`, `config.reader.at`)
+  - increments `semaphore_config_reader_rejections_total` by closed `reason` while the held state keeps serving
 - An object entry whose content `version` is higher than the reader supports (`unsupported-version`) does not reject
   the manifest: other objects apply normally, while that object keeps its last valid content (`stale`, or `missing` if
   never loaded) with `reason: unsupported-version`, and dependent flag sets become `degraded` (`source-degraded`) and keep serving their last-known-good content.
-- A manifest at the same generation as the held one is not always ignored. The same objects in the same states change
-  nothing (an unchanged poll). A `304` poll can still retry an object that failed: when it becomes readable, the reader
-  publishes its new state at the same generation, and the engine applies it. Only another set of objects or another
-  checksum at the same generation is a conflict (`generation-conflict`).
+- A manifest at the same generation as the held one is not always ignored.
+  - The same objects in the same states change nothing (an unchanged poll).
+  - A `304` poll can still retry an object that failed: when it becomes readable, the reader publishes its new state at the same generation, and the engine applies it.
+  - Only another set of objects or another checksum at the same generation is a conflict (`generation-conflict`).
 - When the engine rejects the content that the reader handed over (code `invalid-content`, `build-failed` or `vetoed`),
   the round is `rejected` and the code is in `config.lastRejected.code`. The held state keeps serving.
 - An object that fails keeps its last valid content. `/info` lists it in `config.objects` with a `state` and a `reason`,
