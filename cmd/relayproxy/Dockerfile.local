@@ -22,6 +22,7 @@ COPY . .
 # GOWORK=off mirrors what CI does (see Makefile): the root module contains
 # modules/core and rules/, so no go.work is needed here.
 ARG VERSION=localdev
+# The toolchain applies cmd/relayproxy/default.pgo by itself (-pgo=auto, docs/pgo.md); the first build is slower.
 RUN CGO_ENABLED=0 GOWORK=off go build \
     -ldflags="-s -w -X main.version=${VERSION}" \
     -o /out/semaphore ./cmd/relayproxy
