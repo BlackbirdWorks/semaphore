@@ -109,6 +109,10 @@ func (s *Server) applyDefaults() {
 		if len(listener.Protocols) == 0 {
 			listener.Protocols = []string{ProtocolHTTP1}
 		}
+
+		if listener.TLS != nil && listener.TLS.MinVersion == "" {
+			listener.TLS.MinVersion = TLSVersion12
+		}
 	}
 }
 

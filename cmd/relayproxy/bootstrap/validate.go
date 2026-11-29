@@ -201,6 +201,40 @@ func (v *validator) unixSocket(hasAPIListener bool) {
 	}
 }
 
+// listenerTLS checks the protocols and the tls block of one listener: h2 needs tls, h2c refuses it.
+func (v *validator) listenerTLS(base string, listener *Listener) {
+	for index, proto := range listener.Protocols {
+		protoPath := base + ".protocols[" + strconv.Itoa(index) + "]"
+
+		v.oneOf(protoPath, proto, ProtocolHTTP1, ProtocolH2C, ProtocolH2)
+
+		if first := slices.Index(listener.Protocols, proto); first != index {
+			v.failf(protoPath, ErrDuplicateName, "same protocol as protocols[%d]", first)
+		}
+
+		switch {
+		case proto == ProtocolH2 && listener.TLS == nil:
+			v.failf(protoPath, ErrMissingValue, "h2 needs the tls block of the listener (use h2c for cleartext)")
+		case proto == ProtocolH2C && listener.TLS != nil:
+			v.failf(protoPath, ErrInvalidValue, "h2c is HTTP/2 over cleartext: not with tls (use h2)")
+		}
+	}
+
+	if listener.TLS == nil {
+		return
+	}
+
+	if listener.TLS.CertFile == "" {
+		v.fail(base+".tls.certFile", ErrMissingValue)
+	}
+
+	if listener.TLS.KeyFile == "" {
+		v.fail(base+".tls.keyFile", ErrMissingValue)
+	}
+
+	v.oneOf(base+".tls.minVersion", listener.TLS.MinVersion, TLSVersion12, TLSVersion13)
+}
+
 func (v *validator) server() {
 	v.shutdown()
 
@@ -229,21 +263,7 @@ func (v *validator) server() {
 
 		api = api || listener.Role == RoleAPI
 
-		for index, proto := range listener.Protocols {
-			protoPath := base + ".protocols[" + strconv.Itoa(index) + "]"
-
-			if proto == "h2" || proto == "tls" {
-				v.failf(protoPath, ErrReservedKey, "%q is reserved for a later release", proto)
-
-				continue
-			}
-
-			v.oneOf(protoPath, proto, ProtocolHTTP1, ProtocolH2C)
-
-			if first := slices.Index(listener.Protocols, proto); first != index {
-				v.failf(protoPath, ErrDuplicateName, "same protocol as protocols[%d]", first)
-			}
-		}
+		v.listenerTLS(base, &srv.Listeners[i])
 	}
 
 	// a unix socket serves the api instead of an api listener

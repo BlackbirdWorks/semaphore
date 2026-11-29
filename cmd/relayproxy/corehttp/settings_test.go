@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"crypto/tls"
 	"io/fs"
 	"net/http"
 	"testing"
@@ -19,6 +20,11 @@ const (
 	roleAPI  = "api"
 	roleOps  = "ops"
 	sockPath = "/run/s.sock"
+)
+
+const (
+	tlsCert = "/c.pem"
+	tlsKey  = "/k.pem"
 )
 
 func listeners(l ...bootstrap.Listener) bootstrap.Config {
@@ -54,6 +60,26 @@ func TestSettingsFrom(t *testing.T) {
 				ExposeLegacyMetrics: true, DisableSemaphoreMetadata: true,
 				Telemetry: opentelemetry.Settings{Version: "v", OTLPEndpoint: "collector:4317", ServiceName: "svc",
 					Sampler: "always_on"}},
+		},
+		{
+			name: "api with tls and h2, default minimum version",
+			cfg: listeners(bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
+				Protocols: []string{bootstrap.ProtocolHTTP1, bootstrap.ProtocolH2},
+				TLS:       &bootstrap.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: bootstrap.TLSVersion12}}),
+			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Port: 1,
+				TLS:       &api.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: tls.VersionTLS12, HTTP2: true},
+				Telemetry: opentelemetry.Settings{Version: "v"}},
+		},
+		{
+			name: "ops with tls 1.3 and no h2",
+			cfg: listeners(
+				bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI},
+				bootstrap.Listener{Name: roleOps, Address: ":2", Role: bootstrap.RoleOps,
+					TLS: &bootstrap.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: bootstrap.TLSVersion13}}),
+			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Port: 1, MonitoringPort: 2,
+				MonitoringHost: new(""),
+				MonitoringTLS:  &api.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: tls.VersionTLS13},
+				Telemetry:      opentelemetry.Settings{Version: "v"}},
 		},
 		{
 			name: "api and ops on one host",

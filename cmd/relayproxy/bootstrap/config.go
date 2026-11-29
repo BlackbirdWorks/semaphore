@@ -28,6 +28,11 @@ const (
 
 	ProtocolHTTP1 = "http1"
 	ProtocolH2C   = "h2c"
+	ProtocolH2    = "h2"
+
+	// TLSVersion12 and TLSVersion13 are the values of server.listeners[].tls.minVersion.
+	TLSVersion12 = "1.2"
+	TLSVersion13 = "1.3"
 )
 
 // Server is the network side of the relay.
@@ -54,12 +59,15 @@ type Server struct {
 
 // Listener is one address the relay listens on.
 type Listener struct {
+	// TLS makes the listener serve TLS. The unix socket never does.
+	TLS     *TLS   `json:"tls,omitempty"     yaml:"tls,omitempty"`
 	Name    string `json:"name"              yaml:"name"`
 	Address string `json:"address,omitempty" yaml:"address"`
 	// Role is "api" (default) or "ops".
 	Role string `json:"role,omitempty" jsonschema:"enum=api,enum=ops,default=api" yaml:"role,omitempty"`
-	// Protocols are "http1" (default) and "h2c". "h2" and "tls" are reserved.
-	Protocols []string `json:"protocols,omitempty" jsonschema:"enum=http1,enum=h2c,uniqueItems=true" yaml:"protocols,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// Protocols are "http1" (default), "h2c" (HTTP/2 over cleartext, refused with tls) and "h2" (HTTP/2 over TLS,
+	// needs tls).
+	Protocols []string `json:"protocols,omitempty" jsonschema:"enum=http1,enum=h2c,enum=h2,uniqueItems=true" yaml:"protocols,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
 // Auth holds the admin API keys.
