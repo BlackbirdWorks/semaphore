@@ -25,13 +25,17 @@ var errDocumentTooLarge = errors.New("the new signatures do not fit in a signatu
 // whatever it is given. The document keeps the signatures of the last manifests, so the write that comes before the
 // manifest never leaves a reader that still holds the old manifest without a signature of it. The write is
 // conditional (create-only, or on the ETag read), so a second publisher cannot drop an entry that was just added.
-func (p *Publisher) ensureSignature(ctx context.Context, key string, body []byte) error {
+//
+// live is the digest of the manifest that is live at key when the signature comes before the manifest write (empty
+// otherwise): its entries are never evicted, so a write that fails after the signature leaves the live manifest
+// verifiable.
+func (p *Publisher) ensureSignature(ctx context.Context, key string, body []byte, live string) error {
 	signer := p.cfg.Signer
 	if signer == nil {
 		return nil
 	}
 
-	return p.putSignatures(ctx, manifestsig.KeyFor(key), []manifestsig.Signature{signer.Sign(body)})
+	return p.putSignatures(ctx, manifestsig.KeyFor(key), []manifestsig.Signature{signer.Sign(body)}, live)
 }
 
 // carrySignature copies the signatures that the document of the manifest at fromKey holds for body to the document
@@ -77,13 +81,15 @@ func (p *Publisher) carrySignature(ctx context.Context, fromKey, toKey string, b
 		return false, nil
 	}
 
-	return true, p.putSignatures(ctx, manifestsig.KeyFor(toKey), entries)
+	return true, p.putSignatures(ctx, manifestsig.KeyFor(toKey), entries, "")
 }
 
 // putSignatures adds the entries to the signature document at sigKey, re-reading it after a lost conditional write.
-func (p *Publisher) putSignatures(ctx context.Context, sigKey string, entries []manifestsig.Signature) error {
+func (p *Publisher) putSignatures(
+	ctx context.Context, sigKey string, entries []manifestsig.Signature, live string,
+) error {
 	for range signatureAttempts {
-		done, err := p.mergeSignatures(ctx, sigKey, entries)
+		done, err := p.mergeSignatures(ctx, sigKey, entries, live)
 		if err != nil {
 			return err
 		}
@@ -101,7 +107,9 @@ func (p *Publisher) putSignatures(ctx context.Context, sigKey string, entries []
 // deterministic, so an equal entry is a valid one): an entry with the same digest and key id and other signature
 // bytes is replaced. A document that a reader would reject is rewritten from its well-formed entries, so stored
 // garbage costs only itself; an entry never evicts one of the new ones, which come last.
-func (p *Publisher) mergeSignatures(ctx context.Context, sigKey string, entries []manifestsig.Signature) (bool, error) {
+func (p *Publisher) mergeSignatures(
+	ctx context.Context, sigKey string, entries []manifestsig.Signature, live string,
+) (bool, error) {
 	data, etag, err := p.read(ctx, sigKey, "", manifestsig.MaxDocumentBytes)
 	doc := &manifestsig.Document{}
 	input := &s3.PutObjectInput{
@@ -126,11 +134,7 @@ func (p *Publisher) mergeSignatures(ctx context.Context, sigKey string, entries 
 		}
 	}
 
-	for i := range entries {
-		doc.Add(entries[i])
-	}
-
-	out, err := marshalWithin(doc, entries)
+	out, err := addWithin(doc, entries, live)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrSignature, err)
 	}
@@ -149,22 +153,44 @@ func (p *Publisher) mergeSignatures(ctx context.Context, sigKey string, entries 
 	return false, fmt.Errorf("%w: %w", ErrSignature, &OperationError{Operation: opPut, Key: sigKey, Err: err})
 }
 
-// marshalWithin encodes the document so that a reader accepts its size: it drops the oldest entry that is not one of
-// the new entries until the document is within [manifestsig.MaxDocumentBytes]. A reader rejects a larger document
-// whole, so a manifest committed with it would be unverifiable. It fails when the new entries alone do not fit.
-func marshalWithin(doc *manifestsig.Document, entries []manifestsig.Signature) ([]byte, error) {
+// addWithin adds the entries to the document and encodes it so that a reader accepts it: at most
+// [manifestsig.MaxSignatures] entries and [manifestsig.MaxDocumentBytes] bytes, a reader rejects a larger document
+// whole. Entries go oldest first, but never the new entries and never those of the live digest (the manifest that
+// stays live if the manifest write after this fails). It fails when what must stay does not fit.
+func addWithin(doc *manifestsig.Document, entries []manifestsig.Signature, live string) ([]byte, error) {
+	var kept []manifestsig.Signature
+
+	if live != "" {
+		kept = slices.DeleteFunc(slices.Clone(doc.Signatures), func(held manifestsig.Signature) bool {
+			return held.ManifestSHA256 != live
+		})
+	}
+
+	for i := range entries {
+		doc.Add(entries[i])
+	}
+
+	// Add keeps the newest entries: put back the live ones it dropped, before everything else.
+	missing := slices.DeleteFunc(kept, func(held manifestsig.Signature) bool {
+		return slices.Contains(doc.Signatures, held) ||
+			slices.ContainsFunc(entries, func(e manifestsig.Signature) bool {
+				return e.ManifestSHA256 == held.ManifestSHA256 && e.KeyID == held.KeyID
+			})
+	})
+	doc.Signatures = append(missing, doc.Signatures...)
+
 	for {
 		out, err := doc.Marshal()
 		if err != nil {
 			return nil, fmt.Errorf("encode: %w", err)
 		}
 
-		if len(out) <= manifestsig.MaxDocumentBytes {
+		if len(out) <= manifestsig.MaxDocumentBytes && len(doc.Signatures) <= manifestsig.MaxSignatures {
 			return out, nil
 		}
 
 		drop := slices.IndexFunc(doc.Signatures, func(held manifestsig.Signature) bool {
-			return !slices.Contains(entries, held)
+			return held.ManifestSHA256 != live && !slices.Contains(entries, held)
 		})
 		if drop < 0 {
 			return nil, fmt.Errorf("%w: %d bytes, the limit is %d", errDocumentTooLarge, len(out),

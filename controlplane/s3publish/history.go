@@ -43,7 +43,7 @@ func (p *Publisher) writeHistory(ctx context.Context, generation uint64, body []
 
 // historySignature gives the history copy at key the signature of its bytes, next to it.
 func (p *Publisher) historySignature(ctx context.Context, key string, body []byte) error {
-	err := p.ensureSignature(ctx, key, body)
+	err := p.ensureSignature(ctx, key, body, "")
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrHistory, err)
 	}

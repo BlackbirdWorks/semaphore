@@ -248,6 +248,54 @@ func TestPublisher_Signing(t *testing.T) {
 	})
 }
 
+// TestPublisher_SigningLiveEntry: manifest writes that fail after the signature was written leave the signature of
+// the live manifest in the document, whatever the count or byte bounds.
+func TestPublisher_SigningLiveEntry(t *testing.T) {
+	t.Parallel()
+
+	signer, verifier := signKeys(t)
+	sign := func(c *s3publish.Config) { c.Signer = signer }
+
+	for _, size := range []int{0, 9100} {
+		fake := newFake()
+		if size > 0 {
+			fake.Seed(sigFile, foreignDoc(t, manifestsig.MaxSignatures-1, size))
+		}
+
+		pub := newPublisher(t, fake, sign)
+		_, err := pub.Publish(t.Context(), s3publish.Request{Objects: standardObjects(t, "live")})
+		require.NoError(t, err)
+
+		live := mustBody(t, fake, manifestKey)
+
+		fake.Before = func(call string) error {
+			if strings.HasPrefix(call, "PUT "+manifestKey+" ") {
+				return s3fake.APIError("InternalError")
+			}
+
+			return nil
+		}
+
+		for attempt := range 2 * manifestsig.MaxSignatures {
+			_, err = pub.Publish(
+				t.Context(),
+				s3publish.Request{Objects: standardObjects(t, "try"+strconv.Itoa(attempt))},
+			)
+			require.Error(t, err)
+			require.NoError(
+				t,
+				verifier.Verify(live, mustBody(t, fake, sigFile)),
+				"size %d, attempt %d",
+				size,
+				attempt,
+			)
+			assertDocumentWithinLimit(t, fake)
+		}
+
+		assert.Equal(t, live, mustBody(t, fake, manifestKey))
+	}
+}
+
 func TestPublisher_SigningRollbackAndPromote(t *testing.T) {
 	t.Parallel()
 

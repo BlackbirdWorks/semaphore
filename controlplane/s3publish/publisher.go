@@ -572,7 +572,12 @@ func (p *Publisher) writeManifest(
 	}
 
 	// the signature comes first: a reader that sees the new manifest finds the signature of its bytes
-	err = p.ensureSignature(ctx, p.cfg.ManifestKey, body)
+	live := ""
+	if cur != nil && cur.body != nil {
+		live = manifestsig.DigestOf(cur.body)
+	}
+
+	err = p.ensureSignature(ctx, p.cfg.ManifestKey, body, live)
 	if err != nil {
 		return "", nil, err
 	}

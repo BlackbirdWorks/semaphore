@@ -29,7 +29,8 @@ The signature object is at the manifest key plus `.sig` (`manifests/stable.yaml.
 ```
 
 `manifestSha256` is a lookup hint: the relay always checks the signature over the bytes it read. The document keeps the
-signatures of the last 8 manifests (see [Order of writes](#order-of-writes)). The `algorithm` field leaves room for
+signatures of the last 8 manifests (see [Order of writes](#order-of-writes)); the signature of the manifest that is
+live is never dropped to make room, so a publish that fails after its signature was written leaves the live manifest verifiable. The `algorithm` field leaves room for
 another algorithm later; the relay trusts `ed25519` only.
 
 ## Keys
