@@ -22,7 +22,8 @@ COPY . .
 # GOWORK=off mirrors what CI does (see Makefile): the root module contains
 # modules/core and rules/, so no go.work is needed here.
 ARG VERSION=localdev
-RUN CGO_ENABLED=0 GOWORK=off go build \
+# -pgo=auto applies cmd/relayproxy/default.pgo, the committed profile (docs/pgo.md).
+RUN CGO_ENABLED=0 GOWORK=off go build -pgo=auto \
     -ldflags="-s -w -X main.version=${VERSION}" \
     -o /out/semaphore ./cmd/relayproxy
 

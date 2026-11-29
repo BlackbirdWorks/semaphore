@@ -1,4 +1,5 @@
 # Release image, built by GoReleaser: it only COPYs the binary it has already cross-compiled.
+# The binary is built with -pgo=auto (cmd/relayproxy/default.pgo): .goreleaser.yaml checks the build setting.
 # For a Dockerfile that compiles from source see Dockerfile.local.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG TARGETPLATFORM

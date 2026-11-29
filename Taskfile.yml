@@ -4,10 +4,14 @@ vars:
   GOCMD: go
   DOCKERCMD: docker
   ALL_GO_MOD_DIRS: ./ ./openfeature/provider_tests/go-integration-tests/
-  GO_TAG_SETS: none docker,bench
+  GO_TAG_SETS: none docker,bench pgo
   GOLANGCI_LINT_VERSION: '2.15.0'
   APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261121134650-e1094eeca1b5
   TEST_PKG_SCRIPT: .github/ci-scripts/test-pkgs.sh
+  PGO_SCRIPT: .github/ci-scripts/pgo.sh
+  PGO_OUT: '{{.PGO_OUT | default (env "PGO_OUT") | default "cmd/relayproxy/default.pgo"}}'
+  PGO_NEW: '{{.PGO_NEW | default (env "PGO_NEW")}}'
+  PGO_BENCH_OUT: '{{.PGO_BENCH_OUT | default (env "PGO_BENCH_OUT") | default "out/pgo-bench"}}'
   COVERAGE_SCRIPT: .github/ci-scripts/coverage.py
   GROUP: '{{.GROUP | default (env "GROUP") | default "all"}}'
   GOTESTFLAGS: '{{.GOTESTFLAGS | default (env "GOTESTFLAGS")}}'
@@ -72,6 +76,26 @@ tasks:
     deps: [create-out-dir]
     cmds:
       - CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o out/bin/semaphore-cli ./cmd/cli/
+
+  pgo-profile:
+    desc: Run the fleet workload against the relay and write cmd/relayproxy/default.pgo (PGO_REQUESTS, PGO_SIZE, PGO_OUT)
+    cmds:
+      - '{{.PGO_SCRIPT}} profile "{{.PGO_OUT}}"'
+
+  pgo-check:
+    desc: Build the relay proxy and fail unless the build applied default.pgo
+    deps: [build-relayproxy]
+    cmds:
+      - '{{.PGO_SCRIPT}} check out/bin/semaphore'
+
+  pgo-bench:
+    desc: Interleaved hot-path benchmarks of builds without profile, with the committed profile and (PGO_NEW) a new one
+    cmds:
+      - |
+        set -eo pipefail
+        variants="off=off committed=cmd/relayproxy/default.pgo"
+        [ -n "{{.PGO_NEW}}" ] && variants="$variants new={{.PGO_NEW}}"
+        {{.PGO_SCRIPT}} bench "{{.PGO_BENCH_OUT}}" $variants
 
   build-jsonschema-generator:
     desc: Build the jsonschema-generator in out/bin/
