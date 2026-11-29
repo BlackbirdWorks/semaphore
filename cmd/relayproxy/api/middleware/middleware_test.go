@@ -2,10 +2,12 @@ package middleware_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -22,6 +24,8 @@ import (
 )
 
 const (
+	plainKey            = "tenant-key"
+	uuidKey             = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"
 	nestedPath          = "/a/b"
 	bearerGood          = "Bearer good"
 	doc                 = "/doc"
@@ -96,9 +100,32 @@ func TestKeyAuth(t *testing.T) {
 		entry      string
 		wantBody   string
 		wantKey    string
+		body       string
 		wantStatus int
 		skip       bool
+		// wantClose is true when the refusal tells the server to close the connection: the body is not read.
+		wantClose bool
 	}{
+		{name: "plain string key", entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: plainKey},
+			wantStatus: http.StatusOK, wantKey: plainKey},
+		{name: "UUID shaped key", entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: uuidKey},
+			wantStatus: http.StatusOK, wantKey: uuidKey},
+		{name: "UUID shaped bearer", entry: fixtures.KindHTTP,
+			headers:    map[string]string{protocol.HeaderAuthorization: "Bearer " + uuidKey},
+			wantStatus: http.StatusOK, wantKey: uuidKey},
+		{name: "huma UUID shaped key", entry: humaName, headers: map[string]string{xAPIKeyUpper: uuidKey},
+			wantStatus: http.StatusOK, wantKey: uuidKey},
+		{name: "refusal with a body closes the connection", entry: fixtures.KindHTTP, body: "{}",
+			headers:    map[string]string{xAPIKeyUpper: badKey},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n", wantClose: true},
+		{name: "huma refusal with a body closes the connection", entry: humaName, body: "{}",
+			headers:    map[string]string{xAPIKeyUpper: badKey},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n", wantClose: true},
+		{name: "accepted request with a body keeps the connection", entry: fixtures.KindHTTP, body: "{}",
+			headers: map[string]string{xAPIKeyUpper: good}, wantStatus: http.StatusOK, wantKey: good},
+		{name: "refusal without a body keeps the connection", entry: fixtures.KindHTTP,
+			headers:    map[string]string{xAPIKeyUpper: badKey},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n"},
 		{name: "bearer", entry: fixtures.KindHTTP, headers: map[string]string{protocol.HeaderAuthorization: bearerGood},
 			wantStatus: http.StatusOK, wantKey: good},
 		{
@@ -153,7 +180,7 @@ func TestKeyAuth(t *testing.T) {
 
 			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
 				Validator: func(ctx context.Context, k string) (context.Context, bool) {
-					return context.WithValue(ctx, key{}, k), k == good
+					return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey
 				},
 				Skipper: func() bool { return tt.skip },
 			})
@@ -175,14 +202,34 @@ func TestKeyAuth(t *testing.T) {
 				}))
 			}
 
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
+			method, reqBody := http.MethodGet, io.Reader(nil)
+			if tt.body != "" {
+				method, reqBody = http.MethodPost, strings.NewReader(tt.body)
+			}
+
+			if method == http.MethodPost {
+				handler = withGetRoute(handler)
+			}
+
+			req := httptest.NewRequestWithContext(t.Context(), method, doc, reqBody)
 			for k, v := range tt.headers {
 				req.Header.Set(k, v)
+			}
+
+			if tt.body != "" {
+				req.Header.Set("Content-Length", strconv.Itoa(len(tt.body)))
 			}
 
 			rec := serve(handler, req)
 			assert.Equal(t, tt.wantStatus, rec.Code)
 			assert.Equal(t, tt.wantKey, gotKey)
+
+			wantConn := ""
+			if tt.wantClose {
+				wantConn = "close"
+			}
+
+			assert.Equal(t, wantConn, rec.Header().Get("Connection"))
 
 			if tt.wantBody != "" {
 				assert.Equal(t, tt.wantBody, rec.Body.String())
@@ -192,6 +239,15 @@ func TestKeyAuth(t *testing.T) {
 }
 
 const badKey = "bad"
+
+// withGetRoute makes a POST request reach the GET route of the huma handler: the method is what the test varies, the
+// route is the same.
+func withGetRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Method = http.MethodGet
+		next.ServeHTTP(w, r)
+	})
+}
 
 // TestKeyAuth_Anonymous checks the requests without a key: they reach the validator with an empty key only when the
 // middleware allows it, and a request that carries a key, right or wrong, never does.
@@ -515,13 +571,20 @@ func TestETag(t *testing.T) {
 func TestBodyDump(t *testing.T) {
 	t.Parallel()
 
+	big := strings.Repeat("b", 20<<10)
+
 	tests := []struct {
 		name       string
 		path       string
+		body       string
 		wantDump   string
 		wantRead   string
 		wantCalled bool
+		noRead     bool
 	}{
+		{name: "a body that is not read is not dumped", path: "/x", body: big, noRead: true, wantCalled: true},
+		{name: "the dump is the head of a big body", path: "/x", body: big, wantDump: big[:16<<10], wantRead: big,
+			wantCalled: true},
 		{name: "dumped", path: "/x", wantDump: fixtures.BodyHello, wantRead: fixtures.BodyHello, wantCalled: true},
 		{name: "skipped", path: "/skip", wantRead: fixtures.BodyHello},
 	}
@@ -538,6 +601,10 @@ func TestBodyDump(t *testing.T) {
 				func(r *http.Request) bool { return r.URL.Path == "/skip" },
 				func(_ *http.Request, body []byte) { called, dumped = true, string(body) },
 			)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				if tt.noRead {
+					return
+				}
+
 				b, _ := io.ReadAll(r.Body)
 				read = string(b)
 			}))
@@ -548,7 +615,7 @@ func TestBodyDump(t *testing.T) {
 					t.Context(),
 					http.MethodPost,
 					tt.path,
-					strings.NewReader(fixtures.BodyHello),
+					strings.NewReader(cmp.Or(tt.body, fixtures.BodyHello)),
 				),
 			)
 			assert.Equal(t, tt.wantCalled, called, "the dump is called only for a request that is not skipped")
@@ -632,11 +699,18 @@ func TestPrometheus(t *testing.T) {
 	tests := []struct {
 		wantSeries   map[string][]string
 		name         string
+		flood        int
+		wantRequests int
 		preRegister  bool
 		wantRegister bool
 	}{
 		{
-			name: "series", wantRegister: true,
+			// the host and the path that no route serves are the client's: their series are bounded.
+			name: "series of hosts and paths chosen by the client are bounded", wantRegister: true, flood: 500,
+			wantRequests: 66,
+		},
+		{
+			name: "series", wantRegister: true, wantRequests: 1,
 			wantSeries: map[string][]string{
 				"sub_requests_total": allLabels, "sub_request_duration_seconds": allLabels,
 				"sub_request_size_bytes": allLabels, "sub_response_size_bytes": allLabels,
@@ -672,12 +746,29 @@ func TestPrometheus(t *testing.T) {
 				_, _ = w.Write([]byte(tea))
 			})), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/items/42", nil))
 
+			unrouted := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Pattern = "/"
+
+				w.WriteHeader(http.StatusNotFound)
+			}))
+
+			for i := range tt.flood {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nowhere/"+strconv.Itoa(i), nil)
+				req.Host = "host-" + strconv.Itoa(i) + ".example"
+				serve(unrouted, req)
+			}
+
 			families, err := reg.Gather()
 			require.NoError(t, err)
 
 			got := map[string][]string{}
+			requests := 0
 
 			for _, family := range families {
+				if family.GetName() == "sub_requests_total" {
+					requests = len(family.GetMetric())
+				}
+
 				for _, m := range family.GetMetric() {
 					labels := make([]string, 0, len(m.GetLabel()))
 					for _, l := range m.GetLabel() {
@@ -688,7 +779,11 @@ func TestPrometheus(t *testing.T) {
 				}
 			}
 
-			assert.Equal(t, tt.wantSeries, got)
+			if tt.wantSeries != nil {
+				assert.Equal(t, tt.wantSeries, got)
+			}
+
+			assert.Equal(t, tt.wantRequests, requests)
 		})
 	}
 }

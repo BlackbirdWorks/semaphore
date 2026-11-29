@@ -241,9 +241,26 @@ func TestLogRequest(t *testing.T) {
 		{
 			name: "client error redacts the apiKey",
 			rec: middleware.RequestRecord{
-				Status: http.StatusUnauthorized, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
+				Status: http.StatusBadRequest, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
 			},
 			wantLevel: slog.LevelWarn, wantMessage: clientError,
+			wantContext: map[string]any{
+				remoteIP:               "",
+				latency:                "0s",
+				hostKey:                "",
+				fixtures.LogKeyRequest: "GET /ws/v1/flag/change?apiKey=REDACTED&a=b",
+				statusKey:              int64(400),
+				sizeKey:                int64(0),
+				userAgent:              "",
+				requestID:              "",
+			},
+		},
+		{
+			name: "a refused key is logged at the debug level, the apiKey redacted",
+			rec: middleware.RequestRecord{
+				Status: http.StatusUnauthorized, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
+			},
+			wantLevel: slog.LevelDebug, wantMessage: clientError,
 			wantContext: map[string]any{
 				remoteIP:               "",
 				latency:                "0s",
@@ -381,7 +398,7 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 		{name: "unauthorized", handler: func(w http.ResponseWriter, r *http.Request) {
 			middleware.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusUnauthorized)
-		}, wantStatus: http.StatusUnauthorized, wantLevel: slog.LevelWarn, wantMessage: clientError, wantErr: true},
+		}, wantStatus: http.StatusUnauthorized, wantLevel: slog.LevelDebug, wantMessage: clientError, wantErr: true},
 		{name: "server error", handler: func(w http.ResponseWriter, r *http.Request) {
 			middleware.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusInternalServerError)

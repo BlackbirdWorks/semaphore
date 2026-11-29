@@ -14,11 +14,11 @@ import (
 func StreamAuthorizer(keys service.APIKeys, flagsetManager service.FlagSetResolver, exposeError bool) Func {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			apiKey := r.URL.Query().Get("apiKey")
+			apiKey := helper.QueryValue(r.URL.RawQuery, "apiKey")
 			if keys.AuthenticationEnabled() {
 				req, ok := streamKeyAccepted(r, keys, flagsetManager, apiKey)
 				if !ok {
-					helper.WriteError(w, r, helper.ErrUnauthorized, exposeError)
+					helper.WriteRefusal(w, r, http.StatusUnauthorized, streamRefusal(exposeError))
 
 					return
 				}
@@ -44,4 +44,13 @@ func streamKeyAccepted(
 	}
 
 	return r, keys.AdminKeyExists(apiKey)
+}
+
+// streamRefusal is the body of the refusal of a stream: the error of the status is added at the debug level.
+func streamRefusal(exposeError bool) string {
+	if exposeError {
+		return `{"message":"Unauthorized","error":"Unauthorized"}` + "\n"
+	}
+
+	return refusedKey
 }

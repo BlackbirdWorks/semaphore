@@ -14,6 +14,39 @@
 - Prefer `fromEnv` or `fromFile` for admin keys and for every secret of a connection. A secret that you write in the
   file is plain text in the file.
 
+## Wrong keys and floods
+
+API keys ship inside external clients, so expect a stream of wrong, expired, garbage and huge keys. The relay makes a
+refusal cheap. It does not rate-limit by address.
+
+What the relay does for a request with a bad key:
+
+- The key is checked before anything else: before the body is read, decoded or decompressed, before the evaluation
+  context is built, before a stream or a queue slot exists.
+- The body of the request is not read. On HTTP/1 the answer carries `Connection: close`, so the server closes the
+  connection instead of reading up to 256 KiB of the body to reuse it. On HTTP/2 the stream is reset and the connection
+  is kept.
+- The request line and the headers, the key included, are limited to 1 MiB (`MaxHeaderBytes`, the default of Go).
+- A key longer than the longest configured key is refused without being hashed. The cap comes from your keys, so no
+  valid key is ever refused for its length or its shape: a plain string and a UUID work the same.
+- The key is hashed once with a per-process random seed and looked up in one map: the cost does not grow with the number
+  of keys. A key whose hash matches is compared byte for byte, without an early exit.
+- The answer is a constant body (`401`, `{"message": ...}`). A refusal builds no error, no formatted message, no JSON.
+- A refusal is logged at the `debug` level only. At `info` and `warn` there is no line per refusal, so a flood cannot
+  fill the log. The key is never in the line (the `apiKey` query parameter is redacted).
+- A refusal adds no series: `requests_total` counts it with `code="401"` and the route. The `host` label and the `url`
+  label of a path that no route serves keep at most 64 values each, the rest count as `other`.
+- Nothing grows with the number of distinct bad keys: no map entry, no metric label, no log field.
+
+What belongs in front of the relay (load balancer, ingress, WAF):
+
+- A rate limit per client address, and a limit on new connections per address.
+- A smaller limit on the size of the request headers, if your keys are short.
+- A limit on the size of the request body. The relay limits the bodies it reads, not the ones it refuses.
+
+Public flags: a request without a key is served by the public flags when the generation has them; a request with a
+wrong key is still refused with `401`, it never falls back to them.
+
 ## Plain keys in published documents
 
 The flag-set document holds the API keys as plain strings, as the configuration file of version 1 did. Whoever can read

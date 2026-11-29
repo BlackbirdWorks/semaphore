@@ -103,15 +103,20 @@ type RequestRecord struct {
 	Status    int
 }
 
-// LogRequest logs a request at the level of its status: server errors are errors, client errors warnings,
-// the rest is debug. Nothing is built when the level is disabled.
+// LogRequest logs a request at the level of its status: server errors are errors, client errors warnings
+// (a refused API key, 401, is debug), the rest is debug. Nothing is built when the level is disabled.
 func LogRequest(ctx context.Context, logger *slog.Logger, r *RequestRecord) {
 	var level slog.Level
 
-	switch n := r.Status; {
-	case n >= http.StatusInternalServerError:
+	switch status := r.Status; {
+	case status >= http.StatusInternalServerError:
 		level = slog.LevelError
-	case n >= http.StatusBadRequest:
+	case status == http.StatusUnauthorized:
+		// a refused API key is logged at the debug level only: the keys are shipped in external clients, so a stream
+		// of wrong keys is expected traffic, and a warning per refusal would let a client flood the log. The
+		// requests metric counts them (code 401, by route).
+		level = slog.LevelDebug
+	case status >= http.StatusBadRequest:
 		level = slog.LevelWarn
 	default:
 		level = slog.LevelDebug

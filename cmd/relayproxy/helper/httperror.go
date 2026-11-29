@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 
@@ -183,4 +184,37 @@ func Handle(h func(http.ResponseWriter, *http.Request) error, exposeError bool) 
 			WriteError(w, r, err, exposeError)
 		}
 	})
+}
+
+// WriteRefusal sends a refusal whose JSON body is a constant (it ends with the newline of the encoder): nothing is
+// built for it, a request that is refused costs no more than the answer. The body of the request is not read: on
+// HTTP/1 a request that carries one gets "Connection: close", so the server closes the connection instead of reading
+// up to 256 KiB of the body to reuse it (HTTP/2 resets the stream, which is already cheap, and "Connection" is not
+// sent there: it would close the connection of the other requests it carries). It sends nothing but the status for a
+// HEAD request, like [WriteError].
+func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string) {
+	header := w.Header()
+	header.Del("Content-Encoding")
+	header.Del("Content-Length")
+	header.Del("Content-Disposition")
+
+	if r.ProtoMajor == 1 && r.ContentLength != 0 {
+		header.Set("Connection", "close")
+	}
+
+	if r.Method == http.MethodHead {
+		w.WriteHeader(code)
+		_ = http.NewResponseController(w).Flush()
+
+		return
+	}
+
+	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	w.WriteHeader(code)
+	_, _ = io.WriteString(w, body)
+}
+
+// HasBody reports whether a request with these Content-Length and Transfer-Encoding headers carries a body.
+func HasBody(contentLength, transferEncoding string) bool {
+	return transferEncoding != "" || (contentLength != "" && contentLength != "0")
 }
