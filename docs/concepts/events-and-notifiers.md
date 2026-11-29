@@ -37,7 +37,9 @@ A slow exporter fills its own hand-off and store and loses its own events. It do
 | `dropOldest` | drops the oldest queued event and queues the new one | `overflow` |
 | `block` | the events wait in a waiting room of the exporter (64 batches) and are placed as room comes, up to `blockTimeout` (default `50ms`, at most `10s`) for each batch, **counted from the moment the batch is parked**; what is still without room is dropped, and so are the events that find the waiting room full | `block_timeout` |
 
-- `block` is a bounded wait in the exporter's own stage. It is not back-pressure on callers: nothing upstream is ever slowed. A batch whose `blockTimeout` has passed is dropped (`block_timeout`) when it reaches the head of the waiting room, so N parked batches behind a blocked exporter are all gone within `blockTimeout` of their own park time, not N x `blockTimeout`.
+- `block` is a bounded wait in the exporter's own stage. It is not back-pressure on callers: nothing upstream is ever slowed.
+  - A batch whose `blockTimeout` has passed is dropped (`block_timeout`) when it reaches the head of the waiting room.
+  - So N parked batches behind a blocked exporter are all gone within `blockTimeout` of their own park time, not N x `blockTimeout`.
 - An evaluation request never waits: `Collect` stays one non-blocking send. A worker never waits either: the wait is in a goroutine of the exporter, so a blocked exporter costs only its own events and the other exporters, and the shared channel, are not delayed. The order of the events of an exporter is kept.
 - No lock is held while waiting. A reload or a shutdown that closes the exporter ends the wait at once; the events still waiting are counted as `drain`.
 

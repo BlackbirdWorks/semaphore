@@ -45,7 +45,13 @@ The runtime gives these answers by itself: a flag set that is not available hold
 
 ### Key rotation
 
-A flag set lists all its keys (`apiKeys`). To rotate, publish the flag set with both the old and the new key, move the clients, then publish it with the new key only. The surviving key never fails a request during the change. A key held by two flag sets is a conflict: the flag set that already held it keeps it, and the other is reported without printing the key.
+A flag set lists all its keys (`apiKeys`). To rotate:
+
+1. Publish the flag set with both the old and the new key.
+2. Move the clients.
+3. Publish it with the new key only.
+
+The surviving key never fails a request during the change. A key held by two flag sets is a conflict: the flag set that already held it keeps it, and the other is reported without printing the key.
 
 ## Last-known-good as clients see it
 

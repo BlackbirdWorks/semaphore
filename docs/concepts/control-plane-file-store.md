@@ -81,9 +81,9 @@ Only regular files.
 | Context ended | `error`, retryable, the cause is the context error |
 
 `NewFileStore` itself refuses a root that is not a directory when it is built (a configuration error at start).
-After that, a root that goes away (an unmounted or remounted volume, a directory that is swapped, even one replaced
-by a FIFO, which is never opened) is retryable on purpose: the volume must recover with the normal backoff, without a
-restart of the relay.
+
+- After that, a root that goes away is retryable on purpose. That is: an unmounted or remounted volume, a directory that is swapped, even one replaced by a FIFO, which is never opened.
+- The volume must recover with the normal backoff, without a restart of the relay.
 
 The root directory is opened on every call, so a root that is replaced (a remounted volume) is followed, and one that
 disappears is a retryable error until it is back.
@@ -206,10 +206,9 @@ The counts do not depend on the number of objects, flag sets or API keys. The co
 
 ## Limits and platforms
 
-- A read cannot be cancelled inside a single system call: the context is looked at between reads of 32 KiB, so a
-  cancel or a deadline stops a read of a large file after the chunk in progress (unit-tested with a context that
-  ends during the hashing pass and during the read pass). A network file system that hangs inside a read hangs that
-  poll until the call returns.
+- A read cannot be cancelled inside a single system call.
+  - The context is looked at between reads of 32 KiB, so a cancel or a deadline stops a read of a large file after the chunk in progress (unit-tested with a context that ends during the hashing pass and during the read pass).
+  - A network file system that hangs inside a read hangs that poll until the call returns.
 - Linux, macOS and the BSDs are the supported platforms.
   - A socket is refused on all of them: the open fails with `ENXIO` on Linux and `EOPNOTSUPP` on macOS and the BSDs.
 - The code builds for Windows, where `os.Root` rules apply:
@@ -308,10 +307,8 @@ func TestConformance_MyStore(t *testing.T) {
   - The run as a whole is checked the same way.
   - Limit: only goroutines started by a goroutine of the case carry its labels. A worker that the store started
     before the case is not attributed to it, and the fixture of such a store has to check its workers itself.
-- `storetest.Check(name, fixture)` runs one case with a recording test and returns its failures: the tests of this
-  package use it on stores with one defect each (a stale ETag, a constant ETag, an ignored limit, a body with
-  "not modified", an ignored context, a truncated body, a leaked goroutine, an aliased slice, and others) to show
-  that the suite fails for each.
+- `storetest.Check(name, fixture)` runs one case with a recording test and returns its failures.
+  - The tests of this package use it on stores with one defect each to show that the suite fails for each: a stale ETag, a constant ETag, an ignored limit, a body with "not modified", an ignored context, a truncated body, a leaked goroutine, an aliased slice, and others.
 - The suite assumes only what the contract says. It accepts:
   - any ETag scheme (hashes, row versions, per-key generation numbers)
   - the empty object returned as nil or empty bytes

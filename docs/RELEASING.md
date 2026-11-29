@@ -22,7 +22,11 @@ Nothing has been released yet; everything below applies once the first release i
 | CLI image | `ghcr.io/blackbirdworks/semaphore-cli:v<version>` (+ `v<major>.<minor>`, `v<major>`, `latest` for stable releases only) | GitHub Container Registry |
 | Documentation site | Built from `docs/` with VitePress (stable releases only, deployed in parallel with `release`) | GitHub Pages (`https://semaphore.blackbirdworks.dev/`) |
 
-All images run as uid `65532` and use `/usr/local/bin/semaphore` as `ENTRYPOINT` (the CLI image uses `/semaphore-cli`). Pass arguments directly (`docker run IMAGE --config /path`), or override with `--entrypoint`. Images carry `org.opencontainers.image.*` labels (`source` = this repository, `license`, `version`, `revision`). Images are not attested or signed; release archives are (see below).
+All images run as uid `65532` and use `/usr/local/bin/semaphore` as `ENTRYPOINT` (the CLI image uses `/semaphore-cli`).
+
+- Pass arguments directly (`docker run IMAGE --config /path`), or override with `--entrypoint`.
+- Images carry `org.opencontainers.image.*` labels (`source` = this repository, `license`, `version`, `revision`).
+- Images are not attested or signed; release archives are (see below).
 
 Not published (no destination owned by the project):
 
@@ -100,10 +104,10 @@ tar xzf semaphore_${V}_Linux_x86_64.tar.gz && go version -m ./semaphore | grep -
 docker run --rm ghcr.io/blackbirdworks/semaphore:v$V --version
 ```
 
-`semaphore --version` (or `-v`) and `semaphore-cli --version` print the name and version, commit,
-build date, Go version and FIPS 140 mode, and exit without reading any configuration. The version
-is also returned in the `X-SEMAPHORE-VERSION` response header and exposed by the `semaphore_build_info`
-metric; `go version -m <binary>` shows the `-X main.version=` linker flag.
+`semaphore --version` (or `-v`) and `semaphore-cli --version` print the name and version, commit, build date, Go version and FIPS 140 mode, and exit without reading any configuration.
+
+- The version is also returned in the `X-SEMAPHORE-VERSION` response header and exposed by the `semaphore_build_info` metric.
+- `go version -m <binary>` shows the `-X main.version=` linker flag.
 
 ## Roll back or delete a bad release
 
@@ -146,7 +150,10 @@ Supported platforms are 64-bit only (`amd64` and `arm64`); there are no 32-bit a
 
 This repository has no tags on GitHub. A clone of the original project (or a local clone that fetched its tags) has hundreds (`v1.59.1`, etc.). Because GoReleaser derives snapshot versions from the nearest tag, such a clone builds `1.59.2-next`, while a clean checkout without tags builds `0.0.1-next`.
 
-The release workflow reads only the tags in this repository's checkout (`v0.1.0` -> `0.1.0`, image tags `v0.1.0`, `v0.1`, `v0`, `latest`). Because the previous-tag lookup finds none, the first release uses a fixed note instead of a changelog (git history includes commits from the original project). Do not push or fetch the original project's tags into this repository.
+The release workflow reads only the tags in this repository's checkout (`v0.1.0` -> `0.1.0`, image tags `v0.1.0`, `v0.1`, `v0`, `latest`).
+
+- Because the previous-tag lookup finds none, the first release uses a fixed note instead of a changelog (git history includes commits from the original project).
+- Do not push or fetch the original project's tags into this repository.
 
 ## Secrets and permissions
 

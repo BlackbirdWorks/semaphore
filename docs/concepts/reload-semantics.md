@@ -42,9 +42,10 @@ The levels and what each keeps are in [last known good](manifest-and-documents.m
   - writes one `"manifest reader: manifest rejected, previous one kept"` log line with `outcome` and `reason`
   - records `config.reader` (`config.reader.outcome`, `config.reader.reason`, `config.reader.at`)
   - increments `semaphore_config_reader_rejections_total` by closed `reason` while the held state keeps serving
-- An object entry whose content `version` is higher than the reader supports (`unsupported-version`) does not reject
-  the manifest: other objects apply normally, while that object keeps its last valid content (`stale`, or `missing` if
-  never loaded) with `reason: unsupported-version`, and dependent flag sets become `degraded` (`source-degraded`) and keep serving their last-known-good content.
+- An object entry whose content `version` is higher than the reader supports (`unsupported-version`) does not reject the manifest.
+  - Other objects apply normally.
+  - That object keeps its last valid content (`stale`, or `missing` if never loaded) with `reason: unsupported-version`.
+  - Dependent flag sets become `degraded` (`source-degraded`) and keep serving their last-known-good content.
 - A manifest at the same generation as the held one is not always ignored.
   - The same objects in the same states change nothing (an unchanged poll).
   - A `304` poll can still retry an object that failed: when it becomes readable, the reader publishes its new state at the same generation, and the engine applies it.
