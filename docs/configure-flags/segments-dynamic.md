@@ -95,7 +95,7 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
 - One dial attempt is bounded by `timeouts.connect` (plus `timeouts.read` for `redis`). A store that needs longer for
   connect, TLS, authentication and the probe never connects until those are raised.
 - Only a relay that receives traffic without a readiness gate, or that turned the wait off
-  (`segments.waitForStores: false`), can still see it.
+  (`segments.waitForStores: false`), can still see `STORE_ERROR` on the first requests.
 - A new snapshot definition, or one that changed, starts empty: it answers not a member with `STORE_ERROR` until its
   first load succeeds (off the request path, the relay stays ready).
 - A definition that did not change keeps its held set across a new generation of its segments object (a change of
@@ -185,10 +185,10 @@ with the `keys` layout and the `snapshot` mode is rejected when the document is 
 
 The relay checks a segments document when it reads it. The connections are settings of the process (the bootstrap file), the definitions are published content that several relays share: a relay that lacks a connection must not stop serving its flag sets. So there are two levels.
 
-The document is checked as a whole. It is valid when it has:
+The document is checked as a whole. It is valid only when all of these hold:
 
-- valid names and exclusive fields
-- the `keys` layout with the `snapshot` mode (invalid: the `keys` layout is lookup-only)
+- the names are valid and the exclusive fields are not both set
+- the `keys` layout is not used with the `snapshot` mode (invalid: the `keys` layout is lookup-only)
 - a valid `missingKey`
 - a valid `version` block (`value` and `key` are exclusive, `interval` needs a `key`, 100ms to 24h)
 - a valid `cache` block
