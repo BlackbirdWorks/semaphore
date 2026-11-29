@@ -509,6 +509,8 @@ func (e *Engine) assemble(built *Built, boot *bootPlan) *Runtime {
 
 	derived, enabled, names := deriveRouting(admin, raw)
 	next.ByKey, next.AdminKeys, status.FlagSets = derived.byKey, enabled, derived.sets
+	next.indexKeys()
+
 	status.DisabledAdminKeys = len(admin) - len(enabled)
 	e.nextByKey, e.nextSets, e.nextAdmin, e.nextCollided = raw.byKey, raw.sets, admin, names
 

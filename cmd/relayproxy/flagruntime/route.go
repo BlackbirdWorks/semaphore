@@ -1,6 +1,10 @@
 package flagruntime
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime/keyindex"
+)
 
 // Route is what an API key resolves to in one [Runtime]. The HTTP layer maps it to a status code; this package
 // never imports HTTP.
@@ -66,13 +70,32 @@ func (r Route) Err() error {
 // Route resolves an API key: the flag set it routes to (nil unless the route is [RouteFlagSet] or [RoutePending])
 // and the route. A flag set key wins over an admin key.
 //
-// The lookup is one read of two immutable maps: no lock, no allocation. Go compares the key with the stored key
-// only after the hash of the bucket matched, so the time depends on the key as the time of any map lookup does;
-// the keys are random identifiers (UUIDs) and the relay answers the same 401 whatever the mismatch, so the lookup
-// is no weaker than the map lookup of version 1. No key is copied, logged or put in an error.
+// The lookup does not allocate and takes no lock. A key longer than the longest configured key is refused without
+// being hashed, the other keys go through the [keyIndex]: one seeded hash, then a comparison that reads every byte
+// of a key whose hash is equal, so the time does not depend on how much of a key is right and an attacker chooses
+// no collision. A runtime that was not built by the engine has no index and falls back to its maps. No key is
+// copied, logged or put in an error.
 func (r *Runtime) Route(key string) (*FlagSet, Route) {
 	if key == "" {
 		return r.routePublic()
+	}
+
+	if r.keys != nil {
+		pos, ok := r.keys.index.Find(key)
+		if !ok {
+			return nil, RouteUnknown
+		}
+
+		entry := r.keys.routes[pos]
+
+		switch {
+		case entry.admin:
+			return nil, RouteAdmin
+		case entry.set.State == StatePending:
+			return entry.set, RoutePending
+		}
+
+		return entry.set, RouteFlagSet
 	}
 
 	if fs, ok := r.ByKey[key]; ok {
@@ -88,6 +111,35 @@ func (r *Runtime) Route(key string) (*FlagSet, Route) {
 	}
 
 	return nil, RouteUnknown
+}
+
+// keyRoute is what a key of the index routes to.
+type keyRoute struct {
+	set   *FlagSet
+	admin bool
+}
+
+// keyTable is the index of the keys of a runtime, with what the position of a key in it routes to.
+type keyTable struct {
+	index  *keyindex.Index
+	routes []keyRoute
+}
+
+// indexKeys builds the key index from ByKey and AdminKeys: call it once both are final.
+func (r *Runtime) indexKeys() {
+	keys := make([]string, 0, len(r.ByKey)+len(r.AdminKeys))
+	routes := make([]keyRoute, 0, cap(keys))
+
+	// a flag set key wins over an admin key: it comes first, and Find returns the first position.
+	for key, set := range r.ByKey {
+		keys, routes = append(keys, key), append(routes, keyRoute{set: set})
+	}
+
+	for key := range r.AdminKeys {
+		keys, routes = append(keys, key), append(routes, keyRoute{admin: true})
+	}
+
+	r.keys = &keyTable{index: keyindex.New(keys), routes: routes}
 }
 
 // routePublic routes a request without a key: to the public flag set when the generation has one, with the route a
