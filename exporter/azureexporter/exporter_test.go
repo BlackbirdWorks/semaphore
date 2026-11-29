@@ -5,8 +5,10 @@ package azureexporter_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -22,17 +24,65 @@ import (
 
 const containerName = "testcontainer"
 
+// flushedEvents returns flushes batches of perFlush events with different user keys, and their JSON lines.
+func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []string) {
+	batches := make([][]exporter.ExportableEvent, 0, flushes)
+	lines := make([]string, 0, flushes*perFlush)
+
+	for flush := range flushes {
+		batch := make([]exporter.ExportableEvent, 0, perFlush)
+
+		for i := range perFlush {
+			event := &exporter.FeatureEvent{
+				Kind: "feature", ContextKind: "user", Key: fixtures.FlagKeyMy, Source: "SERVER",
+				UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+			}
+			line, _ := event.FormatInJSON()
+
+			batch = append(batch, event)
+			lines = append(lines, strings.TrimSuffix(string(line), "\n"))
+		}
+
+		batches = append(batches, batch)
+	}
+
+	return batches, lines
+}
+
+type exportCase struct {
+	wantErr      assert.ErrorAssertionFunc
+	exporter     azureexporter.Exporter
+	name         string
+	wantBlobName string
+	events       []exporter.ExportableEvent
+	// batches, when set, replaces events: one Export call per batch, all inside the frozen clock of the package.
+	batches [][]exporter.ExportableEvent
+	// wantLines are all the lines of all the blobs of a row with batches (in any order).
+	wantLines []string
+	// wantBlobs is the number of blobs in the container; zero means one blob.
+	wantBlobs int
+}
+
 func TestAzureBlobStorage_Export(t *testing.T) {
 	t.Parallel()
 
 	hostname, _ := os.Hostname()
-	tests := []struct {
-		wantErr      assert.ErrorAssertionFunc
-		exporter     azureexporter.Exporter
-		name         string
-		wantBlobName string
-		events       []exporter.ExportableEvent
-	}{
+	flushes, flushLines := flushedEvents(4, 3)
+
+	tests := []exportCase{
+		{
+			name: "4 flushes in one second give 4 blobs",
+			exporter: azureexporter.Exporter{
+				Container:   containerName,
+				AccountName: azurite.AccountName,
+				AccountKey:  azurite.AccountKey,
+			},
+			batches:      flushes,
+			wantLines:    flushLines,
+			wantBlobs:    4,
+			wantErr:      assert.NoError,
+			wantBlobName: "^flag-variation-" + hostname + "-[0-9]{25}\\.json$",
+		},
 		{
 			name: "Should insert 1 file in the root of the container",
 			exporter: azureexporter.Exporter{
@@ -249,37 +299,77 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 	}
 
-	for _, tt := range tests {
+	for i := range tests {
+		tt := &tests[i]
+
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			runExportCase(t, tt)
+		})
+	}
+}
 
-			container, client := setupTest(t)
-			defer tearDown(t, container)
+func runExportCase(t *testing.T, tt *exportCase) {
+	t.Helper()
 
-			blobServiceURL, err := container.BlobServiceURL(context.Background())
-			require.NoError(t, err)
+	container, client := setupTest(t)
+	defer tearDown(t, container)
 
-			tt.exporter.ServiceURL = fmt.Sprintf("%s/%s", blobServiceURL, azurite.AccountName)
-			err = tt.exporter.Export(context.Background(), slog.Default(), tt.events)
-			tt.wantErr(t, err, "Export() error")
+	blobServiceURL, err := container.BlobServiceURL(context.Background())
+	require.NoError(t, err)
 
-			if err == nil {
-				files := make([]string, 0)
+	tt.exporter.ServiceURL = fmt.Sprintf("%s/%s", blobServiceURL, azurite.AccountName)
 
-				pager := client.NewListBlobsFlatPager(containerName, nil)
-				for pager.More() {
-					page, nextPageErr := pager.NextPage(context.Background())
-					require.NoError(t, nextPageErr)
+	batches := tt.batches
+	if len(batches) == 0 {
+		batches = [][]exporter.ExportableEvent{tt.events}
+	}
 
-					for _, blob := range page.Segment.BlobItems {
-						files = append(files, *blob.Name)
-					}
+	for _, batch := range batches {
+		err = tt.exporter.Export(context.Background(), slog.Default(), batch)
+		if err != nil {
+			break
+		}
+	}
+
+	tt.wantErr(t, err, "Export() error")
+
+	if err == nil {
+		files := make([]string, 0)
+		got := make([]string, 0, len(tt.wantLines))
+
+		pager := client.NewListBlobsFlatPager(containerName, nil)
+		for pager.More() {
+			page, nextPageErr := pager.NextPage(context.Background())
+			require.NoError(t, nextPageErr)
+
+			for _, blob := range page.Segment.BlobItems {
+				files = append(files, *blob.Name)
+
+				if len(tt.batches) == 0 {
+					continue
 				}
 
-				assert.Len(t, files, 1, "should have one file")
-				assert.Regexp(t, tt.wantBlobName, files[0], "filename should match")
+				resp, downloadErr := client.DownloadStream(context.Background(), containerName, *blob.Name, nil)
+				require.NoError(t, downloadErr)
+
+				content, readErr := io.ReadAll(resp.Body)
+				require.NoError(t, readErr)
+				require.NoError(t, resp.Body.Close())
+
+				got = append(got, strings.Split(strings.TrimSpace(string(content)), "\n")...)
 			}
-		})
+		}
+
+		assert.Len(t, files, max(tt.wantBlobs, 1), "wrong number of blobs")
+
+		for _, file := range files {
+			assert.Regexp(t, tt.wantBlobName, file, "filename should match")
+		}
+
+		if len(tt.batches) > 0 {
+			assert.ElementsMatch(t, tt.wantLines, got, "events lost or duplicated")
+		}
 	}
 }
 
