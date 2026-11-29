@@ -21,6 +21,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Client compatibility](relay-proxy/client-compatibility.md) (OpenFeature and OFREP provider test coverage)
 - [Performance](performance.md) (throughput and latency, single and bulk evaluation, HTTP/1.1 and HTTP/2)
 - [Scale](scale.md) (thousands of flag sets, reloaded in place: what is tested and how to run the full size)
+- [Fleet test](fleet-test.md) (a seeded fleet of flag sets evaluated in parallel through one relay, with a reload; sizes and run time)
 - [Advanced usage](relay-proxy/advanced-usage.md) (manual refresh, flag validation, FIPS)
 
 ## Concepts
