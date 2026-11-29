@@ -32,8 +32,8 @@ A later source wins on a duplicate flag key. A flag set whose entry is invalid a
 
 ## What needs a restart
 
-Admin keys and flag sets apply live. These settings need a restart and are listed by name in `pendingRestart` of the
-status until then:
+Admin keys and flag sets apply live. Every other setting of the bootstrap file needs a restart and is listed by name in
+`pendingRestart` of the status until then, for example:
 
 - `server.listeners`, `server.unixSocketPath` and `server.shutdown`
 - the control plane connection, state directory and manifest settings
