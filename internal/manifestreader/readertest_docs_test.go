@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,7 +24,10 @@ func TestDocsListEveryCaseOfTheReaderSuite(t *testing.T) {
 
 	item := regexp.MustCompile("(?m)^- `([a-z0-9-]+)`: ")
 
-	matches := item.FindAllStringSubmatch(string(page), -1)
+	_, section, found := strings.Cut(string(page), "\n## Writing a reader\n")
+	require.True(t, found, "the page has a Writing a reader section")
+
+	matches := item.FindAllStringSubmatch(section, -1)
 	names := make([]string, 0, len(matches))
 
 	for _, match := range matches {

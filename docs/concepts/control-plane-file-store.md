@@ -329,6 +329,9 @@ every kind a manifest lists: a flag file, a flag-set document and a segment defi
 kind serves all. The suite takes the ETag a store gave and checks that the reader sends it back; it never compares an
 ETag with a literal, so row versions, commit SHAs and generation numbers pass.
 
+The cases that change, damage or remove an object run three times, once for each kind (flag file, flag-set document,
+segment definition), so a segment definition is read, changed, missing, corrupt and last known good like a flag file.
+
 Cases:
 
 - `reads-every-kind`: the manifest and one document of each kind are read as published; a cold start requests the
@@ -348,10 +351,12 @@ Cases:
   store holds the listed bytes.
 - `manifest-gone-keeps-the-snapshot`: a manifest that disappears is a not-found poll; the held generation and
   documents stay.
-- `steady-state-costs-one-conditional-request`: with 1, 20 and 80 flag sets, every round of a steady state is exactly
+- `steady-state-costs-one-conditional-request`: with a flag file, a segment definition and 1, 20 and 80 flag sets, every round of a steady state is exactly
   one conditional request of the manifest, no object request and no snapshot.
 
 `readertest.Check(name, fixture)` runs one case with a recording test and returns its failures; the tests of the
-package use it on a conforming store with generation-number ETags (which must pass every case) and on stores with a
-defect (no ETag, a constant ETag, a missing object returned as an empty one), which must fail the named case.
+package use it on a conforming store with generation-number ETags (which must pass every case) and on stores with one
+defect each, which must fail the named case with its own message: for every case there is such a store (for example no
+ETag, a constant ETag, a missing object returned as an empty one, a delete that does nothing, a conditional read that is
+always answered in full).
 The suite runs against the in-memory fake and the file store, and against the S3 store with the `docker` build tag.

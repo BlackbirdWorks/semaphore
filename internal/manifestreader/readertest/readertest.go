@@ -30,12 +30,6 @@ const (
 )
 
 const (
-	betaThree = "beta: 3\n"
-	betaNine  = "beta: 9\n"
-	betaEight = "beta: 8\n"
-)
-
-const (
 	generationTwo           = 2
 	heldDocs                = 3
 	flagSetsMedium          = 20
@@ -148,10 +142,43 @@ func runRecorded(current *contractCase, fixture Fixture) []string {
 }
 
 // threeDocs are one document of each kind.
-func threeDocs() (doc, doc, doc) {
-	return doc{name: "alpha", kind: controlplane.KindFlags, format: controlplane.FormatJSON, content: `{"alpha":1}`},
-		doc{name: "beta", kind: controlplane.KindFlagSets, format: controlplane.FormatYAML, content: "beta: 2\n"},
-		doc{name: "gamma", kind: controlplane.KindSegments, format: controlplane.FormatJSON, content: `{"gamma":3}`}
+//
+// The salt is letters that make the bytes, and so the content-addressed key, of the documents of one run its own: the
+// runs of a case share one backend, and a run that damages or removes an object must not meet the objects of another.
+func threeDocs(salt string) (doc, doc, doc) {
+	if salt == "" {
+		return doc{
+				name:    "alpha",
+				kind:    controlplane.KindFlags,
+				format:  controlplane.FormatJSON,
+				content: `{"alpha":1}`,
+			},
+			doc{
+				name:    "beta",
+				kind:    controlplane.KindFlagSets,
+				format:  controlplane.FormatYAML,
+				content: "beta: 2\n",
+			},
+			doc{
+				name:    "gamma",
+				kind:    controlplane.KindSegments,
+				format:  controlplane.FormatJSON,
+				content: `{"gamma":3}`,
+			}
+	}
+
+	return doc{
+			name: "alpha", kind: controlplane.KindFlags, format: controlplane.FormatJSON,
+			content: `{"alpha":1,"salt":"` + salt + `"}`,
+		},
+		doc{
+			name: "beta", kind: controlplane.KindFlagSets, format: controlplane.FormatYAML,
+			content: "salt: " + salt + "\nbeta: 2\n",
+		},
+		doc{
+			name: "gamma", kind: controlplane.KindSegments, format: controlplane.FormatJSON,
+			content: `{"gamma":3,"salt":"` + salt + `"}`,
+		}
 }
 
 func states(t TB, docs ...doc) map[string]manifestreader.ObjectState {
@@ -192,7 +219,7 @@ func objectKeys(t TB, docs ...doc) []string {
 func caseReadsEveryKind(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
+	alpha, beta, gamma := threeDocs("")
 
 	run := start(t, fixture, "kinds")
 	defer run.stop()
@@ -208,90 +235,152 @@ func caseReadsEveryKind(t TB, fixture Fixture) {
 	assert.Equal(t, objectKeys(t, alpha, beta, gamma), keys(calls[1:]), "a cold start requests each document once")
 }
 
+// eachTarget runs fn once for each kind of document: the object that a case changes, damages or removes is the flag
+// file, the flag-set document and the segment definition in turn, on a manifest that lists all three.
+func eachTarget(fn func(target doc, all []doc)) {
+	for index, salt := range []string{"flags", "sets", "segments"} {
+		alpha, beta, gamma := threeDocs(salt)
+		all := []doc{alpha, beta, gamma}
+
+		fn(all[index], all)
+	}
+}
+
+// replaced is all with the document of the name of next replaced by next.
+func replaced(all []doc, next doc) []doc {
+	out := slices.Clone(all)
+
+	for i := range out {
+		if out[i].name == next.name {
+			out[i] = next
+		}
+	}
+
+	return out
+}
+
+// mutated is the document with the last digit of its content replaced: the same length, other bytes.
+func mutated(source doc, digit byte) doc {
+	content := []byte(source.content)
+
+	for i := len(content) - 1; i >= 0; i-- {
+		if content[i] >= '0' && content[i] <= '9' {
+			content[i] = digit
+
+			break
+		}
+	}
+
+	source.content = string(content)
+
+	return source
+}
+
+// without is all minus the document of the name.
+func without(all []doc, drop doc) []doc {
+	return slices.DeleteFunc(slices.Clone(all), func(d doc) bool { return d.name == drop.name })
+}
+
+// putAll writes the documents to the backend, without a manifest.
+func putAll(t TB, fixture Fixture, docs ...doc) {
+	t.Helper()
+
+	for i := range docs {
+		require.NoError(t, fixture.Backend.Put(docs[i].entry(t).Key, []byte(docs[i].content)))
+	}
+}
+
 func caseChangeReadsOne(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
-	betaNext := beta
-	betaNext.content = betaThree
+	eachTarget(func(target doc, all []doc) {
+		next := replaced(all, mutated(target, '4'))
 
-	run := start(t, fixture, "change")
-	defer run.stop()
+		func() {
+			run := start(t, fixture, "change-"+target.name)
+			defer run.stop()
 
-	run.publish(1, alpha, beta, gamma)
-	run.round()
-	require.NotNil(t, run.snapshot(), "the first generation is delivered")
+			run.publish(1, all...)
+			run.round()
+			require.NotNil(t, run.snapshot(), "the first generation is delivered (%s)", target.kind)
 
-	held := run.store.etag(run.key)
-	require.NotEmpty(t, held, "the store gave the manifest an ETag")
+			held := run.store.etag(run.key)
+			require.NotEmpty(t, held, "the store gave the manifest an ETag before a change (%s)", target.kind)
 
-	run.publish(generationTwo, alpha, betaNext, gamma)
+			run.publish(generationTwo, next...)
 
-	assert.Equal(t, []call{{Key: run.key, ETag: held}, {Key: betaNext.entry(t).Key}}, run.round(),
-		"a new generation costs the conditional manifest request and one request for the changed document")
-	assert.Equal(t, snapOf(generationTwo, states(t, alpha, betaNext, gamma)), run.snapshot(),
-		"the snapshot of the new generation carries the new document and the held ones")
+			assert.Equal(t, []call{{Key: run.key, ETag: held}, {Key: mutated(target, '4').entry(t).Key}}, run.round(),
+				"a new generation costs the conditional manifest request and one request for the changed document (%s)",
+				target.kind)
+			assert.Equal(t, snapOf(generationTwo, states(t, next...)), run.snapshot(),
+				"the snapshot of the new generation carries the new document and the held ones (%s)", target.kind)
+		}()
+	})
 }
 
 func caseChecksumMismatch(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
-	corrupt := beta
-	corrupt.content = betaNine // the same length as the listed content: only the checksum tells
+	eachTarget(func(target doc, all []doc) {
+		corrupt := mutated(target, '9') // the same length as the listed content: only the checksum tells
 
-	run := start(t, fixture, "mismatch")
-	defer run.stop()
+		func() {
+			run := start(t, fixture, "mismatch-"+target.name)
+			defer run.stop()
 
-	for _, d := range []doc{alpha, gamma} {
-		require.NoError(t, fixture.Backend.Put(d.entry(t).Key, []byte(d.content)))
-	}
+			putAll(t, fixture, without(all, target)...)
+			require.NoError(t, fixture.Backend.Put(target.entry(t).Key, []byte(corrupt.content)))
+			require.NoError(t, fixture.Backend.Put(run.key, run.manifest(1, all...)))
 
-	require.NoError(t, fixture.Backend.Put(beta.entry(t).Key, []byte(corrupt.content)))
-	require.NoError(t, fixture.Backend.Put(run.key, run.manifest(1, alpha, beta, gamma)))
+			run.round()
 
-	run.round()
+			want := states(t, all...)
+			damaged := want[target.name]
+			damaged.State, damaged.Bytes = manifestreader.StateMissing, nil
+			damaged.Reason = manifestreader.ReasonChecksumMismatch
+			want[target.name] = damaged
 
-	want := states(t, alpha, beta, gamma)
-	missing := want["beta"]
-	missing.State, missing.Reason, missing.Bytes = manifestreader.StateMissing, manifestreader.ReasonChecksumMismatch, nil
-	want["beta"] = missing
-
-	assert.Equal(t, snapOf(1, want), run.snapshot(),
-		"a download whose checksum is not the listed one is missing with the reason checksum-mismatch, never served")
+			assert.Equal(
+				t,
+				snapOf(1, want),
+				run.snapshot(),
+				"a download whose checksum is not the listed one is missing with the reason checksum-mismatch, never served (%s)",
+				target.kind,
+			)
+		}()
+	})
 }
 
 func caseMissingObject(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
+	eachTarget(func(target doc, all []doc) {
+		func() {
+			run := start(t, fixture, "missing-"+target.name)
+			defer run.stop()
 
-	run := start(t, fixture, "missing")
-	defer run.stop()
+			putAll(t, fixture, without(all, target)...)
+			require.NoError(t, fixture.Backend.Put(run.key, run.manifest(1, all...)))
 
-	for _, d := range []doc{alpha, gamma} {
-		require.NoError(t, fixture.Backend.Put(d.entry(t).Key, []byte(d.content)))
-	}
+			run.round()
 
-	require.NoError(t, fixture.Backend.Put(run.key, run.manifest(1, alpha, beta, gamma)))
+			want := states(t, all...)
+			gone := want[target.name]
+			gone.State, gone.Reason, gone.Bytes = manifestreader.StateMissing, manifestreader.ReasonMissing, nil
+			want[target.name] = gone
 
-	run.round()
-
-	want := states(t, alpha, beta, gamma)
-	missing := want["beta"]
-	missing.State, missing.Reason, missing.Bytes = manifestreader.StateMissing, manifestreader.ReasonMissing, nil
-	want["beta"] = missing
-
-	assert.Equal(t, snapOf(1, want), run.snapshot(),
-		"an object the manifest lists and the store does not have is missing with the reason missing")
+			assert.Equal(t, snapOf(1, want), run.snapshot(),
+				"an object the manifest lists and the store does not have is missing with the reason missing (%s)",
+				target.kind)
+		}()
+	})
 }
 
 func caseInvalidManifest(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
-	betaNext := beta
-	betaNext.content = betaThree
+	alpha, beta, gamma := threeDocs("")
+	betaNext := mutated(beta, '4')
 
 	run := start(t, fixture, "invalid")
 	defer run.stop()
@@ -325,7 +414,7 @@ func caseInvalidManifest(t TB, fixture Fixture) {
 func caseUnsupportedAPI(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
+	alpha, beta, gamma := threeDocs("")
 
 	run := start(t, fixture, "apiversion")
 	defer run.stop()
@@ -356,86 +445,105 @@ func caseUnsupportedAPI(t TB, fixture Fixture) {
 func caseUnsupportedObject(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
-	betaNext := beta
-	betaNext.content = betaThree
+	eachTarget(func(target doc, all []doc) {
+		changed := mutated(target, '4')
 
-	run := start(t, fixture, "objectversion")
-	defer run.stop()
+		func() {
+			run := start(t, fixture, "objectversion-"+target.name)
+			defer run.stop()
 
-	run.publish(1, alpha, beta, gamma)
-	run.round()
-	require.NotNil(t, run.snapshot(), "the first generation is delivered")
+			run.publish(1, all...)
+			run.round()
+			require.NotNil(t, run.snapshot(), "the first generation is delivered (%s)", target.kind)
 
-	require.NoError(t, fixture.Backend.Put(betaNext.entry(t).Key, []byte(betaNext.content)))
+			putAll(t, fixture, changed)
 
-	next := betaNext.entry(t)
-	next.Version = unsupportedObjectNumber
+			future := changed.entry(t)
+			future.Version = unsupportedObjectNumber
 
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion,
-		Kind:       controlplane.DocumentKindManifest,
-		Channel:    channel,
-		Generation: generationTwo,
-		Objects:    []controlplane.ManifestObject{alpha.entry(t), next, gamma.entry(t)},
-	}
+			manifest := &controlplane.Manifest{
+				APIVersion: controlplane.APIVersion,
+				Kind:       controlplane.DocumentKindManifest,
+				Channel:    channel,
+				Generation: generationTwo,
+				Objects:    make([]controlplane.ManifestObject, 0, len(all)),
+			}
 
-	data, err := controlplane.MarshalManifest(manifest)
-	require.NoError(t, err)
-	require.NoError(t, fixture.Backend.Put(run.key, data))
+			for i := range all {
+				if all[i].name == target.name {
+					manifest.Objects = append(manifest.Objects, future)
 
-	run.round()
+					continue
+				}
 
-	want := states(t, alpha, beta, gamma)
-	stale := want["beta"]
-	stale.State, stale.Reason = manifestreader.StateStale, string(controlplane.CodeUnsupportedVersion)
-	want["beta"] = stale
+				manifest.Objects = append(manifest.Objects, all[i].entry(t))
+			}
 
-	assert.Equal(t, snapOf(generationTwo, want), run.snapshot(),
-		"a document of a newer content version is stale with the last known good bytes, and never requested")
+			data, err := controlplane.MarshalManifest(manifest)
+			require.NoError(t, err)
+			require.NoError(t, fixture.Backend.Put(run.key, data))
+
+			run.round()
+
+			want := states(t, all...)
+			stale := want[target.name]
+			stale.State, stale.Reason = manifestreader.StateStale, string(controlplane.CodeUnsupportedVersion)
+			want[target.name] = stale
+
+			assert.Equal(
+				t,
+				snapOf(generationTwo, want),
+				run.snapshot(),
+				"a document of a newer content version is stale with the last known good bytes, and never requested (%s)",
+				target.kind,
+			)
+		}()
+	})
 }
 
 func caseLastKnownGood(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
-	betaNext := beta
-	betaNext.content = betaThree
-	corrupt := beta
-	corrupt.content = betaEight
+	eachTarget(func(target doc, all []doc) {
+		changed := mutated(target, '4')
+		corrupt := mutated(target, '8')
+		next := replaced(all, changed)
 
-	run := start(t, fixture, "lkg")
-	defer run.stop()
+		func() {
+			run := start(t, fixture, "lkg-"+target.name)
+			defer run.stop()
 
-	run.publish(1, alpha, beta, gamma)
-	run.round()
-	require.NotNil(t, run.snapshot(), "the first generation is delivered")
+			run.publish(1, all...)
+			run.round()
+			require.NotNil(t, run.snapshot(), "the first generation is delivered (%s)", target.kind)
 
-	// generation 2 lists new content for beta, and the store holds other bytes under its key
-	require.NoError(t, fixture.Backend.Put(betaNext.entry(t).Key, []byte(corrupt.content)))
-	require.NoError(t, fixture.Backend.Put(run.key, run.manifest(generationTwo, alpha, betaNext, gamma)))
-	run.round()
+			// generation 2 lists new content for the target, and the store holds other bytes under its key
+			require.NoError(t, fixture.Backend.Put(changed.entry(t).Key, []byte(corrupt.content)))
+			require.NoError(t, fixture.Backend.Put(run.key, run.manifest(generationTwo, next...)))
+			run.round()
 
-	want := states(t, alpha, beta, gamma)
-	stale := want["beta"]
-	stale.State, stale.Reason = manifestreader.StateStale, manifestreader.ReasonChecksumMismatch
-	want["beta"] = stale
+			want := states(t, all...)
+			stale := want[target.name]
+			stale.State, stale.Reason = manifestreader.StateStale, manifestreader.ReasonChecksumMismatch
+			want[target.name] = stale
 
-	assert.Equal(t, snapOf(generationTwo, want), run.snapshot(),
-		"a document that fails to verify keeps its last known good bytes, marked stale")
+			assert.Equal(t, snapOf(generationTwo, want), run.snapshot(),
+				"a document that fails to verify keeps its last known good bytes, marked stale (%s)", target.kind)
 
-	// the store now has what the manifest lists: the reader catches up with the next round
-	require.NoError(t, fixture.Backend.Put(betaNext.entry(t).Key, []byte(betaNext.content)))
-	run.round()
+			// the store now has what the manifest lists: the reader catches up with the next round
+			require.NoError(t, fixture.Backend.Put(changed.entry(t).Key, []byte(changed.content)))
+			run.round()
 
-	assert.Equal(t, snapOf(generationTwo, states(t, alpha, betaNext, gamma)), run.snapshot(),
-		"the stale document is read again and becomes ok")
+			assert.Equal(t, snapOf(generationTwo, states(t, next...)), run.snapshot(),
+				"the stale document is read again and becomes ok (%s)", target.kind)
+		}()
+	})
 }
 
 func caseManifestGone(t TB, fixture Fixture) {
 	t.Helper()
 
-	alpha, beta, gamma := threeDocs()
+	alpha, beta, gamma := threeDocs("")
 
 	run := start(t, fixture, "gone")
 	defer run.stop()
@@ -463,36 +571,43 @@ func caseManifestGone(t TB, fixture Fixture) {
 func caseSteadyStateCost(t TB, fixture Fixture) {
 	t.Helper()
 
+	alpha, _, gamma := threeDocs("")
+
 	for _, flagSets := range []int{1, flagSetsMedium, flagSetsLarge} {
-		docs := make([]doc, flagSets)
-		for i := range docs {
-			docs[i] = doc{
+		fixed := []doc{alpha, gamma}
+		docs := make([]doc, 0, len(fixed)+flagSets)
+
+		docs = append(docs, fixed...)
+
+		for i := range flagSets {
+			docs = append(docs, doc{
 				name: fmt.Sprintf("set-%03d", i), kind: controlplane.KindFlagSets, format: controlplane.FormatJSON,
 				content: fmt.Sprintf(`{"flag-%d-of-%d":{"state":"ENABLED"}}`, i, flagSets),
+			})
+		}
+
+		func() {
+			run := start(t, fixture, fmt.Sprintf("cost-%d", flagSets))
+			defer run.stop()
+
+			run.publish(1, docs...)
+			run.round()
+			require.NotNil(t, run.snapshot(), "the manifest of %d flag sets is delivered", flagSets)
+
+			etag := run.store.etag(run.key)
+			require.NotEmpty(t, etag, "the store gave the manifest an ETag for a steady state")
+
+			for range steadyStateRounds {
+				calls := run.round()
+
+				assert.Equal(t, []call{{Key: run.key, ETag: etag}}, calls,
+					"a round of a steady state is one conditional request of the manifest with %d flag sets", flagSets)
+				assert.Nil(t, run.snapshot(), "a round of a steady state delivers no snapshot")
 			}
-		}
 
-		run := start(t, fixture, fmt.Sprintf("cost-%d", flagSets))
-
-		run.publish(1, docs...)
-		run.round()
-		require.NotNil(t, run.snapshot(), "the manifest of %d flag sets is delivered", flagSets)
-
-		etag := run.store.etag(run.key)
-		require.NotEmpty(t, etag, "the store gave the manifest an ETag")
-
-		for range steadyStateRounds {
-			calls := run.round()
-
-			assert.Equal(t, []call{{Key: run.key, ETag: etag}}, calls,
-				"a round of a steady state is one conditional request of the manifest with %d flag sets", flagSets)
-			assert.Nil(t, run.snapshot(), "a round of a steady state delivers no snapshot")
-		}
-
-		assert.Equal(t, manifestreader.PollNotModified, run.status().Poll.Result,
-			"the poll of a steady state is a not-modified one")
-
-		run.stop()
+			assert.Equal(t, manifestreader.PollNotModified, run.status().Poll.Result,
+				"the poll of a steady state is a not-modified one")
+		}()
 	}
 }
 
