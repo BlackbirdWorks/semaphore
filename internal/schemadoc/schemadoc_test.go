@@ -1,6 +1,7 @@
 package schemadoc_test
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -130,6 +131,43 @@ func TestKeys(t *testing.T) {
 
 	assert.Equal(t, want, got)
 	assert.True(t, slices.ContainsFunc(keys, func(k schemadoc.Key) bool { return k.Path == "version" && k.Required }))
+}
+
+// A key that several branches of a schema list with the same allowed values shows each value once.
+func TestKeysMergeTheAllowedValuesOfBranches(t *testing.T) {
+	t.Parallel()
+
+	const (
+		branch = `{"type": "object", "properties": {"type": {"type": "string", "enum": %s}}}`
+		same   = `["a", "b"]`
+	)
+
+	tests := []struct {
+		want     string
+		name     string
+		branches []string
+	}{
+		{name: "same values", branches: []string{same, same, same}, want: "one of `a`, `b`"},
+		{name: "overlapping values", branches: []string{same, `["b", "c"]`}, want: "one of `a`, `b`, `c`"},
+		{name: "single branch", branches: []string{`["a"]`}, want: "one of `a`"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			members := make([]string, 0, len(tt.branches))
+			for _, values := range tt.branches {
+				members = append(members, fmt.Sprintf(branch, values))
+			}
+
+			keys, err := schemadoc.Keys([]byte(`{"oneOf": [` + strings.Join(members, ",") + `]}`))
+			require.NoError(t, err)
+			require.Len(t, keys, 1)
+
+			assert.Equal(t, tt.want, keys[0].Allowed)
+		})
+	}
 }
 
 func TestRender(t *testing.T) {

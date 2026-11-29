@@ -6,7 +6,7 @@ The Semaphore relay proxy provides built-in structured logging, OpenTelemetry tr
 
 ## Logging
 
-The relay proxy logs through Go's [`log/slog`](https://pkg.go.dev/log/slog) package using a custom zero-allocation handler (`cmdhelpers/cmdlog`) supporting `json` and `logfmt`.
+The relay proxy logs through Go's [`log/slog`](https://pkg.go.dev/log/slog) package with the `json` and `logfmt` formats.
 
 By default, it logs to stdout in `json` format at `info` level. Configure this in the [bootstrap file](bootstrap-config.md#observability):
 
@@ -30,12 +30,6 @@ The flags `--log-level` and `--log-format`, and the variables `SEMAPHORE_LOG_LEV
 - **`text` records (logfmt)**: `ts=... level=... caller=... msg=... key=value` (durations in seconds; values with spaces, `=`, or `"` are quoted).
 - **Request attributes**: access logs, handler errors, and recovered panics include `method` (inside `request` on access logs), `request_id` (from `X-Request-ID` when present), `flagset` (after API key resolution on endpoints that look it up), and `trace_id` / `span_id` when [tracing](#tracing) is enabled.
 - **Redaction**: configuration logs redact secrets, replacing API keys, tokens, and connection strings with `[REDACTED]`.
-
-Differences from older Zap-based versions:
-
-- `error` records no longer include a `stacktrace` field, and repeated identical records are no longer sampled.
-- In `logfmt`, map or struct values render as quoted JSON instead of an empty value with `...Error="unsupported value type"`.
-- In `json`, rejected configurations logged at `debug` level appear as a JSON object instead of a JSON-encoded string.
 
 ## Tracing
 
@@ -78,8 +72,7 @@ When OpenTelemetry is configured (an OTLP endpoint is set and `OTEL_SDK_DISABLED
 Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment variables, with the SDK's default export interval.
 
 - Set `OTEL_METRICS_EXPORTER=none` for trace-only backends.
-- Export failures are logged and never block requests.
-- When OpenTelemetry is unconfigured, nothing is initialized and requests incur zero overhead.
+- Export failures are logged and never block requests. When OpenTelemetry is unconfigured, nothing is initialized.
 - This does not change the Prometheus [`/metrics`](#metrics) endpoint.
 
 ---
@@ -108,10 +101,9 @@ All relay proxy series use the `semaphore_` prefix. To also emit series under th
 `semaphore_requests_total`, `semaphore_request_duration_seconds`, `semaphore_request_size_bytes` and `semaphore_response_size_bytes` carry the labels `code`, `method`, `host` and `url`.
 
 - `url` is the route pattern (`/ofrep/v1/evaluate/flags/:flagKey`). A path that no route serves has no pattern.
-- The client chooses `host`, the path that no route serves and the method, so their values are bounded:
-  - `method` is one of the standard methods, else `other`.
-  - `host` and the `url` of an unrouted path keep at most 64 values each, for the life of the process. Only a request that was served (status below 400) takes a new value. A refused or unrouted request (`401`, `404`) uses a value that is already known, else `other`.
-  - A flood of refused requests can not fill the 64 values. A host whose first requests fail shows as `other` until one of its requests is served.
+- The label values are bounded: `method` is a standard method or `other`, and `host` and the `url` of an unrouted path
+  keep at most 64 values each. Only a served request (status below 400) takes a new value, so a flood of refused
+  requests cannot fill them; a refused request with an unknown value shows as `other`.
 - A wrong API key is logged at `debug` only.
   - Count them with `semaphore_requests_total{code="401"}` and alert on its rate, for example `sum(rate(semaphore_requests_total{code="401"}[5m]))`.
   - A rise is a wrong key in a client, or a flood (see [wrong keys and floods](security.md#wrong-keys-and-floods)).

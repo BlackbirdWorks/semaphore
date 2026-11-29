@@ -144,24 +144,21 @@ Do not lower `generation` by hand: the relay ignores the manifest (`lower-genera
 
 Run a newer generation on a few replicas first, then give it to everyone.
 
-1. Give the canary replicas their own channel in the bootstrap file: `controlPlane.manifest.key: manifests/canary.yaml` and
-   `controlPlane.manifest.channel: canary`. The other replicas keep `stable`.
-2. Publish to the canary channel: `semaphore-cli publish ./flags-repo --config bootstrap.yaml --channel canary`. Only
-   the canary replicas move; check `config.generation` and `config.lastApplied` on both groups.
-3. Watch the canary group (errors, evaluation results). To drop the change, publish the old content again to `canary` or
-   `rollback --channel canary --to <generation>`; stable never saw it.
-4. Promote: `semaphore-cli publish promote --from canary --to stable --config bootstrap.yaml`. Add `--dry-run` to check the
-   objects first. Stable gets its own next generation (not the number of canary) with the content of canary, and its replicas
-   converge on it. A second run says `no change`.
-5. A replica that reports `channel-mismatch` found another channel in the manifest at its key.
-   - Check that `manifest.key` and `manifest.channel` of the replica agree, and that nobody copied a manifest of one channel over the key of another.
-   - The replica keeps its last known good content meanwhile.
-   - `publish` and `promote` refuse to write over a key that holds another channel.
-6. To undo a promotion, `semaphore-cli publish rollback --to <generation>` on the stable channel (see
-   [Roll back](#roll-back)).
+1. Give the canary replicas their own channel in the bootstrap file: `controlPlane.manifest.key: manifests/canary.yaml`
+   and `controlPlane.manifest.channel: canary`. The other replicas keep `stable`.
+2. Publish to the canary channel: `semaphore-cli publish ./flags-repo --config bootstrap.yaml --channel canary`. Only the
+   canary replicas move.
+3. Watch the canary group. To drop the change, publish the old content again to `canary`, or
+   `rollback --channel canary --to <generation>`.
+4. Promote: `semaphore-cli publish promote --from canary --to stable --config bootstrap.yaml`. Add `--dry-run` to check
+   first. Stable gets its own next generation with the content of canary. A second run says `no change`.
+5. A replica that reports `channel-mismatch` found another channel in the manifest at its key: check that
+   `manifest.key` and `manifest.channel` agree. It keeps its last known good content meanwhile.
+6. To undo a promotion, run `semaphore-cli publish rollback --to <generation>` on the stable channel.
 
-`promote` fails with exit 5 when a listed object is gone or damaged, or when the source or the target channel has no manifest.
-The first manifest of a new channel is written by `publish --channel <name>`, or by `promote ... --create-target`.
+`promote` fails with exit code 5 when a listed object is gone or damaged, or when the source or the target channel has no
+manifest. The first manifest of a new channel is written by `publish --channel <name>`, or by
+`promote ... --create-target`.
 
 ## The state directory does not save
 
@@ -177,15 +174,14 @@ relay read the store.
 
 ## Segment store outages
 
-A dynamic segment reads a Valkey or Redis store. The relay stays ready while the store fails, and the evaluations answer by the [table of the outage policy](../configure-flags/segments-dynamic.md#what-happens-when-the-store-is-down).
+A dynamic segment reads a Valkey or Redis store. The relay stays ready while the store fails, and evaluations answer by
+the [outage policy](../configure-flags/segments-dynamic.md#what-happens-when-the-store-is-down).
 
-The chaos tests (`internal/loadtest/segments`) run each case below against a real store and a real relay in the pull request checks. One test fails when a row of that table is added, removed or renamed without them.
-
-| Symptom | Test | Where to look |
-|---|---|---|
-| Lookups answer `STORE_ERROR`, a loaded snapshot answers `STALE` | `TestChaos_KillStore` (the container stops, then starts again) | Metric: `semaphore_segment_dynamic{status="store_error"}` and `semaphore_segment_store_state`. `/info`: `config.segmentStores[].state` and `config.flagSets[].segments.dynamicStates.storeError`. Log: `"a segment store fails"` once, `"a segment store works again"` once. |
-| Lookups are short-circuited without a call to the store | `TestChaos_KillStore` | Metric: `semaphore_segment_breaker_state{state="open"}` is above 0 and `semaphore_segment_lookups_total{result="short_circuited"}` grows. The breaker closes by itself after its cooldown when the store is back. |
-| The store accepts connections and never answers (a hung node, a firewall that drops) | `TestChaos_PauseStore` (`docker pause`) | Every evaluation still ends at its lookup timeout plus a small margin. Metric: `semaphore_segment_unknown_total{reason="store"}` grows, `semaphore_segment_lookup_duration_seconds` sits at the timeout. Snapshots turn `STALE` after three poll intervals. Log: `"a segment store fails"`. |
-| A slow store | `TestChaos_AddedLatencyAndCut` | Below the timeout the answers are right and `semaphore_segment_lookup_duration_seconds` shifts; above it the lookups are `STORE_ERROR` and `semaphore_segment_unknown_total{reason="store"}` grows. Raise `lookupTimeout` only if the store is slow by design. |
-| The first requests after a start answer `STORE_ERROR` | `TestChaos_StoreDownAtStart`, `TestColdStart_FirstRequestsOnAHealthyStore` | `config.segmentStores[].state` is `connecting` or `error`: the store cannot be reached from this relay. A healthy store is dialled when the first generation binds the segments. |
-| One snapshot is `STALE` or empty, the others are fine | `TestChaos_SnapshotSetDeletedOrBroken` | Metric: `semaphore_segment_snapshot_sets{state="stale"}` or `{state="missing"}`. A set that was deleted is "nobody"; a key of the wrong type keeps the last good set (`STALE`). |
+| Symptom | Where to look |
+|---|---|
+| Lookups answer `STORE_ERROR`, a loaded snapshot answers `STALE` | `semaphore_segment_dynamic{status="store_error"}` and `semaphore_segment_store_state`. `/info`: `config.segmentStores[].state`. Log: `"a segment store fails"` once, `"a segment store works again"` once |
+| Lookups are short-circuited without a call to the store | `semaphore_segment_breaker_state{state="open"}` is above 0 and `semaphore_segment_lookups_total{result="short_circuited"}` grows. The breaker closes by itself after its cooldown when the store is back |
+| The store accepts connections and never answers | Every evaluation still ends at its lookup timeout. `semaphore_segment_unknown_total{reason="store"}` grows. Snapshots turn `STALE` after three poll intervals |
+| A slow store | Below the timeout the answers are right and `semaphore_segment_lookup_duration_seconds` shifts; above it the lookups are `STORE_ERROR`. Raise `lookupTimeout` only if the store is slow by design |
+| The first requests after a start answer `STORE_ERROR` | `config.segmentStores[].state` is `connecting` or `error`: the store cannot be reached from this relay |
+| One snapshot is `STALE` or empty, the others are fine | `semaphore_segment_snapshot_sets{state="stale"}` or `{state="missing"}`. A set that was deleted is "nobody"; a key of the wrong type keeps the last good set (`STALE`) |
