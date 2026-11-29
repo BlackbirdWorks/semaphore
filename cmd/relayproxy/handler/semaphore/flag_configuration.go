@@ -63,6 +63,39 @@ type FlagConfigurationResponse struct {
 	ErrorDetails                string                  `json:"errorDetails,omitempty"`
 }
 
+// MarshalJSON encodes an answer without error with its flags member, empty when there is no flag: a provider (the
+// Java one) takes an answer with no flag map for a failed refresh. An error answer has no flags.
+func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
+	if r.ErrorCode != "" || r.ErrorDetails != "" {
+		type failure struct {
+			ErrorCode    string `json:"errorCode,omitempty"`
+			ErrorDetails string `json:"errorDetails,omitempty"`
+		}
+
+		out, err := json.Marshal(failure{ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails})
+		if err != nil {
+			return nil, fmt.Errorf("encoding the configuration error: %w", err)
+		}
+
+		return out, nil
+	}
+
+	flags := r.Flags
+	if flags == nil {
+		flags = map[string]flagdef.Flag{}
+	}
+
+	out, err := json.Marshal(struct {
+		Flags                       map[string]flagdef.Flag `json:"flags"`
+		EvaluationContextEnrichment map[string]any          `json:"evaluationContextEnrichment,omitempty"`
+	}{Flags: flags, EvaluationContextEnrichment: r.EvaluationContextEnrichment})
+	if err != nil {
+		return nil, fmt.Errorf("encoding the configuration: %w", err)
+	}
+
+	return out, nil
+}
+
 // flagWithSegments is a flag of the configuration that uses segments: the flag as it is encoded, with the names of the
 // segments its rules use and whether one is dynamic. No member and no key pattern is ever listed.
 type flagWithSegments struct {

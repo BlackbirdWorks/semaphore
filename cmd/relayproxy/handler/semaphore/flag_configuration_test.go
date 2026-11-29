@@ -349,3 +349,44 @@ func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 
 	assert.Equal(t, want, have)
 }
+
+// TestFlagConfigurationAPICtrl_Handler_NoFlagIsAnEmptyMap checks that a configuration without any flag still carries
+// the flags member, as an empty object: the Java provider takes an answer with no flag map for a failed refresh, and
+// keeps the flags it has when the last flag of a set is removed.
+func TestFlagConfigurationAPICtrl_Handler_NoFlagIsAnEmptyMap(t *testing.T) {
+	t.Parallel()
+
+	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
+	ctrl := controller.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+
+	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
+		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+		RawBody: []byte(`{"flags":["no-such-flag"]}`),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, out.Status)
+	assert.JSONEq(t, `{"flags":{}}`, jsonOf(t, out.Body))
+}
+
+// TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags checks that an answer that failed carries the error and
+// no flags member.
+func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
+	t.Parallel()
+
+	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
+	ctrl := controller.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+
+	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
+		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+		RawBody: []byte(`{not json`),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, out.Status)
+
+	var got map[string]any
+
+	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got))
+	assert.Equal(t, string(controller.FlagConfigErrorInvalidRequest), got["errorCode"])
+	assert.NotContains(t, got, "flags")
+	assert.Contains(t, got["errorDetails"], "impossible to read request body")
+}

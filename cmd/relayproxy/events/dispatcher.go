@@ -141,9 +141,11 @@ type Dispatcher struct {
 	lifecycle sync.Mutex
 	closed    atomic.Bool
 	aborted   atomic.Bool
-	// active is the number of exporters in the set: with none, Collect returns at once.
-	active atomic.Int32
-	isDone bool
+	// activeFeature and activeTracking are the numbers of exporters of each event type in the set: with none for the
+	// type of an event, Collect returns at once and the event takes no place in the queue.
+	activeFeature  atomic.Int64
+	activeTracking atomic.Int64
+	isDone         bool
 }
 
 // dispatchState is an immutable set of exporters. The retired ones left the set and are closing or closed.
@@ -176,7 +178,7 @@ func NewDispatcher(config *DispatcherConfig) *Dispatcher {
 // channel is full or the dispatcher is shut down (both are counted as drops). The event must not be changed
 // after the call.
 func (d *Dispatcher) Collect(event Event) bool {
-	if d.active.Load() == 0 {
+	if d.exportersFor(event).Load() == 0 {
 		return false
 	}
 
@@ -286,6 +288,15 @@ func (d *Dispatcher) Status() Status {
 	}
 
 	return out
+}
+
+// exportersFor is the count of the exporters that take the event.
+func (d *Dispatcher) exportersFor(event Event) *atomic.Int64 {
+	if _, isTracking := event.(*exporter.TrackingEvent); isTracking {
+		return &d.activeTracking
+	}
+
+	return &d.activeFeature
 }
 
 // status returns the cumulative state of the name; running are the instances that may still hold events.

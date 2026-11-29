@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -200,7 +201,12 @@ func TestUnknownFieldsInfoKeepsTheTenSmallestPaths(t *testing.T) {
 		assert.Equal(t, wantFields, got[0].Fields, tt.name)
 		assert.Equal(t, wantCount, got[0].Count, tt.name)
 
-		allocs[i] = testing.AllocsPerRun(5, func() { _ = corehttp.UnknownFieldsInfo(status) })
+		// the allocations are counted for the whole process, and tests of the package run in parallel: the least of
+		// many measures is the one that holds no allocation of another test
+		allocs[i] = math.MaxFloat64
+		for range 40 {
+			allocs[i] = min(allocs[i], testing.AllocsPerRun(1, func() { _ = corehttp.UnknownFieldsInfo(status) }))
+		}
 	}
 
 	assert.InDelta(t, allocs[0], allocs[1], 8, "allocations do not grow with the number of objects: %v", allocs)

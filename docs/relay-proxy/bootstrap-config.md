@@ -259,7 +259,7 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
   OFREP), reads their configuration, change hashes and manifest, follows their changes on the streams, and sends
   evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
   exist, and an evaluation event for any other flag key is dropped and counted (`semaphore_events_dropped_total` with
-  `reason="not_public"`), with the same answer as for any other batch. The admin endpoints need an admin key.
+  `reason="not_public"`), with the same answer as for any other batch. A tracking event has no flag key, so it is never accepted from a caller without a key: it is refused and counted the same way, and not counted in `ingestedContentCount`. The admin endpoints need an admin key.
 - `/info` shows the status of the namespace: `"public": {"present": true, "flags": 12, "sets": ["pricing", "web"]}`.
 
 ### `controlPlane`

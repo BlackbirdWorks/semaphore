@@ -60,12 +60,18 @@ class OfrepProviderTest {
 
     @AfterAll
     static void stop() throws Exception {
-        OpenFeatureAPI.getInstance().shutdown();
-        relay.close();
-        // every scenario of the file ran
-        assertEquals(scenarios.size(), RAN.get(), "scenarios run");
-        // every entry of the file names a scenario, and the provider answered it as the entry says
-        assertEquals(answers.keySet(), ANSWERED, "provider answers used");
+        try {
+            // every scenario of the file ran
+            assertEquals(scenarios.size(), RAN.get(), "scenarios run");
+            // every entry of the file names a scenario, and the provider answered it as the entry says
+            assertEquals(answers.keySet(), ANSWERED, "provider answers used");
+        } finally {
+            try {
+                OpenFeatureAPI.getInstance().shutdown();
+            } finally {
+                relay.close();
+            }
+        }
     }
 
     @TestFactory

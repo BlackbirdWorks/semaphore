@@ -242,15 +242,15 @@ func (m *managed) countWanted(events []Event) uint64 {
 // room of the instance (and drops it, counted as a block timeout, when the waiting room is full too). Every drop is
 // counted against the instance. The caller is a worker of the dispatcher: it never waits.
 func (m *managed) offer(events []Event) {
+	count := m.countWanted(events)
+	if count == 0 {
+		return
+	}
+
 	// the block deadline of a batch that is parked runs from here: stamped before the batch counts as handed
 	var parkedAt time.Time
 	if m.pipe.policy() == bootstrap.OverflowBlock {
 		parkedAt = m.now()
-	}
-
-	count := m.countWanted(events)
-	if count == 0 {
-		return
 	}
 
 	m.instance.handed.Add(count)

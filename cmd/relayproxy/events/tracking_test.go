@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -79,20 +80,23 @@ func TestRuntime_TrackingEvents(t *testing.T) {
 		exporters    string
 		wantFeatures []string
 		wantTracking []string
+		// wantTrackingQueued: with no exporter of its type, a tracking event is not even queued
+		wantTrackingQueued bool
 	}{
 		{
 			name: "one exporter of each type",
 			exporters: "  features: {kind: file, outputDir: %FEATURES%, format: json, flushInterval: 1h}\n" +
 				"  tracked: {kind: file, outputDir: %TRACKING%, format: json, flushInterval: 1h, eventType: tracking}\n",
 			wantFeatures: []string{featureKey},
-			wantTracking: []string{trackingKey},
+			wantTracking: []string{trackingKey}, wantTrackingQueued: true,
 		},
 		{
 			name: "an explicit feature type",
 			exporters: "  features: {kind: file, outputDir: %FEATURES%, format: json, flushInterval: 1h, eventType: feature}\n" +
 				"  tracked: {kind: file, outputDir: %TRACKING%, format: json, flushInterval: 1h, eventType: tracking}\n",
-			wantFeatures: []string{featureKey},
-			wantTracking: []string{trackingKey},
+			wantFeatures:       []string{featureKey},
+			wantTracking:       []string{trackingKey},
+			wantTrackingQueued: true,
 		},
 		{
 			name:         "no tracking exporter drops the tracking events",
@@ -119,7 +123,7 @@ func TestRuntime_TrackingEvents(t *testing.T) {
 			require.NoError(t, err)
 
 			require.True(t, relay.Collect(feature))
-			require.True(t, relay.Collect(tracking))
+			assert.Equal(t, tt.wantTrackingQueued, relay.Collect(tracking))
 
 			_, err = relay.Shutdown(bounded(t))
 			require.NoError(t, err)
@@ -141,6 +145,67 @@ func TestRuntime_TrackingEvents(t *testing.T) {
 					},
 				}, gotTracking[0])
 			}
+		})
+	}
+}
+
+// TestDispatcher_EventsWithoutExporterTakeNoPlace checks that an event whose type has no exporter takes no place in the
+// shared queue and is not counted as accepted: a flood of tracking events with feature exporters only never makes a
+// feature event drop as queue full, and the other way round. The dispatcher is not started, so the queue only fills.
+func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
+	t.Parallel()
+
+	const queue = 2
+
+	tests := []struct {
+		name       string
+		eventType  string
+		flood      func() events.Event
+		wantTaken  func() events.Event
+		wantResult []bool
+	}{
+		{
+			name: "tracking flood, feature exporter", eventType: events.EventTypeFeature,
+			flood:      func() events.Event { return &exporter.TrackingEvent{Key: "t"} },
+			wantTaken:  func() events.Event { return &exporter.FeatureEvent{Key: "f"} },
+			wantResult: []bool{true, true, false},
+		},
+		{
+			name: "feature flood, tracking exporter", eventType: events.EventTypeTracking,
+			flood:      func() events.Event { return &exporter.FeatureEvent{Key: "f"} },
+			wantTaken:  func() events.Event { return &exporter.TrackingEvent{Key: "t"} },
+			wantResult: []bool{true, true, false},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			disp := newDispatcher(t, &events.DispatcherConfig{QueueSize: queue})
+
+			def := events.NewExporterDef("a", "file", "v1", &nopExporter{}, exporter.Config{FlushInterval: time.Hour})
+			def.EventType = tt.eventType
+
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{def})
+			require.NoError(t, err)
+
+			for range 100 {
+				assert.False(t, disp.Collect(tt.flood()))
+			}
+
+			status := disp.Status()
+			assert.Equal(t, uint64(0), status.Queue.Accepted)
+			assert.Equal(t, uint64(0), status.Queue.Dropped.QueueFull)
+
+			got := make([]bool, 0, len(tt.wantResult))
+			for range len(tt.wantResult) {
+				got = append(got, disp.Collect(tt.wantTaken()))
+			}
+
+			assert.Equal(t, tt.wantResult, got)
+			assert.Equal(t, uint64(queue), disp.Status().Queue.Accepted)
+			assert.Equal(t, uint64(1), disp.Status().Queue.Dropped.QueueFull)
 		})
 	}
 }

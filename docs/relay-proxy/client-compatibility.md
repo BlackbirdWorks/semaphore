@@ -45,21 +45,26 @@ table below against these manifests and against the scenario files, so the page 
 ## What the tests found
 
 - Tracking events sent to `POST /v1/data/collector` reached no exporter. An exporter of event type `tracking` now gets them,
-  and an exporter of event type `feature` still gets the evaluation events only.
+  and an exporter of event type `feature` still gets the evaluation events only. A caller without an API key (the public flag set)
+  cannot send tracking events: they are refused and counted as not public.
 - A flag that does not set `trackEvents` tracks its events, and the flag configuration left the field out. The .NET
   provider reads the field as a plain boolean and never sent the evaluation events of such a flag. The configuration
   now carries the effective value.
 
 ## Provider answers that differ from the scenarios
 
-The relay answers as the pinned OFREP document says. Two OFREP providers surface some of these answers differently; the
-suites assert the exact answer of the provider (`ofrep-scenarios/provider-answers.json`, with the place in the provider
-source) and the question is open for the project owner (change the relay or the provider):
+Two OFREP providers have defects in their latest releases. The relay answers as the OFREP document says and as upstream
+GO Feature Flag does, and the other providers read the same answers as the scenarios expect. In all seven cases the value the
+application gets is correct (the code default); only the error code or the reason differs. The suites pin the exact answer of the
+provider (`ofrep-scenarios/provider-answers.json`, with the place in the provider source), so a provider release that
+fixes one makes the suite fail until the entry is removed.
 
-- Java (`ofrep` 0.0.2): the disabled flag (an answer with no `value`, as the document says for a flag that uses the code
-  default) is `FLAG_NOT_FOUND`; every `400` is `INVALID_CONTEXT`, the `errorCode` of the body is not read (the three
-  targeting key scenarios).
-- .NET (`OpenFeature.Providers.Ofrep` 0.1.7): the three targeting key errors have the right error code and no reason.
+- Java (`ofrep` 0.0.2), disabled flag: the answer has no value to use (the document: `codeDefaultFlag`) and `Resolver.java` turns it
+  into `FLAG_NOT_FOUND`. The application gets the default value with the error code `FLAG_NOT_FOUND` and the reason `ERROR`, not the reason `DISABLED`.
+- Java (`ofrep` 0.0.2), the three targeting key errors: every `400` is `INVALID_CONTEXT` and the `errorCode` of the body is
+  not read. The application gets the default value with `INVALID_CONTEXT` instead of `TARGETING_KEY_MISSING`.
+- .NET (`OpenFeature.Providers.Ofrep` 0.1.7), the three targeting key errors: the application gets the default value and the
+  right error code `TARGETING_KEY_MISSING`, with no reason instead of `ERROR` (the reason is read from the error body, which has none).
 
 The GO Feature Flag providers send what they send: the Go, Java and .NET providers do not put the numeric `value` of a
 tracking event in `trackingEventDetails`, and the Go provider leaves the targeting key out of `evaluationContext`; the relay
