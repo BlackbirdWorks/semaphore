@@ -2,6 +2,7 @@ package flagruntime_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,7 @@ func BenchmarkRoute(b *testing.B) {
 	for _, bench := range []struct{ name, key string }{
 		{name: "hit", key: "key-00001234"},
 		{name: "miss", key: "key-nonexistent"},
+		{name: "miss-64k", key: strings.Repeat("k", 64<<10)},
 	} {
 		b.Run(bench.name, func(b *testing.B) {
 			b.ReportAllocs()

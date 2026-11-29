@@ -40,6 +40,8 @@ type Runtime struct {
 	ByKey map[string]*FlagSet
 	// AdminKeys are the admin keys of the bootstrap file.
 	AdminKeys map[string]struct{}
+	// index is the lookup table of ByKey and AdminKeys, set by indexKeys.
+	index *keyIndex
 	// Public is the flag set that serves the requests without an API key: the flag sets published without a key,
 	// merged into one namespace. Nil when the generation has none: such a request is refused.
 	Public *FlagSet
@@ -163,7 +165,7 @@ func (h *Holder) store(r *Runtime) {
 }
 
 func newEmptyRuntime() *Runtime {
-	return &Runtime{
+	empty := &Runtime{
 		FlagSets:  map[string]*FlagSet{},
 		ByKey:     map[string]*FlagSet{},
 		AdminKeys: map[string]struct{}{},
@@ -172,6 +174,9 @@ func newEmptyRuntime() *Runtime {
 			Objects:  map[string]*ObjectStatus{},
 		},
 	}
+	empty.indexKeys()
+
+	return empty
 }
 
 // SegmentUse tells which segments the rules of a flag use (sorted names, scheduled steps included; nil for a flag
