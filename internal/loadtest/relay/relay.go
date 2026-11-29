@@ -77,6 +77,9 @@ type Options struct {
 	H2C bool
 	// Listen enables the real HTTP server on a free loopback port (needed for the soak).
 	Listen bool
+	// ReadySeconds bounds the wait for the first generation to be applied, in seconds (default 15): a very large
+	// fleet needs more, above all with the race detector. It is a small integer to keep Options small.
+	ReadySeconds uint16
 }
 
 // StoreOptions adds a segment store to a relay (see StartWithStore): the load and chaos tests of the dynamic segments.
@@ -289,7 +292,12 @@ func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.
 
 	r.loops.Go(func() { _ = core.Run(ctx) })
 
-	err = waitApplied(rounds)
+	limit := readyTimeout
+	if opts.ReadySeconds > 0 {
+		limit = time.Duration(opts.ReadySeconds) * time.Second
+	}
+
+	err = waitApplied(rounds, limit)
 	if err != nil {
 		return err
 	}
@@ -551,8 +559,8 @@ func (r *Relay) secrets() bootstrap.LoadOptions {
 
 // waitApplied waits for the engine to apply the first generation, and fails when it rejects it (a flag file that is
 // not valid).
-func waitApplied(rounds <-chan flagruntime.RoundResult) error {
-	timeout := time.After(readyTimeout)
+func waitApplied(rounds <-chan flagruntime.RoundResult, limit time.Duration) error {
+	timeout := time.After(limit)
 
 	for {
 		select {
@@ -566,7 +574,7 @@ func waitApplied(rounds <-chan flagruntime.RoundResult) error {
 				return fmt.Errorf("%w: the engine rejected the flags", errNotReady)
 			}
 		case <-timeout:
-			return fmt.Errorf("%w: no generation was applied in %s", errNotReady, readyTimeout)
+			return fmt.Errorf("%w: no generation was applied in %s", errNotReady, limit)
 		}
 	}
 }

@@ -46,6 +46,8 @@ const (
 	// settleBound bounds the wait for the goroutines of the run to end; it is a failure bound, never a pause.
 	settleBound = 30 * time.Second
 	settleTick  = 50 * time.Millisecond
+	// readySeconds bounds the start of the relay on the first generation (5 minutes): 30,000 flags with -race are slow.
+	readySeconds = 300
 	// sdkDefault is the default value that /v1 requests carry, served back for a flag that is not active.
 	sdkDefault = "dflt"
 
@@ -538,7 +540,7 @@ func runFleet(t *testing.T, store *fleetStore) {
 
 			return v, ok
 		},
-		&relay.Options{Listen: true},
+		&relay.Options{Listen: true, ReadySeconds: readySeconds},
 	)
 	require.NoError(t, err)
 

@@ -90,11 +90,13 @@ Measured on a commodity 4-core / 8-thread Linux machine, the file store test:
 
 | Size | Without `-race` | With `-race` |
 |---|---|---|
-| `small` | about 1 s | about 2 s |
-| `full` | about 27 s | about 165 s |
+| `small` | under 1 s | under 2 s |
+| `full` | about 40 s | about 195 s |
 
 The S3 test of the `small` size, on the emulator, with `-race`: about 1 s once the emulator runs (starting it takes a few
-seconds more). The times were measured with other work running on the machine, so read them as an order of magnitude.
+seconds more). The times were measured with a load average under 3 at the start; read them as an order of magnitude. The relay is
+given 5 minutes to apply the first generation (the default of the harness is 15 s, too short for the full size with
+`-race`).
 
 ## Run it locally
 

@@ -83,7 +83,7 @@ func TestStartDocument(t *testing.T) {
 					pub.ManifestKey(),
 				),
 				nil,
-				&relay.Options{Listen: true},
+				&relay.Options{Listen: true, ReadySeconds: 60},
 			)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
