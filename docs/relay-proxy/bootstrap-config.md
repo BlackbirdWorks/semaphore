@@ -775,10 +775,6 @@ controlPlane:
     pollInterval: 60s
     jitter: 0.1
     maxObjects: 20000
-    signatures:
-      required: false
-      keys:
-        - {id: release-2026, publicKeyFile: /etc/semaphore/release-2026.pub}
   stateDir: /var/lib/semaphore
 segments:
   waitForStores: true
