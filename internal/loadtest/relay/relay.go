@@ -106,8 +106,10 @@ type Relay struct {
 	// BaseURL is the loopback URL of the HTTP server (only if Options.Listen).
 	BaseURL string
 	store   *StoreOptions
-	dir     string
-	loops   sync.WaitGroup
+	// lookupEnv resolves the secrets of a bootstrap file that the caller wrote (StartDocument).
+	lookupEnv func(string) (string, bool)
+	dir       string
+	loops     sync.WaitGroup
 	// generation is the manifest generation last published.
 	generation atomic.Uint64
 	// SinkRequests counts the requests received by the webhook sink.
@@ -144,9 +146,50 @@ func StartWithStore(opts *Options, store *StoreOptions) (_ *Relay, err error) {
 		return nil, err
 	}
 
+	err = r.launch(cfg, opts, r.checkServed)
+	if err != nil {
+		return nil, err
+	}
+
+	return r, nil
+}
+
+// StartDocument starts a relay proxy on a version 2 bootstrap file that the caller wrote, and on content that the
+// caller published to the store that the file names before the call (generation 1 at least). The relay owns no
+// directory and no sink. lookupEnv resolves the secrets of the file (nil: none). A failed start releases what it
+// started.
+func StartDocument(doc string, lookupEnv func(string) (string, bool), opts *Options) (_ *Relay, err error) {
+	if lookupEnv == nil {
+		lookupEnv = func(string) (string, bool) { return "", false }
+	}
+
+	r := &Relay{lookupEnv: lookupEnv}
+
+	defer func() {
+		if err != nil {
+			r.Close()
+		}
+	}()
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, r.secrets())
+	if err != nil {
+		return nil, fmt.Errorf("parse the relay bootstrap file: %w", err)
+	}
+
+	err = r.launch(cfg, opts, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return r, nil
+}
+
+// launch starts the core of the relay on cfg, waits for its first generation and, with Listen, serves HTTP. check, when
+// not nil, runs once the first generation is applied.
+func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.Context) error) (err error) {
 	r.Metrics, err = metric.NewMetrics()
 	if err != nil {
-		return nil, fmt.Errorf("init relay metrics: %w", err)
+		return fmt.Errorf("init relay metrics: %w", err)
 	}
 
 	r.streams = corehttp.NewStreams(context.Background())
@@ -172,7 +215,7 @@ func StartWithStore(opts *Options, store *StoreOptions) (_ *Relay, err error) {
 		}},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("init relay core: %w", err)
+		return fmt.Errorf("init relay core: %w", err)
 	}
 
 	r.core = core
@@ -182,12 +225,14 @@ func StartWithStore(opts *Options, store *StoreOptions) (_ *Relay, err error) {
 
 	err = waitApplied(rounds)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	err = r.checkServed(ctx)
-	if err != nil {
-		return nil, err
+	if check != nil {
+		err = check(ctx)
+		if err != nil {
+			return err
+		}
 	}
 
 	ready := corehttp.NewReadiness(core)
@@ -195,11 +240,11 @@ func StartWithStore(opts *Options, store *StoreOptions) (_ *Relay, err error) {
 	if opts.Listen {
 		err = r.listen(ready, *opts)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 
-	return r, nil
+	return nil
 }
 
 // Republish publishes flagsYAML as the next manifest generation, polls the control plane now (what the admin refresh
@@ -210,16 +255,24 @@ func (r *Relay) Republish(ctx context.Context, flagsYAML string) error {
 		return err
 	}
 
+	_, err = r.Refresh(ctx)
+
+	return err
+}
+
+// Refresh polls the control plane now (what the admin refresh does) and returns the generation that the relay serves
+// once the engine decided what the poll found. It fails when the engine did not apply the generation.
+func (r *Relay) Refresh(ctx context.Context) (uint64, error) {
 	res, err := r.core.Refresh(ctx)
 	if err != nil {
-		return fmt.Errorf("refresh the relay proxy: %w", err)
+		return 0, fmt.Errorf("refresh the relay proxy: %w", err)
 	}
 
 	if res.Engine.Outcome != flagruntime.OutcomeApplied {
-		return fmt.Errorf("%w: %s %s", errNotApplied, res.Engine.Outcome, res.Engine.Detail)
+		return 0, fmt.Errorf("%w: %s %s", errNotApplied, res.Engine.Outcome, res.Engine.Detail)
 	}
 
-	return nil
+	return res.Running, nil
 }
 
 // Dir returns the temporary directory holding the flag file (removed by Close).
@@ -481,6 +534,10 @@ func (r *Relay) checkServed(ctx context.Context) error {
 
 // secrets reads the address of the sink from a variable that only the relay sees, not from the process environment.
 func (r *Relay) secrets() bootstrap.LoadOptions {
+	if r.lookupEnv != nil {
+		return bootstrap.LoadOptions{LookupEnv: r.lookupEnv}
+	}
+
 	return bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
 		if name == sinkEnv && r.sink != nil {
 			return r.sink.URL, true
