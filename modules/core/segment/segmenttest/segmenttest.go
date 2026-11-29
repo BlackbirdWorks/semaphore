@@ -2,6 +2,7 @@ package segmenttest
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -11,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -495,12 +495,6 @@ func closeFixture(fixture *Fixture) {
 // the case, so the leak check finds exactly the ones of this case.
 const labelKey = "segmenttest"
 
-// runs numbers the runs of cases in the process. The label of a run holds its number, never the address of a value of
-// the run: a goroutine that a failing provider leaves keeps its label for good, and the address of a reporter that was
-// freed can be given to the reporter of a later run of the same case, which would then count the old goroutines as its
-// own.
-var runs atomic.Uint64
-
 // aroundCalls is the number of bounds that a case gets besides its calls, for what it does around them.
 const aroundCalls = 2
 
@@ -513,7 +507,11 @@ func caseDeadline(tcase testCase, bound time.Duration) time.Duration {
 func runCase(tcase testCase, prep *prepared) []string {
 	rep := &reporter{}
 	done := make(chan struct{})
-	label := fmt.Sprintf("%s-%d", tcase.name, runs.Add(1)) // unique to this run for the life of the process
+	// The label is unique to this run for the life of the process, so runs in parallel do not see each other. It holds
+	// a random value, never the address of a value of the run: a goroutine that a failing provider leaves keeps its
+	// label for good, and the address of a reporter that was freed can be given to the reporter of a later run of the
+	// same case, which would then count the old goroutines as its own.
+	label := tcase.name + "-" + rand.Text()
 
 	go func() {
 		defer close(done)
