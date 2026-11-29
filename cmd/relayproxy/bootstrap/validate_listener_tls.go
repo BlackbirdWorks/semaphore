@@ -10,7 +10,12 @@ import (
 // maxSelfSignedHosts bounds tls.selfSigned.hosts.
 const maxSelfSignedHosts = 32
 
-var hostNameRE = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+// maxHostNameLength is the longest DNS name of a certificate.
+const maxHostNameLength = 253
+
+// hostNameRE is a DNS name of labels of at most 63 letters, digits and hyphens, with an optional wildcard first label.
+var hostNameRE = regexp.MustCompile(
+	`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
 
 // listenerTLS checks the protocols and the tls block of one listener: h2 is TLS (with a pair, or self-signed when the
 // listener gives none), h2c is cleartext and refuses both.
@@ -79,10 +84,22 @@ func (v *validator) tlsSource(base string, block *TLS) {
 	}
 }
 
+// secretRef checks tls.cert or tls.key. A fromFile reference is refused: a pair of files is certFile and keyFile,
+// which the relay looks at again and reloads when they change; a secret is read once, at start, so the two file forms
+// would behave differently.
 func (v *validator) secretRef(path string, secret Secret) {
-	if secret.IsSet() {
-		v.secret(path, secret)
+	if !secret.IsSet() {
+		return
 	}
+
+	if secret.kind == secretFromFile {
+		v.failf(path, ErrInvalidValue,
+			"fromFile is not accepted here: use certFile and keyFile, which are read again when the files change")
+
+		return
+	}
+
+	v.secret(path, secret)
 }
 
 func (v *validator) selfSignedHosts(path string, hosts []string) {
@@ -93,7 +110,7 @@ func (v *validator) selfSignedHosts(path string, hosts []string) {
 	}
 
 	for index, host := range hosts {
-		if net.ParseIP(host) == nil && !hostNameRE.MatchString(host) {
+		if net.ParseIP(host) == nil && (len(host) > maxHostNameLength || !hostNameRE.MatchString(host)) {
 			v.failf(path+"["+strconv.Itoa(index)+"]", ErrInvalidValue, "expected a DNS name or an IP address")
 		}
 	}

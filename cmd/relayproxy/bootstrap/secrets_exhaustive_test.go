@@ -79,6 +79,22 @@ type secretFixture struct {
 	name  string
 	// writes is the exact list of secret positions the document sets, one entry per secret
 	writes []string
+	// noFromFile leaves out the fromFile variant: the position refuses that reference (the files of a pair are
+	// certFile and keyFile)
+	noFromFile bool
+}
+
+// variantsOf is the variants a fixture accepts.
+func variantsOf(fixture *secretFixture) []secretVariant {
+	var out []secretVariant
+
+	for _, variant := range secretVariants() {
+		if variant.name != "fromFile" || !fixture.noFromFile {
+			out = append(out, variant)
+		}
+	}
+
+	return out
 }
 
 func credentialsFixtures(extra string, writes ...string) []secretFixture {
@@ -110,8 +126,9 @@ func storeFixture(kind string, writes ...string) secretFixture {
 
 func tlsFixture(writes ...string) secretFixture {
 	return secretFixture{
-		name:   "tls",
-		writes: writes,
+		name:       "tls",
+		writes:     writes,
+		noFromFile: true,
 		build: func(resource, value string) string {
 			return "server: {listeners: [{name: " + resource + ", address: \":1031\", protocols: [h2], tls: {cert: " +
 				value + ", key: " + value + "}}]}\n"
@@ -413,7 +430,7 @@ func TestNoSecretPositionLeaks(t *testing.T) {
 
 	for _, key := range slices.Sorted(maps.Keys(secretRules())) {
 		for _, fixture := range secretRules()[key] {
-			for _, variant := range secretVariants() {
+			for _, variant := range variantsOf(&fixture) {
 				for _, resource := range resources {
 					documents++
 
@@ -430,8 +447,11 @@ func TestNoSecretPositionLeaks(t *testing.T) {
 
 	// the number of documents is the product of the table: a table that shrinks fails here
 	want := 0
+
 	for _, fixtures := range secretRules() {
-		want += len(fixtures) * len(secretVariants()) * len(resources)
+		for _, fixture := range fixtures {
+			want += len(variantsOf(&fixture)) * len(resources)
+		}
 	}
 
 	assert.Equal(t, want, documents)

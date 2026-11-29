@@ -317,6 +317,11 @@ func (s *Server) selfSignedStore(ctx context.Context, name string, settings *TLS
 				slog.String("listener", name), slog.String("fingerprintSha256", info.Fingerprint),
 				slog.Time("notAfter", info.NotAfter))
 		},
+		OnRenewError: func(renewErr error) {
+			s.logger.LogAttrs(ctx, slog.LevelError,
+				"self-signed tls certificate not renewed: the current one stays in use, the next try is in a minute",
+				slog.String("listener", name), cmdlog.Err(renewErr))
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("self-signed certificate: %w", err)

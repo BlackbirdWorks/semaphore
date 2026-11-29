@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -29,7 +30,9 @@ const (
 	RenewBefore = 30 * 24 * time.Hour
 
 	// backdate is subtracted from the start of the validity, to absorb the clock skew of the clients.
-	backdate     = 5 * time.Minute
+	backdate = 5 * time.Minute
+	// retryAfter is the time before a failed renewal is tried again.
+	retryAfter   = time.Minute
 	serialBits   = 128
 	commonName   = "semaphore relay (self-signed)"
 	organization = "Semaphore"
@@ -69,8 +72,11 @@ type SelfSignedConfig struct {
 	Now      func() time.Time
 	Hostname func() (string, error)
 	OnRenew  func(Info)
-	BindHost string
-	Hosts    []string
+	// OnRenewError is called when a renewal fails: the certificate in use stays, and the next try comes after a
+	// minute. The error holds no key material.
+	OnRenewError func(error)
+	BindHost     string
+	Hosts        []string
 }
 
 type generator struct {
@@ -155,6 +161,12 @@ func (s *Store) renew() {
 
 	cert, err := s.gen.make()
 	if err != nil {
+		s.nextAt.Store(s.now().Add(retryAfter).UnixNano())
+
+		if s.gen.cfg.OnRenewError != nil {
+			s.gen.cfg.OnRenewError(err)
+		}
+
 		return
 	}
 
@@ -225,16 +237,32 @@ func (g *generator) names() ([]string, []net.IP) {
 		}
 	}
 
+	// the host name and the bind address come from the machine and the file: a value that is not a name a certificate
+	// can hold is left out, it must not stop the start
 	name, err := g.cfg.Hostname()
-	if err == nil {
+	if err == nil && (net.ParseIP(strings.TrimSpace(name)) != nil || isDNSName(strings.TrimSpace(name))) {
 		add(name)
 	}
 
-	add(g.cfg.BindHost)
+	if bind := strings.TrimSpace(g.cfg.BindHost); net.ParseIP(bind) != nil || isDNSName(bind) {
+		add(bind)
+	}
 
 	for _, host := range g.cfg.Hosts {
 		add(host)
 	}
 
 	return dns, ips
+}
+
+// dnsNameRE is a DNS name of labels of at most 63 letters, digits and hyphens.
+var dnsNameRE = regexp.MustCompile(
+	`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`,
+)
+
+// isDNSName reports whether host is a DNS name that a certificate can hold.
+func isDNSName(host string) bool {
+	const maxLength = 253
+
+	return len(host) <= maxLength && dnsNameRE.MatchString(host)
 }

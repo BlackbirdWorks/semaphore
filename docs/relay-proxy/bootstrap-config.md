@@ -174,8 +174,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, `h2`, no duplicates; `h2` needs `tls`, `h2c` refuses it |
 | `server.listeners[].tls.certFile` | string | none | path of the PEM certificate chain, leaf first; goes with `keyFile` |
 | `server.listeners[].tls.keyFile` | string | none | path of the PEM private key; goes with `certFile` |
-| `server.listeners[].tls.cert` | secret | none | PEM certificate chain as `{fromEnv: NAME}` (or `fromFile`); goes with `key` |
-| `server.listeners[].tls.key` | secret | none | PEM private key as `{fromEnv: NAME}` (or `fromFile`); never printed |
+| `server.listeners[].tls.cert` | secret | none | PEM certificate chain as `{fromEnv: NAME}`, read once at start; goes with `key`; `fromFile` is refused (use `certFile`) |
+| `server.listeners[].tls.key` | secret | none | PEM private key as `{fromEnv: NAME}`, read once at start; goes with `cert`; never printed; `fromFile` is refused (use `keyFile`) |
 | `server.listeners[].tls.selfSigned.hosts` | list of string | none | extra DNS names and IP addresses of a generated certificate (at most 32); only without files, `cert` and `key` |
 | `server.listeners[].tls.minVersion` | string | `"1.2"` | `"1.2"` or `"1.3"`; quote it in YAML |
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
@@ -204,13 +204,15 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 
 ### TLS and HTTP/2
 
-A listener serves TLS when it has a `tls` block or `h2` in `protocols`. `h2` adds HTTP/2 over TLS (ALPN `h2`), next to
+A listener serves TLS when it has a `tls` block or `h2` in `protocols`. An empty `tls: {}` is HTTPS with a generated
+self-signed certificate. `h2` adds HTTP/2 over TLS (ALPN `h2`), next to
 HTTP/1.1. Without `tls` and without `h2` a listener stays cleartext HTTP/1.1, as before.
 
 The certificate has one source per listener:
 
 - `certFile` and `keyFile`: PEM files, read at start and again when they change (see Reload below).
-- `cert` and `key`: PEM text from the environment (`{fromEnv: NAME}`) or a file (`{fromFile: PATH}`), read once at start.
+- `cert` and `key`: PEM text from the environment (`{fromEnv: NAME}`), read once at start. `fromFile` is refused here:
+  files are `certFile` and `keyFile`, which are read again when they change, so there is one file form with one behaviour.
   The key is a secret: it is never logged, dumped or put in an error. It can not change while the process runs: restart.
 - Neither: the relay generates a self-signed certificate in memory at start. Nothing is written to disk.
 
@@ -266,6 +268,12 @@ server:
   generated certificate, the public certificate as PEM in `certificate`, so that a client can pin it. The gauge
   `semaphore_tls_certificate_expiry_timestamp_seconds{listener}` is the end of the certificate in Unix seconds, for every source.
 - Without the endpoint, read it with `openssl s_client -connect host:8443 -showcerts`.
+- To pin it: fetch the PEM once over a connection you trust (`curl -k https://host:8443/info`, the `certificate` field of
+  the listener, saved to `relay.pem`), compare the `fingerprintSha256` with the line of the startup log, then call with
+  `curl --cacert relay.pem https://host:8443/...`. The certificate names the machine host name, which any client that
+  connects can read.
+- A renewal that fails (the generator error is logged at error level) keeps the certificate in use and is tried again a
+  minute later.
 
 - `protocols` stays `[http1]` by default, also with `tls`: a listener with only a `tls` block is HTTPS with HTTP/1.1.
   Add `h2` to get HTTP/2; an HTTP/1.1 client still works on the same listener.
@@ -299,6 +307,11 @@ server:
   needs a restart.
 - Reload of the other sources: `cert` and `key` and the generated certificate do not follow the file: a changed
   variable needs a restart. The generated certificate only renews itself before it ends.
+- HTTP/2 limits are the defaults of the Go standard library (250 concurrent streams per connection, 1 MiB of request
+  headers; the protections against rapid reset and CONTINUATION floods of the Go version of the build apply). The read
+  timeout of the server applies to the request, and an idle connection ends at the same delay; there is no write
+  timeout, so the change streams stay open. A shutdown sends GOAWAY and waits for the requests in flight within the
+  shutdown timeout.
 
 Deployment:
 
