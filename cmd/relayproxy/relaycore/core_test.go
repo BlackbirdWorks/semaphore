@@ -146,6 +146,35 @@ func TestNewErrors(t *testing.T) {
 			wantPath: "connections.s3c",
 		},
 		{
+			name: "http connection whose header secret does not resolve",
+			build: func(t *testing.T) *bootstrap.Config {
+				t.Helper()
+
+				return parse(
+					t,
+					httpAuthDoc("https://files.example.com/c"),
+					secretOptions(map[string]string{tokenEnvVar: "x"}),
+				)
+			},
+			env:      hook,
+			wantErr:  bootstrap.ErrSecretUnresolved,
+			wantPath: "connections." + connName,
+		},
+		{
+			name: "http connection whose bundle cannot be read: no file reader",
+			build: func(t *testing.T) *bootstrap.Config {
+				t.Helper()
+
+				doc := "version: 2\nconnections:\n  " + connName +
+					": {type: http, url: \"https://files.example.com/c\", tls: {caBundleFile: /missing/ca.pem}}\n"
+
+				return parse(t, doc+controlDoc(connName, ""), secretOptions(nil))
+			},
+			env:      hook,
+			wantErr:  bootstrap.ErrNoReader,
+			wantPath: "connections." + connName,
+		},
+		{
 			name: "an admin key reference that does not resolve",
 			build: func(t *testing.T) *bootstrap.Config {
 				t.Helper()

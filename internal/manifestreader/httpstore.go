@@ -59,7 +59,6 @@ const (
 	httpUserAgent   = "semaphore-manifestreader"
 	httpIdleTimeout = 90 * time.Second
 	httpMaxIdle     = 4
-	redacted        = "[redacted]"
 	// The prefixes of the tag the reader holds as the ETag: it remembers which validator it came from.
 	tagETag         = "etag:"
 	tagLastModified = "lm:"
@@ -96,15 +95,6 @@ type HTTPStoreConfig struct {
 	AllowCleartext bool
 }
 
-// headerSet holds the header values, which are secrets: it prints a marker with every verb.
-type headerSet map[string]string
-
-func (headerSet) String() string   { return redacted }
-func (headerSet) GoString() string { return redacted }
-
-// Format implements [fmt.Formatter] so that no verb prints a value.
-func (headerSet) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
-
 // HTTPStore is an [ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an internal
 // service): a Get of a key is a GET of <BaseURL>/<key>. See docs/concepts/control-plane-http-store.md.
 //
@@ -118,7 +108,7 @@ func (headerSet) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) 
 // its connection pool and is safe for concurrent use.
 type HTTPStore struct {
 	client   *http.Client
-	headers  headerSet
+	headers  map[string]string
 	base     string
 	origin   string
 	maxRetry time.Duration
@@ -307,8 +297,8 @@ func isTokenChar(r rune) bool {
 	return strings.ContainsRune("!#$%&'*+-.^_`|~", r)
 }
 
-func checkHeaders(in map[string]string) (headerSet, error) {
-	out := make(headerSet, len(in))
+func checkHeaders(in map[string]string) (map[string]string, error) {
+	out := make(map[string]string, len(in))
 
 	for name, value := range in {
 		err := CheckHTTPHeaderName(name)
