@@ -51,6 +51,8 @@ type Server struct {
 	Ops Ops `json:"ops,omitzero" yaml:"ops,omitempty"`
 	// OFREPEventStream advertises the flag change stream in the OFREP bulk evaluation.
 	OFREPEventStream OFREPEventStream `json:"ofrepEventStream,omitzero" yaml:"ofrepEventStream,omitempty"`
+	// Streams limits the change streams of a replica and spreads the reconnections of their clients.
+	Streams Streams `json:"streams,omitzero" yaml:"streams,omitempty"`
 	// ValidateFlags limits the body of the validate flags endpoint.
 	ValidateFlags ValidateFlags `json:"validateFlags,omitzero" yaml:"validateFlags,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.

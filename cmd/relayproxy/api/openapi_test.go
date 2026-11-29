@@ -61,9 +61,9 @@ func TestOpenAPIOptionalKey(t *testing.T) {
 		"allFlags": both, "collectEvalData": both, "flagChange": both, "flagConfiguration": both, "flagEval": both,
 		"ofrepBulkEvaluate": {{xKey}, {bearer}, {}}, "ofrepEvaluate": {{xKey}, {bearer}, {}},
 		"getManifest":        {{header}, {}},
-		"sseFlagChange":      {{query}, {}},
-		"wsFlagChange":       {{query}, {}},
-		"wsFlagChangeLegacy": {{query}, {}},
+		"sseFlagChange":      {{xKey}, {bearer}, {query}, {}},
+		"wsFlagChange":       {{xKey}, {bearer}, {query}, {}},
+		"wsFlagChangeLegacy": {{xKey}, {bearer}, {query}, {}},
 		// the admin operations: a key is required
 		"validateFlags":    {{header}},
 		"retrieverRefresh": {{header}},

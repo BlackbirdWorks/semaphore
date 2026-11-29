@@ -78,6 +78,7 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 		MonitoringService: monitoring{Readiness: ready, holder: src.Holder()},
 		WebsocketService:  streams.ws,
 		SSEService:        streams.sse,
+		StreamLimiter:     streams.limiter,
 		Metrics:           metrics,
 	}
 

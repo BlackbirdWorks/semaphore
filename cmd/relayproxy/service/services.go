@@ -13,6 +13,8 @@ type Services struct {
 	WebsocketService stream.WebsocketService
 	// SSEService is the service in charge of managing SSE connections in the relay proxy
 	SSEService stream.SSEService
+	// StreamLimiter caps the open change streams of the replica; nil means no cap and no drain.
+	StreamLimiter *stream.Limiter
 	// Metrics is the service containing all the prometheus metrics
 	Metrics *metric.Metrics
 }

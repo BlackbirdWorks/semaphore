@@ -28,6 +28,7 @@ const (
 	SettingSegments          = "segments"
 	SettingServerOps         = "server.ops"
 	SettingServerEventStream = "server.ofrepEventStream"
+	SettingServerStreams     = "server.streams"
 	SettingServerValidate    = "server.validateFlags"
 	SettingServerHideBanner  = "server.hideBanner"
 )
@@ -98,6 +99,8 @@ func rules() []rule {
 		restartRule("server.ops", SettingServerOps, differs(func(c *bootstrap.Config) any { return c.Server.Ops })),
 		restartRule("server.ofrepEventStream", SettingServerEventStream,
 			differs(func(c *bootstrap.Config) any { return c.Server.OFREPEventStream })),
+		restartRule("server.streams", SettingServerStreams,
+			differs(func(c *bootstrap.Config) any { return c.Server.Streams })),
 		restartRule("server.validateFlags", SettingServerValidate,
 			differs(func(c *bootstrap.Config) any { return c.Server.ValidateFlags })),
 		restartRule("server.hideBanner", SettingServerHideBanner,

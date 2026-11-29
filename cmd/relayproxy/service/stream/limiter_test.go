@@ -1,0 +1,394 @@
+package stream_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+)
+
+var errWaitEnded = errors.New("the wait ended")
+
+// fixed is a jitter source that gives the same value every time.
+func fixed(value float64) func() float64 { return func() float64 { return value } }
+
+func TestLimiter_Acquire(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		max             int
+		preOpened       int
+		simultaneous    int
+		drain           bool
+		transport       stream.Transport
+		wantOK          int
+		wantRefused     int
+		wantReason      stream.Reason
+		wantOpen        int
+		wantOpenByKind  [2]int64
+		wantRefusedCap  uint64
+		wantRefusedDrop uint64
+	}{
+		{
+			name: "under the cap takes a slot", max: 2, preOpened: 1, simultaneous: 1, wantOK: 1, wantOpen: 2,
+			wantOpenByKind: [2]int64{2, 0},
+		},
+		{
+			name: "at the cap is refused for the cap", max: 2, preOpened: 2, simultaneous: 1, wantRefused: 1,
+			wantReason: stream.ReasonCap, wantOpen: 2, wantOpenByKind: [2]int64{2, 0}, wantRefusedCap: 1,
+		},
+		{
+			name: "no cap never refuses", max: 0, preOpened: 50, simultaneous: 1, wantOK: 1, wantOpen: 51,
+			wantOpenByKind: [2]int64{51, 0},
+		},
+		{
+			name: "websocket and SSE share the cap", max: 2, preOpened: 2, simultaneous: 1, transport: stream.TransportWebsocket,
+			wantRefused: 1, wantReason: stream.ReasonCap, wantOpen: 2, wantOpenByKind: [2]int64{2, 0}, wantRefusedCap: 1,
+		},
+		{
+			name: "a replica that drains refuses for draining", max: 5, simultaneous: 1, drain: true, wantRefused: 1,
+			wantReason: stream.ReasonDraining, wantRefusedDrop: 1,
+		},
+		{
+			name: "N+1 simultaneous connects never get N+1 streams", max: 8, simultaneous: 9, wantOK: 8, wantRefused: 1,
+			wantReason: stream.ReasonCap, wantOpen: 8, wantOpenByKind: [2]int64{8, 0}, wantRefusedCap: 1,
+		},
+		{
+			name: "64 simultaneous connects on a cap of 10 take exactly 10", max: 10, simultaneous: 64, wantOK: 10,
+			wantRefused: 54, wantReason: stream.ReasonCap, wantOpen: 10, wantOpenByKind: [2]int64{10, 0},
+			wantRefusedCap: 54,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			limiter := stream.NewLimiter(stream.WithMaxStreams(tt.max))
+
+			for range tt.preOpened {
+				slot, _, ok := limiter.Acquire(stream.TransportSSE)
+				require.True(t, ok)
+
+				t.Cleanup(slot.Release)
+			}
+
+			if tt.drain {
+				require.NoError(t, limiter.Drain(t.Context(), 0, nil))
+			}
+
+			var (
+				granted, refused atomic.Int64
+				reason           atomic.Uint32
+				start            = make(chan struct{})
+				group            sync.WaitGroup
+			)
+
+			for range tt.simultaneous {
+				group.Go(func() {
+					<-start
+
+					slot, why, ok := limiter.Acquire(tt.transport)
+					if ok {
+						granted.Add(1)
+						t.Cleanup(slot.Release)
+
+						return
+					}
+
+					refused.Add(1)
+					reason.Store(uint32(why))
+				})
+			}
+
+			close(start)
+			group.Wait()
+
+			assert.Equal(t, int64(tt.wantOK), granted.Load())
+			assert.Equal(t, int64(tt.wantRefused), refused.Load())
+
+			if tt.wantRefused > 0 {
+				assert.Equal(t, uint32(tt.wantReason), reason.Load())
+			}
+
+			assert.Equal(t, tt.wantOpen, limiter.Open())
+
+			stats := limiter.Stats()
+			assert.Equal(t, int64(tt.max), stats.Max)
+			assert.Equal(t, tt.wantRefusedCap, stats.Refused[tt.transport][stream.ReasonCap])
+			assert.Equal(t, tt.wantRefusedDrop, stats.Refused[tt.transport][stream.ReasonDraining])
+
+			if tt.wantOpen > 0 && tt.transport == stream.TransportSSE {
+				assert.Equal(t, tt.wantOpenByKind, stats.Open)
+			}
+		})
+	}
+}
+
+func TestSlot_Release(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		releases      int
+		wantOpen      int
+		wantCancelled int32
+		wantNextOK    bool
+	}{
+		{name: "the slot is free for the next stream", releases: 1, wantOpen: 0, wantCancelled: 1, wantNextOK: true},
+		{name: "a second release counts once", releases: 3, wantOpen: 0, wantCancelled: 1, wantNextOK: true},
+		{name: "no release keeps the slot", releases: 0, wantOpen: 1, wantCancelled: 0, wantNextOK: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			limiter := stream.NewLimiter(stream.WithMaxStreams(1))
+
+			slot, _, ok := limiter.Acquire(stream.TransportSSE)
+			require.True(t, ok)
+
+			var cancelled atomic.Int32
+
+			slot.Bind(func() { cancelled.Add(1) })
+
+			for range tt.releases {
+				slot.Release()
+			}
+
+			assert.Equal(t, tt.wantOpen, limiter.Open())
+			assert.Equal(t, tt.wantCancelled, cancelled.Load())
+
+			next, _, nextOK := limiter.Acquire(stream.TransportWebsocket)
+			assert.Equal(t, tt.wantNextOK, nextOK)
+
+			if nextOK {
+				next.Release()
+			}
+		})
+	}
+}
+
+func TestSlot_Bind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		closeFirst    bool
+		wantCancelled int32
+	}{
+		{name: "bound before the drain, the drain ends the stream", closeFirst: false, wantCancelled: 1},
+		{name: "bound after the drain, the stream ends at once", closeFirst: true, wantCancelled: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			limiter := stream.NewLimiter(stream.WithJitter(fixed(0)))
+
+			slot, _, ok := limiter.Acquire(stream.TransportSSE)
+			require.True(t, ok)
+
+			var cancelled atomic.Int32
+
+			cancel := func() { cancelled.Add(1) }
+			wait := func(context.Context, time.Duration) error { return nil }
+
+			if !tt.closeFirst {
+				slot.Bind(cancel)
+			}
+
+			require.NoError(t, limiter.Drain(t.Context(), time.Second, wait))
+
+			if tt.closeFirst {
+				slot.Bind(cancel)
+			}
+
+			assert.Equal(t, tt.wantCancelled, cancelled.Load())
+			slot.Release()
+		})
+	}
+}
+
+func TestLimiter_Drain(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		window         time.Duration
+		jitters        []float64
+		streams        int
+		failOnWait     int
+		wantWaits      []time.Duration
+		wantClosedAt   []int
+		wantErr        error
+		wantRefusesNew bool
+	}{
+		{
+			name:   "the streams close one by one, spread over the window, and the waits add up to it",
+			window: 8 * time.Second, jitters: []float64{0.5, 0.25, 0.75}, streams: 3,
+			wantWaits:      []time.Duration{2 * time.Second, 2 * time.Second, 2 * time.Second, 2 * time.Second},
+			wantClosedAt:   []int{0, 1, 2, 3},
+			wantRefusesNew: true,
+		},
+		{
+			name: "streams with the same moment close together", window: 10 * time.Second,
+			jitters: []float64{0.5}, streams: 2,
+			wantWaits:      []time.Duration{5 * time.Second, 0, 5 * time.Second},
+			wantClosedAt:   []int{0, 1, 2},
+			wantRefusesNew: true,
+		},
+		{
+			name: "no stream: the one wait is the window", window: 4 * time.Second, jitters: []float64{0},
+			wantWaits: []time.Duration{4 * time.Second}, wantClosedAt: []int{0}, wantRefusesNew: true,
+		},
+		{
+			name: "a window of zero closes nothing and waits for nothing", window: 0, jitters: []float64{0}, streams: 2,
+			wantRefusesNew: true,
+		},
+		{
+			name: "the wait ends: the drain stops and says so", window: 8 * time.Second, jitters: []float64{0.5, 0.25},
+			streams: 2, failOnWait: 2, wantWaits: []time.Duration{2 * time.Second, 2 * time.Second},
+			wantClosedAt: []int{0, 1}, wantErr: errWaitEnded, wantRefusesNew: true,
+		},
+		{
+			name: "a source outside [0, 1) stays inside the window", window: 4 * time.Second, jitters: []float64{7, -3},
+			streams:   2,
+			wantWaits: []time.Duration{0, 4 * time.Second, 0}, wantClosedAt: []int{0, 1, 2}, wantRefusesNew: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var next atomic.Int64
+
+			source := func() float64 {
+				index := int(next.Add(1)-1) % len(tt.jitters)
+
+				return tt.jitters[index]
+			}
+			limiter := stream.NewLimiter(stream.WithJitter(source))
+
+			var closed atomic.Int32
+
+			for range tt.streams {
+				slot, _, ok := limiter.Acquire(stream.TransportSSE)
+				require.True(t, ok)
+
+				slot.Bind(func() { closed.Add(1) })
+			}
+
+			var (
+				waits    []time.Duration
+				closedAt []int
+			)
+
+			wait := func(_ context.Context, delay time.Duration) error {
+				waits = append(waits, delay)
+				closedAt = append(closedAt, int(closed.Load()))
+
+				if tt.failOnWait > 0 && len(waits) == tt.failOnWait {
+					return errWaitEnded
+				}
+
+				return nil
+			}
+
+			err := limiter.Drain(t.Context(), tt.window, wait)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantWaits, waits)
+			assert.Equal(t, tt.wantClosedAt, closedAt)
+
+			_, reason, ok := limiter.Acquire(stream.TransportSSE)
+			assert.Equal(t, !tt.wantRefusesNew, ok)
+			assert.Equal(t, stream.ReasonDraining, reason)
+		})
+	}
+}
+
+func TestLimiter_RetryAfter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		min       time.Duration
+		max       time.Duration
+		jitter    float64
+		wantValue string
+	}{
+		{name: "the start of the window", min: time.Second, max: 15 * time.Second, jitter: 0, wantValue: "1"},
+		{name: "the middle of the window", min: time.Second, max: 15 * time.Second, jitter: 0.5, wantValue: "8"},
+		{name: "the end of the window", min: time.Second, max: 15 * time.Second, jitter: 0.999999, wantValue: "15"},
+		{name: "whole seconds round up", min: time.Second, max: 2500 * time.Millisecond, jitter: 0.9, wantValue: "3"},
+		{name: "a window that is off says one second", min: 0, max: 0, jitter: 0.9, wantValue: "1"},
+		{name: "a source above one stays in the window", min: time.Second, max: 5 * time.Second, jitter: 9, wantValue: "5"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			limiter := stream.NewLimiter(stream.WithReconnectWindow(tt.min, tt.max), stream.WithJitter(fixed(tt.jitter)))
+
+			assert.Equal(t, []string{tt.wantValue}, limiter.RetryAfter())
+		})
+	}
+}
+
+func TestTransport_String(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		transport stream.Transport
+		want      string
+	}{
+		{name: "sse", transport: stream.TransportSSE, want: "sse"},
+		{name: "websocket", transport: stream.TransportWebsocket, want: "websocket"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.transport.String())
+		})
+	}
+}
+
+func TestReason_String(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		reason stream.Reason
+		want   string
+	}{
+		{name: "cap", reason: stream.ReasonCap, want: "cap"},
+		{name: "draining", reason: stream.ReasonDraining, want: "draining"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.reason.String())
+		})
+	}
+}

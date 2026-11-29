@@ -172,15 +172,20 @@ func setDurationDefaults(root *jsonschema.Schema) {
 		{"Timeouts", "connect"}: DefaultConnectTimeout, {"Timeouts", "request"}: DefaultRequestTimeout,
 		{"Retry", "maxBackoff"}: DefaultMaxBackoff, {"Exporter", "flushInterval"}: DefaultFlushInterval,
 		{"Shutdown", "timeout"}: DefaultShutdownTimeout, {"Shutdown", "drainDelay"}: 0,
+		{"Streams", "reconnectMin"}: DefaultReconnectMin, {"Streams", "reconnectMax"}: DefaultReconnectMax,
 	}
 
 	if prop, ok := root.Definitions["Manifest"].Properties.Get("pollInterval"); ok {
 		prop.Description = "The loader also requires at least 1s; the schema cannot express that on a duration string."
 	}
 
+	if prop, ok := root.Definitions["Streams"].Properties.Get("maxConnections"); ok {
+		prop.Default, prop.Minimum = DefaultMaxStreams, "0"
+	}
+
 	for key, value := range defaults {
 		if prop, ok := root.Definitions[key[0]].Properties.Get(key[1]); ok {
-			if key[1] == "drainDelay" {
+			if key[1] == "drainDelay" || key[0] == "Streams" {
 				prop.Default = Delay(value).String()
 			} else {
 				prop.Default = Duration(value).String()

@@ -1,6 +1,9 @@
 package bootstrap
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // The paths of the settings of the server that are checked together.
 const (
@@ -31,6 +34,37 @@ type OFREPEventStream struct {
 	InactivityDelaySec int `json:"inactivityDelaySec,omitempty" jsonschema:"minimum=0" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
+// The defaults of the change streams.
+const (
+	// DefaultMaxStreams is the cap of open change streams of a replica.
+	DefaultMaxStreams = 10000
+	// DefaultReconnectMin and DefaultReconnectMax are the window of the reconnect delay that a stream tells its client.
+	DefaultReconnectMin = time.Second
+	DefaultReconnectMax = 15 * time.Second
+	// MaxReconnectDelay is the upper bound of the reconnect window.
+	MaxReconnectDelay = 10 * time.Minute
+)
+
+// The paths of the settings of the change streams.
+const (
+	pathStreamsMax = "server.streams.maxConnections"
+	pathStreamsMin = "server.streams.reconnectMin"
+	pathStreamsMx  = "server.streams.reconnectMax"
+)
+
+// Streams limits the change streams (SSE and the legacy WebSocket) of a replica and spreads the reconnections of their
+// clients.
+type Streams struct {
+	// MaxConnections is the most open change streams of the replica; a stream over it is refused with 503 and a
+	// Retry-After. Default 10000; 0 turns the cap off.
+	MaxConnections *int `json:"maxConnections,omitempty" yaml:"maxConnections,omitempty"`
+	// ReconnectMin is the lower end of the window of the reconnect delay: every SSE stream tells its client a delay
+	// within the window (the retry field), and a refusal does in its Retry-After. Default 1s.
+	ReconnectMin *Delay `json:"reconnectMin,omitempty" yaml:"reconnectMin,omitempty"`
+	// ReconnectMax is the upper end of the window. Default 15s, at most 10m; 0s sends no hint.
+	ReconnectMax *Delay `json:"reconnectMax,omitempty" yaml:"reconnectMax,omitempty"`
+}
+
 // ValidateFlags are the limits of the body of POST /admin/v1/flags/validate, by format.
 type ValidateFlags struct {
 	// MaxJSONBodySize is the largest JSON body. Default 1MiB, applied by the endpoint when unset or zero.
@@ -51,6 +85,26 @@ func (v *validator) serverSettings() {
 	}
 
 	v.eventStream(&server.OFREPEventStream)
+	v.streams(&server.Streams)
+}
+
+// streams checks the limits of the change streams.
+func (v *validator) streams(streams *Streams) {
+	if streams.MaxConnections != nil && *streams.MaxConnections < 0 {
+		v.failf(pathStreamsMax, ErrInvalidValue, "expected zero (no cap) or more")
+	}
+
+	window := map[string]*Delay{pathStreamsMin: streams.ReconnectMin, pathStreamsMx: streams.ReconnectMax}
+	for _, path := range []string{pathStreamsMin, pathStreamsMx} {
+		if window[path] != nil && time.Duration(*window[path]) > MaxReconnectDelay {
+			v.failf(path, ErrInvalidValue, "expected at most %s", MaxReconnectDelay)
+		}
+	}
+
+	if streams.ReconnectMin != nil && streams.ReconnectMax != nil && *streams.ReconnectMax > 0 &&
+		*streams.ReconnectMin > *streams.ReconnectMax {
+		v.failf(pathStreamsMin, ErrInvalidValue, "expected at most server.streams.reconnectMax")
+	}
 }
 
 // eventStream checks the event stream. The URL may carry credentials: it is never part of an error.

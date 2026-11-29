@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 )
 
@@ -71,6 +72,8 @@ type runOptions struct {
 	Build Build
 	// Args are the command line arguments, without the program name.
 	Args []string
+	// StreamOptions are added to the options of the change streams (a test gives it a jitter source).
+	StreamOptions []stream.Option
 	// ServerOptions are added to the options of the API server (a test gives it its listeners).
 	ServerOptions []api.Option
 }
@@ -323,7 +326,8 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		}
 	}
 
-	streams := corehttp.NewStreams(ctx) // the workers outlive the start: only their profiler labels come from ctx
+	// the workers outlive the start: only their profiler labels come from ctx
+	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger, opts.StreamOptions)...)
 	deps := opts.Deps
 	deps.Logger = logger
 	deps.Secrets = opts.Load
@@ -331,6 +335,13 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 
 	if metrics.Enabled() {
 		deps.Registerer = metrics.Registry
+
+		_, err = metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
+		if err != nil {
+			_ = streams.Close(ctx)
+
+			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
+		}
 	}
 
 	// the lifetime of the core and of the server ends with their own stop, not with the signal
@@ -469,6 +480,32 @@ func (r *relay) Shutdown(ctx context.Context) error {
 	return err
 }
 
+// streamOptions are the options of the change streams: the cap and the reconnect window of the file (with the
+// defaults when it leaves them unset), then the options of a test.
+func streamOptions(cfg *bootstrap.Config, logger *slog.Logger, extra []stream.Option) []stream.Option {
+	streams := &cfg.Server.Streams
+
+	maxStreams, reconnectMin, reconnectMax := bootstrap.DefaultMaxStreams, bootstrap.DefaultReconnectMin,
+		bootstrap.DefaultReconnectMax
+
+	if streams.MaxConnections != nil {
+		maxStreams = *streams.MaxConnections
+	}
+
+	if streams.ReconnectMin != nil {
+		reconnectMin = time.Duration(*streams.ReconnectMin)
+	}
+
+	if streams.ReconnectMax != nil {
+		reconnectMax = time.Duration(*streams.ReconnectMax)
+	}
+
+	return append([]stream.Option{
+		stream.WithMaxStreams(maxStreams), stream.WithReconnectWindow(reconnectMin, reconnectMax),
+		stream.WithLogger(logger),
+	}, extra...)
+}
+
 // shutdownDelay is the value of an optional duration of the file; unset is zero.
 func shutdownDelay(d *bootstrap.Delay) time.Duration {
 	if d == nil {
@@ -562,7 +599,9 @@ func (r *relay) drain(ctx context.Context) {
 		wait = sleepContext
 	}
 
-	err := wait(ctx, r.drainDelay)
+	// the streams close one by one over the delay, each at a moment of its own, so that their clients come back to the
+	// other replicas spread over it and not at the same instant; the waits add up to the delay
+	err := r.streams.Drain(ctx, r.drainDelay, wait)
 	if err != nil {
 		r.log.LogAttrs(
 			context.WithoutCancel(ctx),

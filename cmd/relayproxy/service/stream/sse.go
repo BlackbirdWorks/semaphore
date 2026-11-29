@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -65,7 +66,10 @@ type SSEServiceImpl struct {
 	now             func() time.Time
 	heartbeats      sync.WaitGroup
 	hasher          keyHasher
+	jitter          func() float64
 	writeTimeout    time.Duration
+	reconnectMin    time.Duration
+	reconnectMax    time.Duration
 	closeOnce       sync.Once
 	muActiveStreams sync.Mutex
 }
@@ -76,17 +80,22 @@ func NewSSEService(opts ...Option) *SSEServiceImpl {
 	server.AutoReplay = false
 	server.AutoStream = true
 
+	cfg := newOptions(opts...)
+
 	svc := &SSEServiceImpl{
 		server:        server,
+		jitter:        cfg.jitter,
+		reconnectMin:  cfg.reconnectMin,
+		reconnectMax:  cfg.reconnectMax,
 		activeStreams: map[string]int{},
 		anonymous:     map[*anonymousClient]struct{}{},
 		keyed:         map[*keyedClient]struct{}{},
 		hasher:        newKeyHasher(),
-		writeTimeout:  newOptions(opts...).writeTimeout,
-		now:           newOptions(opts...).now,
+		writeTimeout:  cfg.writeTimeout,
+		now:           cfg.now,
 		done:          make(chan struct{}),
 	}
-	if interval := newOptions(opts...).sseHeartbeatInterval; interval > 0 {
+	if interval := cfg.sseHeartbeatInterval; interval > 0 {
 		svc.heartbeats.Go(func() { svc.sendHeartbeats(interval) })
 	}
 
@@ -399,7 +408,10 @@ func (s *SSEServiceImpl) serve(w http.ResponseWriter, r *http.Request, revoked *
 	r.Header.Del(lastEventIDHeader)
 
 	if flusher, ok := w.(http.Flusher); ok {
-		w = &connectedCommentWriter{ResponseWriter: w, flusher: flusher, resume: newResume(r.Context(), lastID)}
+		w = &connectedCommentWriter{
+			ResponseWriter: w, flusher: flusher, resume: newResume(r.Context(), lastID),
+			retry: reconnectDelay(s.reconnectMin, s.reconnectMax, s.jitter),
+		}
 	}
 
 	s.server.ServeHTTP(w, r)
@@ -450,6 +462,9 @@ type connectedCommentWriter struct {
 	flusher http.Flusher
 	// resume is nil for a client that did not send a Last-Event-ID.
 	resume *resume
+	// retry is the reconnect delay told to this client, zero for none: a value of its own for each connection, so that
+	// the clients of a replica that stops do not come back together.
+	retry  time.Duration
 	status int
 	sent   bool
 }
@@ -480,6 +495,10 @@ func (w *connectedCommentWriter) Flush() {
 	if !w.sent && w.status == http.StatusOK {
 		w.sent = true
 		_, _ = io.WriteString(w.ResponseWriter, ": connected\n\n")
+
+		if w.retry > 0 {
+			_, _ = io.WriteString(w.ResponseWriter, "retry: "+strconv.FormatInt(w.retry.Milliseconds(), 10)+"\n\n")
+		}
 
 		if w.resume != nil {
 			if frame := w.resume.catchUp(); frame != "" {

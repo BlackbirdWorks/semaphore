@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -14,10 +15,57 @@ const defaultSSEHeartbeatInterval = 30 * time.Second
 const defaultWriteTimeout = 10 * time.Second
 
 type options struct {
-	now                  func() time.Time
+	now func() time.Time
+	// jitter is the source of the reconnect delays, a value in [0, 1); it must be safe for concurrent use.
+	jitter func() float64
+	log    *slog.Logger
+	// maxStreams is the cap of open change streams; zero or less means none.
+	maxStreams           int
 	sseHeartbeatInterval time.Duration
 	writeTimeout         time.Duration
-	includeFlagDetails   bool
+	// reconnectMin and reconnectMax are the window of the reconnect delay that a stream tells its client and that a
+	// refusal tells with Retry-After; a zero reconnectMax sends no hint (a refusal then says one second).
+	reconnectMin       time.Duration
+	reconnectMax       time.Duration
+	includeFlagDetails bool
+}
+
+// WithMaxStreams sets the cap of open change streams (SSE and websocket together) of the [Limiter]. A value <= 0 means
+// no cap.
+func WithMaxStreams(limit int) Option {
+	return func(o *options) {
+		o.maxStreams = max(limit, 0)
+	}
+}
+
+// WithReconnectWindow sets the window of the reconnect delay: every SSE stream tells its client a delay within it (the
+// retry field), and a refusal tells one in its Retry-After header. A max <= 0 turns the hint off; a min above max is
+// taken as max.
+func WithReconnectWindow(minDelay, maxDelay time.Duration) Option {
+	return func(o *options) {
+		o.reconnectMax = max(maxDelay, 0)
+		o.reconnectMin = min(max(minDelay, 0), o.reconnectMax)
+	}
+}
+
+// WithJitter sets the source of the reconnect delays: a function that returns a value in [0, 1), safe for concurrent
+// use. The default is the random source of the operating system; a test gives a fixed one.
+func WithJitter(source func() float64) Option {
+	return func(o *options) {
+		if source != nil {
+			o.jitter = source
+		}
+	}
+}
+
+// WithLogger sets the logger of the [Limiter]: it writes one line per minute at most, whatever the number of
+// refusals.
+func WithLogger(logger *slog.Logger) Option {
+	return func(o *options) {
+		if logger != nil {
+			o.log = logger
+		}
+	}
 }
 
 // Option configures flag change streams.
@@ -64,6 +112,8 @@ func newOptions(opts ...Option) options {
 		sseHeartbeatInterval: defaultSSEHeartbeatInterval,
 		writeTimeout:         defaultWriteTimeout,
 		now:                  time.Now,
+		jitter:               randomFraction,
+		log:                  slog.New(slog.DiscardHandler),
 	}
 	for _, opt := range opts {
 		opt(&cfg)

@@ -1963,7 +1963,7 @@
     },
     "/stream/v1/sse/flag/change": {
       "get": {
-        "description": "Server-Sent Events endpoint pushing flag change notifications, following OpenFeature ADR-0008.\nIt is advertised in the `eventStreams` field of the OFREP bulk evaluation response.\nEach event is sent as `event: message` with a `model.OFREPSSEEvent` JSON payload,\na `refetchEvaluation` event means that the provider must re-fetch its evaluations.\nThe stream also sends SSE comment lines (`: connected` when the connection opens,\n`: heartbeat` every 30 seconds), they are ignored by SSE clients. Comments carry no id.\nEvery event has an `id`: the ETag of the configuration of the flag set that the event announces (the\n`etag` of its payload). It is the same on every relay replica and after a restart.\nA client that reconnects with `Last-Event-ID` gets, at once, nothing when the id is the current\nconfiguration of its flag set, and one event with the current id otherwise (changes it missed are\ncoalesced). An unknown, malformed, over-long (more than 128 characters) or foreign id is treated as\nbehind, never as an error. A connection without the header gets no event until the next change.\nThe full URL (including query string) is sensitive and must not be logged\nor persisted by intermediaries.\n\nThe key is optional when a flag set is published without API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "description": "Server-Sent Events endpoint pushing flag change notifications, following OpenFeature ADR-0008.\nIt is advertised in the `eventStreams` field of the OFREP bulk evaluation response.\nEach event is sent as `event: message` with a `model.OFREPSSEEvent` JSON payload,\na `refetchEvaluation` event means that the provider must re-fetch its evaluations.\nThe stream also sends SSE comment lines (`: connected` when the connection opens,\n`: heartbeat` every 30 seconds), they are ignored by SSE clients. Comments carry no id.\nEvery event has an `id`: the ETag of the configuration of the flag set that the event announces (the\n`etag` of its payload). It is the same on every relay replica and after a restart.\nA client that reconnects with `Last-Event-ID` gets, at once, nothing when the id is the current\nconfiguration of its flag set, and one event with the current id otherwise (changes it missed are\ncoalesced). An unknown, malformed, over-long (more than 128 characters) or foreign id is treated as\nbehind, never as an error. A connection without the header gets no event until the next change.\nAfter `: connected` the stream sends a `retry:` field: the delay in milliseconds that the client waits before\nit reconnects, a value of its own for each connection within `server.streams.reconnectMin` and\n`server.streams.reconnectMax` (no field when the window is off).\nA replica that has `server.streams.maxConnections` open streams, or that is shutting down, answers 503 with\na `Retry-After` header (whole seconds within the same window) and opens no stream.\nThe key goes in the `X-API-Key` header or as a bearer token (then it is in no URL); a client that can not set\nheaders (a browser `EventSource`) sends it in the `apiKey` query parameter, and that full URL is sensitive and\nmust not be logged or persisted by intermediaries.\n\nThe key is optional when a flag set is published without API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
         "operationId": "sseFlagChange",
         "parameters": [
           {
@@ -2015,9 +2015,33 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many open streams on this replica, or it is shutting down: try again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before the next try, within server.streams.reconnectMin and reconnectMax.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
+          {
+            "XApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          },
           {
             "ApiKeyQueryAuth": []
           },
@@ -2073,9 +2097,33 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many open streams on this replica, or it is shutting down: try again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before the next try, within server.streams.reconnectMin and reconnectMax.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
+          {
+            "XApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          },
           {
             "ApiKeyQueryAuth": []
           },
@@ -2456,9 +2504,33 @@
               }
             },
             "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many open streams on this replica, or it is shutting down: try again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait before the next try, within server.streams.reconnectMin and reconnectMax.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
+          {
+            "XApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          },
           {
             "ApiKeyQueryAuth": []
           },

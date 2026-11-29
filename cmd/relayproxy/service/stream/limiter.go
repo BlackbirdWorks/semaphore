@@ -1,0 +1,312 @@
+package stream
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
+
+// Transport is the kind of a change stream, the only label of the stream metrics next to the reason of a refusal.
+type Transport uint8
+
+// The kinds of change stream.
+const (
+	TransportSSE Transport = iota
+	TransportWebsocket
+
+	transports = 2
+)
+
+// String is the label of the transport.
+func (t Transport) String() string {
+	if t == TransportWebsocket {
+		return "websocket"
+	}
+
+	return "sse"
+}
+
+// Reason is why a stream was refused.
+type Reason uint8
+
+// The reasons of a refusal.
+const (
+	// ReasonCap is a refusal because the replica has as many open streams as its cap.
+	ReasonCap Reason = iota
+	// ReasonDraining is a refusal because the replica is shutting down and does not take new streams.
+	ReasonDraining
+
+	reasons = 2
+)
+
+// String is the label of the reason.
+func (r Reason) String() string {
+	if r == ReasonDraining {
+		return "draining"
+	}
+
+	return "cap"
+}
+
+// refusalLogEvery is the shortest time between two lines in the log about refused streams.
+const refusalLogEvery = time.Minute
+
+// Limiter caps the open change streams of a replica and tells the clients when to come back. A stream takes a slot
+// ([Limiter.Acquire]) for as long as it is open and gives it back ([Slot.Release]); a refusal reads and writes atomics
+// only: it takes no lock and allocates nothing. The zero value is not usable, build it with [NewLimiter].
+type Limiter struct {
+	jitter func() float64
+	log    *slog.Logger
+	// slots are the open streams that [Limiter.Drain] can close.
+	slots map[*Slot]struct{}
+	// retryAfter holds the values of the Retry-After header, by number of seconds: built once, shared by the refusals.
+	retryAfter [][]string
+	refused    [transports][reasons]atomic.Uint64
+	open       [transports]atomic.Int64
+	// logged is the time of the last line about refusals, in Unix nanoseconds; unlogged counts the refusals since.
+	logged       atomic.Int64
+	unlogged     atomic.Uint64
+	total        atomic.Int64
+	max          int64
+	reconnectMin time.Duration
+	reconnectMax time.Duration
+	mu           sync.Mutex
+	draining     atomic.Bool
+}
+
+// NewLimiter returns the limiter that the options describe: [WithMaxStreams], [WithReconnectWindow], [WithJitter]
+// and [WithLogger].
+func NewLimiter(opts ...Option) *Limiter {
+	cfg := newOptions(opts...)
+
+	limiter := &Limiter{
+		max: int64(cfg.maxStreams), jitter: cfg.jitter, log: cfg.log, slots: map[*Slot]struct{}{},
+		reconnectMin: cfg.reconnectMin, reconnectMax: cfg.reconnectMax,
+	}
+
+	// the largest Retry-After is the window rounded up; a refusal says one second at least
+	seconds := max(int(cfg.reconnectMax.Round(time.Second)/time.Second), 1)
+	if cfg.reconnectMax > time.Duration(seconds)*time.Second {
+		seconds++
+	}
+
+	limiter.retryAfter = make([][]string, seconds+1)
+	for i := 1; i <= seconds; i++ {
+		limiter.retryAfter[i] = []string{strconv.Itoa(i)}
+	}
+
+	return limiter
+}
+
+// Slot is the place of one open stream. Give it back with [Slot.Release]: it is idempotent.
+type Slot struct {
+	limiter   *Limiter
+	cancel    context.CancelFunc
+	mu        sync.Mutex
+	transport Transport
+	released  bool
+	closed    bool
+}
+
+// Acquire takes a slot for a stream of the transport, or says why it can not: the replica is draining, or it has as
+// many open streams as its cap. The count is exact: a slot is taken by one compare and swap of the total, so that
+// N+1 streams that ask together never get more than N slots.
+func (l *Limiter) Acquire(transport Transport) (*Slot, Reason, bool) {
+	if l.draining.Load() {
+		l.refuse(transport, ReasonDraining)
+
+		return nil, ReasonDraining, false
+	}
+
+	for {
+		current := l.total.Load()
+		if l.max > 0 && current >= l.max {
+			l.refuse(transport, ReasonCap)
+
+			return nil, ReasonCap, false
+		}
+
+		if l.total.CompareAndSwap(current, current+1) {
+			break
+		}
+	}
+
+	l.open[transport].Add(1)
+
+	slot := &Slot{limiter: l, transport: transport}
+
+	l.mu.Lock()
+	l.slots[slot] = struct{}{}
+	l.mu.Unlock()
+
+	return slot, 0, true
+}
+
+// Bind gives the slot the function that ends its stream: [Limiter.Drain] calls it. When the slot was closed before the
+// bind, it is called at once.
+func (s *Slot) Bind(cancel context.CancelFunc) {
+	s.mu.Lock()
+	s.cancel = cancel
+	closed := s.closed
+	s.mu.Unlock()
+
+	if closed {
+		cancel()
+	}
+}
+
+// Release gives the slot back, and ends the stream if it is open. It is safe to call more than once, from any
+// goroutine; only the first call counts.
+func (s *Slot) Release() {
+	s.mu.Lock()
+	if s.released {
+		s.mu.Unlock()
+
+		return
+	}
+
+	s.released = true
+	cancel := s.cancel
+	s.mu.Unlock()
+
+	l := s.limiter
+
+	l.mu.Lock()
+	delete(l.slots, s)
+	l.mu.Unlock()
+
+	l.open[s.transport].Add(-1)
+	l.total.Add(-1)
+
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// close ends the stream of the slot, and keeps the slot until its handler releases it.
+func (s *Slot) close() {
+	s.mu.Lock()
+	s.closed = true
+	cancel := s.cancel
+	s.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// refuse counts a refusal and writes the line of the log when the last one is old enough.
+func (l *Limiter) refuse(transport Transport, reason Reason) {
+	l.refused[transport][reason].Add(1)
+	l.unlogged.Add(1)
+
+	now := clock.Now().UnixNano()
+
+	last := l.logged.Load()
+	if now-last < int64(refusalLogEvery) || !l.logged.CompareAndSwap(last, now) {
+		return
+	}
+
+	l.log.LogAttrs(context.Background(), slog.LevelWarn,
+		"change streams refused: the client is told to come back later (one line per minute at most)",
+		slog.String("reason", reason.String()), slog.Uint64("refused", l.unlogged.Swap(0)),
+		slog.Int64("open", l.total.Load()), slog.Int64("cap", l.max))
+}
+
+// RetryAfter is the Retry-After header value of a refusal: whole seconds within the reconnect window (one second when
+// the window is off), drawn from the jitter source. The slice is shared, a caller must not change it.
+func (l *Limiter) RetryAfter() []string {
+	seconds := (l.reconnectDelay() + time.Second - 1) / time.Second
+
+	return l.retryAfter[min(max(int(seconds), 1), len(l.retryAfter)-1)]
+}
+
+// reconnectDelay is a delay within the reconnect window.
+func (l *Limiter) reconnectDelay() time.Duration {
+	return reconnectDelay(l.reconnectMin, l.reconnectMax, l.jitter)
+}
+
+// Stats are the counts that the metrics read.
+type Stats struct {
+	// Open are the open streams by transport, in the order of [Transport].
+	Open [transports]int64
+	// Refused are the refusals by transport and reason, in the order of [Transport] and [Reason].
+	Refused [transports][reasons]uint64
+	// Max is the cap, zero for none.
+	Max int64
+}
+
+// Stats returns the counts now.
+func (l *Limiter) Stats() Stats {
+	var out Stats
+
+	out.Max = l.max
+
+	for t := range transports {
+		out.Open[t] = l.open[t].Load()
+
+		for r := range reasons {
+			out.Refused[t][r] = l.refused[t][r].Load()
+		}
+	}
+
+	return out
+}
+
+// Open is the number of open streams.
+func (l *Limiter) Open() int { return int(l.total.Load()) }
+
+// Drain makes the replica refuse new streams and ends the open ones one by one, spread over the window: each stream
+// gets a moment within it from the jitter source, so that the clients reconnect to other replicas over the window and
+// not at the same instant. wait is the wait of the shutdown (it returns an error when its context ends); the waits add
+// up to the window. A window of zero or less ends no stream: the streams close with the server. It returns when the
+// window is over or ctx ended; a stream that is still open then is closed with the server.
+func (l *Limiter) Drain(ctx context.Context, window time.Duration, wait func(context.Context, time.Duration) error) error {
+	l.draining.Store(true)
+
+	if window <= 0 {
+		return nil
+	}
+
+	type scheduled struct {
+		slot *Slot
+		at   time.Duration
+	}
+
+	l.mu.Lock()
+	order := make([]scheduled, 0, len(l.slots))
+
+	for slot := range l.slots {
+		order = append(order, scheduled{slot: slot, at: time.Duration(min(max(l.jitter(), 0), 1) * float64(window))})
+	}
+	l.mu.Unlock()
+
+	slices.SortFunc(order, func(a, b scheduled) int { return int(a.at - b.at) })
+
+	var elapsed time.Duration
+
+	for _, next := range order {
+		err := wait(ctx, next.at-elapsed)
+		if err != nil {
+			return fmt.Errorf("drain the streams: %w", err)
+		}
+
+		elapsed = next.at
+
+		next.slot.close()
+	}
+
+	err := wait(ctx, window-elapsed)
+	if err != nil {
+		return fmt.Errorf("drain the streams: %w", err)
+	}
+
+	return nil
+}

@@ -32,7 +32,7 @@ func NewSSEFlagChange(
 
 // Handler is the entry point for the SSE endpoint to be notified of flag changes.
 func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
-	apiKey := r.URL.Query().Get("apiKey")
+	apiKey := helper.StreamAPIKey(r)
 
 	flagsetName, err := helper.RequestFlagSetName(r.Context(), h.flagsetManager, apiKey)
 	if err != nil {

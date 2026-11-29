@@ -68,9 +68,10 @@ func optionalKey(auth middleware.KeyAuth, operation *huma.Operation) *huma.Opera
 	return operation
 }
 
-// securityQuery is the security of the streams: the key is in the query.
+// securityQuery is the security of the streams: the key is in the X-API-Key header or a bearer token (it is then in no
+// URL and no access log), or in the query for a client that can not set headers (a browser EventSource).
 func securityQuery() []map[string][]string {
-	return []map[string][]string{{securityQueryAPIKey: {}}}
+	return []map[string][]string{{securityXAPIKey: {}}, {securityBearer: {}}, {securityQueryAPIKey: {}}}
 }
 
 // securityAuthorization is the security of the endpoints that only document the Authorization header.
@@ -340,8 +341,14 @@ func operationSSE(api huma.API) *huma.Operation {
 			"configuration of its flag set, and one event with the current id otherwise (changes it missed are\n" +
 			"coalesced). An unknown, malformed, over-long (more than 128 characters) or foreign id is treated as\n" +
 			"behind, never as an error. A connection without the header gets no event until the next change.\n" +
-			"The full URL (including query string) is sensitive and must not be logged\n" +
-			"or persisted by intermediaries.",
+			"After `: connected` the stream sends a `retry:` field: the delay in milliseconds that the client waits before\n" +
+			"it reconnects, a value of its own for each connection within `server.streams.reconnectMin` and\n" +
+			"`server.streams.reconnectMax` (no field when the window is off).\n" +
+			"A replica that has `server.streams.maxConnections` open streams, or that is shutting down, answers 503 with\n" +
+			"a `Retry-After` header (whole seconds within the same window) and opens no stream.\n" +
+			"The key goes in the `X-API-Key` header or as a bearer token (then it is in no URL); a client that can not set\n" +
+			"headers (a browser `EventSource`) sends it in the `apiKey` query parameter, and that full URL is sensitive and\n" +
+			"must not be logged or persisted by intermediaries.",
 		Security: securityQuery(),
 		Parameters: []*huma.Param{{
 			Name: "Last-Event-ID", In: inHeader,
@@ -358,8 +365,23 @@ func operationSSE(api huma.API) *huma.Operation {
 			statusKey(http.StatusBadRequest):          errorResponse(api, "Bad Request"),
 			statusKey(http.StatusUnauthorized):        errorResponse(api, "Unauthorized"),
 			statusKey(http.StatusInternalServerError): errorResponse(api, "Internal server error"),
+			statusKey(http.StatusServiceUnavailable):  retryLater(api),
 		},
 	}
+}
+
+// retryLater documents the refusal of a stream by the cap of the replica or by its shutdown.
+func retryLater(api huma.API) *huma.Response {
+	resp := errorResponse(api,
+		"Too many open streams on this replica, or it is shutting down: try again after Retry-After")
+	resp.Headers = map[string]*huma.Param{
+		"Retry-After": {
+			Description: "Whole seconds to wait before the next try, within server.streams.reconnectMin and reconnectMax.",
+			Schema:      &huma.Schema{Type: typeString},
+		},
+	}
+
+	return resp
 }
 
 // operationWebsocket documents GET /stream/v1/ws/flag/change, and its deprecated alias GET /ws/v1/flag/change.
@@ -376,6 +398,7 @@ func operationWebsocket(api huma.API, deprecated bool) *huma.Operation {
 			statusKey(http.StatusBadRequest):          errorResponse(api, "Bad Request"),
 			statusKey(http.StatusUnauthorized):        errorResponse(api, "Unauthorized"),
 			statusKey(http.StatusInternalServerError): errorResponse(api, "Internal server error"),
+			statusKey(http.StatusServiceUnavailable):  retryLater(api),
 		},
 	}
 	if deprecated {

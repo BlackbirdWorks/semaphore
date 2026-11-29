@@ -229,10 +229,31 @@ func TestSSEService_Comments(t *testing.T) {
 		name              string
 		query             string
 		heartbeatInterval time.Duration
+		wantRetry         string
+		jitter            float64
+		reconnectMin      time.Duration
+		reconnectMax      time.Duration
 		wantStatus        int
 		wantConnected     bool
 		wantHeartbeat     bool
 	}{
+		{
+			name:         "the retry hint is a delay within the window, set from the jitter of the connection",
+			query:        streamFlagsetA,
+			reconnectMin: 2 * time.Second, reconnectMax: 6 * time.Second, jitter: 0.5, wantRetry: "retry: 4000\n",
+			wantStatus: http.StatusOK, wantConnected: true,
+		},
+		{
+			name:         "the retry hint at the start of the window",
+			query:        streamFlagsetA,
+			reconnectMin: time.Second, reconnectMax: 15 * time.Second, jitter: 0, wantRetry: "retry: 1000\n",
+			wantStatus: http.StatusOK, wantConnected: true,
+		},
+		{
+			name:  "a window that is off sends no retry hint",
+			query: streamFlagsetA, reconnectMin: time.Second, reconnectMax: 0, jitter: 0.5,
+			wantStatus: http.StatusOK, wantConnected: true,
+		},
 		{
 			name:              "connected comment is the first bytes of the body",
 			query:             streamFlagsetA,
@@ -275,7 +296,11 @@ func TestSSEService_Comments(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 			defer cancel()
 
-			sseService := stream.NewSSEService(stream.WithSSEHeartbeatInterval(tt.heartbeatInterval))
+			sseService := stream.NewSSEService(
+				stream.WithSSEHeartbeatInterval(tt.heartbeatInterval),
+				stream.WithReconnectWindow(tt.reconnectMin, tt.reconnectMax),
+				stream.WithJitter(func() float64 { return tt.jitter }),
+			)
 			defer sseService.Close()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
@@ -301,6 +326,14 @@ func TestSSEService_Comments(t *testing.T) {
 				assert.NotContains(t, lines, ": connected\n")
 			}
 
+			if tt.wantRetry != "" {
+				require.GreaterOrEqual(t, len(lines), 4)
+				assert.Equal(t, tt.wantRetry, lines[2], "the hint follows the connection comment")
+				assert.Equal(t, "\n", lines[3])
+			} else {
+				assert.Zero(t, countPrefix(lines, "retry:"), "no hint")
+			}
+
 			heartbeats := countLine(lines, ": heartbeat\n")
 			if tt.wantHeartbeat {
 				assert.GreaterOrEqual(t, heartbeats, 2, "should receive heartbeats before the timeout")
@@ -324,6 +357,18 @@ func readLines(body io.Reader) []string {
 
 		lines = append(lines, line)
 	}
+}
+
+func countPrefix(lines []string, prefix string) int {
+	count := 0
+
+	for _, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			count++
+		}
+	}
+
+	return count
 }
 
 func countLine(lines []string, want string) int {

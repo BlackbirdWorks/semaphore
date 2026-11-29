@@ -2457,6 +2457,9 @@
                 "ofrepEventStream": {
                     "$ref": "#/$defs/OFREPEventStream"
                 },
+                "streams": {
+                    "$ref": "#/$defs/Streams"
+                },
                 "validateFlags": {
                     "$ref": "#/$defs/ValidateFlags"
                 },
@@ -2532,6 +2535,25 @@
                 },
                 "enable": {
                     "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
+        "Streams": {
+            "properties": {
+                "maxConnections": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 10000
+                },
+                "reconnectMin": {
+                    "$ref": "#/$defs/Delay",
+                    "default": "1s"
+                },
+                "reconnectMax": {
+                    "$ref": "#/$defs/Delay",
+                    "default": "15s"
                 }
             },
             "additionalProperties": false,

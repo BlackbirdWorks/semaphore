@@ -57,6 +57,52 @@ func TestAPIKey(t *testing.T) {
 	}
 }
 
+func TestStreamAPIKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		url           string
+		xAPIKey       string
+		authorization string
+		wantKey       string
+	}{
+		{name: "X-API-Key header", url: "/", xAPIKey: "header-key", wantKey: "header-key"},
+		{name: "bearer token", url: "/", authorization: "Bearer bearer-key", wantKey: "bearer-key"},
+		{name: "plain string key in the query", url: "/?apiKey=plain-key", wantKey: "plain-key"},
+		{
+			name: "X-API-Key wins over the bearer token and the query", url: "/?apiKey=query-key",
+			xAPIKey: "header-key", authorization: "Bearer bearer-key", wantKey: "header-key",
+		},
+		{
+			name: "the bearer token wins over the query", url: "/?apiKey=query-key",
+			authorization: "Bearer bearer-key", wantKey: "bearer-key",
+		},
+		{
+			name: "a non bearer Authorization header is ignored", url: "/?apiKey=query-key",
+			authorization: "Basic dXNlcjpwYXNz", wantKey: "query-key",
+		},
+		{name: "an empty bearer token falls back to the query", url: "/?apiKey=query-key", authorization: "Bearer  ", wantKey: "query-key"},
+		{name: "nothing", url: "/", wantKey: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.url, nil)
+			if tt.xAPIKey != "" {
+				req.Header.Set(helper.XAPIKeyHeader, tt.xAPIKey)
+			}
+
+			if tt.authorization != "" {
+				req.Header.Set(protocol.HeaderAuthorization, tt.authorization)
+			}
+
+			assert.Equal(t, tt.wantKey, helper.StreamAPIKey(req))
+		})
+	}
+}
+
 func TestFlagSet(t *testing.T) {
 	t.Parallel()
 
