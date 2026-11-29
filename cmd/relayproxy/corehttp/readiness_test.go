@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -205,6 +206,8 @@ type storeRig struct {
 	release map[string]chan error
 	ready   *corehttp.Readiness
 	src     *fakeStatus
+	// dialers counts the dialer calls that have not returned.
+	dialers sync.WaitGroup
 }
 
 func newStoreRig(t *testing.T) *storeRig {
@@ -222,6 +225,9 @@ func newStoreRig(t *testing.T) *storeRig {
 
 	for name, release := range rig.release {
 		dialers[name] = func(ctx context.Context) (segmentstore.Handle, error) {
+			rig.dialers.Add(1)
+			defer rig.dialers.Done()
+
 			rig.entered <- name
 
 			select {
@@ -252,6 +258,7 @@ func newStoreRig(t *testing.T) *storeRig {
 	t.Cleanup(func() {
 		cancel()
 		<-done
+		rig.dialers.Wait()
 	})
 
 	return rig

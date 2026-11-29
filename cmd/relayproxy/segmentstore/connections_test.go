@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1134,7 +1135,9 @@ func TestFirstDialWaitIsTheLookupTimeoutOfTheConnection(t *testing.T) {
 }
 
 // A dialer that ignores its context cannot keep the first dial open for ever: the dial bound (timeouts.connect) gives
-// the connection its first outcome, an error, and the connection stops being pending.
+// the connection its first outcome, an error, and the connection stops being pending. The dialer is never called a
+// second time while an earlier call has not returned, so a store that never answers holds one call, not one for each
+// retry.
 func TestConnectionsFirstDialIsBoundedByTheConnectTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -1144,14 +1147,26 @@ connections:
 `), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	hung := make(chan struct{})
+	var (
+		hung       = make(chan struct{})
+		entered    = make(chan struct{}, 4)
+		running    atomic.Int32
+		overlaps   atomic.Int32
+		dialerDone sync.WaitGroup
+	)
 
-	t.Cleanup(func() { close(hung) })
-
-	entered := make(chan struct{}, 1)
 	conns := segmentstore.NewConnections(cfg, segmentstore.Options{
-		RetryInterval: time.Hour,
+		RetryInterval: tick,
 		Dialers: map[string]segmentstore.Dialer{"slow": func(context.Context) (segmentstore.Handle, error) {
+			dialerDone.Add(1)
+			defer dialerDone.Done()
+
+			if running.Add(1) > 1 {
+				overlaps.Add(1)
+			}
+
+			defer running.Add(-1)
+
 			entered <- struct{}{}
 
 			<-hung
@@ -1169,9 +1184,18 @@ connections:
 		conns.Run(ctx)
 	}()
 
+	// the loop ends, the dialer is let go, and the test waits for its call to return
 	t.Cleanup(func() {
 		cancel()
 		<-done
+
+		select {
+		case <-hung:
+		default:
+			close(hung)
+		}
+
+		dialerDone.Wait()
 	})
 
 	_, err = conns.Bind("slow", segment.MissingNotMember, nil)
@@ -1183,4 +1207,9 @@ connections:
 	}, waitFor, tick)
 
 	assert.False(t, conns.States()[0].FirstDialPending)
+
+	// the call returns: the next retry calls the dialer again, and no two calls ever ran together
+	close(hung)
+	awaitSignal(t, entered)
+	assert.Zero(t, overlaps.Load())
 }

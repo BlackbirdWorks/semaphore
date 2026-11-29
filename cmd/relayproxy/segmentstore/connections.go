@@ -21,6 +21,8 @@ import (
 const DefaultRetryInterval = time.Second
 
 var (
+	// errDialRunning is the answer of an attempt that finds the dialer call of the previous attempt still running.
+	errDialRunning = errors.New("the previous dialer call has not returned")
 	// ErrNotConnected is the error of a lookup on a connection that is not connected yet: the lookups stay Unknown
 	// and the segments answer STORE_ERROR until the connection is up.
 	ErrNotConnected = errors.New("the segment store is not connected")
@@ -113,8 +115,12 @@ type connection struct {
 	closeMu    sync.Mutex
 	failed     atomic.Bool
 	dialing    atomic.Bool
-	needed     atomic.Bool
-	closed     bool
+	// calling is true while a call of the dialer is running, even one that its attempt gave up on: a dialer that
+	// ignores its context is called again only after it returned, so a blackholed store holds one goroutine, not one
+	// for each retry.
+	calling atomic.Bool
+	needed  atomic.Bool
+	closed  bool
 }
 
 type handleBox struct{ h Handle }
@@ -384,7 +390,11 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	dialCtx, cancel := context.WithTimeout(ctx, conn.dialBound)
 	defer cancel()
 
-	res := dialUntil(dialCtx, conn.dial)
+	res := dialUntil(dialCtx, conn.dial, &conn.calling)
+	if errors.Is(res.err, errDialRunning) {
+		return // the dialer call of an earlier attempt has not returned: no second call piles up behind it
+	}
+
 	if res.err != nil && ctx.Err() == nil && dialCtx.Err() != nil {
 		// the bound ended the dial: the store did not answer in time, like a store that cannot be reached
 		res.err = fmt.Errorf("%w: the dial did not end within %s", valkeysegment.ErrUnavailable, conn.dialBound)
@@ -427,10 +437,16 @@ type dialed struct {
 // dialUntil runs a dial that may ignore its context (the client of a store that dials while it is created) and
 // returns when it ends or when ctx does, whichever is first. A client that arrives after ctx ended is closed by the
 // goroutine of the dial, so nothing is left open.
-func dialUntil(ctx context.Context, dial Dialer) dialed {
+func dialUntil(ctx context.Context, dial Dialer, calling *atomic.Bool) dialed {
+	if !calling.CompareAndSwap(false, true) {
+		return dialed{err: errDialRunning}
+	}
+
 	result := make(chan dialed, 1)
 
 	go func() {
+		defer calling.Store(false)
+
 		handle, err := dial(ctx)
 		result <- dialed{handle: handle, err: err}
 	}()
