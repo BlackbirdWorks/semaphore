@@ -164,12 +164,12 @@ func TestE2EPublishDirectoryRepublishAndVerify(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &first))
 	assert.Equal(t, uint64(1), first.Generation)
 	assert.Equal(t, 2, first.Uploaded)
-	assert.Equal(t, 3, first.Requests.Put)
+	assert.Equal(t, 4, first.Requests.Put)
 	assert.Equal(
 		t,
-		int32(3),
+		int32(4),
 		env.count.put.Load(),
-		"the counted PUTs are the reported ones: two objects and the manifest",
+		"the counted PUTs are the reported ones: two objects, the manifest and its history copy",
 	)
 
 	manifest := env.readManifest(t)
@@ -200,7 +200,7 @@ func TestE2EPublishDirectoryRepublishAndVerify(t *testing.T) {
 	out, err = runCLI(t, env.deps, env.dir, optConfig, env.config)
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "published generation 2 (was 1)")
-	assert.Equal(t, int32(2), env.count.put.Load())
+	assert.Equal(t, int32(3), env.count.put.Load(), "the object, the manifest and its history copy")
 	assert.Equal(t, uint64(2), env.readManifest(t).Generation)
 
 	// Same content again: no write.

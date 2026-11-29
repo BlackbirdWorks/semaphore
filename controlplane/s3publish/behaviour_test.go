@@ -908,10 +908,11 @@ func TestObjectResultsAreInManifestOrderAndTheManifestIsLast(t *testing.T) {
 		assert.Equal(t, []string{"obj-a", "obj-b", "obj-c", "obj-d"}, names)
 
 		calls := fake.Calls()
-		last := calls[len(calls)-1]
-		assert.Equal(t, "PUT "+manifestKey+" create", last, "the manifest is written last")
+		require.GreaterOrEqual(t, len(calls), 2)
+		assert.Equal(t, "PUT "+manifestKey+" create", calls[len(calls)-2], "the manifest is written after every object")
+		assert.Equal(t, "PUT "+historyKey(1)+" create", calls[len(calls)-1], "its history copy follows it")
 
-		for _, call := range calls[:len(calls)-1] {
+		for _, call := range calls[:len(calls)-2] {
 			assert.NotContains(t, call, "PUT "+manifestKey)
 		}
 

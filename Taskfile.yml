@@ -122,24 +122,33 @@ tasks:
       - GOWORK="{{.GOWORK_VAL}}" GOLDEN_UPDATE=1 {{.GOCMD}} test ./controlplane -run '^TestPublicAPISnapshot$' -count=1
 
   apidiff:
-    desc: Compare the exported API of ./controlplane/... against BASE (default origin/main, or a release tag), local only
+    desc: Compare the exported API of ./controlplane/... against the last release tag (BASE=<ref> for another ref), local only
     vars:
-      BASE: '{{.BASE | default (env "BASE") | default "origin/main"}}'
+      BASE: '{{.BASE | default (env "BASE")}}'
     cmds:
       - |
         set -eu
         export GOWORK=off
+        base="{{.BASE}}"
+        if [ -z "$base" ]; then
+          # versionsort.suffix puts v1.0.0-rc.1 before v1.0.0, so the newest tag is the newest release
+          base=$(git -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname | head -n 1)
+        fi
+        if [ -z "$base" ]; then
+          echo "apidiff: there is no release tag yet (git fetch --tags, or pass BASE=<ref>); nothing to compare against"
+          exit 0
+        fi
         mod=$({{.GOCMD}} list -m)
         tmp=$(mktemp -d)
         trap 'git worktree remove --force "$tmp/base" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
-        git worktree add --detach "$tmp/base" "{{.BASE}}" >/dev/null
+        git worktree add --detach "$tmp/base" "$base" >/dev/null
         for pkg in $({{.GOCMD}} list ./controlplane/... | sed "s|^$mod/||"); do
           if [ ! -d "$tmp/base/$pkg" ]; then
-            echo "→ $pkg: new package, nothing to compare"
+            echo "→ $pkg: new package since $base, nothing to compare"
             continue
           fi
           (cd "$tmp/base" && {{.GOCMD}} run {{.APIDIFF}} -w "$tmp/old.api" "$mod/$pkg")
-          echo "→ $pkg against {{.BASE}} (Incompatible changes break callers, Compatible ones only add)"
+          echo "→ $pkg against $base (Incompatible changes break callers, Compatible ones only add)"
           {{.GOCMD}} run {{.APIDIFF}} "$tmp/old.api" "$mod/$pkg"
         done
 

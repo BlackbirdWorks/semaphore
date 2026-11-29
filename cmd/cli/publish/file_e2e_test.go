@@ -126,7 +126,7 @@ var errNotServed = errors.New("the flag is not served")
 func awaitValue(t *testing.T, base string, want bool) {
 	t.Helper()
 
-	awaitFlag(t, base, "checkout-new", want)
+	awaitFlag(t, base, e2eFlagNew, want)
 }
 
 // awaitFlag waits until the relay evaluates the flag to want.
@@ -189,7 +189,7 @@ func TestFileStoreConcurrentPublishesLeaveOneCompleteGeneration(t *testing.T) {
 	for i := range sources {
 		flags[i] = fmt.Sprintf("checkout-%d", i)
 		sources[i] = &fileRig{src: filepath.Join(t.TempDir(), "src"), store: rig.store, config: rig.config}
-		sources[i].write(t, "flags/checkout.yaml", strings.Replace(fileFlagsDoc, "checkout-new", flags[i], 1))
+		sources[i].write(t, "flags/checkout.yaml", strings.Replace(fileFlagsDoc, e2eFlagNew, flags[i], 1))
 		sources[i].write(t, "flagsets/web.yaml", fileFlagSetDoc)
 	}
 
@@ -318,7 +318,7 @@ func TestFileStoreAPublishKilledBeforeTheManifestLeavesThePreviousGeneration(t *
 	require.NoError(t, err)
 
 	body, err := controlplane.MarshalFlags(controlplane.Flags{
-		"checkout-new": {
+		e2eFlagNew: {
 			Variations:  map[string]any{"on": true, "off": false},
 			DefaultRule: &controlplane.Rule{Variation: new("on")},
 		},
@@ -342,7 +342,7 @@ func TestFileStoreAPublishKilledBeforeTheManifestLeavesThePreviousGeneration(t *
 		assert.GreaterOrEqual(c, core.Status().Source.Reader.Polls, polled+2)
 	}, fileWait, fileTick)
 
-	got, err := evaluate(t.Context(), base, "checkout-new")
+	got, err := evaluate(t.Context(), base, e2eFlagNew)
 	require.NoError(t, err)
 	assert.False(t, got, "the value is the one of the previous generation")
 	assert.Equal(t, uint64(1), core.Status().Source.Runtime.Generation)

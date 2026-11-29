@@ -128,18 +128,21 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 			"Error while evaluating the flag: "+flagKey))
 	}
 
-	span.SetAttributes(
-		attribute.String("flagEvaluation.flagName", flagKey),
-		attribute.Bool("flagEvaluation.trackEvents", flagValue.TrackEvents),
-		attribute.String("flagEvaluation.variant", flagValue.VariationType),
-		attribute.Bool("flagEvaluation.failed", flagValue.Failed),
-		attribute.String("flagEvaluation.version", flagValue.Version),
-		attribute.String("flagEvaluation.reason", flagValue.Reason),
-		attribute.String("flagEvaluation.errorCode", flagValue.ErrorCode),
-		attribute.Bool("flagEvaluation.cacheable", flagValue.Cacheable),
-		// we convert to string because there is no attribute for interface{}
-		attribute.String("flagEvaluation.value", fmt.Sprintf("%v", flagValue.Value)),
-	)
+	// a span that is not recording drops its attributes: the value is not formatted for it
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.String("flagEvaluation.flagName", flagKey),
+			attribute.Bool("flagEvaluation.trackEvents", flagValue.TrackEvents),
+			attribute.String("flagEvaluation.variant", flagValue.VariationType),
+			attribute.Bool("flagEvaluation.failed", flagValue.Failed),
+			attribute.String("flagEvaluation.version", flagValue.Version),
+			attribute.String("flagEvaluation.reason", flagValue.Reason),
+			attribute.String("flagEvaluation.errorCode", flagValue.ErrorCode),
+			attribute.Bool("flagEvaluation.cacheable", flagValue.Cacheable),
+			// we convert to string because there is no attribute for interface{}
+			attribute.String("flagEvaluation.value", fmt.Sprintf("%v", flagValue.Value)),
+		)
+	}
 
 	// The metadata of an evaluation is a map the engine made for this evaluation (never the flag's own, which
 	// the other evaluations and the configuration endpoint read), so the cacheable keys are added to it

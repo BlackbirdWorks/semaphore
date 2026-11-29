@@ -3,6 +3,7 @@ package s3publish_test
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"strconv"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -122,4 +123,9 @@ func newFakeFor(key string) *s3fake.Fake {
 	fake.Bucket = testBucket
 
 	return fake
+}
+
+// historyKey is the key of the history copy of a generation of the test channel, written as YAML.
+func historyKey(generation int) string {
+	return "manifests/history/" + testChannel + "/" + strconv.Itoa(generation) + ".yaml"
 }
