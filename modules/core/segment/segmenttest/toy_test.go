@@ -54,11 +54,13 @@ const (
 	defectFastWrong       = "answers wrongly before it reaches the store"
 	defectStuckLongID     = "deadlocks on an id of a hundred kilobytes"
 	defectStuckBeforeGate = "deadlocks before it reaches the store"
+	defectTornExistence   = "reads the membership and the existence apart"
 )
 
 // toy is a correct in-memory provider with one defect that a test switches on.
 type toy struct {
 	members  map[string]map[string]bool
+	late     map[string][]string // segments that appear in the next call that names them
 	failSeg  map[string]bool
 	gate     chan struct{}
 	entered  chan struct{}
@@ -208,8 +210,8 @@ func toyFactory(t *testing.T, defect string) segmenttest.Factory {
 		t.Cleanup(provider.stopLeaks)
 
 		return segmenttest.Fixture{
-			Provider: provider, Backend: provider, Bound: 300 * time.Millisecond, Missing: segment.MissingUnknown,
-			Close: provider.Release,
+			Provider: provider, Backend: provider, Racer: provider, Bound: 300 * time.Millisecond,
+			Missing: segment.MissingUnknown, Close: provider.Release,
 		}, nil
 	}
 }
@@ -269,6 +271,11 @@ func TestSuiteCatchesEachDefect(t *testing.T) {
 		{defectLongIDMember, segmenttest.CaseLongID, "an id that is not a member must not be one"},
 		{defectStuckLongID, segmenttest.CaseLongID, msgStuckText},
 		{defectLeaks, segmenttest.CasePositions, "goroutine leak: "},
+		{
+			defectTornExistence,
+			segmenttest.CaseAtomicExistence,
+			"a segment that is loaded during a lookup is seen whole or not at all",
+		},
 	}
 
 	seen := map[string]bool{}
@@ -302,6 +309,7 @@ func waivingFactory(t *testing.T, fixtureWaivers segmenttest.Waivers) segmenttes
 			Provider:    provider,
 			Missing:     segment.MissingUnknown,
 			Backend:     provider,
+			Racer:       provider,
 			Unsupported: fixtureWaivers,
 			Close:       provider.Release,
 			Bound:       300 * time.Millisecond,
@@ -418,6 +426,29 @@ func TestAGoroutineThatTheCaseStartsAndLeavesIsAFailure(t *testing.T) {
 	assert.Contains(t, report.Failed, segmenttest.CasePositions)
 }
 
+// The goroutines that a failing provider leaves keep running, and a later run of the same case must not count them
+// as its own: the label of a run cannot be the address of a value that is freed and then reused.
+func TestTheGoroutinesOfAnEarlierRunAreNotCountedByALaterOne(t *testing.T) {
+	t.Parallel()
+
+	_ = segmenttest.Check(toyFactory(t, defectLeaks), nil)
+
+	const laterRuns = 300
+
+	for range laterRuns {
+		runtime.GC() // frees the values of the earlier run, so that their addresses are given out again
+
+		report := segmenttest.Check(func(data segmenttest.Data) (segmenttest.Fixture, error) {
+			return segmenttest.Fixture{
+				Provider: segment.NewMemoryProvider(data).WithMissing(segment.MissingUnknown),
+				Missing:  segment.MissingUnknown,
+			}, nil
+		}, nil)
+
+		require.Empty(t, report.Failed)
+	}
+}
+
 func TestFactoryErrorFailsTheCase(t *testing.T) {
 	t.Parallel()
 
@@ -447,7 +478,10 @@ func TestMemoryProviderConforms(t *testing.T) {
 			assertUnsupported(
 				t,
 				report,
-				map[string]string{segmenttest.CaseAfterShutdown: "the provider has no Shutdown"},
+				map[string]string{
+					segmenttest.CaseAfterShutdown:   "the provider has no Shutdown",
+					segmenttest.CaseAtomicExistence: "the provider does not report an atomic existence check",
+				},
 			)
 			assert.Empty(t, report.Failed)
 		})
@@ -475,6 +509,23 @@ func (p *toy) Shutdown(context.Context) error {
 	return nil
 }
 
+// AtomicExistence reports that the toy answers existence and membership from one read.
+func (*toy) AtomicExistence() bool { return true }
+
+// LoadDuringLookup unloads seg and loads members in the next call that names it.
+func (p *toy) LoadDuringLookup(seg string, members []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	delete(p.members, seg)
+
+	if p.late == nil {
+		p.late = map[string][]string{}
+	}
+
+	p.late[seg] = members
+}
+
 func (p *toy) stopLeaks() {
 	select {
 	case <-p.leakStop:
@@ -483,8 +534,43 @@ func (p *toy) stopLeaks() {
 	}
 }
 
+// loadLate loads the segments that a test arranged to appear, for the lookups of the call.
+func (p *toy) loadLate(lookups []segment.Lookup) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	for i := range lookups {
+		members, ok := p.late[lookups[i].Segment]
+		if !ok {
+			continue
+		}
+
+		delete(p.late, lookups[i].Segment)
+
+		p.members[lookups[i].Segment] = map[string]bool{}
+		for _, id := range members {
+			p.members[lookups[i].Segment][id] = true
+		}
+	}
+}
+
 func (p *toy) answer(lookups []segment.Lookup, cfg toyConfig) error {
 	var err error
+
+	if p.defect == defectTornExistence {
+		// the membership is read before the segment appears, the existence after: a non-member of a set that exists
+		for i := range lookups {
+			if _, held := p.late[lookups[i].Segment]; held {
+				lookups[i].State = segment.NotMember
+			}
+		}
+
+		p.loadLate(lookups)
+
+		return nil
+	}
+
+	p.loadLate(lookups)
 
 	limit := len(lookups)
 	if p.defect == defectTruncates {

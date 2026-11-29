@@ -161,7 +161,15 @@ var (
 	_ segment.Shutdowner     = (*Resolver)(nil)
 	_ segment.Existencer     = (*Resolver)(nil)
 	_ segment.HealthReporter = (*Resolver)(nil)
+
+	_ segment.AtomicExistencer = (*Resolver)(nil)
 )
+
+// AtomicExistence implements [segment.AtomicExistencer] by asking the store behind the resolver. It reports false
+// for a store that is not an AtomicExistencer, so nothing above the resolver assumes a store: the lookups of such a
+// store are answered by its own non-atomic behaviour, and the resolver's check of a segment that is not loaded (see
+// [segment.Existencer]) stays a separate read.
+func (r *Resolver) AtomicExistence() bool { return segment.HasAtomicExistence(r.inner) }
 
 // New returns a Resolver in front of inner.
 func New(inner segment.Provider, opts *Options) (*Resolver, error) {

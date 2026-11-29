@@ -11,11 +11,11 @@ type StoreTLS struct {
 
 // RedisTimeouts are the go-redis timeouts of a redis connection. An unset timeout keeps the go-redis default.
 type RedisTimeouts struct {
-	// Connect is the dial timeout.
+	// Connect is the dial timeout (TCP and TLS), 1s or more.
 	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
-	// Read is the timeout of a socket read.
+	// Read is the timeout of a socket read, 1s or more. It also bounds the handshake that opens a connection.
 	Read *Duration `json:"read,omitempty" yaml:"read,omitempty"`
-	// Write is the timeout of a socket write.
+	// Write is the timeout of a socket write, 1s or more. It also bounds the handshake that opens a connection.
 	Write *Duration `json:"write,omitempty" yaml:"write,omitempty"`
 }
 
@@ -23,8 +23,9 @@ type RedisTimeouts struct {
 type ValkeyTimeouts struct {
 	// Connect is the dial timeout.
 	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
-	// IO is the read and write timeout of each connection (valkey-go `ConnWriteTimeout`), from 10ms to 1m, and not
-	// below lookupTimeout. Unset means ten lookup timeouts, at least 1s.
+	// IO is the read and write timeout of each connection (valkey-go `ConnWriteTimeout`), from 1s to 1m, and not
+	// below lookupTimeout. It also bounds the handshake that opens a connection (together with the connect timeout).
+	// Unset means ten lookup timeouts, at least 1s.
 	IO *Duration `json:"io,omitempty" yaml:"io,omitempty"`
 }
 
@@ -32,6 +33,9 @@ type ValkeyTimeouts struct {
 type RedisConnection struct {
 	TLS      *StoreTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *RedisTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
+	// matters with segments.missingKey unknown. On a cluster each set is a transaction of its own.
+	Atomic *bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
 	// MaxRetries is the go-redis `MaxRetries`: -1 turns the retries off. Unset keeps the go-redis default.
 	MaxRetries *int `json:"maxRetries,omitempty" jsonschema:"minimum=-1" yaml:"maxRetries,omitempty"`
 	// PoolSize is the go-redis `PoolSize`. Unset keeps the go-redis default.
@@ -49,8 +53,8 @@ type RedisConnection struct {
 	DB int `json:"db,omitempty" jsonschema:"minimum=0" yaml:"db,omitempty"`
 	// Cluster makes a single address a cluster (a configuration endpoint). Several addresses are a cluster already.
 	Cluster bool `json:"cluster,omitempty" yaml:"cluster,omitempty"`
-	// Atomic checks the key and the ids of a set segment with one Lua script.
-	Atomic bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
+	// Script makes the atomic check one Lua script instead of MULTI/EXEC. It has no effect with atomic false.
+	Script bool `json:"script,omitempty" yaml:"script,omitempty"`
 }
 
 // Pipelining modes of a valkey connection.

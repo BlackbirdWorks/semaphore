@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
@@ -74,6 +75,18 @@ func (v *validator) redisSettings(path string, r *RedisConnection) {
 		v.failf(path+".maxRetries", ErrInvalidValue, "expected an integer from -1 (-1 turns the retries off)")
 	}
 
+	if tm := r.Timeouts; tm != nil {
+		for _, timeout := range []struct {
+			value *Duration
+			name  string
+		}{{tm.Connect, "connect"}, {tm.Read, "read"}, {tm.Write, "write"}} {
+			if timeout.value != nil && time.Duration(*timeout.value) < redissegment.MinSocketTimeout {
+				v.failf(path+".timeouts."+timeout.name, ErrInvalidValue, "expected a duration of at least %s",
+					redissegment.MinSocketTimeout)
+			}
+		}
+	}
+
 	if r.DB != 0 && (r.Cluster || len(r.Addresses) > 1) {
 		v.failf(path+".db", ErrNotAllowed, "a cluster has no database number")
 	}
@@ -88,7 +101,7 @@ func (v *validator) valkeySettings(path string, conn *ValkeyConnection) {
 
 	if tm := conn.Timeouts; tm != nil && tm.IO != nil {
 		if d := time.Duration(*tm.IO); d < valkeysegment.MinConnWriteTimeout || d > valkeysegment.MaxConnWriteTimeout {
-			v.failf(path+".timeouts.io", ErrInvalidValue, "expected a duration from 10ms to 1m")
+			v.failf(path+".timeouts.io", ErrInvalidValue, "expected a duration from 1s to 1m")
 		} else if look := lookupTimeoutOf(conn.LookupTimeout); d < look {
 			v.failf(path+".timeouts.io", ErrInvalidValue,
 				"expected at least lookupTimeout (%s): a connection deadline below it cuts healthy replies", look)

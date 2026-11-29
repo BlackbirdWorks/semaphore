@@ -29,6 +29,8 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		{name: "no bucket", mutate: func(c *s3publish.Config) { c.Bucket = "" }},
 		{name: "no channel", mutate: func(c *s3publish.Config) { c.Channel = "" }},
 		{name: "no connection", mutate: func(c *s3publish.Config) { c.Connection = "" }},
+		{name: "channel with a slash", mutate: func(c *s3publish.Config) { c.Channel = "a/b" }},
+		{name: "channel of dots", mutate: func(c *s3publish.Config) { c.Channel = ".." }},
 		{name: "leading slash prefix", mutate: func(c *s3publish.Config) { c.Prefix = "/x" }},
 	}
 	for _, tt := range tests {
@@ -68,10 +70,12 @@ func TestPublishFirst(t *testing.T) {
 		"HEAD " + flagsKey, "PUT " + flagsKey + " create",
 		"HEAD " + setsKey, "PUT " + setsKey + " create",
 		"PUT " + manifestKey + " create",
+		"PUT " + historyKey(1) + " create",
 	}, fake.Calls())
 
-	assert.Equal(t, s3publish.Requests{Get: 1, Head: 2, Put: 3}, res.Requests)
-	assert.Equal(t, 6, res.Requests.Total())
+	assert.Equal(t, s3publish.Requests{Get: 1, Head: 2, Put: 4}, res.Requests)
+	assert.Equal(t, 7, res.Requests.Total())
+	assert.Equal(t, historyKey(1), res.HistoryKey)
 	assert.Equal(t, uint64(1), res.Generation)
 	assert.Equal(t, uint64(0), res.Previous)
 	assert.True(t, res.Changed)
@@ -201,7 +205,9 @@ func TestPublishRepublish(t *testing.T) {
 		"GET " + manifestKey,
 		"HEAD " + newFlagsKey, "PUT " + newFlagsKey + " create",
 		"HEAD " + setsKey,
+		"GET " + historyKey(1),
 		"PUT " + manifestKey + " if-match=" + etag1,
+		"PUT " + historyKey(2) + " create",
 	}, fake.Calls())
 	assert.Equal(t, uint64(2), res2.Generation)
 	assert.Equal(t, uint64(1), res2.Previous)
@@ -226,7 +232,7 @@ func TestPublishNothingChanged(t *testing.T) {
 		{
 			name: "same content writes nothing, objects are checked",
 			wantCalls: func(flagsKey, setsKey, _ string) []string {
-				return []string{"GET " + manifestKey, "HEAD " + flagsKey, "HEAD " + setsKey}
+				return []string{"GET " + manifestKey, "HEAD " + flagsKey, "HEAD " + setsKey, "GET " + historyKey(1)}
 			},
 			wantGeneration: 1,
 		},
@@ -234,7 +240,7 @@ func TestPublishNothingChanged(t *testing.T) {
 			name:       "same content and the same explicit generation writes nothing",
 			generation: 1,
 			wantCalls: func(flagsKey, setsKey, _ string) []string {
-				return []string{"GET " + manifestKey, "HEAD " + flagsKey, "HEAD " + setsKey}
+				return []string{"GET " + manifestKey, "HEAD " + flagsKey, "HEAD " + setsKey, "GET " + historyKey(1)}
 			},
 			wantGeneration: 1,
 		},
@@ -246,7 +252,9 @@ func TestPublishNothingChanged(t *testing.T) {
 					"GET " + manifestKey,
 					"HEAD " + flagsKey,
 					"HEAD " + setsKey,
+					"GET " + historyKey(1),
 					"PUT " + manifestKey + " if-match=" + etag,
+					"PUT " + historyKey(7) + " create",
 				}
 			},
 			wantGeneration: 7,
@@ -311,6 +319,7 @@ func TestPublishObjectAlreadyPresent(t *testing.T) {
 		"HEAD " + flagsKey,
 		"HEAD " + setsKey, "PUT " + setsKey + " create",
 		"PUT " + manifestKey + " create",
+		"PUT " + historyKey(1) + " create",
 	}, fake.Calls())
 	assert.Equal(t, 1, res.Present)
 	assert.Equal(t, 1, res.Uploaded)
@@ -333,6 +342,7 @@ func TestPublishSameContentTwiceUploadsOnce(t *testing.T) {
 
 	assert.Equal(t, []string{
 		"GET " + manifestKey, "HEAD " + key, "PUT " + key + " create", "PUT " + manifestKey + " create",
+		"PUT " + historyKey(1) + " create",
 	}, fake.Calls())
 	assert.Equal(t, 1, res.Uploaded)
 	assert.Equal(t, int64(len(body)), res.UploadedBytes)
@@ -661,6 +671,7 @@ func TestPublishTransientErrorThenRetryConverges(t *testing.T) {
 		"HEAD " + flagsKey,
 		"HEAD " + setsKey, "PUT " + setsKey + " create",
 		"PUT " + manifestKey + " create",
+		"PUT " + historyKey(1) + " create",
 	}, fake.Calls())
 	assert.Equal(t, uint64(1), res.Generation)
 	assert.Equal(t, 1, res.Present)
@@ -777,8 +788,14 @@ func TestPublishManifestIsAlwaysTheLastCallAndNothingListsOrDeletes(t *testing.T
 		assert.Equal(t, 1, countPrefix(calls, "PUT "+manifestKey))
 		assert.True(
 			t,
-			strings.HasPrefix(calls[len(calls)-1], "PUT "+manifestKey),
-			"the manifest write is the last call: %v",
+			strings.HasPrefix(calls[len(calls)-2], "PUT "+manifestKey),
+			"the manifest write is the last call before its history copy: %v",
+			calls,
+		)
+		assert.True(
+			t,
+			strings.HasPrefix(calls[len(calls)-1], "PUT manifests/history/"),
+			"the history copy is last: %v",
 			calls,
 		)
 
@@ -788,7 +805,12 @@ func TestPublishManifestIsAlwaysTheLastCallAndNothingListsOrDeletes(t *testing.T
 	}
 
 	fake.AssertConsistent(t)
-	assert.Len(t, fake.Keys(), 1+2*3-2, "old objects are never deleted: manifest + 4 flag/flag-set objects")
+	assert.Len(
+		t,
+		fake.Keys(),
+		1+2*3-2+3,
+		"old objects are never deleted: manifest + 4 flag/flag-set objects + 3 history copies",
+	)
 }
 
 func TestPublishReadErrors(t *testing.T) {
@@ -815,7 +837,7 @@ func TestPublishReadErrors(t *testing.T) {
 			wantErr: s3publish.ErrPreviousManifest,
 		},
 		{name: "other channel", setup: func(f *s3fake.Fake) {
-			m, err := controlplane.MarshalManifest(&controlplane.Manifest{Channel: "canary", Generation: 4})
+			m, err := controlplane.MarshalManifest(&controlplane.Manifest{Channel: canaryChannel, Generation: 4})
 			if err == nil {
 				f.Seed(manifestKey, m)
 			}

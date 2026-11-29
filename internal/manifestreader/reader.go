@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -48,6 +49,12 @@ type Reader struct {
 	logged       map[string]string
 	hookPanics   map[string]uint64
 	held         *held
+	verifier     *manifestsig.Verifier
+	unsigned     *Object
+	sigKey       string
+	sigETag      string
+	sig          []byte
+	restoredSig  []byte
 	log          *slog.Logger
 	names        map[string]*nameState
 	pollCounts   map[string]uint64
@@ -93,6 +100,7 @@ type held struct {
 	channel    string
 	etag       string
 	raw        []byte
+	sig        []byte
 	objects    []controlplane.ManifestObject
 	generation uint64
 }
@@ -184,6 +192,8 @@ func New(store ObjectStore, cfg *Config, opts ...Option) (*Reader, error) {
 	if _, ok := reader.stores[own.Connection]; !ok {
 		reader.stores[own.Connection] = store
 	}
+
+	reader.sigKey = manifestsig.KeyFor(own.ManifestKey)
 
 	reader.status.Store(&Status{Poll: PollStatus{Result: PollNone}, Manifest: reader.manifest})
 
@@ -331,6 +341,10 @@ func (r *Reader) restore(ctx context.Context) {
 		return
 	}
 
+	if !r.restoredTrusted(ctx, restored) {
+		return
+	}
+
 	for _, content := range restored.Objects {
 		sum := controlplane.ChecksumOf(content).Value
 		if _, ok := r.cache[sum]; !ok {
@@ -340,21 +354,69 @@ func (r *Reader) restore(ctx context.Context) {
 		r.cache[sum] = content
 	}
 
-	r.restoredStale = restored.Stale
-	accepted := r.accept(ctx, Object{Bytes: restored.Manifest, ETag: restored.ETag}, true)
-	r.restoredStale = nil
-
-	if !accepted {
-		// the saved ETag names bytes that were not accepted: the first poll must read the manifest, and the saved
-		// objects belong to no manifest
-		r.seen = ""
-
-		clear(r.cache)
-
-		r.cacheBytes = 0
+	// The saved stale content is not covered by the signature: its checksums are those of older manifests, which are
+	// not at hand. With verification on it is dropped, and those names are fetched again by the first poll.
+	if r.verifier == nil {
+		r.restoredStale = restored.Stale
 	}
 
+	r.restoredSig = restored.Signature
+	accepted := r.accept(ctx, Object{Bytes: restored.Manifest, ETag: restored.ETag}, true)
+	r.restoredStale = nil
+	r.restoredSig = nil
+
+	r.afterRestore(accepted)
+
 	r.storeStatus(ctx, PollStatus{Result: PollNone}, false)
+}
+
+// afterRestore settles the poll state once the restored manifest was applied or refused.
+func (r *Reader) afterRestore(accepted bool) {
+	if accepted {
+		if r.verifier != nil {
+			// the saved ETag is not covered by the signature: whoever can write the state directory could pair an
+			// older, validly signed manifest with the ETag of the current one and get a 304 that keeps the old
+			// generation. The first poll reads the manifest.
+			r.seen = ""
+		}
+
+		return
+	}
+
+	// the saved ETag names bytes that were not accepted: the first poll must read the manifest, and the saved
+	// objects belong to no manifest
+	r.seen = ""
+
+	clear(r.cache)
+
+	r.cacheBytes = 0
+}
+
+// restoredTrusted reports whether the restored state may be served. Without verification it always may. With it, the
+// saved manifest must verify against the saved signature document and the keys trusted now, offline: a state
+// directory that holds no signature, a signature that does not fit the manifest, or one by a key that is not trusted
+// any more (or never was) is not restored, and the reader starts as with no state. The state directory is not an
+// authority: whoever can write it must not get a manifest served that no trusted key signed.
+func (r *Reader) restoredTrusted(ctx context.Context, restored *Restored) bool {
+	if r.verifier == nil {
+		return true
+	}
+
+	err := r.verifier.Verify(restored.Manifest, restored.Signature)
+	if err == nil {
+		return true
+	}
+
+	r.rejectCounts[RejectionReason(OutcomeInvalid, signatureReason(err))]++
+
+	r.log.LogAttrs(
+		ctx,
+		slog.LevelWarn,
+		"manifest reader: restored state is not signed by a trusted key, starting empty",
+		slog.String("reason", signatureReason(err)),
+	)
+
+	return false
 }
 
 // Hook names, as reported in [Status.HookPanics].
@@ -379,18 +441,42 @@ func (r *Reader) round(ctx context.Context) {
 		return
 	}
 
+	// A manifest that is to be verified is read together with its signature document, after it: a publisher
+	// writes the signature first, so the one read here is at least as new as the manifest. A signature that
+	// cannot be read is a failed poll: the manifest is not recorded as seen and is read again next round.
+	sigChanged := false
+
+	if r.verifier != nil {
+		sigChanged, timedOut, err = r.roundSignature(ctx, err, timedOut)
+		if ctx.Err() != nil {
+			return
+		}
+	}
+
 	poll := PollStatus{Result: PollUpdated}
 	confirmed := false
 	throttled := false
+
+	var retryAfter time.Duration
 
 	switch {
 	case err == nil:
 		confirmed = r.accept(ctx, obj, false)
 	case timedOut:
 		poll = PollStatus{Result: PollError, Reason: ReasonTimeout}
+		// the answer and the deadline can come together: the wait the server asked for still counts
+		retryAfter = retryAfterOf(err)
 	case errors.Is(err, ErrNotModified):
 		r.notMod++
 		poll.Result = PollNotModified
+
+		if r.recheckSignature(ctx, sigChanged) {
+			poll.Result = PollUpdated
+			confirmed = true
+
+			break
+		}
+
 		confirmed = r.manifest.Outcome == OutcomeAccepted
 
 		// Only the objects that failed are fetched again, and only on a round whose manifest GET worked: when
@@ -400,11 +486,30 @@ func (r *Reader) round(ctx context.Context) {
 	default:
 		poll = failedPoll(err)
 		throttled = isThrottled(err)
+		retryAfter = retryAfterOf(err)
 	}
 
-	r.planWait(poll, throttled)
+	r.planWait(poll, throttled, retryAfter)
 	r.logPoll(ctx, poll)
 	r.finish(ctx, poll, confirmed)
+}
+
+// roundSignature reads the signature document of a round, after the manifest, when the round needs it: a manifest
+// that answered 200 is read with its signature, and one that answered 304 while the manifest held is rejected for
+// its signature (the signature may have been written after it). It returns whether the signature document changed,
+// and the error and the timeout flag of the round: a signature that cannot be read is a failed poll, like a failed
+// read of the manifest, so that a 304 does not hide it from the backoff.
+func (r *Reader) roundSignature(ctx context.Context, err error, timedOut bool) (bool, bool, error) {
+	if err != nil && (!errors.Is(err, ErrNotModified) || r.unsigned == nil) {
+		return false, timedOut, err
+	}
+
+	changed, sigTimedOut, sigErr := r.loadSignature(ctx)
+	if sigErr != nil {
+		return false, sigTimedOut, sigErr
+	}
+
+	return changed, timedOut, err
 }
 
 func failedPoll(err error) PollStatus {
@@ -521,6 +626,12 @@ func RejectionReason(outcome, reason string) string {
 // accepted.
 func (r *Reader) accept(ctx context.Context, obj Object, restoring bool) bool {
 	r.seen = obj.ETag
+	r.unsigned = nil
+
+	// the bytes are authenticated before they are decoded; a restored manifest was accepted by an earlier run
+	if !restoring && r.verifier != nil && !r.verifySignature(ctx, obj) {
+		return false
+	}
 
 	manifest, info, err := controlplane.UnmarshalManifest(obj.Bytes)
 	if err == nil {
@@ -551,6 +662,14 @@ func (r *Reader) accept(ctx context.Context, obj Object, restoring bool) bool {
 	r.spread = r.held != nil
 
 	r.adopt(manifest, ident, obj)
+
+	switch {
+	case r.verifier == nil:
+	case restoring:
+		r.held.sig = r.restoredSig
+	default:
+		r.held.sig = r.sig
+	}
 
 	r.restoreStale(restoring)
 
@@ -821,9 +940,11 @@ func (r *Reader) localFailure(entry *controlplane.ManifestObject) string {
 
 // result is the outcome of fetching a group.
 type result struct {
-	reason    string
-	data      []byte
-	retryable bool
+	reason string
+	data   []byte
+	// retryAfter is the wait the store asked for with the failure, zero for none.
+	retryAfter time.Duration
+	retryable  bool
 }
 
 // settle fetches the groups that have no verified content yet (the new ones, and the ones that failed in an
@@ -1049,7 +1170,7 @@ func (r *Reader) publish(ctx context.Context) {
 	r.send(ctx, snap)
 
 	if r.hooks.Save != nil {
-		persist := Persist{Snapshot: snap, ETag: r.held.etag, Manifest: r.held.raw}
+		persist := Persist{Snapshot: snap, ETag: r.held.etag, Manifest: r.held.raw, Signature: r.held.sig}
 
 		r.safe(ctx, hookSave, func() { r.hooks.Save(persist) })
 	}
@@ -1223,7 +1344,7 @@ func (r *Reader) fetch(ctx context.Context, entry *controlplane.ManifestObject) 
 	switch {
 	case err == nil:
 	case reqCtx.Err() != nil && ctx.Err() == nil:
-		return result{reason: ReasonTimeout, retryable: true}
+		return result{reason: ReasonTimeout, retryable: true, retryAfter: retryAfterOf(err)}
 	case errors.Is(err, ErrNotFound):
 		return result{reason: ReasonMissing, retryable: true}
 	case errors.Is(err, ErrTooLarge):
@@ -1231,7 +1352,11 @@ func (r *Reader) fetch(ctx context.Context, entry *controlplane.ManifestObject) 
 	default:
 		fetchErr, ok := errors.AsType[*FetchError](err)
 		if ok {
-			return result{reason: fetchErr.Reason, retryable: fetchErr.Retryable}
+			return result{
+				reason:     fetchErr.Reason,
+				retryable:  fetchErr.Retryable,
+				retryAfter: max(fetchErr.RetryAfter, 0),
+			}
 		}
 
 		return result{reason: ReasonError, retryable: true}

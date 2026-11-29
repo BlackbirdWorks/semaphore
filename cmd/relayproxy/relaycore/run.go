@@ -239,10 +239,26 @@ func (c *Core) releaseAll(ctx context.Context) {
 		}
 	}
 
+	c.closeStores(ctx)
+
 	_ = c.factory.Replace(map[string]connection.Spec{})
 
 	if c.svc != nil {
 		c.svc.Close()
+	}
+}
+
+// closeStores releases the connections and the clients of the object stores.
+func (c *Core) closeStores(ctx context.Context) {
+	for _, idler := range c.idlers {
+		idler.CloseIdleConnections()
+	}
+
+	for _, closer := range c.closers {
+		err := closer.Close()
+		if err != nil {
+			c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
+		}
 	}
 }
 

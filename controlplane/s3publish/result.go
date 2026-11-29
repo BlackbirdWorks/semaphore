@@ -37,14 +37,25 @@ type Result struct {
 	ManifestKey string
 	// ManifestETag is the ETag of the manifest written, or of the manifest in the bucket when nothing changed.
 	ManifestETag string
+	// HistoryKey is the key of the write-once history copy of Generation, empty when none was written or checked.
+	HistoryKey string
+	// PromotedFrom is the channel whose objects Promote copied, empty for Publish and Rollback.
+	PromotedFrom string
 	// Objects lists every manifest entry in manifest order (sorted by name).
 	Objects []ObjectResult
 	// Warnings are notes that do not stop the publication, for example unknown fields in a document.
 	Warnings []string
-	// Requests counts the S3 calls this Publish made.
+	// Skipped lists, for Rollback and Promote, the objects of other connections: this client reads one bucket only
+	// and did not check them.
+	Skipped []string
+	// Requests counts the S3 calls this call made.
 	Requests Requests
 	// Generation is the generation of the manifest written, or in the bucket when nothing changed.
 	Generation uint64
+	// SourceGeneration is the generation of the source channel that Promote copied, 0 otherwise.
+	SourceGeneration uint64
+	// RolledBackTo is the generation whose objects Rollback restored, 0 for Publish.
+	RolledBackTo uint64
 	// Previous is the generation found in the bucket, 0 when there was none.
 	Previous uint64
 	// UploadedBytes is the number of object bytes written (manifest excluded).

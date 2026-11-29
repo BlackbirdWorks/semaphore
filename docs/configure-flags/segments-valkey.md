@@ -4,7 +4,7 @@
 
 ## Which type to choose
 
-See [Segments - dynamic](segments-dynamic.md) for the comparison of the `redis` and `valkey` types. In short: `valkey` batches concurrent calls on a connection; `redis` has the `Atomic` script mode.
+See [Segments - dynamic](segments-dynamic.md) for the comparison of the `redis` and `valkey` types. In short: `valkey` batches concurrent calls on a connection; `redis` has the same atomic check (`MULTI`/`EXEC`, `atomic`) and a Lua script form (`script`).
 
 ## Use it
 
@@ -33,7 +33,7 @@ These options only apply to a client that `Dial` creates. The names are the ones
 | `pipelining` | `always`, `auto` | `always`: the client reads in the background even for a lone call; a disconnect inside a batch keeps the replies already read and a cancel ends the call at once. `auto` (the valkey-go default): a lone call is written and read synchronously and the background reader starts under concurrent load; a transport failure inside a batch loses the whole batch (all unknown) and a cancel is seen only at the deadline: a reply that arrives after the cancel and before the deadline is returned as the answer (a correct one). |
 | `blockingPipeline` | `0` (never), or a number of commands | From this many commands in one call valkey-go moves the call to a dedicated connection, where a cancel waits for the connection to close. `0` keeps every call on the shared connection. |
 | `retry` | `false`, `true` | `true` lets valkey-go send a failed read again behind the call timeout, so a lookup may be sent twice. |
-| `ConnWriteTimeout` (relay proxy: `timeouts.io`) | unset, or 10 ms to 1 min | The read and write timeout of each connection (valkey-go `ConnWriteTimeout`). It also ends the wait of a call behind a peer that stopped reading until the ring is full (see [Limits](#limits)). Unset: the value of your client option, else ten call timeouts and at least 1 s (`DefaultConnWriteTimeout`). A value below the call timeout closes connections that are only slow: the relay proxy refuses `timeouts.io` below `lookupTimeout`, the Go option is not checked against `Timeout`. A small value also raises the rate of the background `PING` of valkey-go (it is a fraction of this timeout). |
+| `ConnWriteTimeout` (relay proxy: `timeouts.io`) | unset, or 1 s to 1 min | The read and write timeout of each connection (valkey-go `ConnWriteTimeout`). valkey-go applies it to every command of a connection, including the handshake that opens it (it has no separate handshake timeout; `timeouts.connect` can end the handshake sooner), so a value below 1 s is refused: it could fail the start against a healthy store on a link with ordinary latency. A relay proxy file with `timeouts.io` below 1 s that was accepted before is refused now: raise it to 1 s or remove it. It also ends the wait of a call behind a peer that stopped reading until the ring is full (see [Limits](#limits)). Unset: the value of your client option, else ten call timeouts and at least 1 s (`DefaultConnWriteTimeout`). A value below the call timeout closes connections that are only slow: the relay proxy refuses `timeouts.io` below `lookupTimeout`, the Go option is not checked against `Timeout`. A small value also raises the rate of the background `PING` of valkey-go (it is a fraction of this timeout). |
 
 Client-side caching is not used: lookups go through `DoMulti`, which valkey-go never caches, and the resolver caches. One enum (`pipelining`) is used instead of the two valkey-go booleans (`AlwaysPipelining`, `DisableAutoPipelining`) because the booleans can express a combination that valkey-go resets. valkey-go also has a mode with one pooled connection per call; it is not offered: it is slower and loses its connection cap when a call is cancelled.
 
@@ -57,7 +57,7 @@ With `missingKey: unknown` a set segment needs two answers: does the key exist, 
 | Standalone with replica reads (`SendToReplicas`; valkey-go refuses `ReplicaOnly` for a standalone client) | off (INFO line) | on, lookups go to the primary | off |
 
 - A client wrapper that hides `Mode()` around a cluster client is not supported: the provider then sends every transaction in one `DoMulti` with commands of other slots, and valkey-go refuses it.
-- The `redis` type closes the same gap with a Lua script (`atomic: true`, off by default).
+- The `redis` type closes the same gap the same way (`MULTI`/`EXEC`, `atomic`, on by default), and has a Lua script form (`script: true`). Both implement `segment.AtomicExistencer` (see [Segments - dynamic](segments-dynamic.md#atomic-existence-interface)).
 
 ## One round trip per call
 

@@ -77,6 +77,9 @@ type Options struct {
 	H2C bool
 	// Listen enables the real HTTP server on a free loopback port (needed for the soak).
 	Listen bool
+	// ReadySeconds bounds the wait for the first generation to be applied, in seconds (default 15): a very large
+	// fleet needs more, above all with the race detector. It is a small integer to keep Options small.
+	ReadySeconds uint16
 }
 
 // StoreOptions adds a segment store to a relay (see StartWithStore): the load and chaos tests of the dynamic segments.
@@ -106,8 +109,10 @@ type Relay struct {
 	// BaseURL is the loopback URL of the HTTP server (only if Options.Listen).
 	BaseURL string
 	store   *StoreOptions
-	dir     string
-	loops   sync.WaitGroup
+	// lookupEnv resolves the secrets of a bootstrap file that the caller wrote (StartDocument).
+	lookupEnv func(string) (string, bool)
+	dir       string
+	loops     sync.WaitGroup
 	// generation is the manifest generation last published.
 	generation atomic.Uint64
 	// SinkRequests counts the requests received by the webhook sink.
@@ -144,59 +149,39 @@ func StartWithStore(opts *Options, store *StoreOptions) (_ *Relay, err error) {
 		return nil, err
 	}
 
-	r.Metrics, err = metric.NewMetrics()
-	if err != nil {
-		return nil, fmt.Errorf("init relay metrics: %w", err)
-	}
-
-	r.streams = corehttp.NewStreams(context.Background())
-
-	ctx, cancel := context.WithCancel(context.Background())
-	r.cancel = cancel
-
-	rounds := make(chan flagruntime.RoundResult, roundsBuffer)
-
-	core, err := relaycore.New(ctx, cfg, &relaycore.Deps{
-		Logger:     r.logger(),
-		Registerer: r.Metrics.Registry,
-		Broadcast:  r.streams.Broadcast,
-		Secrets:    r.secrets(),
-		// the spread is a random wait before the fetch of a new generation (it protects a store from a fleet): the
-		// harness reloads on purpose and measures the swap, not that wait
-		TuneReader: func(cfg *manifestreader.Config) { cfg.DisableFetchSpread = true },
-		Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) {
-			select {
-			case rounds <- res:
-			default:
-			}
-		}},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("init relay core: %w", err)
-	}
-
-	r.core = core
-	r.FlagSets = corehttp.NewAdapter(core)
-
-	r.loops.Go(func() { _ = core.Run(ctx) })
-
-	err = waitApplied(rounds)
+	err = r.launch(cfg, opts, r.checkServed)
 	if err != nil {
 		return nil, err
 	}
 
-	err = r.checkServed(ctx)
-	if err != nil {
-		return nil, err
+	return r, nil
+}
+
+// StartDocument starts a relay proxy on a version 2 bootstrap file that the caller wrote, and on content that the
+// caller published to the store that the file names before the call (generation 1 at least). The relay owns no
+// directory and no sink. lookupEnv resolves the secrets of the file (nil: none). A failed start releases what it
+// started.
+func StartDocument(doc string, lookupEnv func(string) (string, bool), opts *Options) (_ *Relay, err error) {
+	if lookupEnv == nil {
+		lookupEnv = func(string) (string, bool) { return "", false }
 	}
 
-	ready := corehttp.NewReadiness(core)
+	r := &Relay{lookupEnv: lookupEnv}
 
-	if opts.Listen {
-		err = r.listen(ready, *opts)
+	defer func() {
 		if err != nil {
-			return nil, err
+			r.Close()
 		}
+	}()
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, r.secrets())
+	if err != nil {
+		return nil, fmt.Errorf("parse the relay bootstrap file: %w", err)
+	}
+
+	err = r.launch(cfg, opts, nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return r, nil
@@ -210,16 +195,24 @@ func (r *Relay) Republish(ctx context.Context, flagsYAML string) error {
 		return err
 	}
 
+	_, err = r.Refresh(ctx)
+
+	return err
+}
+
+// Refresh polls the control plane now (what the admin refresh does) and returns the generation that the relay serves
+// once the engine decided what the poll found. It fails when the engine did not apply the generation.
+func (r *Relay) Refresh(ctx context.Context) (uint64, error) {
 	res, err := r.core.Refresh(ctx)
 	if err != nil {
-		return fmt.Errorf("refresh the relay proxy: %w", err)
+		return 0, fmt.Errorf("refresh the relay proxy: %w", err)
 	}
 
 	if res.Engine.Outcome != flagruntime.OutcomeApplied {
-		return fmt.Errorf("%w: %s %s", errNotApplied, res.Engine.Outcome, res.Engine.Detail)
+		return 0, fmt.Errorf("%w: %s %s", errNotApplied, res.Engine.Outcome, res.Engine.Detail)
 	}
 
-	return nil
+	return res.Running, nil
 }
 
 // Dir returns the temporary directory holding the flag file (removed by Close).
@@ -256,6 +249,76 @@ func (r *Relay) Close() {
 	if r.dir != "" {
 		_ = os.RemoveAll(r.dir)
 	}
+}
+
+// launch starts the core of the relay on cfg, waits for its first generation and, with Listen, serves HTTP. check, when
+// not nil, runs once the first generation is applied.
+func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.Context) error) error {
+	var err error
+
+	r.Metrics, err = metric.NewMetrics()
+	if err != nil {
+		return fmt.Errorf("init relay metrics: %w", err)
+	}
+
+	r.streams = corehttp.NewStreams(context.Background())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+
+	rounds := make(chan flagruntime.RoundResult, roundsBuffer)
+
+	core, err := relaycore.New(ctx, cfg, &relaycore.Deps{
+		Logger:     r.logger(),
+		Registerer: r.Metrics.Registry,
+		Broadcast:  r.streams.Broadcast,
+		Secrets:    r.secrets(),
+		// the spread is a random wait before the fetch of a new generation (it protects a store from a fleet): the
+		// harness reloads on purpose and measures the swap, not that wait
+		TuneReader: func(cfg *manifestreader.Config) { cfg.DisableFetchSpread = true },
+		Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) {
+			select {
+			case rounds <- res:
+			default:
+			}
+		}},
+	})
+	if err != nil {
+		return fmt.Errorf("init relay core: %w", err)
+	}
+
+	r.core = core
+	r.FlagSets = corehttp.NewAdapter(core)
+
+	r.loops.Go(func() { _ = core.Run(ctx) })
+
+	limit := readyTimeout
+	if opts.ReadySeconds > 0 {
+		limit = time.Duration(opts.ReadySeconds) * time.Second
+	}
+
+	err = waitApplied(rounds, limit)
+	if err != nil {
+		return err
+	}
+
+	if check != nil {
+		err = check(ctx)
+		if err != nil {
+			return err
+		}
+	}
+
+	ready := corehttp.NewReadiness(core)
+
+	if opts.Listen {
+		err = r.listen(ready, *opts)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // listen serves the HTTP API on a free loopback port.
@@ -481,6 +544,10 @@ func (r *Relay) checkServed(ctx context.Context) error {
 
 // secrets reads the address of the sink from a variable that only the relay sees, not from the process environment.
 func (r *Relay) secrets() bootstrap.LoadOptions {
+	if r.lookupEnv != nil {
+		return bootstrap.LoadOptions{LookupEnv: r.lookupEnv}
+	}
+
 	return bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
 		if name == sinkEnv && r.sink != nil {
 			return r.sink.URL, true
@@ -490,24 +557,24 @@ func (r *Relay) secrets() bootstrap.LoadOptions {
 	}}
 }
 
-// waitApplied waits for the engine to apply the first generation, and fails when it rejects it (a flag file that is
-// not valid).
-func waitApplied(rounds <-chan flagruntime.RoundResult) error {
-	timeout := time.After(readyTimeout)
+// waitApplied waits for the engine to decide the first manifest, whatever its generation, and fails when it rejects
+// it (a flag file that is not valid). A round without content (the bootstrap round) is skipped.
+func waitApplied(rounds <-chan flagruntime.RoundResult, limit time.Duration) error {
+	timeout := time.After(limit)
 
 	for {
 		select {
 		case res := <-rounds:
 			switch {
-			case res.Generation != 1:
-				// the bootstrap round, before the first manifest
-			case res.Outcome == flagruntime.OutcomeApplied:
+			case res.Revision == 0:
+				// no content: the bootstrap round, before the first manifest
+			case res.Outcome == flagruntime.OutcomeApplied && res.ContentApplied:
 				return nil
 			case res.Outcome == flagruntime.OutcomeRejected:
 				return fmt.Errorf("%w: the engine rejected the flags", errNotReady)
 			}
 		case <-timeout:
-			return fmt.Errorf("%w: no generation was applied in %s", errNotReady, readyTimeout)
+			return fmt.Errorf("%w: no generation was applied in %s", errNotReady, limit)
 		}
 	}
 }

@@ -79,6 +79,22 @@ type secretFixture struct {
 	name  string
 	// writes is the exact list of secret positions the document sets, one entry per secret
 	writes []string
+	// noFromFile leaves out the fromFile variant: the position refuses that reference (the files of a pair are
+	// certFile and keyFile)
+	noFromFile bool
+}
+
+// variantsOf is the variants a fixture accepts.
+func variantsOf(fixture *secretFixture) []secretVariant {
+	var out []secretVariant
+
+	for _, variant := range secretVariants() {
+		if variant.name != "fromFile" || !fixture.noFromFile {
+			out = append(out, variant)
+		}
+	}
+
+	return out
 }
 
 func credentialsFixtures(extra string, writes ...string) []secretFixture {
@@ -104,6 +120,18 @@ func storeFixture(kind string, writes ...string) secretFixture {
 		writes: writes,
 		build: func(resource, value string) string {
 			return "connections:\n  " + resource + ": {type: " + kind + ", addresses: [\"h:1\"], password: " + value + "}\n"
+		},
+	}
+}
+
+func tlsFixture(writes ...string) secretFixture {
+	return secretFixture{
+		name:       "tls",
+		writes:     writes,
+		noFromFile: true,
+		build: func(resource, value string) string {
+			return "server: {listeners: [{name: " + resource + ", address: \":1031\", protocols: [h2], tls: {cert: " +
+				value + ", key: " + value + "}}]}\n"
 		},
 	}
 }
@@ -138,6 +166,9 @@ func notifierFixture(kind, keys string, writes ...string) secretFixture {
 
 // secretRules is the table of fixtures, by position. Adding a Secret to any struct of the configuration fails
 // TestEverySecretPositionHasAFixture until a rule is written here.
+// posHTTPHeaders is the position of the header secrets of an http connection.
+const posHTTPHeaders = "HTTPConnection.Headers[*]"
+
 func secretRules() map[string][]secretFixture {
 	static := "type: static, accessKeyId: V, secretAccessKey: V"
 	staticWrites := []string{"Credentials.AccessKeyID", "Credentials.SecretAccessKey"}
@@ -154,9 +185,32 @@ func secretRules() map[string][]secretFixture {
 			"Credentials.AccessKeyID", "Credentials.SecretAccessKey", "Credentials.SessionToken"),
 		"Credentials.ExternalID": credentialsFixtures("type: assumeRole, roleArn: r, externalId: V",
 			"Credentials.ExternalID"),
+		"TLS.Cert":                  {tlsFixture("TLS.Cert", "TLS.Key")},
+		"TLS.Key":                   {tlsFixture("TLS.Cert", "TLS.Key")},
 		"RedisConnection.Password":  {storeFixture("redis", "RedisConnection.Password")},
 		"ValkeyConnection.Password": {storeFixture("valkey", "ValkeyConnection.Password")},
-		"Exporter.EndpointURL":      {exporterFixture("webhook", "endpointUrl: V", webhookURL...)},
+		"GoogleStorageConnection.CredentialsJSON": {{
+			name: "googleStorage", writes: []string{"GoogleStorageConnection.CredentialsJSON"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: googleStorage, bucket: b, credentialsJson: " + value + "}\n"
+			},
+		}},
+		"AzureBlobStorageConnection.AccountKey": {{
+			name: "azureBlobStorage", writes: []string{"AzureBlobStorageConnection.AccountKey"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: azureBlobStorage, accountName: a, container: c, accountKey: " +
+					value + "}\n"
+			},
+		}},
+		posHTTPHeaders: {{
+			name:   "http",
+			writes: []string{posHTTPHeaders, posHTTPHeaders},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: http, url: \"https://h.example/c\", headers: {A: " +
+					value + ", B: " + value + "}}\n"
+			},
+		}},
+		"Exporter.EndpointURL": {exporterFixture("webhook", "endpointUrl: V", webhookURL...)},
 		"Exporter.Secret": {exporterFixture("webhook", "endpointUrl: V, secret: V",
 			"Exporter.EndpointURL", "Exporter.Secret")},
 		"Exporter.Headers[*]": {exporterFixture("webhook", "endpointUrl: V, headers: {A: V, B: V}",
@@ -389,7 +443,7 @@ func TestNoSecretPositionLeaks(t *testing.T) {
 
 	for _, key := range slices.Sorted(maps.Keys(secretRules())) {
 		for _, fixture := range secretRules()[key] {
-			for _, variant := range secretVariants() {
+			for _, variant := range variantsOf(&fixture) {
 				for _, resource := range resources {
 					documents++
 
@@ -406,8 +460,11 @@ func TestNoSecretPositionLeaks(t *testing.T) {
 
 	// the number of documents is the product of the table: a table that shrinks fails here
 	want := 0
+
 	for _, fixtures := range secretRules() {
-		want += len(fixtures) * len(secretVariants()) * len(resources)
+		for _, fixture := range fixtures {
+			want += len(variantsOf(&fixture)) * len(resources)
+		}
 	}
 
 	assert.Equal(t, want, documents)

@@ -143,8 +143,8 @@ segments:
 - The relay tracks segments objects: it decodes and validates each one, keeps its last good content when a later
   version is invalid, shows it in `/info`, and resolves the `segmentSources` of the flag sets that list it. A segment
   source that is unresolved (removed, or never good) degrades the flag sets that list it: they keep their last good
-  flags, or are not served when they never had any. Evaluation with the segments comes in the next release step; today
-  they are tracked, not used.
+  flags, or are not served when they never had any. The definitions of a good segments object are used for evaluation:
+  the relay hands them to the engine as the segment catalog of the flag sets that list it.
 - `semaphore-cli publish` and `publish verify` also run the engine checks of the `flagcheck` package: a segment
   definition that the engine rejects, a `segment("name")` of a rule of a flag that the flag set serves (the later
   source wins on a duplicate flag key, as in the relay) that no segment source of the flag set defines, and a name that

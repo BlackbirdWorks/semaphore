@@ -205,7 +205,9 @@ type rigOptions struct {
 	drainWait    func(ctx context.Context, delay time.Duration) error
 	onDraining   func(ctx context.Context)
 	// readFile replaces the reading of the bootstrap file (a gate of the test).
-	readFile    func(string) ([]byte, error)
+	readFile func(string) ([]byte, error)
+	// lookupEnv is the environment of the relay, empty when nil.
+	lookupEnv   func(string) (string, bool)
 	extra       string
 	manifestKey string
 	flags       []string
@@ -277,7 +279,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	opts := &runOptions{
 		Args:   append([]string{configFlag, rig.cfgPath}, ropts.flags...),
 		Stdout: rig.stdout, Stderr: rig.stderr,
-		Load:   bootstrap.LoadOptions{ReadFile: readFileOf(ropts)},
+		Load:   bootstrap.LoadOptions{ReadFile: readFileOf(ropts), LookupEnv: ropts.lookupEnv},
 		Reload: rig.reload,
 		Deps: relaycore.Deps{
 			Broadcast: ropts.broadcast,
@@ -583,10 +585,11 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 		{name: "an unknown key", doc: bootstrapDoc(dir, "studio: {}\n"), wantCode: 1, wantErr: "studio"},
 		{name: "no control plane", doc: "version: 2\n", wantCode: 1, wantErr: "controlPlane"},
 		{
-			name:     "a unix socket",
-			doc:      bootstrapDoc(dir, "server:\n  unixSocketPath: /tmp/semaphore.sock\n"),
+			name: "a unix socket and an api listener",
+			doc: bootstrapDoc(dir,
+				"server:\n  unixSocketPath: /tmp/semaphore.sock\n  listeners:\n    - {name: a, address: \":1\"}\n"),
 			wantCode: 1,
-			wantErr:  "server.unixSocketPath",
+			wantErr:  "the unix socket serves the api instead of an api listener",
 		},
 		{name: "two api listeners", doc: bootstrapDoc(dir, "server:\n  listeners:\n    - {name: a, address: \":1\"}\n"+
 			"    - {name: b, address: \":2\"}\n"), wantCode: 1, wantErr: "the relay serves one api listener"},

@@ -189,9 +189,9 @@ func TestPublishConfigErrors(t *testing.T) {
 		},
 		{
 			name:      "flags that duplicate the file",
-			args:      []string{optConfig, cfgOK, optBucket, "x", optChannel, chanCanary},
+			args:      []string{optConfig, cfgOK, optBucket, "x", optManifestKey, "m.yaml"},
 			wantCode:  helper.ExitFailure,
-			wantInErr: []string{"--bucket, --channel", "cannot be combined with --config"},
+			wantInErr: []string{"--bucket, --manifest-key", "cannot be combined with --config"},
 		},
 	}
 	for _, tt := range tests {
@@ -240,7 +240,7 @@ func TestExplicitFlagsReachTheClientTheManifestAndTheKeys(t *testing.T) {
 
 	place := []string{
 		optBucket, "other-bucket", optRegion, "eu-west-1", optEndpoint, "http://localhost:4566", optPrefix, "pfx",
-		optChannel, chanCanary, "--connection", connEU, "--manifest-key", "custom/m.yaml",
+		optChannel, chanCanary, "--connection", connEU, optManifestKey, "custom/m.yaml",
 	}
 
 	tests := []struct {

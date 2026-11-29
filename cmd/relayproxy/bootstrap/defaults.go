@@ -4,7 +4,9 @@ import "time"
 
 // The defaults table. docs/relay-proxy/bootstrap-config.md documents the same values.
 const (
-	DefaultAPIAddress     = ":1031"
+	DefaultAPIAddress = ":1031"
+	// DefaultUnixSocketMode is the mode of the socket file when server.unixSocketMode is not set.
+	DefaultUnixSocketMode = "0660"
 	DefaultLogLevel       = "info"
 	DefaultLogFormat      = "json"
 	DefaultServiceName    = "semaphore"
@@ -89,7 +91,12 @@ func (s *Server) applyDefaults() {
 	s.Shutdown.DrainDelay = orDefault(s.Shutdown.DrainDelay, Delay(0))
 	s.Shutdown.Timeout = orDefault(s.Shutdown.Timeout, Duration(DefaultShutdownTimeout))
 
-	if len(s.Listeners) == 0 {
+	if s.UnixSocketPath != "" && s.UnixSocketMode == "" {
+		s.UnixSocketMode = DefaultUnixSocketMode
+	}
+
+	// a unix socket replaces the api listener: it is the default one only when there is no socket
+	if len(s.Listeners) == 0 && s.UnixSocketPath == "" {
 		s.Listeners = []Listener{{Name: RoleAPI, Address: DefaultAPIAddress}}
 	}
 
@@ -101,6 +108,10 @@ func (s *Server) applyDefaults() {
 
 		if len(listener.Protocols) == 0 {
 			listener.Protocols = []string{ProtocolHTTP1}
+		}
+
+		if listener.TLS != nil && listener.TLS.MinVersion == "" {
+			listener.TLS.MinVersion = TLSVersion12
 		}
 	}
 }
@@ -150,6 +161,18 @@ func (a *AWS) applyDefaults() {
 }
 
 func (c Connection) applyDefaults() {
+	if h := c.HTTP; h != nil {
+		h.applyDefaults()
+	}
+
+	if g := c.Cloud.GoogleStorage(); g != nil {
+		g.applyDefaults()
+	}
+
+	if a := c.Cloud.AzureBlobStorage(); a != nil {
+		a.applyDefaults()
+	}
+
 	if k := c.Valkey; k != nil && k.Pipelining == "" {
 		k.Pipelining = PipeliningAlways
 	}

@@ -3,9 +3,11 @@ package bootstrap
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -136,15 +138,78 @@ func (v *validator) shutdown() {
 	}
 }
 
+// MaxUnixSocketPath is the longest server.unixSocketPath in bytes. The path of a unix socket is limited to 104 bytes
+// on some systems (108 on Linux), and the relay binds the socket in a staging directory next to the path before it
+// moves it into place, which needs 14 bytes more.
+const MaxUnixSocketPath = 90
+
+// unixSocketModeRE is the syntax of server.unixSocketMode: three or four octal digits.
+var unixSocketModeRE = regexp.MustCompile(`^[0-7]{3,4}$`)
+
+// ParseUnixSocketMode returns the permission bits of server.unixSocketMode: three or four octal digits, at most 0777.
+// An empty mode is [DefaultUnixSocketMode].
+func ParseUnixSocketMode(mode string) (fs.FileMode, error) {
+	if mode == "" {
+		mode = DefaultUnixSocketMode
+	}
+
+	if !unixSocketModeRE.MatchString(mode) {
+		return 0, fmt.Errorf("%w: %q is not three or four octal digits", ErrInvalidValue, mode)
+	}
+
+	bits, err := strconv.ParseUint(mode, 8, 32)
+	if err != nil || bits > 0o777 {
+		return 0, fmt.Errorf("%w: %q is more than 0777", ErrInvalidValue, mode)
+	}
+
+	return fs.FileMode(bits), nil
+}
+
+// unixSocket checks server.unixSocketPath and server.unixSocketMode. hasAPIListener says that a listener with the role
+// api is configured: the socket is an alternative to it.
+func (v *validator) unixSocket(hasAPIListener bool) {
+	const pathKey, modeKey = "server.unixSocketPath", "server.unixSocketMode"
+
+	srv := v.cfg.Server
+
+	if srv.UnixSocketPath == "" {
+		if srv.UnixSocketMode != "" {
+			v.failf(modeKey, ErrMissingValue, "needs server.unixSocketPath")
+		}
+
+		return
+	}
+
+	switch {
+	case strings.ContainsRune(srv.UnixSocketPath, 0):
+		v.failf(pathKey, ErrInvalidValue, "the path holds a NUL byte")
+	case !filepath.IsAbs(srv.UnixSocketPath) || filepath.Clean(srv.UnixSocketPath) != srv.UnixSocketPath:
+		v.failf(pathKey, ErrInvalidValue, "expected a clean absolute path")
+	case srv.UnixSocketPath == "/" || len(srv.UnixSocketPath) > MaxUnixSocketPath:
+		v.failf(pathKey, ErrInvalidValue, "expected a socket file path of at most %d bytes", MaxUnixSocketPath)
+	}
+
+	if hasAPIListener {
+		v.failf(pathKey, ErrInvalidValue,
+			"the unix socket serves the api instead of an api listener: remove the listener with the role api "+
+				"(an ops listener is allowed)")
+	}
+
+	_, err := ParseUnixSocketMode(srv.UnixSocketMode)
+	if err != nil {
+		v.failf(modeKey, ErrInvalidValue, "%s", strings.TrimPrefix(err.Error(), ErrInvalidValue.Error()+": "))
+	}
+}
+
 func (v *validator) server() {
 	v.shutdown()
 
-	s := v.cfg.Server
+	srv := v.cfg.Server
 	names := map[string]int{}
 	addrs := map[string]int{}
 	api := false
 
-	for i, listener := range s.Listeners {
+	for i, listener := range srv.Listeners {
 		base := "server.listeners[" + strconv.Itoa(i) + "]"
 
 		if listener.Name == "" {
@@ -164,40 +229,24 @@ func (v *validator) server() {
 
 		api = api || listener.Role == RoleAPI
 
-		for index, proto := range listener.Protocols {
-			protoPath := base + ".protocols[" + strconv.Itoa(index) + "]"
-
-			if proto == "h2" || proto == "tls" {
-				v.failf(protoPath, ErrReservedKey, "%q is reserved for a later release", proto)
-
-				continue
-			}
-
-			v.oneOf(protoPath, proto, ProtocolHTTP1, ProtocolH2C)
-
-			if first := slices.Index(listener.Protocols, proto); first != index {
-				v.failf(protoPath, ErrDuplicateName, "same protocol as protocols[%d]", first)
-			}
-		}
+		v.listenerTLS(base, &srv.Listeners[i])
 	}
 
-	if !api {
+	// a unix socket serves the api instead of an api listener
+	if !api && srv.UnixSocketPath == "" {
 		v.failf("server.listeners", ErrMissingValue, "at least one listener has role api")
 	}
+
+	v.unixSocket(api)
 
 	if !v.opts.SkipRelayChecks {
 		v.serveLayout()
 	}
 }
 
-// serveLayout refuses the listener layouts that the relay can not serve yet: a unix socket, several listeners of a
-// role and a port 0.
+// serveLayout refuses the listener layouts that the relay can not serve yet: several listeners of a role and a port 0.
 func (v *validator) serveLayout() {
 	server := v.cfg.Server
-
-	if server.UnixSocketPath != "" {
-		v.failf("server.unixSocketPath", ErrReservedKey, "the relay does not serve a unix socket yet")
-	}
 
 	roles := map[string]int{}
 
@@ -413,6 +462,24 @@ func (v *validator) connection(path string, conn Connection) {
 
 	if conn.File != nil {
 		v.require(path+".path", strings.TrimSpace(conn.File.Path) != "", "")
+
+		return
+	}
+
+	if conn.HTTP != nil {
+		conn.HTTP.validate(v, path)
+
+		return
+	}
+
+	if conn.Cloud.GoogleStorage() != nil {
+		conn.Cloud.Google.validate(v, path)
+
+		return
+	}
+
+	if conn.Cloud.AzureBlobStorage() != nil {
+		conn.Cloud.Azure.validate(v, path)
 
 		return
 	}

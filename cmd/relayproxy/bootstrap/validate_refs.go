@@ -1,12 +1,14 @@
 package bootstrap
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
@@ -49,7 +51,7 @@ func exporterKind(kind string) (exporterSpec, bool) {
 			connType: TypeKinesis, allowed: []string{keyConnection, "streamArn", "streamName", keyFormat},
 		}, true
 	case ExporterGoogleStorage:
-		return exporterSpec{allowed: append([]string{"bucket", keyGoogleCredentials}, formats...)}, true
+		return exporterSpec{allowed: append([]string{keyBucket, keyGoogleCredentials}, formats...)}, true
 	case ExporterSQS:
 		return exporterSpec{connType: TypeSQS, allowed: []string{keyConnection, "queueUrl", keyFormat}}, true
 	default:
@@ -74,7 +76,7 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{connType: TypeRedshift, allowed: []string{keyConnection, "database", "clusterIdentifier",
 			"workgroupName", "dbUser", "secretArn", "tableName", "autoMigrate"}}, true
 	case ExporterAzure:
-		return exporterSpec{allowed: append([]string{"accountName", "accountKey", "container"}, formats...)}, true
+		return exporterSpec{allowed: append([]string{keyAccountName, "accountKey", keyContainer}, formats...)}, true
 	case ExporterOTel:
 		return exporterSpec{allowed: []string{"tracerName"}}, true
 	}
@@ -276,7 +278,8 @@ func (v *validator) controlPlane() {
 		return
 	}
 
-	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile)
+	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile, TypeHTTP,
+		TypeGoogleStorage, TypeAzureBlobStorage)
 	if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 		v.failf("controlPlane.connection", ErrMissingValue, "connection %q sets no bucket", plane.Connection)
 	}
@@ -295,6 +298,59 @@ func (v *validator) controlPlane() {
 	if *manifest.MaxObjects < 1 {
 		v.failf("controlPlane.manifest.maxObjects", ErrInvalidValue, "expected a positive integer")
 	}
+
+	v.signatures(conn, ok, &manifest)
+}
+
+// signatures checks the trusted keys of the manifest signature: ids, uniqueness, and the key text when it is inline.
+func (v *validator) signatures(conn Connection, found bool, manifest *Manifest) {
+	sigs := manifest.Signatures
+	if sigs == nil {
+		return
+	}
+
+	if sigs.Required && len(sigs.Keys) == 0 {
+		v.failf("controlPlane.manifest.signatures.keys", ErrMissingValue, "required verification needs a trusted key")
+	}
+
+	if sigs.Required && found && conn.HTTP != nil && !manifestreader.ValidHTTPKey(manifestsig.KeyFor(manifest.Key)) {
+		v.failf("controlPlane.manifest.key", ErrInvalidValue, "the signature key (key plus %q) is too long for the URL",
+			manifestsig.KeySuffix)
+	}
+
+	seen := map[string]bool{}
+
+	for i := range sigs.Keys {
+		v.trustedKey(fmt.Sprintf("controlPlane.manifest.signatures.keys[%d]", i), &sigs.Keys[i], seen)
+	}
+}
+
+// trustedKey checks one trusted key: its id (valid, unique among seen) and exactly one source for the key, which is
+// parsed when it is inline.
+func (v *validator) trustedKey(path string, key *TrustedKey, seen map[string]bool) {
+	switch {
+	case manifestsig.CheckKeyID(key.ID) != nil:
+		v.failf(
+			path+".id",
+			ErrInvalidValue,
+			"expected 1 to %d characters of A-Z a-z 0-9 . _ -",
+			manifestsig.MaxKeyIDBytes,
+		)
+	case seen[key.ID]:
+		v.failf(path+".id", ErrInvalidValue, "duplicate key id")
+	}
+
+	seen[key.ID] = true
+
+	switch {
+	case (key.PublicKey == "") == (key.PublicKeyFile == ""):
+		v.failf(path, ErrInvalidValue, "set exactly one of publicKey and publicKeyFile")
+	case key.PublicKey != "":
+		_, err := manifestsig.ParsePublicKey([]byte(key.PublicKey))
+		if err != nil {
+			v.failf(path+".publicKey", ErrInvalidValue, "expected a PEM ed25519 public key (PKIX)")
+		}
+	}
 }
 
 // manifestKey checks the manifest key against the rules of the store of the control plane connection: a clean
@@ -307,6 +363,20 @@ func (v *validator) manifestKey(conn Connection, found bool, key string) {
 	switch {
 	case conn.File != nil && !manifestreader.ValidFileKey(key):
 		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a clean relative path below the directory")
+	case conn.HTTP != nil && !manifestreader.ValidHTTPKey(key):
+		v.failf(
+			"controlPlane.manifest.key",
+			ErrInvalidValue,
+			"expected a clean relative path of at most %d bytes below the URL",
+			manifestreader.MaxHTTPKeyBytes,
+		)
+	case conn.Cloud != nil && !manifestreader.ValidCloudName(cloudPrefix(conn.Cloud), key):
+		v.failf(
+			"controlPlane.manifest.key",
+			ErrInvalidValue,
+			"expected a clean relative path without control characters, and the object name (prefix included) at most %d bytes",
+			manifestreader.MaxCloudKeyBytes,
+		)
 	case conn.S3 != nil && !manifestreader.ValidKey(key):
 		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a bucket key without a leading slash")
 	}

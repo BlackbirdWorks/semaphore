@@ -80,7 +80,15 @@ func TestSchemaShape(t *testing.T) {
 	}{
 		{name: "root has the version key", def: "Config", wantProperty: "version", wantRequired: []string{"version"}},
 		{name: "control plane", def: defMaxManifest, wantProperty: "maxObjects"},
-		{name: "connection is a union", def: "Connection", wantOneOf: 7},
+		{name: "connection is a union", def: "Connection", wantOneOf: 10},
+		{
+			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: keyCredsJSON,
+			wantRequired: []string{typeKey, "bucket"},
+		},
+		{
+			name: "azureBlobStorage member", def: "AzureBlobStorageConnection", wantProperty: tcAccountkey,
+			wantRequired: []string{typeKey, "accountName", "container"},
+		},
 		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, "region"}},
 		{name: "secret reference", def: "Secret", wantProperty: "fromEnv"},
 	}
@@ -144,7 +152,7 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 		},
 		{
 			name: "protocol",
-			doc:  "version: 2\nserver: {listeners: [{name: a, protocols: [h2]}]}\n",
+			doc:  "version: 2\nserver: {listeners: [{name: a, protocols: [spdy]}]}\n",
 			want: "protocols[0]: not in the enum",
 		},
 		{
@@ -295,6 +303,7 @@ func TestSchemaDefaults(t *testing.T) {
 		{def: "Retry", property: "maxAttempts", want: float64(3)},
 		{def: "Timeouts", property: "connect", want: "10s"},
 		{def: "Logging", property: "level", want: "info"},
+		{def: "Server", property: "unixSocketMode", want: "0660"},
 		{def: "Metrics", property: "enabled", want: true},
 		{def: "Credentials", property: typeKey, want: "chain"},
 	}

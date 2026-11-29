@@ -23,8 +23,12 @@ type etagBuffer struct {
 	status int
 }
 
+// newSHA1 is the hash of the tags of the bodies.
+//
 //nolint:gosec // G401: SHA-1 is used as an HTTP ETag content fingerprint, not for security
-func newETagBuffer() *etagBuffer { return &etagBuffer{hash: sha1.New()} }
+func newSHA1() hash.Hash { return sha1.New() }
+
+func newETagBuffer() *etagBuffer { return &etagBuffer{hash: newSHA1()} }
 
 func (b *etagBuffer) Write(data []byte) (int, error) {
 	if b.status == 0 {
@@ -47,10 +51,35 @@ func (b *etagBuffer) answer(ifNoneMatch []string) (string, bool) {
 		return "", false
 	}
 
-	etag := `"` + strconv.Itoa(b.len) + "-" + hex.EncodeToString(b.hash.Sum(nil)) + `"`
+	etag := bodyETag(b.len, b.hash.Sum(nil))
 
 	return etag, ETagMatchesAny(ifNoneMatch, etag)
 }
+
+// bodyETag is the tag that [ETag] gives a response body of length bytes whose SHA-1 is sum: strong, the length and the
+// digest in hexadecimal.
+func bodyETag(length int, sum []byte) string {
+	return `"` + strconv.Itoa(length) + "-" + hex.EncodeToString(sum) + `"`
+}
+
+// BodyTagger computes the tag that [ETag] gives to the body that is written to it, for a handler that has to know the
+// tag of its own answer.
+type BodyTagger struct {
+	hash hash.Hash
+	len  int
+}
+
+// NewBodyTagger returns a tagger of an empty body.
+func NewBodyTagger() *BodyTagger { return &BodyTagger{hash: newSHA1()} }
+
+// Add adds bytes to the body.
+func (b *BodyTagger) Add(data []byte) {
+	_, _ = b.hash.Write(data)
+	b.len += len(data)
+}
+
+// Tag is the tag of the body written so far.
+func (b *BodyTagger) Tag() string { return bodyETag(b.len, b.hash.Sum(nil)) }
 
 // ETagMatchesAny is [ETagMatches] for the lines of the If-None-Match header of a request: several lines are one
 // comma separated list (RFC 9110 section 5.3).

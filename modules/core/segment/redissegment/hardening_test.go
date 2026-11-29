@@ -34,7 +34,7 @@ func TestScriptIsLoadedOnceAndThenCalledBySHA(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: true, Segments: twoSegments()},
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Script: true, Segments: twoSegments()},
 	)
 	bySHA := "evalsha " + redissegment.ScriptSHA + " 1 " + keyBeta + " alice"
 	full := "eval " + redissegment.Script + " 1 " + keyBeta + " alice"
@@ -85,7 +85,7 @@ func TestInit(t *testing.T) {
 	sha := " " + redissegment.ScriptSHA + " 1 " + setKey + " " + setID
 	roPipe := []string{pingCmd, "eval_ro" + script, "evalsha_ro" + sha}
 	plainPipe := []string{"eval" + script, "evalsha" + sha}
-	atomic := &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs, Atomic: true}
+	atomic := &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs, Script: true}
 
 	tests := []struct {
 		wantErr       error
@@ -98,8 +98,13 @@ func TestInit(t *testing.T) {
 		wantClass     redissegment.Class
 	}{
 		{
-			name: "set layout probes SMISMEMBER and EXISTS of its own key", store: &fakeStore{},
-			opts:          &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs},
+			name:  "set layout probes SMISMEMBER and EXISTS of its own key",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   setSegs,
+			},
 			wantPipelines: [][]string{{pingCmd, smis, exists}},
 		},
 		{
@@ -108,22 +113,32 @@ func TestInit(t *testing.T) {
 			wantPipelines: [][]string{{pingCmd, smis}},
 		},
 		{
-			name: "keys layout probes EXISTS under its prefix", store: &fakeStore{},
-			opts:          &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: keySegs},
+			name:  "keys layout probes EXISTS under its prefix",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   keySegs,
+			},
 			wantPipelines: [][]string{{pingCmd, existsKey}},
 		},
 		{
-			name: "both layouts probe both", store: &fakeStore{},
-			opts:          &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: bothSegs},
+			name:  "both layouts probe both",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   bothSegs,
+			},
 			wantPipelines: [][]string{{pingCmd, smis, exists, existsKey}},
 		},
 		{
 			name:  "the probe is in the configured namespace",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
-				MissingKey: redissegment.MissingUnknown,
-				Segments:   setSegs,
-				KeyPrefix:  "audience:",
+				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
+				Segments:  setSegs,
+				KeyPrefix: "audience:",
 			},
 			wantPipelines: [][]string{{
 				pingCmd, "smismember audience:{beta} " + setID, "exists audience:{beta}",
@@ -149,7 +164,7 @@ func TestInit(t *testing.T) {
 			store: &fakeStore{},
 			opts: &redissegment.Options{
 				Segments:   setSegs,
-				Atomic:     true,
+				Script:     true,
 				MissingKey: redissegment.MissingNotMember,
 			},
 			wantPipelines: [][]string{{pingCmd, smis}},
@@ -161,23 +176,41 @@ func TestInit(t *testing.T) {
 			wantPipelines: [][]string{{pingCmd}},
 		},
 		{
-			name: "set layout without SMISMEMBER", store: denying("smismember"),
-			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs},
-			wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			name:  "set layout without SMISMEMBER",
+			store: denying("smismember"),
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   setSegs,
+			},
+			wantErr:       redissegment.ErrServer,
+			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command SMISMEMBER is not available: " + msgServer,
 			wantPipelines: [][]string{{pingCmd, smis, exists}},
 		},
 		{
-			name: "set layout without EXISTS", store: denying("exists"),
-			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs},
-			wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			name:  "set layout without EXISTS",
+			store: denying("exists"),
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   setSegs,
+			},
+			wantErr:       redissegment.ErrServer,
+			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EXISTS is not available: " + msgServer,
 			wantPipelines: [][]string{{pingCmd, smis, exists}},
 		},
 		{
-			name: "keys layout without EXISTS", store: denying("exists"),
-			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: keySegs},
-			wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			name:  "keys layout without EXISTS",
+			store: denying("exists"),
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   keySegs,
+			},
+			wantErr:       redissegment.ErrServer,
+			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EXISTS is not available: " + msgServer,
 			wantPipelines: [][]string{{pingCmd, existsKey}},
 		},
@@ -194,9 +227,15 @@ func TestInit(t *testing.T) {
 			wantPipelines: [][]string{roPipe, plainPipe},
 		},
 		{
-			name: nameStoreDown, store: &fakeStore{exec: func(context.Context) error { return errDial }},
-			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs},
-			wantErr: redissegment.ErrUnavailable, wantClass: redissegment.ClassUnavailable,
+			name:  nameStoreDown,
+			store: &fakeStore{exec: func(context.Context) error { return errDial }},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   setSegs,
+			},
+			wantErr:       redissegment.ErrUnavailable,
+			wantClass:     redissegment.ClassUnavailable,
 			wantMsg:       "redis segment: init failed: redis segment: store unavailable",
 			wantPipelines: [][]string{{pingCmd, smis, exists}},
 		},
@@ -256,7 +295,7 @@ func TestInitScriptFallbackSharesTheTimeoutOfInit(t *testing.T) {
 		},
 	}
 	prov := newProvider(t, store, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Segments: map[string]redissegment.SegmentOptions{segBeta: {}}, Atomic: true,
+		Segments: map[string]redissegment.SegmentOptions{segBeta: {}}, Script: true,
 	})
 
 	require.NoError(t, prov.Init(boundedCtx(t)))

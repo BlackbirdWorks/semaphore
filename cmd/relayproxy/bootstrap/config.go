@@ -28,15 +28,23 @@ const (
 
 	ProtocolHTTP1 = "http1"
 	ProtocolH2C   = "h2c"
+	ProtocolH2    = "h2"
+
+	// TLSVersion12 and TLSVersion13 are the values of server.listeners[].tls.minVersion.
+	TLSVersion12 = "1.2"
+	TLSVersion13 = "1.3"
 )
 
 // Server is the network side of the relay.
 //
 //nolint:govet // the field order is the order of the effective print
 type Server struct {
-	// UnixSocketPath is the path of a unix socket the api listener also serves on.
-	UnixSocketPath string     `json:"unixSocketPath,omitempty" yaml:"unixSocketPath,omitempty"`
-	Listeners      []Listener `json:"listeners,omitempty"      yaml:"listeners,omitempty"`
+	// UnixSocketPath is the path of the unix socket the api serves on, instead of an api listener.
+	UnixSocketPath string `json:"unixSocketPath,omitempty" yaml:"unixSocketPath,omitempty"`
+	// UnixSocketMode is the permission bits of the socket file, in octal ("0660", the default, or "660").
+	UnixSocketMode string `json:"unixSocketMode,omitempty" jsonschema:"default=0660" yaml:"unixSocketMode,omitempty"`
+	// Listeners are the addresses the relay listens on.
+	Listeners []Listener `json:"listeners,omitempty" yaml:"listeners,omitempty"`
 	// Shutdown tunes the stop of the relay after SIGTERM or SIGINT.
 	Shutdown Shutdown `json:"shutdown,omitzero" yaml:"shutdown,omitempty"`
 	// Ops tunes the ops listener.
@@ -51,12 +59,15 @@ type Server struct {
 
 // Listener is one address the relay listens on.
 type Listener struct {
+	// TLS makes the listener serve TLS. The unix socket never does.
+	TLS     *TLS   `json:"tls,omitempty"     yaml:"tls,omitempty"`
 	Name    string `json:"name"              yaml:"name"`
 	Address string `json:"address,omitempty" yaml:"address"`
 	// Role is "api" (default) or "ops".
 	Role string `json:"role,omitempty" jsonschema:"enum=api,enum=ops,default=api" yaml:"role,omitempty"`
-	// Protocols are "http1" (default) and "h2c". "h2" and "tls" are reserved.
-	Protocols []string `json:"protocols,omitempty" jsonschema:"enum=http1,enum=h2c,uniqueItems=true" yaml:"protocols,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// Protocols are "http1" (default), "h2c" (HTTP/2 over cleartext, refused with tls) and "h2" (HTTP/2 over TLS, with a
+	// generated certificate when there is no tls block).
+	Protocols []string `json:"protocols,omitempty" jsonschema:"enum=http1,enum=h2c,enum=h2,uniqueItems=true" yaml:"protocols,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
 // Auth holds the admin API keys.

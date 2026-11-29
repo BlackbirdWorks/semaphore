@@ -17,9 +17,11 @@ control plane location, listeners, observability and admin keys. It is strict: a
 - Listeners: one `api` listener and at most one `ops` listener, each with its own address (the ops listener can bind another host, for
   example `127.0.0.1:1032`), with ports from 1 to 65535 (`:0` is refused by the relay and by `semaphore-cli config validate`, with the path of the
   address; a tool that only reads the file does not check the layout). More
-  listeners, the same address twice and `server.unixSocketPath` are refused by the validation (`semaphore-cli config
-  validate` and the relay agree; the publish command does not check them). `h2c` in `protocols` enables HTTP/2 over
-  cleartext on the `api` listener.
+  listeners and the same address twice are refused by the validation (`semaphore-cli config
+  validate` and the relay agree; the publish command does not check them). The API can serve on a unix socket
+  instead of an `api` listener, see [Unix socket](#unix-socket). `h2c` in `protocols` enables HTTP/2 over
+  cleartext on the `api` listener. A `tls` block makes a listener serve HTTPS, and `h2` adds HTTP/2 over TLS, see
+  [TLS and HTTP/2](#tls-and-http-2).
 - `observability.logging.format: text` writes logfmt lines.
 - Reload: `SIGHUP` reads the file again. Only `auth.adminKeys` applies live; every other change is kept out and named in
   `pendingRestart` of the status, see [the core](relay-core.md#reload-in-place). A file that does not load is logged and
@@ -42,6 +44,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `version` | restart | `version` |
 | `server.listeners` | restart | `server.listeners` |
 | `server.unixSocketPath` | restart | `server.unixSocketPath` |
+| `server.unixSocketMode` | restart | `server.unixSocketMode` |
 | `server.shutdown` | restart | `server.shutdown` |
 | `server.ops` | restart | `server.ops` |
 | `server.ofrepEventStream` | restart | `server.ofrepEventStream` |
@@ -163,11 +166,18 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `server.unixSocketPath` | string | none | reserved: the relay refuses any value |
+| `server.unixSocketPath` | string | none (the API serves on its listener) | a clean absolute path of at most 90 bytes; see [Unix socket](#unix-socket) |
+| `server.unixSocketMode` | string | `0660` | three or four octal digits, at most `0777`; needs `server.unixSocketPath` |
 | `server.listeners[].name` | string | required | name rules |
 | `server.listeners[].address` | string | required | `host:port`, for example `:1031` |
 | `server.listeners[].role` | string | `api` | `api`, `ops` |
-| `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, no duplicates (`h2` and `tls` are reserved) |
+| `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, `h2`, no duplicates; `h2` without `tls` serves a generated certificate, `h2c` refuses `tls` and `h2` |
+| `server.listeners[].tls.certFile` | string | none | path of the PEM certificate chain, leaf first; goes with `keyFile` |
+| `server.listeners[].tls.keyFile` | string | none | path of the PEM private key; goes with `certFile` |
+| `server.listeners[].tls.cert` | secret | none | PEM certificate chain as `{fromEnv: NAME}`, read once at start; goes with `key`; `fromFile` is refused (use `certFile`) |
+| `server.listeners[].tls.key` | secret | none | PEM private key as `{fromEnv: NAME}`, read once at start; goes with `cert`; never printed; `fromFile` is refused (use `keyFile`) |
+| `server.listeners[].tls.selfSigned.hosts` | list of string | none | extra DNS names and IP addresses of a generated certificate (at most 32); only without files, `cert` and `key` |
+| `server.listeners[].tls.minVersion` | string | `"1.2"` | `"1.2"` or `"1.3"`; quote it in YAML |
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
@@ -178,8 +188,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.validateFlags.maxYamlBodySize` | size | `64KiB` | as above |
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
 
-- With no listener, the relay has one `api` listener on `:1031`.
-- At least one listener has the role `api`. Names and addresses are unique.
+- With no listener and no `server.unixSocketPath`, the relay has one `api` listener on `:1031`.
+- At least one listener has the role `api`, unless `server.unixSocketPath` is set. Names and addresses are unique.
 - The shutdown settings are described in [Shutdown](#shutdown).
 - `server.ops.pprof.enabled` serves the Go profiler under `/debug/pprof/` on the `ops` listener and never on the `api`
   listener; see [Profiling](profiling.md). With no `ops` listener the validation refuses it.
@@ -191,6 +201,161 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - A change of `server.ops`, `server.ofrepEventStream`, `server.validateFlags` or `server.hideBanner` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. The version header is always sent, and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
+
+### TLS and HTTP/2
+
+- A listener serves TLS when it has a `tls` block or `h2` in `protocols`.
+- An empty `tls: {}` is HTTPS with a generated self-signed certificate.
+- `h2` adds HTTP/2 over TLS (ALPN `h2`), next to HTTP/1.1.
+- Without `tls` and without `h2` a listener stays cleartext HTTP/1.1, as before.
+
+The certificate has one source per listener:
+
+- `certFile` and `keyFile`: PEM files, read at start and again when they change (see Reload below).
+- `cert` and `key`: PEM text from the environment (`{fromEnv: NAME}`), read once at start.
+  - A variable that is set but empty (or only white space) stops the start; the error names the key and the variable.
+  - `fromFile` is refused here: use `certFile` and `keyFile`, which are read again when they change.
+  - The key is a secret: never logged, dumped or put in an error.
+  - It can not change while the process runs: restart.
+- Neither: the relay generates a self-signed certificate in memory at start. Nothing is written to disk.
+
+```yaml
+# smallest config for HTTP/2 over TLS: a generated self-signed certificate
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+```
+
+```yaml
+# a certificate and key from the environment (PEM text in CERT_PEM and KEY_PEM)
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+      tls:
+        cert: {fromEnv: CERT_PEM}
+        key: {fromEnv: KEY_PEM}
+```
+
+```yaml
+# certificate files, TLS 1.3 only
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+      tls:
+        certFile: /etc/semaphore/tls/tls.crt
+        keyFile: /etc/semaphore/tls/tls.key
+        minVersion: "1.3"
+```
+
+#### Generated certificate
+
+- ECDSA P-256 key from `crypto/rand`, random 128-bit serial number, not a CA, key usage `digitalSignature`, extended key
+  usage `serverAuth`.
+- Names: `localhost`, `127.0.0.1`, `::1`, the host name of the machine, the address of the listener when it is a
+  specific IP (not `0.0.0.0` or `::`), and `tls.selfSigned.hosts`. A client that verifies the certificate must dial one
+  of these names: add the name your clients use to `hosts`.
+- Valid for 1 year.
+- Renewal: the first handshake in the last 30 days makes a new certificate, in memory. Open connections keep theirs.
+- While the old certificate is still valid, handshakes that arrive during a renewal get the old one and do not wait.
+- Once the certificate has ended, a handshake waits for the renewal in progress.
+- If generation keeps failing past `notAfter`, the relay never serves the ended certificate: those handshakes fail
+  (logged at error level, retried a minute later) until a renewal works.
+- One certificate per listener: `api` and `ops` each generate their own.
+- `minVersion` applies as for the other sources.
+- A new certificate (and key) is made at every start and at every renewal, so its fingerprint changes.
+- A client that pinned it must pin again after a restart and after a renewal (about 335 days after start).
+- Use files or `cert` and `key` when clients must keep a pin.
+- At start the relay logs one warning per listener with the SHA-256 fingerprint, the names and the end date (never the
+  key). `GET /info` lists, per TLS listener, `source`, `fingerprintSha256`, `names`, `notBefore`, `notAfter` and, for a
+  generated certificate, the public certificate as PEM in `certificate`, so that a client can pin it. The gauge
+  `semaphore_tls_certificate_expiry_timestamp_seconds{listener}` is the end of the certificate in Unix seconds, for every source.
+- Without the endpoint, read it with `openssl s_client -connect host:8443 -showcerts`.
+- To pin it, fetch the PEM once over a connection you trust:
+  - take the `certificate` field of the listener in `GET /info`, saved to `relay.pem`;
+  - compare its `fingerprintSha256` with the line of the startup log;
+  - then call with `curl --cacert relay.pem https://host:8443/...`.
+- Fetched over an untrusted network, the PEM and its fingerprint can both be the attacker's: pinning it gives nothing.
+- The certificate names the machine host name, which any client that connects can read.
+- A renewal that fails is logged at error level and tried again a minute later. The certificate in use stays while it
+  is valid.
+
+- `protocols` stays `[http1]` by default, also with `tls`: a listener with only a `tls` block is HTTPS with HTTP/1.1.
+  Add `h2` to get HTTP/2; an HTTP/1.1 client still works on the same listener.
+- Refused by the validation: `h2c` with `tls` or with `h2` (use `h2`), only one of `certFile` and `keyFile` (or of `cert`
+  and `key`), two sources together (files and `cert`/`key`, naming the keys), `selfSigned` beside a pair, a
+  `minVersion` other than `"1.2"` and `"1.3"`. Older versions than TLS 1.2 are never accepted.
+- At start the relay reads both files (or the secrets); a file that can not be read, or two files that are not a certificate and its key,
+  stop the start with an error that names the files and never shows key material.
+- `tls` works on the `api` and on the `ops` listener, each with its own files. It does not apply to the unix socket:
+  `server.unixSocketPath` is a local socket and stays cleartext (its access is the file mode). A file with a socket
+  and an `ops` listener with `tls` is valid: the ops listener serves TLS, the socket does not.
+- Reload of files: the certificate and the key are read again, without a restart and without closing any connection, when their
+  content changes. The relay looks at the files at most once every 30 seconds, and only when a handshake arrives after
+  that time: nothing reads the disk on a timer. The handshake that finds the 30 seconds over reads the files before it
+  picks its certificate, so it already gets the new pair (and waits for the read; the handshakes that arrive while the
+  read runs do not wait, they get the pair in use). A change on disk is thus served from the first new connection that
+  comes 30 seconds or more after the previous look; a change made just after a look waits for the next one, up to 30
+  seconds, and a look that fails waits for the next one too. Connections that are open, HTTP/2 connections included,
+  keep the certificate they were made with.
+- A reload that fails (a file removed or unreadable, content that is not a valid pair, a certificate written before its
+  key) keeps the last good certificate, is logged at the `error` level
+  (`tls certificate reload failed, keeping the last good one`) and counted by
+  `semaphore_tls_certificate_reload_failures_total`. The same bad content is counted once, a file that can not be read
+  once at every look. A look that finds a certificate and a key that do not match reads both files once more before it
+  calls that a failure, which covers a rename or a symbolic link swap (the way Kubernetes updates a mounted secret) that
+  lands between the two reads. A writer that rewrites the files in place can still be caught half way: write the key
+  first and the certificate last, or replace both by one rename of a directory or symbolic link.
+- `http1` is served on a listener with `tls` whether or not it is listed, as on a cleartext listener: `protocols`
+  adds `h2` or `h2c`, it does not remove HTTP/1.1.
+- A change of the `tls` block itself (paths, minimum version) or of `protocols` is a change of `server.listeners` and
+  needs a restart.
+- Reload of the other sources: `cert` and `key` and the generated certificate do not follow the file: a changed
+  variable needs a restart. The generated certificate only renews itself before it ends.
+- HTTP/2 limits are the defaults of the Go standard library (250 concurrent streams per connection, 1 MiB of request
+  headers; the protections against rapid reset and CONTINUATION floods of the Go version of the build apply). The read
+  timeout of the server applies to the request, and an idle connection ends at the same delay; there is no write
+  timeout, so the change streams stay open. A shutdown sends GOAWAY and waits for the requests in flight within the
+  shutdown timeout.
+
+Deployment:
+
+- Behind an L7 load balancer or ingress that ends TLS, keep the relay listener in cleartext (`http1`, or `h2c` if the
+  balancer speaks HTTP/2 to its backends). Certificates then live on the balancer.
+- Direct access, a service mesh without TLS termination, or a balancer that re-encrypts to its backends: use `tls` and
+  `h2` (with real certificates, see [Security](security.md)). HTTP/2 over TLS lets an SDK client share one connection for many requests.
+
+### Unix socket
+
+`server.unixSocketPath` makes the API serve on a unix socket file instead of a TCP port, for a sidecar proxy on the same host.
+
+```yaml
+server:
+  unixSocketPath: /run/semaphore/api.sock
+  unixSocketMode: "0660"
+```
+
+- The socket replaces the `api` listener: with a socket and no listener the relay binds no `:1031`. A file that sets
+  both `server.unixSocketPath` and a listener with the role `api` (also one added by `--listen`) is refused by the
+  validation. An `ops` listener stays allowed and serves the monitoring endpoints on its own TCP address as usual.
+- The path is absolute and clean (no `..`, no repeated or trailing `/`), at most 90 bytes, with no NUL byte. The limit
+  is lower than the 104 bytes that some systems allow for a socket path, because the relay binds the socket next to
+  the path before it moves it into place. The directory of the path must exist and be writable by the relay.
+- `server.unixSocketMode` is the permission bits of the socket file, three or four octal digits (`0660`, `660`, `0600`),
+  at most `0777`, `0660` by default. It is applied before the socket is reachable under the path: the relay binds
+  the socket in a private directory (`0700`) next to the path, sets the mode and renames it. A client never finds the
+  socket with the mode that the umask of the process would give. A mode without a path is refused.
+- At start, a socket file at the path, left by a process that did not clean up, is removed. Anything else at the path (a
+  regular file, a directory, a link) is never removed: the relay refuses to start and the error says the path is not a
+  socket. A socket that another running relay still listens on is removed too: give each relay its own path.
+- At shutdown the relay removes the socket file when the listener closes, if it is still the socket this relay created
+  (a file or a socket of another relay that took its place is left alone). A relay killed by `SIGKILL` leaves the file; the next start removes it.
+- Changes to either key are reported in `pendingRestart`; they need a restart.
 
 ## Shutdown
 
@@ -266,13 +431,23 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `connection` | string | required | name of an `s3` connection that sets a `bucket`, or of a `file` connection |
-| `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute) |
-| `manifest.channel` | string | `stable` | the expected channel name, not blank |
+| `connection` | string | required | name of an `s3` connection that sets a `bucket`, of a `file`, `http`, `googleStorage` or `azureBlobStorage` connection |
+| `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute). HTTP: the same, at most 1024 bytes. Google and Azure: the same, with no control character and no trailing dot, and the object name (prefix included) at most 1024 bytes |
+| `manifest.channel` | string | `stable` | the expected channel name, not blank. A manifest of another channel is rejected as a whole (`channel-mismatch`) and the last known good content is kept |
 | `manifest.pollInterval` | duration | `60s` | at least `1s` (checked by the loader and `config validate`, not by the JSON Schema; `publish` does not check it); overrides the connection's `poll.interval` |
 | `manifest.jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `manifest.maxObjects` | integer | `20000` | 1 or more |
+| `manifest.signatures.required` | boolean | `false` | `true` verifies the signature of every manifest before it is applied (see [Manifest signing](manifest-signing.md)); `false` never requests the signature object |
+| `manifest.signatures.keys[].id` | string | required | the key id the publisher writes in its signatures: 1 to 64 characters of `A-Z a-z 0-9 . _ -`, unique in the list |
+| `manifest.signatures.keys[].publicKey` | string | none | the PEM (PKIX) text of an ed25519 public key; set exactly one of `publicKey` and `publicKeyFile` |
+| `manifest.signatures.keys[].publicKeyFile` | string | none | the path of a file with the PEM (PKIX) public key, read at start |
 | `stateDir` | string | none | a directory path |
+
+**Selecting a channel.** A replica group reads one manifest and belongs to one channel. Set `manifest.key` to the key of the
+channel (`manifests/canary.yaml`, or `SEMAPHORE_MANIFEST_KEY`) and `manifest.channel` to its name (`canary`); the default
+channel is `stable`, so a group on another channel must set both. If the manifest at the key carries another channel, the
+reader rejects it whole, keeps what it serves and shows `channel-mismatch` in `/info` (`config.reader`) and the rejection
+metric. See [Channels](../tooling/publish.md#channels) and [Promote](../tooling/publish.md#promote).
 
 `controlPlane.stateDir` is where the relay keeps the generation it serves, so that a restart while the control plane is
 unreachable serves it at once. The directory holds **what the relay serves**, and only that:
@@ -298,15 +473,15 @@ unreachable serves it at once. The directory holds **what the relay serves**, an
 
 ### `connections.<name>`
 
-Every connection has a `type`. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `redis` and `valkey` are supported. Types that are planned
-but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`, `gcs`, `azureBlob`,
-`pubsub`, `bigquery`, `http`) fail with `type not supported yet`; any other value is an unknown type.
+Every connection has a `type`. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are supported. Types that are planned
+but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`,
+`pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
 Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs`, `redshift`):
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `redis`, `valkey` |
+| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis`, `valkey` |
 | `endpoint` | string | none (the SDK endpoint) | an `http` or `https` URL without credentials, for emulators |
 | `region` | string | required for `s3` | non-blank; never read from the environment or the shared config files |
 | `caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition, for TLS emulators and private stores |
@@ -334,6 +509,26 @@ Extra keys per type:
 | `s3` | `requestChecksumCalculation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `s3` | `responseChecksumValidation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `file` | `path` | string | required | a directory; object keys are read below it, and no key can leave it |
+| `http` | `url` | string | required | the base URL; `https`, or `http` for a loopback host or with `allowCleartext`; no credentials, query or fragment; a key is read at `<url>/<key>` |
+| `http` | `allowCleartext` | boolean | `false` | lets `url` be `http://` for a host that is not a loopback address |
+| `http` | `headers` | map of secret | none | headers sent with every request; each value is `fromEnv` or `fromFile`; names the store sets itself are refused |
+| `http` | `tls.caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition |
+| `http` | `tls.minVersion` | string | `1.2` | `1.2` or `1.3` |
+| `http` | `timeouts.connect` | duration | `10s` | positive, at most `10m` and at most `timeouts.request` |
+| `http` | `timeouts.responseHeader` | duration | `20s` | positive, at most `10m` and at most `timeouts.request` |
+| `http` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
+| `http` | `maxRedirects` | integer | `3` | 0 to 10; the same origin only (scheme, host and port), plus `http` on port 80 to `https` on port 443; never to a lower scheme |
+| `googleStorage` | `bucket` | string | required | non-blank; a key is read at `<prefix>/<key>`, see [cloud stores](../concepts/control-plane-cloud-stores.md) |
+| `googleStorage` | `prefix` | string | none | a clean relative path put before every key |
+| `googleStorage` | `endpoint` | string | none (Google Cloud Storage) | the JSON API address of an emulator; `https`, or `http` for a loopback host; no credentials, query or fragment |
+| `googleStorage` | `credentialsJson` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the key file of a service account; a set value that is empty is refused |
+| `googleStorage` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
+| `azureBlobStorage` | `accountName` | string | required | non-blank; builds the default endpoint |
+| `azureBlobStorage` | `container` | string | required | non-blank |
+| `azureBlobStorage` | `prefix` | string | none | a clean relative path put before every key |
+| `azureBlobStorage` | `endpoint` | string | `https://<accountName>.blob.core.windows.net` | `https`, or `http` for a loopback host; no credentials, query or fragment |
+| `azureBlobStorage` | `accountKey` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the shared key of the account; a set value that is empty is refused |
+| `azureBlobStorage` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
 | `kinesis` | `stream` | string | none | |
 | `sqs` | `queueUrl` | string | none | an `http` or `https` URL without credentials |
 
@@ -351,17 +546,19 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | both | `lookupTimeout` | duration | `100ms` | positive; bounds one lookup call |
 | `redis` | `cluster` | boolean | `false` | a single address that is a cluster endpoint; several addresses are a cluster already |
 | `redis` | `db` | integer | `0` | 0 or more; not with a cluster |
-| `redis` | `timeouts.connect`, `timeouts.read`, `timeouts.write` | duration | go-redis defaults (`5s`, `3s`, `3s`) | positive; one dial attempt (connect, TLS, authentication and the probe `PING`) must end within `timeouts.connect` plus `timeouts.read`, or it counts as failed and is tried again |
+| `redis` | `timeouts.connect` | duration | go-redis default (`5s`) | `1s` or more; the dial of one connection (TCP and the TLS handshake); one dial attempt (connect, TLS, authentication and the probe `PING`) must end within `timeouts.connect` plus `timeouts.read`, or it counts as failed and is tried again; a file with a smaller value that was accepted before is refused now: raise it to `1s` or remove it |
+| `redis` | `timeouts.read`, `timeouts.write` | duration | go-redis defaults (`5s`, and the write timeout follows the read timeout) | `1s` or more; the read and write timeout of a socket operation. They bound the handshake that opens a connection (`HELLO` and the commands after it), not only the lookups, which is why they are never below `1s`: a value that is too small fails the handshake on a link with ordinary latency; a file with a smaller value that was accepted before is refused now: raise it to `1s` or remove it |
 | `redis` | `maxRetries` | integer | go-redis default | -1 or more (-1 turns the retries off) |
 | `redis` | `poolSize` | integer | go-redis default | 1 or more |
-| `redis` | `atomic` | boolean | `false` | one Lua script for each set segment |
+| `redis` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands in one pipeline (see [Redis](../configure-flags/segments-redis.md#atomic-existence-check)) |
+| `redis` | `script` | boolean | `false` | makes the atomic check one Lua script for each set segment instead of `MULTI`/`EXEC`; no effect with `atomic: false` or with `missingKey: notMember`; before the `MULTI`/`EXEC` check, `atomic: true` meant this script |
 | `valkey` | `pipelining` | string | `always` | `always`, `auto` |
 | `valkey` | `blockingPipeline` | integer | `0` (never) | 0 or more |
 | `valkey` | `retry` | boolean | `false` | |
 | `valkey` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands (see [Valkey](../configure-flags/segments-valkey.md#atomic-existence-check)) |
 | `valkey` | `forceSingleClient` | boolean | `false` | one address only; keeps valkey-go from probing for a cluster |
 | `valkey` | `timeouts.connect` | duration | valkey-go default (`5s`) | positive; one dial attempt (connect, TLS, authentication and the handshake) must end within it, or it counts as failed and is tried again: a store that needs longer never connects until it is raised |
-| `valkey` | `timeouts.io` | duration | ten `lookupTimeout`s, at least `1s` | `10ms` to `1m` and `lookupTimeout` or more; the read and write timeout of a connection (`ConnWriteTimeout`); it also ends the wait behind a peer that stopped reading |
+| `valkey` | `timeouts.io` | duration | ten `lookupTimeout`s, at least `1s` | `1s` to `1m` and `lookupTimeout` or more; the read and write timeout of a connection (`ConnWriteTimeout`); it bounds the handshake that opens the connection (together with `timeouts.connect`), not only the lookups, which is why it is never below `1s`: a file with a smaller value that was accepted before is refused now, raise it to `1s` or remove it; it also ends the wait behind a peer that stopped reading |
 
 ### `segments`
 
@@ -617,7 +814,7 @@ connections:
     addresses: ["redis:6379"]
     db: 2
     password: {fromFile: /run/secrets/redis-password}
-    timeouts: {connect: 2s, read: 500ms, write: 500ms}
+    timeouts: {connect: 2s, read: 1s, write: 1s}
     maxRetries: 2
     poolSize: 20
     atomic: true

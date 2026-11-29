@@ -114,19 +114,19 @@ func TestStoreConnectionErrors(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
 		},
 		{
+			name:    "valkey io timeout just below the lower bound",
+			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], timeouts: {io: 999ms}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
+		},
+		{
 			name:    "valkey io timeout above the bound",
 			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], timeouts: {io: 2m}}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
 		},
 		{
-			name:    "valkey io timeout below the default lookup timeout",
-			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], timeouts: {io: 50ms}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
-		},
-		{
 			name: "valkey io timeout below the lookup timeout",
-			doc: "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], lookupTimeout: 150ms," +
-				" timeouts: {io: 20ms}}\n",
+			doc: "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], lookupTimeout: 3s," +
+				" timeouts: {io: 2s}}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: ioPath, wantLine: 3,
 		},
 		{
@@ -153,6 +153,21 @@ func TestStoreConnectionErrors(t *testing.T) {
 			name:    "read timeout",
 			doc:     "version: 2\nconnections:\n  v: {type: redis, addresses: [\"h:1\"], timeouts: {read: 0s}}\n",
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "connections.v.timeouts.read", wantLine: 3,
+		},
+		{
+			name:    "redis connect timeout just below the lower bound",
+			doc:     "version: 2\nconnections:\n  v: {type: redis, addresses: [\"h:1\"], timeouts: {connect: 999ms}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.v.timeouts.connect", wantLine: 3,
+		},
+		{
+			name:    "redis read timeout just below the lower bound",
+			doc:     "version: 2\nconnections:\n  v: {type: redis, addresses: [\"h:1\"], timeouts: {read: 999ms}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.v.timeouts.read", wantLine: 3,
+		},
+		{
+			name:    "redis write timeout just below the lower bound",
+			doc:     "version: 2\nconnections:\n  v: {type: redis, addresses: [\"h:1\"], timeouts: {write: 999ms}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.v.timeouts.write", wantLine: 3,
 		},
 		{
 			name:     "ca bundle without tls",
@@ -244,7 +259,7 @@ func TestValkeyAtomic(t *testing.T) {
 		{name: "unset stays unset (the provider decides)", setting: ""},
 		{name: "explicitly on", setting: ", atomic: true", wantSet: true, wantAtomic: true},
 		{name: "explicitly off", setting: ", atomic: false", wantSet: true},
-		{name: "io timeout at the lookup timeout", setting: ", timeouts: {io: 100ms}"},
+		{name: "io timeout at the lower bound", setting: ", timeouts: {io: 1s}"},
 	}
 
 	for _, tt := range tests {
@@ -261,6 +276,92 @@ func TestValkeyAtomic(t *testing.T) {
 			if tt.wantSet {
 				assert.Equal(t, tt.wantAtomic, *got)
 			}
+		})
+	}
+}
+
+func TestRedisTimeoutBounds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		setting string
+		wantErr string
+	}{
+		{name: "all three at the lower bound", setting: "{connect: 1s, read: 1s, write: 1s}"},
+		{name: "all three well above", setting: "{connect: 10s, read: 1m, write: 1m}"},
+		{name: "none set", setting: "{}"},
+		{
+			name: "connect below", setting: "{connect: 999ms}",
+			wantErr: "connections.v.timeouts.connect (line 3): invalid value: expected a duration of at least 1s",
+		},
+		{
+			name: "read below", setting: "{read: 1ms}",
+			wantErr: "connections.v.timeouts.read (line 3): invalid value: expected a duration of at least 1s",
+		},
+		{
+			name: "write below", setting: "{write: 1ms}",
+			wantErr: "connections.v.timeouts.write (line 3): invalid value: expected a duration of at least 1s",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nconnections:\n  v: {type: redis, addresses: [\"h:1\"], timeouts: " + tt.setting + "}\n"
+			_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+func TestRedisAtomicAndScript(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		setting    string
+		wantSet    bool
+		wantAtomic bool
+		wantScript bool
+	}{
+		{name: "unset stays unset (the provider decides)", setting: ""},
+		{name: "explicitly on", setting: ", atomic: true", wantSet: true, wantAtomic: true},
+		{name: "explicitly off", setting: ", atomic: false", wantSet: true},
+		{name: "the script form", setting: ", script: true", wantScript: true},
+		{
+			name:       "off beats the script form in the file",
+			setting:    ", atomic: false, script: true",
+			wantSet:    true,
+			wantScript: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nconnections:\n  r: {type: redis, addresses: [\"h:1\"]" + tt.setting + "}\n"
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+
+			got := cfg.Connections["r"].Redis.Atomic
+			require.Equal(t, tt.wantSet, got != nil)
+
+			if tt.wantSet {
+				assert.Equal(t, tt.wantAtomic, *got)
+			}
+
+			assert.Equal(t, tt.wantScript, cfg.Connections["r"].Redis.Script)
 		})
 	}
 }

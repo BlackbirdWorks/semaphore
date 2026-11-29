@@ -2,6 +2,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,21 @@ const (
 	nameKeysLayout = "keys layout"
 	shutdownBound  = 5 * time.Second
 )
+
+// stubRacer makes a set of the stub server appear when the first command of a lookup has been served or queued.
+type stubRacer struct{ srv *stubServer }
+
+func (r stubRacer) LoadDuringLookup(seg string, members []string) {
+	key := "seg:{" + seg + "}"
+
+	r.srv.removeSet(key)
+
+	var once sync.Once
+
+	r.srv.OnCommand(func(string) {
+		once.Do(func() { r.srv.setMembers(key, members...) })
+	})
+}
 
 func TestProviderConformsOnTheStubServer(t *testing.T) {
 	t.Parallel()
@@ -79,12 +95,18 @@ func TestProviderConformsOnTheStubServer(t *testing.T) {
 						_ = prov.Shutdown(ctx)
 					}
 
-					return segmenttest.Fixture{
+					fixture := segmenttest.Fixture{
 						Provider: prov,
 						Missing:  segment.MissingUnknown,
 						Backend:  srv,
 						Close:    closeFixture,
-					}, nil
+					}
+
+					if tt.layout == valkeysegment.LayoutSet {
+						fixture.Racer = stubRacer{srv: srv}
+					}
+
+					return fixture, nil
 				}, nil)
 			})
 		}

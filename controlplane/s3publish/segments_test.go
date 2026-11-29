@@ -79,6 +79,7 @@ func TestPublishASegmentsObjectLikeAFlagObject(t *testing.T) {
 		"HEAD " + keys[1], "PUT " + keys[1] + " create",
 		"HEAD " + keys[2], "PUT " + keys[2] + " create",
 		"PUT " + manifestKey + " create",
+		"PUT " + historyKey(1) + " create",
 	}, fake.Calls(), "every object is uploaded before the manifest")
 	assert.Equal(t, 3, res.Uploaded)
 

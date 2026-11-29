@@ -71,6 +71,10 @@ What to do:
 
 - `lower-generation` or `stale-generation`: the publisher wrote a generation that is not higher than the held one.
   Publish again with a higher generation.
+- `signature-missing`, `signature-malformed`, `signature-mismatch`, `signature-unknown-key`, `signature-invalid`
+  (only with `controlPlane.manifest.signatures.required`): the manifest has no valid signature by a trusted key; the relay
+  keeps the held generation. Publish with `--signing-key-id` and a signing key, or check that the key id is in the relay's
+  `keys`. See [Manifest signing](manifest-signing.md).
 - `generation-conflict`: two writers published the same generation with other content. Publish a higher generation.
 - `invalid` or `invalid-content`: read the `reason` or `detail` in the log, fix the document, publish a new generation.
 - Validate before you publish with the `controlplane` package; `semaphore-cli publish` does it.
@@ -129,12 +133,36 @@ A key that is both an admin key and a flag-set key is disabled: `config.disabled
 Publish the earlier content again. The relay never goes back to a lower generation, so a rollback is a new generation
 with the old content.
 
-1. Check out the source of the version you want.
-2. Run `semaphore-cli publish`. Objects with the same bytes have the same key and checksum, so they are not written
-   again. The manifest gets the next generation.
-3. Check `config.generation` on the replicas, and `config.lastApplied`.
+1. Run `semaphore-cli publish rollback --to <generation> --config bootstrap.yaml`. It restores the objects of that
+   generation from its history copy as the next generation and uploads nothing (see [Rollback](../tooling/publish.md#rollback)).
+   Without a history copy, or when an object is gone, check out the source of the version you want and run
+   `semaphore-cli publish`: objects with the same bytes have the same key and checksum, so they are not written again.
+2. Check `config.generation` on the replicas, and `config.lastApplied`.
 
 Do not lower `generation` by hand: the relay ignores the manifest (`lower-generation`).
+
+## Canary and promote
+
+Run a newer generation on a few replicas first, then give it to everyone.
+
+1. Give the canary replicas their own channel in the bootstrap file: `controlPlane.manifest.key: manifests/canary.yaml` and
+   `controlPlane.manifest.channel: canary`. The other replicas keep `stable`.
+2. Publish to the canary channel: `semaphore-cli publish ./flags-repo --config bootstrap.yaml --channel canary`. Only
+   the canary replicas move; check `config.generation` and `config.lastApplied` on both groups.
+3. Watch the canary group (errors, evaluation results). To drop the change, publish the old content again to `canary` or
+   `rollback --channel canary --to <generation>`; stable never saw it.
+4. Promote: `semaphore-cli publish promote --from canary --to stable --config bootstrap.yaml`. Add `--dry-run` to check the
+   objects first. Stable gets its own next generation (not the number of canary) with the content of canary, and its replicas
+   converge on it. A second run says `no change`.
+5. A replica that reports `channel-mismatch` found another channel in the manifest at its key: check that `manifest.key`
+   and `manifest.channel` of the replica agree, and that nobody copied a manifest of one channel over the key of another. The
+   replica keeps its last known good content meanwhile. `publish` and `promote` refuse to write over a key that holds another
+   channel.
+6. To undo a promotion, `semaphore-cli publish rollback --to <generation>` on the stable channel (see
+   [Roll back](#roll-back)).
+
+`promote` fails with exit 5 when a listed object is gone or damaged, or when the source or the target channel has no manifest.
+The first manifest of a new channel is written by `publish --channel <name>`, or by `promote ... --create-target`.
 
 ## The state directory does not save
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
@@ -58,6 +59,8 @@ type Metrics struct {
 	flagConfigurationCounter prom.Counter
 	flagUpdateCounter        prom.Counter
 	getManifestCounter       prom.Counter
+	tlsReloadFailureCounter  prom.Counter
+	tlsCertExpiry            *prom.GaugeVec
 	allFlagCounter           prom.Counter
 	flagDeleteCounter        prom.Counter
 	collectEvalDataCounter   prom.Counter
@@ -84,6 +87,7 @@ type metricCounters struct {
 	forceRefreshCounter      prom.Counter
 	flagConfigurationCounter prom.Counter
 	getManifestCounter       prom.Counter
+	tlsReloadFailureCounter  prom.Counter
 }
 
 type metricCounterVecs struct {
@@ -93,6 +97,7 @@ type metricCounterVecs struct {
 	flagDeleteCounterVec    *prom.CounterVec
 	flagCreateCounterVec    *prom.CounterVec
 	validateFlagsCounterVec *prom.CounterVec
+	tlsCertExpiry           *prom.GaugeVec
 }
 
 func newMetricCounters() metricCounters {
@@ -145,6 +150,12 @@ func newMetricCounters() metricCounters {
 			Help:      "Counter events for number of configuration api requests.",
 			Subsystem: SubSystem,
 		}),
+		// counts the TLS certificate reloads that failed
+		tlsReloadFailureCounter: prom.NewCounter(prom.CounterOpts{
+			Name:      "tls_certificate_reload_failures_total",
+			Help:      "Counter of the reloads of a listener certificate that failed, the last good one stays in use.",
+			Subsystem: SubSystem,
+		}),
 		// counts the number of calls to the manifest endpoint
 		getManifestCounter: prom.NewCounter(prom.CounterOpts{
 			Name:      "get_manifest_total",
@@ -156,6 +167,12 @@ func newMetricCounters() metricCounters {
 
 func newMetricCounterVecs() metricCounterVecs {
 	return metricCounterVecs{
+		// the end of the certificate each TLS listener serves
+		tlsCertExpiry: prom.NewGaugeVec(prom.GaugeOpts{
+			Name:      "tls_certificate_expiry_timestamp_seconds",
+			Help:      "End of the validity of the certificate a TLS listener serves, in Unix seconds.",
+			Subsystem: SubSystem,
+		}, []string{"listener"}),
 		// counts the number of flag evaluations
 		flagEvaluationCounter: prom.NewCounterVec(prom.CounterOpts{
 			Name:      "flag_evaluations_total",
@@ -215,8 +232,10 @@ func registerMetricCollectors(
 		counterVecs.flagCreateCounterVec,
 		counters.forceRefreshCounter,
 		counterVecs.validateFlagsCounterVec,
+		counterVecs.tlsCertExpiry,
 		counters.flagConfigurationCounter,
 		counters.getManifestCounter,
+		counters.tlsReloadFailureCounter,
 		versioncollector.NewCollector(SubSystem, versionOptions(version)...),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		collectors.NewGoCollector(),
@@ -271,6 +290,8 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		validateFlagsCounterVec:  *counterVecs.validateFlagsCounterVec,
 		flagConfigurationCounter: counters.flagConfigurationCounter,
 		getManifestCounter:       counters.getManifestCounter,
+		tlsReloadFailureCounter:  counters.tlsReloadFailureCounter,
+		tlsCertExpiry:            counterVecs.tlsCertExpiry,
 		Registry:                 customRegistry,
 	}, nil
 }
@@ -313,6 +334,20 @@ func (m *Metrics) IncAllFlag(flagNames ...string) {
 func (m *Metrics) IncForceRefresh() {
 	if m.forceRefreshCounter != nil {
 		m.forceRefreshCounter.Inc()
+	}
+}
+
+// IncTLSReloadFailure counts a reload of a listener certificate that failed.
+func (m *Metrics) IncTLSReloadFailure() {
+	if m.tlsReloadFailureCounter != nil {
+		m.tlsReloadFailureCounter.Inc()
+	}
+}
+
+// SetTLSCertificateExpiry records the end of the validity of the certificate that the named listener serves.
+func (m *Metrics) SetTLSCertificateExpiry(listener string, notAfter time.Time) {
+	if m.tlsCertExpiry != nil {
+		m.tlsCertExpiry.With(prom.Labels{"listener": listener}).Set(float64(notAfter.Unix()))
 	}
 }
 

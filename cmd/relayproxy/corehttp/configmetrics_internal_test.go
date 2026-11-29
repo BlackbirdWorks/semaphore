@@ -60,9 +60,9 @@ func TestConfigCollector_ScrapeCost(t *testing.T) {
 		flagsPerSet int
 		wantSeries  int
 	}{
-		{name: "one flag per set", sets: 5000, flagsPerSet: 1, wantSeries: 58},
-		{name: "thousand flags per set", sets: 5000, flagsPerSet: 1000, wantSeries: 58},
-		{name: "no flag sets", sets: 0, flagsPerSet: 0, wantSeries: 48},
+		{name: "one flag per set", sets: 5000, flagsPerSet: 1, wantSeries: 63},
+		{name: "thousand flags per set", sets: 5000, flagsPerSet: 1000, wantSeries: 63},
+		{name: "no flag sets", sets: 0, flagsPerSet: 0, wantSeries: 53},
 	}
 
 	for _, tt := range tests {
@@ -101,9 +101,9 @@ func TestConfigCollector_NamedSeriesAreCapped(t *testing.T) {
 	col := collector(current)
 
 	// 5 gauges + 3 reloads + 3 flag set counts + 5 object counts + 2 rejected + 2 present + 5 states + 1 age + 3
-	// dynamic segment counts + 1 summary counter + 4 unknown fields + 14 reader rejections = 48, plus the cap
+	// dynamic segment counts + 1 summary counter + 4 unknown fields + 19 reader rejections = 53, plus the cap
 	// for the degraded flag sets
-	assert.Equal(t, 48+maxNamedResources, testutil.CollectAndCount(col))
+	assert.Equal(t, 53+maxNamedResources, testutil.CollectAndCount(col))
 }
 
 // TestConfigCollector_NoRuntime pins the series before any runtime exists.
@@ -112,7 +112,7 @@ func TestConfigCollector_NoRuntime(t *testing.T) {
 
 	col := collector(nil)
 
-	assert.Equal(t, 48, testutil.CollectAndCount(col))
+	assert.Equal(t, 53, testutil.CollectAndCount(col))
 }
 
 // TestNewConfigCollectorSharing: the readiness and the metrics summarise a runtime once between them.

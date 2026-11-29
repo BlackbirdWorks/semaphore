@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 )
 
 // anyETag is the value of If-None-Match that makes a write create-only.
@@ -100,7 +101,7 @@ func New(api API, cfg *Config) (*Publisher, error) {
 	}
 
 	if conf.ManifestKey == "" {
-		conf.ManifestKey = conf.Prefix + "manifests/" + conf.Channel + ".yaml"
+		conf.ManifestKey = ManifestKeyFor(conf.Prefix, conf.Channel)
 	}
 
 	conf.MaxObjects = defaultInt(conf.MaxObjects, controlplane.DefaultMaxObjects)
@@ -118,6 +119,11 @@ func (c *Config) validate() error {
 		return fmt.Errorf("%w: bucket, channel and connection are required", ErrConfig)
 	}
 
+	err := CheckChannel(c.Channel)
+	if err != nil {
+		return err
+	}
+
 	if strings.HasPrefix(c.Prefix, "/") {
 		return fmt.Errorf("%w: prefix must not start with a slash", ErrConfig)
 	}
@@ -125,6 +131,40 @@ func (c *Config) validate() error {
 	if c.MaxObjects < 0 || c.MaxObjectBytes < 0 || c.MaxTotalBytes < 0 || c.MaxManifestBytes < 0 || c.Concurrency < 0 {
 		return fmt.Errorf("%w: limits must not be negative", ErrConfig)
 	}
+
+	return c.checkTrustedKeys()
+}
+
+// checkTrustedKeys drops the entries of TrustedKeys that repeat the key of the signer and refuses the other trusted
+// keys that the verifier would refuse.
+func (c *Config) checkTrustedKeys() error {
+	if c.Signer == nil {
+		c.TrustedKeys = nil
+
+		return nil
+	}
+
+	own := c.Signer.Public()
+	keys := make([]manifestsig.PublicKey, 0, len(c.TrustedKeys))
+
+	for _, key := range c.TrustedKeys {
+		if key.ID != own.ID {
+			keys = append(keys, key)
+
+			continue
+		}
+
+		if !bytes.Equal(key.Key, own.Key) {
+			return fmt.Errorf("%w: trusted key %q has the id of the signer and another key", ErrConfig, key.ID)
+		}
+	}
+
+	_, err := manifestsig.NewVerifier(append([]manifestsig.PublicKey{own}, keys...)...)
+	if err != nil {
+		return fmt.Errorf("%w: trusted keys: %w", ErrConfig, err)
+	}
+
+	c.TrustedKeys = keys
 
 	return nil
 }
@@ -143,6 +183,30 @@ func defaultBytes(value, def int64) int64 {
 	}
 
 	return value
+}
+
+// CheckChannel checks a channel name, which enters the manifest key and the history keys: it must not contain a
+// slash or a backslash and must not be a dot segment. The error wraps ErrConfig.
+func CheckChannel(channel string) error {
+	if channel == "" {
+		return fmt.Errorf("%w: the channel is required", ErrConfig)
+	}
+
+	if strings.ContainsAny(channel, "/\\") || channel == "." || channel == ".." {
+		return fmt.Errorf("%w: channel %q must not contain a slash and must not be a dot segment", ErrConfig, channel)
+	}
+
+	return nil
+}
+
+// ManifestKeyFor returns the default manifest key of a channel: prefix + "manifests/" + channel + ".yaml". A prefix
+// that is not empty and has no trailing slash gets one, as in Config.Prefix. The channel is not checked here.
+func ManifestKeyFor(prefix, channel string) string {
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+
+	return prefix + "manifests/" + channel + ".yaml"
 }
 
 // ManifestKey returns the key of the manifest.
@@ -170,12 +234,20 @@ type current struct {
 	manifest *controlplane.Manifest
 	invalid  error
 	etag     string
+	// body is the exact bytes of the manifest read, the content of its history copy.
+	body []byte
 }
 
 // Publish uploads the objects that are absent, then writes the manifest, as described in the package comment.
 // Nothing is written when validation fails, when the bucket already holds this exact content (a listed object
 // that is missing is uploaded again), or with DryRun. Repeating a failed Publish is safe: objects are immutable
 // and unreferenced until the manifest is written.
+//
+// The result is non-nil together with an error in one case: the history copy of the manifest failed (ErrHistory,
+// ErrHistoryConflict). Then the manifest is live and complete: Result.Written is true, and repeating Publish writes
+// the missing copy. Check the Result.Written of a result that comes with an error before you treat the call as
+// having written nothing. Before the manifest is replaced, the history copy of the manifest being replaced is checked
+// (one more GET) and written if absent; the copy of the new manifest costs one more PUT.
 func (p *Publisher) Publish(ctx context.Context, req Request) (*Result, error) {
 	counted := &counter{API: p.api}
 
@@ -194,6 +266,12 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	}
 
 	cur, err := p.readManifest(ctx, req.ReplaceInvalidManifest)
+	if errors.Is(err, ErrPreviousManifest) {
+		// Only Publish can replace an invalid manifest, so only its error says how.
+		return nil, fmt.Errorf("%w; to replace it set Request.ReplaceInvalidManifest "+
+			"(CLI: --replace-invalid-manifest) together with an explicit generation", err)
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -224,11 +302,13 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 			return nil, err
 		}
 
-		return res, nil
+		return res, p.healHistory(ctx, cur, req.DryRun, true, res)
 	}
 
 	res.Changed = true
 	prep.manifest.Generation = generation
+
+	p.warnTakenGeneration(ctx, cur, req.Generation, generation, res)
 
 	err = p.ensureObjects(ctx, prep.items, req.DryRun, res)
 	if err != nil {
@@ -239,7 +319,13 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 		return res, nil
 	}
 
-	etag, err := p.writeManifest(ctx, prep.manifest, cur)
+	// The history copy of the manifest being replaced must exist before it stops being live.
+	err = p.healHistory(ctx, cur, false, false, res)
+	if err != nil {
+		return nil, err
+	}
+
+	etag, body, err := p.writeManifest(ctx, prep.manifest, cur)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +333,23 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	res.ManifestETag = etag
 	res.Written = true
 
-	return res, nil
+	return res, p.writeHistory(ctx, generation, body, res)
+}
+
+// warnTakenGeneration says, with a signer and no requested generation, that the generation of the new manifest was
+// derived from a live manifest that has no valid signature by a trusted key: it is the one field of the new manifest
+// that is not publisher input.
+func (p *Publisher) warnTakenGeneration(
+	ctx context.Context, cur *current, requested, generation uint64, res *Result,
+) {
+	if requested != 0 || cur == nil || cur.manifest == nil || p.cfg.Signer == nil || p.liveSigned(ctx, cur) {
+		return
+	}
+
+	res.Warnings = append(res.Warnings, fmt.Sprintf(
+		"generation %d was taken from the manifest %s, which has no signature by a trusted key: "+
+			"check that generation %d is the one you expect, or pass --generation",
+		generation, p.cfg.ManifestKey, cur.manifest.Generation))
 }
 
 // nextGeneration decides the generation to write and whether the bucket already holds the content.
@@ -397,16 +499,15 @@ func (p *Publisher) readManifest(ctx context.Context, replace bool) (*current, e
 			return &current{etag: etag, invalid: decodeErr}, nil
 		}
 
-		return nil, fmt.Errorf("%w: %s: %w; to replace it set Request.ReplaceInvalidManifest "+
-			"(CLI: --replace-invalid-manifest) together with an explicit generation",
-			ErrPreviousManifest, p.cfg.ManifestKey, decodeErr)
+		return nil, fmt.Errorf("%w: %s: %w", ErrPreviousManifest, p.cfg.ManifestKey, decodeErr)
 	}
 
 	if manifest.Channel != p.cfg.Channel {
-		return nil, fmt.Errorf("%w: %q, want %q", ErrChannelMismatch, manifest.Channel, p.cfg.Channel)
+		return nil, fmt.Errorf("%w: %s holds channel %q, want %q",
+			ErrChannelMismatch, p.cfg.ManifestKey, manifest.Channel, p.cfg.Channel)
 	}
 
-	return &current{manifest: manifest, etag: etag}, nil
+	return &current{manifest: manifest, etag: etag, body: body}, nil
 }
 
 var (
@@ -462,10 +563,23 @@ func (p *Publisher) read(ctx context.Context, key, versionID string, limit int64
 // writeManifest writes the manifest last, create-only when there was none and If-Match the ETag read otherwise.
 // A failed condition is resolved by one read: when the manifest in the bucket is the one we tried to write, an
 // earlier attempt of ours committed (the SDK retried a request whose answer was lost) and that is success.
-func (p *Publisher) writeManifest(ctx context.Context, manifest *controlplane.Manifest, cur *current) (string, error) {
+func (p *Publisher) writeManifest(
+	ctx context.Context, manifest *controlplane.Manifest, cur *current,
+) (string, []byte, error) {
 	body, format, err := p.marshalManifest(manifest)
 	if err != nil {
-		return "", invalid("manifest", err)
+		return "", nil, invalid("manifest", err)
+	}
+
+	// the signature comes first: a reader that sees the new manifest finds the signature of its bytes
+	live := ""
+	if cur != nil && cur.body != nil {
+		live = manifestsig.DigestOf(cur.body)
+	}
+
+	err = p.ensureSignature(ctx, p.cfg.ManifestKey, body, live)
+	if err != nil {
+		return "", nil, err
 	}
 
 	input := &s3.PutObjectInput{
@@ -480,14 +594,16 @@ func (p *Publisher) writeManifest(ctx context.Context, manifest *controlplane.Ma
 
 	out, err := p.api.PutObject(ctx, input)
 	if isPrecondition(err) || (cur != nil && isNotFound(err)) {
-		return p.resolveConflict(ctx, manifest)
+		etag, resolveErr := p.resolveConflict(ctx, manifest)
+
+		return etag, body, resolveErr
 	}
 
 	if err != nil {
-		return "", &OperationError{Operation: opPut, Key: p.cfg.ManifestKey, Err: err}
+		return "", nil, &OperationError{Operation: opPut, Key: p.cfg.ManifestKey, Err: err}
 	}
 
-	return aws.ToString(out.ETag), nil
+	return aws.ToString(out.ETag), body, nil
 }
 
 // resolveConflict reads the manifest after a failed write and returns its ETag when it is ours, else ErrConflict.

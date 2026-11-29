@@ -72,6 +72,24 @@ func (b *faultBackend) Heal() {
 	b.failSeg = map[string]bool{}
 }
 
+// setRacer makes a set of the fake store appear when a command names its key.
+type setRacer struct{ store *fakeStore }
+
+func (r setRacer) LoadDuringLookup(seg string, members []string) {
+	key := "seg:{" + seg + "}"
+
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+
+	delete(r.store.sets, key)
+
+	if r.store.late == nil {
+		r.store.late = map[string][]string{}
+	}
+
+	r.store.late[key] = members
+}
+
 func TestProviderConformsOnTheFakeStore(t *testing.T) {
 	t.Parallel()
 
@@ -115,7 +133,7 @@ func TestProviderConformsOnTheFakeStore(t *testing.T) {
 
 				prov, err := redissegment.New(
 					store,
-					&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: true},
+					&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
 				)
 				if err != nil {
 					return segmenttest.Fixture{}, err
@@ -123,12 +141,18 @@ func TestProviderConformsOnTheFakeStore(t *testing.T) {
 
 				backend := newFaultBackend(store)
 
-				return segmenttest.Fixture{
+				fixture := segmenttest.Fixture{
 					Provider: prov,
 					Missing:  segment.MissingUnknown,
 					Backend:  backend,
 					Close:    backend.Release,
-				}, nil
+				}
+
+				if tt.layout == redissegment.LayoutSet {
+					fixture.Racer = setRacer{store: store}
+				}
+
+				return fixture, nil
 			}, nil)
 		})
 	}

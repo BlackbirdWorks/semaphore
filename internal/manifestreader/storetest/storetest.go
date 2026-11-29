@@ -40,6 +40,9 @@ const (
 	CapHangBody Capability = "hang-body"
 	// CapVersions is [Backend.PutVersion]: the object keeps versions and a read can name one.
 	CapVersions Capability = "versions"
+	// CapVersionCheck is that a read naming a version that does not exist fails with [manifestreader.ErrNotFound]. An
+	// emulator that has no versions ignores the version id and answers with the current object.
+	CapVersionCheck Capability = "version-check"
 	// CapKeyValidation is that the store refuses a key that is not a clean relative path, as a file store does.
 	// The keys of an object store are opaque and it has nothing to refuse.
 	CapKeyValidation Capability = "key-validation"
@@ -80,6 +83,7 @@ const maxHangEntries = 256
 // one with [NewHang] and calls [Hang.Block] from the read of the key.
 type Hang struct {
 	entered  chan struct{}
+	left     chan struct{}
 	released chan struct{}
 	once     sync.Once
 	active   atomic.Int32
@@ -87,11 +91,19 @@ type Hang struct {
 
 // NewHang returns a hang that nothing waits on yet.
 func NewHang() *Hang {
-	return &Hang{entered: make(chan struct{}, maxHangEntries), released: make(chan struct{})}
+	return &Hang{
+		entered: make(chan struct{}, maxHangEntries), left: make(chan struct{}, maxHangEntries),
+		released: make(chan struct{}),
+	}
 }
 
 // Entered gets one value for every read that started to hang.
 func (h *Hang) Entered() <-chan struct{} { return h.entered }
+
+// Left is a wake-up signal for the reads that stopped hanging, not a count: the buffer holds a bounded number of
+// values, and a departure that finds it full is not signalled, and a value may be stale. Read [Hang.Active] after
+// every value, and when waiting for no hanging read, check it again instead of waiting for one value per departure.
+func (h *Hang) Left() <-chan struct{} { return h.left }
 
 // Active is the number of reads that are hanging now. A read that returned is not counted any more.
 func (h *Hang) Active() int { return int(h.active.Load()) }
@@ -103,7 +115,15 @@ func (h *Hang) Release() { h.once.Do(func() { close(h.released) }) }
 // is released. A backend calls it before it answers the read (or, for [Backend.HangBody], while the body is read).
 func (h *Hang) Block(ctx context.Context) error {
 	h.active.Add(1)
-	defer h.active.Add(-1)
+
+	defer func() {
+		h.active.Add(-1)
+
+		select {
+		case h.left <- struct{}{}:
+		default: // nobody counts more departures than the buffer holds
+		}
+	}()
 
 	select {
 	case h.entered <- struct{}{}:

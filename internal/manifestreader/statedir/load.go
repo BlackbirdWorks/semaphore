@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
@@ -54,7 +55,7 @@ func (s *Store) restore() (*manifestreader.Restored, error) {
 // envelopeLimit is the largest manifest copy: the base64 of the largest manifest, and the entries of the largest
 // number of objects.
 func (s *Store) envelopeLimit() int64 {
-	return s.maxMan/3*4 + 4 + int64(s.maxObjs)*envelopeEntry*2 + envelopeSlack
+	return s.maxMan/3*4 + 4 + manifestsig.MaxDocumentBytes/3*4 + 4 + int64(s.maxObjs)*envelopeEntry*2 + envelopeSlack
 }
 
 // load reads the directory. It returns nil without an error when there is no usable state (nothing saved, a
@@ -84,7 +85,7 @@ func (s *Store) load() (*manifestreader.Restored, int, error) {
 		return nil, 0, nil
 	}
 
-	restored := &manifestreader.Restored{ETag: env.ETag, Manifest: env.Manifest}
+	restored := &manifestreader.Restored{ETag: env.ETag, Manifest: env.Manifest, Signature: env.Signature}
 	objects := make(map[string]struct{}, len(env.Objects))
 	discarded := 0
 
@@ -125,12 +126,12 @@ func (s *Store) load() (*manifestreader.Restored, int, error) {
 func (s *Store) validEnvelope(raw []byte, env *envelope) bool {
 	err := json.Unmarshal(raw, env)
 	if err != nil || env.Version != layoutVersion || len(env.Objects) > s.maxObjs || len(env.Stale) > s.maxObjs ||
-		int64(len(env.Manifest)) > s.maxMan {
+		int64(len(env.Manifest)) > s.maxMan || len(env.Signature) > manifestsig.MaxDocumentBytes {
 		return false
 	}
 
 	return s.validObjects(env.Objects) && validStale(env.Stale) &&
-		digestOf(env.ETag, env.Manifest, env.Objects, env.Stale) == env.Digest
+		digestOf(env.ETag, env.Manifest, env.Signature, env.Objects, env.Stale) == env.Digest
 }
 
 // validObjects checks that the objects are checksums in order, with a size within the object bound.

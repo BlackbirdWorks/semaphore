@@ -39,10 +39,56 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "AzureBlobStorageConnection": {
+            "properties": {
+                "timeouts": {
+                    "$ref": "#/$defs/CloudTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "azureBlobStorage"
+                    ]
+                },
+                "accountName": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "container": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "accountKey": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "accountName",
+                "container"
+            ]
+        },
         "ByteSize": {
             "type": "string",
             "pattern": "^(\\d+ ?[bB]?|\\d+(\\.\\d+)? ?[kKmMgGtT]i?[bB]?)$",
             "description": "Size string, for example 64KiB or 1MiB. A fraction is allowed above the byte (1.5MiB), not of a byte. The value is at least one byte, or exactly zero, which means the default of the setting."
+        },
+        "CloudTimeouts": {
+            "properties": {
+                "request": {
+                    "$ref": "#/$defs/Duration"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
         },
         "Config": {
             "properties": {
@@ -129,6 +175,15 @@
                 },
                 {
                     "$ref": "#/$defs/FileConnection"
+                },
+                {
+                    "$ref": "#/$defs/HTTPConnection"
+                },
+                {
+                    "$ref": "#/$defs/GoogleStorageConnection"
+                },
+                {
+                    "$ref": "#/$defs/AzureBlobStorageConnection"
                 },
                 {
                     "$ref": "#/$defs/RedisConnection"
@@ -1235,6 +1290,111 @@
                 "path"
             ]
         },
+        "GoogleStorageConnection": {
+            "properties": {
+                "timeouts": {
+                    "$ref": "#/$defs/CloudTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "googleStorage"
+                    ]
+                },
+                "bucket": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "credentialsJson": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "bucket"
+            ]
+        },
+        "HTTPConnection": {
+            "properties": {
+                "tls": {
+                    "$ref": "#/$defs/HTTPTLS"
+                },
+                "timeouts": {
+                    "$ref": "#/$defs/HTTPTimeouts"
+                },
+                "headers": {
+                    "additionalProperties": {
+                        "$ref": "#/$defs/Secret"
+                    },
+                    "type": "object"
+                },
+                "maxRedirects": {
+                    "type": "integer",
+                    "maximum": 10,
+                    "minimum": 0
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "http"
+                    ]
+                },
+                "url": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "allowCleartext": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "url"
+            ]
+        },
+        "HTTPTLS": {
+            "properties": {
+                "caBundleFile": {
+                    "type": "string"
+                },
+                "minVersion": {
+                    "type": "string",
+                    "enum": [
+                        "1.2",
+                        "1.3",
+                        ""
+                    ],
+                    "default": "1.2"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
+        "HTTPTimeouts": {
+            "properties": {
+                "connect": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "responseHeader": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "request": {
+                    "$ref": "#/$defs/Duration"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "KafkaFlush": {
             "properties": {
                 "frequency": {
@@ -1588,6 +1748,9 @@
         },
         "Listener": {
             "properties": {
+                "tls": {
+                    "$ref": "#/$defs/TLS"
+                },
                 "name": {
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{0,62}$"
@@ -1609,7 +1772,8 @@
                         "type": "string",
                         "enum": [
                             "http1",
-                            "h2c"
+                            "h2c",
+                            "h2"
                         ]
                     },
                     "type": "array",
@@ -1665,6 +1829,9 @@
                     "type": "integer",
                     "minimum": 1,
                     "default": 20000
+                },
+                "signatures": {
+                    "$ref": "#/$defs/Signatures"
                 },
                 "key": {
                     "type": "string"
@@ -1937,6 +2104,9 @@
                 "timeouts": {
                     "$ref": "#/$defs/RedisTimeouts"
                 },
+                "atomic": {
+                    "type": "boolean"
+                },
                 "maxRetries": {
                     "type": "integer",
                     "minimum": -1
@@ -1978,7 +2148,7 @@
                 "cluster": {
                     "type": "boolean"
                 },
-                "atomic": {
+                "script": {
                     "type": "boolean"
                 }
             },
@@ -2243,10 +2413,26 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "SelfSigned": {
+            "properties": {
+                "hosts": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Server": {
             "properties": {
                 "unixSocketPath": {
                     "type": "string"
+                },
+                "unixSocketMode": {
+                    "type": "string",
+                    "default": "0660"
                 },
                 "listeners": {
                     "items": {
@@ -2282,6 +2468,21 @@
                 "timeout": {
                     "$ref": "#/$defs/Duration",
                     "default": "15s"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
+        "Signatures": {
+            "properties": {
+                "keys": {
+                    "items": {
+                        "$ref": "#/$defs/TrustedKey"
+                    },
+                    "type": "array"
+                },
+                "required": {
+                    "type": "boolean"
                 }
             },
             "additionalProperties": false,
@@ -2328,6 +2529,36 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "TLS": {
+            "properties": {
+                "selfSigned": {
+                    "$ref": "#/$defs/SelfSigned"
+                },
+                "certFile": {
+                    "type": "string"
+                },
+                "keyFile": {
+                    "type": "string"
+                },
+                "minVersion": {
+                    "type": "string",
+                    "enum": [
+                        "1.2",
+                        "1.3",
+                        ""
+                    ],
+                    "default": "1.2"
+                },
+                "cert": {
+                    "$ref": "#/$defs/Secret"
+                },
+                "key": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Timeouts": {
             "properties": {
                 "connect": {
@@ -2367,6 +2598,24 @@
             },
             "additionalProperties": false,
             "type": "object"
+        },
+        "TrustedKey": {
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "publicKey": {
+                    "type": "string"
+                },
+                "publicKeyFile": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "id"
+            ]
         },
         "ValidateFlags": {
             "properties": {

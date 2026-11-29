@@ -23,6 +23,8 @@ const (
 	kindRedis     = "redis"
 	cmdExists     = "+exists"
 	cmdGet        = "+get"
+	cmdMulti      = "+multi"
+	cmdExec       = "+exec"
 	cmdSmismember = "+smismember"
 	cmdSscan      = "+sscan"
 	flagUnknown   = "f-unknown"
@@ -75,7 +77,7 @@ func aclCases() []aclCase {
 	return []aclCase{
 		{
 			kind: kindValkey,
-			line: []string{"+hello", cmdSmismember, "+exists", cmdSscan, cmdGet, "+multi", "+exec"},
+			line: []string{"+hello", cmdSmismember, cmdExists, cmdSscan, cmdGet, cmdMulti, cmdExec},
 			needed: map[string][]string{
 				// not needed: without HELLO the client opens the connection with AUTH (RESP2) and every feature works
 				"+hello":      {},
@@ -83,18 +85,20 @@ func aclCases() []aclCase {
 				cmdExists:     {flagKeys, flagUnknown},
 				cmdSscan:      {flagSnap},
 				cmdGet:        {flagSnap},
-				"+multi":      {flagUnknown},
-				"+exec":       {flagUnknown},
+				cmdMulti:      {flagUnknown},
+				cmdExec:       {flagUnknown},
 			},
 		},
 		{
 			kind: kindRedis,
-			line: []string{cmdSmismember, "+exists", cmdSscan, cmdGet},
+			line: []string{cmdSmismember, cmdExists, cmdSscan, cmdGet, cmdMulti, cmdExec},
 			needed: map[string][]string{
 				cmdSmismember: {flagSet, flagUnknown},
 				cmdExists:     {flagKeys, flagUnknown},
 				cmdSscan:      {flagSnap},
 				cmdGet:        {flagSnap},
+				cmdMulti:      {flagUnknown},
+				cmdExec:       {flagUnknown},
 			},
 		},
 	}
@@ -107,7 +111,7 @@ func aclRig(t *testing.T, store *valkeyStore, kind, user, password string) *v2 {
 	require.NoError(t, os.WriteFile(file, []byte(password+"\n"), 0o600))
 
 	conn := "  acl: {type: " + kind + ", addresses: [\"" + store.address + "\"], username: " + user +
-		", password: {fromFile: " + file + "}, lookupTimeout: 300ms, timeouts: {connect: 500ms}"
+		", password: {fromFile: " + file + "}, lookupTimeout: 300ms, timeouts: {connect: 1s}"
 	if kind == kindValkey {
 		conn += ", forceSingleClient: true"
 	}

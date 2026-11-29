@@ -7,6 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
@@ -35,6 +36,11 @@ type targetFlags struct {
 	channel     string
 	connection  string
 	manifestKey string
+	signKeyID   string
+	signKeyFile string
+	signKeyEnv  string
+	// trustedKeys are "id=file" entries: public keys that rollback and promote trust besides the one of the signer.
+	trustedKeys []string
 }
 
 // explicit lists the flags that only make sense without --config.
@@ -42,7 +48,7 @@ func (flags *targetFlags) explicit() []string {
 	var set []string
 
 	for _, p := range []struct{ name, value string }{
-		{"--bucket", flags.bucket}, {"--region", flags.region}, {"--endpoint", flags.endpoint}, {"--channel", flags.channel},
+		{"--bucket", flags.bucket}, {"--region", flags.region}, {"--endpoint", flags.endpoint},
 		{"--connection", flags.connection}, {"--manifest-key", flags.manifestKey},
 	} {
 		if p.value != "" {
@@ -59,7 +65,20 @@ type target struct {
 	// root is the directory of a file store; empty for S3.
 	root string
 	name string
-	cfg  s3publish.Config
+	// configChannel and configKey are the channel and the manifest key of the bootstrap file; empty without --config.
+	configChannel string
+	configKey     string
+	cfg           s3publish.Config
+}
+
+// keyFor returns the manifest key of a channel for s3publish.PromoteRequest.FromManifestKey: the key of the
+// bootstrap file for its own channel, empty (the default key of the channel) for any other.
+func (t *target) keyFor(channel string) string {
+	if t.configChannel != "" && channel == t.configChannel {
+		return t.configKey
+	}
+
+	return ""
 }
 
 // sourceLimits returns the limits that the loader applies while it reads the tree: the ones of the publisher.
@@ -71,6 +90,20 @@ func (t *target) sourceLimits() SourceLimits {
 
 // resolveTarget builds the target from the bootstrap file (--config) or from the explicit flags.
 func resolveTarget(flags *targetFlags, deps *Deps) (*target, error) {
+	tgt, err := resolveWhere(flags, deps)
+	if err != nil {
+		return nil, err
+	}
+
+	err = applySigning(flags, deps, &tgt.cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return tgt, nil
+}
+
+func resolveWhere(flags *targetFlags, deps *Deps) (*target, error) {
 	if flags.config != "" {
 		if set := flags.explicit(); len(set) > 0 {
 			return nil, fmt.Errorf("%w: %s cannot be combined with --config (the file says where to publish)",
@@ -146,7 +179,21 @@ func targetFromConfig(flags *targetFlags, deps *Deps) (*target, error) {
 		out.MaxObjects = *plane.Manifest.MaxObjects
 	}
 
-	return &target{spec: spec, name: plane.Connection, cfg: out}, nil
+	return withChannel(&target{spec: spec, name: plane.Connection, cfg: out}, flags.channel), nil
+}
+
+// withChannel records the channel and key of the bootstrap file, and applies --channel over them: another channel
+// than the one of the file has the default manifest key of that channel, because the key of the file belongs to its
+// own channel.
+func withChannel(t *target, channel string) *target {
+	t.configChannel, t.configKey = t.cfg.Channel, t.cfg.ManifestKey
+
+	if channel != "" && channel != t.cfg.Channel {
+		t.cfg.Channel = channel
+		t.cfg.ManifestKey = ""
+	}
+
+	return t
 }
 
 // fileTarget is the target of a file connection: the root directory stands for the bucket.
@@ -159,7 +206,7 @@ func fileTarget(flags *targetFlags, plane *bootstrap.ControlPlane, conn *bootstr
 		out.MaxObjects = *plane.Manifest.MaxObjects
 	}
 
-	return &target{root: conn.Path, name: plane.Connection, cfg: out}
+	return withChannel(&target{root: conn.Path, name: plane.Connection, cfg: out}, flags.channel)
 }
 
 func orDefault(v, def string) string {
@@ -168,4 +215,74 @@ func orDefault(v, def string) string {
 	}
 
 	return v
+}
+
+// applySigning sets the signer of the publisher from the signing flags: the key id and where the private key is
+// (a file or an environment variable, never a value on the command line). No flag leaves signing off.
+func applySigning(flags *targetFlags, deps *Deps, cfg *s3publish.Config) error {
+	if flags.signKeyID == "" && flags.signKeyFile == "" && flags.signKeyEnv == "" {
+		if len(flags.trustedKeys) > 0 {
+			return fmt.Errorf("%w: --trusted-key applies only with a signing key", helper.ErrUsage)
+		}
+
+		return nil
+	}
+
+	if flags.signKeyID == "" || (flags.signKeyFile == "") == (flags.signKeyEnv == "") {
+		return fmt.Errorf(
+			"%w: signing needs --signing-key-id and exactly one of --signing-key-file and --signing-key-env",
+			helper.ErrUsage,
+		)
+	}
+
+	var pemBytes []byte
+
+	if flags.signKeyFile != "" {
+		data, err := deps.ReadFile(flags.signKeyFile)
+		if err != nil {
+			return fmt.Errorf("signing key: %w", err)
+		}
+
+		pemBytes = data
+	} else {
+		value, found := deps.LookupEnv(flags.signKeyEnv)
+		if !found || value == "" {
+			return fmt.Errorf("%w: signing key: environment variable %s is not set", helper.ErrUsage, flags.signKeyEnv)
+		}
+
+		pemBytes = []byte(value)
+	}
+
+	signer, err := manifestsig.NewSigner(flags.signKeyID, pemBytes)
+	if err != nil {
+		return fmt.Errorf("%w: signing key: %w", helper.ErrUsage, err)
+	}
+
+	cfg.Signer = signer
+
+	return applyTrustedKeys(flags, deps, cfg)
+}
+
+// applyTrustedKeys reads the public keys of --trusted-key (id=file) into the configuration.
+func applyTrustedKeys(flags *targetFlags, deps *Deps, cfg *s3publish.Config) error {
+	for _, entry := range flags.trustedKeys {
+		id, file, found := strings.Cut(entry, "=")
+		if !found || id == "" || file == "" {
+			return fmt.Errorf("%w: --trusted-key wants ID=FILE, got %q", helper.ErrUsage, entry)
+		}
+
+		data, err := deps.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("trusted key %s: %w", id, err)
+		}
+
+		key, err := manifestsig.ParsePublicKey(data)
+		if err != nil {
+			return fmt.Errorf("%w: trusted key %s: %w", helper.ErrUsage, id, err)
+		}
+
+		cfg.TrustedKeys = append(cfg.TrustedKeys, manifestsig.PublicKey{ID: id, Key: key})
+	}
+
+	return nil
 }

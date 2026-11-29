@@ -52,7 +52,10 @@ type FlagChange struct {
 
 // changeMemo is the memoized answer of [FlagSet.Change], error included.
 type changeMemo struct {
-	err    error
+	err error
+	// sums is the 64-bit hash of each flag (and of the segments it uses): the key of the answer of a bulk evaluation of a
+	// list of flags is made from them.
+	sums   map[string]uint64
 	change FlagChange
 }
 
@@ -68,9 +71,16 @@ func (f *FlagSet) Change() (FlagChange, error) {
 		return memo.change, memo.err
 	}
 
+	memo := f.changeMemo()
+
+	return memo.change, memo.err
+}
+
+// changeMemo returns the memo of the flag set, computed by the first call.
+func (f *FlagSet) changeMemo() *changeMemo {
 	f.changeOnce.Do(func() { f.change = computeChange(f.Flags, f.flagSigs) })
 
-	return f.change.change, f.change.err
+	return f.change
 }
 
 // computeChange encodes every flag once and hashes the encoding of each flag and of the whole table. The table is
@@ -86,6 +96,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 	var (
 		table  bytes.Buffer
 		hashes = make(map[string]uint32, len(keys))
+		sums   = make(map[string]uint64, len(keys))
 	)
 
 	table.WriteByte('{')
@@ -110,10 +121,12 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		table.Write(flagJSON)
 
 		hashes[key] = evalcore.Hash(string(flagJSON))
+		sums[key] = hashBytes(flagJSON)
 
 		if sig, ok := sigs[key]; ok {
 			// the flag uses segments: its hash changes with the members of those segments
 			hashes[key] = evalcore.Hash(string(flagJSON) + "#" + strconv.FormatUint(sig, 16))
+			sums[key] = mixUint(sums[key], sig)
 		}
 	}
 
@@ -124,5 +137,5 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		whole += "#" + strconv.FormatUint(sigsHash(sigs), 16)
 	}
 
-	return &changeMemo{change: FlagChange{Hash: evalcore.Hash(whole), Flags: hashes}}
+	return &changeMemo{change: FlagChange{Hash: evalcore.Hash(whole), Flags: hashes}, sums: sums}
 }

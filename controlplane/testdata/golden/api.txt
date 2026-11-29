@@ -411,6 +411,87 @@ var ErrInvalid = "errors".New("flagcheck: invalid flag file")
 var ErrPublicDuplicate = "errors".New("flagcheck: a flag key is defined in two keyless flag sets")
 var ErrSegments = "errors".New("flagcheck: invalid segments")
 
+## controlplane/manifestsig
+const (
+	DocumentVersion	= 1
+
+	AlgorithmEd25519	= "ed25519"
+
+	KeySuffix	= ".sig"
+
+	MaxDocumentBytes	= 64 << 10
+
+	MaxSignatures	= 8
+
+	MaxKeyIDBytes	= 64
+)
+func (Signer) Format(f "fmt".State, _ rune)
+func (Signer) GoString() string
+func (Signer) LogValue() "log/slog".Value
+func (Signer) String() string
+func (d *Document) Add(sig Signature)
+func (d *Document) ForDigest(digest string) []Signature
+func (d *Document) Has(digest, keyID string) bool
+func (d *Document) Marshal() ([]byte, error)
+func (k PublicKey) Verifies(manifest []byte, sig *Signature) bool
+func (s Signer) ID() string
+func (s Signer) Public() PublicKey
+func (s Signer) Sign(manifest []byte) Signature
+func (v *Verifier) Verify(manifest, doc []byte) error
+func CheckKeyID(id string) error
+func DigestOf(manifest []byte) string
+func EncodePrivateKey(key "crypto/ed25519".PrivateKey) ([]byte, error)
+func EncodePublicKey(key "crypto/ed25519".PublicKey) ([]byte, error)
+func GenerateKey(random "io".Reader) ("crypto/ed25519".PublicKey, "crypto/ed25519".PrivateKey, error)
+func KeyFor(manifestKey string) string
+func NewSigner(id string, privatePEM []byte) (*Signer, error)
+func NewVerifier(keys ...PublicKey) (*Verifier, error)
+func Parse(data []byte) (*Document, error)
+func ParseLenient(data []byte) *Document
+func ParsePublicKey(data []byte) ("crypto/ed25519".PublicKey, error)
+type Document struct {
+	Signatures	[]Signature	`json:"signatures"`
+
+	Version	int	`json:"version"`
+}
+type PublicKey struct {
+	ID	string
+	Key	"crypto/ed25519".PublicKey
+}
+type Signature struct {
+	Algorithm	string	`json:"algorithm"`
+
+	KeyID	string	`json:"keyId"`
+
+	ManifestSHA256	string	`json:"manifestSha256"`
+
+	Signature	string	`json:"signature"`
+}
+type Signer struct {
+	// contains filtered or unexported fields
+}
+type Verifier struct {
+	// contains filtered or unexported fields
+}
+var (
+	ErrKey	= "errors".New("manifestsig: invalid key")
+
+	ErrDuplicateKey	= "errors".New("manifestsig: duplicate key id")
+)
+var (
+	ErrMissing	= "errors".New("manifestsig: no signature document")
+
+	ErrMalformed	= "errors".New("manifestsig: malformed signature document")
+
+	ErrMismatch	= "errors".New("manifestsig: no signature for these manifest bytes")
+
+	ErrUnknownKey	= "errors".New("manifestsig: signature by an untrusted key")
+
+	ErrInvalid	= "errors".New("manifestsig: signature does not verify")
+
+	ErrInvalidKeyID	= "errors".New("manifestsig: invalid key id")
+)
+
 ## controlplane/s3publish
 const (
 	ProblemManifestInvalid	= "manifest-invalid"
@@ -439,11 +520,16 @@ const MaxCheckAllProblems = 20
 const MaxHookDetail = 200
 func (e *OperationError) Error() string
 func (e *OperationError) Unwrap() error
+func (p *Publisher) HistoryKey(generation uint64) string
 func (p *Publisher) ManifestKey() string
+func (p *Publisher) Promote(ctx "context".Context, req PromoteRequest) (*Result, error)
 func (p *Publisher) Publish(ctx "context".Context, req Request) (*Result, error)
+func (p *Publisher) Rollback(ctx "context".Context, req RollbackRequest) (*Result, error)
 func (p *Publisher) Verify(ctx "context".Context) (*Report, error)
 func (r *Report) OK() bool
 func (r Requests) Total() int
+func CheckChannel(channel string) error
+func ManifestKeyFor(prefix, channel string) string
 func New(api API, cfg *Config) (*Publisher, error)
 type API interface {
 	GetObject(ctx "context".Context, in *"github.com/aws/aws-sdk-go-v2/service/s3".GetObjectInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/s3".Options)) (*"github.com/aws/aws-sdk-go-v2/service/s3".GetObjectOutput, error)
@@ -455,6 +541,8 @@ type Config struct {
 
 	CheckAll	func(objects []Object) error
 
+	Signer	*"github.com/blackbirdworks/semaphore/controlplane/manifestsig".Signer
+
 	Bucket	string
 
 	Prefix	string
@@ -464,6 +552,8 @@ type Config struct {
 	Connection	string
 
 	ManifestKey	string
+
+	TrustedKeys	[]"github.com/blackbirdworks/semaphore/controlplane/manifestsig".PublicKey
 
 	MaxObjectBytes	int64
 
@@ -508,6 +598,21 @@ type Problem struct {
 
 	Detail	string
 }
+type PromoteRequest struct {
+	CreatedAt	*"time".Time
+
+	From	string
+
+	FromManifestKey	string
+
+	Generation	uint64
+
+	CreateTarget	bool
+
+	DryRun	bool
+
+	SignUnverified	bool
+}
 type Publisher struct {
 	// contains filtered or unexported fields
 }
@@ -549,13 +654,23 @@ type Result struct {
 
 	ManifestETag	string
 
+	HistoryKey	string
+
+	PromotedFrom	string
+
 	Objects	[]ObjectResult
 
 	Warnings	[]string
 
+	Skipped	[]string
+
 	Requests	Requests
 
 	Generation	uint64
+
+	SourceGeneration	uint64
+
+	RolledBackTo	uint64
 
 	Previous	uint64
 
@@ -569,6 +684,17 @@ type Result struct {
 	Written	bool
 
 	DryRun	bool
+}
+type RollbackRequest struct {
+	CreatedAt	*"time".Time
+
+	To	uint64
+
+	Generation	uint64
+
+	DryRun	bool
+
+	SignUnverified	bool
 }
 type Status string
 var (
@@ -591,5 +717,23 @@ var (
 	ErrManifestKey	= "errors".New("s3publish: an object has the key of the manifest")
 
 	ErrNoManifest	= "errors".New("s3publish: no manifest in the bucket")
+
+	ErrHistory	= "errors".New("s3publish: the history copy of the manifest could not be written")
+
+	ErrHistoryConflict	= "errors".New("s3publish: the history copy of a generation holds other content")
+
+	ErrSignature	= "errors".New("s3publish: the signature document could not be written")
+
+	ErrUnverified	= "errors".New("s3publish: the source manifest has no valid signature by a trusted key")
+
+	ErrNoHistory	= "errors".New("s3publish: no history copy of that generation")
+
+	ErrHistoryCorrupt	= "errors".New("s3publish: the history copy is not usable")
+
+	ErrNoSource	= "errors".New("s3publish: the source channel has no manifest")
+
+	ErrNoTarget	= "errors".New("s3publish: the target channel has no manifest")
+
+	ErrObjectMissing	= "errors".New("s3publish: an object of the generation no longer exists")
 )
 

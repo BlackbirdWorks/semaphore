@@ -35,6 +35,39 @@ var (
 	ErrManifestKey = errors.New("s3publish: an object has the key of the manifest")
 	// ErrNoManifest is returned by Verify when the bucket holds no manifest.
 	ErrNoManifest = errors.New("s3publish: no manifest in the bucket")
+	// ErrHistory wraps the failure to write or read the history copy of a manifest. When Publish or Rollback returns
+	// it after the manifest was written, the manifest is live and complete; repeat the command, which writes the
+	// missing copy before anything else.
+	ErrHistory = errors.New("s3publish: the history copy of the manifest could not be written")
+	// ErrHistoryConflict is returned when the history copy of a generation exists with other bytes than the manifest
+	// of that generation. History copies are write-once and never overwritten.
+	ErrHistoryConflict = errors.New("s3publish: the history copy of a generation holds other content")
+	// ErrSignature wraps the failure to read or write a signature document (Config.Signer is set). It has two stages.
+	// When it comes from the signature of the manifest about to be written, it is returned before the manifest is
+	// written, so the live manifest is unchanged (Result.Written is false). When it comes from the signature of the
+	// history copy of a manifest that was just written, the live manifest is already committed, Result.Written is
+	// true and the error also matches ErrHistory; repeat the command to write the missing signature. Publish, Rollback and
+	// Promote can all return it at either stage, so check Result.Written to learn whether the manifest changed.
+	ErrSignature = errors.New("s3publish: the signature document could not be written")
+	// ErrUnverified is returned by Rollback and Promote when Config.Signer is set and the manifest they would copy
+	// objects from (the history copy, or the live manifest of the source channel) has no valid signature by a key the
+	// publisher trusts (its own, and Config.TrustedKeys). Nothing is written. The publisher signs only bytes it
+	// produced or verified; RollbackRequest.SignUnverified and PromoteRequest.SignUnverified override this for
+	// content an operator inspected.
+	ErrUnverified = errors.New("s3publish: the source manifest has no valid signature by a trusted key")
+	// ErrNoHistory is returned by Rollback when the bucket holds no history copy of the requested generation.
+	ErrNoHistory = errors.New("s3publish: no history copy of that generation")
+	// ErrHistoryCorrupt is returned by Rollback when the history copy cannot be read, is invalid, or is not the
+	// manifest of the requested generation and channel.
+	ErrHistoryCorrupt = errors.New("s3publish: the history copy is not usable")
+	// ErrNoSource is returned by Promote when the source channel has no manifest in the bucket.
+	ErrNoSource = errors.New("s3publish: the source channel has no manifest")
+	// ErrNoTarget is returned by Promote when the target channel has no manifest and the request does not allow
+	// creating it (PromoteRequest.CreateTarget).
+	ErrNoTarget = errors.New("s3publish: the target channel has no manifest")
+	// ErrObjectMissing is returned by Rollback when an object that the target generation lists no longer exists
+	// (for example removed by a retention rule), so the generation cannot be restored.
+	ErrObjectMissing = errors.New("s3publish: an object of the generation no longer exists")
 )
 
 // OperationError is a failed S3 call that is not a conflict: a transport failure, a throttle, an access error.

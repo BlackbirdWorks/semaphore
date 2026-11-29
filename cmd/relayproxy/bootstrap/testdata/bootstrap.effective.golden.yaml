@@ -89,8 +89,9 @@ connections:
   segments-redis:
     timeouts:
       connect: 2s
-      read: 500ms
-      write: 500ms
+      read: 1s
+      write: 1s
+    atomic: true
     maxRetries: 2
     poolSize: 20
     type: redis
@@ -99,7 +100,6 @@ connections:
     addresses:
       - redis:6379
     db: 2
-    atomic: true
   segments-valkey:
     tls:
       serverName: valkey.internal

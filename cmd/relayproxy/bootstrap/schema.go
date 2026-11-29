@@ -24,7 +24,8 @@ func JSONSchema() ([]byte, error) {
 	for _, t := range []reflect.Type{
 		reflect.TypeFor[S3Connection](), reflect.TypeFor[KinesisConnection](),
 		reflect.TypeFor[SQSConnection](), reflect.TypeFor[RedshiftConnection](), reflect.TypeFor[FileConnection](),
-		reflect.TypeFor[RedisConnection](), reflect.TypeFor[ValkeyConnection](),
+		reflect.TypeFor[HTTPConnection](), reflect.TypeFor[RedisConnection](), reflect.TypeFor[ValkeyConnection](),
+		reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
 	} {
 		member := r.ReflectFromType(t)
 		maps.Copy(root.Definitions, member.Definitions)
@@ -86,7 +87,7 @@ func requireByKind(root *jsonschema.Schema) {
 		ExporterWebhook:       {keyEndpointURL},
 		ExporterS3:            {keyConnection},
 		ExporterKinesis:       {keyConnection},
-		ExporterGoogleStorage: {"bucket"},
+		ExporterGoogleStorage: {keyBucket},
 		ExporterSQS:           {keyConnection},
 		ExporterKafka: {
 			keyKafka,
@@ -94,7 +95,7 @@ func requireByKind(root *jsonschema.Schema) {
 		ExporterPubSub:   {keyProjectID, "topic"},
 		ExporterBigQuery: {keyProjectID, "datasetId"},
 		ExporterRedshift: {keyConnection, "database"},
-		ExporterAzure:    {"container", "accountName"},
+		ExporterAzure:    {keyContainer, keyAccountName},
 		ExporterLog:      nil,
 		ExporterOTel:     nil,
 	}
@@ -199,8 +200,8 @@ const (
 // unset and applies the default. The discriminators (type, kind) stay strict, they have no default.
 func allowEmptyEnums(root *jsonschema.Schema) {
 	for _, key := range [][2]string{
-		{"Listener", "role"}, {"Logging", "level"}, {"Logging", keyFormat}, {"Tracing", "sampler"},
-		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"},
+		{"Listener", "role"}, {"TLS", "minVersion"}, {"Logging", "level"}, {"Logging", keyFormat}, {"Tracing", "sampler"},
+		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"}, {"HTTPTLS", "minVersion"},
 		{defS3Connection, "responseChecksumValidation"}, {"Exporter", keyFormat},
 		{"KafkaSASL", "mechanism"}, {"KafkaGSSAPI", "authType"},
 		{defValkey, "pipelining"}, {"SegmentTuning", "normalize"},
@@ -246,7 +247,9 @@ func addRedshiftExclusions(def *jsonschema.Schema) {
 // requireNonBlank makes the settings that the loader requires (and refuses blank) required in the schema: the
 // region of an S3 connection and the path of a file connection.
 func requireNonBlank(root *jsonschema.Schema) {
-	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}} {
+	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}, {"HTTPConnection", "url"},
+		{defGoogleStorage, keyBucket}, {defAzureBlobStorage, keyAccountName},
+		{defAzureBlobStorage, keyContainer}} {
 		def := root.Definitions[req[0]]
 		def.Required = append(def.Required, req[1])
 

@@ -55,6 +55,12 @@ const (
 	// MaxIDsPerCommand is the most ids that one SMISMEMBER (or script) carries: a segment with more ids in a call is
 	// several commands in the same pipeline.
 	MaxIDsPerCommand = 1000
+	// MinSocketTimeout is the least positive read, write or dial timeout of a go-redis client that is accepted.
+	// go-redis runs the handshake that opens a connection (HELLO and the init pipeline) under the read and write
+	// timeouts, and the dial, TLS handshake included, under the dial timeout, and has no separate handshake
+	// timeout: the bound is one second so that a value that is accepted does not fail the connection on a link with
+	// ordinary latency (TLS, another region, a loaded host).
+	MinSocketTimeout = time.Second
 )
 
 // SegmentOptions says where the members of one segment are.
@@ -83,20 +89,29 @@ type Options struct {
 	// Observer (optional) receives one Observation per call, except for a call with no lookup and a call after
 	// Shutdown.
 	Observer Observer
+	// Atomic sets the atomic existence check: the EXISTS of the key of a set and its SMISMEMBER run in one
+	// MULTI/EXEC, so a set that is created or deleted while the call runs is seen whole or not at all. Nil means on.
+	// False sends the two commands in one pipeline without a transaction: a set that is created between them is
+	// answered as a non-member, which matches no state of the set, and the resolver may cache the answer. The check
+	// applies only to MissingUnknown (MissingNotMember has no key check) and to the set layout. It needs the
+	// MULTI and EXEC commands (an ACL user needs +multi +exec); on a cluster each set is a transaction of its
+	// own, so a call with several sets is one round trip for each set, at most eight at the same time. A client
+	// without a TxPipelined method gets no check: [Provider.AtomicExistence] says so.
+	Atomic *bool
 	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
 	KeyPrefix string
 	// MissingKey is what a missing set key means. Empty means MissingNotMember.
 	MissingKey MissingKey
-	// Atomic answers each set segment with one Lua script (EVAL) that checks the key and the ids in one atomic
-	// step, instead of SMISMEMBER and EXISTS in the pipeline. A set that is deleted while the call runs is then
-	// seen whole or not at all. It does not apply to MissingNotMember, which has no key check, nor to the keys
-	// layout. Swapping a set with RENAME needs no Atomic: the key never disappears.
-	Atomic bool
 	// MaxIDBytes is the longest id, in bytes, that the provider looks up. A longer id stays Unknown, is not sent to
 	// the store and is counted in Observation.Oversized. Zero means DefaultMaxIDBytes.
 	MaxIDBytes int
 	// Timeout bounds one call, under the deadline of the caller. Zero means DefaultTimeout.
 	Timeout time.Duration
+	// Script makes the atomic check one Lua script (EVALSHA, with EVAL as the fallback) instead of MULTI/EXEC: all
+	// the ids of a set go in one script, whatever their number (the limit of MaxIDsPerCommand does not apply), and
+	// a cluster call is still one pipeline. It needs the permission to run the script commands. It has no effect
+	// when Atomic is false or MissingKey is not MissingUnknown (no existence check is sent then).
+	Script bool
 }
 
 func (o *Options) validate() error {

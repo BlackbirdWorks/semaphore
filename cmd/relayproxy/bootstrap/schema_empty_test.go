@@ -39,6 +39,12 @@ func emptyValueCases() []emptyValueCase {
 			got: func(cfg *bootstrap.Config) string { return cfg.Server.Listeners[0].Role },
 		},
 		{
+			setting: "TLS.minVersion", wantAccept: true, wantDefault: bootstrap.TLSVersion12,
+			doc: "server: {listeners: [{name: api, address: \":1\", " +
+				"tls: {certFile: c, keyFile: k, minVersion: \"\"}}]}",
+			got: func(cfg *bootstrap.Config) string { return cfg.Server.Listeners[0].TLS.MinVersion },
+		},
+		{
 			setting: "Logging.level", wantAccept: true, wantDefault: "info",
 			doc: "observability: {logging: {level: \"\"}}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Observability.Logging.Level },
@@ -112,6 +118,17 @@ func emptyValueCases() []emptyValueCase {
 		{setting: "SQSConnection.type", doc: "connections: {a: {type: \"\", queueUrl: \"https://q.example/q\"}}"},
 		{setting: "RedshiftConnection.type", doc: "connections: {a: {type: \"\", region: us-east-1}}"},
 		{setting: "FileConnection.type", doc: "connections: {a: {type: \"\", path: /srv/control}}"},
+		{setting: "HTTPConnection.type", doc: "connections: {a: {type: \"\", url: \"https://h.example/c\"}}"},
+		{
+			setting: "HTTPTLS.minVersion", wantAccept: true, wantDefault: "1.2",
+			doc: "connections: {a: {type: http, url: \"https://h.example/c\", tls: {minVersion: \"\"}}}",
+			got: func(cfg *bootstrap.Config) string { return cfg.Connections["a"].HTTP.TLS.MinVersion },
+		},
+		{setting: "GoogleStorageConnection.type", doc: "connections: {a: {type: \"\", bucket: b}}"},
+		{
+			setting: "AzureBlobStorageConnection.type",
+			doc:     "connections: {a: {type: \"\", accountName: a, container: c}}",
+		},
 		{setting: "RedisConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
 		{setting: "ValkeyConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
 		{

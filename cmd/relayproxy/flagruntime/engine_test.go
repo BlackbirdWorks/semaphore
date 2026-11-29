@@ -368,6 +368,9 @@ func TestEngineContentAndBootstrapInOneRound(t *testing.T) {
 }
 
 // bootstrapBase is the configuration the process started with in the pendingRestart tests.
+// socketLine is the unix socket line of bootstrapBase.
+const socketLine = "unixSocketPath: /run/a.sock"
+
 const bootstrapBase = `
 version: 2
 auth:
@@ -406,6 +409,15 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			wantPending: []string{flagruntime.SettingServerListeners},
 		},
 		{
+			name: "a tls block and the h2 protocol added to a listener are reported",
+			edits: [][2]string{{
+				`{name: api, address: ":8080"}`,
+				`{name: api, address: ":8080", protocols: [http1, h2], tls: {certFile: /t/c.pem, keyFile: /t/k.pem}}`,
+			}},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerListeners},
+		},
+		{
 			name: "a changed shutdown setting is reported",
 			edits: [][2]string{
 				{"unixSocketPath: /run/a.sock", "unixSocketPath: /run/a.sock\n  shutdown: {drainDelay: 5s}"},
@@ -426,10 +438,26 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			},
 		},
 		{
+			name: "a changed unix socket mode is reported",
+			edits: [][2]string{
+				{socketLine, socketLine + "\n  unixSocketMode: \"0600\""},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerUnixMode},
+		},
+		{
 			name:        "a changed connection and manifest are reported",
 			edits:       [][2]string{{"bucket: b", "bucket: other"}, {"m.yaml", "n.yaml"}},
 			wantAdmin:   []string{adminOne},
 			wantPending: []string{flagruntime.SettingConnections, flagruntime.SettingControlPlaneMan},
+		},
+		{
+			name: "a connection that became an http one is reported",
+			edits: [][2]string{
+				{"main: {type: s3, bucket: b}", "main: {type: http, url: \"https://files.example.com/c\"}"},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingConnections},
 		},
 		{
 			name: "a removed control plane is reported",

@@ -21,6 +21,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Client compatibility](relay-proxy/client-compatibility.md) (OpenFeature and OFREP provider test coverage)
 - [Performance](performance.md) (throughput and latency, single and bulk evaluation, HTTP/1.1 and HTTP/2)
 - [Scale](scale.md) (thousands of flag sets, reloaded in place: what is tested and how to run the full size)
+- [Fleet test](fleet-test.md) (a seeded fleet of flag sets evaluated in parallel through one relay, with a reload; sizes and run time)
 - [Advanced usage](relay-proxy/advanced-usage.md) (manual refresh, flag validation, FIPS)
 
 ## Concepts
@@ -37,6 +38,9 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Events and notifiers](concepts/events-and-notifiers.md)
 - [Control-plane polling](concepts/control-plane-polling.md)
 - [Control-plane file store](concepts/control-plane-file-store.md)
+- [Control-plane HTTP store](concepts/control-plane-http-store.md)
+- [Control-plane Google Cloud Storage and Azure Blob Storage stores](concepts/control-plane-cloud-stores.md)
+- [Manifest signing](relay-proxy/manifest-signing.md) (ed25519 signature of the manifest, verified by the relay)
 - [Retrievers](concepts/retriever.md), [exporters](concepts/exporter.md), [notifiers](concepts/notifier.md)
 
 ## Configure flags
@@ -53,6 +57,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 
 ## Using it from applications
 - [OpenFeature SDKs with OFREP](openfeature/ofrep.md)
+- [Caching flag results in an SDK](openfeature/client-caching.md) (the cacheable marker, `ETag`, the change stream and polling)
 - [Flag usage tracking](tracking/flag-usage-tracking.md) and [tracking API](tracking/tracking-api.md)
 
 ## Go module

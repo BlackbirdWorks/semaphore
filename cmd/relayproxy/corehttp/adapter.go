@@ -232,11 +232,13 @@ type view struct {
 }
 
 var (
-	_ service.FlagSet         = (*view)(nil)
-	_ service.EventAcceptor   = (*view)(nil)
-	_ service.FlagChanger     = (*view)(nil)
-	_ service.SegmentUser     = (*view)(nil)
-	_ service.ConfigVersioned = (*view)(nil)
+	_ service.FlagSet          = (*view)(nil)
+	_ service.EventAcceptor    = (*view)(nil)
+	_ service.FlagChanger      = (*view)(nil)
+	_ service.SegmentUser      = (*view)(nil)
+	_ service.ConfigVersioned  = (*view)(nil)
+	_ service.EvaluationTagger = (*view)(nil)
+	_ service.OrderedEvaluator = (*view)(nil)
 )
 
 // RawVariation evaluates one flag.
@@ -258,6 +260,26 @@ func (v *view) GetFlagStates(
 // AllFlagsState evaluates every flag.
 func (v *view) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
 	return v.adapter.eval.AllFlagsState(ctx, v.set, evalCtx)
+}
+
+// EachFlagState evaluates the listed flags, in ascending key order.
+func (v *view) EachFlagState(
+	ctx context.Context, evalCtx ffcontext.Context, flagsToEvaluate []string, visit service.StateVisitor,
+) {
+	v.adapter.eval.EachFlagState(ctx, v.set, evalCtx, flagsToEvaluate, visit)
+}
+
+// EvaluationIdentity is the identity of the bulk evaluation of the listed flags, and whether it can be tagged before it
+// runs.
+func (v *view) EvaluationIdentity(flagsToEvaluate []string) (service.EvaluationIdentity, bool) {
+	tag, ok := v.adapter.eval.PreTag(v.set, flagsToEvaluate)
+	if !ok {
+		return service.EvaluationIdentity{}, false
+	}
+
+	return service.EvaluationIdentity{
+		Name: tag.Name, State: string(tag.State), Content: tag.Content, Enrichment: tag.Enrichment, Flags: tag.Flags,
+	}, true
 }
 
 // FlagSegments returns the segments that the rules of a flag use and whether one is dynamic.

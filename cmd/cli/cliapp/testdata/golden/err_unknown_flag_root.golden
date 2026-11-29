@@ -23,6 +23,18 @@ Commands:
   publish verify [flags]
     Check the manifest and every object it lists in the bucket
 
+  publish rollback --to=GENERATION [flags]
+    Write a new, higher generation whose objects equal an older generation (from
+    its history copy)
+
+  publish promote --from=CHANNEL --to=CHANNEL [flags]
+    Write a new generation of one channel with the live objects of another
+    channel
+
+  publish keygen --private-key=STRING [flags]
+    Create an ed25519 key pair for manifest signing (the private key file gets
+    mode 0600)
+
   config validate <file> [flags]
     Check a bootstrap file with the loader of the relay proxy
 

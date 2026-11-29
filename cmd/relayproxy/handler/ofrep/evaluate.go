@@ -11,7 +11,9 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/configsync"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
@@ -30,7 +32,9 @@ type EvaluateCtrl struct {
 	configGate     *configsync.Gate
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
-	eventStream    EventStream
+	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
+	memo        *tagMemo
+	eventStream EventStream
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -42,6 +46,13 @@ type Option func(*EvaluateCtrl)
 // configuration; the default is a gate on the clock of the process.
 func WithConfigGate(gate *configsync.Gate) Option {
 	return func(h *EvaluateCtrl) { h.configGate = gate }
+}
+
+// WithBulkTagMemo sets the number of bulk answers whose tag the controller remembers (see [DefaultBulkTagMemo]): the
+// request that holds the tag of a remembered answer is answered 304 with no flag evaluated. A size that is not positive
+// turns the memo off: every request evaluates.
+func WithBulkTagMemo(size int) Option {
+	return func(h *EvaluateCtrl) { h.memo = newTagMemo(size) }
 }
 
 // WithLegacyMetadataOnly stops the controller from adding the Semaphore metadata keys
@@ -62,6 +73,7 @@ func NewOFREPEvaluate(
 		metrics:        metrics,
 		eventStream:    eventStream,
 		configGate:     configsync.NewGate(),
+		memo:           newTagMemo(DefaultBulkTagMemo),
 	}
 	for _, opt := range opts {
 		opt(&ctrl)
@@ -128,18 +140,21 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 			"Error while evaluating the flag: "+flagKey))
 	}
 
-	span.SetAttributes(
-		attribute.String("flagEvaluation.flagName", flagKey),
-		attribute.Bool("flagEvaluation.trackEvents", flagValue.TrackEvents),
-		attribute.String("flagEvaluation.variant", flagValue.VariationType),
-		attribute.Bool("flagEvaluation.failed", flagValue.Failed),
-		attribute.String("flagEvaluation.version", flagValue.Version),
-		attribute.String("flagEvaluation.reason", flagValue.Reason),
-		attribute.String("flagEvaluation.errorCode", flagValue.ErrorCode),
-		attribute.Bool("flagEvaluation.cacheable", flagValue.Cacheable),
-		// we convert to string because there is no attribute for interface{}
-		attribute.String("flagEvaluation.value", fmt.Sprintf("%v", flagValue.Value)),
-	)
+	// a span that is not recording drops its attributes: the value is not formatted for it
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.String("flagEvaluation.flagName", flagKey),
+			attribute.Bool("flagEvaluation.trackEvents", flagValue.TrackEvents),
+			attribute.String("flagEvaluation.variant", flagValue.VariationType),
+			attribute.Bool("flagEvaluation.failed", flagValue.Failed),
+			attribute.String("flagEvaluation.version", flagValue.Version),
+			attribute.String("flagEvaluation.reason", flagValue.Reason),
+			attribute.String("flagEvaluation.errorCode", flagValue.ErrorCode),
+			attribute.Bool("flagEvaluation.cacheable", flagValue.Cacheable),
+			// we convert to string because there is no attribute for interface{}
+			attribute.String("flagEvaluation.value", fmt.Sprintf("%v", flagValue.Value)),
+		)
+	}
 
 	// The metadata of an evaluation is a map the engine made for this evaluation (never the flag's own, which
 	// the other evaluations and the configuration endpoint read), so the cacheable keys are added to it
@@ -192,10 +207,8 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	}
 
 	// if no flag is not provided, we evaluate all available flags
-	response := model.OFREPBulkEvaluateSuccessResponse{
-		Flags:        make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0),
-		EventStreams: nil,
-	}
+	var response model.OFREPBulkEvaluateSuccessResponse
+
 	tracer := otel.GetTracerProvider().Tracer(configfile.OtelTracerName)
 
 	ctx, span := tracer.Start(r.Context(), "AllFlagsState")
@@ -220,42 +233,32 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 		flagset = fresh
 	}
 
-	var allFlagsResp flagstate.AllFlags
-	if len(evalCtx.ExtractGOFFProtectedFields().FlagList) > 0 {
-		// if we have a list of flags to evaluate in the evaluation context, we evaluate only those flags.
-		allFlagsResp = flagset.GetFlagStates(ctx, evalCtx, evalCtx.ExtractGOFFProtectedFields().FlagList)
-	} else {
-		allFlagsResp = flagset.AllFlagsState(ctx, evalCtx)
+	flagList := evalCtx.ExtractGOFFProtectedFields().FlagList
+
+	// when every flag of the request has an answer that nothing but the request and the flag set decides, a client that
+	// holds the tag of the answer is answered without an evaluation (see bulkKey)
+	key, memoizable := h.bulkKey(r, flagset, request.Context, flagList)
+	if memoizable && h.answerNotModified(w, r, key) {
+		return nil
 	}
 
-	flagNames := make([]string, 0, len(allFlagsResp.GetFlags()))
-	for key, val := range allFlagsResp.GetFlags() {
-		flagNames = append(flagNames, key)
+	response.Flags = h.bulkFlags(ctx, flagset, evalCtx, flagList)
+	h.noteBulk(ctx, span, r, &response)
 
-		variant := val.VariationType
-		if val.Reason == flagdef.ReasonDisabled {
-			// the single evaluation of a disabled flag answers SdkDefault: the item says the same
-			variant = flagdef.VariationSDKDefault
-		}
-
-		response.Flags = append(response.Flags, model.OFREPFlagBulkEvaluateSuccessResponse{
-			Key:          key,
-			Value:        ofrepValue(val.Reason, val.Value),
-			Reason:       ofrepBulkReason(val.Reason),
-			Variant:      variant,
-			Metadata:     h.bulkMetadata(&val),
-			ErrorCode:    val.ErrorCode,
-			ErrorDetails: val.ErrorDetails,
-		})
+	if memoizable && ctx.Err() == nil {
+		return h.writeMemoized(w, key, &response)
 	}
 
+	return writeJSON(w, http.StatusOK, response)
+}
+
+// noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
+func (h *EvaluateCtrl) noteBulk(
+	ctx context.Context, span trace.Span, r *http.Request, response *model.OFREPBulkEvaluateSuccessResponse,
+) {
 	if ctx.Err() == nil {
-		h.metrics.IncAllFlag(flagNames...)
+		h.metrics.IncAllFlag(h.countedNames(response.Flags)...)
 	}
-
-	slices.SortFunc(response.Flags, func(a, b model.OFREPFlagBulkEvaluateSuccessResponse) int {
-		return cmp.Compare(a.Key, b.Key)
-	})
 
 	span.SetAttributes(
 		attribute.Int("AllFlagsState.numberEvaluation", len(response.Flags)),
@@ -264,8 +267,112 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	if h.eventStream.IsEnabled() {
 		response.EventStreams = h.buildEventStreams(r)
 	}
+}
 
-	return writeJSON(w, http.StatusOK, response)
+// bulkFlags evaluates the flags of a bulk request and returns their entries in ascending key order: a flag set that
+// evaluates in order hands them over in order, any other is sorted.
+func (h *EvaluateCtrl) bulkFlags(
+	ctx context.Context, flagset service.FlagSet, evalCtx ffcontext.EvaluationContext, flagList []string,
+) []model.OFREPFlagBulkEvaluateSuccessResponse {
+	ordered, ok := flagset.(service.OrderedEvaluator)
+	if !ok {
+		return h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
+	}
+
+	// the flags come in key order: no table of the states, no sort
+	collect := bulkCollector{ctrl: h, flags: make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0)}
+	ordered.EachFlagState(ctx, evalCtx, flagList, &collect)
+
+	return collect.flags
+}
+
+// writeMemoized sends the answer and remembers its tag, the one that the ETag middleware gives its body, for the next
+// request that holds it.
+func (h *EvaluateCtrl) writeMemoized(
+	w http.ResponseWriter, key tagHash, response *model.OFREPBulkEvaluateSuccessResponse,
+) error {
+	tagger := middleware.NewBodyTagger()
+
+	err := writeJSON(&memoizedWriter{ResponseWriter: w, tagger: tagger}, http.StatusOK, response)
+	if err == nil {
+		h.memo.put(key, tagger.Tag())
+	}
+
+	return err
+}
+
+// bulkItem is the entry of a flag in the answer of a bulk evaluation.
+func (h *EvaluateCtrl) bulkItem(key string, val *flagstate.FlagState) model.OFREPFlagBulkEvaluateSuccessResponse {
+	variant := val.VariationType
+	if val.Reason == flagdef.ReasonDisabled {
+		// the single evaluation of a disabled flag answers SdkDefault: the item says the same
+		variant = flagdef.VariationSDKDefault
+	}
+
+	return model.OFREPFlagBulkEvaluateSuccessResponse{
+		Key:          key,
+		Value:        ofrepValue(val.Reason, val.Value),
+		Reason:       ofrepBulkReason(val.Reason),
+		Variant:      variant,
+		Metadata:     h.bulkMetadata(val),
+		ErrorCode:    val.ErrorCode,
+		ErrorDetails: val.ErrorDetails,
+	}
+}
+
+// bulkCollector collects the states of an ordered bulk evaluation as the entries of the answer.
+type bulkCollector struct {
+	ctrl  *EvaluateCtrl
+	flags []model.OFREPFlagBulkEvaluateSuccessResponse
+}
+
+// Expect makes room for the entries, once.
+func (c *bulkCollector) Expect(count int) {
+	c.flags = slices.Grow(c.flags, count)
+}
+
+// Visit adds the entry of a flag.
+func (c *bulkCollector) Visit(key string, state *flagstate.FlagState) {
+	c.flags = append(c.flags, c.ctrl.bulkItem(key, state))
+}
+
+// bulkFlagsSorted evaluates the flags of a flag set that does not evaluate in order, and sorts the entries by key.
+func (h *EvaluateCtrl) bulkFlagsSorted(
+	ctx context.Context, flagset service.FlagSet, evalCtx ffcontext.EvaluationContext, flagList []string,
+) []model.OFREPFlagBulkEvaluateSuccessResponse {
+	var states flagstate.AllFlags
+	if len(flagList) > 0 {
+		// if we have a list of flags to evaluate in the evaluation context, we evaluate only those flags.
+		states = flagset.GetFlagStates(ctx, evalCtx, flagList)
+	} else {
+		states = flagset.AllFlagsState(ctx, evalCtx)
+	}
+
+	flags := make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0, len(states.GetFlags()))
+
+	for key, val := range states.GetFlags() {
+		flags = append(flags, h.bulkItem(key, &val))
+	}
+
+	slices.SortFunc(flags, func(a, b model.OFREPFlagBulkEvaluateSuccessResponse) int {
+		return cmp.Compare(a.Key, b.Key)
+	})
+
+	return flags
+}
+
+// countedNames are the names of the flags that the bulk metric counts: none unless the metric has a series by flag.
+func (h *EvaluateCtrl) countedNames(flags []model.OFREPFlagBulkEvaluateSuccessResponse) []string {
+	if !h.metrics.ShouldCollectBulkMetrics() {
+		return nil
+	}
+
+	names := make([]string, 0, len(flags))
+	for i := range flags {
+		names = append(names, flags[i].Key)
+	}
+
+	return names
 }
 
 // behind reports whether the flag set serves another configuration than the one the request names (the
