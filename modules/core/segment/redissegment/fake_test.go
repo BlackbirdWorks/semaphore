@@ -44,9 +44,16 @@ func (f *fakeStore) Pipeline() redis.Pipeliner { //nolint:ireturn // the Client 
 	return &fakePipe{store: f}
 }
 
-// TxPipeline is a pipeline that the store plays as one transaction: see fakePipe.Exec.
-func (f *fakeStore) TxPipeline() redis.Pipeliner { //nolint:ireturn // the txClient interface returns it
-	return &fakePipe{store: f, tx: true}
+// TxPipelined runs fn on a pipeline that the store plays as one transaction: see fakePipe.Exec.
+func (f *fakeStore) TxPipelined(ctx context.Context, fn func(redis.Pipeliner) error) ([]redis.Cmder, error) {
+	pipe := &fakePipe{store: f, tx: true}
+
+	err := fn(pipe)
+	if err != nil {
+		return nil, err
+	}
+
+	return pipe.Exec(ctx)
 }
 
 // commands returns the commands of each pipeline, each as "name arg arg".
@@ -68,6 +75,14 @@ type fakePipe struct {
 	store *fakeStore
 	cmds  []*redis.Cmd
 	tx    bool
+}
+
+func (p *fakePipe) Process(_ context.Context, cmd redis.Cmder) error {
+	if rc, ok := cmd.(*redis.Cmd); ok {
+		p.cmds = append(p.cmds, rc)
+	}
+
+	return nil
 }
 
 func (p *fakePipe) Len() int { return len(p.cmds) }

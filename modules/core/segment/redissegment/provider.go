@@ -73,10 +73,10 @@ var (
 )
 
 // txClient is the part of a go-redis client that the atomic check needs: a pipeline that go-redis wraps in
-// MULTI and EXEC. A [redis.UniversalClient] has it. A client that has not makes the provider answer
+// MULTI and EXEC and runs. A [redis.UniversalClient] has it. A client that has not makes the provider answer
 // [Provider.AtomicExistence] false, and the check is the two commands in one pipeline.
 type txClient interface {
-	TxPipeline() redis.Pipeliner
+	TxPipelined(ctx context.Context, fn func(redis.Pipeliner) error) ([]redis.Cmder, error)
 }
 
 // contextTimeout is implemented by the clients of go-redis that expose their options.
@@ -1116,11 +1116,12 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 	}
 
 	for _, key := range sets {
-		pipe := p.tx.TxPipeline()
-		members := pipe.Do(callCtx, "smismember", key, probeID)
-		exists := pipe.Do(callCtx, "exists", key)
+		members := redis.NewCmd(callCtx, "smismember", key, probeID)
+		exists := redis.NewCmd(callCtx, "exists", key)
 
-		_, execErr := pipe.Exec(callCtx)
+		_, execErr := p.tx.TxPipelined(callCtx, func(pipe redis.Pipeliner) error {
+			return errors.Join(pipe.Process(callCtx, members), pipe.Process(callCtx, exists))
+		})
 		res := newResult(ctx, callCtx, execErr)
 
 		err := p.initFailure(&res, []initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}})
@@ -1342,42 +1343,87 @@ func (p *Provider) build(lookups []segment.Lookup, scr *plan, obs *Observation) 
 	}
 }
 
-// pipes are the pipelines of one call. All the commands go in one pipeline, except on a cluster with the MULTI/EXEC
+// pipes are the commands of one call. All of them go in one pipeline, except on a cluster with the MULTI/EXEC
 // check: a transaction is one key (go-redis refuses one that spans slots), so each set has a transaction of its own.
+// The commands are built first and added to a pipeline, or to a transaction, when the call runs.
 type pipes struct {
-	main  redis.Pipeliner
-	cur   redis.Pipeliner // the pipeline of the set segment that is being queued
-	tx    txClient        // set when each set segment is a transaction of its own
-	err   error           // the error of exec, as the client gave it
-	extra []redis.Pipeliner
+	client Client
+	tx     txClient
+	err    error          // the error of exec, as the client gave it
+	main   []*redis.Cmd   // the commands of the one pipeline, or the ones that are not a set segment
+	sets   [][]*redis.Cmd // the commands of each set segment that is a transaction of its own
+	mainTx bool           // the main commands are one transaction
+	split  bool           // each set segment is a transaction of its own
 }
 
-// newPipes returns the pipelines of a call. Without a cluster, the one pipeline is a transaction when the
+// newPipes returns the commands of a call. Without a cluster, the one pipeline is a transaction when the
 // provider checks in MULTI/EXEC.
 func (p *Provider) newPipes() pipes {
-	switch {
-	case p.tx != nil && !p.cluster:
-		return pipes{main: p.tx.TxPipeline()}
-	case p.tx != nil:
-		return pipes{main: p.client.Pipeline(), tx: p.tx}
-	}
-
-	return pipes{main: p.client.Pipeline()}
+	return pipes{client: p.client, tx: p.tx, mainTx: p.tx != nil && !p.cluster, split: p.tx != nil && p.cluster}
 }
 
-// beginSet starts the commands of one set segment: they go in the main pipeline, or in a transaction of their own.
+// beginSet starts the commands of one set segment: they go with the main ones, or in a transaction of their own.
 func (ps *pipes) beginSet() {
-	ps.cur = ps.main
-
-	if ps.tx != nil {
-		ps.cur = ps.tx.TxPipeline()
-		ps.extra = append(ps.extra, ps.cur)
+	if ps.split {
+		ps.sets = append(ps.sets, nil)
 	}
 }
 
-// doSet queues a command of the set segment that beginSet started.
+// doSet builds a command of the set segment that beginSet started.
 func (ps *pipes) doSet(ctx context.Context, args []any) *redis.Cmd {
-	return ps.cur.Do(ctx, args...)
+	cmd := redis.NewCmd(ctx, args...)
+
+	if ps.split {
+		last := len(ps.sets) - 1
+		ps.sets[last] = append(ps.sets[last], cmd)
+	} else {
+		ps.main = append(ps.main, cmd)
+	}
+
+	return cmd
+}
+
+// doMain builds a command that is not part of a set segment.
+func (ps *pipes) doMain(ctx context.Context, args []any) *redis.Cmd {
+	cmd := redis.NewCmd(ctx, args...)
+	ps.main = append(ps.main, cmd)
+
+	return cmd
+}
+
+// outcome is the result of one pipeline or transaction: the client error, as the client gave it.
+type outcome struct{ err error }
+
+// run sends cmds in one pipeline, or in one MULTI/EXEC.
+func (ps *pipes) run(ctx context.Context, cmds []*redis.Cmd, inTx bool) outcome {
+	fill := func(pipe redis.Pipeliner) error {
+		var queued error
+
+		for _, cmd := range cmds {
+			queued = errors.Join(queued, pipe.Process(ctx, cmd))
+		}
+
+		return queued
+	}
+
+	var out outcome
+
+	if inTx {
+		_, out.err = ps.tx.TxPipelined(ctx, fill)
+
+		return out
+	}
+
+	pipe := ps.client.Pipeline()
+
+	out.err = fill(pipe)
+	if out.err != nil {
+		return out
+	}
+
+	_, out.err = pipe.Exec(ctx)
+
+	return out
 }
 
 // maxClusterTx is the most transactions of one call that run at the same time on a cluster.
@@ -1386,21 +1432,21 @@ const maxClusterTx = 8
 // exec runs the pipelines and keeps their errors joined in ps.err, the main pipeline first. A pipeline with no
 // command is not sent. A single pipeline keeps the client error as it is: the classification of a reply compares it.
 func (ps *pipes) exec(ctx context.Context) {
-	if len(ps.extra) == 0 {
-		_, ps.err = ps.main.Exec(ctx)
+	if !ps.split {
+		ps.err = ps.run(ctx, ps.main, ps.mainTx).err
 
 		return
 	}
 
-	all := append([]redis.Pipeliner{ps.main}, ps.extra...)
+	all := append([][]*redis.Cmd{ps.main}, ps.sets...)
 	errs := make([]error, len(all))
 	panics := make([]any, len(all))
 	slots := make(chan struct{}, maxClusterTx)
 
 	var wg sync.WaitGroup
 
-	for i, pipe := range all {
-		if pipe.Len() == 0 {
+	for i, cmds := range all {
+		if len(cmds) == 0 {
 			continue
 		}
 
@@ -1410,7 +1456,7 @@ func (ps *pipes) exec(ctx context.Context) {
 			defer func() { <-slots }()
 			defer func() { panics[i] = recover() }()
 
-			_, errs[i] = pipe.Exec(ctx)
+			errs[i] = ps.run(ctx, cmds, i > 0).err
 		})
 	}
 
@@ -1461,7 +1507,7 @@ func (p *Provider) queue(ctx context.Context, pipelines *pipes, lookups []segmen
 
 		start := len(scr.args)
 		scr.args = append(scr.args, "exists", p.segs[look.Segment].key+look.ID)
-		step.cmd = pipelines.main.Do(ctx, scr.take(start)...)
+		step.cmd = pipelines.doMain(ctx, scr.take(start))
 	}
 }
 

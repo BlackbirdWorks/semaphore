@@ -90,7 +90,7 @@ type Options struct {
 	// applies only to MissingUnknown (MissingNotMember has no key check) and to the set layout. It needs the
 	// MULTI and EXEC commands (an ACL user needs +multi +exec); on a cluster each set is a transaction of its
 	// own, so a call with several sets is one round trip for each set, at most eight at the same time. A client
-	// without a TxPipeline method gets no check: [Provider.AtomicExistence] says so.
+	// without a TxPipelined method gets no check: [Provider.AtomicExistence] says so.
 	Atomic *bool
 	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
 	KeyPrefix string
