@@ -102,7 +102,8 @@ jobs:
       - uses: $/.github/actions/setup-go
       # All modules, relay proxy, jsonschema generator and cli.
       - run: task build
-      # The relay binary must be built with build/pgo/relayproxy.pgo (go version -m shows -pgo=).
+      # The relay binary must carry cmd/relayproxy/default.pgo (go version -m shows -pgo=). No GOFLAGS override here: the
+      # check builds the relay the plain way, and fails on a binary built without the profile.
       - run: task pgo-check
 
   # Smoke-test the FIPS variant so a dependency that breaks under GOFIPS140
@@ -133,6 +134,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
+      # recompiles every dependency with it (docs/pgo.md). The build and release-check jobs deliberately do not set it.
+      GOFLAGS: -pgo=off
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -197,6 +202,9 @@ jobs:
       contents: read
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
+      # recompiles every dependency with it (docs/pgo.md). The build and release-check jobs deliberately do not set it.
+      GOFLAGS: -pgo=off
     strategy:
       fail-fast: false
       matrix:
@@ -256,6 +264,9 @@ jobs:
       contents: read
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
+      # recompiles every dependency with it (docs/pgo.md). The build and release-check jobs deliberately do not set it.
+      GOFLAGS: -pgo=off
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -315,6 +326,9 @@ jobs:
       contents: read
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
+      # recompiles every dependency with it (docs/pgo.md). The build and release-check jobs deliberately do not set it.
+      GOFLAGS: -pgo=off
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

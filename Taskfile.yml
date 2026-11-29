@@ -9,7 +9,11 @@ vars:
   APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261121134650-e1094eeca1b5
   TEST_PKG_SCRIPT: .github/ci-scripts/test-pkgs.sh
   PGO_SCRIPT: .github/ci-scripts/pgo.sh
-  PGO_OUT: '{{.PGO_OUT | default (env "PGO_OUT") | default "build/pgo/relayproxy.pgo"}}'
+  PGO_PROFILE: cmd/relayproxy/default.pgo
+  PGO_OUT: '{{.PGO_OUT | default (env "PGO_OUT") | default "cmd/relayproxy/default.pgo"}}'
+  # Tests, lint and vet do not need the PGO profile; without -pgo=off a go build of the relay recompiles every dependency
+  # with it (docs/pgo.md). Tasks that build a real binary do not use this.
+  GOFLAGS_NOPGO: '{{env "GOFLAGS"}} -pgo=off'
   PGO_NEW: '{{.PGO_NEW | default (env "PGO_NEW")}}'
   PGO_BENCH_OUT: '{{.PGO_BENCH_OUT | default (env "PGO_BENCH_OUT") | default "out/pgo-bench"}}'
   COVERAGE_SCRIPT: .github/ci-scripts/coverage.py
@@ -46,6 +50,8 @@ tasks:
 
   build-modules:
     desc: Run build command to build all modules in the workspace
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         echo "Building all modules in the workspace..."
@@ -78,15 +84,16 @@ tasks:
       - CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o out/bin/semaphore-cli ./cmd/cli/
 
   pgo-profile:
-    desc: Run the fleet workload against the relay and write build/pgo/relayproxy.pgo (PGO_REQUESTS, PGO_SIZE, PGO_OUT)
+    desc: Run the fleet workload against the relay and write cmd/relayproxy/default.pgo (PGO_REQUESTS, PGO_SIZE, PGO_OUT)
     cmds:
       - '{{.PGO_SCRIPT}} profile "{{.PGO_OUT}}"'
 
   pgo-check:
-    desc: Build the relay proxy as a release does (-pgo=build/pgo/relayproxy.pgo) and fail unless the build applied the profile
+    desc: Build the relay proxy the plain way (the toolchain applies cmd/relayproxy/default.pgo) and fail unless the build applied the profile
     deps: [create-out-dir]
     cmds:
-      - CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -pgo=build/pgo/relayproxy.pgo -o out/bin/semaphore-pgo ./cmd/relayproxy/
+      # env -u GOFLAGS: a GOFLAGS=-pgo=off of the caller must not reach this build, or the check could not pass
+      - env -u GOFLAGS CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o out/bin/semaphore-pgo ./cmd/relayproxy/
       - '{{.PGO_SCRIPT}} check out/bin/semaphore-pgo'
 
   pgo-bench:
@@ -94,7 +101,7 @@ tasks:
     cmds:
       - |
         set -eo pipefail
-        variants="off=off committed=build/pgo/relayproxy.pgo"
+        variants="off=off committed={{.PGO_PROFILE}}"
         [ -n "{{.PGO_NEW}}" ] && variants="$variants new={{.PGO_NEW}}"
         {{.PGO_SCRIPT}} bench "{{.PGO_BENCH_OUT}}" $variants
 
@@ -236,6 +243,8 @@ tasks:
 
   test-unit-root:
     desc: Run the root module unit tests with the race detector (GROUP=cmd|plugins|rest|all)
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         set -eo pipefail
@@ -263,6 +272,8 @@ tasks:
 
   test-integration:
     desc: Run the testcontainers integration tests (needs docker)
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         set -eo pipefail
@@ -290,6 +301,8 @@ tasks:
 
   test-e2e:
     desc: Run the gopherstack e2e tests (needs docker)
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         set -eo pipefail
@@ -341,6 +354,8 @@ tasks:
 
   ofrep-conformance:
     desc: Run the OFREP conformance suite (real relays, every response checked against the pinned OFREP document; no docker)
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - CGO_ENABLED=1 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -race -count=1 -v ./openfeature/provider_tests/ofrep-conformance/
 
@@ -424,6 +439,8 @@ tasks:
 
   lint-module:
     desc: Lint one module (MODULE=./)
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     deps: [lint-install]
     cmds:
       - task: lint-run
@@ -432,6 +449,8 @@ tasks:
 
   lint:
     desc: Use golangci-lint and mulint on all the modules of the project
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     deps: [lint-install]
     cmds:
       - |
@@ -445,6 +464,8 @@ tasks:
 
   vet:
     desc: Run go vet on all the modules, with and without the build tags
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         rc=0
@@ -458,6 +479,8 @@ tasks:
 
   fix-check:
     desc: Fail if go fix would rewrite any module, with and without the build tags
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         rc=0
@@ -474,6 +497,8 @@ tasks:
 
   fix:
     desc: Apply go fix on all the modules, with and without the build tags
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         for module in {{.ALL_GO_MOD_DIRS}}; do

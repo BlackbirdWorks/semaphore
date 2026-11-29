@@ -17,7 +17,7 @@ table() {
 }
 
 cat <<BODY
-Weekly refresh of \`build/pgo/relayproxy.pgo\` (the PGO workflow, docs/pgo.md).
+Weekly refresh of \`cmd/relayproxy/default.pgo\` (the PGO workflow, docs/pgo.md).
 
 The profile comes from the fleet workload (full size, fixed number of requests, steady state only, samples of the relay's HTTP
 server only). It is opened because its hot functions differ from the committed profile and no hot-path benchmark regressed.

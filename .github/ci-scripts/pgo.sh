@@ -52,8 +52,8 @@ profile() {
 check() {
 	local bin=$1 info
 	info=$(go version -m "$bin")
-	if ! grep -Eq '^[[:space:]]+build[[:space:]]+-pgo=[^[:space:]]*relayproxy\.pgo$' <<< "$info"; then
-		echo "::error::$bin was not built with relayproxy.pgo (no -pgo= build setting)" >&2
+	if ! grep -Eq '^[[:space:]]+build[[:space:]]+-pgo=[^[:space:]]*/cmd/relayproxy/default\.pgo$' <<< "$info"; then
+		echo "::error::$bin was not built with cmd/relayproxy/default.pgo (no -pgo= build setting)" >&2
 		grep -E 'build[[:space:]]+-pgo' <<< "$info" >&2 || true
 		exit 1
 	fi
@@ -97,7 +97,9 @@ overlap() {
 }
 
 bench() {
-	local out=$1 count=${PGO_BENCH_COUNT:-10} btime=${PGO_BENCH_TIME:-100ms} cpus=${PGO_BENCH_CPUS-2,3}
+	local out count=${PGO_BENCH_COUNT:-10} btime=${PGO_BENCH_TIME:-100ms} cpus=${PGO_BENCH_CPUS-2,3}
+	mkdir -p "$1"
+	out=$(cd "$1" && pwd) # absolute: the binaries are run from the package directories
 	shift
 	local pin=()
 	[[ -n "$cpus" ]] && command -v taskset > /dev/null && pin=(taskset -c "$cpus")
@@ -173,6 +175,8 @@ regressions() {
 		$1 ~ /^geomean$/ { next }
 		{
 			for (i = 2; i <= NF; i++) {
+				# a significant change from a zero baseline has no percentage: benchstat prints ?
+				if ($i == "?" && $(i + 1) ~ /^\(p=/) { print pkg ": " $0 }
 				if ($i ~ /^\+[0-9.]+%$/ && $(i + 1) ~ /^\(p=/) {
 					v = substr($i, 2, length($i) - 2) + 0
 					if (v >= pct) { print pkg ": " $0 }

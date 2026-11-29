@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PGO = os.path.join(HERE, "pgo.sh")
 OPEN_PR = os.path.join(HERE, "pgo-open-pr.sh")
 BODY = os.path.join(HERE, "pgo-pr-body.sh")
-PROFILE = os.path.join(ROOT, "build", "pgo", "relayproxy.pgo")
+PROFILE = os.path.join(ROOT, "cmd", "relayproxy", "default.pgo")
 
 IMPROVED = """### pkg
         │     off     │                 new                 │
@@ -22,6 +22,7 @@ geomean   712.9n        676.6n        -5.09%
 """
 SLOWER = IMPROVED.replace("-10.00%", "+19.89%")
 SMALL = IMPROVED.replace("-10.00%", "+2.00%")
+ZERO_BASE = IMPROVED.replace("sec/op", "allocs/op").replace("-10.00%", "?")
 ALLOCS = IMPROVED.replace("sec/op", "allocs/op").replace("-10.00%", "+50.00%")
 
 
@@ -57,6 +58,10 @@ class Regressions(Fixture):
 
     def test_allocation_increase_fails(self):
         self.assertEqual(self.regressions(ALLOCS).returncode, 1)
+
+    def test_increase_from_zero_fails(self):
+        # benchstat prints ? instead of a percentage when the baseline is zero
+        self.assertEqual(self.regressions(ZERO_BASE).returncode, 1)
 
     def test_below_threshold_passes(self):
         self.assertEqual(self.regressions(SMALL).returncode, 0)
@@ -132,7 +137,7 @@ esac
         with open(PROFILE, "rb") as handle:
             self.assertEqual(base64.b64decode(sent["fileChanges"]["additions"][0]["contents"]), handle.read())
         self.assertEqual(sent["expectedHeadOid"], "c" * 40)
-        self.assertEqual(sent["fileChanges"]["additions"][0]["path"], "build/pgo/relayproxy.pgo")
+        self.assertEqual(sent["fileChanges"]["additions"][0]["path"], "cmd/relayproxy/default.pgo")
         self.assertIn("pr create", calls)
 
     def test_open_pull_request_keeps_the_branch_and_is_updated(self):

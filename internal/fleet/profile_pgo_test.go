@@ -53,9 +53,10 @@ const (
 type profileWork struct {
 	client *http.Client
 	flt    *fleet.Fleet
-	// warm is closed when the warm-up is done, mid when half of the profiled requests were taken.
-	warm, mid chan struct{}
-	base      string
+	// warm is closed when the warm-up is done, mid when half of the profiled requests were taken, profiling when the
+	// CPU profile has started: no worker sends a request past the warm-up before that.
+	warm, mid, profiling chan struct{}
+	base                 string
 	// ofrepBodies and v1Bodies hold the encoded request body of each (set, context).
 	ofrepBodies [][][]byte
 	v1Bodies    [][][]byte
@@ -72,7 +73,7 @@ func newProfileWork(t *testing.T, flt *fleet.Fleet, base string, profiled int64)
 
 	work := &profileWork{
 		client: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: workers}},
-		flt:    flt, base: base, warm: make(chan struct{}), mid: make(chan struct{}),
+		flt:    flt, base: base, warm: make(chan struct{}), mid: make(chan struct{}), profiling: make(chan struct{}),
 	}
 	work.warmAt = profiled / warmupShare
 	work.midAt = work.warmAt + profiled/2
@@ -147,6 +148,14 @@ func (w *profileWork) work(ctx context.Context, worker, workerCount int) {
 
 		if taken == w.warmAt {
 			w.warmOnce.Do(func() { close(w.warm) })
+		}
+
+		if taken >= w.warmAt {
+			select {
+			case <-w.profiling:
+			case <-ctx.Done():
+				return
+			}
 		}
 
 		if taken == w.midAt {
@@ -236,6 +245,7 @@ func TestFleet_Profile(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, pprof.StartCPUProfile(file))
+	close(work.profiling)
 
 	select {
 	case <-work.mid:

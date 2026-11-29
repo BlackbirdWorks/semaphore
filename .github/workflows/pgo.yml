@@ -4,7 +4,7 @@ name: PGO and fleet run
 #
 #   fleet-full  the fleet end-to-end test at the full size (file store, and the S3 emulator): a failure fails the run.
 #   profile     the fleet workload against the relay, a new CPU profile, its comparison with the committed
-#               build/pgo/relayproxy.pgo, and the hot-path benchmarks of no profile, the committed profile and the new one.
+#               cmd/relayproxy/default.pgo, and the hot-path benchmarks of no profile, the committed profile and the new one.
 #   open-pr     only when the new profile differs meaningfully AND nothing regresses: a pull request with the refreshed
 #               profile and the comparison. It is the only job that can write to the repository.
 #
@@ -49,6 +49,8 @@ jobs:
       contents: read
     env:
       SEMAPHORE_FLEET_SIZE: full
+      # The fleet tests do not need the PGO profile of the relay (docs/pgo.md).
+      GOFLAGS: -pgo=off
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,11 +89,11 @@ jobs:
         run: |
           mkdir -p out/pgo
           .github/ci-scripts/pgo.sh profile out/pgo/new.pgo
-          ls -l out/pgo/new.pgo build/pgo/relayproxy.pgo
+          ls -l out/pgo/new.pgo cmd/relayproxy/default.pgo
       - name: Compare the profile with the committed one
         id: overlap
         run: |
-          .github/ci-scripts/pgo.sh overlap build/pgo/relayproxy.pgo out/pgo/new.pgo 30 | tee out/pgo/overlap.txt
+          .github/ci-scripts/pgo.sh overlap cmd/relayproxy/default.pgo out/pgo/new.pgo 30 | tee out/pgo/overlap.txt
           echo "share=$(sed -n 's/^share //p' out/pgo/overlap.txt)" >> "$GITHUB_OUTPUT"
       - name: Hot-path benchmarks (no profile, committed profile, new profile)
         run: |
