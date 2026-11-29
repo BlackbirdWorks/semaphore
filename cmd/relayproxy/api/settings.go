@@ -1,6 +1,8 @@
 package api
 
 import (
+	"io/fs"
+
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
@@ -16,6 +18,10 @@ const (
 	ServerModeUnixSocket ServerMode = "unixsocket"
 )
 
+// DefaultUnixSocketMode is the mode of the socket file when the settings give none: read and write for the owner and
+// the group.
+const DefaultUnixSocketMode fs.FileMode = 0o660
+
 // Settings is what the HTTP layer reads of the configuration of the relay proxy: the listeners, the optional
 // endpoints, the toggles of the middleware and the telemetry. It is built once at startup, its values are final (the
 // defaults and the deprecated aliases are resolved), and the server never changes it.
@@ -30,6 +36,9 @@ type Settings struct {
 	// MonitoringHost is the host the monitoring (ops) listener binds, empty for every interface; nil means Host, the
 	// way it was before the ops listener had an address of its own.
 	MonitoringHost *string
+	// UnixSocketMode is the permission bits of the socket file, applied before the socket can be reached; nil means
+	// [DefaultUnixSocketMode], and a pointer to 0 is a socket nobody but root can open.
+	UnixSocketMode *fs.FileMode
 	// UnixSocketPath is the path of the socket in the unix socket mode.
 	UnixSocketPath string
 	// OfrepEventStream is what the OFREP bulk evaluation advertises of the stream of flag changes.

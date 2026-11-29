@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -94,15 +93,9 @@ func (s *Server) stopWasRequested() bool {
 func (s *Server) startUnixSocketServer(ctx context.Context) {
 	socketPath := s.settings.UnixSocketPath
 
-	// Clean up the old socket file if it exists (important for graceful restarts)
-	_, err := os.Stat(socketPath)
-	if err == nil {
-		removeErr := os.Remove(socketPath)
-		if removeErr != nil {
-			s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Could not remove old socket file",
-				slog.String("path", socketPath), cmdlog.Err(removeErr))
-			s.exit()
-		}
+	mode := DefaultUnixSocketMode
+	if s.settings.UnixSocketMode != nil {
+		mode = *s.settings.UnixSocketMode
 	}
 
 	// Start a http server for monitoring if monitoringport is configured
@@ -113,11 +106,10 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 		defer wg.Wait()
 	}
 
-	lc := net.ListenConfig{}
-
-	listener, err := lc.Listen(ctx, "unix", socketPath)
+	listener, err := ListenUnix(ctx, socketPath, mode)
 	if err != nil {
-		s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error creating Unix listener", cmdlog.Err(err))
+		s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error creating Unix listener",
+			slog.String("path", socketPath), cmdlog.Err(err))
 		s.exit()
 	}
 
@@ -137,6 +129,7 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 	s.logger.LogAttrs(ctx, slog.LevelInfo,
 		"Starting semaphore relay proxy as unix socket...",
 		slog.String("socket", socketPath),
+		slog.String("mode", mode.String()),
 		slog.String("version", s.settings.Version))
 
 	err = s.serve(ctx, s.apiHandler, listener, false, "api")

@@ -191,8 +191,8 @@ func (c *Config) setListener(role, address string) int {
 		}
 	}
 
-	if len(c.Server.Listeners) == 0 && role == RoleOps {
-		// the default api listener is not lost when only the ops address is set
+	if len(c.Server.Listeners) == 0 && role == RoleOps && c.Server.UnixSocketPath == "" {
+		// the default api listener is not lost when only the ops address is set, unless a unix socket serves the api
 		c.Server.Listeners = append(
 			c.Server.Listeners,
 			Listener{Name: RoleAPI, Address: DefaultAPIAddress, Role: RoleAPI},

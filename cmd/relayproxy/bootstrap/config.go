@@ -34,9 +34,12 @@ const (
 //
 //nolint:govet // the field order is the order of the effective print
 type Server struct {
-	// UnixSocketPath is the path of a unix socket the api listener also serves on.
-	UnixSocketPath string     `json:"unixSocketPath,omitempty" yaml:"unixSocketPath,omitempty"`
-	Listeners      []Listener `json:"listeners,omitempty"      yaml:"listeners,omitempty"`
+	// UnixSocketPath is the path of the unix socket the api serves on, instead of an api listener.
+	UnixSocketPath string `json:"unixSocketPath,omitempty" yaml:"unixSocketPath,omitempty"`
+	// UnixSocketMode is the permission bits of the socket file, in octal ("0660", the default, or "660").
+	UnixSocketMode string `json:"unixSocketMode,omitempty" jsonschema:"default=0660" yaml:"unixSocketMode,omitempty"`
+	// Listeners are the addresses the relay listens on.
+	Listeners []Listener `json:"listeners,omitempty" yaml:"listeners,omitempty"`
 	// Shutdown tunes the stop of the relay after SIGTERM or SIGINT.
 	Shutdown Shutdown `json:"shutdown,omitzero" yaml:"shutdown,omitempty"`
 	// Ops tunes the ops listener.

@@ -583,10 +583,11 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 		{name: "an unknown key", doc: bootstrapDoc(dir, "studio: {}\n"), wantCode: 1, wantErr: "studio"},
 		{name: "no control plane", doc: "version: 2\n", wantCode: 1, wantErr: "controlPlane"},
 		{
-			name:     "a unix socket",
-			doc:      bootstrapDoc(dir, "server:\n  unixSocketPath: /tmp/semaphore.sock\n"),
+			name: "a unix socket and an api listener",
+			doc: bootstrapDoc(dir,
+				"server:\n  unixSocketPath: /tmp/semaphore.sock\n  listeners:\n    - {name: a, address: \":1\"}\n"),
 			wantCode: 1,
-			wantErr:  "server.unixSocketPath",
+			wantErr:  "the unix socket serves the api instead of an api listener",
 		},
 		{name: "two api listeners", doc: bootstrapDoc(dir, "server:\n  listeners:\n    - {name: a, address: \":1\"}\n"+
 			"    - {name: b, address: \":2\"}\n"), wantCode: 1, wantErr: "the relay serves one api listener"},

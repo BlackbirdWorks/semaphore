@@ -253,6 +253,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.shutdown` | object |  |  | restart |  |  |
 | `server.shutdown.drainDelay` | duration |  | `0s` | restart |  |  |
 | `server.shutdown.timeout` | duration |  | `15s` | restart |  |  |
+| `server.unixSocketMode` | string |  | `0660` | restart |  |  |
 | `server.unixSocketPath` | string |  |  | restart |  |  |
 | `server.validateFlags` | object |  |  | restart |  |  |
 | `server.validateFlags.maxJsonBodySize` | size |  |  | restart |  |  |

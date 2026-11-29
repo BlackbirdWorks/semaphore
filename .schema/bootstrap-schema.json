@@ -2251,6 +2251,10 @@
                 "unixSocketPath": {
                     "type": "string"
                 },
+                "unixSocketMode": {
+                    "type": "string",
+                    "default": "0660"
+                },
                 "listeners": {
                     "items": {
                         "$ref": "#/$defs/Listener"

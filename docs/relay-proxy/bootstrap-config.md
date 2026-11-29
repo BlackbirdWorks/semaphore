@@ -17,8 +17,9 @@ control plane location, listeners, observability and admin keys. It is strict: a
 - Listeners: one `api` listener and at most one `ops` listener, each with its own address (the ops listener can bind another host, for
   example `127.0.0.1:1032`), with ports from 1 to 65535 (`:0` is refused by the relay and by `semaphore-cli config validate`, with the path of the
   address; a tool that only reads the file does not check the layout). More
-  listeners, the same address twice and `server.unixSocketPath` are refused by the validation (`semaphore-cli config
-  validate` and the relay agree; the publish command does not check them). `h2c` in `protocols` enables HTTP/2 over
+  listeners and the same address twice are refused by the validation (`semaphore-cli config
+  validate` and the relay agree; the publish command does not check them). The API can serve on a unix socket
+  instead of an `api` listener, see [Unix socket](#unix-socket). `h2c` in `protocols` enables HTTP/2 over
   cleartext on the `api` listener.
 - `observability.logging.format: text` writes logfmt lines.
 - Reload: `SIGHUP` reads the file again. Only `auth.adminKeys` applies live; every other change is kept out and named in
@@ -42,6 +43,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `version` | restart | `version` |
 | `server.listeners` | restart | `server.listeners` |
 | `server.unixSocketPath` | restart | `server.unixSocketPath` |
+| `server.unixSocketMode` | restart | `server.unixSocketMode` |
 | `server.shutdown` | restart | `server.shutdown` |
 | `server.ops` | restart | `server.ops` |
 | `server.ofrepEventStream` | restart | `server.ofrepEventStream` |
@@ -163,7 +165,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `server.unixSocketPath` | string | none | reserved: the relay refuses any value |
+| `server.unixSocketPath` | string | none (the API serves on its listener) | a clean absolute path of at most 90 bytes; see [Unix socket](#unix-socket) |
+| `server.unixSocketMode` | string | `0660` | three or four octal digits, at most `0777`; needs `server.unixSocketPath` |
 | `server.listeners[].name` | string | required | name rules |
 | `server.listeners[].address` | string | required | `host:port`, for example `:1031` |
 | `server.listeners[].role` | string | `api` | `api`, `ops` |
@@ -178,8 +181,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.validateFlags.maxYamlBodySize` | size | `64KiB` | as above |
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
 
-- With no listener, the relay has one `api` listener on `:1031`.
-- At least one listener has the role `api`. Names and addresses are unique.
+- With no listener and no `server.unixSocketPath`, the relay has one `api` listener on `:1031`.
+- At least one listener has the role `api`, unless `server.unixSocketPath` is set. Names and addresses are unique.
 - The shutdown settings are described in [Shutdown](#shutdown).
 - `server.ops.pprof.enabled` serves the Go profiler under `/debug/pprof/` on the `ops` listener and never on the `api`
   listener; see [Profiling](profiling.md). With no `ops` listener the validation refuses it.
@@ -191,6 +194,33 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - A change of `server.ops`, `server.ofrepEventStream`, `server.validateFlags` or `server.hideBanner` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. The version header is always sent, and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
+
+### Unix socket
+
+`server.unixSocketPath` makes the API serve on a unix socket file instead of a TCP port, for a sidecar proxy on the same host.
+
+```yaml
+server:
+  unixSocketPath: /run/semaphore/api.sock
+  unixSocketMode: "0660"
+```
+
+- The socket replaces the `api` listener: with a socket and no listener the relay binds no `:1031`. A file that sets
+  both `server.unixSocketPath` and a listener with the role `api` (also one added by `--listen`) is refused by the
+  validation. An `ops` listener stays allowed and serves the monitoring endpoints on its own TCP address as usual.
+- The path is absolute and clean (no `..`, no repeated or trailing `/`), at most 90 bytes, with no NUL byte. The limit
+  is lower than the 104 bytes that some systems allow for a socket path, because the relay binds the socket next to
+  the path before it moves it into place. The directory of the path must exist and be writable by the relay.
+- `server.unixSocketMode` is the permission bits of the socket file, three or four octal digits (`0660`, `660`, `0600`),
+  at most `0777`, `0660` by default. It is applied before the socket is reachable under the path: the relay binds
+  the socket in a private directory (`0700`) next to the path, sets the mode and renames it. A client never finds the
+  socket with the mode that the umask of the process would give. A mode without a path is refused.
+- At start, a socket file at the path, left by a process that did not clean up, is removed. Anything else at the path (a
+  regular file, a directory, a link) is never removed: the relay refuses to start and the error says the path is not a
+  socket. A socket that another running relay still listens on is removed too: give each relay its own path.
+- At shutdown the relay removes the socket file when the listener closes, if it is still the socket this relay created
+  (a file or a socket of another relay that took its place is left alone). A relay killed by `SIGKILL` leaves the file; the next start removes it.
+- Changes to either key are reported in `pendingRestart`; they need a restart.
 
 ## Shutdown
 
