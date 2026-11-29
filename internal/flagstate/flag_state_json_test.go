@@ -38,20 +38,41 @@ func TestFlagState_MarshalJSONTo_SameBytesAsTheValue(t *testing.T) {
 			stored, err := flagstate.EncodeValue(value)
 			require.NoError(t, err)
 
-			plain := tt.state
-			plain.Value = value
+			// the all flags answer is what reaches the streaming writer (a plain map of states does not); a second
+			// flag with a scalar value sits beside the stored one, and sorts after it
+			plain := flagstate.NewAllFlags()
+			spliced := flagstate.NewAllFlags()
 
-			spliced := tt.state
-			spliced.Value = stored
+			for _, key := range []string{"flag", "other"} {
+				state := tt.state
+				state.Value = value
 
-			want, err := json.Marshal(map[string]flagstate.FlagState{"flag": plain})
+				if key == "other" {
+					state.Value = "x"
+				}
+
+				plain.AddFlag(key, &state)
+
+				if key == "flag" {
+					state.Value = stored
+				}
+
+				spliced.AddFlag(key, &state)
+			}
+
+			want, err := json.Marshal(plain)
 			require.NoError(t, err)
 
-			got, err := json.Marshal(map[string]flagstate.FlagState{"flag": spliced})
+			got, err := json.Marshal(spliced)
 			require.NoError(t, err)
 
 			assert.JSONEq(t, string(want), string(got))
 			assert.Equal(t, string(want), string(got), "the bytes, not only the content")
+			assert.Contains(
+				t,
+				string(got),
+				`"flags":{"flag":{"value":{"a":{"deep":true},"b":[1.5,"\u003c\u0026\u003e",null]`,
+			)
 		})
 	}
 }

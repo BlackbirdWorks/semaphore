@@ -38,8 +38,8 @@ func (e encodings) bytes() int {
 }
 
 // encodeFlag encodes the variation values of a flag that a request would encode. budget is what the object may still
-// hold; the bytes kept are taken off it.
-func encodeFlag(flag *flagdef.InternalFlag, budget *int) map[string]flagstate.EncodedValue {
+// hold; the bytes kept are taken off it. count is raised by the number of values that were encoded (kept or not).
+func encodeFlag(flag *flagdef.InternalFlag, budget, count *int) map[string]flagstate.EncodedValue {
 	// the value of a flag with scheduled steps is a copy made for the evaluation, and the steps change variations
 	if flag.Scheduled != nil || flag.Variations == nil {
 		return nil
@@ -52,6 +52,8 @@ func encodeFlag(flag *flagdef.InternalFlag, budget *int) map[string]flagstate.En
 		if value == nil || !isContainer(*value) {
 			continue
 		}
+
+		*count++
 
 		encoded, err := flagstate.EncodeValue(*value)
 		if err != nil || encoded.Len() > maxEncodedVariation || encoded.Len() > *budget {
@@ -80,14 +82,17 @@ func isContainer(value any) bool {
 	}
 }
 
-// encodeFlags encodes the flags of an object, in key order so that the budget is spent the same way by every build.
-func encodeFlags(flags map[string]*flagdef.InternalFlag) encodings {
-	budget := maxEncodedObject
+// encodeFlags encodes the flags of an object that have no encoding yet, in key order so that the budget is spent the
+// same way by every build. carried holds the encodings of the flags that keep the ones of the running table: they
+// count against the budget of the object and are part of the result. It returns the encodings and the number of
+// values that were encoded.
+func encodeFlags(flags map[string]*flagdef.InternalFlag, keys []string, carried encodings) (encodings, int) {
+	budget := max(maxEncodedObject-carried.bytes(), 0)
+	count := 0
+	out := carried
 
-	var out encodings
-
-	for _, key := range slices.Sorted(maps.Keys(flags)) {
-		if encoded := encodeFlag(flags[key], &budget); encoded != nil {
+	for _, key := range slices.Sorted(slices.Values(keys)) {
+		if encoded := encodeFlag(flags[key], &budget, &count); encoded != nil {
 			if out == nil {
 				out = encodings{}
 			}
@@ -96,7 +101,7 @@ func encodeFlags(flags map[string]*flagdef.InternalFlag) encodings {
 		}
 	}
 
-	return out
+	return out, count
 }
 
 // EncodedValue returns the encoding of a variation value of a flag, made when the flag was loaded, or the zero value

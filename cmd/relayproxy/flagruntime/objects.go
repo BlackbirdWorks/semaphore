@@ -18,7 +18,8 @@ func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState 
 
 	key := obj.Format + "\x00" + sum
 	parsed, fresh := st.parsedFlags(name, obj, sum, key)
-	next := flagNext(name, obj, prev, parsed, parseKey{sum: sum, key: key, fresh: fresh})
+	next, encoded := flagNext(name, obj, prev, parsed, parseKey{sum: sum, key: key, fresh: fresh})
+	st.built.Stats.Encoded += encoded
 
 	if next == prev {
 		return prev
@@ -78,16 +79,16 @@ type parseKey struct {
 
 // flagNext is the state of an object whose bytes changed. It returns prev when an undecodable object stays so:
 // the reason of an invalid state is the decoder error of its own key, so the same key gives the same reason.
-func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, attempt parseKey) *objState {
+func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, attempt parseKey) (*objState, int) {
 	if parsed.err != nil {
 		if prev != nil && prev.state == ObjectInvalid && prev.attempted == attempt.key {
-			return prev
+			return prev, 0
 		}
 
 		next := keepFrom(name, prev)
 		next.state, next.reason, next.attempted = ObjectInvalid, parsed.err.Error(), attempt.key
 
-		return next
+		return next, 0
 	}
 
 	if prev != nil && prev.loaded && prev.checksum == attempt.sum && prev.format == obj.Format {
@@ -95,7 +96,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 		held := *prev
 		held.state, held.reason, held.attempted = ObjectOK, "", ""
 
-		return &held
+		return &held, 0
 	}
 
 	table := buildTable(parsed, prev, attempt.fresh)
@@ -114,7 +115,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 		unknownFields: parsed.unknownFields,
 		unknownCount:  parsed.unknownCount,
 		content:       tableHash(table.hashes),
-	}
+	}, table.encoded
 }
 
 func (st *stage) swapRef(prev, next *objState) {

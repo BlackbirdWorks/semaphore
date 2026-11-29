@@ -592,18 +592,20 @@ func TestValueEncoding_FlagSetsOfObjects(t *testing.T) {
 	assert.Equal(t, `{"added":1}`, encodedOf(t, adapter, tenantKey, "added"), "a flag that was added")
 
 	rig.flags[flagsObject] = []byte(
-		objA + "added:\n  variations: {A: {added: 1}, B: 1}\n  defaultRule: {variation: A}\n",
+		objA + "added:\n  variations: {A: {added: 2}, B: 1}\n  defaultRule: {variation: A}\n",
 	)
-	rig.flags[flagsObject] = []byte(strings.Replace(string(rig.flags[flagsObject]), "stable: true", "stable: [", 1))
 	rig.publish(t)
 	rig.poll(t)
 
+	// the flag is invalid on its own (variations of two types), the object still decodes: the new value {"added":2}
+	// would show if the flag were taken
 	assert.Equal(
 		t,
 		`{"added":1}`,
 		encodedOf(t, adapter, tenantKey, "added"),
 		"an invalid flag keeps the last good one",
 	)
+	assert.Equal(t, `{"stable":true}`, encodedOf(t, adapter, tenantKey, "stable"), "the other flags are served")
 }
 
 // The encodings of an object are bounded: a value larger than the limit is left out, and so is every value after the
