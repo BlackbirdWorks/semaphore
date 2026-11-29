@@ -96,7 +96,7 @@ wait_relay_proxy 1033
 java_suites() {
   # the retry settings of .mvn/maven.config are those of the native transport of Maven 3.9
   local version
-  version=$(mvn -v | sed -n '1s/^Apache Maven \([0-9]*\.[0-9]*\).*/\1/p')
+  version=$("${ROOT}/.github/ci-scripts/maven-version.sh")
   if [[ -z "${version}" || "$(printf '%s\n3.9\n' "${version}" | sort -V | head -n1)" != "3.9" ]]; then
     echo "ERROR: Maven 3.9 or later is required, found '${version}'" >&2
     return 1

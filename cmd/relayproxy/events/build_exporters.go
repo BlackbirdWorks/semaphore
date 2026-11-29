@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"text/template"
 	"time"
 
 	"google.golang.org/api/option"
@@ -69,35 +68,6 @@ func defaultLogFormatFor(eventType string) string {
 	}
 
 	return defaultLogFormat
-}
-
-// checkTemplate rejects a template that does not parse, or that reads a field the events of the exporter do not have:
-// it is executed on an event of that type, which would otherwise fail on every event at export time.
-func checkTemplate(field, text, eventType string) error {
-	if text == "" {
-		return nil
-	}
-
-	tmpl, err := template.New(field).Parse(text)
-	if err != nil {
-		return settingsError(field, fmt.Sprintf("is not a valid template: %v", err))
-	}
-
-	var event exporter.ExportableEvent = new(exporter.FeatureEvent)
-
-	kind := EventTypeFeature
-
-	if eventType == EventTypeTracking {
-		event = new(exporter.TrackingEvent)
-		kind = EventTypeTracking
-	}
-
-	_, err = event.FormatInCSV(tmpl)
-	if err != nil {
-		return settingsError(field, fmt.Sprintf("reads a field a %s event does not have: %v", kind, err))
-	}
-
-	return nil
 }
 
 // builtExporter is the exporter a builder made: a struct, so that the builders return a concrete type.
