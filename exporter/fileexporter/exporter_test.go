@@ -2,6 +2,7 @@ package fileexporter_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path"
@@ -40,11 +41,15 @@ type fileExportFields struct {
 type fileExportArgs struct {
 	logger *slog.Logger
 	events []exporter.ExportableEvent
+	// flushes, when set, replaces events: one Export call per element, all inside the frozen clock of the package.
+	flushes [][]exporter.ExportableEvent
 }
 
 type fileExportExpected struct {
-	fileNameRegex  string
-	content        string
+	fileNameRegex string
+	content       string
+	// lines are all the lines of all the files of a row with flushes, JSON or CSV (in any order).
+	lines          []string
 	featureEvents  []exporter.FeatureEvent
 	trackingEvents []exporter.TrackingEvent
 }
@@ -57,6 +62,8 @@ type fileExportCase struct {
 	expected fileExportExpected
 	args     fileExportArgs
 	wantErr  bool
+	// wantFiles is the number of files in the directory; zero means one file.
+	wantFiles int
 }
 
 func runFileExportTests(t *testing.T, tests []fileExportCase) {
@@ -88,7 +95,20 @@ func runFileExportTests(t *testing.T, tests []fileExportCase) {
 				ParquetCompressionCodec: tt.fields.ParquetCompressionCodec,
 			}
 
-			err := fileExp.Export(context.Background(), tt.args.logger, tt.args.events)
+			batches := tt.args.flushes
+			if len(batches) == 0 {
+				batches = [][]exporter.ExportableEvent{tt.args.events}
+			}
+
+			var err error
+
+			for _, events := range batches {
+				err = fileExp.Export(context.Background(), tt.args.logger, events)
+				if err != nil {
+					break
+				}
+			}
+
 			if tt.wantErr {
 				assert.Error(t, err, "export method should error")
 
@@ -102,8 +122,19 @@ func runFileExportTests(t *testing.T, tests []fileExportCase) {
 			require.NoError(t, err, "Output directory should exist")
 
 			files, _ := os.ReadDir(outputDir)
-			assert.Len(t, files, 1, "Directory %s should have only one file", outputDir)
-			assert.Regexp(t, tt.expected.fileNameRegex, files[0].Name(), "Invalid file name")
+			assert.Len(t, files, max(tt.wantFiles, 1), "Wrong number of files in %s", outputDir)
+
+			for _, file := range files {
+				assert.Regexp(t, tt.expected.fileNameRegex, file.Name(), "Invalid file name")
+			}
+
+			if len(tt.args.flushes) > 0 {
+				assertFlushedEvents(t, tt.fields.Format, outputDir, files, &tt.expected)
+
+				return
+			}
+
+			require.NotEmpty(t, files)
 
 			assertExportOutput(
 				t,
@@ -118,11 +149,165 @@ func runFileExportTests(t *testing.T, tests []fileExportCase) {
 	}
 }
 
+// flushed is the input and the expected output of several flushes: the batches, their JSON and CSV lines and
+// their events as a parquet file gives them back.
+type flushed struct {
+	batches       [][]exporter.ExportableEvent
+	jsonLines     []string
+	csvLines      []string
+	parquetEvents []exporter.FeatureEvent
+}
+
+// flushedEvents returns count batches of perFlush events each.
+func flushedEvents(count, perFlush int) flushed {
+	csvTemplate := exporter.ParseTemplate("csv", exporter.DefaultCsvTemplate, exporter.DefaultCsvTemplate)
+	out := flushed{
+		batches:       make([][]exporter.ExportableEvent, 0, count),
+		jsonLines:     make([]string, 0, count*perFlush),
+		csvLines:      make([]string, 0, count*perFlush),
+		parquetEvents: make([]exporter.FeatureEvent, 0, count*perFlush),
+	}
+
+	for flush := range count {
+		batch := make([]exporter.ExportableEvent, 0, perFlush)
+
+		for i := range perFlush {
+			event := &exporter.FeatureEvent{
+				Kind:         fixtures.KindFeature,
+				ContextKind:  "user",
+				UserKey:      fmt.Sprintf("flush%d-user%d", flush, i),
+				CreationDate: 1617970547,
+				Key:          "my-flag",
+				Variation:    "enabled",
+				Value:        "v",
+				Source:       fixtures.SourceServer,
+			}
+
+			jsonLine, _ := event.FormatInJSON()
+			csvLine, _ := event.FormatInCSV(csvTemplate)
+
+			batch = append(batch, event)
+			out.jsonLines = append(out.jsonLines, strings.TrimSuffix(string(jsonLine), "\n"))
+			out.csvLines = append(out.csvLines, strings.TrimSuffix(string(csvLine), "\n"))
+			out.parquetEvents = append(out.parquetEvents, exporter.FeatureEvent{
+				Kind:         event.Kind,
+				ContextKind:  event.ContextKind,
+				UserKey:      event.UserKey,
+				CreationDate: event.CreationDate,
+				Key:          event.Key,
+				Variation:    event.Variation,
+				Value:        `"v"`,
+				Source:       event.Source,
+				Metadata:     map[string]any{},
+			})
+		}
+
+		out.batches = append(out.batches, batch)
+	}
+
+	return out
+}
+
+// assertFlushedEvents checks that every event of every flush is in exactly one of the files, once.
+func assertFlushedEvents(
+	t *testing.T,
+	format, dir string,
+	files []os.DirEntry,
+	want *fileExportExpected,
+) {
+	t.Helper()
+
+	var (
+		gotLines   []string
+		gotParquet []exporter.FeatureEvent
+	)
+
+	for _, file := range files {
+		filePath := filepath.Join(dir, file.Name())
+
+		if format == parquetName {
+			gotParquet = append(gotParquet, readParquetFeatureEvents(t, filePath)...)
+
+			continue
+		}
+
+		content, err := os.ReadFile(filePath)
+		require.NoError(t, err)
+
+		gotLines = append(gotLines, strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")...)
+	}
+
+	if format == parquetName {
+		assert.ElementsMatch(t, want.featureEvents, gotParquet, "events lost or duplicated")
+
+		return
+	}
+
+	assert.ElementsMatch(t, want.lines, gotLines, "events lost or duplicated")
+}
+
 func TestFile_Export(t *testing.T) {
 	t.Parallel()
 
 	hostname, _ := os.Hostname()
+
+	flushes := flushedEvents(5, 3)
+	discard := slog.New(slog.DiscardHandler)
+
 	runFileExportTests(t, []fileExportCase{
+		{
+			name:   "5 json flushes in one second give 5 files",
+			fields: fileExportFields{},
+			args:   fileExportArgs{logger: discard, flushes: flushes.batches},
+			expected: fileExportExpected{
+				fileNameRegex: fixtures.FlagVariationPrefixPattern + hostname + fixtures.JSONFileSuffixPattern,
+				lines:         flushes.jsonLines,
+			},
+			wantFiles: 5,
+		},
+		{
+			name:   "5 json flushes in one second with the timestamp in the template give 5 files",
+			fields: fileExportFields{Filename: "out-{{ .Timestamp}}.{{ .Format}}"},
+			args:   fileExportArgs{logger: discard, flushes: flushes.batches},
+			expected: fileExportExpected{
+				fileNameRegex: `^out-[0-9]{25}\.json$`,
+				lines:         flushes.jsonLines,
+			},
+			wantFiles: 5,
+		},
+		{
+			name:   "5 json flushes in one second without the timestamp in the template append to 1 file",
+			fields: fileExportFields{Filename: "all.{{ .Format}}"},
+			args:   fileExportArgs{logger: discard, flushes: flushes.batches},
+			expected: fileExportExpected{
+				fileNameRegex: `^all\.json$`,
+				lines:         flushes.jsonLines,
+			},
+			wantFiles: 1,
+		},
+		{
+			name:   "5 csv flushes in one second give 5 files",
+			fields: fileExportFields{Format: protocol.FormatCSV},
+			args:   fileExportArgs{logger: discard, flushes: flushes.batches},
+			expected: fileExportExpected{
+				fileNameRegex: fixtures.FlagVariationPrefixPattern + hostname + "-[0-9]*\\.csv",
+				lines:         flushes.csvLines,
+			},
+			wantFiles: 5,
+		},
+		{
+			name: "5 parquet flushes in one second give 5 files and lose no event",
+			fields: fileExportFields{
+				Format:                  parquetName,
+				ParquetCompressionCodec: parquet.CompressionCodec_SNAPPY.String(),
+			},
+			args: fileExportArgs{logger: discard, flushes: flushes.batches},
+			expected: fileExportExpected{
+				fileNameRegex: fixtures.FlagVariationPrefixPattern + hostname + parquetFileSuffixPattern,
+				featureEvents: flushes.parquetEvents,
+			},
+			wantFiles: 5,
+		},
 		{
 			name:    "all default json",
 			wantErr: false,

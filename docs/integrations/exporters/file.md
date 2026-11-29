@@ -64,3 +64,5 @@ defer client.Close()
 |--------------------|:---------:|------------|-------------------------------------------------------------------------------------------------------------|
 | `FlushInterval`    | No        | `1 minute` | Interval (`time.Duration`) before flushing events (flushes earlier if `MaxEventInMemory` is reached first). |
 | `MaxEventInMemory` | No        | `100000`   | Maximum number of events buffered in memory before flushing.                                                |
+
+With the default name, JSON and CSV output is one file per flush (before, one file per second that every flush of that second appended to). A small `MaxEventInMemory` or `FlushInterval` therefore makes many files, and nothing limits their number. A `Filename` without `{{ .Timestamp}}` keeps one file that every flush appends to (JSON and CSV).

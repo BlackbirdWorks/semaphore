@@ -7,7 +7,6 @@ import (
 	"text/template"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/protocol"
@@ -100,10 +99,13 @@ func TestComputeFilename(t *testing.T) {
 	}
 
 	tests := []struct {
-		wantErr assert.ErrorAssertionFunc
-		args    args
-		name    string
-		want    string
+		wantErr   assert.ErrorAssertionFunc
+		args      args
+		name      string
+		want      string
+		wantRegex string
+		calls     int
+		wantNames int
 	}{
 		{
 			name: "Nothing to template",
@@ -115,8 +117,10 @@ func TestComputeFilename(t *testing.T) {
 				),
 				format: protocol.FormatJSON,
 			},
-			want:    flagVariation,
-			wantErr: assert.NoError,
+			want:      flagVariation,
+			calls:     1,
+			wantNames: 1,
+			wantErr:   assert.NoError,
 		},
 		{
 			name: "With extension",
@@ -128,8 +132,10 @@ func TestComputeFilename(t *testing.T) {
 				),
 				format: protocol.FormatJSON,
 			},
-			want:    "flag-variation.json",
-			wantErr: assert.NoError,
+			want:      "flag-variation.json",
+			calls:     1,
+			wantNames: 1,
+			wantErr:   assert.NoError,
 		},
 		{
 			name: "Multiple templates",
@@ -141,31 +147,92 @@ func TestComputeFilename(t *testing.T) {
 				),
 				format: protocol.FormatJSON,
 			},
-			want:    "flag-variation-" + hostname + ".json",
-			wantErr: assert.NoError,
+			want:      "flag-variation-" + hostname + ".json",
+			calls:     1,
+			wantNames: 1,
+			wantErr:   assert.NoError,
+		},
+		{
+			name: "Timestamp only: every call in one frozen millisecond gets its own name",
+			args: args{
+				template: exporter.ParseTemplate(
+					filenameFormatKey,
+					"t-{{ .Timestamp}}.{{ .Format}}",
+					flagVariation,
+				),
+				format: protocol.FormatJSON,
+			},
+			wantRegex: `^t-[0-9]{25}\.json$`,
+			calls:     200,
+			wantNames: 200,
+			wantErr:   assert.NoError,
+		},
+		{
+			name: "Default template: every call in one frozen millisecond gets its own name",
+			args: args{
+				template: exporter.ParseTemplate(
+					filenameFormatKey,
+					"",
+					exporter.DefaultFilenameTemplate,
+				),
+				format: protocol.FormatJSON,
+			},
+			wantRegex: `^flag-variation-.+-[0-9]{25}\.json$`,
+			calls:     200,
+			wantNames: 200,
+			wantErr:   assert.NoError,
+		},
+		{
+			name: "Without timestamp every call keeps one name",
+			args: args{
+				template: exporter.ParseTemplate(
+					filenameFormatKey,
+					"fixed.{{ .Format}}",
+					exporter.DefaultFilenameTemplate,
+				),
+				format: protocol.FormatJSON,
+			},
+			wantRegex: `^fixed\.json$`,
+			calls:     200,
+			wantNames: 1,
+			wantErr:   assert.NoError,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := exporter.ComputeFilename(tt.args.template, tt.args.format)
-			if !tt.wantErr(
-				t,
-				err,
-				fmt.Sprintf("ComputeFilename(%v, %v)", tt.args.template, tt.args.format),
-			) {
-				return
+			seen := map[string]struct{}{}
+
+			for range tt.calls {
+				got, err := exporter.ComputeFilename(tt.args.template, tt.args.format)
+				if !tt.wantErr(
+					t,
+					err,
+					fmt.Sprintf("ComputeFilename(%v, %v)", tt.args.template, tt.args.format),
+				) {
+					return
+				}
+
+				if tt.want != "" {
+					assert.Equalf(
+						t,
+						tt.want,
+						got,
+						"ComputeFilename(%v, %v)",
+						tt.args.template,
+						tt.args.format,
+					)
+				}
+
+				if tt.wantRegex != "" {
+					assert.Regexp(t, tt.wantRegex, got)
+				}
+
+				seen[got] = struct{}{}
 			}
 
-			assert.Equalf(
-				t,
-				tt.want,
-				got,
-				"ComputeFilename(%v, %v)",
-				tt.args.template,
-				tt.args.format,
-			)
+			assert.Len(t, seen, tt.wantNames)
 		})
 	}
 }
@@ -275,50 +342,6 @@ func TestFormatEventInJSON(t *testing.T) {
 			}
 
 			assert.Equalf(t, tt.want, string(got), "FormatInJSON(%v)", tt.args.event)
-		})
-	}
-}
-
-func TestComputeFilename_Unique(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		template  string
-		wantRegex string
-		wantNames int
-	}{
-		{
-			name: "timestamp only", template: "t-{{ .Timestamp}}.{{ .Format}}",
-			wantRegex: `^t-[0-9]{25}\.json$`, wantNames: 200,
-		},
-		{
-			name: "default template", template: "",
-			wantRegex: `^flag-variation-.+-[0-9]{25}\.json$`, wantNames: 200,
-		},
-		{
-			name: "no timestamp keeps one name", template: "fixed.{{ .Format}}",
-			wantRegex: `^fixed\.json$`, wantNames: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			tmpl := exporter.ParseTemplate(filenameFormatKey, tt.template, exporter.DefaultFilenameTemplate)
-			seen := map[string]struct{}{}
-
-			// the clock of the test package is frozen: every call has the same millisecond
-			for range 200 {
-				got, err := exporter.ComputeFilename(tmpl, protocol.FormatJSON)
-				require.NoError(t, err)
-				assert.Regexp(t, tt.wantRegex, got)
-
-				seen[got] = struct{}{}
-			}
-
-			assert.Len(t, seen, tt.wantNames)
 		})
 	}
 }
