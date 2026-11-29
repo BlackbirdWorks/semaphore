@@ -37,8 +37,9 @@ func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Temp
 const timestampSuffixRange = 1_000_000_000_000
 
 // uniqueTimestamp returns the value of the {{ .Timestamp}} field of a file name: the milliseconds since the epoch
-// followed by 12 random decimal digits. Two flushes in the same second, or even in the same millisecond, get different
-// values, so that a store that replaces an object of the same name (S3, GCS, Azure) never loses the events of a flush.
+// followed by 12 random decimal digits. Two flushes in the same second get different values, and two in the same
+// millisecond have about a one-in-a-trillion chance of drawing the same digits, which is what keeps a store that
+// replaces an object of the same name (S3, GCS, Azure) from losing the events of a flush in practice.
 // The value is only digits, so that it stays valid in a file name or an object key, and it sorts by time.
 func uniqueTimestamp() string {
 	var raw [8]byte
