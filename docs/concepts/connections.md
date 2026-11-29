@@ -61,13 +61,14 @@ The `file`, `http` and cloud kinds are described with their [stores](control-pla
   makes such a connection fail to build, with an error that names the connection.
 - Region and endpoint come from the connection only: `AWS_REGION`, `AWS_ENDPOINT_URL`, `AWS_PROFILE` and the shared
   config files are ignored.
-- A connection does not use a proxy and ignores `AWS_CA_BUNDLE`: set `caBundleFile` for a private certificate authority.
+- The requests of a connection use no proxy and ignore `AWS_CA_BUNDLE` (only the credential lookup of the `chain` type
+  reads it): set `caBundleFile` for a private certificate authority.
 
 ## Reload
 
-A reload that changes a connection builds a new client on its next use. An unchanged connection keeps its client.
-A reload with an invalid connection is refused whole and nothing changes. `caBundleFile` is read when the
-connection is accepted: a missing, empty or certificate-less file refuses the reload.
+Connections are read at start. A change in the bootstrap file waits for a restart and is listed as `connections` in
+`pendingRestart`. A `caBundleFile` is read when the connection is accepted: a missing, empty or certificate-less
+file is refused.
 
 ## Request metric
 
