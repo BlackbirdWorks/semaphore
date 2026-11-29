@@ -633,7 +633,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `maxEventInMemory` | integer | `100000` | 1 or more; a batch is flushed when it holds that many events |
 | `eventType` | string | `feature` | `feature` (the evaluation events) or `tracking` (the events of the OpenFeature Tracking API); any other value makes the exporter fail to build. An exporter gets the events of its own type only |
 | `format` | string | `json` | `json`, `csv`, `parquet`; see below for the kinds that ignore it |
-| `filename` | string | `flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}` | Go template of the object or file name |
+| `filename` | string | `flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}` | Go template of the object or file name. `{{ .Timestamp}}` is the milliseconds since the epoch followed by 12 random digits, unique per export; a name without it is the same for every export (a file is appended to, an object is replaced) |
 | `csvTemplate` | string | feature: `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}`; tracking: `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}` | Go template of a CSV row, for `format: csv`; it may read only the fields of the events of the exporter (`eventType`), otherwise the exporter fails to build |
 | `parquetCompressionCodec` | string | `SNAPPY` | Parquet compression codec, for `format: parquet` |
 | `path` | string | bucket root | directory inside the bucket or container (`s3`, `googleStorage`, `azureBlobStorage`) |

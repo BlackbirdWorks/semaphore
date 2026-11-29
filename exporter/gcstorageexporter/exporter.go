@@ -37,7 +37,8 @@ type Exporter struct {
 	Path string
 	// Filename is the name of your output file
 	// You can use a templated config to define the name of your export files.
-	// Available replacement are {{ .Hostname}}, {{ .Timestamp}} and {{ .Format}}
+	// Available replacement are {{ .Hostname}}, {{ .Timestamp}} and {{ .Format}}.
+	// {{ .Timestamp}} is the milliseconds since the epoch followed by 12 random digits: unique per export.
 	// Default: "flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
 	Filename string
 	// CsvTemplate is used if your output format is CSV.
