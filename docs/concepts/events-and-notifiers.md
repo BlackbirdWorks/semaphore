@@ -79,7 +79,7 @@ A slow exporter fills its own queue and loses its own events. It never slows eva
   (`30s`). `retry.maxAttempts: 1` means no retry.
 - `retry.onExhausted` says what becomes of a batch that fails every attempt:
   - `keep` (default): the batch is sent again at the next flush. An outage loses nothing until the store of the
-    exporter overflows. While an exporter keeps failing, flushes are spaced further apart (up to 30 s).
+    exporter overflows. While an exporter keeps failing, flushes are spaced further apart, from 1 s up to `retry.maxBackoff` (30 s when unset).
   - `drop`: the batch is dropped (`retry_exhausted`) and logged at error level. Use it when stale events are worth less
     than a bounded queue.
 
