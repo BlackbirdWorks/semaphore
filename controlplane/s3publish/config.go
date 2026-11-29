@@ -1,6 +1,10 @@
 package s3publish
 
-import "time"
+import (
+	"time"
+
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
+)
 
 // DefaultConcurrency is the number of HeadObject and PutObject calls of objects that run at once.
 const DefaultConcurrency = 8
@@ -22,6 +26,14 @@ type Config struct {
 	// objects that it read and whose size, checksum and content were valid; an error is one ProblemInvalidContent
 	// problem for the object "objects".
 	CheckAll func(objects []Object) error
+	// Signer, when set, signs every manifest this publisher writes (publish, rollback and promote) and its history
+	// copy: the detached signature document is written at ManifestKey + ".sig" before the manifest, so a reader
+	// that verifies never sees a manifest without a signature of its exact bytes. A publication that changes nothing
+	// writes no signature: to start signing a channel, publish a change or a higher Generation. Nil writes no signature.
+	//
+	// The publisher signs only bytes that it produced in this run. The manifest it replaces is never signed; its
+	// history copy gets the signatures that the live manifest already had, copied, or none.
+	Signer *manifestsig.Signer
 	// Bucket is the bucket of the connection.
 	Bucket string
 	// Prefix is put before every key (objects and default manifest key). Empty or a key prefix without leading
@@ -36,6 +48,10 @@ type Config struct {
 	// ManifestKey is the key of the manifest. Default: Prefix + "manifests/" + Channel + ".yaml". A key ending
 	// in ".json" is written as JSON.
 	ManifestKey string
+	// TrustedKeys are public keys, besides the one of Signer, that Rollback and Promote trust when they verify the
+	// manifest they copy objects from, for example the key that signed the history before a rotation. Ids are
+	// unique; an entry with the id of Signer must hold its key. Ignored without a Signer.
+	TrustedKeys []manifestsig.PublicKey
 	// MaxObjectBytes bounds the size of one object (and refuses an empty one). Default 16 MiB.
 	MaxObjectBytes int64
 	// MaxTotalBytes bounds the sum of the sizes of the distinct objects. Default 1 GiB.

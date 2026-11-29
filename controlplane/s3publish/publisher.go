@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 )
 
 // anyETag is the value of If-None-Match that makes a write create-only.
@@ -130,6 +131,40 @@ func (c *Config) validate() error {
 	if c.MaxObjects < 0 || c.MaxObjectBytes < 0 || c.MaxTotalBytes < 0 || c.MaxManifestBytes < 0 || c.Concurrency < 0 {
 		return fmt.Errorf("%w: limits must not be negative", ErrConfig)
 	}
+
+	return c.checkTrustedKeys()
+}
+
+// checkTrustedKeys drops the entries of TrustedKeys that repeat the key of the signer and refuses the other trusted
+// keys that the verifier would refuse.
+func (c *Config) checkTrustedKeys() error {
+	if c.Signer == nil {
+		c.TrustedKeys = nil
+
+		return nil
+	}
+
+	own := c.Signer.Public()
+	keys := make([]manifestsig.PublicKey, 0, len(c.TrustedKeys))
+
+	for _, key := range c.TrustedKeys {
+		if key.ID != own.ID {
+			keys = append(keys, key)
+
+			continue
+		}
+
+		if !bytes.Equal(key.Key, own.Key) {
+			return fmt.Errorf("%w: trusted key %q has the id of the signer and another key", ErrConfig, key.ID)
+		}
+	}
+
+	_, err := manifestsig.NewVerifier(append([]manifestsig.PublicKey{own}, keys...)...)
+	if err != nil {
+		return fmt.Errorf("%w: trusted keys: %w", ErrConfig, err)
+	}
+
+	c.TrustedKeys = keys
 
 	return nil
 }
@@ -267,11 +302,13 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 			return nil, err
 		}
 
-		return res, p.healHistory(ctx, cur, req.DryRun, res)
+		return res, p.healHistory(ctx, cur, req.DryRun, true, res)
 	}
 
 	res.Changed = true
 	prep.manifest.Generation = generation
+
+	p.warnTakenGeneration(ctx, cur, req.Generation, generation, res)
 
 	err = p.ensureObjects(ctx, prep.items, req.DryRun, res)
 	if err != nil {
@@ -283,7 +320,7 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	}
 
 	// The history copy of the manifest being replaced must exist before it stops being live.
-	err = p.healHistory(ctx, cur, false, res)
+	err = p.healHistory(ctx, cur, false, false, res)
 	if err != nil {
 		return nil, err
 	}
@@ -297,6 +334,22 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	res.Written = true
 
 	return res, p.writeHistory(ctx, generation, body, res)
+}
+
+// warnTakenGeneration says, with a signer and no requested generation, that the generation of the new manifest was
+// derived from a live manifest that has no valid signature by a trusted key: it is the one field of the new manifest
+// that is not publisher input.
+func (p *Publisher) warnTakenGeneration(
+	ctx context.Context, cur *current, requested, generation uint64, res *Result,
+) {
+	if requested != 0 || cur == nil || cur.manifest == nil || p.cfg.Signer == nil || p.liveSigned(ctx, cur) {
+		return
+	}
+
+	res.Warnings = append(res.Warnings, fmt.Sprintf(
+		"generation %d was taken from the manifest %s, which has no signature by a trusted key: "+
+			"check that generation %d is the one you expect, or pass --generation",
+		generation, p.cfg.ManifestKey, cur.manifest.Generation))
 }
 
 // nextGeneration decides the generation to write and whether the bucket already holds the content.
@@ -516,6 +569,17 @@ func (p *Publisher) writeManifest(
 	body, format, err := p.marshalManifest(manifest)
 	if err != nil {
 		return "", nil, invalid("manifest", err)
+	}
+
+	// the signature comes first: a reader that sees the new manifest finds the signature of its bytes
+	live := ""
+	if cur != nil && cur.body != nil {
+		live = manifestsig.DigestOf(cur.body)
+	}
+
+	err = p.ensureSignature(ctx, p.cfg.ManifestKey, body, live)
+	if err != nil {
+		return "", nil, err
 	}
 
 	input := &s3.PutObjectInput{

@@ -65,8 +65,8 @@ type Listener struct {
 	Address string `json:"address,omitempty" yaml:"address"`
 	// Role is "api" (default) or "ops".
 	Role string `json:"role,omitempty" jsonschema:"enum=api,enum=ops,default=api" yaml:"role,omitempty"`
-	// Protocols are "http1" (default), "h2c" (HTTP/2 over cleartext, refused with tls) and "h2" (HTTP/2 over TLS,
-	// needs tls).
+	// Protocols are "http1" (default), "h2c" (HTTP/2 over cleartext, refused with tls) and "h2" (HTTP/2 over TLS, with a
+	// generated certificate when there is no tls block).
 	Protocols []string `json:"protocols,omitempty" jsonschema:"enum=http1,enum=h2c,enum=h2,uniqueItems=true" yaml:"protocols,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 

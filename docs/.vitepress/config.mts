@@ -176,6 +176,7 @@ export default withMermaid({
         items: [
           { text: 'Overview', link: '/relay-proxy/' },
           { text: 'Bootstrap File', link: '/relay-proxy/bootstrap-config' },
+          { text: 'Manifest Signing', link: '/relay-proxy/manifest-signing' },
           { text: 'Schema Reference', link: '/reference/schema' },
           { text: 'Relay Core', link: '/relay-proxy/relay-core' },
           { text: 'Probes', link: '/relay-proxy/probes' },
@@ -315,6 +316,7 @@ export default withMermaid({
           { text: 'Control-Plane Polling', link: '/concepts/control-plane-polling' },
           { text: 'Control-Plane File Store', link: '/concepts/control-plane-file-store' },
           { text: 'Control-Plane HTTP Store', link: '/concepts/control-plane-http-store' },
+          { text: 'Control-Plane Cloud Stores', link: '/concepts/control-plane-cloud-stores' },
           { text: 'Retrievers', link: '/concepts/retriever' },
           { text: 'Exporters', link: '/concepts/exporter' },
           { text: 'Notifiers', link: '/concepts/notifier' },

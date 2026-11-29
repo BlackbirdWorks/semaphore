@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 )
@@ -28,8 +29,18 @@ const DefaultUnixSocketMode fs.FileMode = 0o660
 type TLS struct {
 	// Now is the clock of the reload interval, [clock.Now] when nil.
 	Now func() time.Time
-	// CertFile and KeyFile are the PEM files of the certificate chain and of the key.
+	// KeyPEM is the PEM private key given as a secret (the env form), CertPEM the certificate chain that goes with it.
+	// The key never prints: it is a [bootstrap.ResolvedSecret].
+	KeyPEM bootstrap.ResolvedSecret
+	// BindHost is the host of the address of the listener, a name of a generated certificate when it is an IP address.
+	BindHost string
+	// CertPEM is the PEM certificate chain of the env form.
+	CertPEM string
+	// CertFile and KeyFile are the PEM files of the certificate chain and of the key. With neither them nor CertPEM
+	// the server generates a self-signed certificate.
 	CertFile, KeyFile string
+	// Hosts are the extra names of a generated certificate.
+	Hosts []string
 	// MinVersion is the lowest TLS version accepted (a crypto/tls constant), TLS 1.2 when zero.
 	MinVersion uint16
 	// HTTP2 serves HTTP/2 over TLS next to HTTP/1.1 (the protocol h2); without it the listener is HTTPS with HTTP/1.1.

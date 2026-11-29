@@ -124,6 +124,11 @@ func emptyValueCases() []emptyValueCase {
 			doc: "connections: {a: {type: http, url: \"https://h.example/c\", tls: {minVersion: \"\"}}}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Connections["a"].HTTP.TLS.MinVersion },
 		},
+		{setting: "GoogleStorageConnection.type", doc: "connections: {a: {type: \"\", bucket: b}}"},
+		{
+			setting: "AzureBlobStorageConnection.type",
+			doc:     "connections: {a: {type: \"\", accountName: a, container: c}}",
+		},
 		{setting: "RedisConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
 		{setting: "ValkeyConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
 		{

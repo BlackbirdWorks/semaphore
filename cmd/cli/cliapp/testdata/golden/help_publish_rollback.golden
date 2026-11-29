@@ -7,36 +7,56 @@ Reads the history copy of generation --to, checks that every object it lists
 still exists with the listed size and checksum, and writes a new generation,
 higher than the one in the bucket, with the same objects. Nothing is uploaded:
 objects are immutable. The manifest is written with the same conditional write
-as publish. Nothing is written when the bucket already lists these objects ("no
-change"). Exit codes as publish; 5 when the history copy or an object is missing
-or corrupted. --dry-run and --generation apply; --replace-invalid-manifest does
-not.
+as publish. Nothing is written when the bucket already lists these objects
+("no change"). Exit codes as publish; 5 when the history copy or an object is
+missing or corrupted, or when signing is on and the history copy has no valid
+signature by a trusted key (the signer's own, or one given with --trusted-key;
+--sign-unverified-content overrides, after you inspected the content). --dry-run
+and --generation apply; --replace-invalid-manifest does not.
 
 Flags:
-  -h, --help                   Show context-sensitive help.
-  -v, --version                Print the version and exit
+  -h, --help                       Show context-sensitive help.
+  -v, --version                    Print the version and exit
 
-  -c, --config=STRING          bootstrap file whose controlPlane connection is
-                               the target
-      --bucket=STRING          bucket (without --config)
-      --prefix=STRING          key prefix of the objects and of the default
-                               manifest key
-      --region=STRING          AWS region (without --config)
-      --endpoint=STRING        S3 endpoint, for emulators and S3 compatible
-                               stores (without --config)
-      --channel=STRING         channel of the manifest (default stable, or the
-                               channel of --config)
-      --connection=STRING      connection name written in the manifest (without
-                               --config; default control)
-      --manifest-key=STRING    manifest key (without --config; default
-                               <prefix>manifests/<channel>.yaml)
-  -o, --output="text"          output format: text or json
-      --generation=0           generation to write (default: the one in the
-                               bucket plus one)
-      --dry-run                plan the publication: the same reads, no write
+  -c, --config=STRING              bootstrap file whose controlPlane connection
+                                   is the target
+      --bucket=STRING              bucket (without --config)
+      --prefix=STRING              key prefix of the objects and of the default
+                                   manifest key
+      --region=STRING              AWS region (without --config)
+      --endpoint=STRING            S3 endpoint, for emulators and S3 compatible
+                                   stores (without --config)
+      --channel=STRING             channel of the manifest (default stable,
+                                   or the channel of --config)
+      --connection=STRING          connection name written in the manifest
+                                   (without --config; default control)
+      --manifest-key=STRING        manifest key (without --config; default
+                                   <prefix>manifests/<channel>.yaml)
+  -o, --output="text"              output format: text or json
+      --generation=0               generation to write (default: the one in the
+                                   bucket plus one)
+      --dry-run                    plan the publication: the same reads,
+                                   no write
       --replace-invalid-manifest
-                               replace a manifest in the bucket that is invalid
-                               or over the limits (needs --generation)
+                                   replace a manifest in the bucket that
+                                   is invalid or over the limits (needs
+                                   --generation)
+      --signing-key-id=STRING      key id written in the signatures;
+                                   turns signing on (with a signing key file or
+                                   variable)
+      --signing-key-file=STRING    file with the PEM private key (PKCS#8) of the
+                                   signer; the key is never a flag value
+      --signing-key-env=STRING     environment variable with the PEM private key
+                                   (PKCS#8) of the signer
+      --trusted-key=ID=FILE        key id and PEM public key file (PKIX) that
+                                   rollback and promote trust, besides the
+                                   signer's own, when they verify the manifest
+                                   they copy from, for example the key before a
+                                   rotation (repeatable)
 
-      --to=GENERATION          generation to restore (a generation that has a
-                               history copy)
+      --to=GENERATION              generation to restore (a generation that has
+                                   a history copy)
+      --sign-unverified-content    sign a new generation made from a manifest
+                                   that has no valid signature by a trusted key;
+                                   set it only after you inspected that content
+                                   (off by default)

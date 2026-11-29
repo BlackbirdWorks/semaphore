@@ -46,6 +46,7 @@ func New(settings *Settings,
 		stop:        stop,
 		stopped:     make(chan struct{}),
 		shutdown:    &shutdownState{},
+		certs:       &certRegistry{},
 		readTimeout: defaultReadTimeout,
 	}
 	for _, opt := range opts {
@@ -160,6 +161,7 @@ type Server struct {
 	// stopCtx ends when Stop or Shutdown ran, stop ends it.
 	stopCtx                context.Context //nolint:containedctx // the stop request, read by the start and the servers
 	shutdown               *shutdownState
+	certs                  *certRegistry
 	startupStep            func(ctx context.Context)
 	keys                   service.APIKeys
 	settings               Settings

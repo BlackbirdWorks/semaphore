@@ -28,6 +28,18 @@ func TestReloadOf(t *testing.T) {
 			wantName:  flagruntime.SettingControlPlaneMan,
 		},
 		{
+			name:      "signature switch",
+			path:      "controlPlane.manifest.signatures.required",
+			wantFound: true,
+			wantName:  flagruntime.SettingControlPlaneMan,
+		},
+		{
+			name:      "trusted signature key",
+			path:      "controlPlane.manifest.signatures.keys[].publicKeyFile",
+			wantFound: true,
+			wantName:  flagruntime.SettingControlPlaneMan,
+		},
+		{
 			name:      "state dir",
 			path:      "controlPlane.stateDir",
 			wantFound: true,
@@ -54,6 +66,18 @@ func TestReloadOf(t *testing.T) {
 		{
 			name:      "http connection header",
 			path:      "connections.<name>.headers.Authorization",
+			wantFound: true,
+			wantName:  flagruntime.SettingConnections,
+		},
+		{
+			name:      "googleStorage connection credentials",
+			path:      "connections.<name>.credentialsJson",
+			wantFound: true,
+			wantName:  flagruntime.SettingConnections,
+		},
+		{
+			name:      "azureBlobStorage connection container",
+			path:      "connections.<name>.container",
 			wantFound: true,
 			wantName:  flagruntime.SettingConnections,
 		},
