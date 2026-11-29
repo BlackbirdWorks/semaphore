@@ -70,4 +70,14 @@ go run ./internal/loadtest/cmd/soak -target relay -endpoint ofrep-bulk -protocol
 - **h2c reduced throughput by 30 to 60% in this setup** (~60% for single evaluations, 30 to 37% for bulk). On loopback in one process there is no round trip to hide, and HTTP/2 framing, flow control, and stream handling likely cost more CPU per request than HTTP/1.1 keep-alive (not profiled; h2c tail latency at 64 workers was lower because multiplexed streams queued less on the server). Do not enable `server.enableH2C` for speed—use it when clients or proxies already speak h2c and you want fewer connections or end-to-end HTTP/2 behind TLS termination. Results over a real network could differ.
 - **Memory stays flat.** Heap growth remained within a few MiB and goroutine counts did not grow (with the exporter discarding events).
 
+## Variation values
+
+- **Object and array values are encoded once, when the flags are loaded.** The evaluation endpoints (OFREP single and bulk, `/v1/feature/{flagKey}/eval`, `/v1/allflags`) write the stored bytes instead of encoding the value for each request. The answers, and so the `ETag` of a bulk answer, are byte for byte the same as before.
+- **A bulk answer of large objects (about 2 KiB each) costs roughly 40% less time**; arrays and small objects gain 10 to 20%. Booleans, strings and numbers are not stored: they are cheaper to encode than to look up.
+- **Memory.** A stored value takes its encoded size plus about 250 bytes. 1,000 flags with two 2 KiB object variations hold about 4.5 MiB. The bytes are shared by every flag set and every generation that lists the same flags object, and are freed with the last one.
+- **Bounds.** A value larger than 64 KiB is not stored, and once the stored values of one flags object reach 16 MiB the others are not stored. These values are encoded by the request, as before. A flag with `scheduledRollout` is never stored: a due step can change its values.
+- **Worst case.** One stored value is at most 64 KiB, and one flags object holds at most 16 MiB of stored values (a small file with YAML aliases can reach it).
+- **No global bound.** The memory is the sum over the flags objects of the generation, plus every earlier generation that a request in flight still holds (an unchanged flag keeps its encodings from one generation to the next, so those share their bytes; a changed flag is encoded again). The gauge `semaphore_config_encoded_bytes` reports the bytes of the running generation, each flags object counted once.
+- **Go requirement.** The relay needs the default JSON implementation of Go 1.27 (`encoding/json/v2`). Building with `GOEXPERIMENT=nojsonv2` is not supported.
+
 HTTP/2 is off by default. The numbers above are for cleartext (`h2c`); `h2` (HTTP/2 over TLS) was not measured, see [TLS and HTTP/2](relay-proxy/bootstrap-config.md#tls-and-http-2).

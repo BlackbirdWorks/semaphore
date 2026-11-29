@@ -95,6 +95,7 @@ func mergePublic(names []string, sources []*FlagSet, now time.Time) (*FlagSet, e
 		fset.Flags, fset.Hash, fset.State = sources[0].Flags, sources[0].Hash, sources[0].State
 		fset.Segments, fset.flagSigs, fset.uses = sources[0].Segments, sources[0].flagSigs, sources[0].uses
 		fset.dynTerms = sources[0].dynTerms
+		fset.enc = sources[0].enc
 
 		return fset, nil
 	}
@@ -109,6 +110,7 @@ func mergePublic(names []string, sources []*FlagSet, now time.Time) (*FlagSet, e
 	catalogs := map[string]*segment.Catalog{}
 	sigs := map[string]uint64{}
 	uses := map[string]segUse{}
+	enc := encodings{}
 	pending := 0
 
 	for idx, source := range sources {
@@ -119,6 +121,10 @@ func mergePublic(names []string, sources []*FlagSet, now time.Time) (*FlagSet, e
 
 			owner[key] = names[idx]
 			flags[key] = flag
+
+			if held := source.enc[key]; held != nil {
+				enc[key] = held
+			}
 
 			noteSegments(catalogs, sigs, uses, source, key)
 		}
@@ -136,6 +142,7 @@ func mergePublic(names []string, sources []*FlagSet, now time.Time) (*FlagSet, e
 	}
 
 	fset.Flags = flags
+	fset.enc = enc
 	fset.setSegmentTables(catalogs, sigs, uses)
 
 	if pending == len(sources) {

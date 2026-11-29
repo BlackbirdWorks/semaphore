@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -182,6 +183,61 @@ func TestOFREPCommonResponseError_Error(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, tt.err.Error())
+		})
+	}
+}
+
+// A result whose value is a stored encoding is written with the bytes of the result that holds the value itself, the
+// bulk item with its error fields too. The results are given by pointer: the encoder calls their streaming method only
+// on a value that it can address.
+func TestOFREPResponses_StoredValueSameBytes(t *testing.T) {
+	t.Parallel()
+
+	value := []any{map[string]any{"z": 1, "a": "<&>"}, nil, 1e21, "\u2028"}
+
+	stored, err := flagstate.EncodeValue(value)
+	require.NoError(t, err)
+
+	single := func(v any) *model.OFREPEvaluateSuccessResponse {
+		return &model.OFREPEvaluateSuccessResponse{
+			Key: "k", Value: v, Reason: "STATIC", Variant: "A", Metadata: map[string]any{"b": true, "a": 1},
+		}
+	}
+	item := func(v any) model.OFREPFlagBulkEvaluateSuccessResponse {
+		return model.OFREPFlagBulkEvaluateSuccessResponse{
+			OFREPEvaluateSuccessResponse: *single(v), ErrorCode: "CODE", ErrorDetails: "details",
+		}
+	}
+	bulk := func(values ...any) *model.OFREPBulkEvaluateSuccessResponse {
+		out := &model.OFREPBulkEvaluateSuccessResponse{}
+		for _, v := range values {
+			out.Flags = append(out.Flags, item(v))
+		}
+
+		return out
+	}
+
+	tests := []struct {
+		plain any
+		store any
+		name  string
+	}{
+		{name: "single", plain: single(value), store: single(stored)},
+		{name: "bulk item with error fields", plain: new(item(value)), store: new(item(stored))},
+		{name: "bulk answer", plain: bulk(value, 1), store: bulk(stored, 1)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want, wantErr := json.Marshal(tt.plain)
+			require.NoError(t, wantErr)
+
+			got, gotErr := json.Marshal(tt.store)
+			require.NoError(t, gotErr)
+
+			assert.Equal(t, string(want), string(got))
 		})
 	}
 }

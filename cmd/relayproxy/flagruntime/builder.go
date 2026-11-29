@@ -31,6 +31,9 @@ type Stats struct {
 	Rebuilt int
 	// Reused is the number of flag sets carried over by pointer.
 	Reused int
+	// Encoded is the number of object and array variation values that were encoded: the ones of the flags that are new
+	// or changed (a flag that did not change keeps the encodings it has).
+	Encoded int
 }
 
 // Built is the candidate of one [Builder.Build]. Nothing of the builder changes until [Builder.Commit].

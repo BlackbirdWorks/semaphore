@@ -129,17 +129,24 @@ func (st *stage) summarize(spec *setSpec, notes []Problem) (*inputSummary, []*ob
 	return sum, inputs
 }
 
+// mergedFlags is the flag table of a flag set: the flags, the segments they use, their encoded variation values and
+// the content hash.
+type mergedFlags struct {
+	flags map[string]*flagdef.InternalFlag
+	refs  map[string][]string
+	enc   encodings
+	hash  uint64
+}
+
 // mergeFlags builds the flag table of a flag set and its content hash. A flag set with one source shares the
 // map of the source. The hash combines the effective flags (key and content of each), so it does not depend on
 // the order of the sources, on checksums, on formats or on history.
-func mergeFlags(
-	sum *inputSummary, inputs []*objState,
-) (map[string]*flagdef.InternalFlag, map[string][]string, uint64) {
+func mergeFlags(sum *inputSummary, inputs []*objState) mergedFlags {
 	switch sum.loaded {
 	case 0:
-		return nil, nil, 0
+		return mergedFlags{}
 	case 1:
-		return sum.last.flags, sum.last.refs, sum.last.content
+		return mergedFlags{flags: sum.last.flags, refs: sum.last.refs, enc: sum.last.enc, hash: sum.last.content}
 	}
 
 	total := 0
@@ -153,27 +160,33 @@ func mergeFlags(
 	flags := make(map[string]*flagdef.InternalFlag, total)
 	hashes := make(map[string]uint64, total)
 	refs := map[string][]string{}
+	enc := encodings{}
 
 	for _, held := range inputs {
-		if held != nil {
-			maps.Copy(flags, held.flags) // a later source wins on a duplicate flag key
-			maps.Copy(hashes, held.hashes)
-
-			for key := range held.flags {
-				delete(refs, key) // the winning flag is the one whose segments count
-			}
-
-			maps.Copy(refs, held.refs)
+		if held == nil {
+			continue
 		}
+
+		maps.Copy(flags, held.flags) // a later source wins on a duplicate flag key
+		maps.Copy(hashes, held.hashes)
+
+		for key := range held.flags {
+			delete(refs, key) // the winning flag is the one whose segments count
+			delete(enc, key)
+		}
+
+		maps.Copy(refs, held.refs)
+		maps.Copy(enc, held.enc)
 	}
 
-	return flags, refs, tableHash(hashes)
+	return mergedFlags{flags: flags, refs: refs, enc: enc, hash: tableHash(hashes)}
 }
 
 // buildSet builds a flag set from its definition and the objects of the stage.
 func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 	sum, inputs := st.summarize(spec, notes)
-	flags, refs, hash := mergeFlags(sum, inputs)
+	merged := mergeFlags(sum, inputs)
+	flags, refs, hash := merged.flags, merged.refs, merged.hash
 	segInputs, segments, segProblems := st.setSegments(spec)
 	sigs := flagSignatures(refs, segments)
 	hash += sigsHash(sigs)
@@ -194,7 +207,7 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 
 	fset := &FlagSet{
 		Flags: flags, Name: spec.name, State: phase, Hash: hash, APIKeys: len(spec.keys), Rejected: sum.rejected,
-		ModifiedAt: st.now, Segments: segments, flagSigs: sigs, uses: flagUses(refs, segments),
+		ModifiedAt: st.now, Segments: segments, flagSigs: sigs, uses: flagUses(refs, segments), enc: merged.enc,
 	}
 	fset.dynTerms = dynamicTerms(st.b.svc, flags, fset.uses, segments)
 
@@ -215,6 +228,7 @@ func frozenSet(old *setState, spec *setSpec, notes []Problem, now time.Time) *se
 		Flags:      old.fs.Flags,
 		Segments:   old.fs.Segments,
 		flagSigs:   old.fs.flagSigs,
+		enc:        old.fs.enc,
 		uses:       old.fs.uses,
 		dynTerms:   old.fs.dynTerms,
 		Name:       old.fs.Name,

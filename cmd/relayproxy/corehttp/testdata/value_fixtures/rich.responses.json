@@ -1,0 +1,1010 @@
+{
+  "[user-1|vip] ofrep arr-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep binary-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bucket-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"bucket-flag\",\"value\":{\"bucket\":\"a\"},\"reason\":\"SPLIT\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"3091-19a759e2ce60bbb8cab389be0b0c5ef89bf404f9\"",
+    "body": "{\"flags\":[{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"bucket-flag\",\"value\":{\"bucket\":\"a\"},\"reason\":\"SPLIT\",\"variant\":\"A\"},{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"ramp-flag\",\"value\":{\"on\":true},\"reason\":\"SPLIT\",\"variant\":\"A\"},{\"key\":\"rule-flag\",\"value\":{\"list\":[1,2],\"tier\":\"vip\"},\"reason\":\"TARGETING_MATCH\",\"variant\":\"A\",\"metadata\":{\"evaluatedRuleName\":\"vip\"}},{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"3091-19a759e2ce60bbb8cab389be0b0c5ef89bf404f9\"",
+    "body": "{\"flags\":[{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"bucket-flag\",\"value\":{\"bucket\":\"a\"},\"reason\":\"SPLIT\",\"variant\":\"A\"},{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"ramp-flag\",\"value\":{\"on\":true},\"reason\":\"SPLIT\",\"variant\":\"A\"},{\"key\":\"rule-flag\",\"value\":{\"list\":[1,2],\"tier\":\"vip\"},\"reason\":\"TARGETING_MATCH\",\"variant\":\"A\",\"metadata\":{\"evaluatedRuleName\":\"vip\"}},{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep deep-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep disabled-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep empty-array-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep empty-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep experiment-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep html-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep int-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep merge-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[user-1|vip] ofrep null-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: null-flag\",\"key\":\"null-flag\"}\n",
+    "status": 404
+  },
+  "[user-1|vip] ofrep number-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep numbers-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep obj-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep order-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep ramp-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"ramp-flag\",\"value\":{\"on\":true},\"reason\":\"SPLIT\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep rule-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"rule-flag\",\"value\":{\"list\":[1,2],\"tier\":\"vip\"},\"reason\":\"TARGETING_MATCH\",\"variant\":\"A\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep scalar-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep scheduled-future-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep scheduled-over-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep scheduled-values-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep string-escapes-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep time-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep unicode-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"arr-flag\":{\"value\":[1,\"two\",[3],{\"four\":4},null],\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"binary-flag\":{\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"bucket-flag\":{\"value\":{\"bucket\":\"a\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"deep-flag\":{\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"empty-array-flag\":{\"value\":[[]],\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"empty-flag\":{\"value\":{},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"experiment-flag\":{\"value\":{\"on\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"html-flag\":{\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"int-flag\":{\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"merge-flag\":{\"value\":{\"x\":1,\"y\":3,\"z\":4},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1.5e+300,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"numbers-flag\":{\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"obj-flag\":{\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"order-flag\":{\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"ramp-flag\":{\"value\":{\"on\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"rule-flag\":{\"value\":{\"list\":[1,2],\"tier\":\"vip\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"TARGETING_MATCH\",\"metadata\":{\"evaluatedRuleName\":\"vip\"}},\"scalar-flag\":{\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-future-flag\":{\"value\":{\"v\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":{\"list\":[2],\"v\":2},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-values-flag\":{\"value\":{\"v\":\"changed\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-escapes-flag\":{\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"time-flag\":{\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"arr-flag\":{\"value\":[1,\"two\",[3],{\"four\":4},null],\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"binary-flag\":{\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"bucket-flag\":{\"value\":{\"bucket\":\"a\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"deep-flag\":{\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"empty-array-flag\":{\"value\":[[]],\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"empty-flag\":{\"value\":{},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"experiment-flag\":{\"value\":{\"on\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"html-flag\":{\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"int-flag\":{\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"merge-flag\":{\"value\":{\"x\":1,\"y\":3,\"z\":4},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1.5e+300,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"numbers-flag\":{\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"obj-flag\":{\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"order-flag\":{\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"ramp-flag\":{\"value\":{\"on\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"rule-flag\":{\"value\":{\"list\":[1,2],\"tier\":\"vip\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"TARGETING_MATCH\",\"metadata\":{\"evaluatedRuleName\":\"vip\"}},\"scalar-flag\":{\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-future-flag\":{\"value\":{\"v\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":{\"list\":[2],\"v\":2},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-values-flag\":{\"value\":{\"v\":\"changed\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-escapes-flag\":{\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"time-flag\":{\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 arr-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 binary-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 bucket-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":{\"bucket\":\"a\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 deep-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 disabled-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":false,\"version\":\"\",\"reason\":\"DISABLED\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 empty-array-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":[[]],\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 empty-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 experiment-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"on\":true},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 html-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 int-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 merge-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 null-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 number-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":1.5e+300,\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 numbers-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 obj-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 order-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 ramp-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":{\"on\":true},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 rule-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":{\"list\":[1,2],\"tier\":\"vip\"},\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"vip\"}}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 scalar-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 scheduled-future-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"v\":1},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 scheduled-over-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"list\":[2],\"v\":2},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 scheduled-values-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"v\":\"changed\"},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 string-escapes-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 time-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 unicode-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep arr-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep binary-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bucket-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"bucket-flag\",\"value\":{\"bucket\":\"b\"},\"reason\":\"SPLIT\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"3033-8258beb990e28478987020bd069f05fd2409919f\"",
+    "body": "{\"flags\":[{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"bucket-flag\",\"value\":{\"bucket\":\"b\"},\"reason\":\"SPLIT\",\"variant\":\"B\"},{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"ramp-flag\",\"value\":{\"on\":false},\"reason\":\"SPLIT\",\"variant\":\"B\"},{\"key\":\"rule-flag\",\"value\":{\"tier\":\"other\"},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"3033-8258beb990e28478987020bd069f05fd2409919f\"",
+    "body": "{\"flags\":[{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"bucket-flag\",\"value\":{\"bucket\":\"b\"},\"reason\":\"SPLIT\",\"variant\":\"B\"},{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"ramp-flag\",\"value\":{\"on\":false},\"reason\":\"SPLIT\",\"variant\":\"B\"},{\"key\":\"rule-flag\",\"value\":{\"tier\":\"other\"},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep deep-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep disabled-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep empty-array-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep empty-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep experiment-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep html-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep int-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep merge-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[user-2|basic] ofrep null-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: null-flag\",\"key\":\"null-flag\"}\n",
+    "status": 404
+  },
+  "[user-2|basic] ofrep number-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep numbers-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep obj-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep order-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep ramp-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"ramp-flag\",\"value\":{\"on\":false},\"reason\":\"SPLIT\",\"variant\":\"B\"}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep rule-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"rule-flag\",\"value\":{\"tier\":\"other\"},\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep scalar-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep scheduled-future-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep scheduled-over-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep scheduled-values-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep string-escapes-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep time-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep unicode-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"arr-flag\":{\"value\":[1,\"two\",[3],{\"four\":4},null],\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"binary-flag\":{\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"bucket-flag\":{\"value\":{\"bucket\":\"b\"},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"deep-flag\":{\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"empty-array-flag\":{\"value\":[[]],\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"empty-flag\":{\"value\":{},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"experiment-flag\":{\"value\":{\"on\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"html-flag\":{\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"int-flag\":{\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"merge-flag\":{\"value\":{\"x\":1,\"y\":3,\"z\":4},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1.5e+300,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"numbers-flag\":{\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"obj-flag\":{\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"order-flag\":{\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"ramp-flag\":{\"value\":{\"on\":false},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"rule-flag\":{\"value\":{\"tier\":\"other\"},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"scalar-flag\":{\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-future-flag\":{\"value\":{\"v\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":{\"list\":[2],\"v\":2},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-values-flag\":{\"value\":{\"v\":\"changed\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-escapes-flag\":{\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"time-flag\":{\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"arr-flag\":{\"value\":[1,\"two\",[3],{\"four\":4},null],\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"binary-flag\":{\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"bucket-flag\":{\"value\":{\"bucket\":\"b\"},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"deep-flag\":{\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"empty-array-flag\":{\"value\":[[]],\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"empty-flag\":{\"value\":{},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"experiment-flag\":{\"value\":{\"on\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"html-flag\":{\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"int-flag\":{\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"merge-flag\":{\"value\":{\"x\":1,\"y\":3,\"z\":4},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1.5e+300,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"numbers-flag\":{\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"obj-flag\":{\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"order-flag\":{\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"ramp-flag\":{\"value\":{\"on\":false},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"rule-flag\":{\"value\":{\"tier\":\"other\"},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"scalar-flag\":{\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-future-flag\":{\"value\":{\"v\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":{\"list\":[2],\"v\":2},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-values-flag\":{\"value\":{\"v\":\"changed\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-escapes-flag\":{\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"time-flag\":{\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 arr-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 binary-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 bucket-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":{\"bucket\":\"b\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 deep-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 disabled-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":false,\"version\":\"\",\"reason\":\"DISABLED\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 empty-array-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":[[]],\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 empty-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 experiment-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"on\":true},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 html-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 int-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 merge-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 null-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 number-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":1.5e+300,\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 numbers-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 obj-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 order-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 ramp-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":{\"on\":false},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 rule-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":{\"tier\":\"other\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 scalar-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 scheduled-future-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"v\":1},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 scheduled-over-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"list\":[2],\"v\":2},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 scheduled-values-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"v\":\"changed\"},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 string-escapes-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 time-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 unicode-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] ofrep arr-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep binary-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep bucket-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: bucket-flag\",\"key\":\"bucket-flag\"}\n",
+    "status": 400
+  },
+  "[|] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"3147-bdd55a97b071e312ba6de8cd1d922817678470de\"",
+    "body": "{\"flags\":[{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"bucket-flag\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"},{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"ramp-flag\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"},{\"key\":\"rule-flag\",\"value\":{\"tier\":\"other\"},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"3147-bdd55a97b071e312ba6de8cd1d922817678470de\"",
+    "body": "{\"flags\":[{\"key\":\"arr-flag\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"binary-flag\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"bucket-flag\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"},{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"ramp-flag\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"},{\"key\":\"rule-flag\",\"value\":{\"tier\":\"other\"},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[|] ofrep deep-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"deep-flag\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep disabled-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep empty-array-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"empty-array-flag\",\"value\":[[]],\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep empty-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"empty-flag\",\"value\":{},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep experiment-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"experiment-flag\",\"value\":{\"on\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[|] ofrep html-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"html-flag\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep int-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"int-flag\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep merge-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"merge-flag\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[|] ofrep null-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: null-flag\",\"key\":\"null-flag\"}\n",
+    "status": 404
+  },
+  "[|] ofrep number-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"number-flag\",\"value\":1.5e+300,\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep numbers-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"numbers-flag\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep obj-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"obj-flag\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep order-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"order-flag\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep ramp-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: ramp-flag\",\"key\":\"ramp-flag\"}\n",
+    "status": 400
+  },
+  "[|] ofrep rule-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"rule-flag\",\"value\":{\"tier\":\"other\"},\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep scalar-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scalar-flag\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"reason\":\"STATIC\",\"variant\":\"B\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep scheduled-future-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-future-flag\",\"value\":{\"v\":1},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[|] ofrep scheduled-over-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-over-flag\",\"value\":{\"list\":[2],\"v\":2},\"reason\":\"STATIC\",\"variant\":\"B\"}\n",
+    "status": 200
+  },
+  "[|] ofrep scheduled-values-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"scheduled-values-flag\",\"value\":{\"v\":\"changed\"},\"reason\":\"STATIC\",\"variant\":\"A\"}\n",
+    "status": 200
+  },
+  "[|] ofrep string-escapes-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"string-escapes-flag\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep time-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"time-flag\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep unicode-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"unicode-flag\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"arr-flag\":{\"value\":[1,\"two\",[3],{\"four\":4},null],\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"binary-flag\":{\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"bucket-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"reason\":\"ERROR\"},\"deep-flag\":{\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"empty-array-flag\":{\"value\":[[]],\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"empty-flag\":{\"value\":{},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"experiment-flag\":{\"value\":{\"on\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"html-flag\":{\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"int-flag\":{\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"merge-flag\":{\"value\":{\"x\":1,\"y\":3,\"z\":4},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1.5e+300,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"numbers-flag\":{\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"obj-flag\":{\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"order-flag\":{\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"ramp-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"reason\":\"ERROR\"},\"rule-flag\":{\"value\":{\"tier\":\"other\"},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"scalar-flag\":{\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-future-flag\":{\"value\":{\"v\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":{\"list\":[2],\"v\":2},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-values-flag\":{\"value\":{\"v\":\"changed\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-escapes-flag\":{\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"time-flag\":{\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[|] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"arr-flag\":{\"value\":[1,\"two\",[3],{\"four\":4},null],\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"binary-flag\":{\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"bucket-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"reason\":\"ERROR\"},\"deep-flag\":{\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"empty-array-flag\":{\"value\":[[]],\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"empty-flag\":{\"value\":{},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"experiment-flag\":{\"value\":{\"on\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"html-flag\":{\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"int-flag\":{\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"merge-flag\":{\"value\":{\"x\":1,\"y\":3,\"z\":4},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1.5e+300,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"numbers-flag\":{\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"obj-flag\":{\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"order-flag\":{\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"ramp-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"reason\":\"ERROR\"},\"rule-flag\":{\"value\":{\"tier\":\"other\"},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"scalar-flag\":{\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-future-flag\":{\"value\":{\"v\":1},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":{\"list\":[2],\"v\":2},\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-values-flag\":{\"value\":{\"v\":\"changed\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-escapes-flag\":{\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"time-flag\":{\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[|] v1 arr-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":[1,\"two\",[3],{\"four\":4},null],\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 binary-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"b\":\"hello world\",\"f\":3,\"s\":\"123\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 bucket-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 deep-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 disabled-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":false,\"version\":\"\",\"reason\":\"DISABLED\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 empty-array-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":[[]],\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 empty-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 experiment-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"on\":true},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 html-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\\u003ck\\u0026\\u003e\":1,\"s\":\"\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u2028 \\u2029 é \\t \\\" \\\\ \"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 int-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"big\":1.2345678901234568e+29,\"e20\":100000000000000000000,\"e21\":1e+21,\"e5\":100000,\"hex\":31,\"i64\":9223372036854775807,\"min\":-9223372036854775808,\"negzero\":0,\"no\":\"no\",\"nul\":null,\"oct\":15,\"one\":1,\"plus\":3,\"tenth\":1.1,\"third\":0.3333333333333333,\"tilde\":\"~\",\"tiny\":1e-9,\"u64\":18446744073709551615,\"yes\":\"yes\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 merge-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"x\":1,\"y\":3,\"z\":4},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 null-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 number-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":1.5e+300,\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 numbers-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"floats\":[0.1,1000000,0.000001,123456789.125,5e-324]},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 obj-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"alpha\":2,\"items\":[1,2.5,\"x\"],\"name\":\"on\",\"nested\":{\"deep\":true,\"none\":null},\"zeta\":1},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 order-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\":6,\"10\":4,\"9\":5,\"Mango\":3,\"a b\":7,\"apple\":2,\"zebra\":1,\"è\":9,\"é\":8},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 ramp-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 rule-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":{\"tier\":\"other\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 scalar-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":\"a \\u003cstring\\u003e \\u0026 more\",\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 scheduled-future-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"v\":1},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 scheduled-over-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"B\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"list\":[2],\"v\":2},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 scheduled-values-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"v\":\"changed\"},\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 string-escapes-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"bom\":\"﻿\",\"bs\":\"\\\\\",\"ctl\":\"\\u0001\\u001f\",\"emoji\":\"😀\",\"lf\":\"\\n\\r\\t\\b\\f\",\"quote\":\"\\\"\",\"slash\":\"/\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 time-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"date\":\"2002-12-14T00:00:00Z\",\"list\":[\"2001-12-14 21:59:43.10 -5\"],\"ts\":\"2001-12-14T21:59:43.1-05:00\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 unicode-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"\":\"empty key\",\"héllo\":\"wörld\",\"日本\":\"語\",\"😀\":\"🎉\"},\"cacheable\":true}\n",
+    "status": 200
+  }
+}

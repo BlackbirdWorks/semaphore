@@ -1,5 +1,12 @@
 package model
 
+import (
+	"encoding/json/jsontext"
+	"errors"
+
+	"github.com/blackbirdworks/semaphore/internal/flagstate"
+)
+
 // OFREPBulkEvaluateSuccessResponse is the response body of a successful OFREP bulk evaluation.
 type OFREPBulkEvaluateSuccessResponse struct {
 	Flags        []OFREPFlagBulkEvaluateSuccessResponse `json:"flags"`
@@ -20,4 +27,15 @@ type OFREPFlagBulkEvaluateSuccessResponse struct {
 
 	ErrorCode    string `json:"errorCode,omitempty"`
 	ErrorDetails string `json:"errorDetails,omitempty"`
+}
+
+// MarshalJSONTo is the streaming method of the item: see [OFREPEvaluateSuccessResponse.MarshalJSONTo]. It is defined
+// here too because the method of the embedded result would otherwise be promoted and drop the error fields.
+func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
+	stored, ok := r.Value.(flagstate.EncodedValue)
+	if !ok || !stored.Held() {
+		return errors.ErrUnsupported
+	}
+
+	return writeResult(enc, &r.OFREPEvaluateSuccessResponse, stored, r)
 }

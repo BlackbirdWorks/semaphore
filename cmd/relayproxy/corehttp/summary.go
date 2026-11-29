@@ -51,6 +51,9 @@ type summary struct {
 	unknownFields map[string]int
 	badSets       []unhealthy
 	badObject     []unhealthy
+	// encodedBytes is the size of the stored variation encodings of the flags objects of the generation, each object
+	// counted once.
+	encodedBytes int
 }
 
 // summaries caches the summary of the runtime that was last read. A new runtime is a new pointer, so the cache
@@ -74,6 +77,7 @@ func (sum *summary) addObjects(objects map[string]*flagruntime.ObjectStatus) {
 		state := string(obj.State)
 		sum.objects[state]++
 		sum.unknownFields[obj.Kind] += obj.UnknownFields
+		sum.encodedBytes += obj.EncodedBytes
 
 		for _, rej := range obj.Rejected {
 			if rej.Kept {
