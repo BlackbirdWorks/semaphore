@@ -3,6 +3,7 @@ package tlscert_test
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"io/fs"
 	"math/big"
 	"net"
@@ -28,6 +29,10 @@ const (
 // memFS is the files of a test: ReadFile counts the reads, a test replaces or removes a file.
 type memFS struct {
 	files map[string][]byte
+	// once holds, per file, the content of the next reads, before the files are used: a read that races a rename.
+	once map[string][][]byte
+	// gate, when set, is called by every read of the named file before it answers.
+	gate  func(name string)
 	reads atomic.Int64
 	mu    sync.Mutex
 }
@@ -38,8 +43,19 @@ func newMemFS(p tlstest.Pair) *memFS {
 
 func (m *memFS) ReadFile(name string) ([]byte, error) {
 	m.reads.Add(1)
+
+	if m.gate != nil {
+		m.gate(name)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if queue := m.once[name]; len(queue) > 0 {
+		m.once[name] = queue[1:]
+
+		return queue[0], nil
+	}
 
 	data, ok := m.files[name]
 	if !ok {
@@ -220,6 +236,12 @@ func TestStore_TLSConfig(t *testing.T) {
 			m.set(keyName, p.KeyPEM)
 		}
 	}
+	// the files are replaced between the read of the certificate and the read of the key: the first look gets the new
+	// certificate with the old key
+	swapWhileReading := func(m *memFS) {
+		m.once = map[string][][]byte{keyName: {first.KeyPEM}}
+		replace(second)(m)
+	}
 	garbage := func(m *memFS) {
 		m.set(certName, []byte("broken"))
 		m.set(keyName, []byte("broken"))
@@ -260,9 +282,17 @@ func TestStore_TLSConfig(t *testing.T) {
 			name:        "a broken replacement keeps the last good pair and counts once",
 			wantReloads: 1,
 			steps: []step{
-				{advance: 30 * time.Second, change: garbage, wantSerial: 1, wantReads: 4, wantFailures: 1},
-				{advance: 30 * time.Second, wantSerial: 1, wantReads: 6, wantFailures: 1},
-				{advance: 30 * time.Second, change: replace(third), wantSerial: 3, wantReads: 8, wantFailures: 1},
+				{advance: 30 * time.Second, change: garbage, wantSerial: 1, wantReads: 6, wantFailures: 1},
+				{advance: 30 * time.Second, wantSerial: 1, wantReads: 8, wantFailures: 1},
+				{advance: 30 * time.Second, change: replace(third), wantSerial: 3, wantReads: 10, wantFailures: 1},
+			},
+		},
+		{
+			name:        "files replaced between the two reads are read again, not counted",
+			wantReloads: 1,
+			steps: []step{
+				{advance: 30 * time.Second, change: swapWhileReading, wantSerial: 2, wantReads: 6},
+				{advance: 30 * time.Second, wantSerial: 2, wantReads: 8},
 			},
 		},
 		{
@@ -272,9 +302,9 @@ func TestStore_TLSConfig(t *testing.T) {
 				{
 					advance:    30 * time.Second,
 					change:     func(m *memFS) { m.set(certName, second.CertPEM) },
-					wantSerial: 1, wantReads: 4, wantFailures: 1,
+					wantSerial: 1, wantReads: 6, wantFailures: 1,
 				},
-				{advance: 30 * time.Second, change: replace(second), wantSerial: 2, wantReads: 6, wantFailures: 1},
+				{advance: 30 * time.Second, change: replace(second), wantSerial: 2, wantReads: 8, wantFailures: 1},
 			},
 		},
 		{
@@ -359,6 +389,154 @@ func TestStore_TLSConfig(t *testing.T) {
 				require.ErrorIs(t, err, tlscert.ErrLoad)
 				assert.NotContains(t, err.Error(), "PRIVATE KEY")
 			}
+		})
+	}
+}
+
+func TestStore_TLSConfig_concurrent(t *testing.T) {
+	t.Parallel()
+
+	first := tlstest.NewPair(t, 1)
+	second := tlstest.NewPair(t, 2)
+
+	tests := []struct {
+		name       string
+		handshakes int
+		wantReads  int64
+	}{
+		{name: "one handshake", handshakes: 1, wantReads: 4},
+		{name: "many handshakes at the edge of the interval", handshakes: 64, wantReads: 4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := newMemFS(first)
+			clk := &testClock{}
+
+			var reloads atomic.Int64
+
+			store, err := tlscert.New(tlscert.Config{
+				CertFile: certName, KeyFile: keyName, ReadFile: files.ReadFile, Now: clk.Now,
+				OnReload: func(error) { reloads.Add(1) },
+			})
+			require.NoError(t, err)
+
+			files.set(certName, second.CertPEM)
+			files.set(keyName, second.KeyPEM)
+			clk.advance(tlscert.DefaultInterval)
+
+			cfg := store.TLSConfig(tls.VersionTLS12)
+			serials := make(chan int64, tt.handshakes)
+
+			var wg sync.WaitGroup
+
+			for range tt.handshakes {
+				wg.Go(func() {
+					cert, certErr := cfg.GetCertificate(&tls.ClientHelloInfo{})
+					if certErr != nil {
+						serials <- -1
+
+						return
+					}
+
+					leaf, parseErr := x509.ParseCertificate(cert.Certificate[0])
+					if parseErr != nil {
+						serials <- -1
+
+						return
+					}
+
+					serials <- leaf.SerialNumber.Int64()
+				})
+			}
+
+			wg.Wait()
+			close(serials)
+
+			// every handshake that started after the look got the new pair, the one that did the look included; the
+			// others raced it and may have got the old one, none got an error
+			for serial := range serials {
+				assert.Contains(t, []int64{1, 2}, serial)
+			}
+
+			assert.Equal(t, tt.wantReads, files.reads.Load(), "reads")
+			assert.Equal(t, int64(1), reloads.Load(), "reloads")
+		})
+	}
+}
+
+func TestStore_TLSConfig_slowRead(t *testing.T) {
+	t.Parallel()
+
+	first := tlstest.NewPair(t, 1)
+	second := tlstest.NewPair(t, 2)
+
+	tests := []struct {
+		name     string
+		slowFile string
+	}{
+		{name: "slow certificate file", slowFile: certName},
+		{name: "slow key file", slowFile: keyName},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := newMemFS(first)
+			clk := &testClock{}
+			store, err := tlscert.New(tlscert.Config{
+				CertFile: certName, KeyFile: keyName, ReadFile: files.ReadFile, Now: clk.Now,
+			})
+			require.NoError(t, err)
+
+			// from now on, the first read of the slow file waits for the test
+			entered, release := make(chan struct{}), make(chan struct{})
+
+			var once sync.Once
+
+			files.gate = func(name string) {
+				if name != tt.slowFile {
+					return
+				}
+
+				once.Do(func() {
+					close(entered)
+					<-release
+				})
+			}
+
+			files.set(certName, second.CertPEM)
+			files.set(keyName, second.KeyPEM)
+			clk.advance(tlscert.DefaultInterval)
+
+			cfg := store.TLSConfig(tls.VersionTLS12)
+			looked := make(chan *tls.Certificate, 1)
+
+			go func() {
+				cert, _ := cfg.GetCertificate(&tls.ClientHelloInfo{})
+				looked <- cert
+			}()
+
+			<-entered
+
+			// the interval is over again while the look is still reading: this handshake must not wait for it
+			clk.advance(tlscert.DefaultInterval)
+
+			cert, err := cfg.GetCertificate(&tls.ClientHelloInfo{})
+			require.NoError(t, err)
+
+			leaf, err := x509.ParseCertificate(cert.Certificate[0])
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), leaf.SerialNumber.Int64(), "the pair in use while the look runs")
+
+			close(release)
+
+			got, err := x509.ParseCertificate((<-looked).Certificate[0])
+			require.NoError(t, err)
+			assert.Equal(t, int64(2), got.SerialNumber.Int64(), "the handshake that looked got the new pair")
 		})
 	}
 }

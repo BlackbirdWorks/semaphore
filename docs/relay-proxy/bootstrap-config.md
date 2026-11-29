@@ -224,17 +224,24 @@ server:
 - `tls` works on the `api` and on the `ops` listener, each with its own files. It does not apply to the unix socket:
   `server.unixSocketPath` is a local socket and stays cleartext (its access is the file mode). A file with a socket
   and an `ops` listener with `tls` is valid: the ops listener serves TLS, the socket does not.
-- Reload: the certificate and the key are read again, without a restart and without closing any connection, when they
-  change. The relay looks at the files at most once every 30 seconds, and only when a handshake arrives after that time
-  (the handshake never reads the disk otherwise). A change applies to the first handshake after the interval: a
-  certificate renewed on disk is served within 30 seconds of the next new connection. Connections that are open keep
-  the certificate they were made with.
+- Reload: the certificate and the key are read again, without a restart and without closing any connection, when their
+  content changes. The relay looks at the files at most once every 30 seconds, and only when a handshake arrives after
+  that time: nothing reads the disk on a timer. The handshake that finds the 30 seconds over reads the files before it
+  picks its certificate, so it already gets the new pair (and waits for the read; the handshakes that arrive while the
+  read runs do not wait, they get the pair in use). A change on disk is thus served from the first new connection that
+  comes 30 seconds or more after the previous look; a change made just after a look waits for the next one, up to 30
+  seconds, and a look that fails waits for the next one too. Connections that are open, HTTP/2 connections included,
+  keep the certificate they were made with.
 - A reload that fails (a file removed or unreadable, content that is not a valid pair, a certificate written before its
   key) keeps the last good certificate, is logged at the `error` level
   (`tls certificate reload failed, keeping the last good one`) and counted by
   `semaphore_tls_certificate_reload_failures_total`. The same bad content is counted once, a file that can not be read
-  once at every look. Write the key first and the certificate last, or replace both files by one rename of a directory
-  or symbolic link (the way Kubernetes updates a mounted secret), so that a look never finds half a pair.
+  once at every look. A look that finds a certificate and a key that do not match reads both files once more before it
+  calls that a failure, which covers a rename or a symbolic link swap (the way Kubernetes updates a mounted secret) that
+  lands between the two reads. A writer that rewrites the files in place can still be caught half way: write the key
+  first and the certificate last, or replace both by one rename of a directory or symbolic link.
+- `http1` is served on a listener with `tls` whether or not it is listed, as on a cleartext listener: `protocols`
+  adds `h2` or `h2c`, it does not remove HTTP/1.1.
 - A change of the `tls` block itself (paths, minimum version) or of `protocols` is a change of `server.listeners` and
   needs a restart.
 

@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +24,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/tlscert"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
@@ -168,6 +175,11 @@ func clientProtocols(h2 bool) *http.Protocols {
 	return &protocols
 }
 
+// unusedPort is a port that the start failure tests configure but never bind.
+const unusedPort = 18443
+
+var errBind = errors.New("the test does not bind")
+
 func TestServerTLS_startFails(t *testing.T) {
 	t.Parallel()
 
@@ -194,16 +206,21 @@ func TestServerTLS_startFails(t *testing.T) {
 			certFile, keyFile := bad.WriteFiles(t, dir)
 			tlsSettings := &api.TLS{CertFile: certFile, KeyFile: keyFile, HTTP2: true}
 
-			listener, port := testhelpers.ListenLocal(t)
-			settings := api.Settings{Mode: api.ServerModeHTTP, Host: loopbackAddress, Port: port}
-			opts := []api.Option{api.WithListener(listener)}
+			// no listener is given: a bind goes through the listen function, which counts it
+			var binds atomic.Int64
+
+			listen := func(context.Context, string, string) (net.Listener, error) {
+				binds.Add(1)
+
+				return nil, errBind
+			}
+
+			settings := api.Settings{
+				Mode: api.ServerModeHTTP, Host: loopbackAddress, Port: unusedPort, MonitoringPort: unusedPort + 1,
+			}
 
 			if tt.monitoring {
-				monitoringLn, monitoringPort := testhelpers.ListenLocal(t)
-				settings.MonitoringPort = monitoringPort
 				settings.MonitoringTLS = tlsSettings
-
-				opts = append(opts, api.WithMonitoringListener(monitoringLn))
 			} else {
 				settings.TLS = tlsSettings
 			}
@@ -219,7 +236,7 @@ func TestServerTLS_startFails(t *testing.T) {
 				runtime.Goexit()
 			}
 
-			opts = append(opts, api.WithExit(exit))
+			opts := []api.Option{api.WithListenFunc(listen), api.WithExit(exit)}
 
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
@@ -239,6 +256,7 @@ func TestServerTLS_startFails(t *testing.T) {
 			}
 
 			assert.Contains(t, logs.String(), "not a valid pair")
+			assert.Zero(t, binds.Load(), "a listener was bound before the certificates were checked")
 			assert.NotContains(t, logs.String(), "PRIVATE KEY")
 		})
 	}
@@ -262,4 +280,101 @@ func (b *syncBuffer) String() string {
 	defer b.mu.Unlock()
 
 	return b.buf.String()
+}
+
+func TestServerTLS_reloadReport(t *testing.T) {
+	t.Parallel()
+
+	first := tlstest.NewPair(t, 61)
+	second := tlstest.NewPair(t, 62)
+	garbage := tlstest.Pair{CertPEM: []byte("broken"), KeyPEM: []byte("broken")}
+
+	tests := []struct {
+		name         string
+		wantLog      string
+		wantAbsent   string
+		replacement  tlstest.Pair
+		wantFailures float64
+		wantSerial   int64
+	}{
+		{
+			name: "a new pair is logged", replacement: second,
+			wantLog: "tls certificate reloaded", wantAbsent: "reload failed", wantFailures: 0, wantSerial: 62,
+		},
+		{
+			name: "a broken pair is logged and counted", replacement: garbage,
+			wantLog: "tls certificate reload failed, keeping the last good one", wantAbsent: "tls certificate reloaded",
+			wantFailures: 1, wantSerial: 61,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			certFile, keyFile := first.WriteFiles(t, t.TempDir())
+
+			// the interval is over when the clock has moved by more than tlscert.DefaultInterval
+			var offset atomic.Int64
+
+			now := func() time.Time { return clocktest.Instant().Add(time.Duration(offset.Load())) }
+
+			listener, port := testhelpers.ListenLocal(t)
+			settings := api.Settings{
+				Mode: api.ServerModeHTTP, Host: loopbackAddress, Port: port,
+				TLS: &api.TLS{CertFile: certFile, KeyFile: keyFile, Now: now},
+			}
+
+			var logs syncBuffer
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			conf := &testConf{settings: settings, flags: newDefaultFlags(t, nil)}
+			srv := newTestServer(t, conf, &service.Services{Metrics: metrics},
+				slog.New(slog.NewTextHandler(&logs, nil)), api.WithListener(listener))
+
+			go func() { srv.StartWithContext(context.Background()) }()
+
+			t.Cleanup(func() { srv.Stop(context.Background()) })
+
+			serial := func() int64 {
+				dialer := &tls.Dialer{Config: tlstest.ClientConfig(first, second)}
+
+				address := net.JoinHostPort(loopbackAddress, strconv.Itoa(port))
+
+				conn, dialErr := dialer.DialContext(t.Context(), "tcp", address)
+				require.NoError(t, dialErr)
+
+				defer func() { _ = conn.Close() }()
+
+				tlsConn, ok := conn.(*tls.Conn)
+				require.True(t, ok)
+
+				return tlsConn.ConnectionState().PeerCertificates[0].SerialNumber.Int64()
+			}
+
+			require.Equal(t, int64(61), serial())
+
+			tt.replacement.WriteFiles(t, filepath.Dir(certFile))
+			offset.Store(int64(tlscert.DefaultInterval))
+
+			assert.Equal(t, tt.wantSerial, serial())
+			assert.Contains(t, logs.String(), tt.wantLog)
+			assert.NotContains(t, logs.String(), tt.wantAbsent)
+
+			families, err := metrics.Registry.Gather()
+			require.NoError(t, err)
+
+			got := 0.0
+
+			for _, family := range families {
+				if family.GetName() == "semaphore_tls_certificate_reload_failures_total" {
+					got = family.GetMetric()[0].GetCounter().GetValue()
+				}
+			}
+
+			assert.InDelta(t, tt.wantFailures, got, 0)
+		})
+	}
 }

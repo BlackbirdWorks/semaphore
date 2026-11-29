@@ -409,6 +409,15 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			wantPending: []string{flagruntime.SettingServerListeners},
 		},
 		{
+			name: "a tls block and the h2 protocol added to a listener are reported",
+			edits: [][2]string{{
+				`{name: api, address: ":8080"}`,
+				`{name: api, address: ":8080", protocols: [http1, h2], tls: {certFile: /t/c.pem, keyFile: /t/k.pem}}`,
+			}},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerListeners},
+		},
+		{
 			name: "a changed shutdown setting is reported",
 			edits: [][2]string{
 				{"unixSocketPath: /run/a.sock", "unixSocketPath: /run/a.sock\n  shutdown: {drainDelay: 5s}"},

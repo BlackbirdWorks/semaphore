@@ -100,11 +100,19 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 		mode = *s.settings.UnixSocketMode
 	}
 
+	// the certificate of the ops listener is read before the socket is created
+	monitoringOpts, err := s.monitoringOptions(ctx)
+	if err != nil {
+		s.failTLS(ctx, err)
+
+		return
+	}
+
 	// Start a http server for monitoring if monitoringport is configured
 	if s.isMonitoringPortConfigured() {
 		var wg sync.WaitGroup
 
-		wg.Go(func() { s.startMonitoringServer(ctx) })
+		wg.Go(func() { s.startMonitoringServer(ctx, monitoringOpts) })
 		defer wg.Wait()
 	}
 
@@ -143,12 +151,17 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 
 // startAsHTTPServer launch the API server.
 func (s *Server) startAsHTTPServer(ctx context.Context) {
-	// the certificate is read before anything binds: a bad pair stops the start
+	// the certificates are read before anything binds: a bad pair, of either listener, stops the start
 	apiOpts, err := s.serveOptions(ctx, s.settings.TLS, s.settings.EnableH2C)
 	if err != nil {
-		s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error loading the TLS certificate of the relay proxy",
-			cmdlog.Err(err))
-		s.exit()
+		s.failTLS(ctx, err)
+
+		return
+	}
+
+	monitoringOpts, err := s.monitoringOptions(ctx)
+	if err != nil {
+		s.failTLS(ctx, err)
 
 		return
 	}
@@ -156,7 +169,7 @@ func (s *Server) startAsHTTPServer(ctx context.Context) {
 	if s.isMonitoringPortConfigured() {
 		var wg sync.WaitGroup
 
-		wg.Go(func() { s.startMonitoringServer(ctx) })
+		wg.Go(func() { s.startMonitoringServer(ctx, monitoringOpts) })
 		defer wg.Wait()
 	}
 
@@ -197,6 +210,21 @@ func (s *Server) listenOn(ctx context.Context, address string, given net.Listene
 	return listener, nil
 }
 
+// failTLS logs a certificate that can not be loaded and ends the start.
+func (s *Server) failTLS(ctx context.Context, err error) {
+	s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error loading the TLS certificate of the relay proxy", cmdlog.Err(err))
+	s.exit()
+}
+
+// monitoringOptions is [Server.serveOptions] of the ops listener, cleartext HTTP/1.1 when none is configured.
+func (s *Server) monitoringOptions(ctx context.Context) (serveOptions, error) {
+	if !s.isMonitoringPortConfigured() {
+		return serveOptions{}, nil
+	}
+
+	return s.serveOptions(ctx, s.settings.MonitoringTLS, false)
+}
+
 // serveOptions is how a listener speaks: cleartext HTTP/1.1 by default, plus HTTP/2 over cleartext (h2c), or TLS with
 // HTTP/1.1 and, when http2 is set, HTTP/2 (h2).
 type serveOptions struct {
@@ -212,6 +240,7 @@ func (s *Server) serveOptions(ctx context.Context, settings *TLS, h2c bool) (ser
 	}
 
 	cfg := tlscert.Config{
+		Now:      settings.Now,
 		CertFile: settings.CertFile,
 		KeyFile:  settings.KeyFile,
 		OnReload: func(err error) {
@@ -315,20 +344,15 @@ func (s *Server) serve(
 	return nil
 }
 
-func (s *Server) startMonitoringServer(ctx context.Context) {
+func (s *Server) startMonitoringServer(ctx context.Context, opts serveOptions) {
 	addressMonitoring := net.JoinHostPort(s.monitoringHost(), strconv.Itoa(s.settings.MonitoringPort))
 	s.logger.LogAttrs(ctx, slog.LevelInfo,
 		"Starting monitoring",
 		slog.String("address", addressMonitoring))
 
-	opts, err := s.serveOptions(ctx, s.settings.MonitoringTLS, false)
+	listener, err := s.listenOn(ctx, addressMonitoring, s.monitoringListener)
 	if err == nil {
-		var listener net.Listener
-
-		listener, err = s.listenOn(ctx, addressMonitoring, s.monitoringListener)
-		if err == nil {
-			err = s.serve(ctx, s.monitoringHandler, listener, opts, "monitoring")
-		}
+		err = s.serve(ctx, s.monitoringHandler, listener, opts, "monitoring")
 	}
 
 	if err != nil {

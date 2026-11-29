@@ -120,8 +120,12 @@ func (s *Store) refresh() {
 
 // reload looks at the files and swaps the pair when their content changed and parses. A failure keeps the pair and is
 // reported to OnReload; the same failing content is counted once, a file that can not be read at every look.
+// A look that is still running (a slow disk) is not joined by the next one: the handshake that finds the interval over
+// again keeps the current pair and moves on.
 func (s *Store) reload() {
-	s.mu.Lock()
+	if !s.mu.TryLock() {
+		return
+	}
 	defer s.mu.Unlock()
 
 	certPEM, keyPEM, err := s.readFiles()
@@ -135,15 +139,28 @@ func (s *Store) reload() {
 		return
 	}
 
-	s.lastCert, s.lastKey = certPEM, keyPEM
-
 	cert, err := parse(certPEM, keyPEM, s.certFile, s.keyFile)
 	if err != nil {
-		s.fail(err)
+		// the two files are read one after the other: a rename or a symbolic link swap between the two reads gives a
+		// certificate of one generation and a key of the other. Read once more before calling it a failure.
+		certPEM, keyPEM, err = s.readFiles()
+		if err != nil {
+			s.fail(err)
 
-		return
+			return
+		}
+
+		cert, err = parse(certPEM, keyPEM, s.certFile, s.keyFile)
+		if err != nil {
+			// remembered, so that the same bad content is counted once
+			s.lastCert, s.lastKey = certPEM, keyPEM
+			s.fail(err)
+
+			return
+		}
 	}
 
+	s.lastCert, s.lastKey = certPEM, keyPEM
 	s.current.Store(cert)
 
 	if s.onReload != nil {

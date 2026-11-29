@@ -2,6 +2,7 @@ package api
 
 import (
 	"io/fs"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
@@ -25,6 +26,8 @@ const DefaultUnixSocketMode fs.FileMode = 0o660
 // TLS is the certificate of a listener. The server reads the files at start (a failure stops the start) and looks at
 // them again when a handshake finds [tlscert.DefaultInterval] over since the last look.
 type TLS struct {
+	// Now is the clock of the reload interval, [clock.Now] when nil.
+	Now func() time.Time
 	// CertFile and KeyFile are the PEM files of the certificate chain and of the key.
 	CertFile, KeyFile string
 	// MinVersion is the lowest TLS version accepted (a crypto/tls constant), TLS 1.2 when zero.
