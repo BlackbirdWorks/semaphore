@@ -151,7 +151,8 @@ func TestClientCachingPageLimitsAreTrueOfTheCode(t *testing.T) {
 	src := loadSources(t)
 
 	assert.Contains(t, page, "Last-Event-ID")
-	assert.NotContains(t, src.text, "Last-Event-ID", "the relay handles no Last-Event-ID: remove it from the page")
+	assert.Contains(t, src.text, "Last-Event-ID", "the relay handles Last-Event-ID: the page describes the resume")
+	assert.Contains(t, page, "no `retry:` field", "the stream sends no retry field")
 	assert.Contains(t, src.text, `Query().Get("apiKey")`, "the streams read the key from the query")
 	assert.Contains(t, page, "`apiKey` query parameter")
 	assert.Contains(t, src.text, "server.AutoReplay = false", "events are not replayed")

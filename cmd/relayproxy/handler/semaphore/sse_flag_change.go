@@ -64,6 +64,10 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	query.Del("apiKey")
 	r.URL.RawQuery = query.Encode()
 
+	// the stream resumes from the Last-Event-ID of the client: the configuration the flag set serves is read when the
+	// client is subscribed
+	r = r.WithContext(stream.ContextWithState(r.Context(), h.state(apiKey)))
+
 	if apiKey == "" {
 		h.sseService.ServeHTTP(w, r)
 
@@ -77,4 +81,21 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	})
 
 	return nil
+}
+
+// state reads the configuration that the flag set of the key (the public one without a key) serves now.
+func (h *SSEFlagChange) state(apiKey string) stream.State {
+	return func() (stream.ConfigIdentity, bool) {
+		set, err := h.flagsetManager.FlagSet(apiKey)
+		if err != nil {
+			return stream.ConfigIdentity{}, false
+		}
+
+		versioned, ok := set.(service.ConfigVersioned)
+		if !ok {
+			return stream.ConfigIdentity{}, false
+		}
+
+		return stream.ConfigIdentity{ETag: versioned.ConfigETag(), ModifiedAt: versioned.ConfigModified()}, true
+	}
 }

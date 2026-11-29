@@ -1,0 +1,317 @@
+package stream_test
+
+import (
+	"bufio"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+)
+
+const (
+	resumeStream  = "tenant"
+	resumeWait    = 30 * time.Second
+	etagCurrent   = "1a2b3c"
+	etagMoved     = "4d5e6f"
+	etagSentinel  = "5e47e1"
+	etagLongBound = 200
+)
+
+// wireEvent is what an EventSource reports: a dispatched event, or a comment (which carries no id).
+type wireEvent struct {
+	id, event, data, comment string
+}
+
+// readWire parses a stream the way the SSE specification says: fields split at the first colon, one leading space
+// removed, comments ignored by the event loop (reported here), an id with a NUL ignored, the last event id kept for
+// the events that follow, an event dispatched on a blank line when its data buffer is not empty.
+func readWire(body *bufio.Scanner, out chan<- wireEvent) {
+	defer close(out)
+
+	var event, data, lastID string
+
+	hasData := false
+
+	for body.Scan() {
+		line := body.Text()
+
+		switch {
+		case line == "":
+			if hasData {
+				name := event
+				if name == "" {
+					name = "message"
+				}
+
+				out <- wireEvent{id: lastID, event: name, data: data}
+			}
+
+			event, data, hasData = "", "", false
+		case strings.HasPrefix(line, ":"):
+			out <- wireEvent{comment: strings.TrimPrefix(strings.TrimPrefix(line, ":"), " ")}
+		default:
+			field, value, _ := strings.Cut(line, ":")
+			value = strings.TrimPrefix(value, " ")
+
+			switch field {
+			case "event":
+				event = value
+			case "data":
+				data, hasData = value, true
+			case "id":
+				if !strings.ContainsRune(value, 0) {
+					lastID = value
+				}
+			}
+		}
+	}
+}
+
+// openResume serves the stream of resumeStream whose state is reported by state, and connects with lastID.
+func openResume(
+	t *testing.T, svc *stream.SSEServiceImpl, state stream.State, lastID string,
+) <-chan wireEvent {
+	t.Helper()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		svc.ServeHTTP(w, r.WithContext(stream.ContextWithState(r.Context(), state)))
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"?stream="+resumeStream, http.NoBody)
+	require.NoError(t, err)
+
+	if lastID != "" {
+		req.Header.Set("Last-Event-ID", lastID)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	t.Cleanup(func() { _ = resp.Body.Close() })
+
+	events := make(chan wireEvent, 16)
+
+	go readWire(bufio.NewScanner(resp.Body), events)
+
+	return events
+}
+
+// nextEvent waits for the next event, skipping comments.
+func nextEvent(t *testing.T, events <-chan wireEvent) wireEvent {
+	t.Helper()
+
+	for {
+		select {
+		case got, ok := <-events:
+			require.True(t, ok, "the stream ended")
+
+			if got.comment == "" {
+				return got
+			}
+		case <-time.After(resumeWait):
+			require.FailNow(t, "no event")
+		}
+	}
+}
+
+// awaitConnected waits for the connection comment: the client is subscribed and its resumption was decided.
+func awaitConnected(t *testing.T, events <-chan wireEvent) {
+	t.Helper()
+
+	select {
+	case got := <-events:
+		require.Equal(t, "connected", got.comment)
+	case <-time.After(resumeWait):
+		require.FailNow(t, "no connection comment")
+	}
+}
+
+func TestBehind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, lastID, current string
+		want                  bool
+	}{
+		{name: "same configuration", lastID: etagCurrent, current: etagCurrent, want: false},
+		{name: "older configuration", lastID: etagMoved, current: etagCurrent, want: true},
+		{name: "empty id", lastID: "", current: etagCurrent, want: true},
+		{name: "no current configuration", lastID: etagCurrent, current: "", want: true},
+		{name: "legacy timestamp id", lastID: "1764412800000000000", current: etagCurrent, want: true},
+		{name: "text with a NUL", lastID: "1a\x002b", current: "1a\x002b", want: true},
+		{
+			name: "over the bound", lastID: strings.Repeat("a", etagLongBound),
+			current: strings.Repeat("a", etagLongBound), want: true,
+		},
+		{
+			name: "at the bound", lastID: strings.Repeat("a", stream.MaxLastEventIDLength),
+			current: strings.Repeat("a", stream.MaxLastEventIDLength), want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, stream.Behind(tt.lastID, tt.current))
+		})
+	}
+}
+
+func TestSSEService_Resume(t *testing.T) {
+	t.Parallel()
+
+	// during runs inside the comparison, after the client is subscribed: a change that lands in the gap.
+	type seam struct {
+		during func(svc *stream.SSEServiceImpl)
+		// seen is what the comparison reads
+		seen string
+	}
+
+	moved := func(svc *stream.SSEServiceImpl) {
+		assert.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: etagMoved}))
+	}
+	current := func(svc *stream.SSEServiceImpl) {
+		assert.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: etagCurrent}))
+	}
+
+	tests := []struct {
+		seam    seam
+		name    string
+		lastID  string
+		wantIDs []string
+		unknown bool
+	}{
+		{name: "no header: no event", lastID: "", seam: seam{seen: etagCurrent}, wantIDs: nil},
+		{name: "up to date: no event", lastID: etagCurrent, seam: seam{seen: etagCurrent}, wantIDs: nil},
+		{
+			name: "behind: one event with the current id", lastID: etagMoved, seam: seam{seen: etagCurrent},
+			wantIDs: []string{etagCurrent},
+		},
+		{
+			name: "malformed id is behind", lastID: "not an id!", seam: seam{seen: etagCurrent},
+			wantIDs: []string{etagCurrent},
+		},
+		{
+			name: "over-long id is behind", lastID: strings.Repeat("a", etagLongBound), seam: seam{seen: etagCurrent},
+			wantIDs: []string{etagCurrent},
+		},
+		{
+			name: "legacy timestamp id is behind", lastID: "1764412800000000000", seam: seam{seen: etagCurrent},
+			wantIDs: []string{etagCurrent},
+		},
+		{name: "unknown flag set: no event", lastID: etagMoved, unknown: true, wantIDs: nil},
+		{
+			name: "change before the comparison, client behind: one event", lastID: etagMoved,
+			seam:    seam{during: current, seen: etagCurrent},
+			wantIDs: []string{etagCurrent},
+		},
+		{
+			name: "change before the comparison, client up to date: one event", lastID: etagCurrent,
+			seam:    seam{during: moved, seen: etagMoved},
+			wantIDs: []string{etagMoved},
+		},
+		{
+			name: "change queued but not seen by the comparison: delivered live", lastID: etagCurrent,
+			seam:    seam{during: moved, seen: etagCurrent},
+			wantIDs: []string{etagMoved},
+		},
+		{
+			name: "notification of the state the client has is redundant", lastID: etagCurrent,
+			seam:    seam{during: current, seen: etagCurrent},
+			wantIDs: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := stream.NewSSEService()
+			t.Cleanup(svc.Close)
+
+			state := func() (stream.ConfigIdentity, bool) {
+				if tt.seam.during != nil {
+					tt.seam.during(svc)
+				}
+
+				return stream.ConfigIdentity{ETag: tt.seam.seen}, !tt.unknown
+			}
+
+			events := openResume(t, svc, state, tt.lastID)
+			awaitConnected(t, events)
+
+			// the sentinel ends the list: everything that was queued for the client comes before it
+			require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: etagSentinel}))
+
+			var gotIDs []string
+
+			for {
+				got := nextEvent(t, events)
+				require.Equal(t, "message", got.event)
+
+				if got.id == etagSentinel {
+					break
+				}
+
+				gotIDs = append(gotIDs, got.id)
+			}
+
+			assert.Equal(t, tt.wantIDs, gotIDs)
+		})
+	}
+}
+
+func TestSSEService_EventIDs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		config stream.ConfigIdentity
+		wantID string
+	}{
+		{name: "the id is the ETag", config: stream.ConfigIdentity{ETag: etagCurrent}, wantID: etagCurrent},
+		{
+			name: "the date does not change the id",
+			config: stream.ConfigIdentity{
+				ETag:       etagCurrent,
+				ModifiedAt: time.Unix(1_700_000_000, 0),
+			},
+			wantID: etagCurrent,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := stream.NewSSEService(stream.WithSSEHeartbeatInterval(time.Millisecond))
+			t.Cleanup(svc.Close)
+
+			events := openResume(t, svc, nil, "")
+			awaitConnected(t, events)
+
+			// a heartbeat is a comment: it has no id and does not change the id of the next event
+			select {
+			case got := <-events:
+				assert.Equal(t, wireEvent{comment: "heartbeat"}, got)
+			case <-time.After(resumeWait):
+				require.FailNow(t, "no heartbeat")
+			}
+
+			require.NoError(t, svc.BroadcastConfigChange(resumeStream, tt.config))
+
+			got := nextEvent(t, events)
+			assert.Equal(t, tt.wantID, got.id)
+			assert.Contains(t, got.data, `"etag":"`+tt.config.ETag+`"`)
+		})
+	}
+}

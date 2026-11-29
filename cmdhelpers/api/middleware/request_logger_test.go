@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,9 +242,26 @@ func TestLogRequest(t *testing.T) {
 		{
 			name: "client error redacts the apiKey",
 			rec: middleware.RequestRecord{
-				Status: http.StatusUnauthorized, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
+				Status: http.StatusBadRequest, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
 			},
 			wantLevel: slog.LevelWarn, wantMessage: clientError,
+			wantContext: map[string]any{
+				remoteIP:               "",
+				latency:                "0s",
+				hostKey:                "",
+				fixtures.LogKeyRequest: "GET /ws/v1/flag/change?apiKey=REDACTED&a=b",
+				statusKey:              int64(400),
+				sizeKey:                int64(0),
+				userAgent:              "",
+				requestID:              "",
+			},
+		},
+		{
+			name: "a refused key is logged at the debug level, the apiKey redacted",
+			rec: middleware.RequestRecord{
+				Status: http.StatusUnauthorized, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
+			},
+			wantLevel: slog.LevelDebug, wantMessage: clientError,
 			wantContext: map[string]any{
 				remoteIP:               "",
 				latency:                "0s",
@@ -378,10 +396,17 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			wantLevel:   slog.LevelWarn,
 			wantMessage: clientError,
 		},
+		{
+			name:        "forbidden stays a warning",
+			handler:     func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) },
+			wantStatus:  http.StatusForbidden,
+			wantLevel:   slog.LevelWarn,
+			wantMessage: clientError,
+		},
 		{name: "unauthorized", handler: func(w http.ResponseWriter, r *http.Request) {
 			middleware.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusUnauthorized)
-		}, wantStatus: http.StatusUnauthorized, wantLevel: slog.LevelWarn, wantMessage: clientError, wantErr: true},
+		}, wantStatus: http.StatusUnauthorized, wantLevel: slog.LevelDebug, wantMessage: clientError, wantErr: true},
 		{name: "server error", handler: func(w http.ResponseWriter, r *http.Request) {
 			middleware.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusInternalServerError)
@@ -417,6 +442,39 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			if tt.wantErr {
 				assert.Equal(t, errBoom.Error(), got[0].ContextMap()["error"])
 			}
+		})
+	}
+}
+
+const healthPath = "/health"
+
+func TestSkipRequest(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		path  string
+		query string
+		debug bool
+		want  bool
+	}{
+		{name: "health is skipped", path: healthPath, want: true},
+		{name: "metrics is skipped", path: "/metrics", want: true},
+		{name: "info is skipped", path: "/info", want: true},
+		{name: "an evaluation is logged", path: "/v1/allflags"},
+		{name: "debug logs everything", path: healthPath, debug: true},
+		{name: "a 64 KiB path is logged", path: "/" + strings.Repeat("p", 64<<10)},
+		{name: "a 64 KiB query is logged", path: healthPath, query: strings.Repeat("q", 64<<10)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			req.URL.Path, req.URL.RawQuery = tt.path, tt.query
+
+			assert.Equal(t, tt.want, middleware.SkipRequest(tt.debug)(req))
 		})
 	}
 }
