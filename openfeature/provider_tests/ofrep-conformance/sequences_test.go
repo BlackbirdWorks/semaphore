@@ -461,6 +461,9 @@ func rawSend(ctx context.Context, call *request) (*response, error) {
 	return &response{status: resp.StatusCode, header: resp.Header, body: body}, nil
 }
 
+// eventRefetch is the type of the notification that tells a client to evaluate again.
+const eventRefetch = "refetchEvaluation"
+
 // sseClient is a client of the flag change stream a bulk response advertises.
 type sseClient struct {
 	events chan sseEvent
@@ -559,14 +562,21 @@ func (r *sequenceRun) event(t *testing.T, stp *step) {
 	for {
 		select {
 		case event := <-client.events:
-			if event.Type != "refetchEvaluation" {
+			if event.Type != eventRefetch {
+				continue
+			}
+
+			modified, err := strconv.ParseInt(event.LastModified.String(), 10, 64)
+			require.NoError(t, err, "lastModified is a unix time in seconds")
+
+			// the relay tells a client that subscribed late about the configuration it started with, as it tells it
+			// of a change: that notification names a configuration older than the one just published and is not the
+			// answer to the publish the step waits for
+			if modified < r.store.createdAt().Unix() {
 				continue
 			}
 
 			assert.NotEmpty(t, event.ETag, "the event names the configuration")
-
-			modified, err := strconv.ParseInt(event.LastModified.String(), 10, 64)
-			require.NoError(t, err, "lastModified is a unix time in seconds")
 			assert.Positive(t, modified)
 
 			r.vars[stp.Save] = map[string]string{varETag: event.ETag, "lastModified": event.LastModified.String()}

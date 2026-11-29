@@ -93,7 +93,7 @@ func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 
 	// createdAt is the date of the configuration: the same for every relay that reads the generation, and later for
 	// a later generation
-	created := time.Date(2026, 1, 1, 0, s.generation, 0, 0, time.UTC).Format(time.RFC3339)
+	created := s.createdAt().Format(time.RFC3339)
 
 	manifest.WriteString("apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: " +
 		strconv.Itoa(s.generation) + "\ncreatedAt: " + created + "\nobjects:\n")
@@ -106,6 +106,11 @@ func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 	tmp := manifestPath + ".tmp"
 	require.NoError(t, os.WriteFile(tmp, []byte(manifest.String()), storeFileMode))
 	require.NoError(t, os.Rename(tmp, manifestPath))
+}
+
+// createdAt is the createdAt of the generation the store is at: a minute per generation.
+func (s *liveStore) createdAt() time.Time {
+	return time.Date(2026, 1, 1, 0, s.generation, 0, 0, time.UTC)
 }
 
 func objectEntry(name, kind, key, sum string, size int) string {
