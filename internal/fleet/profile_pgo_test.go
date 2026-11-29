@@ -26,9 +26,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// The profile workload is not a test of correctness (TestFleet_FileStore is): it drives the relay with a fixed amount of
-// work, mostly single and bulk OFREP evaluation, less /v1 evaluation, one reload in the middle, and writes the CPU
-// profile of the steady-state part. It only exists with the pgo tag, so no test shard runs it; `task pgo-profile`
+// The profile workload is not a test of correctness (TestFleet_FileStore is): it drives the relay with a fixed
+// amount of work, mostly single and bulk OFREP evaluation, less /v1 evaluation, one reload in the middle, and writes
+// the CPU profile of the steady-state part. It only exists with the pgo tag, so no test shard runs it;
+// `task pgo-profile`
 // starts it.
 const (
 	// profileEnv is the file that receives the raw CPU profile; requestsEnv is the number of requests that are profiled.
@@ -44,23 +45,26 @@ const (
 	mixTotal  = 20
 	// flagStride spreads the flags over the requests of a worker.
 	flagStride = 31
+	// keyTargeting is the targeting key of an OFREP context.
+	keyTargeting = "targetingKey"
 )
 
 // profileWork is the shared state of one profile run.
 type profileWork struct {
 	client *http.Client
 	flt    *fleet.Fleet
-	base   string
+	// warm is closed when the warm-up is done, mid when half of the profiled requests were taken.
+	warm, mid chan struct{}
+	base      string
 	// ofrepBodies and v1Bodies hold the encoded request body of each (set, context).
 	ofrepBodies [][][]byte
 	v1Bodies    [][][]byte
 	// sent counts the requests taken; failed those that did not answer 200.
 	sent   atomic.Int64
 	failed atomic.Int64
-	// warm is closed when the warm-up is done, mid when half of the profiled requests were taken.
-	warm, mid          chan struct{}
-	warmOnce, midOnce  sync.Once
+	// the request numbers at which the warm-up ends, the reload is published, and the work ends
 	warmAt, midAt, end int64
+	warmOnce, midOnce  sync.Once
 }
 
 func newProfileWork(t *testing.T, flt *fleet.Fleet, base string, profiled int64) *profileWork {
@@ -75,25 +79,25 @@ func newProfileWork(t *testing.T, flt *fleet.Fleet, base string, profiled int64)
 	work.end = work.warmAt + profiled
 
 	for _, set := range flt.Sets {
-		var ofrep, v1 [][]byte
+		ofrep, evalV1 := make([][]byte, 0, len(set.Contexts)), make([][]byte, 0, len(set.Contexts))
 
 		for i := range set.Contexts {
 			evc := &set.Contexts[i]
 
-			a, err := json.Marshal(map[string]any{bodyContext: map[string]any{
-				"targetingKey": evc.Key, "plan": evc.Plan, attrCountry: evc.Country,
+			ofrepBody, err := json.Marshal(map[string]any{bodyContext: map[string]any{
+				keyTargeting: evc.Key, "plan": evc.Plan, attrCountry: evc.Country,
 			}})
 			require.NoError(t, err)
 
-			b, err := json.Marshal(map[string]any{
+			v1Body, err := json.Marshal(map[string]any{
 				"evaluationContext": map[string]any{"key": evc.Key, "custom": evc.Attrs()}, "defaultValue": sdkDefault,
 			})
 			require.NoError(t, err)
 
-			ofrep, v1 = append(ofrep, a), append(v1, b)
+			ofrep, evalV1 = append(ofrep, ofrepBody), append(evalV1, v1Body)
 		}
 
-		work.ofrepBodies, work.v1Bodies = append(work.ofrepBodies, ofrep), append(work.v1Bodies, v1)
+		work.ofrepBodies, work.v1Bodies = append(work.ofrepBodies, ofrep), append(work.v1Bodies, evalV1)
 	}
 
 	return work
@@ -126,25 +130,26 @@ func (w *profileWork) send(ctx context.Context, path, key string, body []byte) {
 	}
 }
 
-// work sends requests until the budget is spent. The request is chosen by its number, so the mix is the same in every run.
+// work sends requests until the budget is spent. The request is chosen by its number, so the mix is the same in
+// every run.
 func (w *profileWork) work(ctx context.Context, worker, workerCount int) {
-	var mine []int
+	mine := make([]int, 0, len(w.flt.Sets)/workerCount+1)
 
 	for i := worker; i < len(w.flt.Sets); i += workerCount {
 		mine = append(mine, i)
 	}
 
 	for step := 0; ; step++ {
-		n := w.sent.Add(1)
-		if n > w.end || ctx.Err() != nil {
+		taken := w.sent.Add(1)
+		if taken > w.end || ctx.Err() != nil {
 			return
 		}
 
-		if n == w.warmAt {
+		if taken == w.warmAt {
 			w.warmOnce.Do(func() { close(w.warm) })
 		}
 
-		if n == w.midAt {
+		if taken == w.midAt {
 			w.midOnce.Do(func() { close(w.mid) })
 		}
 
@@ -153,7 +158,7 @@ func (w *profileWork) work(ctx context.Context, worker, workerCount int) {
 		ctxIdx := (step / len(mine)) % len(set.Contexts)
 		flag := set.Flags[(step*flagStride)%len(set.Flags)]
 
-		switch slot := n % mixTotal; {
+		switch slot := taken % mixTotal; {
 		case slot < mixSingle:
 			w.send(ctx, "/ofrep/v1/evaluate/flags/"+flag.Key, set.APIKey, w.ofrepBodies[setIdx][ctxIdx])
 		case slot < mixSingle+mixBulk:
