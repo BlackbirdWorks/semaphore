@@ -717,6 +717,8 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 		require.NotNil(t, disabledEntry)
 		assert.Equal(t, "DISABLED", disabledEntry["reason"])
 		assert.NotContains(t, disabledEntry, "value")
+		// the single evaluation of a disabled flag answers SdkDefault: the bulk item says the same
+		assert.Equal(t, flagdef.VariationSDKDefault, disabledEntry["variant"])
 	})
 }
 

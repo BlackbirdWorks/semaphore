@@ -1,0 +1,405 @@
+'use strict';
+
+// Shared helper of the JavaScript OFREP provider suites: the relay (the real binary, a file store, one process per
+// relay), the store the sequences publish to, and the readers of the language neutral files. The step types of
+// sequences.json are listed in ../README.md. A runner of another language mirrors this file.
+
+const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+
+const SCENARIOS_DIR = path.resolve(__dirname, '..');
+const PROVIDER_TESTS_DIR = path.resolve(SCENARIOS_DIR, '..');
+const RELAY_BIN = process.env.RELAY_BIN || path.resolve(PROVIDER_TESTS_DIR, '..', '..', 'out', 'bin', 'semaphore');
+
+const API_KEY = 'authorized_token';
+const READY_TIMEOUT_MS = 20000;
+const POLL_MS = 50;
+const START_ATTEMPTS = 3;
+const SYNC_TIMEOUT_MS = 15000;
+const STOP_TIMEOUT_MS = 10000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const readJSON = (name) => JSON.parse(fs.readFileSync(path.join(SCENARIOS_DIR, name), 'utf8'));
+
+const loadScenarios = () => readJSON('scenarios.json').scenarios;
+const loadSequences = () => readJSON('sequences.json');
+const loadFlagsYAML = () => fs.readFileSync(path.join(SCENARIOS_DIR, 'flags.yaml'), 'utf8');
+
+// waitUntil runs check every POLL_MS until it returns without throwing, and rethrows the last failure after the bound, and a failure marked fatal at once.
+async function waitUntil(check, timeoutMs = SYNC_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      return await check();
+    } catch (err) {
+      if (err.fatal || Date.now() > deadline) {
+        throw err;
+      }
+    }
+    await sleep(POLL_MS);
+  }
+}
+
+// freePort asks the kernel for a port (the relay refuses port 0 in its configuration).
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const objectEntry = (name, kind, key, sum, size) =>
+  `  - name: ${name}\n    kind: ${kind}\n    connection: control\n    key: ${key}\n    format: yaml\n` +
+  `    checksum:\n      algorithm: sha256\n      value: "${sum}"\n    size: ${size}\n`;
+
+// LiveStore is a file store that publishes generations: flag sets, each serving one named flag document.
+class LiveStore {
+  constructor(documents) {
+    this.documents = documents;
+    this.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofrep-store-'));
+    this.generation = 0;
+  }
+
+  object(content) {
+    const sum = crypto.createHash('sha256').update(content).digest('hex');
+    const rel = `objects/sha256/${sum.slice(0, 2)}/${sum}.yaml`;
+    const full = path.join(this.dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+    return [rel, sum, Buffer.byteLength(content)];
+  }
+
+  // publish writes the next generation; the manifest is replaced last and atomically.
+  publish(sets) {
+    this.generation += 1;
+    let flagSets = 'apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n';
+    let documents = '';
+    for (const set of sets) {
+      flagSets += `  - name: ${set.name}\n    sources:\n      - flags-${set.name}\n`;
+      if (set.keys.length > 0) {
+        flagSets += `    apiKeys:\n${set.keys.map((key) => `      - ${key}\n`).join('')}`;
+      }
+      const content = this.documents[set.document];
+      if (content === undefined) {
+        throw new Error(`unknown flag document ${set.document}`);
+      }
+      const [key, sum, size] = this.object(content);
+      documents += objectEntry(`flags-${set.name}`, 'flags', key, sum, size);
+    }
+    const [key, sum, size] = this.object(flagSets);
+    const created = new Date(this.createdAtMs()).toISOString().replace('.000Z', 'Z');
+    const manifest =
+      `apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: ${this.generation}\n` +
+      `createdAt: ${created}\nobjects:\n${objectEntry('flagsets', 'flagSets', key, sum, size)}${documents}`;
+    const target = path.join(this.dir, 'manifests', 'stable.yaml');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(`${target}.tmp`, manifest);
+    fs.renameSync(`${target}.tmp`, target);
+  }
+
+  // createdAtMs is the date of the configuration of the current generation.
+  createdAtMs() {
+    return Date.UTC(2026, 0, 1, 0, this.generation);
+  }
+
+  close() {
+    fs.rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+function bootstrapText(port, store, opts) {
+  let text = fs.readFileSync(path.join(PROVIDER_TESTS_DIR, 'bootstrap.yaml'), 'utf8');
+  text = text
+    .replace('address: ":1031"', `address: "127.0.0.1:${port}"`)
+    .replace('path: ./openfeature/provider_tests/store', `path: ${store.dir}`)
+    .replace('pollInterval: 1s', `pollInterval: ${opts.poll || '1s'}`);
+  if (opts.stream || opts.streamBaseUrl) {
+    // the base URL a client is told to open the stream at: the relay itself, or the balancer in front of it
+    const baseUrl = opts.streamBaseUrl || `http://127.0.0.1:${port}`;
+    text = text.replace('server:\n', `server:\n  ofrepEventStream: {baseUrl: "${baseUrl}", inactivityDelaySec: 120}\n`);
+  }
+  if (opts.adminKeys && opts.adminKeys.length > 0) {
+    text += `auth:\n  adminKeys: [${opts.adminKeys.join(', ')}]\n`;
+  }
+  return text;
+}
+
+async function isReady(url) {
+  try {
+    const res = await fetch(`${url}/readyz`);
+    return res.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+// startOnce spawns one relay on a free port and resolves once /readyz answers 200; it rejects when the process
+// exits first (the port was taken between the probe and the bind).
+async function startOnce(store, opts) {
+  const port = await freePort();
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofrep-relay-'));
+  const cfg = path.join(cfgDir, 'bootstrap.yaml');
+  fs.writeFileSync(cfg, bootstrapText(port, store, opts));
+  const child = spawn(RELAY_BIN, ['--config', cfg], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+  let exitCode;
+  exited.then((code) => {
+    exitCode = code === null ? 'signal' : code;
+  });
+  child.stdout.on('data', (chunk) => { log += chunk; });
+  child.stderr.on('data', (chunk) => { log += chunk; });
+  const url = `http://127.0.0.1:${port}`;
+  const stop = async () => {
+    let killed = false;
+    if (exitCode === undefined) {
+      child.kill('SIGTERM');
+      let timer;
+      const bound = new Promise((resolve) => { timer = setTimeout(() => resolve('timeout'), STOP_TIMEOUT_MS); });
+      const outcome = await Promise.race([exited, bound]);
+      clearTimeout(timer);
+      if (outcome === 'timeout') {
+        child.kill('SIGKILL');
+        killed = true;
+        await exited;
+      }
+    }
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    if (killed) {
+      throw new Error(`the relay at ${url} did not exit ${STOP_TIMEOUT_MS} ms after SIGTERM and was killed: ${log}`);
+    }
+  };
+  try {
+    await waitUntil(async () => {
+      if (exitCode !== undefined) {
+        throw Object.assign(new Error(`relay exited (${exitCode}): ${log}`), { fatal: true });
+      }
+      // the answer of /readyz is the answer of this process only once it logged the address it listens on (another
+      // process may hold the port this one failed to bind), and it is still running
+      if (!log.includes(`"address":"127.0.0.1:${port}"`)) {
+        throw new Error(`relay at ${url} has not started: ${log}`);
+      }
+      if (!(await isReady(url))) {
+        throw new Error(`relay at ${url} is not ready: ${log}`);
+      }
+      if (exitCode !== undefined) {
+        throw Object.assign(new Error(`relay exited (${exitCode}): ${log}`), { fatal: true });
+      }
+    }, READY_TIMEOUT_MS);
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+  return { url, stop };
+}
+
+// startRelay starts a relay that follows the store: opts.poll (manifest poll interval), opts.stream (advertise its
+// own flag change stream), opts.adminKeys.
+async function startRelay(store, opts = {}) {
+  let lastErr;
+  for (let attempt = 0; attempt < START_ATTEMPTS; attempt += 1) {
+    try {
+      return await startOnce(store, opts);
+    } catch (err) {
+      if (!err.fatal) {
+        throw err;
+      }
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
+const STREAM_PATH = '/stream/v1/sse/flag/change';
+
+// startBalancer listens on a free port and forwards every request to the relay that route.to(path) returns (a
+// function from the URL path to a base URL, set once the relays are up). It streams the response, so the change
+// stream passes through, and it records what the provider opened and was told: streamRequests (the URL of every
+// request of the change stream) and events (the data of every event the stream carried, parsed).
+async function startBalancer() {
+  const route = { to: () => { throw new Error('the balancer has no route yet'); } };
+  const streamRequests = [];
+  const events = [];
+  const server = http.createServer((req, res) => {
+    const path = req.url.split('?')[0];
+    const isStream = path === STREAM_PATH;
+    if (isStream) {
+      streamRequests.push(new URL(req.url, 'http://balancer'));
+    }
+    const target = new URL(route.to(path));
+    const upstream = http.request(
+      { host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers },
+      (answer) => {
+        res.writeHead(answer.statusCode, answer.headers);
+        let pending = '';
+        answer.on('data', (chunk) => {
+          if (isStream) {
+            pending += chunk;
+            const frames = pending.split('\n\n');
+            pending = frames.pop();
+            for (const frame of frames) {
+              const data = frame.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim());
+              if (data.length > 0) {
+                events.push(JSON.parse(data.join('\n')));
+              }
+            }
+          }
+          res.write(chunk);
+        });
+        answer.on('end', () => res.end());
+      },
+    );
+    upstream.on('error', () => res.destroy());
+    res.on('close', () => upstream.destroy());
+    req.pipe(upstream);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    events,
+    streamRequests,
+    route: (to) => { route.to = to; },
+    stop: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }),
+  };
+}
+
+// The fields of the files. A runner refuses a field or a step it does not know, so a new one cannot be skipped
+// without anybody noticing.
+const SCENARIO_FIELDS = [
+  'name', 'flag', 'context', 'status', 'body', 'bulk', 'absent', 'metadata', 'absentMetadata', 'source', 'basis',
+];
+const SEQUENCE_FIELDS = ['name', 'source', 'basis', 'relays', 'store', 'steps'];
+const STEP_FIELDS = {
+  publish: ['do', 'store'],
+  request: ['do', 'relay', 'key', 'context', 'single', 'ifNoneMatch', 'query', 'save', 'eventually', 'expect'],
+  connect: ['do', 'relay', 'key', 'stream'],
+  event: ['do', 'stream', 'save'],
+};
+const EXPECT_FIELDS = [
+  'status', 'etag', 'emptyBody', 'values', 'absent', 'noValue', 'reasons', 'errorCode', 'eventStreams', 'metadata',
+  'flagMetadata',
+];
+
+function assertKnown(object, allowed, where) {
+  const unknown = Object.keys(object).filter((field) => !allowed.includes(field));
+  if (unknown.length > 0) {
+    throw new Error(`${where}: unknown field ${unknown.join(', ')}`);
+  }
+}
+
+// checkedScenarios is the list of scenarios of the file, with every field known.
+function checkedScenarios() {
+  const { scenarios } = readJSON('scenarios.json');
+  scenarios.forEach((scenario) => assertKnown(scenario, SCENARIO_FIELDS, `scenario ${scenario.name}`));
+  return scenarios;
+}
+
+// checkedSequences is the content of sequences.json, with every sequence, step and expectation field known.
+function checkedSequences() {
+  const file = loadSequences();
+  file.sequences.forEach((seq) => {
+    assertKnown(seq, SEQUENCE_FIELDS, `sequence ${seq.name}`);
+    seq.steps.forEach((step, idx) => {
+      const where = `sequence ${seq.name}, step ${idx}`;
+      if (!STEP_FIELDS[step.do]) {
+        throw new Error(`${where}: unknown step ${step.do}`);
+      }
+      assertKnown(step, STEP_FIELDS[step.do], where);
+      assertKnown(step.expect || {}, EXPECT_FIELDS, `${where}, expect`);
+    });
+  });
+  return file;
+}
+
+// startFixtureRelay serves flags.yaml, to the key API_KEY, and returns the relay.
+async function startFixtureRelay() {
+  const store = new LiveStore({ fixture: loadFlagsYAML() });
+  store.publish([{ name: 'integration', document: 'fixture', keys: [API_KEY] }]);
+  const relay = await startRelay(store, { poll: '1h' });
+  return {
+    url: relay.url,
+    stop: async () => {
+      await relay.stop();
+      store.close();
+    },
+  };
+}
+
+// expectedDetails maps the wire answer of a scenario to what the OpenFeature SDK surfaces for a typed evaluation:
+// an error answer gives the default value, reason ERROR and the error code; an answer with no value (a disabled
+// flag) gives the default value with the reason of the answer; otherwise the answer itself.
+function expectedDetails(scenario, defaultValue) {
+  const { body } = scenario;
+  if (body.errorCode) {
+    return { value: defaultValue, variant: undefined, reason: 'ERROR', errorCode: body.errorCode };
+  }
+  if (!('value' in body)) {
+    return { value: defaultValue, variant: body.variant, reason: body.reason };
+  }
+  return { value: body.value, variant: body.variant, reason: body.reason };
+}
+
+const TYPE_SUFFIXES = ['boolean', 'string', 'integer', 'float', 'object', 'array'];
+
+// scenarioType is the type the scenario is evaluated as: the type of its value, or the type named by its flag key.
+function scenarioType(scenario) {
+  const { value } = scenario.body;
+  if (typeof value === 'boolean' || typeof value === 'string') {
+    return typeof value;
+  }
+  if (typeof value === 'number') {
+    return 'number';
+  }
+  if (value !== undefined) {
+    return 'object';
+  }
+  const suffix = scenario.flag.split('_').pop();
+  if (suffix === 'string') {
+    return 'string';
+  }
+  return TYPE_SUFFIXES.includes(suffix) && suffix !== 'boolean' ? 'object' : 'boolean';
+}
+
+// defaultFor is a default value that differs from what the scenario expects, so a value that came from the
+// default instead of from the relay fails the assertion.
+function defaultFor(type, scenario) {
+  switch (type) {
+    case 'boolean':
+      return scenario.body.value === true ? false : scenario.body.value === false ? true : false;
+    case 'string':
+      return 'the-default';
+    case 'number':
+      return -1;
+    default:
+      return { default: true };
+  }
+}
+
+module.exports = {
+  API_KEY,
+  LiveStore,
+  defaultFor,
+  expectedDetails,
+  loadFlagsYAML,
+  loadScenarios,
+  loadSequences,
+  scenarioType,
+  sleep,
+  STREAM_PATH,
+  checkedScenarios,
+  checkedSequences,
+  startBalancer,
+  startFixtureRelay,
+  startRelay,
+  waitUntil,
+};

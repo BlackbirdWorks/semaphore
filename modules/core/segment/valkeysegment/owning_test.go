@@ -2,6 +2,9 @@ package valkeysegment_test
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
+	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -194,7 +197,7 @@ func TestOptionsConnWriteTimeout(t *testing.T) {
 		timeout time.Duration
 	}{
 		{name: "unset", timeout: 0},
-		{name: "the lower bound", timeout: valkeysegment.MinConnWriteTimeout},
+		{name: "a comfortable value", timeout: 2 * time.Second},
 		{name: "the upper bound", timeout: valkeysegment.MaxConnWriteTimeout},
 		{name: "below the lower bound", timeout: time.Millisecond, wantErr: valkeysegment.ErrInvalidOptions},
 		{name: "negative", timeout: -time.Second, wantErr: valkeysegment.ErrInvalidOptions},
@@ -219,6 +222,93 @@ func TestOptionsConnWriteTimeout(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NoError(t, prov.Shutdown(context.Background()))
+		})
+	}
+}
+
+var errRefusedDial = errors.New("the test dialer refuses every connection")
+
+// The bounds are checked by the options, before any connection: the dialer of the rows refuses every connection, so
+// an accepted value ends in ErrUnavailable (the store cannot be reached) and a rejected one in ErrInvalidOptions.
+// A connection that is made with a 10 ms timeout can fail to open on a loaded machine, and that says nothing about
+// whether the value is accepted.
+func TestDialConnWriteTimeoutBounds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		timeout time.Duration
+	}{
+		{name: "the lower bound", timeout: valkeysegment.MinConnWriteTimeout, wantErr: valkeysegment.ErrUnavailable},
+		{name: "the upper bound", timeout: valkeysegment.MaxConnWriteTimeout, wantErr: valkeysegment.ErrUnavailable},
+		{
+			name: "just below the lower bound", timeout: valkeysegment.MinConnWriteTimeout - 1,
+			wantErr: valkeysegment.ErrInvalidOptions,
+		},
+		{
+			name: "just above the upper bound", timeout: valkeysegment.MaxConnWriteTimeout + 1,
+			wantErr: valkeysegment.ErrInvalidOptions,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			prov, err := valkeysegment.Dial(&valkey.ClientOption{
+				InitAddress: []string{"127.0.0.1:1"},
+				DialCtxFn: func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
+					return nil, errRefusedDial
+				},
+			}, &valkeysegment.Options{ConnWriteTimeout: tt.timeout})
+
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Nil(t, prov)
+		})
+	}
+}
+
+// The write timeout is applied: a peer that never answers ends the start of the provider after the configured
+// ConnWriteTimeout (valkey-go applies it to every command of the connection, the handshake included). The failure is
+// not before the timeout, and the bound above it only stops a hang.
+func TestDialAppliesConnWriteTimeout(t *testing.T) {
+	t.Parallel()
+
+	const failureBound = 30 * time.Second
+
+	tests := []struct {
+		name    string
+		timeout time.Duration
+	}{
+		{name: "a short timeout", timeout: 200 * time.Millisecond},
+		{name: "a longer timeout", timeout: 600 * time.Millisecond},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			started := time.Now()
+
+			prov, err := valkeysegment.Dial(&valkey.ClientOption{
+				InitAddress: []string{"127.0.0.1:1"},
+				DialCtxFn: func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
+					// the other end of the pipe is never read: a write blocks until its deadline
+					conn, peer := net.Pipe()
+
+					t.Cleanup(func() { _ = peer.Close() })
+
+					return conn, nil
+				},
+			}, &valkeysegment.Options{ConnWriteTimeout: tt.timeout})
+
+			elapsed := time.Since(started)
+
+			require.ErrorIs(t, err, valkeysegment.ErrUnavailable)
+			assert.Nil(t, prov)
+			assert.GreaterOrEqual(t, elapsed, tt.timeout, "the start failed before the write timeout")
+			assert.Less(t, elapsed, failureBound, "the start did not end")
 		})
 	}
 }
