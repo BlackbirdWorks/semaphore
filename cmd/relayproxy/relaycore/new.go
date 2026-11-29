@@ -88,15 +88,14 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	stores, err := objectStores(c.factory, cfg)
+	stores, err := objectStores(c.factory, cfg, deps.Secrets)
 	if err != nil {
 		return err
 	}
 
-	rcfg := readerConfig(plane)
-	if deps.TuneReader != nil {
-		deps.TuneReader(rcfg)
-	}
+	c.collectIdlers(stores)
+
+	rcfg := tunedReaderConfig(plane, deps)
 
 	err = checkPolling(rcfg)
 	if err != nil {
@@ -336,3 +335,12 @@ func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime)
 
 // maxLoggedUnresolved bounds the names of the line that reports unresolved segment names.
 const maxLoggedUnresolved = 10
+
+// collectIdlers remembers the stores that keep a pool of idle connections, so that releasing the core closes them.
+func (c *Core) collectIdlers(stores map[string]manifestreader.ObjectStore) {
+	for _, name := range slices.Sorted(maps.Keys(stores)) {
+		if idler, ok := stores[name].(interface{ CloseIdleConnections() }); ok {
+			c.idlers = append(c.idlers, idler)
+		}
+	}
+}

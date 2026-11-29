@@ -353,8 +353,8 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `connection` | string | required | name of an `s3` connection that sets a `bucket`, or of a `file` connection |
-| `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute) |
+| `connection` | string | required | name of an `s3` connection that sets a `bucket`, of a `file` connection, or of an `http` connection |
+| `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute). HTTP: the same, at most 1024 bytes |
 | `manifest.channel` | string | `stable` | the expected channel name, not blank. A manifest of another channel is rejected as a whole (`channel-mismatch`) and the last known good content is kept |
 | `manifest.pollInterval` | duration | `60s` | at least `1s` (checked by the loader and `config validate`, not by the JSON Schema; `publish` does not check it); overrides the connection's `poll.interval` |
 | `manifest.jitter` | number | `0.1` | 0 up to, not including, 1 |
@@ -391,15 +391,15 @@ unreachable serves it at once. The directory holds **what the relay serves**, an
 
 ### `connections.<name>`
 
-Every connection has a `type`. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `redis` and `valkey` are supported. Types that are planned
+Every connection has a `type`. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `redis` and `valkey` are supported. Types that are planned
 but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`, `gcs`, `azureBlob`,
-`pubsub`, `bigquery`, `http`) fail with `type not supported yet`; any other value is an unknown type.
+`pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
 Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs`, `redshift`):
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `redis`, `valkey` |
+| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `redis`, `valkey` |
 | `endpoint` | string | none (the SDK endpoint) | an `http` or `https` URL without credentials, for emulators |
 | `region` | string | required for `s3` | non-blank; never read from the environment or the shared config files |
 | `caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition, for TLS emulators and private stores |
@@ -427,6 +427,15 @@ Extra keys per type:
 | `s3` | `requestChecksumCalculation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `s3` | `responseChecksumValidation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `file` | `path` | string | required | a directory; object keys are read below it, and no key can leave it |
+| `http` | `url` | string | required | the base URL; `https`, or `http` for a loopback host or with `allowCleartext`; no credentials, query or fragment; a key is read at `<url>/<key>` |
+| `http` | `allowCleartext` | boolean | `false` | lets `url` be `http://` for a host that is not a loopback address |
+| `http` | `headers` | map of secret | none | headers sent with every request; each value is `fromEnv` or `fromFile`; names the store sets itself are refused |
+| `http` | `tls.caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition |
+| `http` | `tls.minVersion` | string | `1.2` | `1.2` or `1.3` |
+| `http` | `timeouts.connect` | duration | `10s` | positive, at most `10m` and at most `timeouts.request` |
+| `http` | `timeouts.responseHeader` | duration | `20s` | positive, at most `10m` and at most `timeouts.request` |
+| `http` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
+| `http` | `maxRedirects` | integer | `3` | 0 to 10; the same origin only (scheme, host and port), plus `http` on port 80 to `https` on port 443; never to a lower scheme |
 | `kinesis` | `stream` | string | none | |
 | `sqs` | `queueUrl` | string | none | an `http` or `https` URL without credentials |
 

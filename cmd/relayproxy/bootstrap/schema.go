@@ -24,7 +24,7 @@ func JSONSchema() ([]byte, error) {
 	for _, t := range []reflect.Type{
 		reflect.TypeFor[S3Connection](), reflect.TypeFor[KinesisConnection](),
 		reflect.TypeFor[SQSConnection](), reflect.TypeFor[RedshiftConnection](), reflect.TypeFor[FileConnection](),
-		reflect.TypeFor[RedisConnection](), reflect.TypeFor[ValkeyConnection](),
+		reflect.TypeFor[HTTPConnection](), reflect.TypeFor[RedisConnection](), reflect.TypeFor[ValkeyConnection](),
 	} {
 		member := r.ReflectFromType(t)
 		maps.Copy(root.Definitions, member.Definitions)
@@ -200,7 +200,7 @@ const (
 func allowEmptyEnums(root *jsonschema.Schema) {
 	for _, key := range [][2]string{
 		{"Listener", "role"}, {"TLS", "minVersion"}, {"Logging", "level"}, {"Logging", keyFormat}, {"Tracing", "sampler"},
-		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"},
+		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"}, {"HTTPTLS", "minVersion"},
 		{defS3Connection, "responseChecksumValidation"}, {"Exporter", keyFormat},
 		{"KafkaSASL", "mechanism"}, {"KafkaGSSAPI", "authType"},
 		{defValkey, "pipelining"}, {"SegmentTuning", "normalize"},
@@ -246,7 +246,7 @@ func addRedshiftExclusions(def *jsonschema.Schema) {
 // requireNonBlank makes the settings that the loader requires (and refuses blank) required in the schema: the
 // region of an S3 connection and the path of a file connection.
 func requireNonBlank(root *jsonschema.Schema) {
-	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}} {
+	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}, {"HTTPConnection", "url"}} {
 		def := root.Definitions[req[0]]
 		def.Required = append(def.Required, req[1])
 

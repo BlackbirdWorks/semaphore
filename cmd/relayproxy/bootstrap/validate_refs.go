@@ -276,7 +276,7 @@ func (v *validator) controlPlane() {
 		return
 	}
 
-	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile)
+	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile, TypeHTTP)
 	if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 		v.failf("controlPlane.connection", ErrMissingValue, "connection %q sets no bucket", plane.Connection)
 	}
@@ -307,6 +307,13 @@ func (v *validator) manifestKey(conn Connection, found bool, key string) {
 	switch {
 	case conn.File != nil && !manifestreader.ValidFileKey(key):
 		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a clean relative path below the directory")
+	case conn.HTTP != nil && !manifestreader.ValidHTTPKey(key):
+		v.failf(
+			"controlPlane.manifest.key",
+			ErrInvalidValue,
+			"expected a clean relative path of at most %d bytes below the URL",
+			manifestreader.MaxHTTPKeyBytes,
+		)
 	case conn.S3 != nil && !manifestreader.ValidKey(key):
 		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a bucket key without a leading slash")
 	}

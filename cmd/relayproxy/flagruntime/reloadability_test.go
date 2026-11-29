@@ -45,6 +45,18 @@ func TestReloadOf(t *testing.T) {
 			wantFound: true,
 			wantName:  flagruntime.SettingConnections,
 		},
+		{
+			name:      "http connection url",
+			path:      "connections.<name>.url",
+			wantFound: true,
+			wantName:  flagruntime.SettingConnections,
+		},
+		{
+			name:      "http connection header",
+			path:      "connections.<name>.headers.Authorization",
+			wantFound: true,
+			wantName:  flagruntime.SettingConnections,
+		},
 		{name: "prefix of a name is not a match", path: "serverless", wantFound: false},
 		{name: "container with rules below", path: "server", wantFound: false},
 	}

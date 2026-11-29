@@ -8,8 +8,8 @@ import (
 )
 
 // ConnectionSpec turns an AWS backed connection of the file into the spec the connection factory takes, with
-// its secrets resolved. A connection of type file has no spec (it is not a client) and gives nil. The error
-// names the setting, never a value.
+// its secrets resolved. A connection of type file or http has no spec (it is not an AWS client) and gives nil. The
+// error names the setting, never a value.
 //
 //nolint:ireturn // the factory takes the interface
 func ConnectionSpec(
