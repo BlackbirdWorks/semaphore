@@ -1,6 +1,6 @@
 # Segments - dynamic: Redis
 
-Three Go packages serve dynamic segments from Redis or Valkey with go-redis (Redis 6.2 or later, Valkey 7.2 or later: the store needs `SMISMEMBER`, and `EVALSHA` or `EVAL` for the atomic mode):
+Three Go packages serve dynamic segments from Redis or Valkey with go-redis (Redis 6.2 or later, Valkey 7.2 or later: the store needs `SMISMEMBER`, and `MULTI` and `EXEC` for the atomic existence check, or `EVALSHA` or `EVAL` with `Script`):
 
 - `modules/core/segment/redissegment`: a `segment.Provider` that reads the members with go-redis. It only reads, so a read-only ACL user is enough (see ACL below).
 - `modules/core/segment/resolver`: a `segment.Provider` that wraps any provider with a cache, coalescing and a circuit breaker for each segment.
@@ -73,7 +73,8 @@ client, err := ffclient.New(&ffclient.Config{ /* ... */ Segments: catalog, Segme
 | `redissegment` `Timeout` (one call) | 100 ms |
 | `redissegment` `KeyPrefix` | `semaphore:segment:` |
 | `redissegment` `MissingKey` | `notMember` |
-| `redissegment` `Atomic` | off |
+| `redissegment` `Atomic` (the atomic existence check, only with `MissingKey: unknown`) | on (`MULTI`/`EXEC`) |
+| `redissegment` `Script` (the check as a Lua script) | off |
 | `resolver` `TTL` (members) | 30 s |
 | `resolver` `NegativeTTL` (non members) | 5 s |
 | `resolver` `MaxEntries` (each segment) | 10000 |
@@ -83,7 +84,7 @@ client, err := ffclient.New(&ffclient.Config{ /* ... */ Segments: catalog, Segme
 | `resolver` `CallTimeout` (the shared call) | 2 s |
 | `resolver` `Normalize` | `none` (the other value is `trimLower`) |
 | `resolver` and `redissegment` `MaxIDBytes` (longest id that is looked up) | 512 |
-| `redissegment` `MaxIDsPerCommand` (ids in one `SMISMEMBER`; not applied to `Atomic`) | 1000 |
+| `redissegment` `MaxIDsPerCommand` (ids in one `SMISMEMBER`; not applied to `Script`) | 1000 |
 | `redissegment` `MaxInitProbes` (namespaces that `Init` probes) | 16 |
 
 `Options.Default` sets the values of the segments that `Options.Segments` does not name.
@@ -131,12 +132,26 @@ Redis and Valkey delete a set that becomes empty, so an emptied segment and a mi
 
 A member is always a member. The `keys` layout cannot tell a missing member from a segment that is not loaded: a missing key is not a member.
 
+### Atomic existence check
+
 The `SMISMEMBER` and the `EXISTS` of a pipeline are two commands, and the key can change between them, in both directions:
 
 - The key is deleted between them: a non member reads as unknown (the safe direction).
 - The key is created between them (a segment is loaded for the first time, or recreated after a `DEL`): the `SMISMEMBER` saw no key and answered no for everyone, the `EXISTS` then sees the key, and a lookup that is a member of the new set reads as **not a member**, until the answer leaves the cache (`NegativeTTL`) or `Invalidate` runs. It is never a false member.
 
-`Atomic` closes both gaps: each set segment is then one `EVALSHA` of a short Lua script, whatever the number of ids (the limit of 1000 ids does not apply, so a set is never split over two scripts) that checks the key and the ids in one atomic step, on the node of the key. A `MULTI/EXEC` was tried first and does not work in one round trip on a cluster: a transaction that holds keys of several segments is refused with `CROSSSLOT`, and one transaction for each segment is one round trip for each. The script is called by its SHA, so its text is not sent on each call. A store that does not have it yet answers `NOSCRIPT`, and the provider sends the text of the script once with `EVAL` for those lookups (a second round trip, after a restart or a flush of the scripts). `Init` finds out whether the store has `EVAL_RO` and `EVALSHA_RO` (Redis 7 and later, Valkey 7.2 and later) and uses them from then on, so that the script is read-only. **ACL**: `Atomic` needs the permission to run `EVALSHA` and `EVAL` (or the `_RO` variants), which a user of `+@read` alone does not have; without `Atomic` the user needs `+smismember +exists` only. A swap with `RENAME` never leaves the key missing, so it does not need `Atomic`. The cost is the allocations of a call (fewer with `Atomic`) and some latency: measure it on your own store.
+The check that closes both gaps is on by default with `MissingKey: unknown` (`Atomic` unset or `true`; `atomic: false` in the relay proxy, `Atomic: &false` in Go turns it off). The `SMISMEMBER` and the `EXISTS` of a set then run in one `MULTI`/`EXEC`: the lookup answers from one state of the set (unknown for a set that is not loaded, the membership of a set that is) and never mixes two.
+
+| `Atomic` | Set lookup | Cost |
+|---|---|---|
+| unset or `true` (default) | `MULTI`, `SMISMEMBER`, `EXISTS`, `EXEC` in the pipeline | the user needs `+multi +exec`; on a cluster each set is a transaction of its own (a transaction that spans slots is refused with `CROSSSLOT`), so a call with several sets is one round trip for each set, at most eight at the same time |
+| `false` | `SMISMEMBER` and `EXISTS` in one pipeline, no transaction | the gap above is open; one round trip for the whole call, also on a cluster (one per node) |
+| `true` with `Script: true` | one `EVALSHA` of a Lua script for each set | the user needs `+evalsha +eval` (or the `_RO` variants); the limit of 1000 ids does not apply |
+
+With `MissingKey: notMember` (the default) no existence check is sent, so there is nothing to make atomic. The `keys` layout has no check either. A swap with `RENAME` never leaves the key missing, so it does not need the check.
+
+- Transactions: a go-redis client has them. A `Client` that has only a `Pipeline` method (a test double, a wrapper) gets no transaction: the provider sends the two commands as with `Atomic: false`, and `AtomicExistence` says `false` (see [the interface](segments-dynamic.md#atomic-existence-interface)). `Init` sends one transaction of its own for each probed set key and fails with `ErrInit` naming `MULTI/EXEC` when the store refuses it.
+- `Script`: each set segment is one `EVALSHA` of a short Lua script, whatever the number of ids (a set is never split over two scripts), that checks the key and the ids in one atomic step, on the node of the key, so a cluster call is still one pipeline. The script is called by its SHA, so its text is not sent on each call. A store that does not have it yet answers `NOSCRIPT`, and the provider sends the text of the script once with `EVAL` for those lookups (a second round trip, after a restart or a flush of the scripts). `Init` finds out whether the store has `EVAL_RO` and `EVALSHA_RO` (Redis 7 and later, Valkey 7.2 and later) and uses them from then on, so that the script is read-only. It has no effect with `Atomic: false`.
+- Cost: the transaction is two more commands in the pipeline of the set and a little latency on the server; measure it on your own store.
 
 ## Failure behaviour
 
@@ -165,7 +180,7 @@ The errors hold a class and counts, never an id, a key or an address: the resolv
 
 `segment.Initializer`, `segment.Shutdowner`, `segment.Existencer` and `segment.HealthReporter` are optional interfaces in the `segment` package (the `Provider` interface does not change). `redissegment.Provider` and `resolver.Resolver` implement them, and the relay will reach them with a type assertion.
 
-- `Init` sends one pipeline with the commands that the lookups will use, on the keys that you configured: `SMISMEMBER` and `EXISTS` for a set segment (only `SMISMEMBER` with the default `MissingKey: notMember`), the script commands for `Atomic` (the `_RO` pair first, then `EVAL` and `EVALSHA`), `EXISTS` for a keys segment. It checks that `PING` answers `PONG` and that each reply has the shape of its command. It fails with `ErrInit`, naming the command that the store refuses, so an old server or a restricted user is found at the start. It probes each distinct namespace once (the key of a set up to its `{tag}`, or the prefix of a keys segment) with the key of its first segment by name, and at most 16 namespaces in all (`MaxInitProbes`, the set and keys layouts together, the first ones by name); the others are not probed. `Provider.Exists` needs `EXISTS` even with `notMember`, and `Init` does not check it in that mode.
+- `Init` sends one pipeline with the commands that the lookups will use, on the keys that you configured: `SMISMEMBER` and `EXISTS` for a set segment (only `SMISMEMBER` with the default `MissingKey: notMember`), the script commands for `Script` (the `_RO` pair first, then `EVAL` and `EVALSHA`), one `MULTI`/`EXEC` of `SMISMEMBER` and `EXISTS` for each probed set key with the atomic check, `EXISTS` for a keys segment. It checks that `PING` answers `PONG` and that each reply has the shape of its command. It fails with `ErrInit`, naming the command that the store refuses, so an old server or a restricted user is found at the start. It probes each distinct namespace once (the key of a set up to its `{tag}`, or the prefix of a keys segment) with the key of its first segment by name, and at most 16 namespaces in all (`MaxInitProbes`, the set and keys layouts together, the first ones by name); the others are not probed. `Provider.Exists` needs `EXISTS` even with `notMember`, and `Init` does not check it in that mode.
 - `Shutdown` is safe to call twice. It stops new calls (`Contains`, `Init` and `Exists` return `ErrClosed`, `Contains` with every lookup unknown), waits for the calls in flight until its context ends, then ends them: no call reaches the store after it returns. The resolver waits for the calls in flight, until the context of `Shutdown` ends. The `Shutdown` of the store gets a context that ends `ShutdownGrace` (default 5 seconds) after the deadline of the first `Shutdown` of the resolver, or after the call when that context has no deadline, so a store that stops only on cancellation does not stay pending. The existence check that follows an unanswered lookup runs at most once at a time for a segment: a store that hangs in `Exists` leaves one overdue check for the segment, not one for each lookup.
 - `Health()` reports whether the provider is ready, closed, and the class of the last failure. `Exists` tells whether the key of each segment is there.
 
@@ -183,16 +198,16 @@ The relay proxy will export the observations of the resolver (issue 16 and 18): 
 
 ## Limits and sizing
 
-- A segment with more than 1000 ids in a call is several `SMISMEMBER` in the same pipeline. With `Atomic` it is one script. A rule looks up one attribute value per term, so calls are small.
+- A segment with more than 1000 ids in a call is several `SMISMEMBER` in the same pipeline. With `Atomic` (default with `MissingKey: unknown`) they are still one transaction on a single node; with `Script` it is one script. A rule looks up one attribute value per term, so calls are small.
 - The memory of the cache is in the Cache section above, with the exact and the approximate parts: the bound on entries is exact, the memory is an estimate from measured sizes.
 - A lookup that is not cached costs one round trip (tens of microseconds on a local network). With a 30 s TTL, a hot id is asked about twice a minute, however many requests use it.
 - The ids that a segment never saw are cached as non members for `NegativeTTL`; a flood of distinct ids fills the LRU and evicts the useful entries, which is what `MaxEntries` bounds.
-- Needs `SMISMEMBER` (Valkey 7.2 or Redis 6.2), and `EVALSHA`/`EVAL` for `Atomic`.
+- Needs `SMISMEMBER` (Valkey 7.2 or Redis 6.2), and `MULTI`/`EXEC` for the atomic check (default with `MissingKey: unknown`), `EVALSHA`/`EVAL` for `Script`.
 - Not done: a cap of entries across all the segments, and freeing the state of a segment that is no longer in the configuration.
 
 ## Cluster notes
 
-- `Atomic` works on a cluster because each script reads one key.
+- The atomic check (default) is one `MULTI`/`EXEC` for each set segment on a cluster: the two commands name the same key, so one slot. The transactions of one call run at the same time, at most eight at once, and the lookups of the `keys` layout stay in a plain pipeline. `Script` works on a cluster because each script reads one key.
 - The default set keys have a hash tag for each segment, so the lookups of one segment go to one node, and a temporary key with the same tag can be renamed onto the live key. A temporary key without the tag cannot (`CROSSSLOT`).
 - A call over several segments is a pipeline that the client splits by node: it works across slots, with one round trip per node.
 - The keys of the `keys` layout spread over the nodes.

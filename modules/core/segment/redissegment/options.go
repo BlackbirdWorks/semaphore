@@ -83,10 +83,6 @@ type Options struct {
 	// Observer (optional) receives one Observation per call, except for a call with no lookup and a call after
 	// Shutdown.
 	Observer Observer
-	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
-	KeyPrefix string
-	// MissingKey is what a missing set key means. Empty means MissingNotMember.
-	MissingKey MissingKey
 	// Atomic sets the atomic existence check: the EXISTS of the key of a set and its SMISMEMBER run in one
 	// MULTI/EXEC, so a set that is created or deleted while the call runs is seen whole or not at all. Nil means on.
 	// False sends the two commands in one pipeline without a transaction: a set that is created between them is
@@ -96,16 +92,20 @@ type Options struct {
 	// own, so a call with several sets is one round trip for each set, at most eight at the same time. A client
 	// without a TxPipeline method gets no check: [Provider.AtomicExistence] says so.
 	Atomic *bool
-	// Script makes the atomic check one Lua script (EVALSHA, with EVAL as the fallback) instead of MULTI/EXEC: all
-	// the ids of a set go in one script, whatever their number (the limit of MaxIDsPerCommand does not apply), and
-	// a cluster call is still one pipeline. It needs the permission to run the script commands. It has no effect
-	// when Atomic is false.
-	Script bool
+	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
+	KeyPrefix string
+	// MissingKey is what a missing set key means. Empty means MissingNotMember.
+	MissingKey MissingKey
 	// MaxIDBytes is the longest id, in bytes, that the provider looks up. A longer id stays Unknown, is not sent to
 	// the store and is counted in Observation.Oversized. Zero means DefaultMaxIDBytes.
 	MaxIDBytes int
 	// Timeout bounds one call, under the deadline of the caller. Zero means DefaultTimeout.
 	Timeout time.Duration
+	// Script makes the atomic check one Lua script (EVALSHA, with EVAL as the fallback) instead of MULTI/EXEC: all
+	// the ids of a set go in one script, whatever their number (the limit of MaxIDsPerCommand does not apply), and
+	// a cluster call is still one pipeline. It needs the permission to run the script commands. It has no effect
+	// when Atomic is false.
+	Script bool
 }
 
 func (o *Options) validate() error {

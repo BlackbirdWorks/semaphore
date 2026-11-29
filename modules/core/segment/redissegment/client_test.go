@@ -213,10 +213,13 @@ func TestAClientEndsACallAtItsDeadlineOnTheSocket(t *testing.T) {
 	require.NoError(t, warmErr, "the warm-up sets the connection up")
 	require.Equal(t, "PONG", pong.Val())
 
-	prov, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false),
-		Timeout:  50 * time.Millisecond,
-		Segments: map[string]redissegment.SegmentOptions{segBeta: {}},
-	})
+	prov, err := redissegment.New(
+		client,
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false),
+			Timeout:  50 * time.Millisecond,
+			Segments: map[string]redissegment.SegmentOptions{segBeta: {}},
+		},
+	)
 	require.NoError(t, err)
 
 	lookups := []segment.Lookup{lk(segBeta, idAlice)}

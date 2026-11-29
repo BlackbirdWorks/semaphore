@@ -77,11 +77,6 @@ var (
 	_ segment.AtomicExistencer = (*Provider)(nil)
 )
 
-// AtomicExistence implements [segment.AtomicExistencer]: true when missingKey is unknown and the check is on
-// (Options.Atomic), so the EXISTS and the SMISMEMBER of a set are one MULTI/EXEC. With missingKey notMember no
-// existence check is sent and it is false.
-func (p *Provider) AtomicExistence() bool { return p.atomic && p.missing == MissingUnknown }
-
 // New returns a Provider that reads through client. The caller owns the client and closes it.
 func New(client Client, opts *Options) (*Provider, error) {
 	if client == nil {
@@ -723,6 +718,11 @@ func (p *Provider) Health() segment.Health {
 
 	return health
 }
+
+// AtomicExistence implements [segment.AtomicExistencer]: true when missingKey is unknown and the check is on
+// (Options.Atomic), so the EXISTS and the SMISMEMBER of a set are one MULTI/EXEC. With missingKey notMember no
+// existence check is sent and it is false.
+func (p *Provider) AtomicExistence() bool { return p.atomic && p.missing == MissingUnknown }
 
 // Shutdown marks the provider closed, so no new call starts, waits for the calls in flight until ctx ends, and then
 // closes the client when the provider owns it (see Dial). The close runs in the background: Shutdown returns the error

@@ -486,16 +486,8 @@ func (p *toy) Shutdown(context.Context) error {
 	return nil
 }
 
-func (p *toy) stopLeaks() {
-	select {
-	case <-p.leakStop:
-	default:
-		close(p.leakStop)
-	}
-}
-
 // AtomicExistence reports that the toy answers existence and membership from one read.
-func (p *toy) AtomicExistence() bool { return true }
+func (*toy) AtomicExistence() bool { return true }
 
 // LoadDuringLookup unloads seg and loads members in the next call that names it.
 func (p *toy) LoadDuringLookup(seg string, members []string) {
@@ -511,13 +503,18 @@ func (p *toy) LoadDuringLookup(seg string, members []string) {
 	p.late[seg] = members
 }
 
-// loadLate loads the segments that a test arranged to appear, for the lookups of the call. It reports whether it
-// loaded one.
-func (p *toy) loadLate(lookups []segment.Lookup) map[string]bool {
+func (p *toy) stopLeaks() {
+	select {
+	case <-p.leakStop:
+	default:
+		close(p.leakStop)
+	}
+}
+
+// loadLate loads the segments that a test arranged to appear, for the lookups of the call.
+func (p *toy) loadLate(lookups []segment.Lookup) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-
-	loaded := map[string]bool{}
 
 	for i := range lookups {
 		members, ok := p.late[lookups[i].Segment]
@@ -531,11 +528,7 @@ func (p *toy) loadLate(lookups []segment.Lookup) map[string]bool {
 		for _, id := range members {
 			p.members[lookups[i].Segment][id] = true
 		}
-
-		loaded[lookups[i].Segment] = true
 	}
-
-	return loaded
 }
 
 func (p *toy) answer(lookups []segment.Lookup, cfg toyConfig) error {

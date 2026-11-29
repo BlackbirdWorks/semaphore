@@ -32,6 +32,9 @@ type ValkeyTimeouts struct {
 type RedisConnection struct {
 	TLS      *StoreTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *RedisTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
+	// matters with segments.missingKey unknown. On a cluster each set is a transaction of its own.
+	Atomic *bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
 	// MaxRetries is the go-redis `MaxRetries`: -1 turns the retries off. Unset keeps the go-redis default.
 	MaxRetries *int `json:"maxRetries,omitempty" jsonschema:"minimum=-1" yaml:"maxRetries,omitempty"`
 	// PoolSize is the go-redis `PoolSize`. Unset keeps the go-redis default.
@@ -49,9 +52,6 @@ type RedisConnection struct {
 	DB int `json:"db,omitempty" jsonschema:"minimum=0" yaml:"db,omitempty"`
 	// Cluster makes a single address a cluster (a configuration endpoint). Several addresses are a cluster already.
 	Cluster bool `json:"cluster,omitempty" yaml:"cluster,omitempty"`
-	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
-	// matters with segments.missingKey unknown. On a cluster each set is a transaction of its own.
-	Atomic *bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
 	// Script makes the atomic check one Lua script instead of MULTI/EXEC. It has no effect with atomic false.
 	Script bool `json:"script,omitempty" yaml:"script,omitempty"`
 }

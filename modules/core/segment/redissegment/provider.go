@@ -38,29 +38,29 @@ type segmentConfig struct {
 // Provider is a [segment.Provider] over Redis or Valkey through go-redis. It is safe for concurrent use.
 type Provider struct {
 	plans     sync.Pool
+	tx        txClient        // the client's transactions, set when the existence check runs in MULTI/EXEC
 	stopCtx   context.Context //nolint:containedctx // ends the calls in flight when Shutdown runs out of time
-	stopStore context.CancelFunc
 	client    Client
 	observer  Observer
-	closer    func() error
 	segs      map[string]*segmentConfig
 	drained   chan struct{}
+	closer    func() error
+	stopStore context.CancelFunc
 	missing   MissingKey
 	probeSets []string // keys of the set segments that Init probes: one per namespace, see probeKeys
 	probeKeys []string // member keys that Init probes for the keys layout, one per namespace
-	timeout   time.Duration
-	maxID     int
 	inflight  sync.WaitGroup
-	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
+	maxID     int
+	timeout   time.Duration
 	closeOnce sync.Once
 	drainOnce sync.Once
+	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
 	lastFail  atomic.Uint32
 	ready     atomic.Bool
 	closed    atomic.Bool
 	roScript  atomic.Bool
-	tx        txClient // the client's transactions, set when the existence check runs in MULTI/EXEC
-	script    bool     // the existence check runs in one Lua script, see Options.Script
-	cluster   bool     // the client is a cluster: a transaction is one key, so one pipeline for each set
+	script    bool // the existence check runs in one Lua script, see Options.Script
+	cluster   bool // the client is a cluster: a transaction is one key, so one pipeline for each set
 }
 
 var (
@@ -202,14 +202,11 @@ func New(client Client, opts *Options) (*Provider, error) {
 		prov.missing = MissingNotMember
 	}
 
-	atomic := opts.Atomic == nil || *opts.Atomic
+	useTx, script := atomicMode(opts, prov.missing)
+	prov.script = script
 
-	if atomic && prov.missing == MissingUnknown {
-		prov.script = opts.Script
-
-		if tx, ok := client.(txClient); ok && !opts.Script {
-			prov.tx = tx
-		}
+	if useTx {
+		prov.tx, _ = client.(txClient) // a client without transactions keeps the plain pipeline
 	}
 
 	_, prov.cluster = client.(clusterOptions)
@@ -234,6 +231,16 @@ func New(client Client, opts *Options) (*Provider, error) {
 	prov.probeSets, prov.probeKeys = probeKeys(prov.segs)
 
 	return prov, nil
+}
+
+// atomicMode tells whether the existence check of a set is made in a transaction, and whether it is the script. Neither
+// applies with Options.Atomic false and with a missing key that is a non-member, which has no existence check.
+func atomicMode(opts *Options, missing MissingKey) (bool, bool) {
+	if missing != MissingUnknown || (opts.Atomic != nil && !*opts.Atomic) {
+		return false, false
+	}
+
+	return !opts.Script, opts.Script
 }
 
 // Dial creates a go-redis client from the options and returns a Provider that owns it: Close closes the client.
@@ -850,6 +857,12 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 	return out, err
 }
 
+// AtomicExistence implements [segment.AtomicExistencer]: true when the set lookups of a missingKey unknown provider
+// answer the existence of the key and the membership of the ids from one read, in MULTI/EXEC or in one script. It
+// is false when the check is turned off (Options.Atomic false), when missingKey is notMember (no existence check is
+// sent), and when the client has no transactions and Options.Script is not set.
+func (p *Provider) AtomicExistence() bool { return p.tx != nil || p.script }
+
 // askExists sends the EXISTS of the set segments of names in one pipeline and fills out. A panic of the client is
 // recovered: out is left all Unknown.
 func (p *Provider) askExists(ctx context.Context, names []string, asked int, out []segment.State) (err error) {
@@ -1331,7 +1344,8 @@ func (p *Provider) build(lookups []segment.Lookup, scr *plan, obs *Observation) 
 // check: a transaction is one key (go-redis refuses one that spans slots), so each set has a transaction of its own.
 type pipes struct {
 	main  redis.Pipeliner
-	tx    txClient // set when each set segment is a transaction of its own
+	cur   redis.Pipeliner // the pipeline of the set segment that is being queued
+	tx    txClient        // set when each set segment is a transaction of its own
 	extra []redis.Pipeliner
 }
 
@@ -1348,16 +1362,19 @@ func (p *Provider) newPipes() pipes {
 	return pipes{main: p.client.Pipeline()}
 }
 
-// forSet returns the pipeline of one set segment.
-func (ps *pipes) forSet() redis.Pipeliner {
-	if ps.tx == nil {
-		return ps.main
+// beginSet starts the commands of one set segment: they go in the main pipeline, or in a transaction of their own.
+func (ps *pipes) beginSet() {
+	ps.cur = ps.main
+
+	if ps.tx != nil {
+		ps.cur = ps.tx.TxPipeline()
+		ps.extra = append(ps.extra, ps.cur)
 	}
+}
 
-	pipe := ps.tx.TxPipeline()
-	ps.extra = append(ps.extra, pipe)
-
-	return pipe
+// doSet queues a command of the set segment that beginSet started.
+func (ps *pipes) doSet(ctx context.Context, args []any) *redis.Cmd {
+	return ps.cur.Do(ctx, args...)
 }
 
 // maxClusterTx is the most transactions of one call that run at the same time on a cluster.
@@ -1405,17 +1422,12 @@ func (ps *pipes) exec(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// AtomicExistence implements [segment.AtomicExistencer]: true when the set lookups of a missingKey unknown provider
-// answer the existence of the key and the membership of the ids from one read, in MULTI/EXEC or in one script. It
-// is false when the check is turned off (Options.Atomic false), when missingKey is notMember (no existence check is
-// sent), and when the client has no transactions and Options.Script is not set.
-func (p *Provider) AtomicExistence() bool { return p.tx != nil || p.script }
-
 // queue adds the commands of the plan to the pipelines.
-func (p *Provider) queue(ctx context.Context, ps *pipes, lookups []segment.Lookup, scr *plan) {
+func (p *Provider) queue(ctx context.Context, pipelines *pipes, lookups []segment.Lookup, scr *plan) {
 	for i := range scr.groups {
 		grp := &scr.groups[i]
-		pipe := ps.forSet()
+
+		pipelines.beginSet()
 
 		start := len(scr.args)
 
@@ -1431,12 +1443,12 @@ func (p *Provider) queue(ctx context.Context, ps *pipes, lookups []segment.Looku
 			scr.args = append(scr.args, lookups[idx].ID)
 		}
 
-		grp.members = pipe.Do(ctx, scr.take(start)...)
+		grp.members = pipelines.doSet(ctx, scr.take(start))
 
 		if p.missing == MissingUnknown && !grp.scripted {
 			start = len(scr.args)
 			scr.args = append(scr.args, "exists", grp.cfg.keyAny)
-			grp.exists = pipe.Do(ctx, scr.take(start)...)
+			grp.exists = pipelines.doSet(ctx, scr.take(start))
 		}
 	}
 
@@ -1446,7 +1458,7 @@ func (p *Provider) queue(ctx context.Context, ps *pipes, lookups []segment.Looku
 
 		start := len(scr.args)
 		scr.args = append(scr.args, "exists", p.segs[look.Segment].key+look.ID)
-		step.cmd = ps.main.Do(ctx, scr.take(start)...)
+		step.cmd = pipelines.main.Do(ctx, scr.take(start)...)
 	}
 }
 

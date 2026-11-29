@@ -193,7 +193,7 @@ func TestE2ECluster(t *testing.T) {
 		}{
 			{name: "plain", atomic: new(false)},
 			{name: "multi"},
-			{name: "script", script: true},
+			{name: modeScript, script: true},
 		} {
 			atomicTx := mode.name
 			prov, err := redissegment.New(

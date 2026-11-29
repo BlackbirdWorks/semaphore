@@ -120,7 +120,7 @@ A definition that fails is rejected alone. The document and its other definition
 | Package | `redissegment` | `valkeysegment` |
 | Client | go-redis v9 | valkey-go |
 | One call (one lookup call, single node) | one explicit pipeline | one `DoMulti`; the client batches concurrent calls on a connection (automatic pipelining) |
-| Atomic existence check (`missingKey: unknown`) | `atomic` (a Lua script, off by default) | `atomic` (`MULTI`/`EXEC`, on by default; no script is sent) |
+| Atomic existence check (`missingKey: unknown`) | `atomic` (`MULTI`/`EXEC`, on by default; a transaction for each set on a cluster), `script` (a Lua script instead) | `atomic` (`MULTI`/`EXEC`, on by default; no script is sent) |
 | Throughput under 64 to 256 concurrent callers (measured, default client settings, see the Valkey page; measured with `MissingKey: unknown`, one `EXISTS` for each set, the default `notMember` sends one command less and was not measured) | about 32000 to 33000 calls/s | about 51000 to 54000 calls/s with `pipelining: always` or `auto` |
 | One reply of a batch has the wrong shape (not an integer, wrong length) | the lookups of that command are not answered (not a member by default), the other commands keep their answers (a stream that cannot be parsed discards the whole call) | no lookup of the call is answered (not a member by default) |
 | A reply nobody asked for (broken server or proxy) | the connection is dropped, the call returns an error | valkey-go panics in its reader: the process ends |
@@ -128,8 +128,17 @@ A definition that fails is rejected alone. The document and its other definition
 | Server | Redis 6.2+, Valkey 7.2+ | Redis 6.2+, Valkey 7.2+ |
 
 - Pick `valkey` for a Valkey store with many concurrent calls: valkey-go merges their writes.
-- Pick `redis` when the store sits behind a proxy you do not trust, when you need the script form of the atomic check (`Atomic`), or run behind a go-redis failover or ring setup.
+- Pick `redis` when the store sits behind a proxy you do not trust, when you need the script form of the atomic check (`script`), or run behind a go-redis failover or ring setup.
 - Both have the same data model, layouts (`set` and `keys`), answers and failure classes, are read-only and pass the same conformance suite on the same resolver.
+
+### Atomic existence interface
+
+With `missingKey: unknown` a lookup needs two facts of the store: is the segment loaded, and is the id a member. The capability "answer both from one consistent read" is the optional interface `segment.AtomicExistencer` (`AtomicExistence() bool`), next to `segment.Existencer` and the snapshot interfaces. Nothing in the resolver, the relay or the configuration assumes a provider: a store implements it, or it does not.
+
+- A segment that is created or removed while a lookup runs is then seen whole or not at all: the lookup is unknown (not loaded), or answered from one state of the members. Never a non-member that matches no state of the set.
+- `redissegment` (`MULTI`/`EXEC` by default, or the script) and `valkeysegment` (`MULTI`/`EXEC`) implement it. `AtomicExistence` reports what the provider does now: `false` when `atomic` is off, with `missingKey: notMember` (no existence check is sent), for a go-redis client without transactions, and for a provider that does not implement the interface.
+- A provider that reports `false` keeps its documented non-atomic behaviour: the two reads can see two states of the set, and an answer given in between can be cached. `segment.HasAtomicExistence(provider)` tells a caller, and `resolver.Resolver` forwards the answer of the store behind it (`false` for a store without the interface). The resolver never turns the capability on.
+- The conformance suite (`segmenttest`) has the case `a-segment-loaded-during-a-lookup-is-seen-whole`: for a provider that reports `true`, a fixture with a `Racer` makes a segment appear while a lookup runs, and the lookups must be both unknown, or the member and the non-member of the new set. A provider that reports `false`, or a fixture without a `Racer`, is skipped with a reason.
 
 ## Configure in the relay
 
@@ -234,9 +243,9 @@ segments:
   | `smismember` | the `set` layout (every lookup of a set) |
   | `exists` | the `keys` layout, and `missingKey: unknown` |
   | `sscan`, `get` | the `snapshot` mode: the members, and the version key |
-  | `multi`, `exec` | `valkey` only: the existence check of `missingKey: unknown` is one transaction (`atomic`, on by default) |
+  | `multi`, `exec` | the existence check of `missingKey: unknown` is one transaction (`atomic`, on by default, `redis` and `valkey`) |
 
-  Narrow `~*` to your key patterns (for example `~segments:*`) when the store is shared. A `redis` connection with `atomic: true` also needs `+evalsha +eval` (or `+evalsha_ro +eval_ro`), see [the Redis page](segments-redis.md).
+  Narrow `~*` to your key patterns (for example `~segments:*`) when the store is shared. A `redis` connection with `script: true` needs `+evalsha +eval` (or `+evalsha_ro +eval_ro`), see [the Redis page](segments-redis.md).
 - **TLS.** `tls.enable: true` with `tls.caBundleFile` (and `tls.serverName` when the address is not the name of the certificate). The connection is tested against a TLS-only store: the right CA serves the lookups; a CA that did not sign the certificate, or no TLS against a TLS store, is refused with a classified error (`valkey: ... unavailable`) that names neither the address nor the certificate, the segments answer `STORE_ERROR`, and the relay stays ready.
 - **Secrets.** A password is a `fromEnv` or `fromFile` reference. A resolved value is a secret type: it prints as `[REDACTED]` in `config print --effective`, in `%v`, in JSON and YAML, in logs and in errors. An inline password is refused unless the development switch allows it.
 - **Never logged, never in an API.** No member id, key or key pattern is in a log line (at any level), in `/info`, in the metrics, in `POST /v1/flag/configuration` or in an error body: lines carry the segment name and a class. A test evaluates a recognisable id through every path (hit, miss, snapshot, typed attribute, rejected definition, outage) at debug level and scans all of them. Metric labels are the connection and closed lists; segment names are in a label only when you turn on `perSegmentLabels` (see [Metrics](../relay-proxy/probes.md#metrics)). A segment name is not secret, but it is a label: keep the names of a tenant out of a shared metrics store if that matters.

@@ -22,21 +22,22 @@ type fakeReply struct {
 // fakeStore is an in-memory stand-in for the client: it answers SMISMEMBER and EXISTS from its data and records the
 // commands of every pipeline.
 type fakeStore struct {
-	sets      map[string]map[string]bool
-	keys      map[string]bool
-	values    map[string]string // string keys: the version keys
+	late      map[string][]string // sets that appear when a command names their key, see arrive
+	values    map[string]string   // string keys: the version keys
 	reply     func(args []any) *fakeReply
 	unknown   map[string]bool
 	exec      func(ctx context.Context) error
+	keys      map[string]bool
 	scripts   map[string]bool
+	sets      map[string]map[string]bool
 	pipelines [][]string
-	pageSize  int                 // the most members of an SSCAN page, zero means one page with every member
-	honourCtx bool                // Exec fails when its context has ended, as a client does
-	unstamped bool                // a failed exec leaves the completed commands without the error, as a cluster client does
-	completed int                 // when exec fails, this many commands (from the first) got their reply before the failure
-	late      map[string][]string // sets that appear when a command names their key, see arrive
-	txs       int                 // pipelines played as a transaction
+	txs       int // pipelines played as a transaction
+	pageSize  int // the most members of an SSCAN page, zero means one page with every member
+	completed int // when exec fails, this many commands (from the first) got their reply before the failure
 	mu        sync.Mutex
+	honourCtx bool // Exec fails when its context has ended, as a client does
+	noTx      bool // the store refuses MULTI, as an ACL user without +multi does
+	unstamped bool // a failed exec leaves the completed commands without the error, as a cluster client does
 }
 
 func (f *fakeStore) Pipeline() redis.Pipeliner { //nolint:ireturn // the Client interface returns it
@@ -119,6 +120,14 @@ func (p *fakePipe) Exec(ctx context.Context) ([]redis.Cmder, error) {
 		store.mu.Lock()
 		store.txs++
 		store.mu.Unlock()
+
+		if store.noTx {
+			refused := serverError{msg: "ERR unknown command 'MULTI'"}
+
+			p.fail(refused)
+
+			return nil, refused
+		}
 
 		// a transaction runs its commands with nothing in between: a set that is created while they are queued is
 		// there for all of them

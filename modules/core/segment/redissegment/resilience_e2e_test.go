@@ -497,7 +497,7 @@ func BenchmarkE2EContains(b *testing.B) {
 	}{
 		{name: "plain", atomic: new(false)},
 		{name: "multi"},
-		{name: "script", script: true},
+		{name: modeScript, script: true},
 	} {
 		b.Run("mode="+mode.name, func(b *testing.B) {
 			prov, err := redissegment.New(srv.client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,

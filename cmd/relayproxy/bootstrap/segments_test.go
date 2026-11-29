@@ -265,6 +265,48 @@ func TestValkeyAtomic(t *testing.T) {
 	}
 }
 
+func TestRedisAtomicAndScript(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		setting    string
+		wantSet    bool
+		wantAtomic bool
+		wantScript bool
+	}{
+		{name: "unset stays unset (the provider decides)", setting: ""},
+		{name: "explicitly on", setting: ", atomic: true", wantSet: true, wantAtomic: true},
+		{name: "explicitly off", setting: ", atomic: false", wantSet: true},
+		{name: "the script form", setting: ", script: true", wantScript: true},
+		{
+			name:       "off beats the script form in the file",
+			setting:    ", atomic: false, script: true",
+			wantSet:    true,
+			wantScript: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nconnections:\n  r: {type: redis, addresses: [\"h:1\"]" + tt.setting + "}\n"
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+
+			got := cfg.Connections["r"].Redis.Atomic
+			require.Equal(t, tt.wantSet, got != nil)
+
+			if tt.wantSet {
+				assert.Equal(t, tt.wantAtomic, *got)
+			}
+
+			assert.Equal(t, tt.wantScript, cfg.Connections["r"].Redis.Script)
+		})
+	}
+}
+
 func TestNoSegmentsSection(t *testing.T) {
 	t.Parallel()
 

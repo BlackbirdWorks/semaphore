@@ -97,8 +97,13 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			}},
 		},
 		{
-			name: "segments of one namespace are probed once", store: &fakeStore{},
-			opts:          &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: sameNamespace},
+			name:  "segments of one namespace are probed once",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   sameNamespace,
+			},
 			wantPipelines: [][]string{{cmdPing, smis("audience:{a}"), existsAud}},
 		},
 		{

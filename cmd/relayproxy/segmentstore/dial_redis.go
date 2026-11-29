@@ -20,9 +20,9 @@ var errNoCertificate = errors.New("no certificate in the file")
 // redisHandle is a go-redis client shared by every generation.
 type redisHandle struct {
 	client  redis.UniversalClient
+	atomic  *bool
 	prefix  string
 	timeout time.Duration
-	atomic  *bool
 	script  bool
 }
 
@@ -82,7 +82,11 @@ func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions)
 		}
 
 		return &redisHandle{
-			client: client, prefix: conn.KeyPrefix, atomic: conn.Atomic, script: conn.Script, timeout: lookupTimeout(conn.LookupTimeout),
+			client:  client,
+			prefix:  conn.KeyPrefix,
+			atomic:  conn.Atomic,
+			script:  conn.Script,
+			timeout: lookupTimeout(conn.LookupTimeout),
 		}, nil
 	}
 }
@@ -117,8 +121,12 @@ func (h *redisHandle) Bind(
 	}
 
 	prov, err := redissegment.New(h.client, &redissegment.Options{
-		Segments: segs, KeyPrefix: h.prefix, MissingKey: redissegment.MissingKey(missing), Atomic: h.atomic, Script: h.script,
-		Timeout: h.timeout,
+		Segments:   segs,
+		KeyPrefix:  h.prefix,
+		MissingKey: redissegment.MissingKey(missing),
+		Atomic:     h.atomic,
+		Script:     h.script,
+		Timeout:    h.timeout,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("redis provider: %w", err)

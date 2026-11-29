@@ -328,15 +328,15 @@ func runOne(factory Factory, declared Waivers, tcase testCase) outcome {
 	}
 
 	if problem := checkFixture(&fixture, declared); problem != "" {
-		closeFixture(fixture)
+		closeFixture(&fixture)
 
 		return outcome{invalid: problem}
 	}
 
-	prepared := prepare(fixture)
+	prepared := prepare(&fixture)
 
 	if reason, skip := prepared.skips(tcase); skip {
-		closeFixture(fixture)
+		closeFixture(&fixture)
 
 		return outcome{unsupported: reason}
 	}
@@ -431,9 +431,9 @@ type prepared struct {
 	atomic   bool // the provider that was given reports an atomic existence check
 }
 
-func prepare(fixture Fixture) prepared {
+func prepare(fixture *Fixture) prepared {
 	prep := prepared{
-		fixture: fixture, waived: fixture.Unsupported, atomic: segment.HasAtomicExistence(fixture.Provider),
+		fixture: *fixture, waived: fixture.Unsupported, atomic: segment.HasAtomicExistence(fixture.Provider),
 	}
 
 	if shutdowner, ok := fixture.Provider.(segment.Shutdowner); ok {
@@ -484,7 +484,7 @@ func (p *prepared) atomicSkip() (string, bool) {
 	return "", false
 }
 
-func closeFixture(fixture Fixture) {
+func closeFixture(fixture *Fixture) {
 	if fixture.Close != nil {
 		fixture.Close()
 	}
@@ -539,7 +539,7 @@ func runCase(tcase testCase, prep *prepared) []string {
 		prep.fixture.Backend.Release()
 	}
 
-	closeFixture(prep.fixture)
+	closeFixture(&prep.fixture)
 
 	// a goroutine that is winding down needs the scheduler, not the bound of a call that never answers: on a loaded
 	// machine a short bound made a goroutine that was about to end a failure
