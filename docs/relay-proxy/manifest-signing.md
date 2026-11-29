@@ -119,6 +119,11 @@ verified against a key it trusts now, except content it verified earlier in the 
 - A name that was served stale when the state was saved (its newest object could not be fetched) is not restored with
   its old content: that content is checked by the checksum of an older manifest that is not saved with a signature. With
   verification on the name has no content until the first poll fetches its object.
+- The saved ETag is not covered by the signature, so with verification on it is not sent: the first poll reads the
+  manifest without a condition. Otherwise someone who can write the state directory could pair an older, validly signed
+  manifest with the ETag of the current one and keep the old generation through a 304. Objects are looked up by the
+  checksum of their bytes, so an extra, changed or missing saved object cannot be served under another name; a missing
+  one is fetched.
 - The state directory is not a trusted place: whoever can write it cannot get a manifest served without a trusted key.
   What is saved is only ever written again from a verified manifest.
 - With verification off the signature is neither saved nor checked, and a restored manifest is served as before.

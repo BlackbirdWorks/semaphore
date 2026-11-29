@@ -365,17 +365,31 @@ func (r *Reader) restore(ctx context.Context) {
 	r.restoredStale = nil
 	r.restoredSig = nil
 
-	if !accepted {
-		// the saved ETag names bytes that were not accepted: the first poll must read the manifest, and the saved
-		// objects belong to no manifest
-		r.seen = ""
-
-		clear(r.cache)
-
-		r.cacheBytes = 0
-	}
+	r.afterRestore(accepted)
 
 	r.storeStatus(ctx, PollStatus{Result: PollNone}, false)
+}
+
+// afterRestore settles the poll state once the restored manifest was applied or refused.
+func (r *Reader) afterRestore(accepted bool) {
+	if accepted {
+		if r.verifier != nil {
+			// the saved ETag is not covered by the signature: whoever can write the state directory could pair an
+			// older, validly signed manifest with the ETag of the current one and get a 304 that keeps the old
+			// generation. The first poll reads the manifest.
+			r.seen = ""
+		}
+
+		return
+	}
+
+	// the saved ETag names bytes that were not accepted: the first poll must read the manifest, and the saved
+	// objects belong to no manifest
+	r.seen = ""
+
+	clear(r.cache)
+
+	r.cacheBytes = 0
 }
 
 // restoredTrusted reports whether the restored state may be served. Without verification it always may. With it, the

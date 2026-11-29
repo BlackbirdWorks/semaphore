@@ -114,3 +114,54 @@ func TestReader_SignatureForcedRefreshIsVerified(t *testing.T) {
 		})
 	}
 }
+
+// TestReader_SignatureRestoredETagIsNotTrusted: the saved ETag is not covered by the signature. A state directory that
+// holds an older but validly signed manifest next to the ETag of the manifest the store serves now would make the
+// first poll a 304 and keep the old generation. With verification on the saved ETag is not sent: the first poll
+// reads the manifest, and the current generation is served.
+func TestReader_SignatureRestoredETagIsNotTrusted(t *testing.T) {
+	t.Parallel()
+
+	alpha := obj{name: nameAlpha, content: contentAlphaFirst}
+	alpha2 := obj{name: nameAlpha, content: contentAlphaChanged}
+	signer := sigSigner(t, idFirst, 1)
+
+	tests := []struct {
+		name       string
+		noVerifier bool
+		wantGen    uint64
+	}{
+		{name: "verification on: the first poll reads the manifest", wantGen: 2},
+		{name: "verification off: unchanged, the saved ETag is sent", noVerifier: true, wantGen: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newFakeStore()
+			first := putSigned(t, store, signer, 1, nil, alpha)
+			old := mustMarshal(t, manifestOf(t, 1, alpha))
+			putSigned(t, store, signer, 2, first, alpha2)
+
+			hooks := manifestreader.Hooks{Restore: func() (*manifestreader.Restored, error) {
+				return &manifestreader.Restored{
+					ETag: manifestETag(store), Manifest: old, Signature: sigDocBytes(t, first...),
+					Objects: [][]byte{[]byte(alpha.content)},
+				}, nil
+			}}
+
+			opts := []manifestreader.Option{manifestreader.WithHooks(hooks)}
+			if !tt.noVerifier {
+				opts = append(opts, trusting(t))
+			}
+
+			rdr := launchRig(t, store, &manifestreader.Config{DisableJitter: true}, opts...)
+			rdr.settle()
+
+			snap := rdr.snapshot()
+			require.NotNil(t, snap)
+			assert.Equal(t, tt.wantGen, snap.Generation)
+		})
+	}
+}
