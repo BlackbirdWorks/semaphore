@@ -2,12 +2,11 @@
 
 ## Refresh on request
 
-The relay polls the control plane manifest on a schedule and applies a change after one poll, see [the core](relay-core.md).
-To not wait for the next poll, call `POST /admin/v1/retriever/refresh` with an admin key: the relay polls at once and
-answers `{"result", "generation", "refreshed", "changed", "applied", "appliedGeneration"}` when it serves the generation
-the poll found (an evaluation after the answer uses it). A generation the engine rejects is answered with
-`"applied": false` and a `rejection` code, and the relay keeps the last known good. Calls that arrive together share one
-poll.
+The relay polls the control plane manifest on a schedule and applies a change after one poll, see [the core](relay-core.md). To not wait for the next poll, call `POST /admin/v1/retriever/refresh` with an admin key.
+
+- The relay polls at once and answers `{"result", "generation", "refreshed", "changed", "applied", "appliedGeneration"}` when it serves the generation the poll found (an evaluation after the answer uses it).
+- A generation the engine rejects is answered with `"applied": false` and a `rejection` code, and the relay keeps the last known good.
+- Calls that arrive together share one poll.
 
 ## Validate a flag file
 
@@ -104,9 +103,8 @@ GODEBUG=fips140=only ./out/bin/semaphore-fips --config=/semaphore/config.yaml
 
 ### Recommended hardening for FedRAMP deployments
 
-The FIPS build covers cryptography only. The released images already run as the non-root user 65532; in addition
-run the container with all capabilities dropped, no privilege escalation, the `RuntimeDefault` seccomp profile and,
-where your setup allows it, a read-only root filesystem. If you use the file exporter or
-`persistentFlagConfigurationFile` (both write files), keep the root filesystem read-only and mount a writable
-volume for those paths, owned by or writable for uid 65532. Combine this with your
-platform's pod security standards as appropriate.
+The FIPS build covers cryptography only. The released images already run as the non-root user 65532. In addition:
+
+- Run the container with all capabilities dropped, no privilege escalation, the `RuntimeDefault` seccomp profile and, where your setup allows it, a read-only root filesystem.
+- If you use the file exporter or `persistentFlagConfigurationFile` (both write files), keep the root filesystem read-only and mount a writable volume for those paths, owned by or writable for uid 65532.
+- Combine this with your platform's pod security standards as appropriate.

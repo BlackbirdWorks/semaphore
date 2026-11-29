@@ -70,20 +70,25 @@ the manifest changed. The store keeps one tag per object and remembers which val
 | Neither | Nothing | One full `GET` of the body | The body hashes (sha256) to the digest the store holds |
 
 - An `ETag` that the server sends is used as it came, weak (`W/"..."`) or strong.
-- The date has a resolution of one second. A `Last-Modified` less than two seconds older than the answer (its `Date`
-  header, or the clock of the relay when it has none) is not used as a validator: the store holds the digest of the body
-  alone, so the next check reads the body and a second write within the same second is seen. The tag then changes once
-  to the date form when the file is older. A server that answers `304` for an unchanged date still cannot show a rewrite
-  that keeps an old modification time (a tool that sets it back). Prefer a server with an `ETag`.
-- A server with neither validator works, at the price of the body on every check. For the manifest this is the size of the
-  manifest once per interval; the objects are only read when the manifest changed.
+- The date has a resolution of one second. A `Last-Modified` less than two seconds older than the answer is not used
+  as a validator. The answer time is its `Date` header, or the clock of the relay when it has none.
+  - The store then holds the digest of the body alone, so the next check reads the body and a second write within
+    the same second is seen.
+  - The tag changes once to the date form when the file is older.
+  - A server that answers `304` for an unchanged date still cannot show a rewrite that keeps an old modification
+    time (a tool that sets it back). Prefer a server with an `ETag`.
+- A server with neither validator works, at the price of the body on every check. For the manifest this is the size
+  of the manifest once per interval; the objects are only read when the manifest changed.
 - A `304` for a request that sent no validator (including a held tag the store cannot send) is an error, never "not
   modified".
 - A tag the store does not know (one saved by another store) makes no condition: the object is read in full.
 
 The cost of a quiet poll does not depend on the number of flag sets, objects or API keys: one request for the manifest.
-It is conditional (no body) when the store holds a validator it can send, and a full `GET` of the manifest when the
-server sends neither validator. A manifest that changes `K` objects costs the manifest plus `K` object requests.
+
+- It is conditional (no body) when the store holds a validator it can send.
+- It is a full `GET` of the manifest when the server sends neither validator.
+- A manifest that changes `K` objects costs the manifest plus `K` object requests.
+
 See [control-plane polling](control-plane-polling.md#request-budget).
 
 ## Keys and containment
@@ -103,9 +108,9 @@ Each element of a key is escaped as one path segment, so no character of a key i
 | `%2e%2e/secret` | `/%252e%252e/secret` (not a parent element) |
 | `//evil.example/x`, `../x`, `/x` | refused |
 
-The first request of a read goes to the host and the base path of `url`; a redirect can lead a later request to
-another path of the same origin (see [Redirects](#security-rules)). The base URL itself is checked when the file loads:
-no credentials, query or fragment.
+- The first request of a read goes to the host and the base path of `url`.
+- A redirect can lead a later request to another path of the same origin (see [Redirects](#redirects)).
+- The base URL itself is checked when the file loads: no credentials, query or fragment.
 
 ## Responses
 
@@ -129,90 +134,163 @@ reason (`error`, `denied`, `timeout`, `missing`), never the address or a header.
 ### Retry-After
 
 A `429` or a `5xx` with `Retry-After` (a number of seconds or an HTTP date) asks the reader to wait at least that long
-before it tries again. The store passes on at most `5m`, never a negative wait (a number too large for 64 bits is the longest wait), and
-ignores a value that is neither a number nor a date. The reader raises its wait to that value and never above its backoff cap (`5m` by default), so a server
-can slow a relay down and cannot stop it. This holds for the manifest poll and for a failing object. It never shortens
-the normal backoff.
+before it tries again.
+
+- The store passes on at most `5m`.
+- It never passes a negative wait. A number too large for 64 bits is the longest wait.
+- It ignores a value that is neither a number nor a date.
+- The reader raises its wait to that value and never above its backoff cap (`5m` by default). A server can slow a
+  relay down and cannot stop it.
+- This holds for the manifest poll and for a failing object.
+- It never shortens the normal backoff.
 
 ## Limits
 
-- Size: the reader passes the limit of each read (the size listed in the manifest for an object, the manifest limit for
-  the manifest). The store never keeps more than the limit: a `Content-Length` above it is refused without reading the
-  body, a body without one is read up to the limit plus one byte.
-- Time: `timeouts.connect`, `timeouts.responseHeader` and `timeouts.request` above, and the request timeout of the reader.
-  A cancelled context ends the read, body included.
+- Size: the reader passes the limit of each read (the size listed in the manifest for an object, the manifest limit
+  for the manifest).
+  - The store never keeps more than the limit.
+  - A `Content-Length` above the limit is refused without reading the body.
+  - A body without a `Content-Length` is read up to the limit plus one byte.
+- Time: `timeouts.connect`, `timeouts.responseHeader` and `timeouts.request` above, and the request timeout of the
+  reader. A cancelled context ends the read, body included.
 - Redirects: at most `maxRedirects`, see below.
 - Keys: `1024` bytes.
 
 ## Compression
 
-Transparent decompression is **off**. The store sends `Accept-Encoding: identity` and returns the bytes as the server
-sent them. The size in the manifest and the checksum cover those stored bytes, the same bytes as in an S3 object or a
-file. An answer with a `Content-Encoding` other than `identity` is refused (`denied`, cause "http content encoding
-refused") instead of being passed on as the object. Publish the files uncompressed, or configure the server to serve
-them with no content encoding. This also means that a compressed body cannot grow past the limit.
+Transparent decompression is **off**.
+
+- The store sends `Accept-Encoding: identity` and returns the bytes as the server sent them.
+- The size in the manifest and the checksum cover those stored bytes, the same bytes as in an S3 object or a file.
+- An answer with a `Content-Encoding` other than `identity` is refused (`denied`, cause "http content encoding
+  refused") instead of being passed on as the object.
+- Publish the files uncompressed, or configure the server to serve them with no content encoding.
+- A compressed body therefore cannot grow past the limit.
 
 ## Security rules
 
-- **https.** `url` must be `https://`. `http://` is accepted for a loopback host only (`localhost`, `127.0.0.0/8`, `::1`),
-  for development, or for any host when `allowCleartext: true`. Without TLS, anyone on the path can read the files and
-  every header; use `allowCleartext` only on a network you trust.
-- **TLS.** The certificate and the host name are always verified, against the system roots plus `tls.caBundleFile`. A bundle file that is empty, or holds no certificate, is refused at
-  start.
-  There is no setting that turns the verification off. TLS 1.2 is the lowest version; `tls.minVersion: "1.3"` raises it.
-- **Credentials.** `headers` values are secret references read from the environment or a file when the relay starts;
-  an inline value is rejected. They are never logged, never in an error, and printed as the reference (or a marker) in
-  configuration dumps. `/info` and the reader status never show an address or a header. Names that the store sets itself
-  (`Host`, `Accept-Encoding`, `If-None-Match`, `If-Modified-Since`, `Range`, the hop-by-hop headers and a few more) are refused, and so is a value
-  with a control character.
-  The URL cannot carry credentials.
-- **Cleartext, at connect time.** Without `allowCleartext`, a `http://` connection is also refused when the address the
-  host name resolves to is not a loopback address (for example a `localhost` entry that points elsewhere): the check is
-  made on the address that is dialled. The setting names the server, so the rule guards against a mistake in the file or
-  the name service, not against a hostile manifest: a manifest cannot change the host.
-- **No proxy.** The store ignores `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`: it connects to the address it is given, so
-  the headers never travel through a proxy the operator did not name.
-- **Delimited bodies only.** An HTTP/1 answer with neither `Content-Length` nor chunked encoding ends where the connection
-  closes, so a cut cannot be told from the end. The store refuses it (`denied`, cause "http body is not delimited"):
-  the manifest has no checksum of its own, and the reader keeps the tag of a manifest it rejected.
-- **Response headers** larger than `64 KiB` fail the read.
-- **Redirects.** The headers and the request never reach an origin (scheme, host, port) other than the configured one.
-  A redirect is followed only to that origin, with one exception: from `http` on port 80 to `https` on port 443 of the
-  same host. A default port written out (`https://host:443`) equals the default. Never followed: another host (a
-  different spelling of it too, such as a trailing dot or an address for the name), another port, an `http` base on
-  another port that upgrades to `https`, a lower scheme (`https` to `http`, also in the middle of a chain), an address
-  with credentials, and more than `maxRedirects` hops. Anything else fails the read (`denied`, cause "http redirect
-  refused") and **no request is sent** to the other origin. The store does not rely on the Go client for this: the client
-  removes `Authorization` and cookies on a change of domain, but keeps a header such as `X-Api-Key`.
-  A redirect to another path of the same origin is followed even when it leaves the base path: the server that already
-  holds the headers decides its own paths, so the base path is a naming convention and no boundary.
-- **Validators and redirects.** A validator is only good for the address it came from. When a key is served after a
-  redirect, the store records which final address served it. A `304`, or a `200` with the same `ETag`, from another
-  address than the one recorded (the redirect now leads elsewhere, or no longer exists, or was added) is no proof that
-  the object is unchanged: the store reads the object again without a condition, and the new tag belongs to the new
-  address. A key that is served without a redirect has no such record, so its tags are as described above. Two releases
-  that share an `ETag` therefore cannot hide a change of the redirect. The cost: one extra request on the poll where
-  the redirect target changes.
-- **Validators.** A `304` that names another `ETag` than the one sent means the held object is not the current one: it is
-  an error, never "not modified" (the `W/` prefix is ignored in the comparison). A `412` is a refusal.
-- **Containment.** See [Keys and containment](#keys-and-containment).
-- **Errors.** An error holds no part of the request: no address, no header, no text of the answer.
+### https
+
+- `url` must be `https://`.
+- `http://` is accepted for a loopback host only (`localhost`, `127.0.0.0/8`, `::1`), for development.
+- `http://` is accepted for any host when `allowCleartext: true`.
+- Without TLS, anyone on the path can read the files and every header. Use `allowCleartext` only on a network you trust.
+
+### TLS
+
+- The certificate and the host name are always verified, against the system roots plus `tls.caBundleFile`.
+- A bundle file that is empty, or holds no certificate, is refused at start.
+- There is no setting that turns the verification off.
+- TLS 1.2 is the lowest version. `tls.minVersion: "1.3"` raises it.
+
+### Credentials
+
+- `headers` values are secret references read from the environment or a file when the relay starts. An inline value is
+  rejected.
+- They are never logged and never in an error. Configuration dumps print the reference (or a marker).
+- `/info` and the reader status never show an address or a header.
+- Names that the store sets itself are refused: `Host`, `Accept-Encoding`, `If-None-Match`, `If-Modified-Since`,
+  `Range`, the hop-by-hop headers and a few more. A value with a control character is refused too.
+- The URL cannot carry credentials.
+
+### Cleartext, at connect time
+
+- Without `allowCleartext`, a `http://` connection is also refused when the address the host name resolves to is not
+  a loopback address (for example a `localhost` entry that points elsewhere). The check is made on the address that
+  is dialled.
+- Scope: the setting names the server, so the rule guards against a mistake in the file or the name service. It does
+  not guard against a hostile manifest: a manifest cannot change the host.
+
+### No proxy
+
+- The store ignores `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`.
+- It connects to the address it is given, so the headers never travel through a proxy the operator did not name.
+
+### Delimited bodies only
+
+- An HTTP/1 answer with neither `Content-Length` nor chunked encoding ends where the connection closes, so a cut
+  cannot be told from the end.
+- The store refuses it (`denied`, cause "http body is not delimited").
+- Why: the manifest has no checksum of its own, and the reader keeps the tag of a manifest it rejected.
+
+### Response headers
+
+- Response headers larger than `64 KiB` fail the read.
+
+### Redirects
+
+The headers and the request never reach an origin (scheme, host, port) other than the configured one. A redirect is
+followed only to that origin, with one exception.
+
+| Redirect | Followed |
+|---|---|
+| Same origin | Yes |
+| `http` on port 80 to `https` on port 443 of the same host | Yes (the only exception) |
+| Another path of the same origin, even outside the base path | Yes |
+| Another host (a different spelling of it too, such as a trailing dot or an address for the name) | No |
+| Another port | No |
+| An `http` base on another port that upgrades to `https` | No |
+| A lower scheme (`https` to `http`, also in the middle of a chain) | No |
+| An address with credentials | No |
+| More than `maxRedirects` hops | No |
+
+- A default port written out (`https://host:443`) equals the default.
+- A redirect that is not followed fails the read (`denied`, cause "http redirect refused") and **no request is sent**
+  to the other origin.
+- The base path is a naming convention and no boundary: the server that already holds the headers decides its own
+  paths.
+- Why the store does not rely on the Go client for this: the client removes `Authorization` and cookies on a change
+  of domain, but keeps a header such as `X-Api-Key`.
+
+### Validators and redirects
+
+A validator is only good for the address it came from.
+
+- When a key is served after a redirect, the store records which final address served it.
+- A `304`, or a `200` with the same `ETag`, from another address than the one recorded is no proof that the object
+  is unchanged. The redirect now leads elsewhere, or no longer exists, or was added.
+- The store then reads the object again without a condition, and the new tag belongs to the new address.
+- A key that is served without a redirect has no such record, so its tags are as described above.
+- Result: two releases that share an `ETag` cannot hide a change of the redirect.
+- Cost: one extra request on the poll where the redirect target changes.
+
+### Validators
+
+- A `304` that names another `ETag` than the one sent means the held object is not the current one. It is an error,
+  never "not modified" (the `W/` prefix is ignored in the comparison).
+- A `412` is a refusal.
+
+### Containment
+
+- See [Keys and containment](#keys-and-containment).
+
+### Errors
+
+- An error holds no part of the request: no address, no header, no text of the answer.
 
 ## Writing the files
 
 The [publisher](../tooling/publish.md) writes objects first and the manifest last. For an HTTP server this is a file
-copy or an upload to the host behind the address. Replace each file atomically, or serve it from a place that is
-replaced as a whole. The reader survives a file that is read while it is written (the size or checksum of an object
-does not match, so it is read again at the next poll), but a manifest cut at a place where it still decodes cannot be told
-from a complete one.
+copy or an upload to the host behind the address.
+
+- Replace each file atomically, or serve it from a place that is replaced as a whole.
+- The reader survives a file that is read while it is written: the size or checksum of an object does not match, so
+  it is read again at the next poll.
+- A manifest cut at a place where it still decodes cannot be told from a complete one.
 
 A CDN can serve an old manifest for as long as its cache time allows. The relay then sees the change when the cache
-does. Give the manifest a short cache time, and the immutable object files (their keys hold their digest) a long one.
+does.
+
+- Give the manifest a short cache time.
+- Give the immutable object files (their keys hold their digest) a long one.
 
 ## Writing a reader
 
-The HTTP store passes the store suite (`storetest`) and the reader suite (`readertest`), against three servers: one with
-an `ETag`, one with only `Last-Modified`, and one with no validator. The `Last-Modified` server waives
-`content-addressed-etag` (the tag holds the date), and every variant waives `versions`. See
-[Writing another store](control-plane-file-store.md#writing-another-store) and
+The HTTP store passes the store suite (`storetest`) and the reader suite (`readertest`), against three servers:
+
+- One with an `ETag`.
+- One with only `Last-Modified`. It waives `content-addressed-etag` (the tag holds the date).
+- One with no validator.
+
+Every variant waives `versions`. See [Writing another store](control-plane-file-store.md#writing-another-store) and
 [Writing a reader](control-plane-file-store.md#writing-a-reader).

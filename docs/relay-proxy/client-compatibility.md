@@ -29,16 +29,20 @@ table below against these manifests and against the scenario files, so the page 
 
 ## What the suites run
 
-- The OFREP provider suites evaluate every scenario of `ofrep-scenarios/scenarios.json` against a relay they start themselves
-  from the built binary (on a free port, from `ofrep-scenarios/flags.yaml`). The web provider also runs the sequences of
-  `ofrep-scenarios/sequences.json`; the other providers have no bulk, `ETag` or change stream feature, so they run none
-  (see the [scenarios README](https://github.com/BlackbirdWorks/semaphore/blob/main/openfeature/provider_tests/ofrep-scenarios/README.md)).
-- The GO Feature Flag provider suites run against two relays (`bootstrap.yaml` with `evaluation.contextEnrichment`,
-  `bootstrap-authenticated.yaml` for the API key checks) for the evaluation, and against a third one
-  (`bootstrap-extras.yaml`) for what needs an exporter the test can read and a store the test can change: the tracking
-  event (`eventType: tracking` exporter), the evaluation event, the evaluation in process from the bulk configuration, and the
-  flag change after a published generation. All of them set `evaluation.disableSemaphoreMetadata: true`, so the response
-  metadata is what the providers assert.
+- The OFREP provider suites evaluate every scenario of `ofrep-scenarios/scenarios.json` against a relay they start themselves from the built binary (on a free port, from `ofrep-scenarios/flags.yaml`).
+  - The web provider also runs the sequences of `ofrep-scenarios/sequences.json`.
+  - The other providers have no bulk, `ETag` or change stream feature, so they run none (see the [scenarios README](https://github.com/BlackbirdWorks/semaphore/blob/main/openfeature/provider_tests/ofrep-scenarios/README.md)).
+- The GO Feature Flag provider suites run against two relays for the evaluation:
+  - `bootstrap.yaml` with `evaluation.contextEnrichment`
+  - `bootstrap-authenticated.yaml` for the API key checks
+
+  They run against a third one (`bootstrap-extras.yaml`) for what needs an exporter the test can read and a store the test can change:
+  - the tracking event (`eventType: tracking` exporter)
+  - the evaluation event
+  - the evaluation in process from the bulk configuration
+  - the flag change after a published generation
+
+  All of them set `evaluation.disableSemaphoreMetadata: true`, so the response metadata is what the providers assert.
 - The direct HTTP suite (`ofrep-conformance`) checks every operation, status code and header of the OFREP
   specification pinned to one version (OpenAPI `0.4.0`, SHA-256 pinned), and every sequence step.
 
@@ -53,11 +57,10 @@ table below against these manifests and against the scenario files, so the page 
 
 ## Provider answers that differ from the scenarios
 
-Two OFREP providers have defects in their latest releases. The relay answers as the OFREP document says and as upstream
-GO Feature Flag does, and the other providers read the same answers as the scenarios expect. In all seven cases the value the
-application gets is correct (the code default); only the error code or the reason differs. The suites pin the exact answer of the
-provider (`ofrep-scenarios/provider-answers.json`, with the place in the provider source), so a provider release that
-fixes one makes the suite fail until the entry is removed.
+Two OFREP providers have defects in their latest releases. The relay answers as the OFREP document says and as upstream GO Feature Flag does, and the other providers read the same answers as the scenarios expect.
+
+- In all seven cases the value the application gets is correct (the code default). Only the error code or the reason differs.
+- The suites pin the exact answer of the provider (`ofrep-scenarios/provider-answers.json`, with the place in the provider source), so a provider release that fixes one makes the suite fail until the entry is removed.
 
 - Java (`ofrep` 0.0.2), disabled flag: the answer has no value to use (the document: `codeDefaultFlag`) and `Resolver.java` turns it
   into `FLAG_NOT_FOUND`. The application gets the default value with the error code `FLAG_NOT_FOUND` and the reason `ERROR`, not the reason `DISABLED`.

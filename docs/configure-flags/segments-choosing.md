@@ -40,7 +40,10 @@ Measured with a real Valkey and a real relay on a commodity 8-thread Linux machi
 
 - `snapshot`: about 72 to 75 bytes of relay heap for each member (1,000,000 members: about 75 MB; 8,000,000 members: about 570 MB). The store holds a member in about 43 bytes. Plan the memory of the relay for the sum of all sets it holds, plus headroom for the new set that is built beside the old one during a refresh.
 - `snapshot` first load: about 2 seconds for a 1,000,000-member set, about 6 seconds for eight of them. The relay is ready before it; the segment answers `STORE_ERROR` until the set is loaded.
-- Commands to the store: `snapshot` sends none on the request path (the loop reads one version key per set each interval, and the set when it changed). `lookup` with a warm cache sends none; with a cold cache it sends one `SMISMEMBER` for each segment that a flag names, in one round trip for the request (1, 3 and 8 commands for flags of 1, 3 and 8 segments).
+- Commands to the store:
+  - `snapshot` sends none on the request path (the loop reads one version key per set each interval, and the set when it changed).
+  - `lookup` with a warm cache sends none.
+  - `lookup` with a cold cache sends one `SMISMEMBER` for each segment that a flag names, in one round trip for the request (1, 3 and 8 commands for flags of 1, 3 and 8 segments).
 - Latency: at this rate the p99 of a whole request, HTTP included, stayed under 2 ms in both modes and with a cold or a warm cache. A cold lookup costs a little under 1 ms more at the median. The numbers are recorded by the test, not asserted: measure on your hardware.
 - Set sizes tested: 1,000,000 members for each of 8 sets, so 8,000,000 members for one relay.
 
@@ -56,7 +59,13 @@ See [the Valkey page](segments-valkey.md) and [the Redis page](segments-redis.md
 
 ## Failure policy
 
-When the store cannot answer, a lookup is not a member by default, the status is `STORE_ERROR`, and the relay stays ready. A `snapshot` that was loaded keeps answering from the last good set with `STALE`. The segment `onError` setting can change the answer. The full list, row by row, is the table [What happens when the store is down](segments-dynamic.md#what-happens-when-the-store-is-down); the chaos tests check each row (kill, pause, added latency), and the [runbook](../relay-proxy/runbook.md#segment-store-outages) says what to look at.
+When the store cannot answer:
+
+- A lookup is not a member by default, the status is `STORE_ERROR`, and the relay stays ready.
+- A `snapshot` that was loaded keeps answering from the last good set with `STALE`.
+- The segment `onError` setting can change the answer.
+
+The full list, row by row, is the table [What happens when the store is down](segments-dynamic.md#what-happens-when-the-store-is-down). The chaos tests check each row (kill, pause, added latency), and the [runbook](../relay-proxy/runbook.md#segment-store-outages) says what to look at.
 
 ## Move a large inline list into a store
 

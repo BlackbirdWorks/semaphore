@@ -30,9 +30,9 @@ The profile is `cmd/relayproxy/default.pgo`, in the directory of the `main` pack
 
 - A plain `go build ./cmd/relayproxy` uses the profile. The first build after a dependency change is slower, about a
   minute, then it is cached. Measured on a warm cache: 3.4 s without the profile, 63 s (4m40 CPU) with it.
-- To skip it, use `GOFLAGS=-pgo=off` (or `go build -pgo=off`). CI sets it for the jobs that test, lint and vet, and the
-  `task` tasks for tests and lint set it too. Without it the docs test `TestGettingStartedFileStoreRunsAsWritten` (it
-  runs `go build ./cmd/relayproxy`) recompiles every dependency with the profile and runs far beyond its 300 s bound.
+- To skip it, use `GOFLAGS=-pgo=off` (or `go build -pgo=off`).
+  - CI sets it for the jobs that test, lint and vet, and the `task` tasks for tests and lint set it too.
+  - Without it the docs test `TestGettingStartedFileStoreRunsAsWritten` (it runs `go build ./cmd/relayproxy`) recompiles every dependency with the profile and runs far beyond its 300 s bound.
 
 The jobs and builds that must carry the profile do not set it: GoReleaser, the Docker build, `task pgo-check`, and the
 build and benchmark steps of the weekly workflow.

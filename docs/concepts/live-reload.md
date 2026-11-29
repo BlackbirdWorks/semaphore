@@ -23,13 +23,26 @@ The relay changes what it serves while it runs: no restart, no redeploy, no fail
 ### Generations
 
 - The generation only advances. A lower generation is ignored.
-- At the running generation, a content is a **conflict** (rejected, `generation-conflict`) only when it has another set of object names, another kind for a name, or another checksum for a name where both the running content and the new one carry content. A change of state at the same generation is accepted and built: an object that was `pending`, `missing` or `stale` becomes `ok` (and the reverse) without waiting for a new generation. The same objects in the same states are ignored (`duplicate-generation`).
+- At the running generation, a content is a **conflict** (rejected, `generation-conflict`) only when it has:
+  - another set of object names
+  - another kind for a name
+  - another checksum for a name where both the running content and the new one carry content
+- A change of state at the same generation is accepted and built: an object that was `pending`, `missing` or `stale` becomes `ok` (and the reverse) without waiting for a new generation.
+- The same objects in the same states are ignored (`duplicate-generation`).
 
 ### Where the result of a round is read
 
 A rejected round stores nothing, so the running runtime does not show it. The last round result (applied, ignored or rejected, with its reason) is read from `Engine.Result()`; the relay wiring exposes it. The next runtime that is stored also carries it as `Status.LastRejected`.
 
-The round result (`RoundResult`) is the `Reload` of the round itself plus `Events`. After an applied round its `Reload` is the one stored in `Status.LastReload`; after a rejected or ignored round it differs from the stored one (the running runtime keeps its previous `LastReload`). `Events` is the number of flag sets for which the round left a change event waiting in the engine's pending table: a new change counts once, a merge into a waiting change counts once, and a change that cancels out (a flag set created and withdrawn, or flags gained and lost, while the change is still in the pending table) counts zero. The stored status has no such member.
+The round result (`RoundResult`) is the `Reload` of the round itself plus `Events`.
+
+- After an applied round its `Reload` is the one stored in `Status.LastReload`.
+- After a rejected or ignored round it differs from the stored one (the running runtime keeps its previous `LastReload`).
+- `Events` is the number of flag sets for which the round left a change event waiting in the engine's pending table:
+  - a new change counts once
+  - a merge into a waiting change counts once
+  - a change that cancels out counts zero (a flag set created and withdrawn, or flags gained and lost, while the change is still in the pending table)
+- The stored status has no such member.
 
 ## Last-known-good, level by level
 
@@ -89,7 +102,12 @@ An empty runtime (no flag sets, no flags) is valid and is served.
 
 ### Withdrawn flag sets
 
-A flag set that the publisher removes (from its document, or by removing the document) leaves the flag-set table and the key table in that generation. Its keys are unknown from then on (the relay answers as for any unknown key) and are free for another flag set at once, in the same generation or later. The status lists the most recently withdrawn names with the generation that removed them (never keys). The list is bounded (default 256, the oldest are dropped). The engine keeps no other state for a withdrawn flag set.
+A flag set that the publisher removes (from its document, or by removing the document) leaves the flag-set table and the key table in that generation.
+
+- Its keys are unknown from then on (the relay answers as for any unknown key) and are free for another flag set at once, in the same generation or later.
+- The status lists the most recently withdrawn names with the generation that removed them (never keys).
+- The list is bounded (default 256, the oldest are dropped).
+- The engine keeps no other state for a withdrawn flag set.
 
 ## What needs a restart
 
@@ -115,19 +133,36 @@ Costs that remain proportional to the fleet, and nothing else:
 
 - every round scans the objects of the content (O(objects), checksum comparison, no parsing of unchanged bytes);
 - a round that changes a flag set copies the flag-set table, the status table and the key table once (O(flag sets) and O(keys) map copies, no per-flag work);
-- a round that changes a flag-set document, or adds or removes any object, also walks every entry of the documents (O(entries + keys)) and reuses the unchanged flag sets by pointer. Documents that did not change are not validated again unless a flags object name was added or removed; each document that is validated costs O(objects) for the lookup of its sources, so that walk costs O(validated documents x objects) on top.
+- a round that changes a flag-set document, or adds or removes any object, also walks every entry of the documents (O(entries + keys)) and reuses the unchanged flag sets by pointer.
+  - Documents that did not change are not validated again unless a flags object name was added or removed.
+  - Each document that is validated costs O(objects) for the lookup of its sources, so that walk costs O(validated documents x objects) on top.
 
-The builder holds the running and the candidate version of a changed flag set, and one version of an unchanged one. Older versions stay reachable only while a reader (a request that loaded its runtime) or an event that is still in the pending table or the channel of the consumer still holds them, so the memory in use depends on how long readers keep a runtime, not on a fixed number of versions.
+The builder holds the running and the candidate version of a changed flag set, and one version of an unchanged one.
+
+- Older versions stay reachable only while a reader still holds them: a request that loaded its runtime, or an event that is still in the pending table or the channel of the consumer.
+- So the memory in use depends on how long readers keep a runtime, not on a fixed number of versions.
 
 Values of variations are shared between flag sets: treat a returned value as read-only.
 
 ### Flag set hash
 
-`FlagSet.Hash` identifies the evaluable content of a flag set: it changes when, and only when, a flag of the set (its key or its parsed definition) changes. It does not depend on comments, formats, checksums, the order of the sources, or history. It is built from a hash of every parsed flag, computed once at parse time. One exception: a flag that cannot be encoded canonically (for example a NaN in its metadata) is hashed from the checksum of its object and its key, so any edit of that object, even a comment, changes the hash of the flag sets that use it.
+`FlagSet.Hash` identifies the evaluable content of a flag set: it changes when, and only when, a flag of the set (its key or its parsed definition) changes.
+
+- It does not depend on comments, formats, checksums, the order of the sources, or history.
+- It is built from a hash of every parsed flag, computed once at parse time.
+- One exception: a flag that cannot be encoded canonically (for example a NaN in its metadata) is hashed from the checksum of its object and its key, so any edit of that object, even a comment, changes the hash of the flag sets that use it.
 
 ## Change events
 
-After a swap the engine sends one event per rebuilt flag set whose flags changed (added, deleted and updated flags, found by pointer comparison). A withdrawn flag set that the consumer knows (an event for it was delivered or waits) always gets a `Removed` event, even when its flags were all deleted before; a flag set the consumer never heard of (it never had a flag) gets none, so churn of empty flag sets queues nothing. The consumer reads a bounded channel. An event is merged with a later change of the same flag set, or cancelled, only while it is still in the engine's pending table, that is before the engine has handed it to the channel. When the channel has free space an event is handed over at once, so a creation and a withdrawal can then arrive as two events. When the consumer is slow the channel is full, events wait in the pending table per flag set and merge with later changes of the same flag set, so no flag-set name is lost and the engine never blocks. A flag set that is created and removed while its event is still in the pending table produces no event.
+After a swap the engine sends one event per rebuilt flag set whose flags changed (added, deleted and updated flags, found by pointer comparison).
+
+- A withdrawn flag set that the consumer knows (an event for it was delivered or waits) always gets a `Removed` event, even when its flags were all deleted before.
+- A flag set the consumer never heard of (it never had a flag) gets none, so churn of empty flag sets queues nothing.
+- The consumer reads a bounded channel.
+- An event is merged with a later change of the same flag set, or cancelled, only while it is still in the engine's pending table, that is before the engine has handed it to the channel.
+- When the channel has free space an event is handed over at once, so a creation and a withdrawal can then arrive as two events.
+- When the consumer is slow the channel is full, events wait in the pending table per flag set and merge with later changes of the same flag set. So no flag-set name is lost and the engine never blocks.
+- A flag set that is created and removed while its event is still in the pending table produces no event.
 
 The events of one flag set arrive in order. Events of different flag sets are not ordered by generation: a waiting event keeps the place of the first change it merged.
 

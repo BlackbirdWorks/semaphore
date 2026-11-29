@@ -21,10 +21,9 @@ them by name.
   `AWS_ENDPOINT_URL_S3`, `AWS_DEFAULTS_MODE`, `AWS_PROFILE` and the shared config files are ignored. The only
   exception is the credentials chain (see below).
 - Connection names must not be empty.
-- `AWS_CA_BUNDLE`, the proxy variables and every other process-level AWS setting do not affect a connection, except
-  as the source of `chain` credentials (and of `assumeRole` without source keys): the SDK default chain is used
-  only to obtain a credentials provider. The data-plane HTTP client is built from the spec. It does not use a
-  proxy; use `caBundleFile` for private CAs.
+- `AWS_CA_BUNDLE`, the proxy variables and every other process-level AWS setting do not affect a connection, except as the source of `chain` credentials (and of `assumeRole` without source keys).
+  - The SDK default chain is used only to obtain a credentials provider.
+  - The data-plane HTTP client is built from the spec. It does not use a proxy; use `caBundleFile` for private CAs.
 
 ## Fields
 
@@ -58,11 +57,18 @@ Kinesis, SQS and Redshift connections take the same fields except `bucket`, `pat
 | `assumeRole` | `roleArn`, `sessionName`, `externalId`, `stsEndpoint`, optional static source keys | Assumes the role; the source is the static keys when given (`accessKeyId` and `secretAccessKey` together), the chain otherwise |
 | `webIdentity` | `roleArn`, `tokenFile`, `sessionName`, `stsEndpoint` | Assumes the role with a web identity token file |
 
-- Secret values arrive already resolved, as `connection.Secret` (`NewSecret`, `Reveal`). Every fmt verb, JSON (also as a map key), YAML and slog print `[REDACTED]`. A `Secret` is not meant to be a map key: as a key it encodes to the same marker, so entries collide (deliberate, the value is never emitted). `%p`, reflection and `unsafe` cannot be covered.
+- Secret values arrive already resolved, as `connection.Secret` (`NewSecret`, `Reveal`).
+  - Every fmt verb, JSON (also as a map key), YAML and slog print `[REDACTED]`.
+  - A `Secret` is not meant to be a map key: as a key it encodes to the same marker, so entries collide (deliberate, the value is never emitted).
+  - `%p`, reflection and `unsafe` cannot be covered.
 - The credentials provider in the returned AWS config prints `[REDACTED]` too.
-- Limit of the `chain` type: the SDK validates every `AWS_*` variable and the shared files when it loads the chain, and no option skips that. An invalid variable (even an unrelated one such as `AWS_DEFAULTS_MODE`) makes the chain connection fail to build, with an error naming the connection. Static, `webIdentity` and `assumeRole` with source keys never load the chain.
+- Limit of the `chain` type: the SDK validates every `AWS_*` variable and the shared files when it loads the chain, and no option skips that.
+  - An invalid variable (even an unrelated one such as `AWS_DEFAULTS_MODE`) makes the chain connection fail to build, with an error naming the connection.
+  - Static, `webIdentity` and `assumeRole` with source keys never load the chain.
 - The STS endpoint is separate from the connection endpoint.
-- STS calls of `assumeRole` and `webIdentity` use the HTTP transport of the connection (so its `caBundleFile`, and no `AWS_CA_BUNDLE`, proxy or endpoint variable). Only the credential lookups of the `chain` type (and of `assumeRole` without source keys) use the SDK's own HTTP client, which honours `AWS_CA_BUNDLE`; an `AWS_CA_BUNDLE` without a certificate then fails the build of the connection.
+- STS calls of `assumeRole` and `webIdentity` use the HTTP transport of the connection (so its `caBundleFile`, and no `AWS_CA_BUNDLE`, proxy or endpoint variable).
+  - Only the credential lookups of the `chain` type (and of `assumeRole` without source keys) use the SDK's own HTTP client, which honours `AWS_CA_BUNDLE`.
+  - An `AWS_CA_BUNDLE` without a certificate then fails the build of the connection.
 - STS calls are not counted in the request metric.
 
 ## Identity and reload
@@ -85,11 +91,12 @@ On a reload the factory compares identities:
 Every HTTP attempt made through a connection client is reported once (a request retried after a 503 counts twice).
 The clients do not follow redirects, so a redirect is one observation, not several.
 
-An observation is an attempt made by the SDK, not a write on the wire. The Go HTTP transport may transparently
-replay an idempotent request (`GET`, `HEAD`) on a kept-alive connection that died before any response byte; the
-replay is not observed again. The first send got no response, so the service processed at most one of them. No
-transport setting avoids this without disabling keep-alive, which the clients keep.
-The relay exposes it as `semaphore_s3_requests_total{connection,operation,result}`.
+An observation is an attempt made by the SDK, not a write on the wire.
+
+- The Go HTTP transport may transparently replay an idempotent request (`GET`, `HEAD`) on a kept-alive connection that died before any response byte. The replay is not observed again.
+- The first send got no response, so the service processed at most one of them.
+- No transport setting avoids this without disabling keep-alive, which the clients keep.
+- The relay exposes it as `semaphore_s3_requests_total{connection,operation,result}`.
 
 `operation` is `get`, `list`, `head`, `put`, `delete` or `other`.
 
