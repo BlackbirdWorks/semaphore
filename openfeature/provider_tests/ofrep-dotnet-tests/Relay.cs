@@ -176,6 +176,11 @@ public sealed class Relay : IDisposable
         {
             return false;
         }
+        catch (TaskCanceledException)
+        {
+            // the request did not answer within the timeout of the client: the relay is not ready yet
+            return false;
+        }
     }
 
     /// <summary>SIGTERM, then a kill after the bound; a relay that had to be killed fails the suite.</summary>

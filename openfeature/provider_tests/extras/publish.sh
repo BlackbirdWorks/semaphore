@@ -33,7 +33,9 @@ object() {
 	sum=$(sha256sum "$1" | cut -d' ' -f1)
 	local key="objects/sha256/${sum:0:2}/${sum}.yaml"
 	mkdir -p "${store}/objects/sha256/${sum:0:2}"
-	cp "$1" "${store}/${key}"
+	# written aside and renamed: a relay that reads the object sees the old complete file or the new one
+	cp "$1" "${store}/${key}.tmp.$$"
+	mv -f "${store}/${key}.tmp.$$" "${store}/${key}"
 	echo "${key} ${sum} $(stat -c %s "$1")"
 }
 

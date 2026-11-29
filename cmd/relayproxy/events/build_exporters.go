@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"text/template"
 	"time"
 
 	"google.golang.org/api/option"
@@ -44,7 +45,60 @@ const (
 	defaultCSV       = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};" +
 		"{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}\n"
 	defaultParquetCodec = "SNAPPY"
+
+	// The defaults of a tracking exporter: the fields a tracking event has. Upstream GO Feature Flag has no tracking
+	// default (its default CSV template reads the feature fields and fails on a tracking event); these keep the
+	// leading fields of the feature defaults.
+	defaultTrackingLogFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", event=\"{{ .Key}}\""
+	defaultTrackingCSV       = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}\n"
 )
+
+// defaultCSVFor is the default CSV template of an exporter of that event type.
+func defaultCSVFor(eventType string) string {
+	if eventType == EventTypeTracking {
+		return defaultTrackingCSV
+	}
+
+	return defaultCSV
+}
+
+// defaultLogFormatFor is the default log template of an exporter of that event type.
+func defaultLogFormatFor(eventType string) string {
+	if eventType == EventTypeTracking {
+		return defaultTrackingLogFormat
+	}
+
+	return defaultLogFormat
+}
+
+// checkTemplate rejects a template that does not parse, or that reads a field the events of the exporter do not have:
+// it is executed on an event of that type, which would otherwise fail on every event at export time.
+func checkTemplate(field, text, eventType string) error {
+	if text == "" {
+		return nil
+	}
+
+	tmpl, err := template.New(field).Parse(text)
+	if err != nil {
+		return settingsError(field, fmt.Sprintf("is not a valid template: %v", err))
+	}
+
+	var event exporter.ExportableEvent = new(exporter.FeatureEvent)
+
+	kind := EventTypeFeature
+
+	if eventType == EventTypeTracking {
+		event = new(exporter.TrackingEvent)
+		kind = EventTypeTracking
+	}
+
+	_, err = event.FormatInCSV(tmpl)
+	if err != nil {
+		return settingsError(field, fmt.Sprintf("reads a field a %s event does not have: %v", kind, err))
+	}
+
+	return nil
+}
 
 // builtExporter is the exporter a builder made: a struct, so that the builders return a concrete type.
 type builtExporter struct {
@@ -104,6 +158,16 @@ func (b Builder) exporter(
 ) (ExporterDef, error) {
 	if exp.EventType != "" && exp.EventType != EventTypeFeature && exp.EventType != EventTypeTracking {
 		return ExporterDef{}, fmt.Errorf("%w: eventType %q", ErrUnsupportedEventType, exp.EventType)
+	}
+
+	err := checkTemplate("csvTemplate", exp.CsvTemplate, exp.EventType)
+	if err != nil {
+		return ExporterDef{}, err
+	}
+
+	err = checkTemplate("logFormat", exp.LogFormat, exp.EventType)
+	if err != nil {
+		return ExporterDef{}, err
 	}
 
 	id, err := newIdentity(exp.Kind, *exp)
@@ -222,7 +286,7 @@ func newFileSettings(exp *bootstrap.Exporter) fileSettings {
 	return fileSettings{
 		format:      orDefault(exp.Format, defaultFormat),
 		filename:    orDefault(exp.Filename, defaultFileName),
-		csvTemplate: orDefault(exp.CsvTemplate, defaultCSV),
+		csvTemplate: orDefault(exp.CsvTemplate, defaultCSVFor(exp.EventType)),
 		codec:       orDefault(exp.ParquetCompressionCodec, defaultParquetCodec),
 	}
 }
@@ -268,7 +332,7 @@ func (b Builder) localExporter(id *identity, exp *bootstrap.Exporter) (builtExpo
 		return b.webhookExporter(id, exp)
 	case bootstrap.ExporterLog:
 		return builtExporter{
-			Exporter: &logsexporter.Exporter{LogFormat: orDefault(exp.LogFormat, defaultLogFormat)},
+			Exporter: &logsexporter.Exporter{LogFormat: orDefault(exp.LogFormat, defaultLogFormatFor(exp.EventType))},
 		}, nil
 	default: // bootstrap.ExporterOTel
 		return builtExporter{Exporter: &opentelemetryexporter.Exporter{TracerName: exp.TracerName}}, nil

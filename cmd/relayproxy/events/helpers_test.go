@@ -53,7 +53,11 @@ func await[T any]( //nolint:ireturn // a generic helper returns what the channel
 
 // ev builds an event whose key identifies it.
 func ev(id int) *exporter.FeatureEvent {
-	return &exporter.FeatureEvent{Kind: "feature", Key: "flag-" + strconv.Itoa(id), UserKey: "u" + strconv.Itoa(id)}
+	return &exporter.FeatureEvent{
+		Kind:    events.EventTypeFeature,
+		Key:     "flag-" + strconv.Itoa(id),
+		UserKey: "u" + strconv.Itoa(id),
+	}
 }
 
 // keys returns the sorted keys of the events.

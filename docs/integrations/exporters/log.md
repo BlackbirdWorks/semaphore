@@ -16,6 +16,7 @@ exporters:
     logFormat: '[{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"'
 ```
 
+- Default `logFormat`: `[{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"` for `feature` events, `[{{ .FormattedDate}}] user="{{ .UserKey}}", event="{{ .Key}}"` for an exporter with `eventType: tracking`. A format that reads a field the events of the exporter do not have is rejected when the exporter is built.
 - Optional: `logFormat`, a Go template of one line (the default is the one shown).
 
 The exporter is not enabled by default: the relay runs the exporters of the `exporters` map and no other.

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,7 @@ import (
 )
 
 const (
+	contextUser = "user"
 	featureKey  = "flag-1"
 	trackingKey = "clicked-checkout"
 	keyField    = "key"
@@ -68,9 +70,13 @@ func keysOf(docs []map[string]any) []string {
 func TestRuntime_TrackingEvents(t *testing.T) {
 	t.Parallel()
 
-	feature := &exporter.FeatureEvent{Kind: "feature", Key: featureKey, UserKey: "u1"}
+	feature := &exporter.FeatureEvent{Kind: events.EventTypeFeature, Key: featureKey, UserKey: "u1"}
 	tracking := &exporter.TrackingEvent{
-		Kind: "tracking", ContextKind: "user", UserKey: "u2", CreationDate: 1618909178, Key: trackingKey,
+		Kind:              events.EventTypeTracking,
+		ContextKind:       contextUser,
+		UserKey:           "u2",
+		CreationDate:      1618909178,
+		Key:               trackingKey,
 		EvaluationContext: map[string]any{"targetingKey": "u2"},
 		TrackingDetails:   map[string]any{"value": 99.77, "currencyCode": "USD"},
 	}
@@ -137,7 +143,10 @@ func TestRuntime_TrackingEvents(t *testing.T) {
 
 			if len(gotTracking) == 1 {
 				assert.Equal(t, map[string]any{
-					labelKind: "tracking", "contextKind": "user", "userKey": "u2", "creationDate": float64(1618909178),
+					labelKind:           events.EventTypeTracking,
+					"contextKind":       "user",
+					"userKey":           "u2",
+					"creationDate":      float64(1618909178),
 					"key":               trackingKey,
 					"evaluationContext": map[string]any{"targetingKey": "u2"},
 					"trackingEventDetails": map[string]any{
@@ -206,6 +215,91 @@ func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
 			assert.Equal(t, tt.wantResult, got)
 			assert.Equal(t, uint64(queue), disp.Status().Queue.Accepted)
 			assert.Equal(t, uint64(1), disp.Status().Queue.Dropped.QueueFull)
+		})
+	}
+}
+
+// TestRuntime_DefaultTemplatesFitTheEventType checks that the default CSV template of a file exporter and the default
+// log format of a log exporter format the events of the type of the exporter: a tracking exporter with no template
+// writes a line per tracking event, a feature exporter keeps its defaults.
+func TestRuntime_DefaultTemplatesFitTheEventType(t *testing.T) {
+	t.Parallel()
+
+	feature := &exporter.FeatureEvent{
+		Kind:         events.EventTypeFeature,
+		ContextKind:  contextUser,
+		UserKey:      "u1",
+		CreationDate: 1618909178,
+		Key:          featureKey,
+		Variation:    "on",
+		Value:        true,
+		Source:       "SERVER",
+	}
+	tracking := &exporter.TrackingEvent{
+		Kind:         events.EventTypeTracking,
+		ContextKind:  contextUser,
+		UserKey:      "u2",
+		CreationDate: 1618909178,
+		Key:          trackingKey,
+	}
+
+	tests := []struct {
+		name      string
+		eventType string
+		event     events.Event
+		wantCSV   string
+		wantLog   string
+	}{
+		{
+			name: "feature", eventType: events.EventTypeFeature, event: feature,
+			wantCSV: "feature;user;u1;1618909178;flag-1;on;true;false;SERVER\n",
+			wantLog: "user=\"u1\", flag=\"flag-1\", value=\"true\"",
+		},
+		{
+			name: "tracking", eventType: events.EventTypeTracking, event: tracking,
+			wantCSV: "tracking;user;u2;1618909178;clicked-checkout\n",
+			wantLog: "user=\"u2\", event=\"clicked-checkout\"",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			doc := "version: 2\nexporters:\n  csv: {kind: file, outputDir: " + dir + ", format: csv, eventType: " +
+				tt.eventType + ", flushInterval: 1h}\n  logged: {kind: log, eventType: " + tt.eventType + "}\n"
+			doc = strings.ReplaceAll(doc, "\\\n", "\n")
+
+			cfg, opts := parseDoc(t, doc, nil)
+			rec, lines := newLogRecorder()
+			relay := newRuntime(t, &events.RuntimeConfig{
+				Builder: events.Builder{Secrets: opts}, Logger: slog.New(rec),
+			})
+			require.NoError(t, relay.Start(context.Background(), nil))
+
+			_, err := relay.Reload(context.Background(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+			require.True(t, relay.Collect(tt.event))
+
+			_, err = relay.Shutdown(bounded(t))
+			require.NoError(t, err)
+
+			files, err := filepath.Glob(filepath.Join(dir, "*.csv"))
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+
+			raw, err := os.ReadFile(files[0])
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCSV, string(raw))
+
+			found := false
+
+			for _, line := range lines() {
+				found = found || strings.Contains(line, tt.wantLog)
+			}
+
+			assert.True(t, found, "no log line with %s in %v", tt.wantLog, lines())
 		})
 	}
 }

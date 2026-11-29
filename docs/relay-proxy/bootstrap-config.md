@@ -403,11 +403,11 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `eventType` | string | `feature` | `feature` (the evaluation events) or `tracking` (the events of the OpenFeature Tracking API); any other value makes the exporter fail to build. An exporter gets the events of its own type only |
 | `format` | string | `json` | `json`, `csv`, `parquet`; see below for the kinds that ignore it |
 | `filename` | string | `flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}` | Go template of the object or file name |
-| `csvTemplate` | string | one line of the event fields, separated by `;` | Go template of a CSV row, for `format: csv` |
+| `csvTemplate` | string | feature: `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}`; tracking: `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}` | Go template of a CSV row, for `format: csv`; it may read only the fields of the events of the exporter (`eventType`), otherwise the exporter fails to build |
 | `parquetCompressionCodec` | string | `SNAPPY` | Parquet compression codec, for `format: parquet` |
 | `path` | string | bucket root | directory inside the bucket or container (`s3`, `googleStorage`, `azureBlobStorage`) |
 | `outputDir` | string | required for `file` | directory the files are written to |
-| `logFormat` | string | one line with date, user, flag and value | Go template of a log line (`log`) |
+| `logFormat` | string | feature: `[{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"`; tracking: `[{{ .FormattedDate}}] user="{{ .UserKey}}", event="{{ .Key}}"` | Go template of a log line (`log`); same rule as `csvTemplate` |
 | `tracerName` | string | none | name of the tracer (`opentelemetry`) |
 | `bucket` | string | required for `googleStorage` | name of the bucket |
 | `container` | string | required for `azureBlobStorage` | name of the blob container |

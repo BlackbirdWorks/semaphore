@@ -5,12 +5,14 @@ code, metadata). The sequences of sequences.json need the bulk, ETag and change 
 which this provider does not have: they are not run here."""
 
 import sys
+import time
 from pathlib import Path
 
 import pytest
 from openfeature import api
 from openfeature.contrib.provider.ofrep import OFREPProvider
 from openfeature.evaluation_context import EvaluationContext
+from openfeature.provider import ProviderStatus
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ofrep-scenarios" / "py"))
 
@@ -20,6 +22,8 @@ SCENARIOS = harness.checked_scenarios()
 TYPE_SUFFIXES = {"string", "integer", "float", "object", "array"}
 DEFAULT_STRING = "the-default"
 DEFAULT_NUMBER = -1
+READY_TIMEOUT_S = 20
+READY_POLL_S = 0.05
 
 
 def scenario_type(scenario):
@@ -78,8 +82,14 @@ def client():
     api.set_provider(
         OFREPProvider(relay.url, headers_factory=lambda: {"X-API-Key": harness.API_KEY}), domain="ofrep"
     )
+    client = api.get_client("ofrep")
     try:
-        yield api.get_client("ofrep")
+        # the provider answers only once it is READY: wait for that state, with a failure bound
+        deadline = time.monotonic() + READY_TIMEOUT_S
+        while client.get_provider_status() != ProviderStatus.READY:
+            assert time.monotonic() < deadline, f"the provider is {client.get_provider_status()}, not READY"
+            time.sleep(READY_POLL_S)
+        yield client
     finally:
         api.shutdown()
         relay.stop()

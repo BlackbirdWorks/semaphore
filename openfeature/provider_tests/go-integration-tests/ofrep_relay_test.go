@@ -126,11 +126,9 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
 
 	var output ofrepLog
 
-	cmd := exec.CommandContext(t.Context(), ofrepRelayBinary(t), "--config", cfgPath)
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), ofrepRelayBinary(t), "--config", cfgPath)
 	cmd.Stdout = &output
 	cmd.Stderr = &output
-	cmd.WaitDelay = ofrepStopTimeout
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	require.NoError(t, cmd.Start())
 
 	exited := make(chan struct{})

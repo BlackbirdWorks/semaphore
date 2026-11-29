@@ -86,7 +86,7 @@ public class ExtrasTests {
         until("the relay to serve " + file, () -> {
             try {
                 HttpResponse<String> res = HTTP.send(HttpRequest.newBuilder(URI.create(RELAY + "/ofrep/v1/evaluate/flags/extras_string"))
-                        .header("X-API-Key", KEY).header("Content-Type", "application/json")
+                        .timeout(Duration.ofSeconds(2)).header("X-API-Key", KEY).header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString("{\"context\":{\"targetingKey\":\"probe\"}}")).build(),
                         HttpResponse.BodyHandlers.ofString());
                 return wantString.equals(JSON.readTree(res.body()).path("value").asText()) ? Boolean.TRUE : null;

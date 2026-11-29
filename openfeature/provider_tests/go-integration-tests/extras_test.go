@@ -3,6 +3,7 @@ package integrationtests_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -135,6 +136,16 @@ func (e extrasEnv) eventWith(t *testing.T, dir, field, value string) map[string]
 	return found
 }
 
+// shutdownProvider stops the provider within a bound.
+func shutdownProvider(t *testing.T, provider *gofeatureflag.Provider) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), extrasWait)
+	defer cancel()
+
+	assert.NoError(t, provider.ShutdownWithContext(ctx))
+}
+
 // newExtrasProvider is a provider on the flag set of this suite; the data collector sends its events at once.
 func newExtrasProvider(t *testing.T, env extrasEnv, evalType gofeatureflag.EvaluationType) *gofeatureflag.Provider {
 	t.Helper()
@@ -161,7 +172,7 @@ func TestExtras_TrackingEvent(t *testing.T) {
 	domain := t.Name()
 	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
 
-	t.Cleanup(provider.Shutdown)
+	t.Cleanup(func() { shutdownProvider(t, provider) })
 
 	client := of.NewClient(domain)
 	evalCtx := of.NewEvaluationContext("go-user-1", map[string]any{attrEmail: "go@example.com", attrAge: 31})
@@ -202,7 +213,7 @@ func TestExtras_EvaluationEvent(t *testing.T) {
 	domain := t.Name()
 	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
 
-	t.Cleanup(provider.Shutdown)
+	t.Cleanup(func() { shutdownProvider(t, provider) })
 
 	client := of.NewClient(domain)
 	user := fmt.Sprintf("go-user-%d", time.Now().UnixNano())
@@ -232,7 +243,7 @@ func TestExtras_BulkConfiguration(t *testing.T) {
 	domain := t.Name()
 	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
 
-	t.Cleanup(provider.Shutdown)
+	t.Cleanup(func() { shutdownProvider(t, provider) })
 
 	client := of.NewClient(domain)
 	ctx := of.NewEvaluationContext("go-user-3", map[string]any{attrTier: "std"})
@@ -299,7 +310,7 @@ func TestExtras_FlagChange(t *testing.T) {
 
 	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
 
-	t.Cleanup(provider.Shutdown)
+	t.Cleanup(func() { shutdownProvider(t, provider) })
 
 	ctx := of.NewEvaluationContext("go-user-4", map[string]any{})
 
