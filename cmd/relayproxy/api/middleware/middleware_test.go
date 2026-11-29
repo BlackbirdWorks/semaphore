@@ -36,6 +36,7 @@ const (
 	messageUnauthorized = `{"message":"Unauthorized"}`
 	okTrue              = `{"ok":true}`
 	other               = "other"
+	subRequests         = "sub_requests_total"
 	tea                 = "tea"
 	xAPIKeyUpper        = "X-API-Key"
 	xAPIKeyLower        = "x-api-key"
@@ -694,12 +695,13 @@ func TestChain(t *testing.T) {
 func TestPrometheus(t *testing.T) {
 	t.Parallel()
 
-	allLabels := []string{"code=418", "host=example.com", "method=GET", "url=/items/:id"}
+	allLabels := []string{"code=200", "host=example.com", "method=GET", "url=/items/:id"}
 
 	tests := []struct {
 		wantSeries   map[string][]string
 		name         string
 		flood        int
+		floodStatus  int
 		wantRequests int
 		preRegister  bool
 		wantRegister bool
@@ -707,12 +709,17 @@ func TestPrometheus(t *testing.T) {
 		{
 			// the host and the path that no route serves are the client's: their series are bounded.
 			name: "series of hosts and paths chosen by the client are bounded", wantRegister: true, flood: 500,
-			wantRequests: 66,
+			wantRequests: 66, floodStatus: http.StatusOK,
+		},
+		{
+			// a refused request takes no slot: its host and path are "other" whatever their number.
+			name: "a flood of refused requests adds one series", wantRegister: true, flood: 500,
+			wantRequests: 2, floodStatus: http.StatusNotFound,
 		},
 		{
 			name: "series", wantRegister: true, wantRequests: 1,
 			wantSeries: map[string][]string{
-				"sub_requests_total": allLabels, "sub_request_duration_seconds": allLabels,
+				subRequests: allLabels, "sub_request_duration_seconds": allLabels,
 				"sub_request_size_bytes": allLabels, "sub_response_size_bytes": allLabels,
 			},
 		},
@@ -742,14 +749,14 @@ func TestPrometheus(t *testing.T) {
 			serve(prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				r.Pattern = "GET /items/{id}"
 
-				w.WriteHeader(http.StatusTeapot)
+				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write([]byte(tea))
 			})), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/items/42", nil))
 
 			unrouted := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				r.Pattern = "/"
 
-				w.WriteHeader(http.StatusNotFound)
+				w.WriteHeader(tt.floodStatus)
 			}))
 
 			for i := range tt.flood {
@@ -765,7 +772,7 @@ func TestPrometheus(t *testing.T) {
 			requests := 0
 
 			for _, family := range families {
-				if family.GetName() == "sub_requests_total" {
+				if family.GetName() == subRequests {
 					requests = len(family.GetMetric())
 				}
 
@@ -786,6 +793,65 @@ func TestPrometheus(t *testing.T) {
 			assert.Equal(t, tt.wantRequests, requests)
 		})
 	}
+}
+
+// A flood of refused requests (a wrong key, a path no route serves) can not fill the slots of the host label: the host
+// of a request that is served afterwards still has its own series. A method that a client made up has no series.
+func TestPrometheus_RefusedFloodKeepsLabels(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+
+	prom, err := middleware.Prometheus(middleware.PrometheusConfig{Registerer: reg, Subsystem: "sub"})
+	require.NoError(t, err)
+
+	handler := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Pattern = "/"
+
+		if r.Header.Get("X-Test-Refused") != "" {
+			w.WriteHeader(http.StatusUnauthorized)
+
+			return
+		}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	for i := range 500 {
+		req := httptest.NewRequestWithContext(t.Context(), "M"+strconv.Itoa(i), "/nowhere/"+strconv.Itoa(i), nil)
+		req.Host = "junk-" + strconv.Itoa(i) + ".example"
+		req.Header.Set("X-Test-Refused", "1")
+		serve(handler, req)
+	}
+
+	served := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	served.Host = "real.example"
+	serve(handler, served)
+
+	families, err := reg.Gather()
+	require.NoError(t, err)
+
+	var series []string
+
+	for _, family := range families {
+		if family.GetName() != subRequests {
+			continue
+		}
+
+		for _, m := range family.GetMetric() {
+			var labels []string
+			for _, l := range m.GetLabel() {
+				labels = append(labels, l.GetName()+"="+l.GetValue())
+			}
+
+			series = append(series, strings.Join(labels, ","))
+		}
+	}
+
+	assert.ElementsMatch(t, []string{
+		"code=401,host=other,method=other,url=other",
+		"code=200,host=real.example,method=GET,url=/",
+	}, series)
 }
 
 func TestRoutePattern(t *testing.T) {

@@ -396,6 +396,13 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			wantLevel:   slog.LevelWarn,
 			wantMessage: clientError,
 		},
+		{
+			name:        "forbidden stays a warning",
+			handler:     func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) },
+			wantStatus:  http.StatusForbidden,
+			wantLevel:   slog.LevelWarn,
+			wantMessage: clientError,
+		},
 		{name: "unauthorized", handler: func(w http.ResponseWriter, r *http.Request) {
 			middleware.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusUnauthorized)

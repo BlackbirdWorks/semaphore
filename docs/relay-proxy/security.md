@@ -23,9 +23,10 @@ What the relay does for a request with a bad key:
 
 - The key is checked before anything else: before the body is read, decoded or decompressed, before the evaluation
   context is built, before a stream or a queue slot exists.
-- The body of the request is not read. On HTTP/1 the answer carries `Connection: close`, so the server closes the
-  connection instead of reading up to 256 KiB of the body to reuse it. On HTTP/2 the stream is reset and the connection
-  is kept.
+- The relay does not read the body of the request. On HTTP/1 a refused request that has a body gets `Connection: close`,
+  so the server closes the connection instead of reading up to 256 KiB of the body to reuse it. A body with a
+  `Content-Length` costs the server nothing; a chunked body costs at most 256 KiB, the bound of `net/http`. On HTTP/2
+  the stream is reset and the connection is kept.
 - The request line and the headers, the key included, are limited to 1 MiB (`MaxHeaderBytes`, the default of Go).
 - A key longer than the longest configured key is refused without being hashed. The cap comes from your keys, so no
   valid key is ever refused for its length or its shape: a plain string and a UUID work the same.
@@ -33,9 +34,11 @@ What the relay does for a request with a bad key:
   of keys. A key whose hash matches is compared byte for byte, without an early exit.
 - The answer is a constant body (`401`, `{"message": ...}`). A refusal builds no error, no formatted message, no JSON.
 - A refusal is logged at the `debug` level only. At `info` and `warn` there is no line per refusal, so a flood cannot
-  fill the log. The key is never in the line (the `apiKey` query parameter is redacted).
-- A refusal adds no series: `requests_total` counts it with `code="401"` and the route. The `host` label and the `url`
-  label of a path that no route serves keep at most 64 values each, the rest count as `other`.
+  fill the log. The key is never in the line (the `apiKey` query parameter is redacted). Alert on the rate of
+  `requests_total` with `code="401"` instead.
+- A refusal adds no series: `requests_total` counts it with `code="401"` and the route. The `method`, `host`
+  and unrouted `url` labels are bounded, and a refused request can not take a new value, see
+  [HTTP request metrics](observability.md#http-request-metrics).
 - Nothing grows with the number of distinct bad keys: no map entry, no metric label, no log field.
 
 What belongs in front of the relay (load balancer, ingress, WAF):

@@ -40,8 +40,8 @@ type Runtime struct {
 	ByKey map[string]*FlagSet
 	// AdminKeys are the admin keys of the bootstrap file.
 	AdminKeys map[string]struct{}
-	// index is the lookup table of ByKey and AdminKeys, set by indexKeys.
-	index *keyIndex
+	// keys is the lookup table of ByKey and AdminKeys, set by indexKeys.
+	keys *keyTable
 	// Public is the flag set that serves the requests without an API key: the flag sets published without a key,
 	// merged into one namespace. Nil when the generation has none: such a request is refused.
 	Public *FlagSet

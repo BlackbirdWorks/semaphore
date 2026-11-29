@@ -1,6 +1,10 @@
 package flagruntime
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime/keyindex"
+)
 
 // Route is what an API key resolves to in one [Runtime]. The HTTP layer maps it to a status code; this package
 // never imports HTTP.
@@ -76,12 +80,15 @@ func (r *Runtime) Route(key string) (*FlagSet, Route) {
 		return r.routePublic()
 	}
 
-	if r.index != nil {
-		entry, ok := r.index.find(key)
+	if r.keys != nil {
+		pos, ok := r.keys.index.Find(key)
+		if !ok {
+			return nil, RouteUnknown
+		}
+
+		entry := r.keys.routes[pos]
 
 		switch {
-		case !ok:
-			return nil, RouteUnknown
 		case entry.admin:
 			return nil, RouteAdmin
 		case entry.set.State == StatePending:
@@ -106,9 +113,33 @@ func (r *Runtime) Route(key string) (*FlagSet, Route) {
 	return nil, RouteUnknown
 }
 
+// keyRoute is what a key of the index routes to.
+type keyRoute struct {
+	set   *FlagSet
+	admin bool
+}
+
+// keyTable is the index of the keys of a runtime, with what the position of a key in it routes to.
+type keyTable struct {
+	index  *keyindex.Index
+	routes []keyRoute
+}
+
 // indexKeys builds the key index from ByKey and AdminKeys: call it once both are final.
 func (r *Runtime) indexKeys() {
-	r.index = newKeyIndex(r.ByKey, r.AdminKeys)
+	keys := make([]string, 0, len(r.ByKey)+len(r.AdminKeys))
+	routes := make([]keyRoute, 0, cap(keys))
+
+	// a flag set key wins over an admin key: it comes first, and Find returns the first position.
+	for key, set := range r.ByKey {
+		keys, routes = append(keys, key), append(routes, keyRoute{set: set})
+	}
+
+	for key := range r.AdminKeys {
+		keys, routes = append(keys, key), append(routes, keyRoute{admin: true})
+	}
+
+	r.keys = &keyTable{index: keyindex.New(keys), routes: routes}
 }
 
 // routePublic routes a request without a key: to the public flag set when the generation has one, with the route a

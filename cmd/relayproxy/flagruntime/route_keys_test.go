@@ -17,7 +17,7 @@ func TestRoute_KeyShapes(t *testing.T) {
 
 	const (
 		uuidKey  = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"
-		plainKey = "tenant-key"
+		plainKey = tenantKeyText
 		oneByte  = "k"
 		spaced   = "a key with spaces, and: punctuation/é"
 		adminUID = "7d1c2e44-0a5b-4f63-9c1d-3b8e6a2f5d70"
@@ -73,10 +73,10 @@ func TestRoute_RuntimeWithoutIndex(t *testing.T) {
 
 	run := &flagruntime.Runtime{
 		ByKey: map[string]*flagruntime.FlagSet{
-			"tenant-key": {Name: "keyshape-set", State: flagruntime.StateServing},
-			uuidKey:      {Name: "waiting", State: flagruntime.StatePending},
+			tenantKeyText: {Name: "keyshape-set", State: flagruntime.StateServing},
+			uuidKey:       {Name: "waiting", State: flagruntime.StatePending},
 		},
-		AdminKeys: map[string]struct{}{"admin-key": {}},
+		AdminKeys: map[string]struct{}{adminKeyText: {}},
 	}
 
 	tests := []struct {
@@ -84,9 +84,9 @@ func TestRoute_RuntimeWithoutIndex(t *testing.T) {
 		key       string
 		wantRoute flagruntime.Route
 	}{
-		{name: "plain string key", key: "tenant-key", wantRoute: flagruntime.RouteFlagSet},
+		{name: "plain string key", key: tenantKeyText, wantRoute: flagruntime.RouteFlagSet},
 		{name: "UUID shaped key of a pending set", key: uuidKey, wantRoute: flagruntime.RoutePending},
-		{name: "plain admin key", key: "admin-key", wantRoute: flagruntime.RouteAdmin},
+		{name: "plain admin key", key: adminKeyText, wantRoute: flagruntime.RouteAdmin},
 		{name: "unknown key", key: "nobody", wantRoute: flagruntime.RouteUnknown},
 	}
 

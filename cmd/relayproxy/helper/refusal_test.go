@@ -4,6 +4,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -128,4 +129,22 @@ func TestHasBody(t *testing.T) {
 			assert.Equal(t, tt.want, helper.HasBody(tt.contentLength, tt.transferEncoding))
 		})
 	}
+}
+
+// The key of a stream is what [url.ParseQuery] gives for the parameter, whatever the query holds: escapes, plus signs,
+// repeated and empty parameters, pairs that do not parse.
+func FuzzQueryValue(f *testing.F) {
+	for _, seed := range []string{
+		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", "apiKey=%zz&apiKey=k", "x=1;apiKey=bad&apiKey=k",
+		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=a=b", "apiKey=%", "apiKey=%4", "a%zz=1&apiKey=k", "=apiKey",
+		"apiKey=k&apiKey=j", "apiKey==", "apiKey=%00%ff", "apiKey=\x00", "apiKey=é", "\xff=1&apiKey=k",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, query string) {
+		parsed, _ := url.ParseQuery(query)
+
+		assert.Equal(t, parsed.Get("apiKey"), helper.QueryValue(query, "apiKey"), "query %q", query)
+	})
 }
