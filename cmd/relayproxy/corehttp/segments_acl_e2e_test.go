@@ -89,12 +89,14 @@ func aclCases() []aclCase {
 		},
 		{
 			kind: kindRedis,
-			line: []string{cmdSmismember, "+exists", cmdSscan, cmdGet},
+			line: []string{cmdSmismember, "+exists", cmdSscan, cmdGet, "+multi", "+exec"},
 			needed: map[string][]string{
 				cmdSmismember: {flagSet, flagUnknown},
 				cmdExists:     {flagKeys, flagUnknown},
 				cmdSscan:      {flagSnap},
 				cmdGet:        {flagSnap},
+				"+multi":      {flagUnknown},
+				"+exec":       {flagUnknown},
 			},
 		},
 	}

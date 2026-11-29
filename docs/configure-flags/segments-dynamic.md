@@ -234,7 +234,7 @@ segments:
   `redis`:
 
   ```
-  ACL SETUSER relay on ><password> ~* -@all +smismember +exists +sscan +get
+  ACL SETUSER relay on ><password> ~* -@all +smismember +exists +sscan +get +multi +exec
   ```
 
   | Command | Needed for |
@@ -245,7 +245,7 @@ segments:
   | `sscan`, `get` | the `snapshot` mode: the members, and the version key |
   | `multi`, `exec` | the existence check of `missingKey: unknown` is one transaction (`atomic`, on by default, `redis` and `valkey`) |
 
-  Narrow `~*` to your key patterns (for example `~segments:*`) when the store is shared. A `redis` connection with `script: true` needs `+evalsha +eval` (or `+evalsha_ro +eval_ro`), see [the Redis page](segments-redis.md).
+  Narrow `~*` to your key patterns (for example `~segments:*`) when the store is shared. A `redis` connection with `script: true` needs `+evalsha +eval` (or `+evalsha_ro +eval_ro`) instead of `+multi +exec`, see [the Redis page](segments-redis.md).
 - **TLS.** `tls.enable: true` with `tls.caBundleFile` (and `tls.serverName` when the address is not the name of the certificate). The connection is tested against a TLS-only store: the right CA serves the lookups; a CA that did not sign the certificate, or no TLS against a TLS store, is refused with a classified error (`valkey: ... unavailable`) that names neither the address nor the certificate, the segments answer `STORE_ERROR`, and the relay stays ready.
 - **Secrets.** A password is a `fromEnv` or `fromFile` reference. A resolved value is a secret type: it prints as `[REDACTED]` in `config print --effective`, in `%v`, in JSON and YAML, in logs and in errors. An inline password is refused unless the development switch allows it.
 - **Never logged, never in an API.** No member id, key or key pattern is in a log line (at any level), in `/info`, in the metrics, in `POST /v1/flag/configuration` or in an error body: lines carry the segment name and a class. A test evaluates a recognisable id through every path (hit, miss, snapshot, typed attribute, rejected definition, outage) at debug level and scans all of them. Metric labels are the connection and closed lists; segment names are in a label only when you turn on `perSegmentLabels` (see [Metrics](../relay-proxy/probes.md#metrics)). A segment name is not secret, but it is a label: keep the names of a tenant out of a shared metrics store if that matters.
