@@ -1,0 +1,22 @@
+default-tracked:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: on
+
+explicitly-tracked:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: on
+  trackEvents: true
+
+not-tracked:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: on
+  trackEvents: false

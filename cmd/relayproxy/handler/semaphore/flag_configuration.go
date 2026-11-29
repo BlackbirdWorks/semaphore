@@ -104,6 +104,35 @@ func (f flagWithSegments) MarshalJSON() ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// withTrackEvents states, for every flag that does not, that it tracks its events (the default of a flag). The value
+// means the same to every provider, and a provider that reads the field as a plain boolean (the .NET one) would
+// otherwise take a flag that says nothing as one that does not track. The map it is given is not changed: a map that
+// holds a changed flag is a copy, and so is the flag.
+func withTrackEvents(flags map[string]flagdef.Flag) map[string]flagdef.Flag {
+	var out map[string]flagdef.Flag
+
+	for key, flag := range flags {
+		internal, ok := flag.(*flagdef.InternalFlag)
+		if !ok || internal.TrackEvents != nil {
+			continue
+		}
+
+		if out == nil {
+			out = maps.Clone(flags)
+		}
+
+		tracked := *internal
+		tracked.TrackEvents = new(true)
+		out[key] = &tracked
+	}
+
+	if out == nil {
+		return flags
+	}
+
+	return out
+}
+
 // withSegments marks the flags that use segments. The map it is given is not changed: a map that holds a marked
 // flag is a copy.
 func withSegments(flags map[string]flagdef.Flag, user service.SegmentUser) map[string]flagdef.Flag {
@@ -203,6 +232,8 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 		flags = tmpFlags
 	}
+
+	flags = withTrackEvents(flags)
 
 	if user, ok := flagset.(service.SegmentUser); ok {
 		flags = withSegments(flags, user)

@@ -1,6 +1,7 @@
 package semaphore_test
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -312,4 +313,39 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 			assert.NoError(t, testutil.GatherAndCompare(metrics.Registry, strings.NewReader(want), metricName))
 		})
 	}
+}
+
+// TestFlagConfigurationAPICtrl_Handler_TrackEvents checks that the configuration states whether each flag tracks its
+// events: a flag that says nothing tracks them, and a provider that reads the field as a plain boolean (the .NET one)
+// would not send the evaluation events of that flag.
+func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
+	t.Parallel()
+
+	cfg := mock.LogExporter(mock.FileConfig(testdataDir + "/configuration_trackevents.yaml"))
+	ctrl := controller.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+
+	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
+		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+		RawBody: []byte(`{}`),
+	})
+	require.NoError(t, err)
+
+	var got struct {
+		Flags map[string]struct {
+			TrackEvents *bool `json:"trackEvents"`
+		} `json:"flags"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got))
+
+	want := map[string]bool{"default-tracked": true, "explicitly-tracked": true, "not-tracked": false}
+	have := map[string]bool{}
+
+	for name, flag := range got.Flags {
+		require.NotNil(t, flag.TrackEvents, "the flag %s does not say whether it tracks", name)
+
+		have[name] = *flag.TrackEvents
+	}
+
+	assert.Equal(t, want, have)
 }

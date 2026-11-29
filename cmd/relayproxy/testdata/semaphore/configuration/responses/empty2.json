@@ -19,7 +19,8 @@
       "defaultRule": {
         "name": "defaultRule",
         "variation": "Default"
-      }
+      },
+      "trackEvents": true
     },
     "new-admin-access": {
       "variations": {
@@ -33,7 +34,8 @@
           "False": 70,
           "True": 30
         }
-      }
+      },
+      "trackEvents": true
     }
   }
 }
