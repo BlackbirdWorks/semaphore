@@ -24,6 +24,7 @@ func NewNotFoundError(key, errorDetails string) *model.OFREPEvaluateResponseErro
 	return &model.OFREPEvaluateResponseError{
 		ErrorCode:    flagdef.ErrorCodeFlagNotFound,
 		ErrorDetails: errorDetails,
+		Reason:       "",
 		Key:          key,
 	}
 }
