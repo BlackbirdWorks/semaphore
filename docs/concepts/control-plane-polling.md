@@ -473,16 +473,19 @@ A restored object is checked like a fetched one (the listed size, the object lim
      - The restore discards it: a bad manifest copy is a cold start, a bad object costs one GET.
 
   So on Windows the protections that apply are:
+
   - the checks of type and name
   - temporary-file replacement with digest and checksum verification
   - the foreign-directory rules (`VERSION`, foreign files, symbolic links)
   - the bounded reads
 
   Not applied on Windows:
+
   - directory durability
   - the lock
   - the removal of a crashed writer's temporary files
   - the world-writable rule
+
 **Caller policy.** `statedir.OpenOrDisable` is the constructor the relay uses.
 
 - On `ErrUnsafe`, `ErrLocked`, `ErrForeignVersion` (or any other failure to open) the relay runs without a state
