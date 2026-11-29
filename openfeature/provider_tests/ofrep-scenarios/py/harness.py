@@ -1,9 +1,9 @@
 """Helper of the Python OFREP provider suite: the relay (the real binary, a file store), and the readers of the
 language neutral files. It mirrors ../js/harness.js (see ../README.md)."""
 
-import hashlib
 import json
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -40,47 +40,15 @@ def checked_scenarios():
     return scenarios
 
 
-def flags_yaml():
-    return (SCENARIOS_DIR / "flags.yaml").read_text()
-
-
 def _free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
 
 
-def _entry(name, kind, key, digest, size):
-    return (
-        f"  - name: {name}\n    kind: {kind}\n    connection: control\n    key: {key}\n    format: yaml\n"
-        f'    checksum:\n      algorithm: sha256\n      value: "{digest}"\n    size: {size}\n'
-    )
-
-
-def _write_store(directory, flags):
-    """One generation: the flags served to API_KEY."""
-
-    def obj(content):
-        data = content.encode()
-        digest = hashlib.sha256(data).hexdigest()
-        rel = f"objects/sha256/{digest[:2]}/{digest}.yaml"
-        target = Path(directory) / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        return rel, digest, len(data)
-
-    flag_sets = (
-        "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: integration\n"
-        f"    sources:\n      - integration-flags\n    apiKeys:\n      - {API_KEY}\n"
-    )
-    manifest = (
-        "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: 1\nobjects:\n"
-        + _entry("flagsets", "flagSets", *obj(flag_sets))
-        + _entry("integration-flags", "flags", *obj(flags))
-    )
-    target = Path(directory) / "manifests" / "stable.yaml"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(manifest)
+def _copy_store(directory):
+    """One generation: the fixture store, committed under ../store (the flags of flags.yaml served to API_KEY)."""
+    shutil.copytree(SCENARIOS_DIR / "store", directory)
 
 
 class Relay:
@@ -110,11 +78,11 @@ class Relay:
             raise RuntimeError(f"the relay at {self.url} did not exit {STOP_TIMEOUT_S} s after SIGTERM and was killed")
 
 
-def _start_once(flags):
+def _start_once():
     port = _free_port()
     work = tempfile.TemporaryDirectory(prefix="ofrep-relay-")
     store = Path(work.name) / "store"
-    _write_store(store, flags)
+    _copy_store(store)
     text = (PROVIDER_TESTS_DIR / "bootstrap.yaml").read_text()
     text = (
         text.replace('address: ":1031"', f'address: "127.0.0.1:{port}"')
@@ -162,7 +130,7 @@ def start_fixture_relay():
     last = None
     for _ in range(START_ATTEMPTS):
         try:
-            return _start_once(flags_yaml())
+            return _start_once()
         except RelayExited as err:
             last = err
     raise last

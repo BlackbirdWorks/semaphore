@@ -3,6 +3,7 @@ package flagruntime_test
 import (
 	"math"
 	"reflect"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,9 +16,17 @@ import (
 )
 
 // countingMarshaler counts how often a flag is encoded.
-type countingMarshaler struct{ calls *atomic.Int64 }
+type countingMarshaler struct {
+	calls *atomic.Int64
+	// gate, when set, is called before the encoding counts: a test holds the first encoding in it.
+	gate func()
+}
 
 func (c countingMarshaler) MarshalJSON() ([]byte, error) {
+	if c.gate != nil {
+		c.gate()
+	}
+
 	c.calls.Add(1)
 
 	return []byte(`"counted"`), c.failure()
@@ -37,11 +46,23 @@ func mapID(m map[string]uint32) uintptr { return reflect.ValueOf(m).Pointer() }
 func TestChange_EncodesEachFlagOnce(t *testing.T) {
 	t.Parallel()
 
-	var calls atomic.Int64
+	const callers = 8
+
+	var (
+		calls   atomic.Int64
+		entered atomic.Int64
+	)
+
+	// the encoding waits until every caller has set out to call Change, so the calls provably overlap
+	gate := func() {
+		for entered.Load() < callers {
+			runtime.Gosched()
+		}
+	}
 
 	set := &flagruntime.FlagSet{Flags: map[string]*flagdef.InternalFlag{
-		"a": flagWithMetadata(map[string]any{"c": countingMarshaler{calls: &calls}}),
-		"b": flagWithMetadata(map[string]any{"c": countingMarshaler{calls: &calls}}),
+		"a": flagWithMetadata(map[string]any{"c": countingMarshaler{calls: &calls, gate: gate}}),
+		"b": flagWithMetadata(map[string]any{"c": countingMarshaler{calls: &calls, gate: gate}}),
 	}}
 
 	var (
@@ -51,8 +72,10 @@ func TestChange_EncodesEachFlagOnce(t *testing.T) {
 		errs    []error
 	)
 
-	for range 8 {
+	for range callers {
 		wg.Go(func() {
+			entered.Add(1)
+
 			change, err := set.Change()
 
 			mu.Lock()

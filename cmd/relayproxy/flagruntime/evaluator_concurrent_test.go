@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/ffcontext"
@@ -54,6 +55,10 @@ func TestEvaluator_ConcurrentReadersAndSwaps(t *testing.T) {
 
 	eval := flagruntime.NewEvaluator(newService(t), nil)
 
+	// a runtime that is held across every swap below: it must answer as its own generation to the end
+	old := harness.holder.Load()
+	require.EqualValues(t, 1, old.Generation)
+
 	var (
 		stop   atomic.Bool
 		wg     sync.WaitGroup
@@ -74,7 +79,7 @@ func TestEvaluator_ConcurrentReadersAndSwaps(t *testing.T) {
 						return
 					}
 
-					evaluateAndEncode(t, eval, set, ctx)
+					evaluateAndEncode(t, eval, set, ctx, run.Generation)
 
 					served.Add(1)
 				}
@@ -89,12 +94,22 @@ func TestEvaluator_ConcurrentReadersAndSwaps(t *testing.T) {
 	stop.Store(true)
 	wg.Wait()
 
+	for _, key := range []string{keyA, keyB} {
+		set, route := old.Route(key)
+		require.Equal(t, flagruntime.RouteFlagSet, route)
+
+		evaluateAndEncode(t, eval, set, ffcontext.NewEvaluationContext("user"), old.Generation)
+	}
+
 	assert.Positive(t, served.Load())
 	assert.EqualValues(t, generations, harness.holder.Load().Generation)
 }
 
 // evaluateAndEncode evaluates the flags of a flag set in every way and encodes the results.
-func evaluateAndEncode(t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, ctx ffcontext.Context) {
+// wantGeneration is the generation of the runtime that the flag set was taken from.
+func evaluateAndEncode(
+	t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, ctx ffcontext.Context, wantGeneration uint64,
+) {
 	t.Helper()
 
 	raw, _ := eval.RawVariation(t.Context(), set, "obj", ctx, nil)
@@ -133,7 +148,8 @@ func evaluateAndEncode(t *testing.T, eval *flagruntime.Evaluator, set *flagrunti
 	val, _ := raw.Value.(map[string]any)
 	nested, _ := raw.Metadata["nested"].(map[string]any)
 
-	// the value, the metadata and the number are those of one generation
+	// the value, the metadata and the number are those of the generation of the runtime that was loaded
+	assert.EqualValues(t, wantGeneration, num.Value)
 	assert.EqualValues(t, num.Value, val["gen"])
 	assert.EqualValues(t, num.Value, raw.Metadata["gen"])
 	assert.EqualValues(t, num.Value, nested["gen"])

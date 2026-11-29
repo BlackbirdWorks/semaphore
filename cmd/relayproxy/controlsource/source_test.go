@@ -316,7 +316,7 @@ func TestSource_StopsWithoutLeaks(t *testing.T) {
 
 		close(harness.reader.snaps)
 
-		<-harness.srcEnd
+		harness.sourceEnded()
 
 		assert.Zero(t, harness.labelled())
 	})

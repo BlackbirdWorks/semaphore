@@ -339,7 +339,7 @@ func TestRedisAtomicAndScript(t *testing.T) {
 		{name: "explicitly off", setting: ", atomic: false", wantSet: true},
 		{name: "the script form", setting: ", script: true", wantScript: true},
 		{
-			name:       "off beats the script form in the file",
+			name:       "atomic off and the script form are both kept as written",
 			setting:    ", atomic: false, script: true",
 			wantSet:    true,
 			wantScript: true,

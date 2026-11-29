@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 )
 
 func shapesSet(tb testing.TB) *flagruntime.FlagSet {
@@ -129,7 +130,8 @@ func TestEvaluator_NilFlagSet(t *testing.T) {
 
 	change, err := set.Change()
 	require.NoError(t, err)
-	assert.Equal(t, flagruntime.FlagChange{Hash: change.Hash, Flags: map[string]uint32{}}, change)
+	assert.Equal(t, flagruntime.FlagChange{Hash: evalcore.Hash("{}"), Flags: map[string]uint32{}}, change,
+		"the hash of the canonical empty table, not the one that the call answered")
 	assert.Empty(t, eval.EvaluationContextEnrichment(nil))
 }
 
@@ -194,15 +196,29 @@ func TestEvaluator_EnrichmentIsCopied(t *testing.T) {
 	}
 
 	mutations := []struct {
-		change func(target map[string]any)
-		name   string
+		change      func(target map[string]any)
+		wantChanged map[string]any // the target after the change
+		name        string
 	}{
-		{name: "top level key", change: func(target map[string]any) { target[planAttr] = mutated }},
+		{
+			name:   "top level key",
+			change: func(target map[string]any) { target[planAttr] = mutated },
+			wantChanged: map[string]any{
+				planAttr: mutated,
+				orgKey:   map[string]any{nameKey: acmeOrg},
+				tagsKey:  []any{"a", "b"},
+			},
+		},
 		{
 			name: "nested map",
 			change: func(target map[string]any) {
 				nested, _ := target[orgKey].(map[string]any)
 				nested[nameKey] = mutated
+			},
+			wantChanged: map[string]any{
+				planAttr: proPlan,
+				orgKey:   map[string]any{nameKey: mutated},
+				tagsKey:  []any{"a", "b"},
 			},
 		},
 		{
@@ -211,6 +227,9 @@ func TestEvaluator_EnrichmentIsCopied(t *testing.T) {
 				tags, _ := target[tagsKey].([]any)
 				tags[0] = mutated
 			},
+			wantChanged: map[string]any{
+				planAttr: proPlan, orgKey: map[string]any{nameKey: acmeOrg}, tagsKey: []any{mutated, "b"},
+			},
 		},
 	}
 
@@ -218,7 +237,8 @@ func TestEvaluator_EnrichmentIsCopied(t *testing.T) {
 		return map[string]any{planAttr: proPlan, orgKey: map[string]any{nameKey: acmeOrg}, tagsKey: []any{"a", "b"}}
 	}
 
-	// two flag sets that use one flag, which is on only when the enrichment says the organisation is acme
+	// two flag sets that use one flag, which is on only when the enrichment says the organisation is acme (the query
+	// language reads no list, so the nested slice is checked through the maps that are held and read again)
 	data := []byte("org-flag:\n  variations:\n    on: true\n    off: false\n  targeting:\n" +
 		"    - query: org.name eq \"acme\"\n      variation: on\n  defaultRule:\n    variation: off\n")
 	run := runtimeWith(t, objs{
@@ -244,10 +264,19 @@ func TestEvaluator_EnrichmentIsCopied(t *testing.T) {
 				picked := target.pick(defIn, namedIn, defOut, namedOut)
 				mutation.change(picked)
 
-				// the change took effect on the target of the row (the row is not vacuous)
-				assert.NotEqual(t, newEnrichment(), picked, "the target was changed")
+				// the change took effect on the target of the row, and only there (the row is not vacuous)
+				assert.Equal(t, mutation.wantChanged, picked, "the target was changed")
 
-				// and reached nothing else: both outputs are fresh copies of the original, and so are the evaluations
+				// and reached nothing else: the maps already held (the other three), fresh reads and the evaluations
+				held := map[string]map[string]any{
+					"default input": defIn, "named input": namedIn, "default output": defOut, "named output": namedOut,
+				}
+				for name, got := range held {
+					if name != target.name {
+						assert.Equal(t, newEnrichment(), got, "the map held as the %s", name)
+					}
+				}
+
 				assert.Equal(t, newEnrichment(), eval.EvaluationContextEnrichment(other), "the default output")
 				assert.Equal(t, newEnrichment(), eval.EvaluationContextEnrichment(named), "the named output")
 
