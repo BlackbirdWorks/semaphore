@@ -4,7 +4,7 @@ An end-to-end test that runs one relay proxy on a generated fleet: many flag set
 that matters for cost. It evaluates every flag set in parallel, publishes a reload in the middle of the run, and checks
 every result against what the generator predicts. It is the first part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84).
 
-The code is in `internal/fleet` (the generator and the test). The relay is the in-process one of `internal/loadtest/relay`,
+The code is in `internal/fleet` (the generator and the tests). The relay is the in-process one of `internal/loadtest/relay`,
 started on a bootstrap file with `StartDocument`; the content is published with `controlplane/s3publish`, on a directory
 (`controlplane/filepublish`) or on a bucket of the S3 emulator.
 
@@ -57,7 +57,7 @@ the first scheduled step serves another variation. Its expectations are generate
 
 ## What the test checks
 
-The test (`TestFleet_FileStore`, and `TestE2E_FleetS3Store` under the `docker` tag) does the following:
+The scenario (`runFleet`, run by one test per store kind, see below) does the following:
 
 1. Publishes generation 1 with the real publisher and starts the relay on it; it waits for the relay's own signals (the
    first generation applied, `/readyz`).
@@ -79,6 +79,88 @@ The test (`TestFleet_FileStore`, and `TestE2E_FleetS3Store` under the `docker` t
 
 There is no sleep and no wall-clock assertion: the run waits on the relay's own signals and on the count of requests.
 
+## Store kinds
+
+Every store kind runs the same scenario and the same assertions (`runFleet`). The publisher writes to a directory or a
+bucket; for the kinds that have no publisher of their own, the test copies the files that it wrote to the store.
+
+| Store kind | Test | How the content reaches it | Needs Docker |
+|---|---|---|---|
+| `file` | `TestFleet_FileStore` | the publisher writes the directory that the relay reads | no |
+| `http` | `TestFleet_HTTPStore` | the publisher writes a directory; a test server serves it with ETags and 304 | no |
+| `googleStorage` | `TestFleet_GCSStore` | the files are copied to `testhelpers/cloudfake` (the JSON API) | no |
+| `azureBlobStorage` | `TestFleet_AzureStore` | the files are copied to `testhelpers/cloudfake` (the Blob service, shared key) | no |
+| `s3` | `TestE2E_FleetS3Store` | the publisher writes to a bucket of the S3 emulator | yes |
+
+- The copy to the fakes runs after each publish and puts only the files that changed (the objects are content-addressed).
+- The fakes are the ones that `internal/manifestreader` tests use: there is no second fake.
+
+## Event accounting
+
+The tests `TestE2E_FleetEvents_*` run the fleet with `trackEvents: true` on every flag and two exporters: the exporter
+under test for the feature events, and a file exporter for the tracking events. Both flush by count (64 events), so
+there are many flushes during the run.
+
+| Exporter | Test | Needs Docker |
+|---|---|---|
+| `file` | `TestE2E_FleetEvents_FileExporter` | no |
+| `webhook` | `TestE2E_FleetEvents_WebhookExporter` | no |
+| `log` | `TestE2E_FleetEvents_LogExporter` | no |
+| `s3` | `TestE2E_FleetEvents_S3Exporter` | yes (S3 emulator) |
+
+What is sent, with a known count:
+
+- Every worker makes two passes. In each pass, every flag is evaluated for every context on `/v1/feature/{key}/eval`, with a
+  user key that names the pass, so every event is unique. One tracking event is sent for each context, with the key.
+- The reload is published and refreshed during the first pass, so the events cross a generation swap.
+- A caller without a key sends 2 feature events for the public flag set (accepted), 3 feature events for a flag that is not
+  public and 4 tracking events (refused: `not_public`).
+- The relay is stopped (the drain), then its counters and the sinks are read.
+
+What is asserted:
+
+- The sink received exactly the list of events that were sent: each one once, none lost, none twice.
+- `accepted` is the number of evaluations, tracking events and public events; `dropped` is the 7 refused events, all with
+  reason `not_public`, and nothing else; `accepted + dropped` is everything that was offered.
+- `ingestedContentCount` of the collector answers is the number of events that were accepted.
+- For each exporter: `handed` equals `exported` equals the expected count; no failed flush, no drop, nothing queued, state
+  `stopped`.
+- No goroutine is left after the stop.
+- The S3 exporter keeps its events in memory until the drain (one flush): it names an object by the second of its flush, so
+  two flushes of one second write the same object, and the first one is lost. The test avoids it.
+
+Not covered: the other exporters (Kinesis, SQS, Kafka, Pub/Sub, BigQuery, Redshift, Google Cloud Storage and Azure Blob
+exporters, OpenTelemetry); the evaluation events of the OFREP endpoints; a failing exporter.
+
+At the full size the events test evaluates 2 contexts of each flag set (120,000 evaluations in the two passes).
+
+## Memory
+
+`TestFleet_Memory` starts the relay on the fleet and reads the live heap after a forced collection at checkpoints.
+
+- It is not parallel: the heap is the one of the process, so nothing else may run in it.
+- The size of one generation is the heap after the relay served the first one, minus the heap before the relay started
+  (the generator and the documents of the test are in both).
+- The reference is taken after 2 swaps, which bring caches and pools to their steady state. Then the test swaps 22 times
+  (6 at the full size, each one is slower), with a bulk request for every flag set after each swap, and checks that the
+  peak after any swap is at most the reference plus 25% of one generation.
+- A retired generation that is not released adds about its whole size at each swap, so it breaks the bound after one or two
+  swaps. After the swaps, 2,000 more bulk requests must not raise the heap above the same bound.
+- No assertion on time.
+
+Measured (the `small` and `full` sizes, without `-race`; with `-race` the numbers are within 1%):
+
+| Size | Flag sets | Flags | One generation (relay) | Per flag set | Per flag | Heap growth after the swaps |
+|---|---|---|---|---|---|---|
+| `small` | 6 | 156 | 3.0 MB | 508 KB | 19.5 KB | 26 KB |
+| `full` | 300 | 30,000 | 61.5 MB | 205 KB | 2.05 KB | 96 KB |
+
+- At the `small` size the figure is mostly the fixed part of the relay (server, metrics, readers): read the per-flag
+  numbers of the `full` size.
+- Right after a swap the relay still holds the retired generation (the reference at the full size is 97 MB); it is
+  released later and the heap falls to about one generation (69 MB after the requests). It does not grow with the number
+  of swaps.
+
 ## Sizes and run time
 
 | Size | Flag sets | Flags per set | Flags | Contexts per set | Requests | Runs |
@@ -86,29 +168,32 @@ There is no sleep and no wall-clock assertion: the run waits on the relay's own 
 | `small` | 6 | 26 | 156 | 8 | about 2,600 per pass | by default, in the pull request tests |
 | `full` | 300 | 100 | 30,000 | 8 | about 480,000 per pass | every week in the `PGO and fleet run` workflow (`SEMAPHORE_FLEET_SIZE=full`), and when asked |
 
-Measured on a commodity 4-core / 8-thread Linux machine, the file store test:
+Measured on a commodity 4-core / 8-thread Linux machine, without `-race` unless noted:
 
-| Size | Without `-race` | With `-race` |
+| Test | `small` | `full` |
 |---|---|---|
-| `small` | under 1 s | under 2 s |
-| `full` | about 40 s | about 195 s |
+| file store | under 1 s | about 40 s (about 195 s with `-race`) |
+| HTTP, Google Cloud Storage, Azure Blob stores | about 1 s each | about 50 s each |
+| events, one exporter | about 1 s | about 15 s |
+| memory | about 2 s (12 s with `-race`) | about 41 s |
+| S3 store or S3 exporter, on the emulator | about 1 s once the emulator runs (starting it takes a few seconds more) | not measured |
 
-The S3 test of the `small` size, on the emulator, with `-race`: about 1 s once the emulator runs (starting it takes a few
-seconds more). The times were measured with a load average under 3 at the start; read them as an order of magnitude. The relay is
-given 5 minutes to apply the first generation (the default of the harness is 15 s, too short for the full size with
-`-race`).
+With `-race` at the full size the events test with the file exporter takes about 100 s. The other full-size tests were run without `-race` only.
+
+The times were measured with a load average under 7; read them as an order of magnitude. The relay is given 5 minutes to
+apply the first generation (the default of the harness is 15 s, too short for the full size with `-race`).
 
 ## Run it locally
 
 ```shell
-# small size, file store (the default; part of `go test ./...`)
-go test -race -run 'TestFleet_FileStore' -v ./internal/fleet
+# small size, every store kind and exporter without a container (part of `go test ./...`)
+go test -race -run 'TestFleet_|TestE2E_FleetEvents_' -v ./internal/fleet
 
-# small size, S3 emulator (needs Docker)
-go test -race -tags=docker -run 'TestE2E_FleetS3Store' -v ./internal/fleet
+# small size with the S3 store and the S3 exporter (needs Docker)
+go test -race -tags=docker -run 'TestE2E_Fleet' -v ./internal/fleet
 
-# full size, file store
-SEMAPHORE_FLEET_SIZE=full go test -run 'TestFleet_FileStore' -v -timeout 30m ./internal/fleet
+# full size
+SEMAPHORE_FLEET_SIZE=full go test -run 'TestFleet_|TestE2E_FleetEvents_' -v -timeout 60m ./internal/fleet
 ```
 
 `SEMAPHORE_FLEET_SIZE` is `small` (default) or `full`. The generator tests (`go test ./internal/fleet`) run every time;
@@ -117,10 +202,10 @@ only the full size is behind the variable.
 ## Scheduled run
 
 The workflow `.github/workflows/pgo.yml` (every Monday, and by hand with `workflow_dispatch`) runs the full size on the
-file store and, with Docker, on the S3 emulator, both with `-race`. A failure fails the job, which shows as a failed
-scheduled run of the workflow. The same workflow produces the PGO profile from the same fleet: see [PGO](pgo.md).
+file store, the other stores, the event accounting and the memory test and, with Docker, on the S3 emulator, all with
+`-race`. A failure fails the job, which shows as a failed scheduled run of the workflow. The same workflow produces the PGO
+profile from the same fleet: see [PGO](pgo.md).
 
 ## Not in this test yet
 
-The other retriever stores and the exporters, the change stream and `/v1/flag/configuration`, event accounting and memory
-bounds are not part of this test.
+The change stream and `/v1/flag/configuration`, and the exporters that are listed above as not covered.

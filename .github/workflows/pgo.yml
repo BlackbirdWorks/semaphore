@@ -2,7 +2,7 @@ name: PGO and fleet run
 
 # Weekly run of the fleet workload (docs/pgo.md, docs/fleet-test.md):
 #
-#   fleet-full  the fleet end-to-end test at the full size (file store, and the S3 emulator): a failure fails the run.
+#   fleet-full  the fleet end-to-end test at the full size (the store kinds, the event accounting, memory, S3 emulator): a failure fails the run.
 #   profile     the fleet workload against the relay, a new CPU profile, its comparison with the committed
 #               cmd/relayproxy/default.pgo, and the hot-path benchmarks of no profile, the committed profile and the new one.
 #   open-pr     only when the new profile differs meaningfully AND nothing regresses: a pull request with the refreshed
@@ -65,8 +65,13 @@ jobs:
           .github/ci-scripts/pull-images.sh "$image"
       - name: Fleet test on the file store
         run: go test -race -count=1 -timeout 40m -run 'TestFleet_FileStore' -v ./internal/fleet
+      - name: Fleet test on the other stores, the exporters and the memory bound
+        run: >-
+          go test -race -count=1 -timeout 60m
+          -run 'TestFleet_(HTTPStore|GCSStore|AzureStore|Memory)|TestE2E_FleetEvents_(File|Webhook|Log)Exporter'
+          -v ./internal/fleet
       - name: Fleet test on the S3 emulator
-        run: go test -race -count=1 -timeout 40m -tags=docker -run 'TestE2E_FleetS3Store' -v ./internal/fleet
+        run: go test -race -count=1 -timeout 40m -tags=docker -run 'TestE2E_Fleet(S3Store|Events_S3Exporter)' -v ./internal/fleet
 
   profile:
     name: profile and compare
