@@ -63,8 +63,18 @@ client, err := ffclient.New(&ffclient.Config{ /* ... */ Segments: catalog, Segme
 ```
 
 - `redissegment.New` takes any go-redis client (a single node, a failover set or a cluster), so the relay can share its connection. `Dial` builds the client from `redis.UniversalOptions`, sets `ContextTimeoutEnabled` on a copy of them, and the provider owns the client.
-- A client passed to `New` must have `ContextTimeoutEnabled` set and must not disable its read or write timeout (`ReadTimeout` or `WriteTimeout` of `-2`; the value that the client reports must not be negative, for a node and for a cluster client): without them the socket ignores the deadline of the call, and `New` returns an error that wraps `ErrInvalidOptions` (`ErrContextTimeoutDisabled` or `ErrSocketDeadlineDisabled`). A client that does not show its options is accepted.
-- go-redis runs the handshake that opens a connection (`HELLO` and the commands after it) under the read and write timeouts (`initConn` in `redis.go`) and dials, TLS handshake included, under the dial timeout; it has no separate handshake timeout. `New` and `Dial` therefore refuse a client whose read, write or dial timeout (as the client reports it, so an unset value counts as the go-redis default) is positive and below 1 s (`MinSocketTimeout`): the error wraps `ErrInvalidOptions` and `ErrSocketTimeoutTooShort`, and names the setting. Zero (unset, so the go-redis default of `5s`) and `-1` (no timeout) are accepted; `-2` is refused by the rule above. Such a value could fail the connection on a link with ordinary latency. The relay proxy enforces the same bound on `timeouts.connect`, `timeouts.read` and `timeouts.write` of a `redis` connection. **Upgrade:** a client or a relay proxy file with one of these below 1 s, which was accepted before, is refused now: raise it to `1s` or remove it.
+- A client passed to `New` must have `ContextTimeoutEnabled` set and must not disable its read or write timeout.
+  - Disabled means `ReadTimeout` or `WriteTimeout` of `-2`. The value that the client reports must not be negative, for a node and for a cluster client.
+  - Why: without them the socket ignores the deadline of the call.
+  - `New` returns an error that wraps `ErrInvalidOptions` (`ErrContextTimeoutDisabled` or `ErrSocketDeadlineDisabled`).
+  - A client that does not show its options is accepted.
+- go-redis runs the handshake that opens a connection (`HELLO` and the commands after it) under the read and write timeouts (`initConn` in `redis.go`) and dials, TLS handshake included, under the dial timeout. It has no separate handshake timeout.
+  - `New` and `Dial` therefore refuse a client whose read, write or dial timeout is positive and below 1 s (`MinSocketTimeout`). The value is as the client reports it, so an unset value counts as the go-redis default.
+  - The error wraps `ErrInvalidOptions` and `ErrSocketTimeoutTooShort`, and names the setting.
+  - Zero (unset, so the go-redis default of `5s`) and `-1` (no timeout) are accepted. `-2` is refused by the rule above.
+  - Why: such a value could fail the connection on a link with ordinary latency.
+  - The relay proxy enforces the same bound on `timeouts.connect`, `timeouts.read` and `timeouts.write` of a `redis` connection.
+  - **Upgrade:** a client or a relay proxy file with one of these below 1 s, which was accepted before, is refused now: raise it to `1s` or remove it.
 - The resolver is optional: without it every call goes to the store. With it, a call is: normalise, cache, breaker, one coalesced call to the store.
 
 ## Defaults
@@ -99,12 +109,23 @@ All the lookups of a call go out in one pipeline, grouped by segment: one `SMISM
 - The cache of a segment is a bounded LRU: **at most `MaxEntries` answers, exactly** (entries, not bytes). The bound is split over `Shards` locks, the remainder going to the first shards, so the shards add up to the bound and there are never more shards than entries.
 - A hit does not allocate (a test pins it). In a benchmark on a loaded machine with 4 to 8 parallel callers, one lock was about twice as slow for each call as sixteen; with one caller the two are the same. Re-measure on your own hardware before you tune `Shards`.
 - A member is cached for `TTL`, a non member for the shorter `NegativeTTL`. **Unknown answers and errors are never cached.**
-- Consistency is eventual: a change of the members shows after at most the TTL. `Resolver.Invalidate(segment)` drops the answers of a segment at once, the memory of a segment that was not loaded, and detaches the calls that are in flight: their answers are not cached, and a caller that comes after `Invalidate` makes a call of its own instead of joining one that started before. It is the hook for a change notification (the sync of the tooling, issue 17, will call it).
+- Consistency is eventual: a change of the members shows after at most the TTL.
+- `Resolver.Invalidate(segment)` drops the answers of a segment at once, the memory of a segment that was not loaded, and detaches the calls that are in flight.
+  - Their answers are not cached.
+  - A caller that comes after `Invalidate` makes a call of its own instead of joining one that started before.
+- It is the hook for a change notification (the sync of the tooling, issue 17, will call it).
 - `NoCache` turns the cache of a segment off.
 
 ### Memory
 
-The memory of the cache is **segments x `MaxEntries` x (about 110 bytes + the bytes of the id)**: the map slot, the list node, the answer and the expiry cost about 110 bytes (measured, and a test pins it under 200), and the entry keeps the id itself. So an entry costs about 130 bytes with 16 byte ids, 175 with 64 byte ids and 620 with 512 byte ids (`MaxIDBytes` is the ceiling). 20 segments at the default 10000 entries with 64 byte ids is at most 200000 entries, about 35 MB. There is no cap across segments: a flag set with many segments multiplies the bound. A segment that is not named in the options gets a cache with the `Default` settings the first time a flag looks it up, and that state lives as long as the resolver: freeing the state of a segment that left the configuration is not done (a new `Resolver` for a new configuration replaces the old one).
+The memory of the cache is **segments x `MaxEntries` x (about 110 bytes + the bytes of the id)**.
+
+- The map slot, the list node, the answer and the expiry cost about 110 bytes (measured, and a test pins it under 200), and the entry keeps the id itself.
+- So an entry costs about 130 bytes with 16 byte ids, 175 with 64 byte ids and 620 with 512 byte ids (`MaxIDBytes` is the ceiling).
+- Example: 20 segments at the default 10000 entries with 64 byte ids is at most 200000 entries, about 35 MB.
+- There is no cap across segments: a flag set with many segments multiplies the bound.
+- A segment that is not named in the options gets a cache with the `Default` settings the first time a flag looks it up, and that state lives as long as the resolver.
+  - Freeing the state of a segment that left the configuration is not done (a new `Resolver` for a new configuration replaces the old one).
 
 ### Ids that are not looked up
 
@@ -114,11 +135,24 @@ The memory of the cache is **segments x `MaxEntries` x (about 110 bytes + the by
 
 ## Coalescing
 
-When several callers look the same (segment, id) up at the same time, one of them asks the store and the others wait for its answer: eight concurrent callers, one round trip. The shared call does not depend on the context of any caller: a caller whose context ends leaves at once with unknown lookups and an error that wraps `ErrWaiting` and the context error, and the call goes on for the others. The shared call has its own `CallTimeout`, and a caller also leaves when that timeout passes, whether or not the store honours its context. A store that ignores its context keeps running after that: `Status().Overdue` counts those calls, and `Shutdown` that ends before they do returns an error that names how many are still running.
+When several callers look the same (segment, id) up at the same time, one of them asks the store and the others wait for its answer: eight concurrent callers, one round trip.
+
+- The shared call does not depend on the context of any caller: a caller whose context ends leaves at once with unknown lookups and an error that wraps `ErrWaiting` and the context error, and the call goes on for the others.
+- The shared call has its own `CallTimeout`, and a caller also leaves when that timeout passes, whether or not the store honours its context.
+- A store that ignores its context keeps running after that: `Status().Overdue` counts those calls, and `Shutdown` that ends before they do returns an error that names how many are still running.
 
 ## Circuit breaker
 
-Each segment has a breaker. After `BreakerFailures` consecutive failed calls it opens: the lookups are unknown at once, the store is not called, and `Contains` returns `ErrCircuitOpen`. After `BreakerCooldown` one call, the probe, goes through; if it succeeds the breaker closes, if not it opens again for another cool-down. A call fails for a segment when it returned an error and left a lookup of that segment unanswered. A result carries the generation of the breaker it was allowed in: the result of a call that started before the breaker opened is not taken for the result of the probe. A set that is not loaded (the store answers without error and every lookup of the segment is unknown) is **neither a success nor a failure**: the breaker does not count it, and the segment is remembered as not loaded for `NegativeTTL`, so that it does not hit the store on every request (`Status()` and the observations count the lookups skipped that way; `Invalidate` clears the memory). `NoBreaker` turns the breaker off.
+Each segment has a breaker.
+
+- After `BreakerFailures` consecutive failed calls it opens: the lookups are unknown at once, the store is not called, and `Contains` returns `ErrCircuitOpen`.
+- After `BreakerCooldown` one call, the probe, goes through. If it succeeds the breaker closes, if not it opens again for another cool-down.
+- A call fails for a segment when it returned an error and left a lookup of that segment unanswered.
+- A result carries the generation of the breaker it was allowed in: the result of a call that started before the breaker opened is not taken for the result of the probe.
+- A set that is not loaded (the store answers without error and every lookup of the segment is unknown) is **neither a success nor a failure**.
+  - The breaker does not count it.
+  - The segment is remembered as not loaded for `NegativeTTL`, so that it does not hit the store on every request. `Status()` and the observations count the lookups skipped that way; `Invalidate` clears the memory.
+- `NoBreaker` turns the breaker off.
 
 `Resolver.Status()` returns the breaker state and the number of cached answers of each segment, and `Observer` receives each change of state.
 
@@ -148,12 +182,23 @@ The check that closes both gaps is on by default with `MissingKey: unknown` (`At
 | `false` | `SMISMEMBER` and `EXISTS` in one pipeline, no transaction | the gap above is open; one round trip for the whole call, also on a cluster (one per node) |
 | `true` with `Script: true` | one `EVALSHA` of a Lua script for each set | the user needs `+evalsha +eval` (or the `_RO` variants); the limit of 1000 ids does not apply |
 
-**Upgrade note.** Before this check existed, `atomic: true` on a `redis` connection meant the Lua script and `atomic` was off by default. Now `atomic` is the `MULTI`/`EXEC` check and is on by default, and the script is `script: true`. A deployment that wants to keep the script sets `script: true`. A user of a read-only ACL that has no `+multi +exec` fails `Init` with `ErrInit` naming `MULTI/EXEC` after the upgrade: add the two commands, or set `atomic: false` and accept the gap.
+**Upgrade note.** Before this check existed, `atomic: true` on a `redis` connection meant the Lua script and `atomic` was off by default.
+
+- Now `atomic` is the `MULTI`/`EXEC` check and is on by default, and the script is `script: true`.
+- A deployment that wants to keep the script sets `script: true`.
+- A user of a read-only ACL that has no `+multi +exec` fails `Init` with `ErrInit` naming `MULTI/EXEC` after the upgrade: add the two commands, or set `atomic: false` and accept the gap.
 
 With `MissingKey: notMember` (the default) no existence check is sent, so there is nothing to make atomic. The `keys` layout has no check either. A swap with `RENAME` never leaves the key missing, so it does not need the check.
 
-- Transactions: a go-redis client has them. A `Client` that has only a `Pipeline` method (a test double, a wrapper) gets no transaction: the provider sends the two commands as with `Atomic: false`, and `AtomicExistence` says `false` (see [the interface](segments-dynamic.md#atomic-existence-interface)). `Init` sends one transaction of its own for each probed set key and fails with `ErrInit` naming `MULTI/EXEC` when the store refuses it.
-- `Script`: each set segment is one `EVALSHA` of a short Lua script, whatever the number of ids (a set is never split over two scripts), that checks the key and the ids in one atomic step, on the node of the key, so a cluster call is still one pipeline. The script is called by its SHA, so its text is not sent on each call. A store that does not have it yet answers `NOSCRIPT`, and the provider sends the text of the script once with `EVAL` for those lookups (a second round trip, after a restart or a flush of the scripts). `Init` finds out whether the store has `EVAL_RO` and `EVALSHA_RO` (Redis 7 and later, Valkey 7.2 and later) and uses them from then on, so that the script is read-only. It has no effect with `Atomic: false`, nor with `MissingKey: notMember` (no existence check is sent).
+- Transactions: a go-redis client has them.
+  - A `Client` that has only a `Pipeline` method (a test double, a wrapper) gets no transaction: the provider sends the two commands as with `Atomic: false`, and `AtomicExistence` says `false` (see [the interface](segments-dynamic.md#atomic-existence-interface)).
+  - `Init` sends one transaction of its own for each probed set key and fails with `ErrInit` naming `MULTI/EXEC` when the store refuses it.
+- `Script`: each set segment is one `EVALSHA` of a short Lua script, whatever the number of ids (a set is never split over two scripts).
+  - It checks the key and the ids in one atomic step, on the node of the key, so a cluster call is still one pipeline.
+  - The script is called by its SHA, so its text is not sent on each call.
+  - A store that does not have it yet answers `NOSCRIPT`, and the provider sends the text of the script once with `EVAL` for those lookups (a second round trip, after a restart or a flush of the scripts).
+  - `Init` finds out whether the store has `EVAL_RO` and `EVALSHA_RO` (Redis 7 and later, Valkey 7.2 and later) and uses them from then on, so that the script is read-only.
+  - It has no effect with `Atomic: false`, nor with `MissingKey: notMember` (no existence check is sent).
 - Cost: the transaction is two more commands in the pipeline of the set and a little latency on the server; measure it on your own store.
 
 ## Failure behaviour
@@ -177,14 +222,33 @@ When a call returns an error, the engine keeps the answers (member or not member
 | The context of the caller ended before the call | what the cache has, the rest unknown | `resolver.ErrWaiting` with the context error |
 | After `Shutdown` | unknown | `resolver.ErrClosed`, `redissegment.ErrClosed` |
 
-The errors hold a class and counts, never an id, a key or an address: the resolver wraps the error of the store in a `*resolver.StoreError` whose message is fixed (the error of the store stays reachable with `errors.Is` and `errors.As`), and a test checks that no id, key, address or password appears in any error, status or observation. The engine then reports the status `STORE_ERROR` for the evaluation. With the store down, a request takes at most the deadline of its context plus the time to return: with an open breaker it returns without a network call.
+The errors hold a class and counts, never an id, a key or an address.
+
+- The resolver wraps the error of the store in a `*resolver.StoreError` whose message is fixed (the error of the store stays reachable with `errors.Is` and `errors.As`).
+- A test checks that no id, key, address or password appears in any error, status or observation.
+- The engine then reports the status `STORE_ERROR` for the evaluation.
+- With the store down, a request takes at most the deadline of its context plus the time to return: with an open breaker it returns without a network call.
 
 ## Lifecycle
 
 `segment.Initializer`, `segment.Shutdowner`, `segment.Existencer` and `segment.HealthReporter` are optional interfaces in the `segment` package (the `Provider` interface does not change). `redissegment.Provider` and `resolver.Resolver` implement them, and the relay will reach them with a type assertion.
 
-- `Init` sends one pipeline with the commands that the lookups will use, on the keys that you configured: `SMISMEMBER` and `EXISTS` for a set segment (only `SMISMEMBER` with the default `MissingKey: notMember`), the script commands for `Script` (the `_RO` pair first, then `EVAL` and `EVALSHA`), one `MULTI`/`EXEC` of `SMISMEMBER` and `EXISTS` for each probed set key with the atomic check, `EXISTS` for a keys segment. It checks that `PING` answers `PONG` and that each reply has the shape of its command. It fails with `ErrInit`, naming the command that the store refuses, so an old server or a restricted user is found at the start. It probes each distinct namespace once (the key of a set up to its `{tag}`, or the prefix of a keys segment) with the key of its first segment by name, and at most 16 namespaces in all (`MaxInitProbes`, the set and keys layouts together, the first ones by name); the others are not probed. `Provider.Exists` needs `EXISTS` even with `notMember`, and `Init` does not check it in that mode.
-- `Shutdown` is safe to call twice. It stops new calls (`Contains`, `Init` and `Exists` return `ErrClosed`, `Contains` with every lookup unknown), waits for the calls in flight until its context ends, then ends them: no call reaches the store after it returns. The resolver waits for the calls in flight, until the context of `Shutdown` ends. The `Shutdown` of the store gets a context that ends `ShutdownGrace` (default 5 seconds) after the deadline of the first `Shutdown` of the resolver, or after the call when that context has no deadline, so a store that stops only on cancellation does not stay pending. The existence check that follows an unanswered lookup runs at most once at a time for a segment: a store that hangs in `Exists` leaves one overdue check for the segment, not one for each lookup.
+- `Init` sends one pipeline with the commands that the lookups will use, on the keys that you configured:
+  - `SMISMEMBER` and `EXISTS` for a set segment (only `SMISMEMBER` with the default `MissingKey: notMember`)
+  - the script commands for `Script` (the `_RO` pair first, then `EVAL` and `EVALSHA`)
+  - one `MULTI`/`EXEC` of `SMISMEMBER` and `EXISTS` for each probed set key with the atomic check
+  - `EXISTS` for a keys segment
+- It checks that `PING` answers `PONG` and that each reply has the shape of its command.
+- It fails with `ErrInit`, naming the command that the store refuses, so an old server or a restricted user is found at the start.
+- It probes each distinct namespace once (the key of a set up to its `{tag}`, or the prefix of a keys segment) with the key of its first segment by name.
+  - At most 16 namespaces in all (`MaxInitProbes`, the set and keys layouts together, the first ones by name). The others are not probed.
+- `Provider.Exists` needs `EXISTS` even with `notMember`, and `Init` does not check it in that mode.
+- `Shutdown` is safe to call twice.
+  - It stops new calls: `Contains`, `Init` and `Exists` return `ErrClosed`, `Contains` with every lookup unknown.
+  - It waits for the calls in flight until its context ends, then ends them: no call reaches the store after it returns.
+  - The resolver waits for the calls in flight, until the context of `Shutdown` ends.
+  - The `Shutdown` of the store gets a context that ends `ShutdownGrace` (default 5 seconds) after the deadline of the first `Shutdown` of the resolver, or after the call when that context has no deadline, so a store that stops only on cancellation does not stay pending.
+  - The existence check that follows an unanswered lookup runs at most once at a time for a segment: a store that hangs in `Exists` leaves one overdue check for the segment, not one for each lookup.
 - `Health()` reports whether the provider is ready, closed, and the class of the last failure. `Exists` tells whether the key of each segment is there.
 
 ## Metrics
@@ -223,4 +287,9 @@ The relay proxy will export the observations of the resolver (issue 16 and 18): 
 - **Single node:** `MaxRetries` (default 3) retries a pipeline after a network error.
 - **Cluster:** a pipeline is also retried, up to `MaxRedirects` times (default 3), for the failures that go-redis treats as retryable; `MaxRetries` alone does not turn that off.
 
-A retry runs inside the call timeout of the provider, so it cannot make a call longer than `Timeout`, but a command may be sent more than once, and a short disconnect (a killed connection) is often hidden from the caller: in the load test, killing every connection gave no failed call with the `redis` type on a single node, where the `valkey` type returned `unavailable` for the calls that met the dead connection. To see every transport failure as an unknown lookup at once, set `MaxRetries: -1` (and `MaxRedirects: -1` on a cluster); keep the defaults to hide short disconnects at the cost of the extra attempts inside the timeout. The cluster behaviour was read in the go-redis source, not tested here.
+A retry runs inside the call timeout of the provider, so it cannot make a call longer than `Timeout`. But a command may be sent more than once, and a short disconnect (a killed connection) is often hidden from the caller.
+
+- In the load test, killing every connection gave no failed call with the `redis` type on a single node. The `valkey` type returned `unavailable` for the calls that met the dead connection.
+- To see every transport failure as an unknown lookup at once, set `MaxRetries: -1` (and `MaxRedirects: -1` on a cluster).
+- Keep the defaults to hide short disconnects at the cost of the extra attempts inside the timeout.
+- The cluster behaviour was read in the go-redis source, not tested here.
