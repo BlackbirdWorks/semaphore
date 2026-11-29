@@ -3,15 +3,13 @@ package manifestreader
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
@@ -80,10 +78,10 @@ func NewAzureBlobStore(cfg *AzureBlobStoreConfig) (*AzureBlobStore, error) {
 	}
 
 	opts := &container.ClientOptions{}
-	opts.Transport = &http.Client{Transport: transport}
+	opts.Transport = &azureTransport{client: &http.Client{Transport: transport}}
 	// a negative value is one try and no retry: the reader owns the retries
-	opts.Retry = policy.RetryOptions{MaxRetries: -1}
-	opts.Telemetry = policy.TelemetryOptions{ApplicationID: httpUserAgent}
+	opts.Retry.MaxRetries = -1
+	opts.Telemetry.ApplicationID = httpUserAgent
 
 	url := strings.TrimSuffix(endpoint, "/") + "/" + cfg.Container
 
@@ -159,18 +157,19 @@ func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error
 	opts := &blob.DownloadStreamOptions{}
 
 	if req.ETag != "" {
-		tag := azcore.ETag(req.ETag)
-		opts.AccessConditions = &blob.AccessConditions{
-			ModifiedAccessConditions: &blob.ModifiedAccessConditions{IfNoneMatch: &tag},
-		}
+		conds := &blob.ModifiedAccessConditions{}
+		setETag(&conds.IfNoneMatch, req.ETag)
+		opts.AccessConditions = &blob.AccessConditions{ModifiedAccessConditions: conds}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
-	resp, err := client.DownloadStream(ctx, opts)
+	exchange := &azureExchange{}
+
+	resp, err := client.DownloadStream(context.WithValue(ctx, exchangeKey{}, exchange), opts)
 	if err != nil {
-		return Object{}, classifyAzure(ctx, err, req.VersionID != "")
+		return Object{}, classifyAzure(ctx, err, req.VersionID != "", exchange)
 	}
 
 	// the library hands a 304 over as a success with no body and no ETag
@@ -223,32 +222,75 @@ func (s *AzureBlobStore) blobClient(req GetRequest) (*blob.Client, error) {
 	return versioned, nil
 }
 
+// setETag sets an If-None-Match field: its type belongs to the library, and the generic function names it for us.
+func setETag[T ~string](field **T, etag string) {
+	value := T(etag)
+	*field = &value
+}
+
+// exchangeKey is the key of the [azureExchange] a call carries in its context.
+type exchangeKey struct{}
+
+// azureExchange is what the transport saw of the answer to a call: the library turns a failed answer into an error
+// whose type is not ours to name, so the status, the error code and the wait are read where they pass.
+type azureExchange struct {
+	code   string
+	wait   string
+	mu     sync.Mutex
+	status int
+}
+
+func (e *azureExchange) record(resp *http.Response) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.status, e.code, e.wait = resp.StatusCode, resp.Header.Get("X-Ms-Error-Code"), resp.Header.Get("Retry-After")
+}
+
+func (e *azureExchange) seen() (status int, code, wait string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.status, e.code, e.wait
+}
+
+// azureTransport sends the requests of the library and records the answer in the exchange of the call.
+type azureTransport struct{ client *http.Client }
+
+// Do implements the transport of the library.
+func (t *azureTransport) Do(req *http.Request) (*http.Response, error) {
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("azure blob request: %w", err)
+	}
+
+	exchange, ok := req.Context().Value(exchangeKey{}).(*azureExchange)
+	if ok {
+		exchange.record(resp)
+	}
+
+	return resp, nil
+}
+
 // classifyAzure maps the error of a read to the results of [ObjectStore].
-func classifyAzure(ctx context.Context, err error, withVersion bool) error {
+func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *azureExchange) error {
 	if ctx.Err() != nil {
 		return endedFailure(ctx)
 	}
 
-	respErr, isResp := errors.AsType[*azcore.ResponseError](err)
-	if !isResp {
-		return transportFailure(err)
+	status, code, header := exchange.seen()
+	if status == 0 {
+		return transportFailure(err) // no answer: the network, a timeout, the credentials
 	}
 
-	code := bloberror.Code(respErr.ErrorCode)
-
 	switch {
-	case code == bloberror.ContainerNotFound:
+	case bloberror.Code(code) == bloberror.ContainerNotFound:
 		return &FetchError{Err: ErrCloudNoContainer, Reason: ReasonDenied}
-	case withVersion && respErr.StatusCode == http.StatusBadRequest:
+	case withVersion && status == http.StatusBadRequest:
 		return ErrNotFound // a version id that does not exist is a 400 on the service
 	}
 
-	var wait time.Duration
-	if respErr.RawResponse != nil {
-		wait = retryAfter(respErr.RawResponse.Header.Get("Retry-After"), MaxCloudRetryAfter)
-	}
+	throttled := bloberror.Code(code) == bloberror.ServerBusy || bloberror.Code(code) == bloberror.OperationTimedOut
 
-	throttled := code == bloberror.ServerBusy || code == bloberror.OperationTimedOut
-
-	return statusResult(respErr.StatusCode, wait, throttled)
+	return statusResult(status, retryAfter(header, MaxCloudRetryAfter), throttled)
 }

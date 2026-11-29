@@ -505,3 +505,37 @@ func azStoreOnPrefix(prefix string) func(*testing.T, http.Handler) manifestreade
 		return store
 	}
 }
+
+// TestCloudStore_NoAnswer: a connection that is cut before any answer is a failure that may pass, and the cause names no
+// address.
+func TestCloudStore_NoAnswer(t *testing.T) {
+	t.Parallel()
+
+	cut := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hijacker, ok := w.(http.Hijacker)
+		if !ok {
+			return
+		}
+
+		conn, _, err := hijacker.Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	})
+
+	tests := []struct {
+		build func(t *testing.T, handler http.Handler) manifestreader.ObjectStore
+		name  string
+	}{{name: "gcs", build: gcsStoreOnPrefix("")}, {name: "azure", build: azStoreOnPrefix("")}}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj, err := tt.build(t, cut).Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+
+			assertGet(t, &wantGet{reason: manifestreader.ReasonError, retryable: true}, obj, err)
+			assert.NotContains(t, err.Error(), "127.0.0.1")
+		})
+	}
+}
