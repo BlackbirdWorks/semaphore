@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
@@ -83,8 +84,13 @@ type publication struct {
 	flags map[string][]byte
 	// segments are the objects of kind segments, by name; none by default.
 	segments map[string][]byte
+	// signer signs every manifest: the signature document is written before the manifest and keeps the last
+	// signatures. A nil signer, or skipSign, writes none.
+	signer   *manifestsig.Signer
+	sigs     []manifestsig.Signature
 	sets     []controlplane.FlagSet
 	gen      uint64
+	skipSign bool
 }
 
 func (p *publication) entry(name, kind string, data []byte) (controlplane.ManifestObject, []byte) {
@@ -134,7 +140,26 @@ func (p *publication) publish() {
 	data, err := controlplane.MarshalManifest(manifest)
 	require.NoError(p.t, err)
 
+	p.sign(data)
 	p.put(manifestKey, data)
+}
+
+// sign writes the signature document of the manifest bytes, as the publisher does before the manifest.
+func (p *publication) sign(manifest []byte) {
+	p.t.Helper()
+
+	if p.signer == nil || p.skipSign {
+		return
+	}
+
+	doc := &manifestsig.Document{Signatures: p.sigs}
+	doc.Add(p.signer.Sign(manifest))
+	p.sigs = doc.Signatures
+
+	out, err := doc.Marshal()
+	require.NoError(p.t, err)
+
+	p.put(manifestsig.KeyFor(manifestKey), out)
 }
 
 // flagsYAML is a flags object with the flag f, valued v, that tracks its evaluations.

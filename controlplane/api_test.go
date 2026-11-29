@@ -29,7 +29,7 @@ func TestPublicAPISnapshot(t *testing.T) {
 
 	var out strings.Builder
 
-	for _, dir := range []string{".", "flagcheck", "s3publish"} {
+	for _, dir := range []string{".", "flagcheck", "manifestsig", "s3publish"} {
 		out.WriteString("## " + filepath.ToSlash(filepath.Join("controlplane", dir)) + "\n")
 
 		for _, decl := range exportedDeclarations(t, dir) {

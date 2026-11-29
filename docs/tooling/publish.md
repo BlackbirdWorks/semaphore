@@ -24,7 +24,7 @@ segments/<name>.yaml|yml|json   a segments document (kind segments)
   distinct documents, stop the loading as soon as the limit is crossed (equal documents count once). An empty document is
   refused by the publisher (an object must have at least one byte).
 - A directory that holds no document is an error.
-- A directory named `verify` or `rollback` is taken as the subcommand: write `./verify` or `./rollback`.
+- A directory named `verify`, `rollback`, `promote` or `keygen` is taken as the subcommand: write `./verify` or `./rollback`.
 
 ## Where to publish
 
@@ -434,6 +434,14 @@ history copy: manifests/history/stable/2.yaml
 With `-o json` the object has `from`, `to`, `manifestKey`, `manifestETag`, `historyKey`, `generation`, `previousGeneration`,
 `sourceGeneration`, `changed`, `written`, `dryRun`, `checked`, `skipped`, `requests` and `objects`. It never prints API keys,
 credentials or document content.
+
+## Signing
+
+`publish`, `publish rollback` and `publish promote` sign the manifest they write when given `--signing-key-id` and one of
+`--signing-key-file` and `--signing-key-env` (the key is never a flag value). `publish keygen --private-key FILE` creates a key pair:
+the private key file is written with mode 0600, never printed and never overwritten. The publisher signs only what it wrote itself: `rollback` and `promote` refuse (exit 5) a source manifest that
+no trusted key signed, unless `--sign-unverified-content` says that you inspected it; `--trusted-key ID=FILE` adds a
+public key to trust, for example the one before a rotation. See [What the publisher signs](../relay-proxy/manifest-signing.md#what-the-publisher-signs).
 
 ## Streams
 

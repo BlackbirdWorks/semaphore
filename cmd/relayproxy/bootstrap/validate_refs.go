@@ -1,12 +1,14 @@
 package bootstrap
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
@@ -294,6 +296,59 @@ func (v *validator) controlPlane() {
 
 	if *manifest.MaxObjects < 1 {
 		v.failf("controlPlane.manifest.maxObjects", ErrInvalidValue, "expected a positive integer")
+	}
+
+	v.signatures(conn, ok, &manifest)
+}
+
+// signatures checks the trusted keys of the manifest signature: ids, uniqueness, and the key text when it is inline.
+func (v *validator) signatures(conn Connection, found bool, manifest *Manifest) {
+	sigs := manifest.Signatures
+	if sigs == nil {
+		return
+	}
+
+	if sigs.Required && len(sigs.Keys) == 0 {
+		v.failf("controlPlane.manifest.signatures.keys", ErrMissingValue, "required verification needs a trusted key")
+	}
+
+	if sigs.Required && found && conn.HTTP != nil && !manifestreader.ValidHTTPKey(manifestsig.KeyFor(manifest.Key)) {
+		v.failf("controlPlane.manifest.key", ErrInvalidValue, "the signature key (key plus %q) is too long for the URL",
+			manifestsig.KeySuffix)
+	}
+
+	seen := map[string]bool{}
+
+	for i := range sigs.Keys {
+		v.trustedKey(fmt.Sprintf("controlPlane.manifest.signatures.keys[%d]", i), &sigs.Keys[i], seen)
+	}
+}
+
+// trustedKey checks one trusted key: its id (valid, unique among seen) and exactly one source for the key, which is
+// parsed when it is inline.
+func (v *validator) trustedKey(path string, key *TrustedKey, seen map[string]bool) {
+	switch {
+	case manifestsig.CheckKeyID(key.ID) != nil:
+		v.failf(
+			path+".id",
+			ErrInvalidValue,
+			"expected 1 to %d characters of A-Z a-z 0-9 . _ -",
+			manifestsig.MaxKeyIDBytes,
+		)
+	case seen[key.ID]:
+		v.failf(path+".id", ErrInvalidValue, "duplicate key id")
+	}
+
+	seen[key.ID] = true
+
+	switch {
+	case (key.PublicKey == "") == (key.PublicKeyFile == ""):
+		v.failf(path, ErrInvalidValue, "set exactly one of publicKey and publicKeyFile")
+	case key.PublicKey != "":
+		_, err := manifestsig.ParsePublicKey([]byte(key.PublicKey))
+		if err != nil {
+			v.failf(path+".publicKey", ErrInvalidValue, "expected a PEM ed25519 public key (PKIX)")
+		}
 	}
 }
 
