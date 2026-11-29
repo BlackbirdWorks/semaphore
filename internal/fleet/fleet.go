@@ -91,14 +91,17 @@ type Config struct {
 	Size Size
 	// Seed selects the fleet: the same seed gives the same bytes.
 	Seed uint64
+	// TrackEvents makes every flag collect its evaluation events (the exporters get one event per evaluation).
+	TrackEvents bool
 }
 
 // Fleet is a generated deployment with its two generations.
 type Fleet struct {
 	// Sets are the flag sets, in name order.
-	Sets []*Set
-	now  time.Time
-	size Size
+	Sets  []*Set
+	now   time.Time
+	size  Size
+	track bool
 }
 
 // Set is one flag set: its key, its flags and the contexts it is evaluated with.
@@ -111,6 +114,7 @@ type Set struct {
 	Flags []*Flag
 	// Contexts are the evaluation contexts of the set.
 	Contexts []Context
+	track    bool
 }
 
 // maxSets bounds the number of flag sets (the names have four digits).
@@ -123,10 +127,11 @@ func New(cfg *Config) (*Fleet, error) {
 		return nil, fmt.Errorf("%w: %+v", ErrInvalidConfig, size)
 	}
 
-	out := &Fleet{now: cfg.Now.UTC(), size: size, Sets: make([]*Set, size.FlagSets)}
+	out := &Fleet{now: cfg.Now.UTC(), size: size, Sets: make([]*Set, size.FlagSets), track: cfg.TrackEvents}
 
 	for i := range out.Sets {
 		out.Sets[i] = newSet(out.now, cfg.Seed, i, &size)
+		out.Sets[i].track = cfg.TrackEvents
 	}
 
 	return out, nil

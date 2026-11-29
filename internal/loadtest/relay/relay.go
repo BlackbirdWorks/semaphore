@@ -109,6 +109,8 @@ type Relay struct {
 	// BaseURL is the loopback URL of the HTTP server (only if Options.Listen).
 	BaseURL string
 	store   *StoreOptions
+	// log is the logger of StartDocumentWithLogger.
+	log *slog.Logger
 	// lookupEnv resolves the secrets of a bootstrap file that the caller wrote (StartDocument).
 	lookupEnv func(string) (string, bool)
 	dir       string
@@ -161,12 +163,20 @@ func StartWithStore(opts *Options, store *StoreOptions) (_ *Relay, err error) {
 // caller published to the store that the file names before the call (generation 1 at least). The relay owns no
 // directory and no sink. lookupEnv resolves the secrets of the file (nil: none). A failed start releases what it
 // started.
-func StartDocument(doc string, lookupEnv func(string) (string, bool), opts *Options) (_ *Relay, err error) {
+func StartDocument(doc string, lookupEnv func(string) (string, bool), opts *Options) (*Relay, error) {
+	return StartDocumentWithLogger(doc, lookupEnv, opts, nil)
+}
+
+// StartDocumentWithLogger is StartDocument with a logger that receives the logs of the relay and the lines of its
+// log exporter (nil: they are discarded).
+func StartDocumentWithLogger(
+	doc string, lookupEnv func(string) (string, bool), opts *Options, logger *slog.Logger,
+) (_ *Relay, err error) {
 	if lookupEnv == nil {
 		lookupEnv = func(string) (string, bool) { return "", false }
 	}
 
-	r := &Relay{lookupEnv: lookupEnv}
+	r := &Relay{lookupEnv: lookupEnv, log: logger}
 
 	defer func() {
 		if err != nil {
@@ -214,6 +224,10 @@ func (r *Relay) Refresh(ctx context.Context) (uint64, error) {
 
 	return res.Running, nil
 }
+
+// Status is the status of the core of the relay: its exporters, their counters and the event queue. It can be read
+// after Close.
+func (r *Relay) Status() relaycore.Status { return r.core.Status() }
 
 // Dir returns the temporary directory holding the flag file (removed by Close).
 func (r *Relay) Dir() string { return r.dir }
@@ -467,6 +481,10 @@ func (r *Relay) objects(flagsYAML string) ([]storedObject, error) {
 
 // logger is the logger of the relay (nil discards).
 func (r *Relay) logger() *slog.Logger {
+	if r.log != nil {
+		return r.log
+	}
+
 	if r.store == nil {
 		return nil
 	}

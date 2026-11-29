@@ -39,6 +39,9 @@ const (
 	// channel and connection are the channel of the manifest and the name of the connection of the bootstrap file.
 	channel    = "stable"
 	connection = "control"
+	// keyTargeting is the targeting key of an OFREP context, and storeBucket the bucket of the publisher.
+	keyTargeting = "targetingKey"
+	storeBucket  = "fleet"
 	// workers is the number of goroutines that evaluate the flag sets; a flag set is served by one worker.
 	workers = 8
 	// maxProblems bounds the problems that a worker keeps: the count is exact, the text is for the first ones.
@@ -73,9 +76,19 @@ type fleetStore struct {
 	env map[string]string
 	// release is called at the end of the run.
 	release func()
+	// sync copies what the publisher wrote to the store, after each publish (nil: the publisher writes to the store).
+	sync func() error
 	// connection is the YAML mapping of the connection of the bootstrap file.
 	connection string
 	bucket     string
+}
+
+func (s *fleetStore) syncStore() error {
+	if s.sync == nil {
+		return nil
+	}
+
+	return s.sync()
 }
 
 // statusError is an answer with a status other than 200.
@@ -275,8 +288,8 @@ func (r *runner) evaluateSet(ctx context.Context, res *stats, set *fleet.Set) {
 
 	for i := range set.Contexts {
 		evc := &set.Contexts[i]
-		evalCtx := map[string]any{"targetingKey": evc.Key, "plan": evc.Plan, attrCountry: evc.Country}
-		v1Ctx := map[string]any{"key": evc.Key, "custom": evc.Attrs()}
+		evalCtx := ofrepContext(evc)
+		v1Value := v1Context(evc.Key, evc)
 
 		pre := r.phase.Load()
 
@@ -298,7 +311,7 @@ func (r *runner) evaluateSet(ctx context.Context, res *stats, set *fleet.Set) {
 				return
 			}
 
-			r.evaluateFlag(ctx, res, set, flag, evc, evalCtx, v1Ctx)
+			r.evaluateFlag(ctx, res, set, flag, evc, evalCtx, v1Value)
 		}
 	}
 }
@@ -313,7 +326,7 @@ func (r *runner) foreign(ctx context.Context, res *stats, set *fleet.Set) {
 	}
 
 	evc := &set.Contexts[0]
-	body := map[string]any{bodyContext: map[string]any{"targetingKey": evc.Key}}
+	body := map[string]any{bodyContext: map[string]any{keyTargeting: evc.Key}}
 
 	var out ofrepResult
 
@@ -400,7 +413,8 @@ func (r *runner) evaluateFlag(
 	set *fleet.Set,
 	flag *fleet.Flag,
 	evc *fleet.Context,
-	evalCtx, v1Ctx map[string]any,
+	evalCtx map[string]any,
+	v1Value v1Ctx,
 ) {
 	pre := r.phase.Load()
 
@@ -420,7 +434,7 @@ func (r *runner) evaluateFlag(
 	var eval evalResult
 
 	err = r.post(ctx, "/v1/feature/"+flag.Key+"/eval", set.APIKey,
-		map[string]any{"evaluationContext": v1Ctx, "defaultValue": sdkDefault}, &eval)
+		v1Body(v1Value), &eval)
 	r.count()
 
 	switch {
@@ -456,6 +470,33 @@ func (r *runner) worker(ctx context.Context, res *stats, sets []*fleet.Set) {
 	}
 }
 
+// ofrepContext is the evaluation context of an OFREP request.
+func ofrepContext(evc *fleet.Context) map[string]any {
+	return map[string]any{keyTargeting: evc.Key, attrPlan: evc.Plan, attrCountry: evc.Country}
+}
+
+// v1Context is the evaluation context of a /v1 request, for the user key.
+func v1Context(user string, evc *fleet.Context) v1Ctx {
+	return v1Ctx{Key: user, Custom: evc.Attrs()}
+}
+
+// v1Body is the body of a /v1 evaluation request.
+func v1Body(evaluationContext v1Ctx) v1Request {
+	return v1Request{EvaluationContext: evaluationContext, DefaultValue: sdkDefault}
+}
+
+// v1Ctx is the evaluation context of a /v1 request.
+type v1Ctx struct {
+	Custom map[string]any `json:"custom"`
+	Key    string         `json:"key"`
+}
+
+// v1Request is the body of a /v1 evaluation request.
+type v1Request struct {
+	EvaluationContext v1Ctx  `json:"evaluationContext"`
+	DefaultValue      string `json:"defaultValue"`
+}
+
 // settle waits until the goroutines of the process are no more than before the run, and fails with their stacks.
 func settle(t *testing.T, baseline int) {
 	t.Helper()
@@ -476,12 +517,17 @@ func settle(t *testing.T, baseline int) {
 	}
 }
 
-// publish writes generation gen of the fleet through the publisher and returns the manifest generation written.
-func publish(ctx context.Context, pub *s3publish.Publisher, flt *fleet.Fleet, gen int) (uint64, error) {
+// publish writes generation gen of the fleet, and the extra objects, through the publisher, and returns the manifest
+// generation written.
+func publish(
+	ctx context.Context, pub *s3publish.Publisher, flt *fleet.Fleet, gen int, extra ...fleet.Object,
+) (uint64, error) {
 	objects, err := flt.Objects(gen)
 	if err != nil {
 		return 0, fmt.Errorf("generate: %w", err)
 	}
+
+	objects = append(objects, extra...)
 
 	req := s3publish.Request{Objects: make([]s3publish.Object, len(objects))}
 	for i := range objects {
@@ -532,6 +578,7 @@ func runFleet(t *testing.T, store *fleetStore) {
 	gen, err := publish(t.Context(), pub, flt, fleet.First)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, gen)
+	require.NoError(t, store.syncStore())
 
 	rel, err := relay.StartDocument(
 		fleet.Bootstrap(store.connection, pub.ManifestKey(), channel),
@@ -596,6 +643,7 @@ func runFleet(t *testing.T, store *fleetStore) {
 	gen, err = publish(ctx, pub, flt, fleet.Reload)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, gen)
+	require.NoError(t, store.syncStore())
 
 	served, err := rel.Refresh(ctx)
 	require.NoError(t, err)

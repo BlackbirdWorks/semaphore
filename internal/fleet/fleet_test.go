@@ -697,3 +697,54 @@ func TestFlag_Dates(t *testing.T) {
 		})
 	}
 }
+
+// TestObjects_TrackEvents pins that the documents are the same with and without TrackEvents, except that the flags turn
+// event collection on.
+func TestObjects_TrackEvents(t *testing.T) {
+	t.Parallel()
+
+	for _, gen := range []int{fleet.First, fleet.Reload} {
+		off, err := newFleet(t, seed, fleet.SizeSmall()).Objects(gen)
+		require.NoError(t, err)
+
+		onFleet, err := fleet.New(
+			&fleet.Config{Now: clock.Now(), Size: fleet.SizeSmall(), Seed: seed, TrackEvents: true},
+		)
+		require.NoError(t, err)
+
+		tracked, err := onFleet.Objects(gen)
+		require.NoError(t, err)
+		require.Len(t, tracked, len(off))
+
+		flagFiles := 0
+
+		for i := range off {
+			assert.Equal(t, off[i].Name, tracked[i].Name)
+			assert.Equal(t, off[i].Kind, tracked[i].Kind)
+
+			if off[i].Kind != controlplane.KindFlags {
+				assert.Equal(t, off[i].Body, tracked[i].Body, "%s is not a flag file", off[i].Name)
+
+				continue
+			}
+
+			flagFiles++
+
+			assert.NotContains(t, string(off[i].Body), "trackEvents: true", off[i].Name)
+			assert.Contains(t, string(off[i].Body), "trackEvents: false", off[i].Name)
+			assert.NotContains(t, string(tracked[i].Body), "trackEvents: false", tracked[i].Name)
+			assert.Equal(
+				t,
+				bytes.ReplaceAll(
+					off[i].Body,
+					[]byte("trackEvents: false"),
+					[]byte("trackEvents: true"),
+				),
+				tracked[i].Body,
+				tracked[i].Name,
+			)
+		}
+
+		assert.Equal(t, fleet.SizeSmall().FlagSets, flagFiles)
+	}
+}

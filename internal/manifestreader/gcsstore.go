@@ -141,6 +141,12 @@ func NewGCSStore(ctx context.Context, cfg *GCSStoreConfig) (*GCSStore, error) {
 
 	if cfg.Endpoint != "" {
 		opts = append(opts, option.WithEndpoint(cfg.Endpoint))
+
+		if len(auth) == 0 {
+			// no credentials: without this the library looks for ambient ones even with a client of ours, and its probe
+			// of the metadata server (169.254.169.254) starts a connection that outlives the store by a minute
+			opts = append(opts, option.WithoutAuthentication())
+		}
 	}
 
 	client, err := storage.NewClient(context.WithoutCancel(ctx), opts...)

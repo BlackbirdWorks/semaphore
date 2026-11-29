@@ -70,7 +70,7 @@ func (f *Fleet) Objects(gen int) ([]Object, error) {
 func (s *Set) flagsYAML(gen int) ([]byte, error) {
 	doc := make(map[string]any, len(s.Flags))
 	for _, flag := range s.Flags {
-		doc[flag.Key] = flag.Def(gen).document()
+		doc[flag.Key] = flag.Def(gen).document(s.track)
 	}
 
 	body, err := yaml.Marshal(doc)
@@ -81,13 +81,13 @@ func (s *Set) flagsYAML(gen int) ([]byte, error) {
 	return body, nil
 }
 
-func (d *Def) document() map[string]any {
+func (d *Def) document(track bool) map[string]any {
 	vars := make(map[string]any, len(d.Variations))
 	for _, v := range d.Variations {
 		vars[v.Name] = v.Value
 	}
 
-	doc := map[string]any{"variations": vars, "trackEvents": false, "defaultRule": d.defaultRule()}
+	doc := map[string]any{"variations": vars, "trackEvents": track, "defaultRule": d.defaultRule()}
 
 	if len(d.Rules) > 0 {
 		rules := make([]any, len(d.Rules))
