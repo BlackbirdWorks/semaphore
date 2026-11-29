@@ -390,6 +390,8 @@ func (r *Reader) round(ctx context.Context) {
 		confirmed = r.accept(ctx, obj, false)
 	case timedOut:
 		poll = PollStatus{Result: PollError, Reason: ReasonTimeout}
+		// the answer and the deadline can come together: the wait the server asked for still counts
+		retryAfter = retryAfterOf(err)
 	case errors.Is(err, ErrNotModified):
 		r.notMod++
 		poll.Result = PollNotModified
@@ -1228,7 +1230,7 @@ func (r *Reader) fetch(ctx context.Context, entry *controlplane.ManifestObject) 
 	switch {
 	case err == nil:
 	case reqCtx.Err() != nil && ctx.Err() == nil:
-		return result{reason: ReasonTimeout, retryable: true}
+		return result{reason: ReasonTimeout, retryable: true, retryAfter: retryAfterOf(err)}
 	case errors.Is(err, ErrNotFound):
 		return result{reason: ReasonMissing, retryable: true}
 	case errors.Is(err, ErrTooLarge):

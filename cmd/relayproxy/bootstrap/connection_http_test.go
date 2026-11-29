@@ -257,6 +257,8 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 	}, got)
 }
 
+const caBundleKey = "tls.caBundleFile"
+
 func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 	t.Parallel()
 
@@ -275,11 +277,19 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 		},
 		{
 			name: "a bundle that cannot be read", opts: options(envMap{envToken: canaryToken}, fileMap{}, false),
-			wantContain: "tls.caBundleFile",
+			wantContain: caBundleKey,
+		},
+		{
+			name: "an empty bundle", opts: options(envMap{envToken: "x"}, fileMap{caPath: ""}, false),
+			wantErr: manifestreader.ErrInvalidConfig, wantContain: caBundleKey,
+		},
+		{
+			name: "a bundle of blanks", opts: options(envMap{envToken: "x"}, fileMap{caPath: " \n"}, false),
+			wantErr: manifestreader.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
 			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken}.lookup},
-			wantErr: bootstrap.ErrNoReader, wantContain: "tls.caBundleFile",
+			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
 		},
 	}
 

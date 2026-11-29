@@ -452,10 +452,11 @@ func TestHTTPStore_Compression(t *testing.T) {
 		t.Parallel()
 
 		plain := strings.Repeat("flags ", 500)
+		packed := gzipped(t, plain)
 		srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 				w.Header().Set("Content-Encoding", "gzip")
-				_, _ = w.Write(gzipped(t, plain))
+				_, _ = w.Write(packed)
 
 				return
 			}
@@ -488,12 +489,13 @@ func TestHTTPStore_Compression(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			packed := gzipped(t, "payload")
 			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if tt.encoding != "" {
 					w.Header().Set("Content-Encoding", tt.encoding)
 				}
 
-				_, _ = w.Write(gzipped(t, "payload"))
+				_, _ = w.Write(packed)
 			}))
 			store := storeOn(t, srv.URL, nil)
 
@@ -508,7 +510,7 @@ func TestHTTPStore_Compression(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, gzipped(t, "payload"), obj.Bytes, "the bytes as served: no transparent decoding")
+			assert.Equal(t, packed, obj.Bytes, "the bytes as served: no transparent decoding")
 		})
 	}
 }

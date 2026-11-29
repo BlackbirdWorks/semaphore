@@ -434,10 +434,28 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 		<-r.Context().Done()
 	}
 
+	// the headers come at once, the body after the header timeout has passed
+	slowBody := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(bodyPayload)))
+		w.WriteHeader(http.StatusOK)
+
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+
+		select {
+		case <-time.After(2 * shortWait):
+			_, _ = w.Write([]byte(bodyPayload))
+		case <-r.Context().Done():
+		}
+	}
+
 	tests := []struct {
 		handler http.HandlerFunc
 		mod     func(*manifestreader.HTTPStoreConfig)
 		name    string
+		// wantBody is the object of a read that must succeed; empty means the read must time out
+		wantBody string
 	}{
 		{
 			name: "no response headers in time", handler: stall,
@@ -452,7 +470,16 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 			mod: func(cfg *manifestreader.HTTPStoreConfig) { cfg.RequestTimeout = shortWait },
 		},
 		{
-			name:    "the header timeout does not bound the body",
+			name:    "the header timeout does not bound the body: it arrives after it",
+			handler: slowBody,
+			mod: func(cfg *manifestreader.HTTPStoreConfig) {
+				cfg.HeaderTimeout = shortWait
+				cfg.RequestTimeout = time.Minute
+			},
+			wantBody: bodyPayload,
+		},
+		{
+			name:    "the request timeout ends a stalled body after the header timeout",
 			handler: headersThenStall,
 			mod: func(cfg *manifestreader.HTTPStoreConfig) {
 				cfg.HeaderTimeout = shortWait
@@ -469,6 +496,12 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 			store := storeOn(t, srv.URL, tt.mod)
 
 			obj, err := getHTTP(t.Context(), store, "a", "")
+
+			if tt.wantBody != "" {
+				assertHTTP(t, &httpWant{body: tt.wantBody}, obj, err)
+
+				return
+			}
 
 			assertHTTP(t, &httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true}, obj, err)
 

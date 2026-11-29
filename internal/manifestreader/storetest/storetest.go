@@ -97,7 +97,9 @@ func NewHang() *Hang {
 // Entered gets one value for every read that started to hang.
 func (h *Hang) Entered() <-chan struct{} { return h.entered }
 
-// Left gets one value for every read that stopped hanging. A value may be stale: read [Hang.Active] after it.
+// Left is a wake-up signal for the reads that stopped hanging, not a count: the buffer holds a bounded number of
+// values, and a departure that finds it full is not signalled, and a value may be stale. Read [Hang.Active] after
+// every value, and when waiting for no hanging read, check it again instead of waiting for one value per departure.
 func (h *Hang) Left() <-chan struct{} { return h.left }
 
 // Active is the number of reads that are hanging now. A read that returned is not counted any more.

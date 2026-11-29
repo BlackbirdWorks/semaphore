@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bytes"
 	"crypto/tls"
 	"fmt"
 	"maps"
@@ -203,6 +204,12 @@ func HTTPStoreConfig(conn *HTTPConnection, opts LoadOptions) (*manifestreader.HT
 		pem, err := opts.ReadFile(conn.TLS.CABundleFile)
 		if err != nil {
 			return nil, fmt.Errorf("tls.caBundleFile: %w", err)
+		}
+
+		// a file that is named must hold certificates: the store treats no bytes as no bundle, which would fall back
+		// to the system roots and fail at the first connection instead
+		if len(bytes.TrimSpace(pem)) == 0 {
+			return nil, fmt.Errorf("tls.caBundleFile: %w", manifestreader.ErrInvalidConfig)
 		}
 
 		cfg.CABundlePEM = pem

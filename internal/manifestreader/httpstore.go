@@ -80,9 +80,14 @@ const (
 	tagLastModified = "lm:"
 	tagDigest       = "sha256:"
 	tagSeparator    = "|"
-	encodingNone    = "identity"
-	schemeHTTP      = "http"
-	schemeHTTPS     = "https"
+	// tagMovedMark ends a tag that came from an address other than the one asked for (a redirect); the sixteen hex
+	// characters after it name that address. A space cannot be part of the ETag syntax, and the mark is the last
+	// element, so it never meets the date or the digest.
+	tagMovedMark = " @"
+	tagMovedHex  = 16
+	encodingNone = "identity"
+	schemeHTTP   = "http"
+	schemeHTTPS  = "https"
 )
 
 // HTTPHeaders are the headers of an [HTTPStore]: their values are secrets, so no formatting, logging or encoding of
@@ -108,6 +113,9 @@ func (HTTPHeaders) MarshalJSON() ([]byte, error) {
 
 // LogValue implements [slog.LogValuer].
 func (HTTPHeaders) LogValue() slog.Value { return slog.StringValue(headersRedacted) }
+
+// MarshalYAML implements the Marshaler of gopkg.in/yaml.v3, which writes a map without asking for the other hooks.
+func (HTTPHeaders) MarshalYAML() (any, error) { return headersRedacted, nil }
 
 // HTTPStoreConfig is the setting of an [HTTPStore].
 type HTTPStoreConfig struct {
@@ -141,11 +149,14 @@ type HTTPStoreConfig struct {
 //
 // The ETag the reader holds is a tag that remembers the validator it came from: the ETag of the server
 // ("etag:..."), the Last-Modified date together with the digest of the body ("lm:...") or the digest of the body
-// alone ("sha256:..."). A conditional Get sends If-None-Match for the first, If-Modified-Since for the second and
-// nothing for the third. A 304 costs no body. A 200 whose validator equals the one held (a server that ignores
-// conditional requests) is answered with [ErrNotModified] too. A 304 counts only for a request that was conditional,
-// and a Last-Modified date less than two seconds older than the answer is not used as a validator (the digest of the
-// body alone is), so a second write within the same second is seen.
+// alone ("sha256:..."). When the key was served from an address other than the one asked for (a redirect), the first
+// two tags end with a mark that names that address: a validator is only good for the resource it came from, so a 304
+// or a 200 with the same ETag from another address is no proof (the object is read again, without a condition). A
+// conditional Get sends If-None-Match for the first, If-Modified-Since for the second and nothing for the third. A
+// 304 costs no body. A 200 whose validator equals the one held (a server that ignores conditional requests) is
+// answered with [ErrNotModified] too. A 304 counts only for a request that was conditional, and a Last-Modified date
+// less than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a
+// second write within the same second is seen.
 //
 // VersionID is not supported: a request for one is answered with [ErrNotFound]. The store holds no state besides
 // its connection pool and is safe for concurrent use.
@@ -488,7 +499,23 @@ func (s *HTTPStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 	httpReq.Header.Set("Accept", "*/*")
 	httpReq.Header.Set("Accept-Encoding", encodingNone)
 	httpReq.Header.Set("User-Agent", httpUserAgent)
-	conditional := setValidator(httpReq, req.ETag)
+
+	obj, err := s.fetch(httpReq, req.ETag, max(req.Limit, 0))
+	if errors.Is(err, errValidatorMoved) {
+		// the answer came from another address than the validator did: ask again, without a condition
+		obj, err = s.fetch(httpReq, "", max(req.Limit, 0))
+	}
+
+	return obj, err
+}
+
+// errValidatorMoved says that a 304 came from another address than the one the held validator was recorded for.
+var errValidatorMoved = errors.New("the validator belongs to another address")
+
+// fetch sends the request, conditional on the held tag, and maps the answer.
+func (s *HTTPStore) fetch(httpReq *http.Request, held string, limit int64) (Object, error) {
+	httpReq = httpReq.Clone(httpReq.Context())
+	conditional := setValidator(httpReq, held)
 
 	resp, err := s.client.Do(httpReq)
 	if err != nil {
@@ -497,7 +524,28 @@ func (s *HTTPStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 
 	defer func() { _ = resp.Body.Close() }()
 
-	return s.answer(resp, req.ETag, conditional, max(req.Limit, 0))
+	return s.answer(resp, movedMark(httpReq, resp), held, conditional, limit)
+}
+
+// movedMark names the address that served the answer when it is not the one asked for, else it is empty.
+func movedMark(asked *http.Request, resp *http.Response) string {
+	if resp.Request == nil || resp.Request.URL.String() == asked.URL.String() {
+		return ""
+	}
+
+	sum := sha256.Sum256([]byte(resp.Request.URL.String()))
+
+	return tagMovedMark + hex.EncodeToString(sum[:])[:tagMovedHex]
+}
+
+// splitTag separates the mark of a moved answer from the rest of the tag.
+func splitTag(tag string) (string, string) {
+	cut := len(tag) - len(tagMovedMark) - tagMovedHex
+	if cut > 0 && tag[cut:cut+len(tagMovedMark)] == tagMovedMark {
+		return tag[:cut], tag[cut:]
+	}
+
+	return tag, ""
 }
 
 // keyURL is the address of a key. Every element of the key is escaped as one path segment, so a "%", "?", "#" or
@@ -515,6 +563,8 @@ func (s *HTTPStore) keyURL(key string) string {
 // setValidator makes the request conditional from the tag the reader holds, and reports whether it did. A tag the
 // store does not know (a digest, or one of another store) makes no condition.
 func setValidator(req *http.Request, tag string) bool {
+	tag, _ = splitTag(tag)
+
 	switch {
 	case strings.HasPrefix(tag, tagETag):
 		if CheckHTTPHeaderValue(tag[len(tagETag):]) == nil {
@@ -537,18 +587,25 @@ func setValidator(req *http.Request, tag string) bool {
 }
 
 // answer maps the response to the results of [ObjectStore].
-func (s *HTTPStore) answer(resp *http.Response, held string, conditional bool, limit int64) (Object, error) {
+func (s *HTTPStore) answer(
+	resp *http.Response, mark, held string, conditional bool, limit int64,
+) (Object, error) {
 	status := resp.StatusCode
 	wait := retryAfter(resp.Header.Get("Retry-After"), s.maxRetry)
 
 	switch {
 	case status == http.StatusOK:
-		return readOK(resp, held, limit)
+		return readOK(resp, mark, held, limit)
 	case status == http.StatusNotModified && conditional:
 		// only for a request that asked for it: a 304 to an unconditional request proves nothing, and a 304 that
 		// names another ETag than the one sent says that the held object is not the current one
 		if contradicts(resp.Header.Get("ETag"), held) {
 			return Object{}, &FetchError{Err: statusError(status), Reason: ReasonError}
+		}
+
+		// the validator was recorded for another address: the 304 says nothing about the object of this one
+		if _, heldMark := splitTag(held); heldMark != mark {
+			return Object{}, errValidatorMoved
 		}
 
 		return Object{}, ErrNotModified
@@ -573,6 +630,8 @@ func (s *HTTPStore) answer(resp *http.Response, held string, conditional bool, l
 
 // contradicts reports a 304 whose ETag differs (weak comparison) from the ETag the request carried.
 func contradicts(answered, held string) bool {
+	held, _ = splitTag(held)
+
 	answered = strings.TrimSpace(answered)
 	if answered == "" || !strings.HasPrefix(held, tagETag) {
 		return false
@@ -584,7 +643,7 @@ func contradicts(answered, held string) bool {
 func statusError(status int) error { return fmt.Errorf("%w: %d", ErrHTTPStatus, status) }
 
 // readOK reads a 200.
-func readOK(resp *http.Response, held string, limit int64) (Object, error) {
+func readOK(resp *http.Response, mark, held string, limit int64) (Object, error) {
 	encoding := strings.TrimSpace(resp.Header.Get("Content-Encoding"))
 	if encoding != "" && !strings.EqualFold(encoding, encodingNone) {
 		return Object{}, &FetchError{Err: ErrHTTPEncoding, Reason: ReasonDenied}
@@ -593,7 +652,7 @@ func readOK(resp *http.Response, held string, limit int64) (Object, error) {
 	serverTag := ""
 
 	if etag := strings.TrimSpace(resp.Header.Get("ETag")); etag != "" {
-		serverTag = tagETag + etag
+		serverTag = tagETag + etag + mark
 
 		// a server that ignores If-None-Match: the body is not read
 		if held == serverTag {
@@ -626,7 +685,7 @@ func readOK(resp *http.Response, held string, limit int64) (Object, error) {
 
 	date, parseErr := http.ParseTime(modified)
 	if parseErr == nil && !recent(resp, date) {
-		tag = tagLastModified + modified + tagSeparator + hex.EncodeToString(sum[:])
+		tag = tagLastModified + modified + tagSeparator + hex.EncodeToString(sum[:]) + mark
 	}
 
 	// the same date and the same bytes: unchanged, whatever the server did with the condition

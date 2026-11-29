@@ -3,6 +3,7 @@ package manifestreader_test
 import (
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -397,4 +398,103 @@ func boolToInt(b bool) int {
 	}
 
 	return 0
+}
+
+// TestHTTPStore_GetRedirectedValidators: a validator is only good for the address it came from. Two releases on one
+// server share an ETag, the key redirects to one of them, and the redirect moves.
+func TestHTTPStore_GetRedirectedValidators(t *testing.T) {
+	t.Parallel()
+
+	const (
+		shared   = `"same"`
+		ctlPath  = "/ctl/manifest"
+		pathRelA = "/rel-a/manifest"
+		pathRelB = "/rel-b/manifest"
+		direct   = ""
+
+		redirectedKey = "manifest"
+	)
+
+	tests := []struct {
+		name string
+		// first and then are where the key is served from: a release path, or direct
+		first, then string
+		// then's targets answer with these bodies
+		wantBody        string
+		wantNotModified bool
+	}{
+		{name: "the same release: 304", first: pathRelA, then: pathRelA, wantNotModified: true},
+		{name: "direct and unchanged: 304", first: direct, then: direct, wantNotModified: true},
+		{
+			name: "moved to another release with the same ETag: read again", first: pathRelA, then: pathRelB,
+			wantBody: "body of " + pathRelB,
+		},
+		{
+			name: "the redirect was removed: read again", first: pathRelA, then: direct,
+			wantBody: "body of " + ctlPath,
+		},
+		{
+			name: "a redirect was added: read again", first: direct, then: pathRelA,
+			wantBody: "body of " + pathRelA,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var target atomic.Value
+
+			target.Store(tt.first)
+
+			srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if to, _ := target.Load().(string); r.URL.Path == ctlPath && to != direct {
+					http.Redirect(w, r, to, http.StatusFound)
+
+					return
+				}
+
+				w.Header().Set(headerETag, shared)
+
+				if r.Header.Get("If-None-Match") == shared {
+					w.WriteHeader(http.StatusNotModified)
+
+					return
+				}
+
+				_, _ = w.Write([]byte("body of " + r.URL.Path))
+			}))
+
+			store := storeOn(t, srv.URL+"/ctl", nil)
+			ctx := t.Context()
+
+			first, err := store.Get(ctx, manifestreader.GetRequest{Key: redirectedKey, Limit: httpLimit})
+			require.NoError(t, err)
+
+			target.Store(tt.then)
+
+			before := log.count()
+			got, err := store.Get(ctx, manifestreader.GetRequest{
+				Key: redirectedKey, ETag: first.ETag, Limit: httpLimit,
+			})
+
+			if tt.wantNotModified {
+				require.ErrorIs(t, err, manifestreader.ErrNotModified)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantBody, string(got.Bytes))
+
+			// the object was read again, without a condition
+			seen := log.all()[before:]
+			require.NotEmpty(t, seen)
+			assert.Empty(t, seen[len(seen)-1].header.Get("If-None-Match"))
+
+			// the new tag holds for the new address
+			_, err = store.Get(ctx, manifestreader.GetRequest{Key: redirectedKey, ETag: got.ETag, Limit: httpLimit})
+			require.ErrorIs(t, err, manifestreader.ErrNotModified)
+		})
+	}
 }

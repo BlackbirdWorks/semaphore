@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
@@ -160,12 +161,16 @@ func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 	encoded, err := json.Marshal(cfg.Headers)
 	require.NoError(t, err)
 
+	yamlHeaders, err := yaml.Marshal(cfg.Headers)
+	require.NoError(t, err)
+
 	for name, out := range map[string]string{
 		"%v":      fmt.Sprintf("%v", cfg),
 		verbPlus:  fmt.Sprintf(verbPlus, *cfg),
 		verbSharp: fmt.Sprintf(verbSharp, *cfg),
 		"%s":      fmt.Sprintf("%s", cfg.Headers),
 		"json":    string(encoded),
+		"yaml":    string(yamlHeaders),
 		"slog":    logged.String(),
 	} {
 		assert.NotContains(t, out, "CANARY", name)

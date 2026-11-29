@@ -1,7 +1,9 @@
 package manifestreader_test
 
 import (
+	"context"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -352,4 +354,111 @@ func TestReader_ACorrectedRouteIsTriedInTheRoundOfTheRewrite(t *testing.T) {
 	// route makes it due
 	assert.Equal(t, []call{manifestCall(etag), {Key: altKey}}, rdr.round(), "the corrected route is tried at once")
 	assert.Empty(t, rdr.reader.Status().Failures)
+}
+
+// deadlineStore is the fake store, except that the first Get of key blocks until its context ends and then fails with
+// the wait the server asked for: the answer and the deadline come together. The later Gets of key fail with it at once
+// when again is set.
+type deadlineStore struct {
+	*fakeStore
+
+	hung  chan struct{}
+	key   string
+	wait  time.Duration
+	tries atomic.Int64
+	again bool
+}
+
+func (d *deadlineStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+	if req.Key != d.key {
+		return d.fakeStore.Get(ctx, req)
+	}
+
+	if d.tries.Add(1) == 1 {
+		d.hung <- struct{}{}
+
+		<-ctx.Done()
+
+		return manifestreader.Object{}, asked(d.wait)
+	}
+
+	if d.again {
+		return manifestreader.Object{}, asked(d.wait)
+	}
+
+	return d.fakeStore.Get(ctx, req)
+}
+
+// TestReader_RetryAfterAtTheDeadline: the wait the server asked for counts also when the request deadline ended the
+// request, and the poll or the object is still reported as a timeout.
+func TestReader_RetryAfterAtTheDeadline(t *testing.T) {
+	t.Parallel()
+
+	alpha := threeObjects()[0]
+
+	tests := []struct {
+		name string
+		// wantWait is the longest wait the reader asked the scheduler for, for a manifest
+		wantWait time.Duration
+		// wantTries is the number of tries of the object after three more rounds
+		wantTries int64
+		// object says that the request that ends at its deadline is the one of an object, not of the manifest
+		object bool
+	}{
+		{name: "the manifest", wantWait: sec(200)},
+		{name: "an object", object: true, wantTries: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			base := newFakeStore()
+			publish(t, base, 1, threeObjects()...)
+
+			key, contexts := manifestKey, 1
+			if tt.object {
+				key, contexts = keyOf(t, alpha), 2
+			}
+
+			store := &deadlineStore{
+				fakeStore: base, hung: make(chan struct{}, 1), key: key, wait: sec(200), again: true,
+			}
+			seam := newTimeoutSeam()
+			rdr := launchRig(t, store, &manifestreader.Config{FetchConcurrency: 1, DisableJitter: true},
+				manifestreader.WithRequestContext(seam.create))
+
+			cancel := seam.next(t)
+			for range contexts - 1 {
+				cancel = seam.next(t)
+			}
+
+			select {
+			case <-store.hung:
+			case <-time.After(wait):
+				require.FailNow(t, "the request did not block")
+			}
+
+			cancel() // the deadline
+			rdr.settle()
+
+			status := rdr.reader.Status()
+
+			if !tt.object {
+				assert.Equal(t, manifestreader.ReasonTimeout, status.Poll.Reason)
+				assert.Equal(t, tt.wantWait, slices.Max(rdr.sched.waited()))
+
+				return
+			}
+
+			require.Len(t, status.Failures, 1)
+			assert.Equal(t, manifestreader.ReasonTimeout, status.Failures[0].Reason)
+
+			for range 3 {
+				rdr.round()
+			}
+
+			assert.Equal(t, tt.wantTries, store.tries.Load(), "the object is not tried again before the wait is over")
+		})
+	}
 }

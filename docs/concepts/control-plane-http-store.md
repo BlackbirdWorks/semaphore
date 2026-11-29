@@ -81,8 +81,9 @@ the manifest changed. The store keeps one tag per object and remembers which val
   modified".
 - A tag the store does not know (one saved by another store) makes no condition: the object is read in full.
 
-The cost of a quiet poll does not depend on the number of flag sets, objects or API keys: one conditional request for
-the manifest, whatever the validator. A manifest that changes `K` objects costs the manifest plus `K` object requests.
+The cost of a quiet poll does not depend on the number of flag sets, objects or API keys: one request for the manifest.
+It is conditional (no body) when the store holds a validator it can send, and a full `GET` of the manifest when the
+server sends neither validator. A manifest that changes `K` objects costs the manifest plus `K` object requests.
 See [control-plane polling](control-plane-polling.md#request-budget).
 
 ## Keys and containment
@@ -102,7 +103,8 @@ Each element of a key is escaped as one path segment, so no character of a key i
 | `%2e%2e/secret` | `/%252e%252e/secret` (not a parent element) |
 | `//evil.example/x`, `../x`, `/x` | refused |
 
-The request always goes to the host and the base path of `url`. The base URL itself is checked when the file loads:
+The first request of a read goes to the host and the base path of `url`; a redirect can lead a later request to
+another path of the same origin (see [Redirects](#security-rules)). The base URL itself is checked when the file loads:
 no credentials, query or fragment.
 
 ## Responses
@@ -155,7 +157,8 @@ them with no content encoding. This also means that a compressed body cannot gro
 - **https.** `url` must be `https://`. `http://` is accepted for a loopback host only (`localhost`, `127.0.0.0/8`, `::1`),
   for development, or for any host when `allowCleartext: true`. Without TLS, anyone on the path can read the files and
   every header; use `allowCleartext` only on a network you trust.
-- **TLS.** The certificate and the host name are always verified, against the system roots plus `tls.caBundleFile`.
+- **TLS.** The certificate and the host name are always verified, against the system roots plus `tls.caBundleFile`. A bundle file that is empty, or holds no certificate, is refused at
+  start.
   There is no setting that turns the verification off. TLS 1.2 is the lowest version; `tls.minVersion: "1.3"` raises it.
 - **Credentials.** `headers` values are secret references read from the environment or a file when the relay starts;
   an inline value is rejected. They are never logged, never in an error, and printed as the reference (or a marker) in
@@ -183,6 +186,13 @@ them with no content encoding. This also means that a compressed body cannot gro
   removes `Authorization` and cookies on a change of domain, but keeps a header such as `X-Api-Key`.
   A redirect to another path of the same origin is followed even when it leaves the base path: the server that already
   holds the headers decides its own paths, so the base path is a naming convention and no boundary.
+- **Validators and redirects.** A validator is only good for the address it came from. When a key is served after a
+  redirect, the store records which final address served it. A `304`, or a `200` with the same `ETag`, from another
+  address than the one recorded (the redirect now leads elsewhere, or no longer exists, or was added) is no proof that
+  the object is unchanged: the store reads the object again without a condition, and the new tag belongs to the new
+  address. A key that is served without a redirect has no such record, so its tags are as described above. Two releases
+  that share an `ETag` therefore cannot hide a change of the redirect. The cost: one extra request on the poll where
+  the redirect target changes.
 - **Validators.** A `304` that names another `ETag` than the one sent means the held object is not the current one: it is
   an error, never "not modified" (the `W/` prefix is ignored in the comparison). A `412` is a refusal.
 - **Containment.** See [Keys and containment](#keys-and-containment).
