@@ -1,18 +1,21 @@
 package manifestreader
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 )
 
-// ErrCloudRangeRefused is the cause of a request with a Range header that a cloud client was about to send: the
-// stores ask for whole objects, so a range request is the library resuming a read that broke, which would be a second
-// request behind the back of the reader and its budget.
+// ErrCloudRangeRefused is the cause of a request that a cloud client was about to send to resume a read that broke: one
+// with a Range header, or a second one in a call. The stores ask for whole objects, so it would be a request behind the
+// back of the reader and its budget.
 var ErrCloudRangeRefused = errors.New("manifestreader: a cloud store does not resume a broken read")
 
 // cloudCleartext reports whether the endpoint is a cleartext one (a loopback emulator).
@@ -55,7 +58,23 @@ func newCloudClient(rt http.RoundTripper) *http.Client {
 	return &http.Client{Transport: rt, CheckRedirect: HTTPRedirectPolicy(DefaultHTTPMaxRedirects)}
 }
 
-// wholeObjectsOnly refuses a request with a Range header.
+// maxCloudErrorBody bounds the body of an answer that is no success: the libraries read it whole to build their error,
+// before the reader and its size limit see it.
+const maxCloudErrorBody = 64 << 10
+
+// callKey is the key of the count of requests of one call in its context.
+type callKey struct{}
+
+// withOneRequest returns a context for one call of a store: the transport lets one request through for it (the
+// redirects the client follows to the same host are part of that request).
+func withOneRequest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, callKey{}, new(atomic.Int32))
+}
+
+// wholeObjectsOnly refuses a request with a Range header, and a second request of a call made with [withOneRequest]:
+// a whole-object read that broke before its first byte is reopened by the Google library from offset zero with no
+// Range header, and again after each failure with no delay, so the header alone does not bound it. It also caps the
+// body of an answer that is no success.
 type wholeObjectsOnly struct{ next http.RoundTripper }
 
 // RoundTrip implements [http.RoundTripper].
@@ -64,12 +83,39 @@ func (w wholeObjectsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, ErrCloudRangeRefused
 	}
 
+	// req.Response is set on the requests a client makes to follow a redirect: they are not new requests of the call
+	calls, counted := req.Context().Value(callKey{}).(*atomic.Int32)
+	if counted && req.Response == nil && calls.Add(1) > 1 {
+		return nil, ErrCloudRangeRefused
+	}
+
 	resp, err := w.next.RoundTrip(req)
 	if err != nil {
 		return nil, fmt.Errorf("cloud request: %w", err)
 	}
 
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		resp.Body = &cappedBody{Reader: io.LimitReader(resp.Body, maxCloudErrorBody), body: resp.Body}
+	}
+
 	return resp, nil
+}
+
+// cappedBody reads at most the bytes its limit allows and closes the original body.
+type cappedBody struct {
+	io.Reader
+
+	body io.Closer
+}
+
+// Close implements [io.Closer].
+func (c *cappedBody) Close() error {
+	err := c.body.Close()
+	if err != nil {
+		return fmt.Errorf("cloud response body: %w", err)
+	}
+
+	return nil
 }
 
 // withoutAddress drops the address from the error of a body that broke: a library that resumes a read reports the

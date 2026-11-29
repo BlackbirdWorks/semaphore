@@ -44,7 +44,8 @@ type GCSStoreConfig struct {
 //
 // The client is built with the retries of the library turned off: the reader owns the retries and their budget, so a
 // throttled request is not repeated inside the call. The library would still resume a body that broke with a second
-// request that carries a Range header: the transport refuses it, and the read fails as retryable. A redirect to
+// request that carries a Range header, or a second one for the same call (a body that broke before its first byte is
+// reopened from offset zero with no header): the transport refuses it, and the read fails as retryable. A redirect to
 // another host is refused (a token is added to every request), and a cleartext endpoint is dialled over loopback only.
 // An object stored with Content-Encoding gzip is sent compressed and decoded on the way (the answer says nothing of
 // its length), so the bytes the reader sees are the ones that were uploaded before they were compressed.
@@ -252,7 +253,7 @@ func (s *GCSStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 
 	conditional := held > 0
 
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	ctx, cancel := context.WithTimeout(withOneRequest(ctx), s.timeout)
 	defer cancel()
 
 	reader, err := handle.NewReader(ctx)

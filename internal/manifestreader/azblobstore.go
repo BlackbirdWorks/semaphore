@@ -151,7 +151,7 @@ func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error
 		opts.AccessConditions = &blob.AccessConditions{ModifiedAccessConditions: conds}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	ctx, cancel := context.WithTimeout(withOneRequest(ctx), s.timeout)
 	defer cancel()
 
 	exchange := &azureExchange{}

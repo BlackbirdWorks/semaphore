@@ -252,17 +252,27 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	})
 
-	for name, store := range map[string]manifestreader.ObjectStore{
-		nameGCS:   gcsStoreOn(t, handler),
-		nameAzure: azStoreOn(t, handler),
+	// a slice, not a map: every store is read in turn and its header is checked in the same step
+	for _, row := range []struct {
+		name  string
+		store manifestreader.ObjectStore
+		// the Google store has no credentials with an endpoint and no key (empty); the Azure one signs with its shared key
+		wantAuth string
+	}{
+		{nameGCS, gcsStoreOn(t, handler), ""},
+		{nameAzure, azStoreOn(t, handler), "SharedKey"},
 	} {
-		obj, getErr := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
-		require.NoError(t, getErr, name)
-		assert.Equal(t, "ok", string(obj.Bytes), name)
+		obj, getErr := row.store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+		require.NoError(t, getErr, row.name)
+		assert.Equal(t, "ok", string(obj.Bytes), row.name)
+
+		got := <-auth
+		if row.wantAuth == "" {
+			assert.Empty(t, got, row.name)
+		} else {
+			assert.Contains(t, got, row.wantAuth, row.name)
+		}
 	}
 
-	// the Google store has no credentials with an endpoint and no key; the Azure one signs with its shared key
-	assert.Empty(t, <-auth)
-	assert.Contains(t, <-auth, "SharedKey")
 	assert.Zero(t, elsewhere.Load())
 }

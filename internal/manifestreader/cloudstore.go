@@ -92,9 +92,9 @@ func ValidCloudKey(key string) bool {
 }
 
 // ValidCloudName reports whether key is a valid key whose object name below prefix still fits the limit of the
-// services: the limit holds for the whole name.
+// services: the limits (bytes and, for Azure, 254 path segments) hold for the whole name.
 func ValidCloudName(prefix, key string) bool {
-	return ValidCloudKey(key) && len(cloudName(prefix, key)) <= MaxCloudKeyBytes
+	return ValidCloudKey(key) && ValidCloudKey(cloudName(prefix, key))
 }
 
 // ValidCloudPrefix reports whether prefix is empty or a clean relative slash path; one trailing slash is allowed.

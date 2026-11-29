@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+// closeFailureBound is how long a failing run waits for a connection that Close left open; a passing run does not wait.
+const closeFailureBound = 30 * time.Second
+
 type cloudBuild = func(t *testing.T, handler http.Handler) manifestreader.ObjectStore
 
 func cloudBuilds() map[string]cloudBuild {
@@ -121,12 +124,31 @@ func TestCloudStore_OneRequestPerGet(t *testing.T) {
 		}
 	})
 
+	// the headers promise a body, and the connection ends before its first byte: the Google library reopens the read
+	// at offset zero, which carries no Range header, so only a count of the requests of the call stops it
+	resetBeforeTheBody := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(hdrGeneration, "4")
+		w.Header().Set("ETag", tagOne)
+		w.Header().Set("Content-Length", "10")
+		w.WriteHeader(http.StatusOK)
+
+		ctl := http.NewResponseController(w)
+		_ = ctl.Flush()
+
+		conn, _, err := ctl.Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	})
+
 	unavailable := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 
 	for name, build := range cloudBuilds() {
-		for what, handler := range map[string]http.Handler{"503": unavailable, "reset in the body": reset} {
+		for what, handler := range map[string]http.Handler{
+			"503": unavailable, "reset in the body": reset, "reset before the body": resetBeforeTheBody,
+		} {
 			t.Run(name+"/"+what, func(t *testing.T) {
 				t.Parallel()
 
@@ -201,6 +223,10 @@ func TestCloudStore_KeyRules(t *testing.T) {
 		{name: "a trailing dot", key: "a/b.", valid: false},
 		{name: "too many segments", key: strings.Repeat("a/", 254) + "b", valid: false},
 		{name: "254 segments", key: strings.Repeat("a/", 253) + "b", valid: true},
+		{name: "255 segments with the prefix", prefix: strings.Repeat("p/", 253) + "p", key: keyYAML, valid: false},
+		{name: "254 segments with the prefix", prefix: strings.Repeat("p/", 252) + "p", key: keyYAML, valid: true},
+		{name: "254 segments with a prefix slash", prefix: strings.Repeat("p/", 253), key: keyYAML, valid: true},
+		{name: "255 segments with a prefix slash", prefix: strings.Repeat("p/", 254), key: keyYAML, valid: false},
 		{
 			name:   "the name fits only without the prefix",
 			prefix: strings.Repeat("p", 1000),
@@ -427,7 +453,9 @@ func TestGCSStore_CloseClosesTheConnections(t *testing.T) {
 
 	select {
 	case <-closed:
-	case <-t.Context().Done():
+	// the timer is only the bound of a failure: t.Context() is cancelled after the test body returns, so a Close that
+	// leaves the connection open would otherwise block here until the package timeout. A passing run never waits on it.
+	case <-time.After(closeFailureBound):
 		require.FailNow(t, "the connection stayed open")
 	}
 }
@@ -454,6 +482,49 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 
 			require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
 			assert.NotContains(t, err.Error(), "CANARY")
+		})
+	}
+}
+
+// TestCloudStore_ErrorBodyIsCapped: the libraries read the body of a failed answer whole before the reader sees it, so
+// the transport cuts it: a hostile endpoint cannot make one failed request buffer what it sends.
+func TestCloudStore_ErrorBodyIsCapped(t *testing.T) {
+	t.Parallel()
+
+	const (
+		offered = 128 << 20
+		chunk   = 64 << 10
+		// a cap far below what was offered; what fits in the socket buffers of both ends is a few megabytes
+		wantAtMost = 32 << 20
+	)
+
+	for name, build := range cloudBuilds() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var written atomic.Int64
+
+			store := build(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+
+				block := bytes.Repeat([]byte("x"), chunk)
+
+				for written.Load() < offered {
+					n, err := w.Write(block)
+					written.Add(int64(n))
+
+					if err != nil {
+						return
+					}
+				}
+			}))
+
+			_, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 100})
+
+			fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
+			require.True(t, ok, "%v", err)
+			assert.True(t, fetchErr.Retryable)
+			assert.Less(t, written.Load(), int64(wantAtMost))
 		})
 	}
 }
