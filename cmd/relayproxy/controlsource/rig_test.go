@@ -143,12 +143,13 @@ func (r *rig) stop() {
 	r.stopOnce.Do(func() {
 		r.cancel()
 
-		timer := time.NewTimer(waitBound)
-		defer timer.Stop()
+		// one bound for both waits
+		bound, release := context.WithTimeout(context.Background(), waitBound)
+		defer release()
 
 		select {
 		case <-r.srcEnd:
-		case <-timer.C:
+		case <-bound.Done():
 			assert.Fail(r.t, "the source did not stop")
 		}
 
@@ -158,10 +159,24 @@ func (r *rig) stop() {
 
 		select {
 		case <-r.engineEnd:
-		case <-timer.C:
+		case <-bound.Done():
 			assert.Fail(r.t, "the engine did not stop")
 		}
 	})
+}
+
+// sourceEnded waits for the end of the source goroutine, within the bound of every wait.
+func (r *rig) sourceEnded() {
+	r.t.Helper()
+
+	bound, release := context.WithTimeout(context.Background(), waitBound)
+	defer release()
+
+	select {
+	case <-r.srcEnd:
+	case <-bound.Done():
+		require.FailNow(r.t, "the source did not end")
+	}
 }
 
 // submitted waits until the source has handed n more snapshots to the engine and returns their generations.
