@@ -128,6 +128,11 @@ func (b *httpBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	serveContent(w, r, content, hang)
+}
+
+// serveContent answers 200 with the content. A body hang stalls the answer half way, after the first half left.
+func serveContent(w http.ResponseWriter, r *http.Request, content []byte, hang httpHang) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
 	w.WriteHeader(http.StatusOK)
 
@@ -159,19 +164,6 @@ type httpView struct {
 	content []byte
 	fault   storetest.Fault
 	found   bool
-}
-
-func (b *httpBackend) view(key string) httpView {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	out := httpView{fault: b.faults[key], hang: b.hangs[key]}
-
-	if entry := b.objects[key]; entry != nil {
-		out.found, out.content, out.mtime = true, append([]byte(nil), entry.content...), entry.mtime
-	}
-
-	return out
 }
 
 // failWith answers a fault of the key, and tells whether it did.
@@ -228,6 +220,19 @@ func (b *httpBackend) Hang(key string) (*storetest.Hang, error) { return b.hangO
 func (b *httpBackend) HangBody(key string) (*storetest.Hang, error) { return b.hangOf(key, true), nil }
 
 func (*httpBackend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
+
+func (b *httpBackend) view(key string) httpView {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	out := httpView{fault: b.faults[key], hang: b.hangs[key]}
+
+	if entry := b.objects[key]; entry != nil {
+		out.found, out.content, out.mtime = true, append([]byte(nil), entry.content...), entry.mtime
+	}
+
+	return out
+}
 
 // notModified sets the validator headers of the kind and answers 304 when the request holds the current one.
 func (b *httpBackend) notModified(w http.ResponseWriter, r *http.Request, content []byte, mtime time.Time) bool {

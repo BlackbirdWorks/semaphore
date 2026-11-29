@@ -20,6 +20,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 )
 
+// planeConn is the name of the connection of the control plane in the bootstrap file of the test.
+const (
+	planeConn    = "src"
+	planeChannel = "stable"
+)
+
 // TestRun_planeOverHTTP reads the manifest and its segments object from an HTTP server, and resolves the segment from
 // them, like the relay does.
 func TestRun_planeOverHTTP(t *testing.T) {
@@ -27,11 +33,21 @@ func TestRun_planeOverHTTP(t *testing.T) {
 
 	doc := []byte(segmentsDoc)
 	manifest := controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: "Manifest", Channel: "stable", Generation: 1,
-		Objects: []controlplane.ManifestObject{{
-			Name: "segs", Kind: controlplane.KindSegments, Connection: "src", Key: "segs.yaml", Format: "yaml",
-			Checksum: controlplane.ChecksumOf(doc), Size: int64(len(doc)),
-		}},
+		APIVersion: controlplane.APIVersion,
+		Kind:       controlplane.DocumentKindManifest,
+		Channel:    planeChannel,
+		Generation: 1,
+		Objects: []controlplane.ManifestObject{
+			{
+				Name:       "segs",
+				Kind:       controlplane.KindSegments,
+				Connection: planeConn,
+				Key:        "segs.yaml",
+				Format:     controlplane.FormatYAML,
+				Checksum:   controlplane.ChecksumOf(doc),
+				Size:       int64(len(doc)),
+			},
+		},
 	}
 
 	raw, err := json.Marshal(&manifest)
@@ -53,8 +69,8 @@ func TestRun_planeOverHTTP(t *testing.T) {
 	const configFile = "http.yaml"
 
 	boot := "version: 2\nconnections:\n  fast: {type: valkey, addresses: [\"127.0.0.1:6380\"]}\n" +
-		"  src: {type: http, url: \"" + srv.URL + "/control\"}\n" +
-		"controlPlane: {connection: src, manifest: {key: manifest.json}}\n"
+		"  " + planeConn + ": {type: http, url: \"" + srv.URL + "/control\"}\n" +
+		"controlPlane: {connection: " + planeConn + ", manifest: {key: manifest.json}}\n"
 	store := admintest.New()
 
 	var out, errOut bytes.Buffer
