@@ -2,6 +2,7 @@ package relaycore_test
 
 import (
 	"context"
+	"encoding/json"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -35,9 +37,11 @@ type httpHit struct {
 // makes it fail. It records every request.
 type objectServer struct {
 	files map[string][]byte
-	hits  []httpHit
-	mu    sync.Mutex
-	down  bool
+	// wantAuth is the Authorization header every request must carry; empty means none is required.
+	wantAuth string
+	hits     []httpHit
+	mu       sync.Mutex
+	down     bool
 }
 
 func (o *objectServer) put(key string, data []byte) {
@@ -75,6 +79,8 @@ func (o *objectServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hit := httpHit{path: key, conditional: r.Header.Get("If-None-Match") != ""}
 
 	switch {
+	case o.wantAuth != "" && r.Header.Get("Authorization") != o.wantAuth:
+		hit.status = http.StatusUnauthorized
 	case o.down:
 		hit.status = http.StatusServiceUnavailable
 	case !found:
@@ -113,6 +119,17 @@ func httpDoc(base string) string {
 		controlDoc(connName, "")
 }
 
+const (
+	e2eToken    = "Bearer e2e-CANARY-token"
+	tokenEnvVar = "CONTROL_TOKEN"
+)
+
+// httpAuthDoc is httpDoc with a header taken from the environment.
+func httpAuthDoc(base string) string {
+	return "version: 2\nconnections:\n  " + connName + ": {type: http, url: \"" + base +
+		"\", headers: {Authorization: {fromEnv: " + tokenEnvVar + "}}}\n" + controlDoc(connName, "")
+}
+
 // The scenario of every store, on an HTTP server: flags and flag sets change, and one poll later the evaluation
 // follows. The server then goes away and the relay keeps serving what it has.
 func TestE2E_HTTPStore(t *testing.T) {
@@ -148,8 +165,9 @@ func TestE2E_HTTPStore_SegmentsFlagsAndSets(t *testing.T) {
 	t.Parallel()
 
 	objects, base := startObjectServer(t)
+	objects.wantAuth = e2eToken
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, tokenEnvVar: e2eToken})
 
 	pub := &publication{
 		t: t, put: objects.put,
@@ -163,7 +181,7 @@ func TestE2E_HTTPStore_SegmentsFlagsAndSets(t *testing.T) {
 	pub.publish()
 
 	deps, harness := newDeps(t, opts)
-	harness.start(t, parse(t, httpDoc(base), opts), deps)
+	harness.start(t, parse(t, httpAuthDoc(base), opts), deps)
 	harness.settle(t)
 	harness.awaitGeneration(t, 1)
 
@@ -213,4 +231,16 @@ func TestE2E_HTTPStore_SegmentsFlagsAndSets(t *testing.T) {
 	harness.poll(t)
 
 	assert.Equal(t, []httpHit{{path: manifestKey, conditional: true, status: http.StatusNotModified}}, objects.take())
+
+	// the server goes away: the relay keeps serving, and what it reports holds neither the address nor the header
+	objects.goDown()
+	harness.poll(t)
+
+	assert.EqualValues(t, 7, evaluate("alice"), "the last good flag is still served")
+
+	status, err := json.Marshal(harness.core.Status())
+	require.NoError(t, err)
+	assert.Contains(t, string(status), manifestreader.ReasonError)
+	assert.NotContains(t, string(status), "CANARY")
+	assert.NotContains(t, string(status), base)
 }

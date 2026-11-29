@@ -312,6 +312,7 @@ export default withMermaid({
           { text: 'Events and Notifiers', link: '/concepts/events-and-notifiers' },
           { text: 'Control-Plane Polling', link: '/concepts/control-plane-polling' },
           { text: 'Control-Plane File Store', link: '/concepts/control-plane-file-store' },
+          { text: 'Control-Plane HTTP Store', link: '/concepts/control-plane-http-store' },
           { text: 'Retrievers', link: '/concepts/retriever' },
           { text: 'Exporters', link: '/concepts/exporter' },
           { text: 'Notifiers', link: '/concepts/notifier' },
