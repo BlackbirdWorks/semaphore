@@ -98,7 +98,7 @@ await OpenFeature.setProviderAndWait(new OFREPWebProvider({ baseUrl: 'http://loc
 const enabled = OpenFeature.getClient().getBooleanValue('my-flag', false);
 ```
 
-For other languages, use the official OFREP provider in the [OpenFeature ecosystem](https://openfeature.dev/ecosystem).
+For other languages, use the official OFREP provider in the [OpenFeature ecosystem](https://openfeature.dev/ecosystem). The OFREP providers for Go, JavaScript (server and web), Java, .NET and Python are tested against the relay, with the versions listed in [client compatibility](../relay-proxy/client-compatibility.md).
 
 ### curl example
 

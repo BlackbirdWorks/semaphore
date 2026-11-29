@@ -63,6 +63,39 @@ type FlagConfigurationResponse struct {
 	ErrorDetails                string                  `json:"errorDetails,omitempty"`
 }
 
+// MarshalJSON encodes an answer without error with its flags member, empty when there is no flag: a provider (the
+// Java one) takes an answer with no flag map for a failed refresh. An error answer has no flags.
+func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
+	if r.ErrorCode != "" || r.ErrorDetails != "" {
+		type failure struct {
+			ErrorCode    string `json:"errorCode,omitempty"`
+			ErrorDetails string `json:"errorDetails,omitempty"`
+		}
+
+		out, err := json.Marshal(failure{ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails})
+		if err != nil {
+			return nil, fmt.Errorf("encoding the configuration error: %w", err)
+		}
+
+		return out, nil
+	}
+
+	flags := r.Flags
+	if flags == nil {
+		flags = map[string]flagdef.Flag{}
+	}
+
+	out, err := json.Marshal(struct {
+		Flags                       map[string]flagdef.Flag `json:"flags"`
+		EvaluationContextEnrichment map[string]any          `json:"evaluationContextEnrichment,omitempty"`
+	}{Flags: flags, EvaluationContextEnrichment: r.EvaluationContextEnrichment})
+	if err != nil {
+		return nil, fmt.Errorf("encoding the configuration: %w", err)
+	}
+
+	return out, nil
+}
+
 // flagWithSegments is a flag of the configuration that uses segments: the flag as it is encoded, with the names of the
 // segments its rules use and whether one is dynamic. No member and no key pattern is ever listed.
 type flagWithSegments struct {
@@ -102,6 +135,35 @@ func (f flagWithSegments) MarshalJSON() ([]byte, error) {
 	out.Write(extra[1:])
 
 	return out.Bytes(), nil
+}
+
+// withTrackEvents states, for every flag that does not, that it tracks its events (the default of a flag). The value
+// means the same to every provider, and a provider that reads the field as a plain boolean (the .NET one) would
+// otherwise take a flag that says nothing as one that does not track. The map it is given is not changed: a map that
+// holds a changed flag is a copy, and so is the flag.
+func withTrackEvents(flags map[string]flagdef.Flag) map[string]flagdef.Flag {
+	var out map[string]flagdef.Flag
+
+	for key, flag := range flags {
+		internal, ok := flag.(*flagdef.InternalFlag)
+		if !ok || internal.TrackEvents != nil {
+			continue
+		}
+
+		if out == nil {
+			out = maps.Clone(flags)
+		}
+
+		tracked := *internal
+		tracked.TrackEvents = new(true)
+		out[key] = &tracked
+	}
+
+	if out == nil {
+		return flags
+	}
+
+	return out
 }
 
 // withSegments marks the flags that use segments. The map it is given is not changed: a map that holds a marked
@@ -203,6 +265,8 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 		flags = tmpFlags
 	}
+
+	flags = withTrackEvents(flags)
 
 	if user, ok := flagset.(service.SegmentUser); ok {
 		flags = withSegments(flags, user)

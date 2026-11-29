@@ -1,0 +1,20 @@
+# Relay on port 1033 for the provider tests that need an exporter the test can read and a store the test can change:
+# the data collector and tracking events of the GO Feature Flag providers, the bulk configuration, and the change of
+# the flags. integration_tests.sh replaces @DIR@ with a work directory: the store is written by extras/publish.sh, the
+# exporters write their batches to @DIR@/features and @DIR@/tracking, which the tests read.
+version: 2
+server:
+  listeners:
+    - {name: api, address: ":1033"}
+observability:
+  logging: {level: info, format: json}
+connections:
+  control: {type: file, path: @DIR@/store}
+controlPlane:
+  connection: control
+  manifest: {key: manifests/stable.yaml, channel: stable, pollInterval: 1s}
+evaluation:
+  disableSemaphoreMetadata: true
+exporters:
+  features: {kind: file, outputDir: "@DIR@/features", format: json, flushInterval: 1s, filename: "{{ .Timestamp }}.{{ .Format }}"}
+  tracked: {kind: file, outputDir: "@DIR@/tracking", format: json, flushInterval: 1s, eventType: tracking, filename: "{{ .Timestamp }}.{{ .Format }}"}

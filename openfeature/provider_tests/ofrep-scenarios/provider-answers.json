@@ -1,0 +1,57 @@
+{
+ "description": "Defects of the named versions of two official OFREP providers: scenarios where the provider does not surface what the relay answers. The relay answers as the OFREP document says, and as upstream GO Feature Flag does (a missing targeting key is a 400 whose body has key, errorCode and errorDetails and no reason; a disabled flag is a 200 with reason DISABLED and no value to use, the code default). In every entry the value the application gets is correct (the code default); only the error code or the reason differs. A suite asserts these answers exactly, by scenario name, and fails when an entry names no scenario or when the provider answers a scenario as the scenario expects, so a provider release that fixes an entry makes the suite fail until the entry is removed. errorCode: the error code the SDK surfaces; reason: the reason the SDK surfaces (null: none); application: what the application sees.",
+ "providers": {
+  "java": {
+   "provider": "dev.openfeature.contrib.providers:ofrep 0.0.2",
+   "answers": {
+    "disabled flag": {
+     "errorCode": "FLAG_NOT_FOUND",
+     "reason": "ERROR",
+     "why": "Resolver.handleResolved: a 200 answer with no value is FLAG_NOT_FOUND; the relay omits the value of a disabled flag as the document says (codeDefaultFlag), and the other four providers use the default value with the reason DISABLED",
+     "application": "the code default value, with the error code FLAG_NOT_FOUND and the reason ERROR, where the scenario expects the reason DISABLED and no error"
+    },
+    "rollout without a targeting key": {
+     "errorCode": "INVALID_CONTEXT",
+     "reason": "ERROR",
+     "why": "Resolver.resolve: every 400 is INVALID_CONTEXT, the errorCode of the body is not read",
+     "application": "the code default value, with the error code INVALID_CONTEXT, where the scenario expects TARGETING_KEY_MISSING"
+    },
+    "rollout with an empty targeting key": {
+     "errorCode": "INVALID_CONTEXT",
+     "reason": "ERROR",
+     "why": "Resolver.resolve: every 400 is INVALID_CONTEXT, the errorCode of the body is not read",
+     "application": "the code default value, with the error code INVALID_CONTEXT, where the scenario expects TARGETING_KEY_MISSING"
+    },
+    "rollout with a targeting key that is a number": {
+     "errorCode": "INVALID_CONTEXT",
+     "reason": "ERROR",
+     "why": "Resolver.resolve: every 400 is INVALID_CONTEXT, the errorCode of the body is not read",
+     "application": "the code default value, with the error code INVALID_CONTEXT, where the scenario expects TARGETING_KEY_MISSING"
+    }
+   }
+  },
+  "dotnet": {
+   "provider": "OpenFeature.Providers.Ofrep 0.1.7",
+   "answers": {
+    "rollout without a targeting key": {
+     "errorCode": "TARGETING_KEY_MISSING",
+     "reason": null,
+     "why": "OfrepProvider.cs: the reason is the reason of the answer body (reason: response.Reason), and the error body of the document has none; the 404 is thrown and gets ERROR",
+     "application": "the code default value and the error code TARGETING_KEY_MISSING, with no reason where the scenario expects ERROR"
+    },
+    "rollout with an empty targeting key": {
+     "errorCode": "TARGETING_KEY_MISSING",
+     "reason": null,
+     "why": "OfrepProvider.cs: the reason is the reason of the answer body (reason: response.Reason), and the error body of the document has none; the 404 is thrown and gets ERROR",
+     "application": "the code default value and the error code TARGETING_KEY_MISSING, with no reason where the scenario expects ERROR"
+    },
+    "rollout with a targeting key that is a number": {
+     "errorCode": "TARGETING_KEY_MISSING",
+     "reason": null,
+     "why": "OfrepProvider.cs: the reason is the reason of the answer body (reason: response.Reason), and the error body of the document has none; the 404 is thrown and gets ERROR",
+     "application": "the code default value and the error code TARGETING_KEY_MISSING, with no reason where the scenario expects ERROR"
+    }
+   }
+  }
+ }
+}

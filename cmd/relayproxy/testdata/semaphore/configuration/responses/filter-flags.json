@@ -11,7 +11,8 @@
           "disabled": 70,
           "enabled": 30
         }
-      }
+      },
+      "trackEvents": true
     },
     "targeting-key-rule": {
       "variations": {
@@ -26,7 +27,8 @@
       ],
       "defaultRule": {
         "variation": "disabled"
-      }
+      },
+      "trackEvents": true
     }
   }
 }

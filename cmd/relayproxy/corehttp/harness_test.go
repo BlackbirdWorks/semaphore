@@ -125,9 +125,15 @@ type recorder struct {
 	got chan *exporter.FeatureEvent
 }
 
-func (r *recorder) AddEvent(event *exporter.FeatureEvent) { r.got <- event }
-func (*recorder) Start()                                  {}
-func (*recorder) Stop()                                   {}
+// AddEvent keeps the feature events: the exporters of the tests take no other type.
+func (r *recorder) AddEvent(event events.Event) {
+	if feature, ok := event.(*exporter.FeatureEvent); ok {
+		r.got <- feature
+	}
+}
+
+func (*recorder) Start() {}
+func (*recorder) Stop()  {}
 
 // v2 is a core on a file store, driven by the test, and the HTTP server on it.
 type v2 struct {
@@ -327,7 +333,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	require.NoError(tb, err)
 
 	if newManager == nil {
-		newManager = func(string, exporter.Config, *slog.Logger) events.FeatureManager { return rig.events }
+		newManager = func(string, exporter.Config, *slog.Logger) events.EventManager { return rig.events }
 	}
 
 	metrics, err := metric.NewMetrics()

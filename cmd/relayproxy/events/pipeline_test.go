@@ -68,16 +68,16 @@ func (t *timers) recorded() []time.Duration {
 // of the engine like the real manager does: the batches the byte limit cuts, and the offset that moves after each
 // one that succeeds, are the engine's. It makes the cut of the batches independent of the timing of the flushes.
 type storeManager struct {
-	events []*exporter.FeatureEvent
+	events []exporter.ExportableEvent
 	cfg    exporter.Config
 	mu     sync.Mutex
 }
 
-func (m *storeManager) AddEvent(event *exporter.FeatureEvent) {
-	m.QueueEvents([]*exporter.FeatureEvent{event})
+func (m *storeManager) AddEvent(event exporter.ExportableEvent) {
+	m.QueueEvents([]exporter.ExportableEvent{event})
 }
 
-func (m *storeManager) QueueEvents(batch []*exporter.FeatureEvent) {
+func (m *storeManager) QueueEvents(batch []exporter.ExportableEvent) {
 	m.mu.Lock()
 	m.events = append(m.events, batch...)
 	m.mu.Unlock()
@@ -86,12 +86,12 @@ func (m *storeManager) QueueEvents(batch []*exporter.FeatureEvent) {
 func (*storeManager) Start() {}
 
 func (m *storeManager) Stop() {
-	store := exporter.NewEventStoreWithLimit[*exporter.FeatureEvent](time.Hour, 0, nil)
+	store := exporter.NewEventStoreWithLimit[exporter.ExportableEvent](time.Hour, 0, nil)
 	defer store.Stop()
 
 	sized, ok := store.(sizeSetter)
 	if ok {
-		sized.SetSizer(func(event *exporter.FeatureEvent) int { return exporter.EventSize(event) })
+		sized.SetSizer(exporter.EventSize)
 	}
 
 	store.AddConsumer("c")
@@ -102,15 +102,10 @@ func (m *storeManager) Stop() {
 	}
 	m.mu.Unlock()
 
-	export := func(ctx context.Context, batch []*exporter.FeatureEvent) error {
-		out := make([]exporter.ExportableEvent, 0, len(batch))
-		for _, event := range batch {
-			out = append(out, event)
-		}
-
+	export := func(ctx context.Context, batch []exporter.ExportableEvent) error {
 		exp, _ := m.cfg.Exporter.(exporter.Exporter)
 
-		return exp.Export(ctx, nil, out)
+		return exp.Export(ctx, nil, batch)
 	}
 
 	batches, ok := store.(batchStore)
@@ -124,18 +119,18 @@ func (m *storeManager) Stop() {
 }
 
 type sizeSetter interface {
-	SetSizer(sizer func(*exporter.FeatureEvent) int)
+	SetSizer(sizer func(exporter.ExportableEvent) int)
 }
 
 type batchStore interface {
 	ProcessPendingBatches(
-		consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+		consumerID string, maxBytes int64, process func(context.Context, []exporter.ExportableEvent) error,
 	) error
 }
 
 // storeManagers builds the managers of the exporters of a test that cuts the batches with the event store.
 func storeManagers() events.NewManagerFunc {
-	return func(_ string, cfg exporter.Config, _ *slog.Logger) events.FeatureManager {
+	return func(_ string, cfg exporter.Config, _ *slog.Logger) events.EventManager {
 		return &storeManager{cfg: cfg}
 	}
 }

@@ -66,9 +66,15 @@ type recorder struct {
 	got chan *exporter.FeatureEvent
 }
 
-func (r *recorder) AddEvent(event *exporter.FeatureEvent) { r.got <- event }
-func (*recorder) Start()                                  {}
-func (*recorder) Stop()                                   {}
+// AddEvent keeps the feature events: the exporters of the tests take no other type.
+func (r *recorder) AddEvent(event events.Event) {
+	if feature, ok := event.(*exporter.FeatureEvent); ok {
+		r.got <- feature
+	}
+}
+
+func (*recorder) Start() {}
+func (*recorder) Stop()  {}
 
 // publication is what a publisher writes: flags objects by name, the document of flag sets, and the manifest.
 type publication struct {
@@ -205,7 +211,7 @@ func newDeps(t *testing.T, opts bootstrap.LoadOptions) (*relaycore.Deps, *rig) {
 	return &relaycore.Deps{
 		Scheduler: harness.sched,
 		Secrets:   opts,
-		NewManager: func(string, exporter.Config, *slog.Logger) events.FeatureManager {
+		NewManager: func(string, exporter.Config, *slog.Logger) events.EventManager {
 			return harness.exports
 		},
 		Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) { harness.rounds <- res }},

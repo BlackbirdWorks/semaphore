@@ -158,7 +158,7 @@ func TestCollector(t *testing.T) {
 		find(
 			t,
 			metrics["semaphore_exporter_enqueued_events_total"],
-			map[string]string{labelExporter: "b", "kind": "file"},
+			map[string]string{labelExporter: "b", "kind": kindFile},
 		).value,
 	)
 	assert.Equal(

@@ -7,7 +7,9 @@ Language neutral description of what the relay answers, shared by every suite th
 | `flags.yaml` | The flags every scenario evaluates. A suite serves this file as its only flag source, to the API key `authorized_token`. |
 | `scenarios.json` | One flag and one evaluation context per entry, with the expected single and bulk answer (fields in the `description` of the file). |
 | `sequences.json` | Flag documents, evaluation contexts and sequences of steps that need time: a store that changes, relays that follow it, a change stream. |
+| `provider-answers.json` | What a provider surfaces for a scenario where it does not follow the answer of the relay (by scenario name). A suite asserts it exactly; see [Provider answers](#provider-answers). |
 | `js/harness.js` | The JavaScript helper of the provider suites: starts the real relay binary on a free port, writes the store, reads these files. |
+| `py/harness.py` | The same for the Python suite. The Go, Java and .NET suites have their own relay starter and scenario reader in their projects (`ofrep_relay_test.go`, `Relay.java` and `Scenarios.java`, `Relay.cs` and `Scenarios.cs`). |
 
 Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says where the expectation comes from.
 
@@ -19,8 +21,23 @@ Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says 
 | `go-integration-tests` (`TestOFREPProviderScenarios`) | OFREP provider for Go | every scenario, single evaluation |
 | `ofrep-js-server` | `@openfeature/ofrep-provider` | every scenario, single evaluation |
 | `ofrep-js-web` | `@openfeature/ofrep-web-provider` | every scenario (bulk evaluation, one context change per scenario) and the sequences one provider can express |
+| `ofrep-java-tests` | `dev.openfeature.contrib.providers:ofrep` | every scenario, single evaluation |
+| `ofrep-dotnet-tests` | `OpenFeature.Providers.Ofrep` | every scenario, single evaluation |
+| `ofrep-python` | `openfeature-provider-ofrep` | every scenario, single evaluation |
 
-The provider suites start the relay binary (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides the path). Run them with `task provider-tests`.
+The provider suites start the relay binary (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides the path), each on a free port. Every starter counts a relay as ready only after it logged its own address and while it is still running, and stops it with a signal, then a kill after a bound (the stop that needed the kill fails the suite). Run them with `task provider-tests`.
+
+## Sequences per provider
+
+The sequences need bulk evaluation, `ETag` and `If-None-Match`, or the change stream: features of a web provider. A provider that evaluates one flag per call has none of them, so it runs no sequence:
+
+| Suite | Sequences | Why |
+| --- | --- | --- |
+| `ofrep-conformance` | all 14, every step | raw HTTP |
+| `ofrep-js-web` | all 14, every step except the list below | web provider: bulk, `ETag`, change stream |
+| `go-integration-tests`, `ofrep-js-server`, `ofrep-java-tests`, `ofrep-dotnet-tests`, `ofrep-python` | none | the provider evaluates one flag per call: it sends no bulk request, no `If-None-Match`, and opens no stream |
+
+The single evaluation suites also do not use the bulk fields of a scenario (`bulk`): the bulk answer of every scenario is checked by `ofrep-conformance` and, through the web provider, by `ofrep-js-web`.
 
 ## What a provider sees
 
@@ -35,6 +52,10 @@ A suite asserts what the OpenFeature SDK surfaces, not the wire fields. The mapp
 
 Every default value differs from the expected value, so a value that came from the default fails the assertion.
 
+## Provider answers
+
+`provider-answers.json` lists the scenarios where an official provider does not surface what the relay answers, with the exact answer of the provider, what an application sees, and where it comes from in the provider source. These are defects of the named versions (the latest releases): Java `ofrep` 0.0.2 answers `FLAG_NOT_FOUND` for the disabled flag and `INVALID_CONTEXT` for the three targeting key errors; .NET `OpenFeature.Providers.Ofrep` 0.1.7 surfaces no reason for those three errors. The relay answers as the OFREP document says and as upstream GO Feature Flag does, and the other providers read the answers as the scenarios expect. In all seven the value the application gets is correct (the code default); only the error code or the reason differs. A suite pins the answer of the provider and fails when a provider release answers a scenario as the scenario expects, so the entry is removed then.
+
 ## Step types of `sequences.json`
 
 A runner reads the `documents` (name to flag YAML), the `contexts` (name to evaluation context) and, per sequence, `store` (the flag sets of the first generation), `relays` (default: one relay `a`, polling every second; `poll`, `stream` to advertise its own change stream, `adminKeys`) and the `steps`.
@@ -46,7 +67,7 @@ A runner reads the `documents` (name to flag YAML), the `contexts` (name to eval
 | `connect` | Open the change stream the bulk answer of the relay advertises, as `stream`. | Open it. | The provider opens it itself; the step asserts that the balancer saw a stream request with the key of the step. |
 | `event` | The next `refetchEvaluation` event of the stream that is not older than the published configuration, saved with its `etag` and `lastModified`. | Read it. | The balancer records the event. The provider refetches with exactly its `etag` and `lastModified` and the tag it holds, is answered `200` with a new tag, and tells it with `ConfigurationChanged`. |
 
-`expect` fields: `status`, `etag` (`present`, `same:<name>`, `differs:<name>`), `emptyBody`, `values`, `absent`, `noValue`, `reasons`, `errorCode`, `eventStreams`, `metadata`, `flagMetadata`. A runner refuses a field, a step or an expectation it does not know, and asserts that it ran as many scenarios and sequences as the files have. A scenario without `metadata` does not check it (`absentMetadata` is checked with `metadata`), in every runner.
+`expect` fields: `status`, `etag` (`present`, `same:<name>`, `differs:<name>`), `emptyBody`, `values`, `absent`, `noValue`, `reasons`, `errorCode`, `eventStreams`, `metadata`, `flagMetadata`. A runner refuses a field, a step or an expectation it does not know, and asserts that it ran as many scenarios and sequences as the files have. A scenario without `metadata` does not check it, in every runner. With `metadata`, every runner asserts that each listed entry is present with that exact value and that each `absentMetadata` key is absent; it does not assert that the map holds nothing else (the relay adds its own metadata keys).
 
 After a sequence, the provider runner also asserts for every provider that it told exactly the changes of the full answers it got (one event per answer that changed something, with the sorted names of the flags that changed), that it sent no `If-None-Match` on its first request and always the tag of its last answer afterwards, and that a `304` carries that tag with an empty body and a `200` a different one. A step that asserts nothing fails the suite.
 

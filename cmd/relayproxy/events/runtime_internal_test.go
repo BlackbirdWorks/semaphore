@@ -68,7 +68,7 @@ func TestRuntimeOverlappingReloadsLeaveOneConfiguration(t *testing.T) {
 	)
 
 	// only the first manager (generation 0) has a Stop that waits
-	newManager := func(_ string, _ exporter.Config, _ *slog.Logger) FeatureManager {
+	newManager := func(_ string, _ exporter.Config, _ *slog.Logger) EventManager {
 		mu.Lock()
 		defer mu.Unlock()
 
@@ -206,7 +206,7 @@ func newManagerWithStopGate(gate, entered chan struct{}) NewManagerFunc {
 		built int
 	)
 
-	return func(string, exporter.Config, *slog.Logger) FeatureManager {
+	return func(string, exporter.Config, *slog.Logger) EventManager {
 		mu.Lock()
 		defer mu.Unlock()
 

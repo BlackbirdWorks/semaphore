@@ -253,7 +253,16 @@ func (d *Dispatcher) swap(next *dispatchState) {
 
 	// after the shutdown the count stays, so that a late Collect is counted as dropped
 	if !d.closed.Load() {
-		d.active.Store(int32(len(next.active))) //nolint:gosec // the number of exporters is small
+		tracking := 0
+
+		for _, inst := range next.active {
+			if inst.tracking {
+				tracking++
+			}
+		}
+
+		d.activeTracking.Store(int64(tracking))
+		d.activeFeature.Store(int64(len(next.active) - tracking))
 	}
 
 	d.mu.Unlock()

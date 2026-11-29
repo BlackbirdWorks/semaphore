@@ -121,7 +121,7 @@ The counters are **cumulative per exporter name**: a reload that replaces the in
 - The defaults of `format`, `filename`, `csvTemplate`, `parquetCompressionCodec`, `logFormat`, `flushInterval` and `maxEventInMemory` are in the [bootstrap file reference](../relay-proxy/bootstrap-config.md#exporters-name). The pipeline settings (`overflowPolicy`, `blockTimeout`, `maxBytes`, `drainTimeout`, `retry`) are listed with their defaults in the [bootstrap file](../relay-proxy/bootstrap-config.md#exporters-name).
 - `format` is accepted for `kinesis`, `kafka` and `sqs`, but those kinds always write JSON: `csv` and `parquet` pass validation and have no effect there. `autoMigrate` is accepted for `bigquery`.
 - `kafka` takes the producer settings as keys; see [Kafka producer settings](../relay-proxy/bootstrap-config.md#exporters-name-kafka).
-- `eventType: tracking` is not carried yet: such an exporter is rejected with a typed error.
+- `eventType` is `feature` (default) or `tracking`: an exporter gets the events of its type only. The tracking events come from `POST /v1/data/collector` (the OpenFeature Tracking API of the GO Feature Flag providers); any other `eventType` is rejected with a typed error.
 - `googleCredentials` of `googleStorage` and `pubsub` is applied as a client option.
 - The notifier key is `webhookUrl`; `slackWebhookURL` is not accepted.
 
@@ -169,7 +169,6 @@ The status snapshot (`Status()`, and `events` in `/info`) is immutable and read 
 ## Not implemented yet
 
 - The `flagSets` selector of an exporter.
-- Exporters for tracking events (`eventType: tracking`).
 
 ## Cost of tracking
 

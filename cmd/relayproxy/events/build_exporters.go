@@ -28,6 +28,14 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
 )
 
+// The types of events an exporter takes (the eventType of its entry).
+const (
+	// EventTypeFeature is the type of the events of the evaluations, the default.
+	EventTypeFeature = "feature"
+	// EventTypeTracking is the type of the events a provider tracks (OpenFeature Tracking API).
+	EventTypeTracking = "tracking"
+)
+
 // Defaults of the exporters. They are the ones of version 1, a test checks them against it.
 const (
 	defaultFormat    = "JSON"
@@ -37,8 +45,30 @@ const (
 		"{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}\n"
 	defaultParquetCodec = "SNAPPY"
 
-	eventTypeFeature = "feature"
+	// The defaults of a tracking exporter: the fields a tracking event has. Upstream GO Feature Flag has no tracking
+	// default (its default CSV template reads the feature fields and fails on a tracking event); these keep the
+	// leading fields of the feature defaults.
+	defaultTrackingLogFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", event=\"{{ .Key}}\""
+	defaultTrackingCSV       = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}\n"
 )
+
+// defaultCSVFor is the default CSV template of an exporter of that event type.
+func defaultCSVFor(eventType string) string {
+	if eventType == EventTypeTracking {
+		return defaultTrackingCSV
+	}
+
+	return defaultCSV
+}
+
+// defaultLogFormatFor is the default log template of an exporter of that event type.
+func defaultLogFormatFor(eventType string) string {
+	if eventType == EventTypeTracking {
+		return defaultTrackingLogFormat
+	}
+
+	return defaultLogFormat
+}
 
 // builtExporter is the exporter a builder made: a struct, so that the builders return a concrete type.
 type builtExporter struct {
@@ -54,6 +84,9 @@ type ExporterDef struct {
 	Name string
 	// Kind is the kind of the exporter.
 	Kind string
+	// EventType is the type of the events the exporter takes: [EventTypeFeature] (also when empty) or
+	// [EventTypeTracking].
+	EventType string
 	// Identity changes when anything that affects the exporter changes: its settings, its secrets and the
 	// connection it uses. An exporter whose identity did not change is kept by a reload.
 	Identity string
@@ -93,8 +126,18 @@ func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, err
 func (b Builder) exporter(
 	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (ExporterDef, error) {
-	if exp.EventType != "" && exp.EventType != eventTypeFeature {
+	if exp.EventType != "" && exp.EventType != EventTypeFeature && exp.EventType != EventTypeTracking {
 		return ExporterDef{}, fmt.Errorf("%w: eventType %q", ErrUnsupportedEventType, exp.EventType)
+	}
+
+	err := checkTemplate("csvTemplate", exp.CsvTemplate, exp.EventType)
+	if err != nil {
+		return ExporterDef{}, err
+	}
+
+	err = checkTemplate("logFormat", exp.LogFormat, exp.EventType)
+	if err != nil {
+		return ExporterDef{}, err
 	}
 
 	id, err := newIdentity(exp.Kind, *exp)
@@ -132,6 +175,7 @@ func (b Builder) exporter(
 		Now:              nil,
 	}, id.secrets)
 	def.Pipeline = pipe
+	def.EventType = exp.EventType
 
 	return def, nil
 }
@@ -212,7 +256,7 @@ func newFileSettings(exp *bootstrap.Exporter) fileSettings {
 	return fileSettings{
 		format:      orDefault(exp.Format, defaultFormat),
 		filename:    orDefault(exp.Filename, defaultFileName),
-		csvTemplate: orDefault(exp.CsvTemplate, defaultCSV),
+		csvTemplate: orDefault(exp.CsvTemplate, defaultCSVFor(exp.EventType)),
 		codec:       orDefault(exp.ParquetCompressionCodec, defaultParquetCodec),
 	}
 }
@@ -258,7 +302,7 @@ func (b Builder) localExporter(id *identity, exp *bootstrap.Exporter) (builtExpo
 		return b.webhookExporter(id, exp)
 	case bootstrap.ExporterLog:
 		return builtExporter{
-			Exporter: &logsexporter.Exporter{LogFormat: orDefault(exp.LogFormat, defaultLogFormat)},
+			Exporter: &logsexporter.Exporter{LogFormat: orDefault(exp.LogFormat, defaultLogFormatFor(exp.EventType))},
 		}, nil
 	default: // bootstrap.ExporterOTel
 		return builtExporter{Exporter: &opentelemetryexporter.Exporter{TracerName: exp.TracerName}}, nil

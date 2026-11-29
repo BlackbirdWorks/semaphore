@@ -31,7 +31,8 @@
       ],
       "defaultRule": {
         "variation": "variation_A"
-      }
+      },
+      "trackEvents": true
     },
     "disable-flag": {
       "variations": {
@@ -54,7 +55,8 @@
         "name": "defaultRule",
         "variation": "variation_A"
       },
-      "disable": true
+      "disable": true,
+      "trackEvents": true
     },
     "flag-only-for-admin": {
       "variations": {
@@ -74,7 +76,8 @@
       "defaultRule": {
         "name": "defaultRule",
         "variation": "disabled"
-      }
+      },
+      "trackEvents": true
     },
     "new-admin-access": {
       "variations": {
@@ -87,7 +90,8 @@
           "disabled": 70,
           "enabled": 30
         }
-      }
+      },
+      "trackEvents": true
     },
     "number-flag": {
       "variations": {
@@ -108,7 +112,8 @@
       "defaultRule": {
         "name": "defaultRule",
         "variation": "variation_A"
-      }
+      },
+      "trackEvents": true
     },
     "targeting-key-rule": {
       "variations": {
@@ -123,7 +128,8 @@
       ],
       "defaultRule": {
         "variation": "disabled"
-      }
+      },
+      "trackEvents": true
     },
     "test-flag-rule-apply": {
       "variations": {
@@ -150,7 +156,8 @@
       "defaultRule": {
         "name": "defaultRule",
         "variation": "variation_A"
-      }
+      },
+      "trackEvents": true
     },
     "test-flag-rule-apply-false": {
       "variations": {
@@ -177,7 +184,8 @@
       "defaultRule": {
         "name": "defaultRule",
         "variation": "variation_A"
-      }
+      },
+      "trackEvents": true
     },
     "test-flag-rule-not-apply": {
       "variations": {
@@ -204,7 +212,8 @@
       "defaultRule": {
         "name": "defaultRule",
         "variation": "variation_A"
-      }
+      },
+      "trackEvents": true
     }
   }
 }

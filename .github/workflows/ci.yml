@@ -537,13 +537,15 @@ jobs:
           FUZZ_DIR: ${{ matrix.dir }}
 
   # Protocol compatibility of the relay proxy with the real Java, JavaScript,
-  # Go and .NET OpenFeature providers, against two locally started proxies.
+  # Go, .NET and Python OpenFeature providers (the GO Feature Flag providers and the
+  # OFREP providers), against locally started proxies. Every toolchain is installed
+  # here: the script fails when one is missing in CI.
   provider-tests:
     name: provider-tests
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -553,10 +555,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - uses: $/.github/actions/setup-go
-      - name: Set up Maven
-        uses: stCarolas/setup-maven@d6af6abeda15e98926a57b5aa970a96bb37f97d1 # v5
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          maven-version: 3.8.2
+          distribution: temurin
+          java-version: "21"
+      # Maven is the one of the runner image (3.9 or later: its native HTTP transport retries a dropped connection and a
+      # 429 or 503 answer, with the settings of the .mvn/maven.config of each Maven project; the script checks the
+      # version). Nothing is downloaded for it, so the setup of Maven cannot fail on a download.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 23
@@ -566,6 +571,9 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "9.0.x"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
       - run: task provider-tests
 
   # The release configuration is exercised on every pull request so it cannot rot between

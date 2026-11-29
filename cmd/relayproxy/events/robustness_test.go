@@ -294,7 +294,7 @@ func TestRuntimeShutdownClosesHealthyExportersWhileANotifierIsStuck(t *testing.T
 
 	close(stuck.gate)
 
-	assert.Equal(t, []events.DrainResult{{Name: "a", Kind: "file", Undelivered: 0, Cut: false}}, report.Drained)
+	assert.Equal(t, []events.DrainResult{{Name: "a", Kind: kindFile, Undelivered: 0, Cut: false}}, report.Drained)
 	assert.Equal(t, []string{"flag-0", eventOneKey, eventTwoKey, eventThreeKey, "flag-4"}, keys(fac.of("a", 0).got()))
 	assert.Equal(t, events.Drops{}, report.Dropped)
 }

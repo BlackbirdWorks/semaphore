@@ -1,0 +1,44 @@
+# The flags of the extras relay (port 1033), second generation: extras_string answers "after".
+extras_bool:
+  variations:
+    "Off": false
+    "On": true
+  defaultRule:
+    variation: "On"
+extras_string:
+  variations:
+    before: before
+    after: after
+  defaultRule:
+    variation: after
+extras_int:
+  variations:
+    answer: 42
+    other: 7
+  defaultRule:
+    variation: answer
+extras_float:
+  variations:
+    ratio: 1.5
+    other: 2.5
+  defaultRule:
+    variation: ratio
+extras_object:
+  variations:
+    config:
+      name: semaphore
+      retries: 3
+    other:
+      name: other
+      retries: 1
+  defaultRule:
+    variation: config
+extras_targeted:
+  variations:
+    vip: vip-plan
+    std: standard-plan
+  targeting:
+    - query: tier eq "vip"
+      variation: vip
+  defaultRule:
+    variation: std

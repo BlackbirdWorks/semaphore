@@ -31,7 +31,7 @@ exporters:
 - `database` (required) and exactly one of `clusterIdentifier` and `workgroupName`.
 - Optional: `tableName`, `autoMigrate`, `secretArn`, and `dbUser` (not with `workgroupName` or `secretArn`).
 
-An exporter delivers events of one `eventType`. The relay serves `feature` events; an exporter with another `eventType` fails to build.
+An exporter delivers events of one `eventType`: `feature` (the default) or `tracking`. An exporter with another `eventType` fails to build.
 
 The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `eventType`, `meta`, `overflowPolicy`, `retry` and the other pipeline settings) are in the [bootstrap file reference](../../relay-proxy/bootstrap-config.md) (section `exporters.<name>`).
 

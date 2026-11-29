@@ -23,6 +23,7 @@ exporters:
 ```
 
 - `outputDir` (required): the directory of the files.
+- With `format: csv` and no `csvTemplate`, a `feature` exporter writes `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}` and a `tracking` exporter (`eventType: tracking`) writes `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}`. A custom template that reads a field the events of the exporter do not have is rejected when the exporter is built.
 - Optional: `format` (`json`, `csv`, `parquet`), `filename`, `csvTemplate`, `parquetCompressionCodec`.
 
 The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `eventType`, `meta`, `overflowPolicy`, `retry` and the other pipeline settings) are in the [bootstrap file reference](../../relay-proxy/bootstrap-config.md) (section `exporters.<name>`).

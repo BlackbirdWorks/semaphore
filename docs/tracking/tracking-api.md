@@ -20,7 +20,7 @@ In an application, this looks like `client.track("event-name", context, details)
 The relay proxy accepts tracking events on `POST /v1/data/collector` (see `cmd/relayproxy/api/testdata/openapi.golden.json` for the request schema) and forwards them to your configured **tracking** exporters. The relay proxy never calls `track` itself.
 
 > [!NOTE]
-> Generic OFREP providers do not call `POST /v1/data/collector`. Sending tracking events requires a client that implements this endpoint (this repository does not ship one) or a direct HTTP request from your application.
+> Generic OFREP providers do not call `POST /v1/data/collector`. Sending tracking events requires a provider that implements this endpoint (the GO Feature Flag providers do, see [client compatibility](../relay-proxy/client-compatibility.md)) or a direct HTTP request from your application.
 
 ```mermaid
 sequenceDiagram
@@ -32,6 +32,9 @@ sequenceDiagram
     rp ->> exp: Store events to the Tracking Exporter
     exp -->> rp:
 ```
+
+> [!NOTE]
+> Tracking events are accepted only from a caller that presents an API key. A caller without a key (the [public flags](../relay-proxy/bootstrap-config.md#public-flags)) cannot send them: they are refused, counted as dropped with `reason="not_public"`, and left out of `ingestedContentCount`.
 
 ## Setup
 

@@ -1,0 +1,14 @@
+{
+  "name": "js-web-integration-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The GO Feature Flag web provider for JavaScript against the relay: bulk evaluation of all flags, the change streams, tracking.",
+  "scripts": {
+    "test": "node --experimental-eventsource --test web.test.js"
+  },
+  "dependencies": {
+    "@openfeature/core": "1.12.0",
+    "@openfeature/go-feature-flag-web-provider": "0.2.11",
+    "@openfeature/web-sdk": "1.10.0"
+  }
+}

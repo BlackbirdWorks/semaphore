@@ -35,16 +35,16 @@ untracked:
 // measured is the one of the evaluation and of the pipeline up to the manager.
 type discardEvents struct{}
 
-func (discardEvents) AddEvent(*exporter.FeatureEvent)      {}
-func (discardEvents) QueueEvents([]*exporter.FeatureEvent) {}
-func (discardEvents) Start()                               {}
-func (discardEvents) Stop()                                {}
+func (discardEvents) AddEvent(events.Event)      {}
+func (discardEvents) QueueEvents([]events.Event) {}
+func (discardEvents) Start()                     {}
+func (discardEvents) Stop()                      {}
 
 // BenchmarkEvaluationTracking measures the evaluation of one flag with its tracking off and on. The criterion of the
 // event pipeline: the tracked evaluation stays within 5 % of the untracked one, and neither allocates more than it
 // did before the pipeline had its overflow policies.
 func BenchmarkEvaluationTracking(b *testing.B) {
-	rig := buildV2(b, &v2Options{cold: true}, func(string, exporter.Config, *slog.Logger) events.FeatureManager {
+	rig := buildV2(b, &v2Options{cold: true}, func(string, exporter.Config, *slog.Logger) events.EventManager {
 		return discardEvents{}
 	})
 	rig.flags = map[string][]byte{flagsObject: []byte(trackingFlags)}

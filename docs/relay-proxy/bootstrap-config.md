@@ -259,7 +259,7 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
   OFREP), reads their configuration, change hashes and manifest, follows their changes on the streams, and sends
   evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
   exist, and an evaluation event for any other flag key is dropped and counted (`semaphore_events_dropped_total` with
-  `reason="not_public"`), with the same answer as for any other batch. The admin endpoints need an admin key.
+  `reason="not_public"`), with the same answer as for any other batch. A tracking event has no flag key, so it is never accepted from a caller without a key: it is refused and counted the same way, and not counted in `ingestedContentCount`. The admin endpoints need an admin key.
 - `/info` shows the status of the namespace: `"public": {"present": true, "flags": 12, "sets": ["pricing", "web"]}`.
 
 ### `controlPlane`
@@ -400,14 +400,14 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `meta` | map of string | none | metadata added to every event of the exporter |
 | `flushInterval` | duration | `60s` | positive; time between two flushes of the batch |
 | `maxEventInMemory` | integer | `100000` | 1 or more; a batch is flushed when it holds that many events |
-| `eventType` | string | `feature` | `feature`; any other value makes the exporter fail to build (tracking events reach no exporter yet) |
+| `eventType` | string | `feature` | `feature` (the evaluation events) or `tracking` (the events of the OpenFeature Tracking API); any other value makes the exporter fail to build. An exporter gets the events of its own type only |
 | `format` | string | `json` | `json`, `csv`, `parquet`; see below for the kinds that ignore it |
 | `filename` | string | `flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}` | Go template of the object or file name |
-| `csvTemplate` | string | one line of the event fields, separated by `;` | Go template of a CSV row, for `format: csv` |
+| `csvTemplate` | string | feature: `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}`; tracking: `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}` | Go template of a CSV row, for `format: csv`; it may read only the fields of the events of the exporter (`eventType`), otherwise the exporter fails to build |
 | `parquetCompressionCodec` | string | `SNAPPY` | Parquet compression codec, for `format: parquet` |
 | `path` | string | bucket root | directory inside the bucket or container (`s3`, `googleStorage`, `azureBlobStorage`) |
 | `outputDir` | string | required for `file` | directory the files are written to |
-| `logFormat` | string | one line with date, user, flag and value | Go template of a log line (`log`) |
+| `logFormat` | string | feature: `[{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"`; tracking: `[{{ .FormattedDate}}] user="{{ .UserKey}}", event="{{ .Key}}"` | Go template of a log line (`log`); same rule as `csvTemplate` |
 | `tracerName` | string | none | name of the tracer (`opentelemetry`) |
 | `bucket` | string | required for `googleStorage` | name of the bucket |
 | `container` | string | required for `azureBlobStorage` | name of the blob container |
