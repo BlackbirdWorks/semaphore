@@ -21,8 +21,8 @@ import (
 )
 
 // ordinaryLatency is the time that each step of the link of the test takes (the dial, each reply, each write): a TLS
-// link to another region, or a loaded host. It is a tenth of MinSocketTimeout, so a runner that pauses for most of a
-// second between go-redis reading its clock and the budget being measured still passes the rows that must connect.
+// link to another region, or a loaded host. It is a tenth of MinSocketTimeout: the rows at the bound connect, the
+// rows below it do not.
 const (
 	respOK      = "+OK\r\n"
 	kindNode    = "node"
@@ -32,45 +32,38 @@ const (
 const ordinaryLatency = 100 * time.Millisecond
 
 // slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read or write under
-// a deadline whose budget is shorter than the latency fails as a timeout, one under a longer budget (or none) goes
-// through at once. The budget is the time that go-redis leaves between its own reading of the clock and the deadline
-// it sets, measured as the deadline is set (the next statement of the same goroutine): it does not move with the
-// scheduling of the test.
+// a deadline, when the configured timeout of that direction is shorter than the latency, fails as a timeout; one under
+// a longer timeout (or with no deadline) goes through at once. The comparison uses the configured timeouts, not the
+// time that is left until the deadline, so it does not move with the scheduling of the test.
 type slowLink struct {
 	net.Conn
 
-	readBudget, writeBudget atomic.Int64 // nanoseconds, zero when there is no deadline
-}
+	readTimeout, writeTimeout time.Duration
 
-func budgetOf(deadline time.Time) int64 {
-	if deadline.IsZero() {
-		return 0
-	}
-
-	return int64(time.Until(deadline))
+	readArmed, writeArmed atomic.Bool // a deadline is set
 }
 
 func (c *slowLink) SetReadDeadline(deadline time.Time) error {
-	c.readBudget.Store(budgetOf(deadline))
+	c.readArmed.Store(!deadline.IsZero())
 
 	return c.Conn.SetReadDeadline(deadline)
 }
 
 func (c *slowLink) SetWriteDeadline(deadline time.Time) error {
-	c.writeBudget.Store(budgetOf(deadline))
+	c.writeArmed.Store(!deadline.IsZero())
 
 	return c.Conn.SetWriteDeadline(deadline)
 }
 
 func (c *slowLink) SetDeadline(deadline time.Time) error {
-	c.readBudget.Store(budgetOf(deadline))
-	c.writeBudget.Store(budgetOf(deadline))
+	c.readArmed.Store(!deadline.IsZero())
+	c.writeArmed.Store(!deadline.IsZero())
 
 	return c.Conn.SetDeadline(deadline)
 }
 
 func (c *slowLink) Read(buf []byte) (int, error) {
-	if budget := c.readBudget.Load(); budget != 0 && time.Duration(budget) < ordinaryLatency {
+	if c.readArmed.Load() && c.readTimeout < ordinaryLatency {
 		return 0, os.ErrDeadlineExceeded
 	}
 
@@ -78,7 +71,7 @@ func (c *slowLink) Read(buf []byte) (int, error) {
 }
 
 func (c *slowLink) Write(buf []byte) (int, error) {
-	if budget := c.writeBudget.Load(); budget != 0 && time.Duration(budget) < ordinaryLatency {
+	if c.writeArmed.Load() && c.writeTimeout < ordinaryLatency {
 		return 0, os.ErrDeadlineExceeded
 	}
 
@@ -243,8 +236,8 @@ func TestClientHandshakeUnderSocketTimeouts(t *testing.T) {
 			opts.MaxRetries = -1
 			opts.ContextTimeoutEnabled = true
 			opts.Dialer = func(ctx context.Context, network, address string) (net.Conn, error) {
-				// the dial takes ordinaryLatency: a context whose deadline is nearer ends it
-				if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < ordinaryLatency {
+				// the dial takes ordinaryLatency: a configured dial timeout that is shorter ends it
+				if _, ok := ctx.Deadline(); ok && opts.DialTimeout < ordinaryLatency {
 					return nil, context.DeadlineExceeded
 				}
 
@@ -253,7 +246,7 @@ func TestClientHandshakeUnderSocketTimeouts(t *testing.T) {
 					return nil, err
 				}
 
-				return &slowLink{Conn: conn}, nil
+				return &slowLink{Conn: conn, readTimeout: opts.ReadTimeout, writeTimeout: opts.WriteTimeout}, nil
 			}
 
 			client := redis.NewClient(&opts)
