@@ -43,8 +43,11 @@ const (
 
 // The bounds of Options.ConnWriteTimeout.
 const (
-	// MinConnWriteTimeout is the least ConnWriteTimeout that is accepted.
-	MinConnWriteTimeout = 10 * time.Millisecond
+	// MinConnWriteTimeout is the least ConnWriteTimeout that is accepted. valkey-go applies the timeout to every
+	// command of a connection, the commands of its handshake (HELLO, CLIENT SETINFO) included, and has no separate
+	// handshake timeout: the bound is one second so that a value that is accepted does not fail the handshake on a
+	// link with ordinary latency (TLS, another region, a loaded host).
+	MinConnWriteTimeout = time.Second
 	// MaxConnWriteTimeout is the most ConnWriteTimeout that is accepted.
 	MaxConnWriteTimeout = time.Minute
 	// minDefaultConnWriteTimeout is the floor of the default: ten times the call timeout, but not under a second.
@@ -103,10 +106,11 @@ type Options struct {
 	// stays on the shared connection. A positive value is valkey-go's own threshold.
 	BlockingPipeline int
 	// ConnWriteTimeout is the read and write timeout of each connection of the client (valkey-go
-	// ClientOption.ConnWriteTimeout). It also ends the wait of a call behind a peer that stopped reading until the
-	// ring of the connection is full, which the call timeout does not. Zero keeps the ConnWriteTimeout of the client
-	// option, and when that is zero too uses DefaultConnWriteTimeout(Timeout). Otherwise it is from
-	// MinConnWriteTimeout to MaxConnWriteTimeout.
+	// ClientOption.ConnWriteTimeout). It bounds each command of the connection and the handshake that opens it
+	// (valkey-go has no separate handshake timeout; the dial timeout can end the handshake sooner). It also ends the
+	// wait of a call behind a peer that stopped reading until the ring of the connection is full, which the call
+	// timeout does not. Zero keeps the ConnWriteTimeout of the client option, and when that is zero too uses
+	// DefaultConnWriteTimeout(Timeout). Otherwise it is from MinConnWriteTimeout to MaxConnWriteTimeout.
 	ConnWriteTimeout time.Duration
 	// Retry lets valkey-go send a read again after a network error. Default false: a retry runs behind the call
 	// timeout of the provider and sends the lookups twice.

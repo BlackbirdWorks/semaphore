@@ -20,7 +20,8 @@ control plane location, listeners, observability and admin keys. It is strict: a
   listeners and the same address twice are refused by the validation (`semaphore-cli config
   validate` and the relay agree; the publish command does not check them). The API can serve on a unix socket
   instead of an `api` listener, see [Unix socket](#unix-socket). `h2c` in `protocols` enables HTTP/2 over
-  cleartext on the `api` listener.
+  cleartext on the `api` listener. A `tls` block makes a listener serve HTTPS, and `h2` adds HTTP/2 over TLS, see
+  [TLS and HTTP/2](#tls-and-http-2).
 - `observability.logging.format: text` writes logfmt lines.
 - Reload: `SIGHUP` reads the file again. Only `auth.adminKeys` applies live; every other change is kept out and named in
   `pendingRestart` of the status, see [the core](relay-core.md#reload-in-place). A file that does not load is logged and
@@ -170,7 +171,10 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.listeners[].name` | string | required | name rules |
 | `server.listeners[].address` | string | required | `host:port`, for example `:1031` |
 | `server.listeners[].role` | string | `api` | `api`, `ops` |
-| `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, no duplicates (`h2` and `tls` are reserved) |
+| `server.listeners[].protocols` | list of string | `[http1]` | `http1`, `h2c`, `h2`, no duplicates; `h2` needs `tls`, `h2c` refuses it |
+| `server.listeners[].tls.certFile` | string | none | path of the PEM certificate chain, leaf first; required with `tls` |
+| `server.listeners[].tls.keyFile` | string | none | path of the PEM private key; required with `tls` |
+| `server.listeners[].tls.minVersion` | string | `"1.2"` | `"1.2"` or `"1.3"`; quote it in YAML |
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
@@ -194,6 +198,59 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - A change of `server.ops`, `server.ofrepEventStream`, `server.validateFlags` or `server.hideBanner` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. The version header is always sent, and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
+
+### TLS and HTTP/2
+
+A listener serves TLS when it has a `tls` block. `h2` in `protocols` adds HTTP/2 over TLS (ALPN `h2`), next to HTTP/1.1.
+
+```yaml
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+      tls:
+        certFile: /etc/semaphore/tls/tls.crt
+        keyFile: /etc/semaphore/tls/tls.key
+        minVersion: "1.3"
+```
+
+- `protocols` stays `[http1]` by default, also with `tls`: a listener with only a `tls` block is HTTPS with HTTP/1.1.
+  Add `h2` to get HTTP/2; an HTTP/1.1 client still works on the same listener.
+- Refused by the validation: `h2` without `tls`, `h2c` with `tls` (use `h2`), a `tls` block without `certFile` or
+  `keyFile`, a `minVersion` other than `"1.2"` and `"1.3"`. Older versions than TLS 1.2 are never accepted.
+- At start the relay reads both files; a file that can not be read, or two files that are not a certificate and its key,
+  stop the start with an error that names the files and never shows key material.
+- `tls` works on the `api` and on the `ops` listener, each with its own files. It does not apply to the unix socket:
+  `server.unixSocketPath` is a local socket and stays cleartext (its access is the file mode). A file with a socket
+  and an `ops` listener with `tls` is valid: the ops listener serves TLS, the socket does not.
+- Reload: the certificate and the key are read again, without a restart and without closing any connection, when their
+  content changes. The relay looks at the files at most once every 30 seconds, and only when a handshake arrives after
+  that time: nothing reads the disk on a timer. The handshake that finds the 30 seconds over reads the files before it
+  picks its certificate, so it already gets the new pair (and waits for the read; the handshakes that arrive while the
+  read runs do not wait, they get the pair in use). A change on disk is thus served from the first new connection that
+  comes 30 seconds or more after the previous look; a change made just after a look waits for the next one, up to 30
+  seconds, and a look that fails waits for the next one too. Connections that are open, HTTP/2 connections included,
+  keep the certificate they were made with.
+- A reload that fails (a file removed or unreadable, content that is not a valid pair, a certificate written before its
+  key) keeps the last good certificate, is logged at the `error` level
+  (`tls certificate reload failed, keeping the last good one`) and counted by
+  `semaphore_tls_certificate_reload_failures_total`. The same bad content is counted once, a file that can not be read
+  once at every look. A look that finds a certificate and a key that do not match reads both files once more before it
+  calls that a failure, which covers a rename or a symbolic link swap (the way Kubernetes updates a mounted secret) that
+  lands between the two reads. A writer that rewrites the files in place can still be caught half way: write the key
+  first and the certificate last, or replace both by one rename of a directory or symbolic link.
+- `http1` is served on a listener with `tls` whether or not it is listed, as on a cleartext listener: `protocols`
+  adds `h2` or `h2c`, it does not remove HTTP/1.1.
+- A change of the `tls` block itself (paths, minimum version) or of `protocols` is a change of `server.listeners` and
+  needs a restart.
+
+Deployment:
+
+- Behind an L7 load balancer or ingress that ends TLS, keep the relay listener in cleartext (`http1`, or `h2c` if the
+  balancer speaks HTTP/2 to its backends). Certificates then live on the balancer.
+- Direct access, a service mesh without TLS termination, or a balancer that re-encrypts to its backends: use `tls` and
+  `h2`. HTTP/2 over TLS lets an SDK client share one connection for many requests.
 
 ### Unix socket
 
@@ -392,7 +449,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | `valkey` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands (see [Valkey](../configure-flags/segments-valkey.md#atomic-existence-check)) |
 | `valkey` | `forceSingleClient` | boolean | `false` | one address only; keeps valkey-go from probing for a cluster |
 | `valkey` | `timeouts.connect` | duration | valkey-go default (`5s`) | positive; one dial attempt (connect, TLS, authentication and the handshake) must end within it, or it counts as failed and is tried again: a store that needs longer never connects until it is raised |
-| `valkey` | `timeouts.io` | duration | ten `lookupTimeout`s, at least `1s` | `10ms` to `1m` and `lookupTimeout` or more; the read and write timeout of a connection (`ConnWriteTimeout`); it also ends the wait behind a peer that stopped reading |
+| `valkey` | `timeouts.io` | duration | ten `lookupTimeout`s, at least `1s` | `1s` to `1m` and `lookupTimeout` or more; the read and write timeout of a connection (`ConnWriteTimeout`); it bounds the handshake that opens the connection (together with `timeouts.connect`), not only the lookups, which is why it is never below `1s`: a file with a smaller value that was accepted before is refused now, raise it to `1s` or remove it; it also ends the wait behind a peer that stopped reading |
 
 ### `segments`
 

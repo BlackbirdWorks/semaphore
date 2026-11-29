@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -199,7 +200,12 @@ func TestOptionsConnWriteTimeout(t *testing.T) {
 		{name: "unset", timeout: 0},
 		{name: "a comfortable value", timeout: 2 * time.Second},
 		{name: "the upper bound", timeout: valkeysegment.MaxConnWriteTimeout},
-		{name: "below the lower bound", timeout: time.Millisecond, wantErr: valkeysegment.ErrInvalidOptions},
+		{name: "the lower bound", timeout: valkeysegment.MinConnWriteTimeout},
+		{
+			name: "just below the lower bound", timeout: valkeysegment.MinConnWriteTimeout - 1,
+			wantErr: valkeysegment.ErrInvalidOptions,
+		},
+		{name: "far below the lower bound", timeout: time.Millisecond, wantErr: valkeysegment.ErrInvalidOptions},
 		{name: "negative", timeout: -time.Second, wantErr: valkeysegment.ErrInvalidOptions},
 		{name: "above the upper bound", timeout: 2 * time.Minute, wantErr: valkeysegment.ErrInvalidOptions},
 	}
@@ -269,46 +275,98 @@ func TestDialConnWriteTimeoutBounds(t *testing.T) {
 	}
 }
 
-// The write timeout is applied: a peer that never answers ends the start of the provider after the configured
-// ConnWriteTimeout (valkey-go applies it to every command of the connection, the handshake included). The failure is
-// not before the timeout, and the bound above it only stops a hang.
-func TestDialAppliesConnWriteTimeout(t *testing.T) {
+// slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read under a
+// deadline whose budget is shorter than the latency fails as a timeout, a read under a longer budget (or none) is
+// served at once. The budget is the time that valkey-go leaves between its own reading of the clock and the deadline
+// it sets, measured as SetDeadline is entered (the next statement of the same goroutine): it does not move with the
+// scheduling of the test, and it stays in the time domain of the deadline, which valkey-go sets from the real clock.
+type slowLink struct {
+	net.Conn
+
+	budget  atomic.Int64 // nanoseconds, zero when there is no deadline
+	latency time.Duration
+}
+
+func (c *slowLink) SetDeadline(deadline time.Time) error {
+	if deadline.IsZero() {
+		c.budget.Store(0)
+	} else {
+		c.budget.Store(int64(time.Until(deadline)))
+	}
+
+	return c.Conn.SetDeadline(deadline)
+}
+
+func (c *slowLink) Read(buf []byte) (int, error) {
+	if budget := c.budget.Load(); budget != 0 && time.Duration(budget) < c.latency {
+		return 0, os.ErrDeadlineExceeded
+	}
+
+	return c.Conn.Read(buf)
+}
+
+// ordinaryLatency is the time that each reply of the handshake takes on the link of the test: a TLS link to another
+// region, or a loaded host. It is a tenth of the lowest ConnWriteTimeout, so a runner that pauses for most of a
+// second between valkey-go reading its clock and the budget being measured still passes the rows that must connect.
+const ordinaryLatency = 100 * time.Millisecond
+
+// ConnWriteTimeout bounds each command of the handshake too (valkey-go has no separate handshake timeout), so the
+// lowest value that the options accept must carry a handshake whose replies take ordinaryLatency. The last row is the
+// control: a client option below the bound (it is not checked) fails that same handshake, so the link does delay
+// the replies past the deadline that valkey-go sets.
+func TestDialHandshakeUnderConnWriteTimeout(t *testing.T) {
 	t.Parallel()
 
-	const failureBound = 30 * time.Second
-
 	tests := []struct {
-		name    string
-		timeout time.Duration
+		wantErr       error
+		name          string
+		optionTimeout time.Duration // ClientOption.ConnWriteTimeout, not validated
+		timeout       time.Duration // Options.ConnWriteTimeout, validated
+		latency       time.Duration
 	}{
-		{name: "a short timeout", timeout: 200 * time.Millisecond},
-		{name: "a longer timeout", timeout: 600 * time.Millisecond},
+		{
+			name: "the lower bound on an ordinary link", timeout: valkeysegment.MinConnWriteTimeout,
+			latency: ordinaryLatency,
+		},
+		{
+			name: "the default on an ordinary link", latency: ordinaryLatency,
+		},
+		{
+			name: "control: a client option under the bound on that link", optionTimeout: 10 * time.Millisecond,
+			latency: ordinaryLatency, wantErr: valkeysegment.ErrUnavailable,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			started := time.Now()
+			srv := loaded(t)
+			clientOpt := srv.clientOption()
+			clientOpt.ConnWriteTimeout = tt.optionTimeout
+			dial := clientOpt.DialCtxFn
+			clientOpt.DialCtxFn = func(ctx context.Context, addr string, d *net.Dialer, cfg *tls.Config) (net.Conn, error) {
+				conn, err := dial(ctx, addr, d, cfg)
+				if err != nil {
+					return nil, err
+				}
 
-			prov, err := valkeysegment.Dial(&valkey.ClientOption{
-				InitAddress: []string{"127.0.0.1:1"},
-				DialCtxFn: func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
-					// the other end of the pipe is never read: a write blocks until its deadline
-					conn, peer := net.Pipe()
+				return &slowLink{Conn: conn, latency: tt.latency}, nil
+			}
 
-					t.Cleanup(func() { _ = peer.Close() })
+			opts := atomicOptions(nil)
+			opts.ConnWriteTimeout = tt.timeout
 
-					return conn, nil
-				},
-			}, &valkeysegment.Options{ConnWriteTimeout: tt.timeout})
+			prov, err := valkeysegment.Dial(clientOpt, opts)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, prov)
 
-			elapsed := time.Since(started)
+				return
+			}
 
-			require.ErrorIs(t, err, valkeysegment.ErrUnavailable)
-			assert.Nil(t, prov)
-			assert.GreaterOrEqual(t, elapsed, tt.timeout, "the start failed before the write timeout")
-			assert.Less(t, elapsed, failureBound, "the start did not end")
+			require.NoError(t, err)
+			require.NoError(t, prov.Shutdown(context.Background()))
 		})
 	}
 }
@@ -338,7 +396,22 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func TestOptionsConnWriteTimeoutEndsASilentPeer(t *testing.T) {
+// gatedDeadline passes no deadline to the connection until armed is set.
+type gatedDeadline struct {
+	net.Conn
+
+	armed *atomic.Bool
+}
+
+func (c *gatedDeadline) SetDeadline(deadline time.Time) error {
+	if !c.armed.Load() {
+		deadline = time.Time{}
+	}
+
+	return c.Conn.SetDeadline(deadline)
+}
+
+func TestClientOptionConnWriteTimeoutEndsASilentPeer(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -346,7 +419,7 @@ func TestOptionsConnWriteTimeoutEndsASilentPeer(t *testing.T) {
 		timeout   time.Duration
 		wantClass valkeysegment.Class
 	}{
-		{name: "the option ends the call long before the call timeout", timeout: 50 * time.Millisecond,
+		{name: "the client option ends the call long before the call timeout", timeout: 50 * time.Millisecond,
 			wantClass: valkeysegment.ClassTimeout},
 	}
 
@@ -359,8 +432,35 @@ func TestOptionsConnWriteTimeoutEndsASilentPeer(t *testing.T) {
 
 			opts := atomicOptions(nil)
 			opts.Timeout = time.Minute // the default of the option is tied to it: a minute, never 50ms
-			opts.ConnWriteTimeout = tt.timeout
-			prov := newProvider(t, srv, opts)
+			// the options refuse a value under the handshake bound, a client option is not checked
+			clientOpt := srv.clientOption()
+			clientOpt.ConnWriteTimeout = tt.timeout
+
+			// the deadline of the client option is held back until Dial has returned: the handshake of a loaded runner
+			// can take longer than it, and this test is about the call that comes after
+			var armed atomic.Bool
+
+			dial := clientOpt.DialCtxFn
+			clientOpt.DialCtxFn = func(ctx context.Context, addr string, d *net.Dialer, cfg *tls.Config) (net.Conn, error) {
+				conn, err := dial(ctx, addr, d, cfg)
+				if err != nil {
+					return nil, err
+				}
+
+				return &gatedDeadline{Conn: conn, armed: &armed}, nil
+			}
+
+			prov, dialErr := valkeysegment.Dial(clientOpt, opts)
+			require.NoError(t, dialErr)
+			armed.Store(true)
+			t.Cleanup(func() {
+				srv.Release()
+
+				ctx, cancel := context.WithTimeout(context.Background(), closeBound)
+				defer cancel()
+
+				assert.NoError(t, prov.Shutdown(ctx))
+			})
 
 			errs := make(chan error, 1)
 

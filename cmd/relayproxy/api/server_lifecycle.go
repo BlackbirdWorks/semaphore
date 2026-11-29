@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/tlscert"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 )
 
@@ -98,11 +100,19 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 		mode = *s.settings.UnixSocketMode
 	}
 
+	// the certificate of the ops listener is read before the socket is created
+	monitoringOpts, err := s.monitoringOptions(ctx)
+	if err != nil {
+		s.failTLS(ctx, err)
+
+		return
+	}
+
 	// Start a http server for monitoring if monitoringport is configured
 	if s.isMonitoringPortConfigured() {
 		var wg sync.WaitGroup
 
-		wg.Go(func() { s.startMonitoringServer(ctx) })
+		wg.Go(func() { s.startMonitoringServer(ctx, monitoringOpts) })
 		defer wg.Wait()
 	}
 
@@ -132,7 +142,7 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 		slog.String("mode", mode.String()),
 		slog.String("version", s.settings.Version))
 
-	err = s.serve(ctx, s.apiHandler, listener, false, "api")
+	err = s.serve(ctx, s.apiHandler, listener, serveOptions{}, "api")
 	if err != nil {
 		s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error starting relay proxy as unix socket", cmdlog.Err(err))
 		s.exit()
@@ -141,10 +151,25 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 
 // startAsHTTPServer launch the API server.
 func (s *Server) startAsHTTPServer(ctx context.Context) {
+	// the certificates are read before anything binds: a bad pair, of either listener, stops the start
+	apiOpts, err := s.serveOptions(ctx, s.settings.TLS, s.settings.EnableH2C)
+	if err != nil {
+		s.failTLS(ctx, err)
+
+		return
+	}
+
+	monitoringOpts, err := s.monitoringOptions(ctx)
+	if err != nil {
+		s.failTLS(ctx, err)
+
+		return
+	}
+
 	if s.isMonitoringPortConfigured() {
 		var wg sync.WaitGroup
 
-		wg.Go(func() { s.startMonitoringServer(ctx) })
+		wg.Go(func() { s.startMonitoringServer(ctx, monitoringOpts) })
 		defer wg.Wait()
 	}
 
@@ -157,7 +182,7 @@ func (s *Server) startAsHTTPServer(ctx context.Context) {
 	// serve blocks until ctx is cancelled and the graceful shutdown has drained the connections.
 	listener, err := s.listenOn(ctx, address, s.listener)
 	if err == nil {
-		err = s.serve(ctx, s.apiHandler, listener, s.settings.EnableH2C, "api")
+		err = s.serve(ctx, s.apiHandler, listener, apiOpts, "api")
 	}
 
 	if err != nil {
@@ -185,10 +210,78 @@ func (s *Server) listenOn(ctx context.Context, address string, given net.Listene
 	return listener, nil
 }
 
+// failTLS logs a certificate that can not be loaded and ends the start.
+func (s *Server) failTLS(ctx context.Context, err error) {
+	s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error loading the TLS certificate of the relay proxy", cmdlog.Err(err))
+	s.exit()
+}
+
+// monitoringOptions is [Server.serveOptions] of the ops listener, cleartext HTTP/1.1 when none is configured.
+func (s *Server) monitoringOptions(ctx context.Context) (serveOptions, error) {
+	if !s.isMonitoringPortConfigured() {
+		return serveOptions{}, nil
+	}
+
+	return s.serveOptions(ctx, s.settings.MonitoringTLS, false)
+}
+
+// serveOptions is how a listener speaks: cleartext HTTP/1.1 by default, plus HTTP/2 over cleartext (h2c), or TLS with
+// HTTP/1.1 and, when http2 is set, HTTP/2 (h2).
+type serveOptions struct {
+	tls   *tls.Config
+	h2c   bool
+	http2 bool
+}
+
+// serveOptions reads the certificate of a TLS listener and returns how the listener speaks. A nil tls is cleartext.
+func (s *Server) serveOptions(ctx context.Context, settings *TLS, h2c bool) (serveOptions, error) {
+	if settings == nil {
+		return serveOptions{h2c: h2c}, nil
+	}
+
+	cfg := tlscert.Config{
+		Now:      settings.Now,
+		CertFile: settings.CertFile,
+		KeyFile:  settings.KeyFile,
+		OnReload: func(err error) {
+			if err == nil {
+				s.logger.LogAttrs(ctx, slog.LevelInfo, "tls certificate reloaded",
+					slog.String("certFile", settings.CertFile))
+
+				return
+			}
+
+			s.logger.LogAttrs(ctx, slog.LevelError, "tls certificate reload failed, keeping the last good one",
+				cmdlog.Err(err))
+
+			if s.services.Metrics != nil {
+				s.services.Metrics.IncTLSReloadFailure()
+			}
+		},
+	}
+
+	store, err := tlscert.New(cfg)
+	if err != nil {
+		return serveOptions{}, fmt.Errorf("tls: %w", err)
+	}
+
+	minVersion := settings.MinVersion
+	if minVersion == 0 {
+		minVersion = tls.VersionTLS12
+	}
+
+	return serveOptions{
+		tls:   store.TLSConfig(minVersion),
+		http2: settings.HTTP2,
+	}, nil
+}
+
 // serve serves the handler on the listener until ctx is done, then it gracefully shuts the server down: the
 // connections get gracefulShutdownTimeout to complete. With h2c, HTTP/2 over cleartext (prior knowledge) is served
 // next to HTTP/1.1; without it the server keeps net/http's default (HTTP/1.1 only).
-func (s *Server) serve(ctx context.Context, h http.Handler, listener net.Listener, h2c bool, serverName string) error {
+func (s *Server) serve(
+	ctx context.Context, h http.Handler, listener net.Listener, opts serveOptions, serverName string,
+) error {
 	counter := &requestCounter{}
 
 	srv := &http.Server{
@@ -199,11 +292,13 @@ func (s *Server) serve(ctx context.Context, h http.Handler, listener net.Listene
 		ReadTimeout: s.readTimeout,
 	}
 
-	if h2c {
+	if opts.h2c || opts.tls != nil {
 		var p http.Protocols
 		p.SetHTTP1(true)
-		p.SetUnencryptedHTTP2(true)
+		p.SetUnencryptedHTTP2(opts.h2c)
+		p.SetHTTP2(opts.http2)
 		srv.Protocols = &p
+		srv.TLSConfig = opts.tls
 	}
 
 	// the shutdown goroutine ends when ctx is done or when Serve returned (the cancel below): a listener that
@@ -235,7 +330,13 @@ func (s *Server) serve(ctx context.Context, h http.Handler, listener net.Listene
 		}
 	})
 
-	err := srv.Serve(listener)
+	var err error
+	if opts.tls != nil {
+		err = srv.ServeTLS(listener, "", "")
+	} else {
+		err = srv.Serve(listener)
+	}
+
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve HTTP: %w", err)
 	}
@@ -243,7 +344,7 @@ func (s *Server) serve(ctx context.Context, h http.Handler, listener net.Listene
 	return nil
 }
 
-func (s *Server) startMonitoringServer(ctx context.Context) {
+func (s *Server) startMonitoringServer(ctx context.Context, opts serveOptions) {
 	addressMonitoring := net.JoinHostPort(s.monitoringHost(), strconv.Itoa(s.settings.MonitoringPort))
 	s.logger.LogAttrs(ctx, slog.LevelInfo,
 		"Starting monitoring",
@@ -251,7 +352,7 @@ func (s *Server) startMonitoringServer(ctx context.Context) {
 
 	listener, err := s.listenOn(ctx, addressMonitoring, s.monitoringListener)
 	if err == nil {
-		err = s.serve(ctx, s.monitoringHandler, listener, false, "monitoring")
+		err = s.serve(ctx, s.monitoringHandler, listener, opts, "monitoring")
 	}
 
 	if err != nil {

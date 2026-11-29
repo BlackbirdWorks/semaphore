@@ -39,6 +39,12 @@ func emptyValueCases() []emptyValueCase {
 			got: func(cfg *bootstrap.Config) string { return cfg.Server.Listeners[0].Role },
 		},
 		{
+			setting: "TLS.minVersion", wantAccept: true, wantDefault: bootstrap.TLSVersion12,
+			doc: "server: {listeners: [{name: api, address: \":1\", " +
+				"tls: {certFile: c, keyFile: k, minVersion: \"\"}}]}",
+			got: func(cfg *bootstrap.Config) string { return cfg.Server.Listeners[0].TLS.MinVersion },
+		},
+		{
 			setting: "Logging.level", wantAccept: true, wantDefault: "info",
 			doc: "observability: {logging: {level: \"\"}}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Observability.Logging.Level },
