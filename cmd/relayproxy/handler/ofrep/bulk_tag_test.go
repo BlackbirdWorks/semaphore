@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
@@ -213,7 +212,7 @@ type answer struct {
 	status int
 }
 
-// send sends the request through the route of the relay: the ETag middleware is in front of the handler.
+// send sends the request through the route of the relay: the handler tags the body it sends.
 func (subject *relay) send(tb testing.TB, req request) answer {
 	tb.Helper()
 
@@ -235,9 +234,7 @@ func (subject *relay) send(tb testing.TB, req request) answer {
 	var handlerErr error
 
 	rec := httptest.NewRecorder()
-	middleware.ETag()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handlerErr = subject.ctrl.BulkEvaluate(w, r)
-	})).ServeHTTP(rec, httpReq)
+	handlerErr = subject.ctrl.BulkEvaluate(rec, httpReq)
 
 	require.NoError(tb, handlerErr)
 
@@ -321,7 +318,7 @@ func TestEvaluateCtrl_BulkEvaluate(t *testing.T) {
 	}
 }
 
-// The tag of an answer is the one that the ETag middleware gives its body, with the memo and without it, and the body
+// The tag of an answer is the one of its body (a length and a SHA-1), with the memo and without it, and the body
 // is the same bytes.
 func TestEvaluateCtrl_BulkEvaluate_SameAnswerWithoutTheMemo(t *testing.T) {
 	t.Parallel()
