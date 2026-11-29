@@ -173,11 +173,18 @@ them with no content encoding. This also means that a compressed body cannot gro
   closes, so a cut cannot be told from the end. The store refuses it (`denied`, cause "http body is not delimited"):
   the manifest has no checksum of its own, and the reader keeps the tag of a manifest it rejected.
 - **Response headers** larger than `64 KiB` fail the read.
-- **Redirects.** A redirect is followed only to the same host name and the same port, never to a lower scheme (`https` to `http`), never to an address with credentials, and at most `maxRedirects` times.
-  Anything else fails the read (`denied`, cause "http redirect refused") and **no request is sent** to the other host, so
-  the headers are never sent across a redirect to another host or another service on the same host. The one change of
-  port that is allowed is the upgrade from `http` to `https` on port 443. An `https` base never changes its port, and a
-  chain of redirects never goes from `https` back to `http`.
+- **Redirects.** The headers and the request never reach an origin (scheme, host, port) other than the configured one.
+  A redirect is followed only to that origin, with one exception: from `http` on port 80 to `https` on port 443 of the
+  same host. A default port written out (`https://host:443`) equals the default. Never followed: another host (a
+  different spelling of it too, such as a trailing dot or an address for the name), another port, an `http` base on
+  another port that upgrades to `https`, a lower scheme (`https` to `http`, also in the middle of a chain), an address
+  with credentials, and more than `maxRedirects` hops. Anything else fails the read (`denied`, cause "http redirect
+  refused") and **no request is sent** to the other origin. The store does not rely on the Go client for this: the client
+  removes `Authorization` and cookies on a change of domain, but keeps a header such as `X-Api-Key`.
+  A redirect to another path of the same origin is followed even when it leaves the base path: the server that already
+  holds the headers decides its own paths, so the base path is a naming convention and no boundary.
+- **Validators.** A `304` that names another `ETag` than the one sent means the held object is not the current one: it is
+  an error, never "not modified" (the `W/` prefix is ignored in the comparison). A `412` is a refusal.
 - **Containment.** See [Keys and containment](#keys-and-containment).
 - **Errors.** An error holds no part of the request: no address, no header, no text of the answer.
 

@@ -854,3 +854,122 @@ func TestHTTPStore_CostOfACheck(t *testing.T) {
 		})
 	}
 }
+
+// TestHTTPStore_ConditionalOutcomes completes the table of validators: every kind of tag held against every kind of
+// answer. The store never says "not modified" for content it has not seen (a 304 only to a conditional request and
+// to the ETag it sent, never a 412), and a tag of another kind is a change that costs one read.
+func TestHTTPStore_ConditionalOutcomes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		date  = "Sun, 15 Jun 2025 12:00:00 GMT"
+		other = `"def"`
+	)
+
+	type reply struct {
+		headers map[string]string
+		body    string
+		status  int
+	}
+
+	tests := []struct {
+		name                                 string
+		held                                 string
+		reply                                reply
+		wantIfNoneMatch, wantIfModifiedSince string
+		wantTag                              string
+		want                                 httpWant
+	}{
+		{
+			name: "an ETag held, a 304 that names another ETag: the held object is not the current one",
+			held: tagETagABC, wantIfNoneMatch: etagABC,
+			reply: reply{status: 304, headers: map[string]string{headerETag: other}},
+			want: httpWant{
+				fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus,
+			},
+		},
+		{
+			name: "an ETag held, a 304 with the same ETag in the weak form: not modified",
+			held: tagETagABC, wantIfNoneMatch: etagABC,
+			reply: reply{status: 304, headers: map[string]string{headerETag: `W/"abc"`}},
+			want:  httpWant{notModified: true},
+		},
+		{
+			name: "a date held, a 304 that names an ETag: nothing to compare, not modified",
+			held: lmTag(date, "v1"), wantIfModifiedSince: date,
+			reply: reply{status: 304, headers: map[string]string{headerETag: other}},
+			want:  httpWant{notModified: true},
+		},
+		{
+			name: "an ETag held, a 412 is a refusal and never not modified",
+			held: tagETagABC, wantIfNoneMatch: etagABC, reply: reply{status: 412},
+			want: httpWant{
+				fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPStatus,
+			},
+		},
+		{
+			name: "a date held, a 412 is a refusal and never not modified",
+			held: lmTag(date, "v1"), wantIfModifiedSince: date, reply: reply{status: 412},
+			want: httpWant{
+				fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPStatus,
+			},
+		},
+		{
+			name: "an ETag held, identical bytes without any validator: the object (a new tag kind), not a guess",
+			held: tagETagABC, wantIfNoneMatch: etagABC,
+			reply: reply{status: 200, body: "v1"}, wantTag: digestOf("v1"), want: httpWant{body: "v1"},
+		},
+		{
+			name: "an ETag held, a 200 with a date only: the object",
+			held: tagETagABC, wantIfNoneMatch: etagABC,
+			reply:   reply{status: 200, body: "v1", headers: map[string]string{headerLastModified: date}},
+			wantTag: lmTag(date, "v1"), want: httpWant{body: "v1"},
+		},
+		{
+			name: "a digest held, a 200 with an ETag: the object",
+			held: digestOf(
+				"v1",
+			),
+			reply:   reply{status: 200, body: "v1", headers: map[string]string{headerETag: etagABC}},
+			wantTag: tagETagABC,
+			want:    httpWant{body: "v1"},
+		},
+		{
+			name: "a date held, a 200 without a date and the same bytes: the object (a new tag kind)",
+			held: lmTag(date, "v1"), wantIfModifiedSince: date,
+			reply: reply{status: 200, body: "v1"}, wantTag: digestOf("v1"), want: httpWant{body: "v1"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for name, value := range tt.reply.headers {
+					w.Header().Set(name, value)
+				}
+
+				w.WriteHeader(tt.reply.status)
+
+				if tt.reply.body != "" {
+					_, _ = w.Write([]byte(tt.reply.body))
+				}
+			}))
+			store := storeOn(t, srv.URL, nil)
+
+			obj, err := getHTTP(t.Context(), store, "a", tt.held)
+
+			assertHTTP(t, &tt.want, obj, err)
+
+			if tt.want.body != "" {
+				assert.Equal(t, tt.wantTag, obj.ETag)
+			}
+
+			seen := log.all()
+			require.Len(t, seen, 1)
+			assert.Equal(t, tt.wantIfNoneMatch, seen[0].header.Get("If-None-Match"))
+			assert.Equal(t, tt.wantIfModifiedSince, seen[0].header.Get("If-Modified-Since"))
+		})
+	}
+}

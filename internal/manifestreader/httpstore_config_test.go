@@ -243,13 +243,13 @@ func TestHTTPStore_NeverPrintsAHeaderOrACredential(t *testing.T) {
 		c.Headers = map[string]string{"Authorization": canaryHeaderSecret}
 	})
 
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+	for _, verb := range []string{"%v", verbPlus, verbSharp, "%s", "%q", "%x"} {
 		out := fmt.Sprintf(verb, store)
 
 		assert.NotContains(t, out, "CANARY", verb)
 	}
 
 	assert.Equal(t, "HTTPStore{https://files.example.com/control}", fmt.Sprintf("%v", store))
-	assert.Equal(t, "HTTPStore{https://files.example.com/control}", fmt.Sprintf("%+v", store))
-	assert.NotContains(t, fmt.Sprintf("%#v", store), "Authorization")
+	assert.Equal(t, "HTTPStore{https://files.example.com/control}", fmt.Sprintf(verbPlus, store))
+	assert.NotContains(t, fmt.Sprintf(verbSharp, store), "Authorization")
 }

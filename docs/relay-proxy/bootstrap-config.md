@@ -435,7 +435,7 @@ Extra keys per type:
 | `http` | `timeouts.connect` | duration | `10s` | positive, at most `10m` and at most `timeouts.request` |
 | `http` | `timeouts.responseHeader` | duration | `20s` | positive, at most `10m` and at most `timeouts.request` |
 | `http` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
-| `http` | `maxRedirects` | integer | `3` | 0 to 10; same host and port only, never to a lower scheme |
+| `http` | `maxRedirects` | integer | `3` | 0 to 10; the same origin only (scheme, host and port), plus `http` on port 80 to `https` on port 443; never to a lower scheme |
 | `kinesis` | `stream` | string | none | |
 | `sqs` | `queueUrl` | string | none | an `http` or `https` URL without credentials |
 

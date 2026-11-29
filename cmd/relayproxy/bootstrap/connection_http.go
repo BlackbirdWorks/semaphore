@@ -38,8 +38,8 @@ type HTTPConnection struct {
 	Timeouts *HTTPTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	// Headers are sent with every request, for example Authorization. Each value is a secret reference.
 	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
-	// MaxRedirects is the number of redirects followed, to the same host and never to a lower scheme. Default 3,
-	// 0 follows none.
+	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.
+	// Default 3, 0 follows none.
 	MaxRedirects *int `json:"maxRedirects,omitempty" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=http" yaml:"type"`

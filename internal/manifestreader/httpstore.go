@@ -28,7 +28,7 @@ var (
 	// ErrHTTPKeyRefused is the cause of a key that is not a clean relative slash path (see [ValidFileKey]) or that is
 	// longer than [MaxHTTPKeyBytes].
 	ErrHTTPKeyRefused = errors.New("manifestreader: http key refused")
-	// ErrHTTPRedirectRefused is the cause of a redirect that the store does not follow: to another host, to a lower
+	// ErrHTTPRedirectRefused is the cause of a redirect that the store does not follow: to another origin, to a lower
 	// scheme, to an address with credentials, or past the limit.
 	ErrHTTPRedirectRefused = errors.New("manifestreader: http redirect refused")
 	// ErrHTTPCleartextRefused is the cause of a connection that a cleartext store was about to open to an address that
@@ -228,7 +228,7 @@ func NewHTTPStore(cfg *HTTPStoreConfig) (*HTTPStore, error) {
 		client: &http.Client{
 			Transport:     transport,
 			Timeout:       positiveOr(cfg.RequestTimeout, DefaultHTTPRequestTimeout),
-			CheckRedirect: followSameHost(redirects),
+			CheckRedirect: HTTPRedirectPolicy(redirects),
 		},
 		headers:  headers,
 		base:     strings.TrimRight(base.EscapedPath(), "/"),
@@ -404,11 +404,15 @@ func checkHeaders(in HTTPHeaders) (map[string]string, error) {
 	return out, nil
 }
 
-// followSameHost is the redirect policy: at most limit redirects, each to the same host name and port as the request
-// of the configuration, never to a lower scheme than the hop before (https to http) and never to an address with
-// credentials. The one change of port that is allowed is the upgrade from http to https on port 443. Nothing else is
-// followed, so the headers of the configuration only ever reach the service that was configured.
-func followSameHost(limit int) func(*http.Request, []*http.Request) error {
+// HTTPRedirectPolicy is the redirect policy of an [HTTPStore], for [http.Client.CheckRedirect]. The principle: the
+// headers and the request never reach an origin (scheme, host, port) other than the configured one. A redirect is
+// followed only when its target has the origin of the configured request, with one exception: the upgrade of an http
+// request on port 80 to https on port 443 of the same host. Besides that, at most limit redirects are followed, never
+// one back from https to http (also in a chain), and never one to an address with credentials. A path on the same
+// origin is followed even when it leaves the base path: the server that received the headers decides its own paths.
+// The store does not rely on the standard client for any of this: the client strips only Authorization, cookies and
+// the like on a change of domain, and keeps every other header.
+func HTTPRedirectPolicy(limit int) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		first := via[0].URL
 		previous := via[len(via)-1].URL
@@ -416,29 +420,29 @@ func followSameHost(limit int) func(*http.Request, []*http.Request) error {
 		switch {
 		case len(via) > limit:
 			return fmt.Errorf("%w: more than %d redirects", ErrHTTPRedirectRefused, limit)
-		case !strings.EqualFold(req.URL.Hostname(), first.Hostname()):
-			return fmt.Errorf("%w: to another host", ErrHTTPRedirectRefused)
-		case previous.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS:
-			return fmt.Errorf("%w: to a lower scheme", ErrHTTPRedirectRefused)
-		case effectivePort(req.URL) != allowedPort(first, req.URL):
-			// another port is another service
-			return fmt.Errorf("%w: to another port", ErrHTTPRedirectRefused)
 		case req.URL.User != nil:
 			return fmt.Errorf("%w: to an address with credentials", ErrHTTPRedirectRefused)
+		case previous.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS:
+			return fmt.Errorf("%w: to a lower scheme", ErrHTTPRedirectRefused)
+		case !strings.EqualFold(req.URL.Hostname(), first.Hostname()):
+			return fmt.Errorf("%w: to another host", ErrHTTPRedirectRefused)
+		case !sameOrigin(first, req.URL) && !isUpgrade(first, req.URL):
+			return fmt.Errorf("%w: to another origin", ErrHTTPRedirectRefused)
 		}
 
 		return nil
 	}
 }
 
-// allowedPort is the one port a redirect may name: the port of the configured request, or 443 for the upgrade of an
-// http request to https. An https request never changes its port.
-func allowedPort(first, target *url.URL) string {
-	if first.Scheme == schemeHTTP && target.Scheme == schemeHTTPS {
-		return "443"
-	}
+// sameOrigin compares scheme and port (the host is compared by the caller); a default port equals its explicit form.
+func sameOrigin(first, target *url.URL) bool {
+	return target.Scheme == first.Scheme && effectivePort(target) == effectivePort(first)
+}
 
-	return effectivePort(first)
+// isUpgrade is the one change of origin that is followed: http on port 80 to https on port 443 (same host).
+func isUpgrade(first, target *url.URL) bool {
+	return first.Scheme == schemeHTTP && effectivePort(first) == "80" &&
+		target.Scheme == schemeHTTPS && effectivePort(target) == "443"
 }
 
 // effectivePort is the port of the address, the default of the scheme when it names none.
@@ -541,7 +545,12 @@ func (s *HTTPStore) answer(resp *http.Response, held string, conditional bool, l
 	case status == http.StatusOK:
 		return readOK(resp, held, limit)
 	case status == http.StatusNotModified && conditional:
-		// only for a request that asked for it: a 304 to an unconditional request proves nothing
+		// only for a request that asked for it: a 304 to an unconditional request proves nothing, and a 304 that
+		// names another ETag than the one sent says that the held object is not the current one
+		if contradicts(resp.Header.Get("ETag"), held) {
+			return Object{}, &FetchError{Err: statusError(status), Reason: ReasonError}
+		}
+
 		return Object{}, ErrNotModified
 	case status == http.StatusNotFound, status == http.StatusGone:
 		return Object{}, ErrNotFound
@@ -560,6 +569,16 @@ func (s *HTTPStore) answer(resp *http.Response, held string, conditional bool, l
 
 	// 1xx, a 2xx that is not the object (206, 204), a 3xx that was not followed, a 304 to an unconditional request
 	return Object{}, &FetchError{Err: statusError(status), Reason: ReasonError}
+}
+
+// contradicts reports a 304 whose ETag differs (weak comparison) from the ETag the request carried.
+func contradicts(answered, held string) bool {
+	answered = strings.TrimSpace(answered)
+	if answered == "" || !strings.HasPrefix(held, tagETag) {
+		return false
+	}
+
+	return strings.TrimPrefix(answered, "W/") != strings.TrimPrefix(held[len(tagETag):], "W/")
 }
 
 func statusError(status int) error { return fmt.Errorf("%w: %d", ErrHTTPStatus, status) }

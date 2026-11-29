@@ -286,18 +286,6 @@ func TestHTTPStore_Redirects(t *testing.T) {
 			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
 		}, obj, err)
 	})
-
-	t.Run("http to https:443 is an allowed upgrade: only the network refuses", func(t *testing.T) {
-		t.Parallel()
-
-		plain, _ := startHTTP(t, redirectTo("https://127.0.0.1:443/c/x"))
-		store := storeOn(t, plain.URL+"/c", nil)
-
-		_, err := getHTTP(t.Context(), store, "a", "")
-
-		require.Error(t, err)
-		assert.NotErrorIs(t, err, manifestreader.ErrHTTPRedirectRefused)
-	})
 }
 
 // TestHTTPStore_TLS: the certificate is verified against the system roots and the CA bundle, and the connection
@@ -317,7 +305,7 @@ func TestHTTPStore_TLS(t *testing.T) {
 	}{
 		{name: "a certificate the bundle trusts", serve: nil},
 		{name: "no bundle: an unknown authority", noCA: true, wantErr: "unknown authority"},
-		{name: "a certificate for another name", host: "localhost", wantErr: "not localhost"},
+		{name: "a certificate for another name", host: hostLocal, wantErr: "not localhost"},
 		{
 			name:    "TLS 1.3 asked, a TLS 1.2 server",
 			serve:   func(c *tls.Config) { c.MaxVersion = tls.VersionTLS12 },
@@ -575,7 +563,7 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 
 			srv, log := startHTTP(t, tt.handler)
 			store := storeOn(t, srv.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
-				cfg.Headers = map[string]string{headerAuth: secretAuth, "X-Api-Key": "key-CANARY"}
+				cfg.Headers = map[string]string{headerAuth: secretAuth, redirectKeyHeader: "key-CANARY"}
 
 				if tt.mod != nil {
 					tt.mod(cfg)
@@ -593,7 +581,12 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 
 			for _, seen := range log.all() {
 				assert.Equal(t, secretAuth, seen.header.Get(headerAuth), "the header is sent")
-				assert.Equal(t, "key-CANARY", seen.header.Get("X-Api-Key"), "every header is sent, under its name")
+				assert.Equal(
+					t,
+					"key-CANARY",
+					seen.header.Get(redirectKeyHeader),
+					"every header is sent, under its name",
+				)
 			}
 		})
 	}

@@ -161,12 +161,12 @@ func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 	require.NoError(t, err)
 
 	for name, out := range map[string]string{
-		"%v":   fmt.Sprintf("%v", cfg),
-		"%+v":  fmt.Sprintf("%+v", *cfg),
-		"%#v":  fmt.Sprintf("%#v", *cfg),
-		"%s":   fmt.Sprintf("%s", cfg.Headers),
-		"json": string(encoded),
-		"slog": logged.String(),
+		"%v":      fmt.Sprintf("%v", cfg),
+		verbPlus:  fmt.Sprintf(verbPlus, *cfg),
+		verbSharp: fmt.Sprintf(verbSharp, *cfg),
+		"%s":      fmt.Sprintf("%s", cfg.Headers),
+		"json":    string(encoded),
+		"slog":    logged.String(),
 	} {
 		assert.NotContains(t, out, "CANARY", name)
 		assert.Contains(t, out, "redacted", name)
