@@ -117,6 +117,43 @@ func TestManager_ForceRefresh(t *testing.T) {
 			wantDeleted: []string{flagA, flagB},
 		},
 		{
+			format:    protocol.FormatYAML,
+			name:      "a document of only comments keeps the flags",
+			first:     twoFlags,
+			wantFirst: []string{flagA, flagB},
+			steps: []step{
+				{content: "# flags go here\n", wantOK: false, wantFlags: []string{flagA, flagB}},
+				{content: "---\n", wantOK: false, wantFlags: []string{flagA, flagB}},
+				{content: "---\n# nothing", wantOK: false, wantFlags: []string{flagA, flagB}},
+				{content: "null", wantOK: false, wantFlags: []string{flagA, flagB}},
+				{content: "\ufeff", wantOK: false, wantFlags: []string{flagA, flagB}},
+				{content: "\x00\x00", wantOK: false, wantFlags: []string{flagA, flagB}},
+			},
+			wantDeleted: nil,
+		},
+		{
+			format:    protocol.FormatJSON,
+			name:      "JSON null keeps the flags",
+			first:     twoFlags,
+			wantFirst: []string{flagA, flagB},
+			steps: []step{
+				{content: "null", wantOK: false, wantFlags: []string{flagA, flagB}},
+				{content: "{}", wantOK: true, wantFlags: []string{}},
+			},
+			wantDeleted: []string{flagA, flagB},
+		},
+		{
+			format:    protocol.FormatTOML,
+			name:      "a TOML file of only comments means no flags",
+			first:     "[flag-a.variations]\nA = true\nB = false\n[flag-a.defaultRule]\nvariation = \"A\"\n",
+			wantFirst: []string{flagA},
+			steps: []step{
+				{content: "", wantOK: false, wantFlags: []string{flagA}},
+				{content: "# no flags\n", wantOK: true, wantFlags: []string{}},
+			},
+			wantDeleted: []string{flagA},
+		},
+		{
 			format: protocol.FormatJSON,
 			name:   "a first load with zero bytes fails to decode as JSON",
 			first:  "",
@@ -200,6 +237,46 @@ func TestManager_ForceRefresh(t *testing.T) {
 			// Shutdown waits for the notifications in flight.
 			require.NoError(t, manager.Shutdown(ctx))
 			assert.Equal(t, tt.wantDeleted, recorder.Deleted())
+		})
+	}
+}
+
+func TestManager_ForceRefresh_SeveralRetrievers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		second    []string
+		wantFlags []string
+		wantOK    bool
+	}{
+		{name: "one empty retriever fails the whole refresh", second: []string{oneFlag, ""}, wantOK: false,
+			wantFlags: []string{flagA, flagB}},
+		{name: "all retrievers with content are merged", second: []string{oneFlag, oneFlag}, wantOK: true,
+			wantFlags: []string{flagA, flagB}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			logger := slog.New(slog.DiscardHandler)
+			cacheManager := cache.New(notification.NewService(nil), "", logger)
+			manager := retriever.NewManager(
+				retriever.ManagerConfig{FileFormat: protocol.FormatJSON},
+				[]retriever.Retriever{
+					&scriptedRetriever{contents: []string{twoFlags, twoFlags}},
+					&scriptedRetriever{contents: tt.second},
+				}, cacheManager, logger)
+
+			require.NoError(t, manager.Init(ctx))
+			assert.Equal(t, tt.wantOK, manager.ForceRefresh(ctx))
+
+			flags, err := cacheManager.AllFlags()
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantFlags, slices.Sorted(maps.Keys(flags)))
+			require.NoError(t, manager.Shutdown(ctx))
 		})
 	}
 }

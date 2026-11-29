@@ -24,9 +24,12 @@ const (
 
 var errPersistentFile = errors.New("impossible to use the persistent flag configuration file")
 
-// ErrEmptyContent is reported when a retriever returns no bytes (or only white space) on a refresh. An empty
+// ErrEmptyContent is reported when, on a refresh, a retriever returns no bytes or only white space, or content
+// that decodes to no document at all (YAML or JSON: only comments, `---`, `null`, a byte order mark). An empty
 // read is the signature of a source that is being rewritten, so the manager keeps the current flags and
-// retries on the next refresh. An explicitly empty document (such as `{}`) still means "no flags".
+// retries on the next refresh. An explicitly empty document (`{}`, or in TOML a file of only comments) still
+// means "no flags". The check applies to each retriever result before the merge: one empty retriever fails
+// the whole refresh.
 var ErrEmptyContent = errors.New("the retriever returned empty content, keeping the current flags")
 
 var (
@@ -415,6 +418,11 @@ func retrieve(
 			}
 
 			convertedFlag, err := cache.ConvertToFlagStruct(rawValue, getOutputFormat(r, fileFormat))
+			if err == nil && !isInit && convertedFlag == nil {
+				// No document at all (comments, `---`, `null`): not the explicit `{}`.
+				err = ErrEmptyContent
+			}
+
 			resultsChan <- Results{Error: err, Value: convertedFlag, Index: index}
 		})
 	}

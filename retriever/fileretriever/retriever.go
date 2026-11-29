@@ -16,6 +16,8 @@ var ErrUnstable = errors.New("the file changed while it was being read")
 // Retriever is a configuration struct for a local flat file.
 type Retriever struct {
 	// FS, when set, is used to open Path instead of the operating system (Path is then relative to FS).
+	// It is a seam for tests that need a writer acting in the middle of a read. It is not read from any
+	// configuration file; leave it nil to read from the operating system.
 	FS fs.FS
 	// Path is the location of the flag file.
 	Path string
