@@ -28,14 +28,14 @@ segments/<name>.yaml|yml|json   a segments document (kind segments)
 
 ## Where to publish
 
-Either the control-plane connection of a [bootstrap file](../relay-proxy/bootstrap-config.md) (the version 2 format the relay reads), or explicit flags. They do not mix.
+Either the control-plane connection of a [bootstrap file](../relay-proxy/bootstrap-config.md) (the version 2 format the relay reads), or explicit flags. They do not mix, except for `--channel` and `--prefix`, which work in both modes (see [Channels](#channels)).
 
 | Flag | Meaning |
 |---|---|
 | `--config`, `-c` | Bootstrap file: `controlPlane.connection` is an `s3` connection (bucket, endpoint, region and credentials) or a `file` connection (see [file store](#file-store)), `controlPlane.manifest.key` and `channel` the manifest, `maxObjects` the limit. Secrets are read from `fromEnv` and `fromFile` references. |
 | `--bucket`, `--region` | Without `--config`. Both are required. Credentials come from the AWS default chain. |
 | `--endpoint` | Without `--config`: an emulator or S3 compatible store (path-style addressing is used). |
-| `--channel` | Without `--config`. Default `stable`. |
+| `--channel` | The channel to write. Default `stable`, or the channel of `--config`. See [Channels](#channels). |
 | `--connection` | Without `--config`. The connection name written in the manifest. Default `control`. |
 | `--manifest-key` | Without `--config`. Default `<prefix>manifests/<channel>.yaml`. A key ending in `.json` is written as JSON. |
 | `--prefix` | Both modes. Put before every object key (and before the default manifest key). |
@@ -339,6 +339,101 @@ With `-o json` the object has `channel`, `manifestKey`, `manifestETag`, `history
 `rolledBackTo`, `changed`, `written`, `dryRun`, `checked`, `skipped`, `requests` and `objects`. Like `publish`, it never prints
 API keys, credentials or document content.
 
+## Channels
+
+A channel is a manifest of its own, with its own generations: for example `stable` and `canary`. Each lives at its own key and
+has the channel name in its `channel` field.
+
+```shell
+semaphore-cli publish ./flags-repo --config bootstrap.yaml --channel canary   # writes manifests/canary.yaml
+```
+
+- `--channel` picks the channel. Without it, the channel is `stable` (explicit flags) or the one of `--config`
+  (`controlPlane.manifest.channel`), so existing setups do not change.
+- The manifest key follows the channel: `<prefix>manifests/<channel>.yaml`. With `--config`, the key of the file belongs to
+  the channel of the file: `--channel` with the same channel keeps that key; another channel gets the default key of that
+  channel (the default is always `.yaml`). Without `--config`, `--manifest-key` overrides the default key.
+- A channel name must not be empty, contain a slash or a backslash, or be `.` or `..` (exit 2), because it is a part of the
+  history key.
+- The publisher refuses to write a manifest to a key that holds a manifest of another channel (exit 2,
+  `holds channel "x", want "y"`). It never overwrites it.
+- Generations, [history](#history) and [rollback](#rollback) are per channel: `manifests/history/<channel>/<generation>.<ext>`
+  and `rollback --channel canary --to 2` act on `canary` only.
+- A replica group chooses its channel through `controlPlane.manifest.key` and `controlPlane.manifest.channel` (see
+  [bootstrap](../relay-proxy/bootstrap-config.md#controlplane)). A replica that finds another channel in the manifest it
+  reads rejects it as a whole, keeps its last known good content and reports `channel-mismatch`.
+
+## Promote
+
+```shell
+semaphore-cli publish promote --from canary --to stable --config /etc/semaphore/bootstrap.yaml
+```
+
+Writes a new generation of channel `--to` whose objects equal the ones that channel `--from` lists now. Replicas of the
+target channel converge on the content that the canary replicas ran.
+
+| Flag | Meaning |
+|---|---|
+| `--from CHANNEL` | Required. The source channel. Its live manifest is copied. |
+| `--to CHANNEL` | Required. The target channel. It gets the new generation. |
+| `--create-target` | Allow promote to write the first manifest of `--to` (generation 1). Without it, a target without a manifest is an error. |
+| `--dry-run` | Do all reads and checks, write nothing. |
+| `--generation N` | The new generation of the target. Default: the one of the target plus one. It must be higher than the one of the target. |
+| `--output`, `-o` | `text` (default) or `json`. |
+
+`--channel`, `--manifest-key` and `--replace-invalid-manifest` do not apply (exit 1): the channels are `--from` and `--to`.
+The manifest key of a channel is `<prefix>manifests/<channel>.yaml`; with `--config`, the channel of the file has the key of the
+file.
+
+What it does:
+
+1. Reads the live manifest of `--from` and of `--to` (`GetObject`, with the ETag of the target).
+2. Checks every object of the source manifest in the bucket of the connection: it must exist with the listed size and sha256,
+   as `rollback` does. Objects of other connections are listed as skipped and not checked.
+3. Writes the target manifest with the objects of the source, with the conditional write of `publish` (`If-Match` the ETag
+   read), then its history copy. Nothing is uploaded, and the source channel is never written.
+
+The new generation is the generation of the target plus one, whatever the generation of the source is: a target at generation 7
+promoted from a source at generation 2 becomes 8, and a target at 1 promoted from a source at 9 becomes 2. A generation never
+goes down and generation numbers of two channels are not related.
+
+Cases:
+
+| Case | Result |
+|---|---|
+| The target already lists the objects of the source | `no change`, nothing written, exit 0 |
+| `--from` and `--to` are the same channel, share one manifest key, or a name is invalid | exit 2 |
+| `--generation` that does not increase | exit 2 |
+| `--from` or `--to` missing, or `--channel`, `--manifest-key`, `--replace-invalid-manifest` | usage error, exit 1 |
+| The source channel has no manifest | exit 5, names the channel and key |
+| The target channel has no manifest, without `--create-target` | exit 5, names the channel and key. This stops a mistyped `--to` from creating a channel; with `--create-target` the target gets generation 1 |
+| A manifest key holds another channel than its own | exit 2, nothing written |
+| A source manifest that does not decode or is over the limits | exit 5 |
+| A listed object no longer exists | exit 5, names the object and its key |
+| A listed object has another size or sha256 | exit 5, names the key |
+| Another publisher changed the target first (`412`, `409`, or the manifest was deleted) | The manifest is read again; unless it is the one this promote wrote, exit 3 and nothing visible changed. Run it again |
+| The history copy of the live target manifest has other bytes | exit 5 before anything is written |
+| The new manifest is live but its history copy failed | exit 4; the error says the generation is live. Run any publish, rollback or promote to write it |
+| A store call fails | exit 4, safe to repeat |
+
+The source can change between the read and the write: promote copies the manifest it read, and the output names the
+generation of the source it copied (`sourceGeneration`).
+
+Output (text):
+
+```text
+promoted channel canary generation 3 to channel stable: wrote generation 2 (was 1) to manifests/stable.yaml
+checked 2 objects, skipped 0 (other connections)
+requests: 4 get, 2 head, 2 put
+manifest etag: "..."
+history copy: manifests/history/stable/2.yaml
+  present       checkout  objects/sha256/85/8500b7b2...c9f7.yaml (96 bytes)
+```
+
+With `-o json` the object has `from`, `to`, `manifestKey`, `manifestETag`, `historyKey`, `generation`, `previousGeneration`,
+`sourceGeneration`, `changed`, `written`, `dryRun`, `checked`, `skipped`, `requests` and `objects`. It never prints API keys,
+credentials or document content.
+
 ## Streams
 
 One rule holds for every `semaphore-cli` command:
@@ -369,7 +464,7 @@ One rule holds for every `semaphore-cli` command:
 | 2 | Invalid input: a document, a file that is not regular or is too large, a limit, the source layout, the bootstrap file, a generation that does not increase, a key a file store refuses, or a write to a file store on a platform without a lock |
 | 3 | Conflict: another publisher changed the manifest first. Nothing visible changed; run again |
 | 4 | A call to the store failed (network, access, throttling). Safe to repeat |
-| 5 | The bucket holds a bad state: `verify` found problems, there is no manifest to verify, or the manifest (invalid, over the limits) or an object does not match; for `rollback`, also no history copy of the generation, a history copy that is unusable or differs from the live manifest of its generation, or an object that is missing |
+| 5 | The bucket holds a bad state: `verify` found problems, there is no manifest to verify, or the manifest (invalid, over the limits) or an object does not match; for `promote`, also a source or a target channel without a manifest, or a missing or damaged object; for `rollback`, also no history copy of the generation, a history copy that is unusable or differs from the live manifest of its generation, or an object that is missing |
 
 ## End to end
 
@@ -451,5 +546,5 @@ The upload protocol is the one above, with files for objects:
 
 ## Not yet
 
-Channels and `promote`, signatures, `--manifest-only`, multiple buckets in one publish and garbage
+Signatures, `--manifest-only`, multiple buckets in one publish and garbage
 collection of old objects are separate changes.

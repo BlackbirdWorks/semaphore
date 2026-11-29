@@ -837,7 +837,7 @@ func TestPublishReadErrors(t *testing.T) {
 			wantErr: s3publish.ErrPreviousManifest,
 		},
 		{name: "other channel", setup: func(f *s3fake.Fake) {
-			m, err := controlplane.MarshalManifest(&controlplane.Manifest{Channel: "canary", Generation: 4})
+			m, err := controlplane.MarshalManifest(&controlplane.Manifest{Channel: canaryChannel, Generation: 4})
 			if err == nil {
 				f.Seed(manifestKey, m)
 			}

@@ -217,7 +217,7 @@ func TestVerifyManifestStates(t *testing.T) {
 		t.Parallel()
 
 		fake := newFake()
-		body, err := controlplane.MarshalManifest(&controlplane.Manifest{Channel: "canary", Generation: 1})
+		body, err := controlplane.MarshalManifest(&controlplane.Manifest{Channel: canaryChannel, Generation: 1})
 		require.NoError(t, err)
 		fake.Seed(manifestKey, body)
 
