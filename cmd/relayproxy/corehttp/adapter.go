@@ -329,6 +329,11 @@ func (v *view) FlagChange() (map[string]uint32, uint32, error) {
 	return change.Flags, change.Hash, nil
 }
 
+// EncodedValue returns the encoding of a variation value that the flag set made when its flags were loaded, or nil.
+func (v *view) EncodedValue(flagKey, variation string) flagstate.EncodedValue {
+	return v.set.EncodedValue(flagKey, variation)
+}
+
 // CollectTrackingEventData hands the event to the exporters of event type tracking; the others never get it.
 func (v *view) CollectTrackingEventData(event *exporter.TrackingEvent) { v.adapter.collect(event) }
 

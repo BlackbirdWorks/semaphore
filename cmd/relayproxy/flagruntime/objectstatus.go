@@ -23,6 +23,9 @@ type ObjectStatus struct {
 	UnknownFieldPaths []string `json:"unknownFieldPaths,omitempty"`
 	// Flags is the number of flags held (flag sets held, for a document).
 	Flags int `json:"flags"`
+	// EncodedBytes is the number of bytes of the stored variation value encodings that the object holds (not part of
+	// the /info document: the metric semaphore_config_encoded_bytes reports the sum).
+	EncodedBytes int `json:"-"`
 	// UnknownFields counts the unknown fields noticed when decoding this object.
 	UnknownFields int `json:"unknownFields,omitempty"`
 }

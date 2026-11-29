@@ -84,10 +84,27 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		attribute.Int("AllFlagsState.numberEvaluation", len(allFlags.GetFlags())),
 	)
 
+	// the encodings that the flag set made when it was loaded, in place of the values of the states (the states are
+	// the request's own: the flags are not touched)
+	if enc, ok := flagset.(service.ValueEncoder); ok {
+		encodeValues(enc, allFlags.GetFlags())
+	}
+
 	werr := helper.WriteJSON(w, http.StatusOK, allFlags)
 	if werr != nil {
 		return fmt.Errorf("writing the response of all flags: %w", werr)
 	}
 
 	return nil
+}
+
+// encodeValues replaces the object and array values of the states with the encodings that the flag set stored.
+func encodeValues(enc service.ValueEncoder, states map[string]flagstate.FlagState) {
+	for key, state := range states {
+		spliced := helper.EncodedOr(enc, key, state.VariationType, state.Reason, state.Value)
+		if _, replaced := spliced.(flagstate.EncodedValue); replaced {
+			state.Value = spliced
+			states[key] = state
+		}
+	}
 }

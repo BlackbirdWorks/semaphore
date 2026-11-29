@@ -1,0 +1,218 @@
+{
+  "[user-1|vip] ofrep anykey-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"anykey-flag\",\"value\":{\"1\":\"one\",\"2\":\"two\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"175-a5d6964a5cc86215a3368ab99c38bdc2705bd349\"",
+    "body": "{\"flags\":[{\"key\":\"anykey-flag\",\"reason\":\"ERROR\",\"variant\":\"SdkDefault\",\"errorCode\":\"TYPE_MISMATCH\"},{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"175-a5d6964a5cc86215a3368ab99c38bdc2705bd349\"",
+    "body": "{\"flags\":[{\"key\":\"anykey-flag\",\"reason\":\"ERROR\",\"variant\":\"SdkDefault\",\"errorCode\":\"TYPE_MISMATCH\"},{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep nan-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: nan-flag\",\"key\":\"nan-flag\"}\n",
+    "status": 404
+  },
+  "[user-1|vip] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[user-1|vip] ofrep plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"anykey-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"SdkDefault\",\"trackEvents\":true,\"errorCode\":\"TYPE_MISMATCH\",\"reason\":\"ERROR\"},\"plain-flag\":{\"value\":{\"ok\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"anykey-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"SdkDefault\",\"trackEvents\":true,\"errorCode\":\"TYPE_MISMATCH\",\"reason\":\"ERROR\"},\"plain-flag\":{\"value\":{\"ok\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 anykey-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"1\":\"one\",\"2\":\"two\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 nan-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"ok\":true},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep anykey-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"anykey-flag\",\"value\":{\"1\":\"one\",\"2\":\"two\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"175-a5d6964a5cc86215a3368ab99c38bdc2705bd349\"",
+    "body": "{\"flags\":[{\"key\":\"anykey-flag\",\"reason\":\"ERROR\",\"variant\":\"SdkDefault\",\"errorCode\":\"TYPE_MISMATCH\"},{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"175-a5d6964a5cc86215a3368ab99c38bdc2705bd349\"",
+    "body": "{\"flags\":[{\"key\":\"anykey-flag\",\"reason\":\"ERROR\",\"variant\":\"SdkDefault\",\"errorCode\":\"TYPE_MISMATCH\"},{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep nan-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: nan-flag\",\"key\":\"nan-flag\"}\n",
+    "status": 404
+  },
+  "[user-2|basic] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[user-2|basic] ofrep plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"anykey-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"SdkDefault\",\"trackEvents\":true,\"errorCode\":\"TYPE_MISMATCH\",\"reason\":\"ERROR\"},\"plain-flag\":{\"value\":{\"ok\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"anykey-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"SdkDefault\",\"trackEvents\":true,\"errorCode\":\"TYPE_MISMATCH\",\"reason\":\"ERROR\"},\"plain-flag\":{\"value\":{\"ok\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 anykey-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"1\":\"one\",\"2\":\"two\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 nan-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"ok\":true},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] ofrep anykey-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"anykey-flag\",\"value\":{\"1\":\"one\",\"2\":\"two\"},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"175-a5d6964a5cc86215a3368ab99c38bdc2705bd349\"",
+    "body": "{\"flags\":[{\"key\":\"anykey-flag\",\"reason\":\"ERROR\",\"variant\":\"SdkDefault\",\"errorCode\":\"TYPE_MISMATCH\"},{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"175-a5d6964a5cc86215a3368ab99c38bdc2705bd349\"",
+    "body": "{\"flags\":[{\"key\":\"anykey-flag\",\"reason\":\"ERROR\",\"variant\":\"SdkDefault\",\"errorCode\":\"TYPE_MISMATCH\"},{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[|] ofrep nan-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: nan-flag\",\"key\":\"nan-flag\"}\n",
+    "status": 404
+  },
+  "[|] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[|] ofrep plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"key\":\"plain-flag\",\"value\":{\"ok\":true},\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+    "status": 200
+  },
+  "[|] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"anykey-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"SdkDefault\",\"trackEvents\":true,\"errorCode\":\"TYPE_MISMATCH\",\"reason\":\"ERROR\"},\"plain-flag\":{\"value\":{\"ok\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[|] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"flags\":{\"anykey-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"SdkDefault\",\"trackEvents\":true,\"errorCode\":\"TYPE_MISMATCH\",\"reason\":\"ERROR\"},\"plain-flag\":{\"value\":{\"ok\":true},\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[|] v1 anykey-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"1\":\"one\",\"2\":\"two\"},\"cacheable\":true}\n",
+    "status": 200
+  },
+  "[|] v1 nan-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"A\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":{\"ok\":true},\"cacheable\":true}\n",
+    "status": 200
+  }
+}

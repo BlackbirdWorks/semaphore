@@ -1,0 +1,6 @@
+dup-flag:
+  variations: {A: {a: 1, a: 2}, B: {ok: 1}}
+  defaultRule: {variation: A}
+plain-flag:
+  variations: {A: {ok: true}, B: {ok: false}}
+  defaultRule: {variation: A}

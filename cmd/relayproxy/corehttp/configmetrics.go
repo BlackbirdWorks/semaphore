@@ -29,6 +29,7 @@ const (
 	metricSummaries        = "semaphore_config_summaries_total"
 	metricUnknownFields    = "semaphore_config_unknown_fields"
 	metricReaderRejections = "semaphore_config_reader_rejections_total"
+	metricEncodedBytes     = "semaphore_config_encoded_bytes"
 )
 
 // maxNamedResources caps the series of semaphore_resource_status: one per resource that is not ready, the first
@@ -51,7 +52,7 @@ func MetricNames() []string {
 	return []string{
 		metricGeneration, metricSnapshot, metricReloads, metricLastSuccess, metricAge, metricResources,
 		metricResource, metricPending, metricRejected, metricPresent, metricObjects, metricObjectAge,
-		metricSummaries, metricUnknownFields, metricReaderRejections,
+		metricSummaries, metricUnknownFields, metricReaderRejections, metricEncodedBytes,
 	}
 }
 
@@ -65,7 +66,7 @@ type ConfigCollector struct {
 
 	generation, snapshot, reloads, lastSuccess, age, counts, named, pending *prom.Desc
 	rejected, present, objects, objectAge, summaries                        *prom.Desc
-	unknownFields, readerRejections                                         *prom.Desc
+	unknownFields, readerRejections, encodedBytes                           *prom.Desc
 }
 
 var _ prom.Collector = (*ConfigCollector)(nil)
@@ -115,6 +116,8 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 		readerRejections: desc(metricReaderRejections,
 			"Manifests rejected by the manifest reader before reaching the engine, by closed reason.",
 			"reason"),
+		encodedBytes: desc(metricEncodedBytes, "Bytes held by the stored encodings of object and array variation "+
+			"values in the running generation, each flags object counted once."),
 	}
 }
 
@@ -131,7 +134,7 @@ func NewConfigCollectorSharing(src StatusSource, ready *Readiness) *ConfigCollec
 func (c *ConfigCollector) Describe(out chan<- *prom.Desc) {
 	for _, d := range []*prom.Desc{
 		c.generation, c.snapshot, c.reloads, c.lastSuccess, c.age, c.counts, c.named, c.pending,
-		c.rejected, c.present, c.objects, c.objectAge, c.summaries, c.unknownFields, c.readerRejections,
+		c.rejected, c.present, c.objects, c.objectAge, c.summaries, c.unknownFields, c.readerRejections, c.encodedBytes,
 	} {
 		out <- d
 	}
@@ -175,6 +178,7 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 	}
 
 	gauge(c.pending, pending)
+	gauge(c.encodedBytes, float64(sum.encodedBytes))
 	counter(c.summaries, float64(c.sums.computed.Load()))
 
 	c.collectRejected(out, &status.Reloads, sum)

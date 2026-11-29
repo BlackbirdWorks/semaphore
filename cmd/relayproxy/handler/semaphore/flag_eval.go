@@ -1,6 +1,7 @@
 package semaphore
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
 )
 
 var (
@@ -104,9 +106,69 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	flagValue.Metadata = flagstate.WithSegmentStatus(flagValue.Metadata, flagValue.SegmentStatus)
 
-	werr := helper.WriteJSON(w, http.StatusOK, flagValue)
+	// the encoding of the value that the flag set made when it was loaded, in place of the value (the result is the
+	// request's own copy: the flag is not touched)
+	enc, _ := flagset.(service.ValueEncoder)
+	flagValue.Value = helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason, flagValue.Value)
+
+	var body any = flagValue
+	if stored, ok := flagValue.Value.(flagstate.EncodedValue); ok {
+		body = &storedEval{result: flagValue, stored: stored}
+	}
+
+	werr := helper.WriteJSON(w, http.StatusOK, body)
 	if werr != nil {
 		return fmt.Errorf("writing the response of the flag evaluation: %w", werr)
+	}
+
+	return nil
+}
+
+// storedEval is the answer of the evaluation of a flag whose value is a stored encoding. It writes the fields, tags and
+// order of [coremodel.RawVarResult] with the stored bytes as the value: a value that is boxed in an interface and has a
+// type of its own costs the encoder one allocation more than raw bytes. It holds a copy of the result: a pointer to the
+// result of the handler would move that result to the heap for every request, stored value or not.
+type storedEval struct {
+	stored flagstate.EncodedValue
+	result coremodel.RawVarResult
+}
+
+// MarshalJSONTo is the streaming method that encoding/json calls (see [flagstate.ObjectWriter]).
+func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
+	r := &e.result
+
+	w := flagstate.NewObjectWriter(enc)
+	w.Key("trackEvents")
+	w.Bool(r.TrackEvents)
+	w.Key("variationType")
+	w.String(r.VariationType)
+	w.Key("failed")
+	w.Bool(r.Failed)
+	w.Key("version")
+	w.String(r.Version)
+	w.Key("reason")
+	w.String(r.Reason)
+	w.Key("errorCode")
+	w.String(r.ErrorCode)
+
+	if r.ErrorDetails != "" {
+		w.Key("errorDetails")
+		w.String(r.ErrorDetails)
+	}
+
+	w.Key("value")
+	w.Raw(e.stored.Raw())
+	w.Key("cacheable")
+	w.Bool(r.Cacheable)
+
+	if len(r.Metadata) > 0 {
+		w.Key("metadata")
+		w.Any(r.Metadata)
+	}
+
+	err := w.End()
+	if err != nil {
+		return fmt.Errorf("encoding the evaluation of a flag: %w", err)
 	}
 
 	return nil

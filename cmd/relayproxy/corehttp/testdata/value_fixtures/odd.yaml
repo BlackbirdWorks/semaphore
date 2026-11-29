@@ -1,0 +1,9 @@
+anykey-flag:
+  variations: {A: {1: one, 2: two}, B: {true: x}}
+  defaultRule: {variation: A}
+nan-flag:
+  variations: {A: {n: .nan}, B: [.inf]}
+  defaultRule: {variation: A}
+plain-flag:
+  variations: {A: {ok: true}, B: {ok: false}}
+  defaultRule: {variation: A}

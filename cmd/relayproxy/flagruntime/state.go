@@ -17,6 +17,7 @@ type objState struct {
 	refKey        string // key of the parse cache entry this object holds
 	state         ObjectState
 	hashes        map[string]uint64   // content hash of every flag of flags
+	enc           encodings           // the encoded variation values of the flags of flags
 	refs          map[string][]string // the segments that the flags use, for the flags that use some
 	rejected      []FlagRejection
 	unknownFields []string
