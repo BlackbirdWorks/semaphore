@@ -500,7 +500,7 @@ func mergeAllowed(base, more string) string {
 		!strings.Contains(more, ";") {
 		values := strings.Split(strings.TrimPrefix(base, prefix), ", ")
 
-		for _, value := range strings.Split(strings.TrimPrefix(more, prefix), ", ") {
+		for value := range strings.SplitSeq(strings.TrimPrefix(more, prefix), ", ") {
 			if !slices.Contains(values, value) {
 				values = append(values, value)
 			}

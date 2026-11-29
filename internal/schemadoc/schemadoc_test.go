@@ -137,15 +137,18 @@ func TestKeys(t *testing.T) {
 func TestKeysMergeTheAllowedValuesOfBranches(t *testing.T) {
 	t.Parallel()
 
-	const branch = `{"type": "object", "properties": {"type": {"type": "string", "enum": %s}}}`
+	const (
+		branch = `{"type": "object", "properties": {"type": {"type": "string", "enum": %s}}}`
+		same   = `["a", "b"]`
+	)
 
 	tests := []struct {
+		want     string
 		name     string
 		branches []string
-		want     string
 	}{
-		{name: "same values", branches: []string{`["a", "b"]`, `["a", "b"]`, `["a", "b"]`}, want: "one of `a`, `b`"},
-		{name: "overlapping values", branches: []string{`["a", "b"]`, `["b", "c"]`}, want: "one of `a`, `b`, `c`"},
+		{name: "same values", branches: []string{same, same, same}, want: "one of `a`, `b`"},
+		{name: "overlapping values", branches: []string{same, `["b", "c"]`}, want: "one of `a`, `b`, `c`"},
 		{name: "single branch", branches: []string{`["a"]`}, want: "one of `a`"},
 	}
 
