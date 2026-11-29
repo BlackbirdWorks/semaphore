@@ -64,7 +64,13 @@ After a restart, the manifest reader can restore its saved state. The objects it
 
 ## Evaluation is the version 1 evaluation
 
-For the same flag files and contexts, the evaluator answers what the version 1 client answers, field by field: value, variation, reason, error code and details, metadata (including `evaluatedRuleName`), cacheable, version, `trackEvents` and failed. The same holds for the all-flags state (compared state by state, `failed` included), the listed flags, the flag configuration view and the hashes of `/v1/flag/change`.
+For the same flag files and contexts, the evaluator answers what the version 1 client answers, field by field:
+
+- value, variation, reason, error code and details
+- metadata (including `evaluatedRuleName`)
+- cacheable, version, `trackEvents` and failed
+
+The same holds for the all-flags state (compared state by state, `failed` included), the listed flags, the flag configuration view and the hashes of `/v1/flag/change`.
 
 - The test runs the same files through both. It checks the wrapper around the engine: the enrichment and the environment, the default values, the error text, the events, the flag-not-found answer. The rule engine itself is the same code in both and is tested in its own packages.
 - There is no client, cache, notifier or goroutine per flag set. One `Evaluator` owns one flag service for the process. It is the service the reload engine validates the flags with, so a flag is never parsed twice.
@@ -75,7 +81,12 @@ For the same flag files and contexts, the evaluator answers what the version 1 c
 ### The flag configuration and the change hashes
 
 - `FlagSet.Configuration(keys)` lists the flags of the flag set. The map is new for each call, the flags in it are the flag set's own (read only, see below).
-- `FlagSet.Change()` answers `/v1/flag/change`. The hashes are those of the JSON encoding of the flags, byte for byte as in version 1. The hash of a flag that uses segments also covers the definitions and the members of those segments (so a publish that only changes the members of a segment changes the hash of the flags that use it, and so does the hash of the whole flag set); the hashes of the other flags are unchanged. A flag set is immutable, so the answer is computed once, by the first call (each flag is encoded once), and kept with the flag set: later calls return the same value without allocating. A flag set that a later generation carries over keeps it. The map of the answer is shared and read only.
+- `FlagSet.Change()` answers `/v1/flag/change`.
+  - The hashes are those of the JSON encoding of the flags, byte for byte as in version 1.
+  - The hash of a flag that uses segments also covers the definitions and the members of those segments. So a publish that only changes the members of a segment changes the hash of the flags that use it, and so does the hash of the whole flag set. The hashes of the other flags are unchanged.
+  - A flag set is immutable, so the answer is computed once, by the first call (each flag is encoded once), and kept with the flag set: later calls return the same value without allocating.
+  - A flag set that a later generation carries over keeps it.
+  - The map of the answer is shared and read only.
 - `FlagSet.ModifiedAt` is the time of the build that created the flag set. A flag set carried over by pointer keeps its time, a rebuilt one gets the time of its rebuild, a pending flag set has the time of its build. After the switch it will be the `Last-Modified` of the configuration endpoint.
 
 ## Who owns a value
@@ -94,13 +105,36 @@ The flags are shared between flag sets that list the same object, and between ge
 
 - **Read only means: encode it, do not change it.** A handler that wants to change a value takes a copy with `flagdef.CloneValue` (values) or `flagdef.CloneMetadata` (metadata maps). The metadata keys that a handler adds to the metadata map of a result (the cacheable keys) are safe: the map is the caller's.
 - A write into a shared part would change what every other request, and the next generation, sees. The tests check that the evaluator never writes into the flags and that readers racing with reloads only read.
-- **One rule for the event, for every entry point** (`RawVariation` and the typed calls): a tracked event never holds a value that the caller owns. A value of the flag is shared and read only, so the event keeps it. A value that the caller owns gets a snapshot for the event: its own default (a flag that is not there, a disabled flag, an error of the evaluation, a value of another type) and, for a typed object or array call, the copy that the engine made for a scheduled flag. The result keeps the value as it is, so the default comes back as given. The snapshot copies `map[string]any`, `map[any]any` and `[]any` at every depth and keeps a nil one nil and of the same type (an exporter sees the same value as the caller's, and a null stays null); any other value (scalars, strings, a `[]string`, a struct) is returned as it is, by reference. The all-flags state does not track events. The exporter metadata map of the event is the one of the request context, as in version 1. The exporters must encode or copy what they keep.
+- **One rule for the event, for every entry point** (`RawVariation` and the typed calls): a tracked event never holds a value that the caller owns.
+  - A value of the flag is shared and read only, so the event keeps it.
+  - A value that the caller owns gets a snapshot for the event: its own default (a flag that is not there, a disabled flag, an error of the evaluation, a value of another type) and, for a typed object or array call, the copy that the engine made for a scheduled flag.
+  - The result keeps the value as it is, so the default comes back as given.
+  - The snapshot copies `map[string]any`, `map[any]any` and `[]any` at every depth and keeps a nil one nil and of the same type (an exporter sees the same value as the caller's, and a null stays null). Any other value (scalars, strings, a `[]string`, a struct) is returned as it is, by reference.
+  - The all-flags state does not track events.
+  - The exporter metadata map of the event is the one of the request context, as in version 1.
+  - The exporters must encode or copy what they keep.
 
-Measured cost (allocations per call, the engine alone against the evaluator): the evaluator adds none. For example a scalar flag costs 1 allocation (no metadata) or 6 (a rule, flat metadata), and so does the engine alone; the all-flags state costs what the engine alone costs for the same flags. A typed object or array call adds the one copy of the value (5 allocations for a small object); a scheduled flag adds none, as the engine copies its value already.
+Measured cost (allocations per call, the engine alone against the evaluator): the evaluator adds none.
 
-With a hook that takes the events, a tracked evaluation adds the event (1 allocation), and a snapshot (4 for a small object) when the caller keeps the value it gets back. Measured: a scalar flag 1 without the hook, 2 with it; an object value of the raw call 6 and 7; a typed object 11 and 12; a typed scheduled object 5 and 10; a missing flag with an object default, typed, 8 and 13.
+- For example a scalar flag costs 1 allocation (no metadata) or 6 (a rule, flat metadata), and so does the engine alone.
+- The all-flags state costs what the engine alone costs for the same flags.
+- A typed object or array call adds the one copy of the value (5 allocations for a small object).
+- A scheduled flag adds none, as the engine copies its value already.
 
-Two tests guard the figures. One compares each shape with the engine alone and takes the least cost over many runs, because the rule engine's pool makes single runs move under the race detector. The other checks that the code of the evaluator itself (the lookups, the decision to copy, the choice of enrichment, the event step without a hook, the response metadata) allocates exactly nothing.
+With a hook that takes the events, a tracked evaluation adds the event (1 allocation), and a snapshot (4 for a small object) when the caller keeps the value it gets back.
+
+Measured, without the hook and with it:
+
+- a scalar flag: 1 and 2
+- an object value of the raw call: 6 and 7
+- a typed object: 11 and 12
+- a typed scheduled object: 5 and 10
+- a missing flag with an object default, typed: 8 and 13
+
+Two tests guard the figures:
+
+- One compares each shape with the engine alone and takes the least cost over many runs, because the rule engine's pool makes single runs move under the race detector.
+- The other checks that the code of the evaluator itself (the lookups, the decision to copy, the choice of enrichment, the event step without a hook, the response metadata) allocates exactly nothing.
 
 ## Events
 
