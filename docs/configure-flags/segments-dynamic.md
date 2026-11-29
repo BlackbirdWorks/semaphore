@@ -128,6 +128,31 @@ segments:
 `mode` is not written when it is `snapshot`, `missingKey` is `notMember` unless you set `unknown`, and a definition
 with the `keys` layout and the `snapshot` mode is rejected when the document is validated.
 
+## Make the relay pull a segment again
+
+Two ways. After either, a snapshot segment pulls the set again and a `lookup` segment drops its cached answers.
+
+1. Bump the version key after you change the members (the relay reads it every `version.interval`):
+
+   ```shell
+   valkey-cli -h valkey.internal SET semaphore:segment:churned:version "$(date +%s)"
+   ```
+
+2. Swap to a new key: build the new set under another key, then publish the definition with that key. The relay reads
+   the new key on the next generation, with no version bump:
+
+   ```yaml
+   apiVersion: semaphore/v1
+   kind: Segments
+   segments:
+     - name: churned
+       connection: audiences
+       key: semaphore:segment:{churned-v2}
+   ```
+
+   Going back is publishing the old key again. With `version.value` instead of a key, change the value in the
+   published definition.
+
 ## Checks when a generation is built
 
 The relay checks a segments document when it reads it. The connections are settings of the process (the bootstrap file), the definitions are published content that several relays share: a relay that lacks a connection must not stop serving its flag sets. So there are two levels.
