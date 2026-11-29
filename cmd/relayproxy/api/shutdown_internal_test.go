@@ -50,7 +50,7 @@ func TestCutRequestsAreCountedPerServer(t *testing.T) {
 
 		urls = append(urls, "http://"+listener.Addr().String())
 
-		serving.Go(func() { assert.NoError(t, srv.serve(serveCtx, hold, listener, false, name)) })
+		serving.Go(func() { assert.NoError(t, srv.serve(serveCtx, hold, listener, serveOptions{}, name)) })
 	}
 
 	for _, url := range urls {
