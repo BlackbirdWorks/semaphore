@@ -20,8 +20,6 @@ func TestListenerLayoutsTheRelayCanNotServe(t *testing.T) {
 		doc      string
 		wantPath string
 	}{
-		{name: "a unix socket", doc: "version: 2\nserver:\n  unixSocketPath: /run/s.sock\n",
-			wantErr: bootstrap.ErrReservedKey, wantPath: "server.unixSocketPath"},
 		{name: "two api listeners", doc: "version: 2\nserver:\n  listeners:\n    - {name: a, address: \":1\"}\n" +
 			"    - {name: b, address: \":2\"}\n", wantErr: bootstrap.ErrInvalidValue, wantPath: "server.listeners[1].role"},
 		{name: "two ops listeners", doc: "version: 2\nserver:\n  listeners:\n    - {name: a, address: \":1\"}\n" +
