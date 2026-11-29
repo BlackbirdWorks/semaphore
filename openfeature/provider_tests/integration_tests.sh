@@ -94,6 +94,13 @@ wait_relay_proxy 1033
 # suite or sequence, on free ports.
 
 java_suites() {
+  # the retry settings of .mvn/maven.config are those of the native transport of Maven 3.9
+  local version
+  version=$(mvn -v | sed -n '1s/^Apache Maven \([0-9]*\.[0-9]*\).*/\1/p')
+  if [[ -z "${version}" || "$(printf '%s\n3.9\n' "${version}" | sort -V | head -n1)" != "3.9" ]]; then
+    echo "ERROR: Maven 3.9 or later is required, found '${version}'" >&2
+    return 1
+  fi
   # the downloads first, with retries: the dependencies and the plugins (a test run that selects no test), and the test
   # provider of surefire (version of the plugin in the pom.xml files); then the tests offline, which download nothing
   local dir

@@ -559,12 +559,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      # Maven 3.9 resolves with the native HTTP transport, which retries a dropped connection and a 429 or 503 answer
-      # (the settings are in the .mvn/maven.config of each Maven project).
-      - name: Set up Maven
-        uses: stCarolas/setup-maven@d6af6abeda15e98926a57b5aa970a96bb37f97d1 # v5
-        with:
-          maven-version: 3.9.11
+      # Maven is the one of the runner image (3.9 or later: its native HTTP transport retries a dropped connection and a
+      # 429 or 503 answer, with the settings of the .mvn/maven.config of each Maven project; the script checks the
+      # version). Nothing is downloaded for it, so the setup of Maven cannot fail on a download.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 23
