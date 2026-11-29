@@ -39,7 +39,10 @@ public static class Scenarios
     public static IReadOnlyDictionary<string, JsonObject> ProviderAnswers(string provider)
     {
         var file = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "provider-answers.json")))!.AsObject();
-        return file["providers"]![provider]!["answers"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.AsObject());
+        var answers = file["providers"]![provider]?["answers"]?.AsObject();
+        return answers is null
+            ? new Dictionary<string, JsonObject>()
+            : answers.ToDictionary(p => p.Key, p => p.Value!.AsObject());
     }
 
     public static string FlagsYaml() => File.ReadAllText(Path.Combine(Dir, "flags.yaml"));

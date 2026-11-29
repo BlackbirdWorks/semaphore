@@ -1,4 +1,5 @@
 {
   "errorCode": "INVALID_CONTEXT",
-  "errorDetails": "code=400, message=Bad Request, err=unexpected end of JSON input"
+  "errorDetails": "code=400, message=Bad Request, err=unexpected end of JSON input",
+  "reason": "ERROR"
 }

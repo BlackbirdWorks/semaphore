@@ -1,5 +1,6 @@
 {
   "errorCode": "INVALID_CONTEXT",
   "errorDetails": "Semaphore requires an evaluation context in the request.",
+  "reason": "ERROR",
   "key": "number-flag"
 }

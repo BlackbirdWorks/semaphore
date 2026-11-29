@@ -735,6 +735,12 @@
           },
           "errorDetails": {
             "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ERROR"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -781,6 +787,12 @@
             "type": "string"
           },
           "key": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ERROR"
+            ],
             "type": "string"
           }
         },

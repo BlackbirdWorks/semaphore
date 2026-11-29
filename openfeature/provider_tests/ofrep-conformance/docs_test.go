@@ -179,7 +179,7 @@ func ofrepRows(t *testing.T) []clientRow {
 		},
 		{
 			".NET, OFREP", "`OpenFeature.Providers.Ofrep` " + nuget(t, dotnetOfrep, "OpenFeature.Providers.Ofrep"),
-			"`OpenFeature` " + nuget(t, dotnetOfrep, "OpenFeature"), differing("dotnet"),
+			"`OpenFeature` " + nuget(t, dotnetOfrep, "OpenFeature"), single,
 			oneByOne, notApplicable, noTracking,
 		},
 		{

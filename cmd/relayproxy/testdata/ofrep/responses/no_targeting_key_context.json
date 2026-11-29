@@ -5,35 +5,40 @@
       "reason": "ERROR",
       "variant": "",
       "errorCode": "TARGETING_KEY_MISSING",
-      "errorDetails": "Error: Empty targeting key"
+      "errorDetails": "Error: Empty targeting key",
+      "reason": "ERROR"
     },
     {
       "key": "disable-flag",
       "reason": "ERROR",
       "variant": "",
       "errorCode": "TARGETING_KEY_MISSING",
-      "errorDetails": "Error: Empty targeting key"
+      "errorDetails": "Error: Empty targeting key",
+      "reason": "ERROR"
     },
     {
       "key": "flag-only-for-admin",
       "reason": "ERROR",
       "variant": "",
       "errorCode": "TARGETING_KEY_MISSING",
-      "errorDetails": "Error: Empty targeting key"
+      "errorDetails": "Error: Empty targeting key",
+      "reason": "ERROR"
     },
     {
       "key": "new-admin-access",
       "reason": "ERROR",
       "variant": "",
       "errorCode": "TARGETING_KEY_MISSING",
-      "errorDetails": "Error: Empty targeting key"
+      "errorDetails": "Error: Empty targeting key",
+      "reason": "ERROR"
     },
     {
       "key": "number-flag",
       "reason": "ERROR",
       "variant": "",
       "errorCode": "TARGETING_KEY_MISSING",
-      "errorDetails": "Error: Empty targeting key"
+      "errorDetails": "Error: Empty targeting key",
+      "reason": "ERROR"
     },
     {
       "key": "targeting-key-rule",
@@ -46,21 +51,24 @@
       "reason": "ERROR",
       "variant": "",
       "errorCode": "TARGETING_KEY_MISSING",
-      "errorDetails": "Error: Empty targeting key"
+      "errorDetails": "Error: Empty targeting key",
+      "reason": "ERROR"
     },
     {
       "key": "test-flag-rule-apply-false",
       "reason": "ERROR",
       "variant": "",
       "errorCode": "TARGETING_KEY_MISSING",
-      "errorDetails": "Error: Empty targeting key"
+      "errorDetails": "Error: Empty targeting key",
+      "reason": "ERROR"
     },
     {
       "key": "test-flag-rule-not-apply",
       "reason": "ERROR",
       "variant": "",
       "errorCode": "TARGETING_KEY_MISSING",
-      "errorDetails": "Error: Empty targeting key"
+      "errorDetails": "Error: Empty targeting key",
+      "reason": "ERROR"
     }
   ]
 }
