@@ -6,11 +6,24 @@ import (
 	"strings"
 )
 
+// maxQueryParams is the number of parameters that [url.ParseQuery] accepts by default (defaultMaxParams in net/url).
+const maxQueryParams = 10000
+
 // QueryValue returns the first value of the parameter of a raw query, like [url.Values.Get] of [url.ParseQuery] does: a
 // pair that does not parse (a bad escape, a semicolon) is skipped. It builds no map: the cost of a query that does
 // not carry the parameter is a scan, whatever its size, and nothing else is allocated for it. The key of a stream
 // comes through it, so a client can make the relay read a long query for nothing.
 func QueryValue(rawQuery, name string) string {
+	// url.ParseQuery refuses a query of more than 10,000 parameters before it parses a pair (Go 1.27, the constant
+	// defaultMaxParams of net/url, not exported; GODEBUG urlmaxqueryparams changes it, and the relay does not set
+	// it): r.URL.Query() then holds nothing, so there is no key. Past that count the standard library answers, so the
+	// answer is its own, a lifted limit included. The count is a vectorised scan and allocates nothing.
+	if strings.Count(rawQuery, "&")+1 > maxQueryParams {
+		parsed, _ := url.ParseQuery(rawQuery)
+
+		return parsed.Get(name)
+	}
+
 	for rawQuery != "" {
 		var pair string
 

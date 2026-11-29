@@ -14,6 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/protocol"
 )
 
+// badThenGood is a query whose first apiKey does not parse and whose second does.
+const badThenGood = "apiKey=%zz&apiKey=k"
+
 func TestQueryValue(t *testing.T) {
 	t.Parallel()
 
@@ -33,7 +36,7 @@ func TestQueryValue(t *testing.T) {
 		{name: "escaped value", query: "apiKey=a%20b%2Bc+d", want: "a b+c d"},
 		{name: "escaped name", query: "api%4Bey=k", want: "k"},
 		{name: "bad escape in another pair is skipped", query: "x=%zz&apiKey=k", want: "k"},
-		{name: "bad escape in the value is skipped", query: "apiKey=%zz&apiKey=k", want: "k"},
+		{name: "bad escape in the value is skipped", query: badThenGood, want: "k"},
 		{name: "semicolon pair is skipped", query: "x=1;apiKey=bad&apiKey=k", want: "k"},
 		{name: "other name", query: "apikey=k", want: ""},
 		{name: "empty value", query: "apiKey=", want: ""},
@@ -131,15 +134,64 @@ func TestHasBody(t *testing.T) {
 	}
 }
 
+// The key of a stream is what the code before the helper read: r.URL.Query().Get("apiKey"). Every case of the table
+// has the answer of that call (want, checked against it in the test) and the one of the helper.
+func TestQueryValue_SameAsURLQuery(t *testing.T) {
+	t.Parallel()
+
+	const limit = 10000
+
+	pad := func(count int) string { return strings.Repeat("&x=1", count) }
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{name: "limit minus one", query: "apiKey=k" + pad(limit-2), want: "k"},
+		{name: "the limit", query: "apiKey=k" + pad(limit-1), want: "k"},
+		{name: "limit plus one", query: "apiKey=k" + pad(limit), want: ""},
+		{name: "key after the limit position", query: pad(limit) + "&apiKey=k", want: ""},
+		{name: "key before and after", query: "apiKey=a" + pad(limit) + "&apiKey=b", want: ""},
+		{name: "huge query", query: "apiKey=k" + pad(200_000), want: ""},
+		{name: "huge query of empty pairs", query: "apiKey=k" + strings.Repeat("&", limit+5), want: ""},
+		{name: "bad escape in another parameter", query: "x=%zz&apiKey=k", want: "k"},
+		{name: "bad escape in another name", query: "%zz=1&apiKey=k&y=2", want: "k"},
+		{name: "bad escape in the value of the key", query: "apiKey=%zz", want: ""},
+		{name: "bad escape in the value, a good one after", query: badThenGood, want: "k"},
+		{name: "semicolon before the key", query: "a=1;b=2&apiKey=k", want: "k"},
+		{name: "semicolon inside the key pair", query: "apiKey=k;x=1", want: ""},
+		{name: "semicolon in the pair after the key", query: "apiKey=k&b=1;c=2", want: "k"},
+		{name: "escaped semicolon", query: "apiKey=a%3Bb", want: "a;b"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := &http.Request{URL: &url.URL{RawQuery: tt.query}}
+
+			assert.Equal(t, tt.want, req.URL.Query().Get("apiKey"), "the answer of r.URL.Query()")
+			assert.Equal(t, tt.want, helper.QueryValue(tt.query, "apiKey"))
+		})
+	}
+}
+
 // The key of a stream is what [url.ParseQuery] gives for the parameter, whatever the query holds: escapes, plus signs,
 // repeated and empty parameters, pairs that do not parse.
 func FuzzQueryValue(f *testing.F) {
 	for _, seed := range []string{
-		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", "apiKey=%zz&apiKey=k", "x=1;apiKey=bad&apiKey=k",
+		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", badThenGood, "x=1;apiKey=bad&apiKey=k",
 		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=a=b", "apiKey=%", "apiKey=%4", "a%zz=1&apiKey=k", "=apiKey",
 		"apiKey=k&apiKey=j", "apiKey==", "apiKey=%00%ff", "apiKey=\x00", "apiKey=é", "\xff=1&apiKey=k",
 	} {
 		f.Add(seed)
+	}
+
+	// the limit of parameters of url.ParseQuery: one under, at, over, the key on each side, and a huge query.
+	for _, count := range []int{9998, 9999, 10000, 10001, 200_000} {
+		f.Add("apiKey=k" + strings.Repeat("&x=1", count))
+		f.Add(strings.Repeat("&x=1", count) + "&apiKey=k")
 	}
 
 	f.Fuzz(func(t *testing.T, query string) {

@@ -102,7 +102,7 @@ All relay proxy series use the `semaphore_` prefix. To also emit series under th
 
 `semaphore_requests_total`, `semaphore_request_duration_seconds`, `semaphore_request_size_bytes` and `semaphore_response_size_bytes` carry the labels `code`, `method`, `host` and `url`.
 
-- `url` is the route pattern (`/ofrep/v1/evaluate/flags/{flagKey}`). A path that no route serves has no pattern.
+- `url` is the route pattern (`/ofrep/v1/evaluate/flags/:flagKey`). A path that no route serves has no pattern.
 - The client chooses `host`, the path that no route serves and the method, so their values are bounded:
   - `method` is one of the standard methods, else `other`.
   - `host` and the `url` of an unrouted path keep at most 64 values each, for the life of the process. Only a request that was served (status below 400) takes a new value. A refused or unrouted request (`401`, `404`) uses a value that is already known, else `other`.
