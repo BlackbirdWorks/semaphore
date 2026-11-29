@@ -16,5 +16,9 @@
     "@jest/globals": "30.5.2",
     "@openfeature/go-feature-flag-provider": "2.2.0",
     "@openfeature/server-sdk": "1.23.0"
+  },
+  "overrides": {
+    "glob": "^14.0.2",
+    "minimatch": "^11.0.1"
   }
 }

@@ -13,6 +13,7 @@
     "vitepress-plugin-mermaid": "^2.0.17"
   },
   "overrides": {
-    "katex": "^0.18.10"
+    "katex": "^0.18.10",
+    "vite": "^6.4.4"
   }
 }

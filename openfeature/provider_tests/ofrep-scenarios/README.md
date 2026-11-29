@@ -9,7 +9,8 @@ Language neutral description of what the relay answers, shared by every suite th
 | `sequences.json` | Flag documents, evaluation contexts and sequences of steps that need time: a store that changes, relays that follow it, a change stream. |
 | `provider-answers.json` | What a provider surfaces for a scenario where it does not follow the answer of the relay (by scenario name). A suite asserts it exactly; see [Provider answers](#provider-answers). |
 | `js/harness.js` | The JavaScript helper of the provider suites: starts the real relay binary on a free port, writes the store, reads these files. |
-| `py/harness.py` | The same for the Python suite. The Go, Java and .NET suites have their own relay starter and scenario reader in their projects (`ofrep_relay_test.go`, `Relay.java` and `Scenarios.java`, `Relay.cs` and `Scenarios.cs`). |
+| `store/` | The file store that serves `flags.yaml` to the API key `authorized_token` (a public test value): the manifest, the flag set object and the flags object, named by their sha256. It is committed, not generated; `ofrep-conformance` (`TestFixtureStore`) checks that the digests, the sizes and `flags.yaml` agree. The Python suite copies it for its relay. |
+| `py/harness.py` | The same for the Python suite, which copies `store/` instead of writing a store. The Go, Java and .NET suites have their own relay starter and scenario reader in their projects (`ofrep_relay_test.go`, `Relay.java` and `Scenarios.java`, `Relay.cs` and `Scenarios.cs`). |
 
 Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says where the expectation comes from.
 

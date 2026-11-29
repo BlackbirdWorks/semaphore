@@ -51,6 +51,7 @@ type stubServer struct {
 	stopOnce sync.Once
 	failed   bool
 	cutting  bool // see CutAfter
+	stopping bool // stop has run: a connection accepted after it is closed at once
 }
 
 // txState is the MULTI block of one connection.
@@ -189,6 +190,8 @@ func (s *stubServer) stop() {
 
 		s.mu.Lock()
 
+		s.stopping = true
+
 		if s.gate != nil {
 			close(s.gate)
 
@@ -214,9 +217,19 @@ func (s *stubServer) accept() {
 		}
 
 		s.mu.Lock()
+
+		if s.stopping {
+			// accepted after stop looked at the connections: nobody else would close it
+			s.mu.Unlock()
+
+			_ = conn.Close()
+
+			return
+		}
+
 		s.conns[conn] = struct{}{}
-		s.mu.Unlock()
 		s.wg.Add(1)
+		s.mu.Unlock()
 
 		go s.serve(conn)
 	}
