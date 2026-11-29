@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // EncodedValue is the canonical JSON of a variation value, encoded once when the flag is loaded. A response that holds
@@ -46,6 +47,17 @@ func (e EncodedValue) Len() int {
 
 // ErrNoEncoding is the error of encoding the zero EncodedValue: it holds nothing, so it must not be put in a response.
 var ErrNoEncoding = errors.New("the value holds no encoding")
+
+// Raw returns the stored encoding as the raw JSON that a wire struct holds in its value field: the slice is shared and
+// read only, and its capacity is its length so that nothing appended to it can write into the stored bytes. It is nil
+// for the zero value.
+func (e EncodedValue) Raw() json.RawMessage {
+	if e.held == nil {
+		return nil
+	}
+
+	return slices.Clip(e.held.raw)
+}
 
 // MarshalJSON returns the stored encoding. The slice is shared: the encoder only reads it.
 func (e EncodedValue) MarshalJSON() ([]byte, error) {

@@ -1,6 +1,7 @@
 package semaphore
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
 )
 
 var (
@@ -109,10 +111,49 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 	enc, _ := flagset.(service.ValueEncoder)
 	flagValue.Value = helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason, flagValue.Value)
 
-	werr := helper.WriteJSON(w, http.StatusOK, flagValue)
+	var body any = flagValue
+	if stored, ok := flagValue.Value.(flagstate.EncodedValue); ok {
+		body = newStoredEval(&flagValue, stored)
+	}
+
+	werr := helper.WriteJSON(w, http.StatusOK, body)
 	if werr != nil {
 		return fmt.Errorf("writing the response of the flag evaluation: %w", werr)
 	}
 
 	return nil
+}
+
+// storedEval is the answer of the evaluation of a flag whose value is a stored encoding: the fields, tags and order of
+// [coremodel.RawVarResult], with the value as raw JSON. A value that is boxed in an interface and has a type of its own
+// costs the encoder one allocation more than a raw field.
+//
+//nolint:govet // fieldalignment: field order is the key order of the API output
+type storedEval struct {
+	TrackEvents   bool                     `json:"trackEvents"`
+	VariationType string                   `json:"variationType"`
+	Failed        bool                     `json:"failed"`
+	Version       string                   `json:"version"`
+	Reason        flagdef.ResolutionReason `json:"reason"`
+	ErrorCode     flagdef.ErrorCode        `json:"errorCode"`
+	ErrorDetails  string                   `json:"errorDetails,omitempty"`
+	Value         json.RawMessage          `json:"value"`
+	Cacheable     bool                     `json:"cacheable"`
+	Metadata      map[string]any           `json:"metadata,omitempty"`
+}
+
+// newStoredEval is the stored form of the answer, a pointer so that the encoder does not copy it.
+func newStoredEval(result *coremodel.RawVarResult, stored flagstate.EncodedValue) *storedEval {
+	return &storedEval{
+		TrackEvents:   result.TrackEvents,
+		VariationType: result.VariationType,
+		Failed:        result.Failed,
+		Version:       result.Version,
+		Reason:        result.Reason,
+		ErrorCode:     result.ErrorCode,
+		ErrorDetails:  result.ErrorDetails,
+		Value:         stored.Raw(),
+		Cacheable:     result.Cacheable,
+		Metadata:      result.Metadata,
+	}
 }

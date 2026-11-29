@@ -1,0 +1,182 @@
+{
+  "[user-1|vip] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep dup-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: dup-flag\",\"key\":\"dup-flag\"}\n",
+    "status": 404
+  },
+  "[user-1|vip] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[user-1|vip] ofrep plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: plain-flag\",\"key\":\"plain-flag\"}\n",
+    "status": 404
+  },
+  "[user-1|vip] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 dup-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep dup-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: dup-flag\",\"key\":\"dup-flag\"}\n",
+    "status": 404
+  },
+  "[user-2|basic] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[user-2|basic] ofrep plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: plain-flag\",\"key\":\"plain-flag\"}\n",
+    "status": 404
+  },
+  "[user-2|basic] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 dup-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk": {
+    "contentType": "application/json",
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk list": {
+    "contentType": "application/json",
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[|] ofrep dup-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: dup-flag\",\"key\":\"dup-flag\"}\n",
+    "status": 404
+  },
+  "[|] ofrep no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: no-such-flag\",\"key\":\"no-such-flag\"}\n",
+    "status": 404
+  },
+  "[|] ofrep plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: plain-flag\",\"key\":\"plain-flag\"}\n",
+    "status": 404
+  },
+  "[|] v1 all": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] v1 all list": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] v1 dup-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 no-such-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  },
+  "[|] v1 plain-flag": {
+    "contentType": "application/json",
+    "etag": "",
+    "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"FLAG_NOT_FOUND\",\"value\":false,\"cacheable\":false}\n",
+    "status": 200
+  }
+}

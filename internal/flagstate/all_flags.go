@@ -2,6 +2,8 @@ package flagstate
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 )
 
@@ -36,12 +38,15 @@ func (a *AllFlags) AddFlag(flagKey string, state *FlagState) {
 	}
 }
 
+// allFlagsWire is the JSON of the flags: the states and whether they are valid.
+type allFlagsWire struct {
+	Flags flagStates `json:"flags,omitempty"`
+	Valid bool       `json:"valid"`
+}
+
 // MarshalJSON is serializing the object to JSON, it will produce a JSON you can sent to your front-end.
 func (a AllFlags) MarshalJSON() ([]byte, error) {
-	res := struct {
-		Flags map[string]FlagState `json:"flags,omitempty"`
-		Valid bool                 `json:"valid"`
-	}{
+	res := allFlagsWire{
 		Flags: a.sent(),
 		Valid: a.IsValid(),
 	}
@@ -52,6 +57,23 @@ func (a AllFlags) MarshalJSON() ([]byte, error) {
 	}
 
 	return data, nil
+}
+
+// MarshalJSONTo is the streaming form of MarshalJSON, which the encoder of encoding/json calls in the Go versions that
+// build it on encoding/json/v2: the flags are written to the response as they are encoded, with no buffer of the whole
+// answer and no copy of it. The bytes are those of MarshalJSON.
+func (a AllFlags) MarshalJSONTo(enc *jsontext.Encoder) error {
+	res := allFlagsWire{
+		Flags: a.sent(),
+		Valid: a.IsValid(),
+	}
+
+	err := jsonv2.MarshalEncode(enc, &res)
+	if err != nil {
+		return fmt.Errorf("encoding the flags: %w", err)
+	}
+
+	return nil
 }
 
 // IsValid is a getter to know if the AllFlags object is valid.

@@ -162,7 +162,8 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	// the encoding of the value that the flag set made when it was loaded, in place of the value
 	enc, _ := flagset.(service.ValueEncoder)
 
-	return writeJSON(w, http.StatusOK, model.OFREPEvaluateSuccessResponse{
+	// a pointer: the encoder calls the streaming method of the result only on a value that it can address
+	return writeJSON(w, http.StatusOK, &model.OFREPEvaluateSuccessResponse{
 		Key: flagKey,
 		Value: helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason,
 			ofrepValue(flagValue.Reason, flagValue.Value)),
@@ -234,7 +235,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 		return h.writeMemoized(w, key, &response)
 	}
 
-	return writeJSON(w, http.StatusOK, response)
+	return writeJSON(w, http.StatusOK, &response)
 }
 
 // singleMetadata is the metadata of the answer to a single evaluation. It is a map the engine made for this evaluation
