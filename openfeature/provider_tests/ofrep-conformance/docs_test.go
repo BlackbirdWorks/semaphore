@@ -108,11 +108,12 @@ func (r *clientRow) String() string {
 }
 
 const (
-	oneByOne   = "none: one flag per call"
-	noTracking = "none: OFREP has no tracking endpoint"
-	inProcess  = "in process evaluation from the bulk configuration"
-	goffTypes  = "bool, string, int, float and object; error codes; API key"
-	goffExtras = "tracking and evaluation events; in process evaluation; flag change"
+	none          = "none"
+	oneByOne      = "none: one flag per call"
+	noTracking    = "none: OFREP has no tracking endpoint"
+	inProcess     = "in process evaluation from the bulk configuration"
+	goffTypes     = "bool, string, int, float and object; error codes; API key"
+	goffExtras    = "tracking and evaluation events; in process evaluation; flag change"
 	trackingEvent = "the event reaches an exporter of event type `tracking`"
 )
 
@@ -144,7 +145,7 @@ func ofrepRows(t *testing.T) []clientRow {
 		return fmt.Sprintf("%s, except %d where the provider answers differently (see the limits below)",
 			single, len(answers.Providers[provider].Answers))
 	}
-	notApplicable := "none"
+	notApplicable := none
 	goSDK := "`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk")
 	serverSDK := "`@openfeature/server-sdk` " + npm(t, "ofrep-js-server", "@openfeature/server-sdk")
 	dotnetOfrep := filepath.Join("ofrep-dotnet-tests", "OfrepTests.csproj")
@@ -247,7 +248,7 @@ func goffRows(t *testing.T) []clientRow {
 			".NET, GO Feature Flag (earlier package)",
 			"`OpenFeature.Contrib.GOFeatureFlag` " + nuget(t, earlier, "OpenFeature.Contrib.GOFeatureFlag"),
 			"`OpenFeature` " + nuget(t, earlier, "OpenFeature"), goffTypes,
-			"none", "none", "none",
+			none, none, none,
 		},
 		{
 			".NET, GO Feature Flag",
