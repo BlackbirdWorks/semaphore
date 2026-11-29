@@ -5,12 +5,28 @@ set -euo pipefail
 
 dir=${1:?directory of the comparison files}
 bench="$dir/../pgo-bench"
+# A pull request body is at most 65536 characters: each benchstat table is cut well below that.
+limit=${PGO_BODY_TABLE_BYTES:-20000}
+table() {
+	if (($(wc -c < "$1") > limit)); then
+		head -c "$limit" "$1"
+		printf '\n... cut at %s bytes; the whole table is in the artifact "pgo" of the run.\n' "$limit"
+	else
+		cat "$1"
+	fi
+}
 
 cat <<BODY
 Weekly refresh of \`cmd/relayproxy/default.pgo\` (the PGO workflow, docs/pgo.md).
 
 The profile comes from the fleet workload (full size, fixed number of requests, steady state only, samples of the relay's HTTP
 server only). It is opened because its hot functions differ from the committed profile and no hot-path benchmark regressed.
+
+## Merging
+
+This pull request was opened by the workflow with its \`GITHUB_TOKEN\`. The workflow never merges, approves or enables
+auto-merge: a maintainer reviews and merges it by hand. A pull request opened with \`GITHUB_TOKEN\` does not start CI: close
+and reopen it to start the required \`ci-ok\` check.
 
 ## Decision
 
@@ -35,7 +51,7 @@ task pgo-bench PGO_NEW=<the profile of this branch>
 <details><summary>benchstat, every variant against no profile</summary>
 
 \`\`\`
-$(cat "$bench/tables.txt")
+$(table "$bench/tables.txt")
 \`\`\`
 
 </details>
@@ -43,7 +59,7 @@ $(cat "$bench/tables.txt")
 <details><summary>benchstat, new profile against the committed profile</summary>
 
 \`\`\`
-$(cat "$bench/last-vs-previous.txt")
+$(table "$bench/last-vs-previous.txt")
 \`\`\`
 
 </details>

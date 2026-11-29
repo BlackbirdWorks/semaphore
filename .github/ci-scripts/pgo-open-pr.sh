@@ -16,26 +16,45 @@ path=cmd/relayproxy/default.pgo
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# The profile and the body come from an earlier job: they are data. The profile is checked, never run.
+[[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::BASE_SHA is not a commit id" >&2; exit 1; }
+"$(dirname "$0")/pgo.sh" validate "$profile"
+
+title="perf: refresh the PGO profile of the relay proxy"
+number=$(gh pr list --repo "$REPO" --head "$PGO_BRANCH" --state open --json number --jq '.[0].number // empty')
+
 if head=$(gh api "repos/$REPO/git/ref/heads/$PGO_BRANCH" --jq .object.sha 2> /dev/null); then
-	echo "the branch exists at $head: the commit goes on top of it"
+	if [[ -n "$number" ]]; then
+		# an open pull request: add the commit on top, so edits of a maintainer on the branch stay
+		echo "the branch exists at $head with the open pull request #$number: the commit goes on top of it"
+	else
+		# no open pull request: the branch is a leftover of a merged or closed one and is behind main (a commit on top
+		# of it would conflict with the squash merge of the earlier profile). It belongs to the workflow: start again.
+		echo "the branch exists at $head without an open pull request: recreated from $BASE_SHA"
+		gh api -X DELETE "repos/$REPO/git/refs/heads/$PGO_BRANCH"
+		gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$PGO_BRANCH" -f "sha=$BASE_SHA" > /dev/null
+		head=$BASE_SHA
+	fi
 else
 	gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$PGO_BRANCH" -f "sha=$BASE_SHA" > /dev/null
 	head=$BASE_SHA
 fi
 
-jq -n --arg repo "$REPO" --arg branch "$PGO_BRANCH" --arg head "$head" --arg path "$path" --rawfile body "$body" \
-	--arg contents "$(base64 -w0 "$profile")" '
+# The content goes through files: 344 KB of base64 is over the 128 KB limit of one command line argument.
+base64 -w0 "$profile" > "$work/contents.b64"
+jq -n --arg repo "$REPO" --arg branch "$PGO_BRANCH" --arg head "$head" --arg path "$path" --arg headline "$title" \
+	--rawfile contents "$work/contents.b64" '
 	{ query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
 	  variables: { input: {
 	    branch: { repositoryNameWithOwner: $repo, branchName: $branch },
 	    expectedHeadOid: $head,
-	    message: { headline: "perf: refresh the PGO profile of the relay proxy",
+	    message: { headline: $headline,
 	               body: "Produced by the PGO workflow from the fleet workload (docs/pgo.md)." },
 	    fileChanges: { additions: [ { path: $path, contents: $contents } ] } } } }' > "$work/request.json"
-gh api graphql --input "$work/request.json" --jq .data.createCommitOnBranch.commit.oid
+oid=$(gh api graphql --input "$work/request.json" --jq '.data.createCommitOnBranch.commit.oid // empty')
+[[ -n "$oid" ]] || { echo "::error::createCommitOnBranch returned no commit" >&2; exit 1; }
+echo "commit $oid on $PGO_BRANCH"
 
-title="perf: refresh the PGO profile of the relay proxy"
-number=$(gh pr list --repo "$REPO" --head "$PGO_BRANCH" --state open --json number --jq '.[0].number // empty')
 if [[ -n "$number" ]]; then
 	gh pr edit "$number" --repo "$REPO" --title "$title" --body-file "$body"
 	echo "updated pull request #$number"

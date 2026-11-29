@@ -7,7 +7,10 @@
 #   bench OUTDIR NAME=PROFILE...
 #                            build the hot-path benchmark binaries once per variant (PROFILE is a file or "off") and run
 #                            them interleaved; write OUTDIR/<variant>/<package>.txt, OUTDIR/tables.txt (every variant against
-#                            the first) and, with three variants, OUTDIR/last-vs-previous.txt (the last against the second)
+#                            the first) and, with three variants, OUTDIR/last-vs-previous.txt (the last against the second) and
+#                            OUTDIR/last-vs-first.txt (the last against the first)
+#   validate FILE            fail unless FILE is a plausible pprof profile (size bounds, parses, has samples): the check of the
+#                            job that commits it
 #   regressions FILE...      read benchstat tables; print the rows with a significant slowdown or more allocations of at
 #                            least PGO_REGRESSION_PCT (default 3) percent, and fail if there is one
 #
@@ -57,6 +60,21 @@ check() {
 	grep -E 'build[[:space:]]+-pgo' <<< "$info"
 }
 
+# A profile that the write job may commit: bounded size, a gzip pprof protobuf that go tool pprof parses, with samples.
+# The file is data from an earlier job: it is parsed, never executed.
+validate() {
+	local f=$1 min=${PGO_PROFILE_MIN_BYTES:-4096} max=${PGO_PROFILE_MAX_BYTES:-2097152} size top
+	[[ -f "$f" && ! -L "$f" ]] || { echo "::error::$f is not a regular file" >&2; return 1; }
+	size=$(stat -c %s "$f")
+	if ((size < min || size > max)); then
+		echo "::error::$f is $size bytes, outside $min..$max" >&2
+		return 1
+	fi
+	top=$(go tool pprof -top -nodecount=5 "$f" 2> /dev/null) || { echo "::error::$f is not a pprof profile" >&2; return 1; }
+	grep -Eq '^Showing nodes accounting for [0-9.]+[a-z]*, ' <<< "$top" || { echo "::error::$f has no samples" >&2; return 1; }
+	echo "valid profile: $size bytes"
+}
+
 # top N functions by flat time, one name per line
 top_names() {
 	go tool pprof -top -flat -nodecount="$2" "$1" 2> /dev/null | awk '/^ *flat +flat%/ {on=1; next} on && NF >= 6 {print $6}' | sort -u
@@ -66,9 +84,14 @@ overlap() {
 	local n=${3:-30} old new common
 	old=$(top_names "$1" "$n")
 	new=$(top_names "$2" "$n")
-	common=$(comm -12 <(echo "$old") <(echo "$new") | wc -l)
 	local total
-	total=$(echo "$old" | wc -l)
+	total=$(grep -c . <<< "$old" || true)
+	# fail safe: a profile that does not parse gives no names, and no names must not read as "differs"
+	if ((total < n)) || (($(grep -c . <<< "$new" || true) < n)); then
+		echo "::error::fewer than $n functions in a profile: not comparable" >&2
+		return 1
+	fi
+	common=$(comm -12 <(echo "$old") <(echo "$new") | wc -l)
 	echo "overlap $common/$total functions of the top $n"
 	awk -v c="$common" -v t="$total" 'BEGIN { printf "share %.2f\n", c / t }'
 }
@@ -110,6 +133,7 @@ bench() {
 	done
 	: > "$out/tables.txt"
 	: > "$out/last-vs-previous.txt"
+	: > "$out/last-vs-first.txt"
 	for pkg in "${bench_pkgs[@]}"; do
 		name=$(echo "${pkg#./}" | tr '/.' '__')
 		[[ "$pkg" == . ]] && name=root
@@ -122,6 +146,10 @@ bench() {
 				echo "### $pkg"
 				benchstat "${variants[n - 2]}=$out/${variants[n - 2]}/$name.txt" "${variants[n - 1]}=$out/${variants[n - 1]}/$name.txt"
 			} >> "$out/last-vs-previous.txt"
+			{
+				echo "### $pkg"
+				benchstat "${variants[0]}=$out/${variants[0]}/$name.txt" "${variants[n - 1]}=$out/${variants[n - 1]}/$name.txt"
+			} >> "$out/last-vs-first.txt"
 		fi
 	done
 	cat "$out/tables.txt"
@@ -131,7 +159,15 @@ bench() {
 # significant) of at least the threshold. Every metric of the table counts: time, bytes and allocations per operation.
 regressions() {
 	local pct=${PGO_REGRESSION_PCT:-3}
-	local found
+	local found f
+	# fail safe: a table that is missing, empty or has no comparison row (benchstat failed, or its output changed) is
+	# "unknown", and unknown must not read as "no regression"
+	for f in "$@"; do
+		if [[ ! -s "$f" ]] || ! grep -Eq '^### ' "$f" || ! grep -Eq '(~|[-+][0-9.]+%) +\(p=' "$f"; then
+			echo "::error::$f has no benchstat comparison row: cannot tell whether there is a regression" >&2
+			return 2
+		fi
+	done
 	found=$(awk -v pct="$pct" '
 		/^### / { pkg = $2 }
 		$1 ~ /^geomean$/ { next }
@@ -153,8 +189,9 @@ regressions() {
 case "${1:-}" in
 profile) profile "${2:?profile OUT}" ;;
 check) check "${2:?check BINARY}" ;;
+validate) validate "${2:?validate FILE}" ;;
 overlap) overlap "${2:?old}" "${3:?new}" "${4:-30}" ;;
 bench) shift && bench "$@" ;;
 regressions) shift && regressions "$@" ;;
-*) echo "usage: $0 profile|check|overlap|bench ..." >&2; exit 2 ;;
+*) echo "usage: $0 profile|check|validate|overlap|bench|regressions ..." >&2; exit 2 ;;
 esac

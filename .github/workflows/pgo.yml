@@ -55,7 +55,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - uses: $/.github/actions/setup-go
       - name: Pre-pull the gopherstack image
         run: |
           image=$(sed -n 's/^[[:space:]]*Image = "\(.*\)"$/\1/p' testhelpers/gopherstack/gopherstack.go)
@@ -80,7 +80,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - uses: $/.github/actions/setup-go
       - name: Install benchstat
         run: go install "$BENCHSTAT"
       - name: Produce the profile (fleet workload, full size)
@@ -103,11 +103,14 @@ jobs:
           SHARE: ${{ steps.overlap.outputs.share }}
           OPEN_PR_INPUT: ${{ github.event_name == 'schedule' || inputs.open_pr }}
         run: |
+          # fail safe: a share that is not a number is "unknown", not "differs"
+          [[ "$SHARE" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::no overlap share"; exit 1; }
           differs=$(awk -v s="$SHARE" -v m="$PGO_OVERLAP_MIN" 'BEGIN { print (s < m) ? "true" : "false" }')
           regress=false
+          # a missing or unparsable table counts as a regression: no pull request
           .github/ci-scripts/pgo.sh regressions out/pgo-bench/last-vs-previous.txt > out/pgo/regress-committed.txt || regress=true
           # the new profile against no profile: a slowdown there is a regression too
-          .github/ci-scripts/pgo.sh regressions out/pgo-bench/tables.txt > out/pgo/regress-all.txt || regress=true
+          .github/ci-scripts/pgo.sh regressions out/pgo-bench/last-vs-first.txt > out/pgo/regress-off.txt || regress=true
           open=false
           if [[ "$differs" == true && "$regress" == false && "$OPEN_PR_INPUT" == true ]]; then open=true; fi
           {
@@ -125,13 +128,15 @@ jobs:
             out/pgo/
             out/pgo-bench/tables.txt
             out/pgo-bench/last-vs-previous.txt
+            out/pgo-bench/last-vs-first.txt
           retention-days: 30
           if-no-files-found: error
 
   open-pr:
     name: open the pull request
     needs: [profile]
-    if: needs.profile.outputs.open-pr == 'true'
+    # the profile is only meaningful against main: a manual run from another branch never opens the pull request
+    if: needs.profile.outputs.open-pr == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -143,6 +148,11 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      # only for go tool pprof, which checks the profile before it is committed (the profile is never executed)
+      - uses: $/.github/actions/setup-go
+        with:
+          cache: "false"
+          download: "false"
       - name: Download the profile
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

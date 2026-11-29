@@ -185,7 +185,8 @@ func TestFleet_Profile(t *testing.T) {
 		profiled = n
 	}
 
-	require.Positive(t, profiled)
+	// the warm-up ends at request profiled/warmupShare: below warmupShare it would be request 0 and never end
+	require.GreaterOrEqual(t, profiled, int64(warmupShare))
 
 	flt, err := fleet.New(&fleet.Config{Now: clock.Now(), Size: sizeFromEnv(t), Seed: seed})
 	require.NoError(t, err)

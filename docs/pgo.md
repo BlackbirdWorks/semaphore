@@ -1,117 +1,119 @@
 # Profile-guided optimisation (PGO)
 
-The relay proxy is built with a CPU profile of a realistic workload, `cmd/relayproxy/default.pgo`. The Go compiler uses it to
-inline and devirtualise the hot calls. It is the second part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84);
-the first part is the [fleet test](fleet-test.md), whose generator is the workload.
+The relay proxy is built with a CPU profile of a realistic workload, `cmd/relayproxy/default.pgo`. The Go compiler uses it
+to inline and devirtualise the hot calls. It is part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84);
+the workload is the generator of the [fleet test](fleet-test.md).
 
-## How the profile is produced
-
-`task pgo-profile` (script `.github/ci-scripts/pgo.sh profile`) runs the test `TestFleet_Profile` of `internal/fleet`,
-which only exists with the `pgo` build tag, so no test shard runs it.
-
-- The relay is the in-process one of `internal/loadtest/relay`, started on the generated fleet (file store, full size:
-  300 flag sets, 30,000 flags). It is the code of the relay, the same functions as the `cmd/relayproxy` binary: PGO
-  matches on function names, so a profile of the in-process relay applies to the binary.
-- The workload is a fixed amount of work, not a duration: a warm-up of one fifth of the requests, then the profiled
-  requests (default 2,000,000). The profile starts after the warm-up and covers the steady state only.
-- The request mix is weighted like production: 9 of 20 requests are OFREP single evaluations, 7 of 20 are OFREP bulk
-  evaluations, 4 of 20 are `/v1` evaluations. The request is chosen by its number, so the mix is the same every run.
-- One reload is published and refreshed in the middle of the profiled part, while the requests go on.
-- The client side is cheap (keep-alive connections, prebuilt bodies, the answer is drained and not decoded). The test and
-  the client still share the process with the relay, so the script keeps only the samples whose stack goes through the
-  HTTP server of the relay (`go tool pprof -proto -focus='net/http\.\(\*conn\)\.serve$'`). Client and harness code is
-  dropped.
-
-The committed profile is about 260 KB. By flat time the top is the socket write system call, JSON encoding of the answers,
-map access and hashing, the SHA-1 of the percentage bucketing, and the evaluation of the flags (`flagdef`,
-`flagstate`). By cumulative time the relay dominates: the middleware chain, `ofrep.(*EvaluateCtrl).BulkEvaluate` (62%)
-with `bulkFlags` and the JSON writer. These are relay and engine functions, as intended.
-
-Regenerate it locally (about 3 minutes):
+## Produce the profile
 
 ```shell
-task pgo-profile                       # writes cmd/relayproxy/default.pgo
+task pgo-profile                                                            # writes cmd/relayproxy/default.pgo, about 3 minutes
 task pgo-profile PGO_OUT=/path/new.pgo PGO_REQUESTS=500000 PGO_SIZE=small   # a smaller one, elsewhere
 ```
 
-## How it is used
+The task runs `TestFleet_Profile` (`internal/fleet`). It only exists with the `pgo` build tag, so no test shard runs it.
 
-- `cmd/relayproxy/default.pgo` sits in the directory of the main package, so `go build` finds it with `-pgo=auto`
-  (the default of the toolchain). `-pgo=auto` is written explicitly in `.goreleaser.yaml` (the `semaphore` and
-  `semaphore-fips` builds) and in `cmd/relayproxy/Dockerfile.local`. The release images only copy the binary that
-  GoReleaser built.
-- The CLI (`cmd/cli`) and the other commands have no `default.pgo`: they are built without a profile.
-- The build proves it. After each relay build GoReleaser runs `.github/ci-scripts/pgo.sh check`, which fails unless
-  `go version -m <binary>` shows `build -pgo=.../default.pgo`; the line is in the release log. The `build` job of CI
-  runs the same check on a local build (`task pgo-check`).
+- The relay is the in-process one of `internal/loadtest/relay`, on the generated fleet (file store, full size: 300 flag
+  sets, 30,000 flags). PGO matches on function names, so this profile applies to the `cmd/relayproxy` binary.
+- The work is a fixed number of requests, not a duration: a warm-up of one fifth, then 2,000,000 profiled requests.
+  The profile starts after the warm-up.
+- The mix is fixed by request number: 9 of 20 OFREP single, 7 of 20 OFREP bulk, 4 of 20 `/v1` evaluation. One reload is
+  published in the middle.
+- The client shares the process. The script keeps only the samples whose stack goes through the relay's HTTP server
+  (`-focus='net/http\.\(\*conn\)\.serve$'`), so client and test code is dropped.
+- One frame is hidden, `Evaluator.RawVariation` (callers and callees stay). See [the hidden frame](#the-hidden-frame).
+
+## Use it
+
+- `default.pgo` sits next to the `main` package, so `go build -pgo=auto` (the default of the toolchain) finds it. Only the
+  relay binary is affected: the CLI and the other commands have no `default.pgo`.
+- `-pgo=auto` is written out in `.goreleaser.yaml` (`semaphore` and `semaphore-fips`) and in `cmd/relayproxy/Dockerfile.local`.
+- The build proves it: GoReleaser runs `pgo.sh check` after each relay build, and the `build` job of CI runs `task pgo-check`.
+  The check fails unless `go version -m` shows `build -pgo=.../default.pgo`. Without the file, it fails.
+- The profile is part of the source, so the same commit gives the same binary. The setting records the profile path:
+  without `-trimpath` it is the absolute path of the build directory, so two directories give two different binaries.
+- `.gitattributes` marks `*.pgo` as binary.
+
+## The hidden frame
+
+With `Evaluator.RawVariation` in the profile, the compiler inlines it and its result escapes. The single evaluation of
+`corehttp` goes from 2 to 3 allocs/op (72 to 216 B/op), `EvaluationTracking` by one. AGENTS.md forbids that.
+
+- `pgo.sh profile` applies the hide to every profile, so the weekly refresh keeps it.
+- Remove the hide once the result stays on the stack after inlining (`cmd/relayproxy/flagruntime/evaluator.go`).
+- Check: build `corehttp` with a profile made with and without `-hide`, run `-test.benchmem`, compare with `benchstat`.
 
 ## Measured gain
 
-Method: the protocol of `AGENTS.md` through `task pgo-bench` (`-pgo=off` against the committed profile): test binaries built
-once, run interleaved one round at a time, pinned to two CPUs, 10 runs of every benchmark (`-test.benchtime 200ms`,
-`-test.cpu 1`), `benchstat`. Measured on a commodity 4-core / 8-thread Linux machine. 857 benchmark rows in the packages
-named at the end of this page.
+The time gain is not measured. No result of this page shows one.
 
-- Allocations: no change. Bytes and allocations per operation are equal in every package (geomean change 0.00% in the
-  root package and the relay handlers; the few rows that `benchstat` marks are within 1%).
-- Time: not resolved. The machine was shared with other work (the load average was above 3 for a good part of the run,
-  against the limit of 3 in the protocol), and the spread of the runs is 40% to over 100% on many benchmarks, so almost
-  every row is `~` (no significant change). The geomeans of time per operation move both ways (from -31% to +27%, by
-  package) and follow the noise, not the profile. No row shows a significant slowdown of 3% or more.
-- Read it as: the profile costs nothing measurable on these benchmarks and a gain is not demonstrated by them. The
-  benchmarks measure the engine in isolation; the profile is weighted to the whole relay (HTTP, JSON, evaluation), where
-  the expected gain of PGO is a few percent. Repeat `task pgo-bench` on a quiet machine before relying on a number.
-- An earlier profile, without the `-hide` below, raised the allocations of the single evaluation of `corehttp` from 2 to 3
-  per operation (72 to 216 B/op) and of `EvaluationTracking` by one: with it, the compiler inlines
-  `Evaluator.RawVariation` into its caller and its result escapes. That profile was not committed. The profile script
-  hides that one frame (callers and callees stay in the profile), which restores the allocations. Remove the hide when the
-  result stays on the stack after inlining (`cmd/relayproxy/flagruntime/evaluator.go`).
+- Bytes and allocations per operation do not change (relay handlers, `-benchmem`, 10 runs: every row equal or within
+  0.2%, geomean 0.00%). That is the only measured effect.
+- Time: the machine was shared (load average 3 to 5, the protocol asks for under 3) and the spread of the runs is 20% to
+  70%. Every row of `corehttp` and `handler/ofrep` is `~` (no significant change). The time geomeans (-2%, +8%) are noise.
+- No row shows a significant slowdown of 3% or more. A gain of a few percent is what PGO usually gives; it cannot be seen
+  under this noise.
+
+To measure it, use a quiet machine (see [Measure it yourself](#measure-it-yourself)):
+
+```shell
+uptime                        # load average under 3
+task pgo-bench                # no profile against the committed profile, 10 runs, pinned CPUs
+```
 
 ## The weekly workflow
 
-`.github/workflows/pgo.yml` runs every Monday and on demand (`workflow_dispatch`). It has three jobs:
+`.github/workflows/pgo.yml` runs every Monday at 03:17 UTC, and on demand (`workflow_dispatch`).
 
 | Job | What it does | Token permissions |
 |---|---|---|
-| `fleet-full` | the fleet test at the full size, with `-race`, on the file store and on the S3 emulator | `contents: read` |
-| `profile` | produces a new profile from the full fleet, compares it with the committed one, runs the hot-path benchmarks of no profile, the committed profile and the new profile | `contents: read` |
-| `open-pr` | commits the new profile and opens or updates the pull request | `contents: write`, `pull-requests: write` |
+| `fleet-full` | the fleet test at the full size, `-race`, on the file store and on the S3 emulator | `contents: read` |
+| `profile` | new profile from the full fleet, comparison, benchmarks of no profile, committed and new profile | `contents: read` |
+| `open-pr` | checks the profile, commits it, opens or updates the pull request | `contents: write`, `pull-requests: write` |
 
-- A failure of `fleet-full` fails the run, which shows as a failed scheduled workflow.
-- The new profile differs meaningfully when less than 80% of the top 30 functions by flat time of the committed profile
-  are in the new one (`pgo.sh overlap`). Two profiles of the same code taken one after the other share 28 of 30 (93%),
-  so the sampling noise stays above the limit.
-- Nothing regresses when no hot-path benchmark shows a significant slowdown (`benchstat` marks only significant changes) or
-  more bytes or allocations of 3% or more, for the new profile against the committed one and against no profile.
-- `open-pr` runs only when the profile differs and nothing regresses. The branch is `automation/pgo-refresh`, fixed, so a
-  rerun adds a commit to the same branch and updates the same pull request. The commit is made through the GraphQL
-  `createCommitOnBranch` mutation, so GitHub signs it; there is no signing key and no `git push`. The pull request is
-  made with `gh pr create`: no third-party action is used, and the only secret is the workflow token.
-- The pull request body holds the decision, the overlap and the `benchstat` tables.
+A failure of `fleet-full` fails the run. `open-pr` runs only on `main`, and only when both conditions hold:
 
-The benchmarks on a shared runner have no pinned CPUs and other jobs on the machine: the numbers in the pull request are
-indicative. Before merging, run the local protocol on the branch:
+- The profile differs: less than 80% of the top 30 functions by flat time of the committed profile are in the new one
+  (`pgo.sh overlap`). Two runs of the same code share 28 of 30 (93%).
+- Nothing regresses: no significant slowdown, and no increase of bytes or allocations, of 3% or more in the hot-path
+  benchmarks (`pgo.sh regressions`). It compares the new profile with the committed one, and with no profile.
+
+If a benchmark table is missing, empty or unparsable, or the overlap cannot be computed, there is no pull request.
+
+### The pull request
+
+- The workflow opens it with the `GITHUB_TOKEN` of the job: no personal access token, no third-party action. The setting
+  "Allow GitHub Actions to create and approve pull requests" must be on for the repository and the organisation.
+- The workflow never merges, approves, or enables auto-merge. A maintainer approves and merges it by hand.
+- A pull request opened with `GITHUB_TOKEN` does not start CI. Close and reopen it to start the required `ci-ok` check.
+- The branch is `automation/pgo-refresh`, committed with the GraphQL `createCommitOnBranch` mutation, so GitHub signs it.
+  - A rerun with the pull request still open adds a commit on top and updates it: edits on the branch stay.
+  - A branch without an open pull request (a merged or closed one) is deleted and recreated from `main`.
+- `open-pr` never runs code from the artifact. It checks the profile first (4 KB to 2 MB, parses with `go tool pprof`,
+  has samples) and then only commits that one file.
+
+Numbers from a shared runner are indicative. Before merging, run the local protocol:
 
 ```shell
-git fetch origin automation/pgo-refresh                       # on main, with the committed profile
+git fetch origin automation/pgo-refresh
 git show origin/automation/pgo-refresh:cmd/relayproxy/default.pgo > /path/new.pgo
-task pgo-bench PGO_NEW=/path/new.pgo                         # no profile, committed profile, new profile
+task pgo-bench PGO_NEW=/path/new.pgo      # no profile, committed profile, new profile
 ```
-
-The usual rules apply: a profile is merged only if no hot-path benchmark regresses beyond noise.
 
 ## Review checklist
 
-- The top functions (`go tool pprof -top cmd/relayproxy/default.pgo`) are relay and engine functions, not test or client code.
-- The size stays small (the committed file is under 1 MB).
-- `task pgo-bench` shows no regression of the new profile against the committed one and against no profile.
+- `go tool pprof -top cmd/relayproxy/default.pgo` shows relay and engine functions, not test or client code.
+- The file stays small (the committed one is about 250 KB).
+- `task pgo-bench` shows no regression against the committed profile and against no profile.
 - `task pgo-check` passes.
 
 ## Measure it yourself
 
-`task pgo-bench` follows the benchmark protocol of `AGENTS.md`: it builds the test binaries of the hot-path packages once per
-variant (`-pgo=off`, the committed profile and, with `PGO_NEW`, a new one), runs them interleaved, one after the other for
-each round, pinned to two CPUs with `taskset` (`PGO_BENCH_CPUS`, default `2,3`), and prints the `benchstat` tables. Check
-that `uptime` shows a load under 3 first. The packages are the root package (`-tags=bench`), `rules/parser`,
-`modules/core/flagdef`, `internal/cache`, and the relay handlers `cmd/relayproxy/corehttp` (bulk evaluation) and
-`cmd/relayproxy/handler/ofrep`.
+`task pgo-bench` follows the benchmark protocol of `AGENTS.md`:
+
+- builds the test binaries once per variant (`-pgo=off`, the committed profile, and `PGO_NEW`);
+- runs them interleaved, one round at a time, pinned to two CPUs (`PGO_BENCH_CPUS`, default `2,3`);
+- prints the `benchstat` tables.
+
+Check that `uptime` shows a load under 3 first. The packages: the root package (`-tags=bench`), `rules/parser`,
+`modules/core/flagdef`, `internal/cache`, `cmd/relayproxy/corehttp` and `cmd/relayproxy/handler/ofrep`.
