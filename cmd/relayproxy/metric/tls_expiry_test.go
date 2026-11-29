@@ -17,9 +17,9 @@ func TestMetrics_SetTLSCertificateExpiry(t *testing.T) {
 	end := clocktest.Instant().Add(24 * time.Hour)
 
 	tests := []struct {
-		name       string
 		sets       map[string]time.Time
 		wantSeries map[string]float64
+		name       string
 	}{
 		{name: "none", wantSeries: map[string]float64{}},
 		{

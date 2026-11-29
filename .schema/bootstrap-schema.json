@@ -2429,12 +2429,6 @@
         },
         "TLS": {
             "properties": {
-                "cert": {
-                    "$ref": "#/$defs/Secret"
-                },
-                "key": {
-                    "$ref": "#/$defs/Secret"
-                },
                 "selfSigned": {
                     "$ref": "#/$defs/SelfSigned"
                 },
@@ -2452,6 +2446,12 @@
                         ""
                     ],
                     "default": "1.2"
+                },
+                "cert": {
+                    "$ref": "#/$defs/Secret"
+                },
+                "key": {
+                    "$ref": "#/$defs/Secret"
                 }
             },
             "additionalProperties": false,

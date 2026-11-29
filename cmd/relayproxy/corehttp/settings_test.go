@@ -25,8 +25,10 @@ const (
 )
 
 const (
-	tlsCert = "/c.pem"
-	tlsKey  = "/k.pem"
+	opsAddress   = "127.0.0.1:2"
+	certPEMValue = "cert-pem"
+	tlsCert      = "/c.pem"
+	tlsKey       = "/k.pem"
 )
 
 func listeners(l ...bootstrap.Listener) bootstrap.Config {
@@ -95,7 +97,7 @@ func TestSettingsFrom(t *testing.T) {
 			name: "ops on another host",
 			cfg: listeners(
 				bootstrap.Listener{Name: roleAPI, Address: "0.0.0.0:1", Role: bootstrap.RoleAPI},
-				bootstrap.Listener{Name: roleOps, Address: "127.0.0.1:2", Role: bootstrap.RoleOps}),
+				bootstrap.Listener{Name: roleOps, Address: opsAddress, Role: bootstrap.RoleOps}),
 			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Host: "0.0.0.0", Port: 1, MonitoringPort: 2,
 				MonitoringHost: new("127.0.0.1"), Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
@@ -137,7 +139,7 @@ func TestSettingsFrom(t *testing.T) {
 		{
 			name: "a unix socket and an ops listener",
 			cfg: bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath,
-				Listeners: []bootstrap.Listener{{Name: roleOps, Address: "127.0.0.1:2", Role: bootstrap.RoleOps}}}},
+				Listeners: []bootstrap.Listener{{Name: roleOps, Address: opsAddress, Role: bootstrap.RoleOps}}}},
 			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
 				UnixSocketMode: new(api.DefaultUnixSocketMode), MonitoringPort: 2, MonitoringHost: new("127.0.0.1"),
 				Telemetry: opentelemetry.Settings{Version: "v"}},
@@ -290,7 +292,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 func TestSettingsFrom_tlsSources(t *testing.T) {
 	t.Parallel()
 
-	env := map[string]string{"CERT_PEM": "cert-pem", "KEY_PEM": "key-pem-secret"}
+	env := map[string]string{"CERT_PEM": certPEMValue, "KEY_PEM": "key-pem-secret"}
 	secrets := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
 		v, ok := env[name]
 
@@ -305,12 +307,12 @@ func TestSettingsFrom_tlsSources(t *testing.T) {
 	}
 
 	tests := []struct {
-		name         string
-		listener     bootstrap.Listener
 		wantErr      error
 		wantTLS      *api.TLS
+		name         string
 		wantKey      string
 		wantErrNoKey string
+		listener     bootstrap.Listener
 	}{
 		{
 			name:     "cleartext by default",
@@ -334,7 +336,7 @@ func TestSettingsFrom_tlsSources(t *testing.T) {
 			listener: bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
 				Protocols: []string{bootstrap.ProtocolH2},
 				TLS:       &bootstrap.TLS{Cert: fromEnv("CERT_PEM"), Key: fromEnv("KEY_PEM")}},
-			wantTLS: &api.TLS{CertPEM: "cert-pem", MinVersion: tls.VersionTLS12, HTTP2: true},
+			wantTLS: &api.TLS{CertPEM: certPEMValue, MinVersion: tls.VersionTLS12, HTTP2: true},
 			wantKey: "key-pem-secret",
 		},
 		{
@@ -348,11 +350,11 @@ func TestSettingsFrom_tlsSources(t *testing.T) {
 			listener: bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
 				TLS: &bootstrap.TLS{Cert: fromEnv("CERT_PEM"), Key: fromEnv("NOPE")}},
 			wantErr:      bootstrap.ErrSecretUnresolved,
-			wantErrNoKey: "cert-pem",
+			wantErrNoKey: certPEMValue,
 		},
 		{
 			name: "ops listener with h2 is self-signed too",
-			listener: bootstrap.Listener{Name: roleOps, Address: "127.0.0.1:2", Role: bootstrap.RoleOps,
+			listener: bootstrap.Listener{Name: roleOps, Address: opsAddress, Role: bootstrap.RoleOps,
 				Protocols: []string{bootstrap.ProtocolH2}},
 			wantTLS: &api.TLS{BindHost: "127.0.0.1", MinVersion: tls.VersionTLS12, HTTP2: true},
 		},

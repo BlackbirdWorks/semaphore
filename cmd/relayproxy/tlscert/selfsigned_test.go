@@ -21,6 +21,16 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
 
+const (
+	relayHost     = "relay-1"
+	bindIP        = "10.1.2.3"
+	localhostName = "localhost"
+	loopbackV4    = "127.0.0.1"
+	extraHost     = "relay.internal"
+	loopbackV6    = "::1"
+	otherIP       = "192.168.0.9"
+)
+
 var errNoHostname = errors.New("no host name")
 
 // served is the leaf the store hands to a handshake.
@@ -46,40 +56,40 @@ func TestNewSelfSigned(t *testing.T) {
 		wantNames    []string
 	}{
 		{
-			name: "defaults", hostname: func() (string, error) { return "relay-1", nil },
-			wantDNSNames: []string{"localhost", "relay-1"},
-			wantIPs:      []string{"127.0.0.1", "::1"},
-			wantNames:    []string{"localhost", "relay-1", "127.0.0.1", "::1"},
+			name: "defaults", hostname: func() (string, error) { return relayHost, nil },
+			wantDNSNames: []string{localhostName, relayHost},
+			wantIPs:      []string{loopbackV4, loopbackV6},
+			wantNames:    []string{localhostName, relayHost, loopbackV4, loopbackV6},
 		},
 		{
-			name: "specific bind address and extra hosts", hostname: func() (string, error) { return "relay-1", nil },
-			bindHost: "10.1.2.3", hosts: []string{"relay.internal", "192.168.0.9", " ", "relay.internal", "localhost"},
-			wantDNSNames: []string{"localhost", "relay-1", "relay.internal"},
-			wantIPs:      []string{"127.0.0.1", "::1", "10.1.2.3", "192.168.0.9"},
+			name: "specific bind address and extra hosts", hostname: func() (string, error) { return relayHost, nil },
+			bindHost: bindIP, hosts: []string{extraHost, otherIP, " ", extraHost, localhostName},
+			wantDNSNames: []string{localhostName, relayHost, extraHost},
+			wantIPs:      []string{loopbackV4, loopbackV6, bindIP, otherIP},
 			wantNames: []string{
-				"localhost", "relay-1", "relay.internal", "127.0.0.1", "::1", "10.1.2.3", "192.168.0.9",
+				localhostName, relayHost, extraHost, loopbackV4, loopbackV6, bindIP, otherIP,
 			},
 		},
 		{
-			name: "unspecified bind address is no name", hostname: func() (string, error) { return "relay-1", nil },
+			name: "unspecified bind address is no name", hostname: func() (string, error) { return relayHost, nil },
 			bindHost:     "0.0.0.0",
-			wantDNSNames: []string{"localhost", "relay-1"},
-			wantIPs:      []string{"127.0.0.1", "::1"},
-			wantNames:    []string{"localhost", "relay-1", "127.0.0.1", "::1"},
+			wantDNSNames: []string{localhostName, relayHost},
+			wantIPs:      []string{loopbackV4, loopbackV6},
+			wantNames:    []string{localhostName, relayHost, loopbackV4, loopbackV6},
 		},
 		{
 			name: "loopback bind address is not repeated", hostname: func() (string, error) { return "", nil },
-			bindHost:     "127.0.0.1",
-			wantDNSNames: []string{"localhost"},
-			wantIPs:      []string{"127.0.0.1", "::1"},
-			wantNames:    []string{"localhost", "127.0.0.1", "::1"},
+			bindHost:     loopbackV4,
+			wantDNSNames: []string{localhostName},
+			wantIPs:      []string{loopbackV4, loopbackV6},
+			wantNames:    []string{localhostName, loopbackV4, loopbackV6},
 		},
 		{
 			name:         "host name that can not be read is left out",
 			hostname:     func() (string, error) { return "", errNoHostname },
-			wantDNSNames: []string{"localhost"},
-			wantIPs:      []string{"127.0.0.1", "::1"},
-			wantNames:    []string{"localhost", "127.0.0.1", "::1"},
+			wantDNSNames: []string{localhostName},
+			wantIPs:      []string{loopbackV4, loopbackV6},
+			wantNames:    []string{localhostName, loopbackV4, loopbackV6},
 		},
 	}
 
@@ -153,8 +163,8 @@ func TestNewSelfSigned_renewal(t *testing.T) {
 	renewAt := start.Add(tlscert.Validity - tlscert.RenewBefore)
 
 	tests := []struct {
-		name        string
 		at          time.Time
+		name        string
 		wantRenewed bool
 	}{
 		{name: "at the start", at: start, wantRenewed: false},
@@ -219,9 +229,10 @@ func TestNewStatic(t *testing.T) {
 	other := tlstest.NewPair(t, 8)
 
 	tests := []struct {
-		name       string
-		cert, key  []byte
 		wantErr    error
+		name       string
+		cert       []byte
+		key        []byte
 		wantSerial int64
 	}{
 		{name: "a pair", cert: pair.CertPEM, key: pair.KeyPEM, wantSerial: 7},
@@ -249,7 +260,7 @@ func TestNewStatic(t *testing.T) {
 			info := store.Info()
 			assert.Equal(t, tlscert.SourceEnv, info.Source)
 			assert.Empty(t, info.PEM)
-			assert.Equal(t, []string{"localhost", "127.0.0.1"}, info.Names)
+			assert.Equal(t, []string{localhostName, loopbackV4}, info.Names)
 		})
 	}
 }
@@ -262,7 +273,7 @@ func TestNewSelfSigned_defaultClockAndHostname(t *testing.T) {
 
 	// the clock of the package is frozen at the instant of the tests
 	assert.Equal(t, clocktest.Instant().Add(tlscert.Validity).Unix(), store.Info().NotAfter.Unix())
-	assert.Contains(t, store.Info().Names, "localhost")
+	assert.Contains(t, store.Info().Names, localhostName)
 }
 
 func TestStore_Info(t *testing.T) {
@@ -283,6 +294,6 @@ func TestStore_Info(t *testing.T) {
 	assert.Equal(t, hex.EncodeToString(sum[:]), info.Fingerprint)
 	assert.Equal(t, pair.Cert.NotAfter, info.NotAfter)
 	assert.Equal(t, pair.Cert.NotBefore, info.NotBefore)
-	assert.Equal(t, []string{"localhost", "127.0.0.1"}, info.Names)
+	assert.Equal(t, []string{localhostName, loopbackV4}, info.Names)
 	assert.Empty(t, info.PEM)
 }

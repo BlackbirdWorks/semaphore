@@ -19,17 +19,19 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
 
+const sourceSelfSigned = "selfSigned"
+
 const h2Listener = "server:\n  listeners:\n    - {name: api, address: \"127.0.0.1:1031\", protocols: [http1, h2]"
 
 // tlsClient is a client that trusts the given certificate only, and speaks HTTP/2 when h2 is set.
-func tlsClient(trusted *x509.Certificate, h2 bool) *http.Client {
+func tlsClient(trusted *x509.Certificate, withH2 bool) *http.Client {
 	pool := x509.NewCertPool()
 	pool.AddCert(trusted)
 
 	var protocols http.Protocols
 
 	protocols.SetHTTP1(true)
-	protocols.SetHTTP2(h2)
+	protocols.SetHTTP2(withH2)
 
 	return &http.Client{Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{
@@ -87,11 +89,11 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 	}{
 		{
 			name: "no tls block: self-signed", extra: h2Listener + "}\n",
-			wantTLS: true, wantSource: "selfSigned",
+			wantTLS: true, wantSource: sourceSelfSigned,
 		},
 		{
 			name: "tls block without a pair: self-signed", extra: h2Listener + ", tls: {minVersion: \"1.3\"}}\n",
-			wantTLS: true, wantSource: "selfSigned",
+			wantTLS: true, wantSource: sourceSelfSigned,
 		},
 		{
 			name: "cert and key from the environment", env: env,
@@ -141,8 +143,8 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			sum := sha256.Sum256(served.Raw)
 
 			// HTTP/2 over TLS, a verified OFREP evaluation
-			h2 := tlsClient(served, true)
-			defer h2.CloseIdleConnections()
+			client2 := tlsClient(served, true)
+			defer client2.CloseIdleConnections()
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, rig.tlsURL()+evalPath,
 				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
@@ -151,7 +153,7 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			req.Header.Set("X-Api-Key", tenantKey)
 			req.Header.Set("Content-Type", "application/json")
 
-			resp, err := h2.Do(req)
+			resp, err := client2.Do(req)
 			require.NoError(t, err)
 
 			defer func() { _ = resp.Body.Close() }()
@@ -166,13 +168,13 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			assert.InDelta(t, 1, out.Value, 0)
 
 			// an HTTP/1.1 client works on the same listener
-			h1 := tlsClient(served, false)
-			defer h1.CloseIdleConnections()
+			client1 := tlsClient(served, false)
+			defer client1.CloseIdleConnections()
 
 			req1, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rig.tlsURL()+"/info", http.NoBody)
 			require.NoError(t, err)
 
-			resp1, err := h1.Do(req1)
+			resp1, err := client1.Do(req1)
 			require.NoError(t, err)
 
 			defer func() { _ = resp1.Body.Close() }()
@@ -190,7 +192,7 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			assert.Equal(t, hex.EncodeToString(sum[:]), info.Listeners[0].Fingerprint)
 			assert.NotContains(t, string(raw), "PRIVATE")
 
-			if tt.wantSource == "selfSigned" {
+			if tt.wantSource == sourceSelfSigned {
 				assert.Contains(t, rig.stderr.String(), "generated self-signed tls certificate")
 				assert.Contains(t, rig.stderr.String(), info.Listeners[0].Fingerprint)
 				assert.NotContains(t, rig.stderr.String(), "PRIVATE")

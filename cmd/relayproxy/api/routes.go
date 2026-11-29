@@ -291,13 +291,16 @@ func (s *Server) addMonitoringRoutes(routes *routeSet, withPprof bool) {
 
 	register(routes, operationHealth(), controller.NewHealth(s.services.MonitoringService).Handle)
 	info := controller.NewInfo(s.services.MonitoringService)
+
 	register(routes, operationInfo(), func(ctx context.Context, in *struct{}) (*controller.InfoOutput, error) {
 		out, err := info.Handle(ctx, in)
-		if err == nil {
-			out.Body.Listeners = s.certs.snapshot()
+		if err != nil {
+			return nil, fmt.Errorf("info: %w", err)
 		}
 
-		return out, err
+		out.Body.Listeners = s.certs.snapshot()
+
+		return out, nil
 	})
 
 	s.addProbeRoutes(routes)

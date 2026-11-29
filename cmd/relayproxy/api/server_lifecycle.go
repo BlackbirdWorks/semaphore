@@ -246,7 +246,8 @@ func (s *Server) serveOptions(ctx context.Context, name string, settings *TLS, h
 		return serveOptions{}, fmt.Errorf("tls: %w", err)
 	}
 
-	s.recordCertificate(name, store.Info())
+	info := store.Info()
+	s.recordCertificate(name, &info)
 
 	minVersion := settings.MinVersion
 	if minVersion == 0 {
@@ -264,36 +265,54 @@ func (s *Server) serveOptions(ctx context.Context, name string, settings *TLS, h
 func (s *Server) certificateStore(ctx context.Context, name string, settings *TLS) (*tlscert.Store, error) {
 	switch {
 	case settings.CertFile != "":
-		return tlscert.New(tlscert.Config{
-			Now:      settings.Now,
-			CertFile: settings.CertFile,
-			KeyFile:  settings.KeyFile,
-			OnReload: func(err error) {
-				if err == nil {
-					s.logger.LogAttrs(ctx, slog.LevelInfo, "tls certificate reloaded",
-						slog.String("certFile", settings.CertFile))
-
-					return
-				}
-
-				s.logger.LogAttrs(ctx, slog.LevelError, "tls certificate reload failed, keeping the last good one",
-					cmdlog.Err(err))
-
-				if s.services.Metrics != nil {
-					s.services.Metrics.IncTLSReloadFailure()
-				}
-			},
-		})
+		return s.filesStore(ctx, settings)
 	case settings.CertPEM != "":
-		return tlscert.NewStatic([]byte(settings.CertPEM), []byte(settings.KeyPEM.Reveal()))
+		store, err := tlscert.NewStatic([]byte(settings.CertPEM), []byte(settings.KeyPEM.Reveal()))
+		if err != nil {
+			return nil, fmt.Errorf("cert and key: %w", err)
+		}
+
+		return store, nil
 	}
 
+	return s.selfSignedStore(ctx, name, settings)
+}
+
+func (s *Server) filesStore(ctx context.Context, settings *TLS) (*tlscert.Store, error) {
+	store, err := tlscert.New(tlscert.Config{
+		Now:      settings.Now,
+		CertFile: settings.CertFile,
+		KeyFile:  settings.KeyFile,
+		OnReload: func(err error) {
+			if err == nil {
+				s.logger.LogAttrs(ctx, slog.LevelInfo, "tls certificate reloaded",
+					slog.String("certFile", settings.CertFile))
+
+				return
+			}
+
+			s.logger.LogAttrs(ctx, slog.LevelError, "tls certificate reload failed, keeping the last good one",
+				cmdlog.Err(err))
+
+			if s.services.Metrics != nil {
+				s.services.Metrics.IncTLSReloadFailure()
+			}
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("certificate files: %w", err)
+	}
+
+	return store, nil
+}
+
+func (s *Server) selfSignedStore(ctx context.Context, name string, settings *TLS) (*tlscert.Store, error) {
 	store, err := tlscert.NewSelfSigned(tlscert.SelfSignedConfig{
 		Now:      settings.Now,
 		BindHost: settings.BindHost,
 		Hosts:    settings.Hosts,
 		OnRenew: func(info tlscert.Info) {
-			s.recordCertificate(name, info)
+			s.recordCertificate(name, &info)
 			s.logger.LogAttrs(ctx, slog.LevelInfo, "self-signed tls certificate renewed",
 				slog.String("listener", name), slog.String("fingerprintSha256", info.Fingerprint),
 				slog.Time("notAfter", info.NotAfter))
@@ -313,8 +332,8 @@ func (s *Server) certificateStore(ctx context.Context, name string, settings *TL
 }
 
 // recordCertificate keeps what /info says of the certificate of a listener, and its expiry metric.
-func (s *Server) recordCertificate(name string, info tlscert.Info) {
-	s.certs.set(model.ListenerInfo{
+func (s *Server) recordCertificate(name string, info *tlscert.Info) {
+	s.certs.set(&model.ListenerInfo{
 		Name: name, Source: string(info.Source), Fingerprint: info.Fingerprint, Certificate: info.PEM,
 		Names: info.Names, NotBefore: info.NotBefore, NotAfter: info.NotAfter,
 	})

@@ -91,6 +91,8 @@ func TestServerTLS_sources(t *testing.T) {
 		{
 			name: "cert and key from the environment",
 			tls: func(t *testing.T, _ string) *api.TLS {
+				t.Helper()
+
 				return &api.TLS{
 					HTTP2:   true,
 					CertPEM: string(pair.CertPEM),
@@ -102,6 +104,8 @@ func TestServerTLS_sources(t *testing.T) {
 		{
 			name: "files",
 			tls: func(t *testing.T, dir string) *api.TLS {
+				t.Helper()
+
 				certFile, keyFile := pair.WriteFiles(t, dir)
 
 				return &api.TLS{HTTP2: true, CertFile: certFile, KeyFile: keyFile}
@@ -159,7 +163,11 @@ func TestServerTLS_sources(t *testing.T) {
 			}
 
 			// a client that does not pin the certificate refuses it
-			_, err = get(&tls.Config{Time: clocktest.Instant, MinVersion: tls.VersionTLS12}, true)
+			refused, err := get(&tls.Config{Time: clocktest.Instant, MinVersion: tls.VersionTLS12}, true)
+			if err == nil {
+				_ = refused.Body.Close()
+			}
+
 			require.ErrorContains(t, err, "unknown authority")
 
 			// a client that pins it gets HTTP/2, or HTTP/1.1 when it asks for that, on the same listener

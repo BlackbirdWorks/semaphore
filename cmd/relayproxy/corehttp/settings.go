@@ -56,74 +56,107 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 
 	socket := cfg.Server.UnixSocketPath != ""
 	if socket {
-		mode, modeErr := bootstrap.ParseUnixSocketMode(cfg.Server.UnixSocketMode)
-		if modeErr != nil {
-			return api.Settings{}, fmt.Errorf("%w: server.unixSocketMode: %w", ErrListeners, modeErr)
+		err := applySocket(&settings, &cfg.Server)
+		if err != nil {
+			return api.Settings{}, err
 		}
-
-		settings.Mode = api.ServerModeUnixSocket
-		settings.UnixSocketPath = cfg.Server.UnixSocketPath
-		settings.UnixSocketMode = &mode
 	}
 
-	var apiHost, opsHost string
+	err := applyListeners(&settings, cfg, secrets)
+	if err != nil {
+		return api.Settings{}, err
+	}
+
+	return settings, nil
+}
+
+// applyListeners reads the listeners of the file into the settings: one api listener (not with a unix socket) and at
+// most one ops listener.
+func applyListeners(settings *api.Settings, cfg *bootstrap.Config, secrets bootstrap.LoadOptions) error {
+	var apiHost string
+
+	socket := cfg.Server.UnixSocketPath != ""
 
 	for i := range cfg.Server.Listeners {
 		listener := &cfg.Server.Listeners[i]
 
-		host, port, err := splitAddress(listener.Address)
+		host, port, err := listenerAddress(i, listener)
 		if err != nil {
-			return api.Settings{}, fmt.Errorf("server.listeners[%d].address: %w", i, err)
+			return err
 		}
 
 		switch listener.Role {
 		case bootstrap.RoleOps:
 			if settings.MonitoringPort != 0 {
-				return api.Settings{}, fmt.Errorf("%w: more than one ops listener", ErrListeners)
+				return fmt.Errorf("%w: more than one ops listener", ErrListeners)
 			}
 
-			settings.MonitoringPort, opsHost = port, host
+			settings.MonitoringPort, settings.MonitoringHost = port, &host
 
-			if usesTLS(listener) {
-				settings.MonitoringTLS, err = tlsSettings(listener, host, secrets)
-				if err != nil {
-					return api.Settings{}, fmt.Errorf("server.listeners[%d].tls: %w", i, err)
-				}
+			err = setTLS(&settings.MonitoringTLS, i, host, secrets, listener)
+			if err != nil {
+				return err
 			}
 		default:
 			if socket {
-				return api.Settings{}, fmt.Errorf(
+				return fmt.Errorf(
 					"%w: server.unixSocketPath and the api listener %q are alternatives", ErrListeners, listener.Name)
 			}
 
 			if settings.Port != 0 {
-				return api.Settings{}, fmt.Errorf("%w: more than one api listener", ErrListeners)
+				return fmt.Errorf("%w: more than one api listener", ErrListeners)
 			}
 
 			settings.Port, apiHost = port, host
 			settings.EnableH2C = slices.Contains(listener.Protocols, bootstrap.ProtocolH2C)
 
-			if usesTLS(listener) {
-				settings.TLS, err = tlsSettings(listener, host, secrets)
-				if err != nil {
-					return api.Settings{}, fmt.Errorf("server.listeners[%d].tls: %w", i, err)
-				}
+			err = setTLS(&settings.TLS, i, host, secrets, listener)
+			if err != nil {
+				return err
 			}
 		}
 	}
 
 	settings.Host = apiHost
 
-	if settings.MonitoringPort != 0 {
-		settings.MonitoringHost = &opsHost
+	return nil
+}
+
+// applySocket makes the server serve the API on the unix socket of the file.
+func applySocket(settings *api.Settings, srv *bootstrap.Server) error {
+	mode, err := bootstrap.ParseUnixSocketMode(srv.UnixSocketMode)
+	if err != nil {
+		return fmt.Errorf("%w: server.unixSocketMode: %w", ErrListeners, err)
 	}
 
-	return settings, nil
+	settings.Mode = api.ServerModeUnixSocket
+	settings.UnixSocketPath = srv.UnixSocketPath
+	settings.UnixSocketMode = &mode
+
+	return nil
 }
 
 // usesTLS reports whether a listener serves TLS: it has a tls block or the protocol h2.
 func usesTLS(listener *bootstrap.Listener) bool {
 	return listener.TLS != nil || slices.Contains(listener.Protocols, bootstrap.ProtocolH2)
+}
+
+// setTLS sets *dst to the TLS settings of the listener, and leaves it nil for a cleartext one.
+func setTLS(
+	dst **api.TLS, index int, host string, secrets bootstrap.LoadOptions, listener *bootstrap.Listener,
+) error {
+	if !usesTLS(listener) {
+		return nil
+	}
+
+	settings, err := tlsSettings(listener, host, secrets)
+	if err != nil {
+		return fmt.Errorf("server.listeners[%d].tls: %w", index, err)
+	}
+
+	*dst = settings
+
+	return nil
 }
 
 // tlsSettings returns the TLS settings of a listener for which [usesTLS] is true. Without files or a cert and key the
@@ -167,6 +200,16 @@ func tlsSettings(listener *bootstrap.Listener, host string, secrets bootstrap.Lo
 	}
 
 	return out, nil
+}
+
+// listenerAddress splits the address of the listener at index, an error names the key.
+func listenerAddress(index int, listener *bootstrap.Listener) (string, int, error) {
+	host, port, err := splitAddress(listener.Address)
+	if err != nil {
+		return "", 0, fmt.Errorf("server.listeners[%d].address: %w", index, err)
+	}
+
+	return host, port, nil
 }
 
 // splitAddress splits host:port into the host and a port in [1, 65535].

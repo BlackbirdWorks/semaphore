@@ -66,17 +66,11 @@ type Info struct {
 
 // SelfSignedConfig is what [NewSelfSigned] needs.
 type SelfSignedConfig struct {
-	// Now is the clock, [clock.Now] when nil.
-	Now func() time.Time
-	// Hostname gives the host name of the machine, [os.Hostname] when nil; an error leaves the name out.
+	Now      func() time.Time
 	Hostname func() (string, error)
-	// BindHost is the host of the address of the listener; an IP address that is not the unspecified one is a name of
-	// the certificate.
+	OnRenew  func(Info)
 	BindHost string
-	// Hosts are extra DNS names and IP addresses of the certificate.
-	Hosts []string
-	// OnRenew is called after a new certificate replaced the old one; it runs on a handshake, keep it short.
-	OnRenew func(Info)
+	Hosts    []string
 }
 
 type generator struct {
@@ -215,7 +209,7 @@ func (g *generator) make() (*tls.Certificate, error) {
 // names is the DNS names and the addresses of the certificate, without duplicates.
 func (g *generator) names() ([]string, []net.IP) {
 	dns := []string{"localhost"}
-	ips := []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}
+	ips := []net.IP{net.ParseIP("127.0.0.1"), net.IPv6loopback}
 
 	add := func(host string) {
 		host = strings.TrimSpace(host)

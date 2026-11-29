@@ -15,7 +15,7 @@ var hostNameRE = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-
 // listenerTLS checks the protocols and the tls block of one listener: h2 is TLS (with a pair, or self-signed when the
 // listener gives none), h2c is cleartext and refuses both.
 func (v *validator) listenerTLS(base string, listener *Listener) {
-	h2 := slices.Contains(listener.Protocols, ProtocolH2)
+	withH2 := slices.Contains(listener.Protocols, ProtocolH2)
 
 	for index, proto := range listener.Protocols {
 		protoPath := base + ".protocols[" + strconv.Itoa(index) + "]"
@@ -26,7 +26,7 @@ func (v *validator) listenerTLS(base string, listener *Listener) {
 			v.failf(protoPath, ErrDuplicateName, "same protocol as protocols[%d]", first)
 		}
 
-		if proto == ProtocolH2C && (listener.TLS != nil || h2) {
+		if proto == ProtocolH2C && (listener.TLS != nil || withH2) {
 			v.failf(protoPath, ErrInvalidValue, "h2c is HTTP/2 over cleartext: not with tls or h2 (use h2)")
 		}
 	}

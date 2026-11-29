@@ -1,8 +1,8 @@
 package api
 
 import (
+	"maps"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
@@ -14,7 +14,7 @@ type certRegistry struct {
 	mu     sync.RWMutex
 }
 
-func (r *certRegistry) set(info model.ListenerInfo) {
+func (r *certRegistry) set(info *model.ListenerInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -22,7 +22,7 @@ func (r *certRegistry) set(info model.ListenerInfo) {
 		r.byName = map[string]model.ListenerInfo{}
 	}
 
-	r.byName[info.Name] = info
+	r.byName[info.Name] = *info
 }
 
 // snapshot is the listeners by name; nil when no listener serves TLS.
@@ -30,12 +30,14 @@ func (r *certRegistry) snapshot() []model.ListenerInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	var out []model.ListenerInfo
-	for _, info := range r.byName {
-		out = append(out, info)
+	out := make([]model.ListenerInfo, 0, len(r.byName))
+	for _, name := range slices.Sorted(maps.Keys(r.byName)) {
+		out = append(out, r.byName[name])
 	}
 
-	slices.SortFunc(out, func(a, b model.ListenerInfo) int { return strings.Compare(a.Name, b.Name) })
+	if len(out) == 0 {
+		return nil
+	}
 
 	return out
 }
