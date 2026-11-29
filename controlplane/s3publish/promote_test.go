@@ -483,7 +483,9 @@ func TestManifestKeyFor(t *testing.T) {
 func TestPublisher_Promote_UnusableManifest(t *testing.T) {
 	t.Parallel()
 
-	otherVersion := []byte("apiVersion: semaphore.blackbirdworks.io/v99\nkind: Manifest\nchannel: canary\ngeneration: 1\n")
+	otherVersion := []byte(
+		"apiVersion: semaphore.blackbirdworks.io/v99\nkind: Manifest\nchannel: canary\ngeneration: 1\n",
+	)
 
 	tests := []struct {
 		name    string
@@ -491,8 +493,14 @@ func TestPublisher_Promote_UnusableManifest(t *testing.T) {
 		body    []byte
 		wantGet []string
 	}{
-		{name: "source is not a document", key: canaryKey, body: []byte("{{{"), wantGet: []string{"GET " + canaryKey}},
-		{name: "source has another apiVersion", key: canaryKey, body: otherVersion, wantGet: []string{"GET " + canaryKey}},
+		{
+			name: "source is not a document", key: canaryKey, body: []byte("{{{"),
+			wantGet: []string{"GET " + canaryKey},
+		},
+		{
+			name: "source has another apiVersion", key: canaryKey, body: otherVersion,
+			wantGet: []string{"GET " + canaryKey},
+		},
 		{
 			name: "target is not a document", key: manifestKey, body: []byte("{{{"),
 			wantGet: []string{"GET " + canaryKey, "GET " + manifestKey},

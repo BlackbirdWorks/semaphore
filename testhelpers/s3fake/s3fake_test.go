@@ -251,7 +251,7 @@ func TestManifestKeysOtherThanTheGivenOneAreChecked(t *testing.T) {
 			body, err := controlplane.MarshalManifest(&controlplane.Manifest{
 				Channel: "canary", Generation: 1,
 				Objects: []controlplane.ManifestObject{{
-					Name: "a", Kind: controlplane.KindFlags, Connection: "c", Key: "objects/a",
+					Name: "a", Kind: controlplane.KindFlags, Connection: "c", Key: "objects/x",
 					Format: controlplane.FormatYAML, Checksum: controlplane.ChecksumOf([]byte("abc")), Size: 3,
 				}},
 			})
