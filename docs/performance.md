@@ -74,7 +74,7 @@ go run ./internal/loadtest/cmd/soak -target relay -endpoint ofrep-bulk -protocol
 
 - **Object and array values are encoded once, when the flags are loaded.** The evaluation endpoints (OFREP single and bulk, `/v1/feature/{flagKey}/eval`, `/v1/allflags`) write the stored bytes instead of encoding the value for each request. The answers, and so the `ETag` of a bulk answer, are byte for byte the same as before.
 - **A bulk answer of large objects (about 2 KiB each) costs roughly 40% less time**; arrays and small objects gain 10 to 20%. Booleans, strings and numbers are not stored: they are cheaper to encode than to look up.
-- **Memory.** A stored value takes its encoded size plus about 100 bytes. 1,000 flags with two 2 KiB object variations hold about 4 MiB. The bytes are shared by every flag set and every generation that lists the same flags object, and are freed with the last one.
+- **Memory.** A stored value takes its encoded size plus about 250 bytes. 1,000 flags with two 2 KiB object variations hold about 4.5 MiB. The bytes are shared by every flag set and every generation that lists the same flags object, and are freed with the last one.
 - **Bounds.** A value larger than 64 KiB is not stored, and once the stored values of one flags object reach 16 MiB the others are not stored. These values are encoded by the request, as before. A flag with `scheduledRollout` is never stored: a due step can change its values.
 
 HTTP/2 is off by default. The numbers above are for cleartext (`h2c`); `h2` (HTTP/2 over TLS) was not measured, see [TLS and HTTP/2](relay-proxy/bootstrap-config.md#tls-and-http-2).
