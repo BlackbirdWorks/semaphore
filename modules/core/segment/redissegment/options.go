@@ -104,7 +104,7 @@ type Options struct {
 	// Script makes the atomic check one Lua script (EVALSHA, with EVAL as the fallback) instead of MULTI/EXEC: all
 	// the ids of a set go in one script, whatever their number (the limit of MaxIDsPerCommand does not apply), and
 	// a cluster call is still one pipeline. It needs the permission to run the script commands. It has no effect
-	// when Atomic is false.
+	// when Atomic is false or MissingKey is not MissingUnknown (no existence check is sent then).
 	Script bool
 }
 

@@ -1268,7 +1268,9 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 	pipes := p.newPipes()
 	p.queue(callCtx, &pipes, lookups, scr)
 
-	execErr := pipes.exec(callCtx)
+	pipes.exec(callCtx)
+
+	execErr := pipes.err
 	obs.RoundTrips = 1
 
 	sent, retryErr := p.loadScripts(callCtx, lookups, scr)
@@ -1346,6 +1348,7 @@ type pipes struct {
 	main  redis.Pipeliner
 	cur   redis.Pipeliner // the pipeline of the set segment that is being queued
 	tx    txClient        // set when each set segment is a transaction of its own
+	err   error           // the error of exec, as the client gave it
 	extra []redis.Pipeliner
 }
 
@@ -1380,13 +1383,13 @@ func (ps *pipes) doSet(ctx context.Context, args []any) *redis.Cmd {
 // maxClusterTx is the most transactions of one call that run at the same time on a cluster.
 const maxClusterTx = 8
 
-// exec runs the pipelines and returns their errors joined, the main pipeline first. A pipeline with no command is
-// not sent.
-func (ps *pipes) exec(ctx context.Context) error {
+// exec runs the pipelines and keeps their errors joined in ps.err, the main pipeline first. A pipeline with no
+// command is not sent. A single pipeline keeps the client error as it is: the classification of a reply compares it.
+func (ps *pipes) exec(ctx context.Context) {
 	if len(ps.extra) == 0 {
-		_, err := ps.main.Exec(ctx)
+		_, ps.err = ps.main.Exec(ctx)
 
-		return err //nolint:wrapcheck // the callers classify the client error as it is
+		return
 	}
 
 	all := append([]redis.Pipeliner{ps.main}, ps.extra...)
@@ -1419,7 +1422,7 @@ func (ps *pipes) exec(ctx context.Context) error {
 		}
 	}
 
-	return errors.Join(errs...)
+	ps.err = errors.Join(errs...)
 }
 
 // queue adds the commands of the plan to the pipelines.

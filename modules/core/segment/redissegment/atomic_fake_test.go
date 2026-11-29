@@ -76,6 +76,10 @@ func TestProviderAtomicExistence(t *testing.T) {
 			name: "missingKey unset is notMember", opts: redissegment.Options{},
 		},
 		{
+			name: "script with missingKey notMember sends no existence check",
+			opts: redissegment.Options{MissingKey: redissegment.MissingNotMember, Script: true},
+		},
+		{
 			name:   "a client without transactions cannot do it",
 			opts:   redissegment.Options{MissingKey: unknown},
 			client: func(store *fakeStore) redissegment.Client { return pipelineOnly{Client: store} },

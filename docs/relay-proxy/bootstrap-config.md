@@ -385,7 +385,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | `redis` | `maxRetries` | integer | go-redis default | -1 or more (-1 turns the retries off) |
 | `redis` | `poolSize` | integer | go-redis default | 1 or more |
 | `redis` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands in one pipeline (see [Redis](../configure-flags/segments-redis.md#atomic-existence-check)) |
-| `redis` | `script` | boolean | `false` | makes the atomic check one Lua script for each set segment instead of `MULTI`/`EXEC`; no effect with `atomic: false` |
+| `redis` | `script` | boolean | `false` | makes the atomic check one Lua script for each set segment instead of `MULTI`/`EXEC`; no effect with `atomic: false` or with `missingKey: notMember`; before the `MULTI`/`EXEC` check, `atomic: true` meant this script |
 | `valkey` | `pipelining` | string | `always` | `always`, `auto` |
 | `valkey` | `blockingPipeline` | integer | `0` (never) | 0 or more |
 | `valkey` | `retry` | boolean | `false` | |
