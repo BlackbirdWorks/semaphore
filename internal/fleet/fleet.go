@@ -47,17 +47,36 @@ type Size struct {
 }
 
 // SizeSmall is the size of the pull request run.
-func SizeSmall() Size { return Size{Name: "small", FlagSets: 6, FlagsPerSet: 26, Contexts: 8} }
+func SizeSmall() Size {
+	return Size{Name: NameSmall, FlagSets: smallSets, FlagsPerSet: smallFlags, Contexts: contextsPerSet}
+}
 
 // SizeFull is the size of the scheduled run: hundreds of flag sets, tens of thousands of flags.
-func SizeFull() Size { return Size{Name: "full", FlagSets: 300, FlagsPerSet: 100, Contexts: 8} }
+func SizeFull() Size {
+	return Size{Name: NameFull, FlagSets: fullSets, FlagsPerSet: fullFlags, Contexts: contextsPerSet}
+}
+
+// The names of the sizes.
+const (
+	NameSmall = "small"
+	NameFull  = "full"
+)
+
+// The dimensions of the two sizes.
+const (
+	smallSets      = 6
+	smallFlags     = 26
+	fullSets       = 300
+	fullFlags      = 100
+	contextsPerSet = 8
+)
 
 // SizeNamed returns the size with the given name.
 func SizeNamed(name string) (Size, error) {
 	switch name {
-	case "small":
+	case NameSmall:
 		return SizeSmall(), nil
-	case "full":
+	case NameFull:
 		return SizeFull(), nil
 	default:
 		return Size{}, fmt.Errorf("%w: %q (want small or full)", ErrUnknownSize, name)
@@ -76,10 +95,10 @@ type Config struct {
 
 // Fleet is a generated deployment with its two generations.
 type Fleet struct {
-	now  time.Time
-	size Size
 	// Sets are the flag sets, in name order.
 	Sets []*Set
+	now  time.Time
+	size Size
 }
 
 // Set is one flag set: its key, its flags and the contexts it is evaluated with.
@@ -104,13 +123,13 @@ func New(cfg *Config) (*Fleet, error) {
 		return nil, fmt.Errorf("%w: %+v", ErrInvalidConfig, size)
 	}
 
-	f := &Fleet{now: cfg.Now.UTC(), size: size, Sets: make([]*Set, size.FlagSets)}
+	out := &Fleet{now: cfg.Now.UTC(), size: size, Sets: make([]*Set, size.FlagSets)}
 
-	for i := range f.Sets {
-		f.Sets[i] = newSet(f.now, cfg.Seed, i, &size)
+	for i := range out.Sets {
+		out.Sets[i] = newSet(out.now, cfg.Seed, i, &size)
 	}
 
-	return f, nil
+	return out, nil
 }
 
 // Size returns the size of the fleet.
@@ -157,6 +176,15 @@ func pad(n int) string {
 	return s
 }
 
+// The lengths of the parts of a key.
+const (
+	uuidA    = 8
+	uuidB    = 4
+	uuidC    = 3
+	uuidD    = 12
+	tokenLen = 16
+)
+
 // apiKey is a plain string key. The first set uses the shape of a UUID, the others a prefixed token; none is the
 // hashed entry form.
 func apiKey(r *rng, index int) string {
@@ -172,8 +200,8 @@ func apiKey(r *rng, index int) string {
 	}
 
 	if index == 0 {
-		return hexa(8) + "-" + hexa(4) + "-4" + hexa(3) + "-a" + hexa(3) + "-" + hexa(12)
+		return hexa(uuidA) + "-" + hexa(uuidB) + "-4" + hexa(uuidC) + "-a" + hexa(uuidC) + "-" + hexa(uuidD)
 	}
 
-	return "fleet-key-" + pad(index) + "-" + hexa(16)
+	return "fleet-key-" + pad(index) + "-" + hexa(tokenLen)
 }

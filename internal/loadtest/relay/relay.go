@@ -184,69 +184,6 @@ func StartDocument(doc string, lookupEnv func(string) (string, bool), opts *Opti
 	return r, nil
 }
 
-// launch starts the core of the relay on cfg, waits for its first generation and, with Listen, serves HTTP. check, when
-// not nil, runs once the first generation is applied.
-func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.Context) error) (err error) {
-	r.Metrics, err = metric.NewMetrics()
-	if err != nil {
-		return fmt.Errorf("init relay metrics: %w", err)
-	}
-
-	r.streams = corehttp.NewStreams(context.Background())
-
-	ctx, cancel := context.WithCancel(context.Background())
-	r.cancel = cancel
-
-	rounds := make(chan flagruntime.RoundResult, roundsBuffer)
-
-	core, err := relaycore.New(ctx, cfg, &relaycore.Deps{
-		Logger:     r.logger(),
-		Registerer: r.Metrics.Registry,
-		Broadcast:  r.streams.Broadcast,
-		Secrets:    r.secrets(),
-		// the spread is a random wait before the fetch of a new generation (it protects a store from a fleet): the
-		// harness reloads on purpose and measures the swap, not that wait
-		TuneReader: func(cfg *manifestreader.Config) { cfg.DisableFetchSpread = true },
-		Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) {
-			select {
-			case rounds <- res:
-			default:
-			}
-		}},
-	})
-	if err != nil {
-		return fmt.Errorf("init relay core: %w", err)
-	}
-
-	r.core = core
-	r.FlagSets = corehttp.NewAdapter(core)
-
-	r.loops.Go(func() { _ = core.Run(ctx) })
-
-	err = waitApplied(rounds)
-	if err != nil {
-		return err
-	}
-
-	if check != nil {
-		err = check(ctx)
-		if err != nil {
-			return err
-		}
-	}
-
-	ready := corehttp.NewReadiness(core)
-
-	if opts.Listen {
-		err = r.listen(ready, *opts)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 // Republish publishes flagsYAML as the next manifest generation, polls the control plane now (what the admin refresh
 // does) and returns once the engine decided it. It fails when the engine did not apply the generation.
 func (r *Relay) Republish(ctx context.Context, flagsYAML string) error {
@@ -309,6 +246,71 @@ func (r *Relay) Close() {
 	if r.dir != "" {
 		_ = os.RemoveAll(r.dir)
 	}
+}
+
+// launch starts the core of the relay on cfg, waits for its first generation and, with Listen, serves HTTP. check, when
+// not nil, runs once the first generation is applied.
+func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.Context) error) error {
+	var err error
+
+	r.Metrics, err = metric.NewMetrics()
+	if err != nil {
+		return fmt.Errorf("init relay metrics: %w", err)
+	}
+
+	r.streams = corehttp.NewStreams(context.Background())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+
+	rounds := make(chan flagruntime.RoundResult, roundsBuffer)
+
+	core, err := relaycore.New(ctx, cfg, &relaycore.Deps{
+		Logger:     r.logger(),
+		Registerer: r.Metrics.Registry,
+		Broadcast:  r.streams.Broadcast,
+		Secrets:    r.secrets(),
+		// the spread is a random wait before the fetch of a new generation (it protects a store from a fleet): the
+		// harness reloads on purpose and measures the swap, not that wait
+		TuneReader: func(cfg *manifestreader.Config) { cfg.DisableFetchSpread = true },
+		Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) {
+			select {
+			case rounds <- res:
+			default:
+			}
+		}},
+	})
+	if err != nil {
+		return fmt.Errorf("init relay core: %w", err)
+	}
+
+	r.core = core
+	r.FlagSets = corehttp.NewAdapter(core)
+
+	r.loops.Go(func() { _ = core.Run(ctx) })
+
+	err = waitApplied(rounds)
+	if err != nil {
+		return err
+	}
+
+	if check != nil {
+		err = check(ctx)
+		if err != nil {
+			return err
+		}
+	}
+
+	ready := corehttp.NewReadiness(core)
+
+	if opts.Listen {
+		err = r.listen(ready, *opts)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // listen serves the HTTP API on a free loopback port.

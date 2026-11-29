@@ -29,8 +29,10 @@ import (
 )
 
 const (
-	// sizeEnv selects the size of the fleet: "small" (default, the pull request run) or "full" (the scheduled run).
+	// sizeEnv selects the size of the fleet: small (default, the pull request run) or full (the scheduled run).
 	sizeEnv = "SEMAPHORE_FLEET_SIZE"
+	// serialEnv marks the tests that must not run in parallel with others.
+	serialEnv = "SEMAPHORE_FLEET_SERIAL"
 	// seed selects the fleet of the tests.
 	seed = 84
 	// channel and connection are the channel of the manifest and the name of the connection of the bootstrap file.
@@ -59,29 +61,29 @@ const (
 
 // fleetStore is where the content of a run is published, and how the relay reaches it.
 type fleetStore struct {
+	// api is the publisher's view of the store.
 	api s3publish.API
 	// env resolves the secrets of the connection.
 	env map[string]string
+	// release is called at the end of the run.
+	release func()
 	// connection is the YAML mapping of the connection of the bootstrap file.
 	connection string
 	bucket     string
-	// release is called at the end of the run.
-	release func()
 }
 
 var errStatus = errors.New("unexpected status")
 
 // stats is what one worker saw.
 type stats struct {
-	tallies  [3]fleet.Tally
 	problems []string
+	tallies  [3]fleet.Tally
 	requests int
 	failures int
-	// changed counts the results of the flags that the reload changed, served after the reload was observed.
-	changed int
+	changed  int
 }
 
-func (s *stats) problem(format string, args ...any) {
+func (s *stats) problemf(format string, args ...any) {
 	s.failures++
 
 	if len(s.problems) < maxProblems {
@@ -111,16 +113,16 @@ type evalResult struct {
 type runner struct {
 	client  *http.Client
 	fleet   *fleet.Fleet
-	base    string
-	phase   atomic.Int32
-	sent    atomic.Int64
 	trigger chan struct{}
-	once    sync.Once
+	base    string
+	sent    atomic.Int64
 	// triggerAt is the number of requests after which the reload is published.
 	triggerAt int64
+	once      sync.Once
+	phase     atomic.Int32
 }
 
-func (r *runner) post(ctx context.Context, path, key string, body any, out any) error {
+func (r *runner) post(ctx context.Context, path, key string, body, out any) error {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("encode: %w", err)
@@ -156,7 +158,7 @@ func (r *runner) post(ctx context.Context, path, key string, body any, out any) 
 // verdict says which generations a response may have been served from, given the phase before the request was sent and
 // after the answer came: before the reload was published only the first, after it was observed only the new one, and
 // in between either.
-func (r *runner) verdict(pre, post int32) []int {
+func verdict(pre, post int32) []int {
 	switch {
 	case post == phaseBefore:
 		return []int{fleet.First}
@@ -178,9 +180,16 @@ func accept(want *fleet.Expectation, variant, reason string, value, inactive any
 
 // judge checks one result against the generations that may have served it and records the outcome.
 func (r *runner) judge(
-	st *stats, what string, flag *fleet.Flag, ctx *fleet.Context, gens []int, pre int32, got *ofrepResult, inactive any,
+	res *stats,
+	what string,
+	flag *fleet.Flag,
+	ctx *fleet.Context,
+	gens []int,
+	pre int32,
+	got *ofrepResult,
+	inactive any,
 ) {
-	st.requests++
+	res.requests++
 
 	var matched []int
 
@@ -194,27 +203,36 @@ func (r *runner) judge(
 	}
 
 	if len(matched) == 0 {
-		st.problem("%s %s %s: got %q %v (%s), want %+v for generations %v", what, flag.Key, ctx.Key, got.Variant, got.Value,
-			got.Reason, wants, gens)
+		res.problemf(
+			"%s %s %s: got %q %v (%s), want %+v for generations %v",
+			what,
+			flag.Key,
+			ctx.Key,
+			got.Variant,
+			got.Value,
+			got.Reason,
+			wants,
+			gens,
+		)
 
 		return
 	}
 
 	if len(gens) == 1 {
-		st.tallies[gens[0]].Add(&wants[0], got.Variant)
+		res.tallies[gens[0]].Add(&wants[0], got.Variant)
 
 		if gens[0] == fleet.Reload && pre == phaseAfter && flag.Changes() {
-			st.changed++
+			res.changed++
 		}
 	}
 }
 
 // evaluateSet evaluates every flag of the set for every context through the three endpoints.
-func (r *runner) evaluateSet(ctx context.Context, st *stats, set *fleet.Set) {
+func (r *runner) evaluateSet(ctx context.Context, res *stats, set *fleet.Set) {
 	for i := range set.Contexts {
-		c := &set.Contexts[i]
-		evalCtx := map[string]any{"targetingKey": c.Key, "plan": c.Plan, "country": c.Country}
-		v1Ctx := map[string]any{"key": c.Key, "custom": c.Attrs()}
+		evc := &set.Contexts[i]
+		evalCtx := map[string]any{"targetingKey": evc.Key, "plan": evc.Plan, attrCountry: evc.Country}
+		v1Ctx := map[string]any{"key": evc.Key, "custom": evc.Attrs()}
 
 		pre := r.phase.Load()
 
@@ -226,9 +244,9 @@ func (r *runner) evaluateSet(ctx context.Context, st *stats, set *fleet.Set) {
 		r.count()
 
 		if err != nil {
-			st.problem("bulk %s %s: %v", set.Name, c.Key, err)
+			res.problemf("bulk %s %s: %v", set.Name, evc.Key, err)
 		} else {
-			r.judgeBulk(st, set, c, pre, r.verdict(pre, r.phase.Load()), bulk.Flags)
+			r.judgeBulk(res, set, evc, pre, verdict(pre, r.phase.Load()), bulk.Flags)
 		}
 
 		for _, flag := range set.Flags {
@@ -236,36 +254,41 @@ func (r *runner) evaluateSet(ctx context.Context, st *stats, set *fleet.Set) {
 				return
 			}
 
-			r.evaluateFlag(ctx, st, set, flag, c, evalCtx, v1Ctx)
+			r.evaluateFlag(ctx, res, set, flag, evc, evalCtx, v1Ctx)
 		}
 	}
 }
 
-func (r *runner) judgeBulk(st *stats, set *fleet.Set, c *fleet.Context, pre int32, gens []int, got []ofrepResult) {
+func (r *runner) judgeBulk(res *stats, set *fleet.Set, evc *fleet.Context, pre int32, gens []int, got []ofrepResult) {
 	byKey := make(map[string]*ofrepResult, len(got))
 	for i := range got {
 		byKey[got[i].Key] = &got[i]
 	}
 
 	if len(got) != len(set.Flags) {
-		st.problem("bulk %s %s: %d flags, want %d", set.Name, c.Key, len(got), len(set.Flags))
+		res.problemf("bulk %s %s: %d flags, want %d", set.Name, evc.Key, len(got), len(set.Flags))
 	}
 
 	for _, flag := range set.Flags {
-		res, ok := byKey[flag.Key]
+		found, ok := byKey[flag.Key]
 		if !ok {
-			st.problem("bulk %s %s: flag %s is missing", set.Name, c.Key, flag.Key)
+			res.problemf("bulk %s %s: flag %s is missing", set.Name, evc.Key, flag.Key)
 
 			continue
 		}
 
 		// a flag that is not active is listed with its reason, and without a value
-		r.judge(st, "bulk", flag, c, gens, pre, res, nil)
+		r.judge(res, "bulk", flag, evc, gens, pre, found, nil)
 	}
 }
 
 func (r *runner) evaluateFlag(
-	ctx context.Context, st *stats, set *fleet.Set, flag *fleet.Flag, c *fleet.Context, evalCtx, v1Ctx map[string]any,
+	ctx context.Context,
+	res *stats,
+	set *fleet.Set,
+	flag *fleet.Flag,
+	evc *fleet.Context,
+	evalCtx, v1Ctx map[string]any,
 ) {
 	pre := r.phase.Load()
 
@@ -275,9 +298,9 @@ func (r *runner) evaluateFlag(
 	r.count()
 
 	if err != nil {
-		st.problem("ofrep %s %s: %v", flag.Key, c.Key, err)
+		res.problemf("ofrep %s %s: %v", flag.Key, evc.Key, err)
 	} else {
-		r.judge(st, "ofrep", flag, c, r.verdict(pre, r.phase.Load()), pre, &single, nil)
+		r.judge(res, "ofrep", flag, evc, verdict(pre, r.phase.Load()), pre, &single, nil)
 	}
 
 	pre = r.phase.Load()
@@ -290,12 +313,12 @@ func (r *runner) evaluateFlag(
 
 	switch {
 	case err != nil:
-		st.problem("v1 %s %s: %v", flag.Key, c.Key, err)
+		res.problemf("v1 %s %s: %v", flag.Key, evc.Key, err)
 	case eval.Failed:
-		st.problem("v1 %s %s: failed %s", flag.Key, c.Key, eval.ErrorCode)
+		res.problemf("v1 %s %s: failed %s", flag.Key, evc.Key, eval.ErrorCode)
 	default:
 		got := ofrepResult{Value: eval.Value, Variant: eval.Variation, Reason: eval.Reason}
-		r.judge(st, "v1", flag, c, r.verdict(pre, r.phase.Load()), pre, &got, sdkDefault)
+		r.judge(res, "v1", flag, evc, verdict(pre, r.phase.Load()), pre, &got, sdkDefault)
 	}
 }
 
@@ -304,16 +327,15 @@ func (r *runner) count() {
 	if r.sent.Add(1) >= r.triggerAt {
 		r.once.Do(func() { close(r.trigger) })
 	}
-
 }
 
 // worker evaluates its flag sets until it finished a pass that started after the reload was observed.
-func (r *runner) worker(ctx context.Context, st *stats, sets []*fleet.Set) {
+func (r *runner) worker(ctx context.Context, res *stats, sets []*fleet.Set) {
 	for ctx.Err() == nil {
 		after := r.phase.Load() == phaseAfter
 
 		for _, set := range sets {
-			r.evaluateSet(ctx, st, set)
+			r.evaluateSet(ctx, res, set)
 		}
 
 		if after {
@@ -343,8 +365,8 @@ func settle(t *testing.T, baseline int) {
 }
 
 // publish writes generation gen of the fleet through the publisher and returns the manifest generation written.
-func publish(ctx context.Context, pub *s3publish.Publisher, f *fleet.Fleet, gen int) (uint64, error) {
-	objects, err := f.Objects(gen)
+func publish(ctx context.Context, pub *s3publish.Publisher, flt *fleet.Fleet, gen int) (uint64, error) {
+	objects, err := flt.Objects(gen)
 	if err != nil {
 		return 0, fmt.Errorf("generate: %w", err)
 	}
@@ -368,7 +390,7 @@ func publish(ctx context.Context, pub *s3publish.Publisher, f *fleet.Fleet, gen 
 func sizeFromEnv(t *testing.T) fleet.Size {
 	t.Helper()
 
-	name := "small"
+	name := fleet.NameSmall
 	if v := strings.TrimSpace(os.Getenv(sizeEnv)); v != "" {
 		name = v
 	}
@@ -382,35 +404,42 @@ func sizeFromEnv(t *testing.T) fleet.Size {
 // runFleet is the fleet end-to-end test on a store: it publishes the first generation, starts a relay on it,
 // evaluates every flag set in parallel through the three endpoints, publishes the reload in the middle, and checks
 // every result against the generator.
-func runFleet(t *testing.T, st *fleetStore) {
+func runFleet(t *testing.T, store *fleetStore) {
 	t.Helper()
 
 	baseline := runtime.NumGoroutine()
-	f, err := fleet.New(&fleet.Config{Now: clock.Now(), Size: sizeFromEnv(t), Seed: seed})
+	flt, err := fleet.New(&fleet.Config{Now: clock.Now(), Size: sizeFromEnv(t), Seed: seed})
 	require.NoError(t, err)
 
-	pub, err := s3publish.New(st.api, &s3publish.Config{Bucket: st.bucket, Channel: channel, Connection: connection})
+	pub, err := s3publish.New(
+		store.api,
+		&s3publish.Config{Bucket: store.bucket, Channel: channel, Connection: connection},
+	)
 	require.NoError(t, err)
 
-	gen, err := publish(t.Context(), pub, f, fleet.First)
+	gen, err := publish(t.Context(), pub, flt, fleet.First)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, gen)
 
-	rel, err := relay.StartDocument(fleet.Bootstrap(st.connection, pub.ManifestKey(), channel), func(name string) (string, bool) {
-		v, ok := st.env[name]
+	rel, err := relay.StartDocument(
+		fleet.Bootstrap(store.connection, pub.ManifestKey(), channel),
+		func(name string) (string, bool) {
+			v, ok := store.env[name]
 
-		return v, ok
-	}, &relay.Options{Listen: true})
+			return v, ok
+		},
+		&relay.Options{Listen: true},
+	)
 	require.NoError(t, err)
 
 	transport := &http.Transport{MaxIdleConnsPerHost: workers}
 	run := &runner{
-		client: &http.Client{Transport: transport}, fleet: f, base: rel.BaseURL, trigger: make(chan struct{}),
-		triggerAt: int64(f.Size().FlagSets*f.Size().Contexts*(1+2*f.Size().FlagsPerSet)) / 2,
+		client: &http.Client{Transport: transport}, fleet: flt, base: rel.BaseURL, trigger: make(chan struct{}),
+		triggerAt: int64(flt.Size().FlagSets*flt.Size().Contexts*(1+2*flt.Size().FlagsPerSet)) / 2,
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
-	stat := make([]*stats, min(workers, len(f.Sets)))
+	stat := make([]*stats, min(workers, len(flt.Sets)))
 
 	var wg sync.WaitGroup
 
@@ -423,8 +452,8 @@ func runFleet(t *testing.T, st *fleetStore) {
 			transport.CloseIdleConnections()
 			rel.Close()
 
-			if st.release != nil {
-				st.release()
+			if store.release != nil {
+				store.release()
 			}
 		})
 	}
@@ -437,8 +466,8 @@ func runFleet(t *testing.T, st *fleetStore) {
 
 		var sets []*fleet.Set
 
-		for i := w; i < len(f.Sets); i += len(stat) {
-			sets = append(sets, f.Sets[i])
+		for i := w; i < len(flt.Sets); i += len(stat) {
+			sets = append(sets, flt.Sets[i])
 		}
 
 		wg.Go(func() { run.worker(ctx, stat[w], sets) })
@@ -452,7 +481,7 @@ func runFleet(t *testing.T, st *fleetStore) {
 
 	run.phase.Store(phaseDuring)
 
-	gen, err = publish(ctx, pub, f, fleet.Reload)
+	gen, err = publish(ctx, pub, flt, fleet.Reload)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, gen)
 
@@ -464,14 +493,14 @@ func runFleet(t *testing.T, st *fleetStore) {
 	wg.Wait()
 
 	total := &stats{}
-	for _, s := range stat {
-		total.requests += s.requests
-		total.failures += s.failures
-		total.changed += s.changed
-		total.problems = append(total.problems, s.problems...)
+	for _, seen := range stat {
+		total.requests += seen.requests
+		total.failures += seen.failures
+		total.changed += seen.changed
+		total.problems = append(total.problems, seen.problems...)
 
 		for g := range total.tallies {
-			total.tallies[g].Merge(&s.tallies[g])
+			total.tallies[g].Merge(&seen.tallies[g])
 		}
 	}
 

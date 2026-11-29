@@ -22,6 +22,12 @@ type Object struct {
 	Body []byte
 }
 
+// keyDate is the key of the date of a scheduled step.
+const (
+	keyDate      = "date"
+	keyVariation = "variation"
+)
+
 // SetsObject is the name of the object that lists the flag sets.
 const SetsObject = "sets"
 
@@ -34,7 +40,11 @@ func (f *Fleet) Objects(gen int) ([]Object, error) {
 	out := make([]Object, 0, 1+len(f.Sets))
 
 	for i, set := range f.Sets {
-		sets[i] = controlplane.FlagSet{Name: set.Name, Sources: []string{FlagsObject(set.Name)}, APIKeys: []string{set.APIKey}}
+		sets[i] = controlplane.FlagSet{
+			Name:    set.Name,
+			Sources: []string{FlagsObject(set.Name)},
+			APIKeys: []string{set.APIKey},
+		}
 	}
 
 	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: sets})
@@ -95,7 +105,7 @@ func (d *Def) document() map[string]any {
 	if len(d.Steps) > 0 {
 		steps := make([]any, len(d.Steps))
 		for i, s := range d.Steps {
-			steps[i] = map[string]any{"date": s.At, "defaultRule": map[string]any{"variation": s.Default}}
+			steps[i] = map[string]any{keyDate: s.At, "defaultRule": map[string]any{keyVariation: s.Default}}
 		}
 
 		doc["scheduledRollout"] = steps
@@ -115,7 +125,7 @@ func putChoice(rule map[string]any, variation string, split map[string]float64) 
 		return
 	}
 
-	rule["variation"] = variation
+	rule[keyVariation] = variation
 }
 
 func (d *Def) defaultRule() map[string]any {
@@ -123,8 +133,12 @@ func (d *Def) defaultRule() map[string]any {
 
 	if d.Ramp != nil {
 		rule["progressiveRollout"] = map[string]any{
-			"initial": map[string]any{"variation": d.Ramp.Initial, "percentage": d.Ramp.InitialPct, "date": d.Ramp.InitialAt},
-			"end":     map[string]any{"variation": d.Ramp.End, "percentage": d.Ramp.EndPct, "date": d.Ramp.EndAt},
+			"initial": map[string]any{
+				keyVariation: d.Ramp.Initial,
+				"percentage": d.Ramp.InitialPct,
+				keyDate:      d.Ramp.InitialAt,
+			},
+			"end": map[string]any{keyVariation: d.Ramp.End, "percentage": d.Ramp.EndPct, keyDate: d.Ramp.EndAt},
 		}
 
 		return rule
@@ -137,7 +151,9 @@ func (d *Def) defaultRule() map[string]any {
 
 // Manifest returns the manifest of generation gen as a publisher writes it: one entry per object of Objects, stored
 // under its content-addressed key below prefix on the connection, as the manifest generation number.
-func (f *Fleet) Manifest(gen int, channel, connection, prefix string, number uint64, at *time.Time) ([]byte, error) {
+func (f *Fleet) Manifest(
+	gen int, channel, connection, prefix string, number uint64, created *time.Time,
+) ([]byte, error) {
 	objects, err := f.Objects(gen)
 	if err != nil {
 		return nil, err
@@ -145,7 +161,7 @@ func (f *Fleet) Manifest(gen int, channel, connection, prefix string, number uin
 
 	manifest := &controlplane.Manifest{
 		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: channel,
-		Generation: number, CreatedAt: at,
+		Generation: number, CreatedAt: created,
 	}
 
 	for i := range objects {
@@ -166,7 +182,12 @@ func (f *Fleet) Manifest(gen int, channel, connection, prefix string, number uin
 		return compareStrings(a.Name, b.Name)
 	})
 
-	return controlplane.MarshalManifest(manifest)
+	data, err := controlplane.MarshalManifest(manifest)
+	if err != nil {
+		return nil, fmt.Errorf("encode the manifest: %w", err)
+	}
+
+	return data, nil
 }
 
 func compareStrings(a, b string) int {
@@ -183,6 +204,9 @@ func compareStrings(a, b string) int {
 // Bootstrap returns the version 2 bootstrap file of the relay: the connection (the YAML mapping of the connection
 // named "control", for example `{type: file, path: "/dir"}`) and the control plane that reads the manifest at key.
 func Bootstrap(connection, manifestKey, channel string) string {
-	return "version: 2\nconnections:\n  control: " + connection + "\ncontrolPlane:\n  connection: control\n  manifest: {key: " +
-		strconv.Quote(manifestKey) + ", channel: " + channel + ", jitter: 0}\n"
+	return "version: 2\nconnections:\n  control: " + connection +
+		"\ncontrolPlane:\n  connection: control\n  manifest: {key: " +
+		strconv.Quote(
+			manifestKey,
+		) + ", channel: " + channel + ", jitter: 0}\n"
 }

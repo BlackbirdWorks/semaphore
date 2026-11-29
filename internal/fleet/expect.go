@@ -21,15 +21,16 @@ const (
 
 // Expectation is the result that an evaluation of a flag for a context must give.
 type Expectation struct {
+	// Value is the value of an exact result.
+	Value any
 	// Values are the values of the variations that the result may have, by name.
 	Values map[string]any
 	// Weights are the weights of the variations of a split (KindSplit), by name.
 	Weights map[string]float64
 	// Variant is the variation of an exact result.
 	Variant string
-	// Value is the value of an exact result.
-	Value any
-	Kind  Kind
+	// Kind says how the result is predicted.
+	Kind Kind
 }
 
 // Expect returns the result of the flag for the context in generation gen. now is the instant of the run.
@@ -165,7 +166,7 @@ func (t *Tally) Merge(other *Tally) {
 }
 
 // Expected returns the expected number of hits and the allowed distance from it.
-func (t *Tally) Expected() (mean, bound float64) {
+func (t *Tally) Expected() (float64, float64) {
 	return t.mean, Tolerance * math.Sqrt(t.vari)
 }
 
@@ -186,7 +187,9 @@ func (e *Expectation) Matches(variant string, value any, equal func(want, got an
 		want, ok := e.Values[variant]
 
 		return ok && equal(want, value)
-	default:
+	case KindInactive:
 		return false
 	}
+
+	return false
 }

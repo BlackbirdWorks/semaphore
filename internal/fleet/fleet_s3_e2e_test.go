@@ -11,6 +11,8 @@ import (
 // TestE2E_FleetS3Store runs the fleet on a bucket of the emulator. It does not run in parallel: it counts the
 // goroutines of the process before and after the run.
 func TestE2E_FleetS3Store(t *testing.T) {
+	t.Setenv(serialEnv, "1") // forbids t.Parallel: the test counts the goroutines of the process
+
 	srv := gopherstack.Connect(t)
 	bucket := srv.CreateBucket(t, "fleet")
 
