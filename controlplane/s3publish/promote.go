@@ -28,6 +28,10 @@ type PromoteRequest struct {
 	CreateTarget bool
 	// DryRun makes the same reads and checks, and no write.
 	DryRun bool
+	// SignUnverified lets Promote sign a new generation made from a source manifest that has no valid signature by a
+	// trusted key (otherwise ErrUnverified, when Config.Signer is set). Off by default: it signs content that nobody
+	// vouched for, so set it only after the source manifest was inspected. A warning in Result.Warnings records it.
+	SignUnverified bool
 }
 
 // Promote writes a new, higher generation of the target channel whose objects equal the ones that the manifest of
@@ -35,9 +39,9 @@ type PromoteRequest struct {
 // with the listed size and checksum (as Rollback does), and writes the manifest with the conditional write of
 // Publish, then its history copy. No object is uploaded. The generation is the one of the target plus one, whatever
 // the generation of the source is. Nothing is written when the target already lists these objects (Result.Changed
-// is false). The errors are ErrNoSource, ErrNoTarget, ErrChannelMismatch (a manifest key holds another channel),
-// ErrObjectMissing, ErrObjectMismatch, ErrGeneration, ErrConflict, ErrHistory, ErrInvalid, ErrConfig and
-// *OperationError. Objects of other connections are listed in Result.Skipped, unchecked.
+// is false). The errors are ErrNoSource, ErrNoTarget, ErrUnverified, ErrChannelMismatch (a manifest key holds
+// another channel), ErrObjectMissing, ErrObjectMismatch, ErrGeneration, ErrConflict, ErrHistory, ErrInvalid,
+// ErrConfig and *OperationError. Objects of other connections are listed in Result.Skipped, unchecked.
 func (p *Publisher) Promote(ctx context.Context, req PromoteRequest) (*Result, error) {
 	counted := &counter{API: p.api}
 
@@ -85,6 +89,12 @@ func (p *Publisher) copyChannel(ctx context.Context, req *PromoteRequest) (*Resu
 		res.ManifestETag = cur.etag
 	}
 
+	// the new manifest is signed, so the manifest it is made from must be one that a trusted key signed
+	err = source.requireSigned(ctx, source.cfg.ManifestKey, src.body, req.SignUnverified, res)
+	if err != nil {
+		return nil, err
+	}
+
 	err = p.checkObjects(ctx, src.manifest, res)
 	if err != nil {
 		return nil, err
@@ -92,7 +102,7 @@ func (p *Publisher) copyChannel(ctx context.Context, req *PromoteRequest) (*Resu
 
 	if cur != nil && slices.Equal(cur.manifest.Objects, src.manifest.Objects) {
 		// Nothing to write; the live manifest still gets its history copy if that is missing.
-		return res, p.healHistory(ctx, cur, req.DryRun, res)
+		return res, p.healHistory(ctx, cur, req.DryRun, true, res)
 	}
 
 	return p.writePromoted(ctx, req, src.manifest, cur, res)
@@ -114,7 +124,7 @@ func (p *Publisher) writePromoted(
 		return res, nil
 	}
 
-	err = p.healHistory(ctx, cur, false, res)
+	err = p.healHistory(ctx, cur, false, false, res)
 	if err != nil {
 		return nil, err
 	}

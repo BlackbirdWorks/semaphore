@@ -40,14 +40,19 @@ func HelpVars() kong.Vars {
 		"helpKeygenPublic":  "file to create for the PEM public key (default: the private key file plus .pub)",
 		"helpSignFile":      "file with the PEM private key (PKCS#8) of the signer; the key is never a flag value",
 		"helpSignEnv":       "environment variable with the PEM private key (PKCS#8) of the signer",
-		"helpPubKeygen":     "Create an ed25519 key pair for manifest signing (the private key file gets mode 0600)",
-		"helpPubVerify":     "Check the manifest and every object it lists in the bucket",
-		"helpPubRollback":   "Write a new, higher generation whose objects equal an older generation (from its history copy)",
-		"helpPubTo":         "generation to restore (a generation that has a history copy)",
-		"helpPubPromote":    "Write a new generation of one channel with the live objects of another channel",
-		"helpPromFrom":      "source channel: its live manifest is copied",
-		"helpPromTo":        "target channel: receives the new generation",
-		"helpPromCreate":    "allow promote to write the first manifest of the target channel",
+		"helpTrustedKey": "key id and PEM public key file (PKIX) that rollback and promote trust, besides the " +
+			"signer's own, when they verify the manifest they copy from, for example the key before a rotation " +
+			"(repeatable)",
+		"helpSignUnverified": "sign a new generation made from a manifest that has no valid signature by a trusted key; " +
+			"set it only after you inspected that content (off by default)",
+		"helpPubKeygen":   "Create an ed25519 key pair for manifest signing (the private key file gets mode 0600)",
+		"helpPubVerify":   "Check the manifest and every object it lists in the bucket",
+		"helpPubRollback": "Write a new, higher generation whose objects equal an older generation (from its history copy)",
+		"helpPubTo":       "generation to restore (a generation that has a history copy)",
+		"helpPubPromote":  "Write a new generation of one channel with the live objects of another channel",
+		"helpPromFrom":    "source channel: its live manifest is copied",
+		"helpPromTo":      "target channel: receives the new generation",
+		"helpPromCreate":  "allow promote to write the first manifest of the target channel",
 	}
 }
 
@@ -70,6 +75,8 @@ type Cmd struct {
 	SignKeyID   string `help:"${helpSignID}"      name:"signing-key-id"`
 	SignKeyFile string `help:"${helpSignFile}"    name:"signing-key-file"`
 	SignKeyEnv  string `help:"${helpSignEnv}"     name:"signing-key-env"`
+
+	TrustedKeys []string `help:"${helpTrustedKey}" name:"trusted-key" placeholder:"ID=FILE" sep:"none"`
 
 	dashVerifyDir bool
 
@@ -130,6 +137,7 @@ func (c *Cmd) targetFlags() targetFlags {
 		signKeyID:   c.SignKeyID,
 		signKeyFile: c.SignKeyFile,
 		signKeyEnv:  c.SignKeyEnv,
+		trustedKeys: c.TrustedKeys,
 	}
 }
 
@@ -477,7 +485,7 @@ func codeOf(err error) int {
 		errors.Is(err, s3publish.ErrNoManifest), errors.Is(err, s3publish.ErrNoHistory),
 		errors.Is(err, s3publish.ErrNoSource), errors.Is(err, s3publish.ErrNoTarget),
 		errors.Is(err, s3publish.ErrHistoryCorrupt), errors.Is(err, s3publish.ErrObjectMissing),
-		errors.Is(err, s3publish.ErrHistoryConflict):
+		errors.Is(err, s3publish.ErrHistoryConflict), errors.Is(err, s3publish.ErrUnverified):
 		return helper.ExitVerify
 	case errors.Is(err, helper.ErrUsage):
 		return helper.ExitFailure

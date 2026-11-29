@@ -30,6 +30,10 @@ type Config struct {
 	// copy: the detached signature document is written at ManifestKey + ".sig" before the manifest, so a reader
 	// that verifies never sees a manifest without a signature of its exact bytes. A publication that changes nothing
 	// still writes the signature of the live manifest when it is missing. Nil writes no signature.
+	//
+	// The publisher signs only bytes that it produced in this run, or that it recognises as exactly what it would
+	// write now (a publication with no change). The manifest it replaces is never signed; its history copy gets the
+	// signatures that the live manifest already had, copied, or none.
 	Signer *manifestsig.Signer
 	// Bucket is the bucket of the connection.
 	Bucket string
@@ -45,6 +49,10 @@ type Config struct {
 	// ManifestKey is the key of the manifest. Default: Prefix + "manifests/" + Channel + ".yaml". A key ending
 	// in ".json" is written as JSON.
 	ManifestKey string
+	// TrustedKeys are public keys, besides the one of Signer, that Rollback and Promote trust when they verify the
+	// manifest they copy objects from, for example the key that signed the history before a rotation. Ids are
+	// unique; an entry with the id of Signer must hold its key. Ignored without a Signer.
+	TrustedKeys []manifestsig.PublicKey
 	// MaxObjectBytes bounds the size of one object (and refuses an empty one). Default 16 MiB.
 	MaxObjectBytes int64
 	// MaxTotalBytes bounds the sum of the sizes of the distinct objects. Default 1 GiB.

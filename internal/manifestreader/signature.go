@@ -58,16 +58,11 @@ func (r *Reader) verifySignature(ctx context.Context, obj Object) bool {
 }
 
 // recheckSignature runs on a round whose manifest is unchanged (304) while the manifest read last failed its
-// verification: the signature object may have been written after it, so it is read again, and when it changed the
-// manifest is verified again. It reports whether the manifest was accepted now. A failed request changes nothing:
-// the next round tries again.
-func (r *Reader) recheckSignature(ctx context.Context) bool {
-	if r.verifier == nil || r.unsigned == nil {
-		return false
-	}
-
-	changed, _, err := r.loadSignature(ctx)
-	if err != nil || !changed || ctx.Err() != nil {
+// verification: the signature object may have been written after it, so the round read it again (changed says that it
+// differs from the one held), and when it changed the manifest is verified again. It reports whether the manifest was
+// accepted now. A failed request is not here: the round reports it as a failed poll and the next round tries again.
+func (r *Reader) recheckSignature(ctx context.Context, changed bool) bool {
+	if r.verifier == nil || r.unsigned == nil || !changed || ctx.Err() != nil {
 		return false
 	}
 

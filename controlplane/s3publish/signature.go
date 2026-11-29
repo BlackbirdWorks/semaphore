@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -17,21 +18,70 @@ import (
 const signatureAttempts = 3
 
 // ensureSignature makes sure that the signature document of the manifest bytes at key (key + ".sig") holds a
-// signature of body by the configured signer, and does nothing without one. The document keeps the signatures of the
-// last manifests, so the write that comes before the manifest never leaves a reader that still holds the old
-// manifest without a signature of it. The write is conditional (create-only, or on the ETag read), so a second
-// publisher cannot drop an entry that was just added.
+// signature of body by the configured signer, and does nothing without one. Call it only with bytes the publisher
+// produced in this run, or that it recognises as exactly what it would write now: it signs whatever it is given. The
+// document keeps the signatures of the last manifests, so the write that comes before the manifest never leaves a
+// reader that still holds the old manifest without a signature of it. The write is conditional (create-only, or on
+// the ETag read), so a second publisher cannot drop an entry that was just added.
 func (p *Publisher) ensureSignature(ctx context.Context, key string, body []byte) error {
 	signer := p.cfg.Signer
 	if signer == nil {
 		return nil
 	}
 
-	sigKey := manifestsig.KeyFor(key)
-	sig := signer.Sign(body)
+	return p.putSignatures(ctx, manifestsig.KeyFor(key), []manifestsig.Signature{signer.Sign(body)})
+}
 
+// carrySignature copies the signatures that the document of the manifest at fromKey holds for body to the document
+// of toKey, and reports whether it copied any. It signs nothing, so it needs no trust in body: a copy carries exactly
+// what the live manifest had, whoever made it, and a reader verifies it as it verifies any signature. An entry of
+// the signer's own key id that does not verify is not copied; every other entry is opaque data. The document of
+// fromKey may be missing, unreadable or hold other manifests: nothing is copied then.
+func (p *Publisher) carrySignature(ctx context.Context, fromKey, toKey string, body []byte) (bool, error) {
+	signer := p.cfg.Signer
+	if signer == nil {
+		return false, nil
+	}
+
+	sigKey := manifestsig.KeyFor(fromKey)
+
+	data, _, err := p.read(ctx, sigKey, "", manifestsig.MaxDocumentBytes)
+
+	switch {
+	case isNotFound(err), errors.Is(err, errTooLarge):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("%w: %w", ErrSignature, err)
+	}
+
+	held := manifestsig.ParseLenient(data)
+	if held == nil {
+		return false, nil
+	}
+
+	own := signer.Public()
+
+	var entries []manifestsig.Signature
+
+	for _, entry := range held.ForDigest(manifestsig.DigestOf(body)) {
+		if entry.KeyID == own.ID && !own.Verifies(body, &entry) {
+			continue
+		}
+
+		entries = append(entries, entry)
+	}
+
+	if len(entries) == 0 {
+		return false, nil
+	}
+
+	return true, p.putSignatures(ctx, manifestsig.KeyFor(toKey), entries)
+}
+
+// putSignatures adds the entries to the signature document at sigKey, re-reading it after a lost conditional write.
+func (p *Publisher) putSignatures(ctx context.Context, sigKey string, entries []manifestsig.Signature) error {
 	for range signatureAttempts {
-		done, err := p.putSignature(ctx, sigKey, &sig)
+		done, err := p.mergeSignatures(ctx, sigKey, entries)
 		if err != nil {
 			return err
 		}
@@ -44,8 +94,12 @@ func (p *Publisher) ensureSignature(ctx context.Context, key string, body []byte
 	return fmt.Errorf("%w: %s", ErrConflict, sigKey)
 }
 
-// putSignature is one read and conditional write of the signature document. It reports false when the write lost.
-func (p *Publisher) putSignature(ctx context.Context, sigKey string, sig *manifestsig.Signature) (bool, error) {
+// mergeSignatures is one read and conditional write of the signature document. It reports false when the write lost.
+// The write is skipped only when the document is well formed and holds every entry exactly (an ed25519 signature is
+// deterministic, so an equal entry is a valid one): an entry with the same digest and key id and other signature
+// bytes is replaced. A document that a reader would reject is rewritten from its well-formed entries, so stored
+// garbage costs only itself; an entry never evicts one of the new ones, which come last.
+func (p *Publisher) mergeSignatures(ctx context.Context, sigKey string, entries []manifestsig.Signature) (bool, error) {
 	data, etag, err := p.read(ctx, sigKey, "", manifestsig.MaxDocumentBytes)
 	doc := &manifestsig.Document{}
 	input := &s3.PutObjectInput{
@@ -62,18 +116,17 @@ func (p *Publisher) putSignature(ctx context.Context, sigKey string, sig *manife
 	default:
 		input.IfMatch = aws.String(etag)
 
-		// a document that cannot be read is replaced: it is not ours to keep
-		held, perr := manifestsig.Parse(data)
-		if perr == nil {
-			doc = held
+		var clean bool
+
+		doc, clean = heldDocument(data)
+		if clean && holdsAll(doc, entries) {
+			return true, nil
 		}
 	}
 
-	if doc.Has(sig.ManifestSHA256, sig.KeyID) {
-		return true, nil
+	for i := range entries {
+		doc.Add(entries[i])
 	}
-
-	doc.Add(*sig)
 
 	out, err := doc.Marshal()
 	if err != nil {
@@ -92,4 +145,75 @@ func (p *Publisher) putSignature(ctx context.Context, sigKey string, sig *manife
 	}
 
 	return false, fmt.Errorf("%w: %w", ErrSignature, &OperationError{Operation: opPut, Key: sigKey, Err: err})
+}
+
+// heldDocument returns the document stored, and whether a reader accepts it as it is. A document that a reader
+// rejects is salvaged: the result holds its well-formed entries, and is empty when nothing can be read.
+func heldDocument(data []byte) (*manifestsig.Document, bool) {
+	doc, err := manifestsig.Parse(data)
+	if err == nil {
+		return doc, true
+	}
+
+	doc = manifestsig.ParseLenient(data)
+	if doc == nil {
+		doc = &manifestsig.Document{}
+	}
+
+	return doc, false
+}
+
+// holdsAll reports whether the document holds every entry exactly.
+func holdsAll(doc *manifestsig.Document, entries []manifestsig.Signature) bool {
+	for i := range entries {
+		if !slices.Contains(doc.Signatures, entries[i]) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// requireSigned checks, when a signer is configured, that the manifest bytes at key (a history copy, or the live
+// manifest of a source channel) carry a valid signature by a key the publisher trusts: its own and Config.TrustedKeys.
+// Rollback and Promote write a new manifest from what such a manifest lists and sign it, so signing it would turn a
+// manifest that someone else put there into a signed one. Without a signer nothing is signed and nothing is checked.
+// With allow the failure is turned into a warning in res (the operator inspected the content); a store failure never
+// is.
+func (p *Publisher) requireSigned(ctx context.Context, key string, body []byte, allow bool, res *Result) error {
+	signer := p.cfg.Signer
+	if signer == nil {
+		return nil
+	}
+
+	data, _, err := p.read(ctx, manifestsig.KeyFor(key), "", manifestsig.MaxDocumentBytes)
+
+	switch {
+	case isNotFound(err):
+		data = nil
+	case errors.Is(err, errTooLarge):
+		data = []byte{0}
+	case err != nil:
+		return fmt.Errorf("%w: %w", ErrSignature, err)
+	}
+
+	verifier, err := manifestsig.NewVerifier(append([]manifestsig.PublicKey{signer.Public()}, p.cfg.TrustedKeys...)...)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrConfig, err)
+	}
+
+	err = verifier.Verify(body, data)
+	if err == nil {
+		return nil
+	}
+
+	if !allow {
+		return fmt.Errorf("%w: %s: %w (to restore content that was inspected, allow signing unverified content; "+
+			"to restore content signed by an older key, trust that key)", ErrUnverified, key, err)
+	}
+
+	res.Warnings = append(res.Warnings, fmt.Sprintf(
+		"signing content that was not verified: %s has no valid signature by a trusted key (%v)", key, err))
+
+	return nil
 }

@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -16,6 +17,8 @@ type PromoteCmd struct {
 	From         string `help:"${helpPromFrom}"   name:"from"          placeholder:"CHANNEL" required:"true"`
 	To           string `help:"${helpPromTo}"     name:"to"            placeholder:"CHANNEL" required:"true"`
 	CreateTarget bool   `help:"${helpPromCreate}" name:"create-target"`
+
+	SignUnverified bool `help:"${helpSignUnverified}" name:"sign-unverified-content"`
 }
 
 // Help returns the detailed description of publish promote for kong's help output.
@@ -27,7 +30,10 @@ written with the same conditional write as publish, followed by its history copy
 already lists these objects ("no change"). A missing manifest of --from or of --to is an error (exit 5); only
 --create-target lets promote write the first manifest of --to (generation 1). The manifest key of a channel is
 <prefix>manifests/<channel>.yaml, or the key of the bootstrap file for the channel of that file. Exit codes as
-publish. --dry-run and --generation apply; --channel, --manifest-key and --replace-invalid-manifest do not.`
+publish. With signing on, the live manifest of --from must carry a valid signature by a trusted key (the
+signer's own, or one given with --trusted-key), else exit 5; --sign-unverified-content overrides, after you
+inspected the content. --dry-run and --generation apply; --channel, --manifest-key and
+--replace-invalid-manifest do not.`
 }
 
 // Run executes the promotion.
@@ -82,12 +88,12 @@ func runPromote(ctx context.Context, streams *helper.Streams, cmd *PromoteCmd, o
 
 	res, err := pub.Promote(ctx, s3publish.PromoteRequest{
 		From: cmd.From, FromManifestKey: tgt.keyFor(cmd.From), Generation: opts.Generation, CreatedAt: &created,
-		CreateTarget: cmd.CreateTarget, DryRun: opts.DryRun,
+		CreateTarget: cmd.CreateTarget, DryRun: opts.DryRun, SignUnverified: cmd.SignUnverified,
 	})
 	if err != nil {
 		noteLive(streams.Stderr, res)
 
-		return withCode(err)
+		return withCode(hintUnverified(err))
 	}
 
 	warnSkipped(streams.Stderr, res)
@@ -101,6 +107,16 @@ func warnSkipped(w io.Writer, res *s3publish.Result) {
 		_, _ = fmt.Fprintf(w, "warning: %d object(s) belong to other connections and were NOT checked "+
 			"(this client reads one bucket): %s\n", len(res.Skipped), strings.Join(res.Skipped, ", "))
 	}
+}
+
+// hintUnverified adds the flags to the error of a source manifest that no trusted key signed.
+func hintUnverified(err error) error {
+	if errors.Is(err, s3publish.ErrUnverified) {
+		return fmt.Errorf("%w (--sign-unverified-content signs it after you inspected it; "+
+			"--trusted-key ID=FILE trusts the key of an older signature)", err)
+	}
+
+	return err
 }
 
 // jsonPromote is the JSON output of publish promote.
@@ -120,6 +136,7 @@ type jsonPromote struct { //nolint:govet // field order is the order of the JSON
 	Skipped            []string     `json:"skipped"`
 	Requests           jsonRequests `json:"requests"`
 	Objects            []jsonObject `json:"objects"`
+	Warnings           []string     `json:"warnings"`
 }
 
 // printPromote writes the outcome of Promote.
@@ -130,7 +147,7 @@ func printPromote(w io.Writer, format string, res *s3publish.Result) error {
 			HistoryKey: res.HistoryKey, Generation: res.Generation, PreviousGeneration: res.Previous,
 			SourceGeneration: res.SourceGeneration, Changed: res.Changed, Written: res.Written, DryRun: res.DryRun,
 			Checked: res.Present, Skipped: append([]string{}, res.Skipped...), Requests: requestsOf(res.Requests),
-			Objects: jsonObjects(res),
+			Objects: jsonObjects(res), Warnings: append([]string{}, res.Warnings...),
 		}
 
 		return writeJSON(w, out)
@@ -165,6 +182,10 @@ func printPromote(w io.Writer, format string, res *s3publish.Result) error {
 
 	for _, o := range res.Objects {
 		line("  %-12s  %s  %s (%d bytes)", o.Status, o.Name, o.Key, o.Size)
+	}
+
+	for _, warning := range res.Warnings {
+		line("warning: %s", warning)
 	}
 
 	return out.err

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"slices"
 )
 
 // Sentinel errors of key handling.
@@ -74,10 +76,13 @@ func ParsePublicKey(data []byte) (ed25519.PublicKey, error) {
 	return key, nil
 }
 
-// Signer signs manifests with one private key. It never prints the key.
+// Signer signs manifests with one private key. It never prints the key: the formatting methods have value receivers,
+// so a Signer is redacted by value and by pointer, and the key is captured in a function, so that a struct that holds
+// a Signer in an unexported field (which fmt cannot call methods on) prints an address and not the key.
 type Signer struct {
-	id  string
-	key ed25519.PrivateKey
+	sign func(message []byte) []byte
+	id   string
+	pub  ed25519.PublicKey
 }
 
 // NewSigner returns a signer for the key id and the PEM (PKCS#8) private key.
@@ -102,35 +107,58 @@ func NewSigner(id string, privatePEM []byte) (*Signer, error) {
 		return nil, fmt.Errorf("%w: not an ed25519 key", ErrKey)
 	}
 
-	return &Signer{id: id, key: key}, nil
+	pub, _ := key.Public().(ed25519.PublicKey)
+
+	return &Signer{id: id, pub: pub, sign: func(message []byte) []byte { return ed25519.Sign(key, message) }}, nil
 }
 
 // ID returns the key id written in every signature.
-func (s *Signer) ID() string { return s.id }
+func (s Signer) ID() string { return s.id }
+
+// Public returns the trusted-key form of the signer: its id and its public key.
+func (s Signer) Public() PublicKey {
+	return PublicKey{ID: s.id, Key: slices.Clone(s.pub)}
+}
 
 // Sign signs the exact manifest bytes.
-func (s *Signer) Sign(manifest []byte) Signature {
+func (s Signer) Sign(manifest []byte) Signature {
 	return Signature{
 		Algorithm:      AlgorithmEd25519,
 		KeyID:          s.id,
 		ManifestSHA256: DigestOf(manifest),
-		Signature:      base64.StdEncoding.EncodeToString(ed25519.Sign(s.key, manifest)),
+		Signature:      base64.StdEncoding.EncodeToString(s.sign(manifest)),
 	}
 }
 
 // String implements [fmt.Stringer]: the key is never printed.
-func (*Signer) String() string { return redacted }
+func (Signer) String() string { return redacted }
 
 // GoString implements [fmt.GoStringer].
-func (*Signer) GoString() string { return redacted }
+func (Signer) GoString() string { return redacted }
 
 // Format implements [fmt.Formatter] so that no verb prints the key.
-func (*Signer) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
+func (Signer) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
+
+// LogValue implements [slog.LogValuer]: a log record names the signer as redacted.
+func (Signer) LogValue() slog.Value { return slog.StringValue(redacted) }
 
 // PublicKey is a trusted key: an id and the key.
 type PublicKey struct {
 	ID  string
 	Key ed25519.PublicKey
+}
+
+// Verifies reports whether sig is a valid ed25519 signature of the exact manifest bytes by this key: the key id is the
+// one of the key, the digest is the one of the bytes, and the signature verifies.
+func (k PublicKey) Verifies(manifest []byte, sig *Signature) bool {
+	if sig.KeyID != k.ID || sig.Algorithm != AlgorithmEd25519 || sig.ManifestSHA256 != DigestOf(manifest) ||
+		len(k.Key) != ed25519.PublicKeySize {
+		return false
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(sig.Signature)
+
+	return err == nil && ed25519.Verify(k.Key, manifest, raw)
 }
 
 // Verifier checks signature documents against a set of trusted public keys.

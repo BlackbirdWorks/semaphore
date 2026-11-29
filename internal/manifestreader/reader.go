@@ -444,8 +444,10 @@ func (r *Reader) round(ctx context.Context) {
 	// A manifest that is to be verified is read together with its signature document, after it: a publisher
 	// writes the signature first, so the one read here is at least as new as the manifest. A signature that
 	// cannot be read is a failed poll: the manifest is not recorded as seen and is read again next round.
-	if err == nil && r.verifier != nil {
-		_, timedOut, err = r.loadSignature(ctx)
+	sigChanged := false
+
+	if r.verifier != nil {
+		sigChanged, timedOut, err = r.roundSignature(ctx, err, timedOut)
 		if ctx.Err() != nil {
 			return
 		}
@@ -468,7 +470,7 @@ func (r *Reader) round(ctx context.Context) {
 		r.notMod++
 		poll.Result = PollNotModified
 
-		if r.recheckSignature(ctx) {
+		if r.recheckSignature(ctx, sigChanged) {
 			poll.Result = PollUpdated
 			confirmed = true
 
@@ -490,6 +492,24 @@ func (r *Reader) round(ctx context.Context) {
 	r.planWait(poll, throttled, retryAfter)
 	r.logPoll(ctx, poll)
 	r.finish(ctx, poll, confirmed)
+}
+
+// roundSignature reads the signature document of a round, after the manifest, when the round needs it: a manifest
+// that answered 200 is read with its signature, and one that answered 304 while the manifest held is rejected for
+// its signature (the signature may have been written after it). It returns whether the signature document changed,
+// and the error and the timeout flag of the round: a signature that cannot be read is a failed poll, like a failed
+// read of the manifest, so that a 304 does not hide it from the backoff.
+func (r *Reader) roundSignature(ctx context.Context, err error, timedOut bool) (bool, bool, error) {
+	if err != nil && (!errors.Is(err, ErrNotModified) || r.unsigned == nil) {
+		return false, timedOut, err
+	}
+
+	changed, sigTimedOut, sigErr := r.loadSignature(ctx)
+	if sigErr != nil {
+		return false, sigTimedOut, sigErr
+	}
+
+	return changed, timedOut, err
 }
 
 func failedPoll(err error) PollStatus {

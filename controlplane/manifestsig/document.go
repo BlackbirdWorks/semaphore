@@ -121,6 +121,46 @@ func Parse(data []byte) (*Document, error) {
 	return &doc, nil
 }
 
+// ParseLenient decodes a signature document and keeps the entries that are well formed, in their order, whatever
+// the rest of the document holds. A writer uses it to merge into a document that a reader would reject as a whole:
+// one bad entry then costs only itself. It returns nil when the document cannot be read at all (empty, over
+// [MaxDocumentBytes], not JSON, or another version). It checks the format of an entry, never its signature.
+func ParseLenient(data []byte) *Document {
+	if len(data) == 0 || len(data) > MaxDocumentBytes {
+		return nil
+	}
+
+	var doc Document
+
+	err := json.Unmarshal(data, &doc)
+	if err != nil || doc.Version != DocumentVersion {
+		return nil
+	}
+
+	kept := make([]Signature, 0, len(doc.Signatures))
+
+	for i := range doc.Signatures {
+		if doc.Signatures[i].check() == nil {
+			kept = append(kept, doc.Signatures[i])
+		}
+	}
+
+	return &Document{Version: DocumentVersion, Signatures: kept}
+}
+
+// ForDigest returns the entries of the document for the manifest digest, in their order.
+func (d *Document) ForDigest(digest string) []Signature {
+	var out []Signature
+
+	for i := range d.Signatures {
+		if d.Signatures[i].ManifestSHA256 == digest {
+			out = append(out, d.Signatures[i])
+		}
+	}
+
+	return out
+}
+
 var errEntry = errors.New("bad entry")
 
 func (s *Signature) check() error {

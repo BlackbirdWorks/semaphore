@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,13 +89,18 @@ func (p *Publisher) compareHistory(ctx context.Context, key string, body []byte)
 
 // healHistory makes sure that the manifest in the bucket has its history copy, from the exact bytes read. It repairs
 // a Publish that wrote the manifest and failed before the copy. It does nothing with DryRun or without a manifest.
-func (p *Publisher) healHistory(ctx context.Context, cur *current, dryRun bool, res *Result) error {
+//
+// With a signer it never signs bytes it did not produce. The manifest in the bucket is signed (and so is its history
+// copy) only when same says that it lists exactly the objects of this publication and the bytes are what this
+// publisher would write for them. Otherwise it is a predecessor that someone else may have written: its history copy
+// gets the signatures that the live signature document already holds for exactly these bytes (copied, never made),
+// and no signature when it holds none; a warning in res says so.
+func (p *Publisher) healHistory(ctx context.Context, cur *current, dryRun, same bool, res *Result) error {
 	if dryRun || cur == nil || cur.manifest == nil {
 		return nil
 	}
 
-	// the manifest that is live also has its signature, whatever signed it before
-	err := p.ensureSignature(ctx, p.cfg.ManifestKey, cur.body)
+	own, err := p.signLive(ctx, cur, same, res)
 	if err != nil {
 		return err
 	}
@@ -107,18 +113,80 @@ func (p *Publisher) healHistory(ctx context.Context, cur *current, dryRun bool, 
 
 	switch {
 	case isNotFound(err):
-		return p.writeHistory(ctx, generation, cur.body, res)
+		err = p.putHistory(ctx, key, cur.body)
+		if err != nil {
+			return err
+		}
 	case errors.Is(err, errTooLarge):
 		return fmt.Errorf("%w: %s is over the limit of %d bytes", ErrHistoryConflict, key, p.cfg.MaxManifestBytes)
 	case err != nil:
 		return fmt.Errorf("%w: %w", ErrHistory, err)
-	}
-
-	if !bytes.Equal(held, cur.body) {
+	case !bytes.Equal(held, cur.body):
 		return fmt.Errorf("%w: %s", ErrHistoryConflict, key)
 	}
 
-	return p.historySignature(ctx, key, cur.body)
+	return p.predecessorSignature(ctx, key, cur, own, res)
+}
+
+// signLive signs the manifest in the bucket when it is one that this publisher would write (see healHistory), and
+// reports whether it did. A manifest that is not is left as it is, with a warning when the publication leaves it live.
+func (p *Publisher) signLive(ctx context.Context, cur *current, same bool, res *Result) (bool, error) {
+	own := same && p.reproduces(cur)
+
+	switch {
+	case own:
+		// the manifest that is live also has its signature, whatever signed it before
+		return true, p.ensureSignature(ctx, p.cfg.ManifestKey, cur.body)
+	case same && p.cfg.Signer != nil:
+		res.Warnings = append(res.Warnings, fmt.Sprintf(
+			"the manifest %s was not written by this publisher (generation %d): it is not signed; "+
+				"publish a change, or an explicit higher --generation, to replace it with a signed one",
+			p.cfg.ManifestKey, cur.manifest.Generation))
+	}
+
+	return false, nil
+}
+
+// predecessorSignature gives the history copy of the manifest in the bucket its signatures: the signature of the
+// publisher when own (the bytes are what it writes), else the entries copied from the signature document of the live
+// manifest.
+func (p *Publisher) predecessorSignature(ctx context.Context, key string, cur *current, own bool, res *Result) error {
+	if p.cfg.Signer == nil {
+		return nil
+	}
+
+	if own {
+		return p.historySignature(ctx, key, cur.body)
+	}
+
+	carried, err := p.carrySignature(ctx, p.cfg.ManifestKey, key, cur.body)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrHistory, err)
+	}
+
+	if !carried {
+		res.Warnings = append(res.Warnings, fmt.Sprintf(
+			"the history copy %s (generation %d) is stored unsigned: the signature document of %s holds no signature "+
+				"for these bytes, and the publisher signs only what it wrote itself; rolling back to it needs "+
+				"--sign-unverified-content",
+			key, cur.manifest.Generation, p.cfg.ManifestKey))
+	}
+
+	return nil
+}
+
+// reproduces reports whether the manifest read is byte for byte what this publisher writes for its channel,
+// generation, creation time and objects.
+func (p *Publisher) reproduces(cur *current) bool {
+	manifest := &controlplane.Manifest{
+		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: p.cfg.Channel,
+		Generation: cur.manifest.Generation, CreatedAt: cur.manifest.CreatedAt,
+		Objects: slices.Clone(cur.manifest.Objects),
+	}
+
+	body, _, err := p.marshalManifest(manifest)
+
+	return err == nil && bytes.Equal(body, cur.body)
 }
 
 // manifestContentType is the content type of the manifest and of its history copies.

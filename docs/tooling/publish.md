@@ -439,7 +439,9 @@ credentials or document content.
 
 `publish`, `publish rollback` and `publish promote` sign the manifest they write when given `--signing-key-id` and one of
 `--signing-key-file` and `--signing-key-env` (the key is never a flag value). `publish keygen --private-key FILE` creates a key pair:
-the private key file is written with mode 0600, never printed and never overwritten. See [Manifest signing](../relay-proxy/manifest-signing.md).
+the private key file is written with mode 0600, never printed and never overwritten. The publisher signs only what it wrote itself: `rollback` and `promote` refuse (exit 5) a source manifest that
+no trusted key signed, unless `--sign-unverified-content` says that you inspected it; `--trusted-key ID=FILE` adds a
+public key to trust, for example the one before a rotation. See [What the publisher signs](../relay-proxy/manifest-signing.md#what-the-publisher-signs).
 
 ## Streams
 

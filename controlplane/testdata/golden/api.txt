@@ -425,14 +425,18 @@ const (
 
 	MaxKeyIDBytes	= 64
 )
-func (*Signer) Format(f "fmt".State, _ rune)
-func (*Signer) GoString() string
-func (*Signer) String() string
+func (Signer) Format(f "fmt".State, _ rune)
+func (Signer) GoString() string
+func (Signer) LogValue() "log/slog".Value
+func (Signer) String() string
 func (d *Document) Add(sig Signature)
+func (d *Document) ForDigest(digest string) []Signature
 func (d *Document) Has(digest, keyID string) bool
 func (d *Document) Marshal() ([]byte, error)
-func (s *Signer) ID() string
-func (s *Signer) Sign(manifest []byte) Signature
+func (k PublicKey) Verifies(manifest []byte, sig *Signature) bool
+func (s Signer) ID() string
+func (s Signer) Public() PublicKey
+func (s Signer) Sign(manifest []byte) Signature
 func (v *Verifier) Verify(manifest, doc []byte) error
 func CheckKeyID(id string) error
 func DigestOf(manifest []byte) string
@@ -443,6 +447,7 @@ func KeyFor(manifestKey string) string
 func NewSigner(id string, privatePEM []byte) (*Signer, error)
 func NewVerifier(keys ...PublicKey) (*Verifier, error)
 func Parse(data []byte) (*Document, error)
+func ParseLenient(data []byte) *Document
 func ParsePublicKey(data []byte) ("crypto/ed25519".PublicKey, error)
 type Document struct {
 	Signatures	[]Signature	`json:"signatures"`
@@ -548,6 +553,8 @@ type Config struct {
 
 	ManifestKey	string
 
+	TrustedKeys	[]"github.com/blackbirdworks/semaphore/controlplane/manifestsig".PublicKey
+
 	MaxObjectBytes	int64
 
 	MaxTotalBytes	int64
@@ -603,6 +610,8 @@ type PromoteRequest struct {
 	CreateTarget	bool
 
 	DryRun	bool
+
+	SignUnverified	bool
 }
 type Publisher struct {
 	// contains filtered or unexported fields
@@ -684,6 +693,8 @@ type RollbackRequest struct {
 	Generation	uint64
 
 	DryRun	bool
+
+	SignUnverified	bool
 }
 type Status string
 var (
@@ -712,6 +723,8 @@ var (
 	ErrHistoryConflict	= "errors".New("s3publish: the history copy of a generation holds other content")
 
 	ErrSignature	= "errors".New("s3publish: the signature document could not be written")
+
+	ErrUnverified	= "errors".New("s3publish: the source manifest has no valid signature by a trusted key")
 
 	ErrNoHistory	= "errors".New("s3publish: no history copy of that generation")
 

@@ -693,3 +693,68 @@ func sigDocBytes(tb testing.TB, sigs ...manifestsig.Signature) []byte {
 
 	return out
 }
+
+// TestReader_SignatureRequestFailureOnAConditionalPoll: the manifest is held rejected for a missing signature and the
+// next poll finds it unchanged (304) while the signature object cannot be read. That is a failed poll with its
+// backoff, not "not modified"; the manifest stays rejected, and a signature that arrives later is verified.
+func TestReader_SignatureRequestFailureOnAConditionalPoll(t *testing.T) {
+	t.Parallel()
+
+	alpha := obj{name: nameAlpha, content: contentAlphaFirst}
+	signer := sigSigner(t, idFirst, 1)
+
+	tests := []struct {
+		err           error
+		name          string
+		wantReason    string
+		wantResult    string
+		wantThrottled bool
+	}{
+		{
+			name: "a store error", wantResult: manifestreader.PollError, wantReason: manifestreader.ReasonError,
+			err: &manifestreader.FetchError{Err: errCause, Reason: manifestreader.ReasonError, Retryable: true},
+		},
+		{
+			name: "a throttle", wantResult: manifestreader.PollError, wantReason: manifestreader.ReasonError,
+			wantThrottled: true,
+			err: &manifestreader.FetchError{
+				Err: errCause, Reason: manifestreader.ReasonError, Retryable: true, Throttled: true,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newFakeStore()
+			manifest := publish(t, store, 1, alpha)
+			rdr := startRig(t, store, &manifestreader.Config{}, trusting(t))
+			require.Equal(t, manifestreader.ReasonSignatureMissing, rdr.reader.Status().Manifest.Reason)
+			require.Zero(t, rdr.reader.Status().Backoff.Failures)
+
+			store.failNext(sigKey, tt.err)
+
+			calls := rdr.round()
+			assert.Equal(t, []call{manifestCall(manifestETag(store)), {Key: sigKey}}, calls)
+
+			status := rdr.reader.Status()
+			assert.Equal(t, tt.wantResult, status.Poll.Result)
+			assert.Equal(t, tt.wantReason, status.Poll.Reason)
+			assert.Equal(t, 1, status.Backoff.Failures, "the failed poll backs off")
+			assert.Equal(t, tt.wantThrottled, status.Backoff.Throttled)
+			assert.Equal(t, manifestreader.ReasonSignatureMissing, status.Manifest.Reason, "still rejected")
+			assert.Nil(t, rdr.snapshot())
+
+			// the store recovers and the signature is there: the next poll accepts the manifest
+			putSigDoc(t, store, signer.Sign(mustMarshal(t, manifest)))
+			rdr.round()
+
+			status = rdr.reader.Status()
+			assert.Equal(t, manifestreader.PollUpdated, status.Poll.Result)
+			assert.Zero(t, status.Backoff.Failures)
+			assert.Equal(t, accepted(1, 1), status.Manifest)
+			assert.Equal(t, snapOf(1, allOK(t, alpha)), rdr.snapshot())
+		})
+	}
+}

@@ -23,14 +23,19 @@ type RollbackRequest struct {
 	Generation uint64
 	// DryRun makes the same reads and checks, and no write.
 	DryRun bool
+	// SignUnverified lets Rollback sign a new generation made from a history copy that has no valid signature by a
+	// trusted key (otherwise ErrUnverified, when Config.Signer is set). Off by default: it signs content that nobody
+	// vouched for, so set it only after the history copy was inspected. A warning in Result.Warnings records it.
+	SignUnverified bool
 }
 
 // Rollback writes a new, higher generation whose objects equal the ones of generation req.To. It reads the history
-// copy of that generation, checks that every object it lists, in the bucket of this Publisher, still exists with the
-// listed size and checksum, and writes the manifest with the conditional write of Publish. No object is uploaded:
-// objects are immutable. Nothing is written when the bucket already holds these objects (Result.Changed is false).
-// The errors are ErrNoManifest, ErrGeneration, ErrNoHistory, ErrHistoryCorrupt, ErrObjectMissing, ErrObjectMismatch,
-// ErrConflict, ErrHistory and *OperationError. Objects of other connections are listed in Result.Skipped, unchecked.
+// copy of that generation (with a signer it must carry a valid signature by a trusted key), checks that every object
+// it lists, in the bucket of this Publisher, still exists with the listed size and checksum, and writes the manifest
+// with the conditional write of Publish. No object is uploaded: objects are immutable. Nothing is written when the
+// bucket already holds these objects (Result.Changed is false). The errors are ErrNoManifest, ErrGeneration,
+// ErrNoHistory, ErrHistoryCorrupt, ErrUnverified, ErrObjectMissing, ErrObjectMismatch, ErrConflict, ErrHistory and
+// *OperationError. Objects of other connections are listed in Result.Skipped, unchecked.
 func (p *Publisher) Rollback(ctx context.Context, req RollbackRequest) (*Result, error) {
 	counted := &counter{API: p.api}
 
@@ -61,7 +66,7 @@ func (p *Publisher) restore(ctx context.Context, req *RollbackRequest) (*Result,
 			ErrGeneration, req.To, cur.manifest.Generation)
 	}
 
-	target, err := p.readHistory(ctx, req.To)
+	target, targetBody, err := p.readHistory(ctx, req.To)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +76,12 @@ func (p *Publisher) restore(ctx context.Context, req *RollbackRequest) (*Result,
 		Previous: cur.manifest.Generation, Generation: cur.manifest.Generation, ManifestETag: cur.etag,
 	}
 
+	// the new manifest is signed, so the copy it is made from must be one that a trusted key signed
+	err = p.requireSigned(ctx, p.HistoryKey(req.To), targetBody, req.SignUnverified, res)
+	if err != nil {
+		return nil, err
+	}
+
 	err = p.checkObjects(ctx, target, res)
 	if err != nil {
 		return nil, err
@@ -78,7 +89,7 @@ func (p *Publisher) restore(ctx context.Context, req *RollbackRequest) (*Result,
 
 	if slices.Equal(cur.manifest.Objects, target.Objects) {
 		// Nothing to write; the live manifest still gets its history copy if that is missing.
-		return res, p.healHistory(ctx, cur, req.DryRun, res)
+		return res, p.healHistory(ctx, cur, req.DryRun, true, res)
 	}
 
 	generation, _, err := nextGeneration(cur, target.Objects, req.Generation)
@@ -93,7 +104,7 @@ func (p *Publisher) restore(ctx context.Context, req *RollbackRequest) (*Result,
 		return res, nil
 	}
 
-	err = p.healHistory(ctx, cur, false, res)
+	err = p.healHistory(ctx, cur, false, false, res)
 	if err != nil {
 		return nil, err
 	}
@@ -116,31 +127,32 @@ func (p *Publisher) restore(ctx context.Context, req *RollbackRequest) (*Result,
 
 // readHistory reads and decodes the history copy of a generation and checks that it is that generation of this
 // channel.
-func (p *Publisher) readHistory(ctx context.Context, generation uint64) (*controlplane.Manifest, error) {
+func (p *Publisher) readHistory(ctx context.Context, generation uint64) (*controlplane.Manifest, []byte, error) {
 	key := p.HistoryKey(generation)
 
 	body, _, err := p.read(ctx, key, "", p.cfg.MaxManifestBytes)
 
 	switch {
 	case isNotFound(err):
-		return nil, fmt.Errorf("%w: %s", ErrNoHistory, key)
+		return nil, nil, fmt.Errorf("%w: %s", ErrNoHistory, key)
 	case errors.Is(err, errTooLarge):
-		return nil, fmt.Errorf("%w: %s is over the limit of %d bytes", ErrHistoryCorrupt, key, p.cfg.MaxManifestBytes)
+		return nil, nil, fmt.Errorf("%w: %s is over the limit of %d bytes",
+			ErrHistoryCorrupt, key, p.cfg.MaxManifestBytes)
 	case err != nil:
-		return nil, err
+		return nil, nil, err
 	}
 
 	manifest, err := p.decodeManifest(body)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrHistoryCorrupt, key, err)
+		return nil, nil, fmt.Errorf("%w: %s: %w", ErrHistoryCorrupt, key, err)
 	}
 
 	if manifest.Generation != generation || manifest.Channel != p.cfg.Channel {
-		return nil, fmt.Errorf("%w: %s holds channel %q generation %d, want channel %q generation %d",
+		return nil, nil, fmt.Errorf("%w: %s holds channel %q generation %d, want channel %q generation %d",
 			ErrHistoryCorrupt, key, manifest.Channel, manifest.Generation, p.cfg.Channel, generation)
 	}
 
-	return manifest, nil
+	return manifest, body, nil
 }
 
 // checkObjects checks that every object of the manifest, in this bucket, exists with the listed size and checksum.

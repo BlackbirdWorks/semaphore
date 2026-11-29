@@ -60,8 +60,40 @@ The flags apply to `publish`, `publish rollback` and `publish promote`; each wri
 the manifest it writes (a rollback or a promote writes a new generation, so it signs it with the key it is given). The
 history copy of every generation (`manifests/history/<channel>/<generation>.yaml`) gets its own signature object
 next to it (`<generation>.yaml.sig`). A publication that changes nothing still writes the signature of the live
-manifest when it is missing, so adding signing to an existing channel is one publish. From Go, set
-`s3publish.Config.Signer` (a `manifestsig.Signer`, package `controlplane/manifestsig`).
+manifest when it is missing and the manifest is byte for byte what the publisher would write (see
+[What the publisher signs](#what-the-publisher-signs)). From Go, set `s3publish.Config.Signer` (a
+`manifestsig.Signer`, package `controlplane/manifestsig`). A `Signer` never prints its key, by value or by pointer, in
+`fmt`, JSON, YAML and `slog`.
+
+## What the publisher signs
+
+The publisher signs only bytes that it produced in the run, or that it verified against a key it trusts. It never signs
+bytes that it merely read from the store, because anyone who can write the store (the adversary that signatures exist
+for) could otherwise put a manifest of their own there and have the next honest command sign it.
+
+| Command | What is signed | What is only copied or verified |
+|---|---|---|
+| `publish` | the new manifest, and its history copy | the manifest it replaces is not signed; its history copy gets the signature entries that the live signature document already holds for exactly those bytes (copied, never made), or stays unsigned with a warning |
+| `publish` with no change | the live manifest and its history copy, only when its bytes are exactly what the publisher writes for its objects (so adding signing to a channel is one publish) | any other live manifest stays unsigned, with a warning; publish a change or an explicit higher `--generation` to replace it |
+| `publish rollback` | the new manifest, and its history copy | the history copy of `--to` must verify against a trusted key, else exit 5 |
+| `publish promote` | the new manifest, and its history copy | the live manifest of `--from` must verify against a trusted key, else exit 5 |
+
+A rollback or a promotion builds its manifest from the object list of the manifest it reads, and signs the result, so
+the manifest it reads must itself be verified: a planted history copy or a planted source channel would otherwise turn
+into a signed manifest. The keys it trusts for that are the signer's own and the ones given with
+`--trusted-key ID=FILE` (a PEM public key, repeatable; Go: `s3publish.Config.TrustedKeys`). Add the previous key there
+to roll back to a generation that was signed before a [rotation](#rotation); copying the signature entries of a
+predecessor needs no key, so a rotation never loses the signature of a history copy.
+
+A history copy that has no valid signature (the channel was published before signing was turned on, or someone replaced
+it) stays in the bucket, and a rollback or a promotion from it is refused with exit 5. If you inspected the content and
+want it signed anyway, repeat the command with `--sign-unverified-content` (Go: `SignUnverified` of the request). It is
+off by default and the command prints a warning when it is used. It is a statement that you checked the manifest and
+every object it lists: the new signature makes that content trusted by every relay that requires signatures.
+
+A command that fails after the manifest was written (the signature of the history copy could not be stored) leaves the
+new manifest live and says so (`generation N is live; only its history copy failed`, exit code 4). Repeat the command:
+it writes the missing signature before anything else.
 
 ## Turn verification on
 
@@ -140,7 +172,9 @@ avoids a transient rejection this way: it writes the signature document first, w
 added to the signatures of the last manifests, and the manifest after it. A relay that still holds the old manifest, or
 reads the new one, finds a signature of the bytes it has. The relay reads the manifest first and the signature after
 it, so the signature it reads is at least as new as the manifest. The signature write is conditional (create-only, or on
-the ETag read), so two publishers cannot drop each other's entry; the manifest keeps its own conditional write. A
+the ETag read), so two publishers cannot drop each other's entry; the manifest keeps its own conditional write. An entry
+that is already stored for the same manifest and key id but with other signature bytes is replaced, and a document that
+a relay would reject (one malformed entry) is rewritten from its well-formed entries. A
 publisher that loses the manifest write leaves a signature entry for a manifest that was never live, which is harmless.
 
 ## Rotation
@@ -148,9 +182,11 @@ publisher that loses the manifest write leaves a signature entry for a manifest 
 1. Add the new public key to the `keys` of every relay (a restart applies it) while the publisher still signs with the
    old key.
 2. Publish with the new key id (`--signing-key-id release-2027 --signing-key-file ...`).
-3. Remove the old key from the relays when no manifest signed with it is wanted any more (an old key id left in the
-   signature document is ignored). Rolling back to a generation signed with the old key needs the old key trusted, or a
-   `publish rollback` signed with the new key, which writes a new signature for a new generation.
+3. Give the publisher the old public key (`--trusted-key old-id=old.pub`) as long as you want to roll back to, or
+   promote, generations that the old key signed. Without it the command is refused with exit 5.
+4. Remove the old key from the relays when no manifest signed with it is wanted any more (an old key id left in the
+   signature document is ignored). A `publish rollback` to a generation of the old key writes a new generation signed with
+   the new key, so the relays need only the new key; only the publisher needs the old one, for step 3.
 
 ## What it protects against, and what it does not
 

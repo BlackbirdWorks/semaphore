@@ -8,13 +8,16 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 )
@@ -184,25 +187,127 @@ func TestNewSigner(t *testing.T) {
 	}
 }
 
+// holder is a struct that contains a Signer by value, in an exported and in an unexported field, and one by pointer.
+type holder struct {
+	Pointer    *manifestsig.Signer
+	Name       string
+	Exported   manifestsig.Signer
+	unexported manifestsig.Signer
+}
+
+// embedded embeds a Signer by value.
+type embedded struct {
+	manifestsig.Signer
+}
+
 func TestSigner_NeverPrintsTheKey(t *testing.T) {
 	t.Parallel()
 
 	signer := signerOf(t, "k", 3)
 	_, priv := seeded(3)
-	raw := hex.EncodeToString(priv)
+	seed := priv.Seed()
+
+	leaks := []string{
+		hex.EncodeToString(priv), hex.EncodeToString(seed), fmt.Sprintf("%v", priv), fmt.Sprintf("%v", seed),
+	}
+
+	values := map[string]any{
+		"pointer":          signer,
+		"value":            *signer,
+		"value in a slice": []manifestsig.Signer{*signer},
+		"contained":        holder{Exported: *signer, unexported: *signer, Pointer: signer, Name: "n"},
+		"contained by ptr": &holder{Exported: *signer, unexported: *signer, Pointer: signer, Name: "n"},
+		"embedded":         embedded{Signer: *signer},
+		"in a map":         map[string]manifestsig.Signer{"k": *signer},
+	}
+
+	for name, value := range values {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%d", "%q"} {
+			t.Run(name+" "+verb, func(t *testing.T) {
+				t.Parallel()
+
+				out := fmt.Sprintf(verb, value)
+				for _, leak := range leaks {
+					assert.NotContains(t, out, leak)
+				}
+			})
+		}
+	}
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%d", "%q"} {
-		var out bytes.Buffer
-
-		_, err := fmt.Fprintf(&out, verb, signer)
-		require.NoError(t, err)
-
-		assert.Equal(t, "[REDACTED]", out.String(), verb)
-		assert.NotContains(t, out.String(), raw)
+		assert.Equal(t, "[REDACTED]", fmt.Sprintf(verb, signer), verb)
+		assert.Equal(t, "[REDACTED]", fmt.Sprintf(verb, *signer), verb)
 	}
 
 	assert.Equal(t, "[REDACTED]", signer.String())
 	assert.Equal(t, "[REDACTED]", signer.GoString())
+}
+
+func TestSigner_EncodersAndLogsNeverPrintTheKey(t *testing.T) {
+	t.Parallel()
+
+	signer := signerOf(t, "k", 3)
+	_, priv := seeded(3)
+	leaks := []string{hex.EncodeToString(priv), hex.EncodeToString(priv.Seed()), fmt.Sprintf("%v", priv)}
+
+	encoders := map[string]func(v any) (string, error){
+		"json": func(v any) (string, error) {
+			out, err := json.Marshal(v)
+
+			return string(out), err
+		},
+		"yaml": func(v any) (string, error) {
+			out, err := yaml.Marshal(v)
+
+			return string(out), err
+		},
+		"slog text": func(v any) (string, error) {
+			var out bytes.Buffer
+
+			slog.New(slog.NewTextHandler(&out, nil)).Info("signer", slog.Any("signer", v))
+
+			return out.String(), nil
+		},
+		"slog json": func(v any) (string, error) {
+			var out bytes.Buffer
+
+			slog.New(slog.NewJSONHandler(&out, nil)).Info("signer", slog.Any("signer", v))
+
+			return out.String(), nil
+		},
+	}
+
+	values := map[string]any{
+		"pointer":   signer,
+		"value":     *signer,
+		"contained": holder{Exported: *signer, unexported: *signer, Pointer: signer, Name: "n"},
+		"embedded":  embedded{Signer: *signer},
+	}
+
+	for encoder, encode := range encoders {
+		for name, value := range values {
+			t.Run(encoder+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				out, err := encode(value)
+				require.NoError(t, err)
+
+				for _, leak := range leaks {
+					assert.NotContains(t, out, leak)
+				}
+			})
+		}
+	}
+}
+
+func TestSigner_Public(t *testing.T) {
+	t.Parallel()
+
+	pub, _ := seeded(3)
+	got := signerOf(t, "k", 3).Public()
+
+	assert.Equal(t, "k", got.ID)
+	assert.Equal(t, pub, got.Key)
 }
 
 func TestNewVerifier(t *testing.T) {

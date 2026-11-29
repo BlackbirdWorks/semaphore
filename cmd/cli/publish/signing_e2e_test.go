@@ -18,9 +18,12 @@ import (
 )
 
 const (
-	flagSignID   = "--signing-key-id"
-	flagSignFile = "--signing-key-file"
-	releaseID    = "release"
+	flagSignID     = "--signing-key-id"
+	flagSignFile   = "--signing-key-file"
+	flagTo         = "--to"
+	flagFrom       = "--from"
+	flagGeneration = "--generation"
+	releaseID      = "release"
 )
 
 // keyPair creates a key pair with publish keygen and returns the paths of the private and the public key.
@@ -200,7 +203,7 @@ func TestPublish_SigningFlags(t *testing.T) {
 			deps := publish.DefaultDeps()
 			deps.LookupEnv = func(string) (string, bool) { return "", false }
 
-			args := append(append([]string{}, tt.args...), "--dry-run", rig.src, "--config", rig.config)
+			args := append(append([]string{}, tt.args...), "--dry-run", rig.src, optConfig, rig.config)
 			out, code := rig.runWith(t.Context(), t, deps, args...)
 
 			assert.Equal(t, tt.wantCode, code, out)
@@ -284,7 +287,7 @@ func TestFileStoreSignedPublishesAreServedAndOthersAreRejected(t *testing.T) {
 	rig.signingConfig(t, map[string]string{"first": firstPub, "second": secondPub})
 
 	signWith := func(id, key string) []string { return []string{flagSignID, id, flagSignFile, key} }
-	publishArgs := func(extra ...string) []string { return append(extra, rig.src, "--config", rig.config) }
+	publishArgs := func(extra ...string) []string { return append(extra, rig.src, optConfig, rig.config) }
 
 	// an unsigned publication is not served by a relay that requires signatures
 	out, code := rig.run(t, publishArgs()...)
@@ -348,7 +351,7 @@ func TestFileStoreSignedRollbackPromoteAndHistoryAreServed(t *testing.T) {
 
 	sign := []string{flagSignID, releaseID, flagSignFile, key}
 	withSigning := func(args ...string) []string { return slices.Concat(args, sign) }
-	onConfig := func(args ...string) []string { return append(args, "--config", rig.config) }
+	onConfig := func(args ...string) []string { return append(args, optConfig, rig.config) }
 
 	// generation 1 (off), generation 2 (on)
 	out, code := rig.run(t, onConfig(append(withSigning(), rig.src)...)...)
@@ -364,7 +367,7 @@ func TestFileStoreSignedRollbackPromoteAndHistoryAreServed(t *testing.T) {
 	awaitValue(t, base, true)
 
 	// a rollback writes generation 3 with the objects of generation 1, signed
-	out, code = rig.run(t, onConfig(withSigning("rollback", "--to", "1")...)...)
+	out, code = rig.run(t, onConfig(withSigning(rollbackWord, flagTo, "1")...)...)
 	require.Zero(t, code, out)
 	awaitValue(t, base, false)
 
@@ -372,7 +375,7 @@ func TestFileStoreSignedRollbackPromoteAndHistoryAreServed(t *testing.T) {
 	out, code = rig.run(t, onConfig(append(withSigning("--channel", "canary"), rig.src)...)...)
 	require.Zero(t, code, out)
 
-	out, code = rig.run(t, onConfig(withSigning("promote", "--from", "canary", "--to", "stable")...)...)
+	out, code = rig.run(t, onConfig(withSigning("promote", flagFrom, "canary", flagTo, "stable")...)...)
 	require.Zero(t, code, out)
 	awaitValue(t, base, true)
 	assert.Equal(t, uint64(4), core.Status().Source.Runtime.Generation)
@@ -396,7 +399,7 @@ func TestFileStoreSignedRollbackPromoteAndHistoryAreServed(t *testing.T) {
 	require.NoError(t, verifier.Verify(history, doc))
 
 	// an unsigned rollback is rejected and the relay keeps serving generation 4
-	out, code = rig.run(t, onConfig("rollback", "--to", "1")...)
+	out, code = rig.run(t, onConfig(rollbackWord, flagTo, "1")...)
 	require.Zero(t, code, out)
 	rig.awaitRejection(t, core, manifestreader.ReasonSignatureMismatch)
 	assert.Equal(t, uint64(4), core.Status().Source.Runtime.Generation)
@@ -404,4 +407,115 @@ func TestFileStoreSignedRollbackPromoteAndHistoryAreServed(t *testing.T) {
 	got, err := evaluate(t.Context(), base, e2eFlagNew)
 	require.NoError(t, err)
 	assert.True(t, got)
+}
+
+func TestPublish_RollbackAndPromoteVerifyWhatTheySign(t *testing.T) {
+	t.Parallel()
+
+	const (
+		flagSignUnverified = "--sign-unverified-content"
+		flagTrusted        = "--trusted-key"
+		oldID, newID       = "old", "new"
+	)
+
+	t.Run("a history copy nobody signed is refused, and signed on request with a warning", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		key, _ := rig.keyPair(t, releaseID)
+		sign := []string{flagSignID, releaseID, flagSignFile, key}
+
+		// generation 1 is published without signing, generation 2 with it
+		out, code := rig.run(t, optConfig, rig.config, rig.src)
+		require.Zero(t, code, out)
+
+		rig.writeFlags(t, flagsOn())
+
+		out, code = rig.run(t, slices.Concat(sign, []string{optConfig, rig.config, rig.src})...)
+		require.Zero(t, code, out)
+		assert.Contains(t, out, "warning:")
+		assert.Contains(t, out, "stored unsigned")
+
+		out, code = rig.run(t, slices.Concat(sign, []string{optConfig, rig.config, rollbackWord, flagTo, "1"})...)
+		assert.Equal(t, helper.ExitVerify, code, out)
+		assert.Contains(t, out, "no valid signature by a trusted key")
+		assert.Contains(t, out, flagSignUnverified)
+
+		out, code = rig.run(t, slices.Concat(sign, []string{
+			optConfig, rig.config, rollbackWord, flagTo, "1", flagSignUnverified,
+		})...)
+		require.Zero(t, code, out)
+		assert.Contains(t, out, "warning: signing content that was not verified")
+	})
+
+	t.Run("a promotion of a manifest nobody signed is refused", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		key, _ := rig.keyPair(t, releaseID)
+		sign := []string{flagSignID, releaseID, flagSignFile, key}
+
+		out, code := rig.run(t, "--channel", "canary", optConfig, rig.config, rig.src)
+		require.Zero(t, code, out)
+
+		args := slices.Concat(sign, []string{
+			optConfig, rig.config, "promote", flagFrom, "canary", flagTo, "stable", "--create-target",
+		})
+
+		out, code = rig.run(t, args...)
+		assert.Equal(t, helper.ExitVerify, code, out)
+		assert.Contains(t, out, "no valid signature by a trusted key")
+
+		out, code = rig.run(t, append(args, flagSignUnverified)...)
+		require.Zero(t, code, out)
+		assert.Contains(t, out, "warning: signing content that was not verified")
+	})
+
+	t.Run("after a rotation the old key is trusted with --trusted-key", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		oldKey, oldPub := rig.keyPair(t, oldID)
+		newKey, _ := rig.keyPair(t, newID)
+		signOld := []string{flagSignID, oldID, flagSignFile, oldKey}
+		signNew := []string{flagSignID, newID, flagSignFile, newKey}
+
+		out, code := rig.run(t, slices.Concat(signOld, []string{optConfig, rig.config, rig.src})...)
+		require.Zero(t, code, out)
+
+		rig.writeFlags(t, flagsOn())
+
+		out, code = rig.run(t, slices.Concat(signOld, []string{optConfig, rig.config, rig.src})...)
+		require.Zero(t, code, out)
+
+		// generation 3 is signed by the new key; the history copy of generation 2 keeps the old signature
+		out, code = rig.run(t, slices.Concat(signNew, []string{optConfig, rig.config, flagGeneration, "3", rig.src})...)
+		require.Zero(t, code, out)
+
+		rollback := []string{optConfig, rig.config, rollbackWord, flagTo, "1"}
+
+		out, code = rig.run(t, slices.Concat(signNew, rollback)...)
+		assert.Equal(t, helper.ExitVerify, code, out)
+		assert.Contains(t, out, flagTrusted)
+
+		out, code = rig.run(t, slices.Concat(signNew, []string{flagTrusted, oldID + "=" + oldPub}, rollback)...)
+		require.Zero(t, code, out)
+		assert.NotContains(t, out, "warning:")
+	})
+
+	t.Run("a trusted key needs a signing key and the form id=file", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newFileRig(t)
+		key, pub := rig.keyPair(t, releaseID)
+
+		out, code := rig.run(t, "--dry-run", optConfig, rig.config, flagTrusted, "a="+pub, rig.src)
+		assert.Equal(t, helper.ExitFailure, code, out)
+		assert.Contains(t, out, "applies only with a signing key")
+
+		out, code = rig.run(t, "--dry-run", optConfig, rig.config, flagSignID, releaseID, flagSignFile, key,
+			flagTrusted, "nofile", rig.src)
+		assert.Equal(t, helper.ExitFailure, code, out)
+		assert.Contains(t, out, "wants ID=FILE")
+	})
 }

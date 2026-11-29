@@ -39,6 +39,8 @@ type targetFlags struct {
 	signKeyID   string
 	signKeyFile string
 	signKeyEnv  string
+	// trustedKeys are "id=file" entries: public keys that rollback and promote trust besides the one of the signer.
+	trustedKeys []string
 }
 
 // explicit lists the flags that only make sense without --config.
@@ -219,6 +221,10 @@ func orDefault(v, def string) string {
 // (a file or an environment variable, never a value on the command line). No flag leaves signing off.
 func applySigning(flags *targetFlags, deps *Deps, cfg *s3publish.Config) error {
 	if flags.signKeyID == "" && flags.signKeyFile == "" && flags.signKeyEnv == "" {
+		if len(flags.trustedKeys) > 0 {
+			return fmt.Errorf("%w: --trusted-key applies only with a signing key", helper.ErrUsage)
+		}
+
 		return nil
 	}
 
@@ -253,6 +259,30 @@ func applySigning(flags *targetFlags, deps *Deps, cfg *s3publish.Config) error {
 	}
 
 	cfg.Signer = signer
+
+	return applyTrustedKeys(flags, deps, cfg)
+}
+
+// applyTrustedKeys reads the public keys of --trusted-key (id=file) into the configuration.
+func applyTrustedKeys(flags *targetFlags, deps *Deps, cfg *s3publish.Config) error {
+	for _, entry := range flags.trustedKeys {
+		id, file, found := strings.Cut(entry, "=")
+		if !found || id == "" || file == "" {
+			return fmt.Errorf("%w: --trusted-key wants ID=FILE, got %q", helper.ErrUsage, entry)
+		}
+
+		data, err := deps.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("trusted key %s: %w", id, err)
+		}
+
+		key, err := manifestsig.ParsePublicKey(data)
+		if err != nil {
+			return fmt.Errorf("%w: trusted key %s: %w", helper.ErrUsage, id, err)
+		}
+
+		cfg.TrustedKeys = append(cfg.TrustedKeys, manifestsig.PublicKey{ID: id, Key: key})
+	}
 
 	return nil
 }

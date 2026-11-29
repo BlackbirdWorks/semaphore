@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 )
 
 // anyETag is the value of If-None-Match that makes a write create-only.
@@ -130,6 +131,40 @@ func (c *Config) validate() error {
 	if c.MaxObjects < 0 || c.MaxObjectBytes < 0 || c.MaxTotalBytes < 0 || c.MaxManifestBytes < 0 || c.Concurrency < 0 {
 		return fmt.Errorf("%w: limits must not be negative", ErrConfig)
 	}
+
+	return c.checkTrustedKeys()
+}
+
+// checkTrustedKeys drops the entries of TrustedKeys that repeat the key of the signer and refuses the other trusted
+// keys that the verifier would refuse.
+func (c *Config) checkTrustedKeys() error {
+	if c.Signer == nil {
+		c.TrustedKeys = nil
+
+		return nil
+	}
+
+	own := c.Signer.Public()
+	keys := make([]manifestsig.PublicKey, 0, len(c.TrustedKeys))
+
+	for _, key := range c.TrustedKeys {
+		if key.ID != own.ID {
+			keys = append(keys, key)
+
+			continue
+		}
+
+		if !bytes.Equal(key.Key, own.Key) {
+			return fmt.Errorf("%w: trusted key %q has the id of the signer and another key", ErrConfig, key.ID)
+		}
+	}
+
+	_, err := manifestsig.NewVerifier(append([]manifestsig.PublicKey{own}, keys...)...)
+	if err != nil {
+		return fmt.Errorf("%w: trusted keys: %w", ErrConfig, err)
+	}
+
+	c.TrustedKeys = keys
 
 	return nil
 }
@@ -267,7 +302,7 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 			return nil, err
 		}
 
-		return res, p.healHistory(ctx, cur, req.DryRun, res)
+		return res, p.healHistory(ctx, cur, req.DryRun, true, res)
 	}
 
 	res.Changed = true
@@ -283,7 +318,7 @@ func (p *Publisher) run(ctx context.Context, req *Request) (*Result, error) {
 	}
 
 	// The history copy of the manifest being replaced must exist before it stops being live.
-	err = p.healHistory(ctx, cur, false, res)
+	err = p.healHistory(ctx, cur, false, false, res)
 	if err != nil {
 		return nil, err
 	}
