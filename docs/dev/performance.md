@@ -131,7 +131,7 @@ One core, 100 flags in the flag set unless said otherwise, whole handler chain, 
 relay binary with its committed profile allocates one less per request, see [PGO](pgo.md#measured-gain)). Each figure
 is the median of five runs. A 304 does not depend on the number of flags except for the configuration (derived from the flags it lists).
 
-The B/op and allocs/op columns are current. The ns/op columns are the figures of the first measurement, before the
+The B/op and allocs/op columns are current and measured (the rows of 1,000 flags too). The ns/op columns are the figures of the first measurement, before the
 changes of [the second phase](#phase-2-the-collector-and-the-handler-chain): a time taken on another machine does not
 compare, so those rows keep their old figure and the gain is in the table below.
 
@@ -140,16 +140,16 @@ compare, so those rows keep their old figure and the gain is in the table below.
 | OFREP single, static | 10,050 | 2,971 | 35 | 2,630 |
 | OFREP single, query | 11,200 | 3,000 | 37 | 2,930 |
 | OFREP bulk, 100 flags | 108,500 | 13,994 | 163 | 26,200 |
-| OFREP bulk, 1,000 flags | 983,000 | 115,339 | 1,363 | 241,000 |
+| OFREP bulk, 1,000 flags | 983,000 | 115,324 | 1,363 | 241,000 |
 | OFREP bulk, 304 | 6,400 | 2,160 | 22 | 1,720 |
 | Version 1 single | 9,280 | 2,811 | 29 | 2,400 |
 | Version 1 all flags | 160,600 | 52,494 | 273 | 39,100 |
-| Flag change, 200 (1,000 flags) | 212,900 | 5,860 | 1,024 | 54,900 |
+| Flag change, 200 (1,000 flags) | 212,900 | 5,858 | 1,024 | 54,900 |
 | Flag change, 304 | 4,840 | 1,840 | 22 | 1,320 |
-| Configuration, 200 (1,000 flags) | 2,149,000 | 279,681 | 7,374 | 541,000 |
+| Configuration, 200 (1,000 flags) | 2,149,000 | 279,659 | 7,373 | 541,000 |
 | Configuration, 304 (1,000 flags) | 39,000 | 2,297 | 29 | 9,860 |
 | Refused key | 3,050 | 856 | 10 | |
-| Collector, 100 events | 1,905,000 | 39,131 | 1,231 | 507,000 |
+| Collector, 100 events | 1,905,000 | 26,030 | 431 | 507,000 |
 | Reload, 1,000 flags | 50,200,000 | 14,662,582 | 250,201 | |
 | Engine, static / query / percentage | 177 / 781 / 342 | 24 / 40 / 24 | 1 / 2 / 1 | |
 | `Process` of one rule (rule engine) | 37 to 111 | 0 | 0 | |
@@ -166,22 +166,66 @@ the times are only comparable with each other. 100 flags, the median of ten.
 
 - The collector reads each event straight from the bytes of the request into its feature or tracking event: no map per
   event and no `mapstructure`. What it accepts and refuses, the text of each refusal and the events the exporters receive
-  are the same: `collect_eval_data_reference_test.go` in `cmd/relayproxy/handler/semaphore` holds a copy of the old reading
-  and compares the two for recorded bodies and under fuzzing.
+  are the same, with one difference: two keys of one event that differ only in case and name one field. `main` took one
+  of them at random, now the key that is the name of the field wins, otherwise the last in the order of the body, as
+  `encoding/json` does.
+- `collect_eval_data_reference_test.go` in `cmd/relayproxy/handler/semaphore` holds a copy of the old reading and compares
+  the two for recorded bodies and under fuzzing (a body for which the old reading disagrees with itself is skipped).
 - The chain around every request sets its constant headers from one slice each, takes the recorder of the metrics from a
   pool, builds the label of a route once, and builds the access log record only for a line that is written.
 
 | Path | before | after | allocs before | allocs after |
 |---|---|---|---|---|
-| Collector, 1 event | 19.1 µs | 6.4 µs | 169 | 43 |
-| Collector, 100 events | 1,331 µs | 159 µs | 13,238 | 1,231 |
-| Collector, 10,000 events | 135.7 ms | 16.3 ms | 1,320,111 | 120,052 |
-| Collector, 100 events, four cores | 370 µs | 42 µs | 13,240 | 1,231 |
+| Collector, 1 event | 18.7 µs | 6.3 µs | 169 | 35 |
+| Collector, 100 events | 1,274 µs | 145 µs | 13,238 | 431 |
+| Collector, 10,000 events | 133.3 ms | 14.4 ms | 1,320,111 | 40,051 |
+| Collector, 100 events, four cores | 358 µs | 38.6 µs | 13,240 | 431 |
 | Refused key | 2.31 µs | 2.08 µs | 18 | 10 |
 | OFREP bulk, 304 | 3.98 µs | 3.78 µs | 29 | 22 |
 | Flag change, 304 | 3.13 µs | 2.96 µs | 29 | 22 |
 | OFREP single, static | 5.75 µs | 5.50 µs | 43 | 35 |
 
-- The memory of a request of 10,000 events falls from 86.6 MiB to 7.4 MiB (8.7 kB to 0.39 kB per event).
+- The memory of a request of 10,000 events falls from 86.6 MiB to 6.2 MiB (8.7 kB to 0.26 kB per event).
 - What is left in the chain is the request logger, the access log and the panic recovery of `huma-middleware` (one
   allocation each, 4 of 22 in a 304), the two contexts of the key check, and the routing of `net/http`.
+
+## Hostile collector bodies
+
+One request of the collector can be as large as `server.collector.maxBodySize` (16 MiB by default) and its keys ship in
+external clients, so a body must cost time and memory in proportion to its size, and no more than before.
+
+- The decoder reads each byte of a value once, whatever the nesting (it returns the end of a value as it decodes it), and
+  keeps one member for each distinct key of a tracking event. The nesting depth is the one of the JSON decoder that runs
+  first (a limit of 10,000 levels, then `400` with `exceeded max depth`, the same text as `main`).
+- `TestCollectEvalData_HostileBodies_AllocationsBudget` sends 16 shapes at 1 and 4 MiB. 4 times the body must allocate at
+  most 4.5 times the bytes, and no row may allocate more than the old reading (`referenceIngest`). The count of bytes
+  is exact, so the test has no clock. It cannot see a loop that costs time without memory: `BenchmarkCollectEvalData_Hostile`
+  times each shape at 1, 4 and 16 MiB, and a row that grows more than 4 times from 4 to 16 MiB is not linear.
+- The shapes (`collect_eval_data_shapes_test.go`) also seed the differential fuzz target.
+
+Measured on one pinned core, the median of three, one request of 16 MiB (`main` against this branch), and the 4 MiB
+body of the branch for the scaling:
+
+| Shape | main, 16 MiB | branch, 16 MiB | branch, 4 MiB | 16 / 4 |
+|---|---|---|---|---|
+| deep array around a long string in `value` | 0.039 s, 16.8 MiB | 0.042 s, 16.3 MiB | 0.013 s | 3.2x |
+| deep object around a long string in `metadata` | 0.040 s, 19.7 MiB | 0.041 s, 18.8 MiB | 0.013 s | 3.2x |
+| deep array around a long string in `evaluationContext` | 0.079 s, 87.2 MiB | 0.040 s, 16.3 MiB | 0.013 s | 3.1x |
+| case variants of `trackingEventDetails`, descending | 0.715 s, 307 MiB | 0.362 s, 199 MiB | 0.082 s | 4.4x |
+| case variants of `trackingEventDetails`, ascending | 0.685 s, 307 MiB | 0.250 s, 199 MiB | 0.057 s | 4.4x |
+| case variants of every tracking field | 0.299 s, 138 MiB | 0.171 s, 86 MiB | 0.040 s | 4.3x |
+| case variants of every feature field | 0.176 s, 28.6 MiB | 0.126 s, 1.5 MiB | 0.032 s | 3.9x |
+| duplicate `kind` keys | 0.207 s, 45.2 MiB | 0.076 s, 0 | 0.019 s | 4.0x |
+| duplicate `trackingEventDetails` keys | 0.295 s, 211 MiB | 0.074 s, 0 | 0.019 s | 3.9x |
+| non-ASCII keys naming a field | 0.315 s, 64.0 MiB | 0.213 s, 0 | 0.054 s | 3.9x |
+| non-ASCII keys of other words | 0.286 s, 51.2 MiB | 0.193 s, 0 | 0.049 s | 3.9x |
+| escaped keys naming a field | 0.435 s, 64.0 MiB | 0.175 s, 0 | 0.043 s | 4.1x |
+| huge `metadata` | 0.990 s, 448 MiB | 0.311 s, 175 MiB | 0.061 s | 5.1x |
+| huge `evaluationContext` | 1.150 s, 495 MiB | 0.315 s, 175 MiB | 0.063 s | 5.0x |
+| an element with unknown fields | 2.167 s, 511 MiB | 0.115 s, 0 | 0.030 s | 3.8x |
+
+- An earlier version of the decoder measured a value again for each level of nesting: 9,000 levels around
+  a 16 MiB string took 70 s (0.15 s on `main`), and many spellings of one field name in descending order took 16.7 s at
+  1 MiB (53 ms on `main`). Both are closed.
+- A value that the old reading also builds (a huge `metadata`) allocates its map and its values, and takes the 5x of
+  a map that outgrows the cache from 4 to 16 MiB, as `main` does.
