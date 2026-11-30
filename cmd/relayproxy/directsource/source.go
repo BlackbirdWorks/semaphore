@@ -275,7 +275,7 @@ func (s *Source) getManifest(ctx context.Context, req manifestreader.GetRequest)
 	s.stats = Status{
 		Rounds: s.stats.Rounds + 1, Failures: s.stats.Failures, Generation: s.gen, ContentChecksum: res.sum,
 		Objects: len(res.manifest.Objects), FlagSets: res.flagSets, Flags: res.flags, LastRound: clock.Now(),
-		Invalid: res.invalid,
+		Invalid: res.invalid, Manifest: res.manifest,
 	}
 	recovered := s.lastLogged != ""
 	s.lastLogged = ""

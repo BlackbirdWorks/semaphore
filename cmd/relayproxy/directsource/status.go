@@ -18,6 +18,9 @@ type Status struct {
 	// LastError is the reason of the last failed round; empty when the last round succeeded. It names objects,
 	// never values.
 	LastError string `json:"lastError,omitempty"`
+	// Manifest is the manifest the last successful round computed: what a publisher would have written for the
+	// same files. It holds names, keys, sizes and checksums, never an API key or the content of an object.
+	Manifest *controlplane.Manifest `json:"manifest,omitempty"`
 	// Invalid lists the flag set files that are not usable now, at most 20, with the reason. A file that has a
 	// previous version keeps serving it (KeptPrevious).
 	Invalid []Problem `json:"invalid,omitempty"`
