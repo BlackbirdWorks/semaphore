@@ -136,11 +136,11 @@ key.
 
 ## See what the relay holds
 
-- `GET /info` on the ops listener: the `direct` part of the configuration shows the generation, the content checksum,
+- `GET /info` on the ops listener: the `direct` part of `config` shows the generation, the content checksum,
   the number of flag sets and flags, the time of the last look, the last error and the files that are invalid.
-- `GET /admin/v1/manifest` (admin key): prints the manifest the relay computed from the files. It is what you would
-  publish; see [two ways to run](direct-or-published.md#moving-between-the-ways).
-- Metrics: `semaphore_direct_*`, see [observability](observability.md).
+- The same `direct` part lists the manifest the relay computed from the files: the flag files and flag sets it serves,
+  with their keys, sizes and checksums. It never holds an API key or the content of a file. See
+  [two ways to run](direct-or-published.md#moving-between-the-ways).
 
 ## IAM permissions
 

@@ -56,8 +56,8 @@ Choose **published** when:
 
 From direct to published:
 
-1. In `GET /admin/v1/manifest` (see [what the relay holds](flag-sources.md#see-what-the-relay-holds)) read the flag
-   sets and flag files the relay serves now.
+1. In `GET /info` (see [what the relay holds](flag-sources.md#see-what-the-relay-holds)) read the manifest the relay
+   computed: the flag sets and flag files it serves now.
 2. Write a publish directory: your flag files under `flags/`, and one `FlagSet` document under `flagsets/` for each
    flag set file, with the same name, the same `apiKeys` and the flag files as `sources`.
 3. Run `semaphore-cli publish --dry-run`, then `semaphore-cli publish`.
