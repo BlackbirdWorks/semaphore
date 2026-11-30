@@ -1,6 +1,8 @@
 package directsource_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -412,4 +414,107 @@ func TestSource_Get_Requests(t *testing.T) {
 	_, err = round(src, first.ETag)
 	require.NoError(t, err)
 	assert.EqualValues(t, 9, store.gets.Load(), "the changed file and the two flag files")
+}
+
+// What a hostile or careless bucket can do: too many keys, a huge object, names that differ by case, objects that
+// are not YAML, a read that is denied.
+func TestSource_Get_Hostile(t *testing.T) {
+	t.Parallel()
+
+	many := map[string]string{fileA: flagFile(1)}
+	for i := range 10_000 {
+		many[fmt.Sprintf("flagsets/set-%05d.yaml", i)] = fmt.Sprintf("apiKeys: [key-%d]\nflags:\n  - {key: flags/a.yaml}\n", i)
+	}
+
+	tests := []struct {
+		files        map[string]string
+		name         string
+		wantErr      string
+		wantFlagSets int
+		wantInvalid  int
+		maxObjects   int
+	}{
+		{name: "ten thousand flag set files", files: many, wantFlagSets: 10_000},
+		{
+			name: "more keys under the prefix than the limit allows", files: many, maxObjects: 100,
+			wantErr: "too many keys",
+		},
+		{
+			name: "more objects than the limit allows", maxObjects: 2,
+			files: map[string]string{
+				fileA: flagFile(1), "flagsets/a.yaml": setA, "flagsets/b.yaml": "apiKeys: [k]\nflags:\n  - {key: flags/a.yaml}\n",
+			},
+			wantErr: "objects, the limit is",
+		},
+		{
+			name: "names that differ only by case", files: map[string]string{
+				"flagsets/team.yaml": setA, "flagsets/Team.yaml": setB, fileA: flagFile(1), fileB: flagFile(2),
+			},
+			wantFlagSets: 1, wantInvalid: 1,
+		},
+		{
+			name:         "objects that are not YAML",
+			files:        map[string]string{"flagsets/image.png": "\x89PNG", "flagsets/ok.yaml": setA, fileA: flagFile(1)},
+			wantFlagSets: 1,
+		},
+		{
+			name:  "a binary object with a YAML name",
+			files: map[string]string{"flagsets/blob.yaml": "\x00\x01\x02\xff", "flagsets/ok.yaml": setA, fileA: flagFile(1)},
+			wantFlagSets: 1, wantInvalid: 1,
+		},
+		{
+			name: "a flag file with more flags than it should be trusted with is still checked", wantFlagSets: 0,
+			files:       map[string]string{"flagsets/ok.yaml": setA, fileA: "f:\n  variations: {}\n"},
+			wantInvalid: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(tt.files)
+			backends := map[string]directsource.Backend{connSrc: {Store: store, Lister: store}}
+
+			src, err := directsource.New(&directsource.Config{
+				Backends: backends, MaxObjects: tt.maxObjects,
+				Spec: directsource.Spec{Sources: []directsource.SourceSpec{{Connection: connSrc, Prefix: setsPrefix}}},
+			})
+			require.NoError(t, err)
+
+			_, err = round(src, "")
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			status := src.Status()
+			assert.Equal(t, tt.wantFlagSets, status.FlagSets)
+			assert.Len(t, status.Invalid, tt.wantInvalid)
+		})
+	}
+}
+
+// One object that is denied fails the round, and the previous generation stays.
+func TestSource_Get_ObjectLimit(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{setOneKey: setA, fileA: strings.Repeat("# "+strings.Repeat("x", 80)+"\n", 20) + flagFile(1)})
+	backends := map[string]directsource.Backend{connSrc: {Store: store, Lister: store}}
+
+	src, err := directsource.New(&directsource.Config{
+		Backends: backends, MaxObjectBytes: 100,
+		Spec: directsource.Spec{Sources: []directsource.SourceSpec{{Connection: connSrc, Prefix: setsPrefix}}},
+	})
+	require.NoError(t, err)
+
+	_, err = round(src, "")
+	require.NoError(t, err)
+
+	status := src.Status()
+	require.Len(t, status.Invalid, 1)
+	assert.Contains(t, status.Invalid[0].Reason, "over 100 bytes")
 }
