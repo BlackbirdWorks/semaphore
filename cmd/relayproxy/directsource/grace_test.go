@@ -155,10 +155,17 @@ func TestSource_Get_SeedDoesNotRestoreOwnership(t *testing.T) {
 		return out
 	}
 
-	withCache := newSource(t, map[string]*memStore{connSrc: store}, sourceSpec())
+	// the grace period is on: a name that is held for its file would keep the new file out
+	build := func() *directsource.Source {
+		return newSourceWith(t, map[string]*memStore{connSrc: store}, func(cfg *directsource.Config) {
+			cfg.ClaimGrace, cfg.Now = 10*time.Minute, newFakeClock().Now
+		}, sourceSpec())
+	}
+
+	withCache := build()
 	withCache.Seed(restored)
 
-	without := newSource(t, map[string]*memStore{connSrc: store}, sourceSpec())
+	without := build()
 
 	assert.Equal(t, decide(without), decide(withCache))
 	assert.Equal(t, 1, withCache.Status().FlagSets, "the file that holds the name now serves it")
