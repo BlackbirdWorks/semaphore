@@ -15,6 +15,8 @@ import (
 
 const flagAX = "a: {x: 1}\n"
 
+const flagAnchoredX = "a: {x: &n 1}\n"
+
 const treeFlagText = "variations: {v: 1}\ndefaultRule: {variation: v}\n"
 
 func entryNames(entries []controlplane.FlagEntry) []string {
@@ -117,10 +119,10 @@ func TestFlagsTree_Entries_Digest(t *testing.T) {
 		{name: "a text that looks like two", first: "a: [\"a\", \"b\"]\n", second: "a: [\"a\\\", \\\"b\"]\n"},
 		{name: "a list in a list", first: "a: [[1], 2]\n", second: "a: [[1, 2]]\n"},
 		{name: "a flow and a block mapping", first: flagAX, second: "a:\n  x: 1\n"},
-		{name: "an anchor on a scalar", first: flagAX, second: "a: {x: &n 1}\n"},
+		{name: "an anchor on a scalar", first: flagAX, second: flagAnchoredX},
 		{name: "an anchor on a mapping", first: flagAX, second: "a: &m {x: 1}\n"},
-		{name: "another anchor name", first: "a: {x: &n 1}\n", second: "a: {x: &m 1}\n"},
-		{name: "the same anchor", first: "a: {x: &n 1}\n", second: "a: {x: &n 1}  # c\n", wantSame: true},
+		{name: "another anchor name", first: flagAnchoredX, second: "a: {x: &m 1}\n"},
+		{name: "the same anchor", first: flagAnchoredX, second: "a: {x: &n 1}  # c\n", wantSame: true},
 	}
 
 	for _, tt := range tests {

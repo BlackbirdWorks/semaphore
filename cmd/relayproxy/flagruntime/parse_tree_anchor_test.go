@@ -14,6 +14,8 @@ type anchorSlots struct {
 	start, step, name, num, vmap, seq string
 }
 
+func ptr(s anchorSlots) *anchorSlots { return &s }
+
 func plainSlots() anchorSlots {
 	return anchorSlots{
 		start: `"2030-01-01T00:00:00Z"`,
@@ -27,7 +29,7 @@ func plainSlots() anchorSlots {
 
 // anchorText writes flag a with the slots, and an untouched flag b. The flag has an unknown field, so that a check of
 // the file that fails (an anchored time) shows as unknown fields that are not reported.
-func anchorText(s anchorSlots) string {
+func anchorText(s *anchorSlots) string {
 	return strings.NewReplacer(
 		"START", s.start, "STEP", s.step, "NAME", s.name, "NUM", s.num, "VMAP", s.vmap, "SEQ", s.seq,
 	).Replace(`a:
@@ -57,10 +59,10 @@ func TestBuilder_Build_ReusedFlagsAnchors(t *testing.T) {
 		s := plainSlots()
 		edit(&s)
 
-		return anchorText(s)
+		return anchorText(&s)
 	}
 
-	plain := anchorText(plainSlots())
+	plain := anchorText(ptr(plainSlots()))
 	anchoredStart := with(func(s *anchorSlots) { s.start = `&when "2030-01-01T00:00:00Z"` })
 	anchoredStep := with(func(s *anchorSlots) { s.step = `&when "2031-01-01T00:00:00Z"` })
 
@@ -88,7 +90,8 @@ func TestBuilder_Build_ReusedFlagsAnchors(t *testing.T) {
 		},
 		{
 			"anchor on the time kept, another flag edited",
-			anchoredStart, strings.Replace(anchoredStart, "b:\n  variations:\n    v: 2", "b:\n  variations:\n    v: 3", 1),
+			anchoredStart,
+			strings.Replace(anchoredStart, "b:\n  variations:\n    v: 2", "b:\n  variations:\n    v: 3", 1),
 		},
 	}
 
