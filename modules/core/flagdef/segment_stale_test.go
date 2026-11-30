@@ -14,6 +14,8 @@ import (
 
 // staleProvider answers from a memory set and reports whether its data is older than it should be.
 type staleProvider struct {
+	segment.NoCapabilities
+
 	inner segment.Provider
 	stale bool
 }
@@ -69,7 +71,11 @@ func TestSegmentStatusStale(t *testing.T) {
 }
 
 // panicsOnStale answers and then panics when it is asked whether it is stale.
-type panicsOnStale struct{ inner segment.Provider }
+type panicsOnStale struct {
+	segment.NoCapabilities
+
+	inner segment.Provider
+}
 
 func (p panicsOnStale) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	return p.inner.Contains(ctx, lookups)
@@ -108,4 +114,14 @@ func TestSegmentStalePanicIsAProviderPanic(t *testing.T) {
 			assert.Equal(t, segment.StatusStoreError, details.SegmentStatus)
 		})
 	}
+}
+
+// Capabilities states the behaviour of the fake.
+func (p staleProvider) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Stale: p}
+}
+
+// Capabilities states the behaviour of the fake.
+func (p panicsOnStale) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Stale: p}
 }

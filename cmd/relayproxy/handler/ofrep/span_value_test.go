@@ -112,3 +112,8 @@ func TestEvaluate_SpanValueAttribute(t *testing.T) {
 		assert.Equal(t, tt.wantValueAttr, got, tt.name)
 	}
 }
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (*valueFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}

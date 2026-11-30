@@ -28,6 +28,8 @@ var errRefreshBoom = errors.New("boom")
 
 // refreshSource is a source of the adapter whose refresh answers what the test says.
 type refreshSource struct {
+	corehttp.NoWork
+
 	err    error
 	holder *flagruntime.Holder
 	result relaycore.RefreshResult

@@ -32,21 +32,30 @@ const dropLogInterval = 10 * time.Second
 // Manager collects evaluation events and sends them to the exporters.
 type Manager[T ExportableEvent] interface {
 	AddEvent(event T)
+	// QueueEvents adds the events without waiting for the exporters (see managerImpl.QueueEvents). A manager that has
+	// no such way adds them one by one: see [AddEach].
+	QueueEvents(events []T)
+	// DroppedEvents is the number of events the manager had to drop because its queue was full (see
+	// Config.MaxQueuedEvents). A manager that drops none embeds [NoDrops].
+	DroppedEvents() int64
 	Start()
 	Stop()
 }
 
-// AsyncManager is implemented by the managers that can add events without waiting for the
-// exporters (see managerImpl.QueueEvents).
-type AsyncManager[T ExportableEvent] interface {
-	QueueEvents(events []T)
+// AddEach adds the events to the manager one by one: the QueueEvents of a manager that has no faster way.
+func AddEach[T ExportableEvent](m interface{ AddEvent(event T) }, events []T) {
+	for _, event := range events {
+		m.AddEvent(event)
+	}
 }
 
-// DroppedEventsCounter is implemented by the managers that can tell how many events they had to
-// drop because their queue was full (see Config.MaxQueuedEvents).
-type DroppedEventsCounter interface {
-	DroppedEvents() int64
-}
+// NoDrops is the default of the method DroppedEvents of [Manager] for a manager that never drops an event. Embed it.
+type NoDrops struct{}
+
+// DroppedEvents returns 0.
+func (NoDrops) DroppedEvents() int64 { return 0 }
+
+var _ Manager[ExportableEvent] = (*managerImpl[ExportableEvent])(nil)
 
 type managerImpl[T ExportableEvent] struct {
 	// dropSignal wakes up reportDrops, which writes the warning outside of the callers.

@@ -67,23 +67,13 @@ func DescribeChangesPlain(before, after flagdef.Flag) ([]string, error) {
 	return describeDiff(before, after, func(text string) string { return text })
 }
 
-// Wrapper is implemented by a flag that wraps an internal flag, for example to carry the signature of the segments it
-// uses: the notifiers read the flag inside.
-type Wrapper interface {
-	// Internal returns the flag that is wrapped.
-	Internal() *flagdef.InternalFlag
-}
-
-// internal returns the internal flag of a flag, wrapped or not; nil for any other flag.
+// internal returns the internal flag of a flag, wrapped or not; nil for a nil flag.
 func internal(f flagdef.Flag) *flagdef.InternalFlag {
-	switch typed := f.(type) {
-	case *flagdef.InternalFlag:
-		return typed
-	case Wrapper:
-		return typed.Internal()
+	if f == nil {
+		return nil
 	}
 
-	return nil
+	return f.Internal()
 }
 
 func describeDiff(before, after flagdef.Flag, code func(string) string) ([]string, error) {

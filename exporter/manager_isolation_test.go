@@ -92,8 +92,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 				{Exporter: broken, FlushInterval: time.Hour, MaxEventInMemory: perBatch, MaxQueuedEvents: queueLimit},
 				{Exporter: healthy, FlushInterval: time.Hour, MaxEventInMemory: perBatch, MaxQueuedEvents: queueLimit},
 			}, time.Hour, nil)
-			asyncMgr, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent])
-			require.True(t, ok)
+			asyncMgr := mgr
 
 			released := false
 
@@ -124,8 +123,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 			mgr.Stop()
 			assert.Equal(t, tt.wantHealthy, healthy.events.Load(), "the healthy exporter receives everything")
 
-			dc, ok := mgr.(exporter.DroppedEventsCounter)
-			require.True(t, ok)
+			dc := mgr
 			assert.Equal(t, tt.wantDropping, dc.DroppedEvents() > 0,
 				"the broken exporter loses events once its backlog is full, and they are counted")
 		})
@@ -162,8 +160,7 @@ func Test_Manager_QueueLimitBelowFlushThreshold(t *testing.T) {
 			// no Stop yet: nothing but the event count can have triggered the flushes.
 			assert.Equal(t, tt.wantExported, exp.events.Load())
 
-			dc, ok := mgr.(exporter.DroppedEventsCounter)
-			require.True(t, ok)
+			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
 			mgr.Stop()
 		})
@@ -186,8 +183,7 @@ func Test_Manager_SuccessfulFlushDoesNotBackOff(t *testing.T) {
 		}}, time.Hour, nil)
 		defer m.Stop() // also when an assertion fails: the bubble waits for the workers
 
-		asyncMgr, ok := m.(exporter.AsyncManager[*exporter.FeatureEvent])
-		require.True(t, ok)
+		asyncMgr := m
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
 		<-exp.started
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold)) // arrives while the first flush runs

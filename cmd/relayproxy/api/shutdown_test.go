@@ -80,6 +80,8 @@ func (g *gate) pass() {
 
 // heldMonitoring answers /health, which the monitoring listener serves, when the gate lets it.
 type heldMonitoring struct {
+	service.NoProbes
+
 	mock.MockMonitoringService
 
 	gate *gate

@@ -163,9 +163,6 @@ func New(cfg Config) (*Store, error) {
 	return store, nil
 }
 
-// parentSyncReporter is implemented by a root that tells how the flush of the parents of a created directory went.
-type parentSyncReporter interface{ ParentSync() string }
-
 func orDefault(value, fallback int64) int64 {
 	if value <= 0 {
 		return fallback
@@ -199,11 +196,6 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 
 	return root, nil
 }
-
-// unlinkHeldRoot is implemented by a root that tells how a lock file is removed: while the lock is still held
-// (Unix: the standard way, with the check of the opener that the file it locked is still at the path), or after it
-// was released and closed (Windows, which cannot remove an open file, and has no lock to protect).
-type unlinkHeldRoot interface{ UnlinkWhileLocked() bool }
 
 // openOwned is the one way to open a cache directory, for [New] and for a reopen by the writer. Nothing is created in
 // a directory before it is known to be ours:
@@ -251,8 +243,7 @@ func openOwned( //nolint:ireturn // the FS seam returns an interface
 
 // refuseLocked undoes a lock that was taken in a directory that turned out not to be ours.
 func refuseLocked(ctx context.Context, root Root, release func() error, created bool, log *slog.Logger) {
-	held, ok := root.(unlinkHeldRoot)
-	unlinkHeld := ok && held.UnlinkWhileLocked()
+	unlinkHeld := root.UnlinkWhileLocked()
 
 	var removeErr error
 
@@ -431,8 +422,7 @@ func (s *Store) noteParentSync(ctx context.Context, root Root, openErr error) {
 		s.st.ParentSync = ""
 	}
 
-	reporter, ok := root.(parentSyncReporter)
-	if !ok || reporter.ParentSync() != manifestreader.ParentSyncSkipped {
+	if root == nil || root.ParentSync() != manifestreader.ParentSyncSkipped {
 		return
 	}
 

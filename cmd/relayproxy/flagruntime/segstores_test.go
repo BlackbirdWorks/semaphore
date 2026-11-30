@@ -19,7 +19,7 @@ import (
 // lookupStore serves the lookup mode only, snapshotStore the snapshot mode only, bothStore both: the capabilities of a
 // store are the interfaces that its type implements.
 type (
-	lookupStore   struct{}
+	lookupStore   struct{ segment.NoCapabilities }
 	snapshotStore struct{}
 	bothStore     struct {
 		lookupStore

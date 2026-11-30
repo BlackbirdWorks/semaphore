@@ -922,12 +922,15 @@ type readResult struct {
 	obj manifestreader.Object
 }
 
-// waitBound is how long a case waits for a read to return after its context ended: [wait], unless the test is a
-// recording one that was given a shorter bound (see [CheckWithin]), which a store that is known to ignore its
-// context does not need to exhaust.
+// waitBoundKey is the key of the context value that carries a shorter wait bound.
+type waitBoundKey struct{}
+
+// waitBound is how long a case waits for a read to return after its context ended: [wait], unless the context of the
+// test carries a shorter bound (see [CheckWithin]), which a store that is known to ignore its context does not need to
+// exhaust. The bound is a value of the context, which the labelled context of a case keeps.
 func waitBound(t TB) time.Duration {
-	if bounded, ok := t.(interface{ waitBound() time.Duration }); ok {
-		return bounded.waitBound()
+	if bound, ok := t.Context().Value(waitBoundKey{}).(time.Duration); ok {
+		return bound
 	}
 
 	return wait

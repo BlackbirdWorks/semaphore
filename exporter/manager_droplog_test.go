@@ -39,15 +39,12 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 			}}, time.Hour, logger)
 
 			done := make(chan struct{})
-			asyncMgr, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent])
-			require.True(t, ok)
-
 			go func() {
 				defer close(done)
 
 				for range 100 {
 					if tt.async {
-						asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, 2))
+						mgr.QueueEvents(make([]*exporter.FeatureEvent, 2))
 					} else {
 						mgr.AddEvent(&exporter.FeatureEvent{})
 					}
@@ -60,9 +57,7 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 				require.Fail(t, "adding events is blocked by the log sink")
 			}
 
-			dc, ok := mgr.(exporter.DroppedEventsCounter)
-			require.True(t, ok)
-			assert.Equal(t, tt.wantDropping, dc.DroppedEvents() > 0)
+			assert.Equal(t, tt.wantDropping, mgr.DroppedEvents() > 0)
 			// the warning is still written, by another goroutine
 			select {
 			case <-sink.Entered():

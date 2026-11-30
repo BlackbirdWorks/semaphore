@@ -227,9 +227,7 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 				mgr.AddEvent(&exporter.FeatureEvent{Key: "k"})
 			}
 
-			dc, ok := mgr.(exporter.DroppedEventsCounter)
-			require.True(t, ok)
-			assert.Equal(t, int64(totalEvents)-tt.wantCap, dc.DroppedEvents())
+			assert.Equal(t, int64(totalEvents)-tt.wantCap, mgr.DroppedEvents())
 			// Without backoff the exporter would have been called for every event above the threshold.
 			assert.Equal(t, tt.wantCalls, exp.calls.Load())
 		})

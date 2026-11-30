@@ -31,6 +31,8 @@ const (
 
 // fakeStatus is a core status the test changes between the questions.
 type fakeStatus struct {
+	corehttp.NoWork
+
 	st atomic.Pointer[relaycore.Status]
 }
 

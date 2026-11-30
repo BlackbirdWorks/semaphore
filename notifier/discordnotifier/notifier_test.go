@@ -396,6 +396,9 @@ func TestNotifier_Notify(t *testing.T) {
 // otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
 type otherFlag struct{ flagdef.Flag }
 
+// Internal says that the flag has no internal flag inside.
+func (otherFlag) Internal() *flagdef.InternalFlag { return nil }
+
 // updatedDiff is one flag whose metadata gains changes keys of valueLength characters.
 func updatedDiff(key string, changes, valueLength int) notifier.DiffCache {
 	after := map[string]any{}

@@ -86,6 +86,8 @@ func (b *MemberSetBuilder) Build() *MemberSet {
 // a new MemoryProvider. A lookup of a segment it does not hold is NotMember, or Unknown with
 // WithMissing(MissingUnknown).
 type MemoryProvider struct {
+	NoCapabilities
+
 	sets    map[string]*MemberSet
 	missing MissingKey
 }

@@ -35,8 +35,8 @@ type Source interface {
 	Holder() *flagruntime.Holder
 	// Evaluator returns the evaluator of the flag sets.
 	Evaluator() *flagruntime.Evaluator
-	// Status is the status of the core, for the probes, /info and the metrics.
-	Status() relaycore.Status
+	// StatusSource is the status of the core, for the probes, /info and the metrics, and its work.
+	StatusSource
 	// Collect hands a feature event to the exporters.
 	Collect(event events.Event) bool
 	// DropNotPublic counts events refused for a flag that is not public.
@@ -86,6 +86,11 @@ func NewAdapter(src Source) *Adapter {
 	adapter.views(adapter.holder.Load())
 
 	return adapter
+}
+
+// Capabilities implements [service.FlagSetResolver]: the adapter polls the control plane on request.
+func (a *Adapter) Capabilities() service.ResolverCapabilities {
+	return service.ResolverCapabilities{Refresher: a}
 }
 
 // viewTable holds the views of the flag sets of one runtime.
@@ -266,6 +271,14 @@ var (
 	_ service.EvaluationTagger = (*view)(nil)
 	_ service.OrderedEvaluator = (*view)(nil)
 )
+
+// Capabilities implements [service.FlagSet]: the view has every optional behaviour of a flag set.
+func (v *view) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{
+		Public: v, Segments: v, Versioned: v, Events: v, Changes: v, ChangeTags: v, ChangeBodies: v,
+		ConfigTags: v, ConfigBodies: v, Tagger: v, Values: v, Ordered: v,
+	}
+}
 
 // RawVariation evaluates one flag.
 func (v *view) RawVariation(

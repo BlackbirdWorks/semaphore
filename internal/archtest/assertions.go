@@ -28,7 +28,7 @@ type Allowed struct {
 	Func string
 	// Type is the asserted interface as [Finding.Type] prints it, for example "io.Closer".
 	Type string
-	// Group tells why the entry exists: [GroupKept] or a group that names the pull request that removes it.
+	// Group tells why the entry exists: [GroupKept].
 	Group string
 	// Reason is the one-line reason of the entry.
 	Reason string

@@ -253,11 +253,7 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 // caches of the evaluation service and the requests the limits of the connections refused. They are read at scrape
 // time and take no part in an evaluation.
 func (c *ConfigCollector) collectWork(out chan<- prom.Metric, limits []relaycore.RequestLimitStatus) {
-	var work relaycore.WorkStats
-
-	if source, ok := c.src.(WorkSource); ok {
-		work = source.WorkStats()
-	}
+	work := c.src.WorkStats()
 
 	eval := &work.Evaluation
 

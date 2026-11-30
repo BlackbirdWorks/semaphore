@@ -391,12 +391,12 @@ func (f *Factory) prepare(name string, spec Spec) (prepared, error) {
 
 	prep := prepared{spec: spec, kind: spec.Kind(), identity: spec.Identity()}
 
-	backed, ok := spec.(awsBacked)
-	if !ok || backed.common().CABundleFile == "" {
+	backed := spec.common()
+	if backed == nil || backed.CABundleFile == "" {
 		return prep, nil
 	}
 
-	data, err := f.readFile(backed.common().CABundleFile)
+	data, err := f.readFile(backed.CABundleFile)
 	if err != nil {
 		return prepared{}, &SpecError{
 			Connection: name, Field: fieldCABundle, Reason: fmt.Sprintf("cannot read the bundle: %v", err),
@@ -432,8 +432,8 @@ func (f *Factory) config(ctx context.Context, name string, ent *entry) (*aws.Con
 		return ent.cfg, nil
 	}
 
-	backed, ok := ent.spec.(awsBacked)
-	if !ok {
+	backed := ent.spec
+	if backed.common() == nil {
 		return nil, &KindError{Name: name, Want: "an AWS backed kind", Got: ent.kind}
 	}
 
@@ -457,7 +457,7 @@ func (f *Factory) config(ctx context.Context, name string, ent *entry) (*aws.Con
 // environment or the shared config files. The SDK default chain is used only to obtain a credentials
 // provider, for credentials of type chain and for assumeRole without source keys.
 func (f *Factory) build(
-	ctx context.Context, name string, spec awsBacked, roots *x509.CertPool,
+	ctx context.Context, name string, spec Spec, roots *x509.CertPool,
 ) (aws.Config, *http.Client, error) {
 	com := spec.common()
 	choice := f.newHTTPClient(com, roots)
@@ -543,7 +543,7 @@ func retryer(retries Retry) func() aws.Retryer {
 }
 
 // checksums resolves the two checksum settings; the SDK default (whenSupported) when unset or not S3.
-func checksums(spec awsBacked) (aws.RequestChecksumCalculation, aws.ResponseChecksumValidation) {
+func checksums(spec Spec) (aws.RequestChecksumCalculation, aws.ResponseChecksumValidation) {
 	request := aws.RequestChecksumCalculationWhenSupported
 	response := aws.ResponseChecksumValidationWhenSupported
 

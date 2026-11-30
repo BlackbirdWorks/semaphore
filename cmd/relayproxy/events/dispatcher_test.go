@@ -315,10 +315,10 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
 		// the engine store of the slow exporter holds 1000 events: the rest overflows
-		events.NewExporterDef("a-slow", "file", "v1", slow, exporter.Config{
+		events.NewExporterDef("a-slow", "file", "v1", slow, nil, exporter.Config{
 			FlushInterval: time.Hour, MaxEventInMemory: 100, MaxQueuedEvents: 1000,
 		}),
-		events.NewExporterDef("b-fast", "file", "v1", fast, exporter.Config{
+		events.NewExporterDef("b-fast", "file", "v1", fast, nil, exporter.Config{
 			FlushInterval: time.Hour, MaxEventInMemory: 1000, MaxQueuedEvents: burst,
 		}),
 	})

@@ -127,7 +127,7 @@ func countFlags(body []byte) (int, error) {
 // Relay is the relay proxy the target evaluates against (a test republishes its flags through it).
 func (t *Target) Relay() *Relay { return t.relay }
 
-// FlagsPerCall implements loadtest.Weighted: the number of flags of a bulk response, 1 for a single evaluation.
+// FlagsPerCall implements loadtest.Target: the number of flags of a bulk response, 1 for a single evaluation.
 func (t *Target) FlagsPerCall() int { return t.perCall }
 
 // Protocol returns the HTTP protocol the target speaks ("HTTP/1.1" or "h2c").

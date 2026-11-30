@@ -87,12 +87,12 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 func (h *SSEFlagChange) state(apiKey string) stream.State {
 	return func() (stream.ConfigIdentity, bool) {
 		set, err := h.flagsetManager.FlagSet(apiKey)
-		if err != nil {
+		if err != nil || set == nil {
 			return stream.ConfigIdentity{}, false
 		}
 
-		versioned, ok := set.(service.ConfigVersioned)
-		if !ok {
+		versioned := set.Capabilities().Versioned
+		if versioned == nil {
 			return stream.ConfigIdentity{}, false
 		}
 

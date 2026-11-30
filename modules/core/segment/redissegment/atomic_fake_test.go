@@ -387,3 +387,21 @@ func TestInitProbesTheTransaction(t *testing.T) {
 		})
 	}
 }
+
+// The provider states the behaviour of its store: it starts, stops, reports on and checks the existence of it.
+func TestProvider_CapabilitiesStateTheLifecycle(t *testing.T) {
+	t.Parallel()
+
+	prov, err := redissegment.New(atomicData(), &redissegment.Options{})
+	require.NoError(t, err)
+
+	caps := prov.Capabilities()
+
+	assert.Same(t, prov, caps.Initializer)
+	assert.Same(t, prov, caps.Shutdowner)
+	assert.Same(t, prov, caps.Existencer)
+	assert.Same(t, prov, caps.Health)
+	assert.Same(t, prov, caps.Atomic)
+	assert.Nil(t, caps.Stale)
+	assert.False(t, caps.AnswersFromMemory)
+}

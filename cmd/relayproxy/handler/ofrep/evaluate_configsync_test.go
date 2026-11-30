@@ -286,3 +286,13 @@ func TestSingleEvaluationIgnoresTheConfigurationParameters(t *testing.T) {
 		})
 	}
 }
+
+// Capabilities states what the stub has: nothing of the flag set it wraps.
+func (v versionedSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Versioned: v}
+}
+
+// Capabilities states that the replica polls its control plane on request.
+func (b *behindResolver) Capabilities() service.ResolverCapabilities {
+	return service.ResolverCapabilities{Refresher: b}
+}

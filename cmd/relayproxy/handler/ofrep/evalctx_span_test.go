@@ -93,3 +93,8 @@ func TestEvaluationContextCarriesTheSpanOfTheHandler(t *testing.T) {
 		assert.Equal(t, spans[0].SpanContext.TraceID(), got.TraceID(), tt.name)
 	}
 }
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (*spanStubFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}

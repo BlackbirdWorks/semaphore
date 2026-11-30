@@ -68,6 +68,8 @@ func (t *timers) recorded() []time.Duration {
 // of the engine like the real manager does: the batches the byte limit cuts, and the offset that moves after each
 // one that succeeds, are the engine's. It makes the cut of the batches independent of the timing of the flushes.
 type storeManager struct {
+	exporter.NoDrops
+
 	events []exporter.ExportableEvent
 	cfg    exporter.Config
 	mu     sync.Mutex
@@ -394,7 +396,7 @@ func TestDispatcher_Batches(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			// the event store of the engine cuts the batches, at the shutdown
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, exporter.Config{
+			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{
 				MaxBytes: tt.pipe.MaxBytes, FlushInterval: time.Hour, MaxEventInMemory: 1000,
 			})
 			expDef.Pipeline = tt.pipe
@@ -471,7 +473,7 @@ func TestDispatcher_Drain(t *testing.T) {
 				After: newTimers(false).after, Rand: halfRand, DrainTimeout: tt.dispatchDrain,
 			})
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", exp, exporter.Config{})
+			expDef := events.NewExporterDef("a", kindFile, "v1", exp, nil, exporter.Config{})
 			expDef.Pipeline = events.Pipeline{
 				DrainTimeout: tt.drain,
 				Retry:        events.RetryPolicy{MaxAttempts: 5, InitialBackoff: time.Second, MaxBackoff: time.Second},
@@ -549,7 +551,7 @@ func TestDispatcher_RetryEndsAtTheDrainDeadline(t *testing.T) {
 			fac := newFactory()
 			disp := startDispatcher(t, fac, &events.DispatcherConfig{After: newTimers(false).after, Rand: halfRand})
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", &flaky{failFirst: -1}, exporter.Config{})
+			expDef := events.NewExporterDef("a", kindFile, "v1", &flaky{failFirst: -1}, nil, exporter.Config{})
 			expDef.Pipeline = events.Pipeline{
 				DrainTimeout: time.Nanosecond,
 				Retry:        events.RetryPolicy{MaxAttempts: 5, InitialBackoff: time.Second, MaxBackoff: time.Second},
@@ -607,7 +609,7 @@ func TestDispatcher_RetryWhileRunning(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			// one event reaches the threshold of the manager: it flushes while the exporter runs
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, exporter.Config{MaxEventInMemory: 1})
+			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{MaxEventInMemory: 1})
 			expDef.Pipeline = events.Pipeline{
 				Retry: events.RetryPolicy{
 					MaxAttempts:    5,

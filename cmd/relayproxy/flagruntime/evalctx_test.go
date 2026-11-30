@@ -36,6 +36,8 @@ const (
 
 // holdStore is a segment store that holds every call until the test opens it, or until the context of the call ends.
 type holdStore struct {
+	segment.NoCapabilities
+
 	inner   *segment.MemorySource
 	entered chan struct{}
 	release chan struct{}

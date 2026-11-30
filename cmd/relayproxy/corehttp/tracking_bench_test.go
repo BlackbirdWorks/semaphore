@@ -33,7 +33,7 @@ untracked:
 
 // discardEvents is the manager of the exporters of the benchmark: it takes the events and keeps nothing, so the cost
 // measured is the one of the evaluation and of the pipeline up to the manager.
-type discardEvents struct{}
+type discardEvents struct{ exporter.NoDrops }
 
 func (discardEvents) AddEvent(events.Event)      {}
 func (discardEvents) QueueEvents([]events.Event) {}

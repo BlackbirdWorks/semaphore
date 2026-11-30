@@ -66,6 +66,11 @@ func (s *stoppedByContext) Shutdown(ctx context.Context) error {
 	}
 }
 
+// Capabilities states the behaviour of the fake.
+func (s *stoppedByContext) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Shutdowner: s}
+}
+
 func (s *stoppedByContext) open() { s.once.Do(func() { close(s.release) }) }
 
 // receive stores into out what arrives on ch, or fails the test after the failure bound with msg.
