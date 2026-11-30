@@ -121,8 +121,8 @@ The relay keeps serving the last good state, and never serves half of a change.
 |---|---|
 | The listing of a source fails, the connection is down, a read is throttled or times out, or the objects of the look pass `controlPlane.direct.maxObjects` (default 20000) or 1 GiB | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. Objects already read are kept, so the next look does not read them again. |
 | One flag set file does not parse, is over 1 MiB, names an unknown connection, has an invalid name, names a key the store refuses (a `..` element, an empty element, a key over 1024 bytes, access denied to that object), lists more than 1000 flag files, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. The other flag sets go on. The file is listed in `invalid` part of `/info` with the reason. The reason holds the line and the kind of the problem, never text of the object. |
-| Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | The flag set file that held it in the state that is served keeps it. The other file is invalid. Nothing is merged. When no file held it (a start, a new replica), **neither file gets it**: both are listed as invalid, and the reason names the two objects and the name (an API key is shown as `[REDACTED]`). The order of the object keys never decides. |
-| A flag set file is removed, renamed, or stops claiming a name or an API key | The name or key stays reserved for that file for `claimGrace` (default 10 minutes). Another file that claims it meanwhile is invalid, and the reason says when it becomes free. The same file that comes back in that time gets it back at once. Held names and keys are kept in memory only. |
+| Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | The flag set file that held it in the state that is served keeps it. The other file is invalid. Nothing is merged. When no file held it (a start, a new replica), **neither file gets it**: both are listed as invalid, and the reason names the two objects and the name (an API key is shown as `[REDACTED]`). The order of the object keys never decides, and neither does a cache directory: it gives back the content of the files, never who held a name or a key. |
+| A flag set file is removed, renamed, or stops claiming a name or an API key | The name or key stays reserved for that file for `claimGrace` (default 10 minutes). Another file that claims it meanwhile is invalid, and the reason says when it becomes free. The same file that comes back in that time gets it back at once. Held names and keys are kept in memory only, and at most 5,000 are held at a time: past that, the ones that end first are let go. |
 | A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
 | A flag set file is removed | The flag set and its keys are gone at the next look. |
 
@@ -140,12 +140,16 @@ The relay keeps serving the last good state, and never serves half of a change.
 `connections.<name>.maxRequestsPerSecond` caps the requests the relay makes through one connection. Unset or `0`
 means no limit.
 
-- It counts every request on the connection: listings, flag set files, flag files and the published way.
+- It counts every request on the connection: listings, flag set files, flag files and the published way. A listing
+  counts as one request, although S3 answers a listing of more than 1,000 keys with one request for each 1,000 keys.
 - A request over the cap is not made and is not waited for. The flag set it belonged to keeps its last good version and
-  is listed as invalid with `request rate limit reached`; the next look asks again. A refused source listing fails the
-  look, and the previous state stays.
+  is listed as invalid with `request rate limit reached: connection "<name>" allows <n> requests per second`; the
+  next look asks again. A refused source listing fails the look with `request rate limit reached`, and the previous
+  state stays.
 - It is shared by the whole connection, so one flag set that asks for many files can use it up for the others. The
   caps on `prefix` entries bound that.
+- Size it above the requests of one look: a listing for each source, plus a read for each changed file. A cap below
+  that can keep a flag file from loading, because the listing uses the budget the read needs.
 - It needs a restart to change.
 - The refused requests are counted for each connection: the metric `semaphore_connection_requests_refused_total` and
   `requestLimits` in `/info`.
@@ -222,5 +226,7 @@ The relay only reads. For a bucket `acme-team-a` and the prefix `flagsets/`:
 - **A flag set is invalid with `is held for ... until`.** Its name or API key was released by another file less than
   `claimGrace` ago. Wait until the time in the reason, or put the other file back.
 - **Two files are invalid with `is claimed by A and B`.** Remove or fix one of them.
-- **`request rate limit reached`.** The connection hit `maxRequestsPerSecond`: raise it, or lengthen `pollInterval`.
+- **`request rate limit reached`**, or **`request rate limit reached: connection "<name>" allows <n> requests per second`.**
+  The connection hit `maxRequestsPerSecond`. Raise it when one look uses it up; lengthen `pollInterval` only when the
+  budget needs more time to refill between looks.
 - **The relay refuses to start.** Either `flagSets.sources` or `controlPlane.connection`, never both; the message names both.

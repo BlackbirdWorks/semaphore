@@ -31,6 +31,7 @@ type memStore struct {
 	// deniedList are the prefixes the store refuses to list; limits is the largest limit asked for each prefix and
 	// getsByKey the reads of each key. Guarded by mu.
 	deniedList  map[string]bool
+	retryList   map[string]bool
 	limits      map[string]int
 	getsByKey   map[string]int
 	lists, gets atomic.Int64
@@ -109,7 +110,7 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) ([]ma
 		return nil, &manifestreader.FetchError{Err: errListDown, Reason: manifestreader.ReasonDenied, Retryable: false}
 	}
 
-	if m.failList {
+	if m.failList || m.retryList[req.Prefix] {
 		return nil, &manifestreader.FetchError{Err: errListDown, Reason: manifestreader.ReasonError, Retryable: true}
 	}
 

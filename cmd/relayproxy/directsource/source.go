@@ -358,7 +358,7 @@ func restoredVariant(obj *controlplane.ManifestObject, body []byte, byName map[s
 	}
 
 	set := &doc.FlagSets[0]
-	vari := &variant{doc: doc, name: set.Name, keys: slices.Clone(set.APIKeys)}
+	vari := &variant{doc: doc, name: set.Name, keys: slices.Clone(set.APIKeys), restored: true}
 
 	for _, name := range slices.Concat(set.Sources, set.SegmentSources) {
 		built, ok := byName[name]
@@ -597,6 +597,9 @@ type variant struct {
 	keys     []string
 	flagKeys []string
 	objs     []builtObj
+	// restored tells that the version came back from the cache directory: it stands in for a file that cannot be
+	// read, and is never what a file falls back to when it loses a claim.
+	restored bool
 }
 
 // setUnit is one flag set file of a round.
@@ -986,9 +989,18 @@ func (s *Source) resolvePrefix(
 			unt.failf("%s: a prefix holds more than %d keys", kind, maxEntries)
 		case isFetch && !fetch.Retryable:
 			unt.failf("%s: the store refuses to list a prefix (%s)", kind, fetch.Reason)
+		case isFetch:
+			unt.failf("%s: the store cannot list a prefix now (%s)", kind, fetch.Reason)
 		default:
 			return nil, fmt.Errorf("%w: list %s/%s: %s", ErrRound, connection, prefix, describe(got.err))
 		}
+
+		return nil, nil
+	}
+
+	// the cap counts the keys of the listing, not only the ones that are flag files
+	if len(got.entries) > maxEntries {
+		unt.failf("%s: a prefix holds more than %d keys", kind, maxEntries)
 
 		return nil, nil
 	}
@@ -1195,16 +1207,22 @@ func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[st
 		wg.Go(func() { s.readLoop(ctx, queue, run, bud) })
 	}
 
-	seen := map[string]struct{}{}
+	// one want is read for each object: a read that is due wins over one that waits for a missing object, so a flag set
+	// file whose marker changed is not held back by another that names the same object
+	pick := map[string]int{}
+
+	for i := range wants {
+		key := wants[i].cacheKey()
+		if prev, ok := pick[key]; !ok || (wants[prev].known() && !wants[i].known()) {
+			pick[key] = i
+		}
+	}
 
 feed:
 	for i := range wants {
-		key := wants[i].cacheKey()
-		if _, dup := seen[key]; dup {
+		if pick[wants[i].cacheKey()] != i {
 			continue
 		}
-
-		seen[key] = struct{}{}
 
 		select {
 		case queue <- &wants[i]:
@@ -1517,6 +1535,8 @@ type claimant struct {
 	reason string
 	cands  []*variant
 	idx    int
+	// demoted tells that the file lost a claim in the pass that runs.
+	demoted bool
 }
 
 func (c *claimant) chosen() *variant {
@@ -1529,8 +1549,21 @@ func (c *claimant) chosen() *variant {
 
 // demote moves the file to its next version, or to none, and keeps the first reason.
 func (c *claimant) demote(reason string) {
-	c.idx++
+	c.demoted = true
 	c.reason = cmp.Or(c.reason, reason)
+}
+
+// step moves a file that lost a claim in this pass to its next version, once however many claims it lost: a version
+// that lost two claims at once does not take the last good version with it.
+func (c *claimant) step() bool {
+	if !c.demoted {
+		return false
+	}
+
+	c.demoted = false
+	c.idx++
+
+	return true
 }
 
 // holder says which flag set file holds a name or an API key: id is the name of its object, origin its connection and
@@ -1582,7 +1615,8 @@ func (s *Source) choose(units []*setUnit, ignored []string, now time.Time) (*res
 			claim.cands = append(claim.cands, unt.cur)
 		}
 
-		if last := s.lastGood[setObjectName(unt.origin)]; last != nil && last != unt.cur {
+		if last := s.lastGood[setObjectName(unt.origin)]; last != nil && last != unt.cur &&
+			!(last.restored && unt.cur != nil) {
 			claim.cands = append(claim.cands, last)
 		}
 
@@ -1759,6 +1793,10 @@ func (s *Source) settleClaims(claimants []*claimant, now time.Time) bool {
 		}
 	}
 
+	for _, claim := range claimants {
+		claim.step()
+	}
+
 	return demoted
 }
 
@@ -1778,6 +1816,11 @@ func contestReason(contest []*claimant, label string) string {
 // it, nobody gets it while it is held for that file, and when nobody held it, nobody gets it if several files claim it.
 func settle(contest []*claimant, hold holder, has bool, label string, grace time.Duration, now time.Time) bool {
 	var winner *claimant
+
+	// a reservation that is over holds nothing, whether or not a round pruned its record
+	if has && !hold.until.IsZero() && !now.Before(hold.until) {
+		has = false
+	}
 
 	for _, claim := range contest {
 		if has && setObjectName(claim.unt.origin) == hold.id {

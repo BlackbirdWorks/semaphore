@@ -30,6 +30,12 @@ func TestSource_Get_EntryPrefixIsContentOfOneFile(t *testing.T) {
 		many[fmt.Sprintf("big/k%04d.txt", i)] = "x"
 	}
 
+	// 1001 keys, one of them a flag file: it passes the store, and is more than the cap of 1000 keys
+	exact := map[string]string{"exact/f.yaml": flagFile(3)}
+	for i := range 1000 {
+		exact[fmt.Sprintf("exact/k%04d.txt", i)] = "x"
+	}
+
 	var prefixes strings.Builder
 	for i := range 17 {
 		fmt.Fprintf(&prefixes, "  - {prefix: dir%02d/}\n", i)
@@ -37,11 +43,17 @@ func TestSource_Get_EntryPrefixIsContentOfOneFile(t *testing.T) {
 
 	tests := []struct {
 		denied      map[string]bool
+		retry       map[string]bool
+		extra       map[string]string
 		name        string
 		bad         string
 		wantInvalid string
 		big         bool
 	}{
+		{name: "a listing that fails now", bad: "  - {prefix: later/}\n", retry: map[string]bool{"later/": true},
+			wantInvalid: "cannot list a prefix now"},
+		{name: "1001 keys of which one is a flag file", bad: "  - {prefix: exact/}\n", extra: exact,
+			wantInvalid: "more than 1000 keys"},
 		{name: "too many keys", bad: "  - {prefix: big}\n", big: true, wantInvalid: "more than 1000 keys"},
 		{name: "a denied listing", bad: "  - {prefix: secret/}\n", denied: map[string]bool{"secret/": true},
 			wantInvalid: "refuses to list"},
@@ -61,8 +73,10 @@ func TestSource_Get_EntryPrefixIsContentOfOneFile(t *testing.T) {
 				maps.Copy(files, many)
 			}
 
+			maps.Copy(files, tt.extra)
+
 			store := newMemStore(files)
-			store.deniedList = tt.denied
+			store.deniedList, store.retryList = tt.denied, tt.retry
 			src := newSource(t, map[string]*memStore{connSrc: store}, sourceSpec())
 
 			_, err := round(src, "")
@@ -306,6 +320,48 @@ func TestSource_Get_MissingFlagFile(t *testing.T) {
 		require.NoError(t, err)
 		assert.Greater(t, store.getsOf(missing), before)
 	})
+
+	// the flag file is asked for in rounds 1 and 3, and then not before round 7: a change of the flag set file that
+	// names it inside that wait is asked for at once, no change is not
+	tests := []struct {
+		name        string
+		changeNamer bool
+		wantAsked   bool
+	}{
+		{name: "the naming file changed inside the wait", changeNamer: true, wantAsked: true},
+		{name: "the naming file did not change", wantAsked: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{
+				setOneKey: "apiKeys: [k]\nflags:\n  - {key: " + missing + "}\n",
+			})
+			src := newSource(t, map[string]*memStore{connSrc: store}, sourceSpec())
+
+			for range 4 {
+				_, err := round(src, "")
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, 2, store.getsOf(missing), "asked in rounds 1 and 3")
+
+			if tt.changeNamer {
+				store.put(setOneKey, "apiKeys: [k2]\nflags:\n  - {key: "+missing+"}\n")
+			}
+
+			_, err := round(src, "")
+			require.NoError(t, err)
+
+			want := 2
+			if tt.wantAsked {
+				want = 3
+			}
+
+			assert.Equal(t, want, store.getsOf(missing))
+		})
+	}
 
 	t.Run("listing", func(t *testing.T) {
 		t.Parallel()

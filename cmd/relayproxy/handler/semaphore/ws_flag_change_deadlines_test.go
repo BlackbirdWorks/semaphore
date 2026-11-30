@@ -27,7 +27,7 @@ type deadlineRecorder struct {
 	// first is the wanted number of deadlines, copied when the last of them was set: pings go on while the test reads.
 	first []time.Time
 	want  int
-	mu        sync.Mutex
+	mu    sync.Mutex
 	// failWrites makes every write fail: its deadline has passed.
 	failWrites bool
 }

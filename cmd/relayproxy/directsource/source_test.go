@@ -990,17 +990,15 @@ func TestSource_Get_Claims(t *testing.T) {
 			require.ErrorIs(t, err, manifestreader.ErrNotModified)
 			require.Len(t, src.Status().Invalid, 1)
 
-			// after a restart on the same store, with the state restored, the same
+			// after a restart on the same store, with the state restored, the claims are decided as with no state: the
+			// cache gives back the content of the files, never who owned a name or a key
 			restarted := newSource(t, map[string]*memStore{connSrc: store}, spec)
 			restarted.Seed(restored)
 
 			_, err = round(restarted, held.ETag)
-			require.ErrorIs(t, err, manifestreader.ErrNotModified)
-
-			status := restarted.Status()
-			require.Len(t, status.Invalid, 1)
-			assert.Contains(t, status.Invalid[0].Reason, tt.wantReason)
-			assert.NotContains(t, status.Invalid[0].File, tt.wantServed)
+			require.NoError(t, err)
+			assert.Len(t, restarted.Status().Invalid, 2)
+			assert.Contains(t, restarted.Status().Invalid[0].Reason, "none of them held it before")
 
 			// with no state, nobody gets the contested claim
 			cold := newSource(t, map[string]*memStore{connSrc: store}, spec)
