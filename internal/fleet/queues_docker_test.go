@@ -4,7 +4,10 @@ package fleet_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,7 +30,7 @@ const (
 	readDeadline = 30 * time.Minute
 	callTimeout  = 30 * time.Second
 	// queueVisibility is the visibility timeout of the queue in seconds: a message that a receive handed out stays
-	// invisible for the whole run, so it is received once and the receive needs no delete.
+	// invisible for the whole read, so it is received once; it is deleted after.
 	queueVisibility = "3600"
 	// receiveBatch is the most messages one receive takes, and getRecordsLimit the most records one read takes.
 	receiveBatch    = 10
@@ -124,6 +127,35 @@ func (in *inbox) fail(err error) {
 	in.errs = append(in.errs, err)
 }
 
+// deleteBatch deletes the messages that a receive returned.
+func deleteBatch(ctx context.Context, client *sqs.Client, queueURL string, messages []sqstypes.Message) error {
+	entries := make([]sqstypes.DeleteMessageBatchRequestEntry, len(messages))
+	for i, msg := range messages {
+		entries[i] = sqstypes.DeleteMessageBatchRequestEntry{
+			Id: aws.String(strconv.Itoa(i)), ReceiptHandle: msg.ReceiptHandle,
+		}
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+
+	out, err := client.DeleteMessageBatch(callCtx, &sqs.DeleteMessageBatchInput{
+		QueueUrl: aws.String(queueURL), Entries: entries,
+	})
+	if err != nil {
+		return fmt.Errorf("delete the messages: %w", err)
+	}
+
+	if len(out.Failed) > 0 {
+		return fmt.Errorf("%w: %d of %d", errNotDeleted, len(out.Failed), len(messages))
+	}
+
+	return nil
+}
+
+// errNotDeleted is the error of messages that a batch delete refused.
+var errNotDeleted = errors.New("messages were not deleted")
+
 // readSQS receives from the queue until it holds want distinct messages and a receive answers with none: a message that
 // was sent in excess shows up before that. A message is told apart by its identifier, so one that the queue delivers
 // twice is one, and one that the relay sent twice is two.
@@ -159,6 +191,16 @@ func readSQS(t *testing.T, client *sqs.Client, queueURL string, want int) []stri
 				held := box.add(got.Messages)
 				if len(got.Messages) > 0 {
 					empty = 0
+
+					// a message that is not deleted stays in flight, and a queue takes 120000 of them: the full size
+					// holds more
+					deleteErr := deleteBatch(ctx, client, queueURL, got.Messages)
+					if deleteErr != nil {
+						box.fail(deleteErr)
+						cancel()
+
+						return
+					}
 
 					continue
 				}
