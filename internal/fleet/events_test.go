@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,13 +59,22 @@ const (
 
 // eventSink is where an exporter of the relay writes, and how the test reads it back.
 type eventSink struct {
-	env         map[string]string
-	logger      *slog.Logger
-	read        func(t *testing.T) []string
-	release     func()
-	section     string
+	env    map[string]string
+	logger *slog.Logger
+	// read returns the events that the sink received as "flag|user", once the relay is stopped.
+	read func(t *testing.T) []string
+	// release ends the sink.
+	release func()
+	// section is the exporters entry of the bootstrap file.
+	section string
+	// connections is more connections of the bootstrap file, as YAML lines indented by two spaces.
 	connections string
-	want        int
+	// maxQueued is the most events that the exporter of the sink may hold queued while the traffic runs (0: no
+	// bound): the driver waits for it, for a sink that is slower than the relay.
+	maxQueued int64
+	// want is the number of events that the sink must hold once the relay stopped; a queue that is read back reads at
+	// least that many, then stops at the first read that returns nothing more.
+	want int
 }
 
 // lockedBuffer is a buffer that the goroutines of the relay write to.
@@ -245,13 +255,38 @@ type eventDriver struct {
 	trigger chan struct{}
 	// gate holds the last evaluation of the passes until the reload is served: traffic is left for the new generation.
 	gate chan struct{}
-	base string
-	once sync.Once
-	sent atomic.Int64
+	// ready says whether the exporters can take more events (nil: always). The driver waits for it before each
+	// evaluation: an exporter that sends a message at a time is slower than the relay is fast, and its queue would
+	// overflow and drop, which is what it is meant to do but not what the accounting of this test is about.
+	ready func() bool
+	base  string
+	once  sync.Once
+	sent  atomic.Int64
 	// ingested sums ingestedContentCount of the answers of the collector.
 	ingested atomic.Int64
 	// at is the number of requests after which the reload is published.
 	at int64
+}
+
+// paceTick is the interval at which a driver that waits for its exporters looks again.
+const paceTick = 5 * time.Millisecond
+
+// pace waits until the exporters can take more events, or the context ends.
+func (d *eventDriver) pace(ctx context.Context) {
+	if d.ready == nil || d.ready() {
+		return
+	}
+
+	ticker := time.NewTicker(paceTick)
+	defer ticker.Stop()
+
+	for !d.ready() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (d *eventDriver) post(ctx context.Context, path, key string, body any) ([]byte, error) {
@@ -361,6 +396,8 @@ func (d *eventDriver) pass(ctx context.Context, sets []*fleet.Set, contexts, pas
 					return want, tracked, fmt.Errorf("cancelled: %w", ctx.Err())
 				}
 
+				d.pace(ctx)
+
 				_, err := d.post(ctx, "/v1/feature/"+flag.Key+"/eval", set.APIKey, v1Body(v1Context(user, evc)))
 				if err != nil {
 					return want, tracked, fmt.Errorf("eval %s: %w", flag.Key, err)
@@ -404,6 +441,17 @@ func (d *eventDriver) keyless(ctx context.Context, other string) ([]string, erro
 	}
 
 	return want, d.collect(ctx, "", evs)
+}
+
+// queuedOf is the events that the exporter holds, 0 for one that is not in the status.
+func queuedOf(st *events.Status, name string) int64 {
+	for i := range st.Exporters {
+		if st.Exporters[i].Name == name {
+			return st.Exporters[i].Queued
+		}
+	}
+
+	return 0
 }
 
 func statusOf(t *testing.T, st *events.Status, name string) *events.ExporterStatus {
@@ -466,6 +514,14 @@ func runEvents(t *testing.T, sink *eventSink) {
 		client: &http.Client{Transport: transport}, base: rel.BaseURL, trigger: make(chan struct{}),
 		gate: make(chan struct{}),
 		at:   int64(len(flt.Sets)*min(contexts, size.Contexts)*size.FlagsPerSet) / 2,
+	}
+
+	if sink.maxQueued > 0 {
+		drv.ready = func() bool {
+			status := rel.Status().Events
+
+			return queuedOf(&status, featureExporter) <= sink.maxQueued
+		}
 	}
 
 	var (

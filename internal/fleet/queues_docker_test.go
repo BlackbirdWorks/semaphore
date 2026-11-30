@@ -68,6 +68,7 @@ func sqsSink(t *testing.T) *eventSink {
 		env:         awsEnv(),
 		section:     "{kind: sqs, connection: ev, flushInterval: 1h, maxEventInMemory: 64}",
 		release:     transport.CloseIdleConnections,
+		maxQueued:   sqsBacklog,
 	}
 
 	sink.read = func(t *testing.T) []string {
@@ -82,7 +83,11 @@ func sqsSink(t *testing.T) *eventSink {
 // receivers is the number of goroutines that receive from the queue at once: the full size holds 120000 messages, ten
 // at a time.
 const (
-	receivers = 8
+	// sqsBacklog is the most events that the SQS exporter may hold while the traffic runs. It sends a message for each
+	// event, one after the other, and at the full size the relay hands it events faster than the emulator takes them:
+	// past the limit of its queue (50000 events) it drops, as a slow exporter does. The driver waits below that.
+	sqsBacklog = 10000
+	receivers  = 8
 	// maxEmptyReceives is the empty answers in a row after which a receiver gives up on a queue that holds fewer
 	// messages than it must: a failure bound.
 	maxEmptyReceives = 20
