@@ -17,6 +17,7 @@ import (
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -87,6 +88,8 @@ const (
 	// event, one after the other, and at the full size the relay hands it events faster than the emulator takes them:
 	// past the limit of its queue (50000 events) it drops, as a slow exporter does. The driver waits below that.
 	sqsBacklog = 10000
+	// kinesisRetained is the records that the emulator keeps in a shard.
+	kinesisRetained = 10000
 	receivers  = 8
 	// maxEmptyReceives is the empty answers in a row after which a receiver gives up on a queue that holds fewer
 	// messages than it must: a failure bound.
@@ -350,7 +353,7 @@ func kinesisSink(t *testing.T) *eventSink {
 		<-drain.done
 	})
 
-	return &eventSink{
+	sink := &eventSink{
 		connections: awsConnection(srv, "ev", "kinesis", ", stream: "+stream),
 		env:         awsEnv(),
 		section:     "{kind: kinesis, connection: ev, flushInterval: 1h, maxEventInMemory: 64}",
@@ -361,6 +364,15 @@ func kinesisSink(t *testing.T) *eventSink {
 			return drain.finish(t)
 		},
 	}
+
+	// The emulator keeps the newest 10000 records of a shard and returns no more than that from an iterator (issue 2565
+	// of its repository), and the exporter writes every event to one shard: the full size holds 120000 events, so the
+	// stream gives back a part of them. The small size, below the limit, is compared exactly.
+	if sizeFromEnv(t).Name == fleet.NameFull {
+		sink.retained = kinesisRetained
+	}
+
+	return sink
 }
 
 // TestE2E_FleetEvents_SQSExporter runs the accounting on the SQS exporter, on a queue of the emulator.

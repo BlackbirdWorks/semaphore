@@ -72,6 +72,10 @@ type eventSink struct {
 	// maxQueued is the most events that the exporter of the sink may hold queued while the traffic runs (0: no
 	// bound): the driver waits for it, for a sink that is slower than the relay.
 	maxQueued int64
+	// retained, when it is not zero, is the most events that the sink can give back (the emulator keeps no more): the
+	// events that it returns are then a part of those that were sent, at least that many, and the accounting of the
+	// relay side stays exact.
+	retained int
 	// want is the number of events that the sink must hold once the relay stopped; a queue that is read back reads at
 	// least that many, then stops at the first read that returns nothing more.
 	want int
@@ -627,8 +631,16 @@ func runEvents(t *testing.T, sink *eventSink) {
 	slices.Sort(got)
 	slices.Sort(want)
 
-	// the exporters got every event exactly once: the same sorted list, with no event twice
-	assert.Equal(t, want, got, "the events that the sink received")
+	if sink.retained > 0 {
+		// a sink that keeps no more than that many events (see eventSink.retained): what it holds is a part of what
+		// was sent, no event twice; the exporter side below is still exact
+		assert.GreaterOrEqual(t, len(got), min(sink.retained, len(want)), "events that the sink kept")
+		assert.Empty(t, unknownIn(want, got), "the sink holds only events that were sent")
+		assert.Len(t, slices.Compact(slices.Clone(got)), len(got), "no event twice in the sink")
+	} else {
+		// the exporters got every event exactly once: the same sorted list, with no event twice
+		assert.Equal(t, want, got, "the events that the sink received")
+	}
 
 	trackedGot := jsonLines(t, trackDir)
 	assert.Len(t, trackedGot, tracked+keylessTracking, "tracking events in the file")
