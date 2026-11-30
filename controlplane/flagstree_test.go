@@ -417,7 +417,7 @@ func TestFlagsTree_DecodeEntries_Many(t *testing.T) {
 }
 
 // TestFlagsTree_LibraryErrors checks that each reader reports the error of the YAML library with its text unchanged,
-// and that errors.As still reaches the type of the library error.
+// and that [errors.As] still reaches the type of the library error.
 func TestFlagsTree_LibraryErrors(t *testing.T) {
 	t.Parallel()
 
@@ -447,6 +447,8 @@ func TestFlagsTree_LibraryErrors(t *testing.T) {
 		{
 			name: "Decode, a value of the wrong type",
 			run: func(t *testing.T) error {
+				t.Helper()
+
 				tree, err := controlplane.ParseFlagsTree([]byte("a: {x: text}\n"))
 				require.NoError(t, err)
 
@@ -458,6 +460,8 @@ func TestFlagsTree_LibraryErrors(t *testing.T) {
 		{
 			name: "DecodeEntries, a value of the wrong type",
 			run: func(t *testing.T) error {
+				t.Helper()
+
 				tree, err := controlplane.ParseFlagsTree([]byte("a: {x: text}\n"))
 				require.NoError(t, err)
 
