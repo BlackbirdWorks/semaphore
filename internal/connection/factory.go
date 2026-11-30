@@ -23,6 +23,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+
+	"github.com/blackbirdworks/semaphore/internal/connection/internal/lease"
 )
 
 // Option configures a [Factory].
@@ -73,8 +75,6 @@ type Factory struct {
 	observer     RequestObserver
 	logger       *slog.Logger
 	readFile     func(string) ([]byte, error)
-	// afterLookup is a test hook: it runs between the lookup of an entry and the lock of its build.
-	afterLookup func(name string)
 
 	entries map[string]*entry
 	builds  map[string]int
@@ -92,22 +92,18 @@ type entry struct {
 	spec     Spec
 	kind     string
 	identity string
-	mu       sync.Mutex
-	// retired is set under mu when the entry left the factory: nothing is built on it any more.
-	retired bool
+	// lock is held while the entry is built or used; once the entry left the factory nothing is built on it.
+	lock lease.Lock
 }
 
 // retire marks the entry as gone and closes the idle connections of the HTTP client the factory built for
 // it. It waits for a build in progress, whose result is then closed too.
 func (e *entry) retire() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	e.retired = true
-
-	if e.owned != nil {
-		e.owned.CloseIdleConnections()
-	}
+	e.lock.Retire(func() {
+		if e.owned != nil {
+			e.owned.CloseIdleConnections()
+		}
+	})
 }
 
 // prepared is a spec that passed validation, with what was read once to accept it.
@@ -299,43 +295,38 @@ func (f *Factory) S3(ctx context.Context, name string) (*s3.Client, error) {
 // An entry retired between the lookup and the lock is skipped: the lookup then finds the entry that replaced
 // it, or fails with [ErrUnknownConnection]. The build is logged after the lock is released.
 func (f *Factory) withEntry(ctx context.Context, name string, wantS3 bool, use func(*entry, *aws.Config)) error {
-	for {
-		ent, err := f.lookup(name)
-		if err != nil {
-			return err
+	var (
+		ent       *entry
+		lookupErr error
+	)
+
+	lock, err := lease.Acquire(func() (*lease.Lock, error) {
+		ent, lookupErr = f.lookup(name)
+		if lookupErr != nil {
+			return nil, lookupErr
 		}
 
-		if f.afterLookup != nil {
-			f.afterLookup(name)
-		}
-
-		built, err := f.useEntry(ctx, name, ent, wantS3, use)
-		if errors.Is(err, errRetired) {
-			continue
-		}
-
-		if built && f.logger != nil {
-			f.logger.LogAttrs(ctx, slog.LevelDebug, "connection client built",
-				slog.String("connection", name), slog.String("kind", ent.kind))
-		}
-
-		return err
+		return &ent.lock, nil
+	})
+	if err != nil {
+		return lookupErr // the only error Acquire returns is the one of the lookup
 	}
+
+	built, err := f.useLocked(ctx, name, ent, wantS3, use, lock)
+	if built && f.logger != nil {
+		f.logger.LogAttrs(ctx, slog.LevelDebug, "connection client built",
+			slog.String("connection", name), slog.String("kind", ent.kind))
+	}
+
+	return err
 }
 
-// errRetired is the internal signal that the entry left the factory before the build started.
-var errRetired = errors.New("entry retired")
-
-// useEntry is the locked part of [Factory.withEntry]; built reports that this call built the configuration.
-func (f *Factory) useEntry(
-	ctx context.Context, name string, ent *entry, wantS3 bool, use func(*entry, *aws.Config),
+// useLocked is the locked part of [Factory.withEntry], which unlocks lock when it is done; built reports that
+// this call built the configuration.
+func (f *Factory) useLocked(
+	ctx context.Context, name string, ent *entry, wantS3 bool, use func(*entry, *aws.Config), lock *lease.Lock,
 ) (bool, error) {
-	ent.mu.Lock()
-	defer ent.mu.Unlock()
-
-	if ent.retired {
-		return false, errRetired
-	}
+	defer lock.Unlock()
 
 	if _, isS3 := ent.spec.(*S3Spec); wantS3 && !isS3 {
 		return false, &KindError{Name: name, Want: KindS3, Got: ent.kind}
@@ -430,7 +421,7 @@ func (f *Factory) lookup(name string) (*entry, error) {
 	return ent, nil
 }
 
-// config builds the AWS configuration of ent once; ent.mu must be held.
+// config builds the AWS configuration of ent once; the lock of ent must be held.
 func (f *Factory) config(ctx context.Context, name string, ent *entry) (*aws.Config, error) {
 	if ent.cfg != nil {
 		return ent.cfg, nil
