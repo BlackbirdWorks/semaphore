@@ -37,6 +37,23 @@ func TestRowViaHelper(t *testing.T) {
 }
 """
 
+VIA_TWO_HELPERS = """package e_test
+
+import "testing"
+
+func measure(f func()) float64 { return testing.AllocsPerRun(1, f) }
+
+func steadyAllocs(f func()) float64 { return measure(f) }
+
+func TestRowViaTwoHelpers(t *testing.T) {
+	_ = steadyAllocs(func() {})
+}
+
+func TestRowViaTwoHelpers_AllocationsBudget(t *testing.T) {
+	_ = steadyAllocs(func() {})
+}
+"""
+
 COMMENT_ONLY = """package d_test
 
 import "testing"
@@ -83,6 +100,12 @@ class AllocGuard(unittest.TestCase):
         res = self.run_script("check", self.tree({"c/c_test.go": VIA_HELPER}))
         self.assertEqual(res.returncode, 1)
         self.assertIn("c: TestRowViaHelper", res.stderr)
+
+    def test_check_fails_for_a_test_that_counts_through_a_chain_of_helpers(self):
+        res = self.run_script("check", self.tree({"e/e_test.go": VIA_TWO_HELPERS}))
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("e: TestRowViaTwoHelpers\n", res.stderr)
+        self.assertNotIn("TestRowViaTwoHelpers_AllocationsBudget", res.stderr)
 
 
 if __name__ == "__main__":

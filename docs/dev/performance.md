@@ -42,17 +42,26 @@ git worktree add /tmp/semaphore-base <revision>
 (cd /tmp/semaphore-base && go test -pgo=off -c -o /tmp/corehttp-base.test ./cmd/relayproxy/corehttp)
 go test -pgo=off -c -o /tmp/corehttp.test ./cmd/relayproxy/corehttp
 cd cmd/relayproxy/corehttp
-taskset -c 2,3 /tmp/corehttp-base.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
-  -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 10 > base.txt
-taskset -c 2,3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
-  -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 10 > new.txt     # one core at a time
+# ten rounds, one measurement of each binary per round, so a change of the machine hits both alike
+: > base.txt; : > new.txt
+for round in $(seq 10); do
+  taskset -c 2,3 /tmp/corehttp-base.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
+    -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 1 >> base.txt
+  taskset -c 2,3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
+    -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 1 >> new.txt   # one core at a time
+done
 taskset -c 0-3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^parallel$' \
   -test.benchmem -test.cpu 4 -test.count 10 > new-parallel.txt                  # the production shape
 benchstat base.txt new.txt
 ```
 
 - Always pass `-test.cpu`: without it the number of threads follows the machine and the figures do not compare.
-- Check `uptime` first (load under 1), and run one thing at a time. Alternate the base and the new binary.
+- Check `uptime` first (load under 1), and run one thing at a time. Alternate the base and the new binary, one
+  measurement each per round, as the loop does.
+- A comparison needs the same benchmark code on both sides. Before the harness of this pull request, the benchmarks
+  built the request and the recorder inside the timed loop, so a base from before it measures a different operation.
+  Build both binaries from the benchmark files of the new revision (copy them into the base worktree), or do not
+  compare across that change.
 - A sub-benchmark name is split at every `/` and each part is a regular expression that matches anywhere:
   `flags=100` also selects `flags=1000`. Anchor it, `^flags=100$`.
 - `-tags=bench` builds the benchmarks of the root package and of the stream service.
@@ -108,8 +117,10 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
   empties the `sync.Pool`s once, before the runs, and no collection runs during them. The race detector drops one item in
   four from a pool at random, so a row that evaluates a query uses a flag set without one, and the build row is a floor
   under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, at their exact figures.
-- What the least of 100 can hide: an allocation that a request makes only now and then (less than once in 100 requests,
-  or only on a cold cache or an empty pool). The guard measures the request that finds everything in place.
+- What the least of 100 can hide: the minimum is a best case. It hides any allocation that a request does not make in
+  every run, however often it makes it: one request in 1,000, one in 10, even one in two. A single run without it sets
+  the figure. The guard counts only what every request allocates, and it measures the request that finds everything in
+  place (a warm cache, a full pool).
 - The bulk and all-flags rows use flags without a query (see above), so a query that allocates once per flag (33 per
   request of 100 flags, `pkgs/evalcore/serializer.go`) is not guarded by them. The rows for a single evaluation with a
   query are.

@@ -49,11 +49,25 @@ def is_test(name):
     return name.startswith("Test")
 
 
+def counting_helpers(funcs):
+    """Names of the non-test funcs that count allocations, directly or through another such func."""
+    candidates = [(n, b) for n, b in funcs if not is_test(n) and not n.startswith(("Benchmark", "Fuzz"))]
+    helpers = {n for n, b in candidates if COUNTS.search(b)}
+    grown = True
+    while grown:
+        grown = False
+        for name, body in candidates:
+            if name not in helpers and any(re.search(r"\b%s\(" % re.escape(h), body) for h in helpers):
+                helpers.add(name)
+                grown = True
+    return helpers
+
+
 def guards(root):
     """Return (guard dirs, offending 'dir: TestName' lines)."""
     dirs, bad = set(), []
     for directory, funcs in packages(root).items():
-        helpers = {n for n, b in funcs if not is_test(n) and not n.startswith(("Benchmark", "Fuzz")) and COUNTS.search(b)}
+        helpers = counting_helpers(funcs)
         for name, body in funcs:
             if not is_test(name):
                 continue

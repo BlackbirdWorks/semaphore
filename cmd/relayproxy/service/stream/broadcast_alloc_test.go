@@ -24,6 +24,9 @@ const allocSamples = 100
 // race detector, which drops one put in four at random) makes a sample allocate more, so the least sample is the cost
 // of a run that finds what it needs in the pools: the same figure in every process, with and without -race. The
 // garbage collector is off while the samples run, and it runs once before them: a collection empties the pools too.
+//
+// The minimum is a best case. It hides an allocation that a run makes only in some runs, however often (even in half of
+// them): one clean sample is enough to report the figure without it. Only an allocation made in every run is counted.
 func steadyAllocs(work func()) float64 {
 	previous := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(previous)
