@@ -22,10 +22,13 @@ import (
 )
 
 const (
-	secretAuth         = "Bearer net-CANARY-token"
-	headerAuth         = "Authorization"
-	bodyPayload        = "payload"
-	shortWait          = 40 * time.Millisecond
+	secretAuth  = "Bearer net-CANARY-token"
+	headerAuth  = "Authorization"
+	bodyPayload = "payload"
+	shortWait   = 40 * time.Millisecond
+	// slowHeaderWait is the header timeout of the row whose headers must arrive in time on a loaded runner: the
+	// handler sends them at once, so the budget has to be far above the scheduling delay of a busy machine.
+	slowHeaderWait     = 500 * time.Millisecond
 	msgProtocolVersion = "protocol version"
 )
 
@@ -444,7 +447,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 		}
 
 		select {
-		case <-time.After(2 * shortWait):
+		case <-time.After(2 * slowHeaderWait):
 			_, _ = w.Write([]byte(bodyPayload))
 		case <-r.Context().Done():
 		}
@@ -473,7 +476,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 			name:    "the header timeout does not bound the body: it arrives after it",
 			handler: slowBody,
 			mod: func(cfg *manifestreader.HTTPStoreConfig) {
-				cfg.HeaderTimeout = shortWait
+				cfg.HeaderTimeout = slowHeaderWait
 				cfg.RequestTimeout = time.Minute
 			},
 			wantBody: bodyPayload,

@@ -196,6 +196,7 @@ func (r *heldRig) hold(t *testing.T, names ...string) {
 }
 
 // cutLogs is the number of requests in flight that each server logged when it closed hard.
+// A server with none is left out.
 func (r *heldRig) cutLogs() map[string]int64 {
 	perServer := map[string]int64{}
 
@@ -207,6 +208,13 @@ func (r *heldRig) cutLogs() map[string]int64 {
 		fields := entry.ContextMap()
 		name, _ := fields["server"].(string)
 		count, _ := fields["inFlightRequests"].(int64)
+
+		// A server whose connection was still closing (a probe the test sent before) is cut with no request in
+		// flight: that line says nothing about requests, so it is not counted.
+		if count == 0 {
+			continue
+		}
+
 		perServer[name] = count
 	}
 
