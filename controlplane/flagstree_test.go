@@ -328,3 +328,43 @@ func TestFlagsTree_Hostile(t *testing.T) {
 		})
 	}
 }
+
+// TestFlagsTree_DecodeEntries_Many decodes more entries than one chunk holds, and all of them arrive.
+func TestFlagsTree_DecodeEntries_Many(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		count int
+	}{
+		{name: "one chunk", count: 100},
+		{name: "exactly two chunks", count: 256},
+		{name: "a chunk and one", count: 129},
+		{name: "many chunks", count: 20000},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var data strings.Builder
+
+			for i := range tt.count {
+				fmt.Fprintf(&data, "k%d: {x: %d}\n", i, i)
+			}
+
+			tree, err := controlplane.ParseFlagsTree([]byte(data.String()))
+			require.NoError(t, err)
+
+			entries, plain := tree.Entries()
+			require.True(t, plain)
+
+			got := map[string]struct{ X int }{}
+
+			require.NoError(t, tree.DecodeEntries(entries, &got))
+			require.Len(t, got, tt.count)
+			assert.Equal(t, tt.count-1, got[fmt.Sprintf("k%d", tt.count-1)].X)
+			assert.Equal(t, 0, got["k0"].X)
+		})
+	}
+}

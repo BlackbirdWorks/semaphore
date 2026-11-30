@@ -184,18 +184,34 @@ func appendNode(buf []byte, node *yaml.Node) ([]byte, bool) {
 	return buf, true
 }
 
+// decodeChunk is how many entries are decoded as one mapping. The YAML decoder compares every key of a mapping with
+// every key after it, to find a duplicate: the time of a mapping of n keys grows with n squared (10,000 flags took
+// 70% of a reload). The keys of the entries are different (see [FlagsTree.Entries]), so they are decoded a chunk at a
+// time and the time grows with n.
+const decodeChunk = 128
+
 // DecodeEntries decodes the given entries, and only them, into out, a pointer to a map from flag name to the value
 // type. It reports what [FlagsTree.Decode] reports for the same flags, except that the position of an error is not
 // meant to be shown: a caller that needs the message of the whole file decodes the whole file.
 func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
-	content := make([]*yaml.Node, 0, 2*len(entries))
-	for i := range entries {
-		content = append(content, entries[i].key, entries[i].value)
+	content := make([]*yaml.Node, 0, 2*min(len(entries), decodeChunk))
+
+	for start := 0; start < len(entries); start += decodeChunk {
+		content = content[:0]
+
+		for i := start; i < min(start+decodeChunk, len(entries)); i++ {
+			content = append(content, entries[i].key, entries[i].value)
+		}
+
+		chunk := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: content}
+
+		err := chunk.Decode(out)
+		if err != nil {
+			return err //nolint:wrapcheck // the caller reports the library error as the engine parser does
+		}
 	}
 
-	subset := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: content}
-
-	return subset.Decode(out) //nolint:wrapcheck // the caller reports the library error as the engine parser does
+	return nil
 }
 
 // CheckEntry checks one flag of the file against the flag format, as [FlagsTree.UnknownFields] checks it as a part
