@@ -67,6 +67,28 @@ func poolFreeFlagsYAML(count int) string {
 	return out.String()
 }
 
+// tierFlagsYAML is count flags like those of [loadtest.ManyFlagsYAML], but the query of a flag reads an attribute of the
+// context, not the key: every key gets the same answer from it, so the rows that send a new key evaluate the same
+// path as the rows that send the same key again.
+func tierFlagsYAML(count int) string {
+	var out strings.Builder
+
+	for i := range count {
+		fmt.Fprintf(&out, "flag-%d:\n  trackEvents: false\n  variations:\n    A: true\n    B: false\n", i)
+
+		switch i % 3 {
+		case 0:
+			out.WriteString("  defaultRule:\n    variation: A\n")
+		case 1:
+			out.WriteString("  targeting:\n    - query: tier eq \"vip\"\n      variation: A\n  defaultRule:\n    variation: B\n")
+		default:
+			out.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
+		}
+	}
+
+	return out.String()
+}
+
 // allocClient starts a client on the flags, closed at the end of the test.
 func allocClient(t *testing.T, flags string) *ffclient.GoFeatureFlag {
 	t.Helper()
@@ -87,8 +109,10 @@ func allocClient(t *testing.T, flags string) *ffclient.GoFeatureFlag {
 // flag without a rule, with a query and with a percentage rollout, and of the state of all the flags of a flag set of
 // 100 flags. The figure of a row is exact, with and without -race: the flags that the rows evaluate in bulk have no
 // query, because the rule engine takes the maps of its queries from a [sync.Pool] that the race detector empties at
-// random. The query row evaluates one key over and over, and the map of a query context keeps the box of the key it was
-// last filled from, so a query evaluation of a new key allocates one more than the row says (3).
+// random. The rows that evaluate a query come twice: "same key again" evaluates one key over and over, and the map of a
+// query context keeps the box of the key it was last filled from, so it allocates one less than "new key", which gives
+// every evaluation another key, as the traffic of many users does. "new key" is the figure that production pays.
+// The contexts of the new keys are made before the measure.
 //
 // A row that fails says one of two things.
 //   - The figure rose: the change allocates more on the hot path of the engine. Remove the allocation. If it is needed,
@@ -101,7 +125,23 @@ func allocClient(t *testing.T, flags string) *ffclient.GoFeatureFlag {
 func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 	flags := allocClient(t, loadtest.ManyFlagsYAML(100))
 	poolFree := allocClient(t, poolFreeFlagsYAML(100))
+	tiered := allocClient(t, tierFlagsYAML(100))
 	ctx := ffcontext.NewEvaluationContextBuilder("user-1").AddCustom("tier", "vip").Build()
+
+	// the contexts of the rows that send a new key: the same attributes, a different key each
+	const distinctKeys = 512
+
+	keyed := make([]ffcontext.EvaluationContext, distinctKeys)
+	for i := range keyed {
+		keyed[i] = ffcontext.NewEvaluationContextBuilder(fmt.Sprintf("user-%06d", i)).AddCustom("tier", "vip").Build()
+	}
+
+	next := 0
+	newKey := func() ffcontext.EvaluationContext {
+		next = (next + 1) % distinctKeys
+
+		return keyed[next]
+	}
 
 	tests := []struct {
 		run func() (any, error)
@@ -110,14 +150,20 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 		name           string
 		wantAllocs     float64
 		wantRaceAllocs float64
+		// noRace leaves the row out of a build with the race detector, which drops items of the pool of the query maps.
+		noRace bool
 	}{
 		{
 			name: "bool variation, no rule", want: true, wantAllocs: 1, wantRaceAllocs: 1,
 			run: func() (any, error) { return flags.BoolVariation("flag-0", ctx, false) },
 		},
 		{
-			name: "bool variation, query", want: true, wantAllocs: 2, wantRaceAllocs: 2,
-			run: func() (any, error) { return flags.BoolVariation("flag-1", ctx, true) },
+			name: "bool variation, query, same key again", want: true, wantAllocs: 2, wantRaceAllocs: 2,
+			run: func() (any, error) { return tiered.BoolVariation("flag-1", ctx, true) },
+		},
+		{
+			name: "bool variation, query, new key", want: true, wantAllocs: 3, wantRaceAllocs: 3,
+			run: func() (any, error) { return tiered.BoolVariation("flag-1", newKey(), true) },
 		},
 		{
 			name: "bool variation, percentage", want: false, wantAllocs: 1, wantRaceAllocs: 1,
@@ -131,9 +177,29 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 				return len(states.GetFlags()), nil
 			},
 		},
+		{
+			name: "all flags state, 100 flags, a third with a query, same key again", want: 100, wantAllocs: 49, noRace: true,
+			run: func() (any, error) {
+				states := tiered.AllFlagsState(ctx)
+
+				return len(states.GetFlags()), nil
+			},
+		},
+		{
+			name: "all flags state, 100 flags, a third with a query, new key", want: 100, wantAllocs: 50, noRace: true,
+			run: func() (any, error) {
+				states := tiered.AllFlagsState(newKey())
+
+				return len(states.GetFlags()), nil
+			},
+		},
 	}
 
 	for _, tt := range tests {
+		if raceBuild && tt.noRace {
+			continue
+		}
+
 		var (
 			got    any
 			runErr error

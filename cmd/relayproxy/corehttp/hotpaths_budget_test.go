@@ -25,6 +25,9 @@ type hotBudget struct {
 	method  string
 	path    string
 	body    string
+	// newKey sends a new targeting key with every request (the keys are made before the measure), as the traffic of many
+	// users does; without it the same request is sent again, so the row is the cost of a user that comes back.
+	newKey bool
 	// ifNoneMatch makes a conditional request (the tag of the answer of the same request).
 	ifNoneMatch bool
 	// noRace leaves the row out of a build with the race detector: the row evaluates many queries, and the detector
@@ -60,9 +63,10 @@ type hotBudget struct {
 func TestHotPaths_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	// The rows that evaluate a query send one user over and over: the map of a query context keeps the box of the last key
-	// it was filled from (see flagdef.queryMap), so a query evaluation of the same user allocates one less than the
-	// first evaluation of a new user does.
+	// The rows that evaluate a query come twice. "same key again" sends one user over and over: the map of a query
+	// context keeps the box of the last key it was filled from (see flagdef.queryMap), so a query evaluation of the same
+	// user allocates less than the evaluation of a new user does. "new key" sends a different user with every request,
+	// which is the normal traffic, and its figure is the one that production pays.
 	//
 	// The flag sets have no query: the engine takes the maps of its query contexts from a sync.Pool, which the race
 	// detector empties at random (one put in four), so a request that evaluates a query allocates one more or less from
@@ -83,8 +87,12 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 	tests := []hotBudget{
 		{name: "OFREP single, no rule", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody, wantAllocs: 41, wantRaceAllocs: 41},
-		{name: "OFREP single, query", handler: querying.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: "/ofrep/v1/evaluate/flags/flag-1", body: hotContextBody, wantAllocs: 42, wantRaceAllocs: 42},
+		{name: "OFREP single, query, same key again", handler: querying.handler, method: http.MethodPost,
+			wantStatus: http.StatusOK, path: "/ofrep/v1/evaluate/flags/flag-1", body: hotContextBody,
+			wantAllocs: 42, wantRaceAllocs: 42},
+		{name: "OFREP single, query, new key", handler: querying.handler, method: http.MethodPost, newKey: true,
+			wantStatus: http.StatusOK, path: "/ofrep/v1/evaluate/flags/flag-1", body: hotContextBody,
+			wantAllocs: 43, wantRaceAllocs: 43},
 		{
 			name:           "OFREP single, percentage",
 			handler:        querying.handler,
@@ -110,11 +118,18 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			wantAllocs:     29,
 			wantRaceAllocs: 29,
 		},
-		{name: "OFREP bulk, 100 flags, a third with a query", handler: querying100.handler, method: http.MethodPost,
-			path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 137, noRace: true},
-		{name: "version 1 all flags, 100 flags, a third with a query", handler: querying100.handler,
+		{name: "OFREP bulk, 100 flags, a third with a query, same key again", handler: querying100.handler,
+			method: http.MethodPost, path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 137,
+			noRace: true},
+		{name: "OFREP bulk, 100 flags, a third with a query, new key", handler: querying100.handler,
+			method: http.MethodPost, path: pathBulk, body: hotContextBody, newKey: true, wantStatus: http.StatusOK,
+			wantAllocs: 137, noRace: true},
+		{name: "version 1 all flags, 100 flags, a third with a query, same key again", handler: querying100.handler,
 			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 247,
 			noRace: true},
+		{name: "version 1 all flags, 100 flags, a third with a query, new key", handler: querying100.handler,
+			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, newKey: true, wantStatus: http.StatusOK,
+			wantAllocs: 247, noRace: true},
 		{name: "version 1 single", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: "/v1/feature/flag-0/eval", body: hotEvalBody, wantAllocs: 35, wantRaceAllocs: 35},
 		{name: "version 1 all flags, 100 flags", handler: small.handler, method: http.MethodPost,
@@ -157,6 +172,10 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 		var status int
 
 		run := func() { status = lean.serve(tt.handler) }
+
+		if tt.newKey {
+			run = lean.withNewKeys(&status, tt.handler, tt.body)
+		}
 
 		run()
 
@@ -204,4 +223,29 @@ func poolFreeFlagsYAML(count int) string {
 	}
 
 	return out.String()
+}
+
+// distinctKeys is how many different bodies a row of new keys cycles through: more than the runs of the measure, so
+// that two requests in a row never carry the same key.
+const distinctKeys = 512
+
+// withNewKeys returns the function that sends the request with a different targeting key each time, and stores the
+// status of the answer in status. The bodies are made here, before the measure, with a key of the same length each
+// (the content length of the request stays true), and the function only points the request at the next one.
+func (l *leanRequest) withNewKeys(status *int, handler http.Handler, body string) func() {
+	bodies := make([][]byte, distinctKeys)
+
+	for i := range bodies {
+		bodies[i] = []byte(strings.Replace(body, "user-1", fmt.Sprintf("user-%06d", i), 1))
+	}
+
+	l.req.ContentLength = int64(len(bodies[0]))
+
+	next := 0
+
+	return func() {
+		l.data = bodies[next]
+		next = (next + 1) % distinctKeys
+		*status = l.serve(handler)
+	}
 }
