@@ -101,7 +101,7 @@ func TestSource_Get_ClaimGrace(t *testing.T) {
 	t.Parallel()
 
 	prod := setProd
-	evil := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
+	evil := evilProd
 	prodKey := setsPrefix + "prod.yaml"
 	evilKey := setsPrefix + "a-evil.yaml"
 

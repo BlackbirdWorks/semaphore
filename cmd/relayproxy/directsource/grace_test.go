@@ -41,7 +41,7 @@ func TestSource_Get_ClaimGraceRenameAndPutBack(t *testing.T) {
 			name:       "renamed, inside the period",
 			move:       func(s *memStore) { s.remove(prod); s.put(newer, setProd) },
 			after:      grace / 2,
-			wantReason: "held for src/flagsets/prod.yaml until",
+			wantReason: heldProd,
 		},
 		{
 			name: "renamed, after the period",
@@ -59,13 +59,13 @@ func TestSource_Get_ClaimGraceRenameAndPutBack(t *testing.T) {
 			name:       "another file takes the key, inside the period",
 			move:       func(s *memStore) { s.remove(prod); s.put(other, keyOnly) },
 			after:      grace / 2,
-			wantReason: "held for src/flagsets/prod.yaml until",
+			wantReason: heldProd,
 		},
 		{
 			name:       "another file takes the name, inside the period",
 			move:       func(s *memStore) { s.remove(prod); s.put(other, nameOnly) },
 			after:      grace / 2,
-			wantReason: "held for src/flagsets/prod.yaml until",
+			wantReason: heldProd,
 		},
 		{
 			name: "another file takes the key, after the period",
@@ -122,7 +122,7 @@ func TestSource_Get_SeedDoesNotRestoreOwnership(t *testing.T) {
 
 	prod := setsPrefix + "prod.yaml"
 	evil := setsPrefix + "a-evil.yaml"
-	evilSet := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
+	evilSet := evilProd
 
 	tests := []struct {
 		change func(store *memStore)
@@ -259,8 +259,8 @@ func TestSource_Get_ExpiredReservationHoldsNothing(t *testing.T) {
 	assert.Contains(t, status.Invalid[0].Reason, "none of them held it before")
 }
 
-// Two flag set files name one missing flag file: when it exists and one of the files changed, it is read at once, although
-// the other file waits for the end of its backoff.
+// Two flag set files name one missing flag file: when it exists and one of the files changed, it is read at once,
+// although the other file waits for the end of its backoff.
 func TestSource_Get_DueReadBeatsDeferredRead(t *testing.T) {
 	t.Parallel()
 

@@ -933,7 +933,7 @@ func TestSource_Get_Claims(t *testing.T) {
 	t.Parallel()
 
 	prod := setProd
-	evil := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
+	evil := evilProd
 	pubOne := "flags:\n  - {key: flags/a.yaml}\n"
 	pubTwo := "flags:\n  - {key: flags/b.yaml}\n"
 	spec := directsource.SourceSpec{Connection: connSrc, Prefix: setsPrefix}

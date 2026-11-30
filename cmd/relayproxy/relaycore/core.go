@@ -99,18 +99,6 @@ type RequestLimitStatus struct {
 	Refused uint64 `json:"refused"`
 }
 
-// requestLimits reads the limits of the connections, in name order.
-func (c *Core) requestLimits() []RequestLimitStatus {
-	var out []RequestLimitStatus
-
-	for _, name := range slices.Sorted(maps.Keys(c.limits)) {
-		limit := c.limits[name]
-		out = append(out, RequestLimitStatus{Connection: name, MaxPerSecond: limit.PerSecond(), Refused: limit.Refused()})
-	}
-
-	return out
-}
-
 // WorkStats is the work the relay does besides serving, read at scrape time by the metrics and by nothing on the path
 // of a probe: it takes locks and walks caches that [Core.Status] does not.
 type WorkStats struct {
@@ -263,6 +251,20 @@ func (c *Core) WorkStats() WorkStats {
 	}
 
 	return WorkStats{StateWriter: written, Evaluation: c.svc.Stats(), RefreshWaiting: c.reader.RefreshWaiting()}
+}
+
+// requestLimits reads the limits of the connections, in name order.
+func (c *Core) requestLimits() []RequestLimitStatus {
+	out := make([]RequestLimitStatus, 0, len(c.limits))
+
+	for _, name := range slices.Sorted(maps.Keys(c.limits)) {
+		limit := c.limits[name]
+		out = append(out, RequestLimitStatus{
+			Connection: name, MaxPerSecond: limit.PerSecond(), Refused: limit.Refused(),
+		})
+	}
+
+	return out
 }
 
 // readerStatus is the status of the reader with the state of the cache directory as it is now.

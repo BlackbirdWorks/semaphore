@@ -221,11 +221,7 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 	gauge(c.encodedBytes, float64(sum.encodedBytes))
 	counter(c.summaries, float64(c.sums.computed.Load()))
 
-	c.collectWork(out)
-
-	for _, limit := range status.RequestLimits {
-		counter(c.refused, float64(limit.Refused), limit.Connection)
-	}
+	c.collectWork(out, status.RequestLimits)
 
 	c.collectRejected(out, &status.Reloads, sum)
 	c.collectReaderAndUnknown(out, &status, sum)
@@ -253,9 +249,10 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 	}
 }
 
-// collectWork exports the work the relay does besides serving: the state writer, the refresh calls that wait and the
-// caches of the evaluation service. They are read at scrape time and take no part in an evaluation.
-func (c *ConfigCollector) collectWork(out chan<- prom.Metric) {
+// collectWork exports the work the relay does besides serving: the state writer, the refresh calls that wait, the
+// caches of the evaluation service and the requests the limits of the connections refused. They are read at scrape
+// time and take no part in an evaluation.
+func (c *ConfigCollector) collectWork(out chan<- prom.Metric, limits []relaycore.RequestLimitStatus) {
 	var work relaycore.WorkStats
 
 	if source, ok := c.src.(WorkSource); ok {
@@ -280,6 +277,10 @@ func (c *ConfigCollector) collectWork(out chan<- prom.Metric) {
 		{c.queriesParsed, prom.CounterValue, float64(eval.QueriesParsed)},
 	} {
 		out <- prom.MustNewConstMetric(item.desc, item.kind, item.value)
+	}
+
+	for _, limit := range limits {
+		out <- prom.MustNewConstMetric(c.refused, prom.CounterValue, float64(limit.Refused), limit.Connection)
 	}
 }
 

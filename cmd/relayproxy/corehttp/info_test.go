@@ -256,9 +256,13 @@ func TestInfo_RequestLimits(t *testing.T) {
 	}{
 		{name: "none"},
 		{
-			name:   "two connections",
-			limits: []relaycore.RequestLimitStatus{{Connection: "a", MaxPerSecond: 5, Refused: 3}, {Connection: "b", MaxPerSecond: 1}},
-			want:   []model.RequestLimitInfo{{Connection: "a", MaxPerSecond: 5, Refused: 3}, {Connection: "b", MaxPerSecond: 1}},
+			name: "two connections",
+			limits: []relaycore.RequestLimitStatus{
+				{Connection: "a", MaxPerSecond: 5, Refused: 3}, {Connection: "b", MaxPerSecond: 1},
+			},
+			want: []model.RequestLimitInfo{
+				{Connection: "a", MaxPerSecond: 5, Refused: 3}, {Connection: "b", MaxPerSecond: 1},
+			},
 		},
 	}
 	for _, tt := range tests {

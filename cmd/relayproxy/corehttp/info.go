@@ -432,7 +432,7 @@ func directInfo(status *directsource.Status) *model.DirectInfo {
 
 // requestLimitInfo is the request limits of the connections as /info shows them.
 func requestLimitInfo(limits []relaycore.RequestLimitStatus) []model.RequestLimitInfo {
-	var out []model.RequestLimitInfo
+	out := make([]model.RequestLimitInfo, 0, len(limits))
 
 	for _, limit := range limits {
 		out = append(out, model.RequestLimitInfo(limit))

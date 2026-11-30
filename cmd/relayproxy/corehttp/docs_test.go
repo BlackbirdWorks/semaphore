@@ -26,7 +26,8 @@ func TestDocs_ListsMatchTheCode(t *testing.T) {
 		t.Parallel()
 
 		documented := regexp.MustCompile("`(semaphore_(?:(?:config|resource|object)_[a-z_]+|flags?_rejected(?:_total)?|"+
-			"flag_(?:compiled|parsed|validated)_queries|flag_scheduled_flags|flag_queries_(?:compiled|parsed)_total|connection_requests_refused_total))`").
+			"flag_(?:compiled|parsed|validated)_queries|flag_scheduled_flags|flag_queries_(?:compiled|parsed)_total|"+
+			"connection_requests_refused_total))`").
 			FindAllStringSubmatch(page, -1)
 
 		var got []string

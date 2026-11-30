@@ -231,9 +231,10 @@ func TestConfigCollector_StateWriterOfACore(t *testing.T) {
 func TestConfigCollector_RefusedRequests(t *testing.T) {
 	t.Parallel()
 
-	col := corehttp.NewConfigCollector(&fixedSource{status: relaycore.Status{RequestLimits: []relaycore.RequestLimitStatus{
+	limits := []relaycore.RequestLimitStatus{
 		{Connection: "a", MaxPerSecond: 5, Refused: 3}, {Connection: "b", MaxPerSecond: 1},
-	}}})
+	}
+	col := corehttp.NewConfigCollector(&fixedSource{status: relaycore.Status{RequestLimits: limits}})
 
 	expected := "# HELP semaphore_connection_requests_refused_total Requests of a connection that were not made " +
 		"because its maxRequestsPerSecond was reached, by connection.\n" +

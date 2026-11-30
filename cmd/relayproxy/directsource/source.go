@@ -967,6 +967,27 @@ func (s *Source) resolveLoc(
 	return nil, nil
 }
 
+// failPrefix makes the failure of the listing of a prefix a problem of the flag set file that names it. Only a failure
+// that is no answer of the store (a cancelled context, say) is returned, and fails the round.
+func failPrefix(unt *setUnit, kind string, err error, where string) error {
+	fetch, isFetch := errors.AsType[*manifestreader.FetchError](err)
+
+	switch {
+	case errors.Is(err, ratelimit.ErrRateLimited):
+		unt.failf("%s: %s", kind, err.Error())
+	case errors.Is(err, manifestreader.ErrTooManyKeys):
+		unt.failf("%s: a prefix holds more than %d keys", kind, maxEntries)
+	case isFetch && !fetch.Retryable:
+		unt.failf("%s: the store refuses to list a prefix (%s)", kind, fetch.Reason)
+	case isFetch:
+		unt.failf("%s: the store cannot list a prefix now (%s)", kind, fetch.Reason)
+	default:
+		return fmt.Errorf("%w: list %s: %s", ErrRound, where, describe(err))
+	}
+
+	return nil
+}
+
 // resolvePrefix lists the flag files below a prefix of a flag set file. The prefix is a directory: a slash ends it, as
 // for the prefix of a source. The markers and sizes of the listing go with the files, so an unchanged file costs no
 // read. A prefix that holds too many keys or that the store refuses to list is a problem of this flag set file only.
@@ -980,22 +1001,7 @@ func (s *Source) resolvePrefix(
 	got := s.list(ctx, lists, connection, prefix, maxEntries+1)
 
 	if got.err != nil {
-		fetch, isFetch := errors.AsType[*manifestreader.FetchError](got.err)
-
-		switch {
-		case errors.Is(got.err, ratelimit.ErrRateLimited):
-			unt.failf("%s: %s", kind, got.err.Error())
-		case errors.Is(got.err, manifestreader.ErrTooManyKeys):
-			unt.failf("%s: a prefix holds more than %d keys", kind, maxEntries)
-		case isFetch && !fetch.Retryable:
-			unt.failf("%s: the store refuses to list a prefix (%s)", kind, fetch.Reason)
-		case isFetch:
-			unt.failf("%s: the store cannot list a prefix now (%s)", kind, fetch.Reason)
-		default:
-			return nil, fmt.Errorf("%w: list %s/%s: %s", ErrRound, connection, prefix, describe(got.err))
-		}
-
-		return nil, nil
+		return nil, failPrefix(unt, kind, got.err, connection+"/"+prefix)
 	}
 
 	// the cap counts the keys of the listing, not only the ones that are flag files
@@ -1194,6 +1200,21 @@ func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun,
 	}
 }
 
+// pickWants chooses the one want that is read for each object: a read that is due wins over one that waits for a
+// missing object, so a flag set file whose marker changed is not held back by another that names the same object.
+func pickWants(wants []want) map[string]int {
+	pick := map[string]int{}
+
+	for i := range wants {
+		key := wants[i].cacheKey()
+		if prev, ok := pick[key]; !ok || (wants[prev].known() && !wants[i].known()) {
+			pick[key] = i
+		}
+	}
+
+	return pick
+}
+
 // loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
 // round, also when the round fails: the next round does not read it again. The result is by cache key; a content
 // problem of an object is in its entry, a failure of the store or a passed limit is the error.
@@ -1207,16 +1228,7 @@ func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[st
 		wg.Go(func() { s.readLoop(ctx, queue, run, bud) })
 	}
 
-	// one want is read for each object: a read that is due wins over one that waits for a missing object, so a flag set
-	// file whose marker changed is not held back by another that names the same object
-	pick := map[string]int{}
-
-	for i := range wants {
-		key := wants[i].cacheKey()
-		if prev, ok := pick[key]; !ok || (wants[prev].known() && !wants[i].known()) {
-			pick[key] = i
-		}
-	}
+	pick := pickWants(wants)
 
 feed:
 	for i := range wants {
@@ -1600,6 +1612,24 @@ func noteClaims(vari *variant, hold holder, owner, keyOwner map[string]holder, p
 	}
 }
 
+// versions are the versions of a flag set file that can be served, the best first: the current one, then the last good
+// one. A version that came back from the cache directory stands in for a file that cannot be read, and is never what
+// a readable file falls back to when it loses a claim.
+func (s *Source) versions(unt *setUnit) []*variant {
+	var out []*variant
+
+	if unt.cur != nil {
+		out = append(out, unt.cur)
+	}
+
+	last := s.lastGood[setObjectName(unt.origin)]
+	if last != nil && last != unt.cur && (unt.cur == nil || !last.restored) {
+		out = append(out, last)
+	}
+
+	return out
+}
+
 // choose picks, for each flag set file, the version to serve: the current one, or the last good one when the current
 // one is not usable or loses a name, an API key or a public flag key that another file claims. A claim between files is
 // decided by the record of who held it in the generation that is served, or released it less than the grace period
@@ -1609,16 +1639,7 @@ func (s *Source) choose(units []*setUnit, ignored []string, now time.Time) (*res
 	claimants := make([]*claimant, 0, len(units))
 
 	for _, unt := range units {
-		claim := &claimant{unt: unt}
-
-		if unt.cur != nil {
-			claim.cands = append(claim.cands, unt.cur)
-		}
-
-		if last := s.lastGood[setObjectName(unt.origin)]; last != nil && last != unt.cur &&
-			!(last.restored && unt.cur != nil) {
-			claim.cands = append(claim.cands, last)
-		}
+		claim := &claimant{unt: unt, cands: s.versions(unt)}
 
 		if unt.err != nil {
 			claim.reason = unt.err.Error()
@@ -1812,21 +1833,25 @@ func contestReason(contest []*claimant, label string) string {
 	return label + " is claimed by " + strings.Join(origins, " and ") + ", and none of them held it before"
 }
 
-// settle decides one claim between files: the holder keeps it and the others lose it; when its file does not claim
-// it, nobody gets it while it is held for that file, and when nobody held it, nobody gets it if several files claim it.
-func settle(contest []*claimant, hold holder, has bool, label string, grace time.Duration, now time.Time) bool {
+// holderAmong is the claimant that is the file which holds the claim, nil when there is none.
+func holderAmong(contest []*claimant, hold holder, has bool) *claimant {
 	var winner *claimant
-
-	// a reservation that is over holds nothing, whether or not a round pruned its record
-	if has && !hold.until.IsZero() && !now.Before(hold.until) {
-		has = false
-	}
 
 	for _, claim := range contest {
 		if has && setObjectName(claim.unt.origin) == hold.id {
 			winner = claim
 		}
 	}
+
+	return winner
+}
+
+// settle decides one claim between files: the holder keeps it and the others lose it; when its file does not claim
+// it, nobody gets it while it is held for that file, and when nobody held it, nobody gets it if several files claim it.
+func settle(contest []*claimant, hold holder, has bool, label string, grace time.Duration, now time.Time) bool {
+	// a reservation that is over holds nothing, whether or not a round pruned its record
+	has = has && (hold.until.IsZero() || now.Before(hold.until))
+	winner := holderAmong(contest, hold, has)
 
 	until := hold.until
 	if until.IsZero() {

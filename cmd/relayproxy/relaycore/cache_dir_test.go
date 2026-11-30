@@ -122,7 +122,11 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 	}{
 		{
 			name: "the directory is wiped while running",
-			wipe: func(t *testing.T, cacheDir string) { require.NoError(t, os.RemoveAll(cacheDir)) },
+			wipe: func(t *testing.T, cacheDir string) {
+				t.Helper()
+
+				require.NoError(t, os.RemoveAll(cacheDir))
+			},
 		},
 		{
 			name: "a cached file is corrupt at the start",
