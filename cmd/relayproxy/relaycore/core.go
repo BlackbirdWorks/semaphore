@@ -247,8 +247,8 @@ func (c *Core) Status() Status {
 	source := SourceStatus{
 		Runtime: c.holder.Load().Status, Round: c.engine.Result(), LastGeneration: c.data.Status().Generation,
 	}
-	if c.state != nil {
-		source.State = c.state.Hooks().StateStatus()
+	if c.hooks.StateStatus != nil {
+		source.State = c.hooks.StateStatus()
 	}
 
 	return Status{

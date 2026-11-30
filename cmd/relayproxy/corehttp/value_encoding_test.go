@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
-	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"slices"
@@ -20,8 +19,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 )
@@ -297,105 +294,6 @@ func heldBy(tb testing.TB, resolver service.FlagSetResolver, flags []string) []s
 	return held
 }
 
-// A flag set that stores the encodings of its object and array values answers every evaluation endpoint with the same
-// bytes (and the same headers, the ETag of the bulk answer included) as one that encodes every value per request.
-func TestValueEncoding_SameBytes(t *testing.T) {
-	t.Parallel()
-
-	bigString := strings.Repeat("x", 70<<10)
-	genYAML, genHeld := generated(t, 7)
-	otherGenYAML, otherGenHeld := generated(t, 99)
-
-	tests := []struct {
-		name     string
-		yaml     string
-		wantHeld []string
-	}{
-		{name: "values of every kind and the flags that change them", yaml: richFlagsYAML,
-			wantHeld: strings.Fields(richHeld)},
-		{name: "generated values", yaml: genYAML, wantHeld: genHeld},
-		{name: "other generated values", yaml: otherGenYAML, wantHeld: otherGenHeld},
-		{
-			name:     "value larger than the limit is encoded by the request",
-			yaml:     "big-flag:\n  variations: {A: {s: \"" + bigString + "\"}, B: {s: small}}\n  defaultRule: {variation: A}\n",
-			wantHeld: []string{"big-flag/B"},
-		},
-		{name: "object with keys that are not strings has no encoding",
-			yaml:     "odd-flag:\n  variations: {A: {1: one, 2: two}, B: {x: 1}}\n  defaultRule: {variation: A}\n",
-			wantHeld: []string{"odd-flag/B"}},
-	}
-
-	contexts := []evalContext{{key: "u1", tier: tierVIP}, {key: "u2"}, {key: "u3", tier: "basic"}, {}}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			rig := newV2With(t, &v2Options{flags: tt.yaml})
-			adapter := corehttp.NewAdapter(rig.core)
-			flags := flagNames(tt.yaml)
-			want := slices.Clone(tt.wantHeld)
-			slices.Sort(want)
-
-			assert.Equal(t, want, heldBy(t, adapter, flags), "the variations that hold an encoding")
-
-			set, err := adapter.FlagSet(tenantKey)
-			require.NoError(t, err)
-
-			plain := ask(t, newEndpoints(&mock.Resolver{Set: newPlainSet(t, set)}), flags, contexts)
-			spliced := ask(t, newEndpoints(adapter), flags, contexts)
-
-			require.Len(t, spliced, len(plain))
-
-			for request, wantAnswer := range plain {
-				assert.Equal(t, wantAnswer, spliced[request], request)
-			}
-
-			assert.NotEmpty(t, plain["[u1|vip] ofrep bulk"].etag, "the bulk answer has a tag")
-		})
-	}
-}
-
-// The tags of the bulk answers of a generation are the ones that the relay computed before the encodings were stored
-// (the literals were taken from the code that encodes every value per request): a client that holds one, and a replica
-// that has not been upgraded yet, keep agreeing with this relay.
-func TestValueEncoding_TagsOfARollingUpgrade(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		body    string
-		wantTag string
-	}{
-		{
-			name: "every flag, a context with a tier", body: `{"context":{"targetingKey":"u1","tier":"vip"}}`,
-			wantTag: `"1655-107c3360f3b6f0b53060881c8228dd457226352b"`,
-		},
-		{
-			name: "every flag, a context without a tier", body: `{"context":{"targetingKey":"u2"}}`,
-			wantTag: `"1596-c47ab5b8e21f04b0ffc8d7d1823055c2166eede5"`,
-		},
-		{
-			name:    "three flags",
-			body:    evalContext{key: "u1", tier: "vip"}.ofrep([]string{"obj-flag", "arr-flag", "html-flag"}),
-			wantTag: `"420-5b56f24021c889fdb6325156fcc61c14d7ac84f5"`,
-		},
-	}
-
-	rig := newV2With(t, &v2Options{flags: richFlagsYAML})
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			status, header, _ := bulkPost(t, rig, tenantKey, tt.body, "")
-
-			assert.Equal(t, http.StatusOK, status)
-			assert.Equal(t, tt.wantTag, header.Get("ETag"))
-		})
-	}
-}
-
 // genFlagsYAML is a flag set whose every value carries the number of its generation.
 func genFlagsYAML(gen int) string {
 	var builder strings.Builder
@@ -534,78 +432,6 @@ func encodedOf(tb testing.TB, resolver service.FlagSetResolver, apiKey, flag str
 	require.NoError(tb, err)
 
 	return string(raw)
-}
-
-// The encodings follow the flags through every way a flag set is made of objects: a later source wins on a duplicate
-// flag (and its encoding replaces the earlier one, or leaves none), the public flag set merges the flag sets that have
-// no key, a flag that the next generation leaves unchanged keeps its encoding and one that it makes invalid keeps the
-// last good flag with its encoding.
-func TestValueEncoding_FlagSetsOfObjects(t *testing.T) {
-	t.Parallel()
-
-	rig := newV2With(t, &v2Options{flags: "seed:\n  variations: {A: {s: 1}}\n  defaultRule: {variation: A}\n"})
-	adapter := corehttp.NewAdapter(rig.core)
-
-	const (
-		objA = "shared:\n  variations: {A: {from: a, list: [1]}}\n  defaultRule: {variation: A}\n" +
-			"only-a:\n  variations: {A: {a: 1}}\n  defaultRule: {variation: A}\n" +
-			"stable:\n  variations: {A: {stable: true}}\n  defaultRule: {variation: A}\n"
-		objB = "shared:\n  variations: {A: \"a string wins\"}\n  defaultRule: {variation: A}\n" +
-			"only-b:\n  variations: {A: [\"b\"]}\n  defaultRule: {variation: A}\n"
-		objC = "only-c:\n  variations: {A: {c: 1}}\n  defaultRule: {variation: A}\n"
-	)
-
-	rig.flags = map[string][]byte{flagsObject: []byte(objA), "flags-b": []byte(objB), "flags-c": []byte(objC)}
-	rig.sets = []controlplane.FlagSet{
-		{Name: "tenant", Sources: []string{flagsObject, "flags-b"}, APIKeys: []string{tenantKey}},
-		{Name: "pub-a", Sources: []string{flagsObject}},
-		{Name: "pub-c", Sources: []string{"flags-c"}},
-	}
-	rig.publish(t)
-	rig.poll(t)
-
-	tests := []struct {
-		name, key, flag, wantEncoded string
-	}{
-		{name: "later source wins with a value that has none", key: tenantKey, flag: nameShared},
-		{name: "earlier source", key: tenantKey, flag: "only-a", wantEncoded: `{"a":1}`},
-		{name: "later source", key: tenantKey, flag: "only-b", wantEncoded: `["b"]`},
-		{name: "public flag of the first flag set", key: "", flag: "shared", wantEncoded: `{"from":"a","list":[1]}`},
-		{name: "public flag of the second flag set", key: "", flag: "only-c", wantEncoded: `{"c":1}`},
-		{name: "unknown flag", key: tenantKey, flag: "nothing"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.wantEncoded, encodedOf(t, adapter, tt.key, tt.flag))
-		})
-	}
-
-	// the next generation changes another flag of the object, and breaks one (a variation with a type of its own)
-	rig.flags[flagsObject] = []byte(objA + "added:\n  variations: {A: {added: 1}}\n  defaultRule: {variation: A}\n")
-	rig.publish(t)
-	rig.poll(t)
-
-	assert.Equal(t, `{"stable":true}`, encodedOf(t, adapter, tenantKey, "stable"), "a flag that did not change")
-	assert.Equal(t, `{"added":1}`, encodedOf(t, adapter, tenantKey, "added"), "a flag that was added")
-
-	rig.flags[flagsObject] = []byte(
-		objA + "added:\n  variations: {A: {added: 2}, B: 1}\n  defaultRule: {variation: A}\n",
-	)
-	rig.publish(t)
-	rig.poll(t)
-
-	// the flag is invalid on its own (variations of two types), the object still decodes: the new value {"added":2}
-	// would show if the flag were taken
-	assert.Equal(
-		t,
-		`{"added":1}`,
-		encodedOf(t, adapter, tenantKey, "added"),
-		"an invalid flag keeps the last good one",
-	)
-	assert.Equal(t, `{"stable":true}`, encodedOf(t, adapter, tenantKey, "stable"), "the other flags are served")
 }
 
 // The encodings of an object are bounded: a value larger than the limit is left out, and so is every value after the

@@ -25,9 +25,6 @@ const eventBuffer = 64
 // pathMetrics is the setting that a metric that can not be registered is reported against.
 const pathMetrics = "observability.metrics"
 
-// ErrModeChange is returned by [Core.Reload] for a file that drops the flagSets section.
-var ErrModeChange = errors.New("removing flagSets needs a restart")
-
 // sourcesOf are the places to look of the bootstrap file.
 func sourcesOf(cfg *bootstrap.Config) []polling.SourceSpec {
 	specs := make([]polling.SourceSpec, 0, len(cfg.FlagSets.Sources))
@@ -161,10 +158,6 @@ func (c *Core) restore(ctx context.Context) {
 // reloadSources applies the sources of a reloaded bootstrap file. A file that names a connection the process does not
 // have is refused as a whole, and the running sources stay.
 func (c *Core) reloadSources(cfg *bootstrap.Config) error {
-	if cfg.FlagSets == nil {
-		return &BuildError{Path: "flagSets", Err: ErrModeChange}
-	}
-
 	err := c.poll.SetSources(sourcesOf(cfg))
 	if err != nil {
 		return &BuildError{Path: "flagSets.sources", Err: err}
@@ -260,8 +253,8 @@ func (c *Core) flagSourceMetrics() metric.FlagSourceStatus {
 		Generation: data.Generation, Invalid: len(data.Invalid), FlagSets: data.FlagSets, Flags: data.Flags,
 	}
 
-	if c.state != nil {
-		status.State = c.state.Hooks().StateStatus()
+	if c.hooks.StateStatus != nil {
+		status.State = c.hooks.StateStatus()
 	}
 
 	return status

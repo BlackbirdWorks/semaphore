@@ -23,12 +23,12 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -38,7 +38,6 @@ const (
 	adminKey    = "admin-key"
 	connName    = "control"
 	channelName = "stable"
-	manifestKey = "manifests/stable.yaml"
 	flagsObject = "flags-a"
 	setsObject  = "sets"
 	setName     = "tenant"
@@ -110,13 +109,15 @@ type tickScheduler struct {
 	release chan struct{}
 }
 
-func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration) error {
+func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
 	s.entered <- struct{}{}
 
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("tick scheduler: %w", ctx.Err())
 	case <-s.release:
+		return nil
+	case <-wake:
 		return nil
 	}
 }
@@ -159,45 +160,47 @@ type v2 struct {
 	gen  uint64
 }
 
-// publish writes the objects, then the manifest of the next generation.
+// publish writes the flag files and the flag set files: the relay finds them on its next pass.
 func (rig *v2) publish(tb testing.TB) {
 	tb.Helper()
 
 	rig.gen++
 
-	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: rig.sets})
-	require.NoError(tb, err)
-
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: channelName,
-		Generation: rig.gen,
-	}
-
-	add := func(name, kind string, data []byte) {
-		sum := controlplane.ChecksumOf(data)
-		key, keyErr := controlplane.ObjectKey(sum, controlplane.FormatYAML)
-		require.NoError(tb, keyErr)
-		rig.put(key, data)
-
-		manifest.Objects = append(manifest.Objects, controlplane.ManifestObject{
-			Name: name, Kind: kind, Connection: connName, Key: key, Format: controlplane.FormatYAML,
-			Checksum: sum, Size: int64(len(data)),
-		})
-	}
-
-	add(setsObject, controlplane.KindFlagSets, doc)
-
 	for name, data := range rig.flags {
-		add(name, controlplane.KindFlags, data)
+		rig.put("flags/"+name+".yaml", data)
 	}
 
 	for name, data := range rig.segments {
-		add(name, controlplane.KindSegments, data)
+		rig.put("segments/"+name+".yaml", data)
 	}
 
-	data, err := controlplane.MarshalManifest(manifest)
-	require.NoError(tb, err)
-	rig.put(manifestKey, data)
+	for i := range rig.sets {
+		set := &rig.sets[i]
+
+		var doc strings.Builder
+
+		doc.WriteString("name: " + set.Name + "\n")
+
+		if len(set.APIKeys) > 0 {
+			doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+		}
+
+		doc.WriteString("flags:\n")
+
+		for _, source := range set.Sources {
+			doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
+		}
+
+		if len(set.SegmentSources) > 0 {
+			doc.WriteString("segments:\n")
+
+			for _, source := range set.SegmentSources {
+				doc.WriteString("  - {key: segments/" + source + ".yaml}\n")
+			}
+		}
+
+		rig.put("flagsets/"+set.Name+".yaml", []byte(doc.String()))
+	}
 }
 
 // poll ticks the reader once, waits for its round to end and for the engine to apply the generation.
@@ -323,12 +326,11 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	stateLine := ""
 	if opts.cacheDir != "" {
-		stateLine = "  cacheDir: " + opts.cacheDir + "\n"
+		stateLine = "controlPlane:\n  cacheDir: " + opts.cacheDir + "\n"
 	}
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + manifestKey + ", channel: " +
-		channelName + ", jitter: 0}\n" + stateLine + "exporters:\n  tracked: {kind: log}\n"
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n"
 
 	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
 	if opts.noAdminKeys {
@@ -336,8 +338,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	}
 
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + manifestKey + ", channel: " +
-		channelName + ", jitter: 0}\n" + stateLine + "exporters:\n  tracked: {kind: log}\n" +
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n" +
 		adminLine + opts.extra
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
@@ -363,10 +364,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 			AfterRound: func(res flagruntime.RoundResult) { rig.rounds <- res },
 			BeforeSwap: opts.beforeSwap,
 		},
-		TuneReader: func(rc *manifestreader.Config) {
-			rc.FetchConcurrency = 1
-			rc.DisableFetchSpread = true
-		},
+		TunePolling: func(pc *polling.Config) { pc.Concurrency = 1 },
 	}
 
 	ctx, cancel := context.WithCancel(tb.Context())

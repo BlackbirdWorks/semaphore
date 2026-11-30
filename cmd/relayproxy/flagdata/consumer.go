@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,7 +65,8 @@ type unit struct {
 	ref    flagsource.Ref
 	origin string
 	id     string
-	marker string
+	// version is the version of the content of the last event: the marker of the flag set file and of every file it names.
+	version string
 	// firstPass is the number of the pass in which the flag set file was first seen.
 	firstPass uint64
 }
@@ -178,20 +180,36 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 	return unt
 }
 
+// versionOf is what tells two events of one flag set file apart: its marker, and the marker and size of every file that
+// it names. Equal versions are equal content.
+func versionOf(ev *flagsource.Event) string {
+	var out strings.Builder
+
+	out.WriteString(ev.Marker)
+
+	for i := range ev.Files {
+		out.WriteString("\x00" + ev.Files[i].Ref.String() + "\x00" + ev.Files[i].Marker + "\x00" + strconv.Itoa(len(ev.Files[i].Bytes)))
+	}
+
+	return out.String()
+}
+
 func (c *Consumer) onSet(ev *flagsource.Event) {
 	unt := c.touch(ev.Set)
-	if unt.marker == ev.Marker && ev.Marker != "" && unt.cur != nil {
-		// a repeat of the event that the unit is in already
+
+	version := versionOf(ev)
+	if unt.version == version && unt.cur != nil {
+		// a repeat of the event that the unit is in already: events are idempotent by their version
 		return
 	}
 
-	unt.marker = ev.Marker
+	unt.version = version
 	unt.cur, unt.err = c.variantOf(ev)
 }
 
 func (c *Consumer) onUnreadable(ev *flagsource.Event) {
 	unt := c.touch(ev.Set)
-	unt.marker = ev.Marker
+	unt.version = versionOf(ev)
 	unt.cur = nil
 	unt.err = flagsource.Problemf("%s", ev.Detail)
 }

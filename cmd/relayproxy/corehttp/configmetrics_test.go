@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -41,7 +40,7 @@ func bigStatus(count, flagsPerSet int) *flagruntime.Status {
 
 func collector(current *flagruntime.Status) *corehttp.ConfigCollector {
 	return corehttp.NewConfigCollector(&fixedSource{status: relaycore.Status{
-		Source: controlsource.Status{Runtime: current},
+		Source: relaycore.SourceStatus{Runtime: current},
 	}})
 }
 
@@ -52,9 +51,9 @@ func TestConfigCollector_SeriesCount(t *testing.T) {
 
 	// 5 gauges + 3 reloads + 3 flag set counts + 5 object counts + 2 rejected + 2 present + 5 states + 1 age + 3
 	// dynamic segment counts + 1 summary counter + 4 unknown fields + 19 reader rejections + 1 encoded bytes + 2 state
-	// writer + 1 refresh waiting + 4 query gauges + 2 query counters = 63
+	// writer + 1 refresh waiting + 4 query gauges + 2 query counters = 43
 	const (
-		baseSeries = 63
+		baseSeries = 43
 		// namedCap is the cap on the series by name of one kind, as the help of semaphore_resource_status says.
 		namedCap = 100
 	)

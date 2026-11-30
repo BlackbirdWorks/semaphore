@@ -209,6 +209,11 @@ func TestRefreshPollsNow(t *testing.T) {
 
 	for _, tt := range tests {
 		if tt.publish {
+			// a change of the content: the generation only goes up when the files differ
+			for name, data := range rig.flags {
+				rig.flags[name] = append(append([]byte(nil), data...), []byte("# changed\n")...)
+			}
+
 			rig.publish(t)
 		}
 

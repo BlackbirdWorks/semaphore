@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
@@ -400,7 +399,7 @@ func TestConfigCollector_Collect(t *testing.T) {
 			}
 
 			col := corehttp.NewConfigCollector(&fixedSource{status: relaycore.Status{
-				Source:  controlsource.Status{Runtime: runtimeStatus},
+				Source:  relaycore.SourceStatus{Runtime: runtimeStatus},
 				Reloads: relaycore.ReloadStats{FlagsRejected: tt.rejected},
 			}})
 

@@ -11,14 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -112,13 +110,7 @@ func TestInfo(t *testing.T) {
 			LastApplied:  &relaycore.RoundSummary{At: synced, Outcome: outApply, Code: outApply, Generation: 4},
 			LastRejected: &relaycore.RoundSummary{At: now, Outcome: outReject, Code: "vetoed", Generation: 5},
 		},
-		Source: controlsource.Status{
-			Reader: manifestreader.Status{
-				LastSync: synced,
-				Failures: []manifestreader.ObjectFailure{
-					{Name: staleName, State: manifestreader.StateStale, Reason: "timeout", Checksum: "listed"},
-				},
-			},
+		Source: relaycore.SourceStatus{
 			Runtime: &flagruntime.Status{
 				Generation: 4, Snapshot: 5, PendingRestart: []string{"exporters"},
 				Objects: map[string]*flagruntime.ObjectStatus{
@@ -228,7 +220,7 @@ func TestInfo_KeptFlags(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			status := relaycore.Status{Source: controlsource.Status{
+			status := relaycore.Status{Source: relaycore.SourceStatus{
 				Runtime: &flagruntime.Status{Objects: objects, FlagSets: tt.sets},
 			}}
 

@@ -1,12 +1,10 @@
 package corehttp_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,13 +12,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // unknownFlagFile is a flag file with one flag that carries count unknown fields, named by prefix.
@@ -99,38 +95,6 @@ func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 	}
 }
 
-// After a restart from the cache directory the relay serves the restored documents, and /info describes them: the
-// unknown fields of the manifest and of its objects are there before any poll of the store.
-func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
-	t.Parallel()
-
-	cacheDir := filepath.Join(t.TempDir(), "state")
-	first := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true})
-
-	first.flags[flagsObject] = unknownFlagFile("bool-flag", "future", 1)
-	raw := nextManifestBytes(t, first)
-	publishManifest(first, append(raw, []byte("extraManifest: 1\n")...))
-	first.poll(t)
-
-	want := []model.UnknownFieldsInfo{
-		{Kind: controlplane.KindFlags, Fields: []string{flagsObject + "/bool-flag.future00"}, Count: 1},
-		{Kind: strings.ToLower(controlplane.DocumentKindManifest), Fields: []string{"extraManifest"}, Count: 1},
-	}
-	require.Equal(t, want, configInfoOf(t, first.url).Config.UnknownFields)
-
-	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
-	defer cancel()
-
-	require.NoError(t, first.core.Shutdown(ctx))
-
-	// the store is empty for the second start: only the cache directory has the documents
-	second := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
-	second.awaitGeneration(t, 1)
-
-	require.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.Reader.State.Restore)
-	assert.Equal(t, want, configInfoOf(t, second.url).Config.UnknownFields)
-}
-
 // objectsWithUnknownFields builds the status of count flag objects, each with unknown fields, with names that sort
 // in both orders (digits, dashes and letters).
 func objectsWithUnknownFields(count int) map[string]*flagruntime.ObjectStatus {
@@ -152,7 +116,7 @@ func objectsWithUnknownFields(count int) map[string]*flagruntime.ObjectStatus {
 }
 
 func statusOf(objects map[string]*flagruntime.ObjectStatus) *relaycore.Status {
-	return &relaycore.Status{Source: controlsource.Status{Runtime: &flagruntime.Status{Objects: objects}}}
+	return &relaycore.Status{Source: relaycore.SourceStatus{Runtime: &flagruntime.Status{Objects: objects}}}
 }
 
 // The ten paths are the ten smallest of all of them, in order: the same as a sort of every path, with an

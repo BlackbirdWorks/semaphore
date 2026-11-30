@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -41,7 +40,7 @@ func (f *fakeStatus) set(status *relaycore.Status) { f.st.Store(status) }
 func runtimeStatus(snapshot, generation uint64, sets map[string]*flagruntime.FlagSetStatus,
 	objects map[string]*flagruntime.ObjectStatus,
 ) *relaycore.Status {
-	return &relaycore.Status{Bootstrapped: snapshot > 0, Source: controlsource.Status{Runtime: &flagruntime.Status{
+	return &relaycore.Status{Bootstrapped: snapshot > 0, Source: relaycore.SourceStatus{Runtime: &flagruntime.Status{
 		Snapshot: snapshot, Generation: generation, FlagSets: sets, Objects: objects,
 	}}}
 }

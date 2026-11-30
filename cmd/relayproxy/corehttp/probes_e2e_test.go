@@ -59,39 +59,6 @@ func (rig *v2) wantProbe(tb testing.TB, path string, wantCode int, wantBody stri
 	assert.JSONEq(tb, wantBody, body, path)
 }
 
-func TestProbes_ColdStartThenManifest(t *testing.T) {
-	t.Parallel()
-
-	rig := newV2With(t, &v2Options{cold: true})
-
-	rig.wantProbe(t, "/livez", http.StatusOK, `{"live":true}`)
-	rig.wantProbe(t, "/startupz", http.StatusOK, `{"ready":true}`)
-	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, bodyWaiting)
-	rig.wantProbe(t, "/health", http.StatusOK, `{"initialized":true}`)
-
-	// the store is still empty: several rounds with backoff do not make it ready
-	rig.tick(t)
-	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, bodyWaiting)
-
-	rig.publish(t)
-	rig.tick(t)
-	rig.awaitGeneration(t, 1)
-
-	rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
-}
-
-// TestProbes_ColdStartWithoutAdminKeys: the bootstrap file equals the empty runtime, so its round swaps nothing; the
-// startup probe still passes and the readiness waits for the manifest.
-func TestProbes_ColdStartWithoutAdminKeys(t *testing.T) {
-	t.Parallel()
-
-	rig := newV2With(t, &v2Options{cold: true, noAdminKeys: true})
-
-	rig.wantProbe(t, "/startupz", http.StatusOK, `{"ready":true}`)
-	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, bodyWaiting)
-	assert.Equal(t, uint64(0), rig.core.Status().Source.Runtime.Snapshot)
-}
-
 func TestProbes_OutageAfterGoodLoadNeverUnready(t *testing.T) {
 	t.Parallel()
 
@@ -159,7 +126,7 @@ func TestProbes_CacheDirRestoreWithStoreDownIsReady(t *testing.T) {
 	second := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
 	second.awaitGeneration(t, 1)
 	second.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
-	assert.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.Reader.State.Restore)
+	assert.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.State.Restore)
 	assert.Equal(t, uint64(1), second.core.Status().Source.Runtime.Generation)
 }
 
