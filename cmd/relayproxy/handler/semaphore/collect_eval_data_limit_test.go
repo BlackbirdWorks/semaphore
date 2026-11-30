@@ -23,6 +23,11 @@ const (
 	publicKey = "pub"
 	// invalidInput is the start of the message of a body that does not decode.
 	invalidInput = "collectEvalData: invalid input data"
+	// unmarshalText is the start of the message of a body of the wrong type, for the text that the decoder gives.
+	unmarshalText = invalidInput + " code=400, message=Bad Request, err=json: cannot unmarshal "
+	// ofMap and ofList are the end of the message of a value that is not an object, and of one that is not an array.
+	ofMap  = " of type map[string]interface {}"
+	ofList = " of type []map[string]interface {}"
 	// tooManyPrefix is the start of the message of a request over the limit.
 	tooManyPrefix = "collectEvalData: too many events in the request: the limit is "
 	// tinyEvents is the number of events of a body made to be much larger than any limit of the rows.
@@ -60,6 +65,8 @@ func TestCollectEvalData_Handle(t *testing.T) {
 		wantAccepted int
 		wantDropped  int
 		public       bool
+		// wantExact says that wantMessage is the whole message, not its start.
+		wantExact bool
 	}{
 		{
 			name: "exactly the limit is ingested", maxEvents: 3, body: requestOf(limitEvents(3)...),
@@ -129,6 +136,61 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			wantCode: http.StatusBadRequest, wantMessage: invalidInput,
 		},
 		{
+			name: "the text of the refusal is unchanged: a number as an event", maxEvents: 3, body: `{"events":[1]}`,
+			wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: unmarshalText + "number into CollectEvalDataRequest.events.0" + ofMap,
+		},
+		{
+			name: "the text of the refusal is unchanged: a string as an event", maxEvents: 3, body: `{"events":["a"]}`,
+			wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: unmarshalText + "string into CollectEvalDataRequest.events.0" + ofMap,
+		},
+		{
+			name: "the text of the refusal is unchanged: an array as an event", maxEvents: 3, body: `{"events":[[1]]}`,
+			wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: unmarshalText + "array into CollectEvalDataRequest.events.0" + ofMap,
+		},
+		{
+			name:        "the text of the refusal is unchanged: a bool as the second event",
+			maxEvents:   3,
+			body:        `{"events":[{"a":1},true]}`,
+			wantCode:    http.StatusBadRequest,
+			wantExact:   true,
+			wantMessage: unmarshalText + "bool into CollectEvalDataRequest.events.1" + ofMap,
+		},
+		{
+			name:        "the text of the refusal is unchanged: a number as the events",
+			maxEvents:   3,
+			body:        `{"events":5}`,
+			wantCode:    http.StatusBadRequest,
+			wantExact:   true,
+			wantMessage: unmarshalText + "number into Go struct field CollectEvalDataRequest.events" + ofList,
+		},
+		{
+			name:        "the text of the refusal is unchanged: a string as the events",
+			maxEvents:   3,
+			body:        `{"events":"x"}`,
+			wantCode:    http.StatusBadRequest,
+			wantExact:   true,
+			wantMessage: unmarshalText + "string into Go struct field CollectEvalDataRequest.events" + ofList,
+		},
+		{
+			name:        "the text of the refusal is unchanged: an object as the events",
+			maxEvents:   3,
+			body:        `{"events":{}}`,
+			wantCode:    http.StatusBadRequest,
+			wantExact:   true,
+			wantMessage: unmarshalText + "object into Go struct field CollectEvalDataRequest.events" + ofList,
+		},
+		{
+			name:        "the text of the refusal is unchanged: a number as the meta",
+			maxEvents:   3,
+			body:        `{"meta":5,"events":[]}`,
+			wantCode:    http.StatusBadRequest,
+			wantExact:   true,
+			wantMessage: unmarshalText + "number into Go struct field CollectEvalDataRequest.meta" + ofMap,
+		},
+		{
 			name: "the public flag set takes the limit", maxEvents: 3, public: true,
 			body:         requestOf(limitEvent, limitPrivate, limitPrivate),
 			wantIngested: 1, wantAccepted: 1, wantDropped: 2,
@@ -159,7 +221,12 @@ func TestCollectEvalData_Handle(t *testing.T) {
 
 				require.ErrorAs(t, err, &httpErr)
 				assert.Equal(t, tt.wantCode, httpErr.Code)
-				assert.True(t, strings.HasPrefix(httpErr.Message, tt.wantMessage), httpErr.Message)
+
+				if tt.wantExact {
+					assert.Equal(t, tt.wantMessage, httpErr.Message)
+				} else {
+					assert.True(t, strings.HasPrefix(httpErr.Message, tt.wantMessage), httpErr.Message)
+				}
 
 				return
 			}

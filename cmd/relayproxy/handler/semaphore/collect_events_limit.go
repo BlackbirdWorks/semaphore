@@ -3,6 +3,7 @@ package semaphore
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -53,7 +54,7 @@ func (b *boundedEvents) UnmarshalJSON(data []byte) error {
 func (b *boundedEvents) decode(data []byte) error {
 	err := json.Unmarshal(data, &b.items)
 	if err != nil {
-		return fmt.Errorf("decode the events: %w", err)
+		return namedAsRequest(err)
 	}
 
 	return nil
@@ -152,8 +153,43 @@ func (c *elementCounter) structureChar(char byte) {
 	}
 }
 
-// collectRequest is the body of a request of the data collector, decoded with a limit on its events.
-type collectRequest struct {
+// namedAsRequest gives an error of a value of the events the name that the decoder gave it when the request was decoded
+// as a whole (the struct and the path of the field), so the text of a refusal is what it always was.
+func namedAsRequest(err error) error {
+	var typeErr *json.UnmarshalTypeError
+	if !errors.As(err, &typeErr) {
+		return fmt.Errorf("decode the events: %w", err)
+	}
+
+	if typeErr.Field != "" {
+		// an element: the decoder of the whole request names it by its path
+		return &elementTypeError{err: typeErr}
+	}
+
+	// the value of the field is not an array
+	named := *typeErr
+	named.Struct = "CollectEvalDataRequest"
+	named.Field = "events"
+
+	return &named
+}
+
+// elementTypeError is the error of an element of the events that is not an object, with the text that the decoder gives
+// it when it decodes the whole request.
+type elementTypeError struct {
+	err *json.UnmarshalTypeError
+}
+
+func (e *elementTypeError) Error() string {
+	return "json: cannot unmarshal " + e.err.Value + " into CollectEvalDataRequest.events." + e.err.Field +
+		" of type " + e.err.Type.String()
+}
+
+func (e *elementTypeError) Unwrap() error { return e.err }
+
+// CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name
+// is the one of the model: the decoder puts it in the text of an error, and a client may read it.
+type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
 	Events boundedEvents                 `json:"events"`
 }

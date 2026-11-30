@@ -1,16 +1,20 @@
 package fleet_test
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -41,16 +45,12 @@ const (
 	pauseStep = time.Hour
 	// outageContexts is the contexts of each flag set that a pass evaluates.
 	outageContexts = 1
-	// heapRoom is the growth of the live heap of the process, in bytes, that the traffic of the outage may cause besides
-	// the events that the flaky exporter keeps (connections, buffers). It is the same for one pass and for four, which
-	// is what the test checks. heapPerEvent is what an event kept by the exporter may cost: an event
-	// is about a kilobyte, four times that is the margin of its queue entry and its copies. heapPerRequest is what the
-	// test itself keeps for each event of the outage: its key in the list of the events that it sent and in the list
-	// that the healthy webhook received, about 64 bytes each, with the margin of the allocator. An exporter that
-	// retained the events that it dropped would cost a kilobyte each, four times that bound.
-	heapRoom       = 4 << 20
-	heapPerEvent   = 4 << 10
-	heapPerRequest = 256
+	// heapRoom is the growth of the live heap of the process, in bytes, that is not the events that the flaky exporter
+	// keeps: connections and buffers that the traffic of the outage warms. It is a fixed number, the same for one pass
+	// and for four, and for any number of events of the outage. heapPerEvent is what an event kept by the exporter may
+	// cost: an event is about a kilobyte, four times that is the margin of its queue entry and its copies.
+	heapRoom     = 4 << 20
+	heapPerEvent = 4 << 10
 )
 
 // stepClock is the clock of the manager of the flaky exporter: it stands still until the test moves it, so a pause that
@@ -72,22 +72,72 @@ const (
 	modeRefuse
 )
 
+// keyLog is a list of event keys that lives in a file, not in the heap: the test measures the heap of the process, and
+// a list of 120000 keys kept in memory would grow with the outage and hide what the relay holds.
+type keyLog struct {
+	file *os.File
+	out  *bufio.Writer
+	mu   sync.Mutex
+}
+
+func newKeyLog(t *testing.T) *keyLog {
+	t.Helper()
+
+	file, err := os.Create(filepath.Join(t.TempDir(), "keys"))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = file.Close() })
+
+	return &keyLog{file: file, out: bufio.NewWriter(file)}
+}
+
+// add appends keys. It records the failure of a write by dropping the key: the comparison at the end fails then.
+func (k *keyLog) add(keys ...string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	for _, key := range keys {
+		_, _ = k.out.WriteString(key + "\n")
+	}
+}
+
+// keys reads the list back, sorted.
+func (k *keyLog) keys(t *testing.T) []string {
+	t.Helper()
+
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	require.NoError(t, k.out.Flush())
+
+	data, err := os.ReadFile(k.file.Name())
+	require.NoError(t, err)
+
+	out := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(data) == 0 {
+		out = nil
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
 // flakyEndpoint is the webhook of the flaky exporter: the test sets its mode, and it keeps what it received.
 type flakyEndpoint struct {
 	srv  *httptest.Server
-	got  []string
+	got  *keyLog
 	mode atomic.Int32
 	// failed counts the requests that it answered with an error or by closing the connection.
 	failed atomic.Int64
 	// served counts the requests that it took.
 	served atomic.Int64
-	mu     sync.Mutex
 }
 
 func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
 	t.Helper()
 
-	endpoint := &flakyEndpoint{}
+	endpoint := &flakyEndpoint{got: newKeyLog(t)}
 	endpoint.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch endpoint.mode.Load() {
 		case modeError:
@@ -127,25 +177,16 @@ func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
 			return
 		}
 
-		endpoint.mu.Lock()
 		for _, e := range body.Events {
-			endpoint.got = append(endpoint.got, e.Key+"|"+e.UserKey)
+			endpoint.got.add(e.Key + "|" + e.UserKey)
 		}
-		endpoint.mu.Unlock()
+
 		endpoint.served.Add(1)
 	}))
 
 	t.Cleanup(endpoint.srv.Close)
 
 	return endpoint
-}
-
-// received is a copy of the events that the endpoint took.
-func (e *flakyEndpoint) received() []string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	return slices.Clone(e.got)
 }
 
 // exporterMetric reads the value of the series of the exporter of a counter, from the text that /metrics serves.
@@ -293,10 +334,9 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 	close(drv.gate) // there is no reload in this run: the last evaluation of a pass is not held
 
-	var (
-		want    []string
-		tracked int
-	)
+	var tracked int
+
+	want := newKeyLog(t)
 
 	pass := 0
 	sendPass := func() int {
@@ -305,7 +345,8 @@ func runOutage(t *testing.T, tt *outageRow) {
 		got, tr, passErr := drv.pass(t.Context(), flt.Sets, outageContexts, pass)
 		require.NoError(t, passErr, "requests of the pass failed")
 
-		want = append(want, got...)
+		want.add(got...)
+
 		tracked += tr
 
 		return len(got)
@@ -380,11 +421,12 @@ func runOutage(t *testing.T, tt *outageRow) {
 		assert.EqualValues(t, exp.Exported, int64(offered)-exp.Queued, name+" exported")
 	}
 
-	// memory is bounded: the heap with the outage is no larger than the room of the caches, whatever the passes
-	growth := int64(heapNow()) - int64(heapBefore)
-	t.Logf("growth of the live heap during the outage: %d bytes", growth)
-	assert.Less(t, growth, int64(heapRoom)+wantKept*heapPerEvent+int64(outage)*heapPerRequest,
-		"growth of the live heap during the outage")
+	// the peak: during the outage the heap holds the events that the exporter kept, up to its limit, and a fixed
+	// room. The lists of the keys are in files, so the test adds nothing that grows with the outage. This bound proves
+	// that the exporter does not keep the events that it dropped (a kilobyte each would exceed it at the full size).
+	peak := int64(heapNow()) - int64(heapBefore)
+	t.Logf("growth of the live heap during the outage: %d bytes", peak)
+	assert.Less(t, peak, int64(heapRoom)+wantKept*heapPerEvent, "growth of the live heap during the outage")
 
 	// recovery: the endpoint answers again, the pause ends, and the next events flush everything that was kept
 	flaky.mode.Store(modeUp)
@@ -394,10 +436,17 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 	require.Eventually(t, func() bool {
 		current := rel.Status().Events
-		exp := statusOf(t, &current, flakyExporter)
+		exp, ok := findStatus(&current, flakyExporter)
 
-		return exp.Handed == uint64(offered) && exp.Queued < batchSize
+		return ok && exp.Handed == uint64(offered) && exp.Queued < batchSize
 	}, settleBound, settleTick, "the flaky exporter delivers what it kept")
+
+	// the end of the outage: what the exporter kept is delivered and freed. The heap is back to where it was before the
+	// outage within the fixed room, whatever the number of events of the outage: a leak of any size per event would
+	// show here.
+	remaining := int64(heapNow()) - int64(heapBefore)
+	t.Logf("growth of the live heap after the recovery: %d bytes", remaining)
+	assert.Less(t, remaining, int64(heapRoom), "growth of the live heap after the recovery")
 
 	status = rel.Status().Events
 	flakyStatus = statusOf(t, &status, flakyExporter)
@@ -436,21 +485,19 @@ func runOutage(t *testing.T, tt *outageRow) {
 	assert.Equal(t, settledDrops, dropped, "the drain dropped nothing more")
 	assert.Equal(t, uint64(offered)-dropped, flakyStatus.Exported, "exported at the end")
 
-	slices.Sort(want)
+	wantKeys := want.keys(t)
 
-	steadyGot := steady.received()
-	slices.Sort(steadyGot)
-	assert.Equal(t, want, steadyGot, "the steady webhook got every event once")
+	steadyGot := steady.got.keys(t)
+	assert.Equal(t, wantKeys, steadyGot, "the steady webhook got every event once")
 
 	fileGot := jsonLines(t, steadyDir)
 	slices.Sort(fileGot)
-	assert.Equal(t, want, fileGot, "the steady file got every event once")
+	assert.Equal(t, wantKeys, fileGot, "the steady file got every event once")
 
-	flakyGot := flaky.received()
-	slices.Sort(flakyGot)
+	flakyGot := flaky.got.keys(t)
 	assert.Len(t, flakyGot, offered-int(dropped), "the events missing at the flaky endpoint are the drops")
 	assert.Len(t, slices.Compact(slices.Clone(flakyGot)), len(flakyGot), "no event twice at the flaky endpoint")
-	assert.Empty(t, unknownIn(want, flakyGot), "the flaky endpoint got only events that were sent")
+	assert.Empty(t, unknownIn(wantKeys, flakyGot), "the flaky endpoint got only events that were sent")
 	assert.Len(t, jsonLines(t, trackDir), tracked, "tracking events")
 
 	flaky.srv.Close()
@@ -468,19 +515,21 @@ func requireSettled(t *testing.T, rel *relay.Relay, offered, tracked int) {
 		snapshot := rel.Status().Events
 
 		for _, name := range []string{flakyExporter, steadyHook, steadyFile} {
-			if statusOf(t, &snapshot, name).Handed != uint64(offered) {
+			if exp, ok := findStatus(&snapshot, name); !ok || exp.Handed != uint64(offered) {
 				return false
 			}
 		}
 
-		return statusOf(t, &snapshot, trackingExporter).Handed == uint64(tracked)
+		exp, ok := findStatus(&snapshot, trackingExporter)
+
+		return ok && exp.Handed == uint64(tracked)
 	}, settleBound, settleTick, "the events of the passes are handed to every exporter")
 
 	require.Eventually(t, func() bool {
 		snapshot := rel.Status().Events
 
 		for _, name := range []string{steadyHook, steadyFile} {
-			if statusOf(t, &snapshot, name).Queued >= batchSize {
+			if exp, ok := findStatus(&snapshot, name); !ok || exp.Queued >= batchSize {
 				return false
 			}
 		}

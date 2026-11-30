@@ -25,7 +25,7 @@ func TestServerSettings(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantEvents    *int
+		wantEvents    *bootstrap.EventLimit
 		name          string
 		doc           string
 		wantErr       string
@@ -95,14 +95,20 @@ func TestServerSettings(t *testing.T) {
 			wantMax:       bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
-			name:       "the collector event limit is read",
-			doc:        settingsBase + "server:\n  collector: {maxEvents: 5000}\n",
-			wantEvents: new(5000), wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+			name: "the collector event limit is read",
+			doc:  settingsBase + "server:\n  collector: {maxEvents: 5000}\n",
+			wantEvents: new(
+				bootstrap.EventLimit(5000),
+			),
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: defaultWindow,
 		},
 		{
-			name: "a collector event limit of zero is the default of the endpoint", wantEvents: new(0),
-			doc:     settingsBase + "server:\n  collector: {maxEvents: 0}\n",
-			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+			name:       "a collector event limit of zero is the default of the endpoint",
+			wantEvents: new(bootstrap.EventLimit(0)),
+			doc:        settingsBase + "server:\n  collector: {maxEvents: 0}\n",
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: defaultWindow,
 		},
 		{
 			name:    "a negative collector event limit",

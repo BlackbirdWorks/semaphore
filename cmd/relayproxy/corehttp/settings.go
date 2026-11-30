@@ -295,5 +295,5 @@ func collectorMaxEvents(file *bootstrap.Collector) int {
 		return 0
 	}
 
-	return *file.MaxEvents
+	return int(*file.MaxEvents)
 }

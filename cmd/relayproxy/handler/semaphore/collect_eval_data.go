@@ -72,7 +72,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	ctx, span := otel.Tracer(configfile.OtelTracerName).Start(ctx, "collectEventData")
 	defer span.End()
 
-	decoded := collectRequest{Events: boundedEvents{limit: h.maxEvents}}
+	decoded := CollectEvalDataRequest{Events: boundedEvents{limit: h.maxEvents}}
 
 	bindErr := helper.BindRawBody(input.ContentType(), input.RawBody, &decoded)
 	if bindErr != nil {

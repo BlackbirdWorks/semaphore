@@ -461,15 +461,24 @@ func queuedOf(st *events.Status, name string) int64 {
 func statusOf(t *testing.T, st *events.Status, name string) *events.ExporterStatus {
 	t.Helper()
 
+	found, ok := findStatus(st, name)
+	if !ok {
+		require.Fail(t, "no exporter "+name)
+	}
+
+	return found
+}
+
+// findStatus is the status of the exporter, and false when it is not there. It asserts nothing: a condition that
+// runs in a goroutine of its own (Eventually) uses it.
+func findStatus(st *events.Status, name string) (*events.ExporterStatus, bool) {
 	for i := range st.Exporters {
 		if st.Exporters[i].Name == name {
-			return &st.Exporters[i]
+			return &st.Exporters[i], true
 		}
 	}
 
-	require.Fail(t, "no exporter "+name)
-
-	return nil
+	return nil, false
 }
 
 // runEvents runs the fleet with exporters and checks the accounting of the events: every evaluation that must give an

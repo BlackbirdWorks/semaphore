@@ -282,7 +282,10 @@ func TestSettingsFromServerSettings(t *testing.T) {
 		{
 			name: "collector event limit set", wantEvents: 5000,
 			server: bootstrap.Server{
-				Listeners: []bootstrap.Listener{apiOnly}, Collector: bootstrap.Collector{MaxEvents: new(5000)},
+				Listeners: []bootstrap.Listener{
+					apiOnly,
+				},
+				Collector: bootstrap.Collector{MaxEvents: new(bootstrap.EventLimit(5000))},
 			},
 		},
 	}

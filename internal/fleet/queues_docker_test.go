@@ -435,8 +435,12 @@ func kinesisSink(t *testing.T) *eventSink {
 	}
 
 	// The emulator keeps the newest 10000 records of a shard and returns no more than that from an iterator (issue 2565
-	// of its repository), and the exporter writes every event to one shard: the full size holds 120000 events, so the
-	// stream gives back a part of them. The small size, below the limit, is compared exactly.
+	// of its repository, BlackbirdWorks/gopherstack), and the exporter writes every event to one shard: the full size
+	// holds 120000 events, so the stream gives back a part of them. At the full size this test proves that at least
+	// 10000 events are in the stream, that each was sent by the relay, and that none is twice in it. It does not prove
+	// that every event reached the stream: a loss inside the exporter (a partial PutRecords failure counted as
+	// exported, say) is not visible there; only the accounting of the relay (handed, exported, dropped) vouches for it.
+	// The small size, below the limit of the emulator, compares the exact set.
 	if sizeFromEnv(t).Name == fleet.NameFull {
 		sink.retained = kinesisRetained
 	}

@@ -3,6 +3,8 @@ package bootstrap
 import (
 	"strings"
 	"time"
+
+	"github.com/invopop/jsonschema"
 )
 
 // The paths of the settings of the server that are checked together.
@@ -70,7 +72,19 @@ type Collector struct {
 	MaxBodySize *ByteSize `json:"maxBodySize,omitempty" jsonschema_description:"Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero." yaml:"maxBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxEvents is the largest number of events in one request. Default 20000, applied by the endpoint when unset or
 	// zero; a negative value is refused.
-	MaxEvents *int `json:"maxEvents,omitempty" jsonschema_description:"Most events per request" yaml:"maxEvents,omitempty"`
+	MaxEvents *EventLimit `json:"maxEvents,omitempty" yaml:"maxEvents,omitempty"`
+}
+
+// EventLimit is a number of events: the setting of the most events in one request of the data collector.
+type EventLimit int
+
+// JSONSchema describes the integer, with the default of the setting and the answer of the endpoint.
+func (EventLimit) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Type: "integer",
+		Description: "Largest number of events in one request of the data collector. Default 20000, applied by the " +
+			"endpoint when unset or zero. A request with more events gets a 413 and nothing of it is queued.",
+	}
 }
 
 // serverSettings checks the settings of the server that are not listeners.
