@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -285,6 +286,10 @@ func TestReader_Nudge(t *testing.T) {
 		wantSpread     time.Duration
 		notStarted     bool
 		stopped        bool
+		wantDropped    uint64
+		wantWait       time.Duration
+		nudges         int
+		failWith       error
 		changeObject   bool
 		wantNudged     bool
 	}{
@@ -308,6 +313,17 @@ func TestReader_Nudge(t *testing.T) {
 			name: "the fetches of the new generation wait the spreading delay of a scheduled poll", publishGen: 2,
 			changeObject: true, wantNudged: true, wantGeneration: 2, wantCalls: 2, wantSpread: 2500 * time.Millisecond,
 		},
+		{
+			name: "a nudge during the backoff after a failed poll does not poll: the backoff runs to its deadline",
+			failWith: asked(0), wantWait: sec(60), wantNudged: false, wantDropped: 1, wantGeneration: 1, wantCalls: 1,
+		},
+		{
+			name: "a nudge during a Retry-After wait does not poll", failWith: asked(sec(120)), wantWait: sec(120),
+			wantNudged: false, wantDropped: 1, wantGeneration: 1, wantCalls: 1,
+		},
+		{
+			name: "a burst of nudges is one poll", nudges: 3, wantNudged: true, wantGeneration: 1, wantCalls: 5,
+		},
 		{name: "a reader that does not run is not nudged", notStarted: true, wantNudged: false},
 		{name: "a reader that stopped is not nudged", stopped: true, wantNudged: false, wantGeneration: 1},
 	}
@@ -329,6 +345,12 @@ func TestReader_Nudge(t *testing.T) {
 				return
 			}
 
+			if tt.nudges > 0 {
+				burstOfNudges(t, store, tt.nudges, tt.wantCalls)
+
+				return
+			}
+
 			opts := []manifestreader.Option{}
 			if tt.wantSpread > 0 {
 				opts = append(opts, manifestreader.WithJitter(func() float64 { return 0.5 }))
@@ -337,6 +359,26 @@ func TestReader_Nudge(t *testing.T) {
 			rdr := startRig(t, store, &manifestreader.Config{FetchSpread: 5 * time.Second}, opts...)
 			held := etagAt(store, manifestKey)
 			store.takeCalls()
+
+			if tt.failWith != nil {
+				// the next poll fails: the reader waits after it, and a nudge in that wait is dropped
+				store.failNext(manifestKey, tt.failWith)
+				rdr.round()
+
+				waits := rdr.sched.waited()
+				assert.Equal(t, tt.wantWait, waits[len(waits)-1], "the wait after the failed poll")
+
+				require.Equal(t, tt.wantNudged, rdr.reader.Nudge(""))
+				assert.Equal(t, tt.wantDropped, rdr.reader.NudgesDropped())
+
+				// the backoff ends at its own deadline: one poll, then the regular wait
+				calls := rdr.round()
+				assert.Len(t, calls, tt.wantCalls)
+				assert.Len(t, rdr.sched.waited(), len(waits)+1, "no wait was cut short")
+				assert.Equal(t, tt.wantGeneration, rdr.reader.Status().Manifest.Generation)
+
+				return
+			}
 
 			etag := tt.etag
 
@@ -380,4 +422,52 @@ func TestReader_Nudge(t *testing.T) {
 			}
 		})
 	}
+}
+
+// gatedStore holds the first Get of the manifest until the test lets it go.
+type gatedStore struct {
+	*fakeStore
+
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (g *gatedStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+	if req.Key == manifestKey {
+		g.once.Do(func() {
+			g.entered <- struct{}{}
+
+			<-g.release
+		})
+	}
+
+	return g.fakeStore.Get(ctx, req)
+}
+
+// burstOfNudges nudges a reader whose round is running: the nudges are one request, so the reader polls once more.
+func burstOfNudges(t *testing.T, store *fakeStore, nudges, wantCalls int) {
+	t.Helper()
+
+	gated := &gatedStore{fakeStore: store, entered: make(chan struct{}), release: make(chan struct{})}
+	rdr := launchRig(t, gated, &manifestreader.Config{FetchSpread: 5 * time.Second, DisableJitter: true})
+
+	select {
+	case <-gated.entered:
+	case <-t.Context().Done():
+		require.FailNow(t, "the first round did not start")
+	}
+
+	for range nudges {
+		require.True(t, rdr.reader.Nudge(""), "the reader is polling")
+	}
+
+	close(gated.release)
+
+	// the wait after the first round is cut by the request that the nudges made, and the second round waits again
+	rdr.settle()
+	rdr.settle()
+
+	assert.Len(t, store.takeCalls(), wantCalls)
+	assert.Equal(t, uint64(1), rdr.reader.Status().Manifest.Generation)
 }

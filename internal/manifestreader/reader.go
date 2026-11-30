@@ -266,7 +266,15 @@ func (r *Reader) Run(ctx context.Context) error {
 			continue
 		}
 
-		woken, err := r.sleepOrRefresh(ctx, r.wait)
+		// after failed polls the wait is the backoff, or the time that the store asked for: a refresh cuts it short, a
+		// nudge does not (it is dropped), so a notification never makes the reader poll a store that is failing
+		backingOff := r.pollFails > 0
+		r.refresh.setQuiet(backingOff)
+
+		woken, err := r.sleepOrRefresh(ctx, r.wait, !backingOff)
+
+		r.refresh.setQuiet(false)
+
 		if err != nil {
 			return nil
 		}

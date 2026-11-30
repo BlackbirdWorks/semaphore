@@ -184,7 +184,7 @@ func (r *Reader) spreadWait(ctx context.Context) bool {
 	for {
 		started := r.now()
 
-		woken, err := r.sleepOrRefresh(ctx, delay)
+		woken, err := r.sleepOrRefresh(ctx, delay, true)
 		if err != nil {
 			return false
 		}
