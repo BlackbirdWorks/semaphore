@@ -139,7 +139,9 @@ type queryContext struct {
 	// requestContext is the context of the calls of segments, see Context.RequestContext.
 	requestContext context.Context //nolint:containedctx // lives for one evaluation, like the Context it is copied from
 	// svc owns the caches and the pool that evaluating the queries uses.
-	svc                *Service
+	svc *Service
+	// pooled is the entry of the pool of svc that parsedEvalCtxAsMap comes from, nil when it does not (see release).
+	pooled             *queryMap
 	parsedEvalCtxAsMap map[string]any
 	// typed holds the decoded JSON form of the typed objects of the context that the evaluation read, see
 	// typedAttribute.
@@ -147,19 +149,23 @@ type queryContext struct {
 	parsedEvalCtxAsBytes []byte
 	// segmentStatus is the health of the segment lookups of the evaluation.
 	segmentStatus segment.Status
-	// pooled is true when parsedEvalCtxAsMap comes from the pool of svc (see release).
-	pooled bool
 }
 
 func (q *queryContext) mapOnce() map[string]any {
 	if q.parsedEvalCtxAsMap == nil {
-		pooled, ok := q.svc.queryMaps.Get().(map[string]any)
+		pooled, ok := q.svc.queryMaps.Get().(*queryMap)
 		if !ok {
-			pooled = make(map[string]any, queryMapSize) // the pool only holds maps, this is out of caution
+			pooled = &queryMap{entries: make(map[string]any, queryMapSize)} // the pool only holds maps, out of caution
 		}
 
-		q.parsedEvalCtxAsMap = evalcore.ContextToMapInto(pooled, q.ctx)
-		q.pooled = true
+		// the box of the key is the one the map held for the last context when that context had the same key
+		key := q.ctx.GetKey()
+		if boxed, same := pooled.boxedKey.(string); !same || boxed != key {
+			pooled.boxedKey = key
+		}
+
+		q.parsedEvalCtxAsMap = evalcore.ContextToMapWithKey(pooled.entries, q.ctx, pooled.boxedKey)
+		q.pooled = pooled
 	}
 
 	return q.parsedEvalCtxAsMap
@@ -167,11 +173,11 @@ func (q *queryContext) mapOnce() map[string]any {
 
 // release gives the map back to the pool. The queryContext must not be used afterwards.
 func (q *queryContext) release() {
-	if q.pooled {
+	if q.pooled != nil {
 		clear(q.parsedEvalCtxAsMap)
-		q.svc.queryMaps.Put(q.parsedEvalCtxAsMap)
+		q.svc.queryMaps.Put(q.pooled)
 		q.parsedEvalCtxAsMap = nil
-		q.pooled = false
+		q.pooled = nil
 	}
 }
 

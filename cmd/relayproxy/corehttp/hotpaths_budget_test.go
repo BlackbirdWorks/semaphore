@@ -27,6 +27,9 @@ type hotBudget struct {
 	body    string
 	// ifNoneMatch makes a conditional request (the tag of the answer of the same request).
 	ifNoneMatch bool
+	// noRace leaves the row out of a build with the race detector: the row evaluates many queries, and the detector
+	// drops one item in four that is put back in the pool of their maps, at random, so the figure is not stable there.
+	noRace bool
 	// wantStatus is the status of the answer: a row that does not hold it measured another path.
 	wantStatus int
 	// wantAllocs is the allocations per request; wantRaceAllocs the figure of a build with the race detector, which
@@ -57,6 +60,10 @@ type hotBudget struct {
 func TestHotPaths_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
+	// The rows that evaluate a query send one user over and over: the map of a query context keeps the box of the last key
+	// it was filled from (see flagdef.queryMap), so a query evaluation of the same user allocates one less than the
+	// first evaluation of a new user does.
+	//
 	// The flag sets have no query: the engine takes the maps of its query contexts from a sync.Pool, which the race
 	// detector empties at random (one put in four), so a request that evaluates a query allocates one more or less from
 	// one run to the next under -race. The one row with a query is a single evaluation (its own flag set), where the
@@ -64,6 +71,7 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 	small := newV2With(t, &v2Options{flags: poolFreeFlagsYAML(100)})
 	large := newV2With(t, &v2Options{flags: poolFreeFlagsYAML(1000)})
 	querying := newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(3)})
+	querying100 := newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(100)})
 	collecting := buildV2(t, &v2Options{flags: loadtest.ManyFlagsYAML(10)},
 		func(string, exporter.Config, *slog.Logger) events.EventManager { return sinkManager{} })
 	chain, _ := small.chain(t)
@@ -74,9 +82,9 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 
 	tests := []hotBudget{
 		{name: "OFREP single, no rule", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody, wantAllocs: 43, wantRaceAllocs: 43},
+			path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody, wantAllocs: 41, wantRaceAllocs: 41},
 		{name: "OFREP single, query", handler: querying.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: "/ofrep/v1/evaluate/flags/flag-1", body: hotContextBody, wantAllocs: 45, wantRaceAllocs: 45},
+			path: "/ofrep/v1/evaluate/flags/flag-1", body: hotContextBody, wantAllocs: 42, wantRaceAllocs: 42},
 		{
 			name:           "OFREP single, percentage",
 			handler:        querying.handler,
@@ -84,8 +92,8 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			wantStatus:     http.StatusOK,
 			path:           "/ofrep/v1/evaluate/flags/flag-2",
 			body:           hotContextBody,
-			wantAllocs:     43,
-			wantRaceAllocs: 43,
+			wantAllocs:     41,
+			wantRaceAllocs: 41,
 		},
 		{name: "OFREP bulk, 100 flags", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: pathBulk, body: hotContextBody, wantAllocs: 136, wantRaceAllocs: 137},
@@ -102,8 +110,13 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			wantAllocs:     29,
 			wantRaceAllocs: 29,
 		},
+		{name: "OFREP bulk, 100 flags, a third with a query", handler: querying100.handler, method: http.MethodPost,
+			path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 137, noRace: true},
+		{name: "version 1 all flags, 100 flags, a third with a query", handler: querying100.handler,
+			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 247,
+			noRace: true},
 		{name: "version 1 single", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: "/v1/feature/flag-0/eval", body: hotEvalBody, wantAllocs: 37, wantRaceAllocs: 37},
+			path: "/v1/feature/flag-0/eval", body: hotEvalBody, wantAllocs: 35, wantRaceAllocs: 35},
 		{name: "version 1 all flags, 100 flags", handler: small.handler, method: http.MethodPost,
 			path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 246, wantRaceAllocs: 246},
 		{name: "version 1 all flags, 1000 flags", handler: large.handler, method: http.MethodPost,
@@ -127,6 +140,10 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 	}
 
 	for _, tt := range tests {
+		if raceBuild && tt.noRace {
+			continue
+		}
+
 		tag := ""
 		if tt.ifNoneMatch {
 			tag = tagOf(t, tt.handler, &tt)

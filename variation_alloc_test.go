@@ -87,7 +87,8 @@ func allocClient(t *testing.T, flags string) *ffclient.GoFeatureFlag {
 // flag without a rule, with a query and with a percentage rollout, and of the state of all the flags of a flag set of
 // 100 flags. The figure of a row is exact, with and without -race: the flags that the rows evaluate in bulk have no
 // query, because the rule engine takes the maps of its queries from a [sync.Pool] that the race detector empties at
-// random.
+// random. The query row evaluates one key over and over, and the map of a query context keeps the box of the key it was
+// last filled from, so a query evaluation of a new key allocates one more than the row says (3).
 //
 // A row that fails says one of two things.
 //   - The figure rose: the change allocates more on the hot path of the engine. Remove the allocation. If it is needed,
@@ -115,7 +116,7 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 			run: func() (any, error) { return flags.BoolVariation("flag-0", ctx, false) },
 		},
 		{
-			name: "bool variation, query", want: true, wantAllocs: 3, wantRaceAllocs: 3,
+			name: "bool variation, query", want: true, wantAllocs: 2, wantRaceAllocs: 2,
 			run: func() (any, error) { return flags.BoolVariation("flag-1", ctx, true) },
 		},
 		{

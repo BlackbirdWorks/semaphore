@@ -28,9 +28,11 @@ func minAllocs(f func()) float64 {
 const allocRuns = 60
 
 // TestEvaluationAllocations_AllocationsBudget pins the allocations of one evaluation of a flag with one targeting rule.
-// The numbers of the flags without segments were measured on the engine before the segments existed: they must not
-// grow. A rule with a segment term allocates what the same rule without one allocates, plus the vector of the lookups
-// that the provider fills (one allocation for the rule, whatever the number of terms).
+// The numbers of the flags without segments were measured on the engine before the segments existed (2 and 10): they
+// must not grow. Both are one lower now because every run evaluates the same key: the map of the query context keeps
+// the box of its last key (see queryMap), and a new key costs one more. A rule with a segment term allocates what the
+// same rule without one allocates, plus the vector of the lookups that the provider fills (one allocation for the
+// rule, whatever the number of terms).
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
 func TestEvaluationAllocations_AllocationsBudget(t *testing.T) {
@@ -54,11 +56,11 @@ func TestEvaluationAllocations_AllocationsBudget(t *testing.T) {
 	t.Run("flags without segments allocate what they allocated before the segments", func(t *testing.T) {
 		nikunjy, variant := allocsOf(t, `plan eq "pro"`, keyAlice)
 		assert.Equal(t, variantOff, variant)
-		assert.InDelta(t, 2, nikunjy, 0)
+		assert.InDelta(t, 1, nikunjy, 0)
 
 		jsonlogic, variant := allocsOf(t, `{"==": [{"var": "plan"}, "pro"]}`, keyAlice)
 		assert.Equal(t, variantOff, variant)
-		assert.InDelta(t, 10, jsonlogic, 0)
+		assert.InDelta(t, 9, jsonlogic, 0)
 	})
 
 	t.Run(
