@@ -66,6 +66,8 @@ controlPlane:
   connection: missing
   manifest: {key: m.yaml}
 `,
+		"statedir.yaml": "version: 2\nconnections:\n  control: {type: s3, region: us-east-1, bucket: b}\n" +
+			"controlPlane:\n  connection: control\n  manifest: {key: m.yaml}\n  stateDir: /var/cache\n",
 		"fastpoll.yaml":  pollingFile("pollInterval: 500ms"),
 		"jitterone.yaml": pollingFile("jitter: 1"),
 	}
@@ -135,6 +137,12 @@ func TestValidate(t *testing.T) {
 			args:     []string{cmdValidate, "unknown.yaml"},
 			wantCode: helper.ExitInvalid,
 			wantErr:  "unknown.yaml: connections.control.bogus (line 6): unknown key",
+		},
+		{
+			name:     "the old name of the cache directory is an unknown key",
+			args:     []string{cmdValidate, "statedir.yaml"},
+			wantCode: helper.ExitInvalid,
+			wantErr:  "statedir.yaml: controlPlane.stateDir (line 7): unknown key",
 		},
 		{
 			name:     "invalid YAML",

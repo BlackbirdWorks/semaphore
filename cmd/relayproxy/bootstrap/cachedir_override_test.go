@@ -52,3 +52,15 @@ func TestCacheDirFlagGivenEmpty(t *testing.T) {
 		})
 	}
 }
+
+// The old name of the cache directory, stateDir, is not read: it is an unknown key at its place in the file.
+func TestStateDirIsAnUnknownKey(t *testing.T) {
+	t.Parallel()
+
+	const doc = "version: 2\nconnections:\n  c: {type: file, path: /x}\ncontrolPlane:\n  connection: c\n" +
+		"  manifest: {key: m.yaml}\n  stateDir: /old\n"
+
+	_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+	require.ErrorIs(t, err, bootstrap.ErrUnknownKey)
+	assert.Contains(t, err.Error(), "controlPlane.stateDir")
+}

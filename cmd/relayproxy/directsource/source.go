@@ -268,8 +268,8 @@ type Restored struct {
 }
 
 // Seed tells the source what a restored state holds: the generation and content checksum, so that unchanged content
-// keeps the generation and changed content goes above it, and who held each flag set name, API key and public flag key,
-// so that a restart does not hand a name or a key to another file than the one that held it.
+// keeps the generation and changed content goes above it, and the last good version of each flag set file. It does not
+// restore who owns a flag set name, API key or public flag key.
 func (s *Source) Seed(restored *Restored) {
 	manifest, _, err := controlplane.UnmarshalManifest(restored.Manifest)
 	if err != nil || manifest.Channel != Channel {
@@ -292,12 +292,9 @@ func (s *Source) Seed(restored *Restored) {
 	s.sum = strings.Trim(restored.ETag, `"`)
 	s.mu.Unlock()
 
+	// Only the content comes back. Who owns a name or a key is never read from disk: no rule of correctness or
+	// security depends on what is stored there, so the first round decides the claims as a start without a cache does.
 	s.lastGood = restoredVariants(manifest, restored.Objects)
-	s.owner, s.keyOwner, s.pubOwner = map[string]holder{}, map[string]holder{}, map[string]string{}
-
-	for id, vari := range s.lastGood {
-		noteClaims(vari, holder{id: id}, s.owner, s.keyOwner, s.pubOwner)
-	}
 }
 
 // restoredVariants rebuilds the last good version of each flag set file from a restored manifest, by the name of the
