@@ -1,8 +1,8 @@
-# Example of a bootstrap file (config version 2) for the relay proxy.
+# Example of a bootstrap file (version 2) for the relay proxy.
 #
-# The flags live in the file store ./store: a manifest and the objects it lists (the flags of flags.goff.yaml and a
-# flag-set document whose API key is example-api-key). In production the same documents live in S3 and are
-# written by `semaphore-cli publish`.
+# The relay reads its flags straight from the directory ./store: every YAML file below flagsets/ is a flag set file
+# (its API keys, and the flag files it uses). Edit a file, or add a flag set file, and the relay serves it at its next
+# poll: no publish step, no restart. In production the same files live in an S3 bucket (a connection of type s3).
 #
 # Run it from this directory:   semaphore --config bootstrap.yaml
 # Evaluate:  curl -H 'X-API-Key: example-api-key' -d '{"context":{"targetingKey":"u"}}' \
@@ -17,11 +17,14 @@ observability:
   logging: {level: info, format: json}
 
 connections:
-  control: {type: file, path: ./store}
+  flags: {type: file, path: ./store}
+
+flagSets:
+  sources:
+    - {connection: flags, prefix: flagsets/}
 
 controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml, channel: stable, pollInterval: 10s}
+  direct: {pollInterval: 10s}
 
 # Optional admin keys (plain strings or {fromEnv: NAME} / {fromFile: PATH}):
 # auth:

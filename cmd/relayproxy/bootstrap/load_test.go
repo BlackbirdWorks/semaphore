@@ -68,8 +68,8 @@ func TestParseErrors(t *testing.T) {
 			wantErr: bootstrap.ErrUnknownKey, wantPath: "server.mode", wantLine: 3,
 		},
 		{
-			name: "inline flagSets is reserved", doc: "version: 2\nflagSets:\n  - name: a\n",
-			wantErr: bootstrap.ErrReservedKey, wantPath: "flagSets", wantLine: 2,
+			name: "flagSets is a mapping", doc: "version: 2\nflagSets:\n  - name: a\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "flagSets", wantLine: 3,
 		},
 		{
 			name:    "dangling controlPlane connection",

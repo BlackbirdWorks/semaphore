@@ -365,7 +365,7 @@ func (p *Publisher) verifyObject(
 		return problem(ProblemChecksumMismatch, err.Error(), true)
 	}
 
-	_, doc, err := validateContent(obj, body)
+	_, doc, err := controlplane.ValidateObject(obj, body)
 	if err != nil {
 		return contentProblems(obj, err), nil, true
 	}

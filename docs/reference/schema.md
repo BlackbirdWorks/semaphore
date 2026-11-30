@@ -81,6 +81,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.timeouts.io` | duration |  |  | restart |  |  |
 | `controlPlane` | object |  |  | restart |  |  |
 | `controlPlane.connection` | string | yes |  | restart |  |  |
+| `controlPlane.direct` | object |  |  | restart |  |  |
+| `controlPlane.direct.jitter` | number |  | `0.1` | restart | at least 0; less than 1 |  |
+| `controlPlane.direct.maxObjects` | integer |  | `20000` | restart | at least 1 |  |
+| `controlPlane.direct.pollInterval` | duration |  |  | restart |  |  |
 | `controlPlane.manifest` | object |  |  | restart |  |  |
 | `controlPlane.manifest.channel` | string |  | `stable` | restart |  |  |
 | `controlPlane.manifest.eventAccelerator` | object |  |  | restart |  |  |
@@ -220,6 +224,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.topic` | string | for `pubsub` |  | restart |  | Only for `pubsub`. |
 | `exporters.<name>.tracerName` | string |  |  | restart |  | Only for `opentelemetry`. |
 | `exporters.<name>.workgroupName` | string |  |  | restart |  | Only for `redshift`. |
+| `flagSets` | object |  |  | live |  |  |
+| `flagSets.sources` | list of object | yes |  | live |  |  |
+| `flagSets.sources[].connection` | string | yes |  | live |  |  |
+| `flagSets.sources[].prefix` | string |  |  | live |  |  |
 | `notifiers` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
 | `notifiers.<name>.endpointUrl` | secret | for `webhook` |  | restart |  | Only for `webhook`. |
 | `notifiers.<name>.headers` | map of secret |  |  | restart |  | Only for `webhook`. |

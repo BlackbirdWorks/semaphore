@@ -167,7 +167,7 @@ export default withMermaid({
         items: [
           { text: 'Documentation Index', link: '/overview' },
           { text: 'Quick Start', link: '/relay-proxy/getting-started' },
-          { text: 'Quick Start (file store)', link: '/relay-proxy/getting-started-file-store' },
+          { text: 'Quick Start (directory)', link: '/relay-proxy/getting-started-file-store' },
           { text: 'Installation', link: '/relay-proxy/install' },
           { text: 'Architecture', link: '/concepts/architecture' },
         ],
@@ -178,6 +178,8 @@ export default withMermaid({
         items: [
           { text: 'Overview', link: '/relay-proxy/' },
           { text: 'Bootstrap File', link: '/relay-proxy/bootstrap-config' },
+          { text: 'Flag Sets from Your Buckets', link: '/relay-proxy/flag-sources' },
+          { text: 'Two Ways to Run', link: '/relay-proxy/direct-or-published' },
           { text: 'Manifest Signing', link: '/relay-proxy/manifest-signing' },
           { text: 'Schema Reference', link: '/reference/schema' },
           { text: 'Relay Core', link: '/relay-proxy/relay-core' },
@@ -344,6 +346,7 @@ export default withMermaid({
         items: [
           { text: 'Performance', link: '/performance' },
           { text: 'Migrate from GO Feature Flag', link: '/migration/from-go-feature-flag' },
+          { text: 'Converting a GO Feature Flag configuration (for agents)', link: '/migration/goff-config-conversion' },
           { text: 'Rename to Semaphore', link: '/migration/rename-to-semaphore' },
           { text: 'Prometheus Metric Renames', link: '/migration/metric-renames' },
           { text: 'Removal of ffuser', link: '/migration/remove-ffuser' },

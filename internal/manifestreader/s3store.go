@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -153,4 +154,75 @@ func isNotFound(err error, status int, withVersion bool) bool {
 	apiErr, isAPI := errors.AsType[smithy.APIError](err)
 
 	return withVersion && isAPI && apiErr.ErrorCode() == "InvalidArgument"
+}
+
+var _ Lister = (*S3Store)(nil)
+
+// List implements [Lister] with ListObjectsV2 on the bucket of the store, one request per page of up to 1000 keys.
+// The marker of an entry is its ETag and size together.
+func (s *S3Store) List(ctx context.Context, req ListRequest) ([]ListEntry, error) {
+	client, err := s.provider.S3(ctx, s.connection)
+	if err != nil {
+		return nil, &FetchError{Err: err, Reason: ReasonDenied, Retryable: false}
+	}
+
+	var entries []ListEntry
+
+	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket)}
+	if req.Prefix != "" {
+		input.Prefix = aws.String(req.Prefix)
+	}
+
+	seen := map[string]struct{}{}
+
+	for {
+		out, listErr := listPage(ctx, client, input)
+		if listErr != nil {
+			return nil, listErr
+		}
+
+		for i := range out.Contents {
+			if len(entries) >= req.Limit {
+				return nil, ErrTooManyKeys
+			}
+
+			obj := &out.Contents[i]
+			size := aws.ToInt64(obj.Size)
+			etag := aws.ToString(obj.ETag)
+			entries = append(entries, ListEntry{
+				Key: aws.ToString(obj.Key), Marker: etag + "/" + strconv.FormatInt(size, 10), Size: size,
+			})
+		}
+
+		if !aws.ToBool(out.IsTruncated) || out.NextContinuationToken == nil {
+			break
+		}
+
+		// a listing that repeats a token never ends: it is a failure of the store, not a long listing
+		token := aws.ToString(out.NextContinuationToken)
+		if _, repeated := seen[token]; repeated {
+			return nil, &FetchError{Err: ErrListLoop, Reason: ReasonError, Retryable: true}
+		}
+
+		seen[token] = struct{}{}
+		input.ContinuationToken = out.NextContinuationToken
+	}
+
+	return entries, nil
+}
+
+// ErrListLoop is the cause of a listing whose continuation token repeats.
+var ErrListLoop = errors.New("manifestreader: the listing repeats a continuation token")
+
+// listPage reads one page of a listing, bounded by the request timeout of the reader.
+func listPage(ctx context.Context, client *s3.Client, input *s3.ListObjectsV2Input) (*s3.ListObjectsV2Output, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultRequestTimeout)
+	defer cancel()
+
+	out, err := client.ListObjectsV2(ctx, input)
+	if err != nil {
+		return nil, classifyS3(err, false)
+	}
+
+	return out, nil
 }

@@ -44,8 +44,10 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		return nil, &BuildError{Path: "controlPlane", Err: ErrNoControlPlane}
 	}
 
-	if _, ok := cfg.Connections[plane.Connection]; !ok {
-		return nil, &BuildError{Path: "controlPlane.connection", Err: ErrUnknownConnection}
+	if cfg.FlagSets == nil {
+		if _, ok := cfg.Connections[plane.Connection]; !ok {
+			return nil, &BuildError{Path: "controlPlane.connection", Err: ErrUnknownConnection}
+		}
 	}
 
 	// the file asked for these admin keys: the relay never serves with fewer than that
@@ -82,45 +84,30 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 }
 
 func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) error {
-	plane := cfg.ControlPlane
-
 	err := registerConnections(c.factory, cfg, deps.Secrets)
 	if err != nil {
 		return err
 	}
 
-	stores, err := objectStores(ctx, c.factory, cfg, deps.Secrets)
+	stores, listers, err := objectStores(ctx, c.factory, cfg, deps.Secrets)
 	if err != nil {
 		return err
 	}
 
 	c.collectStores(stores)
 
-	rcfg := tunedReaderConfig(plane, deps)
-
-	err = checkPolling(rcfg)
+	rcfg, readerStores, err := c.prepareReader(cfg, deps, stores, listers)
 	if err != nil {
 		return err
 	}
 
 	//nolint:contextcheck // the state directory opens without a context
-	state, hooks, reason := openStateDir(plane, rcfg, deps, c.log)
+	state, hooks, reason := openStateDir(cfg.ControlPlane, rcfg, deps, c.log)
 	c.state, c.stateDisabled = state, reason
 
-	// the state directory holds what the engine applied: the reader offers its snapshots, the engine decides
-	if hooks.Save != nil {
-		c.writer = statewriter.New(hooks.Save, func() uint64 { return c.engine.Taken() })
-		hooks.Save = c.writer.Offer
-	}
-
-	opts, err := c.readerOptions(plane, stores, hooks, deps)
+	err = c.assembleReader(cfg.ControlPlane, rcfg, hooks, deps, readerStores)
 	if err != nil {
 		return err
-	}
-
-	c.reader, err = manifestreader.New(stores[plane.Connection], rcfg, opts...)
-	if err != nil {
-		return &BuildError{Path: "controlPlane.manifest", Err: err}
 	}
 
 	err = c.assembleAccelerator(ctx, cfg, deps)
@@ -228,10 +215,9 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 			return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the events collector: %w", err)}
 		}
 
-		// the reader of the manifest: its polls and the writes of the state directory, with the connection as the one label
-		c.readerMetrics, err = metric.NewManifestReader(c.registry, cfg.ControlPlane.Connection, c.readerStatus)
+		err = c.registerReaderMetrics(cfg)
 		if err != nil {
-			return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the reader metrics: %w", err)}
+			return err
 		}
 
 		err = c.registerAcceleratorMetrics(cfg)
@@ -343,4 +329,82 @@ func (c *Core) collectStores(stores map[string]manifestreader.ObjectStore) {
 	for _, name := range slices.Sorted(maps.Keys(stores)) {
 		c.stores = append(c.stores, stores[name])
 	}
+}
+
+// prepareReader makes the configuration of the manifest reader and the stores it reads from, for the published way or
+// the direct way.
+func (c *Core) prepareReader(
+	cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
+	listers map[string]manifestreader.Lister,
+) (*manifestreader.Config, map[string]manifestreader.ObjectStore, error) {
+	rcfg := tunedReaderConfig(cfg, deps)
+
+	err := checkPolling(rcfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if cfg.FlagSets == nil {
+		return rcfg, stores, nil
+	}
+
+	readerStores, err := c.newDirect(cfg, rcfg, stores, listers)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return rcfg, readerStores, nil
+}
+
+// assembleReader builds the manifest reader on the hooks of the state directory.
+func (c *Core) assembleReader(
+	plane *bootstrap.ControlPlane, rcfg *manifestreader.Config, hooks manifestreader.Hooks, deps *Deps,
+	stores map[string]manifestreader.ObjectStore,
+) error {
+	// the state directory holds what the engine applied: the reader offers its snapshots, the engine decides
+	if hooks.Save != nil {
+		c.writer = statewriter.New(hooks.Save, func() uint64 { return c.engine.Taken() })
+		hooks.Save = c.writer.Offer
+	}
+
+	if c.direct != nil {
+		hooks.Restore = seedingRestore(hooks.Restore, c.direct)
+	}
+
+	opts, err := c.readerOptions(plane, stores, hooks, deps)
+	if err != nil {
+		return err
+	}
+
+	c.reader, err = manifestreader.New(stores[rcfg.Connection], rcfg, opts...)
+	if err != nil {
+		return &BuildError{Path: "controlPlane.manifest", Err: err}
+	}
+
+	return nil
+}
+
+// registerReaderMetrics registers the series of the manifest reader and, in the direct way, of the direct source.
+func (c *Core) registerReaderMetrics(cfg *bootstrap.Config) error {
+	// the reader of the manifest: its polls and the writes of the state directory, with the connection as the one label
+	metricsConn := cfg.ControlPlane.Connection
+	if c.direct != nil {
+		metricsConn = directMetricsConnection
+	}
+
+	var err error
+
+	c.readerMetrics, err = metric.NewManifestReader(c.registry, metricsConn, c.readerStatus)
+	if err != nil {
+		return &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the reader metrics: %w", err)}
+	}
+
+	if c.direct != nil {
+		_, err = metric.NewDirect(c.registry, c.direct.Status)
+		if err != nil {
+			return &BuildError{Path: pathMetrics, Err: err}
+		}
+	}
+
+	return nil
 }

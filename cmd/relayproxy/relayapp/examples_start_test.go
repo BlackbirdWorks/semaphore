@@ -72,7 +72,12 @@ func TestShippedExamplesStart(t *testing.T) {
 				return
 			}
 
-			conn := cfg.Connections["control"]
+			name := "control"
+			if cfg.FlagSets != nil {
+				name = cfg.FlagSets.Sources[0].Connection
+			}
+
+			conn := cfg.Connections[name]
 			require.NotNil(t, conn.File)
 
 			conn.File.Path = filepath.Join(root, tt.store)

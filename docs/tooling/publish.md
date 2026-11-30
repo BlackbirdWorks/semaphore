@@ -5,6 +5,10 @@ reads a directory of flag files and flag-set documents, builds the manifest and 
 ([file store](#file-store)), so that a relay polling the manifest never sees a half-written state. An external control
 plane uses the same [`s3publish`](../go-module/s3publish.md) package.
 
+> **You do not need to publish.** The relay can read flag set files straight from your buckets, with no publish step:
+> see [flag sets from your buckets](../relay-proxy/flag-sources.md). Publish when you want one release that every
+> relay switches to together, with history, rollback and signing: see [two ways to run](../relay-proxy/direct-or-published.md).
+
 ## Example
 
 ```shell

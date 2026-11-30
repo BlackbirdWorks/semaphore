@@ -7,6 +7,8 @@ import "time"
 type ConfigInfo struct {
 	// Reader is the outcome of the last manifest read by the manifest reader; absent before any read.
 	Reader *ReaderInfo `json:"reader,omitempty"`
+	// Direct is the state of the source that computes the manifest from flag set files; absent in the published way.
+	Direct *DirectInfo `json:"direct,omitempty"`
 	// EventAccelerator is the state of the event accelerator of the manifest reader (S3 notifications through SQS); absent
 	// when the file does not configure it. A queue that is down shows here and never makes the relay not ready.
 	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitempty"`

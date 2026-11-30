@@ -5,6 +5,9 @@ The relay learns what to serve from one small document, the [manifest](manifest-
 that changed, checks each against its checksum, and applies them with [live reload](live-reload.md). It never lists a
 bucket and never sends `HeadObject`.
 
+This page describes the published way. In the direct way the relay lists your buckets and computes this manifest itself: see
+[flag sets from your buckets](../relay-proxy/flag-sources.md) and [two ways to run](../relay-proxy/direct-or-published.md).
+
 ## Example
 
 ```yaml

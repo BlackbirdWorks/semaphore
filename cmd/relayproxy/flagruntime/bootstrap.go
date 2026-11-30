@@ -11,27 +11,28 @@ import (
 
 // The settings that need a restart, as they appear in Status.PendingRestart.
 const (
-	SettingVersion           = "version"
-	SettingServerListeners   = "server.listeners"
-	SettingServerUnixSocket  = "server.unixSocketPath"
-	SettingServerUnixMode    = "server.unixSocketMode"
-	SettingServerShutdown    = "server.shutdown"
-	SettingConnections       = "connections"
-	SettingControlPlane      = "controlPlane"
-	SettingControlPlaneConn  = "controlPlane.connection"
-	SettingControlPlaneState = "controlPlane.stateDir"
-	SettingControlPlaneMan   = "controlPlane.manifest"
-	SettingExporters         = "exporters"
-	SettingNotifiers         = "notifiers"
-	SettingObservability     = "observability"
-	SettingEvaluation        = "evaluation"
-	SettingSegments          = "segments"
-	SettingServerOps         = "server.ops"
-	SettingServerEventStream = "server.ofrepEventStream"
-	SettingServerStreams     = "server.streams"
-	SettingServerValidate    = "server.validateFlags"
-	SettingServerCollector   = "server.collector"
-	SettingServerHideBanner  = "server.hideBanner"
+	SettingVersion            = "version"
+	SettingServerListeners    = "server.listeners"
+	SettingServerUnixSocket   = "server.unixSocketPath"
+	SettingServerUnixMode     = "server.unixSocketMode"
+	SettingServerShutdown     = "server.shutdown"
+	SettingConnections        = "connections"
+	SettingControlPlane       = "controlPlane"
+	SettingControlPlaneConn   = "controlPlane.connection"
+	SettingControlPlaneState  = "controlPlane.stateDir"
+	SettingControlPlaneMan    = "controlPlane.manifest"
+	SettingControlPlaneDirect = "controlPlane.direct"
+	SettingExporters          = "exporters"
+	SettingNotifiers          = "notifiers"
+	SettingObservability      = "observability"
+	SettingEvaluation         = "evaluation"
+	SettingSegments           = "segments"
+	SettingServerOps          = "server.ops"
+	SettingServerEventStream  = "server.ofrepEventStream"
+	SettingServerStreams      = "server.streams"
+	SettingServerValidate     = "server.validateFlags"
+	SettingServerCollector    = "server.collector"
+	SettingServerHideBanner   = "server.hideBanner"
 )
 
 // ResolveAdminKeys reads the admin keys of a bootstrap configuration. The error names an index, never a value.
@@ -118,6 +119,8 @@ func rules() []rule {
 			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.StateDir })),
 		restartRule("controlPlane.manifest", SettingControlPlaneMan,
 			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.Manifest })),
+		restartRule("controlPlane.direct", SettingControlPlaneDirect,
+			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.Direct })),
 		restartRule("exporters", SettingExporters, differs(func(c *bootstrap.Config) any { return c.Exporters })),
 		restartRule("notifiers", SettingNotifiers, differs(func(c *bootstrap.Config) any { return c.Notifiers })),
 		restartRule("observability", SettingObservability,
@@ -126,6 +129,8 @@ func rules() []rule {
 		restartRule("segments", SettingSegments, differs(func(c *bootstrap.Config) any { return c.Segments })),
 		// The admin keys are read again at every reload, so they are never compared.
 		{meta: Reloadability{Path: "auth", Setting: "", Live: true}},
+		// The sources of the direct way are applied by the core before the engine takes the file.
+		{meta: Reloadability{Path: "flagSets", Setting: "", Live: true}},
 	}
 }
 

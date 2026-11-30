@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -67,6 +68,7 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 	}
 
 	info.Reader = readerInfo(&status.Source.Reader.Manifest)
+	info.Direct = directInfo(status.Direct)
 	info.EventAccelerator = acceleratorInfo(status.Accelerator)
 	info.LastReload = roundInfo(status.Reloads.LastRound)
 	info.LastApplied = roundInfo(status.Reloads.LastApplied)
@@ -385,4 +387,44 @@ func objectInfo(obj *flagruntime.ObjectStatus, failures map[string]manifestreade
 		ChecksumHeld: obj.Checksum, ChecksumListed: want, Flags: obj.Flags, Rejected: len(obj.Rejected),
 		Kept: keptFlags(obj),
 	}
+}
+
+// directInfo maps the status of the direct source: the computed manifest is printed here, without any content.
+func directInfo(status *directsource.Status) *model.DirectInfo {
+	if status == nil {
+		return nil
+	}
+
+	out := &model.DirectInfo{
+		ContentChecksum: status.ContentChecksum, LastError: status.LastError, Generation: status.Generation,
+		Rounds: status.Rounds, Failures: status.Failures, FlagSets: status.FlagSets, Flags: status.Flags,
+		Manifest: []model.DirectObjectInfo{}, Invalid: []model.DirectInvalidInfo{},
+	}
+
+	if !status.LastRound.IsZero() {
+		out.LastRound = &status.LastRound
+	}
+
+	if !status.LastErrorAt.IsZero() {
+		out.LastErrorAt = &status.LastErrorAt
+	}
+
+	if status.Manifest != nil {
+		for i := range status.Manifest.Objects {
+			obj := &status.Manifest.Objects[i]
+			out.Manifest = append(out.Manifest, model.DirectObjectInfo{
+				Name: obj.Name, Kind: obj.Kind, Connection: obj.Connection, Key: obj.Key,
+				Checksum: obj.Checksum.Value, Size: obj.Size,
+			})
+		}
+	}
+
+	for _, p := range status.Invalid {
+		out.Invalid = append(
+			out.Invalid,
+			model.DirectInvalidInfo{File: p.File, Reason: p.Reason, KeptPrevious: p.KeptPrevious},
+		)
+	}
+
+	return out
 }
