@@ -257,6 +257,11 @@ func list(ctx context.Context, dir string, build Build, patterns, extra []string
 		cmd.Env = append(cmd.Env, "GOARCH="+build.GOARCH)
 	}
 
+	if build.GOOS != "" || build.GOARCH != "" {
+		// another platform is built without cgo, as the go command does by default (a CI machine sets CGO_ENABLED=1)
+		cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
+	}
+
 	cmd.Stderr = &stderr
 
 	out, err := cmd.Output()
