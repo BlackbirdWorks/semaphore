@@ -68,6 +68,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 
 ## Migration
 - [Migrate from GO Feature Flag](migration/from-go-feature-flag.md)
+- [Converting a GO Feature Flag configuration (for agents)](migration/goff-config-conversion.md)
 - [Rename to Semaphore (old names that are still accepted)](migration/rename-to-semaphore.md)
 - [Prometheus metric renames](migration/metric-renames.md)
 - [Removal of `ffuser` and the `user` request field](migration/remove-ffuser.md)

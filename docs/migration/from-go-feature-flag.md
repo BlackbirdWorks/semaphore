@@ -3,6 +3,8 @@
 For people who run a `GO Feature Flag` relay proxy today and want to run Semaphore. Your applications and your flag
 files keep working. What changes is how the relay is configured and where it reads its flags from.
 
+An agent that converts a configuration file uses [Converting a `GO Feature Flag` configuration (for agents)](goff-config-conversion.md).
+
 ## What keeps working
 
 - OpenFeature providers (OFREP and the `GO Feature Flag` providers) and the OFREP endpoints. See

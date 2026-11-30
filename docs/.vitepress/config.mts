@@ -344,6 +344,7 @@ export default withMermaid({
         items: [
           { text: 'Performance', link: '/performance' },
           { text: 'Migrate from GO Feature Flag', link: '/migration/from-go-feature-flag' },
+          { text: 'Converting a GO Feature Flag configuration (for agents)', link: '/migration/goff-config-conversion' },
           { text: 'Rename to Semaphore', link: '/migration/rename-to-semaphore' },
           { text: 'Prometheus Metric Renames', link: '/migration/metric-renames' },
           { text: 'Removal of ffuser', link: '/migration/remove-ffuser' },
