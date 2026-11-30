@@ -75,8 +75,7 @@ refused as a denied read before any request. The manifest key is checked when th
 ## Change detection
 
 The reader sends a conditional read of the manifest every poll interval; an unchanged object costs one request with a
-`304` and no body. Google uses the generation of the object (`ifGenerationNotMatch`), Azure the `ETag`
-(`If-None-Match`). Neither store lists objects. A version that does not exist is a missing object.
+`304` and no body. Neither store lists objects.
 
 An object stored with `Content-Encoding: gzip` is decoded by Google on the way. The checksum of the manifest covers the
 bytes that were uploaded, and the size limit counts the decoded bytes. Do not compress the objects with `-z` or

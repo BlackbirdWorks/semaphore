@@ -16,10 +16,13 @@ What to expect on a commodity 4-core machine at that size:
 - A change of one flags object rebuilds only the flag sets that list it: the cost follows the change, not the fleet.
 - A reader that evaluates during a swap never gets a failed evaluation or a mix of two generations.
 - A cold start with a [state directory](../concepts/control-plane-polling.md) fetches no object. Without it, the relay
-  fetches every object once. See [Measured](../relay-proxy/relay-core.md#measured).
+  fetches every object once. See [Reload in place](../relay-proxy/relay-core.md#reload-in-place).
 
 Run the full size with the `bench` build tag:
 
 ```shell
 go test -race -tags=bench -run TestScale ./cmd/relayproxy/flagruntime ./cmd/relayproxy/controlsource
 ```
+
+Evaluation latency is the same during and outside a reload: a test sends 1000 requests per second while a reload runs
+every 200 ms and fails on any failed request.

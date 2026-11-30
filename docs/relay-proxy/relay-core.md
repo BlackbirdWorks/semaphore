@@ -26,13 +26,11 @@ example `connections.control.path`, and never holds a credential.
   the `pendingRestart` list of the status (never its values).
 - If the store is unreachable the relay keeps serving the last runtime, and the status shows the failed poll.
 
-### Measured
+### Limits
 
+- While a reader still holds the old runtime, a swap needs about 1.5 times the live heap of one generation.
 - A reload that leaves the control plane unchanged reads no object. The bootstrap reload makes no request. A refresh
   (`POST /admin/v1/retriever/refresh`) and a scheduled poll make one conditional `GET` of the manifest, answered 304.
-- While a reader still holds the old runtime, a swap needs about 1.5 times the live heap of one generation.
-- Evaluation latency is the same during and outside a reload: a test sends 1000 requests per second while a reload runs
-  every 200 ms and fails on any failed request.
 
 ## Shut down
 

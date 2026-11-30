@@ -48,13 +48,9 @@ writes each file atomically: a temporary file in the same directory, then a rena
 
 ## Change detection
 
-The relay polls: a change is seen at the next poll, never earlier (there is no file watch). The ETag of a file is the
-quoted sha256 of its bytes, and "not modified" is answered only when the digest of the whole current content matches. A
-rewrite in place that keeps size, modification time and inode is still seen. The ETag is the same on every machine and
-after a restart.
-
-An unchanged poll hashes the manifest file once: about 0.2 ms for a 100 KiB manifest. Objects are not read on a quiet
-poll.
+- The relay polls: a change is seen at the next poll, never earlier (there is no file watch).
+- A rewrite in place that keeps size, modification time and inode is still seen.
+- A quiet poll reads only the manifest file, not the objects.
 
 ## Partial writes
 
