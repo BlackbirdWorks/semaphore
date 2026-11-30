@@ -80,17 +80,13 @@ func (l *leanRequest) prepare() (http.ResponseWriter, *http.Request) {
 	return &l.sink, l.req
 }
 
-// call sends the request once more through a handler that returns an error, and returns the status. The check is a
-// plain if: require costs 150 ns a call, which a benchmark of 5 µs must not measure.
-func (l *leanRequest) call(tb testing.TB, handler func(http.ResponseWriter, *http.Request) error) int {
-	tb.Helper()
-
+// call sends the request once more through a handler that returns an error, and returns the status and the error. The
+// caller checks the error with a plain if and calls require only on failure: require costs 150 ns a call, which a
+// benchmark of 5 µs must not measure.
+func (l *leanRequest) call(handler func(http.ResponseWriter, *http.Request) error) (int, error) {
 	err := handler(l.prepare())
-	if err != nil {
-		require.NoError(tb, err)
-	}
 
-	return l.sink.status
+	return l.sink.status, err
 }
 
 // serve sends the request once more through the handler and returns the status.
@@ -248,11 +244,7 @@ func BenchmarkRefusalParallel(b *testing.B) {
 			}
 
 			b.Run(endpoint.name+"/"+tt.name, func(b *testing.B) {
-				var failures atomic.Int64
-
-				b.ReportAllocs()
-				b.ResetTimer()
-				b.RunParallel(func(pb *testing.PB) {
+				source := requestSource(func() *leanRequest {
 					req, body := newRefusalRequest(b, &endpoint, &tt)
 					lean := &leanRequest{
 						req:  req,
@@ -261,6 +253,16 @@ func BenchmarkRefusalParallel(b *testing.B) {
 						sink: sinkWriter{header: http.Header{}},
 					}
 					req.Body = lean.body
+
+					return lean
+				})
+
+				var failures atomic.Int64
+
+				b.ReportAllocs()
+				b.ResetTimer()
+				b.RunParallel(func(pb *testing.PB) {
+					lean := source()
 
 					for pb.Next() {
 						if lean.serve(handler) != tt.want {

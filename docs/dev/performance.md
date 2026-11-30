@@ -37,8 +37,13 @@ The benchmarks measure one thing each, without a network. Run them on a quiet ma
 pinned to CPUs, as in [the rules of the repository](../../AGENTS.md#performance):
 
 ```shell
-go test -c -o /tmp/corehttp.test ./cmd/relayproxy/corehttp
+# the base: a worktree of the revision to compare with (it must have the benchmark); both are built with -pgo=off
+git worktree add /tmp/semaphore-base <revision>
+(cd /tmp/semaphore-base && go test -pgo=off -c -o /tmp/corehttp-base.test ./cmd/relayproxy/corehttp)
+go test -pgo=off -c -o /tmp/corehttp.test ./cmd/relayproxy/corehttp
 cd cmd/relayproxy/corehttp
+taskset -c 2,3 /tmp/corehttp-base.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
+  -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 10 > base.txt
 taskset -c 2,3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
   -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 10 > new.txt     # one core at a time
 taskset -c 0-3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^parallel$' \
@@ -94,8 +99,9 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
 
 ## Figures
 
-One core, 100 flags in the flag set unless said otherwise, whole handler chain, no network. Each figure is the median
-of five runs. A 304 does not depend on the number of flags except for the configuration (derived from the flags it lists).
+One core, 100 flags in the flag set unless said otherwise, whole handler chain, no network, built with `-pgo=off` (the
+relay binary with its committed profile allocates one less per request, see [PGO](pgo.md#measured-gain)). Each figure
+is the median of five runs. A 304 does not depend on the number of flags except for the configuration (derived from the flags it lists).
 
 | Path | ns/op | B/op | allocs/op | four cores, ns/op |
 |---|---|---|---|---|

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -76,15 +77,23 @@ func (l *benchRequest) prepare() (http.ResponseWriter, *http.Request) {
 	return &l.sink, l.req
 }
 
-// call sends the request once more through a handler that returns an error. The check is a plain if: require costs
-// 150 ns a call, which a benchmark of 7 µs must not measure.
-func (l *benchRequest) call(tb testing.TB, handler func(http.ResponseWriter, *http.Request) error) {
-	tb.Helper()
+// call sends the request once more through a handler that returns an error. The caller checks the error with a plain
+// if and calls require only on failure: require costs 150 ns a call, which a benchmark of 7 µs must not measure.
+func (l *benchRequest) call(handler func(http.ResponseWriter, *http.Request) error) error {
+	return handler(l.prepare())
+}
 
-	err := handler(l.prepare())
-	if err != nil {
-		require.NoError(tb, err)
+// requestSource builds one request for each goroutine of a RunParallel before the timer starts, and hands them out one
+// by one: the set-up of a goroutine is not part of the time or of the allocations of the benchmark.
+func requestSource(build func() *benchRequest) func() *benchRequest {
+	items := make([]*benchRequest, runtime.GOMAXPROCS(0))
+	for i := range items {
+		items[i] = build()
 	}
+
+	var next atomic.Int64
+
+	return func() *benchRequest { return items[next.Add(1)-1] }
 }
 
 // BenchmarkEvaluate measures one OFREP single-flag evaluation through the handler, request binding and response
@@ -105,19 +114,26 @@ func BenchmarkEvaluate(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			lean.call(b, ctrl.Evaluate)
+			err = lean.call(ctrl.Evaluate)
+			if err != nil {
+				require.NoError(b, err)
+			}
 		}
 
 		require.Equal(b, http.StatusOK, lean.sink.status)
 	})
 
 	b.Run("parallel", func(b *testing.B) {
+		source := requestSource(func() *benchRequest {
+			return newBenchRequest(b, ofrepEvaluatePrefix+numberFlag, body, numberFlag)
+		})
+
 		var failures atomic.Int64
 
 		b.ReportAllocs()
 		b.ResetTimer()
 		b.RunParallel(func(pb *testing.PB) {
-			lean := newBenchRequest(b, ofrepEvaluatePrefix+numberFlag, body, numberFlag)
+			lean := source()
 
 			for pb.Next() {
 				if ctrl.Evaluate(lean.prepare()) != nil || lean.sink.status != http.StatusOK {
@@ -148,19 +164,26 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				lean.call(b, ctrl.BulkEvaluate)
+				err = lean.call(ctrl.BulkEvaluate)
+				if err != nil {
+					require.NoError(b, err)
+				}
 			}
 
 			require.Equal(b, http.StatusOK, lean.sink.status)
 		})
 
 		b.Run("query"+query+"/parallel", func(b *testing.B) {
+			source := requestSource(func() *benchRequest {
+				return newBenchRequest(b, "/ofrep/v1/evaluate/flags"+query, body, "")
+			})
+
 			var failures atomic.Int64
 
 			b.ReportAllocs()
 			b.ResetTimer()
 			b.RunParallel(func(pb *testing.PB) {
-				lean := newBenchRequest(b, "/ofrep/v1/evaluate/flags"+query, body, "")
+				lean := source()
 
 				for pb.Next() {
 					if ctrl.BulkEvaluate(lean.prepare()) != nil || lean.sink.status != http.StatusOK {
