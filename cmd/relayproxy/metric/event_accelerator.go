@@ -41,21 +41,21 @@ func NewEventAccelerator(
 		status: status,
 		messages: prom.NewDesc(
 			name("messages_total"),
-			"Messages of the event accelerator queue by result (matched: the manifest was written, skipped: nothing to "+
+			"Messages of the event accelerator queue by result (matched: a flag set file or a flag file changed, skipped: nothing to "+
 				"poll for, malformed: not an S3 event notification).",
 			[]string{labelResult},
 			constLabels,
 		),
 		polls: prom.NewDesc(name("polls_total"),
-			"Requests of a poll made by the event accelerator, by result (requested: the reader was asked, unneeded: "+
-				"the reader turned it down: it had read that manifest already, or it was waiting after failed polls).",
+			"Requests of a poll made by the event accelerator, by result (requested: the change source was asked, unneeded: "+
+				"it turned it down: it had looked already, or it was waiting after failed passes).",
 			[]string{labelResult}, constLabels),
 		errors: prom.NewDesc(name("receive_errors_total"),
-			"Receives from the event accelerator queue that failed; the polling of the manifest is not affected.",
+			"Receives from the event accelerator queue that failed; the polling of the flag set files is not affected.",
 			nil, constLabels),
 		deletes: prom.NewDesc(name("delete_errors_total"),
 			"Deletes of messages from the event accelerator queue that failed; the messages come back after the "+
-				"visibility timeout and the polling of the manifest is not affected.", nil, constLabels),
+				"visibility timeout and the polling of the flag set files is not affected.", nil, constLabels),
 		up: prom.NewDesc(
 			name("up"),
 			"1 while the event accelerator queue answers (listening or degraded), 0 otherwise; the relay is ready either way.",

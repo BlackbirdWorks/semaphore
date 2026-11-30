@@ -195,10 +195,10 @@ func TestConfigCollector_StateWriter(t *testing.T) {
 			col := corehttp.NewConfigCollector(&fixedSource{work: relaycore.WorkStats{StateWriter: tt.writer}})
 
 			expected := "# HELP semaphore_config_state_objects_indexed_total Objects visited to find the content the " +
-				"runtime holds, when the cache directory is written: about one per object of the manifest and write.\n" +
+				"runtime holds, when the cache directory is written: about one per file and write.\n" +
 				"# TYPE semaphore_config_state_objects_indexed_total counter\n" +
 				"semaphore_config_state_objects_indexed_total " + tt.wantIndexed + "\n" +
-				"# HELP semaphore_config_state_snapshots_waiting Snapshots of the manifest that wait for the engine " +
+				"# HELP semaphore_config_state_snapshots_waiting Snapshots of the flag data that wait for the engine " +
 				"before the cache directory is written. A number that keeps growing means the engine stalls.\n" +
 				"# TYPE semaphore_config_state_snapshots_waiting gauge\n" +
 				"semaphore_config_state_snapshots_waiting " + tt.wantWaiting + "\n"

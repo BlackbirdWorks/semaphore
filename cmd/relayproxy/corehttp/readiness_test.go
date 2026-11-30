@@ -67,7 +67,7 @@ func TestReadiness(t *testing.T) {
 
 	const (
 		notReadyStarting = `{"ready":false,"reason":"starting"}`
-		notReadyWaiting  = `{"ready":false,"reason":"waiting-for-manifest"}`
+		notReadyWaiting  = `{"ready":false,"reason":"waiting-for-flag-sets"}`
 		notReadyStop     = `{"ready":false,"reason":"shutting-down"}`
 	)
 
@@ -185,7 +185,7 @@ func TestReadiness_ClosedLists(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]string{"starting", "waiting-for-manifest", "waiting-for-segment-stores", "shutting-down"},
+		[]string{"starting", "waiting-for-flag-sets", "waiting-for-segment-stores", "shutting-down"},
 		corehttp.Reasons(),
 	)
 	assert.Equal(t, []string{"empty", "serving", stateDegraded}, corehttp.ReadyStates())

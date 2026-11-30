@@ -22,7 +22,7 @@ What to do:
   (5 minutes), and recovers without a restart.
 - Alert on `semaphore_config_age_seconds`, not on `/readyz`.
 - A replica that restarts during the outage serves the saved state at once when `controlPlane.cacheDir` is set. Without
-  it the replica waits: `/readyz` answers `waiting-for-manifest`.
+  it the replica waits: `/readyz` answers `waiting-for-flag-sets`.
 
 ## A flag set file is invalid
 

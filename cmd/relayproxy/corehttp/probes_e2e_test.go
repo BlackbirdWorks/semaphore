@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ import (
 
 const (
 	bodyServing = `{"ready":true,"state":"serving"}`
-	bodyWaiting = `{"ready":false,"reason":"waiting-for-manifest"}`
+	bodyWaiting = `{"ready":false,"reason":"waiting-for-flag-sets"}`
 )
 
 // probe asks an endpoint of the server and returns the status and the body.
@@ -122,8 +123,15 @@ func TestProbes_CacheDirRestoreWithStoreDownIsReady(t *testing.T) {
 
 	require.NoError(t, first.core.Shutdown(ctx))
 
-	// the store is empty (down) for the second start
-	second := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("a store directory that can not be read needs a user without the right to read it")
+	}
+
+	// the store is down for the second start: its directory can not be read, so every pass fails (an empty store is not a
+	// store that is down: its first pass is an empty generation that replaces the restored one)
+	second := newV2With(t, &v2Options{
+		cacheDir: cacheDir, cold: true, down: true, dir: filepath.Join(t.TempDir(), "down"),
+	})
 	second.awaitGeneration(t, 1)
 	second.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
 	assert.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.State.Restore)
@@ -231,7 +239,7 @@ func TestMetricsAndInfo_AfterScriptedReloads(t *testing.T) {
 
 	now := float64(clock.Now().UnixNano()) / 1e9
 	want := fmt.Sprintf(`
-# HELP semaphore_config_age_seconds Seconds since the control plane last confirmed the manifest.
+# HELP semaphore_config_age_seconds Seconds since the last pass over the flag set files ended.
 # TYPE semaphore_config_age_seconds gauge
 semaphore_config_age_seconds 0
 # HELP semaphore_config_generation Config generation by layer: applied (served) and received (handed to the engine).

@@ -342,6 +342,8 @@ type v2Options struct {
 	streamOpts  []stream.Option
 	cold        bool
 	noAdminKeys bool
+	// down makes the store directory unreadable: every pass fails, as a store that is down does.
+	down bool
 	// raw hands the flags to the engine as the content of a generation, without the checks that the flag data runs
 	// on a flag file. The value fixtures need it: they hold what the checks refuse (binary values, a duplicate key,
 	// values that the flag check rejects), and the answers for them are part of what the relay must not change.
@@ -391,6 +393,11 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	if opts.flags != "" {
 		rig.flags[flagsObject] = []byte(opts.flags)
+	}
+
+	if opts.down {
+		require.NoError(tb, os.Chmod(dir, 0o000))
+		tb.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
 	}
 
 	if !opts.cold && !opts.raw {

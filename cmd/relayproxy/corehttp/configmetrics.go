@@ -99,7 +99,7 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 		lastSuccess: desc(metricLastSuccess, "Unix time of the last applied round; 0 when none."),
 		age: desc(
 			metricAge,
-			"Seconds since the control plane last confirmed the manifest.",
+			"Seconds since the last pass over the flag set files ended.",
 		),
 		counts: desc(
 			metricResources,
@@ -125,16 +125,16 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 		summaries: desc(metricSummaries, "Status summaries built for the probes and the metrics: one per swapped "+
 			"runtime that a reader met, never one per scrape."),
 		unknownFields: desc(metricUnknownFields,
-			"Unknown fields counted in control-plane documents by document kind (flagSets, flags, segments).",
+			"Unknown fields counted in flag files and segments files by kind (flagSets, flags, segments).",
 			"kind"),
 		encodedBytes: desc(metricEncodedBytes, "Bytes held by the stored encodings of object and array variation "+
 			"values in the running generation, each flags object counted once."),
-		stateWaiting: desc(metricStateWaiting, "Snapshots of the manifest that wait for the engine before the cache "+
+		stateWaiting: desc(metricStateWaiting, "Snapshots of the flag data that wait for the engine before the cache "+
 			"directory is written. A number that keeps growing means the engine stalls."),
 		stateIndexed: desc(metricStateIndexed, "Objects visited to find the content the runtime holds, when the cache "+
-			"directory is written: about one per object of the manifest and write."),
-		refreshWaiting: desc(metricRefreshWaiting, "Refresh calls that wait for the next round of the manifest "+
-			"reader. A number that keeps growing means the store answers slowly."),
+			"directory is written: about one per file and write."),
+		refreshWaiting: desc(metricRefreshWaiting, "Refresh calls that wait for the next pass of the "+
+			"change source. A number that keeps growing means the store answers slowly."),
 		compiledQueries: desc(metricCompiledQueries, "Query texts whose compiled form is kept for rules that were not "+
 			"validated, over all flag sets. The relay validates what it loads: expect zero."),
 		parsedQueries: desc(metricParsedQueries, "Parsed nikunjy queries kept for the loaded flags, over all flag "+

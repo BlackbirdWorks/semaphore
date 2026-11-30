@@ -76,12 +76,12 @@ func (c *Core) logUnknownFieldsKind(ctx context.Context, kind string, count int,
 	}
 
 	if count > 0 {
-		c.log.LogAttrs(ctx, slog.LevelWarn, "unknown fields in control-plane documents",
+		c.log.LogAttrs(ctx, slog.LevelWarn, "unknown fields in flag files and segments files",
 			slog.String("kind", kind), slog.Int("count", count), slog.Any("fields", fields))
 
 		return
 	}
 
-	c.log.LogAttrs(ctx, slog.LevelInfo, "unknown fields cleared in control-plane documents",
+	c.log.LogAttrs(ctx, slog.LevelInfo, "unknown fields cleared in flag files and segments files",
 		slog.String("kind", kind))
 }

@@ -32,7 +32,7 @@ type ConfigInfo struct {
 	SegmentStores []SegmentStoreInfo `json:"segmentStores,omitempty"`
 	// SegmentBindings is what the flag sets share of the dynamic segments; left out when none is served.
 	SegmentBindings *SegmentBindingsInfo `json:"segmentBindings,omitempty"`
-	// UnknownFields reports unknown fields noticed in control-plane documents, by kind; absent when zero.
+	// UnknownFields reports unknown fields noticed in flag files and segments files, by kind; absent when zero.
 	UnknownFields []UnknownFieldsInfo `json:"unknownFields,omitempty"`
 	// Withdrawn lists the flag sets that the sources do not hold any more.
 	Withdrawn []WithdrawnInfo `json:"withdrawn"`
@@ -44,7 +44,7 @@ type ConfigInfo struct {
 	State StateInfo `json:"state"`
 	// DisabledAdminKeys counts the admin keys that are not accepted because a flag set publishes the same key.
 	DisabledAdminKeys int `json:"disabledAdminKeys"`
-	// Generation is the applied manifest generation, Snapshot the local swap counter.
+	// Generation is the applied generation, Snapshot the local swap counter.
 	Generation uint64 `json:"generation"`
 	Snapshot   uint64 `json:"snapshot"`
 }
@@ -63,7 +63,7 @@ type ReloadInfo struct {
 
 // StalenessInfo is the age of the configuration.
 type StalenessInfo struct {
-	// LastConfirmed is the last poll that confirmed the held manifest, absent when there was none.
+	// LastConfirmed is the last pass that confirmed the held flag data, absent when there was none.
 	LastConfirmed *time.Time `json:"lastConfirmed,omitempty"`
 	// LastSuccessfulReload is the last applied round, absent when there was none.
 	LastSuccessfulReload *time.Time `json:"lastSuccessfulReload,omitempty"`

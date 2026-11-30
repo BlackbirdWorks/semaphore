@@ -13,7 +13,7 @@ curl -s http://localhost:1031/readyz
 | Endpoint | 200 | 503 |
 | --- | --- | --- |
 | `/livez` | `{"live": true}` while the process serves. Never depends on the bucket | never |
-| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-manifest`, `waiting-for-segment-stores`, `shutting-down`) |
+| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets`, `waiting-for-segment-stores`, `shutting-down`) |
 | `/startupz` | `{"ready": true}` once the first bootstrap round has ended | `{"ready": false, "reason": "starting"}` |
 | `/health` | `{"initialized": true}`, always | never |
 | `/info` | The status of the relay, with a `config` section | never |
@@ -21,7 +21,7 @@ curl -s http://localhost:1031/readyz
 ## Readiness rules
 
 - The relay is not ready until the first round of the engine has ended (`starting`) and the first look at the flag
-  set files has ended (reason `waiting-for-manifest`, a name from before): a look that succeeded, even one that found no file, or the copy in the
+  set files has ended (reason `waiting-for-flag-sets`): a look that succeeded, even one that found no file, or the copy in the
   cache directory. Without either, the relay retries with backoff and stays up.
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
@@ -118,8 +118,8 @@ Every reload writes one `runtime reload` line, and an unchanged poll writes none
   `detail` is free text and can quote the content of an object.
 
 Lines never carry an API key or an admin key. When the unknown-field count of a document kind changes, the relay writes
-`"unknown fields in control-plane documents"` (warn, with `kind`, `count`, `fields`), and
-`"unknown fields cleared in control-plane documents"` (info) when it returns to zero.
+`"unknown fields in flag files and segments files"` (warn, with `kind`, `count`, `fields`), and
+`"unknown fields cleared in flag files and segments files"` (info) when it returns to zero.
 
 ## Admin key equal to a flag-set key
 

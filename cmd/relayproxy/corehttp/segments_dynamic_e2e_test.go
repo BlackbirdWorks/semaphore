@@ -104,7 +104,7 @@ func segmentsInfo(t *testing.T, cfg *model.ConfigInfo) (*model.SegmentCountsInfo
 	}
 
 	for i := range cfg.Objects {
-		if cfg.Objects[i].Name == segObjectName {
+		if cfg.Objects[i].Kind == controlplane.KindSegments {
 			state = cfg.Objects[i].State
 		}
 	}

@@ -13,9 +13,9 @@ import (
 const (
 	// ReasonStarting: the bootstrap snapshot is not applied yet.
 	ReasonStarting = "starting"
-	// ReasonWaitingForManifest: the bootstrap snapshot is applied and no manifest was applied yet (nor a verified
-	// copy in the cache directory).
-	ReasonWaitingForManifest = "waiting-for-manifest"
+	// ReasonWaitingForFlagSets: the bootstrap snapshot is applied and the first pass over the flag set files has not
+	// ended yet (nor a verified copy in the cache directory).
+	ReasonWaitingForFlagSets = "waiting-for-flag-sets"
 	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
 	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
 	ReasonWaitingForSegmentStores = "waiting-for-segment-stores"
@@ -35,7 +35,7 @@ const (
 
 // Reasons are the closed reasons of a 503.
 func Reasons() []string {
-	return []string{ReasonStarting, ReasonWaitingForManifest, ReasonWaitingForSegmentStores, ReasonShuttingDown}
+	return []string{ReasonStarting, ReasonWaitingForFlagSets, ReasonWaitingForSegmentStores, ReasonShuttingDown}
 }
 
 // ReadyStates are the closed states of a 200 of /readyz.
@@ -118,7 +118,7 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 	case r.everReady.Load():
 		return http.StatusOK, model.ReadyResponse{Ready: true, State: r.state(&status), Reason: ""}
 	case r.started.Load():
-		return http.StatusServiceUnavailable, notReady(ReasonWaitingForManifest)
+		return http.StatusServiceUnavailable, notReady(ReasonWaitingForFlagSets)
 	}
 
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
