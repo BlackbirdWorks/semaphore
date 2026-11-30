@@ -158,3 +158,8 @@ func Test_retriever_refresh_answer_field_names(t *testing.T) {
 	assert.JSONEq(t, `{"result":"updated","reason":"r","generation":3,"changed":true,"refreshed":true,`+
 		`"applied":false,"appliedGeneration":2,"rejection":"build-failed"}`, string(data))
 }
+
+// Capabilities states that the resolver polls on request.
+func (r *refresherResolver) Capabilities() service.ResolverCapabilities {
+	return service.ResolverCapabilities{Refresher: r}
+}

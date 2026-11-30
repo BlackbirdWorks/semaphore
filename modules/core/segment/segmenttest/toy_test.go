@@ -59,6 +59,8 @@ const (
 
 // toy is a correct in-memory provider with one defect that a test switches on.
 type toy struct {
+	segment.NoCapabilities
+
 	members  map[string]map[string]bool
 	late     map[string][]string // segments that appear in the next call that names them
 	failSeg  map[string]bool
@@ -393,6 +395,17 @@ func TestInvalidWaiversStopTheRun(t *testing.T) {
 			},
 			want: "a fixture without a Backend is wrapped by the suite and has nothing to waive",
 		},
+		{
+			name: "a fixture without a provider", fixture: nil, declared: nil,
+			factory: func(t *testing.T, _ segmenttest.Waivers) segmenttest.Factory {
+				t.Helper()
+
+				return func(segmenttest.Data) (segmenttest.Fixture, error) {
+					return segmenttest.Fixture{Missing: segment.MissingUnknown}, nil
+				}
+			},
+			want: "the fixture has no Provider: the factory must return one",
+		},
 	}
 
 	for _, tt := range tests {
@@ -524,6 +537,11 @@ func (p *toy) LoadDuringLookup(seg string, members []string) {
 	}
 
 	p.late[seg] = members
+}
+
+// Capabilities states the behaviour of the fake.
+func (p *toy) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Atomic: p, Shutdowner: p}
 }
 
 func (p *toy) stopLeaks() {

@@ -97,6 +97,9 @@ var (
 	_ segment.Live          = (*Holder)(nil)
 )
 
+// Capabilities implements [segment.Provider]: the holder can answer from a set that is older than it should be.
+func (h *Holder) Capabilities() segment.Capabilities { return segment.Capabilities{Stale: h} }
+
 // New returns a holder of the segment name, empty until the first successful Refresh.
 func New(name string, src segment.SnapshotSource, opts Options) (*Holder, error) {
 	if src == nil {

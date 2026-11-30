@@ -116,6 +116,8 @@ const (
 // routedStore holds the lookups of the segment segSlow until its gate opens, and fails the ones of segBad when its gate
 // opens.
 type routedStore struct {
+	segment.NoCapabilities
+
 	slowGate chan struct{}
 	badGate  chan struct{}
 	entered  chan string

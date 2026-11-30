@@ -143,6 +143,8 @@ func TestRefreshVersionsKeepsTheVersionOnFailure(t *testing.T) {
 
 // gated is a provider whose call waits for the test.
 type gated struct {
+	segment.NoCapabilities
+
 	started chan struct{}
 	release chan struct{}
 	mu      sync.Mutex

@@ -21,6 +21,8 @@ var (
 // fakeStore is a scripted segment.Provider: it answers from its data, records every call as "segment:id" strings
 // and can fail, hang on a gate or panic.
 type fakeStore struct {
+	segment.NoCapabilities
+
 	fail         error
 	panicValue   any
 	data         map[string]map[string]bool
@@ -258,4 +260,9 @@ func waitIdle(t *testing.T, res *resolver.Resolver) {
 	t.Helper()
 
 	require.Eventually(t, func() bool { return res.Status().Running == 0 }, eventuallyWait, eventuallyTick)
+}
+
+// Capabilities states the behaviour of the fake.
+func (e existsStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: e}
 }

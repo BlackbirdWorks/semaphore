@@ -470,3 +470,8 @@ func TestValueEncoding_Budget(t *testing.T) {
 	assert.Equal(t, "flag-000", held[0])
 	assert.Equal(t, fmt.Sprintf("flag-%03d", wantHeld-1), held[len(held)-1], "the first flags in key order")
 }
+
+// Capabilities states what the stub has: nothing of the flag set it wraps.
+func (p plainSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Ordered: p, Tagger: p, Versioned: p}
+}

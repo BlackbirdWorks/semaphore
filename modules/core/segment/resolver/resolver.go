@@ -154,6 +154,12 @@ var (
 	_ segment.AtomicExistencer = (*Resolver)(nil)
 )
 
+// Capabilities implements [segment.Provider]: the resolver starts, stops and reports on the store behind it, and
+// answers the existence check of its segments.
+func (r *Resolver) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Initializer: r, Shutdowner: r, Existencer: r, Health: r, Atomic: r}
+}
+
 // AtomicExistence implements [segment.AtomicExistencer] by asking the store behind the resolver. It reports false
 // for a store that is not an AtomicExistencer, so nothing above the resolver assumes a store: the lookups of such a
 // store are answered by its own non-atomic behaviour, and the resolver's check of a segment that is not loaded (see
@@ -536,7 +542,7 @@ func (r *Resolver) Status() Status {
 func (r *Resolver) Health() segment.Health {
 	health := segment.Health{Ready: true}
 
-	if reporter, ok := r.inner.(segment.HealthReporter); ok {
+	if reporter := r.inner.Capabilities().Health; reporter != nil {
 		health = reporter.Health()
 	}
 
@@ -559,8 +565,8 @@ func wrapStore(err error) error {
 
 // Init calls Init of the store when it has one.
 func (r *Resolver) Init(ctx context.Context) error {
-	init, ok := r.inner.(segment.Initializer)
-	if !ok {
+	init := r.inner.Capabilities().Initializer
+	if init == nil {
 		return nil
 	}
 
@@ -576,8 +582,8 @@ func (r *Resolver) Init(ctx context.Context) error {
 
 // Exists asks the store whether the segments are loaded. It returns ErrUnsupported when the store cannot tell.
 func (r *Resolver) Exists(ctx context.Context, names []string) ([]segment.State, error) {
-	existencer, ok := r.inner.(segment.Existencer)
-	if !ok {
+	existencer := r.inner.Capabilities().Existencer
+	if existencer == nil {
 		return nil, ErrUnsupported
 	}
 
@@ -650,8 +656,8 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 		}
 	}
 
-	stopper, ok := r.inner.(segment.Shutdowner)
-	if !ok {
+	stopper := r.inner.Capabilities().Shutdowner
+	if stopper == nil {
 		return nil
 	}
 
@@ -1080,8 +1086,8 @@ func resultOf(results *[]segmentResult, lead leader) *segmentResult {
 // (NotMember): an unanswered lookup alone says nothing about the segment. A store without Existencer is never
 // inferred about.
 func (r *Resolver) confirmNotLoaded(ctx context.Context, neutral []*segmentResult, now time.Time) {
-	existencer, ok := r.inner.(segment.Existencer)
-	if !ok || len(neutral) == 0 {
+	existencer := r.inner.Capabilities().Existencer
+	if existencer == nil || len(neutral) == 0 {
 		return
 	}
 

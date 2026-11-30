@@ -223,6 +223,8 @@ func TestExporter_Export(t *testing.T) {
 // fakeTarget evaluates instantly; every failEv-th evaluation fails (0 = never). milestone gets a value each time
 // the number of evaluations reaches a multiple of 100, so that a test knows that the workers are at it.
 type fakeTarget struct {
+	loadtest.OneFlagPerCall
+
 	milestone chan struct{}
 	evals     atomic.Int64
 	failEv    int

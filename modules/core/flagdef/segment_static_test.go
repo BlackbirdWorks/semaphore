@@ -15,6 +15,8 @@ import (
 
 // recordsCalls is a provider that records the segments that it is asked and answers NotMember.
 type recordsCalls struct {
+	segment.NoCapabilities
+
 	got *[]string
 }
 

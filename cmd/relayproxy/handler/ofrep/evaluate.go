@@ -164,7 +164,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	metadata := h.singleMetadata(&flagValue)
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value
-	enc, _ := flagset.(service.ValueEncoder)
+	enc := flagset.Capabilities().Values
 
 	// a pointer: the encoder calls the streaming method of the result only on a value that it can address
 	return writeJSON(w, http.StatusOK, &model.OFREPEvaluateSuccessResponse{
@@ -284,10 +284,10 @@ func (h *EvaluateCtrl) noteBulk(
 func (h *EvaluateCtrl) bulkFlags(
 	ctx context.Context, flagset service.FlagSet, evalCtx ffcontext.EvaluationContext, flagList []string,
 ) []model.OFREPFlagBulkEvaluateSuccessResponse {
-	enc, _ := flagset.(service.ValueEncoder)
+	caps := flagset.Capabilities()
+	enc, ordered := caps.Values, caps.Ordered
 
-	ordered, ok := flagset.(service.OrderedEvaluator)
-	if !ok {
+	if ordered == nil {
 		return h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
 	}
 
@@ -349,7 +349,7 @@ func (h *EvaluateCtrl) bulkFlagsSorted(
 	}
 
 	flags := make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0, len(states.GetFlags()))
-	enc, _ := flagset.(service.ValueEncoder)
+	enc := flagset.Capabilities().Values
 
 	for key, val := range states.GetFlags() {
 		flags = append(flags, h.bulkItem(enc, key, &val))
@@ -380,18 +380,18 @@ func (h *EvaluateCtrl) countedNames(flags []model.OFREPFlagBulkEvaluateSuccessRe
 // flagConfigEtag and flagConfigLastModified parameters): a client that was told of a newer configuration must not be
 // answered from an older one.
 func (*EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) bool {
-	versioned, ok := flagset.(service.ConfigVersioned)
+	versioned := flagset.Capabilities().Versioned
 
-	return ok && target.Behind(versioned)
+	return versioned != nil && target.Behind(versioned)
 }
 
 // checkControlPlane makes the relay check its control plane, bounded (see [configsync.Wait]) and rate limited (see
 // [configsync.MinInterval]), and reports whether it waited for a check. Whatever the check finds, the request is
 // answered with the flag set the relay serves afterwards: never an error.
 func (h *EvaluateCtrl) checkControlPlane(ctx context.Context) bool {
-	refresher, ok := h.flagsetManager.(service.Refresher)
+	refresher := h.flagsetManager.Capabilities().Refresher
 
-	return ok && h.configGate.CheckNow(ctx, refresher)
+	return refresher != nil && h.configGate.CheckNow(ctx, refresher)
 }
 
 // ofrepSSEPath is the path of the relay proxy endpoint streaming flag changes over SSE.

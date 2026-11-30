@@ -271,12 +271,7 @@ func runEvaluate(
 	r := built.Retriever
 	logger := slog.Default()
 
-	initErr := tryInitializeStandard(ctx, r, logger)
-	if initErr != nil {
-		return initErr
-	}
-
-	initErr = tryInitializeWithFlagset(ctx, r, logger, stringsx.DefaultFlagSetName)
+	initErr := initialize(ctx, r, logger, stringsx.DefaultFlagSetName)
 	if initErr != nil {
 		return initErr
 	}
@@ -327,27 +322,21 @@ func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverCon
 	return nil
 }
 
-func tryInitializeStandard(ctx context.Context, r retriever.Retriever, logger *slog.Logger) error {
-	if r, ok := r.(retriever.InitializableRetriever); ok {
-		err := r.Init(ctx, logger)
-		if err != nil {
-			return fmt.Errorf("impossible to init retriever: %w", err)
-		}
+// initialize initialises the retriever, with the default flagset when it takes one. A retriever that cannot be
+// initialised is left as it is.
+func initialize(ctx context.Context, r retriever.Retriever, logger *slog.Logger, flagset string) error {
+	managed := retriever.Adapt(r)
+
+	err := managed.Init(ctx, logger, &flagset)
+	if err == nil {
+		return nil
 	}
 
-	return nil
-}
-
-func tryInitializeWithFlagset(
-	ctx context.Context, r retriever.Retriever, logger *slog.Logger, flagset string) error {
-	if r, ok := r.(retriever.InitializableRetrieverWithFlagset); ok {
-		err := r.Init(ctx, logger, &flagset)
-		if err != nil {
-			return fmt.Errorf("impossible to init flagset retriever: %w", err)
-		}
+	if managed.TakesFlagset() {
+		return fmt.Errorf("impossible to init flagset retriever: %w", err)
 	}
 
-	return nil
+	return fmt.Errorf("impossible to init retriever: %w", err)
 }
 
 func parseHTTPHeaders(headers []string) map[string][]string {

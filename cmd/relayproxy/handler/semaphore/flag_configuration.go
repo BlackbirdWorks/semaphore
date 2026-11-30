@@ -248,7 +248,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 	}
 
 	// the tag of the answer is known from what it is made of: a request that holds it is answered with nothing built
-	if tagger, ok := flagset.(service.ConfigTagger); ok {
+	if tagger := flagset.Capabilities().ConfigTags; tagger != nil {
 		if tag, known := tagger.ConfigTag(reqBody.Flags); known && middleware.Revalidate(ctx, tag) {
 			return &FlagConfigurationOutput{
 				Status:       http.StatusNotModified,
@@ -301,7 +301,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 	flags = withTrackEvents(flags)
 
-	if user, ok := flagset.(service.SegmentUser); ok {
+	if user := flagset.Capabilities().Segments; user != nil {
 		flags = withSegments(flags, user)
 	}
 
@@ -323,8 +323,8 @@ func (h *FlagConfigurationAPICtrl) Handle(
 // storedConfiguration answers from the encodings the flag set keeps: the answer, the number of flags in it, and whether
 // the flag set could build it.
 func storedConfiguration(flagset service.FlagSet, keys []string) (*FlagConfigurationOutput, int, bool) {
-	bodier, ok := flagset.(service.ConfigBodier)
-	if !ok {
+	bodier := flagset.Capabilities().ConfigBodies
+	if bodier == nil {
 		return nil, 0, false
 	}
 

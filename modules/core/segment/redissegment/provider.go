@@ -756,6 +756,12 @@ func (p *Provider) Status() Status {
 	}
 }
 
+// Capabilities implements [segment.Provider]: the provider starts, stops and reports on its store, and answers the
+// existence check of its segments.
+func (p *Provider) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Initializer: p, Shutdowner: p, Existencer: p, Health: p, Atomic: p}
+}
+
 // Health implements [segment.HealthReporter].
 func (p *Provider) Health() segment.Health {
 	health := segment.Health{Ready: p.ready.Load(), Closed: p.closed.Load()}

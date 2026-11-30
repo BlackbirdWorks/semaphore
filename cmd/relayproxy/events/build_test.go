@@ -96,6 +96,8 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 		name     string
 		body     string
 		wantKind string
+		// wantCloser says that the exporter holds a client that the definition releases.
+		wantCloser bool
 	}{
 		{
 			name: "file with defaults", wantKind: bootstrap.ExporterFile,
@@ -147,7 +149,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			},
 		},
 		{
-			name: "kafka", wantKind: bootstrap.ExporterKafka,
+			name: "kafka", wantKind: bootstrap.ExporterKafka, wantCloser: true,
 			body: "exporters:\n  e: {kind: kafka, kafka: {topic: t, addresses: ['a:9092', 'b:9092']}}\n",
 			want: &kafkaexporter.Exporter{
 				Format:   defaults.Format,
@@ -155,13 +157,14 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			},
 		},
 		{
-			name: "pubsub", wantKind: bootstrap.ExporterPubSub,
+			name: "pubsub", wantKind: bootstrap.ExporterPubSub, wantCloser: true,
 			body: "exporters:\n  e: {kind: pubsub, projectId: p, topic: t}\n",
 			want: &pubsubexporterv2.Exporter{ProjectID: "p", Topic: "t"},
 		},
 		{
-			name:     "bigquery",
-			wantKind: bootstrap.ExporterBigQuery,
+			name:       "bigquery",
+			wantKind:   bootstrap.ExporterBigQuery,
+			wantCloser: true,
 			body: "exporters:\n  e: {kind: bigquery, projectId: p, datasetId: ds, tableName: tb,\n" +
 				"        googleCredentials: {fromEnv: CREDS}}\n",
 			want: &bigqueryexporter.Exporter{
@@ -203,6 +206,13 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			assert.Equal(t, "e", built[0].Name)
 			assert.Equal(t, tt.wantKind, built[0].Kind)
 			assert.Equal(t, tt.want, built[0].Inner.Unseal())
+
+			if tt.wantCloser {
+				assert.Same(t, built[0].Inner.Unseal(), built[0].Closer)
+			} else {
+				assert.Nil(t, built[0].Closer)
+			}
+
 			assert.Equal(
 				t,
 				defaults.FlushInterval,

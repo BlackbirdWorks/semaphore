@@ -30,4 +30,8 @@ type Flag interface {
 
 	// GetMetadata return the metadata associated to the flag
 	GetMetadata() map[string]any
+
+	// Internal returns the internal flag that this flag is or wraps (a wrapper carries, for example, the signature of
+	// the segments the flag uses): the notifiers read the flag inside. It is nil for a flag that has none.
+	Internal() *InternalFlag
 }

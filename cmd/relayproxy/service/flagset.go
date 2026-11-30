@@ -36,12 +36,20 @@ type FlagSet interface {
 	GetCacheRefreshDate() time.Time
 	// GetEvaluationContextEnrichment is the enrichment that every evaluation of the flag set gets.
 	GetEvaluationContextEnrichment() map[string]any
+	// FlagSetCollector hands the events to the exporters.
+	FlagSetCollector
+	// ForceRefresh asks the flag source for the latest flags and reports whether it did.
+	ForceRefresh() bool
+	// FlagSetCapable states the optional behaviour of the flag set.
+	FlagSetCapable
+}
+
+// FlagSetCollector is the part of [FlagSet] that hands the events to the exporters.
+type FlagSetCollector interface {
 	// CollectEventData hands a feature event to the exporters.
 	CollectEventData(event *exporter.FeatureEvent)
 	// CollectTrackingEventData hands a tracking event to the exporters.
 	CollectTrackingEventData(event *exporter.TrackingEvent)
-	// ForceRefresh asks the flag source for the latest flags and reports whether it did.
-	ForceRefresh() bool
 }
 
 // PublicScope is a [FlagSet] that is the public flag set: a caller without an API key is a caller of the public flags
@@ -80,6 +88,8 @@ type FlagSetResolver interface {
 	FlagSetName(apiKey string) (string, error)
 	// IsDefaultFlagSet returns true if the manager is in default mode (no flagsets configured)
 	IsDefaultFlagSet() bool
+	// ResolverCapable states the optional behaviour of the resolver.
+	ResolverCapable
 }
 
 // SegmentUser is a [FlagSet] that knows which segments the rules of its flags use: the flag configuration endpoint
