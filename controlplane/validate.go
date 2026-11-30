@@ -103,13 +103,13 @@ func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error {
 
 		seen[obj.Name] = struct{}{}
 
-		validateObject(&probs, owner, path, obj)
+		validateManifestObject(&probs, owner, path, obj)
 	}
 
 	return probs.err()
 }
 
-func validateObject(probs *problems, owner entry, path string, obj *ManifestObject) {
+func validateManifestObject(probs *problems, owner entry, path string, obj *ManifestObject) {
 	if !validName(obj.Name) {
 		probs.addf(owner, CodeInvalidName, path+".name", "%q does not match ^[a-z][a-z0-9-]{0,62}$", obj.Name)
 	}

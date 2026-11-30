@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
@@ -70,6 +71,8 @@ type Status struct {
 	Events events.Status `json:"events"`
 	// Reloads counts the rounds of the engine by outcome since the core was built.
 	Reloads ReloadStats `json:"reloads"`
+	// Direct is the status of the source that computes the manifest; nil in the published way.
+	Direct *directsource.Status `json:"direct,omitempty"`
 	// Source is the status of the reader, the engine and the running runtime.
 	Source controlsource.Status `json:"source"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
@@ -120,17 +123,16 @@ const (
 
 // Core is the assembled relay core.
 type Core struct {
-	log     *slog.Logger
-	factory *connection.Factory
-	// idlers are the stores that keep a pool of idle connections, closed when the core is released.
-	idlers []interface{ CloseIdleConnections() }
-	// closers are the stores that hold a client to release (googleStorage, azureBlobStorage).
-	closers []io.Closer
-	svc     *flagdef.Service
-	holder  *flagruntime.Holder
-	engine  *flagruntime.Engine
-	eval    *flagruntime.Evaluator
-	reader  *manifestreader.Reader
+	collector   prometheus.Collector
+	registry    prometheus.Registerer
+	shutdownErr error
+	log         *slog.Logger
+	factory     *connection.Factory
+	svc         *flagdef.Service
+	holder      *flagruntime.Holder
+	engine      *flagruntime.Engine
+	eval        *flagruntime.Evaluator
+	reader      *manifestreader.Reader
 	// accel is the event accelerator of the reader, nil when the file does not ask for it.
 	accel  *eventaccel.Accelerator
 	source *controlsource.Source
@@ -151,8 +153,6 @@ type Core struct {
 	// readerMetrics is the collector of the reader of the manifest, registered when there is a registry.
 	readerMetrics *metric.ManifestReader
 	accelMetrics  *metric.EventAccelerator
-	collector     prometheus.Collector
-	registry      prometheus.Registerer
 	cancel        context.CancelFunc
 	// runDone is closed when the loops of Run ended and the state directory was flushed.
 	runDone chan struct{}
@@ -160,17 +160,23 @@ type Core struct {
 	// close).
 	finished chan struct{}
 	// released is closed when the cleanup ran, exactly once, after the loops ended.
-	released      chan struct{}
-	shutdownErr   error
+	released chan struct{}
+	// direct is the source that computes the manifest; nil in the published way.
+	direct *directsource.Source
+
 	unknownFields unknownTracker
 
 	stateDisabled string
-	reloads       reloadstats.Counter
+	// idlers are the stores that keep a pool of idle connections, closed when the core is released.
+	idlers []interface{ CloseIdleConnections() }
+	// closers are the stores that hold a client to release (googleStorage, azureBlobStorage).
+	closers []io.Closer
+	reloads reloadstats.Counter
+	// releaseOnce runs the cleanup once.
+	releaseOnce sync.Once
 
 	// mu guards phase and cancel: the one place the lifecycle is decided.
 	mu sync.Mutex
-	// releaseOnce runs the cleanup once.
-	releaseOnce sync.Once
 	// shutdownStarted lets the first Shutdown do the work.
 	shutdownStarted atomic.Bool
 	phase           phase
@@ -200,7 +206,15 @@ func (c *Core) Status() Status {
 		source.Reader.State = c.state.Hooks().StateStatus()
 	}
 
+	var direct *directsource.Status
+
+	if c.direct != nil {
+		status := c.direct.Status()
+		direct = &status
+	}
+
 	return Status{
+		Direct:           direct,
 		Accelerator:      c.acceleratorStatus(),
 		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),

@@ -283,16 +283,7 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 		seen[keyNode.Value] = true
 
 		if !ok {
-			if path == "" && keyNode.Value == "flagSets" {
-				w.failf(
-					child,
-					keyNode.Line,
-					ErrReservedKey,
-					"flag sets arrive from the manifest, not from the bootstrap file",
-				)
-			} else {
-				w.failf(child, keyNode.Line, ErrUnknownKey, "%q", keyNode.Value)
-			}
+			w.failf(child, keyNode.Line, ErrUnknownKey, "%q", keyNode.Value)
 
 			continue
 		}

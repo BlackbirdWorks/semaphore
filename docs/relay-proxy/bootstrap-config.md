@@ -23,7 +23,7 @@ control plane location, listeners, observability and admin keys. It is strict: a
   cleartext on the `api` listener. A `tls` block makes a listener serve HTTPS, and `h2` adds HTTP/2 over TLS, see
   [TLS and HTTP/2](#tls-and-http-2).
 - `observability.logging.format: text` writes logfmt lines.
-- Reload: `SIGHUP` reads the file again. Only `auth.adminKeys` applies live; every other change is kept out and named in
+- Reload: `SIGHUP` reads the file again. Only `auth.adminKeys` and `flagSets` apply live; every other change is kept out and named in
   `pendingRestart` of the status, see [the core](relay-core.md#reload-in-place). A file that does not load is logged and
   refused, the relay keeps what it has. The log line `reload queued` says the file was handed to the engine; the outcome
   is the `runtime reload` line (see [the reload log line](probes.md#reload-log-line)) and the status. A reload whose admin key reference does not resolve is rejected as a
@@ -57,12 +57,14 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `controlPlane.connection` | restart | `controlPlane.connection` |
 | `controlPlane.stateDir` | restart | `controlPlane.stateDir` |
 | `controlPlane.manifest` | restart | `controlPlane.manifest` |
+| `controlPlane.direct` | restart | `controlPlane.direct` |
 | `exporters` | restart | `exporters` |
 | `notifiers` | restart | `notifiers` |
 | `observability` | restart | `observability` |
 | `evaluation` | restart | `evaluation` |
 | `segments` | restart | `segments` |
 | `auth` | live |  |
+| `flagSets` | live |  |
 
 The full list of keys with their reload is in the [schema reference](../reference/schema.md#bootstrap-file).
 
@@ -174,6 +176,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `connections` | map of name to connection | none | see below |
 | `exporters` | map of name to exporter | none | see below |
 | `notifiers` | map of name to notifier | none | see below |
+| `flagSets` | object | none | see below: the direct way |
 | `controlPlane` | object | none (no control plane) | see below |
 | `segments` | object | none (no segment) | see below |
 
@@ -457,11 +460,28 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
     of the server.
 - `/info` shows the status of the namespace: `"public": {"present": true, "flags": 12, "sets": ["pricing", "web"]}`.
 
-### `controlPlane`
+### `flagSets`
+
+The direct way: the relay finds flag set files in your buckets and serves them. See [flag sets from your
+buckets](flag-sources.md) for the files, and [two ways to run](direct-or-published.md) for the choice against a
+published manifest.
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `connection` | string | required | name of an `s3` connection that sets a `bucket`, of a `file`, `http`, `googleStorage` or `azureBlobStorage` connection |
+| `sources[].connection` | string | required | name of a connection of type `s3` or `file` |
+| `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added |
+
+- `flagSets` and `controlPlane.connection` with `controlPlane.manifest` are two ways of running: set one of them.
+- `flagSets` reloads live (`SIGHUP`). A source that names a connection the running relay does not have is refused as a
+  whole and logged: a new connection needs a restart.
+
+### `controlPlane`
+
+In the direct way only `direct` and `stateDir` apply. In the published way only `connection`, `manifest` and `stateDir` apply.
+
+| Key | Type | Default | Allowed |
+|---|---|---|---|
+| `connection` | string | required in the published way | name of an `s3` connection that sets a `bucket`, of a `file`, `http`, `googleStorage` or `azureBlobStorage` connection |
 | `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute). HTTP: the same, at most 1024 bytes. Google and Azure: the same, with no control character and no trailing dot, and the object name (prefix included) at most 1024 bytes |
 | `manifest.channel` | string | `stable` | the expected channel name, not blank. A manifest of another channel is rejected as a whole (`channel-mismatch`) and the last known good content is kept |
 | `manifest.pollInterval` | duration | `60s` | at least `1s` (checked by the loader and `config validate`, not by the JSON Schema; `publish` does not check it); overrides the connection's `poll.interval` |
@@ -473,6 +493,9 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 | `manifest.signatures.keys[].publicKeyFile` | string | none | the path of a file with the PEM (PKIX) public key, read at start |
 | `manifest.eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`, for an `s3` control plane; see [Event accelerator](event-accelerator.md) |
 | `manifest.eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
+| `direct.pollInterval` | duration | `60s` | direct way: at least `1s` |
+| `direct.jitter` | number | `0.1` | direct way: 0 up to, not including, 1 |
+| `direct.maxObjects` | integer | `20000` | direct way: 1 or more; a look that finds more objects fails |
 | `stateDir` | string | none | a directory path |
 
 **Selecting a channel.** A replica group reads one manifest and belongs to one channel. Set `manifest.key` to the key of the
@@ -905,4 +928,26 @@ segments:
     maxOverdue: 8
     maxIdBytes: 512
     default: {normalize: trimLower, ttl: 30s, negativeTtl: 5s, maxEntries: 10000, shards: 16, breakerFailures: 5, breakerCooldown: 10s}
+```
+
+### The direct way
+
+The same file as above has a published control plane. This one runs the direct way: it replaces `controlPlane.connection`
+and `controlPlane.manifest` by `flagSets`. Everything else (server, observability, auth, exporters) is as above.
+
+```yaml
+version: 2
+connections:
+  team-a: {type: s3, bucket: acme-team-a, region: us-east-1}
+  team-b: {type: s3, bucket: acme-team-b, region: us-east-1}
+auth:
+  adminKeys:
+    - {fromEnv: SEMAPHORE_ADMIN_KEY}
+flagSets:
+  sources:
+    - {connection: team-a, prefix: flagsets/}
+    - {connection: team-b}
+controlPlane:
+  stateDir: /var/lib/semaphore
+  direct: {pollInterval: 30s, jitter: 0.1, maxObjects: 20000}
 ```

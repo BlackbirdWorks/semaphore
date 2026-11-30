@@ -81,6 +81,13 @@ func (c *Config) applyDefaults() {
 	}
 
 	if c.ControlPlane != nil {
+		if c.FlagSets != nil {
+			direct := &c.ControlPlane.Direct
+			direct.PollInterval = orDefault(direct.PollInterval, Duration(DefaultPollInterval))
+			direct.Jitter = orDefault(direct.Jitter, DefaultJitter)
+			direct.MaxObjects = orDefault(direct.MaxObjects, DefaultMaxObjects)
+		}
+
 		manifest := &c.ControlPlane.Manifest
 		if manifest.Channel == "" {
 			manifest.Channel = DefaultChannel

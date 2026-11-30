@@ -43,47 +43,49 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 // azureBlobStorage connections.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
-) (map[string]manifestreader.ObjectStore, error) {
+) (map[string]manifestreader.ObjectStore, map[string]manifestreader.Lister, error) {
 	stores := make(map[string]manifestreader.ObjectStore)
+	listers := make(map[string]manifestreader.Lister)
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
 		conn := cfg.Connections[name]
 
 		switch {
 		case conn.S3 != nil:
-			stores[name] = manifestreader.NewS3Store(factory, name, conn.S3.Bucket)
+			store := manifestreader.NewS3Store(factory, name, conn.S3.Bucket)
+			stores[name], listers[name] = store, store
 		case conn.File != nil:
 			store, err := manifestreader.NewFileStore(conn.File.Path)
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name + ".path", Err: err}
+				return nil, nil, &BuildError{Path: "connections." + name + ".path", Err: err}
 			}
 
-			stores[name] = store
+			stores[name], listers[name] = store, store
 		case conn.HTTP != nil:
 			store, err := bootstrap.NewHTTPStore(conn.HTTP, opts)
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
 		case conn.Cloud.GoogleStorage() != nil:
 			store, err := bootstrap.NewGCSStore(ctx, conn.Cloud.Google, opts)
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
 		case conn.Cloud.AzureBlobStorage() != nil:
 			store, err := bootstrap.NewAzureBlobStore(conn.Cloud.Azure, opts)
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
 		}
 	}
 
-	return stores, nil
+	return stores, listers, nil
 }
 
 // readerConfig is the configuration of the manifest reader for the controlPlane section.
@@ -146,8 +148,14 @@ func checkPolling(rcfg *manifestreader.Config) error {
 }
 
 // tunedReaderConfig is the configuration of the reader, as the dependencies of the core adjust it.
-func tunedReaderConfig(plane *bootstrap.ControlPlane, deps *Deps) *manifestreader.Config {
-	rcfg := readerConfig(plane)
+func tunedReaderConfig(cfg *bootstrap.Config, deps *Deps) *manifestreader.Config {
+	var rcfg *manifestreader.Config
+	if cfg.FlagSets != nil {
+		rcfg = directReaderConfig(cfg.ControlPlane)
+	} else {
+		rcfg = readerConfig(cfg.ControlPlane)
+	}
+
 	if deps.TuneReader != nil {
 		deps.TuneReader(rcfg)
 	}

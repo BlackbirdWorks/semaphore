@@ -68,6 +68,9 @@
       "ConfigInfo": {
         "additionalProperties": false,
         "properties": {
+          "direct": {
+            "$ref": "#/components/schemas/DirectInfo"
+          },
           "disabledAdminKeys": {
             "format": "int64",
             "type": "integer"
@@ -223,6 +226,130 @@
         "required": [
           "old_value",
           "new_value"
+        ],
+        "type": "object"
+      },
+      "DirectInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "contentChecksum": {
+            "type": "string"
+          },
+          "failures": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "flagSets": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "flags": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "generation": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "invalid": {
+            "items": {
+              "$ref": "#/components/schemas/DirectInvalidInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "lastErrorAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastRound": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "manifest": {
+            "items": {
+              "$ref": "#/components/schemas/DirectObjectInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rounds": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "contentChecksum",
+          "manifest",
+          "invalid",
+          "generation",
+          "rounds",
+          "failures",
+          "flagSets",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "DirectInvalidInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "keptPrevious": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "reason",
+          "keptPrevious"
+        ],
+        "type": "object"
+      },
+      "DirectObjectInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "checksum": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "connection",
+          "key",
+          "checksum",
+          "size"
         ],
         "type": "object"
       },

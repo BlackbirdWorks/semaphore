@@ -173,8 +173,17 @@ func bootstrapDocWithKey(dir, key, extra string) string {
 		channelName + ", jitter: 0}\n" + extra
 }
 
+// directDoc is a bootstrap file whose relay finds the flag set files below flagsets/ of the file store of dir.
+func directDoc(dir, extra string) string {
+	return "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" +
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" +
+		"controlPlane:\n  direct: {jitter: 0}\n" + extra
+}
+
 // relayRig is a relay started by run on a file store, with its listener open from the start.
 type relayRig struct {
+	ctx         context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
+	drainErr    error
 	stderr      *syncBuffer
 	stdout      *bytes.Buffer
 	rounds      chan flagruntime.RoundResult
@@ -186,17 +195,16 @@ type relayRig struct {
 	timeoutEnd  chan context.CancelFunc
 	timeoutFor  chan time.Duration
 	hardStop    chan context.CancelFunc
-	label       string
 	store       *store
 	cancel      context.CancelFunc
-	ctx         context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
-	drainErr    error
+	label       string
 	url         string
 	cfgPath     string
 	manifestKey string
 	drainBody   string
 	drainStatus int
 	snapshot    uint64
+	direct      bool
 }
 
 type rigOptions struct {
@@ -208,6 +216,8 @@ type rigOptions struct {
 	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
 	// store is not filled again.
 	shareStore *store
+	// direct fills the store with flag set files and flag files, and makes the relay read them itself: no manifest.
+	direct func(s *store)
 	// readFile replaces the reading of the bootstrap file (a gate of the test).
 	readFile func(string) ([]byte, error)
 	// lookupEnv is the environment of the relay, empty when nil.
@@ -243,9 +253,15 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		timeoutEnd: make(chan context.CancelFunc, 1), timeoutFor: make(chan time.Duration, 1),
 		hardStop: make(chan context.CancelFunc, 1), label: t.Name(),
 	}
-	if ropts.shareStore != nil {
+
+	switch {
+	case ropts.shareStore != nil:
 		rig.store = ropts.shareStore
-	} else {
+	case ropts.direct != nil:
+		rig.direct = true
+		rig.store.gen = 1
+		ropts.direct(rig.store)
+	default:
 		rig.store.publish(1)
 	}
 
@@ -378,7 +394,12 @@ func (r *relayRig) writeConfig(extra string) {
 		key = r.manifestKey
 	}
 
-	require.NoError(r.store.t, os.WriteFile(r.cfgPath, []byte(bootstrapDocWithKey(r.store.dir, key, extra)), 0o600))
+	doc := bootstrapDocWithKey(r.store.dir, key, extra)
+	if r.direct {
+		doc = directDoc(r.store.dir, extra)
+	}
+
+	require.NoError(r.store.t, os.WriteFile(r.cfgPath, []byte(doc), 0o600))
 }
 
 // awaitRound waits for the first applied round that satisfies ok.
