@@ -1,4 +1,4 @@
-package loadtest
+package loadtest_test
 
 import (
 	"testing"

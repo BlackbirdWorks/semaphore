@@ -1,4 +1,4 @@
-package loadtest
+package loadtest_test
 
 import (
 	"fmt"
@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/internal/loadtest"
 )
 
 func TestManyFlagsYAML(t *testing.T) {
@@ -38,7 +40,7 @@ func TestManyFlagsYAML(t *testing.T) {
 			}
 
 			var flags map[string]flagYAML
-			require.NoError(t, yaml.Unmarshal([]byte(ManyFlagsYAML(tt.n)), &flags))
+			require.NoError(t, yaml.Unmarshal([]byte(loadtest.ManyFlagsYAML(tt.n)), &flags))
 			require.Len(t, flags, tt.wantFlags)
 
 			var static, targeted, percentage int
