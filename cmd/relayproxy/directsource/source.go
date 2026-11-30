@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -29,6 +30,10 @@ const (
 	DefaultConcurrency = 8
 	// maxProblems is the number of problems that a message lists before it counts the others.
 	maxProblems = 20
+	// maxLoggedIgnored is the number of ignored keys the log line shows.
+	maxLoggedIgnored = 5
+	// listFactor bounds the keys a prefix may hold, in multiples of the largest number of objects.
+	listFactor = 2
 )
 
 // Backend is what a round needs from one connection of the bootstrap file. The connection layer builds it from the
@@ -49,10 +54,10 @@ type Backend struct {
 type Config struct {
 	// Backends are the connections the spec may name, by name.
 	Backends map[string]Backend
-	// Spec says what to read.
-	Spec Spec
 	// Logger receives one line per distinct failure; nil discards.
 	Logger *slog.Logger
+	// Spec says what to read.
+	Spec Spec
 	// MaxObjects is the largest number of objects of a manifest (default controlplane.DefaultMaxObjects).
 	MaxObjects int
 	// MaxObjectBytes is the largest object (default controlplane.DefaultMaxObjectBytes).
@@ -67,27 +72,29 @@ type Config struct {
 type Source struct {
 	log      *slog.Logger
 	backends map[string]Backend
-	cfg      Config
-
-	// roundMu serialises the rounds and guards cache and lastGood.
-	roundMu  sync.Mutex
 	cache    map[string]*entry
 	lastGood map[string]*variant
 	owner    map[string]string
 
-	// mu guards everything below.
-	mu         sync.Mutex
-	spec       Spec
-	sum        string
-	etag       string
 	manifest   *controlplane.Manifest
 	served     map[string]servedObject
 	prevServed map[string]servedObject
+	sum        string
+	etag       string
 	lastLogged string
 	lastInval  string
 	lastIgnore string
-	stats      Status
-	gen        uint64
+	spec       Spec
+	cfg        Config
+
+	stats Status
+	gen   uint64
+
+	// roundMu serialises the rounds and guards cache and lastGood.
+	roundMu sync.Mutex
+
+	// mu guards everything below.
+	mu sync.Mutex
 }
 
 type servedObject struct {
@@ -99,10 +106,10 @@ type servedObject struct {
 type entry struct {
 	err        error
 	set        *setFile
+	sum        controlplane.Checksum
 	listMarker string
 	etag       string
 	body       []byte
-	sum        controlplane.Checksum
 	flags      int
 	transient  bool
 }
@@ -199,21 +206,27 @@ func (s *Source) Get(ctx context.Context, req manifestreader.GetRequest) (manife
 
 // Wrap returns the store of connection name for the reader: it answers from the objects the last rounds read, and
 // asks inner for any other key. Every changed object is therefore read once, by the round.
-func (s *Source) Wrap(name string, inner manifestreader.ObjectStore) manifestreader.ObjectStore {
-	return &wrapped{src: s, name: name, inner: inner}
+func (s *Source) Wrap(name string, inner manifestreader.ObjectStore) *Cached {
+	return &Cached{src: s, name: name, inner: inner}
 }
 
-type wrapped struct {
+// Cached is the store of a connection for the reader, see [Source.Wrap].
+type Cached struct {
 	src   *Source
 	inner manifestreader.ObjectStore
 	name  string
 }
 
 // Get implements [manifestreader.ObjectStore].
-func (w *wrapped) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (w *Cached) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
 	obj, err := w.src.getServed(w.name, req)
 	if errors.Is(err, manifestreader.ErrNotFound) {
-		return w.inner.Get(ctx, req) //nolint:wrapcheck // the reader classifies the error of the store
+		inner, innerErr := w.inner.Get(ctx, req)
+		if innerErr != nil {
+			return manifestreader.Object{}, fmt.Errorf("get %s: %w", req.Key, innerErr)
+		}
+
+		return inner, nil
 	}
 
 	return obj, err
@@ -313,8 +326,16 @@ func (s *Source) noteRound(ctx context.Context, res *result, recovered bool, gen
 	s.mu.Unlock()
 
 	if ignoreChanged && len(res.ignored) > 0 {
-		s.log.LogAttrs(ctx, slog.LevelInfo, "direct source: objects that are not flag set files are ignored",
-			slog.Int("count", len(res.ignored)), slog.Any("first", res.ignored[:min(len(res.ignored), 5)]))
+		s.log.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"direct source: objects that are not flag set files are ignored",
+			slog.Int(
+				"count",
+				len(res.ignored),
+			),
+			slog.Any("first", res.ignored[:min(len(res.ignored), maxLoggedIgnored)]),
+		)
 	}
 
 	if invalChanged {
@@ -376,8 +397,8 @@ type result struct {
 // builtObj is a manifest object with its bytes.
 type builtObj struct {
 	obj   controlplane.ManifestObject
-	body  []byte
 	etag  string
+	body  []byte
 	flags int
 }
 
@@ -389,8 +410,8 @@ type variant struct {
 	objs []builtObj
 }
 
-// unit is one flag set file of a round.
-type unit struct {
+// setUnit is one flag set file of a round.
+type setUnit struct {
 	err    error
 	file   *setFile
 	cur    *variant
@@ -401,10 +422,21 @@ type unit struct {
 	segs   []FileRef
 }
 
-func (u *unit) fail(format string, args ...any) {
-	if u.err == nil {
-		u.err = fmt.Errorf(format, args...)
+func (unt *setUnit) failed() bool { return unt.err != nil }
+
+func (unt *setUnit) failf(format string, args ...any) {
+	if unt.err == nil {
+		unt.err = &unusableError{msg: fmt.Sprintf(format, args...)}
 	}
+}
+
+// unusableError is why a flag set file or an object cannot be served: a fact about the content, worded for the log.
+type unusableError struct{ msg string }
+
+func (e *unusableError) Error() string { return e.msg }
+
+func unusable(format string, args ...any) error {
+	return &unusableError{msg: fmt.Sprintf(format, args...)}
 }
 
 // compute runs one round. It changes nothing visible except the caches that serve the next round.
@@ -435,9 +467,9 @@ func (s *Source) compute(ctx context.Context) (*result, error) {
 		return nil, err
 	}
 
-	for _, u := range units {
-		if u.err == nil {
-			u.cur, u.err = s.variantOf(u, fileEntries)
+	for _, unt := range units {
+		if unt.err == nil {
+			unt.cur, unt.err = variantOf(unt, fileEntries)
 		}
 	}
 
@@ -476,7 +508,10 @@ func (s *Source) list(
 		return nil, fmt.Errorf("%w: connection %q cannot list", ErrRound, connection)
 	}
 
-	entries, err := backend.Lister.List(ctx, manifestreader.ListRequest{Prefix: prefix, Limit: 2 * s.cfg.MaxObjects})
+	entries, err := backend.Lister.List(
+		ctx,
+		manifestreader.ListRequest{Prefix: prefix, Limit: listFactor * s.cfg.MaxObjects},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: list %s/%s: %s", ErrRound, connection, prefix, describe(err))
 	}
@@ -520,11 +555,11 @@ func (s *Source) discover(
 }
 
 // units turns the flag set files into units and resolves their locations. A failure of a file is the failure of its
-// unit; only a failed list is the failure of the round.
+// setUnit; only a failed list is the failure of the round.
 func (s *Source) units(
 	ctx context.Context, wants []want, entries map[string]*entry, lists map[string][]manifestreader.ListEntry,
-) ([]*unit, error) {
-	var units []*unit
+) ([]*setUnit, error) {
+	var units []*setUnit
 
 	seen := map[string]struct{}{}
 
@@ -536,33 +571,33 @@ func (s *Source) units(
 
 		seen[key] = struct{}{}
 
-		u := &unit{origin: wants[i].ref.Connection + "/" + wants[i].ref.Key, src: wants[i].ref}
-		units = append(units, u)
+		unt := &setUnit{origin: wants[i].ref.Connection + "/" + wants[i].ref.Key, src: wants[i].ref}
+		units = append(units, unt)
 
 		ent := entries[key]
 		if ent.err != nil {
-			u.err = ent.err
+			unt.err = ent.err
 
 			continue
 		}
 
-		u.file = ent.set
-		u.name = cmp.Or(ent.set.Name, strings.TrimSuffix(path.Base(u.src.Key), path.Ext(u.src.Key)))
+		unt.file = ent.set
+		unt.name = cmp.Or(ent.set.Name, strings.TrimSuffix(path.Base(unt.src.Key), path.Ext(unt.src.Key)))
 
-		if !nameRE.MatchString(u.name) {
-			u.fail("the flag set name %q does not match ^[a-z][a-z0-9-]{0,62}$", u.name)
+		if !nameRE.MatchString(unt.name) {
+			unt.failf("the flag set name %q does not match ^[a-z][a-z0-9-]{0,62}$", unt.name)
 
 			continue
 		}
 
 		var err error
 
-		u.flags, err = s.resolve(ctx, u, u.file.Flags, controlplane.KindFlags, lists)
+		unt.flags, err = s.resolve(ctx, unt, unt.file.Flags, controlplane.KindFlags, lists)
 		if err != nil {
 			return nil, err
 		}
 
-		u.segs, err = s.resolve(ctx, u, u.file.Segments, controlplane.KindSegments, lists)
+		unt.segs, err = s.resolve(ctx, unt, unt.file.Segments, controlplane.KindSegments, lists)
 		if err != nil {
 			return nil, err
 		}
@@ -573,63 +608,81 @@ func (s *Source) units(
 
 // resolve turns the entries of a flags or segments list into object references. A prefix costs one list.
 func (s *Source) resolve(
-	ctx context.Context, u *unit, locs []fileLoc, kind string, lists map[string][]manifestreader.ListEntry,
+	ctx context.Context, unt *setUnit, locs []fileLoc, kind string, lists map[string][]manifestreader.ListEntry,
 ) ([]FileRef, error) {
 	var refs []FileRef
 
 	for _, loc := range locs {
-		if u.err != nil {
+		found, err := s.resolveLoc(ctx, unt, &loc, kind, lists)
+		if err != nil {
+			return nil, err
+		}
+
+		if unt.failed() {
 			return nil, nil
 		}
 
-		connection := cmp.Or(loc.Connection, u.src.Connection)
-
-		_, known := s.backends[connection]
-
-		switch {
-		case !known:
-			u.fail("%s: the connection %q is not one of the connections of the bootstrap file", kind, connection)
-		case (loc.Key == "") == (loc.Prefix == ""):
-			u.fail("%s: each entry sets exactly one of key and prefix", kind)
-		case strings.HasPrefix(loc.Key, "/") || strings.HasPrefix(loc.Prefix, "/"):
-			u.fail("%s: a key or prefix must not start with a slash", kind)
-		case loc.Key != "":
-			if _, ok := formatOf(loc.Key, kind); !ok {
-				u.fail("%s: %s/%s: the extension is not .yaml, .yml, .json (.toml for flags)", kind, connection, loc.Key)
-
-				continue
-			}
-
-			refs = append(refs, FileRef{Connection: connection, Key: loc.Key})
-		default:
-			found, err := s.list(ctx, lists, connection, loc.Prefix)
-			if err != nil {
-				return nil, err
-			}
-
-			for _, item := range found {
-				if _, ok := formatOf(item.Key, kind); ok && !strings.HasPrefix(path.Base(item.Key), ".") {
-					refs = append(refs, FileRef{Connection: connection, Key: item.Key})
-				}
-			}
-		}
+		refs = append(refs, found...)
 	}
 
 	return refs, nil
 }
 
-func fileWants(units []*unit) []want {
+// resolveLoc resolves one entry. A problem of the entry is recorded on the unit; only a failed list is an error.
+func (s *Source) resolveLoc(
+	ctx context.Context, unt *setUnit, loc *fileLoc, kind string, lists map[string][]manifestreader.ListEntry,
+) ([]FileRef, error) {
+	connection := cmp.Or(loc.Connection, unt.src.Connection)
+
+	_, known := s.backends[connection]
+
+	switch {
+	case !known:
+		unt.failf("%s: the connection %q is not one of the connections of the bootstrap file", kind, connection)
+	case (loc.Key == "") == (loc.Prefix == ""):
+		unt.failf("%s: each entry sets exactly one of key and prefix", kind)
+	case strings.HasPrefix(loc.Key, "/") || strings.HasPrefix(loc.Prefix, "/"):
+		unt.failf("%s: a key or prefix must not start with a slash", kind)
+	case loc.Key != "":
+		if _, ok := formatOf(loc.Key, kind); !ok {
+			unt.failf("%s: %s/%s: the extension is not .yaml, .yml, .json (.toml for flags)", kind, connection, loc.Key)
+
+			return nil, nil
+		}
+
+		return []FileRef{{Connection: connection, Key: loc.Key}}, nil
+	default:
+		found, err := s.list(ctx, lists, connection, loc.Prefix)
+		if err != nil {
+			return nil, err
+		}
+
+		var refs []FileRef
+
+		for _, item := range found {
+			if _, ok := formatOf(item.Key, kind); ok && !strings.HasPrefix(path.Base(item.Key), ".") {
+				refs = append(refs, FileRef{Connection: connection, Key: item.Key})
+			}
+		}
+
+		return refs, nil
+	}
+
+	return nil, nil
+}
+
+func fileWants(units []*setUnit) []want {
 	var wants []want
 
-	for _, u := range units {
-		if u.err != nil {
+	for _, unt := range units {
+		if unt.err != nil {
 			continue
 		}
 
 		for _, group := range []struct {
 			kind string
 			refs []FileRef
-		}{{controlplane.KindFlags, u.flags}, {controlplane.KindSegments, u.segs}} {
+		}{{controlplane.KindFlags, unt.flags}, {controlplane.KindSegments, unt.segs}} {
 			for _, ref := range group.refs {
 				format, _ := formatOf(ref.Key, group.kind)
 				wants = append(wants, want{kind: group.kind, format: format, ref: ref})
@@ -739,24 +792,20 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 		kept.listMarker = w.marker
 
 		return &kept, nil
-	case errors.Is(err, manifestreader.ErrNotFound):
-		return &entry{err: errors.New("the object does not exist"), transient: true}, nil
-	case errors.Is(err, manifestreader.ErrTooLarge):
-		return &entry{err: fmt.Errorf("the object is over %d bytes", s.cfg.MaxObjectBytes), transient: true}, nil
 	case err != nil:
-		return nil, err //nolint:wrapcheck // describe reads the cause
+		return s.unreadable(err)
 	case len(obj.Bytes) == 0:
-		return &entry{err: errors.New("the object is empty"), transient: true}, nil
+		return &entry{err: unusable("the object is empty"), transient: true}, nil
 	}
 
 	if backend.ReadTwice {
-		again, readErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: s.cfg.MaxObjectBytes})
+		again, readErr := backend.Store.Get(ctx, req0(w.ref.Key, s.cfg.MaxObjectBytes))
 		if readErr != nil {
-			return nil, readErr //nolint:wrapcheck // describe reads the cause
+			return s.unreadable(readErr)
 		}
 
 		if !bytes.Equal(again.Bytes, obj.Bytes) {
-			return &entry{err: errors.New("the object changed while it was read"), transient: true}, nil
+			return &entry{err: unusable("the object changed while it was read"), transient: true}, nil
 		}
 	}
 
@@ -766,6 +815,23 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	ent.validate(w)
 
 	return ent, nil
+}
+
+func req0(key string, limit int64) manifestreader.GetRequest {
+	return manifestreader.GetRequest{Key: key, Limit: limit}
+}
+
+// unreadable maps the failure of a read: a missing or too large object is a problem of the content, any other
+// failure of the store is the failure of the round.
+func (s *Source) unreadable(err error) (*entry, error) {
+	switch {
+	case errors.Is(err, manifestreader.ErrNotFound):
+		return &entry{err: unusable("the object does not exist"), transient: true}, nil
+	case errors.Is(err, manifestreader.ErrTooLarge):
+		return &entry{err: unusable("the object is over %d bytes", s.cfg.MaxObjectBytes), transient: true}, nil
+	}
+
+	return nil, fmt.Errorf("read: %w", err)
 }
 
 // validate runs what the publisher runs on one flag or segments document, or reads a flag set file.
@@ -812,22 +878,22 @@ func decodeSetFile(body []byte) (*setFile, error) {
 
 	var extra yaml.Node
 	if dec.Decode(&extra) == nil {
-		return nil, errors.New("not a flag set file: more than one document")
+		return nil, unusable("not a flag set file: more than one document")
 	}
 
 	return &file, nil
 }
 
-// variantOf builds what the current content of a unit would serve, and validates it as the publisher does.
-func (s *Source) variantOf(u *unit, entries map[string]*entry) (*variant, error) {
-	vari := &variant{name: u.name, keys: slices.Clone(u.file.APIKeys)}
-	set := controlplane.FlagSet{Name: u.name, APIKeys: slices.Clone(u.file.APIKeys)}
+// variantOf builds what the current content of a setUnit would serve, and validates it as the publisher does.
+func variantOf(unt *setUnit, entries map[string]*entry) (*variant, error) {
+	vari := &variant{name: unt.name, keys: slices.Clone(unt.file.APIKeys)}
+	set := controlplane.FlagSet{Name: unt.name, APIKeys: slices.Clone(unt.file.APIKeys)}
 
 	for _, group := range []struct {
 		kind string
 		refs []FileRef
 		into *[]string
-	}{{controlplane.KindFlags, u.flags, &set.Sources}, {controlplane.KindSegments, u.segs, &set.SegmentSources}} {
+	}{{controlplane.KindFlags, unt.flags, &set.Sources}, {controlplane.KindSegments, unt.segs, &set.SegmentSources}} {
 		for _, ref := range group.refs {
 			w := want{kind: group.kind, ref: ref}
 
@@ -863,10 +929,10 @@ func (s *Source) variantOf(u *unit, entries map[string]*entry) (*variant, error)
 	}
 
 	sum := controlplane.ChecksumOf(body)
-	key := "flagsets/" + strings.TrimPrefix(setObjectName(u.origin), "s-") + ".yaml"
+	key := "flagsets/" + strings.TrimPrefix(setObjectName(unt.origin), "s-") + ".yaml"
 	vari.objs = append(vari.objs, builtObj{
 		obj: controlplane.ManifestObject{
-			Name: setObjectName(u.origin), Kind: controlplane.KindFlagSets, Connection: VirtualConnection, Key: key,
+			Name: setObjectName(unt.origin), Kind: controlplane.KindFlagSets, Connection: VirtualConnection, Key: key,
 			Format: controlplane.FormatYAML, Checksum: sum, Size: int64(len(body)),
 		},
 		body: body, etag: `"` + sum.Value + `"`,
@@ -891,10 +957,10 @@ func manifestOf(objs []builtObj) *controlplane.Manifest {
 
 // choose picks, for each flag set file, the version to serve: the current one, or the last good one when the
 // current one is not usable or loses its name or a key to a flag set that held it before. It builds the manifest.
-func (s *Source) choose(units []*unit, ignored []string) (*result, error) {
+func (s *Source) choose(units []*setUnit, ignored []string) (*result, error) {
 	// the flag set that held a name in the previous generation is served first, so that it keeps the name
-	rank := func(u *unit) int {
-		if last := s.lastGood[u.origin]; last != nil && s.owner[last.name] == u.origin {
+	rank := func(unt *setUnit) int {
+		if last := s.lastGood[unt.origin]; last != nil && s.owner[last.name] == unt.origin {
 			return 0
 		}
 
@@ -902,7 +968,7 @@ func (s *Source) choose(units []*unit, ignored []string) (*result, error) {
 	}
 
 	ordered := slices.Clone(units)
-	slices.SortFunc(ordered, func(a, b *unit) int {
+	slices.SortFunc(ordered, func(a, b *setUnit) int {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a.origin, b.origin))
 	})
 
@@ -915,51 +981,23 @@ func (s *Source) choose(units []*unit, ignored []string) (*result, error) {
 		next     = map[string]*variant{}
 	)
 
-	for _, u := range ordered {
-		var cands []*variant
-
-		if u.cur != nil {
-			cands = append(cands, u.cur)
-		}
-
-		if last := s.lastGood[u.origin]; last != nil {
-			cands = append(cands, last)
-		}
-
-		reason := ""
-		if u.err != nil {
-			reason = u.err.Error()
-		}
-
-		var chosen *variant
-
-		for _, cand := range cands {
-			why := conflict(cand, names, keys)
-			if why == "" {
-				chosen = cand
-
-				break
-			}
-
-			reason = cmp.Or(reason, why)
-		}
+	for _, unt := range ordered {
+		chosen, reason := s.pick(unt, names, keys)
 
 		if chosen != nil {
-			names[chosen.name] = u.origin
+			names[chosen.name] = unt.origin
 			for _, key := range chosen.keys {
-				keys[key] = u.origin
+				keys[key] = unt.origin
 			}
 
 			selected = append(selected, chosen)
-			origins = append(origins, u.origin)
-			next[u.origin] = chosen
-
-			if chosen == u.cur {
-				continue
-			}
+			origins = append(origins, unt.origin)
+			next[unt.origin] = chosen
 		}
 
-		invalid = append(invalid, Problem{File: u.origin, Reason: reason, KeptPrevious: chosen != nil})
+		if chosen == nil || chosen != unt.cur {
+			invalid = append(invalid, Problem{File: unt.origin, Reason: reason, KeptPrevious: chosen != nil})
+		}
 	}
 
 	slices.SortFunc(invalid, func(a, b Problem) int { return strings.Compare(a.File, b.File) })
@@ -973,11 +1011,38 @@ func (s *Source) choose(units []*unit, ignored []string) (*result, error) {
 	s.lastGood = next
 	s.owner = map[string]string{}
 
-	for name, origin := range names {
-		s.owner[name] = origin
-	}
+	maps.Copy(s.owner, names)
 
 	return res, nil
+}
+
+// pick returns the version of a flag set file to serve, and why the current one is not it.
+func (s *Source) pick(unt *setUnit, names, keys map[string]string) (*variant, string) {
+	var cands []*variant
+
+	if unt.cur != nil {
+		cands = append(cands, unt.cur)
+	}
+
+	if last := s.lastGood[unt.origin]; last != nil {
+		cands = append(cands, last)
+	}
+
+	reason := ""
+	if unt.err != nil {
+		reason = unt.err.Error()
+	}
+
+	for _, cand := range cands {
+		why := conflict(cand, names, keys)
+		if why == "" {
+			return cand, reason
+		}
+
+		reason = cmp.Or(reason, why)
+	}
+
+	return nil, reason
 }
 
 // conflict says why a version cannot be served now: its name or an API key is held by another flag set file.
@@ -1003,9 +1068,10 @@ func (s *Source) assemble(selected []*variant, origins []string) (*result, error
 
 	var (
 		objects []controlplane.ManifestObject
-		docs    []*controlplane.FlagSetDocument
 		flags   int
 	)
+
+	docs := make([]*controlplane.FlagSetDocument, 0, len(selected))
 
 	order := make([]int, len(selected))
 	for i := range order {
@@ -1067,6 +1133,11 @@ func (s *Source) assemble(selected []*variant, origins []string) (*result, error
 
 	sum := sha256.Sum256(canonical)
 
-	return &result{manifest: manifest, served: served, sum: hex.EncodeToString(sum[:]), flagSets: len(docs), flags: flags}, nil
+	return &result{
+		manifest: manifest,
+		served:   served,
+		sum:      hex.EncodeToString(sum[:]),
+		flagSets: len(docs),
+		flags:    flags,
+	}, nil
 }
-

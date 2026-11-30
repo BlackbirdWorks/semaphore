@@ -27,9 +27,9 @@ type memStore struct {
 	objects map[string][]byte
 	// failList and failGet make the store fail; guarded by mu.
 	failList, failGet bool
-	mu               sync.Mutex
-	lists, gets      atomic.Int64
-	notModified      atomic.Int64
+	mu                sync.Mutex
+	lists, gets       atomic.Int64
+	notModified       atomic.Int64
 }
 
 func newMemStore(files map[string]string) *memStore {

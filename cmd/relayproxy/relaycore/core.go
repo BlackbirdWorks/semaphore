@@ -123,17 +123,16 @@ const (
 
 // Core is the assembled relay core.
 type Core struct {
-	log     *slog.Logger
-	factory *connection.Factory
-	// idlers are the stores that keep a pool of idle connections, closed when the core is released.
-	idlers []interface{ CloseIdleConnections() }
-	// closers are the stores that hold a client to release (googleStorage, azureBlobStorage).
-	closers []io.Closer
-	svc     *flagdef.Service
-	holder  *flagruntime.Holder
-	engine  *flagruntime.Engine
-	eval    *flagruntime.Evaluator
-	reader  *manifestreader.Reader
+	collector   prometheus.Collector
+	registry    prometheus.Registerer
+	shutdownErr error
+	log         *slog.Logger
+	factory     *connection.Factory
+	svc         *flagdef.Service
+	holder      *flagruntime.Holder
+	engine      *flagruntime.Engine
+	eval        *flagruntime.Evaluator
+	reader      *manifestreader.Reader
 	// accel is the event accelerator of the reader, nil when the file does not ask for it.
 	accel  *eventaccel.Accelerator
 	source *controlsource.Source
@@ -154,8 +153,6 @@ type Core struct {
 	// readerMetrics is the collector of the reader of the manifest, registered when there is a registry.
 	readerMetrics *metric.ManifestReader
 	accelMetrics  *metric.EventAccelerator
-	collector     prometheus.Collector
-	registry      prometheus.Registerer
 	cancel        context.CancelFunc
 	// runDone is closed when the loops of Run ended and the state directory was flushed.
 	runDone chan struct{}
@@ -163,19 +160,23 @@ type Core struct {
 	// close).
 	finished chan struct{}
 	// released is closed when the cleanup ran, exactly once, after the loops ended.
-	released      chan struct{}
-	shutdownErr   error
-	unknownFields unknownTracker
-
-	stateDisabled string
-	reloads       reloadstats.Counter
+	released chan struct{}
 	// direct is the source that computes the manifest; nil in the published way.
 	direct *directsource.Source
 
-	// mu guards phase and cancel: the one place the lifecycle is decided.
-	mu sync.Mutex
+	unknownFields unknownTracker
+
+	stateDisabled string
+	// idlers are the stores that keep a pool of idle connections, closed when the core is released.
+	idlers []interface{ CloseIdleConnections() }
+	// closers are the stores that hold a client to release (googleStorage, azureBlobStorage).
+	closers []io.Closer
+	reloads reloadstats.Counter
 	// releaseOnce runs the cleanup once.
 	releaseOnce sync.Once
+
+	// mu guards phase and cancel: the one place the lifecycle is decided.
+	mu sync.Mutex
 	// shutdownStarted lets the first Shutdown do the work.
 	shutdownStarted atomic.Bool
 	phase           phase

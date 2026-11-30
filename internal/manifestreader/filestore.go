@@ -460,7 +460,7 @@ func (s *FileStore) List(ctx context.Context, req ListRequest) ([]ListEntry, err
 
 		info, infoErr := entry.Info()
 		if infoErr != nil {
-			return infoErr //nolint:wrapcheck // classified by the caller below
+			return infoErr
 		}
 
 		if info.Mode()&fs.ModeSymlink != 0 {

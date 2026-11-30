@@ -1,7 +1,7 @@
 package relaycore
 
 import (
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
@@ -18,7 +18,7 @@ const directRequestTimeout = 5 * time.Minute
 const directMetricsConnection = "direct"
 
 // ErrModeChange is returned by [Core.Reload] for a file that switches between the direct and the published way.
-var ErrModeChange = fmt.Errorf("switching between flagSets.sources and controlPlane.manifest needs a restart")
+var ErrModeChange = errors.New("switching between flagSets.sources and controlPlane.manifest needs a restart")
 
 // specOf is the direct source of the bootstrap file.
 func specOf(cfg *bootstrap.Config) directsource.Spec {
@@ -93,7 +93,10 @@ func (c *Core) newDirect(
 }
 
 // seedingRestore makes the source know the generation and content checksum of the state that was restored.
-func seedingRestore(restore func() (*manifestreader.Restored, error), source *directsource.Source) func() (*manifestreader.Restored, error) {
+func seedingRestore(
+	restore func() (*manifestreader.Restored, error),
+	source *directsource.Source,
+) func() (*manifestreader.Restored, error) {
 	if restore == nil {
 		return nil
 	}

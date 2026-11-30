@@ -31,8 +31,10 @@ func TestSource_Get_Discovery(t *testing.T) {
 		{
 			name: "recursive below the prefix", prefix: "flagsets/",
 			files: map[string]string{
-				"flagsets/team/x/one.yaml": setA, "flagsets/two.json": `{"apiKeys":["key-b"],"flags":[{"key":"flags/b.yaml"}]}`,
-				"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
+				"flagsets/team/x/one.yaml": setA,
+				"flagsets/two.json":        `{"apiKeys":["key-b"],"flags":[{"key":"flags/b.yaml"}]}`,
+				"flags/a.yaml":             flagFile(1),
+				"flags/b.yaml":             flagFile(2),
 			},
 			wantFlagSets: 2, wantFlags: 2,
 		},
@@ -44,8 +46,11 @@ func TestSource_Get_Discovery(t *testing.T) {
 		{
 			name: "other objects are ignored", prefix: "flagsets/",
 			files: map[string]string{
-				"flagsets/one.yaml": setA, "flagsets/README.md": "text", "flagsets/.hidden.yaml": "x", "flagsets/dir/": "",
-				"flags/a.yaml": flagFile(1),
+				"flagsets/one.yaml":     setA,
+				"flagsets/README.md":    "text",
+				"flagsets/.hidden.yaml": "x",
+				"flagsets/dir/":         "",
+				"flags/a.yaml":          flagFile(1),
 			},
 			wantFlagSets: 1, wantFlags: 1,
 		},
@@ -56,7 +61,10 @@ func TestSource_Get_Discovery(t *testing.T) {
 			name: "a flag set file can name its flag files by prefix", prefix: "flagsets/",
 			files: map[string]string{
 				"flagsets/one.yaml": "apiKeys: [k]\nflags:\n  - {prefix: flags/team/}\n",
-				"flags/team/a.yaml": flagFile(1), "flags/team/b.yml": "g:\n  variations: {v: 2}\n  defaultRule: {variation: v}\n",
+				"flags/team/a.yaml": flagFile(
+					1,
+				),
+				"flags/team/b.yml":    "g:\n  variations: {v: 2}\n  defaultRule: {variation: v}\n",
 				"flags/team/skip.txt": "no",
 			},
 			wantFlagSets: 1, wantFlags: 2,
@@ -111,7 +119,11 @@ func TestSource_Get_Discovery(t *testing.T) {
 			t.Parallel()
 
 			store := newMemStore(tt.files)
-			src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: tt.prefix})
+			src := newSource(
+				t,
+				map[string]*memStore{"src": store},
+				directsource.SourceSpec{Connection: "src", Prefix: tt.prefix},
+			)
 
 			obj, err := round(src, "")
 			require.NoError(t, err)
@@ -136,7 +148,11 @@ func TestSource_Get_Generations(t *testing.T) {
 	t.Parallel()
 
 	store := newMemStore(map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(1)})
-	src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+	src := newSource(
+		t,
+		map[string]*memStore{"src": store},
+		directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"},
+	)
 
 	first, err := round(src, "")
 	require.NoError(t, err)
@@ -199,7 +215,11 @@ func TestSource_Get_StoreFailure(t *testing.T) {
 			t.Parallel()
 
 			store := newMemStore(map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(1)})
-			src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+			src := newSource(
+				t,
+				map[string]*memStore{"src": store},
+				directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"},
+			)
 
 			// no content yet: a retryable failure, so the reader backs off
 			store.down(tt.list, tt.get)
@@ -272,7 +292,11 @@ func TestSource_SetSpec(t *testing.T) {
 	store := newMemStore(map[string]string{
 		"flagsets/one.yaml": setA, "other/two.yaml": setB, "flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
 	})
-	src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+	src := newSource(
+		t,
+		map[string]*memStore{"src": store},
+		directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"},
+	)
 
 	first, err := round(src, "")
 	require.NoError(t, err)
@@ -322,7 +346,11 @@ func TestSource_Wrap(t *testing.T) {
 	t.Parallel()
 
 	store := newMemStore(map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(1), "extra": "x"})
-	src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+	src := newSource(
+		t,
+		map[string]*memStore{"src": store},
+		directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"},
+	)
 
 	obj, err := round(src, "")
 	require.NoError(t, err)
@@ -359,7 +387,11 @@ func TestSource_Get_Requests(t *testing.T) {
 	store := newMemStore(map[string]string{
 		"flagsets/one.yaml": setA, "flagsets/two.yaml": setB, "flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
 	})
-	src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+	src := newSource(
+		t,
+		map[string]*memStore{"src": store},
+		directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"},
+	)
 
 	first, err := round(src, "")
 	require.NoError(t, err)

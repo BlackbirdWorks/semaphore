@@ -527,7 +527,8 @@ func (v *validator) flagSets() {
 			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", src.Connection)
 		}
 
-		if strings.HasPrefix(src.Prefix, "/") || strings.ContainsRune(src.Prefix, 0) || strings.Contains(src.Prefix, "..") {
+		if strings.HasPrefix(src.Prefix, "/") || strings.ContainsRune(src.Prefix, 0) ||
+			strings.Contains(src.Prefix, "..") {
 			v.failf(base+".prefix", ErrInvalidValue, "expected a key prefix without a leading slash and without ..")
 		}
 
@@ -551,7 +552,12 @@ func (v *validator) directBounds(direct Direct) {
 	}
 
 	if time.Duration(*direct.PollInterval) < manifestreader.MinPollInterval {
-		v.failf("controlPlane.direct.pollInterval", ErrInvalidValue, "expected at least %s", manifestreader.MinPollInterval)
+		v.failf(
+			"controlPlane.direct.pollInterval",
+			ErrInvalidValue,
+			"expected at least %s",
+			manifestreader.MinPollInterval,
+		)
 	}
 
 	if *direct.MaxObjects < 1 {

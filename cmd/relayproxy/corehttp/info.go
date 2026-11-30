@@ -420,7 +420,10 @@ func directInfo(status *directsource.Status) *model.DirectInfo {
 	}
 
 	for _, p := range status.Invalid {
-		out.Invalid = append(out.Invalid, model.DirectInvalidInfo{File: p.File, Reason: p.Reason, KeptPrevious: p.KeptPrevious})
+		out.Invalid = append(
+			out.Invalid,
+			model.DirectInvalidInfo{File: p.File, Reason: p.Reason, KeptPrevious: p.KeptPrevious},
+		)
 	}
 
 	return out
