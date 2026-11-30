@@ -1,4 +1,4 @@
-package logsnotifier
+package logsnotifier_test
 
 import (
 	"log/slog"
@@ -8,8 +8,12 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/notifier/logsnotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
+
+// keyField is the log attribute that carries the key of the flag.
+const keyField = "key"
 
 type logNotifierCase struct {
 	diff        notifier.DiffCache
@@ -26,7 +30,7 @@ func runLogNotifierTests(t *testing.T, tests []logNotifierCase) {
 
 			handler := slogassert.New(t, slog.LevelDebug, nil)
 			logger := slog.New(handler)
-			c := &Notifier{
+			c := &logsnotifier.Notifier{
 				Logger: logger,
 			}
 			_ = c.Notify(tt.diff)
@@ -35,7 +39,7 @@ func runLogNotifierTests(t *testing.T, tests []logNotifierCase) {
 	}
 }
 
-func TestLogNotifier_Notify(t *testing.T) {
+func TestNotifier_Notify(t *testing.T) {
 	t.Parallel()
 
 	runLogNotifierTests(t, []logNotifierCase{
@@ -186,13 +190,6 @@ func TestLogNotifier_Notify(t *testing.T) {
 				AllAttrsMatch: true,
 			},
 		},
-	})
-}
-
-func TestLogNotifier_Notify_AddAndToggle(t *testing.T) {
-	t.Parallel()
-
-	runLogNotifierTests(t, []logNotifierCase{
 		{
 			name: "Add flag",
 			diff: notifier.DiffCache{

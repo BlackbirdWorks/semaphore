@@ -1,4 +1,4 @@
-package microsoftteamsnotifier
+package microsoftteamsnotifier_test
 
 import (
 	"bytes"
@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	goteamsnotify "github.com/atc0005/go-teams-notify/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/notifier/microsoftteamsnotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-func TestMicrosoftTeamsNotifier_Notify(t *testing.T) {
+func TestNotifier_Notify(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -27,6 +27,7 @@ func TestMicrosoftTeamsNotifier_Notify(t *testing.T) {
 		roundTripper *mockRoundTripper
 		wantErr      assert.ErrorAssertionFunc
 		want         string
+		wantText     string
 		webhookURL   string
 	}{
 		{
@@ -159,26 +160,40 @@ func TestMicrosoftTeamsNotifier_Notify(t *testing.T) {
 			webhookURL: "https://{}}/workflows/XXXXXX/triggers/manual/paths/invoke?api-version=2016-06-01&sp=%2Ftriggers" +
 				"%2Fmanual%2Frun&sv=1.0&sig=XXX",
 		},
+		{
+			name: "a flag that cannot be described",
+			diff: notifier.DiffCache{Updated: map[string]notifier.DiffUpdated{
+				"test-flag": {Before: otherFlag{}, After: otherFlag{}},
+			}},
+			roundTripper: newMockRoundTripper(http.StatusAccepted),
+			wantErr:      assert.NoError,
+			wantText:     notifier.ChangesUnavailable + ": impossible to describe changes",
+			webhookURL: "https://prod-22.francecentral.logic.azure.com:443/workflows/XXXXXX/triggers/manual/paths/invoke" +
+				"?api-version=2016-06-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=XXX",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			mstClient := goteamsnotify.NewTeamsClient()
+			n := &microsoftteamsnotifier.Notifier{MicrosoftTeamsWebhookURL: tt.webhookURL}
 			if tt.roundTripper != nil {
-				mstClient.SetHTTPClient(&http.Client{Transport: tt.roundTripper})
-			}
-
-			n := &Notifier{
-				MicrosoftTeamsWebhookURL: tt.webhookURL,
-				teamsClient:              mstClient,
+				n.HTTPClient = &http.Client{Transport: tt.roundTripper}
 			}
 
 			err := n.Notify(tt.diff)
 			tt.wantErr(t, err)
 
 			if err != nil {
+				return
+			}
+
+			if tt.wantText != "" {
+				assert.Contains(t, tt.roundTripper.requestBody, tt.wantText)
+			}
+
+			if tt.want == "" {
 				return
 			}
 
@@ -220,15 +235,5 @@ func (rt *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	return rt.response, nil
 }
 
-// otherFlag is a [flag.Flag] that DescribeChanges cannot describe.
+// otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
 type otherFlag struct{ flagdef.Flag }
-
-func TestConvertToMicrosoftTeamsMessage_diffError(t *testing.T) {
-	t.Parallel()
-
-	broken := otherFlag{}
-	msg := convertToMicrosoftTeamsMessage(notifier.DiffCache{
-		Updated: map[string]notifier.DiffUpdated{"test-flag": {Before: broken, After: broken}},
-	})
-	assert.Contains(t, msg, notifier.ChangesUnavailable+": impossible to describe changes")
-}

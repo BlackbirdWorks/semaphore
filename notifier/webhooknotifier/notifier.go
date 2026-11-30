@@ -101,22 +101,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 		return errInvalidNotifierConfigurationNo
 	}
 
-	// init the notifier
-	c.init.Do(func() {
-		if c.httpClient == nil {
-			c.httpClient = internal.DefaultHTTPClient()
-		}
-
-		if c.Meta == nil {
-			c.Meta = make(map[string]string)
-		}
-
-		// if no hostname provided we return the hostname of the current machine
-		if _, ok := c.Meta[hostnameKey]; !ok {
-			hostname, _ := os.Hostname()
-			c.Meta[hostnameKey] = hostname
-		}
-	})
+	c.init.Do(c.setup)
 
 	endpointURL, err := url.Parse(c.EndpointURL)
 	if err != nil {
@@ -135,23 +120,10 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Webhook Notifier) impossible to read differences; %w", err)
 	}
 
-	// Notifications can overlap, so each request needs its own headers and signature.
-	headers := http.Header(c.Headers).Clone()
-	if headers == nil {
-		headers = make(http.Header)
-	}
-
-	headers.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-
-	// if a secret is provided we sign the body and add this signature as a header.
-	if c.Secret != "" {
-		headers.Set(xHubSignature256, signer.Sign(payload, []byte(c.Secret)))
-	}
-
 	request := http.Request{
 		Method: http.MethodPost,
 		URL:    endpointURL,
-		Header: headers,
+		Header: c.requestHeaders(payload),
 		Body:   io.NopCloser(bytes.NewReader(payload)),
 	}
 	response, err := c.httpClient.Do(&request)
@@ -167,4 +139,39 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 	}
 
 	return nil
+}
+
+// setup prepares the notifier for its first notification: the HTTP client and the meta data of the request.
+func (c *Notifier) setup() {
+	if c.httpClient == nil {
+		c.httpClient = internal.DefaultHTTPClient()
+	}
+
+	if c.Meta == nil {
+		c.Meta = make(map[string]string)
+	}
+
+	// if no hostname provided we return the hostname of the current machine
+	if _, ok := c.Meta[hostnameKey]; !ok {
+		hostname, _ := os.Hostname()
+		c.Meta[hostnameKey] = hostname
+	}
+}
+
+// requestHeaders returns the headers of one request. Notifications can overlap, so each request needs its own
+// headers and signature.
+func (c *Notifier) requestHeaders(payload []byte) http.Header {
+	headers := http.Header(c.Headers).Clone()
+	if headers == nil {
+		headers = make(http.Header)
+	}
+
+	headers.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+	// if a secret is provided we sign the body and add this signature as a header.
+	if c.Secret != "" {
+		headers.Set(xHubSignature256, signer.Sign(payload, []byte(c.Secret)))
+	}
+
+	return headers
 }

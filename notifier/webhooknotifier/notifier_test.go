@@ -1,25 +1,34 @@
-package webhooknotifier
+package webhooknotifier_test
 
 import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"sync"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/internal/signer"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
-	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/notifier/webhooknotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
 
 const (
-	httpWebhookExampleHook = "http://webhook.example/hook"
-	testFlagThree          = "test-flag3"
+	// targetSink and targetUnreachable stand for the URL of a local endpoint that answers, and of one that is gone.
+	targetSink        = "sink"
+	targetUnreachable = "unreachable"
+	testFlagThree     = "test-flag3"
+	testSecret        = "test-secret"
+	xHubSignature256  = "X-Hub-Signature-256"
+	xCustom           = "X-Custom"
+	first             = "first"
+	second            = "second"
 )
 
 type webhookNotifierFields struct {
@@ -27,11 +36,14 @@ type webhookNotifierFields struct {
 }
 
 type webhookNotifierExpected struct {
-	headers   map[string][]string
-	errorMsg  string
-	bodyPath  string
-	signature string
-	err       bool
+	headers    map[string][]string
+	errHasNot  string
+	errorMsg   string
+	bodyPath   string
+	signature  string
+	wantMeta   bool
+	wantSigned bool
+	err        bool
 }
 
 type webhookNotifierArgs struct {
@@ -39,12 +51,12 @@ type webhookNotifierArgs struct {
 	headers    map[string][]string
 	url        string
 	statusCode int
-	forceError bool
+	noMeta     bool
 }
 
 type webhookNotifierCase struct {
-	name     string
 	fields   webhookNotifierFields
+	name     string
 	expected webhookNotifierExpected
 	args     webhookNotifierArgs
 }
@@ -57,40 +69,94 @@ func runWebhookNotifierTests(t *testing.T, tests []webhookNotifierCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			mockHTTPClient := &testhelpers.HTTPClientMock{
-				StatusCode: tt.args.statusCode,
-				ForceError: tt.args.forceError,
-			}
-
-			whNotifier := Notifier{
-				EndpointURL: tt.args.url,
-				Secret:      tt.fields.Secret,
-				Meta:        map[string]string{hostnameKey: "toto"},
-				httpClient:  mockHTTPClient,
-				init:        sync.Once{},
-				Headers:     tt.args.headers,
-			}
-
-			err := whNotifier.Notify(tt.args.diff)
-
-			if tt.expected.err {
-				assert.ErrorContains(t, err, tt.expected.errorMsg)
-			} else {
-				require.NoError(t, err)
-
-				content, _ := os.ReadFile(tt.expected.bodyPath)
-				assert.JSONEq(t, string(content), mockHTTPClient.Body)
-				assert.Equal(t, tt.expected.signature, mockHTTPClient.Signature)
-
-				if tt.expected.headers != nil {
-					assert.Equal(t, tt.expected.headers, mockHTTPClient.Headers)
-				}
-			}
+			runWebhookCase(t, tt)
 		})
 	}
 }
 
-func Test_webhookNotifier_Notify(t *testing.T) {
+// runWebhookCase notifies the diff of the case and checks the error, or the request the endpoint received.
+func runWebhookCase(t *testing.T, tt *webhookNotifierCase) {
+	t.Helper()
+
+	sink := httpsink.New(t, tt.args.statusCode)
+	original := http.Header(tt.args.headers).Clone()
+	whNotifier := webhooknotifier.Notifier{
+		EndpointURL: resolveTarget(t, tt.args.url, sink),
+		Secret:      tt.fields.Secret,
+		Headers:     tt.args.headers,
+	}
+
+	if !tt.args.noMeta {
+		whNotifier.Meta = map[string]string{"hostname": "toto"}
+	}
+
+	err := whNotifier.Notify(tt.args.diff)
+
+	if tt.expected.err {
+		require.Error(t, err)
+		assert.ErrorContains(t, err, tt.expected.errorMsg)
+
+		if tt.expected.errHasNot != "" {
+			assert.NotContains(t, err.Error(), tt.expected.errHasNot)
+		}
+
+		return
+	}
+
+	require.NoError(t, err)
+
+	reqs := sink.Requests()
+	require.Len(t, reqs, 1)
+	assertRequest(t, tt, reqs[0])
+
+	// the headers of the configuration are not changed by the notification
+	assert.Equal(t, original, http.Header(whNotifier.Headers))
+}
+
+// resolveTarget turns the placeholder URLs of the cases into the URL of the local endpoint, or of a gone one.
+func resolveTarget(t *testing.T, target string, sink *httpsink.Sink) string {
+	t.Helper()
+
+	switch {
+	case target == targetSink:
+		return sink.URL
+	case strings.HasPrefix(target, targetUnreachable):
+		return httpsink.Unreachable(t) + strings.TrimPrefix(target, targetUnreachable)
+	default:
+		return target
+	}
+}
+
+// assertRequest checks the request the endpoint received against the expectation of the case.
+func assertRequest(t *testing.T, tt *webhookNotifierCase, req httpsink.Request) {
+	t.Helper()
+
+	wantSignature := tt.expected.signature
+	if tt.expected.wantSigned {
+		wantSignature = signer.Sign([]byte(req.Body), []byte(tt.fields.Secret))
+	}
+
+	assert.Equal(t, wantSignature, req.Header.Get(xHubSignature256))
+
+	if tt.expected.bodyPath != "" {
+		content, readErr := os.ReadFile(tt.expected.bodyPath)
+		require.NoError(t, readErr)
+		assert.JSONEq(t, string(content), req.Body)
+	}
+
+	for name, values := range tt.expected.headers {
+		assert.Equal(t, values, req.Header.Values(name), name)
+	}
+
+	if tt.expected.wantMeta {
+		var got map[string]any
+
+		require.NoError(t, json.Unmarshal([]byte(req.Body), &got))
+		assert.NotEmpty(t, got["meta"])
+	}
+}
+
+func TestNotifier_Notify(t *testing.T) {
 	t.Parallel()
 
 	runWebhookNotifierTests(t, []webhookNotifierCase{
@@ -104,7 +170,7 @@ func Test_webhookNotifier_Notify(t *testing.T) {
 				signature: "sha256=813bb118d9ac870a1264c2e5ce2a9a95c46246c52312ff77201d6d6b826f4ed6",
 			},
 			args: webhookNotifierArgs{
-				url:        httpWebhookExampleHook,
+				url:        targetSink,
 				statusCode: http.StatusOK,
 				diff: notifier.DiffCache{
 					Added: map[string]flagdef.Flag{
@@ -203,7 +269,7 @@ func Test_webhookNotifier_Notify(t *testing.T) {
 				signature: "",
 			},
 			args: webhookNotifierArgs{
-				url:        httpWebhookExampleHook,
+				url:        targetSink,
 				statusCode: http.StatusOK,
 				diff: notifier.DiffCache{
 					Added: map[string]flagdef.Flag{
@@ -227,13 +293,6 @@ func Test_webhookNotifier_Notify(t *testing.T) {
 				},
 			},
 		},
-	})
-}
-
-func Test_webhookNotifier_Notify_ErrorsAndHeaders(t *testing.T) {
-	t.Parallel()
-
-	runWebhookNotifierTests(t, []webhookNotifierCase{
 		{
 			name: "should log if http code is superior to 399",
 			expected: webhookNotifierExpected{
@@ -241,7 +300,7 @@ func Test_webhookNotifier_Notify_ErrorsAndHeaders(t *testing.T) {
 				errorMsg: "error: while calling webhook, statusCode = 400",
 			},
 			args: webhookNotifierArgs{
-				url:        httpWebhookExampleHook,
+				url:        targetSink,
 				statusCode: http.StatusBadRequest,
 				diff:       notifier.DiffCache{},
 			},
@@ -250,13 +309,12 @@ func Test_webhookNotifier_Notify_ErrorsAndHeaders(t *testing.T) {
 			name: "should log if error while calling webhook",
 			expected: webhookNotifierExpected{
 				err:      true,
-				errorMsg: "error: while calling webhook: random error",
+				errorMsg: "error: while calling webhook: ",
 			},
 			args: webhookNotifierArgs{
-				url:        httpWebhookExampleHook,
+				url:        targetUnreachable,
 				statusCode: http.StatusOK,
 				diff:       notifier.DiffCache{},
-				forceError: true,
 			},
 		},
 		{
@@ -269,7 +327,6 @@ func Test_webhookNotifier_Notify_ErrorsAndHeaders(t *testing.T) {
 				url:        "",
 				statusCode: http.StatusOK,
 				diff:       notifier.DiffCache{},
-				forceError: true,
 			},
 		},
 		{
@@ -283,7 +340,7 @@ func Test_webhookNotifier_Notify_ErrorsAndHeaders(t *testing.T) {
 				},
 			},
 			args: webhookNotifierArgs{
-				url:        httpWebhookExampleHook,
+				url:        targetSink,
 				statusCode: http.StatusOK,
 				headers: map[string][]string{
 					protocol.HeaderAuthorization: {"Bearer auth_token"},
@@ -310,48 +367,43 @@ func Test_webhookNotifier_Notify_ErrorsAndHeaders(t *testing.T) {
 				},
 			},
 		},
-	})
-}
-
-func Test_webhookNotifier_no_meta_data(t *testing.T) {
-	t.Parallel()
-
-	mockHTTPClient := &testhelpers.HTTPClientMock{StatusCode: 200, ForceError: false}
-	diff := notifier.DiffCache{
-		Added: map[string]flagdef.Flag{
-			testFlagThree: &flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					fixtures.VariationDefault: new(any(fixtures.FlagsetDefault)),
-					fixtures.VariationFalse:   new(any(fixtures.FalseLiteral)),
-					fixtures.VariationTrue:    new(any(fixtures.PlaceholderTest)),
+		{
+			name: "the secret of the URL is not in the error",
+			expected: webhookNotifierExpected{
+				err: true, errorMsg: "connection refused", errHasNot: "SECRETMARKER",
+			},
+			args: webhookNotifierArgs{
+				url:  targetUnreachable + "/hook?token=SECRETMARKER-q",
+				diff: notifier.DiffCache{},
+			},
+		},
+		{
+			name:     "no meta is set",
+			expected: webhookNotifierExpected{wantMeta: true},
+			args: webhookNotifierArgs{
+				url:        targetSink,
+				statusCode: http.StatusOK,
+				noMeta:     true,
+				diff:       notifier.DiffCache{},
+			},
+		},
+		{
+			name:   "the configured headers are kept as they are",
+			fields: webhookNotifierFields{Secret: testSecret},
+			expected: webhookNotifierExpected{
+				headers: map[string][]string{
+					xCustom:                    {first, second},
+					protocol.HeaderContentType: {"application/json"},
 				},
-				DefaultRule: &flagdef.Rule{
-					Name: new(fixtures.RuleDefault),
-					Percentages: &map[string]float64{
-						fixtures.VariationFalse: 95,
-						fixtures.VariationTrue:  5,
-					},
+				wantSigned: true,
+			},
+			args: webhookNotifierArgs{
+				url: targetSink, statusCode: http.StatusOK, diff: notifier.DiffCache{},
+				headers: map[string][]string{
+					xCustom: {first, second}, protocol.HeaderContentType: {"text/plain"},
+					xHubSignature256: {"configured-signature"},
 				},
 			},
 		},
-		Deleted: map[string]flagdef.Flag{},
-		Updated: map[string]notifier.DiffUpdated{},
-	}
-
-	// no meta
-	whNotifier := Notifier{
-		EndpointURL: httpWebhookExampleHook,
-		httpClient:  mockHTTPClient,
-		init:        sync.Once{},
-	}
-
-	err := whNotifier.Notify(diff)
-
-	require.NoError(t, err)
-
-	var m map[string]any
-
-	_ = json.Unmarshal([]byte(mockHTTPClient.Body), &m)
-
-	assert.NotEmpty(t, m["meta"])
+	})
 }

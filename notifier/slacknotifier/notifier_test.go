@@ -1,6 +1,7 @@
-package slacknotifier
+package slacknotifier_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"strings"
@@ -12,43 +13,52 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
-	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/notifier/slacknotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
 
 const (
-	httpsHooksSlackCom = "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
+	// targetSink and targetUnreachable stand for the URL of a local endpoint that answers, and of one that is gone.
+	targetSink        = "sink"
+	targetUnreachable = "unreachable"
 )
 
-func TestSlackNotifier_Notify(t *testing.T) {
+type notifyArgs struct {
+	diff       notifier.DiffCache
+	url        string
+	statusCode int
+}
+
+type notifyExpected struct {
+	errMsg    string
+	bodyPath  string
+	signature string
+	// textHas and textHasNot are checked on the text of the attachments the endpoint received.
+	textHas    string
+	textHasNot string
+	// errHasNot is a secret that must not be part of the error.
+	errHasNot string
+	err       bool
+}
+
+type notifyCase struct {
+	name     string
+	expected notifyExpected
+	args     notifyArgs
+}
+
+func TestNotifier_Notify(t *testing.T) {
 	t.Parallel()
 
-	type args struct {
-		diff       notifier.DiffCache
-		url        string
-		statusCode int
-		forceError bool
-	}
-
-	type expected struct {
-		errMsg    string
-		bodyPath  string
-		signature string
-		err       bool
-	}
-
-	tests := []struct {
-		name     string
-		expected expected
-		args     args
-	}{
+	tests := []notifyCase{
 		{
 			name: "should call webhook and have valid results",
-			expected: expected{
+			expected: notifyExpected{
 				bodyPath: "./testdata/should_call_webhook_and_have_valid_results.json",
 			},
-			args: args{
-				url:        httpsHooksSlackCom,
+			args: notifyArgs{
+				url:        targetSink,
 				statusCode: http.StatusOK,
 				diff: notifier.DiffCache{
 					Added: map[string]flagdef.Flag{
@@ -155,124 +165,174 @@ func TestSlackNotifier_Notify(t *testing.T) {
 		},
 		{
 			name: "should err if http code is superior to 399",
-			expected: expected{
+			expected: notifyExpected{
 				err:    true,
 				errMsg: "error: (Slack Notifier) while calling slack webhook, statusCode = 400",
 			},
-			args: args{
-				url:        httpsHooksSlackCom,
+			args: notifyArgs{
+				url:        targetSink,
 				statusCode: http.StatusBadRequest,
 				diff:       notifier.DiffCache{},
 			},
 		},
 		{
 			name: "should err if error while calling webhook",
-			expected: expected{
+			expected: notifyExpected{
 				err:    true,
-				errMsg: "error: (Slack Notifier) error: while calling webhook: random error",
+				errMsg: "error: (Slack Notifier) error: while calling webhook: ",
 			},
-			args: args{
-				url:        httpsHooksSlackCom,
+			args: notifyArgs{
+				url:        targetUnreachable,
 				statusCode: http.StatusOK,
 				diff:       notifier.DiffCache{},
-				forceError: true,
 			},
 		},
 		{
 			name: "missing slack url",
-			expected: expected{
+			expected: notifyExpected{
 				err: true,
 				errMsg: "error: (Slack Notifier) invalid notifier configuration, no SlackWebhookURL provided for the slack no" +
 					"tifier",
 			},
-			args: args{
+			args: notifyArgs{
 				statusCode: http.StatusOK,
 				diff:       notifier.DiffCache{},
 			},
 		},
 		{
 			name: "invalid slack url",
-			expected: expected{
+			expected: notifyExpected{
 				err:    true,
 				errMsg: `error: (Slack Notifier) invalid SlackWebhookURL: parse "[REDACTED]"`,
 			},
-			args: args{
+			args: notifyArgs{
 				url:        "https://{}hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
 				statusCode: http.StatusOK,
 				diff:       notifier.DiffCache{},
 			},
+		},
+		{
+			name: "the secret of the URL is not in the error",
+			expected: notifyExpected{
+				err: true, errMsg: "connection refused", errHasNot: "SECRETMARKER",
+			},
+			args: notifyArgs{url: targetUnreachable + "/services/T0/B0/SECRETMARKER-token", diff: notifier.DiffCache{}},
+		},
+		{
+			name:     "a flag that cannot be described",
+			expected: notifyExpected{textHas: notifier.ChangesUnavailable + ": impossible to describe changes"},
+			args: notifyArgs{url: targetSink, statusCode: http.StatusOK, diff: notifier.DiffCache{
+				Updated: map[string]notifier.DiffUpdated{
+					fixtures.FlagKeyTest: {Before: otherFlag{}, After: otherFlag{}},
+				},
+			}},
+		},
+		{
+			name:     "a channel mention is escaped",
+			expected: notifyExpected{textHas: "&lt;!channel&gt;", textHasNot: "<!channel>"},
+			args:     notifyArgs{url: targetSink, statusCode: http.StatusOK, diff: ownerDiff("<!channel>")},
+		},
+		{
+			name:     "an ampersand is escaped",
+			expected: notifyExpected{textHas: "a &amp; b", textHasNot: "a & b"},
+			args:     notifyArgs{url: targetSink, statusCode: http.StatusOK, diff: ownerDiff("a & b")},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			mockHTTPClient := &testhelpers.HTTPClientMock{
-				StatusCode: tt.args.statusCode,
-				ForceError: tt.args.forceError,
-			}
-
-			c := Notifier{
-				SlackWebhookURL: tt.args.url,
-				httpClient:      mockHTTPClient,
-			}
-
-			err := c.Notify(tt.args.diff)
-
-			if tt.expected.err {
-				assert.ErrorContains(t, err, tt.expected.errMsg)
-			} else {
-				require.NoError(t, err)
-
-				hostname, _ := os.Hostname()
-				content, _ := os.ReadFile(tt.expected.bodyPath)
-				expectedContent := strings.ReplaceAll(string(content), "{{hostname}}", hostname)
-				assert.JSONEq(t, expectedContent, mockHTTPClient.Body)
-				assert.Equal(t, tt.expected.signature, mockHTTPClient.Signature)
-			}
+			checkNotify(t, &tt)
 		})
 	}
 }
 
-// otherFlag is a [flag.Flag] that DescribeChanges cannot describe.
+// otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
 type otherFlag struct{ flagdef.Flag }
 
-func TestConvertUpdatedFlagsToSlackMessage_diffError(t *testing.T) {
-	t.Parallel()
-
-	broken := otherFlag{}
-	attachments := convertUpdatedFlagsToSlackMessage(notifier.DiffCache{
-		Updated: map[string]notifier.DiffUpdated{fixtures.FlagKeyTest: {Before: broken, After: broken}},
-	})
-	assert.Len(t, attachments, 1)
-	assert.Contains(t, attachments[0].Text, notifier.ChangesUnavailable)
-	assert.Contains(t, attachments[0].Text, "impossible to describe changes")
+// ownerDiff is the update of a flag whose owner metadata becomes the value.
+func ownerDiff(value string) notifier.DiffCache {
+	return notifier.DiffCache{
+		Updated: map[string]notifier.DiffUpdated{fixtures.FlagKeyTest: {
+			Before: &flagdef.InternalFlag{},
+			After:  &flagdef.InternalFlag{Metadata: &map[string]any{"owner": value}},
+		}},
+	}
 }
 
-func TestConvertUpdatedFlagsToSlackMessage_escapesSlackControlCharacters(t *testing.T) {
-	t.Parallel()
+// attachmentTexts returns the texts of the attachments of a Slack message, one per line.
+func attachmentTexts(t *testing.T, body string) string {
+	t.Helper()
 
-	tests := []struct {
-		name  string
-		value string
-		want  string
-	}{
-		{name: "should escape a channel mention", value: "<!channel>", want: "&lt;!channel&gt;"},
-		{name: "should escape an ampersand", value: "a & b", want: "a &amp; b"},
+	var msg struct {
+		Attachments []struct {
+			Text string `json:"text"`
+		} `json:"attachments"`
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 
-			attachments := convertUpdatedFlagsToSlackMessage(notifier.DiffCache{
-				Updated: map[string]notifier.DiffUpdated{fixtures.FlagKeyTest: {
-					Before: &flagdef.InternalFlag{},
-					After:  &flagdef.InternalFlag{Metadata: &map[string]any{"owner": tt.value}},
-				}},
-			})
-			require.Len(t, attachments, 1)
-			assert.Contains(t, attachments[0].Text, tt.want)
-			assert.NotContains(t, attachments[0].Text, tt.value)
-		})
+	require.NoError(t, json.Unmarshal([]byte(body), &msg))
+
+	texts := make([]string, 0, len(msg.Attachments))
+	for _, att := range msg.Attachments {
+		texts = append(texts, att.Text)
+	}
+
+	return strings.Join(texts, "\n")
+}
+
+// checkNotify notifies the diff of the case and checks the error or the request the endpoint received.
+func checkNotify(t *testing.T, tt *notifyCase) {
+	t.Helper()
+
+	sink := httpsink.New(t, tt.args.statusCode)
+
+	target := tt.args.url
+
+	switch {
+	case target == targetSink:
+		target = sink.URL
+	case strings.HasPrefix(target, targetUnreachable):
+		target = httpsink.Unreachable(t) + strings.TrimPrefix(target, targetUnreachable)
+	}
+
+	c := slacknotifier.Notifier{SlackWebhookURL: target}
+
+	err := c.Notify(tt.args.diff)
+	if tt.expected.err {
+		require.Error(t, err)
+		assert.ErrorContains(t, err, tt.expected.errMsg)
+
+		if tt.expected.errHasNot != "" {
+			assert.NotContains(t, err.Error(), tt.expected.errHasNot)
+		}
+
+		if target != "" {
+			assert.NotContains(t, err.Error(), target)
+		}
+
+		return
+	}
+
+	require.NoError(t, err)
+
+	reqs := sink.Requests()
+	require.Len(t, reqs, 1)
+
+	assert.Equal(t, tt.expected.signature, reqs[0].Header.Get("X-Hub-Signature-256"))
+
+	if tt.expected.bodyPath != "" {
+		hostname, _ := os.Hostname()
+		content, readErr := os.ReadFile(tt.expected.bodyPath)
+		require.NoError(t, readErr)
+		assert.JSONEq(t, strings.ReplaceAll(string(content), "{{hostname}}", hostname), reqs[0].Body)
+	}
+
+	if tt.expected.textHas != "" {
+		text := attachmentTexts(t, reqs[0].Body)
+		assert.Contains(t, text, tt.expected.textHas)
+
+		if tt.expected.textHasNot != "" {
+			assert.NotContains(t, text, tt.expected.textHasNot)
+		}
 	}
 }

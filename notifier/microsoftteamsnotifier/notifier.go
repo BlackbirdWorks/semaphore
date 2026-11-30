@@ -3,6 +3,7 @@ package microsoftteamsnotifier
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -20,7 +21,10 @@ var _ notifier.Notifier = &Notifier{}
 
 // Notifier is the component in charge of sending flag changes to Microsoft Teams.
 type Notifier struct {
-	teamsClient              *goteamsnotify.TeamsClient
+	teamsClient *goteamsnotify.TeamsClient
+	// HTTPClient sends the requests; nil uses the default client of the Teams library. It lets a caller set the
+	// transport (a proxy, a certificate store) or, in a test, serve the webhook without a network.
+	HTTPClient               *http.Client
 	MicrosoftTeamsWebhookURL string
 }
 
@@ -39,6 +43,9 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 
 	if c.teamsClient == nil {
 		c.teamsClient = goteamsnotify.NewTeamsClient()
+		if c.HTTPClient != nil {
+			c.teamsClient.SetHTTPClient(c.HTTPClient)
+		}
 	}
 
 	err = c.teamsClient.Send(c.MicrosoftTeamsWebhookURL, msg)
