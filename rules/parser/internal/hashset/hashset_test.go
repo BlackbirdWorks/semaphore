@@ -37,15 +37,15 @@ func buildStrSet(tb testing.TB, strs []string) *hashset.StrSet {
 		total += len(s)
 	}
 
-	var sb hashset.StrBuilder
+	var builder hashset.StrBuilder
 
-	require.True(tb, sb.Init(len(strs), total))
+	require.True(tb, builder.Init(len(strs), total))
 
 	for _, s := range strs {
-		sb.Add(s)
+		builder.Add(s)
 	}
 
-	return sb.Build()
+	return builder.Build()
 }
 
 func TestNewIntSet(t *testing.T) {
@@ -105,24 +105,24 @@ func TestNewIntSet(t *testing.T) {
 func TestIntSet_Has(t *testing.T) {
 	t.Parallel()
 
-	for _, n := range []int{64, 300_000} {
-		t.Run(strconv.Itoa(n), func(t *testing.T) {
+	for _, size := range []int{64, 300_000} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			t.Parallel()
 
-			set := hashset.NewIntSet(seqInts(n))
+			set := hashset.NewIntSet(seqInts(size))
 			require.NotNil(t, set)
 
 			misses := 0
 
-			for i := -n; i < 2*n; i++ {
-				if has := set.Has(i); has != (i >= 0 && i < n) {
+			for i := -size; i < 2*size; i++ {
+				if has := set.Has(i); has != (i >= 0 && i < size) {
 					misses++
 				}
 			}
 
 			assert.Zero(t, misses, "numbers that are wrongly in or out of the set")
-			assert.LessOrEqual(t, set.Bytes(), 16*n, "at most 4 slots of 4 bytes per element")
-			assert.GreaterOrEqual(t, set.Bytes(), 6*n, "at least 1.5 slots of 4 bytes per element")
+			assert.LessOrEqual(t, set.Bytes(), 16*size, "at most 4 slots of 4 bytes per element")
+			assert.GreaterOrEqual(t, set.Bytes(), 6*size, "at least 1.5 slots of 4 bytes per element")
 		})
 	}
 }
@@ -145,9 +145,9 @@ func TestStrBuilder_Init(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var sb hashset.StrBuilder
+			var builder hashset.StrBuilder
 
-			assert.Equal(t, tt.wantOK, sb.Init(tt.count, tt.total))
+			assert.Equal(t, tt.wantOK, builder.Init(tt.count, tt.total))
 		})
 	}
 }
@@ -164,10 +164,10 @@ func TestStrSet(t *testing.T) {
 	}{
 		{
 			name:      "a few elements, with an empty one and a duplicate",
-			strs:      []string{"a", "bc", "", "bc", "日本"},
-			wantHits:  []string{"a", "bc", "", "日本"},
-			wantMiss:  []string{"b", "c", "A", "日", "abc"},
-			wantBytes: len("abcbc日本") + 4*6 + 4*8,
+			strs:      []string{"a", "bc", "", "bc", "éß"},
+			wantHits:  []string{"a", "bc", "", "éß"},
+			wantMiss:  []string{"b", "c", "A", "é", "abc"},
+			wantBytes: len("abcbcéß") + 4*6 + 4*8,
 		},
 		{
 			name:      "no element",
@@ -201,24 +201,24 @@ func TestStrSet(t *testing.T) {
 func TestStrSet_Bytes(t *testing.T) {
 	t.Parallel()
 
-	for _, n := range []int{1000, 300_000} {
-		t.Run(strconv.Itoa(n), func(t *testing.T) {
+	for _, size := range []int{1000, 300_000} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			t.Parallel()
 
-			strs := seqStrs(n)
+			strs := seqStrs(size)
 			set := buildStrSet(t, strs)
 
 			assert.Equal(t, strs, set.Slice())
 
-			for _, s := range []string{"u0", "u" + strconv.Itoa(n/2), "u" + strconv.Itoa(n-1)} {
+			for _, s := range []string{"u0", "u" + strconv.Itoa(size/2), "u" + strconv.Itoa(size-1)} {
 				assert.True(t, set.Has(s), s)
 			}
 
-			for _, s := range []string{"", "u", "U1", "u" + strconv.Itoa(n)} {
+			for _, s := range []string{"", "u", "U1", "u" + strconv.Itoa(size)} {
 				assert.False(t, set.Has(s), s)
 			}
 
-			assert.LessOrEqual(t, float64(set.Bytes())/float64(n), 30.0, "bytes per element")
+			assert.LessOrEqual(t, float64(set.Bytes())/float64(size), 30.0, "bytes per element")
 		})
 	}
 }

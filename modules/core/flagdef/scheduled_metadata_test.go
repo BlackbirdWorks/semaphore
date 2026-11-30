@@ -13,6 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+const ownerKey = "owner"
+
 // the details handed to the caller belong to the evaluation: editing the metadata or the rule name
 // must not change the next evaluations (the scheduled flag is memoized and shared).
 func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
@@ -20,7 +22,7 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 
 	metadata := func() *map[string]any {
 		return &map[string]any{
-			"release": map[string]any{"owner": "team", "tags": []any{"a", map[string]any{"k": "v"}}},
+			"release": map[string]any{ownerKey: "team", "tags": []any{"a", map[string]any{"k": "v"}}},
 		}
 	}
 
@@ -75,7 +77,7 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 			rel, ok := first.Metadata["release"].(map[string]any)
 			require.True(t, ok)
 
-			rel["owner"] = changedName
+			rel[ownerKey] = changedName
 			tags, ok := rel["tags"].([]any)
 			require.True(t, ok)
 

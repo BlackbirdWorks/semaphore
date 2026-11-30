@@ -121,7 +121,9 @@ func FuzzProgressiveRollout(f *testing.F) {
 				Variation: new("B"), Percentage: &endPct, Date: &endDate,
 			},
 		}}
-		missingEnd := flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: r.ProgressiveRollout.Initial}}
+		missingEnd := flagdef.Rule{
+			ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: r.ProgressiveRollout.Initial},
+		}
 		require.Error(t, missingEnd.IsValid(svc, true, fuzzVariations("A", "B")), "missing end step must be rejected")
 
 		missingInitial := flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{End: r.ProgressiveRollout.End}}

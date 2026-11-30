@@ -40,13 +40,13 @@ func TestStack(t *testing.T) {
 				want  []any
 			)
 
-			for i, op := range tt.ops {
+			for i, step := range tt.ops {
 				switch {
-				case op > 0:
-					stack.Push(op)
+				case step > 0:
+					stack.Push(step)
 
-					want = append(want, op)
-				case op == popOp:
+					want = append(want, step)
+				case step == popOp:
 					stack.Pop()
 
 					want = want[:len(want)-1]

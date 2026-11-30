@@ -13,7 +13,7 @@ import (
 )
 
 // parseTree parses a rule that is already written with single spaces, with the generated lexer and parser.
-func parseTree(tb testing.TB, rule string) antlr.ParseTree {
+func parseTree(tb testing.TB, rule string) *parser.QueryContext {
 	tb.Helper()
 
 	listener := &lexErrorCounter{DefaultErrorListener: antlr.NewDefaultErrorListener()}
@@ -26,7 +26,9 @@ func parseTree(tb testing.TB, rule string) antlr.ParseTree {
 	query.RemoveErrorListeners()
 	query.AddErrorListener(listener)
 
-	tree := query.Query()
+	tree, ok := query.Query().(*parser.QueryContext)
+	require.True(tb, ok)
+
 	require.Zero(tb, listener.errs, "syntax errors in %q", rule)
 
 	return tree
@@ -38,7 +40,7 @@ func parseTree(tb testing.TB, rule string) antlr.ParseTree {
 func visitorProcess(tree antlr.ParseTree, items map[string]any) (ret bool, retErr, debugErr error) {
 	defer func() {
 		if info := recover(); info != nil {
-			retErr = recoveredPanic{info: info}
+			retErr = recoveredPanicError{info: info}
 			ret = false
 		}
 	}()
@@ -48,10 +50,10 @@ func visitorProcess(tree antlr.ParseTree, items map[string]any) (ret bool, retEr
 	return res.Match, res.Err, res.DebugErr
 }
 
-// recoveredPanic is the error of a panic of the antlr runtime, as the evaluator reports it.
-type recoveredPanic struct{ info any }
+// recoveredPanicError is the error of a panic of the antlr runtime, as the evaluator reports it.
+type recoveredPanicError struct{ info any }
 
-func (e recoveredPanic) Error() string { return fmt.Sprintf("%q", e.info) }
+func (e recoveredPanicError) Error() string { return fmt.Sprintf("%q", e.info) }
 
 // assertAgreesWithVisitor checks, for each input, that a fresh evaluator (its first call compiles the rule) and a
 // reused one return what the visitor returns for the rule: the result, the error and the debug error. A rule that
@@ -70,8 +72,8 @@ func assertAgreesWithVisitor(t *testing.T, rule string, inputs []map[string]any,
 	for i, input := range inputs {
 		wantRet, wantErr, wantDebug := visitorProcess(tree, input)
 
-		fresh, err := parser.NewEvaluator(rule)
-		require.NoError(t, err)
+		fresh, freshErr := parser.NewEvaluator(rule)
+		require.NoError(t, freshErr)
 
 		for name, eval := range map[string]*parser.Evaluator{"fresh": fresh, "repeated": repeated} {
 			gotRet, gotErr := eval.Process(input)

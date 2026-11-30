@@ -31,7 +31,11 @@ func TestInternalFlag_UsesSegments(t *testing.T) {
 		{name: "a string that looks like a call", query: `k eq "segment(x)"`},
 		{name: "no segment at all", query: `age gt 1`},
 		{name: "json with the operation", query: `{"inSegment": [{"var": "k"}, "a"]}`, want: true},
-		{name: "json with the operation, nested", query: `{"and": [{"!": {"inSegment": [{"var": "k"}, "a"]}}]}`, want: true},
+		{
+			name:  "json with the operation, nested",
+			query: `{"and": [{"!": {"inSegment": [{"var": "k"}, "a"]}}]}`,
+			want:  true,
+		},
 		{name: "json with the text in a string", query: `{"==": [{"var": "k"}, "inSegment"]}`},
 		{name: "json with a variable named like it", query: `{"==": [{"var": "inSegment"}, 1]}`},
 		{name: "json without it", query: `{"==": [{"var": "k"}, 1]}`},

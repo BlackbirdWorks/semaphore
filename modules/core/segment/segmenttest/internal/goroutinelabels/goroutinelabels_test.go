@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	caseA    = "case-a"
 	labelKey = "segmenttest"
 	// dump counts, for the label of a case: a header stands for as many goroutines as it says, and the labels of a
 	// goroutine can hold other labels besides ours.
@@ -41,12 +42,17 @@ func TestCount(t *testing.T) {
 		value string
 		want  int
 	}{
-		{name: "several goroutines in one header, and one with another label", dump: dump, value: "case-a", want: 4},
+		{name: "several goroutines in one header, and one with another label", dump: dump, value: caseA, want: 4},
 		{name: "another case", dump: dump, value: "case-b", want: 2},
 		{name: "a case that left nothing", dump: dump, value: "case-c", want: 0},
 		{name: "a label that is only the start of another", dump: dump, value: "case", want: 0},
-		{name: "an empty profile", dump: "", value: "case-a", want: 0},
-		{name: "a header without a count", dump: "x @ 0x1\n# labels: {\"segmenttest\":\"case-a\"}\n", value: "case-a", want: 0},
+		{name: "an empty profile", dump: "", value: caseA, want: 0},
+		{
+			name:  "a header without a count",
+			dump:  "x @ 0x1\n# labels: {\"segmenttest\":\"case-a\"}\n",
+			value: caseA,
+			want:  0,
+		},
 	}
 
 	for _, tt := range tests {

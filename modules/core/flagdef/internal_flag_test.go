@@ -163,8 +163,7 @@ func TestInternalFlag_Value(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: false,
 				},
 			},
@@ -198,8 +197,7 @@ func TestInternalFlag_Value(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: false,
 				},
 			},
@@ -226,8 +224,7 @@ func TestInternalFlag_Value(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: defaultSdk,
 				},
 			},
@@ -257,8 +254,7 @@ func TestInternalFlag_Value(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: defaultSdk,
 				},
 			},
@@ -292,8 +288,7 @@ func TestInternalFlag_Value(t *testing.T) {
 						fixtures.CurrentDateTime: fixedNow().Add(6 * time.Second).Format(time.RFC3339),
 					}).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: defaultSdk,
 				},
 			},
@@ -323,8 +318,7 @@ func TestInternalFlag_Value(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: defaultSdk,
 				},
 			},
@@ -371,8 +365,7 @@ func TestInternalFlag_Value_Targeting(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: false,
 				},
 			},
@@ -415,8 +408,7 @@ func TestInternalFlag_Value_Targeting(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: false,
 				},
 			},
@@ -465,8 +457,7 @@ func TestInternalFlag_Value_Targeting(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -517,8 +508,7 @@ func TestInternalFlag_Value_Targeting(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -572,8 +562,7 @@ func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -620,8 +609,7 @@ func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -673,8 +661,7 @@ func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
 					AddCustom(fixtures.UserCompany, semaphore).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -730,8 +717,7 @@ func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
 					AddCustom(fixtures.UserCompany, semaphore).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -791,8 +777,7 @@ func TestInternalFlag_Value_DisabledAndInvalidRules(t *testing.T) {
 				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
 					AddCustom(fixtures.UserCompany, semaphore).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -834,8 +819,7 @@ func TestInternalFlag_Value_DisabledAndInvalidRules(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -877,8 +861,7 @@ func TestInternalFlag_Value_DisabledAndInvalidRules(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -920,8 +903,7 @@ func TestInternalFlag_Value_DisabledAndInvalidRules(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -957,8 +939,7 @@ func TestInternalFlag_Value_DisabledAndInvalidRules(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1013,8 +994,7 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1064,8 +1044,7 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 						fixtures.CurrentDateTime: fixedNow().Add(1 * time.Minute).Format(time.RFC3339),
 					}).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1111,8 +1090,7 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1164,8 +1142,7 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 						),
 					}).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1218,8 +1195,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1294,8 +1270,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 						),
 					}).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: false,
 				},
 			},
@@ -1361,8 +1336,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 						),
 					}).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1413,8 +1387,7 @@ func TestInternalFlag_Value_ScheduledMutations(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1467,8 +1440,7 @@ func TestInternalFlag_Value_ScheduledMutations(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1515,8 +1487,7 @@ func TestInternalFlag_Value_ScheduledMutations(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder("user-key-123").Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1570,8 +1541,7 @@ func TestInternalFlag_Value_ScheduledMutations(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder("user-key-123").Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1627,8 +1597,7 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1668,8 +1637,7 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1710,8 +1678,7 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1760,8 +1727,7 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1811,8 +1777,7 @@ func TestInternalFlag_Value_RolloutAndTargetingReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1852,8 +1817,7 @@ func TestInternalFlag_Value_RolloutAndTargetingReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1899,8 +1863,7 @@ func TestInternalFlag_Value_RolloutAndTargetingReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -1954,8 +1917,7 @@ func TestInternalFlag_Value_RolloutAndTargetingReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -2008,8 +1970,7 @@ func TestInternalFlag_Value_DefaultAndStaticReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -2049,8 +2010,7 @@ func TestInternalFlag_Value_DefaultAndStaticReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -2083,8 +2043,7 @@ func TestInternalFlag_Value_DefaultAndStaticReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -2120,8 +2079,7 @@ func TestInternalFlag_Value_DefaultAndStaticReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -2165,8 +2123,7 @@ func TestInternalFlag_Value_DefaultAndStaticReasons(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: "feature",
 				user:     ffcontext.NewEvaluationContextBuilder("1").Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: true,
 					EvaluationContextEnrichment: map[string]any{
 						fixtures.AttrEnv: "development",
@@ -2212,8 +2169,7 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: defaultSdk,
 					EvaluationContextEnrichment: map[string]any{
 						environmentKey: fixtures.EnvProd,
@@ -2250,8 +2206,7 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 				user: ffcontext.NewEvaluationContextBuilder("key1").
 					AddCustom(environmentKey, "dev").
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: defaultSdk,
 					EvaluationContextEnrichment: map[string]any{
 						environmentKey: fixtures.EnvProd,
@@ -2290,8 +2245,7 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: defaultSdk,
 				},
 			},
@@ -2321,8 +2275,7 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(""),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: false,
 				},
 			},
@@ -2358,8 +2311,7 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 				user: ffcontext.NewEvaluationContextBuilder("toto").
 					AddCustom(teamID, "").
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: false,
 				},
 			},
@@ -2395,8 +2347,7 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user:     ffcontext.NewEvaluationContext(""),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: false,
 				},
 			},
@@ -2447,8 +2398,7 @@ func TestInternalFlag_ValueWithBucketingKey(t *testing.T) {
 				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
 					AddCustom(teamID, team123).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -2479,8 +2429,7 @@ func TestInternalFlag_ValueWithBucketingKey(t *testing.T) {
 						"id": "company-456",
 					}).
 					Build(),
-				flagContext: flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagContext: flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			},
@@ -3426,8 +3375,7 @@ func TestInternalFlag_ApplySheduledRollout(t *testing.T) {
 			got, got1 := internalFlag.Value(
 				fixtures.FlagKeyBare,
 				ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagdef.Context{
-					Service:         flagdef.NewService(),
+				flagdef.Context{Service: flagdef.NewService(),
 					DefaultSdkValue: valueDefault,
 				},
 			)

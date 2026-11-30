@@ -55,8 +55,7 @@ func TestQueryContext_DataOnce_MatchesTheJSONRoundTrip(t *testing.T) {
 		{name: "nil slice", custom: map[string]any{"p": []any(nil)}},
 		{name: "empty map and slice", custom: map[string]any{"m": map[string]any{}, "s": []any{}}},
 		{name: "nil map and slice nested", custom: map[string]any{"p": map[string]any{
-			"m": map[string]any(nil), "s": []any{[]any(nil), map[string]any(nil)},
-		}}},
+			"m": map[string]any(nil), "s": []any{[]any(nil), map[string]any(nil)}}}},
 		{name: "nil typed slices", custom: map[string]any{"s": []string(nil), "i": []int(nil), "b": []byte(nil)}},
 		{name: "typed nil pointer", custom: map[string]any{"p": nilPtr}},
 		{name: "nested structs", custom: map[string]any{"s": struct {
@@ -82,8 +81,7 @@ func TestQueryContext_DataOnce_MatchesTheJSONRoundTrip(t *testing.T) {
 		},
 		{name: "uint64", custom: map[string]any{"u": uint64(math.MaxUint64), "v": uint64(1<<53 + 1)}},
 		{name: "negative zero and extremes", custom: map[string]any{
-			"z": math.Copysign(0, -1), "max": math.MaxFloat64, "min": math.SmallestNonzeroFloat64,
-		}},
+			"z": math.Copysign(0, -1), "max": math.MaxFloat64, "min": math.SmallestNonzeroFloat64}},
 		{name: "map with int keys", custom: map[string]any{"m": map[int]string{2: "b", 1: "a"}}},
 		{name: "map with interface keys", custom: map[string]any{"m": map[any]any{"a": 1}}},
 		{name: "map[string]string", custom: map[string]any{"m": map[string]string{"a": "b"}}},

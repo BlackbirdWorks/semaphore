@@ -39,8 +39,6 @@ type StrSet struct {
 	mask uint64
 }
 
-func (s *StrSet) at(i uint32) string { return s.data[s.ends[i]:s.ends[i+1]] }
-
 // Has reports whether target is an element of the set.
 func (s *StrSet) Has(target string) bool {
 	for i := maphash.String(s.seed, target) & s.mask; ; i = (i + 1) & s.mask {
@@ -70,6 +68,8 @@ func (s *StrSet) Bytes() int {
 	return len(s.data) + uint32Bytes*len(s.ends) + uint32Bytes*len(s.tab)
 }
 
+func (s *StrSet) at(i uint32) string { return s.data[s.ends[i]:s.ends[i+1]] }
+
 // StrBuilder collects the elements of a StrSet. The zero value is not usable: start it with [StrBuilder.Init].
 type StrBuilder struct {
 	b    strings.Builder
@@ -78,28 +78,30 @@ type StrBuilder struct {
 
 // Init starts the build of a set of count strings with total bytes in all. It returns false when the set would not
 // fit 32 bit offsets: the caller keeps the plain list then. The builder must not be copied after Init.
-func (sb *StrBuilder) Init(count, total int) bool {
+func (builder *StrBuilder) Init(count, total int) bool {
 	if count >= math.MaxUint32 || total >= math.MaxUint32 {
 		return false
 	}
 
-	sb.ends = make([]uint32, 1, count+1)
-	sb.b.Grow(total)
+	builder.ends = make([]uint32, 1, count+1)
+	builder.b.Grow(total)
 
 	return true
 }
 
 // Add appends the next element. The elements must not be more than the count, nor longer in all than the total, that
 // the builder was started with.
-func (sb *StrBuilder) Add(s string) {
-	sb.b.WriteString(s)
-	sb.ends = append(sb.ends, uint32(sb.b.Len())) //nolint:gosec // G115: Len() <= total < MaxUint32, checked in Init
+func (builder *StrBuilder) Add(s string) {
+	builder.b.WriteString(s)
+	// Len() <= total < MaxUint32, checked in Init
+	end := uint32(builder.b.Len()) //nolint:gosec // G115
+	builder.ends = append(builder.ends, end)
 }
 
 // Build returns the set of the elements added. The builder must not be used afterwards.
-func (sb *StrBuilder) Build() *StrSet {
-	count := len(sb.ends) - 1
-	set := &StrSet{seed: maphash.MakeSeed(), data: sb.b.String(), ends: sb.ends}
+func (builder *StrBuilder) Build() *StrSet {
+	count := len(builder.ends) - 1
+	set := &StrSet{seed: maphash.MakeSeed(), data: builder.b.String(), ends: builder.ends}
 	size := tableSize(count)
 	set.tab = make([]uint32, size)
 	set.mask = uint64(size - 1) //nolint:gosec // G115: size >= 8 (tableSize), so size-1 >= 7
@@ -110,7 +112,7 @@ func (sb *StrBuilder) Build() *StrSet {
 			j = (j + 1) & set.mask
 		}
 
-		set.tab[j] = uint32(i + 1) //nolint:gosec // G115: i < count < MaxUint32
+		set.tab[j] = uint32(i + 1)
 	}
 
 	return set
@@ -141,15 +143,10 @@ func NewIntSet(ints []int) *IntSet {
 			j = (j + 1) & mask
 		}
 
-		set.tab[j] = uint32(i + 1) //nolint:gosec // G115: i < len(ints) < MaxUint32
+		set.tab[j] = uint32(i + 1)
 	}
 
 	return set
-}
-
-func (s *IntSet) slot(v int) uint64 {
-	// uint64(v) reinterprets the bits of v for hashing; wrapping of negative values is the intent.
-	return (uint64(v) * fibonacciMultiplier) >> s.shift //nolint:gosec // G115: bit reinterpretation
 }
 
 // Has reports whether target is an element of the set.
@@ -170,4 +167,9 @@ func (s *IntSet) Has(target int) bool {
 // Bytes is the memory that the set holds besides the list that it indexes: the table.
 func (s *IntSet) Bytes() int {
 	return uint32Bytes * len(s.tab)
+}
+
+func (s *IntSet) slot(v int) uint64 {
+	// uint64(v) reinterprets the bits of v for hashing; wrapping of negative values is the intent.
+	return (uint64(v) * fibonacciMultiplier) >> s.shift //nolint:gosec // G115: bit reinterpretation
 }

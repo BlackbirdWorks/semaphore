@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	trueText      = "true"
 	aBIn          = "a.b in "
 	nIn           = "n in "
 	notSIn        = "not (s in "
@@ -57,7 +58,7 @@ func randStrList(r *rand.Rand, count int) string {
 		"é",
 		fixtures.VersionOneTwoThree,
 		"5",
-		"true",
+		trueText,
 		fixtures.NullLiteral,
 		"x y",
 		`q\"q`,
@@ -192,7 +193,13 @@ func TestInSet(t *testing.T) {
 				require.Equal(t, tt.want, got, "pass %d (err %v)", pass, processErr)
 				require.Equal(t, wantRet, got, "pass %d: visitor result", pass)
 				require.Equal(t, errString(wantErr), errString(processErr), "pass %d: visitor err", pass)
-				require.Equal(t, errString(wantDebug), errString(eval.LastDebugErr()), "pass %d: visitor debug err", pass)
+				require.Equal(
+					t,
+					errString(wantDebug),
+					errString(eval.LastDebugErr()),
+					"pass %d: visitor debug err",
+					pass,
+				)
 			}
 		})
 	}

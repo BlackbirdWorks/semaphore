@@ -55,8 +55,7 @@ func TestContext_AddIntoEvaluationContextEnrichment(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &flagdef.Context{
-				Service:                     flagdef.NewService(),
+			s := &flagdef.Context{Service: flagdef.NewService(),
 				EvaluationContextEnrichment: tt.EvaluationContextEnrichment,
 			}
 			s.AddIntoEvaluationContextEnrichment(tt.args.key, tt.args.value)

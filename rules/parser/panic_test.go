@@ -100,8 +100,18 @@ func TestEvaluatorProcessPanic(t *testing.T) {
 		rule      string
 		wantError string
 	}{
-		{name: "compiled rule", rule: `s eq "x"`, items: map[string]any{"s": panickingStringer{}}, wantError: `"wait what"`},
-		{name: "in list", rule: `s in ["x", "y"]`, items: map[string]any{"s": panickingStringer{}}, wantError: `"wait what"`},
+		{
+			name:      "compiled rule",
+			rule:      `s eq "x"`,
+			items:     map[string]any{"s": panickingStringer{}},
+			wantError: `"wait what"`,
+		},
+		{
+			name:      "in list",
+			rule:      `s in ["x", "y"]`,
+			items:     map[string]any{"s": panickingStringer{}},
+			wantError: `"wait what"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -111,9 +121,9 @@ func TestEvaluatorProcessPanic(t *testing.T) {
 			require.NoError(t, err)
 
 			for range 2 {
-				got, err := eval.Process(tt.items)
+				got, processErr := eval.Process(tt.items)
 				assert.False(t, got)
-				require.EqualError(t, err, tt.wantError)
+				require.EqualError(t, processErr, tt.wantError)
 				assert.NoError(t, eval.LastDebugErr())
 			}
 		})

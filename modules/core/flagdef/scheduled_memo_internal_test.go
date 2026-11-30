@@ -42,14 +42,10 @@ func scheduledFlag(base time.Time) *InternalFlag {
 		},
 		DefaultRule: &Rule{VariationResult: new("A")},
 		Scheduled: &[]ScheduledStep{
-			{
-				Date:        new(base.Add(2 * time.Hour)),
-				DefaultRule: &Rule{VariationResult: new("B")},
-			},
-			{
-				Date:    new(base.Add(time.Hour)),
-				Version: new("v2"),
-			},
+			{Date: new(base.Add(2 * time.Hour)),
+				DefaultRule: &Rule{VariationResult: new("B")}},
+			{Date: new(base.Add(time.Hour)),
+				Version: new("v2")},
 		},
 	}
 
@@ -82,8 +78,7 @@ func TestInternalFlag_ScheduledSteps_ResultFollowsDueSteps(t *testing.T) {
 			runParallel(200, func(int) {
 				ctx := ffcontext.NewEvaluationContextBuilder(fixtures.ContextKindUser).Build()
 				ctx.AddCustomAttribute(fixtures.GoFeatureFlagOrg, map[string]any{
-					fixtures.CurrentDateTime: base.Add(tt.offset).Format(time.RFC3339Nano),
-				})
+					fixtures.CurrentDateTime: base.Add(tt.offset).Format(time.RFC3339Nano)})
 				v, d := flg.Value(fixtures.FlagKeyBare, ctx, Context{Service: svc})
 				assert.Equal(t, tt.wantVar == "A", v == "a")
 				assert.Equal(t, tt.wantVar, d.Variant)

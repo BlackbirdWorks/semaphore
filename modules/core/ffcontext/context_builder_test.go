@@ -104,7 +104,11 @@ func TestNewEvaluationContext(t *testing.T) {
 		key  string
 		want contextWant
 	}{
-		{name: "with key", key: randomTargetingKey, want: contextWant{wantKey: randomTargetingKey, wantCustom: map[string]any{}}},
+		{
+			name: "with key",
+			key:  randomTargetingKey,
+			want: contextWant{wantKey: randomTargetingKey, wantCustom: map[string]any{}},
+		},
 		{name: "without key", key: "", want: contextWant{wantCustom: map[string]any{}}},
 	}
 	for _, tt := range tests {

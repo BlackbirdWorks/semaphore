@@ -121,7 +121,7 @@ func differentialInputs() []diffKV {
 			"r":        deepMap(12),
 			"q":        deepMap(20),
 		},
-		{"i": "text", "f": "text", "s": 12, "b": "true", "v": 5, "u": "notamap", "u2": 3.5},
+		{"i": "text", "f": "text", "s": 12, "b": trueText, "v": 5, "u": "notamap", "u2": 3.5},
 	}
 }
 
@@ -204,7 +204,7 @@ func differentialRuleValues() []string {
 		`"1.2.4"`,
 		fixtures.VersionOneTwoThree,
 		`0.0.1`,
-		"true",
+		trueText,
 		`false`,
 		fixtures.NullLiteral,
 		`[1, 2, 3]`,
@@ -472,7 +472,7 @@ func fuzzVals() []string {
 		`"1.2.3"`,
 		fixtures.VersionOneTwoThree,
 		`1.2.3-alpha+b`,
-		"true",
+		trueText,
 		`false`,
 		fixtures.NullLiteral,
 		overflowInteger,
@@ -946,9 +946,9 @@ func testProcessVersionFastPath(t *testing.T) {
 			assert.Equal(t, tt.want, wantRet, "visitor")
 
 			for call := range 2 {
-				got, err := eval.Process(items)
+				got, processErr := eval.Process(items)
 				assert.Equal(t, tt.want, got, callD, call)
-				assert.Equal(t, errString(wantErr), errString(err), callD, call)
+				assert.Equal(t, errString(wantErr), errString(processErr), callD, call)
 			}
 		})
 	}

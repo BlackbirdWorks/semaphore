@@ -54,10 +54,10 @@ func TestRule_EvaluateProgressiveRollout(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
 		date time.Time
-		hash uint32
+		name string
 		want string
+		hash uint32
 	}{
 		{name: "before the initial date a low hash is A", date: now.Add(-2 * time.Second), hash: 1, want: "A"},
 		{name: "before the initial date a high hash is A", date: now.Add(-2 * time.Second), hash: 99999, want: "A"},

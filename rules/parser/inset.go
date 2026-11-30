@@ -17,16 +17,16 @@ func packStrings(tokens []antlr.Token, src *sourceText) *hashset.StrSet {
 			total += max(t.GetStop()-t.GetStart()-1, 0)
 		}
 
-		var sb hashset.StrBuilder
-		if !sb.Init(len(tokens), total) {
+		var builder hashset.StrBuilder
+		if !builder.Init(len(tokens), total) {
 			return nil
 		}
 
 		for _, t := range tokens {
-			sb.Add(getString(text[t.GetStart() : t.GetStop()+1]))
+			builder.Add(getString(text[t.GetStart() : t.GetStop()+1]))
 		}
 
-		return sb.Build()
+		return builder.Build()
 	}
 
 	strs := make([]string, len(tokens))
@@ -37,16 +37,16 @@ func packStrings(tokens []antlr.Token, src *sourceText) *hashset.StrSet {
 		total += len(strs[i])
 	}
 
-	var sb hashset.StrBuilder
-	if !sb.Init(len(tokens), total) {
+	var builder hashset.StrBuilder
+	if !builder.Init(len(tokens), total) {
 		return nil
 	}
 
 	for _, v := range strs {
-		sb.Add(v)
+		builder.Add(v)
 	}
 
-	return sb.Build()
+	return builder.Build()
 }
 
 // sourceText gives the rule text the lexer read, once per compile.

@@ -21,8 +21,8 @@ const (
 
 func ownedMetadata() map[string]any {
 	return map[string]any{
-		"owner": "team-a",
-		"links": map[string]any{"docs": "https://example.com/docs"},
+		ownerKey: "team-a",
+		"links":  map[string]any{"docs": "https://example.com/docs"},
 	}
 }
 
@@ -172,7 +172,7 @@ func TestInternalFlag_Value_MetadataBelongsToTheCaller(t *testing.T) {
 			require.Equal(t, want, first.Metadata)
 
 			// the caller changes what it received: top-level keys, and the nested containers it owns.
-			first.Metadata["owner"] = "someone-else"
+			first.Metadata[ownerKey] = "someone-else"
 			first.Metadata["semaphore_cacheable"] = true
 			delete(first.Metadata, "links")
 

@@ -15,16 +15,18 @@ const (
 	metadataBar  = "bar"
 	metadataFoo  = "foo"
 	ruleNameKey  = "evaluatedRuleName"
+	sharedKey    = "key1"
+	sharedValue  = "value1"
 )
 
 // metadataFlag is a flag that serves "on" to metadataUser through the rule ruleName, and "off" to the others.
 func metadataFlag(metadata map[string]any, ruleName *string) *flagdef.InternalFlag {
 	flag := &flagdef.InternalFlag{
-		Variations: &map[string]*any{"on": new(any(true)), "off": new(any(false))},
+		Variations: &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
 		Rules: &[]flagdef.Rule{
 			{Name: ruleName, Query: new(`key eq "` + metadataUser + `"`), VariationResult: new("on")},
 		},
-		DefaultRule: &flagdef.Rule{VariationResult: new("off")},
+		DefaultRule: &flagdef.Rule{VariationResult: new(variantOff)},
 	}
 	if metadata != nil {
 		flag.Metadata = &metadata
@@ -45,7 +47,7 @@ func TestInternalFlag_Value_Metadata(t *testing.T) {
 		name         string
 		userKey      string
 	}{
-		{name: "nil metadata, default rule", userKey: "other", ruleName: new("test-rule"), want: nil},
+		{name: "nil metadata, default rule", userKey: segOther, ruleName: new("test-rule"), want: nil},
 		{name: "nil metadata, unnamed rule", userKey: metadataUser, want: nil},
 		{name: "nil metadata, empty rule name", userKey: metadataUser, ruleName: new(""), want: nil},
 		{
@@ -56,7 +58,7 @@ func TestInternalFlag_Value_Metadata(t *testing.T) {
 		},
 		{
 			name:         "metadata, default rule",
-			userKey:      "other",
+			userKey:      segOther,
 			ruleName:     new("test-rule"),
 			flagMetadata: map[string]any{metadataFoo: metadataBar},
 			want:         map[string]any{metadataFoo: metadataBar},
@@ -100,7 +102,7 @@ func TestInternalFlag_Value_Metadata(t *testing.T) {
 func TestInternalFlag_Value_MetadataSharedByFlags(t *testing.T) {
 	t.Parallel()
 
-	shared := map[string]any{"key1": "value1"}
+	shared := map[string]any{sharedKey: sharedValue}
 	svc := flagdef.NewService()
 
 	for i := range 1000 {
@@ -110,10 +112,14 @@ func TestInternalFlag_Value_MetadataSharedByFlags(t *testing.T) {
 			t.Parallel()
 
 			flag := metadataFlag(shared, &ruleName)
-			_, details := flag.Value("flag", ffcontext.NewEvaluationContext(metadataUser), flagdef.Context{Service: svc})
+			_, details := flag.Value(
+				"flag",
+				ffcontext.NewEvaluationContext(metadataUser),
+				flagdef.Context{Service: svc},
+			)
 
-			assert.Equal(t, map[string]any{"key1": "value1", ruleNameKey: ruleName}, details.Metadata)
-			assert.Equal(t, map[string]any{"key1": "value1"}, shared)
+			assert.Equal(t, map[string]any{sharedKey: sharedValue, ruleNameKey: ruleName}, details.Metadata)
+			assert.Equal(t, map[string]any{sharedKey: sharedValue}, shared)
 		})
 	}
 }
