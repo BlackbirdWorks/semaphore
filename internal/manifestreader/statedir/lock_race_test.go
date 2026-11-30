@@ -273,4 +273,3 @@ func (r *hookedRoot) Lock() (func() error, bool, error) {
 		return releaseErr
 	}, created, nil
 }
-

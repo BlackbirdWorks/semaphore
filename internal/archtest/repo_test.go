@@ -81,6 +81,23 @@ func keptAssertions() []archtest.Allowed {
 		},
 	}
 
+	for _, entry := range []struct{ fn, typ string }{
+		{"checkContextTimeout", "redissegment.nodeOptions"},
+		{"checkContextTimeout", "redissegment.clusterOptions"},
+		{"New", "redissegment.txClient"},
+		{"New", "redissegment.clusterOptions"},
+	} {
+		kept = append(kept, archtest.Allowed{
+			File: "modules/core/segment/redissegment/provider.go", Func: entry.fn, Type: entry.typ,
+			Group: archtest.GroupKept, Reason: goRedisClients,
+		})
+	}
+
+	kept = append(kept, archtest.Allowed{
+		File: "modules/core/segment/redissegment/snapshot.go", Func: "Provider.primaryOf",
+		Type: "redissegment.masterFinder", Group: archtest.GroupKept, Reason: goRedisClients,
+	})
+
 	for _, typ := range []string{
 		"retriever.InitializableRetrieverLegacy", "retriever.InitializableRetriever",
 		"retriever.InitializableRetrieverWithFlagset", "retriever.CommonInitializableRetriever",
@@ -93,6 +110,11 @@ func keptAssertions() []archtest.Allowed {
 
 	return kept
 }
+
+// goRedisClients is why the lookups on the go-redis client are not capabilities of a port of this module.
+const goRedisClients = "the go-redis client types differ in the methods they have (Options, TxPipelined, " +
+	"MasterForKey exist on a node, a cluster or a universal client only): a third-party contract, and the port " +
+	"Client is the one method that all of them share"
 
 // retrieverGenerations is why the type switch on the retriever is not a capability lookup.
 const retrieverGenerations = "the retriever contract has three generations of Init behind the one-method port, which " +
@@ -139,11 +161,6 @@ const nextAssertions = `
 	modules/core/flagdef/segment_eval.go|queryContext.answersWhenEnded|segment.EndedContextProvider
 	modules/core/flagdef/segment_eval.go|queryContext.callProvider|segment.StaleReporter
 	modules/core/segment/lifecycle.go|HasAtomicExistence|segment.AtomicExistencer
-	modules/core/segment/redissegment/provider.go|checkContextTimeout|redissegment.nodeOptions
-	modules/core/segment/redissegment/provider.go|checkContextTimeout|redissegment.clusterOptions
-	modules/core/segment/redissegment/provider.go|New|redissegment.txClient
-	modules/core/segment/redissegment/provider.go|New|redissegment.clusterOptions
-	modules/core/segment/redissegment/snapshot.go|Provider.primaryOf|redissegment.masterFinder
 	modules/core/segment/resolver/resolver.go|Resolver.Health|segment.HealthReporter
 	modules/core/segment/resolver/resolver.go|Resolver.Init|segment.Initializer
 	modules/core/segment/resolver/resolver.go|Resolver.Exists|segment.Existencer
