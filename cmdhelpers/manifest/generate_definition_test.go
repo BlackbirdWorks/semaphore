@@ -1,10 +1,9 @@
 package manifest_test
 
 import (
+	"embed"
 	"encoding/json"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -73,21 +73,15 @@ func boolFlagWithExperimentation(
 	return internalFlag
 }
 
-func readGolden(t *testing.T, name string) string {
-	t.Helper()
-
-	data, err := os.ReadFile(filepath.Join("testdata", "generate_definition", name))
-	require.NoError(t, err)
-
-	return string(data)
-}
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 type generateDefinitionCase struct {
-	flags      map[string]flagdef.InternalFlag
-	name       string
-	goldenFile string
+	flags   map[string]flagdef.InternalFlag
+	name    string
+	fixture string
 	// wantErr, when non-empty, asserts the returned error contains it.
-	// In that case the manifest output (and golden file) are not checked.
+	// In that case the manifest output (and fixture) are not checked.
 	wantErr string
 	// wantLogs is the set of expected slog messages. Map iteration is
 	// non-deterministic, so order is not asserted.
@@ -116,8 +110,7 @@ func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {
 
 			actual, mErr := json.MarshalIndent(got, "", "  ")
 			require.NoError(t, mErr)
-			expected := readGolden(t, tt.goldenFile)
-			assert.Equal(t, expected, string(actual))
+			fixture.Assert(t, fixturesFS, tt.fixture, actual)
 
 			entries := logs.All()
 			msgs := make([]string, len(entries))
@@ -148,9 +141,9 @@ func TestGenerateDefinition(t *testing.T) {
 
 	runGenerateDefinitionTests(t, []generateDefinitionCase{
 		{
-			name:       "empty input produces empty manifest",
-			flags:      map[string]flagdef.InternalFlag{},
-			goldenFile: emptyJSON,
+			name:    "empty input produces empty manifest",
+			flags:   map[string]flagdef.InternalFlag{},
+			fixture: emptyJSON,
 		},
 		{
 			name: "boolean flag",
@@ -160,7 +153,7 @@ func TestGenerateDefinition(t *testing.T) {
 					fixtures.DescriptionField: "a boolean flag",
 				}),
 			},
-			goldenFile: "boolean.json",
+			fixture: "boolean.json",
 		},
 		{
 			name: "boolean flag with experimentation",
@@ -175,7 +168,7 @@ func TestGenerateDefinition(t *testing.T) {
 					time.Date(2026, 6, 30, 23, 59, 59, 0, time.UTC),
 				),
 			},
-			goldenFile: "experimentation.json",
+			fixture: "experimentation.json",
 		},
 		{
 			name: "string flag",
@@ -189,7 +182,7 @@ func TestGenerateDefinition(t *testing.T) {
 					}),
 				},
 			},
-			goldenFile: "string.json",
+			fixture: "string.json",
 		},
 		{
 			name: "integer flag",
@@ -203,7 +196,7 @@ func TestGenerateDefinition(t *testing.T) {
 					}),
 				},
 			},
-			goldenFile: "integer.json",
+			fixture: "integer.json",
 		},
 		{
 			name: "float flag without description",
@@ -216,7 +209,7 @@ func TestGenerateDefinition(t *testing.T) {
 					}),
 				},
 			},
-			goldenFile: "float.json",
+			fixture: "float.json",
 		},
 		{
 			name: "object flag",
@@ -233,7 +226,7 @@ func TestGenerateDefinition(t *testing.T) {
 					}),
 				},
 			},
-			goldenFile: "object.json",
+			fixture: "object.json",
 		},
 		{
 			name: "int and float .0 mix resolves to integer",
@@ -247,7 +240,7 @@ func TestGenerateDefinition(t *testing.T) {
 					}),
 				},
 			},
-			goldenFile: "int_as_float.json",
+			fixture: "int_as_float.json",
 		},
 		{
 			name: "int and non-whole float mix resolves to float",
@@ -261,7 +254,7 @@ func TestGenerateDefinition(t *testing.T) {
 					}),
 				},
 			},
-			goldenFile: "float_and_int.json",
+			fixture: "float_and_int.json",
 		},
 		{
 			name: "missing description metadata defaults to empty string",
@@ -270,7 +263,7 @@ func TestGenerateDefinition(t *testing.T) {
 					fixtures.DefaultValue: false,
 				}),
 			},
-			goldenFile: "no_description.json",
+			fixture: "no_description.json",
 		},
 		{
 			name: "non-string description is ignored",
@@ -280,7 +273,7 @@ func TestGenerateDefinition(t *testing.T) {
 					fixtures.DescriptionField: 42,
 				}),
 			},
-			goldenFile: "description_non_string.json",
+			fixture: "description_non_string.json",
 		},
 	})
 }
@@ -299,8 +292,8 @@ func TestGenerateDefinition_SkipsAndErrors(t *testing.T) {
 					DefaultRule: defaultRule(fixtures.VariationFalse),
 				},
 			},
-			goldenFile: emptyJSON,
-			wantLogs:   []string{"flag ignored: no default value provided flag=no-meta"},
+			fixture:  emptyJSON,
+			wantLogs: []string{"flag ignored: no default value provided flag=no-meta"},
 		},
 		{
 			name: "metadata without defaultValue is skipped and logged",
@@ -309,8 +302,8 @@ func TestGenerateDefinition_SkipsAndErrors(t *testing.T) {
 					fixtures.DescriptionField: "no default",
 				}),
 			},
-			goldenFile: emptyJSON,
-			wantLogs:   []string{"flag ignored: no default value provided flag=no-default"},
+			fixture:  emptyJSON,
+			wantLogs: []string{"flag ignored: no default value provided flag=no-default"},
 		},
 		{
 			name: "valid flag is kept while invalid sibling is skipped",
@@ -322,8 +315,8 @@ func TestGenerateDefinition_SkipsAndErrors(t *testing.T) {
 					fixtures.DescriptionField: "no default",
 				}),
 			},
-			goldenFile: "partial_skip.json",
-			wantLogs:   []string{"flag ignored: no default value provided flag=skipped-flag"},
+			fixture:  "partial_skip.json",
+			wantLogs: []string{"flag ignored: no default value provided flag=skipped-flag"},
 		},
 		{
 			name: "multiple valid flags are all serialized",
@@ -340,7 +333,7 @@ func TestGenerateDefinition_SkipsAndErrors(t *testing.T) {
 					}),
 				},
 			},
-			goldenFile: "multi_flags.json",
+			fixture: "multi_flags.json",
 		},
 		{
 			name: "unsupported variation type returns wrapped error",

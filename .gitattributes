@@ -1,6 +1,6 @@
 # Normalize line endings: store as LF in the repo and check out as LF on every
 # platform. Without this, Git for Windows (core.autocrlf=true) rewrites text
-# files to CRLF on checkout, which breaks golden-file comparisons, byte-offset
+# files to CRLF on checkout, which breaks fixture comparisons, byte-offset
 # assertions and YAML/JSON parsing of testdata files in the test suite.
 * text=auto eol=lf
 

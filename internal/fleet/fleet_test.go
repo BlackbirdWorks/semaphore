@@ -531,23 +531,23 @@ func TestFlag_Expect_Ramp(t *testing.T) {
 	assert.Positive(t, seen[false], "a context has the initial variation")
 }
 
-// The flag and key of the first golden rows.
+// The flag and key of the first pinned rows.
 const (
-	goldenFlag = "set-0001-f0004-percent-split"
-	goldenKey  = "set-0001-ctx-0"
+	pinnedFlag = "set-0001-f0004-percent-split"
+	pinnedKey  = "set-0001-ctx-0"
 )
 
 func TestBucket(t *testing.T) {
 	t.Parallel()
 
-	// golden values, computed once with the hash of the engine for the same inputs
+	// pinned values, computed once with the hash of the engine for the same inputs
 	tests := []struct {
 		flag, key string
 		mod, want uint32
 	}{
-		{goldenFlag, goldenKey, 100000, 5866},
-		{goldenFlag, goldenKey, 1000, 866},
-		{goldenFlag, goldenKey, 150000, 105866},
+		{pinnedFlag, pinnedKey, 100000, 5866},
+		{pinnedFlag, pinnedKey, 1000, 866},
+		{pinnedFlag, pinnedKey, 150000, 105866},
 		{"f", "k", 100000, 44374},
 		{"f", "k", 1000, 374},
 		{"set-0000-f0005-rule-split", "set-0000-ctx-7", 100000, 76853},
