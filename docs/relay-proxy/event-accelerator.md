@@ -50,6 +50,8 @@ controlPlane:
   the same S3 client as the polling. A `304` is billed as a `GET`.
 - The notifications of a burst are one request: the reader polls once, `minInterval` after the first. The bound is one
   extra poll per `minInterval` and replica.
+- A notification never shortens the wait after failed polls or a `Retry-After` wait of the store: it is dropped. The
+  request budget holds while the store fails.
 - A notification of a manifest the replica has read already, of another object or bucket, or that is not an S3
   notification costs no request.
 - The queue costs about 3 receives a minute when it is quiet.
@@ -61,6 +63,7 @@ controlPlane:
 | A notification is lost | The next poll finds the change |
 | A notification is duplicated | No request, or one `304` at most |
 | The queue is down or denied | `unreachable` in the status, the receive is retried with a growing wait; polling is unchanged |
+| Messages can not be deleted (no `sqs:DeleteMessage`) | `degraded` in the status, `deleteErrors` counts the failures; the queue sends the messages again after its visibility timeout, which costs no request |
 | The queue is deleted | Same as down |
 | A message is not an S3 notification | Counted as `malformed` and deleted |
 
@@ -68,8 +71,13 @@ The accelerator being down never makes the relay not ready.
 
 ## Status and metrics
 
-- `/info` has `config.eventAccelerator`: `state` (`starting`, `listening`, `unreachable`), counts of messages and polls.
+- `/info` has `config.eventAccelerator`: `state`, counts of messages and polls, and the receive and delete failures.
+  - `starting`: no answer of the queue yet.
+  - `listening`: the queue answers.
+  - `unreachable`: the receive fails.
+  - `degraded`: the queue answers but deleting messages fails; `lastDeleteError` is the time of the last failure.
+  - `stopped`: the accelerator ended (the relay is stopping, or a failure inside it stopped it); polling goes on.
 - `semaphore_manifest_events_messages_total{connection,result}` counts messages (`matched`, `skipped`, `malformed`).
-- `semaphore_manifest_events_polls_total{connection,result}` counts the requests of a poll (`requested`, `unneeded`).
-- `semaphore_manifest_events_receive_errors_total{connection}` and `semaphore_manifest_events_up{connection}` show the queue.
+- `semaphore_manifest_events_polls_total{connection,result}` counts the requests of a poll (`requested`, `unneeded`: the reader turned it down).
+- `semaphore_manifest_events_receive_errors_total{connection}`, `semaphore_manifest_events_delete_errors_total{connection}` and `semaphore_manifest_events_up{connection}` show the queue.
 - With the setting absent none of these series exists and no request to a queue is made.

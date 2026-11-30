@@ -1,8 +1,8 @@
 # Change stream limits
 
 Each replica caps its open change streams (SSE and the legacy WebSocket) and tells their clients when to come back.
-A stream over the cap is refused with `503` and a `Retry-After`, so the clients of a restarted replica do not return at
-the same moment.
+A stream over the cap is refused with `503` and a `Retry-After`. The `retry:` hint and the spread closing at shutdown
+keep the clients of a restarted replica from returning at the same moment.
 
 <!-- full-example -->
 ```yaml
@@ -29,7 +29,7 @@ server:
 
 - The cap counts the SSE and the WebSocket streams together, per replica. It is not shared between replicas.
 - A change of these keys on `SIGHUP` is listed in `pendingRestart` as `server.streams` and applies after a restart.
-- Size the cap from the memory and the file limit of the replica. An open stream holds a connection and about 20 KiB.
+- Size the cap from the memory and the file limit of the replica. An open stream holds a connection and some memory.
 
 ## What a client sees
 
@@ -49,6 +49,8 @@ server:
 
 - With `server.shutdown.drainDelay` set, the relay refuses new streams from the start of the delay and closes the open
   streams (SSE and WebSocket) one by one at random moments inside it. Their clients reconnect to other replicas over the delay.
+- A client closed during the delay can reconnect to the same replica while the load balancer still routes there. It gets
+  `503` and retries.
 - With no drain delay all streams close together, at the stop.
 
 ## Metrics and logs
@@ -68,4 +70,5 @@ curl -N -H 'X-API-Key: <your-api-key>' http://localhost:1031/stream/v1/sse/flag/
 
 - A client that cannot set headers (a browser `EventSource`) keeps using the `apiKey` query parameter. The relay masks it
   in its access logs; keep it out of the logs of any proxy in front of the relay.
-- The header wins when both are sent.
+- The header wins when both are sent. An `Authorization: Bearer` header takes precedence over `?apiKey=`, so a gateway
+  that adds its own `Authorization` header breaks streams that send the key in the query.
