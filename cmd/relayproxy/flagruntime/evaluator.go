@@ -2,6 +2,7 @@ package flagruntime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -52,15 +53,19 @@ type EvaluatorConfig struct {
 type enrichment struct {
 	values     map[string]any
 	configured map[string]any
+	// configuredJSON is the encoding of configured as the configuration body shows it, nil when it is empty; made once
+	// with the enrichment. configuredEncodable tells that it could be made.
+	configuredJSON []byte
 	// id is the hash of values, and hashable tells that it could be made: see [Evaluator.PreTag].
 	id uint64
 	// configuredID is the hash of configured, which is what the configuration body shows (the environment is not in
 	// it), and configuredHashable tells that it could be made: see [Evaluator.ConfigTag].
 	configuredID uint64
 	// eventFields tells that the enrichment sets an attribute that an evaluation event reads.
-	eventFields        bool
-	hashable           bool
-	configuredHashable bool
+	eventFields         bool
+	hashable            bool
+	configuredHashable  bool
+	configuredEncodable bool
 }
 
 // newEnrichment copies the configured enrichment deeply: the caller keeps its map, and nothing it changes later
@@ -82,14 +87,27 @@ func newEnrichment(configured map[string]any, environment string) *enrichment {
 	shown := flagdef.CloneMetadata(configured)
 	shownID, shownHashable := hashEnrichment(shown)
 
+	var shownJSON []byte
+
+	encodable := true
+
+	if len(shown) > 0 {
+		var err error
+
+		shownJSON, err = json.Marshal(shown)
+		encodable = err == nil
+	}
+
 	return &enrichment{
-		values:             values,
-		configured:         shown,
-		eventFields:        ffcontext.HasReservedKey(values) || anonymous,
-		id:                 id,
-		configuredID:       shownID,
-		hashable:           hashable,
-		configuredHashable: shownHashable,
+		configuredJSON:      shownJSON,
+		configuredEncodable: encodable,
+		values:              values,
+		configured:          shown,
+		eventFields:         ffcontext.HasReservedKey(values) || anonymous,
+		id:                  id,
+		configuredID:        shownID,
+		hashable:            hashable,
+		configuredHashable:  shownHashable,
 	}
 }
 

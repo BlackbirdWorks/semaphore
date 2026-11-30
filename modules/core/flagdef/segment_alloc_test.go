@@ -1,6 +1,7 @@
 package flagdef_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -28,9 +29,12 @@ func minAllocs(f func()) float64 {
 const allocRuns = 60
 
 // TestEvaluationAllocations_AllocationsBudget pins the allocations of one evaluation of a flag with one targeting rule.
-// The numbers of the flags without segments were measured on the engine before the segments existed: they must not
-// grow. A rule with a segment term allocates what the same rule without one allocates, plus the vector of the lookups
-// that the provider fills (one allocation for the rule, whatever the number of terms).
+// The numbers of the flags without segments were measured on the engine before the segments existed (2 and 10): they
+// must not grow. Both are one lower now when every run evaluates the same key: the map of the query context keeps the
+// box of its last key (see queryMap). A new key every run costs what it cost before (the second subtest): that is the
+// figure of the traffic of many users. A rule with a segment term allocates what the
+// same rule without one allocates, plus the vector of the lookups that the provider fills (one allocation for the
+// rule, whatever the number of terms).
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
 func TestEvaluationAllocations_AllocationsBudget(t *testing.T) {
@@ -54,11 +58,38 @@ func TestEvaluationAllocations_AllocationsBudget(t *testing.T) {
 	t.Run("flags without segments allocate what they allocated before the segments", func(t *testing.T) {
 		nikunjy, variant := allocsOf(t, `plan eq "pro"`, keyAlice)
 		assert.Equal(t, variantOff, variant)
-		assert.InDelta(t, 2, nikunjy, 0)
+		assert.InDelta(t, 1, nikunjy, 0)
 
 		jsonlogic, variant := allocsOf(t, `{"==": [{"var": "plan"}, "pro"]}`, keyAlice)
 		assert.Equal(t, variantOff, variant)
-		assert.InDelta(t, 10, jsonlogic, 0)
+		assert.InDelta(t, 9, jsonlogic, 0)
+	})
+
+	t.Run("flags without segments, a new key every run, allocate what they allocated before", func(t *testing.T) {
+		const distinctKeys = 512
+
+		allocsOfNewKeys := func(query string) float64 {
+			svc := flagdef.NewService()
+			flag := onOffFlag(queryRule("r", query))
+			require.NoError(t, flag.IsValid(svc), query)
+
+			contexts := make([]ffcontext.EvaluationContext, distinctKeys)
+			for i := range contexts {
+				key := fmt.Sprintf("user-%06d", i)
+				contexts[i] = ffcontext.NewEvaluationContextBuilder(key).AddCustom("plan", "free").Build()
+			}
+
+			flagCtx := flagdef.Context{Service: svc, Segments: provider}
+			next := 0
+
+			return minAllocs(func() {
+				next = (next + 1) % distinctKeys
+				flag.Value("f", contexts[next], flagCtx)
+			})
+		}
+
+		assert.InDelta(t, 2, allocsOfNewKeys(`plan eq "pro"`), 0)
+		assert.InDelta(t, 10, allocsOfNewKeys(`{"==": [{"var": "plan"}, "pro"]}`), 0)
 	})
 
 	t.Run(

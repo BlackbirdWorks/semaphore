@@ -1,0 +1,217 @@
+=== change
+status: 200
+Content-Type: application/json
+Etag: "169-1e162bf066b09e72ee49092adb8e8790df811319"
+Vary: Origin
+Content-Length: 169
+body-bytes: 169
+
+{"flags":{"café-\u2028-flag":3785520201,"odd\u003c\u0026\u003eflag":2720142785,"plain":3269390171,"～-high-bmp":2720142785,"😀-emoji":2720142785},"hash":1654551361}
+
+=== change-current
+status: 304
+Etag: "169-1e162bf066b09e72ee49092adb8e8790df811319"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-weak-current
+status: 304
+Etag: "169-1e162bf066b09e72ee49092adb8e8790df811319"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-stale
+status: 200
+Content-Type: application/json
+Etag: "169-1e162bf066b09e72ee49092adb8e8790df811319"
+Vary: Origin
+Content-Length: 169
+body-bytes: 169
+
+{"flags":{"café-\u2028-flag":3785520201,"odd\u003c\u0026\u003eflag":2720142785,"plain":3269390171,"～-high-bmp":2720142785,"😀-emoji":2720142785},"hash":1654551361}
+
+=== change-malformed
+status: 200
+Content-Type: application/json
+Etag: "169-1e162bf066b09e72ee49092adb8e8790df811319"
+Vary: Origin
+Content-Length: 169
+body-bytes: 169
+
+{"flags":{"café-\u2028-flag":3785520201,"odd\u003c\u0026\u003eflag":2720142785,"plain":3269390171,"～-high-bmp":2720142785,"😀-emoji":2720142785},"hash":1654551361}
+
+=== change-star
+status: 304
+Etag: "169-1e162bf066b09e72ee49092adb8e8790df811319"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-list-of-tags
+status: 304
+Etag: "169-1e162bf066b09e72ee49092adb8e8790df811319"
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration
+status: 200
+Content-Type: application/json
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 517
+body-bytes: 517
+
+{"flags":{"café-\u2028-flag":{"variations":{"on":"a\u003cb\u0026c"},"defaultRule":{"variation":"on"},"trackEvents":true},"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"plain":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"trackEvents":true},"～-high-bmp":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"😀-emoji":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true}}}
+
+=== configuration-current
+status: 304
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-weak-current
+status: 304
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 517
+body-bytes: 517
+
+{"flags":{"café-\u2028-flag":{"variations":{"on":"a\u003cb\u0026c"},"defaultRule":{"variation":"on"},"trackEvents":true},"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"plain":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"trackEvents":true},"～-high-bmp":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"😀-emoji":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true}}}
+
+=== configuration-malformed
+status: 200
+Content-Type: application/json
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 517
+body-bytes: 517
+
+{"flags":{"café-\u2028-flag":{"variations":{"on":"a\u003cb\u0026c"},"defaultRule":{"variation":"on"},"trackEvents":true},"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"plain":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"trackEvents":true},"～-high-bmp":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"😀-emoji":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true}}}
+
+=== configuration-star
+status: 304
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-bcb364306797d900"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 119
+body-bytes: 119
+
+{"flags":{"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true}}}
+
+=== configuration-list-current
+status: 304
+Etag: "cfg-bcb364306797d900"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-bcb364306797d900"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 119
+body-bytes: 119
+
+{"flags":{"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true}}}
+
+=== configuration-messy-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-787277946d61a04a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 219
+body-bytes: 219
+
+{"flags":{"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"plain":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"trackEvents":true}}}
+
+=== configuration-messy-list-current
+status: 304
+Etag: "cfg-787277946d61a04a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-empty-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 517
+body-bytes: 517
+
+{"flags":{"café-\u2028-flag":{"variations":{"on":"a\u003cb\u0026c"},"defaultRule":{"variation":"on"},"trackEvents":true},"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"plain":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"trackEvents":true},"～-high-bmp":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"😀-emoji":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true}}}
+
+=== configuration-unknown-only
+status: 200
+Content-Type: application/json
+Etag: "cfg-24f616237e121b2b"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 13
+body-bytes: 13
+
+{"flags":{}}
+
+=== configuration-null-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 517
+body-bytes: 517
+
+{"flags":{"café-\u2028-flag":{"variations":{"on":"a\u003cb\u0026c"},"defaultRule":{"variation":"on"},"trackEvents":true},"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"plain":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"trackEvents":true},"～-high-bmp":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"😀-emoji":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true}}}
+
+=== configuration-no-body-fields
+status: 200
+Content-Type: application/json
+Etag: "cfg-87002d080005b052"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 517
+body-bytes: 517
+
+{"flags":{"café-\u2028-flag":{"variations":{"on":"a\u003cb\u0026c"},"defaultRule":{"variation":"on"},"trackEvents":true},"odd\u003c\u0026\u003eflag":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"plain":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"trackEvents":true},"～-high-bmp":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true},"😀-emoji":{"variations":{"on":true},"defaultRule":{"variation":"on"},"trackEvents":true}}}
+
+=== configuration-invalid
+status: 400
+Content-Type: application/json
+Vary: Origin
+Content-Length: 146
+body-bytes: 146
+
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=unexpected end of JSON input"}
+

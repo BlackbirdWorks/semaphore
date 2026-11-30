@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"encoding/json"
 	"strconv"
 	"testing"
 
@@ -24,7 +25,11 @@ func newFlagChangeRoute(tb testing.TB, flags int) (*controller.FlagChangeAPICtrl
 	// the first request computes the hashes of the generation
 	out, err := ctrl.Handle(tb.Context(), input)
 	require.NoError(tb, err)
-	require.Len(tb, out.Body.Flags, flags)
+
+	var got changeAnswer
+
+	require.NoError(tb, json.Unmarshal(out.Body.StoredJSON(), &got))
+	require.Len(tb, got.Flags, flags)
 
 	return ctrl, input
 }
