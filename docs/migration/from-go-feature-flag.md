@@ -109,10 +109,11 @@ ADMIN_KEY=admin-key semaphore --config bootstrap.yaml
 | `retrievers`, `retriever` | A control plane store and `semaphore-cli publish`; see [control-plane polling](../concepts/control-plane-polling.md) |
 | `pollingInterval` (milliseconds) | `controlPlane.manifest.pollInterval` (a duration such as `60s`, default `60s`) |
 | `flagSets`, `flagSetRetriever` | [Flag-set documents](../concepts/flagset.md) in the store, with `sources` and `apiKeys` |
-| `exporters`, `exporter` | `exporters`, a map of named exporters; the endpoint and credentials are in a named [connection](../concepts/connections.md) |
-| `notifiers` | `notifiers`, a map of named notifiers; use `webhookUrl` (not `slackWebhookURL`) |
+| `exporters`, `exporter` | `exporters`, a map of named exporters; the endpoint and credentials are in a named [connection](../concepts/connections.md); some keys change form, see [Exporter and notifier keys](#exporter-and-notifier-keys) |
+| `notifiers`, `notifier` | `notifiers`, a map of named notifiers; use `webhookUrl` (not `slackWebhookUrl`) |
 | `server.port`, `server.host` | `server.listeners` (default: one `api` listener on `:1031`) |
-| `monitoringPort` | A listener with the role `ops` |
+| `server.monitoringPort`, `monitoringPort` | A listener with the role `ops`. Without one, `/health`, `/info` and `/metrics` are served on the `api` listener, as the old relay did without a monitoring port |
+| `server.unixSocketPath` | `server.unixSocketPath`, the same key (and `server.unixSocketMode`); it replaces `server.mode: unixsocket` |
 | `authorizedKeys.admin` | `auth.adminKeys` |
 | `authorizedKeys.evaluation` | `apiKeys` of each flag set |
 | `logLevel`, `logFormat` | `observability.logging.level`, `observability.logging.format` |
@@ -121,8 +122,47 @@ ADMIN_KEY=admin-key semaphore --config bootstrap.yaml
 | `hideBanner` | `server.hideBanner` |
 | `ofrepEventStream` | `server.ofrepEventStream` |
 | `openTelemetryOtlpEndpoint` | `observability.tracing.otlpEndpoint` |
+| `persistentFlagConfigurationFile` | `controlPlane.stateDir`: a directory where the relay keeps the verified generation it serves, so a restart works while the store is down |
+| `enableBulkMetricFlagNames` | `observability.metrics.perFlagLabels` |
+| `enablePollingJitter` | `controlPlane.manifest.jitter`: always on, default `0.1` (`0` turns it off) |
 | Environment variables (`LOGLEVEL`, `SERVER_PORT`, ...) | Only the `SEMAPHORE_*` variables of the [bootstrap file](../relay-proxy/bootstrap-config.md#environment-variables) |
 | Restart or file change to change flags | A new generation of the manifest, applied in place without a restart |
+
+## Settings that have no equivalent
+
+A strict loader refuses a key it does not know, so remove each of these from the file.
+
+| Old setting | What happens in Semaphore |
+|---|---|
+| `otel.*` | No keys. Tracing starts when `observability.tracing.otlpEndpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Use `observability.tracing.serviceName` for `otel.service.name` and `observability.tracing.sampler` for `otel.traces.sampler`. `otel.exporter.otlp.protocol` and the headers follow the `OTEL_EXPORTER_OTLP_*` variables. There is no key for `otel.sdk.disabled` and `otel.resource.attributes` |
+| `jaeger.*` | No equivalent: the remote Jaeger sampler is not available. Pick a `sampler` of `observability.tracing` |
+| `disableFlagDetailsInStream` | No equivalent: the change streams always carry the flag definitions |
+| `exporterCleanQueueInterval` | No equivalent: an exporter holds at most `maxEventInMemory` events and `overflowPolicy` says what happens beyond that |
+| `fileFormat` | No equivalent: flag files are read from `flags/` as YAML or JSON, see [Differences you can hit](#differences-you-can-hit) |
+| `disableNotifierOnInit` | No equivalent key |
+| `envVariablePrefix` | No equivalent: the environment variables are the `SEMAPHORE_*` ones |
+| `startWithRetrieverError` | No equivalent: the relay always starts and waits for the first manifest, see [Start](#differences-you-can-hit) |
+| `studio`, `startAsAwsLambda`, `awsLambdaAdapter`, `awsApiGatewayBasePath`, `server.mode: lambda` | Removed with the AWS Lambda mode and the studio |
+| `swagger`, `enableSwagger`, `host` (Swagger) | Removed with the Swagger UI |
+| `disableVersionHeader` | Removed: the version header is always sent |
+| `version` | Not a setting of the old relay. The `version: 2` of the bootstrap file is the file format and is required |
+| `listen`, `apiKeys` (top level) | The deprecated forms of `server.port` and of `authorizedKeys`: use `server.listeners` and the `apiKeys` of a flag set |
+
+## Exporter and notifier keys
+
+An exporter or notifier keeps its `kind` and most keys, but a few change form:
+
+- `flushInterval` was a number of milliseconds (`60000`). It is now a duration string (`60s`).
+- `projectID` and `datasetID` are `projectId` and `datasetId`.
+- The AWS endpoint, region and credentials of an exporter (`s3`, `kinesis`, `sqs`) move to the `connection` it names.
+- The notifier key of a Slack webhook is `webhookUrl`; `slackWebhookUrl` is refused.
+- `retriever` and `notifier` (singular) are gone; every list is now a map of named entries.
+
+## Kinds that exist on one side only
+
+- Retrievers: `github`, `gitlab`, `bitbucket`, `configmap`, `mongodb`, `postgresql` and `redis` are not available in the relay yet; the Go module has them. The relay reads `s3`, `file`, `http`, `googleStorage` and `azureBlobStorage` stores.
+- Exporters: every old kind is there. `redshift` is new in Semaphore.
+- Notifiers: `slack`, `microsoftteams`, `discord` and `webhook` are the same kinds on both sides.
 
 ## Command line
 
@@ -163,7 +203,7 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
   answers `503` with `waiting-for-manifest` until the first manifest is applied (or a verified copy in the state
   directory is loaded). There is no `startWithRetrieverError`.
 - **Removed.** The `studio` key, the AWS Lambda mode, the Swagger UI (the OpenAPI document is in the repository, see [endpoints](../relay-proxy/endpoints.md#openapi-documentation)),
-  `monitoringPort`, the `user` request field (see [removal of `ffuser`](remove-ffuser.md)) and the option to turn off the
+  the `user` request field (see [removal of `ffuser`](remove-ffuser.md)) and the option to turn off the
   version header (it is always sent).
 - **Names.** Go imports, binaries and images changed, see [rename to Semaphore](rename-to-semaphore.md).
 - **Metrics.** Some metrics were renamed, see [metric renames](metric-renames.md).

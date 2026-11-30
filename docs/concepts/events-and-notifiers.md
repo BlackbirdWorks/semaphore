@@ -48,7 +48,7 @@ Every key, default and allowed value is in the [schema reference](../reference/s
   validation and have no effect there.
 - `kafka` takes the producer settings as keys, see
   [Kafka producer settings](../relay-proxy/bootstrap-config.md#exporters-name-kafka).
-- The notifier key is `webhookUrl`; `slackWebhookURL` is not accepted.
+- The notifier key is `webhookUrl`; `slackWebhookUrl` is not accepted.
 
 ## When an exporter is slow or down
 

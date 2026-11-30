@@ -744,7 +744,7 @@ metric registry) and the consumer and admin settings are not available.
 
 ### `notifiers.<name>`
 
-`kind` is required; `meta` (map of string) is valid for every kind. The notifier key `slackWebhookURL` is not accepted: use `webhookUrl`.
+`kind` is required; `meta` (map of string) is valid for every kind. The notifier key `slackWebhookUrl` is not accepted: use `webhookUrl`.
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
