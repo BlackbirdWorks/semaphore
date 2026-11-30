@@ -68,13 +68,20 @@ var (
 
 // NewAdapter returns the adapter of a core.
 func NewAdapter(src Source) *Adapter {
-	return &Adapter{
+	adapter := &Adapter{
 		holder:  src.Holder(),
 		eval:    src.Evaluator(),
 		collect: src.Collect,
 		drop:    src.DropNotPublic,
 		refresh: src.Refresh,
 	}
+
+	// the views of a runtime are made when it is stored, not by the first request that keys into it: until then the
+	// table would hold the previous runtime, with its flag sets, for the time between a refresh and that request
+	adapter.views(adapter.holder.Load())
+	adapter.holder.OnStore(func(stored *flagruntime.Runtime) { adapter.views(stored) })
+
+	return adapter
 }
 
 // viewTable holds the views of the flag sets of one runtime.
@@ -155,7 +162,9 @@ func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 }
 
 // views returns the views of the flag sets of the runtime. A flag set that did not change keeps its pointer across
-// the generations, so its view is reused.
+// the generations, so its view is reused. The table is made when the runtime is stored (see [NewAdapter]) and a request
+// finds it ready. A request that meets a runtime that is not the current one any more (it loaded it before a swap)
+// gets views that are not kept: the table never goes back to a runtime that was replaced, so it never holds one.
 func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*view {
 	prev := a.table.Load()
 	if prev != nil && prev.rt == current {
@@ -170,15 +179,24 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 		return prev.views
 	}
 
+	views := a.makeViews(prev, current)
+
+	if a.holder.Load() == current {
+		a.table.Store(&viewTable{rt: current, views: views})
+	}
+
+	return views
+}
+
+// makeViews makes the views of the flag sets of a runtime, reusing those of the table that was held before.
+func (a *Adapter) makeViews(prev *viewTable, current *flagruntime.Runtime) map[*flagruntime.FlagSet]*view {
 	views := make(map[*flagruntime.FlagSet]*view, len(current.FlagSets))
 
 	for _, set := range current.FlagSets {
-		if prev != nil {
-			if old, ok := prev.views[set]; ok && old.date.Equal(current.ConfigDate) {
-				views[set] = old
+		if old, reused := prev.viewOf(set); reused && old.date.Equal(current.ConfigDate) {
+			views[set] = old
 
-				continue
-			}
+			continue
 		}
 
 		views[set] = &view{adapter: a, set: set, date: current.ConfigDate}
@@ -191,8 +209,6 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 			views[public] = &view{adapter: a, set: public, date: current.ConfigDate}
 		}
 	}
-
-	a.table.Store(&viewTable{rt: current, views: views})
 
 	return views
 }

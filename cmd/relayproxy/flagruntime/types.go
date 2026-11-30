@@ -145,6 +145,11 @@ func (f *FlagSet) SegmentCatalog() *segment.Catalog {
 // one empty Runtime, so Load does not allocate afterwards. [NewHolder] stores it up front.
 type Holder struct {
 	p atomic.Pointer[Runtime]
+	// subs are the functions called after each store, see [Holder.OnStore]. They are replaced as a whole, never
+	// changed, so the store reads them without a lock.
+	subs atomic.Pointer[[]func(*Runtime)]
+	// subscribe orders the callers of OnStore.
+	subscribe sync.Mutex
 }
 
 // NewHolder returns a Holder that holds a valid empty Runtime.
@@ -166,9 +171,32 @@ func (h *Holder) Load() *Runtime {
 	return h.p.Load()
 }
 
+// OnStore registers callback to be called with each Runtime that is stored from now on, on the goroutine that stores
+// it, right after the store. A reader that loads the Runtime between the store and the call sees the new Runtime
+// already, so callback is for work that makes later requests cheaper (a table of views), never for what a request
+// needs to be correct. It must be quick and must not block: it holds up the engine.
+func (h *Holder) OnStore(callback func(*Runtime)) {
+	h.subscribe.Lock()
+	defer h.subscribe.Unlock()
+
+	var next []func(*Runtime)
+	if current := h.subs.Load(); current != nil {
+		next = append(next, *current...)
+	}
+
+	next = append(next, callback)
+	h.subs.Store(&next)
+}
+
 // store publishes a Runtime: the only write of the Holder, made by the engine goroutine.
 func (h *Holder) store(r *Runtime) {
 	h.p.Store(r)
+
+	if subs := h.subs.Load(); subs != nil {
+		for _, callback := range *subs {
+			callback(r)
+		}
+	}
 }
 
 func newEmptyRuntime() *Runtime {
