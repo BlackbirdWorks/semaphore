@@ -12,7 +12,7 @@ import (
 )
 
 // discardManager takes the events and keeps nothing: the cost measured is the one of the dispatcher.
-type discardManager struct{}
+type discardManager struct{ exporter.NoDrops }
 
 func (discardManager) AddEvent(events.Event)      {}
 func (discardManager) QueueEvents([]events.Event) {}

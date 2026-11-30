@@ -2,7 +2,6 @@ package events
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"slices"
 	"sync"
@@ -116,15 +115,7 @@ func newManaged(
 		tracking:    def.EventType == EventTypeTracking,
 	}
 
-	if async, ok := mgr.(exporter.AsyncManager[Event]); ok {
-		inst.queue = async.QueueEvents
-	} else {
-		inst.queue = func(events []Event) {
-			for _, event := range events {
-				mgr.AddEvent(event)
-			}
-		}
-	}
+	inst.queue = mgr.QueueEvents
 
 	go inst.run()
 
@@ -381,11 +372,7 @@ func (m *managed) managerDropped() uint64 {
 		return m.mgrFinal.Load()
 	}
 
-	if counter, ok := m.mgr.(exporter.DroppedEventsCounter); ok {
-		return uint64(max(counter.DroppedEvents(), 0))
-	}
-
-	return 0
+	return uint64(max(m.mgr.DroppedEvents(), 0))
 }
 
 // pending is what was handed to the instance and is neither exported nor dropped.
@@ -443,11 +430,7 @@ func (m *managed) finalize() {
 	stats := &m.name.stats
 
 	stats.mu.Lock()
-	dropped := uint64(0)
-
-	if counter, ok := m.mgr.(exporter.DroppedEventsCounter); ok {
-		dropped = uint64(max(counter.DroppedEvents(), 0))
-	}
+	dropped := uint64(max(m.mgr.DroppedEvents(), 0))
 
 	m.mgrFinal.Store(dropped)
 
@@ -482,12 +465,11 @@ func (m *managed) isFinished() bool {
 // release closes the exporter when it holds resources (a producer, a client): the manager flushed it, nothing
 // uses it any more. A failure is logged by class only: its message could carry a secret.
 func (m *managed) release(ctx context.Context) {
-	closer, ok := m.def.Inner.Unseal().(io.Closer)
-	if !ok {
+	if m.def.Closer == nil {
 		return
 	}
 
-	err := closer.Close()
+	err := m.def.Closer.Close()
 	if err != nil {
 		m.logger.LogAttrs(ctx, slog.LevelWarn, "closing the exporter failed",
 			slog.String("exporter", m.def.Name), slog.String("class", string(classify(err))))

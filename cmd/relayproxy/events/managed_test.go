@@ -3,6 +3,7 @@ package events_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"slices"
 	"sync"
@@ -21,8 +22,10 @@ const (
 	stepClose = "close"
 )
 
-// plainManager is a manager without QueueEvents and without a drop counter: the minimum of [events.EventManager].
+// plainManager is a manager with the minimum of [events.EventManager]: QueueEvents adds one by one and it drops
+// nothing.
 type plainManager struct {
+	exporter.NoDrops
 	added []events.Event
 	mu    sync.Mutex
 }
@@ -33,6 +36,8 @@ func (p *plainManager) AddEvent(event events.Event) {
 
 	p.added = append(p.added, event)
 }
+
+func (p *plainManager) QueueEvents(events []events.Event) { exporter.AddEach(p, events) }
 
 func (*plainManager) Start() {}
 func (*plainManager) Stop()  {}
@@ -71,12 +76,14 @@ func (c closerExporter) Close() error {
 
 // loggingManager records when it is stopped.
 type loggingManager struct {
+	exporter.NoDrops
 	log *orderLog
 }
 
-func (*loggingManager) AddEvent(events.Event) {}
-func (*loggingManager) Start()                {}
-func (l *loggingManager) Stop()               { l.log.add(stepStop) }
+func (*loggingManager) AddEvent(events.Event)      {}
+func (*loggingManager) QueueEvents([]events.Event) {}
+func (*loggingManager) Start()                     {}
+func (l *loggingManager) Stop()                    { l.log.add(stepStop) }
 
 type orderLog struct {
 	order []string
@@ -97,8 +104,8 @@ func (o *orderLog) get() []string {
 	return slices.Clone(o.order)
 }
 
-// An exporter gets its events from its manager the way the manager takes them: in batches when the manager has
-// QueueEvents, one by one with AddEvent when it has not, and the drops of the manager are read when it has a count.
+// An exporter gets its events from its manager the way the manager takes them: in batches by QueueEvents, which a
+// plain manager implements one by one with AddEvent, and the drops of the manager are read from DroppedEvents.
 func TestDispatcher_ManagerShapes(t *testing.T) {
 	t.Parallel()
 
@@ -120,7 +127,7 @@ func TestDispatcher_ManagerShapes(t *testing.T) {
 			wantDropped: 3,
 		},
 		{
-			name: "a manager without QueueEvents gets them one by one",
+			name: "a manager that queues one by one gets them one by one",
 			manager: func() (events.EventManager, func() []string) {
 				mgr := &plainManager{}
 
@@ -169,23 +176,29 @@ func TestDispatcher_ExporterCloseFollowsTheFinalFlush(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		exporter  func(log *orderLog) exporter.Exporter
+		exporter  func(log *orderLog) (exporter.Exporter, io.Closer)
 		name      string
 		wantLog   string
 		wantOrder []string
 	}{
 		{
 			name: "an exporter with a Close", wantOrder: []string{stepStop, stepClose},
-			exporter: func(log *orderLog) exporter.Exporter { return closerExporter{log: log} },
+			exporter: func(log *orderLog) (exporter.Exporter, io.Closer) {
+				return closerExporter{log: log}, closerExporter{log: log}
+			},
 		},
 		{
 			name: "a Close that fails is logged by its class", wantOrder: []string{stepStop, stepClose},
-			exporter: func(log *orderLog) exporter.Exporter { return closerExporter{log: log, err: errRemote} },
-			wantLog:  "closing the exporter failed",
+			exporter: func(log *orderLog) (exporter.Exporter, io.Closer) {
+				both := closerExporter{log: log, err: errRemote}
+
+				return both, both
+			},
+			wantLog: "closing the exporter failed",
 		},
 		{
 			name: "an exporter without one", wantOrder: []string{stepStop},
-			exporter: func(*orderLog) exporter.Exporter { return echoExporter{} },
+			exporter: func(*orderLog) (exporter.Exporter, io.Closer) { return echoExporter{}, nil },
 		},
 	}
 
@@ -204,7 +217,9 @@ func TestDispatcher_ExporterCloseFollowsTheFinalFlush(t *testing.T) {
 
 			require.NoError(t, disp.Start(context.Background()))
 
-			def := events.NewExporterDef("a", "file", "v1", tt.exporter(log), exporter.Config{})
+			exp, closer := tt.exporter(log)
+			def := events.NewExporterDef("a", "file", "v1", exp, exporter.Config{})
+			def.Closer = closer
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{def})
 			require.NoError(t, err)

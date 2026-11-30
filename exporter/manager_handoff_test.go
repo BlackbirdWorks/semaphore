@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 )
@@ -48,8 +47,7 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				exporter.WithFlushWaitBudget(time.Hour),
 			)
 
-			asyncMgr, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent])
-			require.True(t, ok)
+			asyncMgr := mgr
 
 			total := 0
 
@@ -59,8 +57,7 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 			}
 
 			mgr.Stop()
-			dc, ok := mgr.(exporter.DroppedEventsCounter)
-			require.True(t, ok)
+			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
 
 			for _, e := range exps {

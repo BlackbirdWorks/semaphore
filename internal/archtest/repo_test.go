@@ -113,10 +113,6 @@ const exporterGenerations = "the exporter contract has three generations behind 
 const nextAssertions = `
 	cmd/relayproxy/api/routes.go|Server.addProbeRoutes|service.Probes
 	cmd/relayproxy/corehttp/configmetrics.go|ConfigCollector.collectWork|corehttp.WorkSource
-	cmd/relayproxy/events/managed.go|newManaged|exporter.AsyncManager[events.Event]
-	cmd/relayproxy/events/managed.go|managed.managerDropped|exporter.DroppedEventsCounter
-	cmd/relayproxy/events/managed.go|managed.finalize|exporter.DroppedEventsCounter
-	cmd/relayproxy/events/managed.go|managed.release|io.Closer
 	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.Evaluate|service.ValueEncoder
 	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.bulkFlags|service.ValueEncoder
 	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.bulkFlags|service.OrderedEvaluator
@@ -163,8 +159,6 @@ const nextAssertions = `
 	modules/core/segment/resolver/resolver.go|Resolver.confirmNotLoaded|segment.Existencer
 	modules/core/segment/segmenttest/segmenttest.go|prepare|segment.Shutdowner
 	notifier/describe.go|internal|notifier.Wrapper
-	variation.go|GoFeatureFlag.queueEvents|exporter.AsyncManager[*exporter.FeatureEvent]
-	variation.go|GoFeatureFlag.DroppedEvents|exporter.DroppedEventsCounter|2
 `
 
 const (

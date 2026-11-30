@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"slices"
@@ -73,6 +74,9 @@ func defaultLogFormatFor(eventType string) string {
 // builtExporter is the exporter a builder made: a struct, so that the builders return a concrete type.
 type builtExporter struct {
 	exporter.Exporter
+	// closer releases what the exporter holds, nil when it holds nothing: the exporters of Kafka, Pub/Sub and BigQuery
+	// have a client.
+	closer io.Closer
 }
 
 // ExporterDef is an exporter built from its spec, not started yet.
@@ -95,6 +99,9 @@ type ExporterDef struct {
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
+	// Closer releases what the exporter holds (a client); the dispatcher calls it once, after the manager stopped. Nil
+	// for an exporter that holds nothing.
+	Closer io.Closer
 }
 
 // Exporters builds the exporters of the specs, sorted by name. It returns every failing entry, each as an
@@ -176,6 +183,7 @@ func (b Builder) exporter(
 	}, id.secrets...)
 	def.Pipeline = pipe
 	def.EventType = exp.EventType
+	def.Closer = built.closer
 
 	return def, nil
 }
@@ -374,7 +382,9 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 			return builtExporter{}, err
 		}
 
-		return builtExporter{Exporter: &kafkaexporter.Exporter{Format: settings.format, Settings: kafkaCfg}}, nil
+		kafka := &kafkaexporter.Exporter{Format: settings.format, Settings: kafkaCfg}
+
+		return builtExporter{Exporter: kafka, closer: kafka}, nil
 	}
 }
 
@@ -400,9 +410,9 @@ func (b Builder) pubsubExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 		return builtExporter{}, err
 	}
 
-	return builtExporter{
-		Exporter: &pubsubexporterv2.Exporter{ProjectID: exp.ProjectID, Topic: exp.Topic, Options: options},
-	}, nil
+	pubsub := &pubsubexporterv2.Exporter{ProjectID: exp.ProjectID, Topic: exp.Topic, Options: options}
+
+	return builtExporter{Exporter: pubsub, closer: pubsub}, nil
 }
 
 func (b Builder) bigqueryExporter(id *identity, exp *bootstrap.Exporter) (builtExporter, error) {
@@ -416,10 +426,12 @@ func (b Builder) bigqueryExporter(id *identity, exp *bootstrap.Exporter) (builtE
 		return builtExporter{}, err
 	}
 
-	return builtExporter{Exporter: &bigqueryexporter.Exporter{
+	bigquery := &bigqueryexporter.Exporter{
 		ProjectID: exp.ProjectID, DatasetID: exp.DatasetID, TableName: exp.TableName,
 		GoogleCredentials: []byte(creds), AutoMigrate: exp.AutoMigrate,
-	}}, nil
+	}
+
+	return builtExporter{Exporter: bigquery, closer: bigquery}, nil
 }
 
 func (b Builder) azureExporter(id *identity, exp *bootstrap.Exporter, settings fileSettings) (builtExporter, error) {

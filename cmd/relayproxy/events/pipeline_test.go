@@ -68,6 +68,7 @@ func (t *timers) recorded() []time.Duration {
 // of the engine like the real manager does: the batches the byte limit cuts, and the offset that moves after each
 // one that succeeds, are the engine's. It makes the cut of the batches independent of the timing of the flushes.
 type storeManager struct {
+	exporter.NoDrops
 	events []exporter.ExportableEvent
 	cfg    exporter.Config
 	mu     sync.Mutex

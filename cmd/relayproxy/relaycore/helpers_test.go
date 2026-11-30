@@ -64,8 +64,12 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration) error {
 
 // recorder is the exporter manager of the tests: it keeps the events it is given.
 type recorder struct {
+	exporter.NoDrops
 	got chan *exporter.FeatureEvent
 }
+
+// QueueEvents adds the events one by one.
+func (r *recorder) QueueEvents(events []events.Event) { exporter.AddEach(r, events) }
 
 // AddEvent keeps the feature events: the exporters of the tests take no other type.
 func (r *recorder) AddEvent(event events.Event) {

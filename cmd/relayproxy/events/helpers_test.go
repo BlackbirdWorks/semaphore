@@ -656,9 +656,7 @@ type tapManager struct {
 }
 
 func (t *tapManager) QueueEvents(batch []events.Event) {
-	if async, ok := t.EventManager.(exporter.AsyncManager[events.Event]); ok {
-		async.QueueEvents(batch)
-	}
+	t.EventManager.QueueEvents(batch)
 
 	for range batch {
 		select {
@@ -666,14 +664,6 @@ func (t *tapManager) QueueEvents(batch []events.Event) {
 		default:
 		}
 	}
-}
-
-func (t *tapManager) DroppedEvents() int64 {
-	if counter, ok := t.EventManager.(exporter.DroppedEventsCounter); ok {
-		return counter.DroppedEvents()
-	}
-
-	return 0
 }
 
 // tapped returns a manager constructor for the engine manager, and the channel of its tokens.

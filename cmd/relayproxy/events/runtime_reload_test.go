@@ -17,12 +17,14 @@ import (
 
 // stopGateManager is a manager whose Stop signals that it was called and then waits for a gate.
 type stopGateManager struct {
+	exporter.NoDrops
 	gate    chan struct{}
 	entered chan struct{}
 }
 
-func (*stopGateManager) AddEvent(events.Event) {}
-func (*stopGateManager) Start()                {}
+func (*stopGateManager) AddEvent(events.Event)      {}
+func (*stopGateManager) QueueEvents([]events.Event) {}
+func (*stopGateManager) Start()                     {}
 
 func (s *stopGateManager) Stop() {
 	if s.entered != nil {
