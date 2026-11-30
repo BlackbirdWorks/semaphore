@@ -381,9 +381,16 @@ func (a *Accelerator) request(ctx context.Context) {
 
 // setState records the state and logs a change, once, not once per failed receive.
 func (a *Accelerator) setState(ctx context.Context, state string, cause error) {
-	previous, _ := a.state.Swap(state).(string)
-	if previous == state {
-		return
+	// a stopped accelerator stays stopped: the loop that goes on after the other one failed does not revive it
+	for {
+		previous, _ := a.state.Load().(string)
+		if previous == state || previous == StateStopped {
+			return
+		}
+
+		if a.state.CompareAndSwap(previous, state) {
+			break
+		}
 	}
 
 	attrs := []slog.Attr{slog.String("state", state)}

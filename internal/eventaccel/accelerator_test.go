@@ -424,7 +424,10 @@ func TestAccelerator_Run(t *testing.T) {
 			}
 
 			assert.Eventually(t, func() bool {
-				return acc.Status().State == tt.wantMidState && backoffs.Load() >= int64(tt.wantBackoffs)
+				status := acc.Status()
+
+				return status.State == tt.wantMidState && backoffs.Load() >= int64(tt.wantBackoffs) &&
+					status.DeleteErrors == tt.wantDeleteErrors
 			}, 5*time.Second, time.Millisecond)
 
 			cancel()
