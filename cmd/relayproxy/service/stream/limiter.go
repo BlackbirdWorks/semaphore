@@ -66,8 +66,6 @@ const refusalLogEvery = time.Minute
 type Limiter struct {
 	jitter func() float64
 	log    *slog.Logger
-	// admitted is called once a stream passed the draining check and the cap, before it is registered for the drain.
-	admitted func()
 	// slots are the open streams that [Limiter.Drain] can close.
 	slots map[*Slot]struct{}
 	// retryAfter holds the values of the Retry-After header, by number of seconds: built once, shared by the refusals.
@@ -96,7 +94,6 @@ func NewLimiter(opts ...Option) *Limiter {
 		),
 		jitter:       cfg.jitter,
 		log:          cfg.log,
-		admitted:     cfg.admitted,
 		slots:        map[*Slot]struct{}{},
 		reconnectMin: cfg.reconnectMin,
 		reconnectMax: cfg.reconnectMax,
@@ -127,47 +124,44 @@ type Slot struct {
 }
 
 // Acquire takes a slot for a stream of the transport, or says why it can not: the replica is draining, or it has as
-// many open streams as its cap. ctx is the request, for the log. The count is exact: a slot is taken by one compare
-// and swap of the total, so that N+1 streams that ask together never get more than N slots.
+// many open streams as its cap. ctx is the request, for the log. The count is exact: the cap is checked and the slot is
+// taken under one lock, so that N+1 streams that ask together never get more than N slots.
 func (l *Limiter) Acquire(ctx context.Context, transport Transport) (*Slot, Reason, bool) {
+	// the cheap refusals first: they read atomics only, take no lock and allocate nothing; the answer is decided
+	// again under the lock below, so a stale read here only sends a stream on to the exact check
 	if l.draining.Load() {
 		l.refuse(ctx, transport, ReasonDraining)
 
 		return nil, ReasonDraining, false
 	}
 
-	for {
-		current := l.total.Load()
-		if l.max > 0 && current >= l.max {
-			l.refuse(ctx, transport, ReasonCap)
+	if l.max > 0 && l.total.Load() >= l.max {
+		l.refuse(ctx, transport, ReasonCap)
 
-			return nil, ReasonCap, false
-		}
-
-		if l.total.CompareAndSwap(current, current+1) {
-			break
-		}
-	}
-
-	if l.admitted != nil {
-		l.admitted()
+		return nil, ReasonCap, false
 	}
 
 	slot := &Slot{limiter: l, transport: transport}
 
-	// the check above and the start of a drain can interleave: the flag is read again under the lock that the
-	// drain takes its snapshot with, so a stream is either in the snapshot or refused
+	// the draining flag, the cap and the registration are one critical section, under the lock that the drain takes
+	// its snapshot with: a stream is either refused or in the snapshot, and the count never passes the cap
 	l.mu.Lock()
 
-	if l.draining.Load() {
+	switch {
+	case l.draining.Load():
 		l.mu.Unlock()
-		l.total.Add(-1)
 		l.refuse(ctx, transport, ReasonDraining)
 
 		return nil, ReasonDraining, false
+	case l.max > 0 && l.total.Load() >= l.max:
+		l.mu.Unlock()
+		l.refuse(ctx, transport, ReasonCap)
+
+		return nil, ReasonCap, false
 	}
 
 	l.slots[slot] = struct{}{}
+	l.total.Add(1)
 	l.mu.Unlock()
 
 	l.open[transport].Add(1)
@@ -206,10 +200,10 @@ func (s *Slot) Release() {
 
 	limiter.mu.Lock()
 	delete(limiter.slots, s)
+	limiter.total.Add(-1)
 	limiter.mu.Unlock()
 
 	limiter.open[s.transport].Add(-1)
-	limiter.total.Add(-1)
 
 	if cancel != nil {
 		cancel()
@@ -228,8 +222,9 @@ func (s *Slot) close() {
 	}
 }
 
-// RetryAfter is the Retry-After header value of a refusal: whole seconds within the reconnect window (one second when
-// the window is off), drawn from the jitter source. The slice is shared, a caller must not change it.
+// RetryAfter is the Retry-After header value of a refusal: a delay within the reconnect window rounded up to whole
+// seconds, so it can pass the upper bound by less than a second (one second when the window is off), drawn from the
+// jitter source. The slice is shared, a caller must not change it.
 func (l *Limiter) RetryAfter() []string {
 	seconds := (l.reconnectDelay() + time.Second - 1) / time.Second
 

@@ -243,7 +243,7 @@ func TestLimiter_Drain(t *testing.T) {
 		releaseOnWait  int
 		wantReleased   int
 		wantRefusesNew bool
-		drainInAdmit   bool
+		concurrent     int
 	}{
 		{
 			name: "one stream closes at its moment and the rest of the window is waited", window: 8 * time.Second,
@@ -257,9 +257,8 @@ func TestLimiter_Drain(t *testing.T) {
 			wantClosedAt: []int{0, 1}, wantReleased: 1, wantRefusesNew: true,
 		},
 		{
-			name:   "a stream admitted just before the drain started is refused, not left out of it",
-			window: 4 * time.Second, jitters: []float64{0}, drainInAdmit: true,
-			wantWaits: []time.Duration{4 * time.Second}, wantClosedAt: []int{0}, wantRefusesNew: true,
+			name:   "streams that ask while the drain starts are refused or in its schedule, none is left out",
+			window: 4 * time.Second, jitters: []float64{0}, concurrent: 64, wantRefusesNew: true,
 		},
 		{
 			name:   "the streams close one by one, spread over the window, and the waits add up to it",
@@ -328,18 +327,15 @@ func TestLimiter_Drain(t *testing.T) {
 				return count
 			}
 
-			var once sync.Once
-
-			var drainErr error
-
 			opts := []stream.Option{stream.WithJitter(source)}
-			if tt.drainInAdmit {
-				opts = append(opts, stream.WithAdmitted(func() {
-					once.Do(func() { drainErr = limiter.Drain(t.Context(), tt.window, wait) })
-				}))
-			}
 
 			limiter = stream.NewLimiter(opts...)
+
+			if tt.concurrent > 0 {
+				assertConcurrentDrain(t, limiter, tt.window, tt.concurrent)
+
+				return
+			}
 
 			for i := range tt.streams {
 				slot, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
@@ -365,18 +361,7 @@ func TestLimiter_Drain(t *testing.T) {
 				return nil
 			}
 
-			var err error
-
-			if tt.drainInAdmit {
-				slot, reason, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
-				assert.Nil(t, slot)
-				assert.False(t, ok)
-				assert.Equal(t, stream.ReasonDraining, reason)
-
-				err = drainErr
-			} else {
-				err = limiter.Drain(t.Context(), tt.window, wait)
-			}
+			err := limiter.Drain(t.Context(), tt.window, wait)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -395,6 +380,64 @@ func TestLimiter_Drain(t *testing.T) {
 	}
 }
 
+// assertConcurrentDrain asks for streams from many goroutines while the drain runs, and checks the invariant exactly:
+// every stream is refused with the draining answer or was closed by the drain, and none is open at the end. Nothing
+// here depends on timing: the goroutines start together and every interleaving must give the same answer.
+func assertConcurrentDrain(t *testing.T, limiter *stream.Limiter, window time.Duration, streams int) {
+	t.Helper()
+
+	var (
+		start    = make(chan struct{})
+		group    sync.WaitGroup
+		admitted atomic.Int64
+		refused  atomic.Int64
+		closed   atomic.Int64
+		slots    sync.Map
+		drainErr error
+	)
+
+	for range streams {
+		group.Go(func() {
+			<-start
+
+			slot, reason, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
+			if !ok {
+				assert.Equal(t, stream.ReasonDraining, reason)
+				refused.Add(1)
+
+				return
+			}
+
+			admitted.Add(1)
+			slot.Bind(func() { closed.Add(1) })
+			slots.Store(slot, struct{}{})
+		})
+	}
+
+	group.Go(func() {
+		<-start
+
+		drainErr = limiter.Drain(t.Context(), window, func(context.Context, time.Duration) error { return nil })
+	})
+
+	close(start)
+	group.Wait()
+
+	require.NoError(t, drainErr)
+
+	assert.Equal(t, int64(streams), admitted.Load()+refused.Load())
+	assert.Equal(t, admitted.Load(), closed.Load(), "every admitted stream is in the schedule of the drain, and closed")
+
+	slots.Range(func(key, _ any) bool {
+		slot, _ := key.(*stream.Slot)
+		slot.Release()
+
+		return true
+	})
+
+	assert.Zero(t, limiter.Open())
+}
+
 func TestLimiter_RetryAfter(t *testing.T) {
 	t.Parallel()
 
@@ -409,6 +452,10 @@ func TestLimiter_RetryAfter(t *testing.T) {
 		{name: "the middle of the window", min: time.Second, max: 15 * time.Second, jitter: 0.5, wantValue: "8"},
 		{name: "the end of the window", min: time.Second, max: 15 * time.Second, jitter: 0.999999, wantValue: "15"},
 		{name: "whole seconds round up", min: time.Second, max: 2500 * time.Millisecond, jitter: 0.9, wantValue: "3"},
+		{
+			name: "a window without a whole second rounds up, past its upper bound", min: 1500 * time.Millisecond,
+			max: 1500 * time.Millisecond, jitter: 0.5, wantValue: "2",
+		},
 		{name: "a window that is off says one second", min: 0, max: 0, jitter: 0.9, wantValue: "1"},
 		{
 			name:      "a source above one stays in the window",

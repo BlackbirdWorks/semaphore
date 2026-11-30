@@ -19,8 +19,6 @@ type options struct {
 	// jitter is the source of the reconnect delays, a value in [0, 1); it must be safe for concurrent use.
 	jitter func() float64
 	log    *slog.Logger
-	// admitted is called when a stream took a slot of the cap and is not yet registered for the drain.
-	admitted func()
 	// writeTimer starts the timeout of one websocket write; nil is a timer of the runtime.
 	writeTimer func(conn WebsocketConnector, timeout time.Duration) (<-chan time.Time, func())
 	// maxStreams is the cap of open change streams; zero or less means none.
@@ -59,14 +57,6 @@ func WithJitter(source func() float64) Option {
 		if source != nil {
 			o.jitter = source
 		}
-	}
-}
-
-// WithAdmitted sets a function that the [Limiter] calls when a stream took a slot of the cap, before the stream is
-// registered for [Limiter.Drain]. It must not call the limiter.
-func WithAdmitted(fn func()) Option {
-	return func(o *options) {
-		o.admitted = fn
 	}
 }
 
