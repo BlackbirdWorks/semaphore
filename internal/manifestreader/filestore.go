@@ -59,6 +59,8 @@ const (
 // store holds no state and is safe for concurrent use; the root is opened on each call, so a root that is
 // replaced (a swapped mount) is followed.
 type FileStore struct {
+	NoLifecycle
+
 	fsys FileSystem
 	root string
 }

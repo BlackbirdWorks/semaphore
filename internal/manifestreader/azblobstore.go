@@ -39,6 +39,8 @@ type AzureBlobStoreConfig struct {
 //
 // The retries of the library are off: the reader owns the retries and their budget.
 type AzureBlobStore struct {
+	NoLifecycle
+
 	container *container.Client
 	transport *http.Transport
 	prefix    string

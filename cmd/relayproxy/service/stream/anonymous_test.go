@@ -220,7 +220,6 @@ func (c *stuckConn) WriteJSON(any) error {
 	return errClosedStuck
 }
 
-//nolint:unparam // the Close of a connection
 func (c *stuckConn) Close() error {
 	c.once.Do(func() { close(c.gate) })
 

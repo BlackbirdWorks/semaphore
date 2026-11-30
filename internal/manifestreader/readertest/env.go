@@ -105,6 +105,19 @@ func (r *recording) Get(ctx context.Context, req manifestreader.GetRequest) (man
 	return obj, nil
 }
 
+// Close forwards to the store it wraps.
+func (r *recording) Close() error {
+	err := r.inner.Close()
+	if err != nil {
+		return fmt.Errorf("readertest: %w", err)
+	}
+
+	return nil
+}
+
+// CloseIdleConnections forwards to the store it wraps.
+func (r *recording) CloseIdleConnections() { r.inner.CloseIdleConnections() }
+
 func (r *recording) take() []call {
 	r.mu.Lock()
 	defer r.mu.Unlock()

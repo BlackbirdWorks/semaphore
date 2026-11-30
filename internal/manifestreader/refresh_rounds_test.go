@@ -14,7 +14,7 @@ import (
 )
 
 // notFoundStore answers every request with ErrNotFound.
-type notFoundStore struct{}
+type notFoundStore struct{ manifestreader.NoLifecycle }
 
 func (notFoundStore) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
 	return manifestreader.Object{}, manifestreader.ErrNotFound
@@ -23,6 +23,8 @@ func (notFoundStore) Get(context.Context, manifestreader.GetRequest) (manifestre
 // heldStore answers every request with ErrNotFound, and holds the ones after the first until the test releases
 // them.
 type heldStore struct {
+	manifestreader.NoLifecycle
+
 	entered chan struct{}
 	release chan struct{}
 	gets    atomic.Int64
