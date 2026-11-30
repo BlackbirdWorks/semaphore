@@ -485,8 +485,11 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			}},
 			wantAdmin: []string{adminOne},
 			wantPending: []string{
-				flagruntime.SettingServerHideBanner, flagruntime.SettingServerEventStream,
-				flagruntime.SettingServerOps, flagruntime.SettingServerValidate, flagruntime.SettingServerCollector,
+				flagruntime.SettingServerCollector,
+				flagruntime.SettingServerHideBanner,
+				flagruntime.SettingServerEventStream,
+				flagruntime.SettingServerOps,
+				flagruntime.SettingServerValidate,
 			},
 		},
 		{
