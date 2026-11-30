@@ -4,8 +4,8 @@ Use the official OpenFeature providers: the OFREP providers and the GO Feature F
 base URL, and pass an [API key](bootstrap-config.md) in the `X-API-Key` header if the flag set has one.
 
 ```js
-const { OpenFeature } = require('@openfeature/server-sdk');
-const { OFREPProvider } = require('@openfeature/ofrep-provider');
+import { OpenFeature } from '@openfeature/server-sdk';
+import { OFREPProvider } from '@openfeature/ofrep-provider';
 
 await OpenFeature.setProviderAndWait(
   new OFREPProvider({ baseUrl: 'http://localhost:1031', headers: [['X-API-Key', 'my-key']] }),
