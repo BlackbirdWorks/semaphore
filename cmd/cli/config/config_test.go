@@ -2,11 +2,10 @@ package config_test
 
 import (
 	"bytes"
+	"embed"
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/config"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 const (
@@ -104,37 +104,31 @@ func run(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func golden(t *testing.T, name string) string {
-	t.Helper()
-
-	b, err := os.ReadFile(filepath.Join("testdata", name))
-	require.NoError(t, err)
-
-	return string(b)
-}
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 func TestValidate(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		wantGolden string
-		wantErr    string
-		args       []string
-		wantCode   int
+		name        string
+		wantFixture string
+		wantErr     string
+		args        []string
+		wantCode    int
 	}{
-		{name: "valid, text", args: []string{cmdValidate, validName}, wantGolden: "validate_ok.txt"},
-		{name: "valid, json", args: []string{cmdValidate, validName, "-o", fmtJSON}, wantGolden: "validate_ok.json"},
+		{name: "valid, text", args: []string{cmdValidate, validName}, wantFixture: "validate_ok.txt"},
+		{name: "valid, json", args: []string{cmdValidate, validName, "-o", fmtJSON}, wantFixture: "validate_ok.json"},
 		{
 			name: "version 1 file, text", args: []string{cmdValidate, v1Name}, wantCode: helper.ExitInvalid,
 			wantErr: "v1.yaml: version (line 1): bootstrap config: version 2 required",
 		},
 		{
-			name:       "version 1 file, json",
-			args:       []string{cmdValidate, v1Name, "-o", fmtJSON},
-			wantCode:   helper.ExitInvalid,
-			wantErr:    "version 2 required",
-			wantGolden: "validate_v1.json",
+			name:        "version 1 file, json",
+			args:        []string{cmdValidate, v1Name, "-o", fmtJSON},
+			wantCode:    helper.ExitInvalid,
+			wantErr:     "version 2 required",
+			wantFixture: "validate_v1.json",
 		},
 		{
 			name:     "unknown key names file, path and line",
@@ -201,8 +195,8 @@ func TestValidate(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.wantErr)
 			}
 
-			if tt.wantGolden != "" {
-				assert.Equal(t, golden(t, tt.wantGolden), out)
+			if tt.wantFixture != "" {
+				fixture.Assert(t, fixturesFS, tt.wantFixture, out)
 			} else {
 				assert.Empty(t, out, "text output of a failure is the error alone")
 			}
@@ -225,17 +219,17 @@ func TestPrintEffective(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		wantGolden string
-		wantErr    string
-		args       []string
-		wantCode   int
+		name        string
+		wantFixture string
+		wantErr     string
+		args        []string
+		wantCode    int
 	}{
-		{name: "text", args: []string{cmdPrint, optEffective, validName}, wantGolden: "print_effective.yaml"},
+		{name: "text", args: []string{cmdPrint, optEffective, validName}, wantFixture: "print_effective.yaml"},
 		{
-			name:       fmtJSON,
-			args:       []string{cmdPrint, optEffective, validName, "-o", fmtJSON},
-			wantGolden: "print_effective.json",
+			name:        fmtJSON,
+			args:        []string{cmdPrint, optEffective, validName, "-o", fmtJSON},
+			wantFixture: "print_effective.json",
 		},
 		{
 			name:     "needs --effective",
@@ -270,8 +264,8 @@ func TestPrintEffective(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.wantErr)
 			}
 
-			if tt.wantGolden != "" {
-				assert.Equal(t, golden(t, tt.wantGolden), out)
+			if tt.wantFixture != "" {
+				fixture.Assert(t, fixturesFS, tt.wantFixture, out)
 			}
 
 			assert.NotContains(t, out, canaryAdminKey, "admin keys are redacted")

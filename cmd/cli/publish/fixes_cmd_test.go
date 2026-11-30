@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 const badQueryFlags = `checkout-new:
@@ -78,35 +79,35 @@ func TestPublishJSONErrorListsTheFlagsInDetails(t *testing.T) {
 	)
 }
 
-func TestJSONErrorGoldenPerExitCode(t *testing.T) {
+func TestJSONErrorPerExitCode(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		setup      func(rig *harness)
-		tree       func() fs.FS
-		name       string
-		wantGolden string
-		args       []string
-		wantCode   int
+		setup       func(rig *harness)
+		tree        func() fs.FS
+		name        string
+		wantFixture string
+		args        []string
+		wantCode    int
 	}{
 		{
-			name:       "usage",
-			args:       []string{srcDir, "-o", jsonFlag},
-			wantCode:   helper.ExitFailure,
-			wantGolden: "error_exit_1.json",
+			name:        "usage",
+			args:        []string{srcDir, "-o", jsonFlag},
+			wantCode:    helper.ExitFailure,
+			wantFixture: "error_exit_1.json",
 		},
 		{
-			name:       "invalid",
-			args:       withTarget(srcDir, "-o", jsonFlag),
-			wantCode:   helper.ExitInvalid,
-			wantGolden: "error_exit_2.json",
-			tree:       func() fs.FS { return treeOf(map[string]string{badFile: "bad:\n  disable: true\n"}) },
+			name:        "invalid",
+			args:        withTarget(srcDir, "-o", jsonFlag),
+			wantCode:    helper.ExitInvalid,
+			wantFixture: "error_exit_2.json",
+			tree:        func() fs.FS { return treeOf(map[string]string{badFile: "bad:\n  disable: true\n"}) },
 		},
 		{
-			name:       "conflict",
-			args:       withTarget(srcDir, "-o", jsonFlag),
-			wantCode:   helper.ExitConflict,
-			wantGolden: "error_exit_3.json",
+			name:        "conflict",
+			args:        withTarget(srcDir, "-o", jsonFlag),
+			wantCode:    helper.ExitConflict,
+			wantFixture: "error_exit_3.json",
 			setup: func(rig *harness) {
 				rig.fake.Before = func(call string) error {
 					if call == "PUT "+manifestKey+" create" {
@@ -118,10 +119,10 @@ func TestJSONErrorGoldenPerExitCode(t *testing.T) {
 			},
 		},
 		{
-			name:       "transport",
-			args:       withTarget(srcDir, "-o", jsonFlag),
-			wantCode:   helper.ExitTransport,
-			wantGolden: "error_exit_4.json",
+			name:        "transport",
+			args:        withTarget(srcDir, "-o", jsonFlag),
+			wantCode:    helper.ExitTransport,
+			wantFixture: "error_exit_4.json",
 			setup: func(rig *harness) {
 				rig.fake.Before = func(call string) error {
 					if call == "GET "+manifestKey {
@@ -133,11 +134,11 @@ func TestJSONErrorGoldenPerExitCode(t *testing.T) {
 			},
 		},
 		{
-			name:       "bad state",
-			args:       withTarget(srcDir, "-o", jsonFlag),
-			wantCode:   helper.ExitVerify,
-			wantGolden: "error_exit_5.json",
-			setup:      func(rig *harness) { rig.fake.Seed(manifestKey, []byte("not a manifest")) },
+			name:        "bad state",
+			args:        withTarget(srcDir, "-o", jsonFlag),
+			wantCode:    helper.ExitVerify,
+			wantFixture: "error_exit_5.json",
+			setup:       func(rig *harness) { rig.fake.Seed(manifestKey, []byte("not a manifest")) },
 		},
 	}
 	for _, tt := range tests {
@@ -157,7 +158,7 @@ func TestJSONErrorGoldenPerExitCode(t *testing.T) {
 			stdout, _, err := rig.run(t, tt.args...)
 			require.Error(t, err)
 			assert.Equal(t, tt.wantCode, helper.ExitCodeOf(err))
-			assert.Equal(t, golden(t, tt.wantGolden), stdout)
+			fixture.Assert(t, fixturesFS, tt.wantFixture, stdout)
 			assert.True(t, json.Valid([]byte(stdout)))
 			assert.NotContains(t, stdout, canaryAPIKey)
 		})

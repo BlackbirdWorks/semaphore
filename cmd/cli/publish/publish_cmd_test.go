@@ -1,51 +1,50 @@
 package publish_test
 
 import (
-	"os"
-	"path/filepath"
+	"embed"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-func golden(t *testing.T, name string) string {
-	t.Helper()
-
-	b, err := os.ReadFile(filepath.Join("testdata", name))
-	require.NoError(t, err)
-
-	return string(b)
-}
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 func TestPublishOutput(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		wantGolden string
-		args       []string
-		republish  bool
+		name        string
+		wantFixture string
+		args        []string
+		republish   bool
 	}{
-		{name: "text, first publish", args: withTarget(srcDir), wantGolden: "publish_first.txt"},
-		{name: "json, first publish", args: withTarget(srcDir, "-o", "json"), wantGolden: "publish_first.json"},
-		{name: "text, dry run", args: withTarget(srcDir, "--dry-run"), wantGolden: "publish_dry_run.txt"},
+		{name: "text, first publish", args: withTarget(srcDir), wantFixture: "publish_first.txt"},
+		{name: "json, first publish", args: withTarget(srcDir, "-o", "json"), wantFixture: "publish_first.json"},
+		{name: "text, dry run", args: withTarget(srcDir, "--dry-run"), wantFixture: "publish_dry_run.txt"},
 		{
-			name:       "json, dry run",
-			args:       withTarget(srcDir, "--dry-run", "-o", "json"),
-			wantGolden: "publish_dry_run.json",
-		},
-		{name: "text, nothing changed", args: withTarget(srcDir), republish: true, wantGolden: "publish_no_change.txt"},
-		{
-			name:       "json, nothing changed",
-			args:       withTarget(srcDir, "-o", "json"),
-			republish:  true,
-			wantGolden: "publish_no_change.json",
+			name:        "json, dry run",
+			args:        withTarget(srcDir, "--dry-run", "-o", "json"),
+			wantFixture: "publish_dry_run.json",
 		},
 		{
-			name: "text, prefix channel and manifest key", wantGolden: "publish_prefix.txt",
+			name:        "text, nothing changed",
+			args:        withTarget(srcDir),
+			republish:   true,
+			wantFixture: "publish_no_change.txt",
+		},
+		{
+			name:        "json, nothing changed",
+			args:        withTarget(srcDir, "-o", "json"),
+			republish:   true,
+			wantFixture: "publish_no_change.json",
+		},
+		{
+			name: "text, prefix channel and manifest key", wantFixture: "publish_prefix.txt",
 			args: withTarget(srcDir, optPrefix, "acme", "--channel", chanCanary, "--connection", connEU),
 		},
 	}
@@ -63,7 +62,7 @@ func TestPublishOutput(t *testing.T) {
 			stdout, stderr, err := rig.run(t, tt.args...)
 			require.NoError(t, err)
 
-			assert.Equal(t, golden(t, tt.wantGolden), stdout)
+			fixture.Assert(t, fixturesFS, tt.wantFixture, stdout)
 			assert.Empty(t, stderr)
 		})
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 const oneProblem = "verification failed: 1 problems"
@@ -21,17 +22,17 @@ func TestVerify(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		damage     func(rig *harness)
-		name       string
-		wantGolden string
-		wantErr    string
-		args       []string
-		wantCode   int
+		damage      func(rig *harness)
+		name        string
+		wantFixture string
+		wantErr     string
+		args        []string
+		wantCode    int
 	}{
-		{name: "healthy, text", args: withTarget("verify"), wantGolden: "verify_ok.txt"},
-		{name: "healthy, json", args: withTarget("verify", "-o", "json"), wantGolden: "verify_ok.json"},
+		{name: "healthy, text", args: withTarget("verify"), wantFixture: "verify_ok.txt"},
+		{name: "healthy, json", args: withTarget("verify", "-o", "json"), wantFixture: "verify_ok.json"},
 		{
-			name: "corrupted object, text", args: withTarget("verify"), wantGolden: "verify_corrupt.txt",
+			name: "corrupted object, text", args: withTarget("verify"), wantFixture: "verify_corrupt.txt",
 			wantCode: helper.ExitVerify, wantErr: oneProblem,
 			damage: func(rig *harness) {
 				b, _ := rig.fake.Body(checkoutKey)
@@ -40,7 +41,7 @@ func TestVerify(t *testing.T) {
 			},
 		},
 		{
-			name: "missing object, json", args: withTarget("verify", "-o", "json"), wantGolden: "verify_missing.json",
+			name: "missing object, json", args: withTarget("verify", "-o", "json"), wantFixture: "verify_missing.json",
 			wantCode: helper.ExitVerify, wantErr: oneProblem,
 			damage: func(rig *harness) { rig.fake.Remove(checkoutKey) },
 		},
@@ -94,8 +95,8 @@ func TestVerify(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.wantErr)
 			}
 
-			if tt.wantGolden != "" {
-				assert.Equal(t, golden(t, tt.wantGolden), stdout)
+			if tt.wantFixture != "" {
+				fixture.Assert(t, fixturesFS, tt.wantFixture, stdout)
 			}
 
 			assert.Equal(t, before, rig.fake.Keys(), "verify never writes")
