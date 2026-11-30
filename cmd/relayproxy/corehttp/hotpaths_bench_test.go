@@ -107,13 +107,13 @@ type hotRoute struct {
 
 func hotRoutes() []hotRoute {
 	return []hotRoute{
-		{name: "ofrep-single/static", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody},
+		{name: "ofrep-single-static", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody},
 		{
-			name: "ofrep-single/query", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-1",
+			name: "ofrep-single-query", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-1",
 			body: hotContextBody, minFlags: 2,
 		},
 		{
-			name: "ofrep-single/percentage", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-2",
+			name: "ofrep-single-percentage", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-2",
 			body: hotContextBody, minFlags: 3,
 		},
 		{name: "ofrep-bulk", method: http.MethodPost, path: pathBulk, body: hotContextBody, conditional: true},
