@@ -37,6 +37,11 @@ func (w *loggingStore) Close() error { return w.inner.Close() }
 func (w *loggingStore) CloseIdleConnections() { w.inner.CloseIdleConnections() }
 ```
 
+One exception: a wrapper that does not own the store it wraps embeds `NoLifecycle` and says so in its comment.
+`directsource.Cached` wraps the store of a connection for the reader, and the relay core releases the original
+stores once (`ReleaseStores`); forwarding `Close` there would close a store twice. The virtual store
+`directsource.Source` holds nothing of its own, and so embeds `NoLifecycle` too.
+
 An owner that stops using several stores calls `manifestreader.ReleaseStores`: the idle connections of every store, then
 the client of every store, each once, in the given order.
 
@@ -73,10 +78,16 @@ standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not fl
 - A port handed to a helper that takes `any` and asserts there is not found: `func helper(v any) bool { _, ok :=
   v.(io.Closer); ... }` called as `helper(port)`. The helper alone is an assertion from `any` to a standard-library
   interface, which the rule leaves out. Review rejects it.
-- Only the files that the scan builds are checked. The scan type-checks the default build with the tags `docker` and
-  `bench`, and then only the packages that have a file the earlier scans did not see:
-  - `GOOS=windows` with `docker,bench`, and `GOOS=js GOARCH=wasm` (the `!unix` and `!windows` fallbacks).
-  - No tags (the `!docker` and `!bench` files), `race` and `race,docker,bench` (the `race` and `!race` pairs), and `pgo`.
+- The default build (`docker` and `bench` tags, the machine's operating system, no cgo) is type-checked in full, from
+  source: every package of the listing is parsed and checked in this process, the packages of the module with their
+  function bodies and all others without (nothing is compiled, so the cost does not depend on the build cache).
+- A file that the default build does not see is only parsed, never type-checked. These builds are listed, one `go list`
+  each: `GOOS=windows` with `docker,bench`, `GOOS=js GOARCH=wasm`, no tags, `race`, `race,docker,bench` and `pgo`.
+  - Such a file is flagged for an assertion to an inline interface, and for an assertion to a name that is an
+    interface declared in the module (in the same package, or in a module package that the file imports).
+  - The value that is asserted is not looked at. An assertion of a port to a standard-library or third-party interface
+    (`port.(io.Closer)`) in such a file is not found; neither is one through a type alias or a dot import.
+  - Review is the guard for those files. Keep platform and tag files small and free of assertions.
   - A file for another operating system or tag, or a combination of tags that none of these builds, is not checked.
 - A site that several scans see is reported once, by its position.
 - Type switches and assertions in test files are not checked: tests may use them.

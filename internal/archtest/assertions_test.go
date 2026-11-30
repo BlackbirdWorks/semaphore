@@ -312,6 +312,19 @@ func TestCheckAssertions(t *testing.T) {
 			wantMessages: []string{"c: " + inlineNotice, "w: " + inlineNotice},
 		},
 		{
+			name: "a file of another build is scanned by syntax: a module interface is found, a concrete type and a library interface are not",
+			files: map[string]string{
+				"common.go": "package fixture\n\ntype Port interface{ Get() string }\n\ntype impl struct{}\n",
+				"win_windows.go": "package fixture\n\nimport \"io\"\n\n" +
+					"func port(v any) bool {\n\t_, ok := v.(Port)\n\treturn ok\n}\n\n" +
+					"func concrete(v any) bool {\n\t_, ok := v.(*impl)\n\treturn ok\n}\n\n" +
+					"func library(v any) bool {\n\t_, ok := v.(io.Closer)\n\treturn ok\n}\n",
+			},
+			builds:       []archtest.Build{{}, {GOOS: "windows"}},
+			wantFindings: []want{{File: "win_windows.go", Line: 6, Func: "port", Type: "fixture.Port"}},
+			wantMessages: []string{"port: fixture.Port is an interface of the module"},
+		},
+		{
 			name:    "a package that does not type-check is an error",
 			files:   map[string]string{"bad.go": "package fixture\n\nvar x int = \"s\"\n"},
 			wantErr: true,

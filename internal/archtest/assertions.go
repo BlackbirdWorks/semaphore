@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
-	"go/importer"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io"
@@ -100,13 +98,16 @@ const (
 // without regard to case).
 type listedPackage struct {
 	Module *struct {
-		Path string `json:"path"`
+		Path      string `json:"path"`
+		GoVersion string `json:"goVersion"`
 	} `json:"module"`
-	ImportPath string   `json:"importPath"`
-	Dir        string   `json:"dir"`
-	Export     string   `json:"export"`
-	GoFiles    []string `json:"goFiles"`
-	DepOnly    bool     `json:"depOnly"`
+	ImportPath string            `json:"importPath"`
+	Name       string            `json:"name"`
+	Dir        string            `json:"dir"`
+	ImportMap  map[string]string `json:"importMap"`
+	Imports    []string          `json:"imports"`
+	GoFiles    []string          `json:"goFiles"`
+	DepOnly    bool              `json:"depOnly"`
 }
 
 // site is one assertion that the rule flags, before the allow-list judges it.
@@ -127,6 +128,10 @@ type scanner struct {
 	root       string
 	modulePath string
 	allow      []Allowed
+	// pkgDirs are the files of each package of the module by import path, over all builds, for the syntactic scan.
+	pkgDirs map[string]*listedPackage
+	// ifaces caches, by import path, the interface types a package declares and its package name.
+	ifaces map[string]*declared
 }
 
 // CheckAssertions type-checks the non-test, non-generated Go files of the module in dir and reports every type
@@ -134,9 +139,10 @@ type scanner struct {
 // to a value whose static type is an interface declared in the module (a port; also through a conversion to `any`, or
 // through a type parameter that a port constrains), unless an entry of allow lists it.
 //
-// The first build is scanned in full. Each later build only type-checks the packages that have a file that no earlier
-// build saw, so a file behind a build tag or an operating system is covered once. A site that several builds see is
-// reported once.
+// The first build is scanned in full, with type information. Each later build only parses the files that no earlier
+// build saw (a file behind a build tag or an operating system) and flags the assertions whose asserted type is an
+// inline interface or a name that resolves to an interface declared in the module. Nothing is compiled for those
+// builds: they cost one `go list` each. A site that several builds see is reported once.
 func CheckAssertions(ctx context.Context, dir string, builds []Build, allow []Allowed) ([]Finding, error) {
 	root, err := filepath.Abs(dir)
 	if err != nil {
@@ -144,31 +150,31 @@ func CheckAssertions(ctx context.Context, dir string, builds []Build, allow []Al
 	}
 
 	scan := &scanner{
-		fset:  token.NewFileSet(),
-		root:  root,
-		allow: allow,
-		sites: map[string]site{},
-		seen:  map[string]bool{},
+		fset:    token.NewFileSet(),
+		root:    root,
+		allow:   allow,
+		sites:   map[string]site{},
+		seen:    map[string]bool{},
+		pkgDirs: map[string]*listedPackage{},
+		ifaces:  map[string]*declared{},
 	}
 
 	for i, build := range builds {
-		patterns := []string{"./..."}
-
 		if i > 0 {
-			patterns, err = scan.unseen(ctx, dir, build)
+			err = scan.syntactic(ctx, dir, build)
 			if err != nil {
 				return nil, err
 			}
 
-			if len(patterns) == 0 {
-				continue
-			}
+			continue
 		}
 
-		pkgs, listErr := list(ctx, dir, build, patterns, []string{"-deps", "-export"})
+		pkgs, listErr := list(ctx, dir, build, []string{"./..."}, []string{"-deps"})
 		if listErr != nil {
 			return nil, listErr
 		}
+
+		scan.remember(pkgs)
 
 		err = scan.build(pkgs)
 		if err != nil {
@@ -179,62 +185,8 @@ func CheckAssertions(ctx context.Context, dir string, builds []Build, allow []Al
 	return scan.report(), nil
 }
 
-// unseen lists the import paths of the packages that have a Go file of the build that no earlier build saw.
-func (s *scanner) unseen(ctx context.Context, dir string, build Build) ([]string, error) {
-	pkgs, err := list(ctx, dir, build, []string{"./..."}, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	var paths []string
-
-	for i := range pkgs {
-		isNew := func(name string) bool { return !s.seen[filepath.Join(pkgs[i].Dir, name)] }
-		if slices.ContainsFunc(pkgs[i].GoFiles, isNew) {
-			paths = append(paths, pkgs[i].ImportPath)
-		}
-	}
-
-	return paths, nil
-}
-
-// build type-checks the packages of one listing and looks at their assertions.
-func (s *scanner) build(pkgs []listedPackage) error {
-	exports := map[string]string{}
-
-	for i := range pkgs {
-		exports[pkgs[i].ImportPath] = pkgs[i].Export
-
-		if !pkgs[i].DepOnly && pkgs[i].Module != nil && s.modulePath == "" {
-			s.modulePath = pkgs[i].Module.Path
-		}
-	}
-
-	imp := importer.ForCompiler(s.fset, "gc", func(path string) (io.ReadCloser, error) {
-		file := exports[path]
-		if file == "" {
-			return nil, fmt.Errorf("%w: no export data for %s", ErrLoad, path)
-		}
-
-		return os.Open(file)
-	})
-
-	for i := range pkgs {
-		if pkgs[i].DepOnly {
-			continue
-		}
-
-		err := s.pkg(&pkgs[i], imp)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// list runs `go list` for the patterns; with the extra flags `-deps -export` it also lists the export data of
-// everything they import. A listing without them does not build anything.
+// list runs `go list` for the patterns; with the flag `-deps` it also lists everything they import, dependencies
+// first. Nothing is compiled: `go list` without `-export` only reads the sources.
 func list(ctx context.Context, dir string, build Build, patterns, extra []string) ([]listedPackage, error) {
 	args := append([]string{"list", "-json"}, extra...)
 	if len(build.Tags) > 0 {
@@ -257,10 +209,9 @@ func list(ctx context.Context, dir string, build Build, patterns, extra []string
 		cmd.Env = append(cmd.Env, "GOARCH="+build.GOARCH)
 	}
 
-	if build.GOOS != "" || build.GOARCH != "" {
-		// another platform is built without cgo, as the go command does by default (a CI machine sets CGO_ENABLED=1)
-		cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
-	}
+	// no cgo: the packages are read from source, and the pure Go files of the standard library are enough (the module has
+	// no cgo file). It also makes the result the same on a machine that sets CGO_ENABLED=1.
+	cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
 
 	cmd.Stderr = &stderr
 
@@ -289,54 +240,11 @@ func list(ctx context.Context, dir string, build Build, patterns, extra []string
 	}
 }
 
-// pkg type-checks one package from its source and looks at its assertions.
-func (s *scanner) pkg(pkg *listedPackage, imp types.Importer) error {
-	var files []*ast.File
-
-	for _, name := range pkg.GoFiles {
-		file, err := parser.ParseFile(
-			s.fset,
-			filepath.Join(pkg.Dir, name),
-			nil,
-			parser.ParseComments|parser.SkipObjectResolution,
-		)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrLoad, err)
-		}
-
-		files = append(files, file)
-	}
-
-	for _, name := range pkg.GoFiles {
-		s.seen[filepath.Join(pkg.Dir, name)] = true
-	}
-
-	var typeErrs []error
-
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
-	conf := types.Config{Importer: imp, Error: func(err error) { typeErrs = append(typeErrs, err) }}
-
-	// the errors are collected: a file of a package that does not type-check cannot be judged
-	_, _ = conf.Check(pkg.ImportPath, s.fset, files, info)
-	if len(typeErrs) > 0 {
-		return fmt.Errorf("%w: %s: %w", ErrLoad, pkg.ImportPath, errors.Join(typeErrs...))
-	}
-
-	for _, file := range files {
-		if ast.IsGenerated(file) {
-			continue
-		}
-
-		for _, decl := range file.Decls {
-			s.decl(file, decl, info)
-		}
-	}
-
-	return nil
-}
+// judgeFunc judges one assertion: the file, the function, the operand (nil in a type switch without one) and the target.
+type judgeFunc func(file, function string, operand, target ast.Expr)
 
 // decl looks at the assertions of one top-level declaration.
-func (s *scanner) decl(file *ast.File, decl ast.Decl, info *types.Info) {
+func (s *scanner) decl(file *ast.File, decl ast.Decl, judge judgeFunc) {
 	name := "<package>"
 	if fn, ok := decl.(*ast.FuncDecl); ok {
 		name = funcName(fn)
@@ -353,7 +261,7 @@ func (s *scanner) decl(file *ast.File, decl ast.Decl, info *types.Info) {
 		switch node := n.(type) {
 		case *ast.TypeAssertExpr:
 			if node.Type != nil { // nil is the guard of a type switch
-				s.assertion(rel, name, node.X, node.Type, info)
+				judge(rel, name, node.X, node.Type)
 			}
 		case *ast.TypeSwitchStmt:
 			operand := switchOperand(node)
@@ -364,7 +272,7 @@ func (s *scanner) decl(file *ast.File, decl ast.Decl, info *types.Info) {
 				}
 
 				for _, expr := range cc.List {
-					s.assertion(rel, name, operand, expr, info)
+					judge(rel, name, operand, expr)
 				}
 			}
 		}
