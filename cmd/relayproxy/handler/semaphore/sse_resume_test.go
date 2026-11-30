@@ -128,3 +128,8 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 		})
 	}
 }
+
+// Capabilities states what the stub has: nothing of the flag set it wraps.
+func (s versionedSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Versioned: s}
+}

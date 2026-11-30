@@ -652,3 +652,22 @@ func keysOfBulkBody(tb testing.TB, body string) []string {
 
 	return keys
 }
+
+// Capabilities states what the engine has, and the identity of the probe.
+func (s *probeSet) Capabilities() service.FlagSetCapabilities {
+	engine := s.Engine.Capabilities()
+	engine.Tagger = s
+
+	return engine
+}
+
+// Capabilities states what the engine has, and no identity.
+func (s *untaggedSet) Capabilities() service.FlagSetCapabilities { return s.Engine.Capabilities() }
+
+// Capabilities states what the probe has, and the evaluation in key order.
+func (s *orderedProbeSet) Capabilities() service.FlagSetCapabilities {
+	caps := s.probeSet.Capabilities()
+	caps.Ordered = s
+
+	return caps
+}

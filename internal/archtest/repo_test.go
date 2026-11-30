@@ -2,8 +2,6 @@ package archtest_test
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,14 +9,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/archtest"
 )
-
-// groupNext marks the assertions that are still to be removed: each is optional behaviour of an own port that gets a
-// method of the port in the next pull requests of the issue #226. The list only shrinks: an entry that matches no
-// assertion fails the test.
-const groupNext = "to remove in the next pull request"
-
-// reasonNext is the reason of every entry of groupNext.
-const reasonNext = "optional behaviour of an own port, found by assertion: it becomes a method of the port"
 
 // keptAssertions are the assertions that a standard-library or third-party contract requires.
 func keptAssertions() []archtest.Allowed {
@@ -130,35 +120,6 @@ const (
 const exporterGenerations = "the exporter contract has three generations behind the union type CommonExporter: a " +
 	"dispatch on the version, not an optional capability"
 
-// nextAssertions is "file|function|type" of each assertion of groupNext, one per line, with "|count" when the function
-// asserts the type more than once.
-const nextAssertions = `
-	cmd/relayproxy/api/routes.go|Server.addProbeRoutes|service.Probes
-	cmd/relayproxy/corehttp/configmetrics.go|ConfigCollector.collectWork|corehttp.WorkSource
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.Evaluate|service.ValueEncoder
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.bulkFlags|service.ValueEncoder
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.bulkFlags|service.OrderedEvaluator
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.bulkFlagsSorted|service.ValueEncoder
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.behind|service.ConfigVersioned
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.checkControlPlane|service.Refresher
-	cmd/relayproxy/handler/ofrep/pretag.go|EvaluateCtrl.bulkKey|service.EvaluationTagger
-	cmd/relayproxy/handler/semaphore/all_flags.go|AllFlags.Handler|service.ValueEncoder
-	cmd/relayproxy/handler/semaphore/collect_eval_data.go|CollectEvalData.Handle|service.EventAcceptor
-	cmd/relayproxy/handler/semaphore/collect_eval_data.go|collectTrackingEvent|service.EventAcceptor
-	cmd/relayproxy/handler/semaphore/collect_eval_data.go|collectFeatureEvent|service.EventAcceptor
-	cmd/relayproxy/handler/semaphore/collect_eval_data.go|newPublicFilter|service.PublicScope
-	cmd/relayproxy/handler/semaphore/flag_change.go|FlagChangeAPICtrl.Handle|service.FlagChanger
-	cmd/relayproxy/handler/semaphore/flag_change.go|FlagChangeAPICtrl.Handle|service.FlagChangeTagger
-	cmd/relayproxy/handler/semaphore/flag_change.go|FlagChangeAPICtrl.Handle|service.FlagChangeBodier
-	cmd/relayproxy/handler/semaphore/flag_configuration.go|FlagConfigurationAPICtrl.Handle|service.ConfigTagger
-	cmd/relayproxy/handler/semaphore/flag_configuration.go|FlagConfigurationAPICtrl.Handle|service.SegmentUser
-	cmd/relayproxy/handler/semaphore/flag_configuration.go|storedConfiguration|service.ConfigBodier
-	cmd/relayproxy/handler/semaphore/flag_eval.go|FlagEval.Handler|service.ValueEncoder
-	cmd/relayproxy/handler/semaphore/retriever_refresh.go|ForceFlagsRefresh.Handle|service.Refresher
-	cmd/relayproxy/handler/semaphore/retriever_refresh.go|ForceFlagsRefresh.Handle|service.RefreshUnsupported
-	cmd/relayproxy/handler/semaphore/sse_flag_change.go|SSEFlagChange.state|service.ConfigVersioned
-`
-
 const (
 	tagDocker = "docker"
 	tagBench  = "bench"
@@ -180,35 +141,6 @@ func repositoryBuilds() []archtest.Build {
 	}
 }
 
-// allowedAssertions is the data of the check: the assertions to an interface that non-test code keeps, each with its
-// reason.
-func allowedAssertions(t *testing.T) []archtest.Allowed {
-	t.Helper()
-
-	allowed := keptAssertions()
-
-	for line := range strings.SplitSeq(strings.TrimSpace(nextAssertions), "\n") {
-		parts := strings.Split(strings.TrimSpace(line), "|")
-		require.GreaterOrEqual(t, len(parts), 3, line)
-		require.LessOrEqual(t, len(parts), 4, line)
-
-		count := 0
-
-		if len(parts) == 4 {
-			var err error
-
-			count, err = strconv.Atoi(parts[3])
-			require.NoError(t, err, line)
-		}
-
-		allowed = append(allowed, archtest.Allowed{
-			File: parts[0], Func: parts[1], Type: parts[2], Group: groupNext, Reason: reasonNext, Count: count,
-		})
-	}
-
-	return allowed
-}
-
 // TestCheckAssertions_Repository fails when non-test code of the repository asserts a value to an inline interface, or
 // asserts a value of one of its own ports to another interface, and the assertion is not in the allow-list.
 func TestCheckAssertions_Repository(t *testing.T) {
@@ -218,7 +150,7 @@ func TestCheckAssertions_Repository(t *testing.T) {
 		context.Background(),
 		"../..",
 		repositoryBuilds(),
-		allowedAssertions(t),
+		keptAssertions(),
 	)
 	require.NoError(t, err)
 

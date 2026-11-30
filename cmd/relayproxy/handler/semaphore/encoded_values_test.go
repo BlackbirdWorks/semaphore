@@ -103,3 +103,8 @@ func TestEncodedValues(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"number-flag":{"value":`)
 	})
 }
+
+// Capabilities states what the stub has: nothing of the flag set it wraps.
+func (s encodedSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Values: s}
+}

@@ -230,3 +230,8 @@ func Test_OFREPReasonMapping_AllEngineReasons(t *testing.T) {
 		})
 	}
 }
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (*reasonStubFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}

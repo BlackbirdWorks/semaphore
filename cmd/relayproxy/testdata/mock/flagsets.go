@@ -73,6 +73,12 @@ var (
 	_ service.ConfigTagger     = Engine{}
 )
 
+// Capabilities implements [service.FlagSet]: the engine keeps the hashes of its flags and knows the tag of the
+// configuration answer, and has no other optional behaviour.
+func (e Engine) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Changes: e, ChangeTags: e, ConfigTags: e}
+}
+
 // RawVariation evaluates one flag without a type.
 func (e Engine) RawVariation(
 	_ context.Context, flagKey string, evalCtx ffcontext.Context, defaultValue any,
@@ -182,6 +188,8 @@ type Named struct {
 // handlers and of the server: with one flag set it serves every key (the default mode), with named flag sets a key
 // finds its own.
 type FlagSets struct {
+	service.NoResolverCapabilities
+
 	byKey   map[string]string
 	admin   map[string]struct{}
 	wrap    func(Engine) service.FlagSet
@@ -397,7 +405,11 @@ func (l *LiveKeys) AdminKeyExists(apiKey string) bool {
 
 // monitoring is the monitoring service of the flag sets of a fixture: the information is the refresh date of each
 // flag set.
-type monitoring struct{ flags *FlagSets }
+type monitoring struct {
+	service.NoProbes
+
+	flags *FlagSets
+}
 
 // NewMonitoring returns the monitoring service of the flag sets: /health says it is initialized, /info lists the
 // refresh dates of the flag sets.
@@ -427,6 +439,8 @@ func (m monitoring) Info() (model.InfoResponse, error) {
 
 // Resolver is a [service.FlagSetResolver] that answers what a test gives it.
 type Resolver struct {
+	service.NoResolverCapabilities
+
 	// Set is the flag set of every key; it is not served when Err is set or when it is nil.
 	Set service.FlagSet
 	// Err is the error of the lookup of the flag set and of its name.

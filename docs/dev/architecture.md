@@ -22,7 +22,13 @@ Pick the form that reads best for the port.
   caller must always be able to call it.
   - Example: `manifestreader.ObjectStore` has `Close() error` and `CloseIdleConnections()`. A store that has nothing to
     release embeds `manifestreader.NoLifecycle`; one that has something defines the method, which wins over the embedded one.
-- A small struct returned by the constructor, with the port value and its hooks, when the capability is rare.
+- A small struct returned by the constructor, or by a method of the port (`Capabilities()`), with the capabilities
+  as fields (nil when absent), when the capability is rare, or when the code that uses it must know whether the
+  implementation has it (an absent check is not the same as a check that does nothing).
+  - Example: `segment.Provider` has `Capabilities() segment.Capabilities`; a provider with none embeds
+    `segment.NoCapabilities`. `service.FlagSet`, `service.FlagSetResolver` and `service.Monitoring` do the same.
+- A dispatch on the generation of a contract that user code implements (the three `Init` signatures of a retriever,
+  the three generations of an exporter) is made in one place (`retriever.Adapt`) and is in the kept list.
 - Add `var _ Port = (*Impl)(nil)` next to every implementation.
 - No reflection and no `any` to look for the capability.
 
@@ -57,16 +63,13 @@ below) and runs as a Go test (`go test ./internal/archtest`, part of `go test ./
   - Also through a type parameter that a port constrains (`func f[P Port](p P) { any(p).(io.Closer) }`), and an
     assertion of a port to a type parameter (`any(store).(T)`).
 
-The allow-list is data in `internal/archtest/repo_test.go`: file, function, asserted type, group, reason.
-
-- Group `kept`: a standard-library or third-party contract requires it (for example `Unwrap() []error` of joined
-  errors). Say which contract in the reason.
-- Group `to remove in the next pull request`: optional behaviour of a port that still gets its method. The list only
-  shrinks: an entry that matches no assertion fails the test, so remove the entry with the assertion.
+The allow-list is data in `internal/archtest/repo_test.go`: file, function, asserted type, group, reason. It holds
+only the group `kept`: a standard-library or third-party contract (for example `Unwrap() []error` of joined errors, or
+the go-redis client types), or a dispatch on the generations of a contract. Say which in the reason. An entry that
+matches no assertion fails the test, so remove the entry with the assertion.
 - An assertion that is not listed fails with the file, the line and what to do. Do not add an entry to hide a
   capability of a port: add the method to the port.
-- An entry allows `Count` assertions of its type in its function (default 1; the list in the test writes `|2` after the
-  type). The count is exact, in both directions:
+- An entry allows `Count` assertions of its type in its function (default 1). The count is exact, in both directions:
   - More sites than the count: the extra site fails, so a function cannot gain a second assertion unnoticed.
   - Fewer sites than the count: the entry fails ("too high"), so lower the count or remove the entry.
 

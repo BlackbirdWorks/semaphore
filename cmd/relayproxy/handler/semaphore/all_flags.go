@@ -86,7 +86,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	// the encodings that the flag set made when it was loaded, in place of the values of the states (the states are
 	// the request's own: the flags are not touched)
-	if enc, ok := flagset.(service.ValueEncoder); ok {
+	if enc := flagset.Capabilities().Values; enc != nil {
 		encodeValues(enc, allFlags.GetFlags())
 	}
 

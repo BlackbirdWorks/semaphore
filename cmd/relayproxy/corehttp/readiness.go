@@ -45,13 +45,16 @@ func ReadyStates() []string { return []string{ReadyEmpty, ReadyServing, ReadyDeg
 // StatusSource is what the readiness needs of a core: *relaycore.Core implements it.
 type StatusSource interface {
 	Status() relaycore.Status
-}
-
-// WorkSource is what the metrics need besides the status: *relaycore.Core implements it. A source that does not
-// implement it exports zero for those series.
-type WorkSource interface {
+	// WorkStats is what the metrics need besides the status. A source that has none embeds [NoWork]: the series are
+	// zero.
 	WorkStats() relaycore.WorkStats
 }
+
+// NoWork is the default of the method WorkStats of [StatusSource]: a source that counts no work embeds it.
+type NoWork struct{}
+
+// WorkStats returns zero work.
+func (NoWork) WorkStats() relaycore.WorkStats { return relaycore.WorkStats{} }
 
 // Readiness is the readiness state machine of a core. It follows the uptime rules: the relay is not ready until
 // the bootstrap snapshot and a first manifest (or the verified copy of the state directory) are applied and every

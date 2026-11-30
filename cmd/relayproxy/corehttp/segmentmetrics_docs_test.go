@@ -16,7 +16,11 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 )
 
-type fixedStatus struct{ status *relaycore.Status }
+type fixedStatus struct {
+	corehttp.NoWork
+
+	status *relaycore.Status
+}
 
 func (f fixedStatus) Status() relaycore.Status { return *f.status }
 

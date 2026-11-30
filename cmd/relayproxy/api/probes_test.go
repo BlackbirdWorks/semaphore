@@ -24,6 +24,9 @@ type probeService struct {
 	mock.MockMonitoringService
 }
 
+// Probes says that the service serves the probes itself.
+func (p probeService) Probes() service.Probes { return p }
+
 func (probeService) Ready() (int, model.ReadyResponse) {
 	return http.StatusServiceUnavailable, model.ReadyResponse{Reason: "starting"}
 }

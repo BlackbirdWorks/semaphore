@@ -248,11 +248,7 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 // collectWork exports the work the relay does besides serving: the state writer, the refresh calls that wait and the
 // caches of the evaluation service. They are read at scrape time and take no part in an evaluation.
 func (c *ConfigCollector) collectWork(out chan<- prom.Metric) {
-	var work relaycore.WorkStats
-
-	if source, ok := c.src.(WorkSource); ok {
-		work = source.WorkStats()
-	}
+	work := c.src.WorkStats()
 
 	eval := &work.Evaluation
 

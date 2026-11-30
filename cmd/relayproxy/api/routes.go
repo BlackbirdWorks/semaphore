@@ -19,7 +19,6 @@ import (
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 )
 
@@ -347,7 +346,7 @@ func (s *Server) addMonitoringRoutes(routes *routeSet, withPprof bool) {
 }
 
 // addProbeRoutes documents /livez, /readyz and /startupz and serves them. /livez answers while the process serves; the
-// other two are served only when the monitoring service implements [service.Probes] (the config v2 runtime). They
+// other two are served only when the monitoring service has [service.Probes] (the config v2 runtime). They
 // need no API key.
 func (s *Server) addProbeRoutes(routes *routeSet) {
 	doc := routes.api.OpenAPI()
@@ -355,8 +354,12 @@ func (s *Server) addProbeRoutes(routes *routeSet) {
 	doc.AddOperation(operationReadyz())
 	doc.AddOperation(operationStartupz())
 
-	probes, ok := s.services.MonitoringService.(service.Probes)
-	if !ok {
+	if s.services.MonitoringService == nil {
+		return
+	}
+
+	probes := s.services.MonitoringService.Probes()
+	if probes == nil {
 		return
 	}
 
