@@ -128,7 +128,10 @@ func TestE2E_ObjectsOnASecondConnectionWithTheSameBucketName(t *testing.T) {
 	snap := rdr.snapshot()
 	require.NotNil(t, snap)
 	assert.Equal(t, uint64(1), snap.Generation)
-	assert.Equal(t, okState(t, alpha), snap.Objects[nameAlpha], "from the objects store, not the control decoy")
+	wantAlpha := okState(t, alpha)
+	wantAlpha.Origin = manifestreader.OriginOf(&manifest.Objects[0]) // listed on the objects connection
+
+	assert.Equal(t, wantAlpha, snap.Objects[nameAlpha], "from the objects store, not the control decoy")
 	assert.Equal(t, okState(t, beta), snap.Objects[nameBeta], "from the control store, not the objects decoy")
 	assert.Empty(t, rdr.reader.Status().Failures, "no checksum mismatch: nothing was read from the wrong store")
 
