@@ -55,6 +55,12 @@ life of the flag set. A flag set that a later generation carries over by pointer
   The built flag set itself is 1.2 MB at 1,000 flags and 9.6 MB at 10,000, so the members add about a fifth, and only
   for a flag set whose configuration was asked for. The bound is the JSON of the flags of the flag set plus about 100
   bytes a flag. The gauge `semaphore_config_encoded_bytes` counts the encoded variation values only, not these.
+- Each flag set stores its own pieces, so two flag sets on the same source store them twice: a keyed flag set and a
+  public one (a flag set with no key) built from the same flag object. Measured on 1,000 flags, the heap grew by 477 KB
+  for the first answers of a keyed set alone, 467 KB for a public set alone, and for both 468 KB and then 433 KB more
+  for the second. The public flag set made from one source shares the flags with it, not the stored pieces; sharing
+  them would need the two flag sets to be built from one parsed object, which they are not today, so the cost is
+  stated, not removed. A public flag set that is the only user of its source (the usual case) stores them once.
 - The first request after a swap pays what a request paid before (about 2 ms for the configuration of 1,000 flags), once
   for each flag set that changed. A swap itself costs the same as before (1,000 flags: 50.5 ms, 250,185
   allocations before and 50.4 ms, 250,190 after; 10,000 flags: 1.150 s before, 1.170 s after, +1.7%, 2,494,647 and
@@ -67,6 +73,15 @@ after the store), not on the first keyed request. Until then the adapter held th
 and tables: about 8 MB at 300 flag sets and 30,000 flags. `TestFleet_Memory` (`SEMAPHORE_FLEET_SIZE=full`) reads the
 heap right after a refresh: 110.0 MB before, 100.6 MB now (101.6 MB after a request to every flag set). A request that
 loaded a runtime before a swap gets views that are not kept, so it cannot hold the old runtime again.
+
+- The adapter registers its function with `Holder.OnStore` first, then makes the table from the runtime that is current
+  at that moment: a store before the registration is the runtime the table is made from, a store after it reaches the
+  function, so no store is missed.
+- A function of `OnStore` must not panic. If it does, the holder recovers it, logs it at the error level through the
+  logger of the engine and goes on with the other functions and the rest of the swap, so the status and the
+  statistics always match the runtime that readers see.
+- There is no unregister. The adapter of a core lives as long as the holder of the core, which is as long as the relay
+  (nothing closes an adapter); a test builds a core for each adapter.
 
 ## Benchmarks of the hot paths
 
@@ -160,10 +175,25 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
   place (a warm cache, a full pool).
 - The bulk and all-flags rows named "pool free" use flags without a query (see above). The rows "a third with a query"
   have queries and run without `-race` only.
-- The map of a query context keeps the box of the targeting key it was last filled from, so the rows that send one user
-  over and over (every row of the guard) allocate one less than the first evaluation of a new user does: a query
-  evaluation of a new key costs one more than the row says. The saving in a bulk request is real: the flags with a
-  query box the key once, not once each.
+- The rows that evaluate a query on the tier ("on the tier") come twice, "same key again" and "new key". The flags of
+  these rows query an attribute of the context, so every key takes the same path through them. The map of a query
+  context keeps the box of the targeting key it was last filled from, so "same key again" (one user over and over)
+  allocates less than "new key" (a different user with every request, the keys made before the measure). Real traffic
+  is "new key": read that row for the cost a request pays, and the other for the best case. The rows without "on the
+  tier" query the key (only one user matches) and send one user, as they did before.
+
+  | Row | main, same key | main, new key | now, same key again | now, new key |
+  |---|---|---|---|---|
+  | OFREP single, query on the tier (whole chain) | 45 | 46 | 42 | 44 |
+  | OFREP bulk, 100 flags, a third with a query on the tier | 202 | 202 | 169 | 170 |
+  | Version 1 all flags, 100 flags, a third with a query on the tier | 312 | 312 | 279 | 280 |
+  | Engine, `BoolVariation` with a query | 3 | 3 | 2 | 3 |
+  | Engine, `AllFlagsState`, 100 flags, a third with a query | 82 | 82 | 49 | 50 |
+  | Engine, one flag with a rule (`Value`: a nikunjy rule, a jsonlogic rule) | 2 and 10 | 2 and 10 | 1 and 9 | 2 and 10 |
+
+  So for new users the gain of a single evaluation of the relay is 2 allocations, not 3 (the key box does not help
+  it), the engine's single query evaluation gains nothing, and a request that evaluates many flags (a bulk request, all
+  flags) gains about 32 or 33 either way: one box serves the rest of the request.
 
 ## Figures
 
@@ -174,7 +204,7 @@ is the median of five runs (ten for the serial figures that changed). A 304 does
 | Path | ns/op | B/op | allocs/op | four cores, ns/op |
 |---|---|---|---|---|
 | OFREP single, static | 9,495 | 2,846 | 41 | 2,470 |
-| OFREP single, query | 10,764 | 2,856 | 42 | 2,789 |
+| OFREP single, query (same user again) | 10,764 | 2,856 | 42 | 2,789 |
 | OFREP bulk, 100 flags | 107,745 | 13,602 | 137 | 25,870 |
 | OFREP bulk, 1,000 flags | 974,565 | 110,146 | 1,037 | 235,800 |
 | OFREP bulk, 304 | 6,400 | 2,299 | 29 | 1,720 |
