@@ -115,19 +115,7 @@ func (f *Exporter) Export(
 	}
 
 	for _, file := range files {
-		// read file
-		fileHandle, openErr := os.Open(outputDir + "/" + file.Name())
-		if openErr != nil {
-			logger.ErrorContext(
-				ctx,
-				"[S3Exporter] impossible to open the file",
-				slog.String("path", outputDir+"/"+file.Name()),
-			)
-
-			continue
-		}
-
-		uploadFileErr := f.uploadFile(ctx, logger, fileHandle, file.Name())
+		uploadFileErr := f.uploadFile(ctx, logger, outputDir+"/"+file.Name(), file.Name())
 		if uploadFileErr != nil {
 			return uploadFileErr
 		}
@@ -172,15 +160,20 @@ func (f *Exporter) initializeUploader(ctx context.Context) error {
 	return nil
 }
 
-// uploadFile uploads a single file to S3 and closes the file handle before
-// returning. Keeping the defer here (instead of in the calling loop) ensures at
-// most one file descriptor is open at a time, regardless of batch size.
+// uploadFile opens a single file, uploads it to S3 and closes it before
+// returning, so at most one file descriptor is open at a time, regardless of batch size.
+// A file that cannot be opened fails the export, so the events are not dropped.
 func (f *Exporter) uploadFile(
 	ctx context.Context,
 	logger *slog.Logger,
-	fileHandle *os.File,
+	path string,
 	fileName string,
 ) error {
+	fileHandle, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open export file for S3: %w", err)
+	}
+
 	defer func() { _ = fileHandle.Close() }()
 
 	result, err := f.s3Uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{
