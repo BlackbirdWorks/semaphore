@@ -345,6 +345,11 @@ func approximateRequestSize(r *http.Request) int {
 }
 
 // recorder remembers the status and the number of body bytes that were sent.
+//
+// A recorder is pooled: when the handler has returned it is emptied and handed to the next request. A handler must not
+// use the writer it was given after it returns, as net/http already requires. The recorder does not guard against it,
+// and no guard could be sound: a write after the reset would find no writer (a panic), and a write after the next
+// request took the recorder would reach the response of another client. Such a write is a bug of the handler.
 type recorder struct {
 	http.ResponseWriter
 
