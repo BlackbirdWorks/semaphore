@@ -654,12 +654,8 @@ linters:
     # Log a warning if an exclusion rule is unused.
     warn-unused: true
     # Generated files ("Code generated ... DO NOT EDIT") are skipped by default (generated: lax).
-    paths:
-      # files carried from upstream (UPSTREAM.md): kept verbatim so they can be re-synced
-      - (^|/)modules/core/flagdef/query_jsonlogic_cache\.go$
-      - (^|/)modules/core/flagdef/query_jsonlogic_cache_internal_test\.go$
-      # antlr-generated files in rules/parser carry a "Code generated" header and are
-      # skipped by the default generated: lax; hand-written files there are linted.
+    # antlr-generated files in rules/parser carry a "Code generated" header and are
+    # skipped by the default generated: lax; hand-written files there are linted.
     presets:
       - std-error-handling
       - common-false-positives

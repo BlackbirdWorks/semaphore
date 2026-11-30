@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/scheduledmemo"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
@@ -33,7 +34,7 @@ type Service struct {
 	// legacy reports, once, the use of a legacy name that the evaluation reads (the legacy
 	// evaluation context attribute).
 	legacy    *legacy.Warner
-	scheduled scheduledMemo
+	scheduled scheduledmemo.Memo[ScheduledStep, InternalFlag]
 	// compiled memoizes the compiled form of the queries, see compiledQuery.
 	compiled sync.Map // map[string]*compiledQuery
 	// segmentQueries holds the compiled segment queries of the validated rules, see segmentQueries.
@@ -96,7 +97,7 @@ func (s *Service) Close() {
 	}
 
 	s.nikunjy.reset()
-	s.scheduled.entries.Clear()
+	s.scheduled.Clear()
 	s.compiled.Clear()
 	s.segmentQueries.reset()
 }

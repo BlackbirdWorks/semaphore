@@ -79,7 +79,7 @@ func (f *InternalFlag) Value(
 	flagName string,
 	evaluationCtx ffcontext.Context,
 	flagContext Context,
-) (any, ResolutionDetails) {
+) (any, ResolutionDetails) { //nolint:unparam // the result is read through the Flag interface
 	// if the evaluation context is nil, we create a new one with an empty key
 	// this is to avoid any nil pointer exception.
 	if evaluationCtx == nil {
@@ -522,7 +522,8 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 		}
 	}
 
-	return svc.scheduled.get(f, due, func() (*InternalFlag, error) {
+	//nolint:wrapcheck // the error is the one of the build above, returned as it is
+	return svc.scheduled.Get(f.Scheduled, due, func() (*InternalFlag, error) {
 		return f.buildScheduledFlag(evaluationDate)
 	})
 }

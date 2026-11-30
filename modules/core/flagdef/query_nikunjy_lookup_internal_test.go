@@ -1091,3 +1091,5 @@ func TestNikunjyEvaluatorCache_KnownQueryOfAnInvalidFlag(t *testing.T) {
 		})
 	}
 }
+
+const userPrefix = "user-"
