@@ -1,4 +1,4 @@
-package relayapp
+package relayapp_test
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
 )
 
 // Real signals, as the contexts of main.go see them. A signal reaches every context of the process that watches
@@ -32,11 +33,18 @@ func TestRealSignals(t *testing.T) {
 		signals   []syscall.Signal
 		wantCode  int
 		failStart bool
+		reload    bool
 	}{
+		{
+			// SIGHUP asks for a reload of the file: it is queued and the relay keeps serving until the stop request
+			name: "SIGHUP reloads and the relay keeps serving", reload: true,
+			signals: []syscall.Signal{syscall.SIGTERM},
+			wantLog: []string{"reload queued", logReadinessOff, logCore},
+		},
 		{
 			name: "SIGTERM stops the relay in order", signals: []syscall.Signal{syscall.SIGTERM},
 			wantLog: []string{
-				"shutdown: readiness off", logStreams, "shutdown: API server stopped",
+				logReadinessOff, logStreams, "shutdown: API server stopped",
 				logCore,
 			},
 			wantNoLog: "stopped hard",
@@ -80,8 +88,9 @@ func TestRealSignals(t *testing.T) {
 			done := make(chan int, 1)
 
 			go func() {
-				done <- mainWith(ctx, []string{"--config", cfg}, &syncBuffer{}, &stderr, noEnv, Build{Version: testVersion},
-					func(opts *runOptions) {
+				done <- relayapp.Main(ctx, []string{"--config", cfg}, &syncBuffer{}, &stderr, noEnv,
+					relayapp.Build{Version: testVersion},
+					func(opts *relayapp.Options) {
 						opts.ServerOptions = []api.Option{api.WithListener(listener)}
 						if tt.failStart {
 							opts.ServerOptions = []api.Option{
@@ -118,6 +127,10 @@ func TestRealSignals(t *testing.T) {
 					20*time.Millisecond, "the relay never became ready")
 			}
 
+			if tt.reload {
+				requestReload(t, address, &stderr)
+			}
+
 			require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[0]))
 
 			if tt.failStart {
@@ -138,12 +151,7 @@ func TestRealSignals(t *testing.T) {
 				require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[1]))
 			}
 
-			select {
-			case code := <-done:
-				assert.Equal(t, tt.wantCode, code)
-			case <-time.After(waitBound):
-				require.FailNow(t, "the relay did not exit", stderr.String())
-			}
+			awaitExit(t, done, tt.wantCode, &stderr)
 
 			assertSteps(t, stderr.String(), tt.wantLog)
 
@@ -194,5 +202,27 @@ func assertSteps(t *testing.T, log string, steps []string) {
 		assert.Greater(t, at, last, "%q follows the previous step", step)
 
 		last = at
+	}
+}
+
+// requestReload sends SIGHUP and waits until the relay says that it queued the reload; it keeps serving.
+func requestReload(t *testing.T, address string, stderr *syncBuffer) {
+	t.Helper()
+
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
+	require.Eventually(t, func() bool { return strings.Contains(stderr.String(), "reload queued") },
+		waitBound, time.Millisecond, "the reload was not queued")
+	assert.True(t, ready(t.Context(), address), "the relay keeps serving after the reload")
+}
+
+// awaitExit waits for the exit code of the relay.
+func awaitExit(t *testing.T, done <-chan int, want int, stderr *syncBuffer) {
+	t.Helper()
+
+	select {
+	case code := <-done:
+		assert.Equal(t, want, code)
+	case <-time.After(waitBound):
+		require.FailNow(t, "the relay did not exit", stderr.String())
 	}
 }

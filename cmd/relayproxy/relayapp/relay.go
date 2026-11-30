@@ -21,10 +21,15 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 )
+
+// Build is what the linker stamps into the binary (-X main.version=...).
+type Build = buildinfo.Linked
 
 // logFormatText is the format of the file that the logger calls logfmt.
 const logFormatText = "text"
@@ -41,16 +46,15 @@ var errLoopsNotStopped = errors.New("the loops of the relay did not stop")
 // errMetricsSetup is wrapped by the error of the metrics that can not be set up.
 var errMetricsSetup = errors.New("impossible to initialize the prometheus metrics")
 
-// runOptions are the seams of [run]: what the process gives it, and what a test replaces.
-type runOptions struct {
+// Options are the settings of a run of the relay: what the process gives it, and the seams that a caller of [Main]
+// replaces (a listener, a scheduler, the contexts of the shutdown).
+type Options struct {
 	// Stdout receives the version and the banner, Stderr the logs.
 	Stdout io.Writer
 	Stderr io.Writer
 	// OnDraining is called with the context of the shutdown once the readiness answers shutting-down and before the
 	// drain delay starts.
 	OnDraining func(ctx context.Context)
-	// OnStarted is called with the relay once its parts run; a test uses it to reach them.
-	OnStarted func(*relay)
 	// ShutdownContext returns the context of the shutdown, which must not be derived from the cancelled context of
 	// the run. It ends when the relay is told to stop hard (the second signal). The context of a new signal
 	// watcher when nil.
@@ -76,12 +80,8 @@ type runOptions struct {
 	ServerOptions []api.Option
 }
 
-// announce tells the hook of a test that the relay runs.
-func (o *runOptions) announce(rel *relay) {
-	if o.OnStarted != nil {
-		o.OnStarted(rel)
-	}
-}
+// Option changes the [Options] of a run of [Main].
+type Option func(*Options)
 
 const banner = `█▀▀ █▀█   █▀▀ █▀▀ ▄▀█ ▀█▀ █ █ █▀█ █▀▀   █▀▀ █   ▄▀█ █▀▀
 █▄█ █▄█   █▀  ██▄ █▀█  █  █▄█ █▀▄ ██▄   █▀  █▄▄ █▀█ █▄█
@@ -93,19 +93,11 @@ Semaphore Relay Proxy - Version %s
 _____________________________________________`
 
 // Main runs the relay on the environment that lookupEnv reads (the process reads it only in main.go) until ctx is
-// cancelled (SIGTERM, SIGINT) and returns the exit code.
-// SIGHUP reloads the bootstrap file.
+// cancelled (SIGTERM, SIGINT) and returns the exit code. SIGHUP reloads the bootstrap file. The options change what
+// the process would use: the process passes none.
 func Main(
 	ctx context.Context, args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool), build Build,
-) int {
-	return mainWith(ctx, args, stdout, stderr, lookupEnv, build, nil)
-}
-
-// mainWith is [Main] with a function that changes the options of the run (a test gives it its listener and its
-// contexts).
-func mainWith(
-	ctx context.Context, args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool), build Build,
-	tweak func(*runOptions),
+	changes ...Option,
 ) int {
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
@@ -126,7 +118,7 @@ func mainWith(
 		forwarder.Wait()
 	}()
 
-	opts := &runOptions{
+	opts := &Options{
 		Args:   args,
 		Stdout: stdout,
 		Stderr: stderr,
@@ -134,8 +126,8 @@ func mainWith(
 		Load:   bootstrap.LoadOptions{LookupEnv: lookupEnv, ReadFile: os.ReadFile},
 		Reload: reload,
 	}
-	if tweak != nil {
-		tweak(opts)
+	for _, change := range changes {
+		change(opts)
 	}
 
 	return run(ctx, opts)
@@ -210,30 +202,30 @@ func forwardSignals(ctx context.Context, in <-chan os.Signal, out chan<- struct{
 // run starts the relay proxy on a version 2 bootstrap file and returns the exit code of the process. A cancelled ctx
 // is the request to stop (SIGTERM): the readiness fails first, then the streams and the listeners close, then the
 // core drains. A file that is not valid, or is not version 2, starts nothing.
-func run(ctx context.Context, opts *runOptions) int {
+func run(ctx context.Context, opts *Options) int {
 	logger := cmdlog.NewDefault(cmdlog.WithWriter(opts.Stderr))
 
 	// one strict parse decides: --version does not excuse an unknown flag, and --help wins over --version
-	cmdline, err := parseCommandLine(opts.Args)
+	line, err := cmdline.Parse(opts.Args)
 	if err != nil {
-		_, _ = fmt.Fprintf(opts.Stderr, "semaphore: %v\n\n%s", err, usageText())
+		_, _ = fmt.Fprintf(opts.Stderr, "semaphore: %v\n\n%s", err, cmdline.Usage())
 
 		return exitUsage
 	}
 
-	if cmdline.Help {
-		_, _ = fmt.Fprint(opts.Stdout, usageText())
+	if line.Help {
+		_, _ = fmt.Fprint(opts.Stdout, cmdline.Usage())
 
 		return 0
 	}
 
-	if cmdline.Version {
-		_, _ = fmt.Fprint(opts.Stdout, versionText(opts.Build))
+	if line.Version {
+		_, _ = fmt.Fprint(opts.Stdout, cmdline.VersionText(opts.Build))
 
 		return 0
 	}
 
-	overrides := cmdline.Overrides
+	overrides := line.Overrides
 
 	cfg, err := bootstrap.Load(overrides, opts.Load)
 	if err != nil {
@@ -307,7 +299,7 @@ type relay struct {
 
 // start builds the core, the streams and the server from the file and starts them. The core and the server run until
 // [relay.wait] stops them. It owns nothing when it returns an error.
-func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts *runOptions) (*relay, error) {
+func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts *Options) (*relay, error) {
 	settings, err := corehttp.SettingsWithSecrets(cfg, opts.Build.Version, opts.Load)
 	if err != nil {
 		return nil, fmt.Errorf("server settings: %w", err)
@@ -357,10 +349,9 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		drainWait:   opts.DrainWait,
 		withTimeout: opts.WithTimeout,
 		onDraining:  opts.OnDraining,
-		drainDelay: shutdownDelay(
-			cfg.Server.Shutdown.DrainDelay,
-		),
-		timeout: shutdownTimeoutOf(cfg.Server.Shutdown.Timeout),
+		// the loader fills both with their defaults
+		drainDelay: time.Duration(*cfg.Server.Shutdown.DrainDelay),
+		timeout:    time.Duration(*cfg.Server.Shutdown.Timeout),
 	}
 
 	// the OpenTelemetry endpoint and the global tracer provider are process-wide: they are set here only
@@ -401,8 +392,6 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		rel.loops.Wait()
 		close(rel.loopsDone)
 	}()
-
-	opts.announce(rel)
 
 	return rel, nil
 }
@@ -529,28 +518,10 @@ func streamOptions(cfg *bootstrap.Config, logger *slog.Logger) []stream.Option {
 	}
 }
 
-// shutdownDelay is the value of an optional duration of the file; unset is zero.
-func shutdownDelay(d *bootstrap.Delay) time.Duration {
-	if d == nil {
-		return 0
-	}
-
-	return time.Duration(*d)
-}
-
-// shutdownTimeoutOf is the timeout of the file, or the default when it is unset.
-func shutdownTimeoutOf(d *bootstrap.Duration) time.Duration {
-	if d == nil {
-		return bootstrap.DefaultShutdownTimeout
-	}
-
-	return time.Duration(*d)
-}
-
 // wait serves until ctx is cancelled (a signal) or the relay failed, applies the reloads meanwhile, then shuts down.
 // The shutdown runs on a new context that the signal does not cancel: only the second signal does (it is the
 // context of a new signal watcher), and that is the hard stop. It returns the exit code.
-func (r *relay) wait(ctx context.Context, load func() (*bootstrap.Config, error), opts *runOptions) int {
+func (r *relay) wait(ctx context.Context, load func() (*bootstrap.Config, error), opts *Options) int {
 	code := 0
 
 	newSignals := opts.ShutdownContext

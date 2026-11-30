@@ -1,4 +1,4 @@
-package relayapp
+package relayapp_test
 
 import (
 	"bytes"
@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +26,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
@@ -184,7 +186,6 @@ type relayRig struct {
 	timeoutEnd  chan context.CancelFunc
 	timeoutFor  chan time.Duration
 	hardStop    chan context.CancelFunc
-	started     chan *relay
 	label       string
 	store       *store
 	cancel      context.CancelFunc
@@ -240,7 +241,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		draining: make(chan struct{}),
 		// the shutdown timeout never ends by itself: the test ends it through the cancel function it receives
 		timeoutEnd: make(chan context.CancelFunc, 1), timeoutFor: make(chan time.Duration, 1),
-		hardStop: make(chan context.CancelFunc, 1), label: t.Name(), started: make(chan *relay, 1),
+		hardStop: make(chan context.CancelFunc, 1), label: t.Name(),
 	}
 	if ropts.shareStore != nil {
 		rig.store = ropts.shareStore
@@ -285,9 +286,9 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 	serverOpts = append(serverOpts, ropts.serverOptions...)
 
-	opts := &runOptions{
-		Args:   append([]string{configFlag, rig.cfgPath}, ropts.flags...),
-		Stdout: rig.stdout, Stderr: rig.stderr,
+	args := append([]string{configFlag, rig.cfgPath}, ropts.flags...)
+
+	seams := relayapp.Options{
 		Load:   bootstrap.LoadOptions{ReadFile: readFileOf(ropts), LookupEnv: ropts.lookupEnv},
 		Reload: rig.reload,
 		Deps: relaycore.Deps{
@@ -306,7 +307,6 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 			return shutdown, cancelShutdown
 		},
-		OnStarted: func(r *relay) { rig.started <- r },
 		DrainWait: ropts.drainWait,
 		WithTimeout: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 			bounded, endTimeout := context.WithCancel(parent)
@@ -320,7 +320,13 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		OnDraining: ropts.onDraining,
 	}
 	if ropts.watchDrain {
-		opts.OnDraining = rig.onDraining
+		seams.OnDraining = rig.onDraining
+	}
+
+	// what Main sets stays, the seams of the rig replace the rest
+	change := func(opts *relayapp.Options) {
+		seams.Args, seams.Stdout, seams.Stderr, seams.Build = opts.Args, opts.Stdout, opts.Stderr, opts.Build
+		*opts = seams
 	}
 
 	go func() {
@@ -328,7 +334,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 		// every goroutine of the relay inherits this label: a test lists what is left of it
 		pprof.Do(ctx, pprof.Labels(rigLabel, rig.label), func(ctx context.Context) {
-			rig.done <- run(ctx, opts)
+			rig.done <- relayapp.Main(ctx, args, rig.stdout, rig.stderr, noEnv, relayapp.Build{}, change)
 		})
 	}()
 
@@ -648,9 +654,7 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 
 			var stderr syncBuffer
 
-			code := run(t.Context(), &runOptions{
-				Args: args, Stdout: io.Discard, Stderr: &stderr, Load: bootstrap.LoadOptions{ReadFile: os.ReadFile},
-			})
+			code := relayapp.Main(t.Context(), args, io.Discard, &stderr, noEnv, relayapp.Build{})
 
 			assert.Equal(t, tt.wantCode, code)
 			assert.Contains(t, stderr.String(), tt.wantErr)
@@ -699,7 +703,7 @@ func TestRunHelpVersionPrecedence(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 
-			code := run(t.Context(), &runOptions{Args: tt.args, Stdout: &stdout, Stderr: &stderr})
+			code := relayapp.Main(t.Context(), tt.args, &stdout, &stderr, noEnv, relayapp.Build{})
 
 			assert.Equal(t, tt.wantCode, code)
 			assert.Contains(t, stdout.String(), tt.wantStdout)
@@ -713,66 +717,67 @@ func TestRunPrintsTheVersion(t *testing.T) {
 
 	var stdout bytes.Buffer
 
-	code := run(t.Context(), &runOptions{Args: []string{versionFlag}, Stdout: &stdout, Stderr: io.Discard})
+	code := relayapp.Main(t.Context(), []string{versionFlag}, &stdout, io.Discard, noEnv, relayapp.Build{})
 
 	assert.Equal(t, 0, code)
 	assert.True(t, strings.HasPrefix(stdout.String(), "semaphore "), stdout.String())
 }
 
-func TestLogFormat(t *testing.T) {
+// The format of the file is the format of the logs: "text" is logfmt.
+func TestRun_LogFormat(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct{ name, in, want string }{
-		{name: "text is logfmt", in: logFormatText, want: "logfmt"},
-		{name: "json stays", in: "json", want: "json"},
-		{name: "empty stays", in: "", want: ""},
+	tests := []struct {
+		name     string
+		format   string
+		wantLine string
+	}{
+		{name: "text is logfmt", format: "text", wantLine: `msg="crypto mode" fips140=false`},
+		{name: "json stays", format: "json", wantLine: `"msg":"crypto mode"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, logFormat(tt.in))
+			rig := startRelay(t, &rigOptions{extra: "observability:\n  logging: {format: " + tt.format + "}\n"})
+			rig.awaitGeneration(1)
+			rig.cancel()
+
+			assert.Equal(t, 0, rig.awaitCode())
+			assert.Contains(t, rig.stderr.String(), tt.wantLine)
 		})
 	}
 }
 
 var errLoad = errors.New("load failed")
 
-func TestReloadRefusesAFileThatDoesNotLoad(t *testing.T) {
+// A file that can not be read when SIGHUP asks for a reload is refused and logged, and the relay keeps serving.
+func TestRun_ReloadRefusesAFileThatDoesNotLoad(t *testing.T) {
 	t.Parallel()
 
-	var logs syncBuffer
+	var refuse atomic.Bool
 
-	rel := &relay{log: slog.New(slog.NewTextHandler(&logs, nil))}
-	rel.reload(t.Context(), func() (*bootstrap.Config, error) { return nil, errLoad })
+	rig := startRelay(t, &rigOptions{readFile: func(path string) ([]byte, error) {
+		if refuse.Load() {
+			return nil, errLoad
+		}
 
-	assert.Contains(t, logs.String(), "the reload of the bootstrap file was refused")
-	assert.Contains(t, logs.String(), errLoad.Error())
-}
+		return os.ReadFile(path)
+	}})
+	rig.awaitGeneration(1)
 
-func TestForwardSignals(t *testing.T) {
-	t.Parallel()
+	refuse.Store(true)
 
-	ctx, cancel := context.WithCancel(t.Context())
-	signals := make(chan os.Signal)
-	out := make(chan struct{}, 1)
-	ended := make(chan struct{})
+	rig.reload <- struct{}{}
 
-	go func() {
-		defer close(ended)
+	require.Eventually(t, func() bool {
+		return strings.Contains(rig.stderr.String(), "the reload of the bootstrap file was refused")
+	}, waitBound, time.Millisecond, "the refusal is logged")
+	assert.Contains(t, rig.stderr.String(), errLoad.Error())
 
-		forwardSignals(ctx, signals, out)
-	}()
-
-	// two signals that arrive while a reload waits are one request: the second finds the buffer full
-	signals <- os.Interrupt
-
-	signals <- os.Interrupt
-
-	cancel()
-	<-ended
-
-	assert.Len(t, out, 1, "the second signal was merged into the first")
+	status, value := rig.evaluate(tenantKey)
+	assert.Equal(t, http.StatusOK, status, "the relay keeps serving")
+	assert.InDelta(t, 1, value, 0)
 }
 
 // The relay binds the address of its file as written: brackets of an IPv6 host included. The binder gets a function
@@ -831,22 +836,29 @@ func TestRunAppliesTheOverridesOfTheFlags(t *testing.T) {
 	assert.InDelta(t, 1, value, 0)
 }
 
-func TestLoaderKeepsTheOverridesOnReload(t *testing.T) {
+// A reload reads the file again with the flags of the command line: the manifest key of the flag stays, so the
+// manifest does not differ from the start and no restart is waited for because of it.
+func TestRun_ReloadKeepsTheOverridesOfTheFlags(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "bootstrap.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(bootstrapDoc(t.TempDir(), "")), 0o600))
-
-	load := loaderOf(
-		&bootstrap.Overrides{Config: path, Listen: "127.0.0.1:4321"},
-		bootstrap.LoadOptions{ReadFile: os.ReadFile},
+	rig := startRelay(
+		t,
+		&rigOptions{manifestKey: missingManifest, flags: []string{"--manifest-key=" + manifestKey}},
 	)
+	rig.awaitGeneration(1)
 
-	for range 2 {
-		cfg, err := load()
-		require.NoError(t, err)
-		assert.Equal(t, "127.0.0.1:4321", cfg.Server.Listeners[0].Address)
+	rig.reload <- struct{}{}
+
+	select {
+	case res := <-rig.rounds:
+		assert.Equal(t, flagruntime.OutcomeIgnored, res.Outcome)
+	case <-time.After(waitBound):
+		require.FailNow(t, "the reload was not seen", rig.stderr.String())
 	}
+
+	status, body := get(t, rig.url+infoPath, http.Header{headerAccept: {mimeJSON}})
+	require.Equal(t, http.StatusOK, status)
+	assert.NotContains(t, body, `"controlPlane.manifest"`, "the manifest key of the flag is not a change")
 }
 
 // A reload whose admin key reference does not resolve is rejected as a whole: the keys of the running set stay.
@@ -1032,7 +1044,7 @@ func TestRunHelpAndUsage(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 
-			code := run(t.Context(), &runOptions{Args: tt.args, Stdout: &stdout, Stderr: &stderr})
+			code := relayapp.Main(t.Context(), tt.args, &stdout, &stderr, noEnv, relayapp.Build{})
 			assert.Equal(t, tt.wantCode, code)
 
 			out := stderr.String()
@@ -1081,22 +1093,23 @@ func TestDocumentedFlagsAreTheFlagsOfTheCode(t *testing.T) {
 	assert.ElementsMatch(t, flagNames(t, false), documented)
 }
 
-// flagNames lists the flags of the code's own parser as --name; the answering flags (--help, --version) only when
+// flagNames lists the flags that --help lists as --name; the answering flags (--help, --version) only when
 // withAnswering is true.
 func flagNames(t *testing.T, withAnswering bool) []string {
 	t.Helper()
 
-	parser, err := newParser(&cli{}, io.Discard)
-	require.NoError(t, err)
+	var help bytes.Buffer
+
+	require.Equal(t, 0, relayapp.Main(t.Context(), []string{helpFlag}, &help, io.Discard, noEnv, relayapp.Build{}))
 
 	var names []string
 
-	for _, flag := range parser.Model.Flags {
-		if !withAnswering && (flag.Name == "version" || flag.Name == helpName) {
+	for _, match := range regexp.MustCompile(`(?m)^\s+(?:-\w, )?(--[a-z-]+)`).FindAllStringSubmatch(help.String(), -1) {
+		if !withAnswering && (match[1] == versionFlag || match[1] == helpFlag) {
 			continue
 		}
 
-		names = append(names, "--"+flag.Name)
+		names = append(names, match[1])
 	}
 
 	return names
@@ -1123,4 +1136,62 @@ func readFileOf(ropts *rigOptions) func(string) ([]byte, error) {
 	}
 
 	return os.ReadFile
+}
+
+// scrapeOpenStreams reads the open change streams of the relay from its metrics: the series
+// semaphore_streams_open, by transport. It asserts nothing, so that a condition can call it.
+func scrapeOpenStreams(ctx context.Context, client *http.Client, url string) (corehttp.ClientCounts, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/metrics", http.NoBody)
+	if err != nil {
+		return corehttp.ClientCounts{}, fmt.Errorf("request: %w", err)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return corehttp.ClientCounts{}, fmt.Errorf("scrape: %w", err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return corehttp.ClientCounts{}, fmt.Errorf("read: %w", err)
+	}
+
+	var counts corehttp.ClientCounts
+
+	for line := range strings.SplitSeq(string(body), "\n") {
+		var value int
+
+		switch {
+		case strings.HasPrefix(line, `semaphore_streams_open{transport="sse"} `):
+			_, _ = fmt.Sscanf(strings.TrimPrefix(line, `semaphore_streams_open{transport="sse"} `), "%d", &value)
+			counts.SSE = value
+		case strings.HasPrefix(line, `semaphore_streams_open{transport="websocket"} `):
+			_, _ = fmt.Sscanf(strings.TrimPrefix(line, `semaphore_streams_open{transport="websocket"} `), "%d", &value)
+			counts.Websocket = value
+		}
+	}
+
+	return counts, nil
+}
+
+// awaitOpen waits until the relay reports the given open change streams.
+func (r *relayRig) awaitOpen(t *testing.T, want corehttp.ClientCounts, msg string) {
+	t.Helper()
+
+	awaitOpenStreams(t, http.DefaultClient, r.url, want, msg)
+}
+
+// awaitOpenStreams is awaitOpen with the client and the URL of the test (a TLS client).
+func awaitOpenStreams(
+	t *testing.T, client *http.Client, url string, want corehttp.ClientCounts, msg string,
+) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		counts, err := scrapeOpenStreams(t.Context(), client, url)
+
+		return err == nil && counts == want
+	}, waitBound, time.Millisecond, msg)
 }

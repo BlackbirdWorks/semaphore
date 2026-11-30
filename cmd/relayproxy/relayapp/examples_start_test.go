@@ -1,4 +1,4 @@
-package relayapp
+package relayapp_test
 
 import (
 	"os"
