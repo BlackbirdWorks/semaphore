@@ -52,7 +52,6 @@ type cli struct {
 	LogFormat   stringFlag `help:"${helpLogFormat}"           name:"log-format"   placeholder:"FORMAT"`
 	Listen      stringFlag `help:"${helpListen}"              name:"listen"       placeholder:"ADDR"`
 	OpsListen   stringFlag `help:"${helpOpsListen}"           name:"ops-listen"   placeholder:"ADDR"`
-	ManifestKey stringFlag `help:"${helpManifestKey}"         name:"manifest-key" placeholder:"KEY"`
 	Version     bool       `help:"Print the version and exit" name:"version"      short:"v"`
 	// Help is declared, so that the parse reads the whole command line (an unknown flag after --help is an error)
 	// before the help is answered; --help wins over --version.
@@ -111,7 +110,6 @@ func helpVars() kong.Vars {
 		"helpLogFormat":   "observability.logging.format (or " + bootstrap.EnvLogFormat + ")",
 		"helpListen":      "Address of the api listener (or " + bootstrap.EnvListen + ")",
 		"helpOpsListen":   "Address of the ops listener (or " + bootstrap.EnvOpsListen + ")",
-		"helpManifestKey": "controlPlane.manifest.key (or " + bootstrap.EnvManifestKey + ")",
 	}
 }
 
@@ -162,7 +160,7 @@ func Parse(args []string) (*CommandLine, error) {
 		Help: command.Help, Version: command.Version,
 		Overrides: &bootstrap.Overrides{
 			Config: command.Config.Value, LogLevel: command.LogLevel.Value, LogFormat: command.LogFormat.Value,
-			Listen: command.Listen.Value, OpsListen: command.OpsListen.Value, ManifestKey: command.ManifestKey.Value,
+			Listen: command.Listen.Value, OpsListen: command.OpsListen.Value,
 			CacheDir: command.CacheDir.Value, CacheDirGiven: command.CacheDir.Given,
 		},
 	}, nil

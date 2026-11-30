@@ -1,0 +1,101 @@
+package flagsource
+
+// Ref names one object of a store: a connection of the bootstrap file and a key in it.
+type Ref struct {
+	Connection string
+	Key        string
+}
+
+// String is "connection/key", how logs and messages name an object.
+func (r Ref) String() string { return r.Connection + "/" + r.Key }
+
+// FileKind says what a flag set file names an object as.
+type FileKind string
+
+// The kinds of the files a flag set file names.
+const (
+	// FileFlags is a flag file.
+	FileFlags FileKind = "flags"
+	// FileSegments is a segments file.
+	FileSegments FileKind = "segments"
+)
+
+// File is one flag file or segments file with its content.
+type File struct {
+	// Ref is where the file is.
+	Ref Ref
+	// Kind is [FileFlags] or [FileSegments].
+	Kind FileKind
+	// Marker is the version marker of the object: equal markers of the same object mean equal content.
+	Marker string
+	// Bytes is the content of the file. The consumer treats it as immutable, and so must the source after it sent it.
+	Bytes []byte
+}
+
+// Kind is the kind of an [Event].
+type Kind uint8
+
+// The kinds of event.
+const (
+	// KindSet: a flag set file is as in the event now. Set, Marker, Bytes and Files are set.
+	KindSet Kind = iota + 1
+	// KindGone: the flag set file does not exist any more. Set is set.
+	KindGone
+	// KindUnreadable: the flag set file, or a file it names, could not be read or resolved. Set, Reason and Detail are
+	// set. The consumer keeps the last good version of the flag set file.
+	KindUnreadable
+	// KindPass: the source finished a full pass. Pass and Present are set.
+	KindPass
+)
+
+// Reason says in a closed set why a flag set file could not be read or resolved.
+type Reason string
+
+// The reasons of a [KindUnreadable] event.
+const (
+	// ReasonNotFound: the object does not exist (a flag file that the flag set file names, for example).
+	ReasonNotFound Reason = "not-found"
+	// ReasonTooLarge: the object is over its size limit.
+	ReasonTooLarge Reason = "too-large"
+	// ReasonEmpty: the object has no content.
+	ReasonEmpty Reason = "empty"
+	// ReasonUnstable: the object changed while it was read.
+	ReasonUnstable Reason = "unstable"
+	// ReasonRefused: the store refuses the object or the listing, and a retry will not help.
+	ReasonRefused Reason = "refused"
+	// ReasonUnavailable: the store could not answer now (the network, a limit of requests).
+	ReasonUnavailable Reason = "unavailable"
+	// ReasonUnresolved: what the flag set file names cannot be resolved (an unknown connection, a bad key, a prefix
+	// with too many files).
+	ReasonUnresolved Reason = "unresolved"
+)
+
+// Event is a change that a source tells the consumer. It is plain data. Which fields are set depends on Kind.
+type Event struct {
+	// Detail is bounded text about a problem, for the log and the status. It never holds the content of an object.
+	Detail string
+	// Reason is the typed reason of [KindUnreadable].
+	Reason Reason
+	// Marker is the version marker of the flag set file ([KindSet]).
+	Marker string
+	// Set is the flag set file ([KindSet], [KindGone], [KindUnreadable]).
+	Set Ref
+	// Bytes is the content of the flag set file ([KindSet]).
+	Bytes []byte
+	// Files are the flag files and segments files the flag set file names, with their content ([KindSet]). A flag set
+	// file that cannot be decoded has none: the consumer reports the problem it finds.
+	Files []File
+	// Present lists every flag set file the source found in the pass ([KindPass]), unreadable ones included.
+	Present []Ref
+	// Ignored lists some keys of the pass that are not flag set files, at most [MaxIgnored] ([KindPass]).
+	Ignored []string
+	// IgnoredCount is the number of keys that were ignored ([KindPass]).
+	IgnoredCount int
+	// Pass is the number of the pass that the event belongs to, from 1. A source that restarts begins again.
+	Pass uint64
+	// Kind says what happened.
+	Kind Kind
+}
+
+// MaxIgnored is the number of keys that [Event.Ignored] lists.
+const MaxIgnored = 20

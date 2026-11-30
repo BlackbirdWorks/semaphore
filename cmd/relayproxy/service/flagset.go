@@ -215,6 +215,16 @@ type RefreshOutcome struct {
 	Applied           bool
 }
 
+// The results of the poll that a refresh reports.
+const (
+	// PollUpdated: the poll found changes.
+	PollUpdated = "updated"
+	// PollNotModified: the poll found nothing new.
+	PollNotModified = "not_modified"
+	// PollError: the poll failed; the previous generation stays.
+	PollError = "error"
+)
+
 // Refresher is a [FlagSetResolver] that polls its control plane on request, through the poll of the schedule: calls
 // that arrive together share one poll, and ctx bounds the wait for it.
 type Refresher interface {

@@ -20,7 +20,6 @@ const (
 	EnvLogFormat   = "SEMAPHORE_LOG_FORMAT"
 	EnvListen      = "SEMAPHORE_LISTEN"
 	EnvOpsListen   = "SEMAPHORE_OPS_LISTEN"
-	EnvManifestKey = "SEMAPHORE_MANIFEST_KEY"
 	EnvCacheDir    = "SEMAPHORE_CACHE_DIR"
 	// EnvShutdownDrainDelay and EnvShutdownTimeout set server.shutdown.drainDelay and server.shutdown.timeout.
 	EnvShutdownDrainDelay = "SEMAPHORE_SHUTDOWN_DRAIN_DELAY"
@@ -49,7 +48,6 @@ type Overrides struct {
 	LogFormat   string
 	Listen      string
 	OpsListen   string
-	ManifestKey string
 	CacheDir    string
 	// CacheDirGiven is true when --cache-dir was given, even empty: an empty value then means no cache directory and
 	// wins over the variable and the file.
@@ -160,16 +158,9 @@ func (c *Config) applyOverrides(overrides *Overrides, opts LoadOptions) map[stri
 
 	c.applyShutdownEnv(opts, sources)
 
-	if c.ControlPlane == nil && c.FlagSets != nil {
-		// the direct way has no controlPlane section of its own, but the cache directory still lives there
-		c.ControlPlane = &ControlPlane{}
-	}
-
-	if c.ControlPlane != nil {
-		manifestKey := source{flag: "--manifest-key", env: EnvManifestKey}
-		if v, from := opts.pickSource(overrides.ManifestKey, manifestKey); v != "" && c.FlagSets == nil {
-			c.ControlPlane.Manifest.Key = v
-			sources["controlPlane.manifest.key"] = from
+	if overrides.CacheDirGiven || overrides.CacheDir != "" || opts.env(EnvCacheDir) != "" {
+		if c.ControlPlane == nil {
+			c.ControlPlane = &ControlPlane{}
 		}
 
 		if overrides.CacheDirGiven {

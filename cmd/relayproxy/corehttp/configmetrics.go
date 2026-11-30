@@ -8,7 +8,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -28,7 +27,6 @@ const (
 	metricObjectAge        = "semaphore_object_oldest_unapplied_age_seconds"
 	metricSummaries        = "semaphore_config_summaries_total"
 	metricUnknownFields    = "semaphore_config_unknown_fields"
-	metricReaderRejections = "semaphore_config_reader_rejections_total"
 	metricEncodedBytes     = "semaphore_config_encoded_bytes"
 	metricStateWaiting     = "semaphore_config_state_snapshots_waiting"
 	metricStateIndexed     = "semaphore_config_state_objects_indexed_total"
@@ -62,7 +60,7 @@ func MetricNames() []string {
 	return []string{
 		metricGeneration, metricSnapshot, metricReloads, metricLastSuccess, metricAge, metricResources,
 		metricResource, metricPending, metricRejected, metricPresent, metricObjects, metricObjectAge,
-		metricSummaries, metricUnknownFields, metricReaderRejections, metricEncodedBytes, metricStateWaiting,
+		metricSummaries, metricUnknownFields, metricEncodedBytes, metricStateWaiting,
 		metricStateIndexed, metricRefreshWaiting, metricCompiledQueries, metricParsedQueries, metricValidatedQueries,
 		metricScheduledFlags, metricQueriesCompiled, metricQueriesParsed, metricRefused,
 	}
@@ -78,7 +76,7 @@ type ConfigCollector struct {
 
 	generation, snapshot, reloads, lastSuccess, age, counts, named, pending *prom.Desc
 	rejected, present, objects, objectAge, summaries                        *prom.Desc
-	unknownFields, readerRejections, encodedBytes                           *prom.Desc
+	unknownFields, encodedBytes                           *prom.Desc
 	refused                                                                 *prom.Desc
 	stateWaiting, stateIndexed, refreshWaiting                              *prom.Desc
 	compiledQueries, parsedQueries, validatedQueries, scheduledFlags        *prom.Desc
@@ -127,18 +125,15 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 		summaries: desc(metricSummaries, "Status summaries built for the probes and the metrics: one per swapped "+
 			"runtime that a reader met, never one per scrape."),
 		unknownFields: desc(metricUnknownFields,
-			"Unknown fields counted in control-plane documents by document kind (flagSets, flags, manifest, segments).",
+			"Unknown fields counted in control-plane documents by document kind (flagSets, flags, segments).",
 			"kind"),
-		readerRejections: desc(metricReaderRejections,
-			"Manifests rejected by the manifest reader before reaching the engine, by closed reason.",
-			"reason"),
 		encodedBytes: desc(metricEncodedBytes, "Bytes held by the stored encodings of object and array variation "+
 			"values in the running generation, each flags object counted once."),
-		stateWaiting: desc(metricStateWaiting, "Snapshots of the manifest that wait for the engine before the cache "+
+		stateWaiting: desc(metricStateWaiting, "Generations that wait for the engine before the cache "+
 			"directory is written. A number that keeps growing means the engine stalls."),
 		stateIndexed: desc(metricStateIndexed, "Objects visited to find the content the runtime holds, when the cache "+
 			"directory is written: about one per object of the manifest and write."),
-		refreshWaiting: desc(metricRefreshWaiting, "Refresh calls that wait for the next round of the manifest "+
+		refreshWaiting: desc(metricRefreshWaiting, "Refresh calls that wait for the next pass of the change source "+
 			"reader. A number that keeps growing means the store answers slowly."),
 		compiledQueries: desc(metricCompiledQueries, "Query texts whose compiled form is kept for rules that were not "+
 			"validated, over all flag sets. The relay validates what it loads: expect zero."),
@@ -172,7 +167,7 @@ func NewConfigCollectorSharing(src StatusSource, ready *Readiness) *ConfigCollec
 func (c *ConfigCollector) Describe(out chan<- *prom.Desc) {
 	for _, desc := range []*prom.Desc{
 		c.generation, c.snapshot, c.reloads, c.lastSuccess, c.age, c.counts, c.named, c.pending,
-		c.rejected, c.present, c.objects, c.objectAge, c.summaries, c.unknownFields, c.readerRejections, c.encodedBytes,
+		c.rejected, c.present, c.objects, c.objectAge, c.summaries, c.unknownFields, c.encodedBytes,
 		c.stateWaiting, c.stateIndexed, c.refreshWaiting, c.compiledQueries, c.parsedQueries, c.validatedQueries,
 		c.scheduledFlags, c.queriesCompiled, c.queriesParsed, c.refused,
 	} {
@@ -213,7 +208,7 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 
 	gauge(c.lastSuccess, last)
 
-	if sync := status.Source.Reader.LastSync; !sync.IsZero() {
+	if sync := status.FlagSources.Source.LastPass; !sync.IsZero() {
 		gauge(c.age, max(0, clock.Now().Sub(sync).Seconds()))
 	}
 
@@ -290,28 +285,8 @@ func (c *ConfigCollector) collectReaderAndUnknown(
 	gauge := func(d *prom.Desc, v float64, labels ...string) {
 		out <- prom.MustNewConstMetric(d, prom.GaugeValue, v, labels...)
 	}
-	counter := func(d *prom.Desc, v float64, labels ...string) {
-		out <- prom.MustNewConstMetric(d, prom.CounterValue, v, labels...)
-	}
-
-	for _, kind := range []string{
-		controlplane.KindFlagSets, controlplane.KindFlags, kindManifest, controlplane.KindSegments,
-	} {
-		count := sum.unknownFields[kind]
-		if kind == kindManifest {
-			count = status.Source.Reader.Manifest.UnknownFields
-		}
-
-		gauge(c.unknownFields, float64(count), kind)
-	}
-
-	byReason := make(map[string]uint64, len(status.Source.Reader.Rejections))
-	for _, item := range status.Source.Reader.Rejections {
-		byReason[item.Reason] = item.Count
-	}
-
-	for _, reason := range manifestreader.RejectionReasons() {
-		counter(c.readerRejections, float64(byReason[reason]), reason)
+	for _, kind := range []string{controlplane.KindFlagSets, controlplane.KindFlags, controlplane.KindSegments} {
+		gauge(c.unknownFields, float64(sum.unknownFields[kind]), kind)
 	}
 }
 

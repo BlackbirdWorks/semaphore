@@ -18,10 +18,12 @@ const (
 	SettingServerShutdown     = "server.shutdown"
 	SettingConnections        = "connections"
 	SettingControlPlane       = "controlPlane"
-	SettingControlPlaneConn   = "controlPlane.connection"
 	SettingControlPlaneState  = "controlPlane.cacheDir"
-	SettingControlPlaneMan    = "controlPlane.manifest"
-	SettingControlPlaneDirect = "controlPlane.direct"
+	SettingFlagSetsPolling    = "flagSets.pollInterval"
+	SettingFlagSetsJitter     = "flagSets.jitter"
+	SettingFlagSetsMaxObjects = "flagSets.maxObjects"
+	SettingFlagSetsClaimGrace = "flagSets.claimGrace"
+	SettingFlagSetsAccel      = "flagSets.eventAccelerator"
 	SettingExporters          = "exporters"
 	SettingNotifiers          = "notifiers"
 	SettingObservability      = "observability"
@@ -85,6 +87,13 @@ func controlPlaneChanged(get func(*bootstrap.ControlPlane) any) func(base, cfg *
 	}
 }
 
+// flagSetsChanged reports a change of one setting of the flagSets section, when both files have the section.
+func flagSetsChanged(get func(*bootstrap.FlagSets) any) func(base, cfg *bootstrap.Config) bool {
+	return func(base, cfg *bootstrap.Config) bool {
+		return base.FlagSets != nil && cfg.FlagSets != nil && !reflect.DeepEqual(get(base.FlagSets), get(cfg.FlagSets))
+	}
+}
+
 // rules is the one table of the reload: the bootstrap settings that apply live and the ones that need a restart. The
 // engine reads it to fill Status.PendingRestart, and the documentation test reads it through Reloadabilities.
 func rules() []rule {
@@ -113,14 +122,18 @@ func rules() []rule {
 		restartRule("controlPlane", SettingControlPlane, func(base, cfg *bootstrap.Config) bool {
 			return (base.ControlPlane == nil) != (cfg.ControlPlane == nil)
 		}),
-		restartRule("controlPlane.connection", SettingControlPlaneConn,
-			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.Connection })),
 		restartRule("controlPlane.cacheDir", SettingControlPlaneState,
 			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.CacheDir })),
-		restartRule("controlPlane.manifest", SettingControlPlaneMan,
-			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.Manifest })),
-		restartRule("controlPlane.direct", SettingControlPlaneDirect,
-			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.Direct })),
+		restartRule("flagSets.pollInterval", SettingFlagSetsPolling,
+			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.PollInterval })),
+		restartRule("flagSets.jitter", SettingFlagSetsJitter,
+			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.Jitter })),
+		restartRule("flagSets.maxObjects", SettingFlagSetsMaxObjects,
+			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.MaxObjects })),
+		restartRule("flagSets.claimGrace", SettingFlagSetsClaimGrace,
+			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.ClaimGrace })),
+		restartRule("flagSets.eventAccelerator", SettingFlagSetsAccel,
+			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.EventAccelerator })),
 		restartRule("exporters", SettingExporters, differs(func(c *bootstrap.Config) any { return c.Exporters })),
 		restartRule("notifiers", SettingNotifiers, differs(func(c *bootstrap.Config) any { return c.Notifiers })),
 		restartRule("observability", SettingObservability,
@@ -129,7 +142,7 @@ func rules() []rule {
 		restartRule("segments", SettingSegments, differs(func(c *bootstrap.Config) any { return c.Segments })),
 		// The admin keys are read again at every reload, so they are never compared.
 		{meta: Reloadability{Path: "auth", Setting: "", Live: true}},
-		// The sources of the direct way are applied by the core before the engine takes the file.
+		// The sources are applied by the core before the engine takes the file.
 		{meta: Reloadability{Path: "flagSets", Setting: "", Live: true}},
 	}
 }

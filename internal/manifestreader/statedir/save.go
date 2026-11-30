@@ -24,8 +24,6 @@ type object struct {
 type job struct {
 	etag     string
 	manifest []byte
-	// signature is the signature document that verified the manifest; nil when verification is off.
-	signature []byte
 	current   []object
 	stale     []object
 	// staleNames are the names that were served stale, with the content they are served from.
@@ -40,7 +38,7 @@ func (s *Store) save(persist manifestreader.Persist) {
 		return
 	}
 
-	job := &job{etag: persist.ETag, manifest: bytes.Clone(persist.Manifest), signature: bytes.Clone(persist.Signature)}
+	job := &job{etag: persist.ETag, manifest: bytes.Clone(persist.Manifest)}
 	seen := map[string]struct{}{}
 
 	for _, state := range persist.Snapshot.Objects {
@@ -138,7 +136,7 @@ func (s *Store) write(ctx context.Context, job *job) outcome {
 		refs[i] = objectRef{Sum: keep[i].sum, Size: int64(len(keep[i].data))}
 	}
 
-	digest := digestOf(job.etag, job.manifest, job.signature, refs, staleKept)
+	digest := digestOf(job.etag, job.manifest, refs, staleKept)
 
 	if s.upToDate(digest, refs) {
 		return outcome{partial: partial}
@@ -448,7 +446,6 @@ func (s *Store) persist(job *job, keep []object, refs []objectRef, stale []stale
 
 	content, err := json.Marshal(&envelope{
 		Version: layoutVersion, ETag: job.etag, Digest: digest, Objects: refs, Stale: stale, Manifest: job.manifest,
-		Signature: job.signature,
 	})
 	if err != nil {
 		return fmt.Errorf("statedir: encode manifest: %w", err)

@@ -13,7 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // ForceFlagsRefresh is the controller of the endpoint that forces the refresh of the flags in the cache.
@@ -105,7 +104,7 @@ func (*ForceFlagsRefresh) refresh(ctx context.Context, refresher service.Refresh
 
 	return &RetrieverRefreshOutput{Body: RetrieverRefreshResponse{
 		Result: outcome.Result, Reason: outcome.Reason, Generation: outcome.Generation, Changed: outcome.Changed,
-		Refreshed: outcome.Result == manifestreader.PollUpdated || outcome.Result == manifestreader.PollNotModified,
+		Refreshed: outcome.Result == service.PollUpdated || outcome.Result == service.PollNotModified,
 		Applied:   &applied, AppliedGeneration: outcome.AppliedGeneration, Rejection: outcome.Rejection,
 	}}, nil
 }

@@ -1,0 +1,315 @@
+package polling
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/ratelimit"
+)
+
+// problem is why an object cannot be used: a fact about the object, worded for the log, never a value of it.
+type problem struct {
+	msg    string
+	reason flagsource.Reason
+}
+
+func (p *problem) Error() string { return p.msg }
+
+func problemf(reason flagsource.Reason, format string, args ...any) *problem {
+	return &problem{reason: reason, msg: fmt.Sprintf(format, args...)}
+}
+
+// entry is one object read: the bytes and the markers that tell when it changed.
+type entry struct {
+	problem    *problem
+	listMarker string
+	etag       string
+	body       []byte
+	// missing tells that the object does not exist; skipped, that this was known without asking for it.
+	transient bool
+	missing   bool
+	skipped   bool
+}
+
+// marker is the version marker of the object: the marker of its listing, or its ETag when it was not listed.
+func (e *entry) marker() string {
+	if e.listMarker != "" {
+		return e.listMarker
+	}
+
+	return e.etag
+}
+
+// want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
+// largest size the object may have.
+type want struct {
+	kind   string
+	marker string
+	ref    flagsource.Ref
+	size   int64
+	limit  int64
+	// absent tells that a listing of this pass says the object does not exist; skipMiss, that it was missing in an
+	// earlier pass and is not asked for again yet.
+	absent   bool
+	skipMiss bool
+}
+
+// known tells that the object is known to be missing without asking for it.
+func (w *want) known() bool { return w.absent || w.skipMiss }
+
+func (w *want) cacheKey() string { return w.kind + "\x00" + w.ref.Connection + "\x00" + w.ref.Key }
+
+// miss is a flag file that was not there: it is not asked for again until pass retryAt, if the flag set file that names
+// it (by its marker) has not changed. The wait doubles each time, up to maxMissSkip passes.
+type miss struct {
+	marker   string
+	retryAt  uint64
+	interval uint64
+}
+
+// budget counts what a pass has asked for, over its reads: the pass stops as soon as a limit is passed, before the
+// rest is read.
+type budget struct {
+	mu      sync.Mutex
+	objects int
+	bytes   int64
+}
+
+// take adds one object of size bytes and returns whether the limits still hold.
+func (b *budget) take(size int64, maxObjects int, maxBytes int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.objects++
+	b.bytes += size
+
+	return b.objects <= maxObjects && b.bytes <= maxBytes
+}
+
+// loadRun is the state of one loadAll: what the readers found, and the first failure.
+type loadRun struct {
+	stopped  chan struct{}
+	results  map[string]*entry
+	firstErr error
+	mu       sync.Mutex
+	once     sync.Once
+}
+
+// fail records the first failure and tells the feeder to stop.
+func (r *loadRun) fail(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.firstErr == nil {
+		r.firstErr = err
+	}
+
+	r.once.Do(func() { close(r.stopped) })
+}
+
+func (r *loadRun) keep(key string, ent *entry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.results[key] = ent
+}
+
+// readLoop reads the wants of the queue until it is closed.
+func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budget) {
+	for w := range queue {
+		ent, err := s.load(ctx, w, s.cache[w.cacheKey()])
+		if err != nil {
+			run.fail(fmt.Errorf("%w: read %s: %s", ErrPass, w.ref, describe(err)))
+
+			continue
+		}
+
+		if !bud.take(int64(len(ent.body)), s.cfg.MaxObjects, s.cfg.MaxTotalBytes) {
+			run.fail(fmt.Errorf("%w: the objects pass the limit of %d objects or %d bytes", ErrPass,
+				s.cfg.MaxObjects, s.cfg.MaxTotalBytes))
+		}
+
+		run.keep(w.cacheKey(), ent)
+	}
+}
+
+// pickWants chooses the one want that is read for each object: a read that is due wins over one that waits for a
+// missing object, so a flag set file whose marker changed is not held back by another that names the same object.
+func pickWants(wants []want) map[string]int {
+	pick := map[string]int{}
+
+	for i := range wants {
+		key := wants[i].cacheKey()
+		if prev, ok := pick[key]; !ok || (wants[prev].known() && !wants[i].known()) {
+			pick[key] = i
+		}
+	}
+
+	return pick
+}
+
+// loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
+// pass, also when the pass fails: the next pass does not read it again. The result is by cache key; a problem of an
+// object is in its entry, a failure of the store or a passed limit is the error.
+func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[string]*entry, error) {
+	run := &loadRun{stopped: make(chan struct{}), results: make(map[string]*entry, len(wants))}
+	queue := make(chan *want)
+
+	var wg sync.WaitGroup
+
+	for range min(s.cfg.Concurrency, max(len(wants), 1)) {
+		wg.Go(func() { s.readLoop(ctx, queue, run, bud) })
+	}
+
+	pick := pickWants(wants)
+
+feed:
+	for i := range wants {
+		if pick[wants[i].cacheKey()] != i {
+			continue
+		}
+
+		select {
+		case queue <- &wants[i]:
+		case <-run.stopped:
+			break feed
+		case <-ctx.Done():
+			break feed
+		}
+	}
+
+	close(queue)
+	wg.Wait()
+
+	for key, ent := range run.results {
+		if !ent.transient {
+			s.cache[key] = ent
+		}
+	}
+
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("pass interrupted: %w", ctx.Err())
+	}
+
+	return run.results, run.firstErr
+}
+
+// load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
+// the object (an entry that is not cached); a failure of the store itself is the error.
+func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) {
+	if w.known() {
+		return &entry{
+			problem:   problemf(flagsource.ReasonNotFound, "the object does not exist"),
+			transient: true, missing: true, skipped: true,
+		}, nil
+	}
+
+	if old != nil && w.marker != "" && old.listMarker == w.marker {
+		return old, nil
+	}
+
+	if w.size > w.limit {
+		return &entry{problem: problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", w.limit), transient: true}, nil
+	}
+
+	backend := s.backends[w.ref.Connection]
+	req := manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit}
+
+	if old != nil {
+		req.ETag = old.etag
+	}
+
+	obj, err := backend.Store.Get(ctx, req)
+
+	switch {
+	case errors.Is(err, manifestreader.ErrNotModified) && old != nil:
+		kept := *old
+		kept.listMarker = w.marker
+
+		return &kept, nil
+	case err != nil:
+		return unreadable(err, w.limit)
+	case len(obj.Bytes) == 0:
+		return &entry{problem: problemf(flagsource.ReasonEmpty, "the object is empty"), transient: true}, nil
+	}
+
+	if backend.ReadTwice {
+		stable, unstable, readErr := s.changedWhileRead(ctx, backend, w, obj.Bytes)
+		if !stable {
+			return unstable, readErr
+		}
+	}
+
+	return &entry{listMarker: w.marker, etag: obj.ETag, body: obj.Bytes}, nil
+}
+
+// changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes
+// between the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
+func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
+	again, getErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
+	if getErr != nil {
+		ent, readErr := unreadable(getErr, w.limit)
+
+		return false, ent, readErr
+	}
+
+	if !bytes.Equal(again.Bytes, first) {
+		return false, &entry{
+			problem: problemf(flagsource.ReasonUnstable, "the object changed while it was read"), transient: true,
+		}, nil
+	}
+
+	return true, nil, nil
+}
+
+// unreadable maps the failure of a read. What a read fails for because of the object that one flag set file named (it
+// is missing, too large, or the store refuses the key or the access) is a problem of that file; a failure that a retry
+// can fix (the network, a 5xx, throttling) is the failure of the pass.
+func unreadable(err error, limit int64) (*entry, error) {
+	switch {
+	case errors.Is(err, manifestreader.ErrNotFound):
+		return &entry{
+			problem: problemf(flagsource.ReasonNotFound, "the object does not exist"), transient: true, missing: true,
+		}, nil
+	case errors.Is(err, manifestreader.ErrTooLarge):
+		return &entry{problem: problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", limit), transient: true}, nil
+	}
+
+	if errors.Is(err, ratelimit.ErrRateLimited) {
+		return &entry{problem: problemf(flagsource.ReasonUnavailable, "%s", err.Error()), transient: true}, nil
+	}
+
+	fetch, ok := errors.AsType[*manifestreader.FetchError](err)
+	if ok && !fetch.Retryable {
+		return &entry{
+			problem: problemf(flagsource.ReasonRefused, "the store refuses the object (%s)", fetch.Reason), transient: true,
+		}, nil
+	}
+
+	return nil, fmt.Errorf("read: %w", err)
+}
+
+// describe says what failed without repeating anything the store put in its error: the reason and the cause kind.
+func describe(err error) string {
+	switch {
+	case errors.Is(err, manifestreader.ErrNotFound):
+		return "not found"
+	case errors.Is(err, manifestreader.ErrTooLarge):
+		return "too large"
+	case errors.Is(err, ErrTooManyKeys):
+		return "too many keys under the prefix"
+	case errors.Is(err, ratelimit.ErrRateLimited):
+		return "request rate limit reached"
+	}
+
+	if fetch, ok := errors.AsType[*manifestreader.FetchError](err); ok {
+		return fetch.Reason
+	}
+
+	return "failed"
+}

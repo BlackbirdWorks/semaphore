@@ -7,8 +7,7 @@
 //
 //   - Layout: VERSION, LOCK, manifest.json (an envelope: the ETag, the manifest, the checksums of its objects and
 //     a digest of all of it) and objects/<sha256> (content addressed, mode 0600, directory 0700).
-//   - With signature verification on, the envelope also holds the signature document that verified the manifest, so
-//     a restart can verify the saved manifest offline. The digest is a check against damage, not against an attacker.
+//   - The digest is a check against damage, not against an attacker.
 //   - Every file is written to a temporary file in its own directory, fsynced, renamed and the directory is
 //     fsynced. Objects go first and the manifest last, so the manifest on disk never names an object that is not
 //     there; garbage collection runs after the manifest rename.

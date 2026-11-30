@@ -5,21 +5,19 @@ import "time"
 // ConfigInfo is what /info says about the config v2 runtime. It never holds an API key, an admin key, a secret or the
 // bytes of an object.
 type ConfigInfo struct {
-	// Reader is the outcome of the last manifest read by the manifest reader; absent before any read.
-	Reader *ReaderInfo `json:"reader,omitempty"`
-	// Direct is the state of the source that computes the manifest from flag set files; absent in the published way.
-	Direct *DirectInfo `json:"direct,omitempty"`
+	// FlagSources is the state of the change source and of the flag data it feeds: the flag set files the relay found.
+	FlagSources *FlagSourceInfo `json:"flagSources,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, with the requests each one refused because
 	// the limit was reached; left out when no connection has a limit.
 	RequestLimits []RequestLimitInfo `json:"requestLimits,omitempty"`
-	// EventAccelerator is the state of the event accelerator of the manifest reader (S3 notifications through SQS); absent
+	// EventAccelerator is the state of the event accelerator (S3 notifications through SQS); absent
 	// when the file does not configure it. A queue that is down shows here and never makes the relay not ready.
 	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitempty"`
 	// LastRejected is the most recent rejected round, kept until a later applied round supersedes it; absent then.
 	LastRejected *ReloadInfo `json:"lastRejected,omitempty"`
 	// Reloads counts the rounds by outcome: applied, rejected, ignored.
 	Reloads map[string]uint64 `json:"reloads"`
-	// Staleness says how long ago the held configuration was last confirmed by the control plane.
+	// Staleness says how long ago the held configuration was last confirmed by the sources.
 	Staleness StalenessInfo `json:"staleness"`
 	// LastReload is the most recent round of any outcome.
 	LastReload ReloadInfo `json:"lastReload"`
@@ -36,7 +34,7 @@ type ConfigInfo struct {
 	SegmentBindings *SegmentBindingsInfo `json:"segmentBindings,omitempty"`
 	// UnknownFields reports unknown fields noticed in control-plane documents, by kind; absent when zero.
 	UnknownFields []UnknownFieldsInfo `json:"unknownFields,omitempty"`
-	// Withdrawn lists the flag sets removed by the publisher.
+	// Withdrawn lists the flag sets that the sources do not hold any more.
 	Withdrawn []WithdrawnInfo `json:"withdrawn"`
 	// PendingRestart names the settings that changed and need a restart.
 	PendingRestart []string `json:"pendingRestart"`

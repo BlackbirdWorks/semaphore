@@ -78,7 +78,7 @@ func (c *Config) validate(pos positions, sources map[string]string, opts LoadOpt
 		check.notifier("notifiers."+name, &notifier)
 	}
 
-	check.controlPlane()
+	check.flagSetsSection()
 	check.segments()
 
 	return errors.Join(check.errs...)

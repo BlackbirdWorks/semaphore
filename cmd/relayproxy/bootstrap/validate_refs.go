@@ -1,15 +1,12 @@
 package bootstrap
 
 import (
-	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // commonExporterKeys returns the keys that are valid for every exporter kind.
@@ -272,83 +269,41 @@ func (v *validator) notifier(path string, notif *Notifier) {
 	v.secret(path+".secret", notif.Secret)
 }
 
-func (v *validator) controlPlane() {
-	if v.waysOfRunning() {
+// flagSetsSection checks the flag set sources and how they are polled. A file without the section has nothing to serve:
+// the relay refuses it at start, `config validate` reports it with the other problems of the file.
+func (v *validator) flagSetsSection() {
+	sets := v.cfg.FlagSets
+	if sets == nil {
 		return
 	}
 
-	plane := v.cfg.ControlPlane
-
-	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile, TypeHTTP,
-		TypeGoogleStorage, TypeAzureBlobStorage)
-	if ok && conn.S3 != nil && conn.S3.Bucket == "" {
-		v.failf("controlPlane.connection", ErrMissingValue, "connection %q sets no bucket", plane.Connection)
-	}
-
-	manifest := plane.Manifest
-	v.require("controlPlane.manifest.key", strings.TrimSpace(manifest.Key) != "", "")
-
-	if strings.TrimSpace(manifest.Channel) == "" {
-		v.failf("controlPlane.manifest.channel", ErrInvalidValue, "expected a channel name")
-	}
-
-	v.pollingBounds(manifest)
-
-	v.manifestKey(conn, ok, manifest.Key)
-
-	if *manifest.MaxObjects < 1 {
-		v.failf("controlPlane.manifest.maxObjects", ErrInvalidValue, "expected a positive integer")
-	}
-
-	v.signatures(conn, ok, &manifest)
-	v.eventAccelerator(conn, ok, manifest.Accelerator)
-}
-
-// waysOfRunning checks which way the file runs the relay, and reports whether the published way's checks are not
-// needed: the direct way (flagSets.sources) or no control plane at all.
-func (v *validator) waysOfRunning() bool {
-	plane := v.cfg.ControlPlane
-	direct := v.cfg.FlagSets != nil
-	published := plane != nil && (plane.Connection != "" || plane.Manifest.Key != "")
-
-	switch {
-	case direct && published:
-		v.failf("flagSets", ErrNotAllowed, "flagSets.sources (direct flag set files) and controlPlane.connection "+
-			"with controlPlane.manifest.key (a published manifest) are two ways of running: set one of them")
-
-		return true
-	case direct:
-		v.flagSets()
-		v.directBounds(plane.Direct)
-
-		return true
-	case plane != nil && !published:
-		v.failf("controlPlane", ErrMissingValue, "set flagSets.sources (the relay reads flag set files itself) "+
-			"or controlPlane.connection with controlPlane.manifest.key (a published manifest)")
-
-		return true
-	case plane == nil:
-		return true
-	}
-
-	return false
+	v.flagSets()
+	v.pollingBounds(sets)
+	v.eventAccelerator(sets.Sources, sets.EventAccelerator)
 }
 
 // The paths of the settings of the event accelerator.
 const (
-	pathAccelerator   = "controlPlane.manifest.eventAccelerator"
+	pathAccelerator   = "flagSets.eventAccelerator"
 	pathAccelInterval = pathAccelerator + ".minInterval"
 )
 
-// eventAccelerator checks the notification of the manifest: it needs an S3 control plane (S3 sends the events) and an
-// sqs connection that sets the queue.
-func (v *validator) eventAccelerator(plane Connection, found bool, accel *EventAccelerator) {
+// eventAccelerator checks the notification of a change: it needs an S3 source (S3 sends the events) and an sqs
+// connection that sets the queue.
+func (v *validator) eventAccelerator(sources []FlagSetSource, accel *EventAccelerator) {
 	if accel == nil {
 		return
 	}
 
-	if found && plane.S3 == nil {
-		v.failf(pathAccelerator, ErrInvalidValue, "only an s3 control plane sends event notifications")
+	hasS3 := false
+
+	for _, src := range sources {
+		conn, ok := v.cfg.Connections[src.Connection]
+		hasS3 = hasS3 || ok && conn.S3 != nil
+	}
+
+	if !hasS3 {
+		v.failf(pathAccelerator, ErrInvalidValue, "only an s3 source sends event notifications")
 	}
 
 	queue, ok := v.connectionRef(pathAccelerator+".connection", accel.Connection, TypeSQS)
@@ -364,101 +319,27 @@ func (v *validator) eventAccelerator(plane Connection, found bool, accel *EventA
 	}
 }
 
-// signatures checks the trusted keys of the manifest signature: ids, uniqueness, and the key text when it is inline.
-func (v *validator) signatures(conn Connection, found bool, manifest *Manifest) {
-	sigs := manifest.Signatures
-	if sigs == nil {
-		return
-	}
-
-	if sigs.Required && len(sigs.Keys) == 0 {
-		v.failf("controlPlane.manifest.signatures.keys", ErrMissingValue, "required verification needs a trusted key")
-	}
-
-	if sigs.Required && found && conn.HTTP != nil && !manifestreader.ValidHTTPKey(manifestsig.KeyFor(manifest.Key)) {
-		v.failf("controlPlane.manifest.key", ErrInvalidValue, "the signature key (key plus %q) is too long for the URL",
-			manifestsig.KeySuffix)
-	}
-
-	seen := map[string]bool{}
-
-	for i := range sigs.Keys {
-		v.trustedKey(fmt.Sprintf("controlPlane.manifest.signatures.keys[%d]", i), &sigs.Keys[i], seen)
-	}
-}
-
-// trustedKey checks one trusted key: its id (valid, unique among seen) and exactly one source for the key, which is
-// parsed when it is inline.
-func (v *validator) trustedKey(path string, key *TrustedKey, seen map[string]bool) {
-	switch {
-	case manifestsig.CheckKeyID(key.ID) != nil:
-		v.failf(
-			path+".id",
-			ErrInvalidValue,
-			"expected 1 to %d characters of A-Z a-z 0-9 . _ -",
-			manifestsig.MaxKeyIDBytes,
-		)
-	case seen[key.ID]:
-		v.failf(path+".id", ErrInvalidValue, "duplicate key id")
-	}
-
-	seen[key.ID] = true
-
-	switch {
-	case (key.PublicKey == "") == (key.PublicKeyFile == ""):
-		v.failf(path, ErrInvalidValue, "set exactly one of publicKey and publicKeyFile")
-	case key.PublicKey != "":
-		_, err := manifestsig.ParsePublicKey([]byte(key.PublicKey))
-		if err != nil {
-			v.failf(path+".publicKey", ErrInvalidValue, "expected a PEM ed25519 public key (PKIX)")
-		}
-	}
-}
-
-// manifestKey checks the manifest key against the rules of the store of the control plane connection: a clean
-// relative path below the directory of a file connection, an absolute bucket key (no leading slash) for S3.
-func (v *validator) manifestKey(conn Connection, found bool, key string) {
-	if !found || strings.TrimSpace(key) == "" {
-		return
-	}
-
-	switch {
-	case conn.File != nil && !manifestreader.ValidFileKey(key):
-		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a clean relative path below the directory")
-	case conn.HTTP != nil && !manifestreader.ValidHTTPKey(key):
-		v.failf(
-			"controlPlane.manifest.key",
-			ErrInvalidValue,
-			"expected a clean relative path of at most %d bytes below the URL",
-			manifestreader.MaxHTTPKeyBytes,
-		)
-	case conn.Cloud != nil && !manifestreader.ValidCloudName(cloudPrefix(conn.Cloud), key):
-		v.failf(
-			"controlPlane.manifest.key",
-			ErrInvalidValue,
-			"expected a clean relative path without control characters, and the object name (prefix included) at most %d bytes",
-			manifestreader.MaxCloudKeyBytes,
-		)
-	case conn.S3 != nil && !manifestreader.ValidKey(key):
-		v.failf("controlPlane.manifest.key", ErrInvalidValue, "expected a bucket key without a leading slash")
-	}
-}
-
-// pollingBounds checks the interval and the jitter against what the manifest reader accepts, so that every file that
-// validates builds a relay. Tools that only read the destination skip it ([LoadOptions.SkipRelayChecks]).
-func (v *validator) pollingBounds(manifest Manifest) {
+// pollingBounds checks the interval and the jitter against what the relay accepts, so that every file that validates
+// builds a relay. Tools that only read the destination skip it ([LoadOptions.SkipRelayChecks]).
+func (v *validator) pollingBounds(sets *FlagSets) {
 	if v.opts.SkipRelayChecks {
 		return
 	}
 
-	if !(*manifest.Jitter >= 0 && *manifest.Jitter < manifestreader.MaxJitterFraction) {
-		v.failf("controlPlane.manifest.jitter", ErrInvalidValue, "expected a number from 0 up to, not including, %v",
-			manifestreader.MaxJitterFraction)
+	if !(*sets.Jitter >= 0 && *sets.Jitter < MaxJitterFraction) {
+		v.failf("flagSets.jitter", ErrInvalidValue, "expected a number from 0 up to, not including, %v", MaxJitterFraction)
 	}
 
-	if time.Duration(*manifest.PollInterval) < manifestreader.MinPollInterval {
-		v.failf("controlPlane.manifest.pollInterval", ErrInvalidValue, "expected at least %s",
-			manifestreader.MinPollInterval)
+	if time.Duration(*sets.PollInterval) < MinPollInterval {
+		v.failf("flagSets.pollInterval", ErrInvalidValue, "expected at least %s", MinPollInterval)
+	}
+
+	if *sets.MaxObjects < 1 {
+		v.failf("flagSets.maxObjects", ErrInvalidValue, "expected a positive integer")
+	}
+
+	if *sets.ClaimGrace < 0 {
+		v.failf("flagSets.claimGrace", ErrInvalidValue, "expected 0 or a positive duration")
 	}
 }
 
@@ -522,7 +403,7 @@ const (
 	keyMaxBackoff     = "maxBackoff"
 )
 
-// flagSets checks the sources of the direct way.
+// flagSets checks the sources.
 func (v *validator) flagSets() {
 	sources := v.cfg.FlagSets.Sources
 	if len(sources) == 0 {
@@ -549,34 +430,5 @@ func (v *validator) flagSets() {
 		}
 
 		seen[src] = i
-	}
-}
-
-// directBounds checks the polling of the direct way, as pollingBounds does for the manifest.
-func (v *validator) directBounds(direct Direct) {
-	if v.opts.SkipRelayChecks {
-		return
-	}
-
-	if !(*direct.Jitter >= 0 && *direct.Jitter < manifestreader.MaxJitterFraction) {
-		v.failf("controlPlane.direct.jitter", ErrInvalidValue, "expected a number from 0 up to, not including, %v",
-			manifestreader.MaxJitterFraction)
-	}
-
-	if time.Duration(*direct.PollInterval) < manifestreader.MinPollInterval {
-		v.failf(
-			"controlPlane.direct.pollInterval",
-			ErrInvalidValue,
-			"expected at least %s",
-			manifestreader.MinPollInterval,
-		)
-	}
-
-	if *direct.MaxObjects < 1 {
-		v.failf("controlPlane.direct.maxObjects", ErrInvalidValue, "expected a positive integer")
-	}
-
-	if *direct.ClaimGrace < 0 {
-		v.failf("controlPlane.direct.claimGrace", ErrInvalidValue, "expected 0 or a positive duration")
 	}
 }

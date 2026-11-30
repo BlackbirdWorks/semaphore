@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	kindManifest           = "manifest"
 	maxLoggedUnknownFields = 10
 )
 
@@ -27,19 +26,6 @@ type unknownTracker struct {
 }
 
 func (c *Core) noteUnknownFields(ctx context.Context, res *flagruntime.RoundResult) {
-	// Compare manifest unknown fields on every round because the reader adopts a valid manifest even if the engine
-	// rejects its object content (ContentApplied=false).
-	manifest := c.reader.Status().Manifest
-
-	var manifestPaths []string
-	if manifest.UnknownFields > 0 {
-		manifestPaths = slices.Clone(
-			manifest.UnknownFieldPaths[:min(len(manifest.UnknownFieldPaths), maxLoggedUnknownFields)],
-		)
-	}
-
-	c.logUnknownFieldsKind(ctx, kindManifest, manifest.UnknownFields, manifestPaths)
-
 	if !res.ContentApplied {
 		return
 	}

@@ -161,7 +161,7 @@ func wrapErr(err error) error {
 	case errors.Is(err, segmentadmin.ErrEmptyInput), errors.Is(err, segmentadmin.ErrKeysLayout),
 		errors.Is(err, segmentadmin.ErrBadOptions), errors.Is(err, segmentadmin.ErrKeyOverlap),
 		errors.Is(err, segmentadmin.ErrObjectURL), errors.Is(err, segmentadmin.ErrTooManyObjects),
-		errors.Is(err, ErrSourceConnection), errors.Is(err, ErrNoControlPlane):
+		errors.Is(err, ErrSourceConnection), errors.Is(err, ErrNoSegmentsFile):
 		code = helper.ExitInvalid
 	case errors.Is(err, segmentadmin.ErrImportRunning), errors.Is(err, segmentadmin.ErrLockLost),
 		errors.Is(err, segmentadmin.ErrTempGone), errors.Is(err, segmentadmin.ErrIncomplete),

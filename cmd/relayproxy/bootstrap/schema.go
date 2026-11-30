@@ -168,7 +168,7 @@ func forbidden(def *jsonschema.Schema, allowed []string) *jsonschema.Schema {
 // keyword, so they are set here.
 func setDurationDefaults(root *jsonschema.Schema) {
 	defaults := map[[2]string]time.Duration{
-		{"Manifest", "pollInterval"}: DefaultPollInterval, {"Poll", "interval"}: DefaultPollInterval,
+		{"FlagSets", "pollInterval"}: DefaultPollInterval, {"Poll", "interval"}: DefaultPollInterval,
 		{"Timeouts", "connect"}: DefaultConnectTimeout, {"Timeouts", "request"}: DefaultRequestTimeout,
 		{"Retry", "maxBackoff"}: DefaultMaxBackoff, {"Exporter", "flushInterval"}: DefaultFlushInterval,
 		{"Shutdown", "timeout"}: DefaultShutdownTimeout, {"Shutdown", "drainDelay"}: 0,
@@ -176,7 +176,7 @@ func setDurationDefaults(root *jsonschema.Schema) {
 		{"Streams", "reconnectMin"}:         DefaultReconnectMin, {"Streams", "reconnectMax"}: DefaultReconnectMax,
 	}
 
-	if prop, ok := root.Definitions["Manifest"].Properties.Get("pollInterval"); ok {
+	if prop, ok := root.Definitions["FlagSets"].Properties.Get("pollInterval"); ok {
 		prop.Description = "The loader also requires at least 1s; the schema cannot express that on a duration string."
 	}
 

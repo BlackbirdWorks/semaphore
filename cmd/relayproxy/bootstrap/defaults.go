@@ -18,7 +18,6 @@ const (
 	DefaultRequestTimeout = 30 * time.Second
 	DefaultMaxAttempts    = 3
 	DefaultMaxBackoff     = 20 * time.Second
-	DefaultChannel        = "stable"
 	DefaultMaxObjects     = 20000
 	DefaultFlushInterval  = 60 * time.Second
 	DefaultMaxEvents      = 100000
@@ -81,27 +80,16 @@ func (c *Config) applyDefaults() {
 		c.Segments.applyDefaults()
 	}
 
-	if c.ControlPlane != nil {
-		if c.FlagSets != nil {
-			direct := &c.ControlPlane.Direct
-			direct.PollInterval = orDefault(direct.PollInterval, Duration(DefaultPollInterval))
-			direct.Jitter = orDefault(direct.Jitter, DefaultJitter)
-			direct.MaxObjects = orDefault(direct.MaxObjects, DefaultMaxObjects)
-			direct.ClaimGrace = orDefault(direct.ClaimGrace, Duration(DefaultClaimGrace))
-		}
+	if c.FlagSets != nil {
+		sets := c.FlagSets
+		sets.PollInterval = orDefault(sets.PollInterval, Duration(DefaultPollInterval))
+		sets.Jitter = orDefault(sets.Jitter, DefaultJitter)
+		sets.MaxObjects = orDefault(sets.MaxObjects, DefaultMaxObjects)
+		sets.ClaimGrace = orDefault(sets.ClaimGrace, Duration(DefaultClaimGrace))
 
-		manifest := &c.ControlPlane.Manifest
-		if manifest.Channel == "" {
-			manifest.Channel = DefaultChannel
-		}
-
-		manifest.PollInterval = orDefault(manifest.PollInterval, Duration(DefaultPollInterval))
-		manifest.Jitter = orDefault(manifest.Jitter, DefaultJitter)
-		manifest.MaxObjects = orDefault(manifest.MaxObjects, DefaultMaxObjects)
-
-		if manifest.Accelerator != nil {
-			manifest.Accelerator.MinInterval = orDefault(
-				manifest.Accelerator.MinInterval,
+		if sets.EventAccelerator != nil {
+			sets.EventAccelerator.MinInterval = orDefault(
+				sets.EventAccelerator.MinInterval,
 				Duration(DefaultAcceleratorInterval),
 			)
 		}
@@ -253,3 +241,11 @@ func (e *Exporter) applyDefaults() {
 		}
 	}
 }
+
+// The bounds of the polling of the flag set sources.
+const (
+	// MinPollInterval is the shortest accepted poll interval.
+	MinPollInterval = time.Second
+	// MaxJitterFraction is the exclusive upper bound of the jitter fraction.
+	MaxJitterFraction = 1.0
+)

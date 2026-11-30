@@ -17,7 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 )
@@ -41,7 +40,7 @@ type Source interface {
 	Collect(event events.Event) bool
 	// DropNotPublic counts events refused for a flag that is not public.
 	DropNotPublic(count int)
-	// Refresh polls the control plane now.
+	// Refresh looks at the sources now.
 	Refresh(ctx context.Context) (relaycore.RefreshResult, error)
 }
 
@@ -147,11 +146,11 @@ func (a *Adapter) AdminKeyExists(apiKey string) bool {
 	return route == flagruntime.RouteAdmin
 }
 
-// Refresh polls the control plane now, through the poll of the schedule.
+// Refresh looks at the sources now, through the loop of the schedule.
 func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	result, err := a.refresh(ctx)
 	if err != nil {
-		if errors.Is(err, manifestreader.ErrNotPolling) {
+		if errors.Is(err, service.ErrNotPolling) {
 			return service.RefreshOutcome{}, fmt.Errorf("%w: %w", service.ErrNotPolling, err)
 		}
 
@@ -159,7 +158,7 @@ func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	}
 
 	return service.RefreshOutcome{
-		Result: result.Poll.Poll.Result, Reason: result.Poll.Poll.Reason, Generation: result.Poll.Generation,
+		Result: result.Poll.Result, Reason: result.Poll.Reason, Generation: result.Poll.Generation,
 		Changed: result.Poll.Changed, Applied: result.Engine.Outcome != flagruntime.OutcomeRejected,
 		AppliedGeneration: result.Running, Rejection: rejection(&result.Engine),
 	}, nil

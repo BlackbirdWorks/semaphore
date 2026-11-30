@@ -72,13 +72,6 @@ func stateOf(state manifestreader.State, content string) manifestreader.ObjectSt
 	}
 }
 
-// withSignature adds the signature document that verified the manifest.
-func withSignature(p manifestreader.Persist, doc string) manifestreader.Persist {
-	p.Signature = []byte(doc)
-
-	return p
-}
-
 // withStale adds stale objects (the earlier content a failed name still carries).
 func withStale(p manifestreader.Persist, stale ...string) manifestreader.Persist {
 	for i, content := range stale {

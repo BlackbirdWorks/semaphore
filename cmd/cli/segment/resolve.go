@@ -82,12 +82,12 @@ func resolve(ctx context.Context, com *Common, deps *Deps) (*resolved, error) {
 	return &resolved{cfg: cfg, conn: &conn, target: target, connName: def.Connection, secrets: secrets}, nil
 }
 
-// loadDocuments reads the file that --segments names, or, without it, the segments documents of the control plane.
+// loadDocuments reads the file that --segments names.
 func loadDocuments(
 	ctx context.Context, com *Common, cfg *bootstrap.Config, secrets bootstrap.LoadOptions, deps *Deps,
 ) ([]namedDoc, error) {
 	if com.Segments == "" {
-		return planeDocuments(ctx, cfg, secrets, deps)
+		return nil, ErrNoSegmentsFile
 	}
 
 	data, err := deps.ReadFile(com.Segments)

@@ -1,0 +1,279 @@
+package relaycore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/internal/eventaccel"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+)
+
+// eventBuffer is the number of events that wait between the change source and the flag data. The source blocks when it
+// is full: it never drops an event.
+const eventBuffer = 64
+
+// pathMetrics is the setting that a metric that can not be registered is reported against.
+const pathMetrics = "observability.metrics"
+
+// ErrModeChange is returned by [Core.Reload] for a file that drops the flagSets section.
+var ErrModeChange = errors.New("removing flagSets needs a restart")
+
+// sourcesOf are the places to look of the bootstrap file.
+func sourcesOf(cfg *bootstrap.Config) []polling.SourceSpec {
+	specs := make([]polling.SourceSpec, 0, len(cfg.FlagSets.Sources))
+
+	for _, src := range cfg.FlagSets.Sources {
+		specs = append(specs, polling.SourceSpec{Connection: src.Connection, Prefix: src.Prefix})
+	}
+
+	return specs
+}
+
+// pollingConfig is the configuration of the change source of the bootstrap file, as the dependencies of the core adjust
+// it.
+func pollingConfig(cfg *bootstrap.Config, deps *Deps, backends map[string]polling.Backend) *polling.Config {
+	sets := cfg.FlagSets
+
+	pcfg := &polling.Config{
+		Backends: backends, Sources: sourcesOf(cfg), Scheduler: deps.Scheduler,
+	}
+
+	if sets.PollInterval != nil {
+		pcfg.PollInterval = time.Duration(*sets.PollInterval)
+	}
+
+	if sets.MaxObjects != nil {
+		pcfg.MaxObjects = *sets.MaxObjects
+	}
+
+	if sets.Jitter != nil {
+		pcfg.JitterFraction = *sets.Jitter
+		pcfg.DisableJitter = *sets.Jitter == 0
+	}
+
+	return pcfg
+}
+
+// assembleFlagData builds the change source and the flag data and the channel between them. The source reads the stores of
+// the connections; the flag data hands what it computes to the engine.
+func (c *Core) assembleFlagData(
+	cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
+	listers map[string]manifestreader.Lister,
+) error {
+	backends := make(map[string]polling.Backend, len(stores))
+
+	for name, store := range stores {
+		backends[name] = polling.Backend{Store: store, Lister: listers[name], ReadTwice: cfg.Connections[name].File != nil}
+	}
+
+	pcfg := pollingConfig(cfg, deps, backends)
+	pcfg.Logger, pcfg.Jitter = c.log, c.jitter
+
+	if deps.TunePolling != nil {
+		deps.TunePolling(pcfg)
+	}
+
+	src, err := polling.New(pcfg)
+	if err != nil {
+		return &BuildError{Path: "flagSets.sources", Err: err}
+	}
+
+	c.src, c.poll = src, src
+	c.feed = make(chan flagsource.Event, eventBuffer)
+
+	return nil
+}
+
+// assembleData builds the flag data on the engine. It runs after the engine exists.
+func (c *Core) assembleData(cfg *bootstrap.Config) {
+	sets := cfg.FlagSets
+
+	dcfg := &flagdata.Config{
+		Applier: c.engine, Logger: c.log, MaxObjects: pollingMaxObjects(sets),
+	}
+
+	if sets.ClaimGrace != nil {
+		dcfg.ClaimGrace = time.Duration(*sets.ClaimGrace)
+	}
+
+	if c.writer != nil {
+		dcfg.OnGeneration = c.offerGeneration
+	}
+
+	c.data = flagdata.New(dcfg)
+}
+
+func pollingMaxObjects(sets *bootstrap.FlagSets) int {
+	if sets.MaxObjects == nil {
+		return 0
+	}
+
+	return *sets.MaxObjects
+}
+
+// offerGeneration hands a new generation to the writer of the cache directory.
+func (c *Core) offerGeneration(gen *flagdata.Generation) {
+	objects := make(map[string]manifestreader.ObjectState, len(gen.Objects))
+
+	for name, obj := range gen.Objects {
+		objects[name] = manifestreader.ObjectState{
+			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum, State: manifestreader.StateOK, Bytes: obj.Bytes,
+		}
+	}
+
+	c.writer.Offer(manifestreader.Persist{
+		Snapshot: &manifestreader.Snapshot{
+			Objects: objects, Channel: flagdata.Channel, Generation: gen.Number, Revision: gen.Revision,
+		},
+		ETag: gen.ETag, Manifest: gen.Manifest,
+	})
+}
+
+// restore reads the cache directory, if there is one, and gives what it holds to the flag data: the last generation
+// is served at once, until the first pass says what the sources hold.
+func (c *Core) restore(ctx context.Context) {
+	if c.hooks.Restore == nil {
+		return
+	}
+
+	restored, err := c.hooks.Restore()
+	if err != nil {
+		if !errors.Is(err, manifestreader.ErrNothingRestored) {
+			c.log.LogAttrs(ctx, slog.LevelWarn, "the cache directory could not be read", slog.Any("error", err))
+		}
+
+		return
+	}
+
+	c.data.Seed(&flagdata.Restored{ETag: restored.ETag, Manifest: restored.Manifest, Objects: restored.Objects})
+}
+
+// reloadSources applies the sources of a reloaded bootstrap file. A file that names a connection the process does not
+// have is refused as a whole, and the running sources stay.
+func (c *Core) reloadSources(cfg *bootstrap.Config) error {
+	if cfg.FlagSets == nil {
+		return &BuildError{Path: "flagSets", Err: ErrModeChange}
+	}
+
+	err := c.poll.SetSources(sourcesOf(cfg))
+	if err != nil {
+		return &BuildError{Path: "flagSets.sources", Err: err}
+	}
+
+	c.src.Nudge()
+
+	return nil
+}
+
+// assembleAccelerator builds the event accelerator when the file asks for it: it reads the queue of an sqs connection
+// (the connection is built once, by the factory, like every other), and asks the change source to poll when an S3
+// notification names an object below a source. Without the setting it builds nothing and no request is ever made. The
+// file is validated before: the connections it names exist and have the types it needs.
+func (c *Core) assembleAccelerator(ctx context.Context, cfg *bootstrap.Config, deps *Deps) error {
+	accel := cfg.FlagSets.EventAccelerator
+	if accel == nil {
+		return nil
+	}
+
+	const path = "flagSets.eventAccelerator"
+
+	queueConn, ok := cfg.Connections[accel.Connection]
+	if !ok || queueConn.SQS == nil {
+		return &BuildError{Path: path + ".connection", Err: ErrUnknownConnection}
+	}
+
+	var watches []eventaccel.Watch
+
+	for _, src := range cfg.FlagSets.Sources {
+		if conn := cfg.Connections[src.Connection]; conn.S3 != nil {
+			watches = append(watches, eventaccel.Watch{Bucket: conn.S3.Bucket, Prefix: src.Prefix})
+		}
+	}
+
+	if len(watches) == 0 {
+		return &BuildError{Path: path, Err: ErrAcceleratorNeedsS3}
+	}
+
+	awsCfg, err := c.factory.AWSConfig(ctx, accel.Connection)
+	if err != nil {
+		return &BuildError{Path: path + ".connection", Err: err}
+	}
+
+	accelCfg := &eventaccel.Config{
+		Queue:  eventaccel.NewSQSQueue(sqs.NewFromConfig(awsCfg), queueConn.SQS.QueueURL),
+		Poller: c.src, Logger: c.log, Jitter: c.jitter, Watches: watches,
+	}
+
+	if accel.MinInterval != nil {
+		accelCfg.MinInterval = time.Duration(*accel.MinInterval)
+	}
+
+	if deps.TuneAccelerator != nil {
+		deps.TuneAccelerator(accelCfg)
+	}
+
+	c.accel, err = eventaccel.New(accelCfg)
+	if err != nil {
+		return &BuildError{Path: path, Err: err}
+	}
+
+	return nil
+}
+
+// registerFlagSourceMetrics registers the series of the flag sources and of the event accelerator.
+func (c *Core) registerFlagSourceMetrics() error {
+	var err error
+
+	c.flagMetrics, err = metric.NewFlagSource(c.registry, c.flagSourceMetrics)
+	if err != nil {
+		return &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the flag source metrics: %w", err)}
+	}
+
+	if c.accel == nil {
+		return nil
+	}
+
+	c.accelMetrics, err = metric.NewEventAccelerator(c.registry, "flagSets", c.accel.Status)
+	if err != nil {
+		return &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the accelerator metrics: %w", err)}
+	}
+
+	return nil
+}
+
+// flagSourceMetrics reads the status for the collector.
+func (c *Core) flagSourceMetrics() metric.FlagSourceStatus {
+	pass, data := c.src.Stats(), c.data.Status()
+
+	status := metric.FlagSourceStatus{
+		LastPass: pass.LastPass, Passes: pass.Passes, PassFailures: pass.Failures + data.Failures,
+		Generation: data.Generation, Invalid: len(data.Invalid), FlagSets: data.FlagSets, Flags: data.Flags,
+	}
+
+	if c.state != nil {
+		status.State = c.state.Hooks().StateStatus()
+	}
+
+	return status
+}
+
+// acceleratorStatus is the status of the accelerator, nil when there is none.
+func (c *Core) acceleratorStatus() *eventaccel.Status {
+	if c.accel == nil {
+		return nil
+	}
+
+	status := c.accel.Status()
+
+	return &status
+}

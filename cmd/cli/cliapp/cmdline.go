@@ -14,14 +14,12 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/linter"
-	"github.com/blackbirdworks/semaphore/cmd/cli/publish"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
 )
 
 const (
 	configCmdKey  = "config"
-	publishCmdKey = "publish"
 )
 
 // Build is what the linker stamps into the binary (-X main.version=...).
@@ -57,7 +55,6 @@ type cli struct {
 	Evaluate evaluate.Cmd    `cmd:""                              help:"${helpEvaluate}"`
 	Lint     linter.Cmd      `cmd:""                              help:"${helpLint}"`
 	Generate generate.Cmd    `cmd:""                              help:"${helpGenerate}"`
-	Publish  publish.Cmd     `cmd:""                              help:"${helpPublish}"`
 	Config   config.Cmd      `cmd:""                              help:"${helpConfig}"`
 	Segment  segment.Cmd     `cmd:""                              help:"${helpSegment}"`
 	Help     helper.HelpFlag `help:"Show context-sensitive help." name:"help"            short:"h"`
@@ -70,14 +67,12 @@ func helpVars(build Build) kong.Vars {
 		"helpEvaluate": "⚙️ Evaluate feature flags based on configuration and context",
 		"helpLint":     "🛑 Lint Semaphore configuration file.",
 		"helpGenerate": "🏗️ Generate Semaphore related files",
-		"helpPublish":  "Publish flag files and flag-set documents to S3 behind a manifest",
 		"helpConfig":   "Validate and print the bootstrap file of the relay proxy",
 	}
 	maps.Copy(vars, config.HelpVars())
 	maps.Copy(vars, evaluate.HelpVars())
 	maps.Copy(vars, generate.HelpVars())
 	maps.Copy(vars, linter.HelpVars())
-	maps.Copy(vars, publish.HelpVars())
 	maps.Copy(vars, segment.HelpVars())
 
 	return vars
