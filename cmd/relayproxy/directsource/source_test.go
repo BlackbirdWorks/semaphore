@@ -1,0 +1,381 @@
+package directsource_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
+	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+)
+
+func TestSource_Get_Discovery(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		files           map[string]string
+		name            string
+		prefix          string
+		wantInvalid     string
+		wantFlagSets    int
+		wantFlags       int
+		wantInvalidSize int
+	}{
+		{
+			name: "one flag set file", prefix: "flagsets/",
+			files:        map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(1)},
+			wantFlagSets: 1, wantFlags: 1,
+		},
+		{
+			name: "recursive below the prefix", prefix: "flagsets/",
+			files: map[string]string{
+				"flagsets/team/x/one.yaml": setA, "flagsets/two.json": `{"apiKeys":["key-b"],"flags":[{"key":"flags/b.yaml"}]}`,
+				"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
+			},
+			wantFlagSets: 2, wantFlags: 2,
+		},
+		{
+			name: "no prefix reads the whole store", prefix: "",
+			files:        map[string]string{"one.yaml": setA, "flags/a.yaml.bak": "x", "flags/a.yaml": flagFile(1)},
+			wantFlagSets: 1, wantFlags: 1, wantInvalidSize: 1, wantInvalid: "flags/a.yaml",
+		},
+		{
+			name: "other objects are ignored", prefix: "flagsets/",
+			files: map[string]string{
+				"flagsets/one.yaml": setA, "flagsets/README.md": "text", "flagsets/.hidden.yaml": "x", "flagsets/dir/": "",
+				"flags/a.yaml": flagFile(1),
+			},
+			wantFlagSets: 1, wantFlags: 1,
+		},
+		{
+			name: "an empty store has no flag set", prefix: "flagsets/", files: map[string]string{},
+		},
+		{
+			name: "a flag set file can name its flag files by prefix", prefix: "flagsets/",
+			files: map[string]string{
+				"flagsets/one.yaml": "apiKeys: [k]\nflags:\n  - {prefix: flags/team/}\n",
+				"flags/team/a.yaml": flagFile(1), "flags/team/b.yml": "g:\n  variations: {v: 2}\n  defaultRule: {variation: v}\n",
+				"flags/team/skip.txt": "no",
+			},
+			wantFlagSets: 1, wantFlags: 2,
+		},
+		{
+			name: "an unknown connection is refused", prefix: "flagsets/",
+			files: map[string]string{
+				"flagsets/one.yaml": "apiKeys: [k]\nflags:\n  - {connection: elsewhere, key: x.yaml}\n",
+			},
+			wantInvalidSize: 1, wantInvalid: "elsewhere",
+		},
+		{
+			name: "a flag file that does not exist yet", prefix: "flagsets/",
+			files:           map[string]string{"flagsets/one.yaml": setA},
+			wantInvalidSize: 1, wantInvalid: "does not exist",
+		},
+		{
+			name: "an invalid flag file", prefix: "flagsets/",
+			files:           map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": "f: [broken"},
+			wantInvalidSize: 1, wantInvalid: "flags",
+		},
+		{
+			name: "an unknown field", prefix: "flagsets/",
+			files:           map[string]string{"flagsets/one.yaml": "apikeys: [k]\n"},
+			wantInvalidSize: 1, wantInvalid: "not a flag set file",
+		},
+		{
+			name: "a name that is not valid", prefix: "flagsets/",
+			files:           map[string]string{"flagsets/Team_A.yaml": setA, "flags/a.yaml": flagFile(1)},
+			wantInvalidSize: 1, wantInvalid: "does not match",
+		},
+		{
+			name: "the same name twice", prefix: "flagsets/",
+			files: map[string]string{
+				"flagsets/a/one.yaml": "name: shared\n" + setA, "flagsets/b/two.yaml": "name: shared\n" + setB,
+				"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
+			},
+			wantFlagSets: 1, wantFlags: 1, wantInvalidSize: 1, wantInvalid: "already used",
+		},
+		{
+			name: "the same API key twice", prefix: "flagsets/",
+			files: map[string]string{
+				"flagsets/one.yaml": setA, "flagsets/two.yaml": "apiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n",
+				"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
+			},
+			wantFlagSets: 1, wantFlags: 1, wantInvalidSize: 1, wantInvalid: "API key is already used",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(tt.files)
+			src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: tt.prefix})
+
+			obj, err := round(src, "")
+			require.NoError(t, err)
+
+			manifest := decode(t, obj)
+			assert.Equal(t, directsource.Channel, manifest.Channel)
+			assert.EqualValues(t, 1, manifest.Generation)
+
+			status := src.Status()
+			assert.Equal(t, tt.wantFlagSets, status.FlagSets)
+			assert.Equal(t, tt.wantFlags, status.Flags)
+			require.Len(t, status.Invalid, tt.wantInvalidSize)
+
+			if tt.wantInvalidSize > 0 {
+				assert.Contains(t, status.Invalid[0].Reason+status.Invalid[0].File, tt.wantInvalid)
+			}
+		})
+	}
+}
+
+func TestSource_Get_Generations(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(1)})
+	src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+
+	first, err := round(src, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, decode(t, first).Generation)
+
+	// nothing changed: the reader holds the content, and the generation stays
+	_, err = round(src, first.ETag)
+	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	assert.EqualValues(t, 1, src.Status().Generation)
+
+	// a changed flag file is a new generation
+	store.put("flags/a.yaml", flagFile(2))
+
+	second, err := round(src, first.ETag)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, decode(t, second).Generation)
+	assert.NotEqual(t, first.ETag, second.ETag)
+
+	// a file that breaks keeps the last good version and does not move the generation
+	store.put("flagsets/one.yaml", "apiKeys: [key-a\n")
+
+	_, err = round(src, second.ETag)
+	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+
+	status := src.Status()
+	require.Len(t, status.Invalid, 1)
+	assert.True(t, status.Invalid[0].KeptPrevious)
+	assert.Equal(t, 1, status.FlagSets)
+
+	// the fix recovers
+	store.put("flagsets/one.yaml", setA)
+
+	_, err = round(src, second.ETag)
+	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	assert.Empty(t, src.Status().Invalid)
+
+	// removing the file removes the flag set
+	store.remove("flagsets/one.yaml")
+
+	third, err := round(src, second.ETag)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, decode(t, third).Generation)
+	assert.Zero(t, src.Status().FlagSets)
+}
+
+func TestSource_Get_StoreFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		list bool
+		get  bool
+	}{
+		{name: "the list fails", list: true},
+		{name: "a read fails", get: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(1)})
+			src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+
+			// no content yet: a retryable failure, so the reader backs off
+			store.down(tt.list, tt.get)
+
+			_, err := round(src, "")
+			fetch := &manifestreader.FetchError{}
+			require.ErrorAs(t, err, &fetch)
+			assert.True(t, fetch.Retryable)
+
+			store.down(false, false)
+
+			first, err := round(src, "")
+			require.NoError(t, err)
+
+			// with a held generation the previous one stays and the reader is not told to back off
+			store.put("flags/a.yaml", flagFile(5))
+			store.down(tt.list, tt.get)
+
+			_, err = round(src, first.ETag)
+			require.ErrorIs(t, err, manifestreader.ErrNotModified)
+
+			status := src.Status()
+			assert.NotEmpty(t, status.LastError)
+			assert.EqualValues(t, 2, status.Failures)
+			assert.EqualValues(t, 1, status.Generation)
+
+			store.down(false, false)
+
+			second, err := round(src, first.ETag)
+			require.NoError(t, err)
+			assert.EqualValues(t, 2, decode(t, second).Generation)
+			assert.Empty(t, src.Status().LastError)
+		})
+	}
+}
+
+func TestSource_Seed(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(1)}
+	spec := directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"}
+
+	// a relay that never restored anything
+	cold := newSource(t, map[string]*memStore{"src": newMemStore(files)}, spec)
+
+	held, err := round(cold, "")
+	require.NoError(t, err)
+
+	// a restart: the restored generation is kept for the same content, and exceeded for changed content
+	same := newSource(t, map[string]*memStore{"src": newMemStore(files)}, spec)
+	same.Seed(7, held.ETag)
+
+	_, err = round(same, held.ETag)
+	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	assert.EqualValues(t, 7, same.Status().Generation)
+
+	changed := newSource(t, map[string]*memStore{"src": newMemStore(map[string]string{
+		"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(2),
+	})}, spec)
+	changed.Seed(7, held.ETag)
+
+	next, err := round(changed, held.ETag)
+	require.NoError(t, err)
+	assert.EqualValues(t, 8, decode(t, next).Generation)
+}
+
+func TestSource_SetSpec(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{
+		"flagsets/one.yaml": setA, "other/two.yaml": setB, "flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
+	})
+	src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+
+	first, err := round(src, "")
+	require.NoError(t, err)
+	assert.Equal(t, 1, src.Status().FlagSets)
+
+	tests := []struct {
+		wantErr error
+		name    string
+		spec    directsource.Spec
+	}{
+		{
+			name: "an unknown connection", wantErr: directsource.ErrUnknownConnection,
+			spec: directsource.Spec{Sources: []directsource.SourceSpec{{Connection: "nope"}}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.ErrorIs(t, src.SetSpec(&tt.spec), tt.wantErr)
+		})
+	}
+
+	// a source added without a restart is read at the next round, and the old one stays
+	require.NoError(t, src.SetSpec(&directsource.Spec{Sources: []directsource.SourceSpec{
+		{Connection: "src", Prefix: "flagsets/"}, {Connection: "src", Prefix: "other"},
+	}}))
+
+	next, err := round(src, first.ETag)
+	require.NoError(t, err)
+	assert.Equal(t, 2, src.Status().FlagSets)
+	assert.EqualValues(t, 2, decode(t, next).Generation)
+}
+
+func TestNew_NoLister(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(nil)
+	_, err := directsource.New(&directsource.Config{
+		Backends: map[string]directsource.Backend{"web": {Store: store}},
+		Spec:     directsource.Spec{Sources: []directsource.SourceSpec{{Connection: "web"}}},
+	})
+	require.ErrorIs(t, err, directsource.ErrNoLister)
+}
+
+// What the reader asks of the store of a connection is answered from what the round read: each object is read once.
+func TestSource_Wrap(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{"flagsets/one.yaml": setA, "flags/a.yaml": flagFile(1), "extra": "x"})
+	src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+
+	obj, err := round(src, "")
+	require.NoError(t, err)
+
+	wrapped := src.Wrap("src", store)
+	gets := store.gets.Load()
+
+	for _, entry := range decode(t, obj).Objects {
+		var got manifestreader.Object
+
+		switch entry.Connection {
+		case "src":
+			got, err = wrapped.Get(t.Context(), manifestreader.GetRequest{Key: entry.Key, Limit: entry.Size})
+		default:
+			got, err = src.Get(t.Context(), manifestreader.GetRequest{Key: entry.Key, Limit: entry.Size})
+		}
+
+		require.NoError(t, err)
+		require.NoError(t, controlplane.VerifyChecksum(got.Bytes, entry.Checksum))
+	}
+
+	assert.Equal(t, gets, store.gets.Load(), "the reader's reads cost no request")
+
+	// a key the round did not read goes to the store
+	got, err := wrapped.Get(t.Context(), manifestreader.GetRequest{Key: "extra", Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, "x", string(got.Bytes))
+}
+
+// An unchanged round costs one list and one conditional read of each flag file, and no read of a flag set file.
+func TestSource_Get_Requests(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{
+		"flagsets/one.yaml": setA, "flagsets/two.yaml": setB, "flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
+	})
+	src := newSource(t, map[string]*memStore{"src": store}, directsource.SourceSpec{Connection: "src", Prefix: "flagsets/"})
+
+	first, err := round(src, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, store.lists.Load())
+	assert.EqualValues(t, 4, store.gets.Load(), "every object once")
+
+	_, err = round(src, first.ETag)
+	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	assert.EqualValues(t, 2, store.lists.Load(), "one list a round")
+	assert.EqualValues(t, 6, store.gets.Load(), "two flag files, both conditional")
+	assert.EqualValues(t, 2, store.notModified.Load())
+
+	// one changed flag set file is one read
+	store.put("flagsets/one.yaml", "apiKeys: [key-c]\nflags:\n  - {key: flags/a.yaml}\n")
+
+	_, err = round(src, first.ETag)
+	require.NoError(t, err)
+	assert.EqualValues(t, 9, store.gets.Load(), "the changed file and the two flag files")
+}

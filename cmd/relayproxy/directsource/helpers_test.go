@@ -1,0 +1,168 @@
+package directsource_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
+	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+)
+
+var errListDown = errors.New("the store is down")
+
+// memStore is an object store with a listing: a bucket in memory that counts its requests.
+type memStore struct {
+	objects map[string][]byte
+	// failList and failGet make the store fail; guarded by mu.
+	failList, failGet bool
+	mu               sync.Mutex
+	lists, gets      atomic.Int64
+	notModified      atomic.Int64
+}
+
+func newMemStore(files map[string]string) *memStore {
+	store := &memStore{objects: map[string][]byte{}}
+	for key, body := range files {
+		store.objects[key] = []byte(body)
+	}
+
+	return store
+}
+
+func (m *memStore) put(key, body string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.objects[key] = []byte(body)
+}
+
+func (m *memStore) remove(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.objects, key)
+}
+
+func (m *memStore) down(list, get bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.failList, m.failGet = list, get
+}
+
+func etagOf(body []byte) string {
+	sum := sha256.Sum256(body)
+
+	return `"` + hex.EncodeToString(sum[:8]) + `"`
+}
+
+// Get implements manifestreader.ObjectStore.
+func (m *memStore) Get(_ context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.gets.Add(1)
+
+	body, ok := m.objects[req.Key]
+
+	switch {
+	case m.failGet:
+		return manifestreader.Object{}, &manifestreader.FetchError{
+			Err: errListDown, Reason: manifestreader.ReasonError, Retryable: true,
+		}
+	case !ok:
+		return manifestreader.Object{}, manifestreader.ErrNotFound
+	case req.ETag != "" && req.ETag == etagOf(body):
+		m.notModified.Add(1)
+
+		return manifestreader.Object{}, manifestreader.ErrNotModified
+	case int64(len(body)) > req.Limit:
+		return manifestreader.Object{}, manifestreader.ErrTooLarge
+	}
+
+	return manifestreader.Object{Bytes: slices.Clone(body), ETag: etagOf(body)}, nil
+}
+
+// List implements manifestreader.Lister.
+func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) ([]manifestreader.ListEntry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.lists.Add(1)
+
+	if m.failList {
+		return nil, &manifestreader.FetchError{Err: errListDown, Reason: manifestreader.ReasonError, Retryable: true}
+	}
+
+	var entries []manifestreader.ListEntry
+
+	for key, body := range m.objects {
+		if strings.HasPrefix(key, req.Prefix) {
+			entries = append(entries, manifestreader.ListEntry{
+				Key: key, Marker: etagOf(body) + "/" + strconv.Itoa(len(body)), Size: int64(len(body)),
+			})
+		}
+	}
+
+	slices.SortFunc(entries, func(a, b manifestreader.ListEntry) int { return strings.Compare(a.Key, b.Key) })
+
+	if len(entries) > req.Limit {
+		return nil, manifestreader.ErrTooManyKeys
+	}
+
+	return entries, nil
+}
+
+func flagFile(value int) string {
+	return fmt.Sprintf("f:\n  variations: {v: %d}\n  defaultRule: {variation: v}\n", value)
+}
+
+const (
+	setA = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
+	setB = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
+)
+
+// newSource builds a source on the stores, by connection name, with the sources of the spec.
+func newSource(t *testing.T, stores map[string]*memStore, sources ...directsource.SourceSpec) *directsource.Source {
+	t.Helper()
+
+	backends := map[string]directsource.Backend{}
+	for name, store := range stores {
+		backends[name] = directsource.Backend{Store: store, Lister: store}
+	}
+
+	src, err := directsource.New(&directsource.Config{
+		Backends: backends, Spec: directsource.Spec{Sources: sources}, Concurrency: 2,
+	})
+	require.NoError(t, err)
+
+	return src
+}
+
+// round runs one round as the reader does: a conditional read of the manifest key.
+func round(src *directsource.Source, etag string) (manifestreader.Object, error) {
+	return src.Get(context.Background(), manifestreader.GetRequest{
+		Key: directsource.ManifestKey, ETag: etag, Limit: controlplane.DefaultMaxManifestBytes,
+	})
+}
+
+func decode(t *testing.T, obj manifestreader.Object) *controlplane.Manifest {
+	t.Helper()
+
+	manifest, _, err := controlplane.UnmarshalManifest(obj.Bytes)
+	require.NoError(t, err)
+
+	return manifest
+}
