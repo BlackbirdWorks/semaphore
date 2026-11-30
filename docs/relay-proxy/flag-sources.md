@@ -72,10 +72,14 @@ Each entry of `flags` and `segments` is one of:
 | `prefix: flags/team-a/` | Every `.yaml`, `.yml` and `.json` file under the prefix (also `.toml` for flags), in key order |
 
 - Each entry sets exactly one of `key` and `prefix`. Without a `connection` it uses the connection of the flag set file.
+- A `prefix` entry is a directory: `flags` means `flags/`, so it does not match `flags-team-b/`. A key or prefix has no `..` or empty element, no leading slash and at most 1024 bytes. A flag set file names at most 1000 flag files and segments files.
 - Unknown fields are an error, so a typo is found.
 - Several files that define the same flag key: the later one wins, as with the published way.
 - A flag set file can only use connections that the bootstrap file names. This is the security boundary: whoever writes
   a flag set file cannot make the relay read another bucket. A flag set that names an unknown connection is not served.
+  > **Warning.** Any connection of the bootstrap file can be named by any flag set file. Whoever can write flag set
+  > files under one source can serve every flag file that the relay can read in every configured bucket, to the
+  > clients that hold the API keys the file names. Teams that must be kept apart need separate relays.
 - No flag set file, no flag set: a bucket that holds flag files alone serves nothing.
 - A flag file is the [flag format](../configure-flags/create-flags.md), the same one the published way uses.
 
@@ -96,7 +100,8 @@ Per look and per source:
 - One `GET` for each flag set file that changed since the last look (the relay compares the ETag and the size from the
   list).
 - One conditional `GET` for each flag file named with `key` (`304` when unchanged), and one list for each `prefix`
-  entry.
+  entry. The files a `prefix` entry finds are read only when their list marker changed. A flag set with very many flag
+  files should use a `prefix` entry.
 
 A bucket that did not change costs the lists and the conditional requests only. A longer `pollInterval` is the way
 to lower the request count.
@@ -107,13 +112,13 @@ The relay keeps serving the last good state, and never serves half of a change.
 
 | Situation | Result |
 |---|---|
-| The bucket is unreachable, access is denied, or a look finds more than `maxObjects` objects | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. |
-| One flag set file does not parse, names an unknown connection, has an invalid name, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. The other flag sets go on. The file is listed in `/info`. |
-| Two files with the same flag set name, or two flag sets with the same API key | The flag set that held the name (or the key) in the last state keeps it. The other file is an error. Nothing is merged. At the first look the file with the smaller object key wins. |
+| The listing of a source fails, the connection is down, a read is throttled or times out, or the objects of the look pass `controlPlane.direct.maxObjects` (default 20000) or 1 GiB | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. Objects already read are kept, so the next look does not read them again. |
+| One flag set file does not parse, is over 1 MiB, names an unknown connection, has an invalid name, names a key the store refuses (a `..` element, an empty element, a key over 1024 bytes, access denied to that object), lists more than 1000 flag files, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. The other flag sets go on. The file is listed in `invalid` part of `/info` with the reason. The reason holds the line and the kind of the problem, never text of the object. |
+| Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | The flag set file that held it in the state that is served keeps it. The other file is an error. Nothing is merged. With no record (the first start with no state directory, or a state that did not hold it), **neither file gets it**: both are listed as invalid until one of them is changed. The order of the object keys never decides. |
 | A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
 | A flag set file is removed | The flag set and its keys are gone at the next look. |
 
-- The last good version of one file is kept in memory only. After a restart a broken file serves nothing, until it is fixed.
+- The last good version of one file is kept in memory only. After a restart a broken file serves nothing, until it is fixed. Who held each name and key is kept in the state directory (`controlPlane.stateDir`), so a restart does not hand a name or a key to another file.
 - With no flag set file the relay is ready and serves no flag set: every key is `401`.
 - If the first look fails and there is no state directory, the relay is not ready.
 
@@ -122,7 +127,9 @@ The relay keeps serving the last good state, and never serves half of a change.
 A flag set file **without `apiKeys`** is a public flag set: anyone who can reach the relay reads its flags, without a
 key.
 
-> **Warning.** A flag set file that you forget to give `apiKeys` becomes public. Check the flags of such a file before
+> **Warning.** A flag set file that you forget to give `apiKeys`, or whose `apiKeys` you empty, becomes public at the
+> next look. Two public flag sets that define the same flag key conflict: the one that held the key keeps it.
+> Check the flags of such a file before
 > you save it. The rules of the public namespace are in [public flags](bootstrap-config.md#public-flags).
 
 ## What needs a restart
