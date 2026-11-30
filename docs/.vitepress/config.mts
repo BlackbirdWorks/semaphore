@@ -86,7 +86,11 @@ export default withMermaid({
             const [rawPath, hash] = href.split('#');
             const dir = path.posix.dirname(env.relativePath);
             const resolved = path.posix.normalize(path.posix.join(dir === '.' ? '' : dir, rawPath));
-            if (resolved.startsWith('../')) {
+            if (resolved === 'README.md') {
+              // The root README.md is published as /overview (see rewrites), not as the home page.
+              const anchor = hash ? `#${hash}` : '';
+              token.attrSet('href', `${path.posix.relative(dir === '.' ? '' : dir, 'overview') || 'overview'}${anchor}`);
+            } else if (resolved.startsWith('../')) {
               const repoRel = resolved.replace(/^(\.\.\/)+/, '');
               const anchor = hash ? `#${hash}` : '';
               token.attrSet('href', `https://github.com/BlackbirdWorks/semaphore/blob/main/${repoRel}${anchor}`);

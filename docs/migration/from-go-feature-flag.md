@@ -19,7 +19,8 @@ files keep working. What changes is how the relay is configured and where it rea
 
 The relay reads one [bootstrap file](../relay-proxy/bootstrap-config.md) (`--config` or `SEMAPHORE_CONFIG`). The old
 configuration file (`goff-proxy.yaml` and the folders it was searched in), the `GOFF` environment variables and the
-keys `retrievers`, `exporters`, `flagSets` and `authorizedKeys` are gone. A file in the old format is refused with
+keys `retrievers`, `flagSets` and `authorizedKeys` are gone. `exporters` and `notifiers` stay as keys, with a new
+format: a map of named entries. A file in the old format is refused with
 `version 2 required`.
 
 Flags are no longer read by the relay from a retriever. You publish them with
@@ -139,7 +140,8 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
 2. Put your flag files in `flags/` and one flag-set document in `flagsets/` of a directory. Give each flag set the keys
    your applications use today.
 3. Publish: `semaphore-cli publish ./flags-repo --config bootstrap.yaml`.
-4. Start Semaphore next to the old relay on another port, and compare the answers of an evaluation.
+4. Start Semaphore next to the old relay and compare the answers of an evaluation. Change both listener addresses
+   (`:1031` and `:1032` in the example) so that they differ from the ports of the old relay.
 5. Move your dashboards and alerts to the `semaphore_` metrics. Keep `observability.metrics.legacyNames: true` until you
    are done.
 6. Point the applications at Semaphore.
@@ -148,14 +150,18 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
 
 - **Keys.** Every request needs a key. With no `authorizedKeys` the old relay was open. To stay open, publish a flag set
   with no `apiKeys`: see [public flags](../relay-proxy/bootstrap-config.md#public-flags).
+- **Exporters and notifiers.** They belong to the whole relay: every exporter gets the events of every flag set. The old
+  relay could set exporters and notifiers per flag set; Semaphore cannot. When teams must not receive each other's events, run one
+  relay for each team.
 - **Stores.** The relay reads from an S3 bucket, a directory, an HTTP server, Google Cloud Storage or Azure Blob Storage.
   The other retrievers (for example GitHub, GitLab, MongoDB, PostgreSQL and Redis) are not available in the relay yet.
   The Go module keeps all of them.
 - **Flag file format.** `semaphore-cli publish` reads YAML and JSON flag files. A TOML flag file must be converted.
 - **Changing flags.** A change reaches the relay only after `publish`. The relay does not watch a file on disk, and
   `SIGHUP` applies `auth.adminKeys` only.
-- **Start.** The relay starts when the store is unreachable and reports it on `/readyz`; there is no
-  `startWithRetrieverError`.
+- **Start.** The relay stays up when the store is unreachable at the first start and retries with backoff. `/readyz`
+  answers `503` with `waiting-for-manifest` until the first manifest is applied (or a verified copy in the state
+  directory is loaded). There is no `startWithRetrieverError`.
 - **Removed.** The `studio` key, the AWS Lambda mode, the Swagger UI (the OpenAPI document is in the repository, see [endpoints](../relay-proxy/endpoints.md#openapi-documentation)),
   `monitoringPort`, the `user` request field (see [removal of `ffuser`](remove-ffuser.md)) and the option to turn off the
   version header (it is always sent).

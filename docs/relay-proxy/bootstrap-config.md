@@ -600,7 +600,7 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `resolver.shutdownGrace` | duration | `5s` | positive |
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
 | `resolver.maxIdBytes` | integer | `512` | 1 or more |
-| `resolver.default.normalize` | string | `none` | `none`, `trimLower` |
+| `resolver.default.normalize` | string | `none` | `none`, `trimLower`; applies to `lookup` segments only |
 | `resolver.default.ttl` | duration | `30s` | positive; how long a member is cached |
 | `resolver.default.negativeTtl` | duration | `5s` | positive |
 | `resolver.default.maxEntries` | integer | `10000` | 1 or more |

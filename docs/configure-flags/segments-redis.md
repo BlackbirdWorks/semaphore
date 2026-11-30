@@ -57,8 +57,11 @@ A segment is either a set (default) or one key per member.
 - The default prefix is `semaphore:segment:` (the `keyPrefix` of the connection).
 - A segment that is not defined is never looked up. A flag cannot choose a key.
 - With the `keys` layout an empty id is not looked up (it stays unknown).
-- Members are compared byte for byte. Set `segments.resolver.default.normalize: trimLower` (see the [`segments`](../relay-proxy/bootstrap-config.md#segments)
-  section) to trim and lower ids before the lookup, and load the members trimmed and lowered too.
+- Members are compared byte for byte. A `snapshot` segment (the default) never changes the id: load the members as the
+  callers send the ids.
+- A `lookup` segment can trim and lower the id before the lookup: set `segments.resolver.default.normalize: trimLower`
+  (see the [`segments`](../relay-proxy/bootstrap-config.md#segments) section) and load the members trimmed and lowered
+  too.
 
 ## Load members
 
@@ -142,8 +145,9 @@ A member is always a member. The `keys` layout cannot tell a missing member from
 
 - Needs Redis 6.2 or Valkey 7.2 (`SMISMEMBER`), `MULTI`/`EXEC` for the atomic check, `EVALSHA`/`EVAL` for `script`.
 - The relay only reads, so a read-only ACL user is enough: see [the ACL line](segments-dynamic.md#security).
-- A change of members shows after the next `version.interval`, or after the cache time (30 s by default) for a `lookup`
-  segment without a version.
+- A change of members shows after the next `version.interval`, or after the cache time for a `lookup`
+  segment without a version: `ttl` for a member (30 s by default, `cache.ttl` of the segment or `resolver.default.ttl`), `negativeTtl` for an id that was
+  not a member (5 s).
 - An id longer than 512 bytes (`segments.resolver.maxIdBytes`) is never looked up: it stays unknown.
 - In the `redis` connection, `timeouts.connect`, `timeouts.read` and `timeouts.write` must be `1s` or more.
 - When the store is down the lookups answer as in [What happens when the store is down](segments-dynamic.md#what-happens-when-the-store-is-down).

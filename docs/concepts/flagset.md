@@ -57,7 +57,8 @@ Admin keys stay in the bootstrap file. A relay with no flag set answers `401` to
 | Belongs to a flag set with flags | The evaluation |
 | Belongs to a flag set that is not available yet (nothing loaded, or its entry is invalid and never had a definition) | The empty answers below, never `503` |
 | An admin key | The admin endpoints |
-| Any other key, an empty key, or the key of a removed flag set | `401` |
+| Any other key, an empty `Authorization` header, or the key of a removed flag set | `401` |
+| No key, or an empty `X-API-Key` header without an `Authorization` header | The public flags, or `401` when none are published |
 
 A valid key of a flag set that is not available gets:
 
@@ -71,11 +72,13 @@ A valid key of a flag set that is not available gets:
 
 ## Rotate an API key
 
-A flag set lists all its keys in `apiKeys`, so a rotation never fails a request:
+A flag set lists all its keys in `apiKeys`, so a rotation does not fail a request when you wait for every replica:
 
 1. Publish the flag set with the old and the new key.
-2. Move the clients to the new key.
-3. Publish the flag set with the new key only.
+2. Wait until every serving relay replica has loaded that generation (one poll interval, see
+   [control plane polling](control-plane-polling.md)). A replica that has not polled yet answers `401` to the new key.
+3. Move the clients to the new key.
+4. Publish the flag set with the new key only, once no client uses the old key.
 
 A key held by two flag sets is a conflict: the flag set that already held it keeps it, and the other is reported
 without printing the key. A removed flag set frees its keys at once, and they answer `401`.
