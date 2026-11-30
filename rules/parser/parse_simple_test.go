@@ -1,4 +1,4 @@
-package parser
+package parser_test
 
 import (
 	"fmt"
@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -41,7 +42,7 @@ type testCase struct {
 type obj map[string]any
 
 func eval(rule string, input obj) (bool, error) {
-	ev, err := NewEvaluator(rule)
+	ev, err := parser.NewEvaluator(rule)
 	if err != nil {
 		return false, err
 	}
@@ -85,8 +86,8 @@ func runVersionTests(t *testing.T, tests []testCase) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.result, result, "rule :%s, input :%v", tt.rule, tt.input)
-			assert.False(t, Evaluate(tt.rule, obj{"x": 4.5}), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.False(t, parser.Evaluate(tt.rule, obj{"x": 4.5}), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -510,8 +511,8 @@ func TestListOfStrings(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -569,9 +570,9 @@ func TestListOfDoubles(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.False(t, Evaluate(tt.rule, obj{"x": fixtures.UserKeyAbc}), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.False(t, parser.Evaluate(tt.rule, obj{"x": fixtures.UserKeyAbc}), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -629,9 +630,9 @@ func TestListOfInts(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.False(t, Evaluate(tt.rule, obj{"x": "123"}), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.False(t, parser.Evaluate(tt.rule, obj{"x": "123"}), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -676,8 +677,8 @@ func TestPresent(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -730,8 +731,8 @@ func TestNull(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -819,8 +820,8 @@ func TestBool(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input))
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input))
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -1157,8 +1158,8 @@ func TestInt(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -1293,9 +1294,9 @@ func TestFloat(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
-			assert.False(t, Evaluate(tt.rule, obj{"x": "2.4"}), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.False(t, parser.Evaluate(tt.rule, obj{"x": "2.4"}), tt.rule)
 		})
 	}
 }
@@ -1500,9 +1501,9 @@ func TestString(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
-			assert.False(t, Evaluate(tt.rule, obj{"x": 3}), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.False(t, parser.Evaluate(tt.rule, obj{"x": 3}), tt.rule)
 		})
 	}
 }

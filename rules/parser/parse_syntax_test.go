@@ -1,4 +1,4 @@
-package parser
+package parser_test
 
 import (
 	"testing"
@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -48,7 +49,7 @@ func TestIssue41RuleValidator(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eval, err := NewEvaluator(tt.rule)
+			eval, err := parser.NewEvaluator(tt.rule)
 			if tt.wantErr {
 				require.Error(t, err, tt.rule)
 				assert.Nil(t, eval)
@@ -82,7 +83,7 @@ func TestNewEvaluatorRejectsInvalidSyntax(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ev, err := NewEvaluator(tt.rule)
+			ev, err := parser.NewEvaluator(tt.rule)
 			require.Error(t, err, tt.rule)
 			assert.Nil(t, ev)
 		})
@@ -141,6 +142,18 @@ func TestNewEvaluatorWhitespacePolicy(t *testing.T) {
 			want:  true,
 		},
 		{
+			name:  "leading space, trailing space and CRLF",
+			rule:  " env eq \"pro\" \r\n",
+			input: obj{fixtures.AttrEnv: fixtures.PlanPro},
+			want:  true,
+		},
+		{
+			name:  "spaces inside string are not collapsed",
+			rule:  xEqAB,
+			input: obj{"x": "a b"},
+			want:  false,
+		},
+		{
 			name:  "trailing spaces and newline",
 			rule:  "env eq \"pro\"  \n",
 			input: obj{fixtures.AttrEnv: fixtures.PlanPro},
@@ -152,7 +165,7 @@ func TestNewEvaluatorWhitespacePolicy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ev, err := NewEvaluator(tt.rule)
+			ev, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err, tt.rule)
 			result, err := ev.Process(tt.input)
 			require.NoError(t, err, tt.rule)
@@ -161,23 +174,25 @@ func TestNewEvaluatorWhitespacePolicy(t *testing.T) {
 	}
 }
 
-func TestNormalizeRuleInput(t *testing.T) {
+func TestEvaluate(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		rule string
-		want string
+		items map[string]any
+		name  string
+		rule  string
+		want  bool
 	}{
-		{name: "collapses double spaces", rule: xEqOneAndY, want: `x eq 1 and y eq 2`},
-		{name: "trims space and CRLF", rule: " env eq \"pro\" \r\n", want: `env eq "pro"`},
-		{name: "keeps spaces inside strings", rule: xEqAB, want: xEqAB},
+		{name: "a rule that matches", rule: `x eq 1`, items: map[string]any{"x": 1}, want: true},
+		{name: "a rule that does not match", rule: `x eq 1`, items: map[string]any{"x": 2}},
+		{name: "a rule that does not parse", rule: `x eq`, items: map[string]any{"x": 1}},
+		{name: "a rule that fails to evaluate", rule: `x eq "a"`, items: map[string]any{"x": 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, normalizeRuleInput(tt.rule))
+			assert.Equal(t, tt.want, parser.Evaluate(tt.rule, tt.items))
 		})
 	}
 }

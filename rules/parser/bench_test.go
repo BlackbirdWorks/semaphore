@@ -1,4 +1,4 @@
-package parser
+package parser_test
 
 import (
 	"strings"
@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -50,10 +51,10 @@ func bigRule() string {
 	return logicalRule(conds, 3)
 }
 
-func newBenchEvaluator(b *testing.B, rule string) *Evaluator {
+func newBenchEvaluator(b *testing.B, rule string) *parser.Evaluator {
 	b.Helper()
 
-	ev, err := NewEvaluator(rule)
+	ev, err := parser.NewEvaluator(rule)
 	require.NoError(b, err)
 
 	return ev
@@ -63,7 +64,7 @@ func newBenchEvaluator(b *testing.B, rule string) *Evaluator {
 // input with no error and no debug error, so an input that does not match
 // the rule cannot silently turn a benchmark into an error-path benchmark.
 // It returns the evaluator, which has now had its first Process call.
-func checkBenchProcess(b *testing.B, rule string, input map[string]any, want bool) *Evaluator {
+func checkBenchProcess(b *testing.B, rule string, input map[string]any, want bool) *parser.Evaluator {
 	b.Helper()
 	eval := newBenchEvaluator(b, rule)
 	got, err := eval.Process(input)
@@ -227,7 +228,7 @@ func BenchmarkEvaluate(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
-		Evaluate(rule, benchInput)
+		parser.Evaluate(rule, benchInput)
 	}
 }
 
@@ -265,7 +266,7 @@ func TestBenchmarkVersionRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ev, err := NewEvaluator(`jh gt 1.2.0`)
+			ev, err := parser.NewEvaluator(`jh gt 1.2.0`)
 			require.NoError(t, err)
 			got, err := ev.Process(map[string]any{"jh": tt.jh})
 			require.NoError(t, err)
@@ -295,7 +296,7 @@ func TestBenchmarkRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ev, err := NewEvaluator(tt.rule)
+			ev, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 			got, err := ev.Process(benchInput)
 			require.NoError(t, err)

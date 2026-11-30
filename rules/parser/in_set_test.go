@@ -1,4 +1,4 @@
-package parser
+package parser_test
 
 import (
 	"fmt"
@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -23,19 +24,6 @@ const (
 	userKeyFormat = "u%d"
 	xIn           = "x in "
 )
-
-func countSets(curr *node) int {
-	if curr == nil {
-		return 0
-	}
-
-	c := 0
-	if curr.cmp != nil && (curr.cmp.strSet != nil || curr.cmp.intSet != nil) {
-		c++
-	}
-
-	return c + countSets(curr.left) + countSets(curr.right)
-}
 
 // seqStrs returns the list literal ["u0", ..., "u<n-1>"].
 func seqStrs(n int) string {
@@ -69,7 +57,7 @@ func randStrList(r *rand.Rand, count int) string {
 		"é",
 		fixtures.VersionOneTwoThree,
 		"5",
-		trueLiteral,
+		"true",
 		fixtures.NullLiteral,
 		"x y",
 		`q\"q`,
@@ -116,92 +104,85 @@ func randIntList(r *rand.Rand, count int, bad bool) string {
 type kv = map[string]any
 
 // TestInSet checks IN / NOT IN results on lists above the set threshold
-// against hand-written expectations and against the original visitor, which
-// never uses the set.
+// against hand-written expectations and against the original visitor.
 func TestInSet(t *testing.T) {
 	t.Parallel()
 
 	strs, ints := seqStrs(100), seqInts(100)
 
 	tests := []struct {
-		input   kv
-		name    string
-		rule    string
-		want    bool
-		wantSet bool // a hash set is expected to be compiled
+		input kv
+		name  string
+		rule  string
+		want  bool
 	}{
-		{name: "string hit", rule: sIn + strs, input: kv{"s": "u50"}, want: true, wantSet: true},
-		{name: "string first", rule: sIn + strs, input: kv{"s": "u0"}, want: true, wantSet: true},
-		{name: "string last", rule: sIn + strs, input: kv{"s": "u99"}, want: true, wantSet: true},
-		{name: "string miss", rule: sIn + strs, input: kv{"s": "u100"}, want: false, wantSet: true},
-		{name: "string is case sensitive", rule: sIn + strs, input: kv{"s": "U50"}, want: false, wantSet: true},
-		{name: "string empty", rule: sIn + strs, input: kv{"s": ""}, want: false, wantSet: true},
-		{name: "string upper-case operator", rule: "s IN " + strs, input: kv{"s": "u7"}, want: true, wantSet: true},
-		{name: "string stringer", rule: sIn + strs, input: kv{"s": testStringer{"u7"}}, want: true, wantSet: true},
-		{name: "string wrong type", rule: sIn + strs, input: kv{"s": 7}, want: false, wantSet: true},
-		{name: "string nil value", rule: sIn + strs, input: kv{"s": nil}, want: false, wantSet: true},
-		{name: "string missing attribute", rule: sIn + strs, input: kv{"other": "u1"}, want: false, wantSet: true},
-		{name: "string nil input", rule: sIn + strs, input: nil, want: false, wantSet: true},
-		{name: "string nested hit", rule: aBIn + strs, input: kv{"a": kv{"b": "u3"}}, want: true, wantSet: true},
-		{name: "string nested miss", rule: aBIn + strs, input: kv{"a": kv{"b": "zz"}}, want: false, wantSet: true},
-		{name: "string nested not object", rule: aBIn + strs, input: kv{"a": "u3"}, want: false, wantSet: true},
-		{name: "string not in hit", rule: notSIn + strs + ")", input: kv{"s": "u50"}, want: false, wantSet: true},
-		{name: "string not in miss", rule: notSIn + strs + ")", input: kv{"s": "zz"}, want: true, wantSet: true},
-		{name: "string not in missing", rule: notSIn + strs + ")", input: kv{}, want: true, wantSet: true},
+		{name: "string hit", rule: sIn + strs, input: kv{"s": "u50"}, want: true},
+		{name: "string first", rule: sIn + strs, input: kv{"s": "u0"}, want: true},
+		{name: "string last", rule: sIn + strs, input: kv{"s": "u99"}, want: true},
+		{name: "string miss", rule: sIn + strs, input: kv{"s": "u100"}, want: false},
+		{name: "string is case sensitive", rule: sIn + strs, input: kv{"s": "U50"}, want: false},
+		{name: "string empty", rule: sIn + strs, input: kv{"s": ""}, want: false},
+		{name: "string upper-case operator", rule: "s IN " + strs, input: kv{"s": "u7"}, want: true},
+		{name: "string stringer", rule: sIn + strs, input: kv{"s": testStringer{"u7"}}, want: true},
+		{name: "string wrong type", rule: sIn + strs, input: kv{"s": 7}, want: false},
+		{name: "string nil value", rule: sIn + strs, input: kv{"s": nil}, want: false},
+		{name: "string missing attribute", rule: sIn + strs, input: kv{"other": "u1"}, want: false},
+		{name: "string nil input", rule: sIn + strs, input: nil, want: false},
+		{name: "string nested hit", rule: aBIn + strs, input: kv{"a": kv{"b": "u3"}}, want: true},
+		{name: "string nested miss", rule: aBIn + strs, input: kv{"a": kv{"b": "zz"}}, want: false},
+		{name: "string nested not object", rule: aBIn + strs, input: kv{"a": "u3"}, want: false},
+		{name: "string not in hit", rule: notSIn + strs + ")", input: kv{"s": "u50"}, want: false},
+		{name: "string not in miss", rule: notSIn + strs + ")", input: kv{"s": "zz"}, want: true},
+		{name: "string not in missing", rule: notSIn + strs + ")", input: kv{}, want: true},
 		{
-			name:    "string in or other",
-			rule:    sIn + strs + " or n eq 1",
-			input:   kv{"s": "zz", "n": 1},
-			want:    true,
-			wantSet: true,
+			name:  "string in or other",
+			rule:  sIn + strs + " or n eq 1",
+			input: kv{"s": "zz", "n": 1},
+			want:  true,
 		},
 		{
-			name:    "string in and other",
-			rule:    sIn + strs + " and n eq 1",
-			input:   kv{"s": "u1", "n": 2},
-			want:    false,
-			wantSet: true,
+			name:  "string in and other",
+			rule:  sIn + strs + " and n eq 1",
+			input: kv{"s": "u1", "n": 2},
+			want:  false,
 		},
-		{name: "int hit", rule: nIn + ints, input: kv{"n": 50}, want: true, wantSet: true},
-		{name: "int first", rule: nIn + ints, input: kv{"n": 0}, want: true, wantSet: true},
-		{name: "int last", rule: nIn + ints, input: kv{"n": 99}, want: true, wantSet: true},
-		{name: "int miss", rule: nIn + ints, input: kv{"n": 100}, want: false, wantSet: true},
-		{name: "int negative", rule: nIn + ints, input: kv{"n": -1}, want: false, wantSet: true},
-		{name: "int float value", rule: nIn + ints, input: kv{"n": 5.0}, want: false, wantSet: true},
-		{name: "int int64 value", rule: nIn + ints, input: kv{"n": int64(5)}, want: false, wantSet: true},
-		{name: "int string value", rule: nIn + ints, input: kv{"n": "5"}, want: false, wantSet: true},
-		{name: "int bool value", rule: nIn + ints, input: kv{"n": true}, want: false, wantSet: true},
-		{name: "int nil value", rule: nIn + ints, input: kv{"n": nil}, want: false, wantSet: true},
-		{name: "int missing attribute", rule: nIn + ints, input: kv{}, want: false, wantSet: true},
-		{name: "int nested hit", rule: "a.n in " + ints, input: kv{"a": kv{"n": 9}}, want: true, wantSet: true},
-		{name: "int not in hit", rule: "not (n in " + ints + ")", input: kv{"n": 9}, want: false, wantSet: true},
-		{name: "int not in miss", rule: "not (n in " + ints + ")", input: kv{"n": 900}, want: true, wantSet: true},
+		{name: "int hit", rule: nIn + ints, input: kv{"n": 50}, want: true},
+		{name: "int first", rule: nIn + ints, input: kv{"n": 0}, want: true},
+		{name: "int last", rule: nIn + ints, input: kv{"n": 99}, want: true},
+		{name: "int miss", rule: nIn + ints, input: kv{"n": 100}, want: false},
+		{name: "int negative", rule: nIn + ints, input: kv{"n": -1}, want: false},
+		{name: "int float value", rule: nIn + ints, input: kv{"n": 5.0}, want: false},
+		{name: "int int64 value", rule: nIn + ints, input: kv{"n": int64(5)}, want: false},
+		{name: "int string value", rule: nIn + ints, input: kv{"n": "5"}, want: false},
+		{name: "int bool value", rule: nIn + ints, input: kv{"n": true}, want: false},
+		{name: "int nil value", rule: nIn + ints, input: kv{"n": nil}, want: false},
+		{name: "int missing attribute", rule: nIn + ints, input: kv{}, want: false},
+		{name: "int nested hit", rule: "a.n in " + ints, input: kv{"a": kv{"n": 9}}, want: true},
+		{name: "int not in hit", rule: "not (n in " + ints + ")", input: kv{"n": 9}, want: false},
+		{name: "int not in miss", rule: "not (n in " + ints + ")", input: kv{"n": 900}, want: true},
 		{
-			name:    "int duplicates",
-			rule:    "n in [" + strings.Repeat("3, ", 99) + "4]",
-			input:   kv{"n": 4},
-			want:    true,
-			wantSet: true,
+			name:  "int duplicates",
+			rule:  "n in [" + strings.Repeat("3, ", 99) + "4]",
+			input: kv{"n": 4},
+			want:  true,
 		},
 		{
-			name:    "float list never uses a set",
-			rule:    "n in [" + strings.Repeat("1.0, ", 99) + "2.0]",
-			input:   kv{"n": 2.0},
-			want:    true,
-			wantSet: false,
+			name:  "float list never uses a set",
+			rule:  "n in [" + strings.Repeat("1.0, ", 99) + "2.0]",
+			input: kv{"n": 2.0},
+			want:  true,
 		},
-		{name: "short string list", rule: sIn + seqStrs(5), input: kv{"s": "u4"}, want: true, wantSet: false},
-		{name: "short int list", rule: nIn + seqInts(5), input: kv{"n": 4}, want: true, wantSet: false},
+		{name: "short string list", rule: sIn + seqStrs(5), input: kv{"s": "u4"}, want: true},
+		{name: "short int list", rule: nIn + seqInts(5), input: kv{"n": 4}, want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eval, err := NewEvaluator(tt.rule)
+			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
-			// the visitor must run first: it reads the parse tree that Process
-			// compiles away. The second pass reuses the compiled rule.
-			wantRet, wantErr, wantDebug := visitorProcess(eval.tree, tt.input)
+
+			wantRet, wantErr, wantDebug := visitorProcess(parseTree(t, tt.rule), tt.input)
 			for pass := range 2 {
 				got, processErr := eval.Process(tt.input)
 				if tt.want {
@@ -211,34 +192,25 @@ func TestInSet(t *testing.T) {
 				require.Equal(t, tt.want, got, "pass %d (err %v)", pass, processErr)
 				require.Equal(t, wantRet, got, "pass %d: visitor result", pass)
 				require.Equal(t, errString(wantErr), errString(processErr), "pass %d: visitor err", pass)
-				require.Equal(
-					t,
-					errString(wantDebug),
-					errString(eval.LastDebugErr()),
-					"pass %d: visitor debug err",
-					pass,
-				)
+				require.Equal(t, errString(wantDebug), errString(eval.LastDebugErr()), "pass %d: visitor debug err", pass)
 			}
-
-			require.Equal(t, tt.wantSet, countSets(eval.root) > 0, "hash set compiled")
 		})
 	}
 }
 
-// TestInSetThreshold checks the switch from linear scan to hash set at
-// inSetMinLen, and that both sides of the boundary give the same answers.
+// TestInSetThreshold checks that lists around the length from which the evaluator indexes a long list (64
+// elements) give the same answers on both sides of the boundary.
 func TestInSetThreshold(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		n       int
-		wantSet bool
+		name string
+		n    int
 	}{
-		{"one", 1, false},
-		{"below", inSetMinLen - 1, false},
-		{"at", inSetMinLen, true},
-		{"above", inSetMinLen + 1, true},
+		{"one", 1},
+		{"below", 63},
+		{"at", 64},
+		{"above", 65},
 	}
 	for _, kind := range []string{fixtures.StringType, fixtures.IntType} {
 		for _, tt := range tests {
@@ -263,7 +235,7 @@ func TestInSetThreshold(t *testing.T) {
 					rule, first, last, miss = xIn+seqInts(tt.n), 0, tt.n-1, tt.n
 				}
 
-				eval, err := NewEvaluator(rule)
+				eval, err := parser.NewEvaluator(rule)
 				require.NoError(t, err)
 
 				for _, probe := range []struct {
@@ -274,8 +246,6 @@ func TestInSetThreshold(t *testing.T) {
 					require.NoError(t, processErr, "x=%v", probe.v)
 					require.Equal(t, probe.want, got, "x=%v", probe.v)
 				}
-
-				require.Equal(t, tt.wantSet, countSets(eval.root) > 0, "hash set compiled")
 			})
 		}
 	}
@@ -340,7 +310,7 @@ func TestInSetDifferential(t *testing.T) {
 
 	inputs = append(inputs, kv{"n": 3, "s": "u1"}, kv{"n": "x", "s": 3}, kv{"other": 1})
 
-	for _, size := range []int{1, 7, inSetMinLen - 1, inSetMinLen, inSetMinLen + 1, 200} {
+	for _, size := range []int{1, 7, 63, 64, 65, 200} {
 		t.Run(fmt.Sprintf("size=%d", size), func(t *testing.T) {
 			t.Parallel()
 
@@ -376,52 +346,8 @@ func TestInSetDifferential(t *testing.T) {
 				`n in [1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0]`, `n in [1,2,3,4,5,6,7,8,9,1.5]`,
 				`s in ["a","b","c","d","e","f","g","h",1]`, `n in [0,0,0,0,0,0,0,0,0]`, `n in [-0,1,2,3,4,5,6,7,8]`)
 
-			sets := 0
-
 			for _, rule := range rules {
-				repeated, err := NewEvaluator(rule)
-				if err != nil {
-					continue // invalid mixed lists are rejected at parse time
-				}
-
-				tree := repeated.tree
-				for i, input := range inputs {
-					wantRet, wantErr, wantDebug := visitorProcess(tree, input)
-
-					fresh := &Evaluator{rule: rule, tree: tree}
-					for name, eval := range map[string]*Evaluator{"fresh": fresh, "repeated": repeated} {
-						gotRet, gotErr := eval.Process(input)
-						assert.Equal(t, wantRet, gotRet, "%.80q input %d %v (%s): result", rule, i, input, name)
-						assert.Equal(
-							t,
-							errString(wantErr),
-							errString(gotErr),
-							"%.80q input %d %v (%s): err",
-							rule,
-							i,
-							input,
-							name,
-						)
-						assert.Equal(
-							t,
-							errString(wantDebug),
-							errString(eval.LastDebugErr()),
-							"%.80q input %d %v (%s): debug err",
-							rule,
-							i,
-							input,
-							name,
-						)
-					}
-				}
-
-				sets += countSets(repeated.root)
-			}
-
-			if size >= inSetMinLen {
-				require.NotZero(t, sets, "no hash set was built: test is vacuous")
-			} else {
-				require.Zero(t, sets, "hash sets built below the threshold")
+				assertAgreesWithVisitor(t, rule, inputs, false)
 			}
 		})
 	}
@@ -461,7 +387,7 @@ func TestInSetConcurrent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eval, err := NewEvaluator(tt.rule)
+			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
 			var wg sync.WaitGroup

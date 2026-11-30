@@ -30,12 +30,11 @@ type Evaluator struct {
 	tree antlr.ParseTree
 	// lastDebugErr is atomic so concurrent Process calls do not race on it;
 	// with concurrent callers it holds the error of whichever call finished last.
-	lastDebugErr  atomic.Pointer[error]
-	root          *node
-	testHookPanic func()
-	rule          string
-	terms         []SegmentTerm
-	once          sync.Once
+	lastDebugErr atomic.Pointer[error]
+	root         *node
+	rule         string
+	terms        []SegmentTerm
+	once         sync.Once
 }
 
 // NewEvaluator parses and compiles a JSON query rule into an Evaluator.
@@ -174,10 +173,6 @@ type parsedRule struct {
 	tree antlr.ParseTree
 }
 
-func parseRule(rule string) (parsedRule, error) {
-	return parseRuleText(rule, rule)
-}
-
 // parseRuleText parses text, the rule once its segment() calls are replaced, and names rule in the errors.
 func parseRuleText(rule, text string) (parsedRule, error) {
 	input := antlr.NewInputStream(normalizeRuleInput(text))
@@ -260,10 +255,6 @@ func (e *Evaluator) Process(items map[string]any) (ret bool, retErr error) {
 		err = errInvalidRule2
 	}
 
-	if e.testHookPanic != nil {
-		defer e.testHookPanic()
-	}
-
 	if err != nil {
 		return false, err
 	}
@@ -309,15 +300,33 @@ func (e *Evaluator) compile() {
 }
 
 func (e *Evaluator) visit(items map[string]any) (bool, error) {
+	res := EvaluateTree(e.tree, items)
+	e.setDebugErr(res.DebugErr)
+
+	return res.Match, res.Err
+}
+
+// TreeResult is what EvaluateTree returns.
+type TreeResult struct {
+	// Err is the error of the rule.
+	Err error
+	// DebugErr is the error that the rule recorded for debugging, with the values that it was evaluated on.
+	DebugErr error
+	// Match is the result of the rule: false when Err is set.
+	Match bool
+}
+
+// EvaluateTree evaluates a parse tree of the grammar against items by walking it with the visitor. Evaluator uses it
+// for a tree that it did not compile. It does not recover from the panics of the antlr runtime.
+func EvaluateTree(tree antlr.ParseTree, items map[string]any) TreeResult {
 	visitor := NewJSONQueryVisitorImpl(items)
-	result := visitor.Visit(e.tree)
-	e.setDebugErr(visitor.debugErr)
+	result := visitor.Visit(tree)
 
 	if result == nil || visitor.err != nil {
-		return false, visitor.err
+		return TreeResult{Err: visitor.err, DebugErr: visitor.debugErr}
 	}
 
-	return assertBool(result), visitor.err
+	return TreeResult{Match: assertBool(result), Err: visitor.err, DebugErr: visitor.debugErr}
 }
 
 // Evaluate reports whether the rule matches the items, and false if the rule does not compile.

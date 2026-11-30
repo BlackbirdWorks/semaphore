@@ -1,4 +1,4 @@
-package parser
+package parser_test
 
 import (
 	"math"
@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -20,6 +21,7 @@ const (
 func decimalPlusOne(n int) string {
 	return new(big.Int).Add(big.NewInt(int64(n)), big.NewInt(1)).String()
 }
+
 func decimalMinusOne(n int) string {
 	return new(big.Int).Sub(big.NewInt(int64(n)), big.NewInt(1)).String()
 }
@@ -67,14 +69,11 @@ func TestIntegerLiteralBoundsBothImplementations(t *testing.T) {
 
 			items := map[string]any{"x": tt.value}
 
-			ev, err := NewEvaluator(tt.rule)
+			ev, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
 			compiled, compiledErr := ev.Process(items)
-			parsed, err := parseRule(tt.rule)
-			require.NoError(t, err)
-
-			visited, visitedErr, _ := visitorProcess(parsed.tree, items)
+			visited, visitedErr, _ := visitorProcess(parseTree(t, tt.rule), items)
 
 			if tt.wantErr {
 				require.Error(t, compiledErr, compiledName)

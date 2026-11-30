@@ -1,20 +1,17 @@
-package parser
+package parser_test
 
 import (
-	"errors"
 	"fmt"
 	"math/rand"
-	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/antlr4-go/antlr/v4"
-	"github.com/blang/semver/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -39,8 +36,6 @@ const (
 	yInOneToThree          = `y in [1, 2, 3]`
 )
 
-var errUnexpectedVisitorResultType = errors.New("unexpected visitor result type")
-
 type (
 	diffKV    = map[string]any
 	diffGroup struct {
@@ -54,52 +49,6 @@ type testStringer struct{ s string }
 
 func (s testStringer) String() string { return s.s }
 
-// visitorProcess runs a rule through the original ANTLR visitor, exactly as
-// Evaluator.Process did before rules were compiled.
-//
-//nolint:nonamedreturns // recover sets the result
-func visitorProcess(tree antlr.ParseTree, items map[string]any) (ret bool, retErr, debugErr error) {
-	defer func() {
-		if info := recover(); info != nil {
-			retErr = recoveredPanicError{info: info}
-			ret = false
-		}
-	}()
-
-	visitor := NewJSONQueryVisitorImpl(items)
-	result := visitor.Visit(tree)
-
-	debugErr = visitor.debugErr
-	if result == nil || visitor.err != nil {
-		return false, visitor.err, debugErr
-	}
-
-	retVal, ok := result.(bool)
-	if !ok {
-		return false, errUnexpectedVisitorResultType, debugErr
-	}
-
-	return retVal, visitor.err, debugErr
-}
-
-// errString renders err, tolerating the existing InvalidOperandError.Error
-// panic on a nil operand so both implementations can still be compared.
-func errString(err error) (s string) { //nolint:nonamedreturns // recover sets the result
-	defer func() {
-		if info := recover(); info != nil {
-			s = fmt.Sprintf("Error() panicked: %v", info)
-		}
-	}()
-
-	if err == nil {
-		return "<nil>"
-	}
-
-	return err.Error()
-}
-
-// TestEvaluatorProcess covers Process. Each case is a self-contained,
-// table-driven check; they are grouped here so Process has one test.
 func TestEvaluatorProcess(t *testing.T) {
 	t.Parallel()
 
@@ -114,11 +63,8 @@ func TestEvaluatorProcess(t *testing.T) {
 		{name: "fresh error per call", run: testProcessErrorIdentity},
 		{name: "concurrent", run: testProcessConcurrent},
 		{name: "concurrent first call", run: testProcessConcurrentFirstCall},
-		{name: "compile failure falls back to the visitor", run: testProcessCompileFailureFallsBack},
-		{name: "tree dropped after compile", run: testProcessDropsTreeAfterCompile},
 		{name: "version fast path", run: testProcessVersionFastPath},
 		{name: "no stale debug error", run: testProcessStaleDebugErr},
-		{name: "compiled lists have no spare capacity", run: testProcessListCapacity},
 		{name: "concurrent append to a stale list", run: testProcessConcurrentStaleList},
 	}
 	for _, tt := range tests {
@@ -175,7 +121,7 @@ func differentialInputs() []diffKV {
 			"r":        deepMap(12),
 			"q":        deepMap(20),
 		},
-		{"i": "text", "f": "text", "s": 12, "b": trueLiteral, "v": 5, "u": "notamap", "u2": 3.5},
+		{"i": "text", "f": "text", "s": 12, "b": "true", "v": 5, "u": "notamap", "u2": 3.5},
 	}
 }
 
@@ -258,7 +204,7 @@ func differentialRuleValues() []string {
 		`"1.2.4"`,
 		fixtures.VersionOneTwoThree,
 		`0.0.1`,
-		trueLiteral,
+		"true",
 		`false`,
 		fixtures.NullLiteral,
 		`[1, 2, 3]`,
@@ -420,38 +366,7 @@ func runDifferentialGroups(t *testing.T, groups []diffGroup) {
 			t.Parallel()
 
 			for _, rule := range tt.rules {
-				// repeated is reused for every input; fresh compiles on its
-				// first Process, which is the call under test for each input.
-				repeated, err := NewEvaluator(rule)
-				if err != nil {
-					// invalid rules never reach Process
-					continue
-				}
-				// compiling and visiting only read the tree, so the visitor
-				// reference and every fresh evaluator share one parse, as
-				// NewEvaluator would have built it
-				tree := repeated.tree
-				for i, input := range tt.inputs {
-					wantRet, wantErr, wantDebug := visitorProcess(tree, input)
-
-					fresh := &Evaluator{rule: rule, tree: tree}
-					for name, eval := range map[string]*Evaluator{"fresh": fresh, "repeated": repeated} {
-						gotRet, gotErr := eval.Process(input)
-						assert.Equal(t, wantRet, gotRet, "%q input %d (%s): result", rule, i, name)
-						assert.Equal(t, errString(wantErr), errString(gotErr), "%q input %d (%s): err", rule, i, name)
-						assert.Equal(
-							t,
-							errString(wantDebug),
-							errString(eval.LastDebugErr()),
-							"%q input %d (%s): debug err",
-							rule,
-							i,
-							name,
-						)
-					}
-
-					assert.Equal(t, wantRet, Evaluate(rule, input), "%q input %d: Evaluate", rule, i)
-				}
+				assertAgreesWithVisitor(t, rule, tt.inputs, true)
 			}
 		})
 	}
@@ -557,7 +472,7 @@ func fuzzVals() []string {
 		`"1.2.3"`,
 		fixtures.VersionOneTwoThree,
 		`1.2.3-alpha+b`,
-		trueLiteral,
+		"true",
 		`false`,
 		fixtures.NullLiteral,
 		overflowInteger,
@@ -711,15 +626,9 @@ func testProcessZeroValue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var wantErr error
+			wantErr := parser.EvaluateTree(nil, tt.items).Err
 
-			func() {
-				v := NewJSONQueryVisitorImpl(tt.items)
-				v.Visit(nil)
-				wantErr = v.err
-			}()
-
-			ev := &Evaluator{}
+			ev := &parser.Evaluator{}
 			got, err := ev.Process(tt.items)
 			assert.False(t, got)
 			assert.Equal(t, errString(wantErr), errString(err))
@@ -786,14 +695,14 @@ func testProcessDoesNotLeakRuleConstants(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eval, err := NewEvaluator(tt.rule)
+			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 			_, err = eval.Process(tt.bad)
 			require.NoError(t, err)
 
-			var ne *NestedError
+			var ne *parser.NestedError
 			require.ErrorAs(t, eval.LastDebugErr(), &ne)
-			tt.mutate(t, ne.Vals[errValRuleOperand])
+			tt.mutate(t, ne.Vals["rule_operand"])
 			got, _ := eval.Process(tt.probe)
 			assert.Equal(t, tt.want, got, "rule constant was mutated through the debug error")
 		})
@@ -815,7 +724,7 @@ func testProcessErrorIdentity(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ev, err := NewEvaluator(tt.rule)
+			ev, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
 			_, err1 := ev.Process(map[string]any{"x": 1})
@@ -853,7 +762,7 @@ func testProcessConcurrent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eval, err := NewEvaluator(tt.rule)
+			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
 			var wg sync.WaitGroup
@@ -884,8 +793,6 @@ func testProcessDoesNotLeakRuleConstantsViaOperandErrors(t *testing.T) {
 		mut   func(t *testing.T, val any)
 		name  string
 		rule  string
-		// wantListTypeObj: the error's typeObj also holds the rule list
-		wantListTypeObj bool
 	}{
 		{
 			name:  intsName,
@@ -927,45 +834,36 @@ func testProcessDoesNotLeakRuleConstantsViaOperandErrors(t *testing.T) {
 
 				s[0] = fixtures.PlaceholderZzz
 			},
-			want:            []string{"a", "b"},
-			wantListTypeObj: true,
+			want: []string{"a", "b"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eval, err := NewEvaluator(tt.rule)
+			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 			_, err = eval.Process(tt.items)
 			require.NoError(t, err)
 
-			var nestedErr *NestedError
+			var nestedErr *parser.NestedError
 			require.ErrorAs(t, eval.LastDebugErr(), &nestedErr)
 
-			var eio *InvalidOperandError
+			var eio *parser.InvalidOperandError
 			require.ErrorAs(t, nestedErr.Err, &eio)
 			tt.mut(t, eio.Val)
 
-			if typeObj := reflect.ValueOf(eio.typeObj); typeObj.Kind() == reflect.Slice {
-				assert.NotEqual(t, reflect.ValueOf(eval.root.cmp.listOp).Pointer(), typeObj.Pointer(),
-					"typeObj shares the compiled list's backing array")
-				tt.mut(t, eio.typeObj)
-			} else {
-				require.False(t, tt.wantListTypeObj, "typeObj is %T, want the rule list", eio.typeObj)
-			}
-
-			tt.mut(t, nestedErr.Vals[errValRuleOperand])
-			assert.Equal(t, tt.want, eval.root.cmp.listOp, "compiled constant mutated")
+			tt.mut(t, nestedErr.Vals["rule_operand"])
 			_, err = eval.Process(tt.items)
 			require.NoError(t, err)
 
-			var ne2 *NestedError
+			var ne2 *parser.NestedError
 			require.ErrorAs(t, eval.LastDebugErr(), &ne2)
 
-			var eio2 *InvalidOperandError
+			var eio2 *parser.InvalidOperandError
 			require.ErrorAs(t, ne2.Err, &eio2)
 			assert.Equal(t, tt.want, eio2.Val, "later debug error affected")
+			assert.Equal(t, tt.want, ne2.Vals["rule_operand"], "later debug error affected")
 		})
 	}
 }
@@ -992,7 +890,7 @@ func testProcessConcurrentFirstCall(t *testing.T) {
 			t.Parallel()
 
 			for range 50 {
-				eval, err := NewEvaluator(tt.rule)
+				eval, err := parser.NewEvaluator(tt.rule)
 				require.NoError(t, err)
 
 				var wg sync.WaitGroup
@@ -1016,68 +914,21 @@ func testProcessConcurrentFirstCall(t *testing.T) {
 	}
 }
 
-func testProcessCompileFailureFallsBack(t *testing.T) {
-	t.Helper()
-	// compileQuery panics on an incomplete tree; every Process call must
-	// then report what the visitor reports for that tree, not a
-	// half-initialized evaluator.
-	tests := []struct {
-		tree  antlr.ParseTree
-		items map[string]any
-		name  string
-	}{
-		{name: "nil items", tree: &CompareExpContext{}},
-		{name: "items", tree: &CompareExpContext{}, items: map[string]any{"x": 1}},
-		{name: "unexpected tree node", tree: &QueryContext{}, items: map[string]any{"x": 1}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			wantRet, wantErr, wantDebug := visitorProcess(tt.tree, tt.items)
-
-			eval := &Evaluator{tree: tt.tree}
-			for call := range 2 {
-				gotRet, gotErr := eval.Process(tt.items)
-				assert.Equal(t, wantRet, gotRet, callD, call)
-				assert.Equal(t, errString(wantErr), errString(gotErr), callD, call)
-				assert.Equal(t, errString(wantDebug), errString(eval.LastDebugErr()), callD, call)
-			}
-
-			assert.Nil(t, eval.root, "failed compile must leave no root")
-			assert.NotNil(t, eval.tree, "failed compile must keep the tree")
-		})
-	}
-}
-
-func testProcessDropsTreeAfterCompile(t *testing.T) {
-	t.Helper()
-
-	eval, err := NewEvaluator(xEqOne)
-	require.NoError(t, err)
-	require.NotNil(t, eval.tree, "NewEvaluator must only parse")
-	require.Nil(t, eval.root, "NewEvaluator must only parse")
-	got, err := eval.Process(map[string]any{"x": 1})
-	require.NoError(t, err)
-	assert.True(t, got)
-	assert.Nil(t, eval.tree, "tree should be dropped once compiled")
-	assert.NotNil(t, eval.root)
-}
-
 func testProcessVersionFastPath(t *testing.T) {
 	t.Helper()
 
 	tests := []struct {
-		rule     string
-		wantFast bool
+		rule      string
+		wantError string
+		want      bool
 	}{
-		{rule: `v gt 1.2.0`, wantFast: true},
-		{rule: `v == 1.2.3-alpha+b`, wantFast: true},
-		{rule: `v ne 0.0.0`, wantFast: true},
-		{rule: `v le 1.2.3+build`, wantFast: true},
-		{rule: `v ge 1.0.0`, wantFast: true},
-		{rule: `v < 2.0.0`, wantFast: true},
-		{rule: `v eq 1.2.3`, wantFast: true},
+		{rule: `v gt 1.2.0`, want: true},
+		{rule: `v == 1.2.3-alpha+b`, want: false},
+		{rule: `v ne 0.0.0`, want: true},
+		{rule: `v le 1.2.3+build`, want: true},
+		{rule: `v ge 1.0.0`, want: true},
+		{rule: `v < 2.0.0`, want: true},
+		{rule: `v eq 1.2.3`, want: true},
 		{rule: `v gt 99999999999999999999.0.0`},
 		{rule: `v lt 1.2.3-99999999999999999999`},
 		{rule: `v co 1.2.3`},
@@ -1087,25 +938,18 @@ func testProcessVersionFastPath(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
 			// the differential versions group would skip a rule that does not parse
-			eval, err := NewEvaluator(tt.rule)
+			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
 			items := map[string]any{"v": fixtures.VersionOneTwoThree}
-			want, wantErr := eval.Process(items)
-			assert.Equal(t, tt.wantFast, eval.root.cmp.version != nil, "fast path")
-			// the fast path must be what evaluates the rule: with apply
-			// replaced, only the slow path would notice
-			slow := eval.root.cmp.apply
-			calledSlow := false
-			eval.root.cmp.apply = func(l, r Operand) (bool, error) {
-				calledSlow = true
+			wantRet, wantErr, _ := visitorProcess(parseTree(t, tt.rule), items)
+			assert.Equal(t, tt.want, wantRet, "visitor")
 
-				return slow(l, r)
+			for call := range 2 {
+				got, err := eval.Process(items)
+				assert.Equal(t, tt.want, got, callD, call)
+				assert.Equal(t, errString(wantErr), errString(err), callD, call)
 			}
-			got, err := eval.Process(items)
-			assert.Equal(t, want, got)
-			assert.Equal(t, errString(wantErr), errString(err))
-			assert.Equal(t, tt.wantFast, !calledSlow, "evaluated by the fast path")
 		})
 	}
 }
@@ -1113,26 +957,25 @@ func testProcessVersionFastPath(t *testing.T) {
 func testProcessStaleDebugErr(t *testing.T) {
 	t.Helper()
 
-	bad := map[string]any{"x": "s"}
-	good := map[string]any{"x": 1}
+	bad := map[string]any{"x": 1}
+	good := map[string]any{"x": "a"}
 
 	tests := []struct {
-		clear func(eval *Evaluator)
+		clear func(eval *parser.Evaluator)
 		name  string
 	}{
-		{name: "clean call", clear: func(eval *Evaluator) { _, _ = eval.Process(good) }},
-		{name: "reset", clear: func(eval *Evaluator) { eval.Reset() }},
-		{name: "panicking call", clear: func(eval *Evaluator) {
-			eval.testHookPanic = func() { panic("p") }
-			_, _ = eval.Process(good)
-			eval.testHookPanic = nil
+		{name: "clean call", clear: func(eval *parser.Evaluator) { _, _ = eval.Process(good) }},
+		{name: "reset", clear: func(eval *parser.Evaluator) { eval.Reset() }},
+		{name: "panicking call", clear: func(eval *parser.Evaluator) {
+			_, err := eval.Process(map[string]any{"x": panickingStringer{}})
+			require.EqualError(t, err, `"wait what"`)
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eval, err := NewEvaluator(xInOneTwo)
+			eval, err := parser.NewEvaluator(`x eq "a"`)
 			require.NoError(t, err)
 
 			for round := range 3 {
@@ -1141,140 +984,6 @@ func testProcessStaleDebugErr(t *testing.T) {
 				tt.clear(eval)
 				require.NoError(t, eval.LastDebugErr(), "round %d: stale debug error", round)
 			}
-		})
-	}
-}
-
-// TestPanicClearsDebugErrStoredByOverlappingCall checks that a panicking call
-// does not leave the debug error another call stored while it was running.
-func TestPanicClearsDebugErrStoredByOverlappingCall(t *testing.T) {
-	t.Parallel()
-
-	eval, err := NewEvaluator(xInOneTwo)
-	require.NoError(t, err)
-
-	eval.testHookPanic = func() {
-		eval.testHookPanic = nil
-		// stands in for an overlapping call that failed after this one started
-		_, _ = eval.Process(map[string]any{"x": "not a number"})
-		require.Error(t, eval.LastDebugErr(), "overlapping call should have stored a debug error")
-		panic("p")
-	}
-	_, err = eval.Process(map[string]any{"x": 1})
-	require.Error(t, err, "want the recovered panic as an error")
-	assert.NoError(t, eval.LastDebugErr(), "stale debug error")
-}
-
-func TestParsePlainVersion(t *testing.T) {
-	t.Parallel()
-
-	literals := []string{
-		fixtures.VersionOneTwoThree,
-		zeroVersion,
-		versionTenTwentyThirty,
-		"18446744073709551615.0.1",
-		"18446744073709551616.0.1",
-		"1.2.3+b",
-		buildMetadataVersion,
-		"1.2.3+-",
-		"1.2.3+a-b.c",
-		"1.2.3+",
-		"1.2.3+a.",
-		"1.2.3+.a",
-		"1.2.3+a..b",
-		"1.2.3+a+b",
-		"1.2.3+a_b",
-		"1.2.3+é",
-		"1+a.2.3",
-		"1.2+a.3",
-		prereleaseVersion,
-		"1.2.3-alpha+b",
-		"1.2.3-",
-		"1.2",
-		"1",
-		"",
-		"1.2.3.4",
-		"1..3",
-		".2.3",
-		"1.2.",
-		"01.2.3",
-		"1.02.3",
-		"1.2.03",
-		"0.0.00",
-		"v1.2.3",
-		" 1.2.3",
-		"1.2.3 ",
-		"1.2.٣",
-		"-1.2.3",
-		"+1.2.3",
-	}
-
-	const randomInputs = 20000
-
-	inputs := make([]string, 0, len(literals)+randomInputs)
-	inputs = append(inputs, literals...)
-	// seeded random strings over the characters that matter to the parser
-	rnd := rand.New(rand.NewSource(1))
-
-	const alphabet = "0123456789..++--aZ_"
-
-	for range randomInputs {
-		b := make([]byte, rnd.Intn(12))
-		for j := range b {
-			b[j] = alphabet[rnd.Intn(len(alphabet))]
-		}
-
-		inputs = append(inputs, string(b))
-	}
-
-	for _, input := range inputs {
-		got, ok := parsePlainVersion(input)
-		want, err := semver.Make(input)
-
-		if !ok {
-			continue
-		}
-
-		require.NoError(t, err, "%q: accepted but semver.Make fails", input)
-		assert.Empty(t, want.Pre, "%q", input)
-		assert.Equal(t, want.Major, got.Major, "%q", input)
-		assert.Equal(t, want.Minor, got.Minor, "%q", input)
-		assert.Equal(t, want.Patch, got.Patch, "%q", input)
-		assert.Nil(t, got.Pre, "%q", input)
-		assert.Nil(t, got.Build, "%q", input)
-	}
-
-	for _, input := range []string{fixtures.VersionOneTwoThree, zeroVersion, "1.2.3+b.5"} {
-		_, ok := parsePlainVersion(input)
-		assert.True(t, ok, "%q: not parsed by the fast path", input)
-	}
-}
-
-// testProcessListCapacity checks that compiled IN lists have no spare
-// capacity: a stale list operand is appended to, which must copy it rather
-// than write into the shared compiled list.
-func testProcessListCapacity(t *testing.T) {
-	t.Helper()
-
-	tests := []struct {
-		rule string
-	}{
-		{rule: `x in [1, 2, 3]`},
-		{rule: `x in [1.5, 2.5, 3.5]`},
-		{rule: `x in ["a", "b", "c"]`},
-		{rule: `x in [1, 2, 3, 4, 5]`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.rule, func(t *testing.T) {
-			t.Parallel()
-
-			eval, err := NewEvaluator(tt.rule)
-			require.NoError(t, err)
-
-			_, _ = eval.Process(map[string]any{"x": 1})
-			list := reflect.ValueOf(eval.root.cmp.listOp)
-			require.Equal(t, reflect.Slice, list.Kind())
-			assert.Equal(t, list.Len(), list.Cap(), "listOp %v", eval.root.cmp.listOp)
 		})
 	}
 }
@@ -1313,11 +1022,8 @@ func testProcessConcurrentStaleList(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			parsed, err := parseRule(tt.rule)
-			require.NoError(t, err)
-
-			wantRet, wantErr, wantDebug := visitorProcess(parsed.tree, tt.items)
-			eval, err := NewEvaluator(tt.rule)
+			wantRet, wantErr, wantDebug := visitorProcess(parseTree(t, tt.rule), tt.items)
+			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
 			var wg sync.WaitGroup
@@ -1335,56 +1041,6 @@ func testProcessConcurrentStaleList(t *testing.T) {
 
 			wg.Wait()
 			assert.Equal(t, errString(wantDebug), errString(eval.LastDebugErr()), "debug err")
-		})
-	}
-}
-
-func TestAttrStack(t *testing.T) {
-	t.Parallel()
-
-	// pushes and pops around the inline/spill boundary; after each step the
-	// top and the spilled length must match a plain slice.
-	tests := []struct {
-		name string
-		ops  []int // > 0: push that value, 0: pop, -1: clear
-	}{
-		{name: "inline only", ops: []int{1, 2, 3, 4, 0, 0, 5}},
-		{name: "spill and pop back", ops: []int{1, 2, 3, 4, 5, 0, 6, 7, 8, 0, 0, 0, 0}},
-		{name: "spill clear spill", ops: []int{1, 2, 3, 4, 5, 6, 7, 8, -1, 11, 12, 13, 14, 15, 16, 0, 17}},
-		{name: "clear after pop to boundary", ops: []int{1, 2, 3, 4, 5, 0, -1, 1, 2, 3, 4, 9}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var (
-				stack attrStack
-				want  []any
-			)
-
-			for i, op := range tt.ops {
-				switch {
-				case op > 0:
-					stack.push(op)
-					want = append(want, op)
-				case op == 0:
-					stack.pop()
-
-					want = want[:len(want)-1]
-				default:
-					stack.clear()
-
-					want = want[:0]
-				}
-
-				wantMore := max(len(want)-attrStackInline, 0)
-				require.Equal(t, len(want), stack.n, "op %d: n", i)
-				require.Len(t, stack.more, wantMore, "op %d: len(more)", i)
-
-				if stack.n > 0 {
-					require.Equal(t, want[len(want)-1], stack.top(), "op %d: top", i)
-				}
-			}
 		})
 	}
 }

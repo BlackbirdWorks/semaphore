@@ -1,4 +1,4 @@
-package parser
+package parser_test
 
 import (
 	"fmt"
@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -196,8 +197,8 @@ func TestIssue42VersionAndLogicalOrder(t *testing.T) {
 			result, err := eval(tt.rule, tt.input)
 			require.NoError(t, err, tt.rule)
 			assert.Equal(t, tt.result, result, tt.rule)
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -286,8 +287,8 @@ func TestLogicalExpWithAnd(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }
@@ -339,8 +340,8 @@ func TestLogicalExpWithAndWithExtraSpaces(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.rule, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.result, Evaluate(tt.rule, tt.input), tt.rule)
-			assert.Equal(t, tt.result, Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(tt.rule, tt.input), tt.rule)
+			assert.Equal(t, tt.result, parser.Evaluate(fmt.Sprintf(parenthesizedFormat, tt.rule), tt.input), tt.rule)
 		})
 	}
 }

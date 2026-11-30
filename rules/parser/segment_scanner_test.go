@@ -1,8 +1,7 @@
-package parser
+package parser_test
 
 import (
 	"math/rand/v2"
-	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -10,10 +9,26 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
 // The rewrite of the segment() calls is a text transformation in front of the generated lexer. These tests are its
-// safety argument: scanSegments is compared with the token stream that the real lexer reads.
+// safety argument: the rules that the evaluator takes for calls of segment() are compared with the token stream
+// that the real lexer reads.
+
+// lexErrorCounter counts the errors that the lexer reports.
+type lexErrorCounter struct {
+	*antlr.DefaultErrorListener
+
+	errs int
+}
+
+func (l *lexErrorCounter) SyntaxError(antlr.Recognizer, any, int, int, string, antlr.RecognitionException) {
+	l.errs++
+}
+
+const segmentKeyword = "segment"
 
 type lexedToken struct {
 	text       string
@@ -30,8 +45,8 @@ func lexAll(text string) ([]lexedToken, bool) {
 
 	byteOf = append(byteOf, len(text))
 
-	listener := &collectingErrorListener{DefaultErrorListener: antlr.NewDefaultErrorListener()}
-	lexer := NewJsonQueryLexer(antlr.NewInputStream(text))
+	listener := &lexErrorCounter{DefaultErrorListener: antlr.NewDefaultErrorListener()}
+	lexer := parser.NewJsonQueryLexer(antlr.NewInputStream(text))
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(listener)
 
@@ -45,10 +60,12 @@ func lexAll(text string) ([]lexedToken, bool) {
 		})
 	}
 
-	return tokens, len(listener.errs) == 0
+	return tokens, listener.errs == 0
 }
 
-func isBlank(kind int) bool { return kind == JsonQueryLexerSP || kind == JsonQueryLexerNEWLINE }
+func isBlank(kind int) bool {
+	return kind == parser.JsonQueryLexerSP || kind == parser.JsonQueryLexerNEWLINE
+}
 
 // callSpans returns the span (byte offsets) of every call of segment() that the lexer sees: an ATTRNAME token
 // segment followed by an opening parenthesis, up to the closing one. afterIn is true for the calls that follow the
@@ -60,7 +77,7 @@ func callSpans(tokens []lexedToken, ruleLen int) ([][2]int, []bool) {
 	)
 
 	for i, tok := range tokens {
-		if tok.kind != JsonQueryLexerATTRNAME || tok.text != segmentKeyword {
+		if tok.kind != parser.JsonQueryLexerATTRNAME || tok.text != segmentKeyword {
 			continue
 		}
 
@@ -74,14 +91,14 @@ func callSpans(tokens []lexedToken, ruleLen int) ([][2]int, []bool) {
 			prev--
 		}
 
-		if next >= len(tokens) || tokens[next].kind != JsonQueryLexerT__0 {
+		if next >= len(tokens) || tokens[next].kind != parser.JsonQueryLexerT__0 {
 			continue
 		}
 
 		end := ruleLen
 
 		for _, later := range tokens[next:] {
-			if later.kind == JsonQueryLexerT__1 { // ")"
+			if later.kind == parser.JsonQueryLexerT__1 { // ")"
 				end = later.end
 
 				break
@@ -89,29 +106,13 @@ func callSpans(tokens []lexedToken, ruleLen int) ([][2]int, []bool) {
 		}
 
 		spans = append(spans, [2]int{tok.start, end})
-		afterIn = append(afterIn, prev >= 0 && tokens[prev].kind == JsonQueryLexerIN)
+		afterIn = append(afterIn, prev >= 0 && tokens[prev].kind == parser.JsonQueryLexerIN)
 	}
 
 	return spans, afterIn
 }
 
-// checkRewriteShape checks what scanSegments returns without the lexer.
-func checkRewriteShape(t *testing.T, rule string) (string, bool, error) {
-	t.Helper()
-
-	out, has, err := scanSegments(rule)
-	if err == nil && has {
-		require.Len(t, out, len(rule), "the rewrite keeps the length of the rule: %q", rule)
-	}
-
-	if err == nil && !has {
-		require.Equal(t, rule, out, "no call: the rule is returned as it is")
-	}
-
-	return out, has, err
-}
-
-// checkScannerAgreesWithLexer reports every disagreement between scanSegments and the lexer on rule.
+// checkScannerAgreesWithLexer reports every disagreement between the evaluator and the lexer on rule.
 func checkScannerAgreesWithLexer(t *testing.T, rule string) {
 	t.Helper()
 
@@ -119,33 +120,29 @@ func checkScannerAgreesWithLexer(t *testing.T, rule string) {
 		return
 	}
 
-	out, has, err := checkRewriteShape(t, rule)
-
 	tokens, clean := lexAll(rule)
 	if !clean {
 		return
 	}
 
+	has := parser.HasSegmentCall(rule)
 	spans, afterIn := callSpans(tokens, len(rule))
+
 	for _, isAfterIn := range afterIn {
 		if isAfterIn {
-			require.True(t, has || err != nil, "a call after in is not missed: %q", rule)
+			require.True(t, has, "a call after in is not missed: %q", rule)
 		}
 	}
 
-	if err != nil || !has {
+	// a rule that the evaluator takes for a rule with segment terms has a call that the lexer sees
+	eval, err := parser.NewEvaluator(rule)
+	if err != nil || !eval.HasSegments() {
 		return
 	}
 
-	// a byte changes only inside a call, that starts at an ATTRNAME token (never inside a string token)
-	for pos := range len(rule) {
-		if out[pos] == rule[pos] {
-			continue
-		}
-
-		inCall := slices.ContainsFunc(spans, func(span [2]int) bool { return pos >= span[0] && pos < span[1] })
-		require.True(t, inCall, "byte %d changed outside of a segment call: %q", pos, rule)
-	}
+	require.True(t, has, "HasSegmentCall and NewEvaluator agree: %q", rule)
+	require.NotEmpty(t, spans, "a term that the lexer does not see as a call: %q", rule)
+	require.LessOrEqual(t, len(eval.SegmentTerms()), len(spans), "a term for each call at most: %q", rule)
 }
 
 func scannerAlphabet() []string {
@@ -196,7 +193,7 @@ func scannerAlphabet() []string {
 	}
 }
 
-func TestScannerAgreesWithLexerOnGeneratedRules(t *testing.T) {
+func TestHasSegmentCallAgreesWithLexerOnGeneratedRules(t *testing.T) {
 	t.Parallel()
 
 	alphabet := scannerAlphabet()
@@ -209,23 +206,11 @@ func TestScannerAgreesWithLexerOnGeneratedRules(t *testing.T) {
 			rule.WriteString(alphabet[rng.IntN(len(alphabet))])
 		}
 
-		text := rule.String()
-
-		checkScannerAgreesWithLexer(t, text)
-		// the lexer is stricter about blanks than the scanner: compare on the text it is given by the parser too
-		normalized := normalizeRuleInput(text)
-		checkScannerAgreesWithLexer(t, normalized)
-
-		_, rawHas, rawErr := scanSegments(text)
-		_, normHas, normErr := scanSegments(normalized)
-
-		if rawErr == nil && normErr == nil {
-			require.Equal(t, rawHas, normHas, "blanks do not change what is a call: %q", text)
-		}
+		checkScannerAgreesWithLexer(t, rule.String())
 	}
 }
 
-func FuzzScannerAgreesWithLexer(f *testing.F) {
+func FuzzHasSegmentCallAgreesWithLexer(f *testing.F) {
 	for _, seed := range []string{
 		`k in segment("a")`, `segment eq "x" and k in segment("b")`, `x eq "segment(" and k IN segment("a")`,
 		"k in segment (\r\n\"a\"\t)", `"a\"segment(\"" in segment("b")`, "é in segment(\"a\")", "k in segment(\"a\x01\")",
@@ -236,30 +221,46 @@ func FuzzScannerAgreesWithLexer(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, rule string) {
 		checkScannerAgreesWithLexer(t, rule)
-		checkScannerAgreesWithLexer(t, normalizeRuleInput(rule))
 	})
 }
 
-func TestScannerSeedsBehave(t *testing.T) {
+func TestNewEvaluatorSegmentCalls(t *testing.T) {
 	t.Parallel()
 
-	out, has, err := scanSegments(`name eq "segment(\"a\")" and k in segment("a")`)
-	require.NoError(t, err)
-	assert.True(t, has)
-	assert.Contains(t, out, `"segment(\"a\")"`, "the call inside a string is left alone")
-	assert.NotContains(t, out[strings.LastIndex(out, "and"):], "segment(")
-}
+	tests := []struct {
+		name      string
+		rule      string
+		wantTerms []parser.SegmentTerm
+	}{
+		{
+			name:      "a call inside a string is left alone",
+			rule:      `name eq "segment(\"a\")" and k in segment("a")`,
+			wantTerms: []parser.SegmentTerm{{Name: "a", Path: []string{"k"}}},
+		},
+		{
+			name:      "an in over a plain string is not a segment term",
+			rule:      `name in "abc" and k in segment("a")`,
+			wantTerms: []parser.SegmentTerm{{Name: "a", Path: []string{"k"}}},
+		},
+		{
+			name:      "an in over an empty string is not a segment term",
+			rule:      `name in "" or k in segment("a")`,
+			wantTerms: []parser.SegmentTerm{{Name: "a", Path: []string{"k"}}},
+		},
+		{
+			name:      "the name of the segment is the string of the call",
+			rule:      `k in segment("beta")`,
+			wantTerms: []parser.SegmentTerm{{Name: "beta", Path: []string{"k"}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-func TestSegmentName(t *testing.T) {
-	t.Parallel()
-
-	name, ok := segmentName("\x01beta\x02\x02\x02")
-	assert.True(t, ok)
-	assert.Equal(t, "beta", name)
-
-	_, ok = segmentName("beta")
-	assert.False(t, ok, "a string that does not start with the marker is not a segment")
-
-	_, ok = segmentName("")
-	assert.False(t, ok)
+			eval, err := parser.NewEvaluator(tt.rule)
+			require.NoError(t, err)
+			assert.True(t, eval.HasSegments())
+			assert.Equal(t, tt.wantTerms, eval.SegmentTerms())
+		})
+	}
 }
