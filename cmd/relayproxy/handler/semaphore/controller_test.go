@@ -70,20 +70,33 @@ func TestBodyOpts(t *testing.T) {
 		name        string
 		readTimeout time.Duration
 		want        time.Duration
+		maxBody     int64
+		wantBody    int64
 	}{
-		{name: "the read timeout of the server bounds the read", readTimeout: 30 * time.Second, want: 30 * time.Second},
-		{name: "a zero read timeout means no bound", readTimeout: 0, want: -1},
-		{name: "a negative read timeout means no bound", readTimeout: -time.Second, want: -1},
+		{
+			name: "the read timeout of the server bounds the read", readTimeout: 30 * time.Second,
+			want: 30 * time.Second, maxBody: 0, wantBody: -1,
+		},
+		{name: "a zero read timeout means no bound", readTimeout: 0, want: -1, maxBody: 0, wantBody: -1},
+		{name: "a negative read timeout means no bound", readTimeout: -time.Second, want: -1, maxBody: 0, wantBody: -1},
+		{
+			name: "a body limit is set on the operation", readTimeout: time.Second, want: time.Second,
+			maxBody: 1024, wantBody: 1024,
+		},
+		{
+			name: "a negative body limit means no limit", readTimeout: time.Second, want: time.Second,
+			maxBody: -5, wantBody: -1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			operation := &huma.Operation{}
-			controller.BodyOpts(operation, tt.readTimeout)
+			controller.BodyOpts(operation, tt.readTimeout, tt.maxBody)
 
 			assert.Equal(t, tt.want, operation.BodyReadTimeout)
-			assert.Equal(t, int64(-1), operation.MaxBodyBytes)
+			assert.Equal(t, tt.wantBody, operation.MaxBodyBytes)
 			assert.True(t, operation.SkipValidateBody)
 			assert.True(t, operation.SkipValidateParams)
 		})

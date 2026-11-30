@@ -22,6 +22,7 @@ Run the [relay proxy](../relay-proxy/README.md) in your infrastructure. It expos
 - If [API keys](../relay-proxy/bootstrap-config.md) are configured, pass the key via `X-API-Key` or `Authorization: Bearer <key>`.
 - The relay proxy does not implement `GET /ofrep/v1/configuration`: the pinned specification (below) does not define it.
 - Request bodies are limited to 1 MiB (`400` with `INVALID_CONTEXT`).
+- Every `400` body has `"reason": "ERROR"` next to `errorCode` and `errorDetails`, for example `{"key":"my-flag","errorCode":"TARGETING_KEY_MISSING","errorDetails":"...","reason":"ERROR"}`. The `404` body has no `reason`.
 - `If-None-Match` on the bulk endpoint takes one tag, a comma separated list of tags (weak or strong), or `*`.
   - A match gives `304` without a body.
   - See [ETag](#etag-on-the-bulk-evaluation).

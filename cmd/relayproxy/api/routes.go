@@ -223,7 +223,7 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 	routes.raw(op, "/v1/feature/{flagKey}/eval", helper.Handle(cFlagEval.Handler, debug), userAuth.HTTP())
 
 	collector := optionalKey(userAuth, operationCollector())
-	controller.BodyOpts(collector, s.readTimeout)
+	controller.BodyOpts(collector, s.readTimeout, collectorLimit(s.settings.CollectorMaxBodyBytes))
 	register(routes, collector, cEvalDataCollector.Handle, userAuth.Huma())
 	setRequestBody(api, collector.OperationID, jsonBody(api,
 		"List of flag evaluation that be passed to the data exporter", true, model.CollectEvalDataRequest{}))
@@ -237,7 +237,7 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 	)
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
-	controller.BodyOpts(configuration, s.readTimeout)
+	controller.BodyOpts(configuration, s.readTimeout, 0)
 	register(routes, configuration, cFlagConfiguration.Handle, userAuth.Huma(), middleware.Validator())
 	setRequestBody(api, configuration.OperationID, jsonBody(api,
 		"List of flags to get the configuration from.", false, controller.FlagConfigurationRequest{}))
@@ -410,3 +410,12 @@ func OpenAPIJSON() ([]byte, error) {
 
 // documentedSettings are the settings of the server that describes every endpoint.
 func documentedSettings() Settings { return Settings{Pprof: true, Swagger: true} }
+
+// collectorLimit is the largest body of the data collector: the setting, or the default when it is not set.
+func collectorLimit(configured int64) int64 {
+	if configured <= 0 {
+		return controller.DefaultCollectorMaxBodyBytes
+	}
+
+	return configured
+}

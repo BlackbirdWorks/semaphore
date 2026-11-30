@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -22,8 +23,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
@@ -394,7 +397,7 @@ func Test_Upload(t *testing.T) {
 	}
 }
 
-// TestBodyOpts checks the options of the operations that read their own body: no size limit (as on main), the read
+// TestBodyOpts checks the options of the operations that read their own body: the size limit it is given, the read
 // bound by the timeout it is given, and no validation by huma (the handler decodes the body).
 func TestBodyOpts(t *testing.T) {
 	t.Parallel()
@@ -403,20 +406,110 @@ func TestBodyOpts(t *testing.T) {
 		name        string
 		timeout     time.Duration
 		wantTimeout time.Duration
+		maxBody     int64
+		wantBody    int64
 	}{
-		{name: "disabled by the operator", timeout: 0, wantTimeout: -1},
-		{name: "the default read timeout", timeout: 30 * time.Second, wantTimeout: 30 * time.Second},
-		{name: "a short read timeout", timeout: time.Second, wantTimeout: time.Second},
+		{name: "disabled by the operator", timeout: 0, wantTimeout: -1, maxBody: 0, wantBody: -1},
+		{
+			name: "the default read timeout", timeout: 30 * time.Second, wantTimeout: 30 * time.Second,
+			maxBody: 0, wantBody: -1,
+		},
+		{name: "a short read timeout", timeout: time.Second, wantTimeout: time.Second, maxBody: 0, wantBody: -1},
+		{name: "a body limit", timeout: time.Second, wantTimeout: time.Second, maxBody: 4096, wantBody: 4096},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			op := &huma.Operation{}
-			controller.BodyOpts(op, tt.timeout)
+			controller.BodyOpts(op, tt.timeout, tt.maxBody)
 			assert.Equal(t, tt.wantTimeout, op.BodyReadTimeout)
-			assert.Equal(t, int64(-1), op.MaxBodyBytes)
+			assert.Equal(t, tt.wantBody, op.MaxBodyBytes)
 			assert.True(t, op.SkipValidateBody)
+		})
+	}
+}
+
+// TestSettings_CollectorMaxBodyBytes checks the limit of the body of the data collector through the whole chain: a
+// body up to the limit is read and handled, a larger one is refused with a 413 before it is read to the end and
+// before the handler sees it (nothing is queued), and the refusal writes no more than one log line. Zero is the
+// default limit.
+func TestSettings_CollectorMaxBodyBytes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		mib      = 1 << 20
+		wantOver = http.StatusRequestEntityTooLarge
+	)
+
+	// a body of exactly size bytes: one tracking event whose details are padded
+	body := func(size int) string {
+		const head, tail = `{"events":[{"kind":"tracking","key":"k","trackingEventDetails":{"p":"`, `"}}]}`
+
+		return head + strings.Repeat("x", size-len(head)-len(tail)) + tail
+	}
+
+	tests := []struct {
+		name         string
+		limit        int64
+		size         int
+		wantStatus   int
+		wantIngested int
+	}{
+		{name: "a body at the limit is accepted", limit: 4096, size: 4096, wantStatus: http.StatusOK, wantIngested: 1},
+		{name: "a body one byte over the limit is refused", limit: 4096, size: 4097, wantStatus: wantOver},
+		{
+			name:         "a body of 1 MiB is accepted by the default limit",
+			limit:        0,
+			size:         mib,
+			wantStatus:   http.StatusOK,
+			wantIngested: 1,
+		},
+		{
+			name: "a body at the default limit of 16 MiB is accepted", limit: 0, size: 16 * mib,
+			wantStatus: http.StatusOK, wantIngested: 1,
+		},
+		{name: "a body one byte over the default limit is refused", limit: 0, size: 16*mib + 1, wantStatus: wantOver},
+		{name: "a negative limit is the default limit", limit: -1, size: 16*mib + 1, wantStatus: wantOver},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := testConfig(t)
+			conf.settings.CollectorMaxBodyBytes = tt.limit
+			flagsetManager := newDefaultFlags(t, nil)
+			conf.flags = flagsetManager
+			t.Cleanup(flagsetManager.Close)
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			// the lines of the default level: the debug dump of the request is off
+			logger, logs := slogutil.NewObserver(slog.LevelInfo)
+			srv := newTestServer(t, conf, &service.Services{Metrics: metrics}, logger)
+			req := httptest.NewRequestWithContext(
+				t.Context(), http.MethodPost, v1DataCollector, strings.NewReader(body(tt.size)))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.LessOrEqual(t, len(logs.All()), 1, "a refusal writes at most one line")
+
+			if tt.wantStatus != http.StatusOK {
+				assert.NotContains(t, rec.Body.String(), "ingestedContentCount")
+
+				return
+			}
+
+			var got struct {
+				Ingested int `json:"ingestedContentCount"`
+			}
+
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}
 }

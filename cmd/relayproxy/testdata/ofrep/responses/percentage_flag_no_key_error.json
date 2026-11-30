@@ -1,5 +1,6 @@
 {
   "errorCode": "TARGETING_KEY_MISSING",
   "errorDetails": "Error while evaluating the flag: flag-only-for-admin",
+  "reason": "ERROR",
   "key": "flag-only-for-admin"
 }

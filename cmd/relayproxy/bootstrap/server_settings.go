@@ -75,6 +75,12 @@ type ValidateFlags struct {
 	MaxTOMLBodySize *ByteSize `json:"maxTomlBodySize,omitempty" jsonschema_description:"Largest TOML body. Default 64KiB, applied by the endpoint when unset or zero." yaml:"maxTomlBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
+// Collector is the limit of the body of POST /v1/data/collector.
+type Collector struct {
+	// MaxBodySize is the largest request body. Default 16MiB, applied by the endpoint when unset or zero.
+	MaxBodySize *ByteSize `json:"maxBodySize,omitempty" jsonschema_description:"Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero." yaml:"maxBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
+}
+
 // serverSettings checks the settings of the server that are not listeners.
 func (v *validator) serverSettings() {
 	server := &v.cfg.Server

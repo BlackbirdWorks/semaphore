@@ -228,6 +228,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 		streamBase = "https://flags.example.com"
 	)
 
+	collectorLimit := bootstrap.ByteSize(32 << 20)
 	jsonLimit, yamlLimit := bootstrap.ByteSize(2<<20), bootstrap.ByteSize(100*kib)
 
 	apiOnly := bootstrap.Listener{Name: roleAPI, Address: ":1031", Role: bootstrap.RoleAPI}
@@ -236,6 +237,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 		server     bootstrap.Server
 		name       string
 		wantLimits controller.ValidateFlagsLimits
+		wantBody   int64
 		wantPprof  bool
 		wantStream bool
 		wantErr    bool
@@ -269,6 +271,12 @@ func TestSettingsFromServerSettings(t *testing.T) {
 				ValidateFlags: bootstrap.ValidateFlags{MaxJSONBodySize: &jsonLimit, MaxYAMLBodySize: &yamlLimit},
 			},
 		},
+		{
+			name: "collector body limit set", wantBody: 32 << 20,
+			server: bootstrap.Server{
+				Listeners: []bootstrap.Listener{apiOnly}, Collector: bootstrap.Collector{MaxBodySize: &collectorLimit},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -285,6 +293,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 			assert.Equal(t, tt.wantPprof, got.Pprof)
 			assert.Equal(t, tt.wantStream, got.OfrepEventStream.IsEnabled())
 			assert.Equal(t, tt.wantLimits, got.ValidateFlags)
+			assert.Equal(t, tt.wantBody, got.CollectorMaxBodyBytes)
 		})
 	}
 }

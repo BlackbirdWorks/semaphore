@@ -428,15 +428,15 @@
    "status": 400,
    "body": {
     "key": "rollout_boolean",
-    "errorCode": "TARGETING_KEY_MISSING"
+    "errorCode": "TARGETING_KEY_MISSING",
+    "reason": "ERROR"
    },
    "absent": [
-    "value",
-    "reason"
+    "value"
    ],
    "bulk": "error",
    "source": "spec",
-   "basis": "400 with evaluationFailure: errorCode TARGETING_KEY_MISSING is in the errorCode enum"
+   "basis": "400 with evaluationFailure: errorCode TARGETING_KEY_MISSING is in the errorCode enum; the reason ERROR is an extra property the document allows, and the .NET provider copies the reason from the error body"
   },
   {
    "name": "rollout with an empty targeting key",
@@ -447,15 +447,15 @@
    "status": 400,
    "body": {
     "key": "rollout_boolean",
-    "errorCode": "TARGETING_KEY_MISSING"
+    "errorCode": "TARGETING_KEY_MISSING",
+    "reason": "ERROR"
    },
    "absent": [
-    "value",
-    "reason"
+    "value"
    ],
    "bulk": "error",
    "source": "spec",
-   "basis": "400 with evaluationFailure: errorCode TARGETING_KEY_MISSING is in the errorCode enum"
+   "basis": "400 with evaluationFailure: errorCode TARGETING_KEY_MISSING is in the errorCode enum; the reason ERROR is an extra property the document allows, and the .NET provider copies the reason from the error body"
   },
   {
    "name": "rollout with a targeting key that is a number",
@@ -466,15 +466,15 @@
    "status": 400,
    "body": {
     "key": "rollout_boolean",
-    "errorCode": "TARGETING_KEY_MISSING"
+    "errorCode": "TARGETING_KEY_MISSING",
+    "reason": "ERROR"
    },
    "absent": [
-    "value",
-    "reason"
+    "value"
    ],
    "bulk": "error",
    "source": "relay",
-   "basis": "the context schema types targetingKey as a string; how a wrong type is answered is the relay's choice"
+   "basis": "the context schema types targetingKey as a string; how a wrong type is answered is the relay's choice; the reason ERROR is an extra property the document allows, and the .NET provider copies the reason from the error body"
   },
   {
    "name": "targeting on a number attribute, match",
