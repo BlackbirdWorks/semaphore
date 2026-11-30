@@ -102,7 +102,9 @@ func BenchmarkScenarios(b *testing.B) {
 					b.ReportAllocs()
 
 					for i := range b.N {
-						require.NoError(b, evalOne(client, key, typ, benchContext(i)))
+						if err := evalOne(client, key, typ, benchContext(i)); err != nil {
+							require.NoError(b, err)
+						}
 					}
 				})
 			}
@@ -177,7 +179,9 @@ func BenchmarkScenariosPrebuiltContext(b *testing.B) {
 				b.ReportAllocs()
 
 				for range b.N {
-					require.NoError(b, evalOne(client, key, fixtures.BoolType, ctx))
+					if err := evalOne(client, key, fixtures.BoolType, ctx); err != nil {
+						require.NoError(b, err)
+					}
 				}
 			})
 			b.Run(name+"/parallel", func(b *testing.B) {

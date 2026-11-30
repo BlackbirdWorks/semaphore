@@ -94,7 +94,9 @@ func BenchmarkEvaluate(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			require.NoError(b, ctrl.Evaluate(lean.prepare()))
+			if err := ctrl.Evaluate(lean.prepare()); err != nil {
+				require.NoError(b, err)
+			}
 		}
 
 		require.Equal(b, http.StatusOK, lean.sink.status)
@@ -137,7 +139,9 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				require.NoError(b, ctrl.BulkEvaluate(lean.prepare()))
+				if err := ctrl.BulkEvaluate(lean.prepare()); err != nil {
+					require.NoError(b, err)
+				}
 			}
 
 			require.Equal(b, http.StatusOK, lean.sink.status)

@@ -112,7 +112,9 @@ func BenchmarkValueEncoding(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				require.NoError(b, single.ofrep.Evaluate(lean.prepare()))
+				if err := single.ofrep.Evaluate(lean.prepare()); err != nil {
+					require.NoError(b, err)
+				}
 				single.status = lean.sink.status
 			}
 
@@ -127,7 +129,9 @@ func BenchmarkValueEncoding(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				require.NoError(b, single.eval.Handler(lean.prepare()))
+				if err := single.eval.Handler(lean.prepare()); err != nil {
+					require.NoError(b, err)
+				}
 				single.status = lean.sink.status
 			}
 
@@ -144,7 +148,9 @@ func BenchmarkValueEncoding(b *testing.B) {
 				b.ReportAllocs()
 
 				for b.Loop() {
-					require.NoError(b, bulk.ofrep.BulkEvaluate(lean.prepare()))
+					if err := bulk.ofrep.BulkEvaluate(lean.prepare()); err != nil {
+						require.NoError(b, err)
+					}
 					bulk.status = lean.sink.status
 				}
 
@@ -178,7 +184,9 @@ func BenchmarkValueEncoding(b *testing.B) {
 				b.ReportAllocs()
 
 				for b.Loop() {
-					require.NoError(b, bulk.all.Handler(lean.prepare()))
+					if err := bulk.all.Handler(lean.prepare()); err != nil {
+						require.NoError(b, err)
+					}
 					bulk.status = lean.sink.status
 				}
 

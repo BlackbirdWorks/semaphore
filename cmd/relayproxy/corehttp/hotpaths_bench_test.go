@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -86,11 +87,17 @@ func (l *leanRequest) serve(handler http.Handler) int {
 	return l.sink.status
 }
 
-// clone is a request of its own for another goroutine.
-func (l *leanRequest) clone(tb testing.TB) *leanRequest {
-	tb.Helper()
+// requestSource builds one request for each goroutine of a RunParallel before the timer starts, so that no goroutine
+// of the benchmark builds one (a failed `require` must run on the goroutine of the benchmark). It hands them out one by one.
+func requestSource(build func() *leanRequest) func() *leanRequest {
+	items := make([]*leanRequest, runtime.GOMAXPROCS(0))
+	for i := range items {
+		items[i] = build()
+	}
 
-	return newLeanRequest(tb, l.req.Method, l.req.URL.Path, string(l.data), l.req.Header.Get("If-None-Match"))
+	var next atomic.Int64
+
+	return func() *leanRequest { return items[next.Add(1)-1] }
 }
 
 // hotRoute is one endpoint of the hot paths, as a client calls it on the flag set of many flags.
@@ -182,14 +189,16 @@ func BenchmarkHotPaths(b *testing.B) {
 				})
 
 				b.Run(prefix+"/parallel", func(b *testing.B) {
-					proto := newLeanRequest(b, route.method, route.path, route.body, tt.ifNoneMatch)
+					source := requestSource(func() *leanRequest {
+						return newLeanRequest(b, route.method, route.path, route.body, tt.ifNoneMatch)
+					})
 
 					var failures atomic.Int64
 
 					b.ReportAllocs()
 					b.ResetTimer()
 					b.RunParallel(func(pb *testing.PB) {
-						lean := proto.clone(b)
+						lean := source()
 
 						for pb.Next() {
 							if lean.serve(rig.handler) != tt.want {
@@ -266,14 +275,16 @@ func BenchmarkCollector(b *testing.B) {
 		})
 
 		b.Run("events="+strconv.Itoa(count)+"/parallel", func(b *testing.B) {
-			proto := newLeanRequest(b, http.MethodPost, pathCollector, body, "")
+			source := requestSource(func() *leanRequest {
+				return newLeanRequest(b, http.MethodPost, pathCollector, body, "")
+			})
 
 			var failures atomic.Int64
 
 			b.ReportAllocs()
 			b.ResetTimer()
 			b.RunParallel(func(pb *testing.PB) {
-				lean := proto.clone(b)
+				lean := source()
 
 				for pb.Next() {
 					if lean.serve(rig.handler) != http.StatusOK {
