@@ -59,6 +59,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
   paths (the `any` variadic form allocates even when the level is disabled), guard expensive values with `logger.Enabled`,
   and wrap secrets in `log.Secret`.
 - Use concrete types on the evaluation path.
+- An optional behaviour of a port (a store, a retriever, an exporter) is a method of the port, never found by a type assertion; wrappers forward it. `internal/archtest` fails otherwise, see [docs/dev/architecture.md](docs/dev/architecture.md).
 - Return errors, do not panic. Sentinel or typed errors, never ad-hoc `errors.New` at the call site (`err113`).
 - Ask before adding dependencies. Never commit secrets. Do not edit `vendor/` or `go.work` by hand.
 

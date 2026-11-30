@@ -42,6 +42,8 @@ type DataExporter[T ExportableEvent] interface {
 	FlushQueue() error
 }
 
+var _ DataExporter[*FeatureEvent] = (*dataExporterImpl[*FeatureEvent])(nil)
+
 // Config is the configuration of an exporter.
 type Config struct {
 	Exporter CommonExporter

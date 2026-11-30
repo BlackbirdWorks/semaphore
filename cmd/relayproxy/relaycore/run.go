@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // Run starts the loops (the reader, the source, the engine, the notification worker and the state directory
@@ -259,16 +260,9 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 // closeStores releases the connections and the clients of the object stores.
 func (c *Core) closeStores(ctx context.Context) {
-	for _, store := range c.stores {
-		store.CloseIdleConnections()
-	}
-
-	for _, store := range c.stores {
-		err := store.Close()
-		if err != nil {
-			c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
-		}
-	}
+	manifestreader.ReleaseStores(c.stores, func(err error) {
+		c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
+	})
 }
 
 // timerWait is the wait of production: a real timer.

@@ -156,6 +156,8 @@ type EventStore[T ExportableEvent] interface {
 	CleanQueue()
 }
 
+var _ EventStore[*FeatureEvent] = (*eventStoreImpl[*FeatureEvent])(nil)
+
 // EventStoreItem is an item of the event store that wraps one event of type T.
 type EventStoreItem[T ExportableEvent] struct {
 	Data   T
