@@ -1,0 +1,156 @@
+//go:build unix
+
+package manifestreader_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+)
+
+func TestFileStore_List(t *testing.T) {
+	t.Parallel()
+
+	outside := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "secret.yaml"), []byte("x"), 0o600))
+
+	tests := []struct {
+		setup    func(t *testing.T, dir string)
+		name     string
+		prefix   string
+		limit    int
+		wantKeys []string
+		wantErr  error
+	}{
+		{
+			name: "every file below the directory of the prefix", prefix: "sets/", limit: 10,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, dir, map[string]string{"sets/a.yaml": "a", "sets/deep/b.yaml": "b", "other/c.yaml": "c"})
+			},
+			wantKeys: []string{"sets/a.yaml", "sets/deep/b.yaml"},
+		},
+		{
+			name: "a prefix that is not a directory name", prefix: "sets/a", limit: 10,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, dir, map[string]string{"sets/a.yaml": "a", "sets/b.yaml": "b"})
+			},
+			wantKeys: []string{"sets/a.yaml"},
+		},
+		{
+			name: "the whole root", prefix: "", limit: 10,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, dir, map[string]string{"a.yaml": "a", "d/b.yaml": "b"})
+			},
+			wantKeys: []string{"a.yaml", "d/b.yaml"},
+		},
+		{
+			name: "a missing directory is an empty listing", prefix: "nothing/", limit: 10,
+			setup: func(t *testing.T, _ string) { t.Helper() },
+		},
+		{
+			name: "too many files", prefix: "", limit: 1, wantErr: manifestreader.ErrTooManyKeys,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, dir, map[string]string{"a.yaml": "a", "b.yaml": "b"})
+			},
+		},
+		{
+			name: "a link to a file inside is listed, a link to a directory and a loop are not followed", prefix: "", limit: 10,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, dir, map[string]string{"real/a.yaml": "a"})
+				require.NoError(t, os.Symlink("real/a.yaml", filepath.Join(dir, "link.yaml")))
+				require.NoError(t, os.Symlink("real", filepath.Join(dir, "dirlink")))
+				require.NoError(t, os.Symlink(".", filepath.Join(dir, "loop")))
+			},
+			wantKeys: []string{"link.yaml", "real/a.yaml"},
+		},
+		{
+			name: "a link out of the root is listed and refused by the read", prefix: "", limit: 10,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				require.NoError(t, os.Symlink(filepath.Join(outside, "secret.yaml"), filepath.Join(dir, "out.yaml")))
+			},
+			wantKeys: []string{"out.yaml"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			tt.setup(t, dir)
+
+			store := newFileStoreAt(t, dir)
+
+			entries, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: tt.prefix, Limit: tt.limit})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			keys := make([]string, 0, len(entries))
+			for _, entry := range entries {
+				keys = append(keys, entry.Key)
+			}
+
+			assert.ElementsMatch(t, tt.wantKeys, keys)
+		})
+	}
+}
+
+// The marker moves when a file changes, and the read of a link that leaves the root is refused.
+func TestFileStore_List_Markers(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"a.yaml": "one"})
+
+	store := newFileStoreAt(t, dir)
+	req := manifestreader.ListRequest{Limit: 10}
+
+	before, err := store.List(t.Context(), req)
+	require.NoError(t, err)
+
+	again, err := store.List(t.Context(), req)
+	require.NoError(t, err)
+	assert.Equal(t, before, again)
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("longer content"), 0o600))
+
+	after, err := store.List(t.Context(), req)
+	require.NoError(t, err)
+	assert.NotEqual(t, before[0].Marker, after[0].Marker)
+
+	outside := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "x.yaml"), []byte("x"), 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "x.yaml"), filepath.Join(dir, "out.yaml")))
+
+	_, err = store.Get(t.Context(), manifestreader.GetRequest{Key: "out.yaml", Limit: 10})
+	require.ErrorIs(t, err, manifestreader.ErrOutsideRoot)
+}
+
+func TestFileStore_List_Cancelled(t *testing.T) {
+	t.Parallel()
+
+	store := newFileStoreAt(t, t.TempDir())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := store.List(ctx, manifestreader.ListRequest{Limit: 1})
+	require.ErrorIs(t, err, context.Canceled)
+}

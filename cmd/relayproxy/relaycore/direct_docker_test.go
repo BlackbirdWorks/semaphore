@@ -49,7 +49,7 @@ func TestE2E_DirectS3(t *testing.T) {
 	doc := "version: 2\nconnections:\n  src:\n    type: s3\n    endpoint: " + srv.Endpoint +
 		"\n    region: " + gopherstack.Region + "\n    bucket: " + bucket + "\n    pathStyle: true\n" +
 		"    credentials:\n      type: static\n      accessKeyId: {fromEnv: AK}\n" +
-		"      secretAccessKey: {fromEnv: SK}\n" + directTail("    - {connection: src, prefix: flagsets/}\n")
+		"      secretAccessKey: {fromEnv: SK}\n" + directTail("    - {connection: src, prefix: flagsets/}\n", "")
 
 	store := &directStore{
 		env: map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey},
@@ -79,4 +79,32 @@ func TestE2E_DirectS3(t *testing.T) {
 	}
 
 	runDirect(t, store)
+}
+
+// A restart with the bucket unreachable serves the state of the last run, and the generation goes on from it.
+func TestE2E_DirectS3Restart(t *testing.T) {
+	t.Parallel()
+
+	srv := gopherstack.Connect(t)
+	bucket := srv.CreateBucket(t, "restart")
+	wire := &outage{}
+
+	doc := "version: 2\nconnections:\n  src:\n    type: s3\n    endpoint: " + srv.Endpoint +
+		"\n    region: " + gopherstack.Region + "\n    bucket: " + bucket + "\n    pathStyle: true\n" +
+		"    credentials:\n      type: static\n      accessKeyId: {fromEnv: AK}\n" +
+		"      secretAccessKey: {fromEnv: SK}\n    retry: {maxAttempts: 1}\n" +
+		directTail("    - {connection: src, prefix: flagsets/}\n", t.TempDir())
+
+	runDirectRestart(t, &directRestart{
+		store: &directStore{
+			env: map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey},
+			put: func(key string, data []byte) { srv.PutObject(t, bucket, key, data) },
+			doc: doc,
+			tune: func(d *relaycore.Deps) {
+				d.Connection = append(d.Connection, connection.WithRoundTripper(wire))
+			},
+		},
+		down: func() { wire.down.Store(true) },
+		up:   func() { wire.down.Store(false) },
+	})
 }
