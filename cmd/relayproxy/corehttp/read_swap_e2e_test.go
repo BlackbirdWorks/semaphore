@@ -25,7 +25,7 @@ type readLog struct {
 }
 
 // readOnce is one request of a client: its answer, or what failed. A request that the end of ctx cut short is neither.
-func readOnce(ctx context.Context, rig *v2, method, target, body string) (answer readAnswer, failure string, ok bool) {
+func readOnce(ctx context.Context, rig *v2, method, target, body string) (readAnswer, string, bool) {
 	req, err := http.NewRequestWithContext(ctx, method, rig.url+target, strings.NewReader(body))
 	if err != nil {
 		return readAnswer{}, err.Error(), false
@@ -182,7 +182,10 @@ func TestE2E_ReadAnswersAreOfOneGenerationDuringSwaps(t *testing.T) {
 					total++
 
 					if answer != answerA && answer != answerB {
-						assert.Failf(t, "an answer that is the body and the tag of neither generation", "tag %s: %s", answer.tag, answer.body)
+						assert.Failf(
+							t, "an answer that is the body and the tag of neither generation", "tag %s: %s",
+							answer.tag, answer.body,
+						)
 					}
 				}
 			}

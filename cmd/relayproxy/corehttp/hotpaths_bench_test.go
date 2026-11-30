@@ -131,7 +131,7 @@ func hotRoutes() []hotRoute {
 			body:   hotContextBody,
 		},
 		{
-			name: "ofrep-single-query", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-1",
+			name: "ofrep-single-query", method: http.MethodPost, path: pathSingleQuery,
 			body: hotContextBody, minFlags: 2,
 		},
 		{

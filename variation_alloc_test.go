@@ -67,8 +67,8 @@ func poolFreeFlagsYAML(count int) string {
 	return out.String()
 }
 
-// tierFlagsYAML is count flags like those of [loadtest.ManyFlagsYAML], but the query of a flag reads an attribute of the
-// context, not the key: every key gets the same answer from it, so the rows that send a new key evaluate the same
+// tierFlagsYAML is count flags like those of [loadtest.ManyFlagsYAML], but the query of a flag reads an attribute of
+// the context, not the key: every key gets the same answer from it, so the rows that send a new key evaluate the same
 // path as the rows that send the same key again.
 func tierFlagsYAML(count int) string {
 	var out strings.Builder
@@ -80,7 +80,8 @@ func tierFlagsYAML(count int) string {
 		case 0:
 			out.WriteString("  defaultRule:\n    variation: A\n")
 		case 1:
-			out.WriteString("  targeting:\n    - query: tier eq \"vip\"\n      variation: A\n  defaultRule:\n    variation: B\n")
+			out.WriteString("  targeting:\n    - query: tier eq \"vip\"\n      variation: A\n")
+			out.WriteString("  defaultRule:\n    variation: B\n")
 		default:
 			out.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
 		}
@@ -178,7 +179,8 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 			},
 		},
 		{
-			name: "all flags state, 100 flags, a third with a query, same key again", want: 100, wantAllocs: 49, noRace: true,
+			name: "all flags state, 100 flags, a third with a query, same key again", want: 100,
+			wantAllocs: 49, noRace: true,
 			run: func() (any, error) {
 				states := tiered.AllFlagsState(ctx)
 
@@ -186,7 +188,8 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 			},
 		},
 		{
-			name: "all flags state, 100 flags, a third with a query, new key", want: 100, wantAllocs: 50, noRace: true,
+			name: "all flags state, 100 flags, a third with a query, new key", want: 100,
+			wantAllocs: 50, noRace: true,
 			run: func() (any, error) {
 				states := tiered.AllFlagsState(newKey())
 

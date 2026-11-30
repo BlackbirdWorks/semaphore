@@ -63,10 +63,12 @@ type hotBudget struct {
 func TestHotPaths_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	// The rows that evaluate a query come twice. "same key again" sends one user over and over: the map of a query
-	// context keeps the box of the last key it was filled from (see flagdef.queryMap), so a query evaluation of the same
-	// user allocates less than the evaluation of a new user does. "new key" sends a different user with every request,
-	// which is the normal traffic, and its figure is the one that production pays.
+	// The rows "on the tier" evaluate flags whose queries read the attribute "tier", so every key takes the same path
+	// through them (with a query on the key, as in the rows without "on the tier", only one user matches). They come
+	// twice. "same key again" sends one user over and over: the map of a query context keeps the box of the last key it
+	// was filled from (see flagdef.queryMap), so a query evaluation of the same user allocates less than the evaluation
+	// of a new user does. "new key" sends a different user with every request, which is the normal traffic: its figure
+	// is the one that production pays.
 	//
 	// The flag sets have no query: the engine takes the maps of its query contexts from a sync.Pool, which the race
 	// detector empties at random (one put in four), so a request that evaluates a query allocates one more or less from
@@ -75,7 +77,9 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 	small := newV2With(t, &v2Options{flags: poolFreeFlagsYAML(100)})
 	large := newV2With(t, &v2Options{flags: poolFreeFlagsYAML(1000)})
 	querying := newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(3)})
+	tiered := newV2With(t, &v2Options{flags: tierFlagsYAML(3)})
 	querying100 := newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(100)})
+	tiered100 := newV2With(t, &v2Options{flags: tierFlagsYAML(100)})
 	collecting := buildV2(t, &v2Options{flags: loadtest.ManyFlagsYAML(10)},
 		func(string, exporter.Config, *slog.Logger) events.EventManager { return sinkManager{} })
 	chain, _ := small.chain(t)
@@ -87,12 +91,13 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 	tests := []hotBudget{
 		{name: "OFREP single, no rule", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody, wantAllocs: 41, wantRaceAllocs: 41},
-		{name: "OFREP single, query, same key again", handler: querying.handler, method: http.MethodPost,
-			wantStatus: http.StatusOK, path: "/ofrep/v1/evaluate/flags/flag-1", body: hotContextBody,
-			wantAllocs: 42, wantRaceAllocs: 42},
-		{name: "OFREP single, query, new key", handler: querying.handler, method: http.MethodPost, newKey: true,
-			wantStatus: http.StatusOK, path: "/ofrep/v1/evaluate/flags/flag-1", body: hotContextBody,
-			wantAllocs: 43, wantRaceAllocs: 43},
+		{name: "OFREP single, query", handler: querying.handler, method: http.MethodPost, wantStatus: http.StatusOK,
+			path: pathSingleQuery, body: hotContextBody, wantAllocs: 42, wantRaceAllocs: 42},
+		{name: "OFREP single, query on the tier, same key again", handler: tiered.handler, method: http.MethodPost,
+			wantStatus: http.StatusOK, path: pathSingleQuery, body: hotContextBody, wantAllocs: 42, wantRaceAllocs: 42},
+		{name: "OFREP single, query on the tier, new key", handler: tiered.handler, method: http.MethodPost,
+			wantStatus: http.StatusOK, path: pathSingleQuery, body: hotContextBody, newKey: true,
+			wantAllocs: 44, wantRaceAllocs: 44},
 		{
 			name:           "OFREP single, percentage",
 			handler:        querying.handler,
@@ -118,18 +123,23 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			wantAllocs:     29,
 			wantRaceAllocs: 29,
 		},
-		{name: "OFREP bulk, 100 flags, a third with a query, same key again", handler: querying100.handler,
-			method: http.MethodPost, path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 137,
+		{name: "OFREP bulk, 100 flags, a third with a query", handler: querying100.handler, method: http.MethodPost,
+			path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 137, noRace: true},
+		{name: "OFREP bulk, 100 flags, a third with a query on the tier, same key again", handler: tiered100.handler,
+			method: http.MethodPost, path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 169,
 			noRace: true},
-		{name: "OFREP bulk, 100 flags, a third with a query, new key", handler: querying100.handler,
+		{name: "OFREP bulk, 100 flags, a third with a query on the tier, new key", handler: tiered100.handler,
 			method: http.MethodPost, path: pathBulk, body: hotContextBody, newKey: true, wantStatus: http.StatusOK,
-			wantAllocs: 137, noRace: true},
-		{name: "version 1 all flags, 100 flags, a third with a query, same key again", handler: querying100.handler,
+			wantAllocs: 170, noRace: true},
+		{name: "version 1 all flags, 100 flags, a third with a query", handler: querying100.handler,
 			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 247,
 			noRace: true},
-		{name: "version 1 all flags, 100 flags, a third with a query, new key", handler: querying100.handler,
+		{name: "version 1 all flags, 100 flags, a third with a query on the tier, same key again",
+			handler: tiered100.handler, method: http.MethodPost, path: pathAllFlags, body: hotAllBody,
+			wantStatus: http.StatusOK, wantAllocs: 279, noRace: true},
+		{name: "version 1 all flags, 100 flags, a third with a query on the tier, new key", handler: tiered100.handler,
 			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, newKey: true, wantStatus: http.StatusOK,
-			wantAllocs: 247, noRace: true},
+			wantAllocs: 280, noRace: true},
 		{name: "version 1 single", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: "/v1/feature/flag-0/eval", body: hotEvalBody, wantAllocs: 35, wantRaceAllocs: 35},
 		{name: "version 1 all flags, 100 flags", handler: small.handler, method: http.MethodPost,
@@ -229,6 +239,9 @@ func poolFreeFlagsYAML(count int) string {
 // that two requests in a row never carry the same key.
 const distinctKeys = 512
 
+// pathSingleQuery is the single evaluation of the flag of the query rows.
+const pathSingleQuery = "/ofrep/v1/evaluate/flags/flag-1"
+
 // withNewKeys returns the function that sends the request with a different targeting key each time, and stores the
 // status of the answer in status. The bodies are made here, before the measure, with a key of the same length each
 // (the content length of the request stays true), and the function only points the request at the next one.
@@ -248,4 +261,27 @@ func (l *leanRequest) withNewKeys(status *int, handler http.Handler, body string
 		next = (next + 1) % distinctKeys
 		*status = l.serve(handler)
 	}
+}
+
+// tierFlagsYAML is count flags with a static one, one with a query and one with a percentage rollout in turn, and the
+// query reads an attribute of the context, not the key: every key gets the same answer from it, so the rows that send
+// a new key evaluate the same path as the rows that send the same key again.
+func tierFlagsYAML(count int) string {
+	var out strings.Builder
+
+	for i := range count {
+		fmt.Fprintf(&out, "flag-%d:\n  trackEvents: false\n  variations:\n    A: true\n    B: false\n", i)
+
+		switch i % 3 {
+		case 0:
+			out.WriteString("  defaultRule:\n    variation: A\n")
+		case 1:
+			out.WriteString("  targeting:\n    - query: tier eq \"vip\"\n      variation: A\n")
+			out.WriteString("  defaultRule:\n    variation: B\n")
+		default:
+			out.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
+		}
+	}
+
+	return out.String()
 }

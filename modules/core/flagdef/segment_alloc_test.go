@@ -75,7 +75,8 @@ func TestEvaluationAllocations_AllocationsBudget(t *testing.T) {
 
 			contexts := make([]ffcontext.EvaluationContext, distinctKeys)
 			for i := range contexts {
-				contexts[i] = ffcontext.NewEvaluationContextBuilder(fmt.Sprintf("user-%06d", i)).AddCustom("plan", "free").Build()
+				key := fmt.Sprintf("user-%06d", i)
+				contexts[i] = ffcontext.NewEvaluationContextBuilder(key).AddCustom("plan", "free").Build()
 			}
 
 			flagCtx := flagdef.Context{Service: svc, Segments: provider}

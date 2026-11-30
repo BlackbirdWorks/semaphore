@@ -114,9 +114,9 @@ func TestNewAdapter_ReleasesThePreviousRuntimeAtTheSwap(t *testing.T) {
 	}
 }
 
-// The table of an adapter is made from the runtime that is current when the adapter is created, whatever stored runtimes
-// came before, and a store that races the creation is never missed: once the swap has ended, the runtime before it is
-// garbage although no request was served and no later swap came.
+// The table of an adapter is made from the runtime that is current when the adapter is created, whatever stored
+// runtimes came before, and a store that races the creation is never missed: once the swap has ended, the runtime
+// before it is garbage although no request was served and no later swap came.
 func TestNewAdapter_TableOfTheRuntimeCurrentAtCreation(t *testing.T) {
 	t.Parallel()
 
@@ -144,7 +144,8 @@ func TestNewAdapter_TableOfTheRuntimeCurrentAtCreation(t *testing.T) {
 
 			swap := func() {
 				generation++
-				rig.flags[flagsObject] = []byte(strings.Replace(flagsYAML, "a: alpha", "a: gen"+strconv.Itoa(generation), 1))
+				edited := strings.Replace(flagsYAML, "a: alpha", "a: gen"+strconv.Itoa(generation), 1)
+				rig.flags[flagsObject] = []byte(edited)
 				rig.publish(t)
 				rig.poll(t)
 			}

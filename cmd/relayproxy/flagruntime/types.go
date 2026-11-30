@@ -214,8 +214,11 @@ func (h *Holder) store(ctx context.Context, logger *slog.Logger, r *Runtime) {
 func callOnStore(ctx context.Context, logger *slog.Logger, callback func(*Runtime), r *Runtime) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			logger.LogAttrs(ctx, slog.LevelError, "a function of the holder panicked after a store: the swap goes on",
-				slog.Any("panic", recovered), slog.Uint64("generation", r.Generation), slog.Uint64("snapshot", r.Snapshot))
+			logger.LogAttrs(
+				ctx, slog.LevelError, "a function of the holder panicked after a store: the swap goes on",
+				slog.Any("panic", recovered), slog.Uint64("generation", r.Generation),
+				slog.Uint64("snapshot", r.Snapshot),
+			)
 		}
 	}()
 
