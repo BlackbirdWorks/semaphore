@@ -111,8 +111,11 @@ type capturedRecord struct {
 	level   slog.Level
 }
 
-// captureHandler records each slog record for replay into helper.Output.
+// captureHandler records each slog record for replay into helper.Output. The manifest generator logs flat records,
+// without groups or attributes added to its logger: the handler it embeds drops those.
 type captureHandler struct {
+	slog.Handler
+
 	records *[]capturedRecord
 }
 
@@ -132,23 +135,16 @@ func (h *captureHandler) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
-func (h *captureHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-
-func (h *captureHandler) WithGroup(string) slog.Handler { return h }
-
 func slogHandlerForRecords(records *[]capturedRecord) slog.Handler {
-	return &captureHandler{records: records}
+	return &captureHandler{Handler: slog.DiscardHandler, records: records}
 }
 
+// slogLevelToOutputLevel maps an error to the error level; the manifest generator logs nothing but warnings and
+// errors.
 func slogLevelToOutputLevel(level slog.Level) helper.Level {
-	switch {
-	case level >= slog.LevelError:
+	if level >= slog.LevelError {
 		return helper.ErrorLevel
-	case level >= slog.LevelWarn:
-		return helper.WarnLevel
-	case level >= slog.LevelInfo:
-		return helper.InfoLevel
-	default:
-		return helper.DefaultLevel
 	}
+
+	return helper.WarnLevel
 }

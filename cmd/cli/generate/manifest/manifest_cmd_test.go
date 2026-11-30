@@ -39,6 +39,7 @@ func TestManifestCmd(t *testing.T) {
 		wantStdout       string
 		wantStderr       string
 		expectedError    string
+		destination      string
 		args             []string
 	}{
 		{
@@ -55,6 +56,28 @@ func TestManifestCmd(t *testing.T) {
 			wantStdout:       infoManifestHasBeenCreated,
 			wantStderr:       "WARNING: flag ignored: no default value provided flag=test-flag\n",
 			assertError:      assert.NoError,
+		},
+		{
+			name:             "should ignore flag without variations",
+			args:             []string{"--config=testdata/input/flag-no-variations.yaml"},
+			expectedManifest: "testdata/output/flag-no-variations.json",
+			wantStdout:       infoManifestHasBeenCreated,
+			wantStderr:       "ERROR: flag ignored: no variations provided flag=empty-flag\n",
+			assertError:      assert.NoError,
+		},
+		{
+			name:        "should error if the default value cannot be encoded",
+			args:        []string{"--config=testdata/input/flag-nan.yaml"},
+			assertError: assert.Error,
+			expectedError: "encoding the flag manifest: json: error calling MarshalJSON for type *model.FlagManifest: " +
+				"encoding the flag manifest: json: unsupported value: NaN",
+		},
+		{
+			name:          "should error if the manifest cannot be written",
+			args:          []string{flagConfigValid},
+			destination:   "/does/not/exist/manifest.json",
+			assertError:   assert.Error,
+			expectedError: "writing the flag manifest: open /does/not/exist/manifest.json: no such file or directory",
 		},
 		{
 			name:        "should error if flag type is invalid",
@@ -84,7 +107,13 @@ func TestManifestCmd(t *testing.T) {
 			t.Parallel()
 
 			tmpManifest := filepath.Join(t.TempDir(), "manifest.json")
-			args := append(append([]string{}, tt.args...), flagManifestDest, tmpManifest)
+			destination := tmpManifest
+
+			if tt.destination != "" {
+				destination = tt.destination
+			}
+
+			args := append(append([]string{}, tt.args...), flagManifestDest, destination)
 
 			var stdout, stderr bytes.Buffer
 

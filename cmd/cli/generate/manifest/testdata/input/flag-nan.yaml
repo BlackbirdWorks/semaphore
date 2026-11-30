@@ -1,0 +1,9 @@
+test-flag:
+  variations:
+    Default: 1.5
+    Other: 2.5
+  defaultRule:
+    name: defaultRule
+    variation: Default
+  metadata:
+    defaultValue: .nan
