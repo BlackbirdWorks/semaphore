@@ -76,10 +76,10 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 		wantAllocs float64
 		wantReused int
 	}{
-		{name: "1000 flags", flags: 1000, wantAllocs: 150031},
-		{name: "1000 flags, nothing changed", flags: 1000, revised: true, warm: true, wantAllocs: 68514, wantReused: 1000},
+		{name: "1000 flags", flags: 1000, wantAllocs: 150052},
+		{name: "1000 flags, nothing changed", flags: 1000, revised: true, warm: true, wantAllocs: 68511, wantReused: 1000},
 		{name: "1000 flags, 1% changed", flags: 1000, changed: 10, warm: true, wantAllocs: 69400, wantReused: 990},
-		{name: "1000 flags, every flag changed", flags: 1000, changed: 1000, warm: true, wantAllocs: 156854, wantReused: 0},
+		{name: "1000 flags, every flag changed", flags: 1000, changed: 1000, warm: true, wantAllocs: 156875, wantReused: 0},
 	}
 
 	samples := buildSamples

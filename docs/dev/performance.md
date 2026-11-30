@@ -132,6 +132,78 @@ Rules for a benchmark: build the inputs before the timer, call `b.ReportAllocs()
 `require` in the loop (`require.NoError(b, nil)` costs 150 ns because it calls `b.Helper`, `require.Equal` 350 ns): check
 with a plain `if` and call `require` only on failure. Goroutines of `RunParallel` build nothing and call no `require`.
 
+## Reload and load
+
+A reload reads the flags object again when its bytes changed. Where the time went, on the profile of a reload of
+1,000 flags (allocated objects, before the change):
+
+| Where | Share |
+|---|---|
+| The YAML library: parsing nodes, scalars, resolving tags | about 85% of a reload that changes little |
+| Decoding into the flag structs (reflection, new values) | about 15 to 20% |
+| Walking the tree for the unknown fields and the paths | about 5% |
+| Query compile on load (rule parser) | about 54% of the CPU of a load of 1,000 flags; no single site above 8% |
+
+- The file was parsed twice (the engine parser, then the format reader that reports the unknown fields), and the
+  format reader decoded every flag again into a value it threw away.
+- The decoder of the YAML library compares each key of a mapping with every key after it: with 10,000 flags that was
+  70% of the CPU of a reload.
+
+What a reload does now:
+
+- One parse. The file is read once into a node tree, and the same tree gives the flags and the unknown fields.
+- A digest of the node tree of each flag (SHA-256 of kind, style, tag and text of every node, in order).
+- A flag whose digest equals the one of the same flag in the running generation is not decoded, converted, validated,
+  hashed or checked again: the definition, hash, segment references and format check of the running generation are
+  taken over. `Stats.FlagsReused` counts them.
+- The flags that changed are decoded in chunks of 128 entries, so the duplicate-key check of the library works on a
+  small mapping and the time grows with the number of flags, not with its square.
+- A source that names its objects by their content (the direct way, [flag sources](../relay-proxy/flag-sources.md)) gives
+  a changed file a new name. The reader says where an object is read from (`Origin`: connection and key), and an object
+  with a new name takes its flags over from the running object of the same origin.
+
+Why taking a flag over is safe:
+
+- What a flag becomes depends on its own text and on the validation service of the builder. The service is the same for
+  every generation of a builder, and the relay gives it no segment catalogue (a catalogue only adds a warning).
+  Nothing of the flag set that serves the flags enters it.
+- The digest covers the whole node tree of the flag, so a flag written another way (flow style, another quoting) is read
+  again. The key of the flag is its name: the same text under another name is read again.
+- A flag is taken over only when it was accepted with the hash of its content in the running generation, and the format
+  is the same. A rejected flag, a flag whose hash is not exact (for example a NaN in a metadata value) and a flag of
+  another format is read again.
+- A file that is not a plain mapping (a merge key, an alias, a duplicate key, a decode error, JSON
+  text, another format) is read by the whole-file readers: the answers, the errors and their text are the same as before.
+  A name that is written twice is found before any chunk is decoded, so the error is the one of the whole file.
+- Flags are immutable after a build: two generations hold the same flag value and nobody writes it. A test holds the
+  old generation with weak pointers and shows that it is collected once the new one runs (what only it held is
+  released; what was shared stays).
+
+Measured with test binaries built once (`-pgo=off`), pinned to two cores, ten alternating rounds, `benchstat`
+(`BenchmarkReload`, `BenchmarkReloadChanged` in `cmd/relayproxy/corehttp`; `BenchmarkBuildFull` in
+`cmd/relayproxy/flagruntime`, build tag `bench`). The base is the revision before the change with the same benchmark
+files:
+
+| Row | Time, base to now | Bytes per op | Allocations per op |
+|---|---|---|---|
+| Reload, 1,000 flags, 0% changed | 29.6 ms to 10.1 ms (-66%) | 13.98 to 4.85 MiB | 250.1k to 69.0k |
+| Reload, 1,000 flags, 1% changed | 29.8 ms to 9.9 ms (-67%) | 13.98 to 4.89 MiB | 250.2k to 69.9k |
+| Reload, 1,000 flags, all changed | 30.2 ms to 19.1 ms (-37%) | 14.33 to 8.72 MiB | 255.1k to 157.4k |
+| Reload, 10,000 flags, 0% changed | 829 ms to 94.8 ms (-89%) | 137.9 to 46.5 MiB | 2.49M to 684k |
+| Reload, 10,000 flags, 1% changed | 832 ms to 96.2 ms (-88%) | 137.9 to 46.9 MiB | 2.50M to 693k |
+| Reload, 10,000 flags, all changed | 827 ms to 195 ms (-76%) | 141.3 to 85.1 MiB | 2.55M to 1.57M |
+| Cold build of the benchmark fleet (load) | 812 ms to 481 ms (-41%) | 429 to 254 MiB | 7.69M to 4.73M |
+| One flags object changes in the fleet | 3.7 ms to 2.0 ms (-45%) | 2.29 to 1.95 MiB | 20.1k to 14.3k |
+
+What is left in the profile:
+
+- Parsing the YAML into nodes is about 85% of a reload that changes little. Only a reader that does not build the
+  nodes of an unchanged flag, or another parser, takes it down.
+- The decode into the flag structs (reflection) is the next share, for the flags that changed.
+- The query compile on load: the rule parser, spread over many sites. It is not touched.
+- A file with a merge key or an alias is read as a whole and pays the quadratic duplicate-key check of the library.
+- JSON and TOML flag files are not on the new path.
+
 ## Allocation guard
 
 Every main path has a test, `Test..._AllocationsBudget`, with the number of allocations of one operation (the budget is the figure that was measured):
@@ -142,7 +214,7 @@ Every main path has a test, `Test..._AllocationsBudget`, with the number of allo
 | root | one evaluation (no rule, query, percentage) and the state of all flags |
 | `rules/parser` | `Process` on ten kinds of rule |
 | `cmd/relayproxy/service/stream` | a broadcast to 1 and 100 clients |
-| `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags |
+| `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags: cold, nothing changed, 1% changed, every flag changed |
 
 - A figure more than 10% above its budget fails the row (one more for a budget under 10: `measured <= budget + budget/10`).
   Remove the allocation, or, if it is needed, say why in the pull request and set the new figure in the row. The race
@@ -221,7 +293,7 @@ taken on another machine does not compare, and the gain of the second phase is i
 | Configuration, 304 (1,000 flags) | 7,440 | 2,344 | 29 | 1,900 |
 | Refused key | 3,050 | 856 | 10 | |
 | Collector, 100 events | 1,905,000 | 26,037 | 431 | 507,000 |
-| Reload, 1,000 flags | 50,200,000 | 14,662,582 | 250,201 | |
+| Reload, 1,000 flags | 9,680,000 | 5,091,000 | 69,090 | |
 | Engine, static / query / percentage | 177 / 781 / 342 | 24 / 40 / 24 | 1 / 2 / 1 | |
 | `Process` of one rule (rule engine) | 37 to 111 | 0 | 0 | |
 | Stream broadcast, 100 clients | 132,800 | 53,050 | 903 | |
