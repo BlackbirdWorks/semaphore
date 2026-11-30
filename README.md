@@ -42,7 +42,7 @@ curl -s http://localhost:1031/ofrep/v1/evaluate/flags/flag-only-for-admin -X POS
   --data-raw '{"context": {"targetingKey": "user-123", "admin": true}}'
 ```
 
-Publish your own flags with `semaphore-cli publish` to an S3 bucket, see [docs/relay-proxy/getting-started.md](docs/relay-proxy/getting-started.md).
+Put your own flag files and flag set files in an S3 bucket, see [docs/relay-proxy/getting-started.md](docs/relay-proxy/getting-started.md).
 
 Then point an OpenFeature OFREP provider at `http://localhost:1031`, see [docs/openfeature/ofrep.md](docs/openfeature/ofrep.md).
 

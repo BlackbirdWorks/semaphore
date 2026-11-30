@@ -1,7 +1,81 @@
 # Ports and capabilities
 
-How the code is split into ports and implementations, and how an optional behaviour of a port is stated. This page is
-the start of the architecture notes of the issue #226 and grows with its later steps.
+How the code is split into ports and implementations, and how an optional behaviour of a port is stated. The first
+part is the change source port of the relay (issue #263); the rest is the rule of the issue #226.
+
+## The change source and the flag data
+
+The relay has one way to learn what to serve: a **change source** finds changes in the stores, and the **flag data**
+reacts to them. Nothing is published to the relay.
+
+```text
+store (S3, directory) --> change source --events on a channel--> flag data --> engine
+  knows the store           polling             plain data         knows the meaning
+```
+
+- Package `cmd/relayproxy/flagsource` is the contract: the port `Source` and the event types.
+- Package `cmd/relayproxy/flagsource/polling` is the one source today. It knows the store.
+- Package `cmd/relayproxy/flagdata` is the consumer. It knows nothing about stores.
+
+### The port
+
+`flagsource.Source` has four methods, and every capability is one of them (no type assertion):
+
+- `Run(ctx, out)`: send events on the channel, in order for each object, until the context ends. It blocks when the
+  channel is full and never drops an event.
+- `Refresh(ctx)`: look for changes now and return when that pass has ended (the admin refresh call uses it).
+- `Nudge()`: ask for a look now, never blocking; false when the source is waiting after failed passes.
+- `Stats()`: what the source did, for `/info` and the metrics.
+
+### The events
+
+An event is plain data with four kinds:
+
+- `Set`: a flag set file as it is now, with the bytes of every flag file and segments file it names and a version
+  marker for each object.
+- `Gone`: the flag set file does not exist any more.
+- `Unreadable`: the file, or a file it names, cannot be read or resolved. It has a closed reason (`not-found`,
+  `too-large`, `empty`, `unstable`, `refused`, `unavailable`, `unresolved`) and bounded detail text.
+- `Pass`: the source has seen every flag set file it lists. Objects that are not listed in it are gone.
+
+Rules of the contract:
+
+- Delivery is at least once, so an event is idempotent: the marker tells a repeat.
+- An event never holds an API key in a message or the text of a file in its detail.
+- The consumer never reads a store: the bytes are in the event.
+
+### What is on each side
+
+| Polling source (adapter) | Flag data (consumer) |
+|---|---|
+| Listing with a continuation token, resume after a rate limit | Validates flag set files, flag files and segments files |
+| Version markers, conditional reads, read twice for a local file | Claim rules and the grace period |
+| The caps: file size, entries, prefix entries, objects | Last good version of each flag set file |
+| The request limit of a connection, one client for each | Coalesces a pass into the next generation |
+| Backoff after a failed pass and for a missing flag file | Readiness after the first full pass, `Seed` from the cache directory |
+
+A failed pass sends no event; objects that it did read are kept, so the next pass does not read them again. An
+unchanged object is not sent again.
+
+### Swap the source
+
+A source that is told about changes (a queue, a notification service) implements the same four methods and sends the
+same events. The consumer, the claim rules and the engine do not change. The consumer tests run against a fake source
+with no store, and that fake is the proof.
+
+### The claim rules in brief
+
+One consumer goroutine owns the state, so there is no lock on the claims.
+
+- A flag set name, an API key and a public flag key belong to the file that held it in the served state. A second file
+  that claims it is invalid; nothing is merged and the order of the object keys never decides.
+- At a start with two claimants and no holder, neither gets it.
+- A claim that its holder releases is held for `flagSets.claimGrace` (in memory only) before a file that already
+  existed may take it.
+- A move: the holder is gone in a finished pass and exactly one file first seen in that same pass claims the name, so it
+  takes it at once.
+
+## Ports and capabilities
 
 ## The rule
 
@@ -38,9 +112,8 @@ func (w *loggingStore) CloseIdleConnections() { w.inner.CloseIdleConnections() }
 ```
 
 One exception: a wrapper that does not own the store it wraps embeds `NoLifecycle` and says so in its comment.
-`directsource.Cached` wraps the store of a connection for the reader, and the relay core releases the original
-stores once (`ReleaseStores`); forwarding `Close` there would close a store twice. The virtual store
-`directsource.Source` holds nothing of its own, and so embeds `NoLifecycle` too.
+a wrapper around the store of a connection that the relay core releases once (`ReleaseStores`) is the case: forwarding
+`Close` there would close a store twice.
 
 An owner that stops using several stores calls `manifestreader.ReleaseStores`: the idle connections of every store, then
 the client of every store, each once, in the given order.

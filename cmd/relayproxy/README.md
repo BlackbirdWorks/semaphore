@@ -1,7 +1,6 @@
 # Semaphore relay proxy
 
-The relay proxy reads your flag sets from a control plane store (an S3 bucket or a directory), where a publisher
-writes a manifest and the objects it lists, and exposes HTTP APIs to evaluate your flags. It speaks OFREP
+The relay proxy reads your flag sets from flag set files in an S3 bucket or a directory, polls them for changes, and exposes HTTP APIs to evaluate your flags. It speaks OFREP
 (OpenFeature Remote Evaluation Protocol), so applications can use the standard OpenFeature SDKs.
 
 ## When should I use the relay proxy?

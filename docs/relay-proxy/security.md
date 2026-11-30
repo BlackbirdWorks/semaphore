@@ -7,7 +7,7 @@
 | Admin key | `auth.adminKeys` in the bootstrap file. A plain string, `{fromEnv: NAME}` or `{fromFile: PATH}`. | The admin endpoints (`X-API-Key` header, see [advanced usage](advanced-usage.md)). It does not evaluate flags: a flag handler refuses it. |
 | API key of a flag set | `apiKeys` in the flag set file, a list of plain strings. | Evaluation of the flags of that one flag set. It never opens an admin endpoint. |
 
-- The bootstrap file is never published. Admin keys never appear in a flag set file.
+- The bootstrap file is never served. Admin keys never appear in a flag set file.
 - A key that is both an admin key and the API key of a flag set grants nothing while the clash exists. See the
   [probes page](probes.md#admin-key-equal-to-a-flag-set-key).
 - A request with an unknown key, an empty key or the key of a removed flag set gets `401`, with no hint of the reason.

@@ -2,7 +2,7 @@
 #
 # The relay reads its flags straight from the directory ./store: every YAML file below flagsets/ is a flag set file
 # (its API keys, and the flag files it uses). Edit a file, or add a flag set file, and the relay serves it at its next
-# poll: no publish step, no restart. In production the same files live in an S3 bucket (a connection of type s3).
+# poll: no restart. In production the same files live in an S3 bucket (a connection of type s3).
 #
 # Run it from this directory:   semaphore --config bootstrap.yaml
 # Evaluate:  curl -H 'X-API-Key: example-api-key' -d '{"context":{"targetingKey":"u"}}' \
