@@ -25,13 +25,13 @@ var errListDown = errors.New("the store is down")
 // memStore is an object store with a listing: a bucket in memory that counts its requests.
 type memStore struct {
 	objects map[string][]byte
-	// failList and failGet make the store fail; guarded by mu.
-	failList, failGet bool
 	// denied are the keys the store refuses to read, as S3 does for a key it does not allow.
 	denied      map[string]bool
-	mu          sync.Mutex
 	lists, gets atomic.Int64
 	notModified atomic.Int64
+	mu          sync.Mutex
+	// failList and failGet make the store fail; guarded by mu.
+	failList, failGet bool
 }
 
 func newMemStore(files map[string]string) *memStore {

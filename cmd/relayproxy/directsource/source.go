@@ -32,6 +32,8 @@ const (
 	DefaultConcurrency = 8
 	// maxProblems is the number of problems that a message lists before it counts the others.
 	maxProblems = 20
+	// versionsPerFile is the number of versions of a flag set file that a round may serve: the current and the last good.
+	versionsPerFile = 2
 	// maxEntries is the number of flag files and segments files one flag set file may name, and of files a prefix of a
 	// flag set file may match.
 	maxEntries = 1000
@@ -243,8 +245,17 @@ func (s *Source) Seed(restored *Restored) {
 	s.sum = strings.Trim(restored.ETag, `"`)
 	s.mu.Unlock()
 
-	byChecksum := make(map[string][]byte, len(restored.Objects))
-	for _, body := range restored.Objects {
+	s.owner, s.keyOwner, s.pubOwner = ownersOf(manifest, restored.Objects)
+}
+
+// ownersOf reads who held each flag set name, API key and public flag key in a restored manifest: the object of the
+// flag set document names the flag set file it came from.
+func ownersOf(
+	manifest *controlplane.Manifest,
+	objects [][]byte,
+) (map[string]string, map[string]string, map[string]string) {
+	byChecksum := make(map[string][]byte, len(objects))
+	for _, body := range objects {
 		byChecksum[controlplane.ChecksumOf(body).Value] = body
 	}
 
@@ -256,11 +267,13 @@ func (s *Source) Seed(restored *Restored) {
 			continue
 		}
 
-		flags, _, flagsErr := controlplane.UnmarshalFlags(byChecksum[obj.Checksum.Value], obj.Format)
-		if flagsErr == nil {
+		flags, _, err := controlplane.UnmarshalFlags(byChecksum[obj.Checksum.Value], obj.Format)
+		if err == nil {
 			flagKeys[obj.Name] = slices.Sorted(maps.Keys(flags))
 		}
 	}
+
+	owner, keyOwner, pubOwner := map[string]string{}, map[string]string{}, map[string]string{}
 
 	for i := range manifest.Objects {
 		obj := &manifest.Objects[i]
@@ -268,27 +281,17 @@ func (s *Source) Seed(restored *Restored) {
 			continue
 		}
 
-		doc, _, docErr := controlplane.UnmarshalFlagSet(byChecksum[obj.Checksum.Value])
-		if docErr != nil {
+		doc, _, err := controlplane.UnmarshalFlagSet(byChecksum[obj.Checksum.Value])
+		if err != nil {
 			continue
 		}
 
-		for _, set := range doc.FlagSets {
-			s.owner[set.Name] = obj.Name
-
-			for _, key := range set.APIKeys {
-				s.keyOwner[key] = obj.Name
-			}
-
-			if len(set.APIKeys) == 0 {
-				for _, source := range set.Sources {
-					for _, flag := range flagKeys[source] {
-						s.pubOwner[flag] = obj.Name
-					}
-				}
-			}
+		for j := range doc.FlagSets {
+			noteOwner(&doc.FlagSets[j], obj.Name, flagKeys, owner, keyOwner, pubOwner)
 		}
 	}
+
+	return owner, keyOwner, pubOwner
 }
 
 // Get implements [manifestreader.ObjectStore] for the virtual connection: the manifest key runs a round, and any
@@ -889,51 +892,64 @@ func (b *budget) take(size int64, maxObjects int, maxBytes int64) bool {
 	return b.objects <= maxObjects && b.bytes <= maxBytes
 }
 
+// loadRun is the state of one loadAll: what the readers found, and the first failure.
+type loadRun struct {
+	stopped  chan struct{}
+	results  map[string]*entry
+	firstErr error
+	mu       sync.Mutex
+	once     sync.Once
+}
+
+// fail records the first failure and tells the feeder to stop.
+func (r *loadRun) fail(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.firstErr == nil {
+		r.firstErr = err
+	}
+
+	r.once.Do(func() { close(r.stopped) })
+}
+
+func (r *loadRun) keep(key string, ent *entry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.results[key] = ent
+}
+
+// readLoop reads the wants of the queue until it is closed.
+func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budget) {
+	for w := range queue {
+		ent, err := s.load(ctx, w, s.cache[w.cacheKey()])
+		if err != nil {
+			run.fail(fmt.Errorf("%w: read %s/%s: %s", ErrRound, w.ref.Connection, w.ref.Key, describe(err)))
+
+			continue
+		}
+
+		if !bud.take(int64(len(ent.body)), s.cfg.MaxObjects, s.cfg.MaxTotalBytes) {
+			run.fail(fmt.Errorf("%w: the objects pass the limit of %d objects or %d bytes", ErrRound,
+				s.cfg.MaxObjects, s.cfg.MaxTotalBytes))
+		}
+
+		run.keep(w.cacheKey(), ent)
+	}
+}
+
 // loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
 // round, also when the round fails: the next round does not read it again. The result is by cache key; a content
 // problem of an object is in its entry, a failure of the store or a passed limit is the error.
 func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[string]*entry, error) {
-	var (
-		mu       sync.Mutex
-		wg       sync.WaitGroup
-		firstErr error
-		results  = make(map[string]*entry, len(wants))
-		queue    = make(chan *want)
-		stopped  = make(chan struct{})
-		stopOnce sync.Once
-	)
+	run := &loadRun{stopped: make(chan struct{}), results: make(map[string]*entry, len(wants))}
+	queue := make(chan *want)
 
-	fail := func(err error) {
-		mu.Lock()
-		defer mu.Unlock()
-
-		if firstErr == nil {
-			firstErr = err
-		}
-
-		stopOnce.Do(func() { close(stopped) })
-	}
+	var wg sync.WaitGroup
 
 	for range min(s.cfg.Concurrency, max(len(wants), 1)) {
-		wg.Go(func() {
-			for w := range queue {
-				ent, err := s.load(ctx, w, s.cache[w.cacheKey()])
-				if err != nil {
-					fail(fmt.Errorf("%w: read %s/%s: %s", ErrRound, w.ref.Connection, w.ref.Key, describe(err)))
-
-					continue
-				}
-
-				if !bud.take(int64(len(ent.body)), s.cfg.MaxObjects, s.cfg.MaxTotalBytes) {
-					fail(fmt.Errorf("%w: the objects pass the limit of %d objects or %d bytes", ErrRound,
-						s.cfg.MaxObjects, s.cfg.MaxTotalBytes))
-				}
-
-				mu.Lock()
-				results[w.cacheKey()] = ent
-				mu.Unlock()
-			}
-		})
+		wg.Go(func() { s.readLoop(ctx, queue, run, bud) })
 	}
 
 	seen := map[string]struct{}{}
@@ -949,7 +965,7 @@ feed:
 
 		select {
 		case queue <- &wants[i]:
-		case <-stopped:
+		case <-run.stopped:
 			break feed
 		case <-ctx.Done():
 			break feed
@@ -959,7 +975,7 @@ feed:
 	close(queue)
 	wg.Wait()
 
-	for key, ent := range results {
+	for key, ent := range run.results {
 		if !ent.transient {
 			s.cache[key] = ent
 		}
@@ -969,7 +985,7 @@ feed:
 		return nil, fmt.Errorf("round interrupted: %w", ctx.Err())
 	}
 
-	return results, firstErr
+	return run.results, run.firstErr
 }
 
 // load reads one object when its marker moved and validates it. A missing, empty, refused, over-sized or unstable
@@ -999,7 +1015,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 
 		return &kept, nil
 	case err != nil:
-		return s.unreadable(err, w.limit)
+		return unreadable(err, w.limit)
 	case len(obj.Bytes) == 0:
 		return &entry{err: unusable("the object is empty"), transient: true}, nil
 	}
@@ -1007,7 +1023,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	if backend.ReadTwice {
 		again, readErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
 		if readErr != nil {
-			return s.unreadable(readErr, w.limit)
+			return unreadable(readErr, w.limit)
 		}
 
 		if !bytes.Equal(again.Bytes, obj.Bytes) {
@@ -1026,7 +1042,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 // unreadable maps the failure of a read. What a read fails for because of the object that one flag set file named (it
 // is missing, too large, or the store refuses the key or the access) is a problem of that file; a failure that a retry
 // can fix (the network, a 5xx, throttling) is the failure of the round.
-func (s *Source) unreadable(err error, limit int64) (*entry, error) {
+func unreadable(err error, limit int64) (*entry, error) {
 	switch {
 	case errors.Is(err, manifestreader.ErrNotFound):
 		return &entry{err: unusable("the object does not exist"), transient: true}, nil
@@ -1034,7 +1050,8 @@ func (s *Source) unreadable(err error, limit int64) (*entry, error) {
 		return &entry{err: unusable("the object is over %d bytes", limit), transient: true}, nil
 	}
 
-	if fetch, ok := errors.AsType[*manifestreader.FetchError](err); ok && !fetch.Retryable {
+	fetch, ok := errors.AsType[*manifestreader.FetchError](err)
+	if ok && !fetch.Retryable {
 		return &entry{err: unusable("the store refuses the object (%s)", fetch.Reason), transient: true}, nil
 	}
 
@@ -1188,8 +1205,8 @@ func variantOf(unt *setUnit, entries map[string]*entry) (*variant, error) {
 	}
 
 	if len(vari.keys) == 0 {
-		for _, group := range vari.objs {
-			vari.flagKeys = append(vari.flagKeys, group.flagKeys...)
+		for i := range vari.objs {
+			vari.flagKeys = append(vari.flagKeys, vari.objs[i].flagKeys...)
 		}
 	}
 
@@ -1233,8 +1250,8 @@ func manifestOf(objs []builtObj) *controlplane.Manifest {
 // claimant is a flag set file in the choice of what to serve: the versions it may serve, best first.
 type claimant struct {
 	unt    *setUnit
-	cands  []*variant
 	reason string
+	cands  []*variant
 	idx    int
 }
 
@@ -1278,7 +1295,7 @@ func (s *Source) choose(units []*setUnit, ignored []string) (*result, error) {
 	}
 
 	// each pass demotes at least one file or ends: a file has at most two versions
-	for range 2*len(claimants) + 1 {
+	for range versionsPerFile*len(claimants) + 1 {
 		if !s.settleClaims(claimants) {
 			break
 		}
@@ -1379,7 +1396,7 @@ func (s *Source) settleClaims(claimants []*claimant) bool {
 		{pubs, s.pubOwner, "a flag key of the public flag sets"},
 	} {
 		for what, contest := range group.claims {
-			demoted = s.settle(contest, group.owners[what], group.what) || demoted
+			demoted = settle(contest, group.owners[what], group.what) || demoted
 		}
 	}
 
@@ -1387,8 +1404,8 @@ func (s *Source) settleClaims(claimants []*claimant) bool {
 }
 
 // settle decides one claim between files: the owner keeps it, the others lose it.
-func (s *Source) settle(contest []*claimant, owner, what string) bool {
-	if len(contest) < 2 {
+func settle(contest []*claimant, owner, what string) bool {
+	if len(contest) < versionsPerFile {
 		return false
 	}
 
@@ -1495,4 +1512,29 @@ func (s *Source) assemble(selected []*variant, origins []string) (*result, error
 		flagSets: len(docs),
 		flags:    flags,
 	}, nil
+}
+
+// noteOwner records that the flag set file with the object name id held the name, the API keys and, for a public flag
+// set, the flag keys of one flag set.
+func noteOwner(
+	set *controlplane.FlagSet,
+	id string,
+	flagKeys map[string][]string,
+	owner, keyOwner, pubOwner map[string]string,
+) {
+	owner[set.Name] = id
+
+	for _, key := range set.APIKeys {
+		keyOwner[key] = id
+	}
+
+	if len(set.APIKeys) > 0 {
+		return
+	}
+
+	for _, source := range set.Sources {
+		for _, flag := range flagKeys[source] {
+			pubOwner[flag] = id
+		}
+	}
 }

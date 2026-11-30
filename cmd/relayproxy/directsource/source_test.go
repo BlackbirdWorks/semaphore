@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 
@@ -272,7 +273,11 @@ func restoredOf(
 
 	restored := &directsource.Restored{ETag: obj.ETag, Manifest: obj.Bytes}
 
-	for _, entry := range decode(t, obj).Objects {
+	manifest := decode(t, obj)
+
+	for i := range manifest.Objects {
+		entry := &manifest.Objects[i]
+
 		var (
 			got manifestreader.Object
 			err error
@@ -803,10 +808,15 @@ func TestSource_Get_OneFileDoesNotStopTheRound(t *testing.T) {
 func TestSource_Get_LimitsBeforeReading(t *testing.T) {
 	t.Parallel()
 
-	manyEntries := "apiKeys: [k]\nflags:\n"
+	var many strings.Builder
+
+	many.WriteString("apiKeys: [k]\nflags:\n")
+
 	for i := range 1500 {
-		manyEntries += fmt.Sprintf("  - {key: flags/f%d.yaml}\n", i)
+		fmt.Fprintf(&many, "  - {key: flags/f%d.yaml}\n", i)
 	}
+
+	manyEntries := many.String()
 
 	t.Run("a flag set file that lists more than 1000 files reads none of them", func(t *testing.T) {
 		t.Parallel()
@@ -961,9 +971,7 @@ func TestSource_Get_Claims(t *testing.T) {
 			t.Parallel()
 
 			files := map[string]string{fileA: flagFile(1), fileB: flagFile(2)}
-			for key, body := range tt.first {
-				files[key] = body
-			}
+			maps.Copy(files, tt.first)
 
 			store := newMemStore(files)
 			src := newSource(t, map[string]*memStore{connSrc: store}, spec)
