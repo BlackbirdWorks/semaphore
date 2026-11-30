@@ -15,12 +15,12 @@ const printIndent = 2
 
 // The environment variables the loader reads. No other variable is read.
 const (
-	EnvConfig      = "SEMAPHORE_CONFIG"
-	EnvLogLevel    = "SEMAPHORE_LOG_LEVEL"
-	EnvLogFormat   = "SEMAPHORE_LOG_FORMAT"
-	EnvListen      = "SEMAPHORE_LISTEN"
-	EnvOpsListen   = "SEMAPHORE_OPS_LISTEN"
-	EnvCacheDir    = "SEMAPHORE_CACHE_DIR"
+	EnvConfig    = "SEMAPHORE_CONFIG"
+	EnvLogLevel  = "SEMAPHORE_LOG_LEVEL"
+	EnvLogFormat = "SEMAPHORE_LOG_FORMAT"
+	EnvListen    = "SEMAPHORE_LISTEN"
+	EnvOpsListen = "SEMAPHORE_OPS_LISTEN"
+	EnvCacheDir  = "SEMAPHORE_CACHE_DIR"
 	// EnvShutdownDrainDelay and EnvShutdownTimeout set server.shutdown.drainDelay and server.shutdown.timeout.
 	EnvShutdownDrainDelay = "SEMAPHORE_SHUTDOWN_DRAIN_DELAY"
 	EnvShutdownTimeout    = "SEMAPHORE_SHUTDOWN_TIMEOUT"
@@ -43,12 +43,12 @@ type LoadOptions struct {
 // Overrides are the values of the command-line flags. A flag wins over the environment, which wins over the file.
 // An empty field means the flag is not set. A nil *Overrides is the same as an empty one.
 type Overrides struct {
-	Config      string
-	LogLevel    string
-	LogFormat   string
-	Listen      string
-	OpsListen   string
-	CacheDir    string
+	Config    string
+	LogLevel  string
+	LogFormat string
+	Listen    string
+	OpsListen string
+	CacheDir  string
 	// CacheDirGiven is true when --cache-dir was given, even empty: an empty value then means no cache directory and
 	// wins over the variable and the file.
 	CacheDirGiven bool

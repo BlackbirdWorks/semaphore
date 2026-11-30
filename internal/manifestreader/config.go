@@ -73,4 +73,3 @@ type Hooks struct {
 	// Restore. It must not block.
 	StateStatus func() StateStatus
 }
-

@@ -24,8 +24,8 @@ type object struct {
 type job struct {
 	etag     string
 	manifest []byte
-	current   []object
-	stale     []object
+	current  []object
+	stale    []object
 	// staleNames are the names that were served stale, with the content they are served from.
 	staleNames []staleRef
 	seq        uint64

@@ -1,8 +1,6 @@
 package relayapp_test
 
-import (
-
-)
+import ()
 
 const (
 	ofrepBody     = `{"context":{"targetingKey":"u"}}`

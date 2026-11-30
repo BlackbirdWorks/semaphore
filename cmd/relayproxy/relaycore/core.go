@@ -178,9 +178,9 @@ type Core struct {
 	src  flagsource.Source
 	poll *polling.Source
 	// data is the flag data, fed by the events of the source on the channel between them.
-	data   *flagdata.Consumer
-	feed   chan flagsource.Event
-	hooks  manifestreader.Hooks
+	data  *flagdata.Consumer
+	feed  chan flagsource.Event
+	hooks manifestreader.Hooks
 	// refreshing counts the refresh calls that wait.
 	refreshing atomic.Int64
 	// accel is the event accelerator of the change source, nil when the file does not ask for it.
@@ -204,14 +204,14 @@ type Core struct {
 	// flagMetrics is the collector of the flag sources, registered when there is a registry.
 	flagMetrics  *metric.FlagSource
 	accelMetrics *metric.EventAccelerator
-	cancel        context.CancelFunc
+	cancel       context.CancelFunc
 	// runDone is closed when the loops of Run ended and the cache directory was flushed.
 	runDone chan struct{}
 	// finished is closed when the first Shutdown did its work, with its error in shutdownErr (written before the
 	// close).
 	finished chan struct{}
 	// released is closed when the cleanup ran, exactly once, after the loops ended.
-	released chan struct{}
+	released      chan struct{}
 	unknownFields unknownTracker
 
 	stateDisabled string

@@ -62,7 +62,7 @@ func TestAdapter_Refresh(t *testing.T) {
 		{
 			name: "applied",
 			source: refreshSource{result: relaycore.RefreshResult{
-				Poll: relaycore.PollResult{Result: service.PollUpdated, Generation: 4, Changed: true},
+				Poll:   relaycore.PollResult{Result: service.PollUpdated, Generation: 4, Changed: true},
 				Engine: applied, Running: 4,
 			}},
 			want: service.RefreshOutcome{
@@ -72,7 +72,7 @@ func TestAdapter_Refresh(t *testing.T) {
 		{
 			name: "rejected by the engine",
 			source: refreshSource{result: relaycore.RefreshResult{
-				Poll: relaycore.PollResult{Result: service.PollUpdated, Generation: 5, Changed: true},
+				Poll:   relaycore.PollResult{Result: service.PollUpdated, Generation: 5, Changed: true},
 				Engine: rejected, Running: 4,
 			}},
 			want: service.RefreshOutcome{

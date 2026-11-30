@@ -405,12 +405,12 @@ func TestAccelerator_Run(t *testing.T) {
 			var logs lockedBuffer
 
 			acc, err := eventaccel.New(&eventaccel.Config{
-				Queue:  queue,
-				Poller: poller,
-				Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
+				Queue:   queue,
+				Poller:  poller,
+				Logger:  slog.New(slog.NewJSONHandler(&logs, nil)),
 				Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
-				Wait:   wait,
-				Jitter: func() float64 { return 0.5 },
+				Wait:    wait,
+				Jitter:  func() float64 { return 0.5 },
 			})
 			require.NoError(t, err)
 
@@ -512,7 +512,7 @@ func TestNew(t *testing.T) {
 			cfg: eventaccel.Config{
 				Queue:       queue,
 				Poller:      poller,
-				Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
+				Watches:     []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
 				MinInterval: time.Millisecond,
 			},
 		},

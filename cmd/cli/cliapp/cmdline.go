@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	configCmdKey  = "config"
+	configCmdKey = "config"
 )
 
 // Build is what the linker stamps into the binary (-X main.version=...).

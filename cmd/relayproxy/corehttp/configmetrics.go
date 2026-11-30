@@ -76,7 +76,7 @@ type ConfigCollector struct {
 
 	generation, snapshot, reloads, lastSuccess, age, counts, named, pending *prom.Desc
 	rejected, present, objects, objectAge, summaries                        *prom.Desc
-	unknownFields, encodedBytes                           *prom.Desc
+	unknownFields, encodedBytes                                             *prom.Desc
 	refused                                                                 *prom.Desc
 	stateWaiting, stateIndexed, refreshWaiting                              *prom.Desc
 	compiledQueries, parsedQueries, validatedQueries, scheduledFlags        *prom.Desc

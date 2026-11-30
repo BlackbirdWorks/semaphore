@@ -1,14 +1,13 @@
 package manifestreader_test
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"sync"
 	"time"
-
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )

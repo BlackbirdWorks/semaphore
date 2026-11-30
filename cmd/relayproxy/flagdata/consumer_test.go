@@ -44,8 +44,8 @@ func TestConsumer_Handle(t *testing.T) {
 			},
 		},
 		{
-			name: "an empty first pass is ready with an empty generation",
-			events: []flagsource.Event{pass()},
+			name:           "an empty first pass is ready with an empty generation",
+			events:         []flagsource.Event{pass()},
 			wantGeneration: 1, wantSubmits: 1, wantReady: true,
 		},
 		{
@@ -138,17 +138,17 @@ func TestConsumer_Handle_Unreadable(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name            string
-		events          []flagsource.Event
-		wantKept        bool
-		wantFlagSets    int
-		wantReasonPart  string
-		wantGeneration  uint64
+		name           string
+		events         []flagsource.Event
+		wantKept       bool
+		wantFlagSets   int
+		wantReasonPart string
+		wantGeneration uint64
 	}{
 		{
-			name:           "a file that was never good is invalid",
-			events:         []flagsource.Event{unreadable(setOne, "flags src/flags/a.yaml: the object does not exist"), pass(setOne)},
-			wantFlagSets:   0, wantReasonPart: "the object does not exist", wantGeneration: 1,
+			name:         "a file that was never good is invalid",
+			events:       []flagsource.Event{unreadable(setOne, "flags src/flags/a.yaml: the object does not exist"), pass(setOne)},
+			wantFlagSets: 0, wantReasonPart: "the object does not exist", wantGeneration: 1,
 		},
 		{
 			name: "a good file that becomes unreadable keeps its last good version",
@@ -343,8 +343,8 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 			wantServed: 1,
 		},
 		{
-			name:    "two new files claim the name in the pass that the holder is gone: neither",
-			events:  []flagsource.Event{gone(setProd), setEvent(setNew, named, files), setEvent(other, named, files), pass(setNew, other)},
+			name:       "two new files claim the name in the pass that the holder is gone: neither",
+			events:     []flagsource.Event{gone(setProd), setEvent(setNew, named, files), setEvent(other, named, files), pass(setNew, other)},
 			wantServed: 0,
 			wantInvalid: map[string]string{
 				setNew: "none of them held it before", other: "none of them held it before",
@@ -355,8 +355,8 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 			prepare: []flagsource.Event{
 				setEvent(other, "name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/a.yaml}\n", files),
 			},
-			events: []flagsource.Event{gone(setProd), pass(other)},
-			wantServed: 0,
+			events:      []flagsource.Event{gone(setProd), pass(other)},
+			wantServed:  0,
 			wantInvalid: map[string]string{other: "held for src/flagsets/prod.yaml until"},
 		},
 		{
@@ -372,9 +372,9 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 			wantServed: 1,
 		},
 		{
-			name:       "a renamed file two passes later waits for the period",
-			events:     []flagsource.Event{gone(setProd), pass(), setEvent(setNew, named, files), pass(setNew)},
-			wantServed: 0,
+			name:        "a renamed file two passes later waits for the period",
+			events:      []flagsource.Event{gone(setProd), pass(), setEvent(setNew, named, files), pass(setNew)},
+			wantServed:  0,
 			wantInvalid: map[string]string{setNew: "held for src/flagsets/prod.yaml until"},
 		},
 		{
@@ -545,4 +545,3 @@ func TestConsumer_Run_StopsOnClosedChannelAndMidEvent(t *testing.T) {
 		})
 	}
 }
-

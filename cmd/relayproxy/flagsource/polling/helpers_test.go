@@ -169,7 +169,9 @@ const (
 	setB       = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
 )
 
-func sourceSpec() polling.SourceSpec { return polling.SourceSpec{Connection: connSrc, Prefix: setsPrefix} }
+func sourceSpec() polling.SourceSpec {
+	return polling.SourceSpec{Connection: connSrc, Prefix: setsPrefix}
+}
 
 // newSource builds a source on the store, with the default source spec and a change of the configuration.
 func newSource(t *testing.T, store *memStore, tune func(*polling.Config)) *polling.Source {

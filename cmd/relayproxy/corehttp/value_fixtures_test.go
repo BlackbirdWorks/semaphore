@@ -1,9 +1,6 @@
 package corehttp_test
 
-import (
-
-
-)
+import ()
 
 // The fixtures were captured with the test run on a checkout of the main branch before the value encodings existed:
 // every response of the evaluation endpoints for the flag sets in testdata/fixtures/values, byte for byte.

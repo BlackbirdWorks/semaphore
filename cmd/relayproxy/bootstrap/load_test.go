@@ -402,8 +402,7 @@ func TestEnvOverrides(t *testing.T) {
 		wantKey       string
 		wantState     string
 		wantAddresses []string
-	}{
-	}
+	}{}
 
 	for _, tcase := range tests {
 		t.Run(tcase.name, func(t *testing.T) {

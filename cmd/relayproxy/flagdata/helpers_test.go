@@ -57,7 +57,9 @@ func unreadable(key, detail string) flagsource.Event {
 	}
 }
 
-func gone(key string) flagsource.Event { return flagsource.Event{Kind: flagsource.KindGone, Set: ref(key)} }
+func gone(key string) flagsource.Event {
+	return flagsource.Event{Kind: flagsource.KindGone, Set: ref(key)}
+}
 
 func pass(keys ...string) flagsource.Event {
 	ev := flagsource.Event{Kind: flagsource.KindPass}

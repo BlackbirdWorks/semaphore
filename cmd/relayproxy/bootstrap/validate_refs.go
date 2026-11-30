@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
 )
 
 // commonExporterKeys returns the keys that are valid for every exporter kind.
