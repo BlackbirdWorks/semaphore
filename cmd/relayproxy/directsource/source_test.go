@@ -2,7 +2,9 @@ package directsource_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -105,7 +107,7 @@ func TestSource_Get_Discovery(t *testing.T) {
 				"flagsets/a/one.yaml": "name: shared\n" + setA, "flagsets/b/two.yaml": "name: shared\n" + setB,
 				fileA: flagFile(1), fileB: flagFile(2),
 			},
-			wantFlagSets: 1, wantFlags: 1, wantInvalidSize: 1, wantInvalid: "already used",
+			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "claimed by several",
 		},
 		{
 			name: "the same API key twice", prefix: setsPrefix,
@@ -113,7 +115,7 @@ func TestSource_Get_Discovery(t *testing.T) {
 				setOneKey: setA, "flagsets/two.yaml": "apiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n",
 				fileA: flagFile(1), fileB: flagFile(2),
 			},
-			wantFlagSets: 1, wantFlags: 1, wantInvalidSize: 1, wantInvalid: "API key is already used",
+			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "claimed by several",
 		},
 	}
 
@@ -259,34 +261,68 @@ func TestSource_Get_StoreFailure(t *testing.T) {
 	}
 }
 
+// restoredOf is what a state directory would give back after a round that produced obj: the manifest and its objects.
+func restoredOf(
+	t *testing.T,
+	src *directsource.Source,
+	store *memStore,
+	obj manifestreader.Object,
+) *directsource.Restored {
+	t.Helper()
+
+	restored := &directsource.Restored{ETag: obj.ETag, Manifest: obj.Bytes}
+
+	for _, entry := range decode(t, obj).Objects {
+		var (
+			got manifestreader.Object
+			err error
+		)
+
+		req := manifestreader.GetRequest{Key: entry.Key, Limit: entry.Size}
+		if entry.Connection == directsource.VirtualConnection {
+			got, err = src.Get(t.Context(), req)
+		} else {
+			got, err = src.Wrap(entry.Connection, store).Get(t.Context(), req)
+		}
+
+		require.NoError(t, err)
+
+		restored.Objects = append(restored.Objects, got.Bytes)
+	}
+
+	return restored
+}
+
 func TestSource_Seed(t *testing.T) {
 	t.Parallel()
 
 	files := map[string]string{setOneKey: setA, fileA: flagFile(1)}
 	spec := directsource.SourceSpec{Connection: connSrc, Prefix: setsPrefix}
 
-	// a relay that never restored anything
-	cold := newSource(t, map[string]*memStore{connSrc: newMemStore(files)}, spec)
+	coldStore := newMemStore(files)
+	cold := newSource(t, map[string]*memStore{connSrc: coldStore}, spec)
 
 	held, err := round(cold, "")
 	require.NoError(t, err)
 
+	restored := restoredOf(t, cold, coldStore, held)
+
 	// a restart: the restored generation is kept for the same content, and exceeded for changed content
 	same := newSource(t, map[string]*memStore{connSrc: newMemStore(files)}, spec)
-	same.Seed(7, held.ETag)
+	same.Seed(restored)
 
 	_, err = round(same, held.ETag)
 	require.ErrorIs(t, err, manifestreader.ErrNotModified)
-	assert.EqualValues(t, 7, same.Status().Generation)
+	assert.EqualValues(t, 1, same.Status().Generation)
 
 	changed := newSource(t, map[string]*memStore{connSrc: newMemStore(map[string]string{
 		setOneKey: setA, fileA: flagFile(2),
 	})}, spec)
-	changed.Seed(7, held.ETag)
+	changed.Seed(restored)
 
 	next, err := round(changed, held.ETag)
 	require.NoError(t, err)
-	assert.EqualValues(t, 8, decode(t, next).Generation)
+	assert.EqualValues(t, 2, decode(t, next).Generation)
 }
 
 func TestSource_SetSpec(t *testing.T) {
@@ -452,7 +488,7 @@ func TestSource_Get_Hostile(t *testing.T) {
 				"flagsets/a.yaml": setA,
 				"flagsets/b.yaml": "apiKeys: [k]\nflags:\n  - {key: flags/a.yaml}\n",
 			},
-			wantErr: "objects, the limit is",
+			wantErr: "pass the limit",
 		},
 		{
 			name: "names that differ only by case", files: map[string]string{
@@ -715,4 +751,294 @@ func TestCached_Get(t *testing.T) {
 
 	_, err = cached.Get(t.Context(), manifestreader.GetRequest{Key: "missing", Limit: 3})
 	require.Error(t, err)
+}
+
+// The files of one flag set file never stop the others: what it asks of the store is its own problem.
+func TestSource_Get_OneFileDoesNotStopTheRound(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("k", 1100)
+	tests := []struct {
+		denied      map[string]bool
+		name        string
+		bad         string
+		wantInvalid string
+	}{
+		{name: "a key that leaves the directory", bad: "  - {key: ../secret.yaml}\n", wantInvalid: ".. element"},
+		{name: "a key with an empty element", bad: "  - {key: flags//a.yaml}\n", wantInvalid: "empty element"},
+		{name: "a key that is too long", bad: "  - {key: " + long + ".yaml}\n", wantInvalid: "1024 bytes"},
+		{name: "a prefix with a dot element", bad: "  - {prefix: flags/../x}\n", wantInvalid: ".. element"},
+		{name: "a key the store refuses", bad: "  - {key: flags/denied.yaml}\n", wantInvalid: "refuses",
+			denied: map[string]bool{"flags/denied.yaml": true}},
+		{name: "a key that is not there", bad: "  - {key: flags/none.yaml}\n", wantInvalid: "does not exist"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{
+				setsPrefix + "good.yaml": setA, setsPrefix + "bad.yaml": "apiKeys: [bad-key]\nflags:\n" + tt.bad,
+				fileA: flagFile(1), "flags/denied.yaml": flagFile(2),
+			})
+			store.denied = tt.denied
+
+			src := newSource(t, map[string]*memStore{connSrc: store}, directsource.SourceSpec{
+				Connection: connSrc, Prefix: setsPrefix,
+			})
+
+			_, err := round(src, "")
+			require.NoError(t, err)
+
+			status := src.Status()
+			assert.Equal(t, 1, status.FlagSets, "the good flag set is served")
+			require.Len(t, status.Invalid, 1)
+			assert.Contains(t, status.Invalid[0].File, "bad.yaml")
+			assert.Contains(t, status.Invalid[0].Reason, tt.wantInvalid)
+		})
+	}
+}
+
+// What a flag set file asks for is bounded before it is read.
+func TestSource_Get_LimitsBeforeReading(t *testing.T) {
+	t.Parallel()
+
+	manyEntries := "apiKeys: [k]\nflags:\n"
+	for i := range 1500 {
+		manyEntries += fmt.Sprintf("  - {key: flags/f%d.yaml}\n", i)
+	}
+
+	t.Run("a flag set file that lists more than 1000 files reads none of them", func(t *testing.T) {
+		t.Parallel()
+
+		store := newMemStore(
+			map[string]string{setsPrefix + "big.yaml": manyEntries, setsPrefix + "ok.yaml": setA, fileA: flagFile(1)},
+		)
+		src := newSource(
+			t,
+			map[string]*memStore{connSrc: store},
+			directsource.SourceSpec{Connection: connSrc, Prefix: setsPrefix},
+		)
+
+		_, err := round(src, "")
+		require.NoError(t, err)
+
+		assert.EqualValues(t, 3, store.gets.Load(), "two flag set files and one flag file")
+		assert.Equal(t, 1, src.Status().FlagSets)
+		require.Len(t, src.Status().Invalid, 1)
+		assert.Contains(t, src.Status().Invalid[0].Reason, "more than 1000")
+	})
+
+	t.Run("a flag set file over its size limit is not read", func(t *testing.T) {
+		t.Parallel()
+
+		store := newMemStore(map[string]string{
+			setsPrefix + "big.yaml": "apiKeys: [k]\n# " + strings.Repeat(
+				"x",
+				300,
+			) + "\n",
+			setsPrefix + "ok.yaml": setA,
+			fileA:                  flagFile(1),
+		})
+		backends := map[string]directsource.Backend{connSrc: {Store: store, Lister: store}}
+
+		src, err := directsource.New(&directsource.Config{
+			Backends: backends, MaxSetFileBytes: 200,
+			Spec: directsource.Spec{Sources: []directsource.SourceSpec{{Connection: connSrc, Prefix: setsPrefix}}},
+		})
+		require.NoError(t, err)
+
+		_, err = round(src, "")
+		require.NoError(t, err)
+
+		assert.EqualValues(t, 2, store.gets.Load(), "the big file is refused from the listing")
+		require.Len(t, src.Status().Invalid, 1)
+		assert.Contains(t, src.Status().Invalid[0].Reason, "over 200 bytes")
+	})
+
+	t.Run("the objects of a round stop at the limit, and the next round does not read them again", func(t *testing.T) {
+		t.Parallel()
+
+		files := map[string]string{setsPrefix + "one.yaml": "apiKeys: [k]\nflags:\n  - {prefix: flags/}\n"}
+		for i := range 400 {
+			files[fmt.Sprintf("flags/f%03d.yaml", i)] = flagFile(i)
+		}
+
+		store := newMemStore(files)
+		backends := map[string]directsource.Backend{connSrc: {Store: store, Lister: store}}
+
+		src, err := directsource.New(&directsource.Config{
+			Backends: backends, MaxObjects: 100, Concurrency: 1,
+			Spec: directsource.Spec{Sources: []directsource.SourceSpec{{Connection: connSrc, Prefix: setsPrefix}}},
+		})
+		require.NoError(t, err)
+
+		_, err = round(src, "")
+		require.Error(t, err)
+		assert.Less(t, store.gets.Load(), int64(150), "the round stopped after the limit")
+
+		first := store.gets.Load()
+
+		_, err = round(src, "")
+		require.Error(t, err)
+		assert.Less(t, store.gets.Load()-first, int64(60), "what was read is kept")
+	})
+
+	t.Run("a prefix of a flag set file costs no read of the files that did not change", func(t *testing.T) {
+		t.Parallel()
+
+		files := map[string]string{
+			setsPrefix + "one.yaml": "apiKeys: [k]\nflags:\n  - {prefix: flags}\n",
+			"flags-team-b/x.yaml":   flagFile(9),
+		}
+		for i := range 20 {
+			files[fmt.Sprintf("flags/f%02d.yaml", i)] = fmt.Sprintf(
+				"f%d:\n  variations: {v: 1}\n  defaultRule: {variation: v}\n",
+				i,
+			)
+		}
+
+		store := newMemStore(files)
+		src := newSource(
+			t,
+			map[string]*memStore{connSrc: store},
+			directsource.SourceSpec{Connection: connSrc, Prefix: setsPrefix},
+		)
+
+		first, err := round(src, "")
+		require.NoError(t, err)
+		assert.Equal(t, 20, src.Status().Flags, "flags-team-b is not below the prefix flags")
+
+		gets := store.gets.Load()
+
+		_, err = round(src, first.ETag)
+		require.ErrorIs(t, err, manifestreader.ErrNotModified)
+		assert.Equal(t, gets, store.gets.Load(), "no read at all in a round with no change")
+	})
+}
+
+// A name, an API key or a public flag key that two files claim stays with the file that held it, and with nobody when
+// no file did: whoever can write a file cannot take a name by the order of the keys of the objects.
+func TestSource_Get_Claims(t *testing.T) {
+	t.Parallel()
+
+	prod := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n"
+	evil := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
+	pubOne := "flags:\n  - {key: flags/a.yaml}\n"
+	pubTwo := "flags:\n  - {key: flags/b.yaml}\n"
+	spec := directsource.SourceSpec{Connection: connSrc, Prefix: setsPrefix}
+
+	tests := []struct {
+		name string
+		// first is the store of the run that served; second adds the contested file
+		first, extra map[string]string
+		wantServed   string
+		wantReason   string
+	}{
+		{
+			name:  "a name and a key claimed after a restart",
+			first: map[string]string{setsPrefix + "prod.yaml": prod},
+			extra: map[string]string{
+				setsPrefix + "0-evil.yaml": evil,
+			},
+			wantServed: "prod.yaml",
+			wantReason: "already used by",
+		},
+		{
+			name:  "a public flag key",
+			first: map[string]string{setsPrefix + "one.yaml": pubOne},
+			extra: map[string]string{
+				setsPrefix + "a-two.yaml": pubTwo,
+				"flags/b.yaml":            flagFile(2),
+			},
+			wantServed: "one.yaml",
+			wantReason: "already used by",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := map[string]string{fileA: flagFile(1), fileB: flagFile(2)}
+			for key, body := range tt.first {
+				files[key] = body
+			}
+
+			store := newMemStore(files)
+			src := newSource(t, map[string]*memStore{connSrc: store}, spec)
+
+			held, err := round(src, "")
+			require.NoError(t, err)
+
+			restored := restoredOf(t, src, store, held)
+
+			for key, body := range tt.extra {
+				store.put(key, body)
+			}
+
+			// while it runs, the holder keeps it
+			_, err = round(src, held.ETag)
+			require.ErrorIs(t, err, manifestreader.ErrNotModified)
+			require.Len(t, src.Status().Invalid, 1)
+
+			// after a restart on the same store, with the state restored, the same
+			restarted := newSource(t, map[string]*memStore{connSrc: store}, spec)
+			restarted.Seed(restored)
+
+			_, err = round(restarted, held.ETag)
+			require.ErrorIs(t, err, manifestreader.ErrNotModified)
+
+			status := restarted.Status()
+			require.Len(t, status.Invalid, 1)
+			assert.Contains(t, status.Invalid[0].Reason, tt.wantReason)
+			assert.NotContains(t, status.Invalid[0].File, tt.wantServed)
+
+			// with no state, nobody gets the contested claim
+			cold := newSource(t, map[string]*memStore{connSrc: store}, spec)
+
+			_, err = round(cold, "")
+			require.NoError(t, err)
+			assert.Len(t, cold.Status().Invalid, 2)
+			assert.Zero(t, cold.Status().FlagSets)
+		})
+	}
+}
+
+// What a flag set file points at is never repeated: a flag entry can name any object the relay can read.
+func TestSource_Get_NothingLeaks(t *testing.T) {
+	t.Parallel()
+
+	const secret = "hunter2-SECRET-VALUE"
+
+	var logs syncLog
+
+	store := newMemStore(map[string]string{
+		setsPrefix + "one.yaml":   "apiKeys: [k]\nflags:\n  - {key: private/other.yaml}\n",
+		setsPrefix + "two.yaml":   "apiKeys: " + secret + "\n",
+		setsPrefix + "three.yaml": "apiKeys: [k3]\nflgas: " + secret + "\n",
+		setsPrefix + "four.yaml":  "apiKeys: [k4]\nflags:\n  - {key: private/list.yaml}\n",
+		"private/other.yaml":      secret + ": 1\n" + secret + "x:\n  variations: {" + secret + ": 1}\n",
+		"private/list.yaml":       "- " + secret + "\n",
+	})
+
+	src, err := directsource.New(&directsource.Config{
+		Backends: map[string]directsource.Backend{connSrc: {Store: store, Lister: store}},
+		Spec:     directsource.Spec{Sources: []directsource.SourceSpec{{Connection: connSrc, Prefix: setsPrefix}}},
+		Logger:   slog.New(slog.NewJSONHandler(&logs, nil)),
+	})
+	require.NoError(t, err)
+
+	_, err = round(src, "")
+	require.NoError(t, err)
+
+	status := src.Status()
+	require.Len(t, status.Invalid, 4)
+
+	dump, err := json.Marshal(status)
+	require.NoError(t, err)
+
+	assert.NotContains(t, string(dump), secret)
+	assert.NotContains(t, logs.String(), secret)
+	assert.Contains(t, logs.String(), "not usable")
 }

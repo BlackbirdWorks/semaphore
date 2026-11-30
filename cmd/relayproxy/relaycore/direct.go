@@ -6,7 +6,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
@@ -107,10 +106,7 @@ func seedingRestore(
 			return restored, err
 		}
 
-		manifest, _, decodeErr := controlplane.UnmarshalManifest(restored.Manifest)
-		if decodeErr == nil && manifest.Channel == directsource.Channel {
-			source.Seed(manifest.Generation, restored.ETag)
-		}
+		source.Seed(&directsource.Restored{ETag: restored.ETag, Manifest: restored.Manifest, Objects: restored.Objects})
 
 		return restored, nil
 	}

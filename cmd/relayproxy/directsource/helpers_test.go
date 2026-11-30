@@ -27,9 +27,11 @@ type memStore struct {
 	objects map[string][]byte
 	// failList and failGet make the store fail; guarded by mu.
 	failList, failGet bool
-	mu                sync.Mutex
-	lists, gets       atomic.Int64
-	notModified       atomic.Int64
+	// denied are the keys the store refuses to read, as S3 does for a key it does not allow.
+	denied      map[string]bool
+	mu          sync.Mutex
+	lists, gets atomic.Int64
+	notModified atomic.Int64
 }
 
 func newMemStore(files map[string]string) *memStore {
@@ -60,6 +62,10 @@ func (m *memStore) Get(_ context.Context, req manifestreader.GetRequest) (manife
 	case m.failGet:
 		return manifestreader.Object{}, &manifestreader.FetchError{
 			Err: errListDown, Reason: manifestreader.ReasonError, Retryable: true,
+		}
+	case m.denied[req.Key]:
+		return manifestreader.Object{}, &manifestreader.FetchError{
+			Err: errListDown, Reason: manifestreader.ReasonDenied, Retryable: false,
 		}
 	case !ok:
 		return manifestreader.Object{}, manifestreader.ErrNotFound
@@ -171,4 +177,24 @@ func decode(t *testing.T, obj manifestreader.Object) *controlplane.Manifest {
 	require.NoError(t, err)
 
 	return manifest
+}
+
+// syncLog is a log destination that several goroutines write.
+type syncLog struct {
+	buf strings.Builder
+	mu  sync.Mutex
+}
+
+func (l *syncLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.Write(p)
+}
+
+func (l *syncLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.String()
 }

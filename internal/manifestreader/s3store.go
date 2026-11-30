@@ -171,10 +171,12 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) ([]ListEntry, error
 		input.Prefix = aws.String(req.Prefix)
 	}
 
+	seen := map[string]struct{}{}
+
 	for {
-		out, listErr := client.ListObjectsV2(ctx, input)
+		out, listErr := listPage(ctx, client, input)
 		if listErr != nil {
-			return nil, classifyS3(listErr, false)
+			return nil, listErr
 		}
 
 		for i := range out.Contents {
@@ -194,8 +196,31 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) ([]ListEntry, error
 			break
 		}
 
+		// a listing that repeats a token never ends: it is a failure of the store, not a long listing
+		token := aws.ToString(out.NextContinuationToken)
+		if _, repeated := seen[token]; repeated {
+			return nil, &FetchError{Err: ErrListLoop, Reason: ReasonError, Retryable: true}
+		}
+
+		seen[token] = struct{}{}
 		input.ContinuationToken = out.NextContinuationToken
 	}
 
 	return entries, nil
+}
+
+// ErrListLoop is the cause of a listing whose continuation token repeats.
+var ErrListLoop = errors.New("manifestreader: the listing repeats a continuation token")
+
+// listPage reads one page of a listing, bounded by the request timeout of the reader.
+func listPage(ctx context.Context, client *s3.Client, input *s3.ListObjectsV2Input) (*s3.ListObjectsV2Output, error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultRequestTimeout)
+	defer cancel()
+
+	out, err := client.ListObjectsV2(ctx, input)
+	if err != nil {
+		return nil, classifyS3(err, false)
+	}
+
+	return out, nil
 }

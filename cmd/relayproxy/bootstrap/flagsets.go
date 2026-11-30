@@ -20,6 +20,8 @@ type FlagSetSource struct {
 // Direct tunes the polling of the direct way.
 type Direct struct {
 	PollInterval *Duration `json:"pollInterval,omitempty" yaml:"pollInterval,omitempty"`
-	Jitter       *float64  `json:"jitter,omitempty"       jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`     //nolint:lll // struct tags can not be wrapped
-	MaxObjects   *int      `json:"maxObjects,omitempty"   jsonschema:"minimum=1,default=20000"                  yaml:"maxObjects,omitempty"` //nolint:lll // struct tags can not be wrapped
+
+	Jitter *float64 `json:"jitter,omitempty" jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`
+
+	MaxObjects *int `json:"maxObjects,omitempty" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
 }
