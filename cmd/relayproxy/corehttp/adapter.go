@@ -77,9 +77,13 @@ func NewAdapter(src Source) *Adapter {
 	}
 
 	// the views of a runtime are made when it is stored, not by the first request that keys into it: until then the
-	// table would hold the previous runtime, with its flag sets, for the time between a refresh and that request
-	adapter.views(adapter.holder.Load())
+	// table would hold the previous runtime, with its flag sets, for the time between a refresh and that request.
+	// The function is registered first and the table made after, from the runtime that is current at that moment: a
+	// store before the registration is the runtime the table is made from, and a store after it reaches the function.
+	// The adapter lives as long as the holder of its core and the holder has no way to unregister, so it is never
+	// released earlier (no code closes an adapter; the adapters of the tests live with their core).
 	adapter.holder.OnStore(func(stored *flagruntime.Runtime) { adapter.views(stored) })
+	adapter.views(adapter.holder.Load())
 
 	return adapter
 }

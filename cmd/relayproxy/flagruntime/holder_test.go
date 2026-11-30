@@ -1,6 +1,8 @@
 package flagruntime_test
 
 import (
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 
@@ -125,6 +127,91 @@ func TestHolder_OnStore(t *testing.T) {
 
 			calls, _ := log.snapshot()
 			assert.Equal(t, tt.wantCalls, calls)
+		})
+	}
+}
+
+// A function of OnStore that panics does not cut the swap short: the holder recovers it, logs it at the error level
+// through the logger of the engine, calls the functions after it and lets the swap end, so the engine state and the
+// status show the runtime that readers see, and the next reloads work.
+func TestHolder_OnStore_Panic(t *testing.T) {
+	t.Parallel()
+
+	const panicLog = "a function of the holder panicked after a store"
+
+	tests := []struct {
+		name      string
+		order     []string
+		panicking map[string]bool
+		wantCalls []string
+	}{
+		{
+			name: "the only function panics", order: []string{firstCallback},
+			panicking: map[string]bool{firstCallback: true},
+			wantCalls: []string{firstCallback, firstCallback},
+		},
+		{
+			name: "a function between two others panics", order: []string{firstCallback, secondCallback, lateCallback},
+			panicking: map[string]bool{secondCallback: true},
+			wantCalls: []string{
+				firstCallback, secondCallback, lateCallback,
+				firstCallback, secondCallback, lateCallback,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			handler := newRecordingHandler()
+			r := newRigLogger(t, slog.New(handler), flagruntime.Hooks{})
+			log := &storedLog{}
+
+			for _, name := range tt.order {
+				record := log.record(name)
+
+				r.holder.OnStore(func(run *flagruntime.Runtime) {
+					record(run)
+
+					if tt.panicking[name] {
+						panic("the function of " + name)
+					}
+				})
+			}
+
+			r.start()
+
+			first := r.feed(content(1, simpleObjs(t, 1)))
+			assert.Equal(t, flagruntime.OutcomeApplied, first.Outcome)
+			assert.Equal(t, uint64(1), first.Snapshot)
+			assert.Equal(t, uint64(1), r.holder.Load().Status.Generation, "the status shows the new generation")
+			assert.Equal(t, first, r.eng.Result(), "the engine finished the swap")
+
+			second := r.feed(content(2, simpleObjs(t, 2)))
+			assert.Equal(t, flagruntime.OutcomeApplied, second.Outcome)
+			assert.Equal(t, uint64(2), second.Snapshot, "a later reload works")
+			assert.Equal(t, uint64(2), r.holder.Load().Status.Generation)
+			assert.Equal(t, second, r.eng.Result())
+
+			calls, _ := log.snapshot()
+			assert.Equal(t, tt.wantCalls, calls)
+
+			handler.mu.Lock()
+			lines := append([]string(nil), *handler.records...)
+			handler.mu.Unlock()
+
+			panics := 0
+
+			for _, line := range lines {
+				if strings.Contains(line, panicLog) {
+					panics++
+
+					assert.Contains(t, line, "panic=the function of")
+				}
+			}
+
+			assert.Equal(t, 2, panics, "each panic is logged once")
 		})
 	}
 }
