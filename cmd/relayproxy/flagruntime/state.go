@@ -10,7 +10,6 @@ type objState struct {
 	flags         map[string]*flagdef.InternalFlag
 	status        *ObjectStatus
 	name          string
-	origin        string // where the object was read from, see Object.Origin
 	format        string
 	checksum      string // checksum of the content held in flags
 	attempted     string // cache key (format and checksum) of the last bytes that could not be decoded
@@ -26,6 +25,7 @@ type objState struct {
 	content       uint64 // order independent hash of the effective flags
 	unknownCount  int
 	loaded        bool
+	origin        uint64 // where the object was read from, see Object.Origin
 }
 
 // docState is the state of one flag-set document object.

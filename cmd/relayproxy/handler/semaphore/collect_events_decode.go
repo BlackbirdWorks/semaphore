@@ -477,7 +477,10 @@ func (s *eventScanner) numberEnd(pos int) int {
 // the largest float64 and the next power of two, 2^1024 - 2^970 (a number that is exactly halfway rounds to the even
 // neighbour, which is out of range). It has overflowDigits digits.
 const (
-	overflowFrom   = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792"
+	overflowFrom = "1797693134862315807937289714053034150799341327100378269361737789804449682927647509466490179775872070" +
+		"9633028641669288791094655554785194040263065748867150582068190890200070838367627385484581771153176447" +
+		"5730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904" +
+		"174497792"
 	overflowDigits = len(overflowFrom)
 	// exponentStop is the exponent from which [strconv.ParseFloat] reads no more digits of an exponent: a larger one is
 	// out of range or zero whatever follows, except when the mantissa has as many digits as that.
@@ -488,10 +491,7 @@ const (
 // [strconv.ErrRange], and false for a text that it does not read as a number (that is another error). It reads the
 // text once and copies nothing: the digits are compared with the first number that does not fit.
 func outOfRange(num []byte) bool {
-	pos := 0
-	if pos < len(num) && (num[pos] == '-' || num[pos] == '+') {
-		pos++
-	}
+	pos := signLength(num)
 
 	// the digits of the mantissa: lead zeros are skipped, the point splits the integer part from the fraction
 	var (
@@ -568,15 +568,23 @@ func outOfRangeWithExponent(num []byte, pos, first, digits, order int) bool {
 	return digitsReach(num[first:], overflowFrom)
 }
 
+// signLength is 1 when the text starts with a sign, else 0.
+func signLength(text []byte) int {
+	if len(text) > 0 && (text[0] == '-' || text[0] == '+') {
+		return 1
+	}
+
+	return 0
+}
+
+// decimalBase is the base of the digits of a number.
+const decimalBase = 10
+
 // readExponent reads the part of a number after its e: a sign, then digits. ok is false when there is no digit or when
 // something else follows. The digits of a very large exponent are read as ParseFloat reads them: it stops at 10,000.
 func readExponent(text []byte) (int, bool) {
-	pos, negative := 0, false
-
-	if pos < len(text) && (text[pos] == '-' || text[pos] == '+') {
-		negative = text[pos] == '-'
-		pos++
-	}
+	pos := signLength(text)
+	negative := pos > 0 && text[0] == '-'
 
 	if pos == len(text) {
 		return 0, false
@@ -590,7 +598,7 @@ func readExponent(text []byte) (int, bool) {
 		}
 
 		if value < exponentStop {
-			value = value*10 + int(text[pos]-'0')
+			value = value*decimalBase + int(text[pos]-'0')
 		}
 	}
 
@@ -602,8 +610,8 @@ func readExponent(text []byte) (int, bool) {
 }
 
 // digitsReach tells whether the digits of a number, from its first digit that is not zero up to its exponent (the point
-// is skipped), make a number that is at least threshold, when both have the same number of digits before the point. Only
-// the first len(threshold) digits count: more digits can only make a number larger.
+// is skipped), make a number that is at least threshold, when both have the same number of digits before the point.
+// Only the first len(threshold) digits count: more digits can only make a number larger.
 func digitsReach(mantissa []byte, threshold string) bool {
 	index := 0
 

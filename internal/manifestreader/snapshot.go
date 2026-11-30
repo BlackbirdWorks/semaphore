@@ -52,9 +52,6 @@ type ObjectState struct {
 	Format string
 	// Checksum is the checksum of Bytes. For a missing or pending object it is the listed checksum.
 	Checksum controlplane.Checksum
-	// Origin is the connection and the key an ok object is read from, see [OriginOf]; empty for the others. A name can change with the
-	// content (a source that names its objects by checksum); the origin stays the same.
-	Origin string
 	// State and Reason: Reason is empty for an ok object, and for the others the closed code of the failure
 	// (the Reason* constants).
 	State  State
@@ -62,6 +59,9 @@ type ObjectState struct {
 	// Bytes is the verified content, nil for a missing or pending object. It is shared with other names of the
 	// same checksum and with later snapshots: never change it.
 	Bytes []byte
+	// Origin is a hash of the connection and the key an ok object is read from, see [OriginOf]; zero for the others.
+	// A name can change with the content (a source that names its objects by checksum); the origin stays the same.
+	Origin uint64
 }
 
 // Snapshot is the immutable result of one generation of the manifest. A later snapshot of the same

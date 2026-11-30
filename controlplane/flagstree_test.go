@@ -11,10 +11,12 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
+const flagAX = "a: {x: 1}\n"
+
 const treeFlagText = "variations: {v: 1}\ndefaultRule: {variation: v}\n"
 
 func entryNames(entries []controlplane.FlagEntry) []string {
-	var names []string
+	names := make([]string, 0, len(entries))
 
 	for i := range entries {
 		names = append(names, entries[i].Name)
@@ -32,9 +34,19 @@ func TestFlagsTree_Entries(t *testing.T) {
 		wantNames []string
 		wantPlain bool
 	}{
-		{name: "a plain mapping, sorted by name", data: "b:\n  x: 1\na:\n  y: 2\n", wantNames: []string{"a", "b"}, wantPlain: true},
+		{
+			name:      "a plain mapping, sorted by name",
+			data:      "b:\n  x: 1\na:\n  y: 2\n",
+			wantNames: []string{"a", "b"},
+			wantPlain: true,
+		},
 		{name: "quoted keys are strings", data: "\"b\": 1\n'a': 2\n", wantNames: []string{"a", "b"}, wantPlain: true},
-		{name: "a null value is a flag without fields", data: "a:\nb: 1\n", wantNames: []string{"a", "b"}, wantPlain: true},
+		{
+			name:      "a null value is a flag without fields",
+			data:      "a:\nb: 1\n",
+			wantNames: []string{"a", "b"},
+			wantPlain: true,
+		},
 		{name: "an empty file", data: "", wantPlain: false},
 		{name: "a list", data: "- a\n- b\n"},
 		{name: "a scalar", data: "just text\n"},
@@ -58,6 +70,13 @@ func TestFlagsTree_Entries(t *testing.T) {
 			entries, plain := tree.Entries()
 
 			assert.Equal(t, tt.wantPlain, plain)
+
+			if tt.wantNames == nil {
+				assert.Empty(t, entries)
+
+				return
+			}
+
 			assert.Equal(t, tt.wantNames, entryNames(entries))
 		})
 	}
@@ -70,21 +89,32 @@ func TestFlagsTree_Entries_Digest(t *testing.T) {
 		name       string
 		first      string
 		second     string
-		wantSame   bool
 		firstName  string
 		secondName string
+		wantSame   bool
 	}{
 		{name: "the same text", first: "a: {x: 1, y: [1, 2]}\n", second: "a: {x: 1, y: [1, 2]}\n", wantSame: true},
-		{name: "other lines, comments and other flags around", first: "a: {x: 1}\n", second: "# top\nz: 1\n\na:   {x: 1}   # end\n", wantSame: true},
-		{name: "another name, same value", first: "a: {x: 1}\n", second: "b: {x: 1}\n", secondName: "b", wantSame: true},
-		{name: "one byte of a number", first: "a: {x: 1}\n", second: "a: {x: 2}\n"},
-		{name: "one byte of a key", first: "a: {x: 1}\n", second: "a: {y: 1}\n"},
-		{name: "a quoted number is a string", first: "a: {x: 1}\n", second: "a: {x: '1'}\n"},
+		{
+			name:     "other lines, comments and other flags around",
+			first:    flagAX,
+			second:   "# top\nz: 1\n\na:   {x: 1}   # end\n",
+			wantSame: true,
+		},
+		{
+			name:       "another name, same value",
+			first:      flagAX,
+			second:     "b: {x: 1}\n",
+			secondName: "b",
+			wantSame:   true,
+		},
+		{name: "one byte of a number", first: flagAX, second: "a: {x: 2}\n"},
+		{name: "one byte of a key", first: flagAX, second: "a: {y: 1}\n"},
+		{name: "a quoted number is a string", first: flagAX, second: "a: {x: '1'}\n"},
 		{name: "the order of the keys is a different text", first: "a: {x: 1, y: 2}\n", second: "a: {y: 2, x: 1}\n"},
 		{name: "a value split another way", first: "a: [ab, c]\n", second: "a: [a, bc]\n"},
 		{name: "a text that looks like two", first: "a: [\"a\", \"b\"]\n", second: "a: [\"a\\\", \\\"b\"]\n"},
 		{name: "a list in a list", first: "a: [[1], 2]\n", second: "a: [[1, 2]]\n"},
-		{name: "a flow and a block mapping", first: "a: {x: 1}\n", second: "a:\n  x: 1\n"},
+		{name: "a flow and a block mapping", first: flagAX, second: "a:\n  x: 1\n"},
 	}
 
 	for _, tt := range tests {
@@ -143,7 +173,12 @@ func TestFlagsTree_Single(t *testing.T) {
 			assert.Equal(t, tt.wantSingle, tree.Single())
 
 			_, unknownErr := tree.UnknownFields()
-			assert.Equal(t, !tt.wantSingle, unknownErr != nil, "a file with a second document reports no unknown fields")
+			assert.Equal(
+				t,
+				!tt.wantSingle,
+				unknownErr != nil,
+				"a file with a second document reports no unknown fields",
+			)
 		})
 	}
 }
@@ -167,8 +202,14 @@ func TestFlagsTree_CheckEntry(t *testing.T) {
 		name string
 		data string
 	}{
-		{name: "no unknown field", data: "a: {" + strings.TrimSpace(strings.ReplaceAll(treeFlagText, "\n", ", ")) + "}\n"},
-		{name: "unknown fields in two flags", data: "b:\n  extra: 1\n  variations: {v: 1}\na:\n  other: {x: [1]}\n  variations: {v: 1}\n"},
+		{
+			name: "no unknown field",
+			data: "a: {" + strings.TrimSpace(strings.ReplaceAll(treeFlagText, "\n", ", ")) + "}\n",
+		},
+		{
+			name: "unknown fields in two flags",
+			data: "b:\n  extra: 1\n  variations: {v: 1}\na:\n  other: {x: [1]}\n  variations: {v: 1}\n",
+		},
 		{name: "an unknown field in a list", data: "a:\n  rules:\n    - name: r\n      bogus: 1\n"},
 		{name: "a field of the wrong type", data: "a:\n  disable: [1]\n"},
 		{name: "a number out of range", data: "a:\n  version: 1\n  metadata: {n: 1e999}\n"},
@@ -228,7 +269,7 @@ func TestStepsExceeded(t *testing.T) {
 		steps int
 		want  bool
 	}{
-		{name: "none", steps: 0},
+		{name: "no steps", steps: 0},
 		{name: "a few", steps: 1000},
 		{name: "the most the check allows, with the step of the top level", steps: 999_999},
 		{name: "one more", steps: 1_000_000, want: true},
@@ -260,14 +301,14 @@ func TestFlagsTree_DecodeEntries(t *testing.T) {
 	}
 
 	tests := []struct {
+		want    map[string]value
 		name    string
 		pick    []int
 		wantErr bool
-		want    map[string]value
 	}{
-		{name: "none", pick: nil, want: map[string]value{}},
+		{name: "no entry", pick: nil, want: map[string]value{}},
 		{name: "the middle one", pick: []int{1}, want: map[string]value{"b": {X: 2}}},
-		{name: "two", pick: []int{0, 2}, want: map[string]value{"a": {X: 1}, "c": {X: 3}}},
+		{name: "the first and the last", pick: []int{0, 2}, want: map[string]value{"a": {X: 1}, "c": {X: 3}}},
 	}
 
 	for _, tt := range tests {
@@ -308,7 +349,11 @@ func TestFlagsTree_Hostile(t *testing.T) {
 		wantCount int
 	}{
 		{name: "many flags", data: many.String(), wantCount: 20000},
-		{name: "a deep value", data: "a: " + strings.Repeat("[", 5000) + strings.Repeat("]", 5000) + "\n", wantCount: 1},
+		{
+			name:      "a deep value",
+			data:      "a: " + strings.Repeat("[", 5000) + strings.Repeat("]", 5000) + "\n",
+			wantCount: 1,
+		},
 	}
 
 	for _, tt := range tests {

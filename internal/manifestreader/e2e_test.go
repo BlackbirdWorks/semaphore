@@ -258,7 +258,7 @@ func TestE2E_CorruptObjectIsStaleAndTheOthersUpdate(t *testing.T) {
 
 	stale := okState(t, threeObjects()[0])
 	stale.State = manifestreader.StateStale
-	stale.Origin = ""
+	stale.Origin = 0
 	stale.Reason = manifestreader.ReasonChecksumMismatch
 
 	assert.Equal(t, stale, snap.Objects[nameAlpha], "the last good content, its own checksum, the reason")

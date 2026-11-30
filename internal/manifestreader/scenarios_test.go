@@ -12,13 +12,18 @@ import (
 )
 
 // okState is the state of an object that is verified content.
-func okState(tb testing.TB, o obj) manifestreader.ObjectState {
+func okState(tb testing.TB, item obj) manifestreader.ObjectState {
 	tb.Helper()
 
 	return manifestreader.ObjectState{
-		Kind: controlplane.KindFlags, Format: controlplane.FormatJSON,
-		Checksum: controlplane.ChecksumOf([]byte(o.content)), State: manifestreader.StateOK, Bytes: []byte(o.content),
-		Origin: originOf(tb, o),
+		Kind:   controlplane.KindFlags,
+		Format: controlplane.FormatJSON,
+		Checksum: controlplane.ChecksumOf(
+			[]byte(item.content),
+		),
+		State:  manifestreader.StateOK,
+		Bytes:  []byte(item.content),
+		Origin: originOf(tb, item),
 	}
 }
 
@@ -729,10 +734,10 @@ func TestReader_ManifestErrorThenRecovery(t *testing.T) {
 }
 
 // originOf is the origin the reader gives the object that o is published as.
-func originOf(tb testing.TB, o obj) string {
+func originOf(tb testing.TB, item obj) uint64 {
 	tb.Helper()
 
-	entry := entryOf(tb, o)
+	entry := entryOf(tb, item)
 
 	return manifestreader.OriginOf(&entry)
 }

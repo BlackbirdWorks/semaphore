@@ -393,6 +393,12 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 			answers[want] = struct{}{}
 		}
 
-		assert.Contains(t, slices.Sorted(maps.Keys(answers)), got, "not one of the %d answers of the reference", len(answers))
+		assert.Contains(
+			t,
+			slices.Sorted(maps.Keys(answers)),
+			got,
+			"not one of the %d answers of the reference",
+			len(answers),
+		)
 	})
 }

@@ -102,21 +102,17 @@ func (t *FlagsTree) UnknownFields() (DecodeInfo, error) {
 // Entries lists the flags of a file whose top level is a plain mapping of string keys that are all different, with no
 // merge key and no alias anywhere, sorted by name. ok is false for any other file: it is read as a whole.
 func (t *FlagsTree) Entries() ([]FlagEntry, bool) {
-	if t.doc == nil || t.doc.Kind != yaml.DocumentNode || len(t.doc.Content) != 1 {
+	top, ok := t.topMapping()
+	if !ok {
 		return nil, false
 	}
 
-	top := t.doc.Content[0]
-	if top.Kind != yaml.MappingNode || top.Tag != "!!map" {
-		return nil, false
-	}
-
-	entries := make([]FlagEntry, 0, len(top.Content)/2)
-	seen := make(map[string]struct{}, len(top.Content)/2)
+	entries := make([]FlagEntry, 0, len(top.Content)/keyPair)
+	seen := make(map[string]struct{}, len(top.Content)/keyPair)
 
 	var scratch []byte
 
-	for i := 0; i+1 < len(top.Content); i += 2 {
+	for i := 0; i+1 < len(top.Content); i += keyPair {
 		key, value := top.Content[i], top.Content[i+1]
 		if key.Kind != yaml.ScalarNode || key.Tag != tagStr {
 			return nil, false
@@ -164,7 +160,7 @@ func appendNode(buf []byte, node *yaml.Node) ([]byte, bool) {
 		return buf, false
 	}
 
-	buf = append(buf, byte(node.Kind))
+	buf = binary.AppendUvarint(buf, uint64(node.Kind))
 	buf = binary.AppendUvarint(buf, uint64(node.Style))
 	buf = binary.AppendUvarint(buf, uint64(len(node.Tag)))
 	buf = append(buf, node.Tag...)
@@ -194,7 +190,7 @@ const decodeChunk = 128
 // type. It reports what [FlagsTree.Decode] reports for the same flags, except that the position of an error is not
 // meant to be shown: a caller that needs the message of the whole file decodes the whole file.
 func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
-	content := make([]*yaml.Node, 0, 2*min(len(entries), decodeChunk))
+	content := make([]*yaml.Node, 0, keyPair*min(len(entries), decodeChunk))
 
 	for start := 0; start < len(entries); start += decodeChunk {
 		content = content[:0]
@@ -237,8 +233,19 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 	return FlagCheck{Unknown: walk.unknown, Steps: walk.steps}, nil
 }
 
+// topMapping returns the mapping at the top of the document, when the document is one.
+func (t *FlagsTree) topMapping() (*yaml.Node, bool) {
+	if t.doc == nil || t.doc.Kind != yaml.DocumentNode || len(t.doc.Content) != 1 {
+		return nil, false
+	}
+
+	top := t.doc.Content[0]
+
+	return top, top.Kind == yaml.MappingNode && top.Tag == "!!map"
+}
+
 // StepsExceeded tells whether the checks of a file whose entries took steps in all are more than the check of a whole
 // file allows (one step is taken by the top level itself): such a file reports no unknown fields.
 func StepsExceeded(steps int) bool {
-	return steps+1 > maxSteps
+	return steps >= maxSteps
 }

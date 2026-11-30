@@ -8,6 +8,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/allocguard"
 )
 
+const (
+	rose2      = "ROSE by 2"
+	measured17 = "measured 17"
+)
+
 func TestMessage(t *testing.T) {
 	t.Parallel()
 
@@ -29,7 +34,7 @@ func TestMessage(t *testing.T) {
 		},
 		{
 			name: "two above a small budget fails", budget: 7, measured: 9,
-			want: []string{"budget 7", "measured 9", "ROSE by 2"},
+			want: []string{"budget 7", "measured 9", rose2},
 		},
 		{name: "10% above passes", budget: 100, measured: 110},
 		{
@@ -40,22 +45,22 @@ func TestMessage(t *testing.T) {
 		{name: "budget 0, one passes", budget: 0, measured: 1},
 		{
 			name: "budget 0, two fails", budget: 0, measured: 2,
-			want: []string{"budget 0", "measured 2", "ROSE by 2"},
+			want: []string{"budget 0", "measured 2", rose2},
 		},
 		{name: "budget 10, one above passes", budget: 10, measured: 11},
 		{
 			name: "budget 10, two above fails", budget: 10, measured: 12,
-			want: []string{"budget 10", "measured 12", "ROSE by 2"},
+			want: []string{"budget 10", "measured 12", rose2},
 		},
 		{name: "budget 15, one above passes", budget: 15, measured: 16},
 		{
 			name: "budget 15, two above fails", budget: 15, measured: 17,
-			want: []string{"budget 15", "measured 17", "ROSE by 2"},
+			want: []string{"budget 15", measured17, rose2},
 		},
 		{name: "budget 19, one above passes", budget: 19, measured: 20},
 		{
 			name: "budget 19, two above fails", budget: 19, measured: 21,
-			want: []string{"budget 19", "measured 21", "ROSE by 2"},
+			want: []string{"budget 19", "measured 21", rose2},
 		},
 		{name: "budget 20, two above passes", budget: 20, measured: 22},
 		{
@@ -115,12 +120,12 @@ func TestHint(t *testing.T) {
 		{name: "budget 19, one below", budget: 19, measured: 18},
 		{
 			name: "budget 19, two below", budget: 19, measured: 17,
-			want: []string{"budget 19", "measured 17", "Lower the budget to 17"},
+			want: []string{"budget 19", measured17, "Lower the budget to 17"},
 		},
 		{name: "budget 20, two below", budget: 20, measured: 18},
 		{
 			name: "budget 20, three below", budget: 20, measured: 17,
-			want: []string{"budget 20", "measured 17", "Lower the budget to 17"},
+			want: []string{"budget 20", measured17, "Lower the budget to 17"},
 		},
 	}
 

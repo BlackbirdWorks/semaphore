@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"hash/fnv"
 	"log/slog"
 	"maps"
 	"math"
@@ -1238,10 +1239,16 @@ func (n *nameState) objectState() ObjectState {
 	return out
 }
 
-// OriginOf is the place an object is read from, the connection and the key of its manifest entry, joined by a zero
-// byte: the value of [ObjectState.Origin].
-func OriginOf(entry *controlplane.ManifestObject) string {
-	return entry.Connection + "\x00" + entry.Key
+// OriginOf is the place an object is read from: a hash of the connection and the key of its manifest entry, the value
+// of [ObjectState.Origin]. It is never zero.
+func OriginOf(entry *controlplane.ManifestObject) uint64 {
+	sum := fnv.New64a()
+
+	_, _ = sum.Write([]byte(entry.Connection))
+	_, _ = sum.Write([]byte{0})
+	_, _ = sum.Write([]byte(entry.Key))
+
+	return max(sum.Sum64(), 1)
 }
 
 // storeStatus makes the state of the reader visible. It does not call a hook.

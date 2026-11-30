@@ -2,7 +2,6 @@ package flagruntime_test
 
 import (
 	"context"
-	"fmt"
 	"runtime"
 	"runtime/debug"
 	"testing"
@@ -77,9 +76,23 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 		wantReused int
 	}{
 		{name: "1000 flags", flags: 1000, wantAllocs: 150052},
-		{name: "1000 flags, nothing changed", flags: 1000, revised: true, warm: true, wantAllocs: 68511, wantReused: 1000},
+		{
+			name:       "1000 flags, nothing changed",
+			flags:      1000,
+			revised:    true,
+			warm:       true,
+			wantAllocs: 68511,
+			wantReused: 1000,
+		},
 		{name: "1000 flags, 1% changed", flags: 1000, changed: 10, warm: true, wantAllocs: 69400, wantReused: 990},
-		{name: "1000 flags, every flag changed", flags: 1000, changed: 1000, warm: true, wantAllocs: 156875, wantReused: 0},
+		{
+			name:       "1000 flags, every flag changed",
+			flags:      1000,
+			changed:    1000,
+			warm:       true,
+			wantAllocs: 156875,
+			wantReused: 0,
+		},
 	}
 
 	samples := buildSamples
@@ -127,7 +140,13 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 		require.NoError(t, errRun, tt.name)
 		assert.Equal(t, 1, built.Stats.Rebuilt, "%s: the flag set is built", tt.name)
 		assert.Equal(t, parsed, built.Stats.Parsed, "%s: the objects that are parsed", tt.name)
-		assert.Equal(t, tt.wantReused, built.Stats.FlagsReused, "%s: the flags taken over from the running generation", tt.name)
+		assert.Equal(
+			t,
+			tt.wantReused,
+			built.Stats.FlagsReused,
+			"%s: the flags taken over from the running generation",
+			tt.name,
+		)
 
 		t.Logf("%-32s %v allocations per build", tt.name, allocs)
 
@@ -140,6 +159,6 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 			continue
 		}
 
-		allocguard.Assert(t, fmt.Sprintf("build, %s", tt.name), tt.wantAllocs, allocs)
+		allocguard.Assert(t, "build, "+tt.name, tt.wantAllocs, allocs)
 	}
 }

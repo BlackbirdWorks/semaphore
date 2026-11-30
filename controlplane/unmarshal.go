@@ -423,7 +423,7 @@ type mapEntry struct {
 
 // entries lists the entries of a mapping, rejecting non-string and duplicate keys.
 func (w *walker) entries(path *pathElem, node *yaml.Node) ([]mapEntry, error) {
-	list := make([]mapEntry, 0, len(node.Content)/2)
+	list := make([]mapEntry, 0, len(node.Content)/keyPair)
 
 	var explicit keySet
 
@@ -469,10 +469,16 @@ func (w *walker) entries(path *pathElem, node *yaml.Node) ([]mapEntry, error) {
 // a few strings is cheaper than a map.
 const keySetSmall = 8
 
+// keyPair is the number of nodes of a mapping entry: the key and its value.
+const keyPair = 2
+
+// decimalBase is the base of an index in a path.
+const decimalBase = 10
+
 // keySet is a set of keys that costs nothing to make and no allocation for a small mapping.
 type keySet struct {
-	small [keySetSmall]string
 	big   map[string]struct{}
+	small [keySetSmall]string
 	count int
 }
 
@@ -488,10 +494,8 @@ func (k *keySet) add(key string) bool {
 		return true
 	}
 
-	for _, held := range k.small[:k.count] {
-		if held == key {
-			return false
-		}
+	if slices.Contains(k.small[:k.count], key) {
+		return false
 	}
 
 	if k.count < keySetSmall {
@@ -501,7 +505,7 @@ func (k *keySet) add(key string) bool {
 		return true
 	}
 
-	k.big = make(map[string]struct{}, 2*keySetSmall)
+	k.big = make(map[string]struct{}, keyPair*keySetSmall)
 	for _, held := range k.small {
 		k.big[held] = struct{}{}
 	}
@@ -711,8 +715,8 @@ func (w *walker) walkAny(path *pathElem, node *yaml.Node, depth int) error {
 	}
 }
 
-// pathElem is the position of a node in the document, as a chain from the node to the root. It is built on the stack for
-// every node the walker visits and turned into text only for an error or an unknown field.
+// pathElem is the position of a node in the document, as a chain from the node to the root. It is built on the stack
+// for every node the walker visits and turned into text only for an error or an unknown field.
 type pathElem struct {
 	parent  *pathElem
 	key     string
@@ -732,8 +736,8 @@ func joinPath(path, key string) string {
 	return path + "." + key
 }
 
-// String is the path as it is shown: keys joined by dots, list positions in brackets ("flags.a.rules[2].name"). The text
-// is built by copying, so that the result holds nothing of the chain: a chain on the stack stays there.
+// String is the path as it is shown: keys joined by dots, list positions in brackets ("flags.a.rules[2].name"). The
+// text is built by copying, so that the result holds nothing of the chain: a chain on the stack stays there.
 func (p *pathElem) String() string {
 	return string(p.appendTo(nil))
 }
@@ -748,7 +752,7 @@ func (p *pathElem) appendTo(buf []byte) []byte {
 	switch {
 	case p.indexed:
 		buf = append(buf, '[')
-		buf = strconv.AppendInt(buf, int64(p.index), 10)
+		buf = strconv.AppendInt(buf, int64(p.index), decimalBase)
 
 		return append(buf, ']')
 	case len(buf) == 0:

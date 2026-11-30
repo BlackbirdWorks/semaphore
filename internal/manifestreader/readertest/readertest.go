@@ -337,7 +337,7 @@ func caseChecksumMismatch(t TB, fixture Fixture) {
 			want := states(t, all...)
 			damaged := want[target.name]
 			damaged.State, damaged.Bytes = manifestreader.StateMissing, nil
-			damaged.Origin = ""
+			damaged.Origin = 0
 			damaged.Reason = manifestreader.ReasonChecksumMismatch
 			want[target.name] = damaged
 
@@ -368,7 +368,7 @@ func caseMissingObject(t TB, fixture Fixture) {
 			want := states(t, all...)
 			gone := want[target.name]
 			gone.State, gone.Reason, gone.Bytes = manifestreader.StateMissing, manifestreader.ReasonMissing, nil
-			gone.Origin = ""
+			gone.Origin = 0
 			want[target.name] = gone
 
 			assert.Equal(t, snapOf(1, want), run.snapshot(),
@@ -490,7 +490,7 @@ func caseUnsupportedObject(t TB, fixture Fixture) {
 			want := states(t, all...)
 			stale := want[target.name]
 			stale.State, stale.Reason = manifestreader.StateStale, string(controlplane.CodeUnsupportedVersion)
-			stale.Origin = ""
+			stale.Origin = 0
 			want[target.name] = stale
 
 			assert.Equal(
@@ -528,7 +528,7 @@ func caseLastKnownGood(t TB, fixture Fixture) {
 			want := states(t, all...)
 			stale := want[target.name]
 			stale.State, stale.Reason = manifestreader.StateStale, manifestreader.ReasonChecksumMismatch
-			stale.Origin = ""
+			stale.Origin = 0
 			want[target.name] = stale
 
 			assert.Equal(t, snapOf(generationTwo, want), run.snapshot(),

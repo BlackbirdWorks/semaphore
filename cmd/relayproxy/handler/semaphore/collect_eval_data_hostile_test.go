@@ -44,16 +44,17 @@ type discardSet struct{ service.FlagSet }
 func (discardSet) CollectEventData(*exporter.FeatureEvent)          {}
 func (discardSet) CollectTrackingEventData(*exporter.TrackingEvent) {}
 
-// collectHostile is one request of the body to the collector. A body that the collector refuses as undecodable (a number
-// that does not fit a float64) is an answer, as an accepted one is: any other error is a failure.
+// collectHostile is one request of the body to the collector. A body that the collector refuses as undecodable (a
+// number that does not fit a float64) is an answer, as an accepted one is: any other error is a failure.
 func collectHostile(tb testing.TB, body []byte) {
 	tb.Helper()
 
 	ctrl := controller.NewCollectEvalData(publicResolver{set: discardSet{}}, &metric.Metrics{}, hostileMaxEvents)
-	_, err := ctrl.Handle(tb.Context(), &controller.CollectEvalDataInput{
+	input := &controller.CollectEvalDataInput{
 		Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
-	})
+	}
 
+	_, err := ctrl.Handle(tb.Context(), input)
 	if err != nil {
 		httpErr, ok := errors.AsType[*helper.HTTPError](err)
 		require.True(tb, ok, "the answer is an HTTP error: %v", err)

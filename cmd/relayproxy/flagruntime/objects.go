@@ -17,12 +17,7 @@ func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState 
 	}
 
 	key := obj.Format + "\x00" + sum
-	donor := prev
-	if donor == nil {
-		donor = st.donorOf(obj)
-	}
-
-	parsed, fresh := st.parsedFlags(name, obj, donor, sum, key)
+	parsed, fresh := st.parsedFlags(name, obj, st.donorOf(obj, prev), sum, key)
 	next, encoded := flagNext(name, obj, prev, parsed, parseKey{sum: sum, key: key, fresh: fresh})
 	st.built.Stats.Encoded += encoded
 
@@ -323,20 +318,25 @@ func docStatus(held *docState) *ObjectStatus {
 	}
 }
 
-// donorOf returns the running object that was read from the place of obj under another name, or nil. A source that
+// donorOf returns the object to take flags over from: prev, the running object of the same name, or else the running
+// object that was read from the place of obj under another name, or nil. A source that
 // names its objects by their content gives a changed file a new name: the flags of that file that did not change are
 // taken over from the object it replaces, which is only read to take flags over and is not the previous state of
 // the new name.
-func (st *stage) donorOf(obj *Object) *objState {
-	if obj.Origin == "" {
+func (st *stage) donorOf(obj *Object, prev *objState) *objState {
+	if prev != nil {
+		return prev
+	}
+
+	if obj.Origin == 0 {
 		return nil
 	}
 
 	if st.byOrigin == nil {
-		st.byOrigin = make(map[string]*objState)
+		st.byOrigin = make(map[uint64]*objState)
 
 		for _, old := range st.prev.objects {
-			if old.origin != "" && old.loaded {
+			if old.origin != 0 && old.loaded {
 				st.byOrigin[old.origin] = old
 			}
 		}

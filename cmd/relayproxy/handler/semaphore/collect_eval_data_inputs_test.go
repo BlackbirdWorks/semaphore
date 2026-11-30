@@ -153,7 +153,8 @@ func describeCollect(tb testing.TB, body []byte) string {
 
 // describeCounters is what the request tells about the events it did not take as they were: the number of events that
 // could not be converted and of creation dates in milliseconds, from the line the request logs ("invalid=0 millis=0"
-// when it logs none). It runs as describeCollect does, once for a flag set that tells and is public, once for a plain one.
+// when it logs none). It runs as describeCollect does, once for a flag set that tells and is public, once for a plain
+// one.
 func describeCounters(t *testing.T, body []byte) string {
 	t.Helper()
 
@@ -174,6 +175,7 @@ func describeCounters(t *testing.T, body []byte) string {
 		fmt.Fprintf(&out, "told=%t: ", told)
 
 		invalid, millis := int64(0), int64(0)
+
 		if err == nil {
 			for _, entry := range logs.All() {
 				invalid += loggedCount(entry.ContextMap(), "invalid")

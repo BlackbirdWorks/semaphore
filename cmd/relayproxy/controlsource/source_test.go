@@ -541,7 +541,7 @@ func TestContent_Origin(t *testing.T) {
 	t.Parallel()
 
 	in := flagsObject(flagsYAML(1, "f"))
-	in.Origin = "conn\x00flags/a.yaml"
+	in.Origin = 42
 
 	got := controlsource.Content(snapshot(1, map[string]manifestreader.ObjectState{objA: in}))
 

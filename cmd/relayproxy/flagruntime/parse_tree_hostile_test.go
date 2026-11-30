@@ -43,7 +43,11 @@ func TestBuilder_Build_ReusedFlagsChunks(t *testing.T) {
 			wantReused int
 			wantReason bool
 		}{
-			{name: "nothing changes", after: chunkFlags(count, same), wantReused: 0}, // the bytes are the same: the object is not read
+			{
+				name:       "nothing changes",
+				after:      chunkFlags(count, same),
+				wantReused: 0,
+			}, // the bytes are the same: the object is not read
 			{
 				name:       "every flag differs by one byte",
 				after:      chunkFlags(count, func(int) int { return 2 }),
@@ -179,7 +183,10 @@ func TestBuilder_Build_ReusedFlagsSetChange(t *testing.T) {
 		{name: "a set is renamed", sets: []controlplane.FlagSet{fset("other", src(treeFlagsName), keyA)}},
 		{
 			name: "a second set serves the object",
-			sets: []controlplane.FlagSet{fset(treeSetName, src(treeFlagsName), keyA), fset("two", src(treeFlagsName), keyB)},
+			sets: []controlplane.FlagSet{
+				fset(treeSetName, src(treeFlagsName), keyA),
+				fset("two", src(treeFlagsName), keyB),
+			},
 		},
 	}
 
@@ -198,11 +205,12 @@ func TestBuilder_Build_ReusedFlagsSetChange(t *testing.T) {
 			got, err := builder.Build(context.Background(), next)
 			require.NoError(t, err)
 
-			want, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).Build(context.Background(), next)
+			want, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+				Build(context.Background(), next)
 			require.NoError(t, err)
 
 			assert.Equal(t, marshalSets(t, want), marshalSets(t, got))
-			assert.Equal(t, len(want.Runtime.FlagSets), len(got.Runtime.FlagSets))
+			assert.Len(t, got.Runtime.FlagSets, len(want.Runtime.FlagSets))
 		})
 	}
 }
@@ -254,11 +262,7 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 	var readers sync.WaitGroup
 
 	for range 4 {
-		readers.Add(1)
-
-		go func() {
-			defer readers.Done()
-
+		readers.Go(func() {
 			for {
 				select {
 				case <-done:
@@ -270,16 +274,19 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 					flag, ok := set.Flag(name)
 					assert.True(t, ok)
 
-					_, err := json.Marshal(flag)
-					assert.NoError(t, err)
+					_, marshalErr := json.Marshal(flag)
+					assert.NoError(t, marshalErr)
 				}
 			}
-		}()
+		})
 	}
 
 	for round := 1; round <= 5; round++ {
-		built, err := builder.Build(context.Background(), treeContent(t, uint64(round+1), controlplane.FormatYAML, text(round)))
-		require.NoError(t, err)
+		built, buildErr := builder.Build(
+			context.Background(),
+			treeContent(t, uint64(round+1), controlplane.FormatYAML, text(round)),
+		)
+		require.NoError(t, buildErr)
 		assert.Positive(t, built.Stats.FlagsReused)
 		builder.Commit(built)
 	}
@@ -294,21 +301,21 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 func TestBuilder_Build_ReusedFlagsRenamedObject(t *testing.T) {
 	t.Parallel()
 
-	const place = "conn\x00flags/a.yaml"
+	const place uint64 = 7
 
 	three := treeFlag("a", 1, "") + treeFlag("b", 2, "") + treeFlag("c", 3, "")
 	changed := treeFlag("a", 1, "") + treeFlag("b", 2, "") + treeFlag("c", 4, "")
 
 	tests := []struct {
 		name       string
-		origin     string
-		nextOrigin string
+		origin     uint64
+		nextOrigin uint64
 		wantReused int
 	}{
 		{name: "the same place", origin: place, nextOrigin: place, wantReused: 2},
-		{name: "another place", origin: place, nextOrigin: "conn\x00flags/b.yaml", wantReused: 0},
-		{name: "no origin before", origin: "", nextOrigin: place, wantReused: 0},
-		{name: "no origin after", origin: place, nextOrigin: "", wantReused: 0},
+		{name: "another place", origin: place, nextOrigin: 8, wantReused: 0},
+		{name: "no origin before", origin: 0, nextOrigin: place, wantReused: 0},
+		{name: "no origin after", origin: place, nextOrigin: 0, wantReused: 0},
 	}
 
 	for _, tt := range tests {
@@ -318,7 +325,7 @@ func TestBuilder_Build_ReusedFlagsRenamedObject(t *testing.T) {
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
 			sets := setsObj(t, fset(treeSetName, src("f-1", "f-2"), keyA))
 
-			object := func(text, origin string) flagruntime.Object {
+			object := func(text string, origin uint64) flagruntime.Object {
 				o := obj(flagruntime.KindFlags, []byte(text))
 				o.Origin = origin
 
@@ -337,11 +344,17 @@ func TestBuilder_Build_ReusedFlagsRenamedObject(t *testing.T) {
 			got, err := builder.Build(context.Background(), next)
 			require.NoError(t, err)
 
-			want, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).Build(context.Background(), next)
+			want, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+				Build(context.Background(), next)
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantReused, got.Stats.FlagsReused, "flags taken over")
-			assert.Equal(t, marshalSets(t, want), marshalSets(t, got), "the flags of a build with no earlier generation")
+			assert.Equal(
+				t,
+				marshalSets(t, want),
+				marshalSets(t, got),
+				"the flags of a build with no earlier generation",
+			)
 		})
 	}
 }

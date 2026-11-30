@@ -164,7 +164,8 @@ func (p *Writer) served(
 	now := make(map[string]content, len(snap.Objects))
 	finder := &finder{p: p, own: p.index(snap)}
 
-	for name, listed := range snap.Objects {
+	for name := range snap.Objects {
+		listed := snap.Objects[name]
 		state := manifestreader.ObjectState{
 			Kind: listed.Kind, Format: listed.Format, Checksum: listed.Checksum,
 			State: manifestreader.StateMissing, Reason: manifestreader.ReasonNotRestored,
@@ -202,7 +203,8 @@ func (p *Writer) served(
 func (p *Writer) index(snap *manifestreader.Snapshot) map[string]content {
 	out := make(map[string]content, len(snap.Objects))
 
-	for _, obj := range snap.Objects {
+	for name := range snap.Objects {
+		obj := snap.Objects[name]
 		p.indexed++
 
 		if obj.Bytes != nil && (obj.State == manifestreader.StateOK || obj.State == manifestreader.StateStale) {

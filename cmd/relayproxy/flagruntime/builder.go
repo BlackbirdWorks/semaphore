@@ -126,7 +126,7 @@ type stage struct {
 	docs    map[string]*docState
 	segs    map[string]*segState
 	// byOrigin indexes the running flags objects by their origin, made when a new name first needs it.
-	byOrigin map[string]*objState
+	byOrigin map[uint64]*objState
 	built    *Built
 	manif    *controlplane.Manifest
 	changed  []string // names of objects (any kind) whose state changed or that were removed

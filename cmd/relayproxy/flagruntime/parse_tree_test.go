@@ -20,13 +20,20 @@ import (
 )
 
 const (
+	treeUnknownA  = "a.bogus"
+	treeDecode    = "decode"
 	treeFlagsName = "f"
 	treeSetName   = "s"
 )
 
 // treeFlag writes one flag of the shape the tests below change: a value, and optional lines (already indented).
 func treeFlag(name string, value int, extra string) string {
-	return fmt.Sprintf("%s:\n  variations:\n    v: %d\n    w: 0\n  defaultRule:\n    variation: v\n%s", name, value, extra)
+	return fmt.Sprintf(
+		"%s:\n  variations:\n    v: %d\n    w: 0\n  defaultRule:\n    variation: v\n%s",
+		name,
+		value,
+		extra,
+	)
 }
 
 // treeContent is a generation whose one flags object holds text, served by one flag set.
@@ -64,8 +71,8 @@ func treeBuild(t *testing.T, format string, texts ...string) *flagruntime.Built 
 
 // treeAnswer is what a build says about the flags object: its status (without the time) and the flags it serves.
 type treeAnswer struct {
-	status flagruntime.ObjectStatus
 	flags  map[string]string
+	status flagruntime.ObjectStatus
 }
 
 func answerOf(t *testing.T, built *flagruntime.Built) treeAnswer {
@@ -90,8 +97,8 @@ func answerOf(t *testing.T, built *flagruntime.Built) treeAnswer {
 }
 
 // TestBuilder_Build_ReusedFlags reads a flags object after another one of the same name, and checks three things for
-// each pair of texts: the flags taken over (the work counter), that the answer equals the one of a builder that read the
-// text with no earlier generation (so that reuse changes nothing a client can see), and that the answer equals the
+// each pair of texts: the flags taken over (the work counter), that the answer equals the one of a builder that read
+// the text with no earlier generation (so that reuse changes nothing a client can see), and that the answer equals the
 // readers of the flag file that the relay used before: the error of the engine parser and the unknown fields of the
 // format reader.
 func TestBuilder_Build_ReusedFlags(t *testing.T) {
@@ -104,9 +111,9 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 		format          string
 		before          string
 		after           string
+		wantReason      string // text of the decode error, empty for a file that decodes
 		wantUnknown     []string
 		wantFlags       []string
-		wantReason      string // text of the decode error, empty for a file that decodes
 		wantReused      int
 		wantRejected    int
 		sameAsFreshOnly bool // the answer is not compared with a first build (a kept flag differs)
@@ -134,8 +141,22 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 			wantReused: 3,
 		},
 		{
-			name: "a flag is written another way: it is read again", before: three,
-			after:      treeFlag("a", 1, "") + strings.Replace(treeFlag("b", 2, ""), "variation: v", "variation: 'v'", 1) + treeFlag("c", 3, ""),
+			name:   "a flag is written another way: it is read again",
+			before: three,
+			after: treeFlag(
+				"a",
+				1,
+				"",
+			) + strings.Replace(
+				treeFlag("b", 2, ""),
+				"variation: v",
+				"variation: 'v'",
+				1,
+			) + treeFlag(
+				"c",
+				3,
+				"",
+			),
 			wantFlags:  []string{"a", "b", "c"},
 			wantReused: 2,
 		},
@@ -143,12 +164,13 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 			name:        "an unknown field of a flag that did not change is still reported",
 			before:      treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 2, ""),
 			after:       treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 5, ""),
-			wantUnknown: []string{"a.bogus"},
+			wantUnknown: []string{treeUnknownA},
 			wantFlags:   []string{"a", "b"},
 			wantReused:  1,
 		},
 		{
-			name: "an unknown field of a flag that changed is reported", before: treeFlag("a", 1, "") + treeFlag("b", 2, ""),
+			name:        "an unknown field of a flag that changed is reported",
+			before:      treeFlag("a", 1, "") + treeFlag("b", 2, ""),
 			after:       treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 2, "  other: {x: 1}\n"),
 			wantUnknown: []string{"a.bogus", "b.other"},
 			wantFlags:   []string{"a", "b"},
@@ -177,10 +199,20 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 			sameAsFreshOnly: true,
 		},
 		{
-			name: "a type error in a changed flag gives the message of the whole file", before: three,
-			after:      treeFlag("a", 1, "") + "b:\n  variations: [1, 2]\n  defaultRule:\n    variation: v\n" + treeFlag("c", 3, ""),
-			wantFlags:  []string{"a", "b", "c"}, // the last good content is kept
-			wantReason: "decode", sameAsFreshOnly: true,
+			name:   "a type error in a changed flag gives the message of the whole file",
+			before: three,
+			after: treeFlag(
+				"a",
+				1,
+				"",
+			) + "b:\n  variations: [1, 2]\n  defaultRule:\n    variation: v\n" + treeFlag(
+				"c",
+				3,
+				"",
+			),
+			wantFlags:       []string{"a", "b", "c"}, // the last good content is kept
+			wantReason:      treeDecode,
+			sameAsFreshOnly: true,
 		},
 		{
 			name: "a merge key is read as a whole", before: three,
@@ -198,10 +230,11 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 			name: "a duplicate flag is the decode error of the whole file", before: three,
 			after:      treeFlag("a", 1, "") + treeFlag("a", 2, ""),
 			wantFlags:  []string{"a", "b", "c"}, // the last good content is kept
-			wantReason: "decode", sameAsFreshOnly: true,
+			wantReason: treeDecode, sameAsFreshOnly: true,
 		},
 		{
-			name: "a second document is not an error and hides the unknown fields", before: treeFlag("a", 1, "  bogus: 1\n"),
+			name:       "a second document is not an error and hides the unknown fields",
+			before:     treeFlag("a", 1, "  bogus: 1\n"),
 			after:      treeFlag("a", 1, "  bogus: 1\n") + "---\nz: 1\n",
 			wantFlags:  []string{"a"},
 			wantReused: 1,
@@ -209,7 +242,7 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 		{
 			name: "a syntax error", before: three, after: "a: [\n",
 			wantFlags:  []string{"a", "b", "c"}, // the last good content is kept
-			wantReason: "decode", sameAsFreshOnly: true,
+			wantReason: treeDecode, sameAsFreshOnly: true,
 		},
 		{
 			name: "an empty file", before: three, after: "",
@@ -218,13 +251,13 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 		{
 			name: "a list at the top", before: three, after: "- a\n- b\n",
 			wantFlags:  []string{"a", "b", "c"}, // the last good content is kept
-			wantReason: "decode", sameAsFreshOnly: true,
+			wantReason: treeDecode, sameAsFreshOnly: true,
 		},
 		{
 			name: "JSON text is read by the old readers", before: three,
 			after:      `{"a": {"variations": {"v": 1}, "defaultRule": {"variation": "v"}, "bogus": 1}}`,
 			wantFlags:  []string{"a"},
-			wantReused: 0, wantUnknown: []string{"a.bogus"},
+			wantReused: 0, wantUnknown: []string{treeUnknownA},
 		},
 		{
 			name: "another format is read by the old readers", format: "toml", before: "",
@@ -262,7 +295,12 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 
 			if tt.wantReason != "" {
 				assert.Equal(t, flagruntime.ObjectInvalid, got.status.State)
-				assert.Equal(t, readerReason(t, format, tt.after), got.status.Reason, "the message of the engine parser")
+				assert.Equal(
+					t,
+					readerReason(t, format, tt.after),
+					got.status.Reason,
+					"the message of the engine parser",
+				)
 			}
 
 			if tt.sameAsFreshOnly {
@@ -271,12 +309,22 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 
 			fresh := answerOf(t, treeBuild(t, format, tt.after))
 			assert.Equal(t, fresh.flags, got.flags, "the flags of a first build")
-			assert.Equal(t, fresh.status.UnknownFieldPaths, got.status.UnknownFieldPaths, "unknown fields of a first build")
+			assert.Equal(
+				t,
+				fresh.status.UnknownFieldPaths,
+				got.status.UnknownFieldPaths,
+				"unknown fields of a first build",
+			)
 			assert.Equal(t, fresh.status.UnknownFields, got.status.UnknownFields, "unknown count of a first build")
 			assert.Equal(t, fresh.status.Rejected, got.status.Rejected, "rejections of a first build")
 
 			if tt.wantReason == "" {
-				assert.Equal(t, referenceUnknown(t, format, tt.after), got.status.UnknownFieldPaths, "the format reader")
+				assert.Equal(
+					t,
+					referenceUnknown(t, format, tt.after),
+					got.status.UnknownFieldPaths,
+					"the format reader",
+				)
 			}
 		})
 	}
@@ -337,9 +385,9 @@ func TestBuilder_Build_ReusedFlagsShared(t *testing.T) {
 	assert.Equal(t, 1, second.Stats.FlagsReused)
 }
 
-// TestBuilder_Build_ReusedFlagsReleased checks that a generation is not kept alive by the one that took flags over from
-// it: after the swap, what only the old generation held (the flag that changed, its flag set) is collected, and what was
-// shared stays with the new one.
+// TestBuilder_Build_ReusedFlagsReleased checks that a generation is not kept alive by the one that took flags over
+// from it: after the swap, what only the old generation held (the flag that changed, its flag set) is collected, and
+// what was shared stays with the new one.
 func TestBuilder_Build_ReusedFlagsReleased(t *testing.T) {
 	t.Parallel()
 
