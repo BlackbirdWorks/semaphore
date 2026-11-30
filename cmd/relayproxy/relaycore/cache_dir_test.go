@@ -125,7 +125,8 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 			wipe: func(t *testing.T, cacheDir string) {
 				t.Helper()
 
-				require.NoError(t, os.RemoveAll(cacheDir))
+				// the directory leaves its place in one step: removing it file by file would race with the write
+				require.NoError(t, os.Rename(cacheDir, cacheDir+".gone"))
 			},
 		},
 		{
