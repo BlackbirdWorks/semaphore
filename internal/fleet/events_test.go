@@ -58,16 +58,13 @@ const (
 
 // eventSink is where an exporter of the relay writes, and how the test reads it back.
 type eventSink struct {
-	env    map[string]string
-	logger *slog.Logger
-	// read returns the events that the sink received as "flag|user", once the relay is stopped.
-	read func(t *testing.T) []string
-	// release ends the sink.
-	release func()
-	// section is the exporters entry of the bootstrap file.
-	section string
-	// connections is more connections of the bootstrap file, as YAML lines indented by two spaces.
+	env         map[string]string
+	logger      *slog.Logger
+	read        func(t *testing.T) []string
+	release     func()
+	section     string
 	connections string
+	want        int
 }
 
 // lockedBuffer is a buffer that the goroutines of the relay write to.
@@ -559,6 +556,7 @@ func runEvents(t *testing.T, sink *eventSink) {
 	feature := evaluated + len(publicWant)
 	refused := refusedFlagEvents
 
+	sink.want = len(want)
 	got := sink.read(t)
 	t.Logf(
 		"offered feature %d tracking %d refused %d; accepted %d dropped %d; sink %d; flushes %d",

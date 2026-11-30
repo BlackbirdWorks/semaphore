@@ -30,7 +30,7 @@ func TestE2E_FleetS3Store(t *testing.T) {
 	runFleet(t, &fleetStore{
 		api:     s3.NewFromConfig(cfg),
 		release: transport.CloseIdleConnections,
-		env:     map[string]string{"FLEET_AK": gopherstack.AccessKey, "FLEET_SK": gopherstack.SecretKey},
+		env:     awsEnv(),
 		connection: "{type: s3, endpoint: " + srv.Endpoint + ", region: " + gopherstack.Region + ", bucket: " + bucket +
 			", pathStyle: true, credentials: {type: static, accessKeyId: {fromEnv: FLEET_AK}, " +
 			"secretAccessKey: {fromEnv: FLEET_SK}}}",
