@@ -16,6 +16,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/breaker"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/calldecision"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/lrucache"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/shutdownbound"
 )
 
 var (
@@ -63,20 +67,6 @@ type call struct {
 	cancel context.CancelFunc
 }
 
-// callState decides how a shared call ended, exactly once, under one lock: either the store returned in time or its
-// deadline fired first. Whichever takes the lock first wins; the other then counts for nothing.
-//
-// The rule is by the order of the two events at the lock, not by the instants of the reply and of the deadline: the
-// deadline of a call is a runtime timer, and the clock package of the repository cannot stand in for it, so a
-// comparison of instants would not be deterministic in a test. A reply that comes a hair before the deadline but
-// takes the lock after the callback counts as overdue; the window is the time between the return of the store and the
-// next few instructions.
-type callState struct {
-	mu       sync.Mutex
-	returned bool // the store returned before its deadline fired
-	overdue  bool // the deadline fired before the store returned
-}
-
 // flight is one lookup that a caller has sent to the store; the other callers that ask the same wait on it.
 type flight struct {
 	err   error
@@ -89,8 +79,8 @@ type flight struct {
 // segState is what the resolver keeps for one segment.
 type segState struct {
 	notLoadedUntil time.Time
-	cache          *cache
-	brk            *breaker
+	cache          *lrucache.Cache
+	brk            *breaker.Breaker
 	flights        map[string]*flight
 	name           string
 	opts           SegmentOptions
@@ -135,17 +125,16 @@ type Resolver struct {
 	inner         segment.Provider
 	drained       chan struct{}
 	states        atomic.Pointer[map[string]*segState]
-	beforeStop    func(*call)
 	stopDone      chan struct{}
-	firstStop     *shutdownBound // the first Shutdown call: instant and deadline (under admit)
+	firstStop     *shutdownbound.Bound
+	now           func() time.Time
 	opts          Options
 	wg            sync.WaitGroup
-	inflight      atomic.Int64
 	maxID         int
 	maxOver       int
 	timeout       time.Duration
 	shutdownGrace time.Duration
-	existsTimeout time.Duration // the deadline of an existence check when it is not the call timeout (tests)
+	inflight      atomic.Int64
 	overdue       atomic.Int64
 	rawLimit      int
 	admit         sync.RWMutex
@@ -188,8 +177,12 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 
 	res := &Resolver{
 		inner: inner, opts: *opts, observer: opts.Observer, timeout: opts.CallTimeout, maxID: opts.MaxIDBytes,
-		maxOver: opts.MaxOverdue,
+		maxOver: opts.MaxOverdue, now: opts.Now,
 	}
+	if res.now == nil {
+		res.now = func() time.Time { return clock.Now() }
+	}
+
 	if res.timeout == 0 {
 		res.timeout = DefaultCallTimeout
 	}
@@ -224,11 +217,18 @@ func newSegState(name string, opts SegmentOptions) *segState {
 	sst := &segState{name: name, opts: opts, flights: make(map[string]*flight)}
 
 	if !opts.NoCache {
-		sst.cache = newCache(opts)
+		sst.cache = lrucache.New(
+			lrucache.Config{
+				MaxEntries:  opts.MaxEntries,
+				Shards:      opts.Shards,
+				TTL:         opts.TTL,
+				NegativeTTL: opts.NegativeTTL,
+			},
+		)
 	}
 
 	if !opts.NoBreaker {
-		sst.brk = newBreaker(opts)
+		sst.brk = breaker.New(opts.BreakerFailures, opts.BreakerCooldown)
 	}
 
 	return sst
@@ -297,7 +297,7 @@ func (a *segAccs) of(name string) *segAcc {
 
 // Contains implements [segment.Provider].
 func (r *Resolver) Contains(ctx context.Context, lookups []segment.Lookup) error {
-	return r.containsAt(ctx, lookups, clock.Now())
+	return r.lookup(ctx, lookups)
 }
 
 // decision is what the breaker of a segment said to this call.
@@ -468,7 +468,7 @@ func (r *Resolver) Invalidate(name string) {
 	sst.notLoadedUntil = time.Time{}
 
 	if sst.cache != nil {
-		sst.cache.clear()
+		sst.cache.Clear()
 	}
 }
 
@@ -517,12 +517,12 @@ func (r *Resolver) Status() Status {
 		seg := SegmentStatus{Joined: sst.joined.Load(), NotLoaded: sst.notLoadedSkips.Load()}
 
 		if sst.brk != nil {
-			seg.Breaker, seg.Failures = sst.brk.snapshot()
+			seg.Breaker, seg.Failures = sst.brk.Snapshot()
 		}
 
 		if sst.cache != nil {
-			seg.Entries = sst.cache.len()
-			seg.Version = sst.cache.current()
+			seg.Entries = sst.cache.Len()
+			seg.Version = sst.cache.Current()
 		}
 
 		status.Segments[name] = seg
@@ -611,8 +611,8 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 	r.admit.Lock()
 	if !r.closed {
 		r.closed = true
-		r.firstStop = &shutdownBound{at: clock.Now()}
-		r.firstStop.deadline, _ = ctx.Deadline()
+		r.firstStop = &shutdownbound.Bound{At: r.now()}
+		r.firstStop.Deadline, _ = ctx.Deadline()
 	}
 
 	first := *r.firstStop
@@ -664,7 +664,7 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 
 			// not under the context of this caller: another caller may be waiting for the result, and each caller is
 			// bounded by its own context below
-			shutdownCtx, cancel := first.context(ctx, clock.Now(), r.shutdownGrace)
+			shutdownCtx, cancel := first.Context(ctx, r.now(), r.shutdownGrace)
 			defer cancel()
 
 			r.stopErr = guard(func() error { return stopper.Shutdown(shutdownCtx) })
@@ -683,35 +683,6 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return fmt.Errorf("%w: the shutdown of the store did not finish: %w", ErrShutdown, ctx.Err())
 	}
-}
-
-// shutdownBound is what the first Shutdown call of the resolver fixes for the Shutdown of the store: the instant of
-// the call and its deadline (zero when it had none), whichever caller ends up running the store's Shutdown.
-type shutdownBound struct {
-	at       time.Time
-	deadline time.Time
-}
-
-// remaining is how long the store has left at now when the first call had no deadline: the grace counted from the
-// first call, never negative.
-func (b shutdownBound) remaining(now time.Time, grace time.Duration) time.Duration {
-	return max(b.at.Add(grace).Sub(now), 0)
-}
-
-// context is the context of the Shutdown of the store: it does not end when the context of a caller does (another
-// caller may wait for the result). It ends ShutdownGrace after the deadline of the first Shutdown call, or
-// ShutdownGrace after that call when it had no deadline, so a store that stops only on cancellation does not stay
-// pending for ever.
-func (b shutdownBound) context(
-	ctx context.Context, now time.Time, grace time.Duration,
-) (context.Context, context.CancelFunc) {
-	base := context.WithoutCancel(ctx)
-
-	if b.deadline.IsZero() {
-		return context.WithTimeout(base, b.remaining(now, grace))
-	}
-
-	return context.WithDeadline(base, b.deadline.Add(grace))
 }
 
 // state returns the state of a segment, and creates it with the default settings the first time a segment that
@@ -829,7 +800,7 @@ func (r *Resolver) skip(pnd *pending, now time.Time, obs *CallObservation, acc *
 	sst := pnd.sst
 
 	if sst.cache != nil {
-		state, ok := sst.cache.get(pnd.key, now)
+		state, ok := sst.cache.Get(pnd.key, now)
 		if ok {
 			sst.mu.Unlock()
 
@@ -883,7 +854,7 @@ func (r *Resolver) allowed(sst *segState, decided *[]decision, now time.Time) (b
 		}
 	}
 
-	ok, gen, tr := sst.brk.allow(now)
+	ok, gen, tr := sst.brk.Allow(now)
 	r.emit(sst, tr)
 
 	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen})
@@ -891,9 +862,9 @@ func (r *Resolver) allowed(sst *segState, decided *[]decision, now time.Time) (b
 	return ok, gen
 }
 
-func (r *Resolver) emit(sst *segState, tr transition) {
-	if tr.changed && r.observer != nil {
-		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: tr.from, To: tr.to})
+func (r *Resolver) emit(sst *segState, tr breaker.Transition) {
+	if tr.Changed && r.observer != nil {
+		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: tr.From, To: tr.To})
 	}
 }
 
@@ -907,22 +878,15 @@ func (r *Resolver) run(shared *call, leaders []leader) {
 	// it is overdue, not when (if ever) it returns, so that the breaker stops the new calls while the stuck ones are
 	// still out. The breaker is told before the counter moves, so a reader that sees the counter sees the failure
 	// too. The store's return and the deadline are decided under one lock (see callState).
-	state := &callState{}
+	state := &calldecision.Decision{}
 	fired := make(chan struct{})
 	stop := context.AfterFunc(shared.ctx, func() {
 		defer close(fired)
 
-		state.mu.Lock()
-		defer state.mu.Unlock()
-
-		if state.returned {
-			return // the store was in time: nothing is overdue
-		}
-
-		state.overdue = true
-
-		r.settleOverdue(leaders, clock.Now())
-		r.overdue.Add(1)
+		state.Expire(func() {
+			r.settleOverdue(leaders, r.now())
+			r.overdue.Add(1)
+		})
 	})
 
 	sub := make([]segment.Lookup, len(leaders))
@@ -932,12 +896,7 @@ func (r *Resolver) run(shared *call, leaders []leader) {
 
 	callErr := r.call(shared.ctx, sub)
 
-	var hook func()
-	if r.beforeStop != nil {
-		hook = func() { r.beforeStop(shared) }
-	}
-
-	late := r.disarm(state, hook, stop, fired)
+	late := r.disarm(state, stop, fired)
 
 	if errors.Is(callErr, ErrProviderPanic) {
 		// a store that panicked is not trusted: nothing it set counts
@@ -948,7 +907,7 @@ func (r *Resolver) run(shared *call, leaders []leader) {
 		callErr = &StoreError{Err: callErr}
 	}
 
-	now := clock.Now()
+	now := r.now()
 
 	neutral := r.settle(leaders, sub, callErr, now, late)
 
@@ -985,7 +944,7 @@ func deliver(leaders []leader, sub []segment.Lookup, callErr error, now time.Tim
 		}
 
 		if owned && lead.sst.cache != nil && lead.sst.epoch.Load() == lead.flt.epoch {
-			lead.sst.cache.put(lead.key, state, now)
+			lead.sst.cache.Put(lead.key, state, now)
 		}
 
 		lead.sst.mu.Unlock()
@@ -997,15 +956,8 @@ func deliver(leaders []leader, sub []segment.Lookup, callErr error, now time.Tim
 // disarm ends the deadline of a shared call after the store returned, and tells whether the deadline had fired first.
 // The decision is taken under the lock of the state: a return that comes first makes the deadline callback record
 // nothing, a deadline that comes first makes the late return count for nothing.
-func (r *Resolver) disarm(state *callState, hook func(), stop func() bool, fired <-chan struct{}) bool {
-	state.mu.Lock()
-	state.returned = !state.overdue
-	late := state.overdue
-	state.mu.Unlock()
-
-	if hook != nil {
-		hook()
-	}
+func (r *Resolver) disarm(state *calldecision.Decision, stop func() bool, fired <-chan struct{}) bool {
+	late := state.Return()
 
 	if !stop() {
 		<-fired // the deadline callback is running or ran: it has seen the decision above
@@ -1073,21 +1025,21 @@ func (r *Resolver) settle(
 
 	for i := range results {
 		res := &results[i]
-		verdict := outcomeSuccess
+		verdict := breaker.Success
 
 		switch {
 		case res.unknown == 0:
 		case callErr != nil:
-			verdict = outcomeFailure
+			verdict = breaker.Failure
 		case res.unknown == res.total:
-			verdict = outcomeNeutral
+			verdict = breaker.Neutral
 
 			neutral = append(neutral, res)
 		}
 
 		// a call that was overdue was counted as a failure when it became overdue: its late result counts once
 		if res.sst.brk != nil && !late {
-			r.emit(res.sst, res.sst.brk.record(res.gen, verdict, now))
+			r.emit(res.sst, res.sst.brk.Record(res.gen, verdict, now))
 		}
 	}
 
@@ -1106,7 +1058,7 @@ func (r *Resolver) settleOverdue(leaders []leader, now time.Time) {
 
 		seen = append(seen, sst)
 
-		r.emit(sst, sst.brk.record(leaders[i].gen, outcomeFailure, now))
+		r.emit(sst, sst.brk.Record(leaders[i].gen, breaker.Failure, now))
 	}
 }
 
@@ -1194,24 +1146,15 @@ func (s *segState) releaseExists() {
 func (r *Resolver) existsCall(
 	ctx context.Context, existencer segment.Existencer, names []string,
 ) ([]segment.State, error) {
-	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(r.existsTimeout, r.timeout))
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(r.opts.ExistsTimeout, r.timeout))
 	defer cancel()
 
-	state := &callState{}
+	state := &calldecision.Decision{}
 	fired := make(chan struct{})
 	stop := context.AfterFunc(callCtx, func() {
 		defer close(fired)
 
-		state.mu.Lock()
-		defer state.mu.Unlock()
-
-		if state.returned {
-			return
-		}
-
-		state.overdue = true
-
-		r.overdue.Add(1)
+		state.Expire(func() { r.overdue.Add(1) })
 	})
 
 	var answers []segment.State
@@ -1224,7 +1167,7 @@ func (r *Resolver) existsCall(
 		return existsErr //nolint:wrapcheck // only its being nil is looked at
 	})
 
-	if late := r.disarm(state, nil, stop, fired); late {
+	if late := r.disarm(state, stop, fired); late {
 		return nil, ErrWaiting // an answer that came after the deadline says nothing
 	}
 
@@ -1241,8 +1184,9 @@ func rememberNotLoaded(res *segmentResult, now time.Time) {
 	}
 }
 
-// containsAt is Contains at the instant start, which the tests choose.
-func (r *Resolver) containsAt(ctx context.Context, lookups []segment.Lookup, start time.Time) error {
+func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
+	start := r.now()
+
 	if len(lookups) == 0 {
 		return nil
 	}
@@ -1298,7 +1242,7 @@ func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *
 		})
 	}
 
-	obs.Duration = clock.Now().Sub(start)
+	obs.Duration = r.now().Sub(start)
 	// a caller that left is not a failure of the store: it is counted in the unknown lookups, as waiting
 	obs.Failed = err != nil && (!accs.gone || accs.storeFault)
 	r.observer.ObserveCall(*obs)
@@ -1345,7 +1289,7 @@ func (r *Resolver) prepare(
 		}
 
 		if sst.cache != nil {
-			state, ok := sst.cache.get(key, now)
+			state, ok := sst.cache.Get(key, now)
 			if ok {
 				lookups[i].State = state
 				obs.Hits++

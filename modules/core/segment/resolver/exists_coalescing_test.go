@@ -1,4 +1,4 @@
-package resolver
+package resolver_test
 
 import (
 	"context"
@@ -11,11 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
-const testOther = "other"
-
-// hungExistsStore answers the lookups at once (Member for the segment testOther, Unknown for any other, so the
+// hungExistsStore answers the lookups at once (Member for the segment segOther, Unknown for any other, so the
 // resolver asks Exists) and never returns from Exists until it is released, whatever its context says.
 type hungExistsStore struct {
 	gate     chan struct{}
@@ -33,7 +32,7 @@ func (s *hungExistsStore) Contains(_ context.Context, lookups []segment.Lookup) 
 	for i := range lookups {
 		s.calls = append(s.calls, lookups[i].Segment+":"+lookups[i].ID)
 
-		if lookups[i].Segment == testOther {
+		if lookups[i].Segment == segOther {
 			lookups[i].State = segment.Member
 		}
 	}
@@ -57,7 +56,8 @@ func (s *hungExistsStore) Exists(
 	return make([]segment.State, len(names)), nil
 }
 
-func (s *hungExistsStore) release() { s.once.Do(func() { close(s.gate) }) }
+// Release lets the checks that are stuck return; newResolver calls it before it shuts the resolver down.
+func (s *hungExistsStore) Release() { s.once.Do(func() { close(s.gate) }) }
 
 func (s *hungExistsStore) callList() []string {
 	s.mu.Lock()
@@ -77,49 +77,42 @@ func TestAHungExistenceCheckIsOnePerSegment(t *testing.T) {
 	)
 
 	store := &hungExistsStore{gate: make(chan struct{}), entered: make(chan struct{}, 1)}
-	// the threshold is below the number of lookups: one overdue check for each lookup would refuse the last ones
-	res := newInternal(t, store, &Options{MaxOverdue: 2, Default: SegmentOptions{NoCache: true, NoBreaker: true}})
-	res.existsTimeout = time.Nanosecond
-
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), waitBound)
-		defer cancel()
-
-		assert.NoError(t, res.Shutdown(ctx))
+	// the threshold is below the number of lookups: one overdue check for each lookup would refuse the last ones;
+	// the deadline of the check has passed when it starts, the call timeout of the lookups is the default
+	res := newResolver(t, store, &resolver.Options{
+		MaxOverdue: 2, ExistsTimeout: time.Nanosecond,
+		Default: resolver.SegmentOptions{NoCache: true, NoBreaker: true},
 	})
-	t.Cleanup(store.release) // runs first: the worker stuck in the check can end
 
 	ids := []string{"a", "b", "c", "d", "e"}
 	wantCalls := make([]string, 0, len(ids)+1)
 
 	for i, id := range ids {
-		lookups := []segment.Lookup{{Segment: testSeg, ID: id}}
+		lookups := []segment.Lookup{{Segment: segBeta, ID: id}}
 
 		require.NoError(t, res.Contains(context.Background(), lookups), "lookup %d", i)
 		assert.Equal(t, []segment.State{segment.Unknown}, []segment.State{lookups[0].State})
 
 		if i == 0 {
-			select {
-			case <-store.entered:
-			case <-time.After(waitBound):
-				require.Fail(t, "the first check never reached the store")
-			}
+			var reached struct{}
+
+			receive(t, store.entered, &reached, "the first check never reached the store")
 		}
 
 		// only the worker stuck in the first check is left: the check of this lookup was skipped or has finished
-		require.Eventually(t, func() bool { return res.Status().Running == 1 }, waitBound, time.Millisecond)
+		require.Eventually(t, func() bool { return res.Status().Running == 1 }, eventuallyWait, eventuallyTick)
 
-		wantCalls = append(wantCalls, testSeg+":"+id)
+		wantCalls = append(wantCalls, segBeta+":"+id)
 	}
 
-	require.Eventually(t, func() bool { return res.Status().Overdue == wantOverdue }, waitBound, time.Millisecond)
+	require.Eventually(t, func() bool { return res.Status().Overdue == wantOverdue }, eventuallyWait, eventuallyTick)
 	assert.Equal(t, int64(wantExistsCalls), store.existsOf.Load(), "one check in flight for the segment")
 
 	// an unrelated segment is not refused: nothing but one check is overdue
-	other := []segment.Lookup{{Segment: testOther, ID: testAlice}}
+	other := []segment.Lookup{{Segment: segOther, ID: idAlice}}
 
 	require.NoError(t, res.Contains(context.Background(), other))
 	assert.Equal(t, []segment.State{segment.Member}, []segment.State{other[0].State})
 	assert.Equal(t, wantOverdue, res.Status().Overdue)
-	assert.Equal(t, append(wantCalls, testOther+":"+testAlice), store.callList())
+	assert.Equal(t, append(wantCalls, segOther+":"+idAlice), store.callList())
 }

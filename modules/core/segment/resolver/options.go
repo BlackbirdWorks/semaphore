@@ -127,32 +127,19 @@ func orInt(v, fallback int) int {
 
 // Options configures a Resolver.
 type Options struct {
-	// Segments holds the settings of the named segments. A segment that is not here uses Default.
-	Segments map[string]SegmentOptions
-	// Observer (optional) receives the calls and the breaker transitions.
-	Observer Observer
-	// Default is the settings of the segments that Segments does not name.
-	Default SegmentOptions
-	// CallTimeout bounds the shared call to the store, which does not depend on the context of any one caller.
-	// Zero means DefaultCallTimeout.
-	CallTimeout time.Duration
-	// MaxOverdue is the number of shared calls still running after their call timeout (a store that ignores its
-	// context) from which no new call is started: the lookups that would need one are Unknown with ErrOverdue. It is
-	// a threshold checked when a lookup would start a call, not a hard cap: calls that are started together, or just
-	// before the count reaches it, can leave more overdue calls than MaxOverdue. Zero means DefaultMaxOverdue.
-	MaxOverdue int
-	// MaxIDBytes is the longest id, in bytes, that the resolver looks up. A longer id stays Unknown, is not cached
-	// and is not sent to the store. Zero means DefaultMaxIDBytes.
-	MaxIDBytes int
-	// ShutdownGrace bounds the Shutdown of the store. The context that the resolver passes to it ends ShutdownGrace
-	// after the deadline of the context of the first Shutdown of the resolver (ShutdownGrace after the call when that
-	// context has no deadline), so a store that stops only when its context ends does not stay pending after every
-	// caller has left. Zero means DefaultShutdownGrace.
+	Observer      Observer
+	Segments      map[string]SegmentOptions
+	Now           func() time.Time
+	Default       SegmentOptions
+	CallTimeout   time.Duration
+	ExistsTimeout time.Duration
+	MaxOverdue    int
+	MaxIDBytes    int
 	ShutdownGrace time.Duration
 }
 
 func (o *Options) validate() error {
-	if o.CallTimeout < 0 || o.MaxIDBytes < 0 || o.MaxOverdue < 0 || o.ShutdownGrace < 0 {
+	if o.CallTimeout < 0 || o.MaxIDBytes < 0 || o.MaxOverdue < 0 || o.ShutdownGrace < 0 || o.ExistsTimeout < 0 {
 		return fmt.Errorf("%w: %w", ErrInvalidOptions, errNegative)
 	}
 

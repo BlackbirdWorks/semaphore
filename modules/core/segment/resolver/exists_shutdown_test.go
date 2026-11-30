@@ -248,3 +248,65 @@ func TestShutdownWithNothingInFlightLeavesNoGoroutine(t *testing.T) {
 	require.NoError(t, pprof.Lookup("goroutine").WriteTo(&dump, 1))
 	assert.NotContains(t, dump.String(), label, "no goroutine of the resolver is left")
 }
+
+// The grace of a first call without a deadline is counted from that call, whatever the time that the drain takes
+// before the store's Shutdown starts: the clock of the resolver moves while the first call waits for the drain.
+func TestResolver_Shutdown_GraceCountsFromTheFirstCall(t *testing.T) {
+	t.Parallel()
+
+	const (
+		grace   = time.Hour
+		drained = 30 * time.Minute
+		slack   = time.Minute // what the real time may take between the two reads of the deadline
+	)
+
+	clk := newStepClock()
+	store := newStoppedByContext(t)
+	entered := store.Hang()
+
+	res, err := resolver.New(store, &resolver.Options{ShutdownGrace: grace, Now: clk.Now})
+	require.NoError(t, err)
+
+	lookupDone := make(chan error, 1)
+
+	go func() { lookupDone <- res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}) }()
+
+	var reached struct{}
+
+	receive(t, entered, &reached, "the lookup never reached the store")
+
+	// the first call has no deadline and leaves at once, with the lookup still in flight
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	require.ErrorIs(t, res.Shutdown(gone), resolver.ErrShutdown)
+
+	clk.Advance(drained)
+	store.Release()
+
+	var lookupErr error
+
+	receive(t, lookupDone, &lookupErr, "the lookup did not end")
+	require.NoError(t, lookupErr)
+
+	secondDone := make(chan error, 1)
+
+	go func() { secondDone <- res.Shutdown(context.Background()) }()
+
+	var call storeCall
+
+	receive(t, store.entered, &call, "the second Shutdown never reached the store")
+	require.True(t, call.hasLimit)
+
+	left := time.Until(call.deadline)
+
+	assert.LessOrEqual(t, left, grace-drained, "the grace is not counted again from the second call")
+	assert.Greater(t, left, grace-drained-slack, "the grace that is left is the rest of the first one")
+
+	store.open()
+
+	var secondErr error
+
+	receive(t, secondDone, &secondErr, "the second Shutdown did not end")
+	require.NoError(t, secondErr)
+}
