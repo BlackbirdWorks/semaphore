@@ -1,9 +1,6 @@
 package segment_test
 
-import (
-
-
-)
+import ()
 
 const (
 	cloudSegsName = "segs"
