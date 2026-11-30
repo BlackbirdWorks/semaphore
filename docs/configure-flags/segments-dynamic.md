@@ -8,31 +8,22 @@ is evaluated.
 - For small lists that change rarely use a [static segment](segments-static.md).
 - [Inline lists or dynamic segments](segments-choosing.md) helps you choose.
 
-- The relay fetches every membership that an evaluation needs in one batch before the rules run.
-  - One flag, or all the flags of a bulk request, give one call to the store for each connection (and each `missingKey`
-    policy) the request reaches.
-  - That is one round trip to a single node, and one batch for each node on a cluster.
-  - A membership that the batch could not read (an attribute inside a typed object) is asked when the rule reaches it.
-- The providers work alone, but then every lookup goes to the store. When the resolver is used, it adds a bounded cache with a short negative TTL, coalescing of identical lookups and a circuit breaker for each segment. Errors are never cached.
+- One flag, or all the flags of a bulk request, give one batched call to the store for each connection the request
+  reaches.
 - When the store cannot answer a lookup, the lookup is not a member by default.
   - The failure policy of the segment (`onError`) can change that (`unknown` is the opt-in of the three-valued logic).
   - The evaluation status is `STORE_ERROR` for the lookups that were not answered.
-  - A snapshot that was loaded and then failed to refresh is not an unanswered lookup: it keeps answering from the last
-    known good set and the status is `STALE`.
+  - A snapshot that was loaded and then failed to refresh keeps answering from the last known good set and the status is
+    `STALE`.
   - With the store down, a request takes at most its deadline plus a small margin.
-  - A request that ends first (the client disconnects, or its own deadline passes) stops waiting at once.
-    - Its lookups are unanswered (`STORE_ERROR`), counted as `waiting`.
-    - Neither the circuit breaker, the health of the connection nor the failed-call counter sees a failure.
-  - Requests that ask the same question share one call to the store, and each leaves on its own: the call goes on for
-    the others.
+  - A request that ends first (the client disconnects, or its own deadline passes) stops waiting at once. Its lookups are
+    unanswered (`STORE_ERROR`).
   - Exception: for a `valkey` segment whose peer stops reading until the connection ring is full, the wait can last
-    until the `ConnWriteTimeout` of the client closes the connection (about 10 seconds by default), see
+    until `timeouts.io` closes the connection (ten lookup timeouts, at least 1 second, by default), see
     [Limits](segments-valkey.md#limits).
 - The provider only reads, so a read-only ACL user is enough.
 
 ## Modes
-
-> The relay serves both modes. The modes are interfaces and reference implementations in `modules/core/segment`.
 
 A segment that lives in a store has a mode. A definition with no `mode` is a `snapshot` segment.
 
@@ -213,18 +204,14 @@ work, the other dynamic ones too), and the flag set is served, on the first load
 
 | | `redis` ([page](segments-redis.md)) | `valkey` ([page](segments-valkey.md)) |
 |---|---|---|
-| Package | `redissegment` | `valkeysegment` |
-| Client | go-redis v9 | valkey-go |
-| One call (one lookup call, single node) | one explicit pipeline | one `DoMulti`; the client batches concurrent calls on a connection (automatic pipelining) |
 | Atomic existence check (`missingKey: unknown`) | `atomic` (`MULTI`/`EXEC`, on by default; a transaction for each set on a cluster), `script` (a Lua script instead) | `atomic` (`MULTI`/`EXEC`, on by default; no script is sent) |
-| One reply of a batch has the wrong shape (not an integer, wrong length) | the lookups of that command are not answered (not a member by default), the other commands keep their answers (a stream that cannot be parsed discards the whole call) | no lookup of the call is answered (not a member by default) |
 | A reply nobody asked for (broken server or proxy) | the connection is dropped, the call returns an error | valkey-go panics in its reader: the process ends |
 | Client settings | go-redis options | `pipelining` (`always`, `auto`), `blockingPipeline`, `retry`, `timeouts.io` |
 | Server | Redis 6.2+, Valkey 7.2+ | Redis 6.2+, Valkey 7.2+ |
 
 - Pick `valkey` for a Valkey store with many concurrent calls: valkey-go merges their writes.
 - Pick `redis` when the store sits behind a proxy you do not trust, when you need the script form of the atomic check (`script`), or run behind a go-redis failover or ring setup.
-- Both have the same data model, layouts (`set` and `keys`), answers and failure classes, are read-only and pass the same conformance suite on the same resolver.
+- Both have the same data model, layouts (`set` and `keys`), answers and failure classes and are read-only.
 
 ## Configure in the relay
 
@@ -288,8 +275,9 @@ segments:
 
 ## Pages
 
-- [Segments - dynamic: Redis](segments-redis.md): the data model, loading members, the resolver, metrics and sizing (shared by both types).
-- [Segments - dynamic: Valkey](segments-valkey.md): the valkey-go provider.
+- [Segments - dynamic: Redis](segments-redis.md): the data model, loading members, the missing key rule (shared by both types).
+- [Segments - dynamic: Valkey](segments-valkey.md): the settings and limits of the `valkey` type.
+- [Segment stores in the Go module](../go-module/segment-stores.md): the Go options, for embedding the engine.
 
 ## Security
 

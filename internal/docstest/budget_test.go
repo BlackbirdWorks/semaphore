@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-const budgetPage = docsRoot + "/concepts/request-budget.md"
+const budgetPage = docsRoot + "/concepts/control-plane-polling.md"
 
 // table returns the data rows of the table that follows the marker comment `<!-- name -->` on a page.
 func table(t *testing.T, marker string) [][]string {

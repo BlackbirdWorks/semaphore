@@ -93,7 +93,7 @@ bytes that were uploaded, and the size limit counts the decoded bytes. Do not co
 | `5xx`, `408`, network error, timeout | Retried |
 | A body larger than the limit | Too large |
 
-The retries of the cloud libraries are off: the reader owns the retries and their [request budget](request-budget.md).
+The retries of the cloud libraries are off: the reader owns the retries and their [request budget](control-plane-polling.md#request-budget).
 Errors name no address, key or token.
 
 ## Publishing
