@@ -2,22 +2,23 @@ package soakapp_test
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
+	"embed"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest/cmd/soak/soakapp"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-func TestHelpGolden(t *testing.T) {
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+func TestHelpOutput(t *testing.T) {
 	t.Parallel()
 
-	golden, err := os.ReadFile(filepath.Join("testdata", "help.golden"))
-	require.NoError(t, err)
+	help := fixture.ReadString(t, fixturesFS, "help.txt")
 
 	tests := []struct {
 		name       string
@@ -25,9 +26,9 @@ func TestHelpGolden(t *testing.T) {
 		args       []string
 		wantCode   int
 	}{
-		{name: "long help", args: []string{"--help"}, wantStdout: string(golden), wantCode: 0},
-		{name: "short help", args: []string{"-h"}, wantStdout: string(golden), wantCode: 0},
-		{name: "legacy single-dash help", args: []string{"-help"}, wantStdout: string(golden), wantCode: 0},
+		{name: "long help", args: []string{"--help"}, wantStdout: help, wantCode: 0},
+		{name: "short help", args: []string{"-h"}, wantStdout: help, wantCode: 0},
+		{name: "legacy single-dash help", args: []string{"-help"}, wantStdout: help, wantCode: 0},
 	}
 
 	for _, tt := range tests {
@@ -44,25 +45,22 @@ func TestHelpGolden(t *testing.T) {
 	}
 }
 
-func TestUnknownFlagGolden(t *testing.T) {
+func TestUnknownFlag(t *testing.T) {
 	t.Parallel()
 
-	golden, err := os.ReadFile(filepath.Join("testdata", "unknown_flag.golden"))
-	require.NoError(t, err)
-
-	helpGolden, err := os.ReadFile(filepath.Join("testdata", "help.golden"))
-	require.NoError(t, err)
+	unknownFlag := fixture.ReadString(t, fixturesFS, "unknown_flag.txt")
+	help := fixture.ReadString(t, fixturesFS, "help.txt")
 
 	tests := []struct {
 		name     string
 		wantText string
 		args     []string
 	}{
-		{name: "double-dash unknown flag", args: []string{flagNope}, wantText: string(golden)},
+		{name: "double-dash unknown flag", args: []string{flagNope}, wantText: unknownFlag},
 		{
 			name:     "single-dash unknown flag",
 			args:     []string{"-nope"},
-			wantText: "soak: invalid command line: unknown flag -n, did you mean \"-h\"?\n\n" + string(helpGolden),
+			wantText: "soak: invalid command line: unknown flag -n, did you mean \"-h\"?\n\n" + help,
 		},
 	}
 

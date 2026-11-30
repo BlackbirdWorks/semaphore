@@ -1,8 +1,8 @@
 package manifestreader_test
 
 import (
+	"embed"
 	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
@@ -11,15 +11,20 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 // canarySum is a checksum, which the status shows (it is not a secret).
 const canarySum = "sha256:00112233"
 
 // The JSON of the status is part of what the later endpoints show: the field names are camelCase, every field is
-// there, and the status holds no key or credential. The golden file pins the names and the shape; a renamed or
+// there, and the status holds no key or credential. The fixture status.json pins the names and the shape; a renamed or
 // untagged field changes it.
-func TestStatus_JSONGolden(t *testing.T) {
+//
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+func TestStatus_JSON(t *testing.T) {
 	t.Parallel()
 
 	instant := clocktest.Instant()
@@ -65,8 +70,5 @@ func TestStatus_JSONGolden(t *testing.T) {
 	got, err := json.Marshal(status)
 	require.NoError(t, err)
 
-	want, err := os.ReadFile("testdata/status.golden.json")
-	require.NoError(t, err)
-
-	assert.JSONEq(t, string(want), string(got))
+	assert.JSONEq(t, fixture.ReadString(t, fixturesFS, "status.json"), string(got))
 }

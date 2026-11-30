@@ -3,11 +3,11 @@ package cmdlog_test
 import (
 	"bytes"
 	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
-	"os"
 	"regexp"
 	"runtime"
 	"strings"
@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -29,8 +30,8 @@ const (
 	warn   = "warn"
 )
 
-// goldenTime returns the time of the records of the golden files.
-func goldenTime() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 678901234, time.UTC) }
+// recordTime returns the time of the records of the fixtures.
+func recordTime() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 678901234, time.UTC) }
 
 var (
 	errBoom = errors.New("boom")
@@ -46,9 +47,9 @@ type connection struct {
 	N    int    `json:"n"`
 }
 
-// goldenRecords are the records logged to produce the golden files, with the zap based logger that the slog
-// handler replaces (see testdata/zap_json.golden and testdata/zap_logfmt.golden). The order is the one of the files.
-func goldenRecords() []struct {
+// loggedRecords are the records logged to produce the fixtures, with the zap based logger that the slog
+// handler replaces (see the fixtures zap_json.txt and zap_logfmt.txt). The order is the one of the files.
+func loggedRecords() []struct {
 	msg   string
 	attrs []slog.Attr
 	with  []slog.Attr
@@ -66,7 +67,7 @@ func goldenRecords() []struct {
 		{msg: "error message", level: slog.LevelError},
 		{msg: "all types", level: slog.LevelInfo, attrs: []slog.Attr{
 			slog.String("s", "value"), slog.Int("i", -42), slog.Int64("i64", 1<<40), slog.Bool("b", true),
-			slog.Float64("f", 1.5), slog.Duration("d", 1500*time.Millisecond), slog.Time("t", goldenTime()),
+			slog.Float64("f", 1.5), slog.Duration("d", 1500*time.Millisecond), slog.Time("t", recordTime()),
 			cmdlog.Err(errBoom), slog.String("str", stringer{}.String()),
 			slog.Any("list", []string{"a", "b c"}), slog.Any("bytes", []byte("raw body")),
 		}},
@@ -104,7 +105,7 @@ var (
 	stackLogfmt  = regexp.MustCompile(` stacktrace="[^"]*"`)
 )
 
-// normalize removes what is expected to differ from the golden files: the caller (the golden files are
+// normalize removes what is expected to differ from the fixtures: the caller (the fixtures are
 // captured from another file) and the stack trace of the error records (which the slog handler does not write).
 func normalize(s string) string {
 	s = callerJSON.ReplaceAllString(s, `"caller":"X"`)
@@ -114,7 +115,10 @@ func normalize(s string) string {
 	return stackLogfmt.ReplaceAllString(s, ``)
 }
 
-func TestGolden(t *testing.T) {
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+func TestNew_Records(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -124,10 +128,10 @@ func TestGolden(t *testing.T) {
 		file          string
 	}{
 		{
-			name: protocol.FormatJSON, format: protocol.FormatJSON, file: "testdata/zap_json.golden",
+			name: protocol.FormatJSON, format: protocol.FormatJSON, file: "zap_json.txt",
 		},
 		{
-			name: logfmt, format: logfmt, file: "testdata/zap_logfmt.golden",
+			name: logfmt, format: logfmt, file: "zap_logfmt.txt",
 			wantDifferent: map[int]string{
 				// zap-logfmt could not encode these (`connection= connectionError="unsupported value type"`).
 				9:  `ts=1767323045.6789012 level=info caller=X msg="any struct" connection="{\"name\":\"x\",\"n\":2}"`,
@@ -139,17 +143,17 @@ func TestGolden(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			golden, err := os.ReadFile(tt.file)
-			require.NoError(t, err)
-
-			wantLines := strings.Split(strings.TrimSuffix(normalize(string(golden)), "\n"), "\n")
+			wantLines := strings.Split(
+				strings.TrimSuffix(normalize(fixture.ReadString(t, fixturesFS, tt.file)), "\n"),
+				"\n",
+			)
 
 			var out bytes.Buffer
 
 			logger, err := cmdlog.New(tt.format, fixtures.LogLevelDebug, cmdlog.WithWriter(&out))
 			require.NoError(t, err)
 
-			records := goldenRecords()
+			records := loggedRecords()
 			require.Len(t, wantLines, len(records))
 
 			for _, rec := range records {
@@ -158,7 +162,7 @@ func TestGolden(t *testing.T) {
 					handler = handler.WithAttrs(rec.with)
 				}
 
-				r := slog.NewRecord(goldenTime(), rec.level, rec.msg, callerPC(t))
+				r := slog.NewRecord(recordTime(), rec.level, rec.msg, callerPC(t))
 				r.AddAttrs(rec.attrs...)
 				require.NoError(t, handler.Handle(context.Background(), r))
 			}
@@ -479,7 +483,7 @@ func TestWriteError(t *testing.T) {
 	logger, err := cmdlog.New(protocol.FormatJSON, fixtures.LogLevelInfo, cmdlog.WithWriter(failingWriter{}))
 	require.NoError(t, err)
 
-	r := slog.NewRecord(goldenTime(), slog.LevelInfo, "m", 0)
+	r := slog.NewRecord(recordTime(), slog.LevelInfo, "m", 0)
 	require.ErrorIs(t, logger.Slog.Handler().Handle(context.Background(), r), errWrite)
 }
 
@@ -491,7 +495,7 @@ func TestNoCallerWithoutPC(t *testing.T) {
 	logger, err := cmdlog.New(protocol.FormatJSON, fixtures.LogLevelInfo, cmdlog.WithWriter(&out))
 	require.NoError(t, err)
 
-	r := slog.NewRecord(goldenTime(), slog.LevelInfo, "m", 0)
+	r := slog.NewRecord(recordTime(), slog.LevelInfo, "m", 0)
 	require.NoError(t, logger.Slog.Handler().Handle(context.Background(), r))
 
 	assert.JSONEq(t, `{"level":"info","ts":1767323045.6789012,"msg":"m"}`, out.String())
