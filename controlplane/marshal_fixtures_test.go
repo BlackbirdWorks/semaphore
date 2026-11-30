@@ -1,38 +1,25 @@
 package controlplane_test
 
 import (
-	"os"
-	"path/filepath"
+	"embed"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-// checkGolden compares got with testdata/golden/<name>. Set GOLDEN_UPDATE=1 to rewrite the files.
-func checkGolden(t *testing.T, name string, got []byte) {
-	t.Helper()
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
-	path := filepath.Join("testdata", "golden", name)
-
-	if os.Getenv("GOLDEN_UPDATE") != "" {
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
-		require.NoError(t, os.WriteFile(path, got, 0o600))
-	}
-
-	want, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Equal(t, string(want), string(got))
-}
-
-func TestMarshalGolden(t *testing.T) {
+func TestMarshal_Fixtures(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct { //nolint:govet // fieldalignment: the columns of the table are in reading order
 		name    string
-		golden  string
+		fixture string
 		marshal func() ([]byte, error)
 	}{
 		{
@@ -79,7 +66,7 @@ func TestMarshalGolden(t *testing.T) {
 
 			got, err := tt.marshal()
 			require.NoError(t, err)
-			checkGolden(t, tt.golden, got)
+			fixture.Assert(t, fixturesFS, tt.fixture, got)
 
 			again, err := tt.marshal()
 			require.NoError(t, err)
