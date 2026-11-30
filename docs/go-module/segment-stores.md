@@ -84,4 +84,5 @@ store, err := valkeysegment.Dial(&valkey.ClientOption{InitAddress: []string{"val
 - **Full ring (`valkeysegment`):** when a slow peer stops reading until the ring of a connection is full (1024 calls
   waiting), valkey-go waits for a slot without looking at the context. It ends when the connection is closed because of
   `ConnWriteTimeout` (ten call timeouts, at least 1 second, by default). Set a lower value if you need a tighter bound.
+- Do not use `ReplicaOnly` with a snapshot segment: snapshot reads go to the primary.
 - `Init` checks the commands that your layouts use and fails with `ErrInit` naming a command the store refuses.

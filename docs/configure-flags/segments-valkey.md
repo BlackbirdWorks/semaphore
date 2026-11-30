@@ -56,7 +56,7 @@ Connection settings are keys of the [bootstrap file](../relay-proxy/bootstrap-co
 
 | Setting | Values (default first) | What it does |
 |---|---|---|
-| `pipelining` | `always`, `auto` | `always` reads in the background even for a lone call; `auto` is the valkey-go default |
+| `pipelining` | `always`, `auto` | `always` reads in the background even for a lone call; `auto` lets the client decide when to read in the background |
 | `blockingPipeline` | `0` (never), or a number of commands | From this many commands in one call the call goes to a dedicated connection |
 | `retry` | `false`, `true` | `true` lets the client send a failed read again, so a lookup may be sent twice |
 | `timeouts.io` | ten `lookupTimeout`s, at least `1s`; `1s` to `1m` | Read and write timeout of a connection |
@@ -73,13 +73,11 @@ Connection settings are keys of the [bootstrap file](../relay-proxy/bootstrap-co
 
 ## Limits
 
-- **Unsolicited reply:** a server or proxy that sends a reply nobody asked for makes valkey-go panic in its reader, which
-  ends the process. The `redis` type drops such a connection and returns an error: use it when the store sits behind a
-  proxy that you do not trust.
-- **Full ring:** when a slow peer stops reading until the ring of a connection is full (1024 calls waiting), valkey-go
-  waits for a slot without looking at the context. It ends when the connection is closed because of `timeouts.io`
-  (ten call timeouts, at least 1 second, by default). Set a lower value if you need a tighter bound.
+- **Cache memory:** each segment has its own cache of at most `segments.resolver.default.maxEntries` answers (10,000 by default). Each entry takes about 110 bytes plus the bytes of the id, and nothing caps the total across segments: 20 segments at 10,000 entries with 64-byte ids take about 35 MB.
+- **Untrusted proxy:** with the `valkey` type, a server or proxy that sends a reply nobody asked for ends the relay
+  process. Use the `redis` type when the store sits behind a proxy that you do not trust.
+- **Slow store:** a peer that stops reading can hold calls until `timeouts.io` closes the connection (ten
+  `lookupTimeout`s, at least 1 second, by default). Set a lower value if you need a tighter bound.
 - `timeouts.io` below `1s` is refused: it could fail the start against a healthy store.
 - Needs `SMISMEMBER` (Valkey 7.2 or Redis 6.2). The start checks the commands that your layouts use.
-- Do not use `ReplicaOnly` with a snapshot segment: snapshot reads go to the primary.
 - The Go options (`valkeysegment.Dial`) are in [Segment stores in the Go module](../go-module/segment-stores.md).

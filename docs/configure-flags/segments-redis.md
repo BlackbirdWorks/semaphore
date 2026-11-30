@@ -116,7 +116,11 @@ cache and breaker are the [`segments.resolver`](../relay-proxy/bootstrap-config.
 | `keyPrefix` | `semaphore:segment:` | Prefix of the default keys |
 | `atomic` | `true` | The existence check of `missingKey: unknown` (see below) |
 | `script` | `false` | The existence check as one Lua script |
-| `cluster`, `db`, `poolSize`, `maxRetries`, `timeouts.*` | go-redis defaults | Connection settings |
+| `cluster` | `false` | A single address that is a cluster endpoint |
+| `db` | `0` | Not with a cluster |
+| `timeouts.connect` | `5s` | `1s` or more |
+| `timeouts.read`, `timeouts.write` | `5s` | `1s` or more |
+| `maxRetries`, `poolSize` | client defaults | `maxRetries` -1 turns the retries off |
 
 ## Missing key
 
@@ -143,6 +147,7 @@ A member is always a member. The `keys` layout cannot tell a missing member from
 
 ## Limits
 
+- **Cache memory:** each segment has its own cache of at most `segments.resolver.default.maxEntries` answers (10,000 by default). Each entry takes about 110 bytes plus the bytes of the id, and nothing caps the total across segments: 20 segments at 10,000 entries with 64-byte ids take about 35 MB.
 - Needs Redis 6.2 or Valkey 7.2 (`SMISMEMBER`), `MULTI`/`EXEC` for the atomic check, `EVALSHA`/`EVAL` for `script`.
 - The relay only reads, so a read-only ACL user is enough: see [the ACL line](segments-dynamic.md#security).
 - A change of members shows after the next `version.interval`, or after the cache time for a `lookup`

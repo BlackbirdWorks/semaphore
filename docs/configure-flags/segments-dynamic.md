@@ -18,7 +18,7 @@ is evaluated.
   - With the store down, a request takes at most its deadline plus a small margin.
   - A request that ends first (the client disconnects, or its own deadline passes) stops waiting at once. Its lookups are
     unanswered (`STORE_ERROR`).
-  - Exception: for a `valkey` segment whose peer stops reading until the connection ring is full, the wait can last
+  - Exception: for a `valkey` segment whose store stops reading, the wait can last
     until `timeouts.io` closes the connection (ten lookup timeouts, at least 1 second, by default), see
     [Limits](segments-valkey.md#limits).
 - The provider only reads, so a read-only ACL user is enough.
@@ -70,7 +70,6 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
   writer bumps (`version.key`, polled every `version.interval`, 100ms to 24h), or none (time-to-live only). A version
   key that does not exist in the store is the token `absent`, so the writer must set the key whenever it changes or
   deletes the set.
-- **Snapshot reads go to the primary.** Do not use `ReplicaOnly` with a snapshot segment on Valkey.
 - **ACL.** The snapshot mode needs `SSCAN` for the set and `GET` for a version key, on top of the lookup commands. A
   missing permission is an error at the start that names the command.
 - Membership changes do not change the ETag of a flag file or the change streams. A flag whose rules use a dynamic
@@ -205,12 +204,12 @@ work, the other dynamic ones too), and the flag set is served, on the first load
 | | `redis` ([page](segments-redis.md)) | `valkey` ([page](segments-valkey.md)) |
 |---|---|---|
 | Atomic existence check (`missingKey: unknown`) | `atomic` (`MULTI`/`EXEC`, on by default; a transaction for each set on a cluster), `script` (a Lua script instead) | `atomic` (`MULTI`/`EXEC`, on by default; no script is sent) |
-| A reply nobody asked for (broken server or proxy) | the connection is dropped, the call returns an error | valkey-go panics in its reader: the process ends |
-| Client settings | go-redis options | `pipelining` (`always`, `auto`), `blockingPipeline`, `retry`, `timeouts.io` |
+| A reply nobody asked for (broken server or proxy) | the connection is dropped, the call returns an error | the relay process ends |
+| Client settings | `cluster`, `db`, `poolSize`, `maxRetries`, `timeouts.*` | `pipelining` (`always`, `auto`), `blockingPipeline`, `retry`, `timeouts.io` |
 | Server | Redis 6.2+, Valkey 7.2+ | Redis 6.2+, Valkey 7.2+ |
 
-- Pick `valkey` for a Valkey store with many concurrent calls: valkey-go merges their writes.
-- Pick `redis` when the store sits behind a proxy you do not trust, when you need the script form of the atomic check (`script`), or run behind a go-redis failover or ring setup.
+- Pick `valkey` for a Valkey store with many concurrent calls.
+- Pick `redis` when the store sits behind a proxy you do not trust, when you need the script form of the atomic check (`script`).
 - Both have the same data model, layouts (`set` and `keys`), answers and failure classes and are read-only.
 
 ## Configure in the relay

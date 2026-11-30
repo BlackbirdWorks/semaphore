@@ -23,6 +23,7 @@ capacity promise: client and server ran on the same machine.
 
 ## Limits
 
+- The fleet of 5000 flag sets x 100 flags takes about 197 MB of memory at a cold start, and about 175 MB while a generation that changes every flag set is swapped in.
 - Only single evaluations record exporter events; a bulk request does not.
 - `h2` (HTTP/2 over TLS) was not measured, see [TLS and HTTP/2](relay-proxy/bootstrap-config.md#tls-and-http-2).
 - A stored object or array value takes its encoded size plus about 250 bytes. The gauge `semaphore_config_encoded_bytes`
