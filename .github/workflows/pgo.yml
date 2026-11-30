@@ -68,10 +68,10 @@ jobs:
       - name: Fleet test on the other stores, the exporters and the memory bound
         run: >-
           go test -race -count=1 -timeout 60m
-          -run 'TestFleet_(HTTPStore|GCSStore|AzureStore|Memory)|TestE2E_FleetEvents_(File|Webhook|Log)Exporter'
+          -run 'TestFleet_(HTTPStore|GCSStore|AzureStore|Memory)|TestE2E_FleetEvents_(File|Webhook|Log|Kafka|PubSub|Failing)Exporter'
           -v ./internal/fleet
       - name: Fleet test on the S3 emulator
-        run: go test -race -count=1 -timeout 40m -tags=docker -run 'TestE2E_Fleet(S3Store|Events_S3Exporter)' -v ./internal/fleet
+        run: go test -race -count=1 -timeout 40m -tags=docker -run 'TestE2E_Fleet(S3Store|Events_(S3|SQS|Kinesis)Exporter)' -v ./internal/fleet
 
   profile:
     name: profile and compare
