@@ -27,6 +27,11 @@ const (
 	apiKeyMetadata = 3
 )
 
+// unencodableEvent is an event whose JSON encoding fails.
+type unencodableEvent struct{ exporter.FeatureEvent }
+
+func (unencodableEvent) MarshalJSON() ([]byte, error) { return nil, assert.AnError }
+
 // sentMessage is what the producer handed to the broker.
 type sentMessage struct {
 	topic string
@@ -136,6 +141,10 @@ func TestExporter_Export(t *testing.T) {
 		{
 			name: "a broker that refuses the messages", format: protocol.FormatJSON, topic: mockTopic,
 			produceErr: sarama.ErrUnknown, events: events, wantErr: "send: ",
+		},
+		{
+			name: "an event that cannot be encoded", format: protocol.FormatJSON, topic: mockTopic,
+			events: []exporter.ExportableEvent{&unencodableEvent{}}, wantErr: "format: marshal kafka event",
 		},
 		{
 			name: "an invalid producer configuration", format: protocol.FormatJSON, topic: mockTopic, events: events,
