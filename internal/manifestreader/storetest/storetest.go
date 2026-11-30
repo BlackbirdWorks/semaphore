@@ -318,7 +318,7 @@ func verifyWaivers(t TB, waivers Waivers, fixture *Fixture) {
 // failed: nothing when the fixture declares exactly the waivers the test of the store states, each with a reason.
 // Like [Check] it exists so that a test can show that the suite catches a store that drops a guarantee unannounced.
 func CheckWaivers(waivers Waivers, fixture Fixture) []string {
-	rec := newRecorder()
+	rec := newRecorder(0)
 	defer rec.stop()
 
 	verifyWaivers(rec, waivers, &fixture)
@@ -356,8 +356,7 @@ func CheckWithin(name string, fixture Fixture, bound time.Duration) ([]string, b
 			return nil, false
 		}
 
-		rec := newRecorder()
-		rec.bound = bound
+		rec := newRecorder(bound)
 		done := make(chan struct{})
 		runID := newID("check")
 
@@ -414,7 +413,7 @@ func runLabelled(t TB, runID string, current *contractCase, fixture Fixture) {
 }
 
 // labelledTB is the test of a case with the context that carries the labels of the case. The wait bound of the
-// test is kept.
+// test is a value of that context, so it is kept.
 type labelledTB struct {
 	TB
 
@@ -422,8 +421,6 @@ type labelledTB struct {
 }
 
 func (l labelledTB) Context() context.Context { return l.ctx }
-
-func (l labelledTB) waitBound() time.Duration { return waitBound(l.TB) }
 
 // checkNoLeak fails when a goroutine of the case (of the whole run when caseID is empty) is left.
 func checkNoLeak(t TB, runID, caseID string) {
@@ -437,12 +434,15 @@ type recorder struct {
 	ctx    context.Context //nolint:containedctx // it is the context of the test, as testing.T.Context is
 	cancel context.CancelFunc
 	fails  []string
-	bound  time.Duration
 	mu     sync.Mutex
 }
 
-func newRecorder() *recorder {
+// newRecorder returns a recording test whose cases wait for at most bound (see [waitBound]); zero is the default.
+func newRecorder(bound time.Duration) *recorder {
 	ctx, cancel := context.WithCancel(context.Background())
+	if bound > 0 {
+		ctx = context.WithValue(ctx, waitBoundKey{}, bound)
+	}
 
 	return &recorder{ctx: ctx, cancel: cancel}
 }
@@ -469,5 +469,3 @@ func (r *recorder) failures() []string {
 
 	return slices.Clone(r.fails)
 }
-
-func (r *recorder) waitBound() time.Duration { return r.bound }

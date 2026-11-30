@@ -30,6 +30,8 @@ const (
 
 // recordingProvider answers like a MemoryProvider and records the lookups it receives.
 type recordingProvider struct {
+	segment.NoCapabilities
+
 	inner segment.Provider
 	calls [][]string
 	mu    sync.Mutex
@@ -49,7 +51,7 @@ func (p *recordingProvider) Contains(ctx context.Context, lookups []segment.Look
 }
 
 // invalidStateProvider answers every lookup with a state that is not one of the three constants.
-type invalidStateProvider struct{}
+type invalidStateProvider struct{ segment.NoCapabilities }
 
 func (invalidStateProvider) Contains(_ context.Context, lookups []segment.Lookup) error {
 	for i := range lookups {
@@ -60,7 +62,7 @@ func (invalidStateProvider) Contains(_ context.Context, lookups []segment.Lookup
 }
 
 // secretPanicProvider panics with a value that holds an identifier.
-type secretPanicProvider struct{}
+type secretPanicProvider struct{ segment.NoCapabilities }
 
 func (secretPanicProvider) Contains(context.Context, []segment.Lookup) error { panic(secretID) }
 
@@ -222,9 +224,12 @@ func TestSegmentEndedRequestContext(t *testing.T) {
 }
 
 // memoryAnswers is a provider that answers from memory, whatever the state of the request.
-type memoryAnswers struct{}
+type memoryAnswers struct{ segment.NoCapabilities }
 
-func (memoryAnswers) AnswersFromMemory() {}
+// Capabilities says that the provider answers from memory.
+func (memoryAnswers) Capabilities() segment.Capabilities {
+	return segment.Capabilities{AnswersFromMemory: true}
+}
 
 // Contains answers every lookup with a member, without looking at the context.
 func (memoryAnswers) Contains(_ context.Context, lookups []segment.Lookup) error {
@@ -505,7 +510,11 @@ func TestSegmentLookupsFollowTheOrderOfTheOperands(t *testing.T) {
 }
 
 // answersThenFails answers the lookups of the segment "a" like a MemoryProvider and fails: the others stay unknown.
-type answersThenFails struct{ inner segment.Provider }
+type answersThenFails struct {
+	segment.NoCapabilities
+
+	inner segment.Provider
+}
 
 func (p answersThenFails) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	answered := make([]segment.Lookup, 0, len(lookups))
@@ -531,7 +540,7 @@ func (p answersThenFails) Contains(ctx context.Context, lookups []segment.Lookup
 }
 
 // answersThenPanics sets every state to Member and panics: a provider that panics is not trusted.
-type answersThenPanics struct{}
+type answersThenPanics struct{ segment.NoCapabilities }
 
 func (answersThenPanics) Contains(_ context.Context, lookups []segment.Lookup) error {
 	for i := range lookups {
@@ -653,6 +662,8 @@ func TestSegmentProviderErrorKeepsTheAnswersItGave(t *testing.T) {
 
 // cancelsAfterAnswering answers the lookups of the segment "a" and then the request ends during the call.
 type cancelsAfterAnswering struct {
+	segment.NoCapabilities
+
 	cancel context.CancelFunc
 	inner  segment.Provider
 }

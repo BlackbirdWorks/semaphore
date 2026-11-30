@@ -181,3 +181,13 @@ func TestFlagConfigurationAPICtrl_Handle_SegmentsOfAFlagThatIsNotAnObject(t *tes
 	require.Error(t, marshalErr)
 	assert.Contains(t, marshalErr.Error(), "the flag is not encoded as a JSON object")
 }
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (*stubSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}
+
+// Capabilities states that the set knows the segments of its flags.
+func (s segmentSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Segments: s}
+}

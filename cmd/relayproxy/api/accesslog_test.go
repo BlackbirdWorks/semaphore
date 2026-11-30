@@ -21,14 +21,14 @@ const (
 )
 
 // panicMonitoring is a monitoring service whose health endpoint panics.
-type panicMonitoring struct{}
+type panicMonitoring struct{ service.NoProbes }
 
 func (panicMonitoring) Health() model.HealthResponse { panic("boom") }
 
 func (panicMonitoring) Info() (model.InfoResponse, error) { return model.InfoResponse{}, nil }
 
 // okMonitoring is a monitoring service that answers.
-type okMonitoring struct{}
+type okMonitoring struct{ service.NoProbes }
 
 func (okMonitoring) Health() model.HealthResponse { return model.HealthResponse{Initialized: true} }
 

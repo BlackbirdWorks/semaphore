@@ -212,6 +212,8 @@ func TestResolver_Contains_BreakerCooldown(t *testing.T) {
 
 // deadlineStore records how long the context of its call has left.
 type deadlineStore struct {
+	segment.NoCapabilities
+
 	*fakeStore
 
 	left    time.Duration

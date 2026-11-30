@@ -9,6 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -24,6 +25,11 @@ type monitoring struct {
 	*Readiness
 
 	holder *flagruntime.Holder
+}
+
+// Probes returns the readiness of the core, which serves /readyz and /startupz.
+func (m monitoring) Probes() service.Probes {
+	return service.Probes{Ready: m.Readiness.Ready, Started: m.Readiness.Started}
 }
 
 // Health reports that the server is initialized. It is liveness: it never fails.

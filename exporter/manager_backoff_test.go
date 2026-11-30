@@ -78,8 +78,7 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: 1000, Now: clk.now,
 			}}, time.Hour, nil)
-			asyncMgr, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent])
-			require.True(t, ok)
+			asyncMgr := mgr
 
 			asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, tt.firstBatch))
 

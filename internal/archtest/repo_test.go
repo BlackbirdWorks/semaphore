@@ -2,8 +2,7 @@ package archtest_test
 
 import (
 	"context"
-	"strconv"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,14 +10,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/archtest"
 )
-
-// groupNext marks the assertions that are still to be removed: each is optional behaviour of an own port that gets a
-// method of the port in the next pull requests of the issue #226. The list only shrinks: an entry that matches no
-// assertion fails the test.
-const groupNext = "to remove in the next pull request"
-
-// reasonNext is the reason of every entry of groupNext.
-const reasonNext = "optional behaviour of an own port, found by assertion: it becomes a method of the port"
 
 // keptAssertions are the assertions that a standard-library or third-party contract requires.
 func keptAssertions() []archtest.Allowed {
@@ -29,15 +20,7 @@ func keptAssertions() []archtest.Allowed {
 			"walked layer by layer on purpose"
 	)
 
-	return []archtest.Allowed{
-		{
-			File: "cmd/cli/publish/publish.go", Func: "leaves", Type: typeUnwrapAll,
-			Group: archtest.GroupKept, Reason: unwrap,
-		},
-		{
-			File: "cmd/cli/publish/publish.go", Func: "leaves", Type: "interface{Unwrap() error}",
-			Group: archtest.GroupKept, Reason: unwrapOne,
-		},
+	kept := []archtest.Allowed{
 		{
 			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
@@ -45,10 +28,6 @@ func keptAssertions() []archtest.Allowed {
 		{
 			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: "interface{Unwrap() error}",
 			Group: archtest.GroupKept, Reason: unwrapOne,
-		},
-		{
-			File: "controlplane/s3publish/verify.go", Func: "flatten", Type: typeUnwrapAll,
-			Group: archtest.GroupKept, Reason: unwrap,
 		},
 		{
 			File: "internal/connection/credentials.go", Func: "newRedacted", Type: "interface{Invalidate()}",
@@ -80,7 +59,70 @@ func keptAssertions() []archtest.Allowed {
 			Group: archtest.GroupKept, Reason: exporterGenerations,
 		},
 	}
+
+	return slices.Concat(kept, goRedisAssertions(), retrieverAssertions())
 }
+
+// goRedisAssertions are the lookups on the go-redis client types.
+func goRedisAssertions() []archtest.Allowed {
+	const (
+		provider = "modules/core/segment/redissegment/provider.go"
+		newFunc  = "New"
+	)
+
+	entry := func(file, fn, typ string) archtest.Allowed {
+		return archtest.Allowed{File: file, Func: fn, Type: typ, Group: archtest.GroupKept, Reason: goRedisClients}
+	}
+
+	return []archtest.Allowed{
+		entry(provider, "checkContextTimeout", "redissegment.nodeOptions"),
+		entry(provider, "checkContextTimeout", "redissegment.clusterOptions"),
+		entry(provider, newFunc, "redissegment.txClient"),
+		entry(provider, newFunc, "redissegment.clusterOptions"),
+		entry("modules/core/segment/redissegment/snapshot.go", "Provider.primaryOf", "redissegment.masterFinder"),
+	}
+}
+
+// retrieverAssertions are the lookups on the retriever, made once by retriever.Adapt: the generations of Init, and
+// two optional capabilities of the one-method port.
+func retrieverAssertions() []archtest.Allowed {
+	generations := []string{
+		"retriever.InitializableRetrieverLegacy", "retriever.InitializableRetriever",
+		"retriever.InitializableRetrieverWithFlagset",
+	}
+	optional := []string{"retriever.CommonInitializableRetriever", "retriever.FormatHinter"}
+	allowed := make([]archtest.Allowed, 0, len(generations)+len(optional))
+
+	for _, typ := range generations {
+		allowed = append(allowed, archtest.Allowed{
+			File: "retriever/managed.go", Func: "Adapt", Type: typ,
+			Group: archtest.GroupKept, Reason: retrieverGenerations,
+		})
+	}
+
+	for _, typ := range optional {
+		allowed = append(allowed, archtest.Allowed{
+			File: "retriever/managed.go", Func: "Adapt", Type: typ,
+			Group: archtest.GroupKept, Reason: retrieverOptional,
+		})
+	}
+
+	return allowed
+}
+
+// goRedisClients is why the lookups on the go-redis client are not capabilities of a port of this module.
+const goRedisClients = "the go-redis client types differ in the methods they have (Options, TxPipelined, " +
+	"MasterForKey exist on a node, a cluster or a universal client only): a third-party contract, and the port " +
+	"Client is the one method that all of them share"
+
+// retrieverGenerations is why the type switch on the retriever is not a capability lookup.
+const retrieverGenerations = "the retriever contract has three generations of Init behind the one-method port, which " +
+	"user code implements: a dispatch on the version, made once by retriever.Adapt, not an optional capability"
+
+// retrieverOptional is why the lookups of Shutdown, Status and the format hint on the retriever are kept.
+const retrieverOptional = "an optional capability (Shutdown and Status, or the format hint) of the retriever port, " +
+	"which is one method that user code implements: it cannot gain a method or a capabilities struct without " +
+	"breaking that code, so retriever.Adapt looks it up once"
 
 // exporterGenerations is why the type switch on the exporter is not a capability lookup.
 const (
@@ -91,73 +133,6 @@ const (
 
 const exporterGenerations = "the exporter contract has three generations behind the union type CommonExporter: a " +
 	"dispatch on the version, not an optional capability"
-
-// nextAssertions is "file|function|type" of each assertion of groupNext, one per line, with "|count" when the function
-// asserts the type more than once.
-const nextAssertions = `
-	cmd/cli/evaluate/evaluate_cmd.go|tryInitializeStandard|retriever.InitializableRetriever
-	cmd/cli/evaluate/evaluate_cmd.go|tryInitializeWithFlagset|retriever.InitializableRetrieverWithFlagset
-	cmd/relayproxy/api/routes.go|Server.addProbeRoutes|service.Probes
-	cmd/relayproxy/corehttp/configmetrics.go|ConfigCollector.collectWork|corehttp.WorkSource
-	cmd/relayproxy/events/managed.go|newManaged|exporter.AsyncManager[events.Event]
-	cmd/relayproxy/events/managed.go|managed.managerDropped|exporter.DroppedEventsCounter
-	cmd/relayproxy/events/managed.go|managed.finalize|exporter.DroppedEventsCounter
-	cmd/relayproxy/events/managed.go|managed.release|io.Closer
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.Evaluate|service.ValueEncoder
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.bulkFlags|service.ValueEncoder
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.bulkFlags|service.OrderedEvaluator
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.bulkFlagsSorted|service.ValueEncoder
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.behind|service.ConfigVersioned
-	cmd/relayproxy/handler/ofrep/evaluate.go|EvaluateCtrl.checkControlPlane|service.Refresher
-	cmd/relayproxy/handler/ofrep/pretag.go|EvaluateCtrl.bulkKey|service.EvaluationTagger
-	cmd/relayproxy/handler/semaphore/all_flags.go|AllFlags.Handler|service.ValueEncoder
-	cmd/relayproxy/handler/semaphore/collect_eval_data.go|CollectEvalData.Handle|service.EventAcceptor
-	cmd/relayproxy/handler/semaphore/collect_eval_data.go|collectTrackingEvent|service.EventAcceptor
-	cmd/relayproxy/handler/semaphore/collect_eval_data.go|collectFeatureEvent|service.EventAcceptor
-	cmd/relayproxy/handler/semaphore/collect_eval_data.go|newPublicFilter|service.PublicScope
-	cmd/relayproxy/handler/semaphore/flag_change.go|FlagChangeAPICtrl.Handle|service.FlagChanger
-	cmd/relayproxy/handler/semaphore/flag_change.go|FlagChangeAPICtrl.Handle|service.FlagChangeTagger
-	cmd/relayproxy/handler/semaphore/flag_change.go|FlagChangeAPICtrl.Handle|service.FlagChangeBodier
-	cmd/relayproxy/handler/semaphore/flag_configuration.go|FlagConfigurationAPICtrl.Handle|service.ConfigTagger
-	cmd/relayproxy/handler/semaphore/flag_configuration.go|FlagConfigurationAPICtrl.Handle|service.SegmentUser
-	cmd/relayproxy/handler/semaphore/flag_configuration.go|storedConfiguration|service.ConfigBodier
-	cmd/relayproxy/handler/semaphore/flag_eval.go|FlagEval.Handler|service.ValueEncoder
-	cmd/relayproxy/handler/semaphore/retriever_refresh.go|ForceFlagsRefresh.Handle|service.Refresher
-	cmd/relayproxy/handler/semaphore/retriever_refresh.go|ForceFlagsRefresh.Handle|service.RefreshUnsupported
-	cmd/relayproxy/handler/semaphore/sse_flag_change.go|SSEFlagChange.state|service.ConfigVersioned
-	cmd/relayproxy/segmentstore/connections.go|lazyBinding.Health|segment.HealthReporter
-	internal/connection/factory.go|Factory.prepare|connection.awsBacked
-	internal/connection/factory.go|Factory.config|connection.awsBacked
-	internal/loadtest/cmd/soak/soakapp/soak.go|soakTarget.FlagsPerCall|loadtest.Weighted
-	internal/loadtest/soak.go|flagsPerCall|loadtest.Weighted
-	internal/manifestreader/statedir/fs.go|isExclusive|statedir.exclusiveRoot
-	internal/manifestreader/statedir/store.go|refuseLocked|statedir.unlinkHeldRoot
-	internal/manifestreader/statedir/store.go|Store.noteParentSync|statedir.parentSyncReporter
-	internal/manifestreader/storetest/cases.go|waitBound|interface{waitBound() time.Duration}
-	modules/core/flagdef/segment_eval.go|queryContext.answersWhenEnded|segment.EndedContextProvider
-	modules/core/flagdef/segment_eval.go|queryContext.callProvider|segment.StaleReporter
-	modules/core/segment/lifecycle.go|HasAtomicExistence|segment.AtomicExistencer
-	modules/core/segment/redissegment/provider.go|checkContextTimeout|redissegment.nodeOptions
-	modules/core/segment/redissegment/provider.go|checkContextTimeout|redissegment.clusterOptions
-	modules/core/segment/redissegment/provider.go|New|redissegment.txClient
-	modules/core/segment/redissegment/provider.go|New|redissegment.clusterOptions
-	modules/core/segment/redissegment/snapshot.go|Provider.primaryOf|redissegment.masterFinder
-	modules/core/segment/resolver/resolver.go|Resolver.Health|segment.HealthReporter
-	modules/core/segment/resolver/resolver.go|Resolver.Init|segment.Initializer
-	modules/core/segment/resolver/resolver.go|Resolver.Exists|segment.Existencer
-	modules/core/segment/resolver/resolver.go|Resolver.Shutdown|segment.Shutdowner
-	modules/core/segment/resolver/resolver.go|Resolver.confirmNotLoaded|segment.Existencer
-	modules/core/segment/segmenttest/segmenttest.go|prepare|segment.Shutdowner
-	notifier/describe.go|internal|notifier.Wrapper
-	retriever/manager.go|Manager.Shutdown|retriever.CommonInitializableRetriever
-	retriever/manager.go|Manager.tryInitializeLegacy|retriever.InitializableRetrieverLegacy
-	retriever/manager.go|Manager.tryInitializeStandard|retriever.InitializableRetriever
-	retriever/manager.go|Manager.tryInitializeWithFlagset|retriever.InitializableRetrieverWithFlagset
-	retriever/manager.go|retrieve|retriever.CommonInitializableRetriever
-	retriever/manager.go|getOutputFormat|retriever.FormatHinter
-	variation.go|GoFeatureFlag.queueEvents|exporter.AsyncManager[*exporter.FeatureEvent]
-	variation.go|GoFeatureFlag.DroppedEvents|exporter.DroppedEventsCounter|2
-`
 
 const (
 	tagDocker = "docker"
@@ -180,35 +155,6 @@ func repositoryBuilds() []archtest.Build {
 	}
 }
 
-// allowedAssertions is the data of the check: the assertions to an interface that non-test code keeps, each with its
-// reason.
-func allowedAssertions(t *testing.T) []archtest.Allowed {
-	t.Helper()
-
-	allowed := keptAssertions()
-
-	for line := range strings.SplitSeq(strings.TrimSpace(nextAssertions), "\n") {
-		parts := strings.Split(strings.TrimSpace(line), "|")
-		require.GreaterOrEqual(t, len(parts), 3, line)
-		require.LessOrEqual(t, len(parts), 4, line)
-
-		count := 0
-
-		if len(parts) == 4 {
-			var err error
-
-			count, err = strconv.Atoi(parts[3])
-			require.NoError(t, err, line)
-		}
-
-		allowed = append(allowed, archtest.Allowed{
-			File: parts[0], Func: parts[1], Type: parts[2], Group: groupNext, Reason: reasonNext, Count: count,
-		})
-	}
-
-	return allowed
-}
-
 // TestCheckAssertions_Repository fails when non-test code of the repository asserts a value to an inline interface, or
 // asserts a value of one of its own ports to another interface, and the assertion is not in the allow-list.
 func TestCheckAssertions_Repository(t *testing.T) {
@@ -218,7 +164,7 @@ func TestCheckAssertions_Repository(t *testing.T) {
 		context.Background(),
 		"../..",
 		repositoryBuilds(),
-		allowedAssertions(t),
+		keptAssertions(),
 	)
 	require.NoError(t, err)
 

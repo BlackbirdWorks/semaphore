@@ -35,6 +35,9 @@ type Spec interface {
 	Identity() string
 	// Validate reports the first invalid field, as a [SpecError].
 	Validate() error
+	// common is the settings that the factory turns into an [aws.Config], nil for a spec that is not backed by AWS. The
+	// method is unexported: the specs of the package are the only ones, and the factory can build each of them.
+	common() *Common
 }
 
 // CredentialsType selects how the credentials of a connection are resolved.
@@ -143,12 +146,6 @@ type AWSSpec struct {
 
 	// Type is the connection kind: [KindKinesis], [KindSQS] or [KindRedshift].
 	Type string `json:"type"`
-}
-
-// awsBacked is implemented by the specs the factory can turn into an [aws.Config].
-type awsBacked interface {
-	Spec
-	common() *Common
 }
 
 // Kind implements [Spec].

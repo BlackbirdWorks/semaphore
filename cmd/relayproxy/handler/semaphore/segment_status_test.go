@@ -54,7 +54,7 @@ plain:
 
 var errStoreDown = errors.New("the store is down")
 
-type downProvider struct{}
+type downProvider struct{ segment.NoCapabilities }
 
 func (downProvider) Contains(context.Context, []segment.Lookup) error { return errStoreDown }
 

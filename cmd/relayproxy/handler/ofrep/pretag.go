@@ -42,8 +42,8 @@ func (h *EvaluateCtrl) bulkKey(
 		return tagHash{}, false
 	}
 
-	tagger, ok := flagset.(service.EvaluationTagger)
-	if !ok {
+	tagger := flagset.Capabilities().Tagger
+	if tagger == nil {
 		return tagHash{}, false
 	}
 

@@ -357,7 +357,7 @@ func BenchmarkReload(b *testing.B) {
 }
 
 // sinkManager is the manager of the exporters of the benchmarks that take the events and keep nothing.
-type sinkManager struct{}
+type sinkManager struct{ exporter.NoDrops }
 
 func (sinkManager) AddEvent(events.Event)      {}
 func (sinkManager) QueueEvents([]events.Event) {}

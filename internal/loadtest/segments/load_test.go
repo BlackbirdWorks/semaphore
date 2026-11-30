@@ -97,6 +97,8 @@ func loadSegments(mode string) string {
 // loadTarget sends the requests of a phase: one request in four names a member of one of the flag's segments (the
 // answer is true), the others a value that is in no set (false).
 type loadTarget struct {
+	loadtest.OneFlagPerCall
+
 	rig      *rig
 	flag     string
 	segs     int

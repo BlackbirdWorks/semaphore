@@ -21,6 +21,8 @@ const summariesMetric = "semaphore_config_summaries_total"
 // gatedStatus holds each of the first want readers inside Status until all of them arrived, so that they all meet
 // the same runtime before any summary exists.
 type gatedStatus struct {
+	corehttp.NoWork
+
 	gate    chan struct{}
 	status  relaycore.Status
 	arrived atomic.Int64

@@ -192,7 +192,7 @@ func TestExporterStatus(t *testing.T) {
 
 			_, err := disp.Apply(
 				context.Background(),
-				[]events.ExporterDef{events.NewExporterDef("a", "file", "v1", sink, cfg)},
+				[]events.ExporterDef{events.NewExporterDef("a", "file", "v1", sink, nil, cfg)},
 			)
 			require.NoError(t, err)
 

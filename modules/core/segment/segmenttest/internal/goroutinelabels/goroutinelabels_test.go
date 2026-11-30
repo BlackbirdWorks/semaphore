@@ -2,6 +2,7 @@ package goroutinelabels_test
 
 import (
 	"context"
+	"crypto/rand"
 	"runtime/pprof"
 	"testing"
 
@@ -69,6 +70,10 @@ func TestLive(t *testing.T) {
 
 	const workers = 3
 
+	// a value of its own for each run (random, so unique across -count and processes): a worker of an earlier run
+	// (-count) may still be on its way out, with its label
+	value := "live-case-" + rand.Text()
+
 	started := make(chan struct{})
 	release := make(chan struct{})
 	stopped := make(chan struct{})
@@ -82,7 +87,7 @@ func TestLive(t *testing.T) {
 	})
 
 	for range workers {
-		go pprof.Do(context.Background(), pprof.Labels(labelKey, "live-case"), func(context.Context) {
+		go pprof.Do(context.Background(), pprof.Labels(labelKey, value), func(context.Context) {
 			defer func() { stopped <- struct{}{} }()
 
 			started <- struct{}{}
@@ -95,6 +100,6 @@ func TestLive(t *testing.T) {
 		<-started
 	}
 
-	assert.Equal(t, workers, goroutinelabels.Live(labelKey, "live-case"))
+	assert.Equal(t, workers, goroutinelabels.Live(labelKey, value))
 	assert.Equal(t, 0, goroutinelabels.Live(labelKey, "other-case"))
 }

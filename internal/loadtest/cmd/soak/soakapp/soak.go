@@ -41,18 +41,10 @@ type Runner func(
 	out io.Writer,
 ) loadtest.Report
 
-// soakTarget wraps [loadtest.Target] so newTarget returns a concrete type.
+// soakTarget wraps [loadtest.Target] so newTarget returns a concrete type: it embeds the target, so every method,
+// FlagsPerCall included, is the one of the wrapped target.
 type soakTarget struct {
 	loadtest.Target
-}
-
-// FlagsPerCall forwards [loadtest.Weighted] when the wrapped target implements it.
-func (s soakTarget) FlagsPerCall() int {
-	if weighted, ok := s.Target.(loadtest.Weighted); ok {
-		return weighted.FlagsPerCall()
-	}
-
-	return 1
 }
 
 // Run is [Main] with the soak loop that execute stands for.

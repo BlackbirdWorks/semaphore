@@ -39,6 +39,8 @@ const (
 
 // statusSource is a core that has a fixed status and no flag set: /info answers from the status.
 type statusSource struct {
+	corehttp.NoWork
+
 	holder *flagruntime.Holder
 	status relaycore.Status
 }

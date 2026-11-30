@@ -310,6 +310,8 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 }
 
 type fixedSource struct {
+	corehttp.NoWork
+
 	status    relaycore.Status
 	work      relaycore.WorkStats
 	workCalls atomic.Int64

@@ -46,14 +46,16 @@ type Target interface {
 	Extra() map[string]int64
 	// Close releases the resources of the target.
 	Close()
-}
-
-// Weighted is implemented by a target whose call evaluates several flags (a bulk request): the report
-// then also gives flags evaluated per second.
-type Weighted interface {
-	// FlagsPerCall is the number of flags one successful call evaluates (at least 1).
+	// FlagsPerCall is the number of flags one successful call evaluates (a bulk request evaluates several): the report
+	// then also gives flags evaluated per second. A target that evaluates one flag per call embeds [OneFlagPerCall].
 	FlagsPerCall() int
 }
+
+// OneFlagPerCall is the default of the method FlagsPerCall of [Target], for a target whose call evaluates one flag.
+type OneFlagPerCall struct{}
+
+// FlagsPerCall returns 1.
+func (OneFlagPerCall) FlagsPerCall() int { return 1 }
 
 // Options configure Run.
 type Options struct {
@@ -382,11 +384,7 @@ func warmupCount(n int, o *Options) int {
 
 // flagsPerCall returns the number of flags one call of the target evaluates.
 func flagsPerCall(t Target) int {
-	if w, ok := t.(Weighted); ok {
-		return max(1, w.FlagsPerCall())
-	}
-
-	return 1
+	return max(1, t.FlagsPerCall())
 }
 
 // Summarize computes the Window of the samples after the first warm ones (the warm-up). hists holds the latency

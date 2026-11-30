@@ -54,14 +54,17 @@ func NewForceFlagsRefresh(flagsetManager service.FlagSetResolver, metrics *metri
 func (h *ForceFlagsRefresh) Handle(ctx context.Context, input *RetrieverRefreshInput) (*RetrieverRefreshOutput, error) {
 	h.metrics.IncForceRefresh()
 
-	if refresher, ok := h.flagsetManager.(service.Refresher); ok {
-		return h.refresh(ctx, refresher)
-	}
+	if h.flagsetManager != nil {
+		caps := h.flagsetManager.Capabilities()
 
-	unsupported, ok := h.flagsetManager.(service.RefreshUnsupported)
-	if ok {
-		return nil, fmt.Errorf("refreshing on request: %w",
-			helper.NewHTTPError(http.StatusNotImplemented, unsupported.RefreshUnsupported()))
+		if caps.Refresher != nil {
+			return h.refresh(ctx, caps.Refresher)
+		}
+
+		if caps.RefreshUnsupported != nil {
+			return nil, fmt.Errorf("refreshing on request: %w",
+				helper.NewHTTPError(http.StatusNotImplemented, caps.RefreshUnsupported.RefreshUnsupported()))
+		}
 	}
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, input.APIKey())
