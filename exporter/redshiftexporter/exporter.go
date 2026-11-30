@@ -96,25 +96,6 @@ func IsValidTableName(name string) bool {
 
 var _ exporter.Exporter = &Exporter{}
 
-// redshiftDataClient is the subset of the Redshift Data API client used by the exporter.
-type redshiftDataClient interface {
-	BatchExecuteStatement(
-		ctx context.Context,
-		params *redshiftdata.BatchExecuteStatementInput,
-		optFns ...func(*redshiftdata.Options),
-	) (*redshiftdata.BatchExecuteStatementOutput, error)
-	DescribeStatement(
-		ctx context.Context,
-		params *redshiftdata.DescribeStatementInput,
-		optFns ...func(*redshiftdata.Options),
-	) (*redshiftdata.DescribeStatementOutput, error)
-	CancelStatement(
-		ctx context.Context,
-		params *redshiftdata.CancelStatementInput,
-		optFns ...func(*redshiftdata.Options),
-	) (*redshiftdata.CancelStatementOutput, error)
-}
-
 type columnType int
 
 const (
@@ -172,12 +153,8 @@ func trackingEventColumns() []column {
 
 // Exporter inserts events in an AWS Redshift table using the Redshift Data API.
 type Exporter struct {
-	// loadConfig loads the configuration of the default AWS chain when AwsConfig is nil. It is nil in production (then
-	// config.LoadDefaultConfig) and is replaced only by tests: an exporter that is given its configuration, as the
-	// relay proxy does from the connection factory, never calls it.
-	loadConfig func(context.Context) (aws.Config, error)
-	// client is the Redshift Data API client, it can be set for testing purposes.
-	client redshiftDataClient
+	// client is the Redshift Data API client, built from AwsConfig by the first export.
+	client *redshiftdata.Client
 	// AwsConfig is the AWS SDK configuration used to call the Redshift Data API.
 	// If nil, the default AWS configuration is loaded.
 	AwsConfig *aws.Config
@@ -197,10 +174,16 @@ type Exporter struct {
 	// WorkgroupName is the name or ARN of a Redshift Serverless workgroup.
 	// Set either ClusterIdentifier or WorkgroupName.
 	WorkgroupName string
-	// pollInterval, statementTimeout and cancelTimeout can be overridden for testing purposes.
-	pollInterval     time.Duration
-	statementTimeout time.Duration
-	cancelTimeout    time.Duration
+	// PollInterval is the pause between two checks of a running statement.
+	// Default: 500ms.
+	PollInterval time.Duration
+	// StatementTimeout bounds the time spent waiting for one transaction; the transaction is cancelled when it
+	// is exceeded. Each BatchExecuteStatement call has its own timeout.
+	// Default: 5 minutes.
+	StatementTimeout time.Duration
+	// CancelTimeout bounds the time spent cancelling a transaction that did not finish in time.
+	// Default: 10 seconds.
+	CancelTimeout time.Duration
 	// initMu guards the initialisation, which is retried by the next call until it has succeeded.
 	initMu       sync.Mutex
 	initDone     bool
@@ -333,7 +316,7 @@ func (e *Exporter) initClient(ctx context.Context) error {
 
 	if e.client == nil {
 		if e.AwsConfig == nil {
-			cfg, err := e.defaultConfig(ctx)
+			cfg, err := config.LoadDefaultConfig(ctx)
 			if err != nil {
 				return fmt.Errorf("redshift exporter: impossible to load AWS config: %w", err)
 			}
@@ -384,7 +367,7 @@ func (e *Exporter) migrate(ctx context.Context, table string, columns []column) 
 // the Redshift Data API being asynchronous. The transaction is cancelled if it does not
 // complete before the statement timeout.
 func (e *Exporter) run(ctx context.Context, sqls []string, params []types.SqlParameter) error {
-	timeout := e.statementTimeout
+	timeout := e.StatementTimeout
 	if timeout <= 0 {
 		timeout = defaultStatementTimeout
 	}
@@ -458,7 +441,7 @@ func (e *Exporter) waitForStatement(ctx context.Context, id *string) error {
 // The cancellation is asynchronous, the statement is polled until it completes: it returns nil
 // if the statement finished in the meantime.
 func (e *Exporter) cancelStatement(ctx context.Context, id *string, lastErr error) error {
-	timeout := e.cancelTimeout
+	timeout := e.CancelTimeout
 	if timeout <= 0 {
 		timeout = defaultCancelTimeout
 	}
@@ -518,11 +501,11 @@ func isPermanentAPIError(err error) bool {
 }
 
 func (e *Exporter) interval() time.Duration {
-	if e.pollInterval <= 0 {
+	if e.PollInterval <= 0 {
 		return defaultPollInterval
 	}
 
-	return e.pollInterval
+	return e.PollInterval
 }
 
 // statementResult reports if the statement is completed and its error if it did not succeed.
@@ -902,19 +885,4 @@ func quoteTableName(name string) string {
 	}
 
 	return strings.Join(parts, ".")
-}
-
-// defaultConfig loads the configuration of the default AWS chain; only an exporter used as a library, without an
-// AwsConfig, reaches it.
-func (e *Exporter) defaultConfig(ctx context.Context) (aws.Config, error) {
-	if e.loadConfig != nil {
-		return e.loadConfig(ctx)
-	}
-
-	cfg, err := config.LoadDefaultConfig(ctx)
-	if err != nil {
-		return aws.Config{}, fmt.Errorf("load the default AWS configuration: %w", err)
-	}
-
-	return cfg, nil
 }
