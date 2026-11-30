@@ -58,22 +58,28 @@ type Root interface {
 	ReadFile(name string, limit int64) ([]byte, error)
 	// Lstat returns the information of a name without following a symlink.
 	Lstat(name string) (fs.FileInfo, error)
+	// ReadDir returns the names of a directory, in no particular order.
+	ReadDir(name string) ([]string, error)
+	// RootWriter changes the directory.
+	RootWriter
+	// Close releases the lock and the directory.
+	Close() error
+	// RootReport states how the lock and the flush of the directory went.
+	RootReport
+}
+
+// RootWriter is the part of [Root] that changes the directory.
+type RootWriter interface {
 	// Create creates a new file of mode 0600 for writing; it fails when the name exists.
 	Create(name string) (File, error)
 	// Rename replaces newname by oldname atomically.
 	Rename(oldname, newname string) error
 	// Remove removes a file.
 	Remove(name string) error
-	// ReadDir returns the names of a directory, in no particular order.
-	ReadDir(name string) ([]string, error)
 	// MkdirAll creates a directory of mode 0700 and its parents.
 	MkdirAll(name string) error
 	// SyncDir flushes the entries of a directory to disk.
 	SyncDir(name string) error
-	// Close releases the lock and the directory.
-	Close() error
-	// RootReport states how the lock and the flush of the directory went.
-	RootReport
 }
 
 // RootReport is the part of [Root] that tells how the lock and the flush of the parents of the directory went.

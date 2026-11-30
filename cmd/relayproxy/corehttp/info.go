@@ -29,7 +29,9 @@ type monitoring struct {
 }
 
 // Probes returns the readiness of the core, which serves /readyz and /startupz.
-func (m monitoring) Probes() service.Probes { return m.Readiness }
+func (m monitoring) Probes() service.Probes {
+	return service.Probes{Ready: m.Readiness.Ready, Started: m.Readiness.Started}
+}
 
 // Health reports that the server is initialized. It is liveness: it never fails.
 func (monitoring) Health() model.HealthResponse { return model.HealthResponse{Initialized: true} }

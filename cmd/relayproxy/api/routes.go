@@ -359,7 +359,7 @@ func (s *Server) addProbeRoutes(routes *routeSet) {
 	}
 
 	probes := s.services.MonitoringService.Probes()
-	if probes == nil {
+	if !probes.Served() {
 		return
 	}
 

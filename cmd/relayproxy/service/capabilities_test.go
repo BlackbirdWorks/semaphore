@@ -14,5 +14,5 @@ func TestNoCapabilities(t *testing.T) {
 
 	assert.Equal(t, service.FlagSetCapabilities{}, service.NoFlagSetCapabilities{}.Capabilities())
 	assert.Equal(t, service.ResolverCapabilities{}, service.NoResolverCapabilities{}.Capabilities())
-	assert.Nil(t, service.NoProbes{}.Probes())
+	assert.False(t, service.NoProbes{}.Probes().Served())
 }

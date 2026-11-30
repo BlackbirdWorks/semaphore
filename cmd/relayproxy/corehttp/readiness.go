@@ -7,7 +7,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 )
 
 // The reasons of a 503 of /readyz and /startupz. The list is closed ([Reasons]).
@@ -71,8 +70,6 @@ type Readiness struct {
 	// noStoreWait turns the wait for the segment stores off (segments.waitForStores: false).
 	noStoreWait bool
 }
-
-var _ service.Probes = (*Readiness)(nil)
 
 // ReadinessOption changes how [NewReadiness] builds the readiness.
 type ReadinessOption func(*Readiness)

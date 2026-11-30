@@ -25,7 +25,9 @@ type probeService struct {
 }
 
 // Probes says that the service serves the probes itself.
-func (p probeService) Probes() service.Probes { return p }
+func (p probeService) Probes() service.Probes {
+	return service.Probes{Ready: p.Ready, Started: p.Started}
+}
 
 func (probeService) Ready() (int, model.ReadyResponse) {
 	return http.StatusServiceUnavailable, model.ReadyResponse{Reason: "starting"}

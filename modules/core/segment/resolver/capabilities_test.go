@@ -34,8 +34,10 @@ func TestResolver_Capabilities(t *testing.T) {
 			wantInit:   true,
 		},
 		{
-			name: "a store that does an atomic check", store: func() segment.Provider { return atomicStore{atomic: true} },
-			wantHealth: segment.Health{Ready: true}, wantAtomic: true,
+			name:       "a store that does an atomic check",
+			store:      func() segment.Provider { return atomicStore{atomic: true} },
+			wantHealth: segment.Health{Ready: true},
+			wantAtomic: true,
 		},
 	}
 
