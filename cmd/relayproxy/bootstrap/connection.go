@@ -51,6 +51,13 @@ type Connection struct {
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
 }
 
+// RequestLimit is the setting that every connection to an object store has: it caps the requests the relay makes through
+// the connection, whatever asks for them (the direct way, the published way). A request over the cap is not made and is
+// retried at the next poll. Unset or 0 means no cap.
+type RequestLimit struct {
+	MaxRequestsPerSecond *int `json:"maxRequestsPerSecond,omitempty" yaml:"maxRequestsPerSecond,omitempty"`
+}
+
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
 func (c Connection) MaxRequestsPerSecond() int {
 	var limit *int

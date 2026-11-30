@@ -30,7 +30,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.credentials.tokenFile` | string | for `webIdentity` |  | restart |  | Only for `webIdentity`. |
 | `connections.<name>.credentials.type` | string |  | `chain` | restart | one of `chain`, `static`, `assumeRole`, `webIdentity` |  |
 | `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `kinesis`, `redshift`, `s3`, `sqs`. |
-| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart | at least 0 | Only for `azureBlobStorage`, `file`, `googleStorage`, `http`, `s3`. |
+| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart |  | Only for `azureBlobStorage`, `file`, `googleStorage`, `http`, `s3`. |
 | `connections.<name>.pathStyle` | boolean |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.poll` | object |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.poll.interval` | duration |  | `60s` | restart |  |  |

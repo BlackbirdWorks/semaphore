@@ -103,12 +103,7 @@ func limitRequests(
 			continue
 		}
 
-		var lister manifestreader.Lister
-		if listers[name] != nil {
-			lister = listers[name]
-		}
-
-		limited, limitedLister := ratelimit.Wrap(name, limit, store, lister, clock.Now)
+		limited, limitedLister := ratelimit.Wrap(name, limit, store, listers[name], clock.Now)
 		stores[name] = limited
 
 		if limitedLister != nil {

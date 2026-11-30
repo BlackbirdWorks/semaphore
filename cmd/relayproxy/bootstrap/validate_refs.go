@@ -579,5 +579,4 @@ func (v *validator) directBounds(direct Direct) {
 	if *direct.ClaimGrace < 0 {
 		v.failf("controlPlane.direct.claimGrace", ErrInvalidValue, "expected 0 or a positive duration")
 	}
-
 }

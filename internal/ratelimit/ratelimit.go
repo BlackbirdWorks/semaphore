@@ -30,6 +30,10 @@ type limiter struct {
 
 // take uses one request of the limit, or fails with [ErrRateLimited] when none is left.
 func (l *limiter) take() error {
+	if l.perSecond <= 0 {
+		return nil
+	}
+
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -59,21 +63,16 @@ type Lister struct {
 }
 
 // Wrap puts the store, and the lister when there is one, behind a limit of perSecond requests per second on the
-// connection. A limit of zero or less returns them as they are.
-func Wrap(
-	connection string, perSecond int, store manifestreader.ObjectStore, lister manifestreader.Lister,
+// connection. The lister it returns is nil when lister is nil.
+func Wrap(connection string, perSecond int, store manifestreader.ObjectStore, lister manifestreader.Lister,
 	now func() time.Time,
-) (manifestreader.ObjectStore, manifestreader.Lister) {
-	if perSecond <= 0 {
-		return store, lister
-	}
-
+) (*Store, *Lister) {
 	lim := &limiter{
 		connection: connection, perSecond: perSecond, rate: float64(perSecond), tokens: float64(perSecond), now: now,
 		last: now(),
 	}
 
-	var limitedLister manifestreader.Lister
+	var limitedLister *Lister
 	if lister != nil {
 		limitedLister = &Lister{inner: lister, lim: lim}
 	}

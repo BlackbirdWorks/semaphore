@@ -10,7 +10,8 @@ type Poll struct {
 
 // S3Connection is a connection of type s3: one bucket, one endpoint, one credentials identity.
 type S3Connection struct {
-	AWS `yaml:",inline"`
+	AWS          `yaml:",inline"`
+	RequestLimit `yaml:",inline"`
 
 	Poll   *Poll  `json:"poll,omitempty"   yaml:"poll,omitempty"`
 	Type   string `json:"type"             jsonschema:"enum=s3"    yaml:"type"`
@@ -20,9 +21,6 @@ type S3Connection struct {
 	// ResponseChecksumValidation is whenSupported (default) or whenRequired.
 	ResponseChecksumValidation string `json:"responseChecksumValidation,omitempty" jsonschema:"enum=whenSupported,enum=whenRequired,default=whenSupported" yaml:"responseChecksumValidation,omitempty"` //nolint:lll // struct tags can not be wrapped
 	PathStyle                  bool   `json:"pathStyle,omitempty"                  yaml:"pathStyle,omitempty"`
-	// MaxRequestsPerSecond caps the requests the relay makes through this connection, whatever asks for them. A request
-	// over the cap is not made and is retried at the next poll. Unset or 0 means no cap.
-	MaxRequestsPerSecond *int `json:"maxRequestsPerSecond,omitempty" jsonschema:"minimum=0" yaml:"maxRequestsPerSecond,omitempty"`
 }
 
 // KinesisConnection is a connection of type kinesis.

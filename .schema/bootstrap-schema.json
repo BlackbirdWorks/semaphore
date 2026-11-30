@@ -66,8 +66,7 @@
                     "type": "string"
                 },
                 "maxRequestsPerSecond": {
-                    "type": "integer",
-                    "minimum": 0
+                    "type": "integer"
                 },
                 "endpoint": {
                     "type": "string"
@@ -1354,8 +1353,7 @@
                     "pattern": "\\S"
                 },
                 "maxRequestsPerSecond": {
-                    "type": "integer",
-                    "minimum": 0
+                    "type": "integer"
                 }
             },
             "additionalProperties": false,
@@ -1414,8 +1412,7 @@
                     "type": "string"
                 },
                 "maxRequestsPerSecond": {
-                    "type": "integer",
-                    "minimum": 0
+                    "type": "integer"
                 },
                 "endpoint": {
                     "type": "string"
@@ -1451,8 +1448,7 @@
                     "minimum": 0
                 },
                 "maxRequestsPerSecond": {
-                    "type": "integer",
-                    "minimum": 0
+                    "type": "integer"
                 },
                 "type": {
                     "type": "string",
@@ -2360,6 +2356,9 @@
                 "caBundleFile": {
                     "type": "string"
                 },
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "poll": {
                     "$ref": "#/$defs/Poll"
                 },
@@ -2392,10 +2391,6 @@
                 },
                 "pathStyle": {
                     "type": "boolean"
-                },
-                "maxRequestsPerSecond": {
-                    "type": "integer",
-                    "minimum": 0
                 }
             },
             "additionalProperties": false,

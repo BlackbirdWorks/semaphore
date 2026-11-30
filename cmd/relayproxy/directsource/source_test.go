@@ -932,7 +932,7 @@ func TestSource_Get_LimitsBeforeReading(t *testing.T) {
 func TestSource_Get_Claims(t *testing.T) {
 	t.Parallel()
 
-	prod := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n"
+	prod := setProd
 	evil := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
 	pubOne := "flags:\n  - {key: flags/a.yaml}\n"
 	pubTwo := "flags:\n  - {key: flags/b.yaml}\n"

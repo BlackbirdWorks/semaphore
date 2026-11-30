@@ -30,6 +30,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
+// errCannotList is why a connection could not be listed: its kind has no listing.
+var errCannotList = errors.New("the connection cannot list")
+
 // Defaults of [Config].
 const (
 	// DefaultConcurrency is the number of objects read at the same time.
@@ -55,8 +58,11 @@ const (
 	maxHeld = 5000
 	// maxShown is the length of a text of a flag set file that an error repeats.
 	maxShown = 40
-	// maxMissSkip is the largest number of rounds a missing flag file is not asked for again.
-	maxMissSkip = 8
+	// maxMissSkip is the largest number of rounds a missing flag file is not asked for again; the first wait is
+	// firstMissSkip, and each one is missGrowth times the one before.
+	maxMissSkip   = 8
+	firstMissSkip = 2
+	missGrowth    = 2
 )
 
 // Backend is what a round needs from one connection of the bootstrap file. The connection layer builds it from the
@@ -79,6 +85,8 @@ type Config struct {
 	Backends map[string]Backend
 	// Logger receives one line per distinct failure; nil discards.
 	Logger *slog.Logger
+	// Now reads the time; nil is clock.Now.
+	Now func() time.Time
 	// Spec says what to read.
 	Spec Spec
 	// MaxObjects is the largest number of objects of a manifest (default controlplane.DefaultMaxObjects).
@@ -94,8 +102,6 @@ type Config struct {
 	// ClaimGrace is how long a flag set name or API key that its flag set file released (the file is gone, or no
 	// longer claims it) stays reserved for that file before another file may take it. Zero turns it off.
 	ClaimGrace time.Duration
-	// Now reads the time; nil is clock.Now.
-	Now func() time.Time
 }
 
 // Source computes the manifest. It is safe for concurrent use; the rounds are serialised.
@@ -183,6 +189,9 @@ type located struct {
 	explicit bool
 	absent   bool
 }
+
+// known tells that the object is known to be missing without asking for it.
+func (w *want) known() bool { return w.absent || w.skipMiss }
 
 func (w *want) cacheKey() string { return w.kind + "\x00" + w.ref.Connection + "\x00" + w.ref.Key }
 
@@ -306,69 +315,72 @@ func restoredVariants(manifest *controlplane.Manifest, objects [][]byte) map[str
 		obj := manifest.Objects[i]
 
 		body, ok := byChecksum[obj.Checksum.Value]
-		if !ok || obj.Kind == controlplane.KindFlagSets {
-			continue
+		if ok && obj.Kind != controlplane.KindFlagSets {
+			byName[obj.Name] = restoredObject(&obj, body)
 		}
-
-		built := &builtObj{obj: obj, body: body, etag: `"` + obj.Checksum.Value + `"`}
-
-		if obj.Kind == controlplane.KindFlags {
-			flags, _, err := controlplane.UnmarshalFlags(body, obj.Format)
-			if err == nil {
-				built.flags = len(flags)
-				built.flagKeys = slices.Sorted(maps.Keys(flags))
-			}
-		}
-
-		byName[obj.Name] = built
 	}
 
 	out := map[string]*variant{}
 
 	for i := range manifest.Objects {
-		obj := manifest.Objects[i]
+		obj := &manifest.Objects[i]
 		if obj.Kind != controlplane.KindFlagSets {
 			continue
 		}
 
-		body := byChecksum[obj.Checksum.Value]
-
-		doc, _, err := controlplane.UnmarshalFlagSet(body)
-		if err != nil || len(doc.FlagSets) != 1 {
-			continue
+		vari := restoredVariant(obj, byChecksum[obj.Checksum.Value], byName)
+		if vari != nil {
+			out[obj.Name] = vari
 		}
-
-		set := &doc.FlagSets[0]
-		vari := &variant{doc: doc, name: set.Name, keys: slices.Clone(set.APIKeys)}
-
-		complete := true
-
-		for _, name := range slices.Concat(set.Sources, set.SegmentSources) {
-			built, ok := byName[name]
-			if !ok {
-				complete = false
-
-				break
-			}
-
-			vari.objs = append(vari.objs, *built)
-		}
-
-		if !complete || body == nil {
-			continue
-		}
-
-		if len(vari.keys) == 0 {
-			for j := range vari.objs {
-				vari.flagKeys = append(vari.flagKeys, vari.objs[j].flagKeys...)
-			}
-		}
-
-		vari.objs = append(vari.objs, builtObj{obj: obj, body: body, etag: `"` + obj.Checksum.Value + `"`})
-		out[obj.Name] = vari
 	}
 
 	return out
+}
+
+// restoredObject is a flag or segments object of a restored manifest with its bytes.
+func restoredObject(obj *controlplane.ManifestObject, body []byte) *builtObj {
+	built := &builtObj{obj: *obj, body: body, etag: `"` + obj.Checksum.Value + `"`}
+
+	if obj.Kind == controlplane.KindFlags {
+		flags, _, err := controlplane.UnmarshalFlags(body, obj.Format)
+		if err == nil {
+			built.flags = len(flags)
+			built.flagKeys = slices.Sorted(maps.Keys(flags))
+		}
+	}
+
+	return built
+}
+
+// restoredVariant is the version a restored flag set document stands for; nil when the document or an object it names
+// is not there.
+func restoredVariant(obj *controlplane.ManifestObject, body []byte, byName map[string]*builtObj) *variant {
+	doc, _, err := controlplane.UnmarshalFlagSet(body)
+	if err != nil || len(doc.FlagSets) != 1 || body == nil {
+		return nil
+	}
+
+	set := &doc.FlagSets[0]
+	vari := &variant{doc: doc, name: set.Name, keys: slices.Clone(set.APIKeys)}
+
+	for _, name := range slices.Concat(set.Sources, set.SegmentSources) {
+		built, ok := byName[name]
+		if !ok {
+			return nil
+		}
+
+		vari.objs = append(vari.objs, *built)
+	}
+
+	if len(vari.keys) == 0 {
+		for j := range vari.objs {
+			vari.flagKeys = append(vari.flagKeys, vari.objs[j].flagKeys...)
+		}
+	}
+
+	vari.objs = append(vari.objs, builtObj{obj: *obj, body: body, etag: `"` + obj.Checksum.Value + `"`})
+
+	return vari
 }
 
 // Get implements [manifestreader.ObjectStore] for the virtual connection: the manifest key runs a round, and any
@@ -697,32 +709,35 @@ type listCache struct {
 }
 
 // has tells whether a listing of this round covers the key, and if so whether the key is in it.
-func (lc *listCache) has(connection, key string) (found, present bool) {
+func (lc *listCache) has(connection, key string) (bool, bool) {
+	covered := false
+
 	for _, got := range lc.memo {
 		if got.err == nil && got.connection == connection && strings.HasPrefix(key, got.prefix) {
 			if _, ok := got.keys[key]; ok {
 				return true, true
 			}
 
-			found = true
+			covered = true
 		}
 	}
 
-	return found, false
+	return covered, false
 }
 
-// list lists one prefix once per round, with the limit. A failure is in the answer, so that the caller can tell a problem of the prefix from a failed store.
+// list lists one prefix once per round, with the limit. A failure is in the answer, so that the caller can tell a
+// problem of the prefix from a failed store.
 func (s *Source) list(
-	ctx context.Context, lc *listCache, connection, prefix string, limit int,
+	ctx context.Context, lists *listCache, connection, prefix string, limit int,
 ) *listed {
 	memo := connection + "\x00" + prefix + "\x00" + strconv.Itoa(limit)
-	if found, ok := lc.memo[memo]; ok {
+	if found, ok := lists.memo[memo]; ok {
 		return found
 	}
 
 	backend, ok := s.backends[connection]
 	if !ok || backend.Lister == nil {
-		return &listed{err: fmt.Errorf("connection %q cannot list", connection)}
+		return &listed{err: fmt.Errorf("%w: %q", errCannotList, connection)}
 	}
 
 	got := &listed{connection: connection, prefix: prefix}
@@ -735,7 +750,7 @@ func (s *Source) list(
 		}
 	}
 
-	lc.memo[memo] = got
+	lists.memo[memo] = got
 
 	return got
 }
@@ -1055,29 +1070,32 @@ func (s *Source) noteMisses(units []*setUnit, entries map[string]*entry) {
 				wnt := want{kind: group.kind, ref: loc.ref}
 				key := wnt.cacheKey()
 
-				ent := entries[key]
-				if !loc.explicit || unt.marker == "" || ent == nil || !ent.missing {
-					continue
-				}
-
-				prev, had := s.misses[key]
-
-				switch {
-				case ent.skipped && had:
-					next[key] = prev
-				case !ent.skipped:
-					interval := uint64(2)
-					if had && prev.marker == unt.marker {
-						interval = min(prev.interval*2, maxMissSkip)
-					}
-
-					next[key] = miss{marker: unt.marker, retryAt: s.roundNo + interval, interval: interval}
+				if loc.explicit && unt.marker != "" && entries[key] != nil {
+					s.noteMiss(next, key, unt.marker, entries[key])
 				}
 			}
 		}
 	}
 
 	s.misses = next
+}
+
+// noteMiss carries or renews the record of one flag file that a flag set file with this marker names.
+func (s *Source) noteMiss(next map[string]miss, key, marker string, ent *entry) {
+	prev, had := s.misses[key]
+
+	switch {
+	case !ent.missing:
+	case ent.skipped && had:
+		next[key] = prev
+	case !ent.skipped:
+		interval := uint64(firstMissSkip)
+		if had && prev.marker == marker {
+			interval = min(prev.interval*missGrowth, maxMissSkip)
+		}
+
+		next[key] = miss{marker: marker, retryAt: s.roundNo + interval, interval: interval}
+	}
 }
 
 // describe says what failed without repeating anything the store put in its error: the reason and the cause kind.
@@ -1218,7 +1236,7 @@ feed:
 // load reads one object when its marker moved and validates it. A missing, empty, refused, over-sized or unstable
 // object is a content problem of the object (an entry that is not cached); a failure of the store itself is the error.
 func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) {
-	if w.absent || w.skipMiss {
+	if w.known() {
 		return &entry{err: unusable("the object does not exist"), transient: true, missing: true, skipped: true}, nil
 	}
 
@@ -1252,13 +1270,9 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	}
 
 	if backend.ReadTwice {
-		again, readErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
-		if readErr != nil {
-			return unreadable(readErr, w.limit)
-		}
-
-		if !bytes.Equal(again.Bytes, obj.Bytes) {
-			return &entry{err: unusable("the object changed while it was read"), transient: true}, nil
+		stable, unstable, err := s.changedWhileRead(ctx, backend, w, obj.Bytes)
+		if !stable {
+			return unstable, err
 		}
 	}
 
@@ -1268,6 +1282,23 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	ent.validate(w)
 
 	return ent, nil
+}
+
+// changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes between
+// the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
+func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
+	again, err := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
+	if err != nil {
+		ent, readErr := unreadable(err, w.limit)
+
+		return false, ent, readErr
+	}
+
+	if !bytes.Equal(again.Bytes, first) {
+		return false, &entry{err: unusable("the object changed while it was read"), transient: true}, nil
+	}
+
+	return true, nil, nil
 }
 
 // unreadable maps the failure of a read. What a read fails for because of the object that one flag set file named (it
@@ -1668,6 +1699,15 @@ func (s *Source) heldUntil(hold holder, now time.Time) time.Time {
 	return hold.until
 }
 
+// holderOf is the lookup of the holder of a name or an API key in a record.
+func (*Source) holderOf(record map[string]holder) func(string) (holder, bool) {
+	return func(what string) (holder, bool) {
+		hold, ok := record[what]
+
+		return hold, ok
+	}
+}
+
 // settleClaims finds the names, API keys and public flag keys that several chosen versions claim, or that a file
 // claims while another holds it, lets the holder keep each, and demotes the others. It reports whether it demoted
 // anything.
@@ -1703,12 +1743,16 @@ func (s *Source) settleClaims(claimants []*claimant, now time.Time) bool {
 		label  func(string) string
 		grace  time.Duration
 	}{
-		{names, func(what string) (holder, bool) { hold, ok := s.owner[what]; return hold, ok },
+		{names, s.holderOf(s.owner),
 			func(what string) string { return "the flag set name " + strconv.Quote(what) }, s.cfg.ClaimGrace},
-		{keys, func(what string) (holder, bool) { hold, ok := s.keyOwner[what]; return hold, ok },
+		{keys, s.holderOf(s.keyOwner),
 			func(what string) string { return "the API key " + cmdlog.RedactedValue + " (sha256 " + what[:8] + ")" },
 			s.cfg.ClaimGrace},
-		{pubs, func(what string) (holder, bool) { id, ok := s.pubOwner[what]; return holder{id: id}, ok },
+		{pubs, func(what string) (holder, bool) {
+			id, ok := s.pubOwner[what]
+
+			return holder{id: id}, ok
+		},
 			func(string) string { return "a flag key of the public flag sets" }, 0},
 	} {
 		for what, contest := range group.claims {
@@ -1718,6 +1762,18 @@ func (s *Source) settleClaims(claimants []*claimant, now time.Time) bool {
 	}
 
 	return demoted
+}
+
+// contestReason names the files that claim one name or key, and says that none held it before.
+func contestReason(contest []*claimant, label string) string {
+	origins := make([]string, len(contest))
+	for i, claim := range contest {
+		origins[i] = claim.unt.origin
+	}
+
+	slices.Sort(origins)
+
+	return label + " is claimed by " + strings.Join(origins, " and ") + ", and none of them held it before"
 }
 
 // settle decides one claim between files: the holder keeps it and the others lose it; when its file does not claim
@@ -1753,15 +1809,10 @@ func settle(contest []*claimant, hold holder, has bool, label string, grace time
 
 		return true
 	case len(contest) > 1:
-		origins := make([]string, len(contest))
-		for i, claim := range contest {
-			origins[i] = claim.unt.origin
-		}
-
-		slices.Sort(origins)
+		reason := contestReason(contest, label)
 
 		for _, claim := range contest {
-			claim.demote(label + " is claimed by " + strings.Join(origins, " and ") + ", and none of them held it before")
+			claim.demote(reason)
 		}
 
 		return true

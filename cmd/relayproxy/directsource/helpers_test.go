@@ -166,6 +166,7 @@ const (
 	fileB      = "flags/b.yaml"
 	setA       = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
 	setB       = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
+	setProd    = "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n"
 )
 
 // newSource builds a source on the stores, by connection name, with the sources of the spec.

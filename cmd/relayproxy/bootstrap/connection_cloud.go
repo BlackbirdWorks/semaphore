@@ -48,9 +48,7 @@ type GoogleStorageConnection struct {
 	Bucket   string         `json:"bucket,omitempty"   yaml:"bucket,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
-	// MaxRequestsPerSecond caps the requests the relay makes through this connection, whatever asks for them. A request
-	// over the cap is not made and is retried at the next poll. Unset or 0 means no cap.
-	MaxRequestsPerSecond *int `json:"maxRequestsPerSecond,omitempty" jsonschema:"minimum=0" yaml:"maxRequestsPerSecond,omitempty"`
+	RequestLimit `yaml:",inline"`
 	// Endpoint overrides the JSON API address, for an emulator: https, or http for a loopback host.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
 	// CredentialsJSON is the key file of a service account, as a secret reference. Without it the ambient credentials
@@ -67,9 +65,7 @@ type AzureBlobStorageConnection struct {
 	Container   string         `json:"container,omitempty"   yaml:"container,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
-	// MaxRequestsPerSecond caps the requests the relay makes through this connection, whatever asks for them. A request
-	// over the cap is not made and is retried at the next poll. Unset or 0 means no cap.
-	MaxRequestsPerSecond *int `json:"maxRequestsPerSecond,omitempty" jsonschema:"minimum=0" yaml:"maxRequestsPerSecond,omitempty"`
+	RequestLimit `yaml:",inline"`
 	// Endpoint overrides the address of the blob service, for an emulator or a private endpoint: https, or http for a
 	// loopback host. Default https://<accountName>.blob.core.windows.net.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`

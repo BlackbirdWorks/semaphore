@@ -3,6 +3,7 @@ package directsource_test
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -35,10 +36,10 @@ func TestSource_Get_EntryPrefixIsContentOfOneFile(t *testing.T) {
 	}
 
 	tests := []struct {
+		denied      map[string]bool
 		name        string
 		bad         string
 		wantInvalid string
-		denied      map[string]bool
 		big         bool
 	}{
 		{name: "too many keys", bad: "  - {prefix: big}\n", big: true, wantInvalid: "more than 1000 keys"},
@@ -57,9 +58,7 @@ func TestSource_Get_EntryPrefixIsContentOfOneFile(t *testing.T) {
 			}
 
 			if tt.big {
-				for key, body := range many {
-					files[key] = body
-				}
+				maps.Copy(files, many)
 			}
 
 			store := newMemStore(files)
@@ -87,18 +86,18 @@ func TestSource_Get_EntryPrefixIsContentOfOneFile(t *testing.T) {
 func TestSource_Get_ClaimGrace(t *testing.T) {
 	t.Parallel()
 
-	prod := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n"
+	prod := setProd
 	evil := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
 	prodKey := setsPrefix + "prod.yaml"
 	evilKey := setsPrefix + "a-evil.yaml"
 
 	tests := []struct {
 		name       string
+		wantServed string
+		wantReason string
 		grace      time.Duration
 		after      time.Duration
 		restore    bool
-		wantServed string
-		wantReason string
 	}{
 		{name: "held, the owner returns", grace: 10 * time.Minute, after: 5 * time.Minute, restore: true,
 			wantServed: "prod.yaml", wantReason: "is already used by src/flagsets/prod.yaml"},
@@ -206,7 +205,7 @@ func TestSource_Get_ContestNamesBothFiles(t *testing.T) {
 	var logs syncLog
 
 	store := newMemStore(map[string]string{
-		setsPrefix + "one.yaml": "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n",
+		setsPrefix + "one.yaml": setProd,
 		setsPrefix + "two.yaml": "name: other\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n",
 		fileA:                   flagFile(1), fileB: flagFile(2),
 	})

@@ -12,8 +12,7 @@ const (
 	DefaultServiceName    = "semaphore"
 	DefaultSampler        = "parentbased_always_off"
 	DefaultPollInterval   = 60 * time.Second
-	// DefaultClaimGrace is the default of controlPlane.direct.claimGrace.
-	DefaultClaimGrace = 10 * time.Minute
+	DefaultClaimGrace     = 10 * time.Minute
 	DefaultJitter         = 0.1
 	DefaultConnectTimeout = 10 * time.Second
 	DefaultRequestTimeout = 30 * time.Second

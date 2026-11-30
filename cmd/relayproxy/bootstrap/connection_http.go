@@ -42,9 +42,7 @@ type HTTPConnection struct {
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.
 	// Default 3, 0 follows none.
 	MaxRedirects *int `json:"maxRedirects,omitempty" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
-	// MaxRequestsPerSecond caps the requests the relay makes through this connection, whatever asks for them. A request
-	// over the cap is not made and is retried at the next poll. Unset or 0 means no cap.
-	MaxRequestsPerSecond *int `json:"maxRequestsPerSecond,omitempty" jsonschema:"minimum=0" yaml:"maxRequestsPerSecond,omitempty"`
+	RequestLimit `yaml:",inline"`
 
 	Type string `json:"type" jsonschema:"enum=http" yaml:"type"`
 	// URL is the base URL: a key is read at <url>/<key>. https, or http for a loopback host (or with
