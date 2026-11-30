@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -42,8 +43,11 @@ func jsonFormat() huma.Format {
 			if stored, ok := value.(helper.StoredBody); ok {
 				if data := stored.StoredJSON(); data != nil {
 					_, err := w.Write(data)
+					if err != nil {
+						return fmt.Errorf("writing the stored body: %w", err)
+					}
 
-					return err //nolint:wrapcheck // the error of the writer of the response, as the encoder returns it
+					return nil
 				}
 			}
 
