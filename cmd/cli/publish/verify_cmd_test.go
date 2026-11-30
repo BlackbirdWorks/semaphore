@@ -11,6 +11,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 )
 
+const oneProblem = "verification failed: 1 problems"
+
 const duplicateKeySet = "  - name: other\n    sources: [checkout]\n    apiKeys: [" + canaryAPIKey + "]\n"
 
 const checkoutKey = "objects/sha256/85/8500b7b202c6d6ba249f43494e2f7ef51a0bad128c2e20a4e0a4ce0265f5c9f7.yaml"
@@ -30,7 +32,7 @@ func TestVerify(t *testing.T) {
 		{name: "healthy, json", args: withTarget("verify", "-o", "json"), wantGolden: "verify_ok.json"},
 		{
 			name: "corrupted object, text", args: withTarget("verify"), wantGolden: "verify_corrupt.txt",
-			wantCode: helper.ExitVerify, wantErr: "verification failed: 1 problems",
+			wantCode: helper.ExitVerify, wantErr: oneProblem,
 			damage: func(rig *harness) {
 				b, _ := rig.fake.Body(checkoutKey)
 				b[0] ^= 0x01
@@ -39,7 +41,7 @@ func TestVerify(t *testing.T) {
 		},
 		{
 			name: "missing object, json", args: withTarget("verify", "-o", "json"), wantGolden: "verify_missing.json",
-			wantCode: helper.ExitVerify, wantErr: "verification failed: 1 problems",
+			wantCode: helper.ExitVerify, wantErr: oneProblem,
 			damage: func(rig *harness) { rig.fake.Remove(checkoutKey) },
 		},
 		{
