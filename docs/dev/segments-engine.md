@@ -27,7 +27,7 @@ With the answers, an unknown term (a segment that opted in) does not stop the ev
 - An operand that is reached and fails makes the rule fail, as in a rule without segments, whatever `onError` says: `onError` is for a result that is unknown, not for an error.
 - A rule makes at most one call to the provider.
 - A disabled rule is not evaluated, so it looks nothing up.
-- The provider is not called either when the request context has ended (see below). The lookups are then not a member (unknown for a segment that opted in).
+- The provider is not called either when the request context has ended (see below). The lookups then take the `onError` of their segment (not a member by default).
 
 
 ## Provider contract
@@ -35,7 +35,7 @@ With the answers, an unknown term (a segment that opted in) does not stop the ev
 - `segment.Definition` has a `Name`, a `Type` (`file` for a static segment, `redis` or `valkey` for a dynamic segment) and an `OnError`. It never holds members.
 - A `segment.Provider` answers `Contains(ctx, []segment.Lookup) error`.
   - All the lookups of a rule are sent in one call, so a store can answer them in one round trip.
-  - A lookup the provider cannot answer is not a member (unknown for a segment that opted in).
+  - A lookup the provider cannot answer takes the `onError` of its segment (not a member by default).
   - When it returns an error, the lookups that it answered before keep their answers and the others are not answered, whether the error comes from the store or from the end of the request context during the call.
   - A provider that panics is not trusted: all lookups are unanswered, then the failure policy of the segment applies.
 - A provider can fail in four ways, and all are the same to the engine:
@@ -59,11 +59,6 @@ With the answers, an unknown term (a segment that opted in) does not stop the ev
 
 - `flagdef.Context.RequestContext` is the context of the request: the lookups honour its end. The variation functions of the Go client do not carry a request context, so they use `context.Background()`; the relay proxy will set it for each request.
 - `InternalFlag.SegmentTerms(svc)` returns the distinct (segment, attribute path) terms of a flag, scheduled rules included, so the relay can prefetch the lookups of a request. `SegmentNames` and `UsesSegments` are built on it. They parse the queries: call them when a flag is loaded.
-
-## What is not available yet
-
-- Loading `file` segments from an S3 object (the engine only reads a member file from a reader; fetching it needs the configuration layer and will come with the relay wiring and the membership tooling).
-- Tools to import and swap members.
 
 ## Static segments in the relay proxy
 

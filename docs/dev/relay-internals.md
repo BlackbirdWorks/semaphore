@@ -43,10 +43,10 @@ Semaphore uses deterministic hashing so the same user consistently gets the same
 
 ### Hash computation
 
-For each evaluation, Semaphore hashes the **targeting key** (or custom `bucketingKey`) and the **flag name**:
+For each evaluation, Semaphore hashes the **flag name** and then the **targeting key** (or custom `bucketingKey`):
 
 ```
-hash = hash(targetingKey + flagName) % maxPercentage
+hash = hash(flagName + bucketingKey) % maxPercentage
 ```
 
 This produces a value between `0` and `maxPercentage` (the sum of all percentage weights).

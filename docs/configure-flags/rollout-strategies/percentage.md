@@ -51,9 +51,10 @@ percentage-flag-1:
 
 ## Limits
 
-- The same user (same `targetingKey`, or `bucketingKey`) gets the same variation across servers and relay restarts,
-  for a fixed configuration.
+- The same user (the same `targetingKey`, or the same value of the attribute named by `bucketingKey`) gets the same
+  variation across servers and relay restarts, for a fixed configuration.
+- Assignments of different flags are independent: the same user can get different variations in two flags with the same weights.
 - Editing percentages can reassign users:
   - With two variations, a change of weights cleanly moves traffic from one variation to the other.
-  - With more than two variations, a change of weights moves all the bucket boundaries, so some users get another
+  - With more than two variations, a change of weights can move several bucket boundaries, so some users get another
     variation.

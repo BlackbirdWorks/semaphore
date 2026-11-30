@@ -69,7 +69,8 @@ scream-level-feature:
 
 > [!NOTE]
 > **Deterministic bucketing**
-> The same `targetingKey` (or `bucketingKey`) always gets the same variation of a flag.
+> For a fixed configuration, the same `targetingKey` (or the same value of the attribute named by `bucketingKey`) always
+> gets the same variation of a flag. Changing the weights can move a user, see [Percentage rollout](rollout-strategies/percentage.md#limits).
 
 ## Format reference
 

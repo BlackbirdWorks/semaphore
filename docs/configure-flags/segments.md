@@ -169,8 +169,8 @@ looks nothing up when `plan` is not `free`, and `k in segment("x") or plan eq "p
 
 - A rule that does not reach a segment term makes no lookup and its value stays cacheable.
 - A disabled rule makes no lookup.
-- No lookup is made when the request has already ended: the lookups are then not a member (unknown for a segment that
-  opted in).
+- No lookup is made when the request has already ended: the lookups then take the `onError` of their segment (not a
+  member by default).
 
 ### Failure policy of a segment
 
@@ -229,7 +229,7 @@ client, err := ffclient.New(&ffclient.Config{
 
 - `segment.Definition` has a `Name`, a `Type` (`file` for a static segment, `redis` or `valkey` for a dynamic segment) and an `OnError`. It never holds members.
 - A `segment.Provider` answers `Contains(ctx, []segment.Lookup) error`. All the lookups of a rule are sent in one call.
-  A lookup it cannot answer is not a member (unknown for a segment that opted in), and the evaluation reports
+  A lookup it cannot answer takes the `onError` of its segment (not a member by default), and the evaluation reports
   `STORE_ERROR`. A provider that panics is not trusted: all its lookups are unanswered.
 - A provider that can serve older data reports it by implementing `segment.StaleReporter` (`Stale() bool`); the
   evaluation then reports `STALE`.
