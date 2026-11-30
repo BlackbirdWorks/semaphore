@@ -17,6 +17,11 @@ const (
 	typeCloser   = "io.Closer"
 	portNotice   = "a port is asserted to another interface"
 	inlineNotice = "an inline interface assertion hides an optional behaviour"
+
+	nameViaSwitch = "viaSwitch"
+	nameTwice     = "twice"
+	fileAny       = "any.go"
+	fileTwice     = "twice.go"
 )
 
 const portSource = `package fixture
@@ -164,6 +169,12 @@ func twice(p Port) bool {
 }
 `
 
+// inlineIn is a file with one function, called name, that asserts its argument to an inline interface.
+func inlineIn(name string) string {
+	return "package fixture\n\nfunc " + name + "(v any) bool {\n" +
+		"\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n"
+}
+
 func TestCheckAssertions(t *testing.T) {
 	t.Parallel()
 
@@ -189,7 +200,7 @@ func TestCheckAssertions(t *testing.T) {
 			wantFindings: []want{
 				{File: portFile, Line: 13, Func: "inline", Type: typeClose},
 				{File: portFile, Line: 18, Func: "named", Type: typeCloser},
-				{File: portFile, Line: 24, Func: "viaSwitch", Type: typeCloser},
+				{File: portFile, Line: 24, Func: nameViaSwitch, Type: typeCloser},
 			},
 			wantMessages: []string{
 				"inline: " + inlineNotice,
@@ -204,7 +215,7 @@ func TestCheckAssertions(t *testing.T) {
 				{File: portFile, Func: "inline", Type: typeClose, Group: archtest.GroupKept, Reason: "r"},
 				{File: portFile, Func: "named", Type: typeCloser, Group: archtest.GroupKept, Reason: "r"},
 			},
-			wantFindings: []want{{File: portFile, Line: 24, Func: "viaSwitch", Type: typeCloser}},
+			wantFindings: []want{{File: portFile, Line: 24, Func: nameViaSwitch, Type: typeCloser}},
 			wantMessages: []string{"viaSwitch: fixture.Port is asserted to io.Closer: " + portNotice},
 		},
 		{
@@ -227,22 +238,22 @@ func TestCheckAssertions(t *testing.T) {
 		{
 			name: "an inline assertion on any is found",
 			files: map[string]string{
-				"any.go": "package fixture\n\nfunc f(v any) bool {\n\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n",
+				fileAny: "package fixture\n\nfunc f(v any) bool {\n\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n",
 			},
-			wantFindings: []want{{File: "any.go", Line: 4, Func: "f", Type: typeClose}},
+			wantFindings: []want{{File: fileAny, Line: 4, Func: "f", Type: typeClose}},
 			wantMessages: []string{"f: " + inlineNotice},
 		},
 		{
 			name:  "an assertion through a conversion to any is found, in each spelling",
-			files: map[string]string{"any.go": anySource},
+			files: map[string]string{fileAny: anySource},
 			wantFindings: []want{
-				{File: "any.go", Line: 12, Func: "convert", Type: typeCloser},
-				{File: "any.go", Line: 17, Func: "parens", Type: typeCloser},
-				{File: "any.go", Line: 22, Func: "emptyLiteral", Type: typeCloser},
-				{File: "any.go", Line: 28, Func: "viaSwitch", Type: typeCloser},
-				{File: "any.go", Line: 36, Func: "constrained", Type: typeCloser},
-				{File: "any.go", Line: 41, Func: "embedded", Type: typeCloser},
-				{File: "any.go", Line: 46, Func: "target", Type: "T"},
+				{File: fileAny, Line: 12, Func: "convert", Type: typeCloser},
+				{File: fileAny, Line: 17, Func: "parens", Type: typeCloser},
+				{File: fileAny, Line: 22, Func: "emptyLiteral", Type: typeCloser},
+				{File: fileAny, Line: 28, Func: nameViaSwitch, Type: typeCloser},
+				{File: fileAny, Line: 36, Func: "constrained", Type: typeCloser},
+				{File: fileAny, Line: 41, Func: "embedded", Type: typeCloser},
+				{File: fileAny, Line: 46, Func: "target", Type: "T"},
 			},
 			wantMessages: []string{
 				"convert: fixture.Port is asserted to io.Closer: " + portNotice,
@@ -261,28 +272,28 @@ func TestCheckAssertions(t *testing.T) {
 		},
 		{
 			name:  "a second assertion of a listed type in a function is reported",
-			files: map[string]string{"twice.go": twiceSource},
+			files: map[string]string{fileTwice: twiceSource},
 			allow: []archtest.Allowed{
-				{File: "twice.go", Func: "twice", Type: typeCloser, Group: archtest.GroupKept, Reason: "r"},
+				{File: fileTwice, Func: nameTwice, Type: typeCloser, Group: archtest.GroupKept, Reason: "r"},
 			},
-			wantFindings: []want{{File: "twice.go", Line: 9, Func: "twice", Type: typeCloser}},
+			wantFindings: []want{{File: fileTwice, Line: 9, Func: nameTwice, Type: typeCloser}},
 			wantMessages: []string{"twice: fixture.Port is asserted to io.Closer: " + portNotice},
 		},
 		{
 			name:  "an entry with the right count silences every site it counts",
-			files: map[string]string{"twice.go": twiceSource},
+			files: map[string]string{fileTwice: twiceSource},
 			allow: []archtest.Allowed{
-				{File: "twice.go", Func: "twice", Type: typeCloser, Group: archtest.GroupKept, Reason: "r", Count: 2},
+				{File: fileTwice, Func: nameTwice, Type: typeCloser, Group: archtest.GroupKept, Reason: "r", Count: 2},
 			},
 			wantFindings: nil,
 		},
 		{
 			name:  "an entry whose count is above the number of sites is reported",
-			files: map[string]string{"twice.go": twiceSource},
+			files: map[string]string{fileTwice: twiceSource},
 			allow: []archtest.Allowed{
-				{File: "twice.go", Func: "twice", Type: typeCloser, Group: archtest.GroupKept, Reason: "r", Count: 3},
+				{File: fileTwice, Func: nameTwice, Type: typeCloser, Group: archtest.GroupKept, Reason: "r", Count: 3},
 			},
-			wantFindings: []want{{Func: "twice", Type: typeCloser}},
+			wantFindings: []want{{Func: nameTwice, Type: typeCloser}},
 			wantMessages: []string{
 				"allow-list entry too high: io.Closer in twice of twice.go matches 2 assertion(s), the entry says 3",
 			},
@@ -290,8 +301,8 @@ func TestCheckAssertions(t *testing.T) {
 		{
 			name: "a file of another operating system is scanned, and a site that two builds see is reported once",
 			files: map[string]string{
-				"common.go":      "package fixture\n\nfunc c(v any) bool {\n\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n",
-				"win_windows.go": "package fixture\n\nfunc w(v any) bool {\n\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n",
+				"common.go":      inlineIn("c"),
+				"win_windows.go": inlineIn("w"),
 			},
 			builds: []archtest.Build{{}, {GOOS: "windows"}, {Tags: []string{"x"}}},
 			wantFindings: []want{

@@ -159,17 +159,22 @@ const nextAssertions = `
 	variation.go|GoFeatureFlag.DroppedEvents|exporter.DroppedEventsCounter|2
 `
 
+const (
+	tagDocker = "docker"
+	tagBench  = "bench"
+)
+
 // repositoryBuilds are the builds that the scan covers. The first is scanned in full; each other build only
 // type-checks the packages that have a file the earlier ones did not see: the files of another operating system, and
 // those behind a tag or its negation.
 func repositoryBuilds() []archtest.Build {
 	return []archtest.Build{
-		{Tags: []string{"docker", "bench"}},
-		{GOOS: "windows", Tags: []string{"docker", "bench"}},
+		{Tags: []string{tagDocker, tagBench}},
+		{GOOS: "windows", Tags: []string{tagDocker, tagBench}},
 		{GOOS: "js", GOARCH: "wasm"},
 		{},
 		{Tags: []string{"race"}},
-		{Tags: []string{"race", "docker", "bench"}},
+		{Tags: []string{"race", tagDocker, tagBench}},
 		{Tags: []string{"pgo"}},
 	}
 }

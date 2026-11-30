@@ -39,7 +39,7 @@ type Allowed struct {
 }
 
 // want is the number of sites that the entry allows.
-func (a Allowed) want() int {
+func (a *Allowed) want() int {
 	if a.Count <= 0 {
 		return 1
 	}
@@ -109,6 +109,26 @@ type listedPackage struct {
 	DepOnly    bool     `json:"depOnly"`
 }
 
+// site is one assertion that the rule flags, before the allow-list judges it.
+type site struct {
+	file     string
+	function string
+	typ      string
+	message  string
+	line     int
+	col      int
+}
+
+// scanner collects the findings of the packages.
+type scanner struct {
+	fset       *token.FileSet
+	root       string
+	modulePath string
+	allow      []Allowed
+	sites      map[string]site
+	seen       map[string]bool
+}
+
 // CheckAssertions type-checks the non-test, non-generated Go files of the module in dir and reports every type
 // assertion and type switch case to an interface that is either inline (`x.(interface{ Close() error })`) or applied
 // to a value whose static type is an interface declared in the module (a port; also through a conversion to `any`, or
@@ -145,9 +165,9 @@ func CheckAssertions(ctx context.Context, dir string, builds []Build, allow []Al
 			}
 		}
 
-		pkgs, err := list(ctx, dir, build, patterns, []string{"-deps", "-export"})
-		if err != nil {
-			return nil, err
+		pkgs, listErr := list(ctx, dir, build, patterns, []string{"-deps", "-export"})
+		if listErr != nil {
+			return nil, listErr
 		}
 
 		err = scan.build(pkgs)
@@ -169,7 +189,8 @@ func (s *scanner) unseen(ctx context.Context, dir string, build Build) ([]string
 	var paths []string
 
 	for i := range pkgs {
-		if slices.ContainsFunc(pkgs[i].GoFiles, func(name string) bool { return !s.seen[filepath.Join(pkgs[i].Dir, name)] }) {
+		isNew := func(name string) bool { return !s.seen[filepath.Join(pkgs[i].Dir, name)] }
+		if slices.ContainsFunc(pkgs[i].GoFiles, isNew) {
 			paths = append(paths, pkgs[i].ImportPath)
 		}
 	}
@@ -261,26 +282,6 @@ func list(ctx context.Context, dir string, build Build, patterns, extra []string
 
 		pkgs = append(pkgs, pkg)
 	}
-}
-
-// site is one assertion that the rule flags, before the allow-list judges it.
-type site struct {
-	file     string
-	function string
-	typ      string
-	message  string
-	line     int
-	col      int
-}
-
-// scanner collects the findings of the packages.
-type scanner struct {
-	fset       *token.FileSet
-	root       string
-	modulePath string
-	allow      []Allowed
-	sites      map[string]site
-	seen       map[string]bool
 }
 
 // pkg type-checks one package from its source and looks at its assertions.
@@ -476,8 +477,8 @@ func (s *scanner) operandPort(operand ast.Expr, info *types.Info) string {
 
 	// an unnamed constraint may embed a port: interface{ Port }
 	if iface, ok := typ.(*types.Interface); ok {
-		for i := range iface.NumEmbeddeds() {
-			if name := s.portName(iface.EmbeddedType(i)); name != "" {
+		for embedded := range iface.EmbeddedTypes() {
+			if name := s.portName(embedded); name != "" {
 				return name
 			}
 		}
@@ -562,9 +563,9 @@ func (s *scanner) report() []Finding {
 
 	var out []Finding
 
-	for _, st := range sites {
+	for _, found := range sites {
 		idx := slices.IndexFunc(s.allow, func(entry Allowed) bool {
-			return entry.File == st.file && entry.Func == st.function && entry.Type == st.typ
+			return entry.File == found.file && entry.Func == found.function && entry.Type == found.typ
 		})
 		if idx >= 0 && used[idx] < s.allow[idx].want() {
 			used[idx]++
@@ -572,16 +573,16 @@ func (s *scanner) report() []Finding {
 			continue
 		}
 
-		msg := st.message
+		msg := found.message
 		if idx >= 0 {
 			msg = fmt.Sprintf(
 				"%s (the allow-list allows %d assertion(s) of %s in %s of %s, and this is one more. Do not raise the count: "+
 					"add the method to the port)",
-				st.message, s.allow[idx].want(), st.typ, st.function, st.file,
+				found.message, s.allow[idx].want(), found.typ, found.function, found.file,
 			)
 		}
 
-		out = append(out, Finding{File: st.file, Line: st.line, Func: st.function, Type: st.typ, Message: msg})
+		out = append(out, Finding{File: found.file, Line: found.line, Func: found.function, Type: found.typ, Message: msg})
 	}
 
 	for i, entry := range s.allow {
@@ -597,7 +598,7 @@ func (s *scanner) report() []Finding {
 					entry.File,
 				),
 			})
-		case used[i] < entry.want():
+		case used[i] < s.allow[i].want():
 			out = append(out, Finding{
 				Func: entry.Func,
 				Type: entry.Type,
@@ -607,7 +608,7 @@ func (s *scanner) report() []Finding {
 					entry.Func,
 					entry.File,
 					used[i],
-					entry.want(),
+					s.allow[i].want(),
 				),
 			})
 		}
