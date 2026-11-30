@@ -31,6 +31,7 @@ const (
 	keyID         = "AKIDTEST"
 	chainRegion   = "from-the-chain"
 	chainKeyID    = "AKIDCHAIN"
+	envProfile    = "AWS_PROFILE"
 )
 
 var credentialScope = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/`)
@@ -127,9 +128,12 @@ func TestExporter_Export(t *testing.T) {
 		bucket       string
 		events       []exporter.ExportableEvent
 		status       int
+		calls        int
 		wantNoUpload bool
 		noEndpoint   bool
 		nilCtx       bool
+		useClient    bool
+		wrongConfig  bool
 	}{
 		{
 			name: "all default", bucket: testBucket, events: events, wantFile: fixtures.AllDefaultJSONPath,
@@ -143,6 +147,19 @@ func TestExporter_Export(t *testing.T) {
 			name: "with a path", bucket: testBucket, s3Path: "random/path", events: events,
 			wantFile: fixtures.AllDefaultJSONPath,
 			wantName: "^random/path/flag-variation-" + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "a given client", bucket: testBucket, events: events, useClient: true,
+			wantFile: fixtures.AllDefaultJSONPath, wantName: flagVariation + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "a given client wins over a configuration", bucket: testBucket, events: events, useClient: true,
+			wrongConfig: true, wantFile: fixtures.AllDefaultJSONPath,
+			wantName: flagVariation + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "ten goroutines export at the same time", bucket: testBucket, events: events, calls: 10,
+			wantFile: fixtures.AllDefaultJSONPath, wantName: flagVariation + hostname + fixtures.JSONFileSuffixPattern,
 		},
 		{
 			name: "all default CSV", bucket: testBucket, format: protocol.FormatCSV, events: events,
@@ -214,18 +231,40 @@ func TestExporter_Export(t *testing.T) {
 				CsvTemplate: tt.csvTemplate, AwsConfig: cfg,
 			}
 
+			if tt.useClient {
+				exp.S3Client = s3.NewFromConfig(*connection(fake))
+				exp.AwsConfig = nil
+
+				if tt.wrongConfig {
+					exp.AwsConfig = &aws.Config{Region: "ignored"}
+				}
+			}
+
 			ctx := t.Context()
 			if tt.nilCtx {
 				ctx = nil
 			}
 
-			var logs bytes.Buffer
+			calls := max(tt.calls, 1)
+			logs := make([]bytes.Buffer, calls)
+			errs := make([]error, calls)
 
-			err := exp.Export(ctx, slog.New(slog.NewTextHandler(&logs, nil)), tt.events)
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-			} else {
-				require.NoError(t, err)
+			var wg sync.WaitGroup
+
+			for i := range calls {
+				wg.Go(func() {
+					errs[i] = exp.Export(ctx, slog.New(slog.NewTextHandler(&logs[i], nil)), tt.events)
+				})
+			}
+
+			wg.Wait()
+
+			for _, err := range errs {
+				if tt.wantErr != "" {
+					require.ErrorContains(t, err, tt.wantErr)
+				} else {
+					require.NoError(t, err)
+				}
 			}
 
 			got := fake.all()
@@ -241,134 +280,117 @@ func TestExporter_Export(t *testing.T) {
 				return
 			}
 
-			require.Len(t, got, 1)
+			require.Len(t, got, calls)
 
 			want, readErr := os.ReadFile(tt.wantFile)
 			require.NoError(t, readErr)
-			assert.Equal(t, string(want), got[0].body, "invalid file content")
-			assert.Equal(t, http.MethodPut, got[0].method)
-			assert.Regexp(t, tt.wantName, strings.TrimPrefix(got[0].path, "/"+tt.bucket+"/"), "invalid file name")
-			assert.Equal(t, keyID, got[0].keyID)
-			assert.Equal(t, testRegion, got[0].region)
-			assert.Contains(
-				t,
-				logs.String(),
-				"[S3Exporter] file uploaded.",
-				"logged through the logger given to Export",
-			)
+
+			for i, one := range got {
+				assert.Equal(t, string(want), one.body, "invalid file content")
+				assert.Equal(t, http.MethodPut, one.method)
+				assert.Regexp(t, tt.wantName, strings.TrimPrefix(one.path, "/"+tt.bucket+"/"), "invalid file name")
+				assert.Equal(t, keyID, one.keyID)
+				assert.Equal(t, testRegion, one.region)
+				assert.Contains(
+					t,
+					logs[i].String(),
+					"[S3Exporter] file uploaded.",
+					"logged through the logger given to Export",
+				)
+			}
 		})
 	}
 }
 
-// Export removes the temporary directory it creates. Not parallel: the directory comes from the TMPDIR of the process.
-func TestExporter_Export_removesItsTempDir(t *testing.T) {
-	fake := newFakeS3(t, http.StatusOK)
-	tmp := t.TempDir()
-
-	t.Setenv("TMPDIR", tmp)
-
-	exp := &s3exporterv2.Exporter{Bucket: testBucket, AwsConfig: connection(fake)}
-	require.NoError(t, exp.Export(t.Context(), slog.Default(), []exporter.ExportableEvent{feature()}))
-
-	left, err := os.ReadDir(tmp)
-	require.NoError(t, err)
-	assert.Empty(t, left, "Export() must remove its temp directory (os.RemoveAll)")
+// environment is a row of TestExporter_Export_Environment: the process environment before the call, then the one
+// before a second call. "{url}" stands for the address of the fake endpoint and "{tmp}" for a new empty directory.
+type environment struct {
+	env         map[string]string
+	thenEnv     map[string]string
+	name        string
+	wantErr     string
+	wantKeyID   string
+	wantRegion  string
+	wantUploads int
+	noConfig    bool
+	wantTmpFree bool
 }
 
-// An exporter that is given a client uses it as it is, whatever the configuration says.
-func TestExporter_Export_givenClient(t *testing.T) {
-	t.Parallel()
-
-	fake := newFakeS3(t, http.StatusOK)
-	client := s3.NewFromConfig(*connection(fake))
-
-	tests := []struct {
-		config *aws.Config
-		name   string
-	}{
-		{name: "a client alone"},
-		{name: "a client wins over a configuration", config: &aws.Config{Region: "ignored"}},
+// Export reads the process environment (the temporary directory, the default AWS chain). Not parallel: the rows
+// set environment variables.
+func TestExporter_Export_Environment(t *testing.T) {
+	tests := []environment{
+		{
+			name: "the temporary directory is removed", env: map[string]string{"TMPDIR": "{tmp}"},
+			wantUploads: 1, wantKeyID: keyID, wantRegion: testRegion, wantTmpFree: true,
+		},
+		{
+			name: "a temporary directory that cannot be created", env: map[string]string{"TMPDIR": "/does/not/exist"},
+			wantErr: "create temp dir for S3 export",
+		},
+		{
+			name: "a given configuration skips the default chain",
+			env:  map[string]string{envProfile: "profile-that-does-not-exist"}, wantUploads: 1,
+			wantKeyID: keyID, wantRegion: testRegion,
+		},
+		{
+			name: "the default chain is loaded again at the next call after a failure", noConfig: true,
+			env: map[string]string{
+				"AWS_REGION": chainRegion, "AWS_ACCESS_KEY_ID": chainKeyID, "AWS_SECRET_ACCESS_KEY": "secret",
+				"AWS_ENDPOINT_URL": "{url}", envProfile: "profile-that-does-not-exist",
+			},
+			thenEnv: map[string]string{envProfile: ""}, wantErr: "impossible to init S3 exporter",
+			wantUploads: 1, wantKeyID: chainKeyID, wantRegion: chainRegion,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			exp := &s3exporterv2.Exporter{
-				Bucket:    testBucket,
-				Format:    protocol.FormatJSON,
-				S3Client:  client,
-				AwsConfig: tt.config,
+			fake := newFakeS3(t, http.StatusOK)
+			tmp := t.TempDir()
+			expand := func(value string) string {
+				return strings.NewReplacer("{url}", fake.url, "{tmp}", tmp).Replace(value)
 			}
-			require.NoError(t, exp.Export(t.Context(), slog.Default(), []exporter.ExportableEvent{feature()}))
+
+			for key, value := range tt.env {
+				t.Setenv(key, expand(value))
+			}
+
+			exp := &s3exporterv2.Exporter{Bucket: testBucket}
+			if !tt.noConfig {
+				exp.AwsConfig = connection(fake)
+			}
+
+			events := []exporter.ExportableEvent{feature()}
+			err := exp.Export(t.Context(), slog.Default(), events)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Empty(t, fake.all())
+			} else {
+				require.NoError(t, err)
+			}
+
+			if tt.thenEnv != nil {
+				for key, value := range tt.thenEnv {
+					t.Setenv(key, expand(value))
+				}
+
+				require.NoError(t, exp.Export(t.Context(), slog.Default(), events))
+			}
+
+			got := fake.all()
+			require.Len(t, got, tt.wantUploads)
+
+			for _, one := range got {
+				assert.Equal(t, tt.wantKeyID, one.keyID)
+				assert.Equal(t, tt.wantRegion, one.region)
+			}
+
+			if tt.wantTmpFree {
+				left, readErr := os.ReadDir(tmp)
+				require.NoError(t, readErr)
+				assert.Empty(t, left, "Export() must remove its temp directory (os.RemoveAll)")
+			}
 		})
 	}
-}
-
-// Several goroutines that export at the same time upload every file.
-func TestExporter_Export_concurrent(t *testing.T) {
-	t.Parallel()
-
-	const goroutines = 10
-
-	fake := newFakeS3(t, http.StatusOK)
-	exp := &s3exporterv2.Exporter{Bucket: testBucket, AwsConfig: connection(fake)}
-
-	var wg sync.WaitGroup
-	for range goroutines {
-		wg.Go(func() {
-			assert.NoError(t, exp.Export(t.Context(), slog.Default(), []exporter.ExportableEvent{feature()}))
-		})
-	}
-
-	wg.Wait()
-	assert.Len(t, fake.all(), goroutines)
-}
-
-// Without a configuration the exporter loads the default AWS chain, and tries again at the next call when that
-// failed. Not parallel: the chain reads the environment of the process.
-func TestExporter_Export_defaultChain(t *testing.T) {
-	fake := newFakeS3(t, http.StatusOK)
-
-	t.Setenv("AWS_REGION", chainRegion)
-	t.Setenv("AWS_ACCESS_KEY_ID", chainKeyID)
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("AWS_ENDPOINT_URL", fake.url)
-	t.Setenv("AWS_PROFILE", "profile-that-does-not-exist")
-
-	exp := &s3exporterv2.Exporter{Bucket: testBucket}
-	events := []exporter.ExportableEvent{feature()}
-
-	require.ErrorContains(t, exp.Export(t.Context(), slog.Default(), events), "impossible to init S3 exporter")
-	assert.Empty(t, fake.all())
-
-	t.Setenv("AWS_PROFILE", "")
-	require.NoError(t, exp.Export(t.Context(), slog.Default(), events))
-
-	got := fake.all()
-	require.Len(t, got, 1)
-	assert.Equal(t, chainKeyID, got[0].keyID)
-	assert.Equal(t, chainRegion, got[0].region)
-}
-
-// A configuration that is given is used as it is: the default chain is never loaded. Not parallel: environment.
-func TestExporter_Export_givenConfigurationSkipsTheChain(t *testing.T) {
-	fake := newFakeS3(t, http.StatusOK)
-
-	t.Setenv("AWS_PROFILE", "profile-that-does-not-exist")
-
-	exp := &s3exporterv2.Exporter{Bucket: testBucket, AwsConfig: connection(fake)}
-	require.NoError(t, exp.Export(t.Context(), slog.Default(), []exporter.ExportableEvent{feature()}))
-	assert.Len(t, fake.all(), 1)
-}
-
-// Export reports a temporary directory it cannot create. Not parallel: environment.
-func TestExporter_Export_noTempDir(t *testing.T) {
-	fake := newFakeS3(t, http.StatusOK)
-
-	t.Setenv("TMPDIR", "/does/not/exist")
-
-	exp := &s3exporterv2.Exporter{Bucket: testBucket, AwsConfig: connection(fake)}
-	require.ErrorContains(t, exp.Export(t.Context(), slog.Default(), []exporter.ExportableEvent{feature()}),
-		"create temp dir for S3 export")
-	assert.Empty(t, fake.all())
 }
