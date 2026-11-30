@@ -20,7 +20,7 @@ const (
 	helpFlag    = "--help"
 
 	testVersion   = "v1.2.3"
-	stateDirValue = "/var/s"
+	cacheDirValue = "/var/s"
 	helpName      = "help"
 )
 
@@ -112,20 +112,20 @@ func TestParse_Overrides(t *testing.T) {
 			want: bootstrap.Overrides{ManifestKey: "m/a.yaml"},
 		},
 		{
-			name: "state dir",
-			args: []string{"--state-dir=/var/s"},
-			want: bootstrap.Overrides{StateDir: stateDirValue, StateDirGiven: true},
+			name: "cache dir",
+			args: []string{"--cache-dir=/var/s"},
+			want: bootstrap.Overrides{CacheDir: cacheDirValue, CacheDirGiven: true},
 		},
-		{name: "state dir given empty", args: []string{"--state-dir="}, want: bootstrap.Overrides{StateDirGiven: true}},
+		{name: "cache dir given empty", args: []string{"--cache-dir="}, want: bootstrap.Overrides{CacheDirGiven: true}},
 		{
-			name: "state dir value as the next argument",
-			args: []string{"--state-dir", stateDirValue},
-			want: bootstrap.Overrides{StateDir: stateDirValue, StateDirGiven: true},
+			name: "cache dir value as the next argument",
+			args: []string{"--cache-dir", cacheDirValue},
+			want: bootstrap.Overrides{CacheDir: cacheDirValue, CacheDirGiven: true},
 		},
 		{
-			name: "state dir given as an empty next argument",
-			args: []string{"--state-dir", ""},
-			want: bootstrap.Overrides{StateDirGiven: true},
+			name: "cache dir given as an empty next argument",
+			args: []string{"--cache-dir", ""},
+			want: bootstrap.Overrides{CacheDirGiven: true},
 		},
 		{name: "an unknown flag", args: []string{unknownFlag}, wantErr: true},
 		{
@@ -163,8 +163,8 @@ func TestUsage(t *testing.T) {
 	}{
 		{name: "the header", want: "Usage: semaphore [flags]"},
 		{
-			name: "the state dir",
-			want: "--state-dir=DIR  controlPlane.stateDir, empty for no state directory (or " + bootstrap.EnvStateDir + ")",
+			name: "the cache dir",
+			want: "--cache-dir=DIR  controlPlane.cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
 		},
 		{
 			name: "the config file",

@@ -921,7 +921,7 @@ func TestReloadWithAnUnresolvedAdminKeyKeepsTheKeys(t *testing.T) {
 	}
 }
 
-// heldFS is a state directory file system whose first rename waits for the test: a write that the disk does not finish.
+// heldFS is a cache directory file system whose first rename waits for the test: a write that the disk does not finish.
 type heldFS struct {
 	statedir.FS
 
@@ -973,10 +973,10 @@ func TestRunExitsWhenAStateWriteHoldsTheShutdown(t *testing.T) {
 		FS: statedir.NewOSFS(), entered: make(chan struct{}), release: make(chan struct{}),
 		closed: make(chan struct{}),
 	}
-	stateDir := filepath.Join(t.TempDir(), "state")
+	cacheDir := filepath.Join(t.TempDir(), "state")
 	rig := startRelay(t, &rigOptions{
 		stateFS: held,
-		flags:   []string{"--state-dir=" + stateDir},
+		flags:   []string{"--cache-dir=" + cacheDir},
 	})
 
 	// registered after the temp dir and the rig: it runs first. The held write ends, and the cleanup of the core
@@ -1084,7 +1084,7 @@ func TestRunHelpAndUsage(t *testing.T) {
 
 			for _, env := range []string{
 				bootstrap.EnvConfig, bootstrap.EnvLogLevel, bootstrap.EnvLogFormat, bootstrap.EnvListen,
-				bootstrap.EnvOpsListen, bootstrap.EnvManifestKey, bootstrap.EnvStateDir,
+				bootstrap.EnvOpsListen, bootstrap.EnvManifestKey, bootstrap.EnvCacheDir,
 			} {
 				assert.Contains(t, out, env)
 			}

@@ -35,6 +35,8 @@ type HTTPTimeouts struct {
 // HTTPConnection is a connection of type http: the objects of the control plane are files below a base URL, read
 // with GET and conditional requests.
 type HTTPConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	TLS      *HTTPTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	// Headers are sent with every request, for example Authorization. Each value is a secret reference.

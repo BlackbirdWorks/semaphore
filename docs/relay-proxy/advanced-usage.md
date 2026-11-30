@@ -104,5 +104,5 @@ GODEBUG=fips140=only ./out/bin/semaphore-fips --config=/semaphore/config.yaml
 The FIPS build covers cryptography only. The released images already run as the non-root user 65532. In addition:
 
 - Run the container with all capabilities dropped, no privilege escalation, the `RuntimeDefault` seccomp profile and, where your setup allows it, a read-only root filesystem.
-- If you use the file exporter or `controlPlane.stateDir` (both write files), keep the root filesystem read-only and mount a writable volume for those paths, owned by or writable for uid 65532.
+- If you use the file exporter or `controlPlane.cacheDir` (both write files), keep the root filesystem read-only and mount a writable volume for those paths, owned by or writable for uid 65532.
 - Combine this with your platform's pod security standards as appropriate.

@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 )
 
 // registerConnections loads the AWS backed connections into the factory, in name order. A file connection is no
@@ -88,6 +89,32 @@ func objectStores(
 	return stores, listers, nil
 }
 
+// limitRequests puts the store and lister of every connection that has maxRequestsPerSecond behind one limit: what the
+// direct way and the published way ask of the connection counts against it together. It returns the
+// limited stores by connection name, to read what they refused. now is the clock of the limits.
+func limitRequests(
+	cfg *bootstrap.Config, stores map[string]manifestreader.ObjectStore, listers map[string]manifestreader.Lister,
+	now func() time.Time,
+) map[string]*ratelimit.Store {
+	limits := map[string]*ratelimit.Store{}
+
+	for name, store := range stores {
+		limit := cfg.Connections[name].MaxRequestsPerSecond()
+		if limit <= 0 {
+			continue
+		}
+
+		limited, limitedLister := ratelimit.Wrap(name, limit, store, listers[name], now)
+		stores[name], limits[name] = limited, limited
+
+		if limitedLister != nil {
+			listers[name] = limitedLister
+		}
+	}
+
+	return limits
+}
+
 // readerConfig is the configuration of the manifest reader for the controlPlane section.
 func readerConfig(plane *bootstrap.ControlPlane) *manifestreader.Config {
 	manifest := &plane.Manifest
@@ -114,19 +141,19 @@ func readerConfig(plane *bootstrap.ControlPlane) *manifestreader.Config {
 	return rcfg
 }
 
-// openStateDir opens the state directory of the control plane. An unusable directory never stops the relay: the
+// openCacheDir opens the cache directory of the control plane. An unusable directory never stops the relay: the
 // hooks then only report why there is none, and the reason is returned.
-func openStateDir(
+func openCacheDir(
 	plane *bootstrap.ControlPlane, rcfg *manifestreader.Config, deps *Deps, logger *slog.Logger,
 ) (*statedir.Store, manifestreader.Hooks, string) {
-	if plane.StateDir == "" {
+	if plane.CacheDir == "" {
 		return nil, manifestreader.Hooks{}, ""
 	}
 
 	return statedir.OpenOrDisable(statedir.Config{
 		FS:               deps.StateFS,
 		Logger:           logger,
-		Dir:              plane.StateDir,
+		Dir:              plane.CacheDir,
 		MaxObjects:       rcfg.MaxObjects,
 		MaxManifestBytes: rcfg.MaxManifestBytes,
 		MaxObjectBytes:   rcfg.MaxObjectBytes,
@@ -163,7 +190,7 @@ func tunedReaderConfig(cfg *bootstrap.Config, deps *Deps) *manifestreader.Config
 	return rcfg
 }
 
-// readerOptions are the options of the manifest reader: the logger, the hooks of the state directory, the stores of the
+// readerOptions are the options of the manifest reader: the logger, the hooks of the cache directory, the stores of the
 // connections, the signature verification when it is required, and the scheduler and the jitter source when the
 // dependencies give them.
 func (c *Core) readerOptions(

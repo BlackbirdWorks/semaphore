@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
-// TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence: the state directory is a cache. A parent with write and
+// TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence: the cache directory is a cache. A parent with write and
 // search permission but no read permission lets the relay create the directory but not flush the parent: the
 // directory is used, and the status says that the flush was skipped. (A process that runs as root can open every
 // directory, so the case cannot be made there.)

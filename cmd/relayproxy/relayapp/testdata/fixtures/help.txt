@@ -3,7 +3,7 @@ Usage: semaphore [flags]
 Semaphore relay proxy: serves feature flags over OFREP from a bootstrap file.
 
 Flags:
-      --state-dir=DIR      controlPlane.stateDir, empty for no state directory (or SEMAPHORE_STATE_DIR)
+      --cache-dir=DIR      controlPlane.cacheDir, empty for no cache directory (or SEMAPHORE_CACHE_DIR)
       --config=FILE        Location of the bootstrap file (or SEMAPHORE_CONFIG)
       --log-level=LEVEL    observability.logging.level (or SEMAPHORE_LOG_LEVEL)
       --log-format=FORMAT  observability.logging.format (or SEMAPHORE_LOG_FORMAT)

@@ -27,6 +27,16 @@ type DirectInfo struct {
 	Flags    int `json:"flags"`
 }
 
+// RequestLimitInfo is the request limit of one connection.
+type RequestLimitInfo struct {
+	// Connection is the name of the connection.
+	Connection string `json:"connection"`
+	// MaxPerSecond is the limit of maxRequestsPerSecond.
+	MaxPerSecond int `json:"maxPerSecond"`
+	// Refused counts the requests that were not made because the limit was reached.
+	Refused uint64 `json:"refused"`
+}
+
 // DirectObjectInfo is one object of the computed manifest.
 type DirectObjectInfo struct {
 	Name       string `json:"name"`

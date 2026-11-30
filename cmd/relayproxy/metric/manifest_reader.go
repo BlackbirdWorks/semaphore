@@ -85,10 +85,10 @@ func NewManifestReader(
 				"Objects of the held manifest that are not ok (stale or missing); names and reasons are in the status.",
 			),
 			saves: desc("state_saves_total",
-				"Writes of the state directory by result (ok, partial, error); a failed write never stops polling. "+
+				"Writes of the cache directory by result (ok, partial, error); a failed write never stops polling. "+
 					"partial is a write that kept only part of the objects because of the byte budget.", "result"),
 			restore: desc("state_restore_total",
-				"Restore of the state directory at start by result (restored, partial, empty, failed, disabled).",
+				"Restore of the cache directory at start by result (restored, partial, empty, failed, disabled).",
 				"result"),
 			backoffFails: desc("backoff_failures", "Consecutive failed manifest polls; 0 after a success."),
 			backoffWait:  desc("backoff_wait_seconds", "Wait planned before the next manifest poll."),
@@ -158,7 +158,7 @@ func (m *ManifestReader) Collect(metrics chan<- prom.Metric) {
 	gauge(m.desc.backoffObjs, float64(status.Backoff.ObjectsWaiting))
 }
 
-// collectState emits the series of the state directory: the restore result when one is installed or refused, the
+// collectState emits the series of the cache directory: the restore result when one is installed or refused, the
 // writes only when one is installed.
 func (m *ManifestReader) collectState(status *manifestreader.Status, counter func(*prom.Desc, float64, ...string)) {
 	state := status.State

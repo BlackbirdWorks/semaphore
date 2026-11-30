@@ -69,6 +69,7 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 
 	info.Reader = readerInfo(&status.Source.Reader.Manifest)
 	info.Direct = directInfo(status.Direct)
+	info.RequestLimits = requestLimitInfo(status.RequestLimits)
 	info.EventAccelerator = acceleratorInfo(status.Accelerator)
 	info.LastReload = roundInfo(status.Reloads.LastRound)
 	info.LastApplied = roundInfo(status.Reloads.LastApplied)
@@ -424,6 +425,17 @@ func directInfo(status *directsource.Status) *model.DirectInfo {
 			out.Invalid,
 			model.DirectInvalidInfo{File: p.File, Reason: p.Reason, KeptPrevious: p.KeptPrevious},
 		)
+	}
+
+	return out
+}
+
+// requestLimitInfo is the request limits of the connections as /info shows them.
+func requestLimitInfo(limits []relaycore.RequestLimitStatus) []model.RequestLimitInfo {
+	out := make([]model.RequestLimitInfo, 0, len(limits))
+
+	for _, limit := range limits {
+		out = append(out, model.RequestLimitInfo(limit))
 	}
 
 	return out

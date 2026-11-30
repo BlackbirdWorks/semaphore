@@ -63,6 +63,11 @@ func (c *Core) newDirect(
 	cfg *bootstrap.Config, rcfg *manifestreader.Config, stores map[string]manifestreader.ObjectStore,
 	listers map[string]manifestreader.Lister,
 ) (map[string]manifestreader.ObjectStore, error) {
+	var direct bootstrap.Direct
+	if cfg.ControlPlane != nil {
+		direct = cfg.ControlPlane.Direct
+	}
+
 	backends := make(map[string]directsource.Backend, len(stores))
 
 	for name, store := range stores {
@@ -74,6 +79,7 @@ func (c *Core) newDirect(
 	source, err := directsource.New(&directsource.Config{
 		Backends: backends, Spec: specOf(cfg), Logger: c.log, MaxObjects: rcfg.MaxObjects,
 		MaxObjectBytes: rcfg.MaxObjectBytes, MaxTotalBytes: rcfg.MaxTotalBytes,
+		ClaimGrace: claimGrace(&direct),
 	})
 	if err != nil {
 		return nil, &BuildError{Path: "flagSets.sources", Err: err}
@@ -129,4 +135,13 @@ func (c *Core) reloadDirect(cfg *bootstrap.Config) error {
 	c.reader.Nudge("")
 
 	return nil
+}
+
+// claimGrace is how long the direct way holds a released name or API key for its file.
+func claimGrace(direct *bootstrap.Direct) time.Duration {
+	if direct.ClaimGrace == nil {
+		return 0
+	}
+
+	return time.Duration(*direct.ClaimGrace)
 }

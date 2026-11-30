@@ -1,4 +1,4 @@
-// Package statewriter makes the state directory of a relay core hold what its runtime serves.
+// Package statewriter makes the cache directory of a relay core hold what its runtime serves.
 package statewriter
 
 import (
@@ -14,10 +14,10 @@ import (
 // oldest when there are more. In the normal course the guard never acts, because the snapshots older than the one the
 // engine took last are dropped as they are offered (the engine keeps the latest content and never decides an older
 // revision), so only the one in flight and the newer ones wait. A snapshot that was forgotten is never written, and the
-// state directory keeps the generation it holds, so a stall costs freshness, never correctness.
+// cache directory keeps the generation it holds, so a stall costs freshness, never correctness.
 const maxPending = 64
 
-// Writer makes the state directory hold what the runtime serves. The reader offers every snapshot it emits (the
+// Writer makes the cache directory hold what the runtime serves. The reader offers every snapshot it emits (the
 // manifest and the bytes it fetched); the engine tells which revision it stored and what the runtime holds per object
 // (the checksum). What is written comes from the runtime: the manifest of the generation it runs, and for every object
 // the bytes of the checksum the runtime holds, never the latest bytes the reader has for the name. The offer and the
@@ -43,7 +43,7 @@ type appliedRound struct {
 	revision uint64
 }
 
-// content is the bytes of one object, with what a state directory needs to name them.
+// content is the bytes of one object, with what a cache directory needs to name them.
 type content struct {
 	kind, format string
 	sum          controlplane.Checksum
@@ -106,7 +106,7 @@ func (p *Writer) Offer(persist manifestreader.Persist) {
 
 // Decided is told the result of a round and the object status of the runtime that is stored. A round that stored
 // content makes the state to write; a round that did not (a rejected content, a bootstrap change alone) writes
-// nothing and leaves the state directory as it is. The store only queues the write: the engine never waits for disk.
+// nothing and leaves the cache directory as it is. The store only queues the write: the engine never waits for disk.
 func (p *Writer) Decided(res *flagruntime.RoundResult, objects map[string]*flagruntime.ObjectStatus) {
 	if res.Revision == 0 {
 		return

@@ -247,7 +247,7 @@ controlPlane:
     key: manifests/prod-us-east-1/stable.json
     channel: stable
   connection: control
-  stateDir: /var/lib/semaphore
+  cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
   resolver:

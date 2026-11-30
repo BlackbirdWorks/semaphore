@@ -24,4 +24,8 @@ type Direct struct {
 	Jitter *float64 `json:"jitter,omitempty" jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`
 
 	MaxObjects *int `json:"maxObjects,omitempty" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
+
+	// ClaimGrace is how long a flag set name or API key that its flag set file released (the file is gone, or no
+	// longer claims it) stays reserved for that file before another file may take it. 0 turns it off.
+	ClaimGrace *Duration `json:"claimGrace,omitempty" yaml:"claimGrace,omitempty"`
 }

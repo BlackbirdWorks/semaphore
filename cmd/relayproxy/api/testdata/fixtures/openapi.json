@@ -133,6 +133,15 @@
             },
             "type": "object"
           },
+          "requestLimits": {
+            "items": {
+              "$ref": "#/components/schemas/RequestLimitInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "segmentBindings": {
             "$ref": "#/components/schemas/SegmentBindingsInfo"
           },
@@ -1244,6 +1253,29 @@
           "outcome",
           "code",
           "generation"
+        ],
+        "type": "object"
+      },
+      "RequestLimitInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "maxPerSecond": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection",
+          "maxPerSecond",
+          "refused"
         ],
         "type": "object"
       },

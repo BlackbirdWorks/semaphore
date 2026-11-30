@@ -575,4 +575,8 @@ func (v *validator) directBounds(direct Direct) {
 	if *direct.MaxObjects < 1 {
 		v.failf("controlPlane.direct.maxObjects", ErrInvalidValue, "expected a positive integer")
 	}
+
+	if *direct.ClaimGrace < 0 {
+		v.failf("controlPlane.direct.claimGrace", ErrInvalidValue, "expected 0 or a positive duration")
+	}
 }

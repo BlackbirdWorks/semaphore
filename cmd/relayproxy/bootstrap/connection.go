@@ -51,6 +51,30 @@ type Connection struct {
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
 }
 
+// MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
+func (c Connection) MaxRequestsPerSecond() int {
+	var limit *int
+
+	switch {
+	case c.S3 != nil:
+		limit = c.S3.MaxRequestsPerSecond
+	case c.File != nil:
+		limit = c.File.MaxRequestsPerSecond
+	case c.HTTP != nil:
+		limit = c.HTTP.MaxRequestsPerSecond
+	case c.Cloud.GoogleStorage() != nil:
+		limit = c.Cloud.Google.MaxRequestsPerSecond
+	case c.Cloud.AzureBlobStorage() != nil:
+		limit = c.Cloud.Azure.MaxRequestsPerSecond
+	}
+
+	if limit == nil {
+		return 0
+	}
+
+	return *limit
+}
+
 // Type returns the discriminator of the set member, or "" for an empty connection.
 func (c Connection) Type() string {
 	switch {

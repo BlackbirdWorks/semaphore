@@ -21,7 +21,7 @@ func stale(in *flagruntime.Object) flagruntime.Object {
 	return out
 }
 
-// A stale object that carries bytes is the last good content of the reader (restored from its state directory
+// A stale object that carries bytes is the last good content of the reader (restored from its cache directory
 // after a restart). A runtime that never loaded the name serves it, and reports the object stale; a runtime that
 // holds content of the name keeps what it has. Without this a restart would lose the last-known-good content.
 func TestStaleObject_AdoptedOnlyWhenNeverLoaded(t *testing.T) {

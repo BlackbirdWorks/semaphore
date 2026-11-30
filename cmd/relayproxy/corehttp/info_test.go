@@ -244,3 +244,33 @@ func TestInfo_KeptFlags(t *testing.T) {
 		})
 	}
 }
+
+// A connection that has a request limit shows its limit and what it refused in /info; without one, nothing shows.
+func TestInfo_RequestLimits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		limits []relaycore.RequestLimitStatus
+		want   []model.RequestLimitInfo
+	}{
+		{name: "none"},
+		{
+			name: "two connections",
+			limits: []relaycore.RequestLimitStatus{
+				{Connection: "a", MaxPerSecond: 5, Refused: 3}, {Connection: "b", MaxPerSecond: 1},
+			},
+			want: []model.RequestLimitInfo{
+				{Connection: "a", MaxPerSecond: 5, Refused: 3}, {Connection: "b", MaxPerSecond: 1},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := infoOfStatus(t, &relaycore.Status{RequestLimits: tt.limits})
+			assert.Equal(t, tt.want, got.RequestLimits)
+		})
+	}
+}

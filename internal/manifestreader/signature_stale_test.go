@@ -11,8 +11,8 @@ import (
 )
 
 // TestReader_SignatureRestoredStaleContentIsNotServed: the saved manifest is signed and verifies, but the stale
-// entries of the state directory name content whose checksum no signature covers (it is not in the manifest). With
-// verification on, whoever can write the state directory must not get such bytes served for a name.
+// entries of the cache directory name content whose checksum no signature covers (it is not in the manifest). With
+// verification on, whoever can write the cache directory must not get such bytes served for a name.
 func TestReader_SignatureRestoredStaleContentIsNotServed(t *testing.T) {
 	t.Parallel()
 
@@ -115,7 +115,7 @@ func TestReader_SignatureForcedRefreshIsVerified(t *testing.T) {
 	}
 }
 
-// TestReader_SignatureRestoredETagIsNotTrusted: the saved ETag is not covered by the signature. A state directory that
+// TestReader_SignatureRestoredETagIsNotTrusted: the saved ETag is not covered by the signature. A cache directory that
 // holds an older but validly signed manifest next to the ETag of the manifest the store serves now would make the
 // first poll a 304 and keep the old generation. With verification on the saved ETag is not sent: the first poll
 // reads the manifest, and the current generation is served.

@@ -119,7 +119,7 @@ func labelOf(row *dto.Metric, name string) string {
 	return ""
 }
 
-// stateRig is a reader on an emulator with a state directory and the three counters.
+// stateRig is a reader on an emulator with a cache directory and the three counters.
 type stateRig struct {
 	*rig
 	counters
@@ -130,7 +130,7 @@ type stateRig struct {
 	bucket string
 }
 
-// newStateRig starts a reader on the bucket at endpoint (the emulator or a proxy of it) with a state directory
+// newStateRig starts a reader on the bucket at endpoint (the emulator or a proxy of it) with a cache directory
 // and a fixed jitter source. The connection makes one attempt per request, so a failed request is one request.
 func newStateRig(
 	t *testing.T, srv *gopherstack.Server, endpoint, bucket, dir string, jitter float64,

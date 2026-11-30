@@ -62,18 +62,18 @@ the reason and the generation held, never a key or a key id.
 
 A relay whose first manifest is rejected, with no state to restore, has no content and reports the reason.
 
-## State directory
+## Cache directory
 
 With `required: true` the relay never serves a generation whose manifest was not verified against a trusted key, except
 content it verified earlier in the same process.
 
-- The state directory keeps the signature that verified the saved manifest. At start the relay verifies the saved
+- The cache directory keeps the signature that verified the saved manifest. At start the relay verifies the saved
   manifest offline, so a restart with the store unreachable still serves the last generation.
 - A saved manifest is not restored when it has no signature (saved while verification was off), has a signature that
   does not fit it, or was signed only by a key that is no longer in `keys`. The relay then starts with no content until
   a poll reads a manifest that verifies.
 - With verification on, the first poll after a restart reads the manifest without a condition.
-- The state directory is not a trusted place: whoever can write it cannot get a manifest served without a trusted key.
+- The cache directory is not a trusted place: whoever can write it cannot get a manifest served without a trusted key.
 
 ## What the publisher signs
 
@@ -114,7 +114,7 @@ be swapped under a valid manifest, because their checksums are in it.
 It does not protect against:
 
 - **A replay of an old manifest.** An old manifest keeps its valid signature. A relay refuses a lower generation than
-  the one it holds, but a relay that starts with no verified generation (no state directory, or one that was not
+  the one it holds, but a relay that starts with no verified generation (no cache directory, or one that was not
   restored) accepts whatever verifies. Restrict write access to the store.
 - **A manifest of another deployment signed with the same key.** The channel is inside the signed bytes and the relay
   refuses another channel, but a signed manifest of the same channel from another system is accepted. Use one key per

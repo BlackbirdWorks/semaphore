@@ -5,7 +5,7 @@ type ControlPlane struct {
 	Manifest   Manifest `json:"manifest,omitzero"  yaml:"manifest"`
 	Direct     Direct   `json:"direct,omitzero"    yaml:"direct,omitempty"`
 	Connection string   `json:"connection"         yaml:"connection"`
-	StateDir   string   `json:"stateDir,omitempty" yaml:"stateDir,omitempty"`
+	CacheDir   string   `json:"cacheDir,omitempty" yaml:"cacheDir,omitempty"`
 }
 
 // Manifest locates and polls the manifest object. Accelerator (eventAccelerator) makes the reader poll as soon as an S3

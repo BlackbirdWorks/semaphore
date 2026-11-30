@@ -435,7 +435,7 @@ func TestEnvOverrides(t *testing.T) {
 	doc := "version: 2\nobservability:\n  logging: {level: warn, format: text}\n" +
 		"server:\n  listeners:\n    - {name: web, address: \":9000\"}\n" +
 		"connections:\n  control: {type: s3, region: r, bucket: b}\n" +
-		"controlPlane:\n  connection: control\n  manifest: {key: file.json}\n  stateDir: /file\n"
+		"controlPlane:\n  connection: control\n  manifest: {key: file.json}\n  cacheDir: /file\n"
 
 	tests := []struct {
 		env           envMap
@@ -459,7 +459,7 @@ func TestEnvOverrides(t *testing.T) {
 				bootstrap.EnvListen:      addr8080,
 				bootstrap.EnvOpsListen:   opsAddr,
 				bootstrap.EnvManifestKey: envKeyJSON,
-				bootstrap.EnvStateDir:    "/env",
+				bootstrap.EnvCacheDir:    "/env",
 			},
 			wantLevel: levelDebug, wantFormat: logFormatDefault, wantAddresses: []string{addr8080, opsAddr},
 			wantKey: envKeyJSON, wantState: "/env",
@@ -472,7 +472,7 @@ func TestEnvOverrides(t *testing.T) {
 				bootstrap.EnvManifestKey: envKeyJSON,
 			},
 			flags: bootstrap.Overrides{
-				LogLevel: levelError, Listen: ":7000", ManifestKey: "flag.json", StateDir: "/flag",
+				LogLevel: levelError, Listen: ":7000", ManifestKey: "flag.json", CacheDir: "/flag",
 			},
 			wantLevel:     levelError,
 			wantFormat:    formatText,
@@ -511,7 +511,7 @@ func TestEnvOverrides(t *testing.T) {
 			assert.Equal(t, tcase.wantFormat, cfg.Observability.Logging.Format)
 			assert.Equal(t, tcase.wantAddresses, addrs)
 			assert.Equal(t, tcase.wantKey, cfg.ControlPlane.Manifest.Key)
-			assert.Equal(t, tcase.wantState, cfg.ControlPlane.StateDir)
+			assert.Equal(t, tcase.wantState, cfg.ControlPlane.CacheDir)
 		})
 	}
 }
@@ -519,7 +519,7 @@ func TestEnvOverrides(t *testing.T) {
 func TestEnvOverridesWithoutControlPlane(t *testing.T) {
 	t.Parallel()
 
-	env := envMap{bootstrap.EnvManifestKey: "k.json", bootstrap.EnvStateDir: "/s", bootstrap.EnvOpsListen: ":2"}
+	env := envMap{bootstrap.EnvManifestKey: "k.json", bootstrap.EnvCacheDir: "/s", bootstrap.EnvOpsListen: ":2"}
 
 	cfg, err := bootstrap.Parse([]byte(v2Doc), nil, options(env, nil, false))
 	require.NoError(t, err)

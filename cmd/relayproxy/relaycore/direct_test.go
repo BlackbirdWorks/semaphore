@@ -33,10 +33,10 @@ type directStore struct {
 const setFileOne = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
 
 // directTail is the part of a bootstrap file the direct way shares: no jitter, an exporter and a notifier.
-func directTail(sources, stateDir string) string {
+func directTail(sources, cacheDir string) string {
 	plane := "controlPlane:\n  direct: {jitter: 0}\n"
-	if stateDir != "" {
-		plane += "  stateDir: " + stateDir + "\n"
+	if cacheDir != "" {
+		plane += "  cacheDir: " + cacheDir + "\n"
 	}
 
 	return "flagSets:\n  sources:\n" + sources + plane +
@@ -153,7 +153,7 @@ func TestE2E_DirectFiles(t *testing.T) {
 	})
 }
 
-// directRestart is the restart of a relay that runs on flag set files while the store is down: the state directory
+// directRestart is the restart of a relay that runs on flag set files while the store is down: the cache directory
 // serves what the last run applied, and the generation goes on from it when the store is back.
 type directRestart struct {
 	store *directStore
@@ -173,7 +173,7 @@ func runDirectRestart(t *testing.T, scenario *directRestart) {
 
 	doc := scenario.store.doc
 
-	// the first run applies generation 1 and writes it to the state directory when it stops
+	// the first run applies generation 1 and writes it to the cache directory when it stops
 	first := startDirect(t, doc, opts, scenario.store)
 	first.awaitGeneration(t, 1)
 

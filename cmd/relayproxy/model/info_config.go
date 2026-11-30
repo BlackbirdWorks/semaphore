@@ -9,6 +9,9 @@ type ConfigInfo struct {
 	Reader *ReaderInfo `json:"reader,omitempty"`
 	// Direct is the state of the source that computes the manifest from flag set files; absent in the published way.
 	Direct *DirectInfo `json:"direct,omitempty"`
+	// RequestLimits are the connections that have maxRequestsPerSecond, with the requests each one refused because
+	// the limit was reached; left out when no connection has a limit.
+	RequestLimits []RequestLimitInfo `json:"requestLimits,omitempty"`
 	// EventAccelerator is the state of the event accelerator of the manifest reader (S3 notifications through SQS); absent
 	// when the file does not configure it. A queue that is down shows here and never makes the relay not ready.
 	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitempty"`
@@ -39,7 +42,7 @@ type ConfigInfo struct {
 	PendingRestart []string `json:"pendingRestart"`
 	// Public says which flag sets serve the requests without an API key: the flag sets published without a key.
 	Public PublicInfo `json:"public"`
-	// State says how the state directory is doing.
+	// State says how the cache directory is doing.
 	State StateInfo `json:"state"`
 	// DisabledAdminKeys counts the admin keys that are not accepted because a flag set publishes the same key.
 	DisabledAdminKeys int `json:"disabledAdminKeys"`
