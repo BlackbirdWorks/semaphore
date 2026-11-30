@@ -1,6 +1,7 @@
 package flagdef_test
 
 import (
+	"fmt"
 	"runtime"
 	"testing"
 	"time"
@@ -89,35 +90,40 @@ func TestService_Stats(t *testing.T) {
 			wantStats: flagdef.Stats{QueriesCompiled: 1, CompiledQueries: 1, QueriesParsed: 1, ParsedQueries: 1},
 		},
 		{
-			name: "validation holds no compiled query of a rule without segments",
+			name: "validation compiles the query of a JsonLogic rule and keeps it with the flag",
 			run: func(t *testing.T, svc *flagdef.Service) {
 				t.Helper()
 
 				require.NoError(t, onOffFlag(queryRule("a", queryAgeAdult)).IsValid(svc))
 			},
+			wantStats: flagdef.Stats{QueriesCompiled: 1, ValidatedQueries: 1},
 		},
 		{
-			name: "validation holds no compiled query of a nikunjy rule, only its parsed form",
+			name: "validation compiles and parses a nikunjy query once for two rules",
 			run: func(t *testing.T, svc *flagdef.Service) {
 				t.Helper()
 
 				require.NoError(t, onOffFlag(queryRule("a", queryPlanPro), queryRule("b", queryPlanPro)).IsValid(svc))
 			},
-			wantStats: flagdef.Stats{QueriesParsed: 1, ParsedQueries: 1},
+			wantStats: flagdef.Stats{QueriesCompiled: 1, QueriesParsed: 1, ValidatedQueries: 1, ParsedQueries: 1},
 		},
 		{
-			name: "validation parses a nikunjy query but compiles nothing, the evaluations compile it once",
+			name: "the evaluations of a validated flag compile nothing more",
 			run: func(t *testing.T, svc *flagdef.Service) {
 				t.Helper()
 
 				flag := onOffFlag(queryRule("a", queryPlanPro))
 				require.NoError(t, flag.IsValid(svc))
-				require.Equal(t, flagdef.Stats{QueriesParsed: 1, ParsedQueries: 1}, svc.Stats())
+				require.Equal(
+					t,
+					flagdef.Stats{QueriesCompiled: 1, QueriesParsed: 1, ValidatedQueries: 1, ParsedQueries: 1},
+					svc.Stats(),
+				)
 
 				evaluate(svc, flag, date)
 				evaluate(svc, flag, date)
 			},
-			wantStats: flagdef.Stats{QueriesCompiled: 1, CompiledQueries: 1, QueriesParsed: 1, ParsedQueries: 1},
+			wantStats: flagdef.Stats{QueriesCompiled: 1, QueriesParsed: 1, ValidatedQueries: 1, ParsedQueries: 1},
 		},
 		{
 			name: "a nikunjy query that is not validated is compiled and parsed once",
@@ -137,7 +143,7 @@ func TestService_Stats(t *testing.T) {
 				require.NoError(t, flag.IsValid(svc))
 				evaluate(svc, flag, date)
 			},
-			wantStats: flagdef.Stats{QueriesParsed: 1, ParsedQueries: 1, SegmentQueries: 2},
+			wantStats: flagdef.Stats{QueriesCompiled: 2, QueriesParsed: 1, ValidatedQueries: 2, ParsedQueries: 1},
 		},
 		{
 			name: "a flag with a scheduled rollout is built once for each number of due steps",
@@ -210,12 +216,11 @@ func TestService_Stats_Release(t *testing.T) {
 	held := svc.Stats()
 
 	assert.Equal(t, flagdef.Stats{
-		QueriesCompiled: 1,
-		QueriesParsed:   2,
-		CompiledQueries: 1,
-		SegmentQueries:  1,
-		ParsedQueries:   2,
-		ScheduledFlags:  1,
+		QueriesCompiled:  2,
+		QueriesParsed:    2,
+		ValidatedQueries: 2,
+		ParsedQueries:    2,
+		ScheduledFlags:   1,
 	}, held)
 
 	// a reload drops the flags: what only they used is released, the totals stay
@@ -224,8 +229,8 @@ func TestService_Stats_Release(t *testing.T) {
 	require.Eventually(t, func() bool {
 		runtime.GC()
 
-		return svc.Stats() == flagdef.Stats{QueriesCompiled: 1, QueriesParsed: 2, CompiledQueries: 1}
-	}, 10*time.Second, time.Millisecond, "the entries of the dropped flags are released, the compiled ones stay: %+v",
+		return svc.Stats() == flagdef.Stats{QueriesCompiled: 2, QueriesParsed: 2}
+	}, 10*time.Second, time.Millisecond, "the entries of the dropped flags are released: %+v",
 		svc.Stats())
 }
 
@@ -235,4 +240,65 @@ func TestService_Stats_Nil(t *testing.T) {
 	var svc *flagdef.Service
 
 	assert.Equal(t, flagdef.Stats{}, svc.Stats())
+}
+
+// A relay that reloads many times with queries that change must not grow: each reload replaces the only flag with
+// one whose query is new, and after the dropped flags are collected the Service holds the current one and at most the
+// one before.
+func TestService_Stats_Reloads(t *testing.T) {
+	t.Parallel()
+
+	const reloads = 50
+
+	tests := []struct {
+		query func(round int) string
+		name  string
+	}{
+		{name: "nikunjy queries", query: func(round int) string { return fmt.Sprintf(`plan eq "pro%d"`, round) }},
+		{
+			name:  "JsonLogic queries",
+			query: func(round int) string { return fmt.Sprintf(`{"==": [{"var": "plan"}, "pro%d"]}`, round) },
+		},
+		{
+			name: "nikunjy queries with a segment term",
+			query: func(round int) string {
+				return fmt.Sprintf(`plan eq "pro%d" and %s`, round, nikunjyInclude)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := flagdef.NewService()
+			date := clocktest.Instant()
+
+			var loaded []*flagdef.InternalFlag
+
+			for round := range reloads {
+				flag := onOffFlag(queryRule("a", tt.query(round)))
+				require.NoError(t, flag.IsValid(svc))
+				evaluate(svc, flag, date)
+
+				loaded = []*flagdef.InternalFlag{flag}
+			}
+
+			runtime.KeepAlive(loaded)
+
+			const bound = 2
+
+			var stats flagdef.Stats
+
+			held := func() bool {
+				runtime.GC()
+
+				stats = svc.Stats()
+
+				return stats.CompiledQueries+stats.ValidatedQueries <= bound && stats.ParsedQueries <= bound
+			}
+
+			require.Eventually(t, held, 10*time.Second, time.Millisecond, "the Service holds too much")
+		})
+	}
 }

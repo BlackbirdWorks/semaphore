@@ -24,7 +24,7 @@ const applicationJSON = "application/json"
 func evaluationSeries() []string {
 	return []string{
 		"semaphore_config_refresh_waiting", "semaphore_flag_compiled_queries", "semaphore_flag_parsed_queries",
-		"semaphore_flag_segment_queries", "semaphore_flag_scheduled_flags", "semaphore_flag_queries_compiled_total",
+		"semaphore_flag_validated_queries", "semaphore_flag_scheduled_flags", "semaphore_flag_queries_compiled_total",
 		"semaphore_flag_queries_parsed_total",
 	}
 }
@@ -89,23 +89,22 @@ func TestConfigCollector_EvaluationStats(t *testing.T) {
 		}
 	}
 
-	// loaded, nothing evaluated: the shared query is parsed once, nothing is compiled yet
-	assertSeries(0, 0, 1, 0, 0, 0, 1)
+	// loaded, nothing evaluated: the shared query is parsed and compiled once, when the flags are validated
+	assertSeries(0, 0, 1, 1, 0, 1, 1)
 
-	// evaluated twice: one text compiled once, however many flags and evaluations use it
+	// evaluated twice: the evaluations compile nothing more, however many flags and evaluations use the text
 	evaluate()
 	evaluate()
-	assertSeries(0, 1, 1, 0, 0, 1, 1)
+	assertSeries(0, 0, 1, 1, 0, 1, 1)
 
-	// a third flag with another query adds one parse; the first evaluation compiles it
+	// a third flag with another query adds one parse and one compilation
 	reload(evalStatsFlags([2]string{"a1", vip}, [2]string{"a2", vip}, [2]string{"b", large}))
 	evaluate()
-	assertSeries(0, 2, 2, 0, 0, 2, 2)
+	assertSeries(0, 0, 2, 2, 0, 2, 2)
 
 	// the engine keeps the generation before the current one, so what the flags that were dropped held is released
-	// after two more reloads, once the garbage collector ran: the parsed queries are then the current generation and
-	// the one before it (large, and the last two of the changing flag). The compiled forms are kept until the
-	// service is closed, and the totals never fall.
+	// after two more reloads, once the garbage collector ran: the parsed and the compiled queries are then the current
+	// generation and the one before it (large, and the last two of the changing flag). The totals never fall.
 	reload(evalStatsFlags([2]string{"b", large}))
 
 	for _, query := range []string{`n eq 1`, `n eq 2`, `n eq 3`} {
@@ -115,9 +114,11 @@ func TestConfigCollector_EvaluationStats(t *testing.T) {
 	require.Eventually(t, func() bool {
 		runtime.GC()
 
-		return rig.core.Status().Evaluation.ParsedQueries == 3
+		stats := rig.core.Status().Evaluation
+
+		return stats.ParsedQueries == 3 && stats.ValidatedQueries == 3
 	}, waitBound, time.Millisecond)
-	assertSeries(0, 2, 3, 0, 0, 2, 5)
+	assertSeries(0, 0, 3, 3, 0, 5, 5)
 
 	assert.Zero(t, rig.core.Status().RefreshWaiting)
 }
@@ -138,7 +139,7 @@ func TestConfigCollector_Evaluation(t *testing.T) {
 			status: relaycore.Status{
 				RefreshWaiting: 3,
 				Evaluation: flagdef.Stats{
-					QueriesCompiled: 11, QueriesParsed: 12, CompiledQueries: 4, SegmentQueries: 5, ParsedQueries: 6,
+					QueriesCompiled: 11, QueriesParsed: 12, CompiledQueries: 4, ValidatedQueries: 5, ParsedQueries: 6,
 					ScheduledFlags: 7,
 				},
 			},

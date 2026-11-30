@@ -94,7 +94,8 @@ fmt.Println(stats.QueriesCompiled, stats.CompiledQueries)
 ```
 
 - `QueriesCompiled`, `QueriesParsed`: totals since the client started. They stay flat once your flags are loaded and evaluated.
-- `CompiledQueries`, `ParsedQueries`, `SegmentQueries`, `ScheduledFlags`: what is held now. A reload releases what the removed flags used, except `CompiledQueries`, which only `Close` empties.
+- `ValidatedQueries`, `ParsedQueries`, `ScheduledFlags`: what is held now for the flags you loaded. A reload releases what the removed flags used.
+- `CompiledQueries`: query texts of flags that were evaluated without being loaded. Only `Close` empties it; for flags the client loaded it is zero.
 - The numbers are read one after the other: a view taken during a reload may not add up.
 
 ## Advanced configuration

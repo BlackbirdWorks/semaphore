@@ -35,7 +35,7 @@ const (
 	metricRefreshWaiting   = "semaphore_config_refresh_waiting"
 	metricCompiledQueries  = "semaphore_flag_compiled_queries"
 	metricParsedQueries    = "semaphore_flag_parsed_queries"
-	metricSegmentQueries   = "semaphore_flag_segment_queries"
+	metricValidatedQueries = "semaphore_flag_validated_queries"
 	metricScheduledFlags   = "semaphore_flag_scheduled_flags"
 	metricQueriesCompiled  = "semaphore_flag_queries_compiled_total"
 	metricQueriesParsed    = "semaphore_flag_queries_parsed_total"
@@ -62,7 +62,7 @@ func MetricNames() []string {
 		metricGeneration, metricSnapshot, metricReloads, metricLastSuccess, metricAge, metricResources,
 		metricResource, metricPending, metricRejected, metricPresent, metricObjects, metricObjectAge,
 		metricSummaries, metricUnknownFields, metricReaderRejections, metricEncodedBytes, metricStateWaiting,
-		metricStateIndexed, metricRefreshWaiting, metricCompiledQueries, metricParsedQueries, metricSegmentQueries,
+		metricStateIndexed, metricRefreshWaiting, metricCompiledQueries, metricParsedQueries, metricValidatedQueries,
 		metricScheduledFlags, metricQueriesCompiled, metricQueriesParsed,
 	}
 }
@@ -79,7 +79,7 @@ type ConfigCollector struct {
 	rejected, present, objects, objectAge, summaries                        *prom.Desc
 	unknownFields, readerRejections, encodedBytes                           *prom.Desc
 	stateWaiting, stateIndexed, refreshWaiting                              *prom.Desc
-	compiledQueries, parsedQueries, segmentQueries, scheduledFlags          *prom.Desc
+	compiledQueries, parsedQueries, validatedQueries, scheduledFlags        *prom.Desc
 	queriesCompiled, queriesParsed                                          *prom.Desc
 }
 
@@ -138,12 +138,15 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 			"directory is written: about one per object of the manifest and write."),
 		refreshWaiting: desc(metricRefreshWaiting, "Refresh calls that wait for the next round of the manifest "+
 			"reader. A number that keeps growing means the store answers slowly."),
-		compiledQueries: desc(metricCompiledQueries, "Query texts whose compiled form the evaluations keep, over all "+
-			"flag sets."),
+		compiledQueries: desc(metricCompiledQueries, "Query texts whose compiled form is kept for rules that were not "+
+			"validated, over all flag sets. The relay validates what it loads: expect zero."),
 		parsedQueries: desc(metricParsedQueries, "Parsed nikunjy queries kept for the loaded flags, over all flag "+
 			"sets. The texts of flags that a reload dropped are released."),
-		segmentQueries: desc(metricSegmentQueries, "Query texts with segment terms kept for the validated flags, over "+
-			"all flag sets."),
+		validatedQueries: desc(
+			metricValidatedQueries,
+			"Query texts whose compiled form is kept for the validated flags, "+
+				"over all flag sets. The texts of flags that a reload dropped are released.",
+		),
 		scheduledFlags: desc(metricScheduledFlags, "Flags with a scheduled rollout whose flag at a step is kept, over "+
 			"all flag sets."),
 		queriesCompiled: desc(metricQueriesCompiled, "Times a query text was compiled since the relay started: once "+
@@ -166,7 +169,7 @@ func (c *ConfigCollector) Describe(out chan<- *prom.Desc) {
 	for _, desc := range []*prom.Desc{
 		c.generation, c.snapshot, c.reloads, c.lastSuccess, c.age, c.counts, c.named, c.pending,
 		c.rejected, c.present, c.objects, c.objectAge, c.summaries, c.unknownFields, c.readerRejections, c.encodedBytes,
-		c.stateWaiting, c.stateIndexed, c.refreshWaiting, c.compiledQueries, c.parsedQueries, c.segmentQueries,
+		c.stateWaiting, c.stateIndexed, c.refreshWaiting, c.compiledQueries, c.parsedQueries, c.validatedQueries,
 		c.scheduledFlags, c.queriesCompiled, c.queriesParsed,
 	} {
 		out <- desc
@@ -257,7 +260,7 @@ func (c *ConfigCollector) collectWork(out chan<- prom.Metric, status *relaycore.
 		{c.refreshWaiting, prom.GaugeValue, float64(status.RefreshWaiting)},
 		{c.compiledQueries, prom.GaugeValue, float64(eval.CompiledQueries)},
 		{c.parsedQueries, prom.GaugeValue, float64(eval.ParsedQueries)},
-		{c.segmentQueries, prom.GaugeValue, float64(eval.SegmentQueries)},
+		{c.validatedQueries, prom.GaugeValue, float64(eval.ValidatedQueries)},
 		{c.scheduledFlags, prom.GaugeValue, float64(eval.ScheduledFlags)},
 		{c.queriesCompiled, prom.CounterValue, float64(eval.QueriesCompiled)},
 		{c.queriesParsed, prom.CounterValue, float64(eval.QueriesParsed)},

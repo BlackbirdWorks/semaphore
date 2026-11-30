@@ -278,11 +278,11 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return err
 	}
 
-	retainSegmentQueries(&svc.segmentQueries, f.Rules)
+	svc.retainQueries(f.Rules)
 
 	if f.Scheduled != nil {
 		for i := range *f.Scheduled {
-			retainSegmentQueries(&svc.segmentQueries, (*f.Scheduled)[i].Rules)
+			svc.retainQueries((*f.Scheduled)[i].Rules)
 		}
 	}
 

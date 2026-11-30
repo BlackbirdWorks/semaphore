@@ -21,15 +21,15 @@ type compiledQuery struct {
 	segments bool
 }
 
-// compiledQuery returns the compiled form of raw. It is memoized per raw query by the Service: only
-// evaluation stores entries, so the set is bounded by the flag config that the Service evaluates.
+// compiledQuery returns the compiled form of raw. The queries of the rules that were validated are kept with their
+// rules; a query of a rule that was never validated is memoized per raw query by the Service, until Close.
 func (s *Service) compiledQuery(raw string) *compiledQuery {
-	if v, ok := loadPtr[compiledQuery](&s.compiled, raw); ok {
+	// the queries of the rules that were validated are compiled already, and live with their rules
+	if v, ok := s.queries.Load(raw); ok {
 		return v
 	}
 
-	// the segment queries of the rules that were validated are compiled already, and live with their rules
-	if v, ok := s.segmentQueries.Load(raw); ok {
+	if v, ok := loadPtr[compiledQuery](&s.compiled, raw); ok {
 		return v
 	}
 

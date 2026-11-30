@@ -26,16 +26,16 @@ import (
 // neither contend on each other nor evict each other's entries. A Service is safe for concurrent
 // use. Its caches are released when it is garbage collected; Close releases them earlier.
 type Service struct {
-	queryMaps      sync.Pool
-	nikunjy        *nikunjycache.Cache
-	logger         *slog.Logger
-	segments       *segment.Catalog
-	legacy         *legacy.Warner
-	compiled       sync.Map
-	scheduled      scheduledmemo.Memo[ScheduledStep, InternalFlag]
-	segmentQueries queryregistry.Registry[compiledQuery]
-	compilations   atomic.Uint64
-	compiledHeld   atomic.Int64
+	queryMaps    sync.Pool
+	nikunjy      *nikunjycache.Cache
+	logger       *slog.Logger
+	segments     *segment.Catalog
+	legacy       *legacy.Warner
+	compiled     sync.Map
+	scheduled    scheduledmemo.Memo[ScheduledStep, InternalFlag]
+	queries      queryregistry.Registry[compiledQuery]
+	compilations atomic.Uint64
+	compiledHeld atomic.Int64
 }
 
 // ServiceOption customizes the Service that NewService creates.
@@ -97,7 +97,7 @@ func (s *Service) Close() {
 	s.scheduled.Clear()
 	s.compiled.Clear()
 	s.compiledHeld.Store(0)
-	s.segmentQueries.Reset()
+	s.queries.Reset()
 }
 
 // evaluationDate is the date of an evaluation: the currentDateTime of the context, or the clock.
