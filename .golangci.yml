@@ -509,9 +509,6 @@ linters:
       # Default: 30
       max-func-lines: 0
 
-    testpackage:
-      skip-regexp: '(export|internal)_test\.go'
-
     nolintlint:
       # Exclude following linters from requiring an explanation.
       # Default: []
