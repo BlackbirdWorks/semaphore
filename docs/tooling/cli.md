@@ -30,7 +30,7 @@ stdout carries results only; stderr carries every diagnostic.
 
 ## Install the Command Line
 
-After the first release (see [Installation](../relay-proxy/install.md#release-archives-available-after-the-first-release)):
+From a release (see [Installation](../relay-proxy/install.md#release-archives)):
 
 - Download `semaphore-cli_<version>_<Os>_<arch>.tar.gz` (`.zip` on Windows) from [GitHub Releases](https://github.com/BlackbirdWorks/semaphore/releases), or
 - use the container image `ghcr.io/blackbirdworks/semaphore-cli:v<version>` (entrypoint `/semaphore-cli`; `semaphore-cli --version` prints the version).

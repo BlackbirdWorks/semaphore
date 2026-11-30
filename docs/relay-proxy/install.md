@@ -10,7 +10,7 @@ cd semaphore
 task build-relayproxy   # binary: out/bin/semaphore
 ```
 
-## Release archives (available after the first release)
+## Release archives
 
 Archives for Linux, macOS and Windows are attached to each
 [GitHub Release](https://github.com/BlackbirdWorks/semaphore/releases):
@@ -18,7 +18,7 @@ Archives for Linux, macOS and Windows are attached to each
 archive and a build provenance attestation. Verify a download:
 
 ```shell
-V=0.1.0
+V=<version>   # a release without the leading v, see the Releases page
 curl -fLO https://github.com/BlackbirdWorks/semaphore/releases/download/v$V/checksums.txt
 curl -fLO https://github.com/BlackbirdWorks/semaphore/releases/download/v$V/semaphore_${V}_Linux_x86_64.tar.gz
 sha256sum --ignore-missing -c checksums.txt
@@ -30,7 +30,7 @@ gh attestation verify semaphore_${V}_Linux_x86_64.tar.gz -R BlackbirdWorks/semap
 
 ## Docker
 
-Images are published to `ghcr.io/blackbirdworks/semaphore` (available after the first release):
+Images are published to `ghcr.io/blackbirdworks/semaphore` (the tags of the releases):
 `:v<version>`, `:latest` (distroless), `-bookworm` / `-trixie` (Debian slim) and `-fips` variants, for
 linux/amd64 and linux/arm64 (64-bit only; there are no 32-bit builds). The image runs as the non-root user 65532.
 
