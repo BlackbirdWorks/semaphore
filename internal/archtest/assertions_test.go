@@ -11,6 +11,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/archtest"
 )
 
+const (
+	portFile     = "port.go"
+	typeClose    = "interface{Close() error}"
+	typeCloser   = "io.Closer"
+	portNotice   = "a port is asserted to another interface"
+	inlineNotice = "an inline interface assertion hides an optional behaviour"
+)
+
 const portSource = `package fixture
 
 import (
@@ -88,36 +96,38 @@ func TestCheckAssertions(t *testing.T) {
 	}{
 		{
 			name:  "inline, named and switch assertions on a port are found, the rest is not",
-			files: map[string]string{"port.go": portSource},
+			files: map[string]string{portFile: portSource},
 			wantFindings: []want{
-				{File: "port.go", Line: 13, Func: "inline", Type: "interface{Close() error}"},
-				{File: "port.go", Line: 18, Func: "named", Type: "io.Closer"},
-				{File: "port.go", Line: 24, Func: "viaSwitch", Type: "io.Closer"},
+				{File: portFile, Line: 13, Func: "inline", Type: typeClose},
+				{File: portFile, Line: 18, Func: "named", Type: typeCloser},
+				{File: portFile, Line: 24, Func: "viaSwitch", Type: typeCloser},
 			},
 			wantMessages: []string{
-				"inline: an inline interface assertion hides an optional behaviour",
-				"named: fixture.Port is asserted to io.Closer: a port is asserted to another interface",
-				"viaSwitch: fixture.Port is asserted to io.Closer: a port is asserted to another interface",
+				"inline: " + inlineNotice,
+				"named: fixture.Port is asserted to io.Closer: " + portNotice,
+				"viaSwitch: fixture.Port is asserted to io.Closer: " + portNotice,
 			},
 		},
 		{
 			name:  "an allow-list entry silences its assertion only",
-			files: map[string]string{"port.go": portSource},
+			files: map[string]string{portFile: portSource},
 			allow: []archtest.Allowed{
-				{File: "port.go", Func: "inline", Type: "interface{Close() error}", Group: archtest.GroupKept, Reason: "r"},
-				{File: "port.go", Func: "named", Type: "io.Closer", Group: archtest.GroupKept, Reason: "r"},
+				{File: portFile, Func: "inline", Type: typeClose, Group: archtest.GroupKept, Reason: "r"},
+				{File: portFile, Func: "named", Type: typeCloser, Group: archtest.GroupKept, Reason: "r"},
 			},
-			wantFindings: []want{{File: "port.go", Line: 24, Func: "viaSwitch", Type: "io.Closer"}},
-			wantMessages: []string{"viaSwitch: fixture.Port is asserted to io.Closer: a port is asserted to another interface"},
+			wantFindings: []want{{File: portFile, Line: 24, Func: "viaSwitch", Type: typeCloser}},
+			wantMessages: []string{"viaSwitch: fixture.Port is asserted to io.Closer: " + portNotice},
 		},
 		{
 			name:  "an entry that matches nothing is reported as stale",
 			files: map[string]string{"clean.go": "package fixture\n\nfunc f() {}\n"},
 			allow: []archtest.Allowed{
-				{File: "clean.go", Func: "f", Type: "io.Closer", Group: archtest.GroupKept, Reason: "r"},
+				{File: "clean.go", Func: "f", Type: typeCloser, Group: archtest.GroupKept, Reason: "r"},
 			},
-			wantFindings: []want{{Func: "f", Type: "io.Closer"}},
-			wantMessages: []string{"stale allow-list entry: io.Closer in f of clean.go matches no assertion any more. Remove the entry"},
+			wantFindings: []want{{Func: "f", Type: typeCloser}},
+			wantMessages: []string{
+				"stale allow-list entry: io.Closer in f of clean.go matches no assertion any more. Remove the entry",
+			},
 		},
 		{
 			name: "a generated file is not checked",
@@ -126,10 +136,12 @@ func TestCheckAssertions(t *testing.T) {
 			wantFindings: nil,
 		},
 		{
-			name:         "an inline assertion on any is found",
-			files:        map[string]string{"any.go": "package fixture\n\nfunc f(v any) bool {\n\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n"},
-			wantFindings: []want{{File: "any.go", Line: 4, Func: "f", Type: "interface{Close() error}"}},
-			wantMessages: []string{"f: an inline interface assertion hides an optional behaviour"},
+			name: "an inline assertion on any is found",
+			files: map[string]string{
+				"any.go": "package fixture\n\nfunc f(v any) bool {\n\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n",
+			},
+			wantFindings: []want{{File: "any.go", Line: 4, Func: "f", Type: typeClose}},
+			wantMessages: []string{"f: " + inlineNotice},
 		},
 		{
 			name:    "a package that does not type-check is an error",
@@ -149,7 +161,7 @@ func TestCheckAssertions(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
 			}
 
-			findings, err := archtest.CheckAssertions(dir, nil, tt.allow)
+			findings, err := archtest.CheckAssertions(t.Context(), dir, nil, tt.allow)
 			if tt.wantErr {
 				require.ErrorIs(t, err, archtest.ErrLoad)
 
@@ -185,7 +197,11 @@ func TestFinding_String(t *testing.T) {
 		finding archtest.Finding
 		want    string
 	}{
-		{name: "with a position", finding: archtest.Finding{File: "a/b.go", Line: 7, Message: "m"}, want: "a/b.go:7: m"},
+		{
+			name:    "with a position",
+			finding: archtest.Finding{File: "a/b.go", Line: 7, Message: "m"},
+			want:    "a/b.go:7: m",
+		},
 		{name: "without a position", finding: archtest.Finding{Message: "m"}, want: "m"},
 	}
 

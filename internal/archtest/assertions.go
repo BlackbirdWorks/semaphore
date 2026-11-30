@@ -2,6 +2,7 @@ package archtest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,15 +39,16 @@ const GroupKept = "kept"
 
 // Finding is one problem of [CheckAssertions].
 type Finding struct {
-	// File and Line are where the assertion is (File is relative to the module root); empty for a stale entry.
+	// File is where the assertion is, relative to the module root; empty for a stale entry.
 	File string
-	Line int
 	// Func is the enclosing function.
 	Func string
 	// Type is the asserted interface, with the package names of its parts: "io.Closer", "interface{Close() error}".
 	Type string
 	// Message is the text for the developer: what is wrong and what to do.
 	Message string
+	// Line is the line of the assertion; 0 for a stale entry.
+	Line int
 }
 
 // String prints the finding as "file:line: message".
@@ -73,23 +75,22 @@ const (
 
 // listedPackage is the part of `go list -json` that the check reads.
 type listedPackage struct {
-	Module     *struct{ Path string }
-	ImportMap  map[string]string
-	ImportPath string
-	Dir        string
-	Export     string
-	GoFiles    []string
-	Imports    []string
-	DepOnly    bool
-	Standard   bool
+	Module *struct {
+		Path string `json:"Path"`
+	} `json:"Module"`
+	ImportPath string   `json:"ImportPath"`
+	Dir        string   `json:"Dir"`
+	Export     string   `json:"Export"`
+	GoFiles    []string `json:"GoFiles"`
+	DepOnly    bool     `json:"DepOnly"`
 }
 
 // CheckAssertions type-checks the non-test, non-generated Go files of the module in dir (built with the build tags)
 // and reports every type assertion and type switch case to an interface that is either inline
 // (`x.(interface{ Close() error })`) or applied to a value whose static type is an interface declared in the module
 // (a port), unless an entry of allow lists it. An entry that matches no assertion is reported too.
-func CheckAssertions(dir string, tags []string, allow []Allowed) ([]Finding, error) {
-	pkgs, err := list(dir, tags)
+func CheckAssertions(ctx context.Context, dir string, tags []string, allow []Allowed) ([]Finding, error) {
+	pkgs, err := list(ctx, dir, tags)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +138,7 @@ func CheckAssertions(dir string, tags []string, allow []Allowed) ([]Finding, err
 }
 
 // list runs `go list` for every package of the module and for the export data of everything they import.
-func list(dir string, tags []string) ([]listedPackage, error) {
+func list(ctx context.Context, dir string, tags []string) ([]listedPackage, error) {
 	args := []string{"list", "-deps", "-export", "-json"}
 	if len(tags) > 0 {
 		args = append(args, "-tags="+strings.Join(tags, ","))
@@ -147,7 +148,7 @@ func list(dir string, tags []string) ([]listedPackage, error) {
 
 	var stderr bytes.Buffer
 
-	cmd := exec.Command("go", args...)
+	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = dir
 	// one module, as in CI: a go.work file of the machine does not change what is checked
 	cmd.Env = append(os.Environ(), "GOWORK=off")
@@ -193,7 +194,12 @@ func (s *scanner) pkg(pkg *listedPackage, imp types.Importer) error {
 	var files []*ast.File
 
 	for _, name := range pkg.GoFiles {
-		file, err := parser.ParseFile(s.fset, filepath.Join(pkg.Dir, name), nil, parser.ParseComments|parser.SkipObjectResolution)
+		file, err := parser.ParseFile(
+			s.fset,
+			filepath.Join(pkg.Dir, name),
+			nil,
+			parser.ParseComments|parser.SkipObjectResolution,
+		)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrLoad, err)
 		}
@@ -282,12 +288,12 @@ func switchOperand(sw *ast.TypeSwitchStmt) ast.Expr {
 }
 
 // funcName is "Name" or "Type.Method".
-func funcName(fn *ast.FuncDecl) string {
-	if fn.Recv == nil || len(fn.Recv.List) == 0 {
-		return fn.Name.Name
+func funcName(decl *ast.FuncDecl) string {
+	if decl.Recv == nil || len(decl.Recv.List) == 0 {
+		return decl.Name.Name
 	}
 
-	expr := fn.Recv.List[0].Type
+	expr := decl.Recv.List[0].Type
 
 	for {
 		switch typ := expr.(type) {
@@ -298,17 +304,17 @@ func funcName(fn *ast.FuncDecl) string {
 		case *ast.IndexListExpr:
 			expr = typ.X
 		case *ast.Ident:
-			return typ.Name + "." + fn.Name.Name
+			return typ.Name + "." + decl.Name.Name
 		default:
-			return fn.Name.Name
+			return decl.Name.Name
 		}
 	}
 }
 
 // assertion judges one assertion of target on the value operand.
-func (s *scanner) assertion(file, fn string, operand, target ast.Expr, info *types.Info) {
-	tv, ok := info.Types[target]
-	if !ok || !tv.IsType() || !isInterface(tv.Type) {
+func (s *scanner) assertion(file, function string, operand, target ast.Expr, info *types.Info) {
+	known, ok := info.Types[target]
+	if !ok || !known.IsType() || !isInterface(known.Type) {
 		return
 	}
 
@@ -323,21 +329,24 @@ func (s *scanner) assertion(file, fn string, operand, target ast.Expr, info *typ
 		return
 	}
 
-	typ := types.TypeString(tv.Type, packageName)
+	typ := types.TypeString(known.Type, packageName)
 	pos := s.fset.Position(target.Pos())
 
-	if idx := slices.IndexFunc(s.allow, func(a Allowed) bool { return a.File == file && a.Func == fn && a.Type == typ }); idx >= 0 {
+	if idx := slices.IndexFunc(
+		s.allow,
+		func(a Allowed) bool { return a.File == file && a.Func == function && a.Type == typ },
+	); idx >= 0 {
 		s.used[idx]++
 
 		return
 	}
 
-	msg := fmt.Sprintf("%s: %s", fn, adviceInline)
+	msg := fmt.Sprintf("%s: %s", function, adviceInline)
 	if !inline {
-		msg = fmt.Sprintf("%s: %s is asserted to %s: %s", fn, port, typ, advicePort)
+		msg = fmt.Sprintf("%s: %s is asserted to %s: %s", function, port, typ, advicePort)
 	}
 
-	s.findings = append(s.findings, Finding{File: file, Line: pos.Line, Func: fn, Type: typ, Message: msg})
+	s.findings = append(s.findings, Finding{File: file, Line: pos.Line, Func: function, Type: typ, Message: msg})
 }
 
 // portName is the name of the interface type t when it is declared in the module, or "".
@@ -393,8 +402,14 @@ func (s *scanner) report() []Finding {
 	for i, a := range s.allow {
 		if s.used[i] == 0 {
 			out = append(out, Finding{
-				Func: a.Func, Type: a.Type,
-				Message: fmt.Sprintf("stale allow-list entry: %s in %s of %s matches no assertion any more. Remove the entry", a.Type, a.Func, a.File),
+				Func: a.Func,
+				Type: a.Type,
+				Message: fmt.Sprintf(
+					"stale allow-list entry: %s in %s of %s matches no assertion any more. Remove the entry",
+					a.Type,
+					a.Func,
+					a.File,
+				),
 			})
 		}
 	}

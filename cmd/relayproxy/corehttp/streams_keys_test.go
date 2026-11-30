@@ -52,7 +52,6 @@ type closeSignal struct {
 
 func (*closeSignal) WriteJSON(any) error { return nil }
 
-//nolint:unparam // the Close of a connection
 func (c *closeSignal) Close() error {
 	if c.hold != nil {
 		<-c.hold

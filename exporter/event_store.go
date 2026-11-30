@@ -123,10 +123,21 @@ type EventStore[T ExportableEvent] interface {
 	// Stop is closing the Event store and stop the periodic cleaning.
 	Stop()
 
+	ConsumerLimiter
+	BatchProcessor[T]
+	BulkAdder[T]
+	QueueKeeper
+}
+
+// ConsumerLimiter is the part of the [EventStore] port that limits the events kept for each consumer.
+type ConsumerLimiter interface {
 	// SetConsumerLimit sets the maximum number of events that the consumer may have pending; 0 removes the limit.
 	// A store without a limit per consumer ignores it.
 	SetConsumerLimit(consumerID string, limit int64)
+}
 
+// BatchProcessor is the part of the [EventStore] port that hands the pending events over in batches of a size in bytes.
+type BatchProcessor[T ExportableEvent] interface {
 	// SetSizer makes the store keep the size of each event it is given, so that PendingBytes and
 	// ProcessPendingBatches can use it. It is called before the first event is added. A store that does not
 	// measure its events ignores it.
@@ -141,14 +152,21 @@ type EventStore[T ExportableEvent] interface {
 	ProcessPendingBatches(
 		consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
 	) error
+}
 
-	// AddAll is Add for several events, with one lock acquisition. A store without a faster way adds them one by one.
+// BulkAdder is the part of the [EventStore] port that adds several events at once.
+type BulkAdder[T ExportableEvent] interface {
+	// AddAll is Add for several events, with one lock acquisition. A store without a faster way adds them one by
+	// one.
 	AddAll(data []T)
 
 	// AddWhileRoom adds the events of the beginning of data that fit, without dropping or evicting anything, and
 	// returns how many it added. A store without a limit adds all of them.
 	AddWhileRoom(data []T) int
+}
 
+// QueueKeeper is the part of the [EventStore] port that reports and releases the queue.
+type QueueKeeper interface {
 	// DroppedEvents is the number of events dropped because the store was full (0 for a store without a limit).
 	DroppedEvents() int64
 

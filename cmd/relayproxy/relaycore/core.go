@@ -124,11 +124,11 @@ type Core struct {
 	// stores are the object stores of the connections, in the order of their names: when the core is released their
 	// idle connections are closed, then their clients (a store without either does nothing).
 	stores []manifestreader.ObjectStore
-	svc     *flagdef.Service
-	holder  *flagruntime.Holder
-	engine  *flagruntime.Engine
-	eval    *flagruntime.Evaluator
-	reader  *manifestreader.Reader
+	svc    *flagdef.Service
+	holder *flagruntime.Holder
+	engine *flagruntime.Engine
+	eval   *flagruntime.Evaluator
+	reader *manifestreader.Reader
 	// accel is the event accelerator of the reader, nil when the file does not ask for it.
 	accel  *eventaccel.Accelerator
 	source *controlsource.Source
