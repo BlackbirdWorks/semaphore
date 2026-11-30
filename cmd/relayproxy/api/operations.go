@@ -345,7 +345,7 @@ func operationSSE(api huma.API) *huma.Operation {
 			"it reconnects, a value of its own for each connection within `server.streams.reconnectMin` and\n" +
 			"`server.streams.reconnectMax` (no field when the window is off).\n" +
 			"A replica that has `server.streams.maxConnections` open streams, or that is shutting down, answers 503 with\n" +
-			"a `Retry-After` header (whole seconds within the same window) and opens no stream.\n" +
+			"a `Retry-After` header (a delay within the same window, rounded up to whole seconds) and opens no stream.\n" +
 			"The key goes in the `X-API-Key` header or as a bearer token (then it is in no URL); a client that can not set\n" +
 			"headers (a browser `EventSource`) sends it in the `apiKey` query parameter, and that full URL is sensitive and\n" +
 			"must not be logged or persisted by intermediaries.",
@@ -376,8 +376,9 @@ func retryLater(api huma.API) *huma.Response {
 		"Too many open streams on this replica, or it is shutting down: try again after Retry-After")
 	resp.Headers = map[string]*huma.Param{
 		"Retry-After": {
-			Description: "Whole seconds to wait before the next try, within server.streams.reconnectMin and reconnectMax.",
-			Schema:      &huma.Schema{Type: typeString},
+			Description: "Whole seconds to wait: a delay within server.streams.reconnectMin and reconnectMax, " +
+				"rounded up (so up to a second above reconnectMax); 1 when reconnectMax is 0s.",
+			Schema: &huma.Schema{Type: typeString},
 		},
 	}
 

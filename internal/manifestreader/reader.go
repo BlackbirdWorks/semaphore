@@ -253,8 +253,9 @@ func (r *Reader) Run(ctx context.Context) error {
 
 		result := r.roundResult(before)
 		if r.refresh.complete(&result) {
-			// calls arrived while the round ran: the next round starts at once, with no spread
-			r.requested = true
+			// calls arrived while the round ran: the next round starts at once, with no spread, and it reads the store
+			// after any nudge that came before it, so the nudge is served
+			r.requested, r.strayNudge = true, false
 
 			continue
 		}

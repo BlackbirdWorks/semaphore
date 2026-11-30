@@ -105,6 +105,10 @@ func (q *scriptedQueue) Receive(ctx context.Context) ([]eventaccel.Message, erro
 		return nil, current.err
 	}
 
+	if last && len(current.messages) == 0 {
+		defer close(q.drained)
+	}
+
 	out := make([]eventaccel.Message, 0, len(current.messages))
 	for _, body := range current.messages {
 		out = append(out, eventaccel.Message{Body: body, Handle: "h"})
@@ -333,6 +337,17 @@ func runCases() []runCase {
 			wantDeleteErrors: 1, wantDegradedLogs: 1,
 		},
 		{
+			name: "a receive that works after a failed receive does not end the degraded state: no delete worked yet",
+			steps: []step{
+				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+				{err: errQueueDown},
+				{},
+			},
+			deleteErr: errQueueDown, pollerAnswer: true, wantState: eventaccel.StateStopped,
+			wantMidState: eventaccel.StateDegraded, wantMessages: messageCounts(0, 1, 0), wantPolls: pollCounts(0, 0),
+			wantDeleteErrors: 1, wantDegradedLogs: 2, wantErrors: 1, wantBackoffs: 1,
+		},
+		{
 			name:  "a poller that panics stops the accelerator and nothing else",
 			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}}, pollerPanics: true,
 			wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateStopped,
@@ -419,8 +434,15 @@ func TestAccelerator_Run(t *testing.T) {
 				assert.Equal(t, tt.wantNudges[0], <-poller.got)
 			}
 
+			finished := false
+
 			if tt.pollerPanics {
 				window <- struct{}{}
+
+				// the requester failed: Run ends by itself, the consumer does not go on without it
+				require.NoError(t, <-done)
+
+				finished = true
 			}
 
 			assert.Eventually(t, func() bool {
@@ -431,7 +453,10 @@ func TestAccelerator_Run(t *testing.T) {
 			}, 5*time.Second, time.Millisecond)
 
 			cancel()
-			require.NoError(t, <-done)
+
+			if !finished {
+				require.NoError(t, <-done)
+			}
 
 			status := acc.Status()
 			assert.Equal(t, tt.wantState, status.State)

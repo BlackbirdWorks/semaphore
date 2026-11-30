@@ -65,7 +65,11 @@ With `server.ofrepEventStream` set, the bulk response has `eventStreams: [{"type
 4. It receives the new values (`200`) or `304` when the change does not touch its result.
 
 **The stream URL is a secret.** It carries the API key in its query string, because a browser `EventSource` cannot send
-headers. A client that can set headers sends the key in `X-API-Key` or as a bearer token instead, and then it is in no URL.
+headers. This is what the OFREP protocol leaves to the server, and the key stays in the advertised `url` for every client.
+
+- A client that can set headers should remove `apiKey` from the `url` before it connects, and send the key in `X-API-Key`
+  or as a bearer token. Only then is the key in no URL.
+- A browser `EventSource` cannot do that: it must connect to the `url` as advertised, so the key is in the URL it uses.
 
 - The relay masks `apiKey` in its access logs and records it in no trace attribute and no metric label (tests pin the
   logs and the spans).

@@ -35,14 +35,16 @@ server:
 
 | Case | Answer |
 |---|---|
-| Under the cap | `200` and the stream |
+| Under the cap | `200` and the stream (SSE), `101` after a successful upgrade (WebSocket) |
 | Over the cap | `503`, `Retry-After`, body `{"message":"Too many open streams, retry later"}` |
 | The replica is shutting down | `503`, `Retry-After`, body `{"message":"Shutting down, retry later"}` |
 | A wrong API key | `401`, as before: it never takes a slot |
 
 - Every SSE stream sends `retry: <milliseconds>` once, after `: connected`. The value is drawn for each connection from
   the window `reconnectMin` to `reconnectMax`. A browser `EventSource` uses it for its next reconnection.
-- `Retry-After` is whole seconds drawn from the same window. A window of `0s` sends no `retry:` field and `Retry-After: 1`.
+- `Retry-After` is a delay from the same window, rounded up to whole seconds (the header allows no fraction).
+  - It can be up to a second above `reconnectMax`: a window of `1500ms` to `1500ms` sends `Retry-After: 2`.
+  - A window of `0s` sends no `retry:` field and `Retry-After: 1`.
 - A refused client still evaluates and polls as before: only the push of changes waits.
 
 ## Shutdown

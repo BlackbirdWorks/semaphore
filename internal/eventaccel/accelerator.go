@@ -202,11 +202,18 @@ func (a *Accelerator) Run(ctx context.Context) error {
 
 	var requester sync.WaitGroup
 
-	requestCtx, stop := context.WithCancel(ctx)
+	// one context for both loops: whichever ends first (a panic included) ends the other, so a consumer never goes
+	// on receiving and deleting messages that nobody acts on
+	loopCtx, stop := context.WithCancel(ctx)
+	defer stop()
 
-	requester.Go(func() { a.safely(requestCtx, "requester", a.request) })
+	requester.Go(func() {
+		defer stop()
 
-	a.safely(ctx, "consumer", a.consume)
+		a.safely(loopCtx, "requester", a.request)
+	})
+
+	a.safely(loopCtx, "consumer", a.consume)
 
 	stop()
 	requester.Wait()
@@ -261,6 +268,9 @@ func (a *Accelerator) safely(ctx context.Context, name string, loop func(context
 func (a *Accelerator) consume(ctx context.Context) {
 	delay := initialBackoff
 
+	// deletesFailing is true from a failed delete until a delete works: a receive in between proves nothing about it
+	deletesFailing := false
+
 	for ctx.Err() == nil {
 		messages, err := a.cfg.Queue.Receive(ctx)
 		if err != nil {
@@ -285,8 +295,10 @@ func (a *Accelerator) consume(ctx context.Context) {
 
 		delay = initialBackoff
 
-		// a queue whose deletes fail stays degraded until a delete works: a receive alone proves nothing about them
-		if state, _ := a.state.Load().(string); state != StateDegraded {
+		// a queue whose deletes fail stays degraded until a delete works, whatever the receives in between did
+		if deletesFailing {
+			a.setState(ctx, StateDegraded, nil)
+		} else {
 			a.setState(ctx, StateListening, nil)
 		}
 
@@ -299,8 +311,12 @@ func (a *Accelerator) consume(ctx context.Context) {
 
 			switch {
 			case err == nil:
+				deletesFailing = false
+
 				a.setState(ctx, StateListening, nil)
 			case ctx.Err() == nil:
+				deletesFailing = true
+
 				// the queue delivers them again after its visibility timeout: the same notifications, which the
 				// reader turns down when it has read the manifest. One line when the state changes, not one per batch.
 				a.deleteErrors.Add(1)

@@ -292,6 +292,9 @@ func TestReader_Nudge(t *testing.T) {
 		stopped        bool
 		changeObject   bool
 		wantNudged     bool
+		// refreshInSpread nudges twice and then refreshes while the fetches of a new generation wait, and fails the
+		// poll of the round after.
+		refreshInSpread bool
 	}{
 		{
 			name: "a new generation is polled at once: one conditional GET of the manifest", publishGen: 2,
@@ -323,6 +326,11 @@ func TestReader_Nudge(t *testing.T) {
 		},
 		{
 			name: "a burst of nudges is one poll", nudges: 3, wantNudged: true, wantGeneration: 1, wantCalls: 5,
+		},
+		{
+			name:     "a refresh that takes over from a nudge round: a failed poll after it backs off",
+			failWith: asked(0), publishGen: 2, changeObject: true, refreshInSpread: true, wantWait: sec(60),
+			wantDropped: 1, wantSpread: 2500 * time.Millisecond, wantNudged: true, wantGeneration: 2,
 		},
 		{name: "a reader that does not run is not nudged", notStarted: true, wantNudged: false},
 		{name: "a reader that stopped is not nudged", stopped: true, wantNudged: false, wantGeneration: 1},
@@ -359,6 +367,42 @@ func TestReader_Nudge(t *testing.T) {
 			rdr := startRig(t, store, &manifestreader.Config{FetchSpread: 5 * time.Second}, opts...)
 			held := etagAt(store, manifestKey)
 			store.takeCalls()
+
+			if tt.refreshInSpread {
+				objs := threeObjects()
+				objs[0].content = `{"alpha":99}`
+
+				publish(t, store, tt.publishGen, objs...)
+
+				// the first nudge starts the round, the second one comes while its fetches wait: a stray nudge
+				require.Equal(t, tt.wantNudged, rdr.reader.Nudge(""))
+				rdr.settle()
+				require.Equal(t, tt.wantNudged, rdr.reader.Nudge(""))
+				rdr.settle()
+
+				store.failNext(manifestKey, tt.failWith)
+
+				refreshed := make(chan error, 1)
+
+				go func() {
+					_, err := rdr.reader.Refresh(t.Context())
+					refreshed <- err
+				}()
+
+				// the refresh ends the wait and takes the round; the next poll fails, and its wait is the backoff
+				require.NoError(t, <-refreshed)
+				rdr.settle()
+
+				waits := rdr.sched.waited()
+				assert.Equal(t, tt.wantWait, waits[len(waits)-1], "the wait after the failed poll")
+				assert.Equal(t, tt.wantGeneration, rdr.reader.Status().Manifest.Generation)
+
+				// the reader is in its backoff: a stray nudge did not start another poll, and a new one is dropped
+				assert.False(t, rdr.reader.Nudge(""))
+				assert.Equal(t, tt.wantDropped, rdr.reader.NudgesDropped())
+
+				return
+			}
 
 			if tt.failWith != nil {
 				// the next poll fails: the reader waits after it, and a nudge in that wait is dropped
