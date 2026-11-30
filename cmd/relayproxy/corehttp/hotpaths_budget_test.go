@@ -36,7 +36,13 @@ type hotBudget struct {
 
 // TestHotPaths_AllocationsBudget is the allocation guard of the relay evaluation endpoints. The figure of a row is the
 // number of allocations of one request, and it is exact: it is measured the way that makes it deterministic (the least
-// of several samples of 50 requests each, so a goroutine of the runtime that allocates meanwhile never adds to it).
+// of 100 single requests with the garbage collector off, so a goroutine of the runtime that allocates meanwhile never
+// adds to it, and no collection empties the pools).
+//
+// What the least of 100 can hide: an allocation that a request makes only now and then (one in more than 100 requests,
+// or only when a pool is empty, a cache is cold or a buffer has to grow). The figure is the cost of a request that finds
+// everything in place, which is the steady state of the relay and the cost that a regression moves. A cost that is paid
+// once is not a per request cost and the guard does not see it either.
 //
 // A row that fails says one of two things.
 //   - The figure rose: the change allocates more on a hot path. Remove the allocation. If it is needed, say why in the

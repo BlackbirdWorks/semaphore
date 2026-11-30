@@ -226,8 +226,8 @@ jobs:
           task test-unit-root GROUP="$GROUP" \
             COVERPROFILE="coverage/unit-root-$GROUP.out" \
             TEST_LOG="test-logs/unit-root-$GROUP.log"
-      # The figures of the allocation guards are exact without the race detector; under it the sync.Pool of a heavy path
-      # loses items at random, so a guard of a heavy path compares with a floor there.
+      # The other test steps run with the race detector. The figures of the allocation guards are exact without it, and
+      # this step is the only place where the guard of a reload (a floor under -race) is checked at its exact figure.
       - name: Run the allocation guards without the race detector
         if: matrix.group == 'rest'
         run: task test-alloc-guard

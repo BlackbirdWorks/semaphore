@@ -14,9 +14,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 )
 
-// buildSamples is how many single builds the least figure is taken over: a build of 1,000 flags takes hundreds of
-// milliseconds (seconds with -race), and a build allocates the same number of times every time.
-const buildSamples = 3
+// buildSamples is how many single builds the least figure is taken over without the race detector (a build of 1,000
+// flags takes 70 ms there). A build allocates the same number of times every time, but AllocsPerRun counts the mallocs of
+// the whole process, and about one run in ten of a build measured one or two more (a goroutine of the process that ran
+// meanwhile; the first runs of a process are the noisiest). The least of many runs is the build alone: with three samples
+// about one test run in ten saw only noisy samples and failed, with fifteen none did in 90 runs.
+const buildSamples = 15
+
+// raceBuildSamples is the same under the race detector, where a build takes seconds and the figure is a lower bound.
+const raceBuildSamples = 3
 
 // leastAllocs is the allocations of one run of fn that its own work makes: the least of samples runs, each measured alone
 // with [testing.AllocsPerRun], which counts the mallocs of the whole process (a goroutine that runs meanwhile adds to a
@@ -58,6 +64,11 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 		{name: "1000 flags", flags: 1000, wantAllocs: 247751},
 	}
 
+	samples := buildSamples
+	if raceBuild {
+		samples = raceBuildSamples
+	}
+
 	for _, tt := range tests {
 		published := content(1, objs{
 			flagsName: obj(flagruntime.KindFlags, []byte(loadtest.ManyFlagsYAML(tt.flags))),
@@ -70,7 +81,7 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 			errRun error
 		)
 
-		allocs := leastAllocs(buildSamples, func() {
+		allocs := leastAllocs(samples, func() {
 			built, errRun = flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{}).Build(context.Background(), published)
 		})
 
