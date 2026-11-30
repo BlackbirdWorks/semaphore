@@ -1,4 +1,4 @@
-# Control plane documents and engine statistics: internals
+# Document format and engine statistics: internals
 
 For people who work on the `controlplane` package, write another implementation of the document format, or watch the engine caches.
 

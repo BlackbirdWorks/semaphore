@@ -448,7 +448,7 @@ A flag set file **without `apiKeys`** is public: a request without a key is serv
 - A request **with** a key behaves as before: a wrong key is `401`, it never falls back to the public flags.
 - When no flag set file is public, a request without a key is refused (`401`). When the last public flag set gets API keys or is removed, the open streams of the clients without a key are closed (they reconnect and are refused).
 - **What a caller without a key can do:** it is a caller of the public flags only. It evaluates them (single, bulk,
-  OFREP), reads their configuration, change hashes and manifest, follows their changes on the streams, and sends
+  OFREP), reads their configuration, change hashes and the OpenFeature manifest, follows their changes on the streams, and sends
   evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
   exist, and an evaluation event for any other flag key is dropped and counted (`semaphore_events_dropped_total` with
   `reason="not_public"`), with the same answer as for any other batch. The admin endpoints need an admin key.

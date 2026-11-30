@@ -20,10 +20,10 @@ chosen size, one `go test` per group, so that each group writes its own CPU prof
 | Group | Tests | Why |
 |---|---|---|
 | `steady` | `TestFleet_Profile` (build tag `pgo`) | the weighted request mix on the file store: the bulk of the profile |
-| `stores` | `TestFleet_FileStore`, `TestFleet_HTTPStore`, `TestFleet_GCSStore`, `TestFleet_AzureStore` | store readers and the reload |
+| `stores` | `TestFleet_FileStore` | the polling of the file store and the reload |
 | `exporters` | `TestE2E_FleetEvents_` File, Webhook, Log, Kafka, PubSub | event intake and the plain and queue exporters |
 | `failing` | `TestE2E_FleetEvents_FailingExporter` | the retry and the queue limit of an exporter that fails |
-| `docker` | `TestE2E_FleetS3Store`, `TestE2E_FleetEvents_` S3, SQS, Kinesis | the S3 store and the AWS exporters (build tag `docker`, needs Docker) |
+| `docker` | `TestE2E_FleetS3Store`, `TestE2E_FleetEvents_` S3, SQS, Kinesis | the S3 source and the AWS exporters (build tag `docker`, needs Docker) |
 
 `TestFleet_Memory` (forced garbage collections, one request per heap sample) is not in the profile: the samples of it would
 be the test's own GC calls.
@@ -41,7 +41,7 @@ be the test's own GC calls.
 - `TestFleet_Profile` does a fixed number of requests, not a duration: a warm-up of one fifth, then 2,000,000 profiled
   requests (`PGO_REQUESTS`). It starts its own CPU profile after the warm-up, which is why that group has no `-cpuprofile`.
   The mix is fixed by request number: 9 of 20 OFREP single, 7 of 20 OFREP bulk, 4 of 20 `/v1` evaluation. One reload is
-  published in the middle. This is the weighting that [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84)
+  changed in the middle. This is the weighting that [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84)
   asks for (production relays serve mostly single and bulk evaluation).
 - One frame is hidden, `Evaluator.RawVariation` (callers and callees stay). See [the hidden frame](#the-hidden-frame).
 

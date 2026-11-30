@@ -7,9 +7,9 @@ For people who work on the relay proxy. These details were removed from the user
 - Every event is exported or counted. Per exporter: events handed = exported + `overflow` + `block_timeout` +
   `retry_exhausted` + `drain` + still queued.
 
-## Control plane
+## Flag data
 
-- An object whose checksum the relay already holds is not downloaded or built again.
+- An object whose version marker did not move is not read again, and a look whose content did not change builds nothing.
 
 ## OFREP bulk evaluation
 

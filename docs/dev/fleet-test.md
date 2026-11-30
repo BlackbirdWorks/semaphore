@@ -3,7 +3,7 @@
 For developers. The user page is [Performance](../performance.md).
 
 An end-to-end test that runs one relay proxy on a generated fleet: many flag sets, each with many flags of every shape
-that matters for cost. It evaluates every flag set in parallel, publishes a reload in the middle of the run, and checks
+that matters for cost. It evaluates every flag set in parallel, changes the flag set files in the middle of the run, and checks
 every result against what the generator predicts. The code is in `internal/fleet`.
 
 ## Run it
@@ -12,7 +12,7 @@ every result against what the generator predicts. The code is in `internal/fleet
 # small size, the stores and the exporters that need no container (part of `go test ./...`)
 go test -race -run 'TestFleet_|TestE2E_FleetEvents_' -v ./internal/fleet
 
-# small size with the S3 store and the S3, SQS and Kinesis exporters (needs Docker)
+# small size with the S3 source and the S3, SQS and Kinesis exporters (needs Docker)
 go test -race -tags=docker -run 'TestE2E_Fleet' -v ./internal/fleet
 
 # full size
@@ -28,16 +28,16 @@ SEMAPHORE_FLEET_SIZE=full go test -run 'TestFleet_|TestE2E_FleetEvents_' -v -tim
 
 ## What it checks
 
-- Every result (variant, value, reason, error code) is exact. After the reload only the new generation answers, and a
+- Every result (variant, value, reason, error code) is exact. After the change in the files only the new generation answers, and a
   bulk response never mixes two generations.
 - A key of one flag set never reaches the flags of another: the answer is `404` `FLAG_NOT_FOUND`.
-- Every store kind runs the same scenario: `file`, `http`, `googleStorage`, `azureBlobStorage` and `s3` (Docker).
+- The fleet is written as flag files and flag set files in a directory (`file` store) or a bucket (`s3` store, Docker), and the relay polls them. Both run the same scenario.
 - The event tests send a known set of events through the `file`, `webhook`, `log`, `kafka`, `pubsub`, `s3`, `sqs` and
   `kinesis` exporters and check that the sink got each one exactly once, and that `handed` equals `exported` with no
   failed flush and no drop. See [Event sinks](#event-sinks) for what each sink is.
 - The failing-exporter test: one webhook exporter answers 500, or closes the connection, for a while and then recovers,
   next to two healthy exporters. See [A failing exporter](#a-failing-exporter).
-- During the reload, a change stream client of three flag sets that the reload changes gets no event before it and one
+- During the change, a change stream client of three flag sets that the reload changes gets no event before it and one
   `refetchEvaluation` event after it, whose id is the version of the new configuration. `/v1/flag/configuration`
   answers the first generation with an `ETag` and `304` for it, and the second with a new `ETag` and `304` for that one.
 - No goroutine is left after the relay stops.

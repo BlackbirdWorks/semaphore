@@ -119,9 +119,8 @@ func (w *loggingStore) Close() error { return w.inner.Close() }
 func (w *loggingStore) CloseIdleConnections() { w.inner.CloseIdleConnections() }
 ```
 
-One exception: a wrapper that does not own the store it wraps embeds `NoLifecycle` and says so in its comment.
-a wrapper around the store of a connection that the relay core releases once (`ReleaseStores`) is the case: forwarding
-`Close` there would close a store twice.
+One exception: a wrapper that does not own the store it wraps embeds `NoLifecycle` and says so in its comment. A wrapper around the store of a connection that the relay core releases once
+(`ReleaseStores`) is the case: forwarding `Close` there would close a store twice.
 
 An owner that stops using several stores calls `manifestreader.ReleaseStores`: the idle connections of every store, then
 the client of every store, each once, in the given order.
