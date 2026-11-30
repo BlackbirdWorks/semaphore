@@ -2,6 +2,7 @@ package flagdef
 
 import (
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 	"weak"
@@ -19,6 +20,20 @@ const (
 	theme       = "theme"
 )
 
+// runParallel runs fn from 8 goroutines, to be used with -race.
+func runParallel(n int, fn func(i int)) {
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for i := range n {
+				fn(i)
+			}
+		})
+	}
+
+	wg.Wait()
+}
+
 func scheduledFlag(base time.Time) *InternalFlag {
 	flg := &InternalFlag{
 		Variations: &map[string]*any{
@@ -27,10 +42,14 @@ func scheduledFlag(base time.Time) *InternalFlag {
 		},
 		DefaultRule: &Rule{VariationResult: new("A")},
 		Scheduled: &[]ScheduledStep{
-			{Date: new(base.Add(2 * time.Hour)),
-				DefaultRule: &Rule{VariationResult: new("B")}},
-			{Date: new(base.Add(time.Hour)),
-				Version: new("v2")},
+			{
+				Date:        new(base.Add(2 * time.Hour)),
+				DefaultRule: &Rule{VariationResult: new("B")},
+			},
+			{
+				Date:    new(base.Add(time.Hour)),
+				Version: new("v2"),
+			},
 		},
 	}
 
@@ -63,7 +82,8 @@ func TestInternalFlag_ScheduledSteps_ResultFollowsDueSteps(t *testing.T) {
 			runParallel(200, func(int) {
 				ctx := ffcontext.NewEvaluationContextBuilder(fixtures.ContextKindUser).Build()
 				ctx.AddCustomAttribute(fixtures.GoFeatureFlagOrg, map[string]any{
-					fixtures.CurrentDateTime: base.Add(tt.offset).Format(time.RFC3339Nano)})
+					fixtures.CurrentDateTime: base.Add(tt.offset).Format(time.RFC3339Nano),
+				})
 				v, d := flg.Value(fixtures.FlagKeyBare, ctx, Context{Service: svc})
 				assert.Equal(t, tt.wantVar == "A", v == "a")
 				assert.Equal(t, tt.wantVar, d.Variant)

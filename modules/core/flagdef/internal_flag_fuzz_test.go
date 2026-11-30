@@ -1,4 +1,4 @@
-package flagdef
+package flagdef_test
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -40,10 +41,10 @@ func FuzzInternalFlagValue(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, flagJSON, ctxJSON string, evalUnix int64) {
 		// Every fuzzed query would otherwise stay in the evaluator cache forever.
-		svc := NewService()
+		svc := flagdef.NewService()
 
 		var (
-			internalFlag InternalFlag
+			internalFlag flagdef.InternalFlag
 			attributes   map[string]any
 		)
 		if json.Unmarshal([]byte(flagJSON), &internalFlag) != nil ||
@@ -61,14 +62,14 @@ func FuzzInternalFlagValue(f *testing.F) {
 		evalCtx.AddCustomAttribute(fixtures.GoFeatureFlagOrg, map[string]any{fixtures.CurrentDateTime: date})
 		// evaluation.Evaluate calls Value on flags that were never validated,
 		// so any flag must evaluate without panicking.
-		_, details := internalFlag.Value(fixtures.FlagKeyMy, evalCtx, Context{Service: svc})
+		_, details := internalFlag.Value(fixtures.FlagKeyMy, evalCtx, flagdef.Context{Service: svc})
 
-		flagAtDate, err := internalFlag.applyScheduledRolloutSteps(svc, date)
-		if err != nil || hasKnownFlagGap(flagAtDate) || flagAtDate.IsValid(svc) != nil {
+		// a flag that the validation refuses (its scheduled steps included) can fail with a configuration error
+		if internalFlag.IsValid(svc) != nil {
 			return
 		}
 
-		assert.NotEqual(t, ErrorFlagConfiguration, details.ErrorCode, "%s", details.ErrorMessage)
+		assert.NotEqual(t, flagdef.ErrorFlagConfiguration, details.ErrorCode, "%s", details.ErrorMessage)
 	})
 }
 
@@ -76,7 +77,7 @@ func FuzzInternalFlagValue(f *testing.F) {
 // (scheduled steps included), and flags without default rule but with a
 // scheduled step updating it (Value panics).
 // ponytail: same as hasKnownValidationGap, drop the cases once they are fixed.
-func hasKnownFlagGap(targetFlag *InternalFlag) bool {
+func hasKnownFlagGap(targetFlag *flagdef.InternalFlag) bool {
 	rules := targetFlag.GetRules()
 	if targetFlag.DefaultRule != nil {
 		rules = append(rules, *targetFlag.DefaultRule)
@@ -90,7 +91,7 @@ func hasKnownFlagGap(targetFlag *InternalFlag) bool {
 		return false
 	}
 
-	return slices.ContainsFunc(*targetFlag.Scheduled, func(step ScheduledStep) bool {
+	return slices.ContainsFunc(*targetFlag.Scheduled, func(step flagdef.ScheduledStep) bool {
 		return (targetFlag.DefaultRule == nil && step.DefaultRule != nil) || hasKnownFlagGap(&step.InternalFlag)
 	})
 }

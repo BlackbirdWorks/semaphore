@@ -1,4 +1,4 @@
-package flagdef
+package flagdef_test
 
 import (
 	"bytes"
@@ -12,11 +12,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
+	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
 const (
+	varKeyAbc = `{"==": [{"var": "key"}, "abc"]}`
 	userTwo   = "user-2"
 	userThree = "user-3"
 )
@@ -43,28 +46,28 @@ func FuzzEvaluateRule(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, query, ctxJSON string) {
 		// Every fuzzed query would otherwise stay in the evaluator cache forever.
-		svc := NewService()
+		svc := flagdef.NewService()
 
 		var attributes map[string]any
 		if json.Unmarshal([]byte(ctxJSON), &attributes) != nil {
 			return
 		}
 
-		r := Rule{Query: &query, VariationResult: new("A")}
-		if r.isQueryValid(svc, false) != nil {
+		r := flagdef.Rule{Query: &query, VariationResult: new("A")}
+		if r.IsValid(svc, false, map[string]*any{"A": new(any)}) != nil {
 			return
 		}
 
 		mapCtx := evalcore.ContextToMap(evalcore.ConvertEvaluationCtxFromRequest(fixtures.MetadataKey, attributes))
 
 		switch r.GetQueryFormat() {
-		case JSONLogicQueryFormat:
+		case flagdef.JSONLogicQueryFormat:
 			strCtx, err := json.Marshal(mapCtx)
 			require.NoError(t, err)
 
 			_ = jsonlogic.Apply(strings.NewReader(r.GetTrimmedQuery()), bytes.NewReader(strCtx), io.Discard)
 		default:
-			ev, err := svc.nikunjy.get(r.GetTrimmedQuery())
+			ev, err := parser.NewEvaluator(r.GetTrimmedQuery())
 			require.NoError(t, err, "query passed validation but does not parse")
 
 			_, _ = ev.Process(mapCtx)
@@ -81,10 +84,10 @@ func FuzzPercentageRollout(f *testing.F) {
 	f.Add("", "", 33.3, 33.3, 33.4)
 	f.Add(userThree, "other-flag", 0.5, 0.25, 0.25)
 	f.Fuzz(func(t *testing.T, key, flagName string, pA, pB, pC float64) {
-		svc := NewService()
+		svc := flagdef.NewService()
 		percentages := map[string]float64{"A": pA, "B": pB, "C": pC}
 
-		r := Rule{Percentages: &percentages}
+		r := flagdef.Rule{Percentages: &percentages}
 		if hasKnownValidationGap(r) || r.IsValid(svc, true, fuzzVariations("A", "B", "C")) != nil {
 			return
 		}
@@ -107,21 +110,21 @@ func FuzzProgressiveRollout(f *testing.F) {
 	f.Add(userTwo, 10.0, 50.0, int64(60), int64(30), int64(30))
 	f.Add(userThree, 0.0, 0.0, int64(86400), int64(0), int64(90000))
 	f.Fuzz(func(t *testing.T, key string, initialPct, endPct float64, duration, offset1, offset2 int64) {
-		svc := NewService()
+		svc := flagdef.NewService()
 		initialDate := time.Unix(startUnix, 0)
 		endDate := time.Unix(startUnix+duration, 0)
-		r := Rule{ProgressiveRollout: &ProgressiveRollout{
-			Initial: &ProgressiveRolloutStep{
+		r := flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{
+			Initial: &flagdef.ProgressiveRolloutStep{
 				Variation: new("A"), Percentage: &initialPct, Date: &initialDate,
 			},
-			End: &ProgressiveRolloutStep{
+			End: &flagdef.ProgressiveRolloutStep{
 				Variation: new("B"), Percentage: &endPct, Date: &endDate,
 			},
 		}}
-		missingEnd := Rule{ProgressiveRollout: &ProgressiveRollout{Initial: r.ProgressiveRollout.Initial}}
+		missingEnd := flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: r.ProgressiveRollout.Initial}}
 		require.Error(t, missingEnd.IsValid(svc, true, fuzzVariations("A", "B")), "missing end step must be rejected")
 
-		missingInitial := Rule{ProgressiveRollout: &ProgressiveRollout{End: r.ProgressiveRollout.End}}
+		missingInitial := flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{End: r.ProgressiveRollout.End}}
 		require.Error(
 			t,
 			missingInitial.IsValid(svc, true, fuzzVariations("A", "B")),
@@ -157,7 +160,7 @@ func FuzzProgressiveRollout(f *testing.F) {
 //
 // ponytail: skips known gaps so the fuzzers keep looking for new ones, drop it
 // once the validation rejects these rules.
-func hasKnownValidationGap(r Rule) bool {
+func hasKnownValidationGap(r flagdef.Rule) bool {
 	return (r.Percentages != nil && hasInvalidPercentages(r.GetPercentages())) ||
 		(r.ProgressiveRollout != nil && hasInvalidProgressiveRollout(*r.ProgressiveRollout))
 }
@@ -168,10 +171,10 @@ func hasInvalidPercentages(percentages map[string]float64) bool {
 		sum += p
 	}
 
-	return sum*PercentageMultiplier < 1
+	return sum*flagdef.PercentageMultiplier < 1
 }
 
-func hasInvalidProgressiveRollout(p ProgressiveRollout) bool {
+func hasInvalidProgressiveRollout(p flagdef.ProgressiveRollout) bool {
 	// missing steps are rejected by IsValid, they are only checked here to avoid a nil dereference.
 	return p.Initial == nil || p.End == nil ||
 		p.Initial.Date == nil || p.End.Date == nil || !p.End.Date.After(*p.Initial.Date)

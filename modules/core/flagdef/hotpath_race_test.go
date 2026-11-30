@@ -1,4 +1,4 @@
-package flagdef
+package flagdef_test
 
 import (
 	"maps"
@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -18,20 +19,20 @@ const (
 	envEqProd = `env eq "prod"`
 )
 
-func progressiveFlag(endPercentage *float64) *InternalFlag {
-	return &InternalFlag{
+func progressiveFlag(endPercentage *float64) *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
 		Variations: &map[string]*any{
 			"A": new(any(true)),
 			"B": new(any(false)),
 		},
-		DefaultRule: &Rule{
-			ProgressiveRollout: &ProgressiveRollout{
-				Initial: &ProgressiveRolloutStep{
+		DefaultRule: &flagdef.Rule{
+			ProgressiveRollout: &flagdef.ProgressiveRollout{
+				Initial: &flagdef.ProgressiveRolloutStep{
 					Variation:  new("B"),
 					Percentage: new(float64(0)),
 					Date:       new(clocktest.Instant().Add(-time.Hour)),
 				},
-				End: &ProgressiveRolloutStep{
+				End: &flagdef.ProgressiveRolloutStep{
 					Variation:  new("A"),
 					Percentage: endPercentage,
 					Date:       new(clocktest.Instant().Add(time.Hour)),
@@ -78,7 +79,7 @@ func TestInternalFlag_Value_DoesNotWriteTheSharedFlag(t *testing.T) {
 
 			runParallel(300, func(_ int) {
 				ctx := ffcontext.NewEvaluationContext(fixtures.ContextKindUser)
-				_, d := targetFlag.Value(fixtures.FlagKeyBare, ctx, Context{Service: NewService()})
+				_, d := targetFlag.Value(fixtures.FlagKeyBare, ctx, flagdef.Context{Service: flagdef.NewService()})
 				assert.Empty(t, d.ErrorCode)
 			})
 			assert.Equal(t, tt.wantEndPercentage, targetFlag.DefaultRule.ProgressiveRollout.End.Percentage,
@@ -132,15 +133,15 @@ func TestInternalFlag_Value_DoesNotModifyTheEvaluationContext(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			targetFlag := &InternalFlag{
+			targetFlag := &flagdef.InternalFlag{
 				Variations: &map[string]*any{
 					"A": new(any(true)),
 					"B": new(any(false)),
 				},
-				Rules:       &[]Rule{{Query: new(tt.query), VariationResult: new("A")}},
-				DefaultRule: &Rule{VariationResult: new("B")},
+				Rules:       &[]flagdef.Rule{{Query: new(tt.query), VariationResult: new("A")}},
+				DefaultRule: &flagdef.Rule{VariationResult: new("B")},
 			}
-			svc := NewService()
+			svc := flagdef.NewService()
 			require.NoError(t, targetFlag.IsValid(svc))
 
 			ctx := &customContext{key: fixtures.ContextKindUser, custom: tt.ctxCustom}
@@ -155,7 +156,7 @@ func TestInternalFlag_Value_DoesNotModifyTheEvaluationContext(t *testing.T) {
 				v, _ := targetFlag.Value(
 					fixtures.FlagKeyBare,
 					ctx,
-					Context{EvaluationContextEnrichment: tt.enrichment, Service: svc},
+					flagdef.Context{EvaluationContextEnrichment: tt.enrichment, Service: svc},
 				)
 				assert.Equal(t, tt.wantMatch, v)
 			})
@@ -178,6 +179,7 @@ func (c *customContext) AddCustomAttribute(n string, v any) {
 		c.custom[n] = v
 	}
 }
+
 func (*customContext) ExtractGOFFProtectedFields() ffcontext.GoffContextSpecifics {
 	return ffcontext.GoffContextSpecifics{}
 }

@@ -194,7 +194,8 @@ func benchReload(b *testing.B, ids int) {
 }
 
 func BenchmarkInternalFlagIsValid_Reload100FlagsSharingLargeIn(b *testing.B) { benchReload(b, 300000) }
-func BenchmarkInternalFlagIsValid_Reload100FlagsSharing20kIn(b *testing.B)   { benchReload(b, 20000) }
+
+func BenchmarkInternalFlagIsValid_Reload100FlagsSharing20kIn(b *testing.B) { benchReload(b, 20000) }
 
 // BenchmarkInternalFlagValue_SmallQuery is the baseline that a query lookup change must
 // not regress.

@@ -1,4 +1,4 @@
-package flagdef
+package flagdef_test
 
 import (
 	"testing"
@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -19,29 +20,29 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 
 	metadata := func() *map[string]any {
 		return &map[string]any{
-			"release": map[string]any{"owner": "team", tagsName: []any{"a", map[string]any{"k": "v"}}},
+			"release": map[string]any{"owner": "team", "tags": []any{"a", map[string]any{"k": "v"}}},
 		}
 	}
 
 	tests := []struct {
 		name string
-		flag func(base time.Time) *InternalFlag
+		flag func(base time.Time) *flagdef.InternalFlag
 		// wantRuleName is the name of the rule reported by the second evaluation, empty when none matched
 		wantRuleName string
 	}{
 		{
 			name:         "rule matched",
 			wantRuleName: "rule",
-			flag: func(base time.Time) *InternalFlag {
-				return &InternalFlag{
+			flag: func(base time.Time) *flagdef.InternalFlag {
+				return &flagdef.InternalFlag{
 					Metadata:   metadata(),
 					Variations: &map[string]*any{"A": new(any("a"))},
-					Rules: &[]Rule{{
+					Rules: &[]flagdef.Rule{{
 						Name: new("rule"), Query: new(`key eq "user"`),
 						VariationResult: new("A"),
 					}},
-					DefaultRule: &Rule{VariationResult: new("A")},
-					Scheduled: &[]ScheduledStep{{
+					DefaultRule: &flagdef.Rule{VariationResult: new("A")},
+					Scheduled: &[]flagdef.ScheduledStep{{
 						Date:    new(base.Add(-time.Hour)),
 						Version: new("v2"),
 					}},
@@ -51,12 +52,12 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 		{
 			name:         "rule selection error",
 			wantRuleName: "",
-			flag: func(base time.Time) *InternalFlag {
-				return &InternalFlag{
+			flag: func(base time.Time) *flagdef.InternalFlag {
+				return &flagdef.InternalFlag{
 					Metadata:   metadata(),
 					Variations: &map[string]*any{"A": new(any("a"))},
 					// no default rule: the selection of the variation fails
-					Scheduled: &[]ScheduledStep{{
+					Scheduled: &[]flagdef.ScheduledStep{{
 						Date:    new(base.Add(-time.Hour)),
 						Version: new("v2"),
 					}},
@@ -70,12 +71,12 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 
 			flg := tt.flag(clocktest.Instant())
 			ctx := ffcontext.NewEvaluationContextBuilder(fixtures.ContextKindUser).Build()
-			_, first := flg.Value(fixtures.FlagKeyBare, ctx, Context{Service: NewService()})
+			_, first := flg.Value(fixtures.FlagKeyBare, ctx, flagdef.Context{Service: flagdef.NewService()})
 			rel, ok := first.Metadata["release"].(map[string]any)
 			require.True(t, ok)
 
 			rel["owner"] = changedName
-			tags, ok := rel[tagsName].([]any)
+			tags, ok := rel["tags"].([]any)
 			require.True(t, ok)
 
 			tags[0] = changedName
@@ -88,7 +89,7 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 				*first.RuleName = changedName
 			}
 
-			_, second := flg.Value(fixtures.FlagKeyBare, ctx, Context{Service: NewService()})
+			_, second := flg.Value(fixtures.FlagKeyBare, ctx, flagdef.Context{Service: flagdef.NewService()})
 			assert.Equal(t, *metadata(), withoutRuleName(second.Metadata))
 
 			gotRuleName := ""
@@ -104,7 +105,7 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 func withoutRuleName(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
-		if k != evaluatedRuleNameKey {
+		if k != "evaluatedRuleName" {
 			out[k] = v
 		}
 	}
