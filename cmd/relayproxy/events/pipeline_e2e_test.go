@@ -114,9 +114,11 @@ func TestRuntime_PipelineFromYAML(t *testing.T) {
 
 			cfg, opts := parseDoc(t, pipelineYAML(out, tt.settings), nil)
 
+			// the retry budget (maxElapsed) is read on the clock of the test, which only the retry waits move: the
+			// stepping clock of the package is shared by the parallel tests and would spend the budget of this one
 			tim := newTimers(true)
 			relay := newRuntime(t, &events.RuntimeConfig{
-				Builder: events.Builder{Secrets: opts}, After: tim.after, Rand: halfRand,
+				Builder: events.Builder{Secrets: opts}, After: tim.after, Now: tim.now, Rand: halfRand,
 			})
 			require.NoError(t, relay.Start(context.Background(), nil))
 
