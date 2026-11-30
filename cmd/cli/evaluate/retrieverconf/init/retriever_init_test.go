@@ -27,6 +27,7 @@ import (
 )
 
 const (
+	localhostURL                    = "http://localhost"
 	flagConfigName                  = "flag-config.yaml"
 	flagsName                       = "flags"
 	developBranch                   = "develop"
@@ -107,11 +108,11 @@ func databaseAndClusterCases() []initRetrieverCase {
 			name:    "Convert Gitlab Retriever with branch and token",
 			wantErr: assert.NoError,
 			conf: &retrieverconf.RetrieverConf{
-				Kind: "gitlab", BaseURL: "http://localhost", Path: flagConfigName, Branch: developBranch,
+				Kind: "gitlab", BaseURL: localhostURL, Path: flagConfigName, Branch: developBranch,
 				RepositorySlug: fixtures.RepoGoFeatureFlag, AuthToken: fixtures.PlaceholderXxx,
 			},
 			want: &gitlabretriever.Retriever{
-				BaseURL: "http://localhost", Branch: developBranch, FilePath: flagConfigName,
+				BaseURL: localhostURL, Branch: developBranch, FilePath: flagConfigName,
 				RepositorySlug: fixtures.RepoGoFeatureFlag, GitlabToken: fixtures.PlaceholderXxx,
 				Timeout: 10 * time.Second,
 			},
@@ -244,13 +245,13 @@ func sourceControlCases() []initRetrieverCase {
 			wantErr: assert.NoError,
 			conf: &retrieverconf.RetrieverConf{
 				Kind:           "gitlab",
-				BaseURL:        "http://localhost",
+				BaseURL:        localhostURL,
 				Path:           flagConfigName,
 				RepositorySlug: fixtures.RepoGoFeatureFlag,
 				Timeout:        20,
 			},
 			want: &gitlabretriever.Retriever{
-				BaseURL:        "http://localhost",
+				BaseURL:        localhostURL,
 				Branch:         main,
 				FilePath:       flagConfigName,
 				RepositorySlug: fixtures.RepoGoFeatureFlag,
