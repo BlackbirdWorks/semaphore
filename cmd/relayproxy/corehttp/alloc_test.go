@@ -2,6 +2,8 @@ package corehttp_test
 
 import (
 	"context"
+	"runtime"
+	"runtime/debug"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -46,8 +48,9 @@ func newHotPath(tb testing.TB) hotPath {
 }
 
 // TestHotPath_AllocationsBudget pins the allocations of the authentication and of one evaluation on the v2 path to the
-// budget they had when they were measured against the first version of the relay: the authentication allocates once,
-// one evaluation twice. The figures hold under -race too. It is not parallel on purpose: AllocsPerRun counts the
+// exact figure they are measured at: the authentication allocates once, one evaluation twice. A figure that rose is a
+// regression to fix; one that fell is a gain to keep: set the row to the new figure on purpose. The figures hold under
+// -race too. It is not parallel on purpose: AllocsPerRun counts the
 // allocations of the parallel tests too, and the smallest of several samples drops the ones of other goroutines.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
@@ -63,26 +66,35 @@ func TestHotPath_AllocationsBudget(t *testing.T) {
 		{name: "single evaluation", run: hotPath.evaluate, wantAllocs: 2},
 	}
 	for _, tt := range tests {
-		got := steadyAllocs(200, func() { tt.run(path, t) })
+		got := steadyAllocs(func() { tt.run(path, t) })
 
 		assert.Positive(t, got, "%s: the measure sees the allocations", tt.name)
-		assert.LessOrEqual(t, got, tt.wantAllocs, "%s: allocations per operation", tt.name)
+		assert.InDelta(t, tt.wantAllocs, got, 0, "%s: allocations per operation", tt.name)
 	}
 
 	assertValueAllocationsBudget(t)
 }
 
-// allocSamples is how many measures steadyAllocs takes.
-const allocSamples = 7
+// allocSamples is how many single runs steadyAllocs measures.
+const allocSamples = 100
 
-// steadyAllocs is the allocations per run of fn that its own work makes. [testing.AllocsPerRun] counts the mallocs of
-// the whole process, so a goroutine that happens to run meanwhile (the scheduler of a core, the garbage collector's
-// helpers under load) adds to a sample but never takes from it: the smallest of several samples is the work of fn.
-func steadyAllocs(runs int, fn func()) float64 {
-	least := testing.AllocsPerRun(runs, fn)
+// steadyAllocs is the allocations of one run of fn that its own work makes: the least of [allocSamples] runs, each
+// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. A goroutine that happens to
+// run meanwhile adds to a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
+// race detector, which drops one put in four at random) makes a sample allocate once more, so the least sample is the
+// cost of a run that finds what it needs in the pools: the same figure in every process, with and without -race.
+//
+// The garbage collector is off while the samples run, and it runs once before them: a collection empties the pools too.
+func steadyAllocs(fn func()) float64 {
+	previous := debug.SetGCPercent(-1)
+	defer debug.SetGCPercent(previous)
+
+	runtime.GC()
+
+	least := testing.AllocsPerRun(1, fn)
 
 	for range allocSamples - 1 {
-		least = min(least, testing.AllocsPerRun(runs, fn))
+		least = min(least, testing.AllocsPerRun(1, fn))
 	}
 
 	return least

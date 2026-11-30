@@ -226,6 +226,11 @@ jobs:
           task test-unit-root GROUP="$GROUP" \
             COVERPROFILE="coverage/unit-root-$GROUP.out" \
             TEST_LOG="test-logs/unit-root-$GROUP.log"
+      # The figures of the allocation guards are exact without the race detector; under it the sync.Pool of a heavy path
+      # loses items at random, so a guard of a heavy path compares with a floor there.
+      - name: Run the allocation guards without the race detector
+        if: matrix.group == 'rest'
+        run: task test-alloc-guard
       - name: Upload test log on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
