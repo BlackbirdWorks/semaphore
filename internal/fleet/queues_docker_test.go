@@ -81,8 +81,6 @@ func sqsSink(t *testing.T) *eventSink {
 	return sink
 }
 
-// receivers is the number of goroutines that receive from the queue at once: the full size holds 120000 messages, ten
-// at a time.
 const (
 	// sqsBacklog is the most events that the SQS exporter may hold while the traffic runs. It sends a message for each
 	// event, one after the other, and at the full size the relay hands it events faster than the emulator takes them:
@@ -90,7 +88,9 @@ const (
 	sqsBacklog = 10000
 	// kinesisRetained is the records that the emulator keeps in a shard.
 	kinesisRetained = 10000
-	receivers  = 8
+	// receivers is the number of goroutines that receive from the queue at once: the full size holds 120000 messages,
+	// ten at a time.
+	receivers = 8
 	// maxEmptyReceives is the empty answers in a row after which a receiver gives up on a queue that holds fewer
 	// messages than it must: a failure bound.
 	maxEmptyReceives = 20
