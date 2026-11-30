@@ -47,29 +47,22 @@ func configInfoOf(t *testing.T, base string) *model.InfoResponse {
 	return &info
 }
 
-// The fields of /info are sorted as strings, prefix included, and the limit of ten applies to that order: object
-// "a-b" sorts before object "a" ("-" is before "/"), although "a" is the shorter name.
+// The fields of /info are sorted as strings, prefix included, and the limit of ten applies to that order. The objects
+// are named by the relay (the name of a flag file is made of the hash of its place and of its content), so the test
+// reads the names from /info and sorts the paths itself. The order of names that are prefixes of each other ("a-b"
+// before "a") is pinned by the test of the allocations below, with names that the test chooses.
 func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		wantFields []string
-		countA     int
-		countAB    int
-		wantCount  int
+		name      string
+		countA    int
+		countAB   int
+		wantCount int
+		wantLen   int
 	}{
-		{
-			name: "one field each", countA: 1, countAB: 1, wantCount: 2,
-			wantFields: []string{"a-b/flag-ab.f00", "a/flag-a.f00"},
-		},
-		{
-			name: "the limit cuts the sorted list", countA: 8, countAB: 8, wantCount: 16,
-			wantFields: []string{
-				"a-b/flag-ab.f00", "a-b/flag-ab.f01", "a-b/flag-ab.f02", "a-b/flag-ab.f03", "a-b/flag-ab.f04",
-				"a-b/flag-ab.f05", "a-b/flag-ab.f06", "a-b/flag-ab.f07", "a/flag-a.f00", "a/flag-a.f01",
-			},
-		},
+		{name: "one field each", countA: 1, countAB: 1, wantCount: 2, wantLen: 2},
+		{name: "the limit cuts the sorted list", countA: 8, countAB: 8, wantCount: 16, wantLen: 10},
 	}
 
 	for _, tt := range tests {
@@ -88,8 +81,29 @@ func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 			rig.poll(t)
 
 			info := configInfoOf(t, rig.url)
+
+			names := map[string]string{}
+			for _, obj := range info.Config.FlagSources.Objects {
+				names[obj.Key] = obj.Name
+			}
+
+			require.Contains(t, names, "flags/a.yaml")
+			require.Contains(t, names, "flags/a-b.yaml")
+
+			var want []string
+
+			for i := range tt.countA {
+				want = append(want, fmt.Sprintf("%s/flag-a.f%02d", names["flags/a.yaml"], i))
+			}
+
+			for i := range tt.countAB {
+				want = append(want, fmt.Sprintf("%s/flag-ab.f%02d", names["flags/a-b.yaml"], i))
+			}
+
+			slices.Sort(want)
+
 			assert.Equal(t, []model.UnknownFieldsInfo{
-				{Kind: controlplane.KindFlags, Fields: tt.wantFields, Count: tt.wantCount},
+				{Kind: controlplane.KindFlags, Fields: want[:tt.wantLen], Count: tt.wantCount},
 			}, info.Config.UnknownFields)
 		})
 	}

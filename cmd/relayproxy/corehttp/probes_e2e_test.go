@@ -137,7 +137,7 @@ func TestInfo_CompatAndZeroFlagSets(t *testing.T) {
 	rig.sets, rig.flags = nil, map[string][]byte{}
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 2)
+	rig.awaitGeneration(t, rig.gen)
 
 	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"empty"}`)
 
@@ -160,7 +160,7 @@ func TestInfo_Degraded(t *testing.T) {
 	rig := newV2With(t, &v2Options{cold: true})
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 1)
+	rig.awaitGeneration(t, rig.gen)
 
 	rig.flags["flags-bad"] = []byte(flagsYAML)
 	rig.sets = []controlplane.FlagSet{
@@ -170,16 +170,17 @@ func TestInfo_Degraded(t *testing.T) {
 	}
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 2)
+	rig.awaitGeneration(t, rig.gen)
 
 	// generation 3: an object that no longer parses, and a flag set the publisher removed
 	rig.flags["flags-bad"] = []byte("not: [valid")
 	rig.sets = rig.sets[:2]
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 3)
+	rig.awaitGeneration(t, rig.gen)
 
-	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"degraded"}`)
+	// the flag file that no longer parses keeps its last good version: the flag set serves, and /info names the file
+	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"serving"}`)
 
 	_, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
 
@@ -217,14 +218,13 @@ func TestMetricsAndInfo_AfterScriptedReloads(t *testing.T) {
 
 		return nil
 	}})
-	rig.publish(t)
-	rig.tick(t)
-	rig.awaitGeneration(t, 1)
-
+	// the first pass of a store without files is generation 1, empty: the bootstrap round and that one are applied
 	rig.publish(t)
 	rig.tick(t)
 	rig.awaitGeneration(t, 2)
 
+	// a generation moves only with content: the next one changes a flag, and the test vetoes it
+	rig.flags[flagsObject] = []byte(flagsYAML + addedFlagYAML)
 	rig.publish(t)
 	rig.tick(t)
 	rig.awaitRejected(t, 3)

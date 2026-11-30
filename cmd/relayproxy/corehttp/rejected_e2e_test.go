@@ -152,8 +152,8 @@ semaphore_object_status{state="stale"} 0
 	step(map[string]string{flagsB: flagsWithBad})
 	wantMetrics(0, 1, 0, 1, 3, 0)
 
-	// generation 2: the same objects again, the rejection is still there and counts nothing more
-	step(nil)
+	// the same objects again: a pass that finds the same files makes no generation, and counts nothing more
+	rig.refreshWithoutChange(t)
 	wantMetrics(0, 1, 0, 1, 3, 0)
 
 	// generation 3: a new version of the object, in which the flag that was valid is kept and the other dropped
@@ -200,7 +200,7 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 	}
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 1)
+	rig.awaitGeneration(t, rig.gen)
 	rig.setAdmin(t, adminKey+", "+second)
 
 	evaluate := func(key string) int {

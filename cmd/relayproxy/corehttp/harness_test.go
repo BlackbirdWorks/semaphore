@@ -29,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
 const (
@@ -154,6 +155,12 @@ type v2 struct {
 	// segments are the segments objects that publish writes, by name.
 	segments map[string][]byte
 	url      string
+	// awaited is the last generation that a wait saw the engine apply.
+	awaited uint64
+	// written is what the last write left in the store, by key.
+	written map[string][]byte
+	// source is what the HTTP layer reads: the core, or the engine of a raw rig.
+	source corehttp.Source
 	// handler is the handler of the API server that url serves, for a test that sends requests without a socket.
 	handler http.Handler
 	dir     string
@@ -169,14 +176,36 @@ type v2 struct {
 func (rig *v2) publish(tb testing.TB) {
 	tb.Helper()
 
-	rig.gen++
+	if rig.write(tb) {
+		rig.gen++
+	}
+}
+
+// write puts the flag files and the flag set files in the store. It tells whether a file differs from what the last
+// write left: a generation moves only with content, so only then does the relay count a new one.
+func (rig *v2) write(tb testing.TB) bool {
+	tb.Helper()
+
+	changed := false
+	kept := map[string]struct{}{}
+
+	put := func(key string, data []byte) {
+		kept[key] = struct{}{}
+
+		if !bytes.Equal(rig.written[key], data) {
+			changed = true
+			rig.written[key] = data
+		}
+
+		rig.put(key, data)
+	}
 
 	for name, data := range rig.flags {
-		rig.put("flags/"+name+".yaml", data)
+		put("flags/"+name+".yaml", data)
 	}
 
 	for name, data := range rig.segments {
-		rig.put("segments/"+name+".yaml", data)
+		put("segments/"+name+".yaml", data)
 	}
 
 	for i := range rig.sets {
@@ -204,8 +233,36 @@ func (rig *v2) publish(tb testing.TB) {
 			}
 		}
 
-		rig.put("flagsets/"+set.Name+".yaml", []byte(doc.String()))
+		put("flagsets/"+set.Name+".yaml", []byte(doc.String()))
 	}
+
+	// a file that the rig no longer has is removed from the store
+	for key := range rig.written {
+		if _, ok := kept[key]; !ok {
+			require.NoError(tb, os.Remove(filepath.Join(rig.dir, key)))
+			delete(rig.written, key)
+
+			changed = true
+		}
+	}
+
+	return changed
+}
+
+// refreshWithoutChange writes the files and asks the relay for a pass, for content that the relay must not take as a
+// new generation (a flag file that fails the checks keeps the last good one): the pass and the decision of the engine
+// are over when it returns, whatever the content did.
+func (rig *v2) refreshWithoutChange(tb testing.TB) {
+	tb.Helper()
+
+	rig.write(tb)
+
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
+	res, err := rig.core.Refresh(ctx)
+	require.NoError(tb, err)
+	require.False(tb, res.Poll.Changed, "the pass leaves the generation as it was")
 }
 
 // poll ticks the reader once, waits for its round to end and for the engine to apply the generation.
@@ -219,7 +276,11 @@ func (rig *v2) poll(tb testing.TB) {
 	}
 
 	rig.settle(tb)
-	rig.awaitGeneration(tb, rig.gen)
+
+	// a pass that finds no new content makes no generation: there is nothing to wait for
+	if rig.gen > rig.awaited {
+		rig.awaitGeneration(tb, rig.gen)
+	}
 }
 
 // settle waits until the reader ended a round and waits for its next tick.
@@ -243,6 +304,8 @@ func (rig *v2) awaitGeneration(tb testing.TB, gen uint64) {
 		select {
 		case res := <-rig.rounds:
 			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen {
+				rig.awaited = max(rig.awaited, gen)
+
 				return
 			}
 		case <-timeout:
@@ -279,6 +342,10 @@ type v2Options struct {
 	streamOpts  []stream.Option
 	cold        bool
 	noAdminKeys bool
+	// raw hands the flags to the engine as the content of a generation, without the checks that the flag data runs
+	// on a flag file. The value fixtures need it: they hold what the checks refuse (binary values, a duplicate key,
+	// values that the flag check rejects), and the answers for them are part of what the relay must not change.
+	raw bool
 }
 
 // newV2With is [newV2] with options.
@@ -303,6 +370,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		sched:   &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
 		rounds:  make(chan flagruntime.RoundResult, 256),
 		events:  &recorder{got: make(chan *exporter.FeatureEvent, 256)},
+		written: map[string][]byte{},
 		streams: corehttp.NewStreams(context.Background(), opts.streamOpts...),
 		dir:     dir,
 		flags:   map[string][]byte{flagsObject: []byte(flagsYAML)},
@@ -325,7 +393,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		rig.flags[flagsObject] = []byte(opts.flags)
 	}
 
-	if !opts.cold {
+	if !opts.cold && !opts.raw {
 		rig.publish(tb)
 	}
 
@@ -393,21 +461,31 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	rig.settle(tb)
 
+	rig.source = core
+
+	if opts.raw {
+		rig.source = rig.rawSource(tb, ctx, cfg)
+	}
+
 	switch {
-	case !opts.cold:
-		rig.awaitGeneration(tb, 1)
-	case opts.cacheDir == "":
-		// the bootstrap round (applied, or ignored when the file equals the empty runtime), before the first manifest
+	case opts.raw:
 		select {
 		case <-rig.rounds:
 		case <-time.After(waitBound):
 			require.FailNow(tb, "the engine did not run the bootstrap round")
 		}
+	case !opts.cold:
+		rig.awaitGeneration(tb, 1)
+	case opts.cacheDir == "":
+		// a store without files is ready and empty: the first pass makes generation 1 of no flag set
+		rig.awaitGeneration(tb, 1)
+
+		rig.gen = 1
 	}
 
 	rig.ready = corehttp.NewReadiness(core, corehttp.WaitForSegmentStores(cfg.EffectiveWaitForStores()))
 
-	srv, err := corehttp.New(core, &corehttp.Config{
+	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
 	})
 	require.NoError(tb, err)
@@ -501,4 +579,69 @@ func (b *logBuffer) String() string {
 	defer b.mu.Unlock()
 
 	return b.buf.String()
+}
+
+// rawSource is the core of the rig with the engine of its own: the engine is given the flags as the content of a
+// generation, the way the flag data hands it, but without the checks of the flag data.
+type rawSource struct {
+	*relaycore.Core
+
+	holder *flagruntime.Holder
+	eval   *flagruntime.Evaluator
+}
+
+func (s rawSource) Holder() *flagruntime.Holder { return s.holder }
+
+func (s rawSource) Evaluator() *flagruntime.Evaluator { return s.eval }
+
+// rawSource starts the engine of a raw rig and submits the flags of the rig to it as generation 1.
+func (rig *v2) rawSource(tb testing.TB, ctx context.Context, cfg *bootstrap.Config) corehttp.Source {
+	tb.Helper()
+
+	svc := flagdef.NewService()
+	tb.Cleanup(svc.Close)
+
+	holder := flagruntime.NewHolder()
+	eng := flagruntime.NewEngine(nil, svc, holder, flagruntime.WithInitialBootstrap(cfg))
+	eval := flagruntime.NewEvaluator(svc, &flagruntime.EvaluatorConfig{
+		TrackEvent: func(event *exporter.FeatureEvent) { rig.core.Collect(event) },
+	})
+
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		eng.Run(runCtx)
+	}()
+
+	tb.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	eng.Reload(cfg)
+
+	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: rig.sets})
+	require.NoError(tb, err)
+
+	objects := map[string]flagruntime.Object{
+		setsObject: {Kind: flagruntime.KindFlagSets, Format: controlplane.FormatYAML, Bytes: doc},
+	}
+
+	for name, data := range rig.flags {
+		objects[name] = flagruntime.Object{Kind: flagruntime.KindFlags, Format: controlplane.FormatYAML, Bytes: data}
+	}
+
+	eng.Submit(&flagruntime.Content{Objects: objects, Generation: 1, Revision: 1})
+
+	awaitCtx, awaitCancel := context.WithTimeout(ctx, waitBound)
+	defer awaitCancel()
+
+	reload, err := eng.Await(awaitCtx, 1)
+	require.NoError(tb, err)
+	require.Equal(tb, flagruntime.OutcomeApplied, reload.Outcome, "the engine applies the raw generation")
+
+	return rawSource{Core: rig.core, holder: holder, eval: eval}
 }

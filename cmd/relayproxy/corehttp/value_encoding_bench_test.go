@@ -72,7 +72,7 @@ func newValueRoutes(tb testing.TB, flags int, value string) *valueRoutes {
 	tb.Helper()
 
 	rig := newV2With(tb, &v2Options{flags: valueFlagsYAML(flags, value)})
-	adapter := corehttp.NewAdapter(rig.core)
+	adapter := corehttp.NewAdapter(rig.source)
 
 	return &valueRoutes{
 		ofrep: ofrephandler.NewOFREPEvaluate(adapter, &metric.Metrics{}, ofrephandler.EventStream{}),

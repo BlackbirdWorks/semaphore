@@ -13,9 +13,12 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
@@ -91,7 +94,7 @@ func infoOfStatus(t *testing.T, status *relaycore.Status) model.ConfigInfo {
 }
 
 // TestInfo pins the objects of /info for the states the e2e scenarios cannot reach: a stale object keeps its held
-// checksum, shows the listed one and the closed reason; free text never appears. Before any runtime the lists are
+// checksum; free text never appears; the state of the change source and of the flag data is reported. Before any runtime the lists are
 // empty, not null.
 func TestInfo(t *testing.T) {
 	t.Parallel()
@@ -112,6 +115,17 @@ func TestInfo(t *testing.T) {
 			LastApplied:  &relaycore.RoundSummary{At: synced, Outcome: outApply, Code: outApply, Generation: 4},
 			LastRejected: &relaycore.RoundSummary{At: now, Outcome: outReject, Code: "vetoed", Generation: 5},
 		},
+		FlagSources: relaycore.FlagSourcesStatus{
+			Source: flagsource.Stats{LastPass: synced, LastErrorAt: now, LastError: "list: timeout", Passes: 7, Failures: 2},
+			Data: flagdata.Status{
+				ContentChecksum: "sum", Generation: 4, Passes: 6, Failures: 1, FlagSets: 2, Flags: 3,
+				Objects: []controlplane.ManifestObject{
+					{Name: "flagsets/a", Kind: controlplane.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
+						Checksum: controlplane.Checksum{Value: "abc"}, Size: 12},
+				},
+				Invalid: []flagdata.Problem{{File: "c/flagsets/b.yaml", Reason: "not valid", KeptPrevious: true}},
+			},
+		},
 		Source: relaycore.SourceStatus{
 			Runtime: &flagruntime.Status{
 				Generation: 4, Snapshot: 5, PendingRestart: []string{"exporters"},
@@ -131,7 +145,23 @@ func TestInfo(t *testing.T) {
 		},
 	}
 
+	// the relay has one way to run: the state of the change source is always reported, empty before the first pass
+	noSources := func() *model.FlagSourceInfo {
+		return &model.FlagSourceInfo{Objects: []model.FlagSourceObjectInfo{}, Invalid: []model.FlagSourceInvalidInfo{}}
+	}
+
+	lastPass, lastErrorAt := synced, now
+
 	wantFull := model.ConfigInfo{
+		FlagSources: &model.FlagSourceInfo{
+			LastPass: &lastPass, LastErrorAt: &lastErrorAt, ContentChecksum: "sum", LastError: "list: timeout",
+			Generation: 4, Passes: 7, Failures: 3, FlagSets: 2, Flags: 3,
+			Objects: []model.FlagSourceObjectInfo{
+				{Name: "flagsets/a", Kind: controlplane.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
+					Checksum: "abc", Size: 12},
+			},
+			Invalid: []model.FlagSourceInvalidInfo{{File: "c/flagsets/b.yaml", Reason: "not valid", KeptPrevious: true}},
+		},
 		EventAccelerator: &model.EventAcceleratorInfo{
 			State: stateDegraded, LastMessage: &synced, ReceiveErrors: 3, MinIntervalSeconds: 10,
 			DeleteErrors: 2, LastDeleteError: &synced,
@@ -151,8 +181,7 @@ func TestInfo(t *testing.T) {
 		},
 		Objects: []model.ObjectInfo{
 			{Name: fineName, Kind: kindFlags, State: "ok", ChecksumHeld: sameSum, ChecksumListed: sameSum},
-			{Name: staleName, Kind: kindFlags, State: "stale", Reason: "timeout", ChecksumHeld: "held",
-				ChecksumListed: "listed", Flags: 3},
+			{Name: staleName, Kind: kindFlags, State: "stale", ChecksumHeld: "held", Flags: 3},
 		},
 		Withdrawn:      []model.WithdrawnInfo{{Name: "w", Generation: 4}},
 		PendingRestart: []string{"exporters"},
@@ -160,6 +189,7 @@ func TestInfo(t *testing.T) {
 	}
 
 	wantNone := model.ConfigInfo{
+		FlagSources:    noSources(),
 		Reloads:        map[string]uint64{outApply: 0, outReject: 0, outIgnore: 0},
 		FlagSets:       []model.FlagSetInfo{},
 		Objects:        []model.ObjectInfo{},

@@ -1,11 +1,57 @@
 {
   "config": {
-    "reader": {
-      "at": "2025-06-15T12:00:00Z",
-      "outcome": "accepted"
+    "flagSources": {
+      "lastPass": "2025-06-15T12:00:00Z",
+      "contentChecksum": "a46e379570da3bce7e42b3dc673db4986c21a64eb073eeac7ea8335cc447ee34",
+      "objects": [
+        {
+          "name": "f-a9205cdb7270-ba8f3b9f",
+          "kind": "flags",
+          "connection": "control",
+          "key": "flags/flags-bad.yaml",
+          "checksum": "ba8f3b9fd68d72f6182fbb191f99c225822de9fdda1d2e5b37e6d614bc744152",
+          "size": 1417
+        },
+        {
+          "name": "f-f6bcf09fdd00-ba8f3b9f",
+          "kind": "flags",
+          "connection": "control",
+          "key": "flags/flags-a.yaml",
+          "checksum": "ba8f3b9fd68d72f6182fbb191f99c225822de9fdda1d2e5b37e6d614bc744152",
+          "size": 1417
+        },
+        {
+          "name": "s-827b993fd9e2",
+          "kind": "flagSets",
+          "connection": "$flagsets",
+          "key": "flagsets/827b993fd9e2.yaml",
+          "checksum": "2c93b64c8a7f5bb20b7ab1f3df4f2afe8e1e2b31f0def1ed97ffd82072c1961f",
+          "size": 143
+        },
+        {
+          "name": "s-d38929148ca5",
+          "kind": "flagSets",
+          "connection": "$flagsets",
+          "key": "flagsets/d38929148ca5.yaml",
+          "checksum": "66f8a67b33eb61916bcf1386d453f8b9422b6b0a6f5a4910fb1d6fcc9fa51579",
+          "size": 141
+        }
+      ],
+      "invalid": [
+        {
+          "file": "control/flagsets/shaky.yaml",
+          "reason": "flags control/flags/flags-bad.yaml: the object is not a valid document: decode error at line 1",
+          "keptPrevious": true
+        }
+      ],
+      "generation": 4,
+      "passes": 4,
+      "failures": 0,
+      "flagSets": 2,
+      "flags": 18
     },
     "reloads": {
-      "applied": 4,
+      "applied": 5,
       "ignored": 0,
       "rejected": 0
     },
@@ -16,24 +62,19 @@
       "at": "2025-06-15T12:00:00Z",
       "outcome": "applied",
       "code": "applied",
-      "generation": 3
+      "generation": 4
     },
     "lastApplied": {
       "at": "2025-06-15T12:00:00Z",
       "outcome": "applied",
       "code": "applied",
-      "generation": 3
+      "generation": 4
     },
     "flagSets": [
       {
         "name": "shaky",
-        "state": "degraded",
-        "problems": [
-          {
-            "code": "source-degraded",
-            "subject": "flags-bad"
-          }
-        ],
+        "state": "ready",
+        "problems": [],
         "flags": 9,
         "apiKeys": 1,
         "rejected": 0
@@ -49,7 +90,7 @@
     ],
     "objects": [
       {
-        "name": "flags-a",
+        "name": "f-a9205cdb7270-ba8f3b9f",
         "kind": "flags",
         "state": "ok",
         "checksumHeld": "ba8f3b9fd68d72f6182fbb191f99c225822de9fdda1d2e5b37e6d614bc744152",
@@ -59,21 +100,32 @@
         "kept": 0
       },
       {
-        "name": "flags-bad",
+        "name": "f-f6bcf09fdd00-ba8f3b9f",
         "kind": "flags",
-        "state": "invalid",
+        "state": "ok",
         "checksumHeld": "ba8f3b9fd68d72f6182fbb191f99c225822de9fdda1d2e5b37e6d614bc744152",
+        "checksumListed": "ba8f3b9fd68d72f6182fbb191f99c225822de9fdda1d2e5b37e6d614bc744152",
         "flags": 9,
         "rejected": 0,
         "kept": 0
       },
       {
-        "name": "sets",
+        "name": "s-827b993fd9e2",
         "kind": "flagSets",
         "state": "ok",
-        "checksumHeld": "da4326466c7c4952b0946c043846921fbddf3d4095d348bba5959e199692af2c",
-        "checksumListed": "da4326466c7c4952b0946c043846921fbddf3d4095d348bba5959e199692af2c",
-        "flags": 2,
+        "checksumHeld": "2c93b64c8a7f5bb20b7ab1f3df4f2afe8e1e2b31f0def1ed97ffd82072c1961f",
+        "checksumListed": "2c93b64c8a7f5bb20b7ab1f3df4f2afe8e1e2b31f0def1ed97ffd82072c1961f",
+        "flags": 1,
+        "rejected": 0,
+        "kept": 0
+      },
+      {
+        "name": "s-d38929148ca5",
+        "kind": "flagSets",
+        "state": "ok",
+        "checksumHeld": "66f8a67b33eb61916bcf1386d453f8b9422b6b0a6f5a4910fb1d6fcc9fa51579",
+        "checksumListed": "66f8a67b33eb61916bcf1386d453f8b9422b6b0a6f5a4910fb1d6fcc9fa51579",
+        "flags": 1,
         "rejected": 0,
         "kept": 0
       }
@@ -81,7 +133,7 @@
     "withdrawn": [
       {
         "name": "gone",
-        "generation": 3
+        "generation": 4
       }
     ],
     "pendingRestart": [],
@@ -98,7 +150,7 @@
       "enabled": false
     },
     "disabledAdminKeys": 0,
-    "generation": 3,
-    "snapshot": 4
+    "generation": 4,
+    "snapshot": 5
   }
 }
