@@ -32,11 +32,11 @@ func TestDirect_Collect(t *testing.T) {
 	for _, family := range families {
 		require.Len(t, family.GetMetric(), 1)
 
-		metric := family.GetMetric()[0]
+		sample := family.GetMetric()[0]
 		if family.GetType().String() == "COUNTER" {
-			got[family.GetName()] = metric.GetCounter().GetValue()
+			got[family.GetName()] = sample.GetCounter().GetValue()
 		} else {
-			got[family.GetName()] = metric.GetGauge().GetValue()
+			got[family.GetName()] = sample.GetGauge().GetValue()
 		}
 	}
 

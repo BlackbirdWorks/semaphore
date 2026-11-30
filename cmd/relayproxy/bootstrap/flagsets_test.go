@@ -45,7 +45,7 @@ func TestFlagSets_Errors(t *testing.T) {
 			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathSourceConn, wantLine: 7,
 		},
 		{
-			name:     "a source on a connection with no bucket",
+			name: "a source on a connection with no bucket",
 			doc: "version: 2\nconnections:\n  control: {type: s3, region: us-east-1}\n" +
 				"flagSets:\n  sources:\n    - {connection: control}\n",
 			wantErr:  bootstrap.ErrMissingValue,
