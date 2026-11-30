@@ -12,12 +12,14 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
 	initretriever "github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init"
 	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/azblobstorageretriever"
 	"github.com/blackbirdworks/semaphore/retriever/bitbucketretriever"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 	"github.com/blackbirdworks/semaphore/retriever/gcstorageretriever"
 	"github.com/blackbirdworks/semaphore/retriever/githubretriever"
 	"github.com/blackbirdworks/semaphore/retriever/gitlabretriever"
 	"github.com/blackbirdworks/semaphore/retriever/httpretriever"
+	"github.com/blackbirdworks/semaphore/retriever/mongodbretriever"
 	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 	"github.com/blackbirdworks/semaphore/retriever/redisretriever"
 	"github.com/blackbirdworks/semaphore/retriever/s3retrieverv2"
@@ -25,6 +27,9 @@ import (
 )
 
 const (
+	flagsName                       = "flags"
+	developBranch                   = "develop"
+	httpKind                        = "http"
 	expectedRedisretrieverRetriever = "expected *redisretriever.Retriever"
 	httpsGofeatureflagOrgMy         = "https://gofeatureflag.org/my-flag-test.yaml"
 	main                            = "main"
@@ -62,10 +67,75 @@ func runInitRetrieverTests(t *testing.T, tests []initRetrieverCase) {
 	}
 }
 
+// databaseAndClusterCases are the cases of the retrievers that read a document store, a blob or a config map.
+func databaseAndClusterCases() []initRetrieverCase {
+	return []initRetrieverCase{
+		{
+			name:    "Convert MongoDB Retriever",
+			wantErr: assert.NoError,
+			conf: &retrieverconf.RetrieverConf{
+				Kind: "mongodb", URI: "mongodb://localhost:27017", Database: flagsName, Collection: "set",
+			},
+			want: &mongodbretriever.Retriever{
+				URI: "mongodb://localhost:27017", Database: flagsName, Collection: "set",
+			},
+			wantType: &mongodbretriever.Retriever{},
+		},
+		{
+			name:    "Convert Azure blob storage Retriever",
+			wantErr: assert.NoError,
+			conf: &retrieverconf.RetrieverConf{
+				Kind: "azureBlobStorage", Container: flagsName, Object: fixtures.FlagConfigYAMLPath,
+				AccountName: "account", AccountKey: fixtures.PlaceholderXxx,
+			},
+			want: &azblobstorageretriever.Retriever{
+				Container: flagsName, Object: fixtures.FlagConfigYAMLPath, AccountName: "account",
+				AccountKey: fixtures.PlaceholderXxx,
+			},
+			wantType: &azblobstorageretriever.Retriever{},
+		},
+		{
+			// Outside a cluster the in-cluster configuration cannot be loaded.
+			name:    "Convert Kubernetes Retriever outside a cluster",
+			wantErr: assert.Error,
+			conf: &retrieverconf.RetrieverConf{
+				Kind: "kubernetes", Namespace: "default", ConfigMap: flagsName, Key: "flags.yaml",
+			},
+		},
+		{
+			name:    "Convert Gitlab Retriever with branch and token",
+			wantErr: assert.NoError,
+			conf: &retrieverconf.RetrieverConf{
+				Kind: "gitlab", BaseURL: "http://localhost", Path: "flag-config.yaml", Branch: developBranch,
+				RepositorySlug: fixtures.RepoGoFeatureFlag, AuthToken: fixtures.PlaceholderXxx,
+			},
+			want: &gitlabretriever.Retriever{
+				BaseURL: "http://localhost", Branch: developBranch, FilePath: "flag-config.yaml",
+				RepositorySlug: fixtures.RepoGoFeatureFlag, GitlabToken: fixtures.PlaceholderXxx,
+				Timeout: 10 * time.Second,
+			},
+			wantType: &gitlabretriever.Retriever{},
+		},
+		{
+			name:    "Convert HTTP Retriever with method, body and headers",
+			wantErr: assert.NoError,
+			conf: &retrieverconf.RetrieverConf{
+				Kind: httpKind, URL: httpsGofeatureflagOrgMy, HTTPMethod: http.MethodPost, HTTPBody: `{"a":1}`,
+				HTTPHeaders: map[string][]string{"X-Flag": {"a", "b"}},
+			},
+			want: &httpretriever.Retriever{
+				URL: httpsGofeatureflagOrgMy, Method: http.MethodPost, Body: `{"a":1}`,
+				Header: map[string][]string{"X-Flag": {"a", "b"}}, Timeout: 10 * time.Second,
+			},
+			wantType: &httpretriever.Retriever{},
+		},
+	}
+}
+
 func TestRetriever(t *testing.T) {
 	t.Parallel()
 
-	runInitRetrieverTests(t, slices.Concat(sourceControlCases(), storageAndHTTPCases()))
+	runInitRetrieverTests(t, slices.Concat(sourceControlCases(), storageAndHTTPCases(), databaseAndClusterCases()))
 }
 
 // sourceControlCases are the cases of the retrievers that read a file of a repository.
@@ -242,7 +312,7 @@ func storageAndHTTPCases() []initRetrieverCase {
 			name:    "Convert HTTP Retriever",
 			wantErr: assert.NoError,
 			conf: &retrieverconf.RetrieverConf{
-				Kind: "http",
+				Kind: httpKind,
 				URL:  httpsGofeatureflagOrgMy,
 			},
 			want: &httpretriever.Retriever{
@@ -258,7 +328,7 @@ func storageAndHTTPCases() []initRetrieverCase {
 			name:    "Convert HTTP Retriever with client certificate",
 			wantErr: assert.NoError,
 			conf: &retrieverconf.RetrieverConf{
-				Kind:               "http",
+				Kind:               httpKind,
 				URL:                httpsGofeatureflagOrgMy,
 				HTTPClientCertPath: "/certs/client.crt",
 				HTTPClientKeyPath:  "/certs/client.key",
@@ -323,7 +393,7 @@ func storageAndHTTPCases() []initRetrieverCase {
 			wantErr: assert.NoError,
 			conf: &retrieverconf.RetrieverConf{
 				Kind:           "bitbucket",
-				Branch:         "develop",
+				Branch:         developBranch,
 				RepositorySlug: fixtures.RepoGoFeatureFlagConfig,
 				Path:           fixtures.FlagsConfigGoffYAML,
 				AuthToken:      fixtures.BitbucketTokenEnv,
@@ -331,7 +401,7 @@ func storageAndHTTPCases() []initRetrieverCase {
 			},
 			want: &bitbucketretriever.Retriever{
 				RepositorySlug: fixtures.RepoGoFeatureFlagConfig,
-				Branch:         "develop",
+				Branch:         developBranch,
 				FilePath:       fixtures.FlagsConfigGoffYAML,
 				BitBucketToken: fixtures.BitbucketTokenEnv,
 				BaseURL:        fixtures.BitbucketAPIURL,
@@ -533,4 +603,15 @@ func TestRetriever_unknownKind(t *testing.T) {
 	_, err := initretriever.Retriever(&retrieverconf.RetrieverConf{Kind: "unknown"})
 
 	require.EqualError(t, err, `invalid retriever: kind "unknown" is not supported`)
+}
+
+// An S3 retriever reads the default AWS chain, which reads the environment of the process: not parallel.
+func TestRetriever_s3WithoutAWSConfiguration(t *testing.T) {
+	t.Setenv("AWS_PROFILE", "profile-that-does-not-exist")
+	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/missing")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/missing")
+
+	_, err := initretriever.Retriever(&retrieverconf.RetrieverConf{Kind: "s3", Bucket: myBucketName})
+
+	require.ErrorContains(t, err, "load AWS default config")
 }
