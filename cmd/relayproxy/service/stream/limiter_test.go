@@ -240,8 +240,27 @@ func TestLimiter_Drain(t *testing.T) {
 		window         time.Duration
 		streams        int
 		failOnWait     int
+		releaseOnWait  int
+		wantReleased  int
 		wantRefusesNew bool
+		drainInAdmit   bool
 	}{
+		{
+			name: "one stream closes at its moment and the rest of the window is waited", window: 8 * time.Second,
+			jitters: []float64{0.25}, streams: 1, wantWaits: []time.Duration{2 * time.Second, 6 * time.Second},
+			wantClosedAt: []int{0, 1}, wantRefusesNew: true,
+		},
+		{
+			name: "a stream that ends by itself during the drain is not closed twice", window: 8 * time.Second,
+			jitters: []float64{0.5}, streams: 1, releaseOnWait: 1,
+			wantWaits:    []time.Duration{4 * time.Second, 4 * time.Second},
+			wantClosedAt: []int{0, 1}, wantReleased: 1, wantRefusesNew: true,
+		},
+		{
+			name: "a stream admitted just before the drain started is refused, not left out of it",
+			window: 4 * time.Second, jitters: []float64{0}, drainInAdmit: true,
+			wantWaits: []time.Duration{4 * time.Second}, wantClosedAt: []int{0}, wantRefusesNew: true,
+		},
 		{
 			name:   "the streams close one by one, spread over the window, and the waits add up to it",
 			window: 8 * time.Second, jitters: []float64{0.5, 0.25, 0.75}, streams: 3,
@@ -287,25 +306,57 @@ func TestLimiter_Drain(t *testing.T) {
 
 				return tt.jitters[index]
 			}
-			limiter := stream.NewLimiter(stream.WithJitter(source))
 
-			var closed atomic.Int32
+			var (
+				limiter  *stream.Limiter
+				closed   sync.Map
+				slots    []*stream.Slot
+				waits    []time.Duration
+				closedAt []int
+				wait     func(context.Context, time.Duration) error
+			)
 
-			for range tt.streams {
+			closedCount := func() int {
+				count := 0
+
+				closed.Range(func(any, any) bool {
+					count++
+
+					return true
+				})
+
+				return count
+			}
+
+			var once sync.Once
+
+			var drainErr error
+
+			opts := []stream.Option{stream.WithJitter(source)}
+			if tt.drainInAdmit {
+				opts = append(opts, stream.WithAdmitted(func() {
+					once.Do(func() { drainErr = limiter.Drain(t.Context(), tt.window, wait) })
+				}))
+			}
+
+			limiter = stream.NewLimiter(opts...)
+
+			for i := range tt.streams {
 				slot, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
 				require.True(t, ok)
 
-				slot.Bind(func() { closed.Add(1) })
+				slots = append(slots, slot)
+
+				slot.Bind(func() { closed.Store(i, true) })
 			}
 
-			var (
-				waits    []time.Duration
-				closedAt []int
-			)
-
-			wait := func(_ context.Context, delay time.Duration) error {
+			wait = func(_ context.Context, delay time.Duration) error {
 				waits = append(waits, delay)
-				closedAt = append(closedAt, int(closed.Load()))
+				closedAt = append(closedAt, closedCount())
+
+				if tt.releaseOnWait > 0 && len(waits) == tt.releaseOnWait {
+					slots[0].Release()
+				}
 
 				if tt.failOnWait > 0 && len(waits) == tt.failOnWait {
 					return errWaitEnded
@@ -314,7 +365,18 @@ func TestLimiter_Drain(t *testing.T) {
 				return nil
 			}
 
-			err := limiter.Drain(t.Context(), tt.window, wait)
+			var err error
+
+			if tt.drainInAdmit {
+				slot, reason, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
+				assert.Nil(t, slot)
+				assert.False(t, ok)
+				assert.Equal(t, stream.ReasonDraining, reason)
+
+				err = drainErr
+			} else {
+				err = limiter.Drain(t.Context(), tt.window, wait)
+			}
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -324,6 +386,7 @@ func TestLimiter_Drain(t *testing.T) {
 
 			assert.Equal(t, tt.wantWaits, waits)
 			assert.Equal(t, tt.wantClosedAt, closedAt)
+			assert.Equal(t, tt.streams-tt.wantReleased, limiter.Open())
 
 			_, reason, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
 			assert.Equal(t, !tt.wantRefusesNew, ok)

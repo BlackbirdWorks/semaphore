@@ -19,10 +19,14 @@ type options struct {
 	// jitter is the source of the reconnect delays, a value in [0, 1); it must be safe for concurrent use.
 	jitter func() float64
 	log    *slog.Logger
+	// admitted is called when a stream took a slot of the cap and is not yet registered for the drain.
+	admitted func()
 	// maxStreams is the cap of open change streams; zero or less means none.
 	maxStreams           int
 	sseHeartbeatInterval time.Duration
 	writeTimeout         time.Duration
+	// writeTimer starts the timeout of one websocket write; nil is a timer of the runtime.
+	writeTimer func(conn WebsocketConnector, timeout time.Duration) (<-chan time.Time, func())
 	// reconnectMin and reconnectMax are the window of the reconnect delay that a stream tells its client and that a
 	// refusal tells with Retry-After; a zero reconnectMax sends no hint (a refusal then says one second).
 	reconnectMin       time.Duration
@@ -55,6 +59,14 @@ func WithJitter(source func() float64) Option {
 		if source != nil {
 			o.jitter = source
 		}
+	}
+}
+
+// WithAdmitted sets a function that the [Limiter] calls when a stream took a slot of the cap, before the stream is
+// registered for [Limiter.Drain]. It must not call the limiter.
+func WithAdmitted(fn func()) Option {
+	return func(o *options) {
+		o.admitted = fn
 	}
 }
 
@@ -103,6 +115,15 @@ func WithWriteTimeout(timeout time.Duration) Option {
 		if timeout > 0 {
 			o.writeTimeout = timeout
 		}
+	}
+}
+
+// WithWriteTimer sets how the timeout of a websocket write is started: it returns the channel that tells the write
+// is late, and the function that stops the timer. The default is a timer of the runtime that fires after the write
+// timeout. A caller that needs to end a write by its own action gives a channel that it closes.
+func WithWriteTimer(start func(conn WebsocketConnector, timeout time.Duration) (<-chan time.Time, func())) Option {
+	return func(o *options) {
+		o.writeTimer = start
 	}
 }
 

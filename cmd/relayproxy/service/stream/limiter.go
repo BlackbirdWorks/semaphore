@@ -66,6 +66,8 @@ const refusalLogEvery = time.Minute
 type Limiter struct {
 	jitter func() float64
 	log    *slog.Logger
+	// admitted is called once a stream passed the draining check and the cap, before it is registered for the drain.
+	admitted func()
 	// slots are the open streams that [Limiter.Drain] can close.
 	slots map[*Slot]struct{}
 	// retryAfter holds the values of the Retry-After header, by number of seconds: built once, shared by the refusals.
@@ -89,7 +91,7 @@ func NewLimiter(opts ...Option) *Limiter {
 	cfg := newOptions(opts...)
 
 	limiter := &Limiter{
-		max: int64(cfg.maxStreams), jitter: cfg.jitter, log: cfg.log, slots: map[*Slot]struct{}{},
+		max: int64(cfg.maxStreams), jitter: cfg.jitter, log: cfg.log, admitted: cfg.admitted, slots: map[*Slot]struct{}{},
 		reconnectMin: cfg.reconnectMin, reconnectMax: cfg.reconnectMax,
 	}
 
@@ -140,13 +142,28 @@ func (l *Limiter) Acquire(ctx context.Context, transport Transport) (*Slot, Reas
 		}
 	}
 
-	l.open[transport].Add(1)
+	if l.admitted != nil {
+		l.admitted()
+	}
 
 	slot := &Slot{limiter: l, transport: transport}
 
+	// the check above and the start of a drain can interleave: the flag is read again under the lock that the
+	// drain takes its snapshot with, so a stream is either in the snapshot or refused
 	l.mu.Lock()
+
+	if l.draining.Load() {
+		l.mu.Unlock()
+		l.total.Add(-1)
+		l.refuse(ctx, transport, ReasonDraining)
+
+		return nil, ReasonDraining, false
+	}
+
 	l.slots[slot] = struct{}{}
 	l.mu.Unlock()
+
+	l.open[transport].Add(1)
 
 	return slot, 0, true
 }
