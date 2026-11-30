@@ -1,6 +1,7 @@
 package relaycore_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 )
@@ -29,8 +32,13 @@ type directStore struct {
 const setFileOne = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
 
 // directTail is the part of a bootstrap file the direct way shares: no jitter, an exporter and a notifier.
-func directTail(sources string) string {
-	return "flagSets:\n  sources:\n" + sources + "controlPlane:\n  direct: {jitter: 0}\n" +
+func directTail(sources, stateDir string) string {
+	plane := "controlPlane:\n  direct: {jitter: 0}\n"
+	if stateDir != "" {
+		plane += "  stateDir: " + stateDir + "\n"
+	}
+
+	return "flagSets:\n  sources:\n" + sources + plane +
 		"exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " +
 		hookEnv + "}}\n"
 }
@@ -140,6 +148,144 @@ func TestE2E_DirectFiles(t *testing.T) {
 			require.NoError(t, os.Remove(filepath.Join(dir, key)))
 		},
 		doc: "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
-			directTail("    - {connection: src, prefix: flagsets/}\n"),
+			directTail("    - {connection: src, prefix: flagsets/}\n", ""),
 	})
+}
+
+// directRestart is the restart of a relay that runs on flag set files while the store is down: the state directory
+// serves what the last run applied, and the generation goes on from it when the store is back.
+type directRestart struct {
+	store *directStore
+	// down and up make the store unreachable and reachable again.
+	down, up func()
+}
+
+func runDirectRestart(t *testing.T, scenario *directRestart) {
+	t.Helper()
+
+	hookURL, _ := hookServer(t)
+	scenario.store.env[hookEnv] = hookURL
+	opts := secretOptions(scenario.store.env)
+
+	scenario.store.put("flags/a.yaml", flagsYAML(1))
+	scenario.store.put("flagsets/one.yaml", []byte(setFileOne))
+
+	doc := scenario.store.doc
+
+	// the first run applies generation 1 and writes it to the state directory when it stops
+	first := startDirect(t, doc, opts, scenario.store)
+	first.awaitGeneration(t, 1)
+
+	first.cancel()
+
+	stop, cancel := context.WithTimeout(context.Background(), waitBound)
+	defer cancel()
+
+	require.NoError(t, first.core.Shutdown(stop))
+
+	// the second run starts with the store down: it serves the restored generation
+	scenario.down()
+
+	second := startDirect(t, doc, opts, scenario.store)
+	second.awaitGeneration(t, 1)
+
+	got, route := second.value("key-one")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 1, got)
+
+	// with the store back and a changed file, the generation goes above the restored one
+	scenario.up()
+	scenario.store.put("flags/a.yaml", flagsYAML(5))
+	second.poll(t)
+	second.awaitGeneration(t, 2)
+
+	got, _ = second.value("key-one")
+	assert.EqualValues(t, 5, got)
+}
+
+func startDirect(t *testing.T, doc string, opts bootstrap.LoadOptions, store *directStore) *rig {
+	t.Helper()
+
+	cfg := parse(t, doc, opts)
+	deps, harness := newDeps(t, opts)
+
+	if store.tune != nil {
+		store.tune(deps)
+	}
+
+	harness.start(t, cfg, deps)
+	harness.settle(t)
+
+	return harness
+}
+
+// A change of flagSets.sources in the bootstrap file is applied by the reload, without a restart; a file that names a
+// connection the process does not have, or that leaves the direct way, is refused and the relay keeps what it has.
+func TestCore_Reload_DirectSources(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	put := filePut(t, dir)
+	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
+	sources := func(prefixes ...string) string {
+		var list string
+		for _, prefix := range prefixes {
+			list += "    - {connection: src, prefix: " + prefix + "}\n"
+		}
+
+		return conns + directTail(list, "")
+	}
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+
+	put("flags/a.yaml", flagsYAML(1))
+	put("flags/b.yaml", flagsYAML(2))
+	put("one/one.yaml", []byte(setFileOne))
+	put("two/two.yaml", []byte("apiKeys: [key-two]\nflags:\n  - {key: flags/b.yaml}\n"))
+
+	harness := startDirect(t, sources("one/"), opts, &directStore{})
+	harness.awaitGeneration(t, 1)
+
+	_, route := harness.value("key-two")
+	assert.Equal(t, flagruntime.RouteUnknown, route)
+
+	tests := []struct {
+		wantErr error
+		name    string
+		doc     string
+	}{
+		{
+			name: "a connection the process does not have", wantErr: directsource.ErrUnknownConnection,
+			doc: conns + "  late: {type: file, path: " + dir + "}\n" +
+				directTail("    - {connection: late}\n", ""),
+		},
+		{
+			name: "the published way", wantErr: relaycore.ErrModeChange,
+			doc: conns + "controlPlane:\n  connection: src\n  manifest: {key: m.yaml}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		err := harness.core.Reload(parse(t, tt.doc, opts))
+		require.ErrorIs(t, err, tt.wantErr, tt.name)
+	}
+
+	// a second source is read at the next round
+	require.NoError(t, harness.core.Reload(parse(t, sources("one/", "two/"), opts)))
+	harness.poll(t)
+	harness.awaitGeneration(t, 2)
+
+	got, route := harness.value("key-two")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 2, got)
+
+	// and a removed source takes its flag sets with it
+	require.NoError(t, harness.core.Reload(parse(t, sources("two/"), opts)))
+	harness.poll(t)
+	harness.awaitGeneration(t, 3)
+
+	_, route = harness.value("key-one")
+	assert.Equal(t, flagruntime.RouteUnknown, route)
+	assert.Empty(t, harness.core.Status().Source.Runtime.PendingRestart)
 }

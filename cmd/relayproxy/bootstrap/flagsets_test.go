@@ -43,9 +43,11 @@ func TestFlagSets_Errors(t *testing.T) {
 			wantErr: bootstrap.ErrWrongConnectionType, wantPath: "flagSets.sources[0].connection", wantLine: 7,
 		},
 		{
-			name:    "a source on a connection with no bucket",
-			doc:     "version: 2\nconnections:\n  control: {type: s3, region: us-east-1}\nflagSets:\n  sources:\n    - {connection: control}\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "flagSets.sources[0].connection", wantLine: 6,
+			name:     "a source on a connection with no bucket",
+			doc:      "version: 2\nconnections:\n  control: {type: s3, region: us-east-1}\nflagSets:\n  sources:\n    - {connection: control}\n",
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: "flagSets.sources[0].connection",
+			wantLine: 6,
 		},
 		{
 			name:    "a prefix that starts with a slash",
@@ -87,12 +89,17 @@ func TestFlagSets_Valid(t *testing.T) {
 	}{
 		{name: "the defaults", doc: directDoc, wantInterval: time.Minute, wantSources: 1},
 		{
-			name: "a state directory and a poll interval", wantInterval: 30 * time.Second, wantState: "/var/lib/semaphore",
-			doc: directDoc + "controlPlane:\n  stateDir: /var/lib/semaphore\n  direct: {pollInterval: 30s}\n", wantSources: 1,
+			name:         "a state directory and a poll interval",
+			wantInterval: 30 * time.Second,
+			wantState:    "/var/lib/semaphore",
+			doc:          directDoc + "controlPlane:\n  stateDir: /var/lib/semaphore\n  direct: {pollInterval: 30s}\n",
+			wantSources:  1,
 		},
 		{
-			name: "two sources on two connections", wantInterval: time.Minute, wantSources: 2,
-			doc: control + "  other: {type: file, path: /tmp}\nflagSets:\n  sources:\n    - {connection: control}\n    - {connection: other, prefix: flagsets}\n",
+			name:         "two sources on two connections",
+			wantInterval: time.Minute,
+			wantSources:  2,
+			doc:          control + "  other: {type: file, path: /tmp}\nflagSets:\n  sources:\n    - {connection: control}\n    - {connection: other, prefix: flagsets}\n",
 		},
 	}
 
