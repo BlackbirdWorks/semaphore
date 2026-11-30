@@ -76,6 +76,9 @@ type Settings struct {
 	Telemetry opentelemetry.Settings
 	// ValidateFlags are the body size limits of the validate flags endpoint.
 	ValidateFlags controller.ValidateFlagsLimits
+	// CollectorMaxBodyBytes is the largest request body of the data collector; zero is
+	// [controller.DefaultCollectorMaxBodyBytes].
+	CollectorMaxBodyBytes int64
 	// Port is the port of the API listener.
 	Port int
 	// MonitoringPort is the port of the dedicated monitoring listener, 0 when the API listener serves the

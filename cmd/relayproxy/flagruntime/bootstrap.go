@@ -29,6 +29,7 @@ const (
 	SettingServerOps         = "server.ops"
 	SettingServerEventStream = "server.ofrepEventStream"
 	SettingServerValidate    = "server.validateFlags"
+	SettingServerCollector   = "server.collector"
 	SettingServerHideBanner  = "server.hideBanner"
 )
 
@@ -100,6 +101,8 @@ func rules() []rule {
 			differs(func(c *bootstrap.Config) any { return c.Server.OFREPEventStream })),
 		restartRule("server.validateFlags", SettingServerValidate,
 			differs(func(c *bootstrap.Config) any { return c.Server.ValidateFlags })),
+		restartRule("server.collector", SettingServerCollector,
+			differs(func(c *bootstrap.Config) any { return c.Server.Collector })),
 		restartRule("server.hideBanner", SettingServerHideBanner,
 			differs(func(c *bootstrap.Config) any { return c.Server.HideBanner })),
 		restartRule("connections", SettingConnections, differs(func(c *bootstrap.Config) any { return c.Connections })),

@@ -49,6 +49,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.ops` | restart | `server.ops` |
 | `server.ofrepEventStream` | restart | `server.ofrepEventStream` |
 | `server.validateFlags` | restart | `server.validateFlags` |
+| `server.collector` | restart | `server.collector` |
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `connections` | restart | `connections` |
 | `controlPlane` | restart | `controlPlane` |
@@ -200,6 +201,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.validateFlags.maxJsonBodySize` | size | `1MiB` | a size string such as `2MiB`, `64KiB` or `1500B`; `0B` means the default |
 | `server.validateFlags.maxYamlBodySize` | size | `64KiB` | as above |
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
+| `server.collector.maxBodySize` | size | `16MiB` | as above |
 
 - With no listener and no `server.unixSocketPath`, the relay has one `api` listener on `:1031`.
 - At least one listener has the role `api`, unless `server.unixSocketPath` is set. Names and addresses are unique.
@@ -211,7 +213,10 @@ Only these variables are read. Precedence: command-line flag, then variable, the
   caller in the URL, so that a provider subscribes instead of polling. `inactivityDelaySec` is the delay after which a
   client takes the stream as inactive; `0` leaves it out.
 - `server.validateFlags.*` limit the body of `POST /admin/v1/flags/validate` by format. A larger body gets a `413`.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.validateFlags` or `server.hideBanner` on `SIGHUP` is listed
+- `server.collector.maxBodySize` limits the body of `POST /v1/data/collector`. A larger body gets a `413` and nothing of it
+  is queued. The default holds the largest batch an official provider sends (10000 events, up to twice that after a
+  failed flush).
+- A change of `server.ops`, `server.ofrepEventStream`, `server.validateFlags`, `server.collector` or `server.hideBanner` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. The version header is always sent, and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
 
@@ -438,6 +443,9 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
   - They have no flag key, so nothing is dropped for them, and they go to the exporters of event type `tracking`.
   - Example: `{"events":[{"kind":"tracking","key":"checkout","userKey":"u1","creationDate":1700000000,"evaluationContext":{},"trackingEventDetails":{}}]}` without an API key is counted in `ingestedContentCount`.
   - Security: with a public flag set, anyone who can reach the relay can write tracking events to the tracking exporters.
+    Tracking events share the queue with evaluation events: a full queue drops both, and a dropped event is not counted
+    in `ingestedContentCount`. A request is bounded by `server.collector.maxBodySize` (default `16MiB`, a larger body
+    gets a `413`) and by the read timeout of the server.
 - `/info` shows the status of the namespace: `"public": {"present": true, "flags": 12, "sets": ["pricing", "web"]}`.
 
 ### `controlPlane`

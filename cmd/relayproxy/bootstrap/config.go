@@ -53,6 +53,8 @@ type Server struct {
 	OFREPEventStream OFREPEventStream `json:"ofrepEventStream,omitzero" yaml:"ofrepEventStream,omitempty"`
 	// ValidateFlags limits the body of the validate flags endpoint.
 	ValidateFlags ValidateFlags `json:"validateFlags,omitzero" yaml:"validateFlags,omitempty"`
+	// Collector limits the body of the data collector endpoint.
+	Collector Collector `json:"collector,omitzero" yaml:"collector,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
 	HideBanner bool `json:"hideBanner,omitempty" yaml:"hideBanner,omitempty"`
 }

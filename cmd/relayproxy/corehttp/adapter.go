@@ -323,6 +323,12 @@ func (v *view) CollectEventData(event *exporter.FeatureEvent) { v.adapter.collec
 // AcceptEventData hands the event to the exporters and reports whether their queue took it.
 func (v *view) AcceptEventData(event *exporter.FeatureEvent) bool { return v.adapter.collect(event) }
 
+// AcceptTrackingEventData hands the event to the exporters of event type tracking and reports whether their queue took
+// it.
+func (v *view) AcceptTrackingEventData(event *exporter.TrackingEvent) bool {
+	return v.adapter.collect(event)
+}
+
 // FlagChange returns the hashes of the flags, computed once for the flag set. The map is shared: read it only.
 func (v *view) FlagChange() (map[string]uint32, uint32, error) {
 	change, err := v.set.Change()

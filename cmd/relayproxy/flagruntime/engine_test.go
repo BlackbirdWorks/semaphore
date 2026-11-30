@@ -480,12 +480,13 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			edits: [][2]string{{
 				"unixSocketPath: /run/a.sock",
 				"unixSocketPath: /run/a.sock\n  hideBanner: true\n  ops: {pprof: {enabled: true}}\n" +
-					"  ofrepEventStream: {baseUrl: \"https://f.example.com\"}\n  validateFlags: {maxJsonBodySize: 2MiB}",
+					"  ofrepEventStream: {baseUrl: \"https://f.example.com\"}\n  validateFlags: {maxJsonBodySize: 2MiB}\n" +
+					"  collector: {maxBodySize: 32MiB}",
 			}},
 			wantAdmin: []string{adminOne},
 			wantPending: []string{
 				flagruntime.SettingServerHideBanner, flagruntime.SettingServerEventStream,
-				flagruntime.SettingServerOps, flagruntime.SettingServerValidate,
+				flagruntime.SettingServerOps, flagruntime.SettingServerValidate, flagruntime.SettingServerCollector,
 			},
 		},
 		{

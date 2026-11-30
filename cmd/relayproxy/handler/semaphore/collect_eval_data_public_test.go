@@ -2,6 +2,8 @@ package semaphore_test
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // publicFlagSet is a flag set that is the public one, or not, and that holds some flags.
@@ -23,9 +26,21 @@ type publicFlagSet struct {
 	dropped  int
 	tracked  int
 	public   bool
+	// full is a queue that refuses the tracking events.
+	full bool
 }
 
 func (p *publicFlagSet) CollectTrackingEventData(*exporter.TrackingEvent) { p.tracked++ }
+
+func (p *publicFlagSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool {
+	if p.full {
+		return false
+	}
+
+	p.tracked++
+
+	return true
+}
 
 func (p *publicFlagSet) IsPublic() bool { return p.public }
 
@@ -107,14 +122,23 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 	private := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1,"key":"private",` +
 		`"variation":"v","value":true,"default":false}`
 
+	badTracking := `{"kind":"tracking","creationDate":"bad"}`
+	badFeature := `{"kind":"feature","creationDate":"bad","key":"private"}`
+	millisTracking := `{"kind":"tracking","contextKind":"user","userKey":"u","creationDate":1700000000000,` +
+		`"key":"clicked","evaluationContext":{"targetingKey":"u"},"trackingEventDetails":{"value":1}}`
+
 	tests := []struct {
 		name         string
 		body         string
 		public       bool
+		full         bool
 		wantIngested int
 		wantTracked  int
 		wantAccepted int
 		wantDropped  int
+		wantLines    int
+		wantInvalid  int
+		wantMillis   int
 	}{
 		{
 			name: "the public flag set", body: `{"meta":{},"events":[` + tracking + `]}`, public: true,
@@ -129,16 +153,52 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 			body: `{"meta":{},"events":[` + tracking + `,` + private + `]}`, public: true,
 			wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 1,
 		},
+		{
+			name: "a full queue refuses the tracking events and they are not ingested",
+			body: `{"meta":{},"events":[` + tracking + `,` + tracking + `]}`, public: true, full: true,
+			wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 0,
+		},
+		{
+			name: "many invalid tracking events log one line and are not ingested",
+			body: `{"meta":{},"events":[` + strings.Repeat(badTracking+",", 49) + badTracking + `]}`, public: true,
+			wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 0, wantLines: 1, wantInvalid: 50,
+		},
+		{
+			name:         "invalid events of both kinds from a caller with a key log one line",
+			body:         `{"meta":{},"events":[` + badTracking + `,` + badFeature + `,` + badTracking + `,` + tracking + `]}`,
+			public:       false,
+			wantIngested: 1,
+			wantTracked:  1,
+			wantAccepted: 0,
+			wantDropped:  0,
+			wantLines:    1,
+			wantInvalid:  3,
+		},
+		{
+			name: "creation dates in milliseconds log one line and the events are ingested",
+			body: `{"meta":{},"events":[` + strings.Repeat(
+				millisTracking+",",
+				29,
+			) + millisTracking + `]}`,
+			public:       true,
+			wantIngested: 30,
+			wantTracked:  30,
+			wantAccepted: 0,
+			wantDropped:  0,
+			wantLines:    1,
+			wantMillis:   30,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set := &publicFlagSet{flags: map[string]struct{}{}, public: tt.public}
+			set := &publicFlagSet{flags: map[string]struct{}{}, public: tt.public, full: tt.full}
 			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{})
 
-			out, err := ctrl.Handle(context.Background(), &controller.CollectEvalDataInput{
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			out, err := ctrl.Handle(requestContext(t, logger, "req-1"), &controller.CollectEvalDataInput{
 				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(tt.body),
 			})
 			require.NoError(t, err)
@@ -147,6 +207,15 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 			assert.Equal(t, tt.wantTracked, set.tracked)
 			assert.Equal(t, tt.wantAccepted, set.accepted)
 			assert.Equal(t, tt.wantDropped, set.dropped)
+
+			require.Len(t, logs.All(), tt.wantLines)
+
+			for _, entry := range logs.All() {
+				assert.Equal(t, slog.LevelDebug, entry.Level)
+				assert.Equal(t, int64(tt.wantInvalid), entry.ContextMap()["invalid"])
+				assert.Equal(t, int64(tt.wantMillis), entry.ContextMap()["creationDateInMilliseconds"])
+				assert.NotContains(t, entry.Message, "bad", "nothing of the events is in the line")
+			}
 		})
 	}
 }

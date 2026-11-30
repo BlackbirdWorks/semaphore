@@ -101,12 +101,15 @@ type ConfigVersioned interface {
 	ConfigModified() time.Time
 }
 
-// EventAcceptor is a [FlagSet] that tells whether it accepted a feature event: its queue to the exporters is bounded
+// EventAcceptor is a [FlagSet] that tells whether it accepted an event (feature or tracking): its queue to the
+// exporters is bounded
 // and a full queue drops the event. The collector then counts only the accepted events as ingested. A flag set that
 // does not implement it accepts every event.
 type EventAcceptor interface {
 	// AcceptEventData hands a feature event to the exporters and reports whether it was accepted.
 	AcceptEventData(event *exporter.FeatureEvent) bool
+	// AcceptTrackingEventData hands a tracking event to the exporters and reports whether it was accepted.
+	AcceptTrackingEventData(event *exporter.TrackingEvent) bool
 }
 
 // FlagChanger is a [FlagSet] that keeps the hashes of its flags: the flag change endpoint answers with them and never

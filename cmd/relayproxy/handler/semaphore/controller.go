@@ -42,14 +42,22 @@ func (r *Request) APIKey() string { return r.apiKey }
 // ContentType returns the content type of the body of the request.
 func (r *Request) ContentType() string { return r.contentType }
 
+// DefaultCollectorMaxBodyBytes is the default largest body of the data collector (16 MiB). An official provider
+// flushes at 10000 pending events and keeps at most twice that after a failed flush: 20000 events of about 800 bytes.
+const DefaultCollectorMaxBodyBytes int64 = 16 << 20
+
 // BodyOpts configures an operation that reads its own body: huma reads the bytes (the handler decodes them, so
-// the error bodies stay the ones of the relay proxy). The body has no size limit, as before, but the read is bound
-// by readTimeout (the read timeout of the server, which also bound it before): a slow or stalled upload ends.
+// the error bodies stay the ones of the relay proxy). The read stops at maxBodyBytes and the answer is 413; zero or
+// less means no size limit. The read is also bound by readTimeout (the read timeout of the server): a slow or
+// stalled upload ends.
 //
 // A readTimeout of zero or less means no bound: it is not the default (the server uses 30 seconds), an operator
 // who disabled the read timeout of the server asked for it.
-func BodyOpts(operation *huma.Operation, readTimeout time.Duration) {
-	operation.MaxBodyBytes = -1
+func BodyOpts(operation *huma.Operation, readTimeout time.Duration, maxBodyBytes int64) {
+	operation.MaxBodyBytes = maxBodyBytes
+	if maxBodyBytes <= 0 {
+		operation.MaxBodyBytes = -1
+	}
 
 	operation.BodyReadTimeout = readTimeout
 	if readTimeout <= 0 {

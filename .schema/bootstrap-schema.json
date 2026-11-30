@@ -94,6 +94,16 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "Collector": {
+            "properties": {
+                "maxBodySize": {
+                    "$ref": "#/$defs/ByteSize",
+                    "description": "Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Config": {
             "properties": {
                 "connections": {
@@ -2459,6 +2469,9 @@
                 },
                 "validateFlags": {
                     "$ref": "#/$defs/ValidateFlags"
+                },
+                "collector": {
+                    "$ref": "#/$defs/Collector"
                 },
                 "hideBanner": {
                     "type": "boolean"
