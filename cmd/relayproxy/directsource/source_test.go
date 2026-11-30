@@ -108,7 +108,7 @@ func TestSource_Get_Discovery(t *testing.T) {
 				"flagsets/a/one.yaml": "name: shared\n" + setA, "flagsets/b/two.yaml": "name: shared\n" + setB,
 				fileA: flagFile(1), fileB: flagFile(2),
 			},
-			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "claimed by several",
+			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "none of them held it before",
 		},
 		{
 			name: "the same API key twice", prefix: setsPrefix,
@@ -116,7 +116,7 @@ func TestSource_Get_Discovery(t *testing.T) {
 				setOneKey: setA, "flagsets/two.yaml": "apiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n",
 				fileA: flagFile(1), fileB: flagFile(2),
 			},
-			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "claimed by several",
+			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "none of them held it before",
 		},
 	}
 
@@ -262,7 +262,7 @@ func TestSource_Get_StoreFailure(t *testing.T) {
 	}
 }
 
-// restoredOf is what a state directory would give back after a round that produced obj: the manifest and its objects.
+// restoredOf is what a cache directory would give back after a round that produced obj: the manifest and its objects.
 func restoredOf(
 	t *testing.T,
 	src *directsource.Source,
@@ -932,8 +932,8 @@ func TestSource_Get_LimitsBeforeReading(t *testing.T) {
 func TestSource_Get_Claims(t *testing.T) {
 	t.Parallel()
 
-	prod := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n"
-	evil := "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
+	prod := setProd
+	evil := evilProd
 	pubOne := "flags:\n  - {key: flags/a.yaml}\n"
 	pubTwo := "flags:\n  - {key: flags/b.yaml}\n"
 	spec := directsource.SourceSpec{Connection: connSrc, Prefix: setsPrefix}
@@ -990,17 +990,15 @@ func TestSource_Get_Claims(t *testing.T) {
 			require.ErrorIs(t, err, manifestreader.ErrNotModified)
 			require.Len(t, src.Status().Invalid, 1)
 
-			// after a restart on the same store, with the state restored, the same
+			// after a restart on the same store, with the state restored, the claims are decided as with no state: the
+			// cache gives back the content of the files, never who owned a name or a key
 			restarted := newSource(t, map[string]*memStore{connSrc: store}, spec)
 			restarted.Seed(restored)
 
 			_, err = round(restarted, held.ETag)
-			require.ErrorIs(t, err, manifestreader.ErrNotModified)
-
-			status := restarted.Status()
-			require.Len(t, status.Invalid, 1)
-			assert.Contains(t, status.Invalid[0].Reason, tt.wantReason)
-			assert.NotContains(t, status.Invalid[0].File, tt.wantServed)
+			require.NoError(t, err)
+			assert.Len(t, restarted.Status().Invalid, 2)
+			assert.Contains(t, restarted.Status().Invalid[0].Reason, "none of them held it before")
 
 			// with no state, nobody gets the contested claim
 			cold := newSource(t, map[string]*memStore{connSrc: store}, spec)

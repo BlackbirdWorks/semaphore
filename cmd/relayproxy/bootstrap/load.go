@@ -21,7 +21,7 @@ const (
 	EnvListen      = "SEMAPHORE_LISTEN"
 	EnvOpsListen   = "SEMAPHORE_OPS_LISTEN"
 	EnvManifestKey = "SEMAPHORE_MANIFEST_KEY"
-	EnvStateDir    = "SEMAPHORE_STATE_DIR"
+	EnvCacheDir    = "SEMAPHORE_CACHE_DIR"
 	// EnvShutdownDrainDelay and EnvShutdownTimeout set server.shutdown.drainDelay and server.shutdown.timeout.
 	EnvShutdownDrainDelay = "SEMAPHORE_SHUTDOWN_DRAIN_DELAY"
 	EnvShutdownTimeout    = "SEMAPHORE_SHUTDOWN_TIMEOUT"
@@ -50,10 +50,10 @@ type Overrides struct {
 	Listen      string
 	OpsListen   string
 	ManifestKey string
-	StateDir    string
-	// StateDirGiven is true when --state-dir was given, even empty: an empty value then means no state directory and
+	CacheDir    string
+	// CacheDirGiven is true when --cache-dir was given, even empty: an empty value then means no cache directory and
 	// wins over the variable and the file.
-	StateDirGiven bool
+	CacheDirGiven bool
 }
 
 // orEmpty turns a nil Overrides into an empty one.
@@ -161,7 +161,7 @@ func (c *Config) applyOverrides(overrides *Overrides, opts LoadOptions) map[stri
 	c.applyShutdownEnv(opts, sources)
 
 	if c.ControlPlane == nil && c.FlagSets != nil {
-		// the direct way has no controlPlane section of its own, but the state directory still lives there
+		// the direct way has no controlPlane section of its own, but the cache directory still lives there
 		c.ControlPlane = &ControlPlane{}
 	}
 
@@ -172,12 +172,12 @@ func (c *Config) applyOverrides(overrides *Overrides, opts LoadOptions) map[stri
 			sources["controlPlane.manifest.key"] = from
 		}
 
-		if overrides.StateDirGiven {
-			c.ControlPlane.StateDir = overrides.StateDir
-			sources["controlPlane.stateDir"] = "flag --state-dir"
-		} else if v, from := opts.pickSource(overrides.StateDir, source{flag: "--state-dir", env: EnvStateDir}); v != "" {
-			c.ControlPlane.StateDir = v
-			sources["controlPlane.stateDir"] = from
+		if overrides.CacheDirGiven {
+			c.ControlPlane.CacheDir = overrides.CacheDir
+			sources["controlPlane.cacheDir"] = "flag --cache-dir"
+		} else if v, from := opts.pickSource(overrides.CacheDir, source{flag: "--cache-dir", env: EnvCacheDir}); v != "" {
+			c.ControlPlane.CacheDir = v
+			sources["controlPlane.cacheDir"] = from
 		}
 	}
 

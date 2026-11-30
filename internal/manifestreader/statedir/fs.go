@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-// Errors of opening a state directory.
+// Errors of opening a cache directory.
 var (
 	// ErrLocked is returned when another process (or another store) holds the directory.
 	ErrLocked = errors.New("statedir: directory is in use by another owner")
@@ -36,14 +36,14 @@ var (
 	ErrParentSync = errors.New("statedir: the parent directory could not be flushed")
 )
 
-// FS opens a state directory. [NewOSFS] is the real one; tests wrap it or replace it to inject failures.
+// FS opens a cache directory. [NewOSFS] is the real one; tests wrap it or replace it to inject failures.
 type FS interface {
 	// Open prepares dir (creating it with mode 0700 when it does not exist) and returns the root of it. It
 	// returns [ErrUnsafe] for a directory the process cannot own.
 	Open(dir string) (Root, error)
 }
 
-// Root is an open state directory. Names are slash separated and relative to the directory; none may leave it.
+// Root is an open cache directory. Names are slash separated and relative to the directory; none may leave it.
 type Root interface {
 	// Lock takes the exclusive lock of the directory without waiting; it returns [ErrLocked] when it is held. The
 	// lock is released by calling release, which also closes the lock file so that the file can be removed (a file
@@ -115,18 +115,18 @@ type OSFS struct {
 	// SyncDir flushes the entries of a directory, by its path: it is called for the parent of each directory that
 	// Open creates. Nil is the flush of the platform. Set it for a file system that refuses to flush a directory.
 	SyncDir func(string) error
-	// pending remembers the flushes that failed, by state directory, until they succeed.
+	// pending remembers the flushes that failed, by cache directory, until they succeed.
 	pending *pendingFlushes
 	// FlushDir flushes the entries of an open directory, for [Root.SyncDir]. Nil is the flush of the platform
 	// (which does nothing on Windows). Set it for a file system that refuses to flush a directory.
 	FlushDir func(*os.File) error
-	// LockFile takes the exclusive lock on the open lock file of the state directory, without waiting: it returns
+	// LockFile takes the exclusive lock on the open lock file of the cache directory, without waiting: it returns
 	// [ErrLocked] when another owner holds it. Nil is [LockFileExclusive]. Set it to wrap the platform lock, for
 	// example to log or to delay it.
 	LockFile func(*os.File) error
 }
 
-// pendingFlushes are the parent directories that a failed flush left to flush, by the state directory they lead to.
+// pendingFlushes are the parent directories that a failed flush left to flush, by the cache directory they lead to.
 type pendingFlushes struct {
 	byDir map[string]pendingFlush
 	mu    sync.Mutex
@@ -180,7 +180,7 @@ func NewOSFS() OSFS {
 // flushed, top down, so the path survives a power loss with the first save. A flush that fails is remembered and
 // retried by the next Open of the same directory (an existing path does not mean its entry is durable), and Open
 // returns [ErrParentSync] until it succeeds. A parent that cannot be opened for the flush because of permissions is
-// skipped: the state directory is a cache, so it is used, and the root reports
+// skipped: the cache directory is a cache, so it is used, and the root reports
 // [manifestreader.ParentSyncSkipped] (after a power loss the directory entry itself may be missing, and the relay
 // then starts as on a first run).
 func (o OSFS) Open(dir string) (Root, error) { //nolint:ireturn // implements the FS seam, which returns an interface

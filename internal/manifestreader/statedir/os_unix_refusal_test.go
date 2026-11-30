@@ -115,7 +115,7 @@ type refusal struct {
 	after  map[string]string
 }
 
-// refusalMode is a way to open a state directory that is refused.
+// refusalMode is a way to open a cache directory that is refused.
 type refusalMode struct {
 	attempt func(t *testing.T, path string, cause refusalCause) refusal
 	name    string

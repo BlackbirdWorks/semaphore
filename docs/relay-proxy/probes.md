@@ -31,7 +31,7 @@ curl -s http://localhost:1031/readyz
   Staleness shows in `/info` and the metrics, never in `/readyz`.
 - A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, or a degraded or pending
   flag set makes the state `degraded`, never unready.
-- With a state directory a restart during an outage is ready at once.
+- With a cache directory a restart during an outage is ready at once.
 - `shutting-down` is answered first on shutdown and stays until the process exits. The relay keeps serving during the
   drain delay, see [Shutdown in Kubernetes](#shutdown-in-kubernetes).
 
@@ -49,7 +49,7 @@ curl -s http://localhost:1031/readyz
 | `segmentBindings` | `live` bindings, and per connection the `snapshot` sets by state with their `members` |
 | `objects` | State, reason, checksums, rejected flags and `kept` (rejected flags still served from an earlier version) |
 | `unknownFields` | When non-zero: `kind`, `count` and bounded `fields` paths |
-| `state` | The state directory: `enabled`, `lastSaveError`, `saves`, `saveErrors`, `keptFlags` |
+| `state` | The cache directory: `enabled`, `lastSaveError`, `saves`, `saveErrors`, `keptFlags` |
 | `withdrawn`, `pendingRestart`, `disabledAdminKeys` | Removed flag sets, settings that wait for a restart, disabled admin keys |
 
 The free text of a failure is not served, because it can quote the content of an object: `/info` shows closed codes and
@@ -76,8 +76,8 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_object_oldest_unapplied_age_seconds` | | Seconds since the oldest object that is not `ok` left that state, 0 when all are `ok` |
 | `semaphore_config_unknown_fields` | `kind` (`flagSets`, `flags`, `manifest`, `segments`) | Unknown fields in accepted documents |
 | `semaphore_config_encoded_bytes` | | Bytes held by the stored encodings of object and array values, see [Performance](../performance.md) |
-| `semaphore_config_state_snapshots_waiting` | | Manifest snapshots that wait for the engine before the state directory is written. A number that keeps growing means the engine stalls |
-| `semaphore_config_state_objects_indexed_total` | | Objects visited to find the content the runtime holds when the state directory is written: about one per object of the manifest and write |
+| `semaphore_config_state_snapshots_waiting` | | Manifest snapshots that wait for the engine before the cache directory is written. A number that keeps growing means the engine stalls |
+| `semaphore_config_state_objects_indexed_total` | | Objects visited to find the content the runtime holds when the cache directory is written: about one per object of the manifest and write |
 | `semaphore_config_refresh_waiting` | | Refresh calls that wait for the next round of the manifest reader. A number that keeps growing means the store answers slowly |
 | `semaphore_flag_compiled_queries` | | Query texts whose compiled form is kept for rules that were not validated. The relay validates what it loads: expect zero |
 | `semaphore_flag_parsed_queries` | | Parsed nikunjy queries kept for the loaded flags. A reload that drops flags releases their texts |
@@ -85,6 +85,7 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_flag_scheduled_flags` | | Flags with a scheduled rollout whose flag at a step is kept |
 | `semaphore_flag_queries_compiled_total` | | Times a query text was compiled since the relay started: once per text while a loaded flag keeps it, however many flags and evaluations use it |
 | `semaphore_flag_queries_parsed_total` | | Times a nikunjy query text was parsed since the relay started |
+| `semaphore_connection_requests_refused_total` | `connection` | Requests of a connection that were not made because its `maxRequestsPerSecond` was reached. The same count is `requestLimits[].refused` in `/info` |
 | `semaphore_config_summaries_total` | | Status summaries built, one per swapped runtime. A scrape evaluates no flag, so its cost does not grow with the number of flags |
 | `semaphore_config_reader_rejections_total` | `reason` | Manifests rejected by the reader before the engine: `channel-mismatch`, `decode`, `duplicate-name`, `generation-conflict`, `invalid`, `invalid-checksum`, `invalid-name`, `invalid-value`, `lower-generation`, `missing-value`, `signature-invalid`, `signature-malformed`, `signature-mismatch`, `signature-missing`, `signature-unknown-key`, `too-large-total`, `too-many-objects`, `unsupported-version`, `wrong-kind` |
 | `semaphore_segment_lookups_total` | `connection`, `result` (`hit`, `miss`, `coalesced`, `short_circuited`, `unknown`) | Lookups of the `lookup` mode |

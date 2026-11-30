@@ -145,7 +145,7 @@ func TestRequestBudgetTablesFollowTheFormula(t *testing.T) {
 
 		want := [][]string{
 			{"No saved state", "`C + N`", fmtNumber(manifests + objects)},
-			{"Current state directory", "`C`", fmtNumber(manifests)},
+			{"Current cache directory", "`C`", fmtNumber(manifests)},
 		}
 
 		assert.Equal(t, want, table(t, "budget: start"))

@@ -69,7 +69,7 @@ type Options struct {
 	Reload <-chan struct{}
 	// Load reads the file and the environment.
 	Load bootstrap.LoadOptions
-	// Deps are the injected dependencies of the core (a test scheduler, a state directory file system); the logger,
+	// Deps are the injected dependencies of the core (a test scheduler, a cache directory file system); the logger,
 	// the metrics registry, the secrets and the broadcast of the streams are set by [run].
 	Deps relaycore.Deps
 	// Build is the version, commit and date stamped by the linker.

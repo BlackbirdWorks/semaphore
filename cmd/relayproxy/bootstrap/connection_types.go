@@ -10,7 +10,8 @@ type Poll struct {
 
 // S3Connection is a connection of type s3: one bucket, one endpoint, one credentials identity.
 type S3Connection struct {
-	AWS `yaml:",inline"`
+	AWS          `yaml:",inline"`
+	RequestLimit `yaml:",inline"`
 
 	Poll   *Poll  `json:"poll,omitempty"   yaml:"poll,omitempty"`
 	Type   string `json:"type"             jsonschema:"enum=s3"    yaml:"type"`

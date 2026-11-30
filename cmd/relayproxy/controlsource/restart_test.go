@@ -167,7 +167,7 @@ func (l *listing) publish(t *testing.T, store *memStore) map[string]string {
 	return keys
 }
 
-// process is one run of the relay's control side: a reader with its state directory, the source, the engine.
+// process is one run of the relay's control side: a reader with its cache directory, the source, the engine.
 type process struct {
 	t      *testing.T
 	store  *memStore
@@ -223,7 +223,7 @@ func startProcess(t *testing.T, store *memStore, dir string) *process {
 	return proc
 }
 
-// stop ends the process and releases its state directory; it may be called twice.
+// stop ends the process and releases its cache directory; it may be called twice.
 func (p *process) stop() {
 	p.cancel()
 	p.wg.Wait()

@@ -20,14 +20,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
-// The state directory holds what the engine applied. A generation that the engine rejects does not replace the last
+// The cache directory holds what the engine applied. A generation that the engine rejects does not replace the last
 // good one on disk: after a restart with the store down, the relay serves the good generation with its values.
 func TestRunRestartsOnTheLastAppliedGenerationWhenTheStoreIsDown(t *testing.T) {
 	t.Parallel()
 
-	stateDir := filepath.Join(t.TempDir(), "state")
+	cacheDir := filepath.Join(t.TempDir(), "state")
 	first := startRelay(t, &rigOptions{
-		extra: "auth:\n  adminKeys: [" + adminKey + "]\n", flags: []string{"--state-dir=" + stateDir},
+		extra: "auth:\n  adminKeys: [" + adminKey + "]\n", flags: []string{"--cache-dir=" + cacheDir},
 	})
 	first.awaitGeneration(1)
 
@@ -50,7 +50,7 @@ func TestRunRestartsOnTheLastAppliedGenerationWhenTheStoreIsDown(t *testing.T) {
 	// the store is down for the second start: its manifest is not there
 	second := startRelay(t, &rigOptions{
 		extra: "auth:\n  adminKeys: [" + adminKey + "]\n", manifestKey: missingManifest,
-		flags: []string{"--state-dir=" + stateDir},
+		flags: []string{"--cache-dir=" + cacheDir},
 	})
 	second.awaitGeneration(2)
 
@@ -68,7 +68,7 @@ const missingManifest = "manifests/missing.yaml"
 
 var errDiskGone = errors.New("the disk is gone")
 
-// brokenFS is a state directory file system whose writes never finish: every rename fails. The second open is the
+// brokenFS is a cache directory file system whose writes never finish: every rename fails. The second open is the
 // one of the write that follows a failed write, so it tells that the status of the first failure is recorded.
 type brokenFS struct {
 	statedir.FS
@@ -101,14 +101,14 @@ type brokenRoot struct{ statedir.Root }
 
 func (*brokenRoot) Rename(string, string) error { return errDiskGone }
 
-// A state directory that cannot be written never stops the relay: it serves, the failure is counted and /info says it.
-func TestRunServesWhenTheStateDirectoryCannotBeWritten(t *testing.T) {
+// A cache directory that cannot be written never stops the relay: it serves, the failure is counted and /info says it.
+func TestRunServesWhenTheCacheDirectoryCannotBeWritten(t *testing.T) {
 	t.Parallel()
 
 	broken := &brokenFS{FS: statedir.NewOSFS(), reopened: make(chan struct{})}
 	rig := startRelay(t, &rigOptions{
 		stateFS: broken, extra: "auth:\n  adminKeys: [" + adminKey + "]\n",
-		flags: []string{"--state-dir=" + filepath.Join(t.TempDir(), "state")},
+		flags: []string{"--cache-dir=" + filepath.Join(t.TempDir(), "state")},
 	})
 	rig.awaitGeneration(1)
 
@@ -156,12 +156,12 @@ func (s *store) removeObject(content string) {
 }
 
 // After a rejected generation, a later generation whose object cannot be downloaded is served from the content the
-// relay runs: the state directory holds that content, not the bytes the reader fetched for the rejected generation.
+// relay runs: the cache directory holds that content, not the bytes the reader fetched for the rejected generation.
 func TestRunRestartsOnTheContentTheRuntimeHeld(t *testing.T) {
 	t.Parallel()
 
-	stateDir := filepath.Join(t.TempDir(), "state")
-	first := startRelay(t, &rigOptions{flags: []string{"--state-dir=" + stateDir}})
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := startRelay(t, &rigOptions{flags: []string{"--cache-dir=" + cacheDir}})
 	first.awaitGeneration(1)
 
 	// generation 2: the public flag pub is 7
@@ -192,7 +192,7 @@ func TestRunRestartsOnTheContentTheRuntimeHeld(t *testing.T) {
 	assert.Equal(t, 0, first.awaitCode())
 
 	second := startRelay(t, &rigOptions{
-		manifestKey: missingManifest, flags: []string{"--state-dir=" + stateDir},
+		manifestKey: missingManifest, flags: []string{"--cache-dir=" + cacheDir},
 	})
 	second.awaitGeneration(4)
 
@@ -211,12 +211,12 @@ func TestRunRestartsOnTheContentTheRuntimeHeld(t *testing.T) {
 }
 
 // A flag that fails validation keeps serving its earlier definition in the running relay, and /info counts it. The
-// state directory holds the bytes of the object, not the earlier definition: a restart serves no such flag.
+// cache directory holds the bytes of the object, not the earlier definition: a restart serves no such flag.
 func TestRunRestartLosesTheFlagsServedFromAnEarlierVersion(t *testing.T) {
 	t.Parallel()
 
-	stateDir := filepath.Join(t.TempDir(), "state")
-	first := startRelay(t, &rigOptions{flags: []string{"--state-dir=" + stateDir}})
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := startRelay(t, &rigOptions{flags: []string{"--cache-dir=" + cacheDir}})
 	first.awaitGeneration(1)
 
 	// generation 2: the flag f has a variation that does not exist, so the definition of generation 1 stays
@@ -257,7 +257,7 @@ func TestRunRestartLosesTheFlagsServedFromAnEarlierVersion(t *testing.T) {
 	assert.Equal(t, 0, first.awaitCode())
 
 	second := startRelay(t, &rigOptions{
-		manifestKey: missingManifest, flags: []string{"--state-dir=" + stateDir},
+		manifestKey: missingManifest, flags: []string{"--cache-dir=" + cacheDir},
 	})
 	second.awaitGeneration(2)
 
@@ -265,7 +265,7 @@ func TestRunRestartLosesTheFlagsServedFromAnEarlierVersion(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, status, "the restart has the object, and the flag in it is rejected")
 }
 
-// The write of the state directory is off the path of the swap: with the disk held in the middle of a write, the next
+// The write of the cache directory is off the path of the swap: with the disk held in the middle of a write, the next
 // generations are applied and served all the same.
 func TestRunAppliesGenerationsWhileTheStateWriteIsHeld(t *testing.T) {
 	t.Parallel()
@@ -294,7 +294,7 @@ func TestRunAppliesGenerationsWhileTheStateWriteIsHeld(t *testing.T) {
 				closed: make(chan struct{}),
 			}
 			rig := startRelay(t, &rigOptions{
-				stateFS: held, flags: []string{"--state-dir=" + filepath.Join(t.TempDir(), "state")},
+				stateFS: held, flags: []string{"--cache-dir=" + filepath.Join(t.TempDir(), "state")},
 			})
 
 			// registered after the rig: it runs first, the held write ends and the writer is joined before the

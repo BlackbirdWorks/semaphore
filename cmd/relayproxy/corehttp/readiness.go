@@ -14,7 +14,7 @@ const (
 	// ReasonStarting: the bootstrap snapshot is not applied yet.
 	ReasonStarting = "starting"
 	// ReasonWaitingForManifest: the bootstrap snapshot is applied and no manifest was applied yet (nor a verified
-	// copy in the state directory).
+	// copy in the cache directory).
 	ReasonWaitingForManifest = "waiting-for-manifest"
 	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
 	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
@@ -56,7 +56,7 @@ type NoWork struct{}
 func (NoWork) WorkStats() relaycore.WorkStats { return relaycore.WorkStats{} }
 
 // Readiness is the readiness state machine of a core. It follows the uptime rules: the relay is not ready until
-// the bootstrap snapshot and a first manifest (or the verified copy of the state directory) are applied and every
+// the bootstrap snapshot and a first manifest (or the verified copy of the cache directory) are applied and every
 // segment store that the served generation needs has had the outcome of its first dial (connected or failed, so a
 // store that is down does not keep the relay out of rotation); from then on it stays ready whatever the
 // control plane does, until [Readiness.BeginShutdown] or [relaycore.Core.Shutdown].

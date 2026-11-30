@@ -21,13 +21,14 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
 // New builds the core of a validated bootstrap file. The context bounds the build (the exporters and notifiers); it
 // does not outlive New. It starts no goroutine of the loops (see [Core.Run]), but it
-// opens the state directory and starts the exporters and notifiers, so a core that was built must be stopped with
+// opens the cache directory and starts the exporters and notifiers, so a core that was built must be stopped with
 // [Core.Shutdown]. An error names the setting at fault (see [BuildError]) and never holds a secret. The core
 // keeps cfg: the caller must not change it afterwards.
 func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) {
@@ -94,15 +95,23 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
+	// the core releases the stores of the connections themselves, once; the limit only wraps them
 	c.collectStores(stores)
+
+	now := deps.Now
+	if now == nil {
+		now = clock.Now
+	}
+
+	c.limits = limitRequests(cfg, stores, listers, now)
 
 	rcfg, readerStores, err := c.prepareReader(cfg, deps, stores, listers)
 	if err != nil {
 		return err
 	}
 
-	//nolint:contextcheck // the state directory opens without a context
-	state, hooks, reason := openStateDir(cfg.ControlPlane, rcfg, deps, c.log)
+	//nolint:contextcheck // the cache directory opens without a context
+	state, hooks, reason := openCacheDir(cfg.ControlPlane, rcfg, deps, c.log)
 	c.state, c.stateDisabled = state, reason
 
 	err = c.assembleReader(cfg.ControlPlane, rcfg, hooks, deps, readerStores)
@@ -356,12 +365,12 @@ func (c *Core) prepareReader(
 	return rcfg, readerStores, nil
 }
 
-// assembleReader builds the manifest reader on the hooks of the state directory.
+// assembleReader builds the manifest reader on the hooks of the cache directory.
 func (c *Core) assembleReader(
 	plane *bootstrap.ControlPlane, rcfg *manifestreader.Config, hooks manifestreader.Hooks, deps *Deps,
 	stores map[string]manifestreader.ObjectStore,
 ) error {
-	// the state directory holds what the engine applied: the reader offers its snapshots, the engine decides
+	// the cache directory holds what the engine applied: the reader offers its snapshots, the engine decides
 	if hooks.Save != nil {
 		c.writer = statewriter.New(hooks.Save, func() uint64 { return c.engine.Taken() })
 		hooks.Save = c.writer.Offer
@@ -386,7 +395,7 @@ func (c *Core) assembleReader(
 
 // registerReaderMetrics registers the series of the manifest reader and, in the direct way, of the direct source.
 func (c *Core) registerReaderMetrics(cfg *bootstrap.Config) error {
-	// the reader of the manifest: its polls and the writes of the state directory, with the connection as the one label
+	// the reader of the manifest: its polls and the writes of the cache directory, with the connection as the one label
 	metricsConn := cfg.ControlPlane.Connection
 	if c.direct != nil {
 		metricsConn = directMetricsConnection

@@ -43,6 +43,8 @@ func (c *CloudConnection) AzureBlobStorage() *AzureBlobStorageConnection {
 // GoogleStorageConnection is a connection of type googleStorage: the objects of the control plane are objects of one
 // Google Cloud Storage bucket, read with generation preconditions.
 type GoogleStorageConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	Type     string         `json:"type"               jsonschema:"enum=googleStorage" yaml:"type"`
 	Bucket   string         `json:"bucket,omitempty"   yaml:"bucket,omitempty"`
@@ -58,6 +60,8 @@ type GoogleStorageConnection struct {
 // AzureBlobStorageConnection is a connection of type azureBlobStorage: the objects of the control plane are blobs of
 // one container, read with If-None-Match.
 type AzureBlobStorageConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	Timeouts    *CloudTimeouts `json:"timeouts,omitempty"    yaml:"timeouts,omitempty"`
 	Type        string         `json:"type"                  jsonschema:"enum=azureBlobStorage" yaml:"type"`
 	AccountName string         `json:"accountName,omitempty" yaml:"accountName,omitempty"`

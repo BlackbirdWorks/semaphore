@@ -289,8 +289,8 @@ func TestNewErrors(t *testing.T) {
 	}
 }
 
-// A build that fails after the state directory was opened releases it: the same directory opens again.
-func TestFailedBuildReleasesTheStateDirectory(t *testing.T) {
+// A build that fails after the cache directory was opened releases it: the same directory opens again.
+func TestFailedBuildReleasesTheCacheDirectory(t *testing.T) {
 	t.Parallel()
 
 	dir, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
@@ -306,7 +306,7 @@ func TestFailedBuildReleasesTheStateDirectory(t *testing.T) {
 	core, err := relaycore.New(t.Context(), parse(t, fileDoc(dir, state), opts), &relaycore.Deps{Secrets: opts})
 	require.NoError(t, err)
 
-	assert.Empty(t, core.Status().StateDirDisabled, "the failed build did not keep the lock")
+	assert.Empty(t, core.Status().CacheDirDisabled, "the failed build did not keep the lock")
 	require.NoError(t, core.Shutdown(t.Context()))
 }
 
@@ -537,7 +537,7 @@ func TestLifecycle(t *testing.T) {
 		require.ErrorIs(t, err, relaycore.ErrNotDrained)
 		require.ErrorIs(t, err, context.Canceled)
 
-		// the loops are held: the state directory is still locked and the collector registered
+		// the loops are held: the cache directory is still locked and the collector registered
 		_, err = relaycore.New(t.Context(), parse(t, fileDoc(dir, state), opts), deps)
 
 		var built *relaycore.BuildError
@@ -552,11 +552,11 @@ func TestLifecycle(t *testing.T) {
 		require.ErrorIs(t, harness.core.Shutdown(t.Context()), relaycore.ErrNotDrained)
 		assert.Empty(t, settledGoroutines("relaycore-test", label), "the cleanup goroutine ended")
 
-		// the cleanup ran: the registry takes a new collector, and the state directory opens again
+		// the cleanup ran: the registry takes a new collector, and the cache directory opens again
 		again, err := relaycore.New(t.Context(), parse(t, fileDoc(dir, state), opts), deps)
 		require.NoError(t, err)
 
-		assert.Empty(t, again.Status().StateDirDisabled)
+		assert.Empty(t, again.Status().CacheDirDisabled)
 		require.NoError(t, again.Shutdown(t.Context()))
 	})
 }
@@ -599,7 +599,7 @@ func secretOptionsInline(opts bootstrap.LoadOptions) bootstrap.LoadOptions {
 }
 
 // Evaluating a flag that tracks its events reaches the exporter, a change of the manifest reaches the notifier,
-// and a state directory that cannot be used does not stop the relay.
+// and a cache directory that cannot be used does not stop the relay.
 func TestWiring(t *testing.T) {
 	t.Parallel()
 
@@ -610,7 +610,7 @@ func TestWiring(t *testing.T) {
 	pub := twoSets(t, filePut(t, dir))
 	pub.publish()
 
-	// the state directory is a file: it is refused
+	// the cache directory is a file: it is refused
 	notDir := filepath.Join(t.TempDir(), "state-file")
 	require.NoError(t, os.WriteFile(notDir, []byte("x"), 0o600))
 
@@ -621,13 +621,13 @@ func TestWiring(t *testing.T) {
 	assert.Equal(
 		t,
 		statedir.DisabledUnsafe,
-		harness.core.Status().StateDirDisabled,
-		"the status says why there is no state directory",
+		harness.core.Status().CacheDirDisabled,
+		"the status says why there is no cache directory",
 	)
 
 	got, route := harness.value("key-one")
 	assert.Equal(t, flagruntime.RouteFlagSet, route)
-	assert.EqualValues(t, 1, got, "the relay serves without a state directory")
+	assert.EqualValues(t, 1, got, "the relay serves without a cache directory")
 
 	select {
 	case event := <-harness.exports.got:
@@ -837,8 +837,8 @@ func TestCore_Collect(t *testing.T) {
 	assert.Equal(t, uint64(1), status.Events.Queue.Accepted)
 }
 
-// The series of the manifest reader are read from the status of the reader at every scrape, with the state of the state
-// directory as it is then: with a state directory the series of its state are there, without one they are not.
+// The series of the manifest reader are read from the status of the reader at every scrape, with the state of the cache
+// directory as it is then: with a cache directory the series of its state are there, without one they are not.
 func TestCore_ReaderSeries(t *testing.T) {
 	t.Parallel()
 
@@ -847,8 +847,8 @@ func TestCore_ReaderSeries(t *testing.T) {
 		withState bool
 		wantState bool
 	}{
-		{name: "with a state directory", withState: true, wantState: true},
-		{name: "without a state directory"},
+		{name: "with a cache directory", withState: true, wantState: true},
+		{name: "without a cache directory"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

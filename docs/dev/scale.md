@@ -15,8 +15,8 @@ What to expect on a commodity 4-core machine at that size:
 
 - A change of one flags object rebuilds only the flag sets that list it: the cost follows the change, not the fleet.
 - A reader that evaluates during a swap never gets a failed evaluation or a mix of two generations.
-- A restart with a current [state directory](../concepts/control-plane-polling.md) fetches no object. Without a current
-  state directory, the relay fetches every object once. See [Reload in place](../relay-proxy/relay-core.md#reload-in-place).
+- A restart with a current [cache directory](../concepts/control-plane-polling.md) fetches no object. Without a current
+  cache directory, the relay fetches every object once. See [Reload in place](../relay-proxy/relay-core.md#reload-in-place).
 
 Run the full size with the `bench` build tag:
 

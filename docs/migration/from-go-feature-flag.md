@@ -73,7 +73,6 @@ flagSets:
   sources:
     - {connection: control, prefix: flagsets/}
 controlPlane:
-  stateDir: /var/lib/semaphore/state
   direct: {pollInterval: 60s}
 exporters:
   evals-archive: {kind: s3, connection: evals, path: evaluations/}
@@ -141,7 +140,7 @@ and the bootstrap file has `controlPlane.connection` and `controlPlane.manifest`
 | `hideBanner` | `server.hideBanner` |
 | `ofrepEventStream` | `server.ofrepEventStream` |
 | `openTelemetryOtlpEndpoint` | `observability.tracing.otlpEndpoint` |
-| `persistentFlagConfigurationFile` | `controlPlane.stateDir`: a directory where the relay keeps the verified generation it serves, so a restart works while the store is down |
+| `persistentFlagConfigurationFile` | Nothing in the direct way: the relay keeps no flag data on disk and reads the sources again at start. Only the published way has `controlPlane.cacheDir`, an optional directory for the generation it serves |
 | `enableBulkMetricFlagNames` | `observability.metrics.perFlagLabels` |
 | `enablePollingJitter` | `controlPlane.direct.jitter` (or `controlPlane.manifest.jitter`): always on, default `0.1` (`0` turns it off) |
 | Environment variables (`LOGLEVEL`, `SERVER_PORT`, ...) | Only the `SEMAPHORE_*` variables of the [bootstrap file](../relay-proxy/bootstrap-config.md#environment-variables) |

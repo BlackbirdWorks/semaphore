@@ -24,8 +24,10 @@ import (
 type deadlineRecorder struct {
 	reached   chan struct{}
 	deadlines []time.Time
-	want      int
-	mu        sync.Mutex
+	// first is the wanted number of deadlines, copied when the last of them was set: pings go on while the test reads.
+	first []time.Time
+	want  int
+	mu    sync.Mutex
 	// failWrites makes every write fail: its deadline has passed.
 	failWrites bool
 }
@@ -43,6 +45,7 @@ func (r *deadlineRecorder) set(deadline time.Time) {
 	r.deadlines = append(r.deadlines, deadline)
 
 	if len(r.deadlines) == r.want {
+		r.first = append([]time.Time(nil), r.deadlines...)
 		close(r.reached)
 	}
 }
@@ -50,6 +53,10 @@ func (r *deadlineRecorder) set(deadline time.Time) {
 func (r *deadlineRecorder) seen() []time.Time {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	if r.first != nil {
+		return r.first
+	}
 
 	return append([]time.Time(nil), r.deadlines...)
 }

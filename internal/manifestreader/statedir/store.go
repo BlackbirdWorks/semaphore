@@ -44,7 +44,7 @@ const (
 	ReasonUnsafe = "unsafe"
 )
 
-// Closed reasons of a state directory that is not used, in [manifestreader.StateStatus.DisabledReason].
+// Closed reasons of a cache directory that is not used, in [manifestreader.StateStatus.DisabledReason].
 const (
 	// DisabledUnsafe is [ErrUnsafe]: a symbolic link, a file, a world-writable or unusable directory, or a
 	// directory that holds foreign files and no VERSION.
@@ -65,7 +65,7 @@ type Config struct {
 	FS FS
 	// Logger receives the messages of the store; nil discards. It logs closed codes, never paths or contents.
 	Logger *slog.Logger
-	// Dir is the state directory. Required. A directory that does not exist is created with mode 0700. See
+	// Dir is the cache directory. Required. A directory that does not exist is created with mode 0700. See
 	// [OSFS] for the rules of an existing one.
 	Dir string
 	// MaxBytes bounds the bytes of objects on disk (the manifest copy comes on top). Zero is
@@ -82,7 +82,7 @@ type Config struct {
 	MaxObjects       int
 }
 
-// Store is a state directory open for use. Build it with [New] (or [OpenOrDisable]), give [Store.Hooks] to the
+// Store is a cache directory open for use. Build it with [New] (or [OpenOrDisable]), give [Store.Hooks] to the
 // reader, run [Store.Run] on a goroutine, and call [Store.Close] after Run returned.
 type Store struct {
 	fsys    FS
@@ -120,7 +120,7 @@ type diskState struct {
 	digest  string
 }
 
-// New opens and locks the state directory and checks that it is ours. It does not read the state: that is
+// New opens and locks the cache directory and checks that it is ours. It does not read the state: that is
 // [Store.Hooks] Restore. The errors tell the caller what to do (see [OpenOrDisable]):
 //
 //   - [ErrUnsafe]: a symbolic link, a file, a world-writable directory, a directory the process cannot read, write
@@ -197,7 +197,7 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 	return root, nil
 }
 
-// openOwned is the one way to open a state directory, for [New] and for a reopen by the writer. Nothing is created in
+// openOwned is the one way to open a cache directory, for [New] and for a reopen by the writer. Nothing is created in
 // a directory before it is known to be ours:
 //
 //  1. the directory is inspected read-only (no lock file, nothing written): a directory that is not ours is refused
@@ -258,7 +258,7 @@ func refuseLocked(ctx context.Context, root Root, release func() error, created 
 	}
 
 	if removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-		log.LogAttrs(ctx, slog.LevelWarn, "state directory: the lock file of a refused directory could not be removed",
+		log.LogAttrs(ctx, slog.LevelWarn, "cache directory: the lock file of a refused directory could not be removed",
 			slog.String("reason", "lock-file"))
 	}
 
@@ -304,7 +304,7 @@ func inspect(root Root) (bool, error) {
 }
 
 // OpenOrDisable is [New] with the policy the relay uses: when the directory is refused ([ErrUnsafe], [ErrLocked],
-// [ErrForeignVersion], or any other failure) the relay runs without a state directory and never fails to start.
+// [ErrForeignVersion], or any other failure) the relay runs without a cache directory and never fails to start.
 // It logs once at error level, and returns hooks that only report the refusal in the status
 // ([manifestreader.StateStatus.Restore] is [manifestreader.RestoreDisabled] and DisabledReason is one of the
 // Disabled* codes), so the restore metric shows it. The store is nil then, and the reason is not empty.
@@ -335,7 +335,7 @@ func OpenOrDisable(cfg Config) (*Store, manifestreader.Hooks, string) {
 	}
 
 	logger.LogAttrs(context.Background(), slog.LevelError,
-		"state directory refused: the relay runs without one", slog.String("reason", reason))
+		"cache directory refused: the relay runs without one", slog.String("reason", reason))
 
 	status := manifestreader.StateStatus{Restore: manifestreader.RestoreDisabled, DisabledReason: reason}
 
@@ -434,7 +434,7 @@ func (s *Store) noteParentSync(ctx context.Context, root Root, openErr error) {
 		s.log.LogAttrs(
 			ctx,
 			slog.LevelWarn,
-			"state directory: its parent could not be flushed (permission): after a power loss the directory may be missing",
+			"cache directory: its parent could not be flushed (permission): after a power loss the directory may be missing",
 			slog.String("path", s.dir),
 		)
 	}
@@ -488,7 +488,7 @@ func (s *Store) drain(ctx context.Context) {
 		s.mu.Unlock()
 
 		if res.reason != "" {
-			s.log.LogAttrs(ctx, slog.LevelWarn, "state directory: save failed, polling goes on",
+			s.log.LogAttrs(ctx, slog.LevelWarn, "cache directory: save failed, polling goes on",
 				slog.String("reason", res.reason))
 		}
 	}

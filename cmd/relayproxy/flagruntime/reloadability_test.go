@@ -40,8 +40,8 @@ func TestReloadOf(t *testing.T) {
 			wantName:  flagruntime.SettingControlPlaneMan,
 		},
 		{
-			name:      "state dir",
-			path:      "controlPlane.stateDir",
+			name:      "cache dir",
+			path:      "controlPlane.cacheDir",
 			wantFound: true,
 			wantName:  flagruntime.SettingControlPlaneState,
 		},
