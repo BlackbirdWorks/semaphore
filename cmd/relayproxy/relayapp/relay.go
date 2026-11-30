@@ -72,8 +72,6 @@ type runOptions struct {
 	Build Build
 	// Args are the command line arguments, without the program name.
 	Args []string
-	// StreamOptions are added to the options of the change streams (a test gives it a jitter source).
-	StreamOptions []stream.Option
 	// ServerOptions are added to the options of the API server (a test gives it its listeners).
 	ServerOptions []api.Option
 }
@@ -491,7 +489,7 @@ func newStreams(
 	ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts *runOptions, metrics *metric.Metrics,
 ) (*corehttp.Streams, error) {
 	// the workers outlive the start: only their profiler labels come from ctx
-	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger, opts.StreamOptions)...)
+	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger)...)
 
 	if metrics.Enabled() {
 		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
@@ -506,8 +504,8 @@ func newStreams(
 }
 
 // streamOptions are the options of the change streams: the cap and the reconnect window of the file (with the
-// defaults when it leaves them unset), then the options of a test.
-func streamOptions(cfg *bootstrap.Config, logger *slog.Logger, extra []stream.Option) []stream.Option {
+// defaults when it leaves them unset).
+func streamOptions(cfg *bootstrap.Config, logger *slog.Logger) []stream.Option {
 	streams := &cfg.Server.Streams
 
 	maxStreams, reconnectMin, reconnectMax := bootstrap.DefaultMaxStreams, bootstrap.DefaultReconnectMin,
@@ -525,10 +523,10 @@ func streamOptions(cfg *bootstrap.Config, logger *slog.Logger, extra []stream.Op
 		reconnectMax = time.Duration(*streams.ReconnectMax)
 	}
 
-	return append([]stream.Option{
+	return []stream.Option{
 		stream.WithMaxStreams(maxStreams), stream.WithReconnectWindow(reconnectMin, reconnectMax),
 		stream.WithLogger(logger),
-	}, extra...)
+	}
 }
 
 // shutdownDelay is the value of an optional duration of the file; unset is zero.

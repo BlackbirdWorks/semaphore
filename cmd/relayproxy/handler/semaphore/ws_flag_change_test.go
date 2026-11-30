@@ -645,58 +645,108 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 	require.NoError(t, keyed.WriteMessage(websocket.PingMessage, nil), "the client with a key is still connected")
 }
 
-// The end of the request context (the drain of the shutdown) ends a connection that is blocked on its read, and the
-// key can come in a header: the connection of the header is served like the one of the query.
-func Test_websocket_request_context_ends_the_connection(t *testing.T) {
+// The key of a stream comes from X-API-Key, from an Authorization bearer token or from the query (the header wins), a
+// key that the manager does not know is refused, and the end of the request context (the drain of the shutdown) ends
+// a connection that is blocked on its read.
+func TestWSFlagChange_Handler(t *testing.T) {
 	t.Parallel()
 
-	const bound = 10 * time.Second
+	const knownKey = "key-a"
 
-	websocketService := stream.NewWebsocketService()
-	defer websocketService.Close()
-
-	flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
-	ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
-	ends := make(chan context.CancelFunc, 1)
-
-	mux := http.NewServeMux()
-	mux.Handle("GET /ws", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-
-		ends <- cancel
-
-		helper.Handle(ctrl.Handler, false).ServeHTTP(w, r.WithContext(ctx))
-	}))
-
-	testServer := httptest.NewServer(mux)
-	defer testServer.Close()
-
-	url := "ws" + strings.TrimPrefix(testServer.URL, fixtures.KindHTTP) + "/ws"
-	header := http.Header{"X-Api-Key": {"key-a"}}
-
-	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, header)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-	t.Cleanup(func() { _ = conn.Close() })
-
-	require.Eventually(t, func() bool { return websocketService.Connections() == 1 }, bound, time.Millisecond)
-
-	(<-ends)()
-
-	closed := make(chan error, 1)
-
-	go func() {
-		_, _, readErr := conn.ReadMessage()
-		closed <- readErr
-	}()
-
-	select {
-	case readErr := <-closed:
-		require.Error(t, readErr)
-	case <-time.After(bound):
-		require.FailNow(t, "the connection did not end with its request")
+	tests := []struct {
+		name       string
+		header     http.Header
+		query      string
+		wantStatus int
+	}{
+		{
+			name: "key in X-API-Key", header: http.Header{"X-Api-Key": {knownKey}},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{
+			name: "key in Authorization Bearer", header: http.Header{"Authorization": {"Bearer " + knownKey}},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{name: "key in the query", query: "?apiKey=" + knownKey, wantStatus: http.StatusSwitchingProtocols},
+		{
+			name: "the header beats the query", header: http.Header{"X-Api-Key": {knownKey}}, query: "?apiKey=other-key",
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{
+			name: "a wrong key is refused", header: http.Header{"X-Api-Key": {"other-key"}},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "a wrong header key is refused although the query key is right",
+			header: http.Header{"X-Api-Key": {"other-key"}}, query: "?apiKey=" + knownKey,
+			wantStatus: http.StatusBadRequest,
+		},
 	}
 
-	require.Eventually(t, func() bool { return websocketService.Connections() == 0 }, bound, time.Millisecond)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			websocketService := stream.NewWebsocketService()
+			defer websocketService.Close()
+
+			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, wantKey: knownKey}
+			ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
+			ends := make(chan context.CancelFunc, 1)
+
+			mux := http.NewServeMux()
+			mux.Handle("GET /ws", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ctx, cancel := context.WithCancel(r.Context())
+				defer cancel()
+
+				select {
+				case ends <- cancel:
+				default:
+				}
+
+				helper.Handle(ctrl.Handler, false).ServeHTTP(w, r.WithContext(ctx))
+			}))
+
+			testServer := httptest.NewServer(mux)
+			defer testServer.Close()
+
+			url := "ws" + strings.TrimPrefix(testServer.URL, fixtures.KindHTTP) + "/ws" + tt.query
+
+			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, tt.header)
+			if conn != nil {
+				t.Cleanup(func() { _ = conn.Close() })
+			}
+
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			require.NoError(t, resp.Body.Close())
+
+			if tt.wantStatus != http.StatusSwitchingProtocols {
+				require.ErrorIs(t, err, websocket.ErrBadHandshake)
+				assert.Equal(t, 0, websocketService.Connections())
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Eventually(t, func() bool { return websocketService.Connections() == 1 }, 10*time.Second, time.Millisecond)
+
+			(<-ends)()
+
+			closed := make(chan error, 1)
+
+			go func() {
+				_, _, readErr := conn.ReadMessage()
+				closed <- readErr
+			}()
+
+			select {
+			case readErr := <-closed:
+				require.Error(t, readErr)
+			case <-t.Context().Done():
+				require.FailNow(t, "the connection did not end with its request")
+			}
+
+			require.Eventually(t, func() bool { return websocketService.Connections() == 0 }, 10*time.Second, time.Millisecond)
+		})
+	}
 }

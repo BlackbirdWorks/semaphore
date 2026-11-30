@@ -22,7 +22,7 @@ func accelDoc(conn, accelerator string) string {
 	return accelPlane + "controlPlane:\n  connection: " + conn + "\n  manifest: {key: m.yaml" + accelerator + "}\n"
 }
 
-func TestEventAccelerator(t *testing.T) {
+func TestParse_EventAccelerator(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

@@ -175,15 +175,124 @@ func (a *acceleratorRig) awaitMessages(t *testing.T, count uint64) eventaccel.St
 
 const acceleratorOn = ", eventAccelerator: {connection: events, minInterval: 1s}"
 
-// An S3 notification of the manifest makes the reader poll now, with no tick of its schedule: one conditional GET of
-// the manifest (it answers 200) and one GET for each object that changed. The notifications of the objects are
-// skipped, a duplicate of the notification of the manifest costs no request, and a message that is not a notification
-// is counted and deleted.
+// TestE2E_EventAccelerator runs a core on a bucket that notifies a queue, one row for each way the setting can be.
+//
+//   - on: an S3 notification of the manifest makes the reader poll now, with no tick of its schedule: one conditional
+//     GET of the manifest (it answers 200) and one GET for each object that changed. The notifications of the objects
+//     are skipped, a duplicate of the notification of the manifest costs no request, and a message that is not a
+//     notification is counted and deleted.
+//   - queue down: a queue that is gone does not touch the polling: the accelerator says it is unreachable, counts the
+//     failed receives, and the scheduled poll costs what it cost.
+//   - off: without the setting nothing new runs: no accelerator in the status, no request to a queue.
+//   - reload: a reload of the bootstrap file that adds, changes or removes the setting leaves the accelerator as it
+//     runs: the setting is listed in pendingRestart, the queue is still read, and no request is made.
 func TestE2E_EventAccelerator(t *testing.T) {
 	t.Parallel()
 
-	accel := startAccelerated(t, acceleratorOn)
-	cold := accel.s3Requests()
+	tests := []struct {
+		name string
+		// setting is the eventAccelerator setting of the manifest at the start; reload the one of the reload.
+		setting string
+		reload  string
+		// wantState is the state of the accelerator at the end, empty for none.
+		wantState string
+		// wantPoll are the S3 requests of the scheduled poll at the end, zero for a row that does not poll.
+		wantPoll         requestCounts
+		wantReceiveError uint64
+		onFlow           bool
+		queueDown        bool
+		reloaded         bool
+		wantServes       bool
+	}{
+		{
+			name: "on: a notification of the manifest makes the reader poll now", setting: acceleratorOn,
+			onFlow: true, wantState: eventaccel.StateListening,
+			wantPoll: requestCounts{Total: 1, Manifest: 1, NotModified: 1},
+		},
+		{
+			name: "queue down: the scheduled poll costs what it cost", setting: acceleratorOn, queueDown: true,
+			wantState: eventaccel.StateUnreachable, wantReceiveError: 1, wantServes: true,
+			wantPoll: requestCounts{Total: 1, Manifest: 1, NotModified: 1},
+		},
+		{
+			name: "off: no accelerator and no request to a queue", wantPoll: requestCounts{Total: 1, Manifest: 1, NotModified: 1},
+		},
+		{
+			name: "reload: the interval changed", setting: acceleratorOn, reloaded: true,
+			reload:    ", eventAccelerator: {connection: events, minInterval: 30s}",
+			wantState: eventaccel.StateListening,
+		},
+		{
+			name: "reload: the accelerator removed", setting: acceleratorOn, reloaded: true,
+			wantState: eventaccel.StateListening,
+		},
+		{name: "reload: the accelerator added", reloaded: true, reload: acceleratorOn},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			accel := startAccelerated(t, tt.setting)
+
+			switch {
+			case tt.onFlow:
+				accel.runOnFlow(t)
+			case tt.queueDown:
+				accel.awaitMessages(t, 4)
+				accel.wire.take()
+
+				_, err := accel.sqs.DeleteQueue(t.Context(), &sqs.DeleteQueueInput{QueueUrl: aws.String(accel.queue)})
+				require.NoError(t, err)
+
+				// the failed receive ends in a wait: the test does not poll the clock, it waits for that wait
+				waitCtx, cancel := context.WithTimeout(t.Context(), waitBound)
+				defer cancel()
+
+				select {
+				case <-accel.win.backoffs:
+				case <-waitCtx.Done():
+					require.FailNow(t, "the accelerator did not wait after a failed receive")
+				}
+			case tt.reloaded:
+				accel.s3Requests()
+
+				require.NoError(t, accel.core.Reload(parse(t, accel.docFor(tt.reload), accel.opts)))
+				assert.Equal(t, flagruntime.OutcomeApplied, accel.awaitRound(t).Outcome,
+					"the pending restart is a new status")
+				assert.Contains(t, accel.core.Status().Source.Runtime.PendingRestart, flagruntime.SettingControlPlaneMan)
+				assert.Equal(t, requestCounts{}, accel.s3Requests(), "a reload costs no request")
+			default:
+				accel.wire.take()
+			}
+
+			status := accel.core.Status().Accelerator
+			if tt.wantState == "" {
+				assert.Nil(t, status)
+			} else if assert.NotNil(t, status) {
+				assert.Equal(t, tt.wantState, status.State)
+				assert.GreaterOrEqual(t, status.ReceiveErrors, tt.wantReceiveError)
+			}
+
+			if tt.wantServes {
+				value, _ := accel.value("key-one")
+				assert.NotNil(t, value, "the relay keeps serving")
+			}
+
+			if tt.wantPoll.Total > 0 {
+				// the scheduled poll is one conditional GET answered 304, whatever the queue does
+				accel.poll(t)
+				assert.Equal(t, tt.wantPoll, accel.s3Requests())
+			}
+		})
+	}
+}
+
+// runOnFlow is the steps of the row of TestE2E_EventAccelerator that has the accelerator on and well.
+func (a *acceleratorRig) runOnFlow(t *testing.T) {
+	t.Helper()
+
+	cold := a.s3Requests()
 	assert.Equal(
 		t,
 		requestCounts{Total: 4, Manifest: 1, Objects: 3},
@@ -193,138 +302,43 @@ func TestE2E_EventAccelerator(t *testing.T) {
 
 	// the queue holds the notifications of the objects and the manifest of generation 1: the accelerator read them
 	// while the relay started, and the manifest was read already, so nothing is polled for them
-	started := accel.awaitMessages(t, 4)
+	started := a.awaitMessages(t, 4)
 	assert.Equal(t, uint64(1), started.Messages[eventaccel.ResultMatched])
 	assert.Equal(t, uint64(3), started.Messages[eventaccel.ResultSkipped])
 
-	accel.win.end <- struct{}{}
+	a.win.end <- struct{}{}
 
-	assert.Eventually(t, func() bool { return accel.core.Status().Accelerator.Polls[eventaccel.PollUnneeded] == 1 },
+	assert.Eventually(t, func() bool { return a.core.Status().Accelerator.Polls[eventaccel.PollUnneeded] == 1 },
 		waitBound, time.Millisecond)
-	assert.Equal(t, requestCounts{}, accel.s3Requests(), "a notification of a manifest that was read costs nothing")
+	assert.Equal(t, requestCounts{}, a.s3Requests(), "a notification of a manifest that was read costs nothing")
 
 	// generation 2 changes one flags object: S3 notifies the new object and the manifest
-	accel.publish.flags[objA] = flagsYAML(7)
-	accel.publish.publish()
+	a.publish.flags[objA] = flagsYAML(7)
+	a.publish.publish()
 
-	accel.awaitMessages(t, 4+4)
+	a.awaitMessages(t, 4+4)
 
-	accel.win.end <- struct{}{}
+	a.win.end <- struct{}{}
 
-	accel.awaitGeneration(t, 2)
-	accel.settle(t)
+	a.awaitGeneration(t, 2)
+	a.settle(t)
 
 	// the reader polled once and fetched the object that changed: no tick of the scheduler was needed
-	assert.Equal(t, requestCounts{Total: 2, Manifest: 1, Objects: 1}, accel.s3Requests(),
+	assert.Equal(t, requestCounts{Total: 2, Manifest: 1, Objects: 1}, a.s3Requests(),
 		"one manifest GET (200) and the flags object that changed")
 
-	status := accel.core.Status().Accelerator
+	status := a.core.Status().Accelerator
 	assert.Equal(t, eventaccel.StateListening, status.State)
 	assert.Equal(t, uint64(1), status.Polls[eventaccel.PollRequested])
 
 	// a message that is no notification is read, counted, and the queue is not stuck on it
-	_, err := accel.sqs.SendMessage(
+	_, err := a.sqs.SendMessage(
 		t.Context(),
-		&sqs.SendMessageInput{QueueUrl: aws.String(accel.queue), MessageBody: aws.String("not json")},
+		&sqs.SendMessageInput{QueueUrl: aws.String(a.queue), MessageBody: aws.String("not json")},
 	)
 	require.NoError(t, err)
 
-	malformed := accel.awaitMessages(t, 4+4+1)
+	malformed := a.awaitMessages(t, 4+4+1)
 	assert.Equal(t, uint64(1), malformed.Messages[eventaccel.ResultMalformed])
-	assert.Equal(t, requestCounts{}, accel.s3Requests())
-
-	// the scheduled poll is what it was: one conditional GET answered 304
-	accel.poll(t)
-	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, accel.s3Requests())
-}
-
-// A queue that is gone does not touch the polling: the accelerator says it is unreachable, counts the failed receives,
-// and the scheduled poll costs what it cost.
-func TestE2E_EventAcceleratorQueueDown(t *testing.T) {
-	t.Parallel()
-
-	accel := startAccelerated(t, acceleratorOn)
-	accel.awaitMessages(t, 4)
-	accel.wire.take()
-
-	_, err := accel.sqs.DeleteQueue(t.Context(), &sqs.DeleteQueueInput{QueueUrl: aws.String(accel.queue)})
-	require.NoError(t, err)
-
-	select {
-	case <-accel.win.backoffs:
-	case <-time.After(waitBound):
-		require.FailNow(t, "the accelerator did not wait after a failed receive")
-	}
-
-	status := accel.core.Status().Accelerator
-	assert.Equal(t, eventaccel.StateUnreachable, status.State)
-	assert.GreaterOrEqual(t, status.ReceiveErrors, uint64(1))
-
-	accel.poll(t)
-	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, accel.s3Requests(),
-		"the scheduled poll is one conditional GET, whatever the queue does")
-
-	// the relay keeps serving
-	value, _ := accel.value("key-one")
-	assert.NotNil(t, value)
-}
-
-// Without the setting nothing new runs: no accelerator in the status, no request to a queue.
-func TestE2E_EventAcceleratorOff(t *testing.T) {
-	t.Parallel()
-
-	accel := startAccelerated(t, "")
-	accel.wire.take()
-
-	assert.Nil(t, accel.core.Status().Accelerator)
-
-	accel.poll(t)
-	assert.Equal(t, requestCounts{Total: 1, Manifest: 1, NotModified: 1}, accel.s3Requests())
-}
-
-// A reload of the bootstrap file that adds, changes or removes the event accelerator leaves it as it runs: the setting
-// is listed in pendingRestart, the queue is still read, and no request is made.
-func TestE2E_EventAcceleratorReload(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		start       string
-		reload      string
-		wantRunning bool
-	}{
-		{
-			name:        "the interval changed",
-			start:       acceleratorOn,
-			reload:      ", eventAccelerator: {connection: events, minInterval: 30s}",
-			wantRunning: true,
-		},
-		{name: "the accelerator removed", start: acceleratorOn, reload: "", wantRunning: true},
-		{name: "the accelerator added", start: "", reload: acceleratorOn, wantRunning: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			accel := startAccelerated(t, tt.start)
-			accel.s3Requests()
-
-			require.NoError(t, accel.core.Reload(parse(t, accel.docFor(tt.reload), accel.opts)))
-			assert.Equal(
-				t,
-				flagruntime.OutcomeApplied,
-				accel.awaitRound(t).Outcome,
-				"the pending restart is a new status",
-			)
-
-			assert.Contains(t, accel.core.Status().Source.Runtime.PendingRestart, flagruntime.SettingControlPlaneMan)
-			assert.Equal(t, tt.wantRunning, accel.core.Status().Accelerator != nil)
-			assert.Equal(t, requestCounts{}, accel.s3Requests(), "a reload costs no request")
-
-			if tt.wantRunning {
-				assert.Equal(t, eventaccel.StateListening, accel.core.Status().Accelerator.State)
-			}
-		})
-	}
+	assert.Equal(t, requestCounts{}, a.s3Requests())
 }

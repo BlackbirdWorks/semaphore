@@ -41,12 +41,18 @@ var (
 type mockFlagsetManagerSSE struct {
 	err         error
 	flagsetName string
-	isDefault   bool
+	// wantKey, when set, is the only key that resolves: any other key is refused.
+	wantKey   string
+	isDefault bool
 }
 
-func (m *mockFlagsetManagerSSE) FlagSetName(_ string) (string, error) {
+func (m *mockFlagsetManagerSSE) FlagSetName(key string) (string, error) {
 	if m.err != nil {
 		return "", m.err
+	}
+
+	if m.wantKey != "" && key != m.wantKey {
+		return "", errNoFlagSetAssociated
 	}
 
 	return m.flagsetName, nil

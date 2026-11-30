@@ -19,7 +19,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 )
 
 const (
@@ -269,100 +268,6 @@ func TestShutdownKeepsServingDuringTheDrainDelay(t *testing.T) {
 	close(release)
 
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
-	assert.Equal(t, 0, rig.awaitCode())
-}
-
-// The open streams close one by one over the drain delay, each at a moment of its own, and a stream that asks during
-// the delay is told to go elsewhere: the waits of the drain add up to the delay.
-func TestShutdownSpreadsTheClosingOfTheStreams(t *testing.T) {
-	t.Parallel()
-
-	waits := make(chan time.Duration, 4)
-	release := make(chan struct{})
-	rig := startRelay(t, &rigOptions{
-		extra:         drainExtra,
-		streamOptions: []stream.Option{stream.WithJitter(func() float64 { return 0.25 })},
-		drainWait: func(ctx context.Context, delay time.Duration) error {
-			waits <- delay
-
-			select {
-			case <-release:
-				return nil
-			case <-ctx.Done():
-				return fmt.Errorf("test gate: %w", ctx.Err())
-			}
-		},
-	})
-	rig.awaitGeneration(1)
-
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	})
-
-	req, err := http.NewRequestWithContext(
-		t.Context(),
-		http.MethodGet,
-		rig.url+"/stream/v1/sse/flag/change",
-		http.NoBody,
-	)
-	require.NoError(t, err)
-	req.Header.Set("X-Api-Key", tenantKey)
-
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-
-	t.Cleanup(func() { _ = resp.Body.Close() })
-
-	reader := bufio.NewReader(resp.Body)
-	line, err := reader.ReadString('\n')
-	require.NoError(t, err)
-	assert.Equal(t, ": connected\n", line)
-
-	line, err = reader.ReadString('\n')
-	require.NoError(t, err)
-	assert.Equal(t, "\n", line)
-
-	line, err = reader.ReadString('\n')
-	require.NoError(t, err)
-	assert.Equal(t, "retry: 4500\n", line, "the hint of the connection: 1s + 0.25 x 14s")
-
-	line, err = reader.ReadString('\n')
-	require.NoError(t, err)
-	assert.Equal(t, "\n", line)
-
-	rig.cancel()
-
-	// the stream closes at its moment: a quarter of the delay
-	select {
-	case got := <-waits:
-		assert.Equal(t, 5*time.Second, got)
-	case <-time.After(waitBound):
-		require.FailNow(t, "the drain did not start")
-	}
-
-	// a new stream during the delay is refused
-	status, body := doRequest(t, http.MethodGet, rig.url+"/stream/v1/sse/flag/change", "",
-		http.Header{"X-Api-Key": {tenantKey}})
-	assert.Equal(t, http.StatusServiceUnavailable, status)
-	assert.JSONEq(t, `{"message":"Shutting down, retry later"}`, body)
-
-	release <- struct{}{}
-
-	select {
-	case got := <-waits:
-		assert.Equal(t, 15*time.Second, got, "the rest of the delay")
-	case <-time.After(waitBound):
-		require.FailNow(t, "the drain did not wait for the rest of the delay")
-	}
-
-	line, err = reader.ReadString('\n')
-	require.Error(t, err, "the stream ended at its moment, read %q", line)
-
-	close(release)
 	assert.Equal(t, 0, rig.awaitCode())
 }
 

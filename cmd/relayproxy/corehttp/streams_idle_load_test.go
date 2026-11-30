@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	// envIdleStreams sets the number of idle streams of TestStreamIdleLoad.
+	// envIdleStreams sets the number of idle streams of TestStreams_IdleLoad.
 	envIdleStreams = "SEMAPHORE_STREAM_LOAD_CONNS"
 	// defaultIdleStreams is the number of idle streams when the environment sets none.
 	defaultIdleStreams = 2000
@@ -43,7 +43,7 @@ func heapInUse() uint64 {
 // Many idle streams on one replica: every one of them is served (the cap is just above the count), the next one is
 // refused, and the heap per stream is measured. The clients are bare connections that read the first bytes and then
 // sit idle, so that the measure is the server and a few hundred bytes of the client.
-func TestStreamIdleLoad(t *testing.T) {
+func TestStreams_IdleLoad(t *testing.T) {
 	t.Parallel()
 
 	count := defaultIdleStreams
