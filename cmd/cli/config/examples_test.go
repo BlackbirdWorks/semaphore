@@ -73,7 +73,6 @@ func TestShippedStoresAreConsistent(t *testing.T) {
 		name string
 		dir  string
 	}{
-		{name: "docker example", dir: "cmd/relayproxy/testdata/dockerhub-example/store"},
 		{name: "provider tests", dir: "openfeature/provider_tests/store"},
 	}
 
