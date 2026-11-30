@@ -25,9 +25,7 @@ import (
 // connection" (see issue #5463).
 type threadSafeConn struct {
 	conn writeConn
-	// now is the clock the deadlines are measured on; nil is the wall clock, which the network deadlines run on.
-	now func() time.Time
-	mu  sync.Mutex
+	mu   sync.Mutex
 }
 
 // writeConn is what the writers use of a websocket connection: *websocket.Conn implements it.
@@ -75,15 +73,10 @@ func (c *threadSafeConn) write(send func(writeConn) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now. The service
-	// closes a client that misses its own timeout, this deadline ends the write that the close would otherwise have
-	// to interrupt.
-	now := c.now
-	if now == nil {
-		now = time.Now
-	}
-
-	_ = c.conn.SetWriteDeadline(now().Add(writeDeadline))
+	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now (which a program
+	// may pin). The service closes a client that misses its own timeout, this deadline ends the write that the
+	// close would otherwise have to interrupt.
+	_ = c.conn.SetWriteDeadline(time.Now().Add(writeDeadline))
 
 	return send(c.conn)
 }
@@ -98,9 +91,7 @@ const defaultPingInterval = 1 * time.Second
 type WSFlagChange struct {
 	websocketService stream.WebsocketService
 	flagsetManager   service.FlagSetResolver
-	// now is the clock the write deadlines are measured on; nil is the wall clock, which the network deadlines run on.
-	now      func() time.Time
-	upgrader websocket.Upgrader
+	upgrader         websocket.Upgrader
 	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
 	pingInterval time.Duration
 }
@@ -108,16 +99,10 @@ type WSFlagChange struct {
 // WSOption configures a WSFlagChange.
 type WSOption func(*WSFlagChange)
 
-// WithPingInterval sets the period of the keep-alive pings; zero or less keeps the default of one second.
+// WithPingInterval sets the period of the keep-alive pings; zero or less keeps the default of one second. The relay
+// uses the default; the option is for an embedder whose proxies or load balancers drop a quiet connection sooner.
 func WithPingInterval(interval time.Duration) WSOption {
 	return func(f *WSFlagChange) { f.pingInterval = interval }
-}
-
-// WithWriteClock sets the clock that the write deadlines of the connections are measured on. The default is the wall
-// clock, which is what a network deadline runs on: another clock is for an embedder that wants to control the
-// deadlines.
-func WithWriteClock(now func() time.Time) WSOption {
-	return func(f *WSFlagChange) { f.now = now }
 }
 
 // NewWsFlagChange is the constructor to create a new controller to handle websocket
@@ -176,7 +161,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// Wrap the connection so that all writes (ping loop + flag-change broadcast)
 	// are serialized through a single mutex. gorilla/websocket only supports one
 	// concurrent writer.
-	safeConn := &threadSafeConn{conn: conn, now: f.now}
+	safeConn := &threadSafeConn{conn: conn}
 
 	if apiKey == "" {
 		f.websocketService.RegisterAnonymous(safeConn, flagsetName)
