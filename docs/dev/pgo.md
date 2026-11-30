@@ -36,8 +36,7 @@ The profile is `cmd/relayproxy/default.pgo`, in the directory of the `main` pack
   - CI sets it for the jobs that test, lint and vet, and the `task` tasks for tests and lint set it too.
   - Without it the docs test `TestGettingStartedFileStoreRunsAsWritten` (it runs `go build ./cmd/relayproxy`) recompiles every dependency with the profile and runs far beyond its 300 s bound.
 
-The jobs and builds that must carry the profile do not set it: GoReleaser, the Docker build, `task pgo-check`, and the
-build and benchmark steps of the weekly workflow.
+The jobs and builds that must carry the profile do not set it: GoReleaser, the Docker build and `task pgo-check`.
 
 - The build proves it: GoReleaser runs `pgo.sh check` after each relay build, and the `build` job of CI runs `task pgo-check`
   (a plain build, whatever `GOFLAGS` says). The check fails unless `go version -m` shows
@@ -82,57 +81,71 @@ committed profile, run interleaved on pinned CPUs, count 10, `benchstat`.
   path is the cost.
 - Allocations change by one per request in `corehttp` (43 to 42 for a single evaluation, 29 to 28 for a 304), and the
   bytes by about 1%. The guard of the allocations is therefore measured without the profile (`-pgo=off`).
+- The weekly refresh no longer checks this: it updates the profile without a benchmark.
 - To repeat it, use `task pgo-bench`, see [Measure it yourself](#measure-it-yourself).
 
 ## The weekly workflow
 
-`.github/workflows/pgo.yml` runs every Monday at 03:17 UTC, and on demand (`workflow_dispatch`).
+`.github/workflows/pgo.yml` runs every Monday at 03:17 UTC, and on demand. The order is: the tests, then the profile, then
+the pull request. There is no benchmark gate: the profile is refreshed every week, and the pull request merges by itself
+when CI passes.
 
-| Job | What it does | Token permissions |
-|---|---|---|
-| `fleet-full` | the fleet test at the full size, `-race`, on the file store and on the S3 emulator | `contents: read` |
-| `profile` | new profile from the full fleet, comparison, benchmarks of no profile, committed and new profile | `contents: read` |
-| `open-pr` | checks the profile, commits it, opens or updates the pull request | `contents: write`, `pull-requests: write` |
+| Job | Needs | What it does | Token permissions | Duration |
+|---|---|---|---|---|
+| `fleet-full` | | the fleet test at the full size, `-race`, on the file store and on the S3 emulator | `contents: read` | about 50 minutes |
+| `profile` | `fleet-full` | runs the fleet workload (full size), checks that the file is a real profile with samples, prints its overlap with the committed one | `contents: read` | about 10 minutes |
+| `open-pr` | `profile` | checks the profile again, commits it, opens or updates the pull request, starts CI on its branch, enables auto-merge | `contents: write`, `pull-requests: write`, `actions: write` | a few minutes |
 
-A failure of `fleet-full` fails the run. `open-pr` runs only on `main`, and only when both conditions hold:
+About 1 hour in all.
 
-- The profile differs: less than 80% of the top 30 functions by flat time of the committed profile are in the new one
-  (`pgo.sh overlap`). Two runs of the same code share 28 of 30 (93%).
-- Nothing regresses: no significant slowdown, and no increase of bytes or allocations, of 3% or more in the hot-path
-  benchmarks (`pgo.sh regressions`). It compares the new profile with the committed one, and with no profile.
+- A failure of `fleet-full` means no profile and no pull request.
+- A profile that does not parse, or has no samples, fails the `profile` job: nothing is committed.
+- `open-pr` runs only on `main`. If the new file is byte-identical to the committed one, there is nothing to commit: the
+  run ends green with a notice, and no pull request is opened.
+- The overlap with the committed profile (share of the top 30 functions by flat time, `pgo.sh overlap`) is printed in the
+  pull request body as information. It decides nothing.
 
-If a benchmark table is missing, empty or unparsable, or the overlap cannot be computed, there is no pull request.
-
-### The pull request
-
-- The workflow opens it with the `GITHUB_TOKEN` of the job: no personal access token, no third-party action. The setting
-  "Allow GitHub Actions to create and approve pull requests" must be on for the repository and the organisation.
-- The workflow never merges, approves, or enables auto-merge. A maintainer approves and merges it by hand.
-- A pull request opened with `GITHUB_TOKEN` does not start CI. Close and reopen it to start the required `ci-ok` check.
-- The branch is `automation/pgo-refresh`, committed with the GraphQL `createCommitOnBranch` mutation, so GitHub signs it.
-  - A rerun with the pull request still open adds a commit on top and updates it: edits on the branch stay.
-  - A branch without an open pull request (a merged or closed one) is deleted and recreated from `main`.
-- `open-pr` never runs code from the artifact. It checks the profile first (4 KB to 2 MB, parses with `go tool pprof`,
-  has samples) and then only commits that one file.
-
-Numbers from a shared runner are indicative. Before merging, run the local protocol:
+Run it by hand:
 
 ```shell
-git fetch origin automation/pgo-refresh
-git show origin/automation/pgo-refresh:cmd/relayproxy/default.pgo > /path/new.pgo
-task pgo-bench PGO_NEW=/path/new.pgo      # no profile, committed profile, new profile
+gh workflow run pgo.yml -R BlackbirdWorks/semaphore
 ```
+
+### The pull request and its merge
+
+- The workflow opens it with the `GITHUB_TOKEN` of the job: no third-party action. The setting "Allow GitHub Actions to
+  create and approve pull requests" must be on for the repository and the organisation.
+- The body has the date, the commit profiled, the workload, the top functions of the new profile and the overlap.
+- The branch is `automation/pgo-refresh`, committed with the GraphQL `createCommitOnBranch` mutation, so GitHub signs it
+  (the ruleset requires signed commits).
+  - The branch is recreated from the current `main` commit when no pull request is open, so a new pull request is never
+    behind `main`. A rerun with the pull request still open adds a commit on top and updates it.
+- The ruleset requires no approving review, so the workflow approves nothing. It enables auto-merge
+  (`gh pr merge --auto --squash`): the pull request merges when the required checks pass.
+- A pull request opened with `GITHUB_TOKEN` starts no workflow, so the job dispatches `ci.yml` on the branch
+  (`workflow_dispatch`). Its `ci-ok` job reports on the head commit of the branch, which is the head of the pull request.
+- The ruleset is strict: the branch must be up to date with `main`. If `main` moves before CI ends, auto-merge waits; the
+  pull request stays waiting. Close it: the next run (weekly, or by hand) then recreates the branch from `main`. A rerun while
+  it is open only adds a commit on top and does not bring it up to date.
+- A merge made with `GITHUB_TOKEN` does not start the `push` workflows on `main`. The change is one binary file, and the
+  pull request's own CI tested it.
+- Optional secret `PGO_PR_TOKEN`: a GitHub App token or a fine-grained token with contents, pull requests and actions
+  write. When it is set, the workflow uses it instead of `GITHUB_TOKEN`; its pull request starts CI itself (the job then
+  does not dispatch), and its merge starts the `push` workflows. Needed only if a required rule cannot be satisfied by a
+  dispatched run, for example code scanning. Without the secret, nothing changes.
+- `open-pr` never runs code from the artifact. It checks the profile first (4 KB to 2 MB, parses with `go tool pprof`,
+  has samples) and then only commits that one file.
 
 ## Review checklist
 
 - `go tool pprof -top cmd/relayproxy/default.pgo` shows relay and engine functions, not test or client code.
 - The file stays small (the committed one is about 250 KB).
-- `task pgo-bench` shows no regression against the committed profile and against no profile.
+- Optional: `task pgo-bench` for numbers, see [Measure it yourself](#measure-it-yourself).
 - `task pgo-check` passes.
 
 ## Measure it yourself
 
-`task pgo-bench` follows the benchmark protocol of `AGENTS.md`:
+`task pgo-bench` is a manual tool, not a gate: use it when you want numbers for a profile. It follows the benchmark protocol of `AGENTS.md`:
 
 - builds the test binaries once per variant (`-pgo=off`, the committed profile, and `PGO_NEW`);
 - runs them interleaved, one round at a time, pinned to two CPUs (`PGO_BENCH_CPUS`, default `2,3`);
@@ -140,3 +153,11 @@ task pgo-bench PGO_NEW=/path/new.pgo      # no profile, committed profile, new p
 
 Check that `uptime` shows a load under 3 first. The packages: the root package (`-tags=bench`), `rules/parser`,
 `modules/core/flagdef`, `internal/cache`, `cmd/relayproxy/corehttp` and `cmd/relayproxy/handler/ofrep`.
+
+For a profile from the weekly pull request:
+
+```shell
+git fetch origin automation/pgo-refresh
+git show origin/automation/pgo-refresh:cmd/relayproxy/default.pgo > /path/new.pgo
+task pgo-bench PGO_NEW=/path/new.pgo      # no profile, committed profile, new profile
+```

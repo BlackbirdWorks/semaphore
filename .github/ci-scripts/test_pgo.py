@@ -13,17 +13,6 @@ OPEN_PR = os.path.join(HERE, "pgo-open-pr.sh")
 BODY = os.path.join(HERE, "pgo-pr-body.sh")
 PROFILE = os.path.join(ROOT, "cmd", "relayproxy", "default.pgo")
 
-IMPROVED = """### pkg
-        │     off     │                 new                 │
-        │   sec/op    │   sec/op     vs base                │
-X-1       1.006µ ± 0%   0.906µ ± 0%  -10.00% (p=0.000 n=10)
-Y-1       505.5n ± 1%   505.5n ± 1%        ~ (p=1.000 n=10)
-geomean   712.9n        676.6n        -5.09%
-"""
-SLOWER = IMPROVED.replace("-10.00%", "+19.89%")
-SMALL = IMPROVED.replace("-10.00%", "+2.00%")
-ZERO_BASE = IMPROVED.replace("sec/op", "allocs/op").replace("-10.00%", "?")
-ALLOCS = IMPROVED.replace("sec/op", "allocs/op").replace("-10.00%", "+50.00%")
 
 
 def run(args, env=None, **kw):
@@ -45,35 +34,27 @@ class Fixture(unittest.TestCase):
         return path
 
 
-class Regressions(Fixture):
-    def regressions(self, *texts):
-        files = [self.write("t%d.txt" % i, t) for i, t in enumerate(texts)]
-        return run([PGO, "regressions", *files])
+class Changed(Fixture):
+    def changed(self, old, new):
+        return run([PGO, "changed", self.write("old", old), self.write("new", new)])
 
-    def test_improvement_passes(self):
-        self.assertEqual(self.regressions(IMPROVED).returncode, 0)
+    def test_identical_profile_has_nothing_to_commit(self):
+        res = self.changed("same bytes", "same bytes")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.strip(), "changed=false")
 
-    def test_slowdown_fails(self):
-        self.assertEqual(self.regressions(SLOWER).returncode, 1)
+    def test_different_profile_is_committed(self):
+        res = self.changed("old bytes", "new bytes")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.strip(), "changed=true")
 
-    def test_allocation_increase_fails(self):
-        self.assertEqual(self.regressions(ALLOCS).returncode, 1)
+    def test_missing_file_fails(self):
+        res = run([PGO, "changed", PROFILE, os.path.join(self.dir, "missing")])
+        self.assertEqual(res.stdout.strip(), "changed=true")
+        self.assertEqual(run([PGO, "changed", PROFILE]).returncode, 1)
 
-    def test_increase_from_zero_fails(self):
-        # benchstat prints ? instead of a percentage when the baseline is zero
-        self.assertEqual(self.regressions(ZERO_BASE).returncode, 1)
-
-    def test_below_threshold_passes(self):
-        self.assertEqual(self.regressions(SMALL).returncode, 0)
-
-    def test_one_bad_file_fails(self):
-        self.assertEqual(self.regressions(IMPROVED, SLOWER).returncode, 1)
-
-    def test_unknown_is_not_ok(self):
-        # fail safe: empty, garbage and missing tables must never read as "no regression"
-        for text in ("", "garbage\n", "### pkg\nno rows here\n"):
-            self.assertEqual(self.regressions(text).returncode, 2, repr(text))
-        self.assertNotEqual(run([PGO, "regressions", os.path.join(self.dir, "missing")]).returncode, 0)
+    def test_committed_profile_against_itself(self):
+        self.assertEqual(run([PGO, "changed", PROFILE, PROFILE]).stdout.strip(), "changed=false")
 
 
 class Validate(Fixture):
@@ -107,7 +88,7 @@ class OpenPR(Fixture):
         script = f"""#!/usr/bin/env bash
 echo "$*" >> {log}
 case "$*" in
-  "pr list"*) {'echo 7' if open_pr else 'true'} ;;
+  "pr list"*) {'echo 7' if open_pr else 'grep -q "^pr create" ' + log + ' && echo 9 || true'} ;;
   "api repos/o/r/git/ref/heads/"*) {'echo ' + 'a' * 40 if branch_exists else 'exit 1'} ;;
   "api graphql"*) while [[ "$1" != --input ]]; do shift; done; cp "$2" {graphql}; echo {'b' * 40} ;;
 esac
@@ -118,11 +99,13 @@ esac
         os.chmod(os.path.join(path, "gh"), 0o755)
         return path, log, graphql
 
-    def open_pr(self, branch_exists, open_pr):
+    def open_pr(self, branch_exists, open_pr, kind=None):
         bindir, log, graphql = self.fake_gh(branch_exists, open_pr)
         body = self.write("body.md", "body\n")
         env = {"PATH": bindir + os.pathsep + os.environ["PATH"], "GH_TOKEN": "x", "REPO": "o/r",
                "BASE_SHA": "c" * 40, "PGO_BRANCH": "automation/pgo-refresh"}
+        if kind:
+            env["PGO_TOKEN_KIND"] = kind
         res = run([OPEN_PR, PROFILE, body], env=env)
         with open(log, encoding="utf-8") as handle:
             calls = handle.read() if os.path.exists(log) else ""
@@ -139,6 +122,28 @@ esac
         self.assertEqual(sent["expectedHeadOid"], "c" * 40)
         self.assertEqual(sent["fileChanges"]["additions"][0]["path"], "cmd/relayproxy/default.pgo")
         self.assertIn("pr create", calls)
+
+    def test_new_pull_request_gets_ci_and_auto_merge(self):
+        res, calls, _ = self.open_pr(False, False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("workflow run ci.yml --repo o/r --ref automation/pgo-refresh", calls)
+        self.assertIn("pr merge 9 --repo o/r --auto --squash", calls)
+        self.assertNotIn("--admin", calls)
+        # the pull request exists before CI is started and auto-merge is enabled
+        self.assertLess(calls.index("pr create"), calls.index("workflow run"))
+        self.assertLess(calls.index("workflow run"), calls.index("pr merge"))
+
+    def test_updated_pull_request_gets_ci_and_auto_merge_again(self):
+        res, calls, _ = self.open_pr(True, True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("workflow run ci.yml", calls)
+        self.assertIn("pr merge 7 --repo o/r --auto --squash", calls)
+
+    def test_custom_token_starts_ci_itself(self):
+        res, calls, _ = self.open_pr(False, False, kind="custom")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("workflow run", calls)
+        self.assertIn("pr merge 9 --repo o/r --auto --squash", calls)
 
     def test_open_pull_request_keeps_the_branch_and_is_updated(self):
         res, calls, graphql = self.open_pr(True, True)
@@ -167,21 +172,31 @@ esac
 
 
 class Body(Fixture):
-    def test_body_states_the_manual_merge_and_stays_under_the_limit(self):
+    def body(self, **env):
         out = os.path.join(self.dir, "pgo")
-        bench = os.path.join(self.dir, "pgo-bench")
         os.makedirs(out)
-        os.makedirs(bench)
-        for name in ("decision.txt", "overlap.txt"):
-            self.write("pgo/" + name, "x\n")
-        self.write("pgo-bench/tables.txt", "row\n" * 100000)
-        self.write("pgo-bench/last-vs-previous.txt", "row\n" * 100000)
-        res = run([BODY, out])
+        self.write("pgo/top.txt", "Showing nodes accounting for 1s\n  0.5s evaluate\n")
+        self.write("pgo/overlap.txt", "overlap 28/30 functions of the top 30\nshare 0.93\n")
+        return run([BODY, out], env=env)
+
+    def test_body_is_short_and_has_the_facts(self):
+        res = self.body(PGO_COMMIT="c" * 40, PGO_DATE="2026-11-30")
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertLess(len(res.stdout), 65536)
-        self.assertIn("close\nand reopen it to start the required `ci-ok` check", res.stdout)
-        self.assertIn("never merges, approves or enables\nauto-merge", res.stdout)
+        self.assertLess(len(res.stdout), 4000)
+        for text in ("Date: 2026-11-30", "Commit profiled: " + "c" * 40, "fleet workload, full size",
+                     "0.5s evaluate", "share 0.93", "information only", "50 minutes"):
+            self.assertIn(text, res.stdout)
+        self.assertNotIn("benchstat", res.stdout.replace("`task pgo-bench", ""))
+        self.assertIn("dispatching `ci.yml`", res.stdout)
+        self.assertIn("enables auto-merge", res.stdout)
         self.assertTrue(res.stdout.rstrip().endswith("Part of #84"))
+
+    def test_body_needs_the_commit(self):
+        env = {k: v for k, v in os.environ.items() if k != "PGO_COMMIT"}
+        out = os.path.join(self.dir, "pgo")
+        os.makedirs(out)
+        res = subprocess.run([BODY, out], env=env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(res.returncode, 0)
 
 
 if __name__ == "__main__":
