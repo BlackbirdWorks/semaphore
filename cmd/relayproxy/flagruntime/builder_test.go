@@ -3,6 +3,7 @@ package flagruntime_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -477,4 +478,64 @@ func TestContestedKeysStayWithTheRunningOwner(t *testing.T) {
 	owner, _ := routedSet(built.Runtime, declared[keys-1])
 
 	assert.Equal(t, "holder", owner.Name)
+}
+
+// A long run of flag sets created and withdrawn leaves a bounded state: no part of the status, no route and no
+// parse cache grows with the number of flag sets that ever existed.
+func TestBuilderStateStaysBoundedUnderCreateAndWithdrawCycles(t *testing.T) {
+	t.Parallel()
+
+	const (
+		cycles   = 10000
+		wantCap  = 8
+		stayName = "stay"
+		stayKey  = "key-stay"
+	)
+
+	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{WithdrawnCap: wantCap})
+	flags := flagsObj(1, "x")
+	generation := uint64(0)
+
+	build := func(sets ...controlplane.FlagSet) *flagruntime.Built {
+		generation++
+
+		return buildAndCommit(t, builder, content(generation, objs{"f1": flags, setsName: setsObj(t, sets...)}))
+	}
+
+	stay := fset(stayName, src("f1"), stayKey)
+	built := build(stay)
+
+	var firstGone, lastGone string
+
+	for cycle := range cycles {
+		name := fmt.Sprintf("tmp-%d", cycle)
+
+		build(stay, fset(name, src("f1"), "key-"+name))
+
+		built = build(stay)
+
+		if cycle == 0 {
+			firstGone = name
+		}
+
+		lastGone = name
+	}
+
+	status := built.Runtime.Status
+
+	assert.Equal(t, []string{stayName}, slices.Sorted(maps.Keys(status.FlagSets)))
+	assert.Equal(t, []string{"f1", setsName}, slices.Sorted(maps.Keys(status.Objects)))
+	assert.Empty(t, status.Entries)
+	assert.Len(t, status.Withdrawn, wantCap)
+	assert.Equal(t, lastGone, status.Withdrawn[wantCap-1].Name, "the newest is kept")
+	assert.NotEqual(t, firstGone, status.Withdrawn[0].Name, "the oldest are dropped")
+
+	_, stayRoute := built.Runtime.Route(stayKey)
+	_, goneRoute := built.Runtime.Route("key-" + lastGone)
+	_, firstRoute := built.Runtime.Route("key-" + firstGone)
+
+	assert.Equal(t, flagruntime.RouteFlagSet, stayRoute)
+	assert.Equal(t, flagruntime.RouteUnknown, goneRoute)
+	assert.Equal(t, flagruntime.RouteUnknown, firstRoute)
+	assert.LessOrEqual(t, builder.CachedParses(), 2, "parse results of withdrawn documents are dropped")
 }
