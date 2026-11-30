@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/rules/parser"
+	"github.com/blackbirdworks/semaphore/rules/parser/internal/reference"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -626,7 +627,7 @@ func testProcessZeroValue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			wantErr := parser.EvaluateTree(nil, tt.items).Err
+			wantErr := reference.Evaluate(nil, tt.items).Err
 
 			ev := &parser.Evaluator{}
 			got, err := ev.Process(tt.items)

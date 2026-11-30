@@ -267,28 +267,15 @@ func (e *Evaluator) setDebugErr(err error) {
 	e.lastDebugErr.Store(&box)
 }
 
-// TreeResult is what EvaluateTree returns.
-type TreeResult struct {
-	// Err is the error of the rule.
-	Err error
-	// DebugErr is the error that the rule recorded for debugging, with the values that it was evaluated on.
-	DebugErr error
-	// Match is the result of the rule: false when Err is set.
-	Match bool
-}
+// quoteChars is the number of characters of the quotes around a string literal.
+const quoteChars = 2
 
-// EvaluateTree evaluates a parse tree of the grammar against items by walking it with the visitor. It is the
-// reference evaluator of the grammar, which the tests compare the compiled rules with. It does not recover from
-// the panics of the antlr runtime.
-func EvaluateTree(tree antlr.ParseTree, items map[string]any) TreeResult {
-	visitor := NewJSONQueryVisitorImpl(items)
-	result := visitor.Visit(tree)
-
-	if result == nil || visitor.err != nil {
-		return TreeResult{Err: visitor.err, DebugErr: visitor.debugErr}
+func getString(s string) string {
+	if len(s) > quoteChars {
+		return s[1 : len(s)-1]
 	}
 
-	return TreeResult{Match: assertBool(result), Err: visitor.err, DebugErr: visitor.debugErr}
+	return ""
 }
 
 // Evaluate reports whether the rule matches the items, and false if the rule does not compile.
@@ -310,15 +297,6 @@ func (e recoveredPanicError) Error() string { return fmt.Sprintf("%q", e.info) }
 
 // The assert functions return v as the type they name. A mismatch is a bug of the evaluator, not a bad rule: they
 // panic, and the recover of the evaluation reports it as an error, as the unchecked type assertion they replace did.
-
-func assertBool(v any) bool {
-	res, ok := v.(bool)
-	if !ok {
-		panicConversion(v, "bool")
-	}
-
-	return res
-}
 
 func assertString(v any) string {
 	res, ok := v.(string)

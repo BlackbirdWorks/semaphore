@@ -1,16 +1,113 @@
-package parser
+// Package reference is the reference evaluator of the query grammar: it walks the parse tree with the ANTLR
+// visitor, the way the evaluator worked before rules were compiled. It exists to check the compiled evaluator of
+// package parser against: the differential tests and fuzz targets compare the result, the error and the debug
+// error of both. Production does not evaluate with it.
+//
+// The package keeps its own copies of the small helpers it needs (the type assertions, the string literal
+// reader, the keys of the debug error), so that the oracle does not share code with the evaluator it checks.
+package reference
 
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 
 	"github.com/antlr4-go/antlr/v4"
+
+	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
-var (
-	errUnknownOperation = errors.New("Unknown operation") //nolint:staticcheck // ST1005: the text is observable
+// ruleError is an error with a fixed text. The texts are the ones of the evaluator, which callers observe, so they
+// keep their capital letter.
+type ruleError string
+
+func (e ruleError) Error() string { return string(e) }
+
+const (
+	errInvalidRule      ruleError = "Invalid rule"
+	errUnknownOperation ruleError = "Unknown operation"
 )
+
+// Keys of the values attached to the debug error.
+const (
+	errValOperation     = "operation"
+	errValObjectOperand = "object_path_operand"
+	errValRuleOperand   = "rule_operand"
+	errValAttrPath      = "attr_path"
+)
+
+// Result is what Evaluate returns.
+type Result struct {
+	// Err is the error of the rule.
+	Err error
+	// DebugErr is the error that the rule recorded for debugging, with the values that it was evaluated on.
+	DebugErr error
+	// Match is the result of the rule: false when Err is set.
+	Match bool
+}
+
+// Evaluate evaluates a parse tree of the grammar against items by walking it with the visitor. It does not
+// recover from the panics of the antlr runtime or of a failed type assertion: the caller does.
+func Evaluate(tree antlr.ParseTree, items map[string]any) Result {
+	walker := newVisitor(items)
+	result := walker.Visit(tree)
+
+	if result == nil || walker.err != nil {
+		return Result{Err: walker.err, DebugErr: walker.debugErr}
+	}
+
+	return Result{Match: assertBool(result), Err: walker.err, DebugErr: walker.debugErr}
+}
+
+func newNestedError(err error, msg string) *parser.NestedError {
+	return &parser.NestedError{Err: err, Msg: msg}
+}
+
+// The assert functions return v as the type they name and panic on a mismatch, with the text of the failed
+// unchecked type assertion.
+
+func assertBool(v any) bool {
+	res, ok := v.(bool)
+	if !ok {
+		panicConversion(v, "bool")
+	}
+
+	return res
+}
+
+func assertMap(v any) map[string]any {
+	res, ok := v.(map[string]any)
+	if !ok {
+		panicConversion(v, "map[string]any")
+	}
+
+	return res
+}
+
+func assertSlice[E any](v any) []E {
+	res, ok := v.([]E)
+	if !ok {
+		panicConversion(v, reflect.TypeFor[[]E]().String())
+	}
+
+	return res
+}
+
+func panicConversion(v any, want string) {
+	panic(fmt.Sprintf("interface conversion: %T is not %s", v, want))
+}
+
+// quoteChars is the number of characters of the quotes around a string literal.
+const quoteChars = 2
+
+func getString(s string) string {
+	if len(s) > quoteChars {
+		return s[1 : len(s)-1]
+	}
+
+	return ""
+}
 
 type objStack struct {
 	items []any
@@ -39,54 +136,54 @@ func (o *objStack) clear() {
 	o.items = nil
 }
 
-// JSONQueryVisitorImpl walks a parsed JSON query tree and evaluates it against an item.
-type JSONQueryVisitorImpl struct {
+// visitor walks a parsed JSON query tree and evaluates it against an item.
+type visitor struct {
 	antlr.ParseTreeVisitor
 
 	item map[string]any
 
 	stack *objStack
 
-	currentOperation Operation
-	leftOp           Operand
-	rightOp          Operand
+	currentOperation parser.Operation
+	leftOp           parser.Operand
+	rightOp          parser.Operand
 
 	err      error
 	debugErr error
 }
 
-// NewJSONQueryVisitorImpl returns a visitor that evaluates queries against item.
-func NewJSONQueryVisitorImpl(item map[string]any) *JSONQueryVisitorImpl {
-	return &JSONQueryVisitorImpl{
+// newVisitor returns a visitor that evaluates queries against item.
+func newVisitor(item map[string]any) *visitor {
+	return &visitor{
 		stack: &objStack{},
 		item:  item,
 	}
 }
 
 // Visit dispatches a parse tree node to the matching visit method and returns false once an error is recorded.
-func (j *JSONQueryVisitorImpl) Visit(tree antlr.ParseTree) any {
+func (j *visitor) Visit(tree antlr.ParseTree) any {
 	if j.hasErr() {
 		return false
 	}
 
 	switch val := tree.(type) {
-	case *LogicalExpContext:
+	case *parser.LogicalExpContext:
 		return assertBool(val.Accept(j))
-	case *CompareExpContext:
+	case *parser.CompareExpContext:
 		return assertBool(val.Accept(j))
-	case *ParenExpContext:
+	case *parser.ParenExpContext:
 		return assertBool(val.Accept(j))
-	case *PresentExpContext:
+	case *parser.PresentExpContext:
 		return assertBool(val.Accept(j))
 	default:
-		j.setErr(errInvalidRule2)
+		j.setErr(errInvalidRule)
 
 		return false
 	}
 }
 
 // VisitParenExp evaluates a parenthesized query and negates it when NOT is present.
-func (j *JSONQueryVisitorImpl) VisitParenExp(ctx *ParenExpContext) any {
+func (j *visitor) VisitParenExp(ctx *parser.ParenExpContext) any {
 	result := assertBool(ctx.Query().Accept(j))
 	if ctx.NOT() != nil {
 		return !result
@@ -96,7 +193,7 @@ func (j *JSONQueryVisitorImpl) VisitParenExp(ctx *ParenExpContext) any {
 }
 
 // VisitLogicalExp evaluates an and/or expression of two queries.
-func (j *JSONQueryVisitorImpl) VisitLogicalExp(ctx *LogicalExpContext) any {
+func (j *visitor) VisitLogicalExp(ctx *parser.LogicalExpContext) any {
 	left := assertBool(ctx.Query(0).Accept(j))
 
 	op := ctx.LOGICAL_OPERATOR().GetText()
@@ -116,14 +213,14 @@ func (j *JSONQueryVisitorImpl) VisitLogicalExp(ctx *LogicalExpContext) any {
 }
 
 // VisitPresentExp reports whether the attribute path resolves to a value.
-func (j *JSONQueryVisitorImpl) VisitPresentExp(ctx *PresentExpContext) any {
+func (j *visitor) VisitPresentExp(ctx *parser.PresentExpContext) any {
 	ctx.AttrPath().Accept(j)
 
 	return j.leftOp != nil
 }
 
 // VisitCompareExp evaluates a comparison between an attribute path and a value.
-func (j *JSONQueryVisitorImpl) VisitCompareExp(ctx *CompareExpContext) any {
+func (j *visitor) VisitCompareExp(ctx *parser.CompareExpContext) any {
 	ctx.AttrPath().Accept(j)
 	ctx.Value().Accept(j)
 
@@ -131,12 +228,12 @@ func (j *JSONQueryVisitorImpl) VisitCompareExp(ctx *CompareExpContext) any {
 		return false
 	}
 
-	apply := operationFor(j.currentOperation, ctx.op.GetTokenType())
+	apply := operationFor(j.currentOperation, ctx.GetOp().GetTokenType())
 	if apply == nil {
 		err := fmt.Errorf(
 			"%w %s",
 			errUnknownOperation,
-			ctx.op.GetText(),
+			ctx.GetOp().GetText(),
 		)
 		j.setErr(err)
 
@@ -155,27 +252,27 @@ func (j *JSONQueryVisitorImpl) VisitCompareExp(ctx *CompareExpContext) any {
 }
 
 // operationFor returns the method of operation that implements the comparison of the token, nil if there is none.
-func operationFor(operation Operation, tokenType int) func(Operand, Operand) (bool, error) {
+func operationFor(operation parser.Operation, tokenType int) func(parser.Operand, parser.Operand) (bool, error) {
 	switch tokenType {
-	case JsonQueryParserEQ:
+	case parser.JsonQueryParserEQ:
 		return operation.EQ
-	case JsonQueryParserNE:
+	case parser.JsonQueryParserNE:
 		return operation.NE
-	case JsonQueryParserGT:
+	case parser.JsonQueryParserGT:
 		return operation.GT
-	case JsonQueryParserLT:
+	case parser.JsonQueryParserLT:
 		return operation.LT
-	case JsonQueryParserLE:
+	case parser.JsonQueryParserLE:
 		return operation.LE
-	case JsonQueryParserGE:
+	case parser.JsonQueryParserGE:
 		return operation.GE
-	case JsonQueryParserCO:
+	case parser.JsonQueryParserCO:
 		return operation.CO
-	case JsonQueryParserSW:
+	case parser.JsonQueryParserSW:
 		return operation.SW
-	case JsonQueryParserEW:
+	case parser.JsonQueryParserEW:
 		return operation.EW
-	case JsonQueryParserIN:
+	case parser.JsonQueryParserIN:
 		return operation.IN
 	default:
 		return nil
@@ -183,7 +280,7 @@ func operationFor(operation Operation, tokenType int) func(Operand, Operand) (bo
 }
 
 // VisitAttrPath resolves an attribute path against the item and records the left operand.
-func (j *JSONQueryVisitorImpl) VisitAttrPath(ctx *AttrPathContext) any {
+func (j *visitor) VisitAttrPath(ctx *parser.AttrPathContext) any {
 	var item any
 
 	if ctx.SubAttr() == nil || ctx.SubAttr().IsEmpty() {
@@ -221,13 +318,13 @@ func (j *JSONQueryVisitorImpl) VisitAttrPath(ctx *AttrPathContext) any {
 }
 
 // VisitSubAttr resolves a nested attribute path.
-func (j *JSONQueryVisitorImpl) VisitSubAttr(ctx *SubAttrContext) any {
+func (j *visitor) VisitSubAttr(ctx *parser.SubAttrContext) any {
 	return ctx.AttrPath().Accept(j)
 }
 
 // VisitBoolean records a boolean literal as the right operand.
-func (j *JSONQueryVisitorImpl) VisitBoolean(ctx *BooleanContext) any {
-	j.currentOperation = &BoolOperation{}
+func (j *visitor) VisitBoolean(ctx *parser.BooleanContext) any {
+	j.currentOperation = &parser.BoolOperation{}
 
 	val, err := strconv.ParseBool(ctx.GetText())
 	if err != nil {
@@ -243,35 +340,24 @@ func (j *JSONQueryVisitorImpl) VisitBoolean(ctx *BooleanContext) any {
 }
 
 // VisitNull records a null literal as the right operand.
-func (j *JSONQueryVisitorImpl) VisitNull(_ *NullContext) any {
-	j.currentOperation = &NullOperation{}
+func (j *visitor) VisitNull(_ *parser.NullContext) any {
+	j.currentOperation = &parser.NullOperation{}
 	j.rightOp = nil
 
 	return nil
 }
 
-// quoteChars is the number of characters of the quotes around a string literal.
-const quoteChars = 2
-
-func getString(s string) string {
-	if len(s) > quoteChars {
-		return s[1 : len(s)-1]
-	}
-
-	return ""
-}
-
 // VisitString records a string literal as the right operand.
-func (j *JSONQueryVisitorImpl) VisitString(ctx *StringContext) any {
-	j.currentOperation = &StringOperation{}
+func (j *visitor) VisitString(ctx *parser.StringContext) any {
+	j.currentOperation = &parser.StringOperation{}
 	j.rightOp = getString(ctx.GetText())
 
 	return nil
 }
 
 // VisitDouble records a floating-point literal as the right operand.
-func (j *JSONQueryVisitorImpl) VisitDouble(ctx *DoubleContext) any {
-	j.currentOperation = &FloatOperation{}
+func (j *visitor) VisitDouble(ctx *parser.DoubleContext) any {
+	j.currentOperation = &parser.FloatOperation{}
 
 	val, err := strconv.ParseFloat(ctx.GetText(), 64)
 	if err != nil {
@@ -287,16 +373,16 @@ func (j *JSONQueryVisitorImpl) VisitDouble(ctx *DoubleContext) any {
 }
 
 // VisitVersion records a version literal as the right operand.
-func (j *JSONQueryVisitorImpl) VisitVersion(ctx *VersionContext) any {
-	j.currentOperation = &VersionOperation{}
+func (j *visitor) VisitVersion(ctx *parser.VersionContext) any {
+	j.currentOperation = &parser.VersionOperation{}
 	j.rightOp = ctx.VERSION().GetText()
 
 	return nil
 }
 
 // VisitLong records an integer literal as the right operand.
-func (j *JSONQueryVisitorImpl) VisitLong(ctx *LongContext) any {
-	j.currentOperation = &IntOperation{}
+func (j *visitor) VisitLong(ctx *parser.LongContext) any {
+	j.currentOperation = &parser.IntOperation{}
 
 	val, err := strconv.Atoi(ctx.GetText())
 	if err != nil {
@@ -312,24 +398,24 @@ func (j *JSONQueryVisitorImpl) VisitLong(ctx *LongContext) any {
 }
 
 // VisitListOfInts records a list of integers as the right operand.
-func (j *JSONQueryVisitorImpl) VisitListOfInts(ctx *ListOfIntsContext) any {
-	j.currentOperation = &IntOperation{}
+func (j *visitor) VisitListOfInts(ctx *parser.ListOfIntsContext) any {
+	j.currentOperation = &parser.IntOperation{}
 
 	return ctx.ListInts().Accept(j)
 }
 
 // VisitListInts visits the integer list of a query.
-func (j *JSONQueryVisitorImpl) VisitListInts(ctx *ListIntsContext) any {
+func (j *visitor) VisitListInts(ctx *parser.ListIntsContext) any {
 	return ctx.SubListOfInts().Accept(j)
 }
 
 // VisitSubListOfInts appends one integer to the right operand list.
-func (j *JSONQueryVisitorImpl) VisitSubListOfInts(ctx *SubListOfIntsContext) any {
+func (j *visitor) VisitSubListOfInts(ctx *parser.SubListOfIntsContext) any {
 	if j.rightOp == nil {
 		j.rightOp = make([]int, 0)
 	}
 
-	list := assertInts(j.rightOp)
+	list := assertSlice[int](j.rightOp)
 
 	val, err := strconv.Atoi(ctx.INT().GetText())
 	if err != nil {
@@ -349,24 +435,24 @@ func (j *JSONQueryVisitorImpl) VisitSubListOfInts(ctx *SubListOfIntsContext) any
 }
 
 // VisitListOfDoubles records a list of floating-point numbers as the right operand.
-func (j *JSONQueryVisitorImpl) VisitListOfDoubles(ctx *ListOfDoublesContext) any {
-	j.currentOperation = &FloatOperation{}
+func (j *visitor) VisitListOfDoubles(ctx *parser.ListOfDoublesContext) any {
+	j.currentOperation = &parser.FloatOperation{}
 
 	return ctx.ListDoubles().Accept(j)
 }
 
 // VisitListDoubles visits the floating-point list of a query.
-func (j *JSONQueryVisitorImpl) VisitListDoubles(ctx *ListDoublesContext) any {
+func (j *visitor) VisitListDoubles(ctx *parser.ListDoublesContext) any {
 	return ctx.SubListOfDoubles().Accept(j)
 }
 
 // VisitSubListOfDoubles appends one floating-point number to the right operand list.
-func (j *JSONQueryVisitorImpl) VisitSubListOfDoubles(ctx *SubListOfDoublesContext) any {
+func (j *visitor) VisitSubListOfDoubles(ctx *parser.SubListOfDoublesContext) any {
 	if j.rightOp == nil {
 		j.rightOp = make([]float64, 0)
 	}
 
-	list := assertFloats(j.rightOp)
+	list := assertSlice[float64](j.rightOp)
 
 	val, err := strconv.ParseFloat(ctx.DOUBLE().GetText(), 64)
 	if err != nil {
@@ -386,25 +472,25 @@ func (j *JSONQueryVisitorImpl) VisitSubListOfDoubles(ctx *SubListOfDoublesContex
 }
 
 // VisitListOfStrings records a list of strings as the right operand.
-func (j *JSONQueryVisitorImpl) VisitListOfStrings(ctx *ListOfStringsContext) any {
-	j.currentOperation = &StringOperation{}
+func (j *visitor) VisitListOfStrings(ctx *parser.ListOfStringsContext) any {
+	j.currentOperation = &parser.StringOperation{}
 
 	return ctx.ListStrings().Accept(j)
 }
 
 // VisitListStrings visits the string list of a query.
-func (j *JSONQueryVisitorImpl) VisitListStrings(ctx *ListStringsContext) any {
+func (j *visitor) VisitListStrings(ctx *parser.ListStringsContext) any {
 	return ctx.SubListOfStrings().Accept(j)
 }
 
 // VisitSubListOfStrings appends one string to the right operand list.
-func (j *JSONQueryVisitorImpl) VisitSubListOfStrings(ctx *SubListOfStringsContext) any {
+func (j *visitor) VisitSubListOfStrings(ctx *parser.SubListOfStringsContext) any {
 	if j.rightOp == nil {
 		j.rightOp = make([]string, 0)
 	}
 
 	val := getString(ctx.STRING().GetText())
-	list := assertStrings(j.rightOp)
+	list := assertSlice[string](j.rightOp)
 	list = append(list, val)
 	j.rightOp = list
 
@@ -415,49 +501,49 @@ func (j *JSONQueryVisitorImpl) VisitSubListOfStrings(ctx *SubListOfStringsContex
 	return ctx.SubListOfStrings().Accept(j)
 }
 
-func (j *JSONQueryVisitorImpl) setDebugErr(err error) {
+func (j *visitor) setDebugErr(err error) {
 	j.debugErr = err
 }
 
-func (j *JSONQueryVisitorImpl) setErr(err error) {
+func (j *visitor) setErr(err error) {
 	j.err = err
 }
 
-func (j *JSONQueryVisitorImpl) hasErr() bool {
+func (j *visitor) hasErr() bool {
 	return j.err != nil
 }
 
 // recordCompareError stores the error of a comparison: an invalid operation is the error of the rule, the
 // other errors are only kept for debugging.
-func (j *JSONQueryVisitorImpl) recordCompareError(ctx *CompareExpContext, err error) {
+func (j *visitor) recordCompareError(ctx *parser.CompareExpContext, err error) {
 	switch {
-	case errors.Is(err, ErrInvalidOperation):
+	case errors.Is(err, parser.ErrInvalidOperation):
 		// in case of invalid operation lets rather
 		// be conservative and return false because the rule doesn't even make
 		// sense. It can be argued that it would be false positive if we were
 		// to return true
 		j.setErr(err)
 		j.setDebugErr(
-			newNestedError(err, "Not a valid operation for datatypes").Set(ErrVals{
-				errValOperation:     ctx.op.GetTokenType(),
+			newNestedError(err, "Not a valid operation for datatypes").Set(parser.ErrVals{
+				errValOperation:     ctx.GetOp().GetTokenType(),
 				errValObjectOperand: j.leftOp,
 				errValRuleOperand:   j.rightOp,
 			}),
 		)
-	case errors.Is(err, ErrEvalOperandMissing):
+	case errors.Is(err, parser.ErrEvalOperandMissing):
 		j.setDebugErr(
-			newNestedError(err, "Eval operand missing in input object").Set(ErrVals{
+			newNestedError(err, "Eval operand missing in input object").Set(parser.ErrVals{
 				errValAttrPath: ctx.AttrPath().GetText(),
 			}),
 		)
 	default:
 		msg := "unknown error"
-		if _, ok := errors.AsType[*InvalidOperandError](err); ok {
+		if _, ok := errors.AsType[*parser.InvalidOperandError](err); ok {
 			msg = "operands are not the right value type"
 		}
 
 		j.setDebugErr(
-			newNestedError(err, msg).Set(ErrVals{
+			newNestedError(err, msg).Set(parser.ErrVals{
 				errValAttrPath:      ctx.AttrPath().GetText(),
 				errValObjectOperand: j.leftOp,
 				errValRuleOperand:   j.rightOp,
@@ -467,4 +553,4 @@ func (j *JSONQueryVisitorImpl) recordCompareError(ctx *CompareExpContext, err er
 }
 
 // compile-time check of the interface implemented by the type.
-var _ JsonQueryVisitor = (*JSONQueryVisitorImpl)(nil)
+var _ parser.JsonQueryVisitor = (*visitor)(nil)

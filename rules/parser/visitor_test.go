@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/rules/parser"
+	"github.com/blackbirdworks/semaphore/rules/parser/internal/reference"
 )
 
 // parseTree parses a rule that is already written with single spaces, with the generated lexer and parser.
@@ -47,7 +48,7 @@ func visitorProcess(rule parsedRule, items map[string]any) (ret bool, retErr, de
 		}
 	}()
 
-	res := parser.EvaluateTree(rule.tree, items)
+	res := reference.Evaluate(rule.tree, items)
 
 	return res.Match, res.Err, res.DebugErr
 }
