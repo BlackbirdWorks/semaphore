@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +26,8 @@ type deadlineRecorder struct {
 	deadlines []time.Time
 	want      int
 	mu        sync.Mutex
+	// failWrites makes every write fail: its deadline has passed.
+	failWrites bool
 }
 
 // set records a deadline; a deadline that is not zero is a deadline of a write, and the recorder tells when it has
@@ -59,8 +60,13 @@ type recordingConn struct {
 	recorder *deadlineRecorder
 }
 
+// SetWriteDeadline records the deadline and sets it; a recorder that fails the writes sets a deadline that has passed.
 func (c recordingConn) SetWriteDeadline(deadline time.Time) error {
 	c.recorder.set(deadline)
+
+	if c.recorder.failWrites {
+		deadline = time.Unix(1, 0)
+	}
 
 	return c.Conn.SetWriteDeadline(deadline)
 }
@@ -78,15 +84,6 @@ func (l recordingListener) Accept() (net.Conn, error) {
 	}
 
 	return recordingConn{Conn: conn, recorder: l.recorder}, nil
-}
-
-// steppingClock returns a clock whose reading is an hour later at each call.
-func steppingClock(start time.Time) func() time.Time {
-	var calls atomic.Int64
-
-	return func() time.Time {
-		return start.Add(time.Duration(calls.Add(1)-1) * time.Hour)
-	}
 }
 
 // wsServer serves the handler on a listener that records the write deadlines, and returns a client connected to it
@@ -123,16 +120,11 @@ func wsServer(
 	return conn, finished
 }
 
-// Every write of a connection, a ping or a message, runs on a deadline that was set right before it, on the clock
-// of the handler: the deadline of an earlier write is never the one of a later write, however long the connection
-// was quiet.
+// Every write of a connection, a ping or a message, runs on a deadline that was set right before it: the deadline of
+// an earlier write is never the one of a later write, however long the connection was quiet. The deadlines are set on
+// real time, so each is later than the one before, and a connection that is written once has one.
 func TestWSFlagChange_Handler_deadlines(t *testing.T) {
 	t.Parallel()
-
-	const deadline = 10 * time.Second
-
-	// far in the future: a deadline that is in the past would fail the write
-	start := time.Date(2100, time.November, 27, 12, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name     string
@@ -152,8 +144,7 @@ func TestWSFlagChange_Handler_deadlines(t *testing.T) {
 			t.Cleanup(svc.Close)
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: tt.wantCount}
-			conn, _ := wsServer(t, svc, recorder,
-				controller.WithPingInterval(tt.interval), controller.WithWriteClock(steppingClock(start)))
+			conn, _ := wsServer(t, svc, recorder, controller.WithPingInterval(tt.interval))
 
 			received, firstMsg := readFirstMessage(conn)
 
@@ -165,29 +156,28 @@ func TestWSFlagChange_Handler_deadlines(t *testing.T) {
 			<-recorder.reached
 
 			got := recorder.seen()
-			for i, seen := range got {
-				assert.Equal(t, start.Add(time.Duration(i)*time.Hour).Add(deadline), seen, "write %d", i)
+
+			require.Len(t, got, tt.wantCount)
+
+			for i := 1; i < len(got); i++ {
+				assert.True(t, got[i].After(got[i-1]), "the deadline of write %d is later than the one before", i)
 			}
 		})
 	}
 }
 
 // The handler ends when its client goes away, with the interval of the pings it was given, or the default one when
-// that is zero.
+// that is zero, and also when a ping can not be written.
 func TestWSFlagChange_Handler_ends(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		clock    func() time.Time
-		name     string
-		interval time.Duration
+		name       string
+		interval   time.Duration
+		failWrites bool
 	}{
 		{name: "a short interval", interval: time.Millisecond},
-		{
-			// the deadline of every write is in the past: the first ping fails and the ping loop ends
-			name: "a ping that cannot be written", interval: time.Millisecond,
-			clock: func() time.Time { return time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC) },
-		},
+		{name: "a ping that cannot be written", interval: time.Millisecond, failWrites: true},
 		{name: "a zero interval uses the default", interval: 0},
 	}
 	for _, tt := range tests {
@@ -197,12 +187,8 @@ func TestWSFlagChange_Handler_ends(t *testing.T) {
 			svc := stream.NewWebsocketService()
 			t.Cleanup(svc.Close)
 
-			opts := []controller.WSOption{controller.WithPingInterval(tt.interval)}
-			if tt.clock != nil {
-				opts = append(opts, controller.WithWriteClock(tt.clock))
-			}
-
-			conn, finished := wsServer(t, svc, &deadlineRecorder{reached: make(chan struct{}), want: -1}, opts...)
+			recorder := &deadlineRecorder{reached: make(chan struct{}), want: -1, failWrites: tt.failWrites}
+			conn, finished := wsServer(t, svc, recorder, controller.WithPingInterval(tt.interval))
 
 			require.NoError(t, conn.Close())
 			<-finished

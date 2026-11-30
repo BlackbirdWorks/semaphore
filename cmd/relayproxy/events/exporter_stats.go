@@ -232,17 +232,22 @@ func (c *countingExporter) scrub(err error) error {
 	}
 
 	msg := err.Error()
-	scrubbed := msg
 
-	for _, form := range c.secrets {
-		scrubbed = strings.ReplaceAll(scrubbed, form, bootstrap.RedactedValue)
-	}
-
+	scrubbed := redactForms(c.secrets, msg)
 	if scrubbed == msg {
 		return err
 	}
 
 	return &redactedError{err: err, msg: scrubbed}
+}
+
+// redactForms replaces each of forms in text by [bootstrap.RedactedValue].
+func redactForms(forms []string, text string) string {
+	for _, form := range forms {
+		text = strings.ReplaceAll(text, form, bootstrap.RedactedValue)
+	}
+
+	return text
 }
 
 // scrubForms returns the forms a secret can take in an error message: raw, escaped for JSON, a query or a path,

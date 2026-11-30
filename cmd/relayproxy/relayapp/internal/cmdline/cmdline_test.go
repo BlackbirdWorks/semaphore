@@ -1,9 +1,6 @@
-package relayapp
+package cmdline_test
 
 import (
-	"bytes"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,14 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
+	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
 )
-
-// TestMain pins the clock once for the whole package.
-func TestMain(m *testing.M) {
-	clocktest.Freeze()
-	m.Run()
-}
 
 const (
 	configXYaml = "--config=/x.yaml"
@@ -30,12 +22,9 @@ const (
 	testVersion   = "v1.2.3"
 	stateDirValue = "/var/s"
 	helpName      = "help"
-
-	// unknownFlagText is what the parser says of an unknown flag.
-	unknownFlagText = "unknown flag"
 )
 
-func TestParseCommandLineHelpAndVersion(t *testing.T) {
+func TestParse_HelpAndVersion(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -63,9 +52,9 @@ func TestParseCommandLineHelpAndVersion(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := parseCommandLine(tt.args)
+			got, err := cmdline.Parse(tt.args)
 			if tt.wantErr {
-				require.ErrorIs(t, err, errUsage)
+				require.ErrorIs(t, err, cmdline.ErrUsage)
 
 				return
 			}
@@ -80,21 +69,21 @@ func TestParseCommandLineHelpAndVersion(t *testing.T) {
 func TestVersionText(t *testing.T) {
 	t.Parallel()
 
-	got := versionText(Build{Version: testVersion})
+	got := cmdline.VersionText(buildinfo.Linked{Version: testVersion})
 	assert.True(t, strings.HasPrefix(got, "semaphore "), got)
 	assert.Contains(t, got, "\nfips140: false\n")
 }
 
-func TestConfigValueStartingWithADash(t *testing.T) {
+func TestParse_ConfigValueStartingWithADash(t *testing.T) {
 	t.Parallel()
 
-	got, err := parseCommandLine([]string{configFlag, "-version.yaml"})
+	got, err := cmdline.Parse([]string{configFlag, "-version.yaml"})
 	require.NoError(t, err)
 	assert.Equal(t, "-version.yaml", got.Overrides.Config)
 	assert.False(t, got.Version)
 }
 
-func TestOverridesFrom(t *testing.T) {
+func TestParse_Overrides(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -108,8 +97,8 @@ func TestOverridesFrom(t *testing.T) {
 		{name: "log level", args: []string{"--log-level=debug"}, want: bootstrap.Overrides{LogLevel: "debug"}},
 		{
 			name: "log format",
-			args: []string{"--log-format", logFormatText},
-			want: bootstrap.Overrides{LogFormat: logFormatText},
+			args: []string{"--log-format", "text"},
+			want: bootstrap.Overrides{LogFormat: "text"},
 		},
 		{name: "listen", args: []string{"--listen=:8080"}, want: bootstrap.Overrides{Listen: ":8080"}},
 		{
@@ -150,9 +139,9 @@ func TestOverridesFrom(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := parseCommandLine(tt.args)
+			got, err := cmdline.Parse(tt.args)
 			if tt.wantErr {
-				require.ErrorIs(t, err, errUsage)
+				require.ErrorIs(t, err, cmdline.ErrUsage)
 
 				return
 			}
@@ -163,116 +152,55 @@ func TestOverridesFrom(t *testing.T) {
 	}
 }
 
-// The help text and the usage printed with an unknown flag are pinned by a golden file.
-func TestHelpGolden(t *testing.T) {
+// The usage text lists every flag with the environment variable that sets the same thing, and it does not depend on the
+// width of the terminal.
+func TestUsage(t *testing.T) {
 	t.Parallel()
 
-	golden, err := os.ReadFile(filepath.Join("testdata", "help.golden"))
-	require.NoError(t, err)
-
 	tests := []struct {
-		name       string
-		wantStdout string
-		wantStderr string
-		args       []string
-		wantCode   int
+		name string
+		want string
 	}{
-		{name: helpName, args: []string{helpFlag}, wantStdout: string(golden)},
+		{name: "the header", want: "Usage: semaphore [flags]"},
 		{
-			name: "unknown flag", args: []string{unknownFlag}, wantCode: exitUsage,
-			wantStderr: "semaphore: invalid command line: unknown flag --nope\n\n" + string(golden),
+			name: "the state dir",
+			want: "--state-dir=DIR  controlPlane.stateDir, empty for no state directory (or " + bootstrap.EnvStateDir + ")",
 		},
+		{
+			name: "the config file",
+			want: "--config=FILE  Location of the version 2 bootstrap file (or " + bootstrap.EnvConfig + ")",
+		},
+		{
+			name: "the log level",
+			want: "--log-level=LEVEL  observability.logging.level (or " + bootstrap.EnvLogLevel + ")",
+		},
+		{
+			name: "the log format",
+			want: "--log-format=FORMAT  observability.logging.format (or " + bootstrap.EnvLogFormat + ")",
+		},
+		{
+			name: "the listen address",
+			want: "--listen=ADDR  Address of the api listener (or " + bootstrap.EnvListen + ")",
+		},
+		{
+			name: "the ops address",
+			want: "--ops-listen=ADDR  Address of the ops listener (or " + bootstrap.EnvOpsListen + ")",
+		},
+		{
+			name: "the manifest key",
+			want: "--manifest-key=KEY  controlPlane.manifest.key (or " + bootstrap.EnvManifestKey + ")",
+		},
+		{name: "version", want: "-v, --version  Print the version and exit"},
+		{name: helpName, want: "-h, --help  Print this help and exit (wins over --version)"},
 	}
+
+	got := cmdline.Usage()
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var stdout, stderr bytes.Buffer
-
-			code := run(t.Context(), &runOptions{Args: tt.args, Stdout: &stdout, Stderr: &stderr})
-
-			assert.Equal(t, tt.wantCode, code)
-			assert.Equal(t, tt.wantStdout, stdout.String())
-			assert.Equal(t, tt.wantStderr, stderr.String())
-		})
-	}
-}
-
-// noEnv is the empty environment of the tests: none of them reads the real one.
-func noEnv(string) (string, bool) { return "", false }
-
-// Main wires the real environment: it answers --version with the stamped build and exits 0, and a start without a
-// file exits 1.
-func TestMain_Process(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		wantStdout string
-		wantStderr string
-		args       []string
-		wantCode   int
-	}{
-		{name: "version", args: []string{versionFlag}, wantStdout: "semaphore v1.2.3\n"},
-		{name: "no file", args: nil, wantCode: 1, wantStderr: "configuration error"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var stdout, stderr bytes.Buffer
-
-			code := Main(t.Context(), tt.args, &stdout, &stderr, noEnv, Build{Version: testVersion})
-
-			assert.Equal(t, tt.wantCode, code)
-			assert.Contains(t, stdout.String(), tt.wantStdout)
-			assert.Contains(t, stderr.String(), tt.wantStderr)
-		})
-	}
-}
-
-// Main hands its environment lookup to the loader: SEMAPHORE_CONFIG names the file, and an override variable is
-// applied to it.
-func TestMainForwardsTheEnvironment(t *testing.T) {
-	t.Parallel()
-
-	file := filepath.Join(t.TempDir(), "bootstrap.yaml")
-	require.NoError(t, os.WriteFile(file, []byte(bootstrapDoc(t.TempDir(), "")), 0o600))
-
-	missing := filepath.Join(t.TempDir(), "missing.yaml")
-
-	tests := []struct {
-		env        map[string]string
-		name       string
-		wantStderr string
-	}{
-		{
-			name:       "the file of SEMAPHORE_CONFIG",
-			env:        map[string]string{"SEMAPHORE_CONFIG": missing},
-			wantStderr: missing,
-		},
-		{
-			name:       "an override variable reaches the loader",
-			env:        map[string]string{"SEMAPHORE_CONFIG": file, "SEMAPHORE_LOG_LEVEL": "loud"},
-			wantStderr: "set by environment variable SEMAPHORE_LOG_LEVEL",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var stderr bytes.Buffer
-
-			lookup := func(name string) (string, bool) {
-				value, ok := tt.env[name]
-
-				return value, ok
-			}
-
-			code := Main(t.Context(), nil, &bytes.Buffer{}, &stderr, lookup, Build{Version: testVersion})
-
-			assert.Equal(t, 1, code)
-			assert.Contains(t, stderr.String(), tt.wantStderr)
+			assert.Contains(t, strings.Join(strings.Fields(got), " "), strings.Join(strings.Fields(tt.want), " "))
 		})
 	}
 }

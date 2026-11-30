@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/pprof"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -834,4 +835,87 @@ func TestCore_Collect(t *testing.T) {
 	status := harness.core.Status()
 	assert.Equal(t, uint64(3), status.Events.Queue.Dropped.NotPublic)
 	assert.Equal(t, uint64(1), status.Events.Queue.Accepted)
+}
+
+// The series of the manifest reader are read from the status of the reader at every scrape, with the state of the state
+// directory as it is then: with a state directory the series of its state are there, without one they are not.
+func TestCore_ReaderSeries(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		withState bool
+		wantState bool
+	}{
+		{name: "with a state directory", withState: true, wantState: true},
+		{name: "without a state directory"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			opts := secretOptions(map[string]string{hookEnv: deadURL})
+			registry := prometheus.NewRegistry()
+			deps, harness := newDeps(t, opts)
+			deps.Registerer = registry
+
+			twoSets(t, filePut(t, dir)).publish()
+
+			state := ""
+			if tt.withState {
+				state = filepath.Join(t.TempDir(), "state")
+			}
+
+			harness.start(t, parse(t, fileDoc(dir, state), opts), deps)
+			harness.settle(t)
+			harness.awaitGeneration(t, 1)
+
+			families, err := registry.Gather()
+			require.NoError(t, err)
+
+			var stateSeries []string
+
+			for _, family := range families {
+				if strings.HasPrefix(family.GetName(), "semaphore_manifest_state_") {
+					stateSeries = append(stateSeries, family.GetName())
+				}
+			}
+
+			assert.Equal(t, tt.wantState, len(stateSeries) > 0, "series of the state: %v", stateSeries)
+		})
+	}
+}
+
+// Refresh polls the control plane now and tells what the engine decided of the generation the poll left: the relay
+// serves it when the call returns.
+func TestCore_Refresh(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	opts := secretOptions(map[string]string{hookEnv: deadURL})
+	deps, harness := newDeps(t, opts)
+	pub := twoSets(t, filePut(t, dir))
+	pub.publish()
+
+	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	res, err := harness.core.Refresh(t.Context())
+	require.NoError(t, err)
+
+	assert.Equal(t, uint64(1), res.Running, "the generation served after the refresh")
+
+	harness.settle(t) // the refresh is a round of the reader: it ends by waiting for its next tick
+
+	pub.flags[objA] = flagsYAML(5)
+	pub.publish()
+
+	res, err = harness.core.Refresh(t.Context())
+	require.NoError(t, err)
+
+	assert.Equal(t, uint64(2), res.Running, "a refresh serves the generation that it found")
+	assert.Equal(t, flagruntime.OutcomeApplied, res.Engine.Outcome)
+	assert.Equal(t, uint64(2), res.Engine.Generation)
 }

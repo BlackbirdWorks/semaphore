@@ -1,4 +1,4 @@
-package relayapp
+package relayapp_test
 
 import (
 	"bufio"
@@ -500,8 +500,6 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 
 	rig.awaitGeneration(1)
 
-	rel := <-rig.started
-
 	rig.store.publishDocs(publicSets(openSet), map[string]string{
 		flagsObject: flagYAML(1), openObject: flagYAML(100),
 	})
@@ -510,9 +508,7 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	keylessWS, keylessSSE := dialWebsocket(t, rig.url, ""), dialSSE(t, rig.url, "")
 	keyedWS, keyedSSE := dialWebsocket(t, rig.url, tenantKey), dialSSE(t, rig.url, tenantKey)
 
-	require.Eventually(t, func() bool {
-		return rel.streams.Connected() == corehttp.ClientCounts{Websocket: 2, SSE: 2}
-	}, waitBound, time.Millisecond, "the four clients are registered")
+	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 2, SSE: 2}, "the four clients are registered")
 
 	close(held)
 
@@ -549,7 +545,7 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	assert.Equal(t, int64(2), keylessSSE.received.Load(), "messages of the SSE client without a key")
 	assert.Equal(t, int64(2), keyedWS.received.Load(), "messages of the websocket client with a key")
 	assert.Equal(t, int64(2), keyedSSE.received.Load(), "messages of the SSE client with a key")
-	assert.Equal(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, rel.streams.Connected())
+	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, "the streams that are open")
 }
 
 const refreshPath = "/admin/v1/retriever/refresh"
@@ -625,8 +621,6 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 
 	rig.awaitGeneration(1)
 
-	rel := <-rig.started
-
 	// generation 2: the other flag set exists
 	rig.store.publishDocs(keyedSets(tenantKey), map[string]string{flagsObject: flagYAML(1), otherFlags: flagYAML(10)})
 	rig.poll()
@@ -634,9 +628,7 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	oldWS, oldSSE := dialWebsocket(t, rig.url, tenantKey), dialSSE(t, rig.url, tenantKey)
 	otherWS, otherSSE := dialWebsocket(t, rig.url, otherSetKey), dialSSE(t, rig.url, otherSetKey)
 
-	require.Eventually(t, func() bool {
-		return rel.streams.Connected() == corehttp.ClientCounts{Websocket: 2, SSE: 2}
-	}, waitBound, time.Millisecond, "the four clients are registered")
+	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 2, SSE: 2}, "the four clients are registered")
 
 	close(held)
 
@@ -654,7 +646,7 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	oldWS.awaitEvent(t, `"v":2`)
 	oldSSE.awaitEvent(t, "refetchEvaluation")
 
-	assert.Equal(t, corehttp.ClientCounts{Websocket: 2, SSE: 2}, rel.streams.Connected(), "the overlap closes nobody")
+	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 2, SSE: 2}, "the overlap closes nobody")
 
 	// generation 4: the old key goes and the flag changes: the streams of the old key end before the change
 	rig.store.publishDocs(
@@ -667,7 +659,7 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 
 	assert.Equal(t, int64(2), oldWS.received.Load(), "the websocket of the old key got the changes up to the overlap")
 	assert.Equal(t, int64(2), oldSSE.received.Load(), "the SSE stream of the old key got the changes up to the overlap")
-	assert.Equal(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, rel.streams.Connected())
+	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, "the streams that are open")
 
 	status, _ := rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusUnauthorized, status, "a new request with the old key is refused as well")
@@ -675,9 +667,7 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	// the new key opens a stream, and the other flag set goes: generation 5 withdraws it
 	newWS := dialWebsocket(t, rig.url, rotatedKey)
 
-	require.Eventually(t, func() bool {
-		return rel.streams.Connected() == corehttp.ClientCounts{Websocket: 2, SSE: 1}
-	}, waitBound, time.Millisecond, "the client of the new key is registered")
+	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 2, SSE: 1}, "the client of the new key is registered")
 
 	rig.store.publishDocs(
 		keyedSets(rotatedKey)[:1], map[string]string{flagsObject: flagYAML(4)},
@@ -690,5 +680,5 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 
 	assert.Equal(t, int64(1), otherWS.received.Load(), "the other flag set did not change after its first change")
 	assert.Equal(t, int64(1), otherSSE.received.Load())
-	assert.Equal(t, corehttp.ClientCounts{Websocket: 1, SSE: 0}, rel.streams.Connected())
+	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 0}, "the streams that are open")
 }

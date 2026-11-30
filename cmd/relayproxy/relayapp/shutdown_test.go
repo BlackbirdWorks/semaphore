@@ -1,4 +1,4 @@
-package relayapp
+package relayapp_test
 
 import (
 	"bufio"
@@ -26,8 +26,10 @@ const (
 	// leftBound is how long the runtime may take to remove a goroutine whose function returned.
 	leftBound  = 5 * time.Second
 	logStreams = "shutdown: change streams closed"
-	logCore    = "shutdown: core stopped"
-	drainExtra = "server:\n  shutdown: {drainDelay: 20s}\n"
+	// logReadinessOff is the first step of the shutdown.
+	logReadinessOff = "shutdown: readiness off"
+	logCore         = "shutdown: core stopped"
+	drainExtra      = "server:\n  shutdown: {drainDelay: 20s}\n"
 	// slowBody is the body of the slow request, sent when the test says so.
 	slowBody = `{"context":{"targetingKey":"u"}}`
 )
@@ -168,7 +170,7 @@ func TestShutdownLetsARequestInFlightFinish(t *testing.T) {
 	last := -1
 
 	for _, line := range []string{
-		"shutdown: readiness off", logStreams, "shutdown: API server stopped",
+		logReadinessOff, logStreams, "shutdown: API server stopped",
 		logCore,
 	} {
 		at := strings.Index(log, line)
@@ -542,18 +544,8 @@ func TestShutdownJoinsEveryGoroutine(t *testing.T) {
 
 	// the workers of the two streams (websocket and SSE) keep the label that started them: wait until both entered
 	// their run loops, then count
-	var started *relay
-
-	select {
-	case started = <-rig.started:
-	case <-time.After(waitBound):
-		require.FailNow(t, "the relay did not report that it started")
-	}
-
-	awaitCtx, endAwait := context.WithTimeout(t.Context(), waitBound)
-	defer endAwait()
-
-	require.NoError(t, started.streams.AwaitStarted(awaitCtx), "the stream workers did not enter their run loops")
+	require.Eventually(t, func() bool { return goroutinesRunning(rig.label, "(*lane).run") == 2 },
+		waitBound, time.Millisecond, "the stream workers did not enter their run loops")
 
 	assert.Equal(t, 2, goroutinesRunning(rig.label, "(*lane).run"), "the stream workers carry the label")
 
@@ -563,7 +555,7 @@ func TestShutdownJoinsEveryGoroutine(t *testing.T) {
 	<-rig.finished
 
 	// Shutdown joined everything it owns: the stream workers and the heartbeats (joined in Close, and the done
-	// channels of the lanes), the loops and the watchers. That is what the join signals and AwaitStarted show. This
+	// channels of the lanes), the loops and the watchers. That is what the join signals show. This
 	// wait covers only the runtime's own teardown: a goroutine whose function returned (it signalled its end) can
 	// still be listed for an instant, and nothing in Go joins that last step. It is bounded, and a goroutine that
 	// is really left fails the test with its stack.
@@ -594,4 +586,41 @@ func labelled(label string) string {
 	}
 
 	return out.String()
+}
+
+// The shutdown settings of the file: the timeout that bounds the stop after the drain delay, and the drain delay
+// itself (unset is none, a short delay passes on the timer of the process).
+func TestRun_ShutdownSettingsOfTheFile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		extra       string
+		wantLog     string
+		wantTimeout time.Duration
+	}{
+		{
+			name: "a timeout", extra: "server:\n  shutdown: {timeout: 1m}\n", wantTimeout: time.Minute,
+		},
+		{
+			name: "a short drain delay passes", extra: "server:\n  shutdown: {drainDelay: 1ms}\n",
+			wantTimeout: bootstrap.DefaultShutdownTimeout, wantLog: "shutdown: draining, still serving",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := startRelay(t, &rigOptions{extra: tt.extra})
+			rig.awaitGeneration(1)
+			rig.cancel()
+
+			assert.Equal(t, tt.wantTimeout, rig.awaitTimeout())
+			assert.Equal(t, 0, rig.awaitCode())
+
+			if tt.wantLog != "" {
+				assert.Contains(t, rig.stderr.String(), tt.wantLog)
+			}
+		})
+	}
 }

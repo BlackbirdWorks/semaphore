@@ -1,4 +1,4 @@
-package relayapp
+package relayapp_test
 
 import (
 	"bufio"
@@ -200,7 +200,6 @@ func (c *resumeClient) until(t *testing.T, stop string) []string {
 // resumeRelay is a started relay that the test publishes to: the first poll takes the signal of the first round.
 type resumeRelay struct {
 	rig    *relayRig
-	rel    *relay
 	tenant int
 	open   int
 	polled bool
@@ -212,7 +211,7 @@ func startResumeRelay(t *testing.T, ropts *rigOptions) *resumeRelay {
 	rig := startRelay(t, ropts)
 	rig.awaitGeneration(rig.store.gen)
 
-	return &resumeRelay{rig: rig, rel: <-rig.started, tenant: 1, open: 100}
+	return &resumeRelay{rig: rig, tenant: 1, open: 100}
 }
 
 // publish publishes the generation with the given values of the flag of the tenant and of the public flag set, and

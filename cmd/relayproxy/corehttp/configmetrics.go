@@ -32,6 +32,13 @@ const (
 	metricEncodedBytes     = "semaphore_config_encoded_bytes"
 	metricStateWaiting     = "semaphore_config_state_snapshots_waiting"
 	metricStateIndexed     = "semaphore_config_state_objects_indexed_total"
+	metricRefreshWaiting   = "semaphore_config_refresh_waiting"
+	metricCompiledQueries  = "semaphore_flag_compiled_queries"
+	metricParsedQueries    = "semaphore_flag_parsed_queries"
+	metricSegmentQueries   = "semaphore_flag_segment_queries"
+	metricScheduledFlags   = "semaphore_flag_scheduled_flags"
+	metricQueriesCompiled  = "semaphore_flag_queries_compiled_total"
+	metricQueriesParsed    = "semaphore_flag_queries_parsed_total"
 )
 
 // maxNamedResources caps the series of semaphore_resource_status: one per resource that is not ready, the first
@@ -55,7 +62,8 @@ func MetricNames() []string {
 		metricGeneration, metricSnapshot, metricReloads, metricLastSuccess, metricAge, metricResources,
 		metricResource, metricPending, metricRejected, metricPresent, metricObjects, metricObjectAge,
 		metricSummaries, metricUnknownFields, metricReaderRejections, metricEncodedBytes, metricStateWaiting,
-		metricStateIndexed,
+		metricStateIndexed, metricRefreshWaiting, metricCompiledQueries, metricParsedQueries, metricSegmentQueries,
+		metricScheduledFlags, metricQueriesCompiled, metricQueriesParsed,
 	}
 }
 
@@ -70,7 +78,9 @@ type ConfigCollector struct {
 	generation, snapshot, reloads, lastSuccess, age, counts, named, pending *prom.Desc
 	rejected, present, objects, objectAge, summaries                        *prom.Desc
 	unknownFields, readerRejections, encodedBytes                           *prom.Desc
-	stateWaiting, stateIndexed                                              *prom.Desc
+	stateWaiting, stateIndexed, refreshWaiting                              *prom.Desc
+	compiledQueries, parsedQueries, segmentQueries, scheduledFlags          *prom.Desc
+	queriesCompiled, queriesParsed                                          *prom.Desc
 }
 
 var _ prom.Collector = (*ConfigCollector)(nil)
@@ -126,6 +136,19 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 			"directory is written. A number that keeps growing means the engine stalls."),
 		stateIndexed: desc(metricStateIndexed, "Objects visited to find the content the runtime holds, when the state "+
 			"directory is written: about one per object of the manifest and write."),
+		refreshWaiting: desc(metricRefreshWaiting, "Refresh calls that wait for the next round of the manifest "+
+			"reader. A number that keeps growing means the store answers slowly."),
+		compiledQueries: desc(metricCompiledQueries, "Query texts whose compiled form the evaluations keep, over all "+
+			"flag sets."),
+		parsedQueries: desc(metricParsedQueries, "Parsed nikunjy queries kept for the loaded flags, over all flag "+
+			"sets. The texts of flags that a reload dropped are released."),
+		segmentQueries: desc(metricSegmentQueries, "Query texts with segment terms kept for the validated flags, over "+
+			"all flag sets."),
+		scheduledFlags: desc(metricScheduledFlags, "Flags with a scheduled rollout whose flag at a step is kept, over "+
+			"all flag sets."),
+		queriesCompiled: desc(metricQueriesCompiled, "Times a query text was compiled since the relay started: once "+
+			"per text, whatever the number of flags and evaluations that use it."),
+		queriesParsed: desc(metricQueriesParsed, "Times a nikunjy query text was parsed since the relay started."),
 	}
 }
 
@@ -140,12 +163,13 @@ func NewConfigCollectorSharing(src StatusSource, ready *Readiness) *ConfigCollec
 
 // Describe implements [prom.Collector].
 func (c *ConfigCollector) Describe(out chan<- *prom.Desc) {
-	for _, d := range []*prom.Desc{
+	for _, desc := range []*prom.Desc{
 		c.generation, c.snapshot, c.reloads, c.lastSuccess, c.age, c.counts, c.named, c.pending,
 		c.rejected, c.present, c.objects, c.objectAge, c.summaries, c.unknownFields, c.readerRejections, c.encodedBytes,
-		c.stateWaiting, c.stateIndexed,
+		c.stateWaiting, c.stateIndexed, c.refreshWaiting, c.compiledQueries, c.parsedQueries, c.segmentQueries,
+		c.scheduledFlags, c.queriesCompiled, c.queriesParsed,
 	} {
-		out <- d
+		out <- desc
 	}
 }
 
@@ -189,8 +213,8 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 	gauge(c.pending, pending)
 	gauge(c.encodedBytes, float64(sum.encodedBytes))
 	counter(c.summaries, float64(c.sums.computed.Load()))
-	gauge(c.stateWaiting, float64(status.StateWriter.Waiting))
-	counter(c.stateIndexed, float64(status.StateWriter.Indexed))
+
+	c.collectWork(out, &status)
 
 	c.collectRejected(out, &status.Reloads, sum)
 	c.collectReaderAndUnknown(out, &status, sum)
@@ -215,6 +239,30 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 
 	for _, bad := range sum.badObject[:min(len(sum.badObject), maxNamedResources)] {
 		gauge(c.named, 1, kindObject, bad.name, bad.state)
+	}
+}
+
+// collectWork exports the work the relay does besides serving: the state writer, the refresh calls that wait and the
+// caches of the evaluation service. They are read at scrape time and take no part in an evaluation.
+func (c *ConfigCollector) collectWork(out chan<- prom.Metric, status *relaycore.Status) {
+	eval := &status.Evaluation
+
+	for _, item := range []struct {
+		desc  *prom.Desc
+		kind  prom.ValueType
+		value float64
+	}{
+		{c.stateWaiting, prom.GaugeValue, float64(status.StateWriter.Waiting)},
+		{c.stateIndexed, prom.CounterValue, float64(status.StateWriter.Indexed)},
+		{c.refreshWaiting, prom.GaugeValue, float64(status.RefreshWaiting)},
+		{c.compiledQueries, prom.GaugeValue, float64(eval.CompiledQueries)},
+		{c.parsedQueries, prom.GaugeValue, float64(eval.ParsedQueries)},
+		{c.segmentQueries, prom.GaugeValue, float64(eval.SegmentQueries)},
+		{c.scheduledFlags, prom.GaugeValue, float64(eval.ScheduledFlags)},
+		{c.queriesCompiled, prom.CounterValue, float64(eval.QueriesCompiled)},
+		{c.queriesParsed, prom.CounterValue, float64(eval.QueriesParsed)},
+	} {
+		out <- prom.MustNewConstMetric(item.desc, item.kind, item.value)
 	}
 }
 

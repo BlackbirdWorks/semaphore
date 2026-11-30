@@ -78,6 +78,13 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_config_encoded_bytes` | | Bytes held by the stored encodings of object and array values, see [Performance](../performance.md) |
 | `semaphore_config_state_snapshots_waiting` | | Manifest snapshots that wait for the engine before the state directory is written. A number that keeps growing means the engine stalls |
 | `semaphore_config_state_objects_indexed_total` | | Objects visited to find the content the runtime holds when the state directory is written: about one per object of the manifest and write |
+| `semaphore_config_refresh_waiting` | | Refresh calls that wait for the next round of the manifest reader. A number that keeps growing means the store answers slowly |
+| `semaphore_flag_compiled_queries` | | Query texts whose compiled form the evaluations keep, over all flag sets. Flags that share a query text share one entry |
+| `semaphore_flag_parsed_queries` | | Parsed nikunjy queries kept for the loaded flags. A reload that drops flags releases their texts |
+| `semaphore_flag_segment_queries` | | Query texts with segment terms kept for the validated flags |
+| `semaphore_flag_scheduled_flags` | | Flags with a scheduled rollout whose flag at a step is kept |
+| `semaphore_flag_queries_compiled_total` | | Times a query text was compiled since the relay started: once per text, however many flags and evaluations use it |
+| `semaphore_flag_queries_parsed_total` | | Times a nikunjy query text was parsed since the relay started |
 | `semaphore_config_summaries_total` | | Status summaries built, one per swapped runtime. A scrape evaluates no flag, so its cost does not grow with the number of flags |
 | `semaphore_config_reader_rejections_total` | `reason` | Manifests rejected by the reader before the engine: `channel-mismatch`, `decode`, `duplicate-name`, `generation-conflict`, `invalid`, `invalid-checksum`, `invalid-name`, `invalid-value`, `lower-generation`, `missing-value`, `signature-invalid`, `signature-malformed`, `signature-mismatch`, `signature-missing`, `signature-unknown-key`, `too-large-total`, `too-many-objects`, `unsupported-version`, `wrong-kind` |
 | `semaphore_segment_lookups_total` | `connection`, `result` (`hit`, `miss`, `coalesced`, `short_circuited`, `unknown`) | Lookups of the `lookup` mode |

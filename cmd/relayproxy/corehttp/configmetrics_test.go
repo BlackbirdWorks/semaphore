@@ -52,9 +52,9 @@ func TestConfigCollector_SeriesCount(t *testing.T) {
 
 	// 5 gauges + 3 reloads + 3 flag set counts + 5 object counts + 2 rejected + 2 present + 5 states + 1 age + 3
 	// dynamic segment counts + 1 summary counter + 4 unknown fields + 19 reader rejections + 1 encoded bytes + 2 state
-	// writer = 56
+	// writer + 1 refresh waiting + 4 query gauges + 2 query counters = 63
 	const (
-		baseSeries = 56
+		baseSeries = 63
 		// namedCap is the cap on the series by name of one kind, as the help of semaphore_resource_status says.
 		namedCap = 100
 	)

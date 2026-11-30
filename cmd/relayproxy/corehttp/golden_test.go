@@ -47,7 +47,7 @@ type equivCase struct {
 }
 
 func keyHeader(key string) http.Header {
-	return http.Header{xAPIKey: {key}, contentType: {"application/json"}}
+	return http.Header{xAPIKey: {key}, contentType: {applicationJSON}}
 }
 
 func withJSON(h http.Header) http.Header {
@@ -57,7 +57,7 @@ func withJSON(h http.Header) http.Header {
 }
 
 func bearer(key string) http.Header {
-	return http.Header{authorization: {"Bearer " + key}, contentType: {"application/json"}}
+	return http.Header{authorization: {"Bearer " + key}, contentType: {applicationJSON}}
 }
 
 func post(name, path, body string) equivCase {

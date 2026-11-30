@@ -88,8 +88,8 @@ func (d *Dispatcher) Apply(ctx context.Context, defs []ExporterDef) (ReloadSet, 
 func (d *Dispatcher) newDrainContext(
 	parent context.Context, timeout time.Duration,
 ) (context.Context, context.CancelFunc) {
-	if d.cfg.drainContext != nil {
-		return d.cfg.drainContext(parent)
+	if d.cfg.DrainContext != nil {
+		return d.cfg.DrainContext(parent)
 	}
 
 	return context.WithTimeout(context.WithoutCancel(parent), timeout)
@@ -237,7 +237,7 @@ func (d *Dispatcher) launch(def *ExporterDef) *managed {
 	mgr := d.cfg.NewManager(def.Name, mgrCfg, d.cfg.Logger.With(slog.String("exporter", def.Name)))
 	mgr.Start()
 
-	inst := newManagedWith(def, mgr, entry, limits{
+	inst := newManaged(def, mgr, entry, limits{
 		after: d.cfg.After, now: d.cfg.Now, stopRetries: stopRetries, handoff: d.cfg.HandoffSize,
 		batch: d.cfg.BatchSize, drain: d.cfg.DrainTimeout,
 	}, d.cfg.Logger)

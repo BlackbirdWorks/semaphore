@@ -1,4 +1,6 @@
-package relayapp
+// Package cmdline parses the command line of the relay: the flags that override the bootstrap file, --config, --help
+// and --version.
+package cmdline
 
 import (
 	"crypto/fips140"
@@ -13,14 +15,11 @@ import (
 	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
 )
 
-// errUsage is wrapped by the error of command line flags that do not parse.
-var errUsage = errors.New("invalid command line")
+// ErrUsage is wrapped by the error of command line flags that do not parse.
+var ErrUsage = errors.New("invalid command line")
 
-// Build is what the linker stamps into the binary (-X main.version=...).
-type Build = buildinfo.Linked
-
-// versionText is what --version prints.
-func versionText(build Build) string {
+// VersionText is what --version prints.
+func VersionText(build buildinfo.Linked) string {
 	return buildinfo.Text("semaphore", build, buildinfo.Read(), fips140.Enabled())
 }
 
@@ -35,7 +34,7 @@ type stringFlag struct {
 func (o *stringFlag) Decode(ctx *kong.DecodeContext) error {
 	token := ctx.Scan.Pop()
 	if token.IsEOL() {
-		return fmt.Errorf("%w: %s needs a value", errUsage, ctx.Value.Summary())
+		return fmt.Errorf("%w: %s needs a value", ErrUsage, ctx.Value.Summary())
 	}
 
 	o.Value, o.Given = token.String(), true
@@ -116,9 +115,9 @@ func helpVars() kong.Vars {
 	}
 }
 
-// commandLine is what the command line says: the overrides of the file, and the two flags that answer without
+// CommandLine is what the command line says: the overrides of the file, and the two flags that answer without
 // starting the relay.
-type commandLine struct {
+type CommandLine struct {
 	Overrides *bootstrap.Overrides
 	// Help is --help: it wins over Version when both are true.
 	Help bool
@@ -138,15 +137,15 @@ func newParser(command *cli, out io.Writer) (*kong.Kong, error) {
 		helpVars(),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUsage, err)
+		return nil, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
 	return parser, nil
 }
 
-// parseCommandLine parses the whole command line once, strictly: an unknown flag is an error whatever else is given.
+// Parse parses the whole command line once, strictly: an unknown flag is an error whatever else is given.
 // The overrides are the flags that override the file (a flag wins over the environment, which wins over the file).
-func parseCommandLine(args []string) (*commandLine, error) {
+func Parse(args []string) (*CommandLine, error) {
 	var command cli
 
 	parser, err := newParser(&command, io.Discard)
@@ -156,10 +155,10 @@ func parseCommandLine(args []string) (*commandLine, error) {
 
 	_, err = parser.Parse(args)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUsage, err)
+		return nil, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
-	return &commandLine{
+	return &CommandLine{
 		Help: command.Help, Version: command.Version,
 		Overrides: &bootstrap.Overrides{
 			Config: command.Config.Value, LogLevel: command.LogLevel.Value, LogFormat: command.LogFormat.Value,
@@ -169,8 +168,8 @@ func parseCommandLine(args []string) (*commandLine, error) {
 	}, nil
 }
 
-// usageText is what --help prints: every flag with its environment variable.
-func usageText() string {
+// Usage is what --help prints: every flag with its environment variable.
+func Usage() string {
 	var (
 		command cli
 		out     strings.Builder

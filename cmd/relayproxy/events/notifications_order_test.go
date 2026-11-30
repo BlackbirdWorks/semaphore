@@ -1,8 +1,7 @@
-package events
+package events_test
 
 import (
 	"context"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -22,18 +22,6 @@ type gatedNotifier struct {
 	got     chan struct{}
 	log     *orderLog
 	label   string
-}
-
-type orderLog struct {
-	order []string
-	mu    sync.Mutex
-}
-
-func (o *orderLog) add(entry string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.order = append(o.order, entry)
 }
 
 func (g *gatedNotifier) Notify(diff notifier.DiffCache) error {
@@ -63,16 +51,6 @@ func addedChange(key string) flagruntime.Change {
 	return flagruntime.Change{FlagSet: "set", Diff: notifier.DiffCache{Added: map[string]flagdef.Flag{key: nil}}}
 }
 
-func await(t *testing.T, ch <-chan struct{}, what string) {
-	t.Helper()
-
-	select {
-	case <-ch:
-	case <-time.After(20 * time.Second):
-		require.FailNow(t, "timed out waiting for "+what)
-	}
-}
-
 // TestNotifications_ReloadKeepsTheOrderOfAFlagSet replaces a notifier while changes are queued for it: the new
 // instance calls its notifier only after the old one delivered what it held, so the changes of the flag set keep
 // their order across the swap. The test waits for the swap to be published before it sends the next change.
@@ -83,7 +61,7 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 	oldN := &gatedNotifier{gate: newGate(t), entered: make(chan struct{}, 1), label: "old-", log: log}
 	newN := &gatedNotifier{got: make(chan struct{}, 8), label: "new-", log: log}
 
-	notes := NewNotifications(&NotificationsConfig{QueueSize: 8})
+	notes := events.NewNotifications(&events.NotificationsConfig{QueueSize: 8})
 	changes := make(chan flagruntime.Change)
 
 	require.NoError(t, notes.Start(context.Background(), changes))
@@ -94,7 +72,7 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 		_ = notes.Shutdown(ctx)
 	})
 
-	_, err := notes.Apply(context.Background(), []NotifierDef{NewNotifierDef("n", "webhook", "v1", oldN)})
+	_, err := notes.Apply(context.Background(), []events.NotifierDef{events.NewNotifierDef("n", "webhook", "v1", oldN)})
 	require.NoError(t, err)
 
 	changes <- addedChange("0")
@@ -112,21 +90,17 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 	go func() {
 		defer close(applied)
 
-		_, applyErr := notes.Apply(context.Background(), []NotifierDef{NewNotifierDef("n", "webhook", "v2", newN)})
+		_, applyErr := notes.Apply(
+			context.Background(),
+			[]events.NotifierDef{events.NewNotifierDef("n", "webhook", "v2", newN)},
+		)
 		assert.NoError(t, applyErr)
 	}()
 
-	// the swap is published when the replaced instance is in the retired set
-	deadline := time.After(20 * time.Second)
-
-	for len(notes.state.Load().retired) == 0 {
-		select {
-		case <-deadline:
-			require.FailNow(t, "timed out waiting for the swap")
-		default:
-			runtime.Gosched()
-		}
-	}
+	// the swap is published when the notifier of the name is the new one: the old one holds the queued changes behind
+	// its gate, the new one starts with an empty queue
+	require.Eventually(t, func() bool { return notes.Status().Notifiers[0].Queued == 0 }, wait, time.Millisecond,
+		"the swap to be published")
 
 	changes <- addedChange("2")
 
@@ -157,7 +131,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 		{
 			name: "the drain ends first", ctx: context.Background,
 			beforeResult: func(release func()) { release() },
-			wantErr:      nil, wantOrder: []string{"gate-released", "wait-returned"},
+			wantErr:      nil, wantOrder: []string{gateReleased, waitReturned},
 		},
 		{
 			name: "the context ends first",
@@ -168,7 +142,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 				return ctx
 			},
 			beforeResult: func(func()) {},
-			wantErr:      context.Canceled, wantOrder: []string{"wait-returned", "gate-released"},
+			wantErr:      context.Canceled, wantOrder: []string{waitReturned, gateReleased},
 		},
 	}
 
@@ -179,7 +153,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			log := &orderLog{}
 			stuck := &gatedNotifier{gate: newGate(t), entered: make(chan struct{}, 1), label: "n-", log: &orderLog{}}
 
-			notes := NewNotifications(&NotificationsConfig{})
+			notes := events.NewNotifications(&events.NotificationsConfig{})
 			changes := make(chan flagruntime.Change)
 
 			require.NoError(t, notes.Start(context.Background(), changes))
@@ -188,7 +162,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 
 			release := func() {
 				once.Do(func() {
-					log.add("gate-released")
+					log.add(gateReleased)
 					close(stuck.gate)
 				})
 			}
@@ -203,7 +177,10 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 				_ = notes.Shutdown(ctx)
 			})
 
-			_, err := notes.Apply(context.Background(), []NotifierDef{NewNotifierDef("n", "webhook", "v1", stuck)})
+			_, err := notes.Apply(
+				context.Background(),
+				[]events.NotifierDef{events.NewNotifierDef("n", "webhook", "v1", stuck)},
+			)
 			require.NoError(t, err)
 
 			changes <- addedChange("0")
@@ -213,11 +190,8 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			go func() { _ = notes.Shutdown(context.Background()) }()
 
 			// the shutdown published the notifier as draining
-			waitUntil(
-				t,
-				func() bool { return len(notes.state.Load().retired) > 0 },
-				"the shutdown to publish its drains",
-			)
+			require.Eventually(t, func() bool { return notes.Status().Notifiers[0].State == events.StateDraining },
+				wait, time.Millisecond, "the shutdown to publish its drains")
 
 			result := make(chan error, 1)
 			waitCtx := tt.ctx()
@@ -225,7 +199,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			go func() {
 				waitErr := notes.WaitDrains(waitCtx)
 
-				log.add("wait-returned")
+				log.add(waitReturned)
 
 				result <- waitErr
 			}()
@@ -235,7 +209,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			select {
 			case got := <-result:
 				require.ErrorIs(t, got, tt.wantErr)
-			case <-time.After(20 * time.Second):
+			case <-time.After(wait):
 				require.FailNow(t, "timed out waiting for WaitDrains")
 			}
 
@@ -246,22 +220,5 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 
 			assert.Equal(t, tt.wantOrder, log.order)
 		})
-	}
-}
-
-// waitUntil waits for a condition on the internal state that has no channel to wait on: it yields the processor
-// between two checks, and the wait is bounded by a failure timeout.
-func waitUntil(t *testing.T, cond func() bool, what string) {
-	t.Helper()
-
-	deadline := time.After(20 * time.Second)
-
-	for !cond() {
-		select {
-		case <-deadline:
-			require.FailNow(t, "timed out waiting for "+what)
-		default:
-			runtime.Gosched()
-		}
 	}
 }

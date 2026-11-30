@@ -79,6 +79,11 @@ type Status struct {
 	Bootstrapped bool `json:"bootstrapped"`
 	// StateWriter is the work of the writer of the state directory; zero when there is no state directory.
 	StateWriter StateWriterStats `json:"stateWriter"`
+	// Evaluation is the view of the caches of the evaluation service that every flag set shares: the queries it
+	// compiled and parsed, and what it keeps. Reading it takes no part in an evaluation.
+	Evaluation flagdef.Stats `json:"evaluation"`
+	// RefreshWaiting is the number of refresh calls that wait for the next round of the manifest reader.
+	RefreshWaiting int `json:"refreshWaiting"`
 }
 
 // ReloadStats counts the rounds of the engine (the bootstrap round, every manifest generation and every reload of
@@ -201,6 +206,7 @@ func (c *Core) Status() Status {
 		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),
 		Bootstrapped: c.engine.Bootstrapped(), Segments: c.segmentsStatus(),
+		Evaluation: c.svc.Stats(), RefreshWaiting: c.reader.RefreshWaiting(),
 	}
 }
 

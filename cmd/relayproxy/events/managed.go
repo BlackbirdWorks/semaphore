@@ -89,24 +89,12 @@ func stateName(state int32) string {
 	}
 }
 
-// newManaged returns an instance and starts the goroutine of its hand-off.
+// newManaged returns an instance and starts the goroutine of its hand-off; it takes the clock and the drain
+// deadline of the dispatcher.
 func newManaged(
-	def *ExporterDef, mgr EventManager, entry *nameEntry, handoff, batch int, logger *slog.Logger,
-) *managed {
-	return newManagedWith(def, mgr, entry, limits{
-		after: time.After, now: time.Now, handoff: handoff, batch: batch, drain: DefaultDrainTimeout,
-	}, logger)
-}
-
-// newManagedWith is [newManaged] with the clock and the drain deadline of a dispatcher.
-func newManagedWith(
 	def *ExporterDef, mgr EventManager, entry *nameEntry, sizes limits, logger *slog.Logger,
 ) *managed {
 	life, retire := context.WithCancel(context.Background())
-
-	if sizes.now == nil {
-		sizes.now = time.Now
-	}
 
 	inst := &managed{
 		retired:     life.Done(),
@@ -136,10 +124,6 @@ func newManagedWith(
 				mgr.AddEvent(event)
 			}
 		}
-	}
-
-	if inst.stopRetries == nil {
-		inst.stopRetries = func() {}
 	}
 
 	go inst.run()

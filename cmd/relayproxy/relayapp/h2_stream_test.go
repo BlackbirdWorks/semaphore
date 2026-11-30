@@ -1,4 +1,4 @@
-package relayapp
+package relayapp_test
 
 import (
 	"bufio"
@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 )
 
 const (
@@ -47,8 +48,6 @@ func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 
 	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n" + h2Listener + "}\n"})
 	rig.awaitGeneration(1)
-	rel := <-rig.started
-
 	served := rig.presented(t)
 	client := tlsClient(served, true)
 
@@ -106,8 +105,7 @@ func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 		ended <- scanner.Err()
 	}()
 
-	require.Eventually(t, func() bool { return rel.streams.Connected().SSE == 1 },
-		waitBound, time.Millisecond, "the stream client is registered")
+	awaitOpenStreams(t, client, rig.tlsURL(), corehttp.ClientCounts{SSE: 1}, "the stream client is registered")
 
 	rig.store.publish(2)
 	rig.poll()
