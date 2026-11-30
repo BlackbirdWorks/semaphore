@@ -207,7 +207,17 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 		_ = buffered.Flush()
 	})
 
-	server := httptest.NewServer(prom(mux))
+	// inflight counts the requests whose handler chain has not returned: a hijacked connection is closed by its handler
+	// before the middleware records the request, so the client can be done while the server still has to count it
+	var inflight sync.WaitGroup
+
+	chain := prom(mux)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inflight.Add(1)
+		defer inflight.Done()
+
+		chain.ServeHTTP(w, r)
+	}))
 	t.Cleanup(server.Close)
 
 	const (
@@ -257,6 +267,8 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 	}
 
 	wg.Wait()
+	// every handler that a client reached has returned, and its request is counted, once this returns
+	inflight.Wait()
 
 	require.NoError(t, errors.Join(failures...))
 
