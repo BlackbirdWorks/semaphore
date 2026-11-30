@@ -150,13 +150,13 @@ func interfaceNames(file *ast.File) map[string]bool {
 		}
 
 		for _, spec := range gen.Specs {
-			ts, isType := spec.(*ast.TypeSpec)
+			typeSpec, isType := spec.(*ast.TypeSpec)
 			if !isType {
 				continue
 			}
 
-			if _, isIface := ts.Type.(*ast.InterfaceType); isIface {
-				names[ts.Name.Name] = true
+			if _, isIface := typeSpec.Type.(*ast.InterfaceType); isIface {
+				names[typeSpec.Name.Name] = true
 			}
 		}
 	}
@@ -167,6 +167,7 @@ func interfaceNames(file *ast.File) map[string]bool {
 // syntacticAssertion flags one assertion target of a file that was not type-checked.
 func (s *scanner) syntacticAssertion(file, function, importPath string, imports map[string]string, target ast.Expr) {
 	target = ast.Unparen(target)
+
 	var (
 		typ string
 		msg string
