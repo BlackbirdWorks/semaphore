@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -20,19 +21,21 @@ type compiledQuery struct {
 	segments bool
 }
 
-// compiledQuery returns the compiled form of raw. It is memoized per raw query by the Service: only
-// evaluation stores entries, so the set is bounded by the flag config that the Service evaluates.
+// compiledQuery returns the compiled form of raw. The queries of the rules that were validated are kept with their
+// rules; a query of a rule that was never validated is memoized per raw query by the Service, until Close.
 func (s *Service) compiledQuery(raw string) *compiledQuery {
+	// the queries of the rules that were validated are compiled already, and live with their rules
+	if v, ok := s.queries.Load(raw); ok {
+		return v
+	}
+
 	if v, ok := loadPtr[compiledQuery](&s.compiled, raw); ok {
 		return v
 	}
 
-	// the segment queries of the rules that were validated are compiled already, and live with their rules
-	if v, ok := s.segmentQueries.load(raw); ok {
-		return v
-	}
-
 	compiled := newCompiledQuery(raw)
+
+	s.compilations.Add(1)
 
 	actual, _ := s.compiled.LoadOrStore(raw, compiled)
 
@@ -58,4 +61,14 @@ func newCompiledQuery(raw string) *compiledQuery {
 	}
 
 	return compiled
+}
+
+// ruleAccess is how the cache of the nikunjy evaluators reads a rule.
+func ruleAccess() nikunjycache.Access[Rule] {
+	return nikunjycache.Access[Rule]{
+		Enabled:   func(r *Rule) bool { return !r.IsDisable() },
+		Query:     func(r *Rule) *string { return r.Query },
+		Hash:      func(r *Rule) *uint64 { return &r.QueryHash },
+		IsNikunjy: func(raw string) bool { return queryFormatOf(raw) == NikunjyQueryFormat },
+	}
 }

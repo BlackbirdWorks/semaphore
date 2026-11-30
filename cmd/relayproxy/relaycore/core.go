@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,13 +15,14 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/reloadstats"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -79,134 +79,36 @@ type Status struct {
 	Bootstrapped bool `json:"bootstrapped"`
 }
 
+// WorkStats is the work the relay does besides serving, read at scrape time by the metrics and by nothing on the path
+// of a probe: it takes locks and walks caches that [Core.Status] does not.
+type WorkStats struct {
+	// StateWriter is the work of the writer of the state directory; zero when there is no state directory.
+	StateWriter StateWriterStats `json:"stateWriter"`
+	// Evaluation is the view of the caches of the evaluation service that every flag set shares: the queries it
+	// compiled and parsed, and what it keeps. Reading it takes no part in an evaluation.
+	Evaluation flagdef.Stats `json:"evaluation"`
+	// RefreshWaiting is the number of refresh calls that wait for the next round of the manifest reader.
+	RefreshWaiting int `json:"refreshWaiting"`
+}
+
 // ReloadStats counts the rounds of the engine (the bootstrap round, every manifest generation and every reload of
 // the file) by outcome, and keeps the last ones.
-type ReloadStats struct {
-	// LastRound is the most recent round of any outcome; nil before the first one.
-	LastRound *RoundSummary `json:"lastRound,omitempty"`
-	// LastApplied is the most recent applied round; nil when none was applied.
-	LastApplied *RoundSummary `json:"lastApplied,omitempty"`
-	// LastRejected is the most recent rejected round, kept until a later applied round supersedes it; nil then.
-	LastRejected *RoundSummary `json:"lastRejected,omitempty"`
-	// LastSuccess is the time of the last applied round, zero when none was applied.
-	LastSuccess time.Time `json:"lastSuccess"`
-	// FlagsRejected counts the flags rejected at load by what happened to them (RejectedKept, RejectedDropped). A
-	// rejected flag counts once, in the applied round whose content brought the rejection (a new object checksum
-	// or a flag that was not rejected before); a poll or a generation that leaves it as it was counts nothing.
-	FlagsRejected map[string]uint64 `json:"flagsRejected"`
-	// Applied, Rejected and Ignored count the rounds by outcome.
-	Applied  uint64 `json:"applied"`
-	Rejected uint64 `json:"rejected"`
-	Ignored  uint64 `json:"ignored"`
-}
+type ReloadStats = reloadstats.Stats
+
+// StateWriterStats is the work of the writer of the state directory: the snapshots that wait for the engine and the
+// objects visited to find the content the runtime holds.
+type StateWriterStats = statewriter.Stats
 
 // RoundSummary is one round of the engine, without its free text: the outcome and the stable code, the generation
 // the round was about, and when it ended.
-type RoundSummary struct {
-	At         time.Time `json:"at"`
-	Outcome    string    `json:"outcome"`
-	Code       string    `json:"code"`
-	Generation uint64    `json:"generation"`
-}
+type RoundSummary = reloadstats.RoundSummary
 
 // The reasons of semaphore_flag_rejected_total: a flag that failed validation either keeps the definition it had
 // (last known good) or, with none to fall back on, is dropped. They are the whole set; the flag set is no label.
 const (
-	RejectedKept    = "kept"
-	RejectedDropped = "dropped"
+	RejectedKept    = reloadstats.RejectedKept
+	RejectedDropped = reloadstats.RejectedDropped
 )
-
-// rejection identifies a rejected flag of one version of an object.
-type rejection struct{ object, checksum, flag string }
-
-// reloadCounter keeps the [ReloadStats]; the engine goroutine writes, Status reads.
-type reloadCounter struct {
-	// seen are the rejections of the content that runs, to count only the new ones; the engine goroutine only.
-	seen  map[rejection]struct{}
-	stats ReloadStats
-	mu    sync.Mutex
-}
-
-// countRejected counts the rejected flags of the objects that were not rejected in the previous content.
-func (r *reloadCounter) countRejected(objects map[string]*flagruntime.ObjectStatus) map[string]uint64 {
-	added := map[string]uint64{}
-	now := make(map[rejection]struct{}, len(r.seen))
-
-	for _, obj := range objects {
-		for _, rej := range obj.Rejected {
-			key := rejection{object: obj.Name, checksum: obj.Checksum, flag: rej.Flag}
-			now[key] = struct{}{}
-
-			if _, known := r.seen[key]; known {
-				continue
-			}
-
-			if rej.Kept {
-				added[RejectedKept]++
-			} else {
-				added[RejectedDropped]++
-			}
-		}
-	}
-
-	r.seen = now
-
-	return added
-}
-
-func (r *reloadCounter) record(res *flagruntime.RoundResult) {
-	now := clock.Now().UTC()
-	round := &RoundSummary{At: now, Outcome: string(res.Outcome), Code: res.Code, Generation: res.Generation}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.stats.LastRound = round
-
-	switch res.Outcome {
-	case flagruntime.OutcomeApplied:
-		r.stats.LastSuccess = now
-		r.stats.LastApplied = round
-		r.stats.LastRejected = nil
-		r.stats.Applied++
-	case flagruntime.OutcomeRejected:
-		r.stats.LastRejected = round
-		r.stats.Rejected++
-	case flagruntime.OutcomeIgnored:
-		r.stats.Ignored++
-	}
-}
-
-// recordRejected counts the flags that the round of res rejected, when it stored content.
-func (r *reloadCounter) recordRejected(res *flagruntime.RoundResult, objects map[string]*flagruntime.ObjectStatus) {
-	if res.Outcome != flagruntime.OutcomeApplied || !res.ContentApplied {
-		return
-	}
-
-	added := r.countRejected(objects)
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if r.stats.FlagsRejected == nil {
-		r.stats.FlagsRejected = map[string]uint64{}
-	}
-
-	for reason, n := range added {
-		r.stats.FlagsRejected[reason] += n
-	}
-}
-
-// snapshot returns a copy; the summaries it points to are never changed.
-func (r *reloadCounter) snapshot() ReloadStats {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	out := r.stats
-	out.FlagsRejected = maps.Clone(r.stats.FlagsRejected)
-
-	return out
-}
 
 type phase uint8
 
@@ -234,6 +136,8 @@ type Core struct {
 	source *controlsource.Source
 	events *events.Runtime
 	state  *statedir.Store
+	// writer hands the state directory what the runtime serves; nil without a state directory.
+	writer *statewriter.Writer
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
 	// segObs counts what the resolvers of the dynamic segments do, for each connection.
@@ -261,7 +165,7 @@ type Core struct {
 	unknownFields unknownTracker
 
 	stateDisabled string
-	reloads       reloadCounter
+	reloads       reloadstats.Counter
 
 	// mu guards phase and cancel: the one place the lifecycle is decided.
 	mu sync.Mutex
@@ -299,9 +203,20 @@ func (c *Core) Status() Status {
 	return Status{
 		Accelerator:      c.acceleratorStatus(),
 		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
-		Reloads: c.reloads.snapshot(), ShuttingDown: c.shutdownStarted.Load(),
+		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),
 		Bootstrapped: c.engine.Bootstrapped(), Segments: c.segmentsStatus(),
 	}
+}
+
+// WorkStats reads the work the relay does besides serving, see [WorkStats]. Call it once for a scrape, not for a
+// probe.
+func (c *Core) WorkStats() WorkStats {
+	var written StateWriterStats
+	if c.writer != nil {
+		written = c.writer.Stats()
+	}
+
+	return WorkStats{StateWriter: written, Evaluation: c.svc.Stats(), RefreshWaiting: c.reader.RefreshWaiting()}
 }
 
 // readerStatus is the status of the reader with the state of the state directory as it is now.

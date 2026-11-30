@@ -1,0 +1,66 @@
+package flagdef
+
+// Stats is a view of what a [Service] holds and of the work it did to build it. An application that embeds the engine
+// can export the numbers as metrics, to see a cache that grows without end or a query that is compiled again and
+// again.
+//
+// Each number is exact when it is read, and they are read one after the other: a view taken while flags are evaluated
+// or loaded may not be consistent between two fields. Reading it counts the entries that are held, so it takes time in
+// proportion to their number: read it when you export metrics, not for each evaluation. It does not slow the
+// evaluations down.
+type Stats struct {
+	// QueriesCompiled is the number of times a query text was compiled, since the Service was created, by the
+	// validation of a flag or by an evaluation of a rule that was not validated. A query text is compiled once while a
+	// loaded flag keeps it, whatever the number of rules, flags and evaluations that use it (a few more only when
+	// evaluations on several goroutines meet a text that is new at the same instant).
+	QueriesCompiled uint64
+	// QueriesParsed is the number of times a nikunjy query text was parsed, since the Service was created. A text is
+	// parsed once while a loaded flag keeps it.
+	QueriesParsed uint64
+	// CompiledQueries is the number of query texts whose compiled form the Service keeps for rules that were not
+	// validated (a flag that is evaluated without being loaded). They stay until [Service.Close]: a Service that
+	// evaluates flags of that kind with queries that keep changing grows. The engine validates the flags it loads, so
+	// for it this is zero.
+	CompiledQueries int
+	// ValidatedQueries is the number of query texts whose compiled form the Service keeps for the flags that were
+	// validated. A reload that drops a flag releases the texts that only it used, once the garbage collector has
+	// collected the flag.
+	ValidatedQueries int
+	// ParsedQueries is the number of parsed nikunjy queries that the Service keeps. The texts of flags that a reload
+	// dropped are released.
+	ParsedQueries int
+	// ScheduledFlags is the number of flags with a scheduled rollout whose flag at a step the Service keeps. The flags
+	// that a reload dropped are released.
+	ScheduledFlags int
+}
+
+// Stats returns the view of the Service, see [Stats]. It is safe for concurrent use, and a nil Service has an empty
+// view.
+func (s *Service) Stats() Stats {
+	if s == nil {
+		return Stats{}
+	}
+
+	return Stats{
+		QueriesCompiled:  s.compilations.Load(),
+		QueriesParsed:    s.nikunjy.Parsed(),
+		CompiledQueries:  s.compiledLen(),
+		ValidatedQueries: s.queries.Len(),
+		ParsedQueries:    s.nikunjy.Len(),
+		ScheduledFlags:   s.scheduled.Len(),
+	}
+}
+
+// compiledLen is the number of entries of the compiled queries of the rules that were not validated. It counts them,
+// so it is exact whatever runs beside it.
+func (s *Service) compiledLen() int {
+	count := 0
+
+	s.compiled.Range(func(any, any) bool {
+		count++
+
+		return true
+	})
+
+	return count
+}

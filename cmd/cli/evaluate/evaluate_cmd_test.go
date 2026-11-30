@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	simpleFlag          = "simple-flag"
 	authTokenFlag       = "--auth-token"
 	branchFlag          = "--branch"
 	checkModeFlag       = "--check-mode"
@@ -159,6 +160,33 @@ func TestCmdEvaluate(t *testing.T) {
 			wantErr: assert.Error,
 		},
 		{
+			name: "should evaluate a static flag without an evaluation context",
+			args: []string{
+				kindFlag, fixtures.KindFile, pathFlag, fixtures.FlagGoffYAMLPath, flagFlag, simpleFlag,
+				formatFlag, protocol.FormatYAML,
+			},
+			wantErr:        assert.NoError,
+			expectedResult: "testdata/res/simple-flag-no-ctx.json",
+		},
+		{
+			name: "should evaluate a static flag with an empty evaluation context",
+			args: []string{
+				kindFlag, fixtures.KindFile, pathFlag, fixtures.FlagGoffYAMLPath, flagFlag, simpleFlag,
+				ctxFlag, "", formatFlag, protocol.FormatYAML,
+			},
+			wantErr:        assert.NoError,
+			expectedResult: "testdata/res/simple-flag-no-ctx.json",
+		},
+		{
+			name: "should return an error if the evaluation context is not JSON",
+			args: []string{
+				kindFlag, fixtures.KindFile, pathFlag, fixtures.FlagGoffYAMLPath, flagFlag, simpleFlag,
+				ctxFlag, "{", formatFlag, protocol.FormatYAML,
+			},
+			wantErr:     assert.Error,
+			expectedErr: "parsing the evaluation context: unexpected end of JSON input",
+		},
+		{
 			name: "should return an error if context has no targeting key",
 			args: []string{
 				kindFlag,
@@ -208,7 +236,7 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 			name: "should return configuration of github retriever when using check-mode",
 			args: []string{
 				kindFlag,
-				"github",
+				githubKind,
 				repositorySlugFlag,
 				fixtures.RepoGoFeatureFlag,
 				authTokenFlag,
@@ -233,7 +261,7 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 			args: []string{
 				kindFlag,
 				"gitlab",
-				"--base-url",
+				baseURLFlag,
 				"https://gitlab.com/api/v4/",
 				repositorySlugFlag,
 				fixtures.RepoGoFeatureFlag,
@@ -259,7 +287,7 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 			args: []string{
 				kindFlag,
 				"bitbucket",
-				"--base-url",
+				baseURLFlag,
 				"https://bitbucket.com/api/v4/",
 				repositorySlugFlag,
 				fixtures.RepoGoFeatureFlag,
@@ -457,7 +485,7 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 			name: "should return RetrieverConfError with CLI-friendly message when required property is missing",
 			args: []string{
 				kindFlag,
-				"github",
+				githubKind,
 				pathFlag,
 				fixtures.FlagConfigYAMLPath,
 				branchFlag,

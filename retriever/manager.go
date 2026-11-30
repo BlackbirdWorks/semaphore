@@ -41,7 +41,10 @@ var (
 
 // ManagerConfig is the configuration of the retriever manager.
 type ManagerConfig struct {
-	Name                            *string
+	Name *string
+	// Ticker is the source of the polls; nil is a real [time.Ticker]. An embedder that drives the manager from its own
+	// clock sets it, and so does a test that polls by hand.
+	Ticker                          Ticker
 	FileFormat                      string
 	PersistentFlagConfigurationFile string
 	PollingInterval                 time.Duration
@@ -52,8 +55,8 @@ type ManagerConfig struct {
 
 // Manager is a struct that managed the retrievers.
 type Manager struct {
-	cacheManager     cache.Manager
 	bgUpdater        backgroundUpdater
+	cacheManager     cache.Manager
 	logger           *slog.Logger
 	retrievers       []Retriever
 	onErrorRetriever []Retriever
@@ -94,7 +97,7 @@ func (m *Manager) Init(ctx context.Context) error {
 	}
 
 	if m.config.PollingInterval > 0 {
-		m.bgUpdater = newBackgroundUpdater(m.config.PollingInterval, m.config.EnablePollingJitter)
+		m.bgUpdater = newBackgroundUpdater(m.config.PollingInterval, m.config.EnablePollingJitter, m.config.Ticker)
 		m.pollingWg.Go(func() { m.StartPolling(ctx) })
 	}
 
@@ -103,14 +106,14 @@ func (m *Manager) Init(ctx context.Context) error {
 
 // StartPolling is the daemon that refreshes the cache every X seconds.
 func (m *Manager) StartPolling(ctx context.Context) {
-	if m.bgUpdater.ticker == nil {
+	if m.bgUpdater.ticks == nil {
 		// polling is disabled (PollingInterval <= 0), there is nothing to poll.
 		return
 	}
 
 	for {
 		select {
-		case <-m.bgUpdater.ticker.C:
+		case <-m.bgUpdater.ticks:
 			err := m.retrieveFlagsAndUpdateCache(ctx, false)
 			if err != nil {
 				m.logger.ErrorContext(

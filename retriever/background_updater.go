@@ -13,12 +13,29 @@ const (
 // backgroundUpdater contains what is needed to manage the
 // background update of the flags.
 type backgroundUpdater struct {
-	ticker      *time.Ticker
+	// ticks delivers the moments of the polls; stopTicks releases whatever delivers them.
+	ticks       <-chan time.Time
+	stopTicks   func()
 	updaterChan chan struct{}
 }
 
+// Ticker is the source of the moments at which the manager polls its retrievers: it returns the channel of the
+// ticks for an interval, and the function that stops them. The default is a [time.Ticker].
+type Ticker func(interval time.Duration) (ticks <-chan time.Time, stop func())
+
+// realTicker is the default [Ticker].
+func realTicker(interval time.Duration) (<-chan time.Time, func()) {
+	ticker := time.NewTicker(interval)
+
+	return ticker.C, ticker.Stop
+}
+
 // newBackgroundUpdater init default value for the ticker and the channel.
-func newBackgroundUpdater(pollingInterval time.Duration, useJitter bool) backgroundUpdater {
+func newBackgroundUpdater(pollingInterval time.Duration, useJitter bool, newTicker Ticker) backgroundUpdater {
+	if newTicker == nil {
+		newTicker = realTicker
+	}
+
 	tickerDuration := pollingInterval
 	if useJitter {
 		// we accept a deviation of maximum 10% of the polling interval
@@ -36,10 +53,9 @@ func newBackgroundUpdater(pollingInterval time.Duration, useJitter bool) backgro
 		}
 	}
 
-	return backgroundUpdater{
-		ticker:      time.NewTicker(tickerDuration),
-		updaterChan: make(chan struct{}),
-	}
+	ticks, stop := newTicker(tickerDuration)
+
+	return backgroundUpdater{ticks: ticks, stopTicks: stop, updaterChan: make(chan struct{})}
 }
 
 // close stops the ticker and closes the channel.
@@ -48,7 +64,7 @@ func (bgu *backgroundUpdater) close() {
 		close(bgu.updaterChan)
 	}
 
-	if bgu.ticker != nil {
-		bgu.ticker.Stop()
+	if bgu.stopTicks != nil {
+		bgu.stopTicks()
 	}
 }

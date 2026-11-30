@@ -2,8 +2,8 @@ package controlsource_test
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -18,7 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 const (
 	keyA        = "key-a"
@@ -385,7 +389,7 @@ func TestSource_StatusJoinsAndHidesKeys(t *testing.T) {
 // The JSON of the joined status is pinned: camelCase names, the reader status, the engine result and the runtime
 // tree, with the same names everywhere. No API key, admin key or object byte is in it (canaries in the flag set
 // keys, the admin keys and the object content).
-func TestSource_StatusJSONGolden(t *testing.T) {
+func TestSource_StatusJSON(t *testing.T) {
 	t.Parallel()
 
 	harness := newRig(t)
@@ -422,8 +426,7 @@ func TestSource_StatusJSONGolden(t *testing.T) {
 	got, err := json.Marshal(harness.source.Status())
 	require.NoError(t, err)
 
-	want, err := os.ReadFile("testdata/status.golden.json")
-	require.NoError(t, err)
+	want := fixture.Read(t, fixturesFS, "status.json")
 
 	assert.JSONEq(t, string(want), string(got))
 

@@ -19,9 +19,11 @@ const DefaultNotifierQueueSize = 64
 
 // NotificationsConfig configures [Notifications]. Zero values take the defaults.
 type NotificationsConfig struct {
-	Logger       *slog.Logger
-	Broadcast    func(flagruntime.Change)
-	drainContext func(parent context.Context) (context.Context, context.CancelFunc)
+	Logger    *slog.Logger
+	Broadcast func(flagruntime.Change)
+	// DrainContext makes the context that bounds the drain of what a reload replaces or removes. The default is
+	// the drain timeout, counted from the call; the context of the reload does not cancel it.
+	DrainContext DrainContextFunc
 	Builder      Builder
 	QueueSize    int
 	DrainTimeout time.Duration
@@ -376,8 +378,8 @@ func (n *Notifications) swap(st *notifyState) {
 // newDrainContext returns the context that bounds a drain: the drain timeout, from now, whatever the context of
 // the reload.
 func (n *Notifications) newDrainContext(parent context.Context) (context.Context, context.CancelFunc) {
-	if n.cfg.drainContext != nil {
-		return n.cfg.drainContext(parent)
+	if n.cfg.DrainContext != nil {
+		return n.cfg.DrainContext(parent)
 	}
 
 	return context.WithTimeout(context.WithoutCancel(parent), n.cfg.DrainTimeout)

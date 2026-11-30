@@ -1,0 +1,7 @@
+status: 400
+Content-Type: application/json
+Vary: Origin
+X-Gofeatureflag-Version: v0.0.0-fixture
+X-Semaphore-Version: v0.0.0-fixture
+---
+"{\"errorCode\":\"INVALID_REQUEST\",\"errorDetails\":\"impossible to read request body: code=400, message=Bad Request, err=unexpected end of JSON input\"}\n"

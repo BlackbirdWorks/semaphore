@@ -47,6 +47,12 @@ type StatusSource interface {
 	Status() relaycore.Status
 }
 
+// WorkSource is what the metrics need besides the status: *relaycore.Core implements it. A source that does not
+// implement it exports zero for those series.
+type WorkSource interface {
+	WorkStats() relaycore.WorkStats
+}
+
 // Readiness is the readiness state machine of a core. It follows the uptime rules: the relay is not ready until
 // the bootstrap snapshot and a first manifest (or the verified copy of the state directory) are applied and every
 // segment store that the served generation needs has had the outcome of its first dial (connected or failed, so a

@@ -1,0 +1,7 @@
+status: 401
+Content-Type: application/json
+Vary: Origin
+X-Gofeatureflag-Version: v0.0.0-fixture
+X-Semaphore-Version: v0.0.0-fixture
+---
+"{\"message\":\"invalid value in request header\"}\n"

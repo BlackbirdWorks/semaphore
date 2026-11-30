@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
 )
 
@@ -32,10 +32,10 @@ func readYAML(t *testing.T, path string) object {
 	return doc
 }
 
-func readJSON(t *testing.T, path string) object {
+func relayDocument(t *testing.T) object {
 	t.Helper()
 
-	raw, err := os.ReadFile(path)
+	raw, err := api.OpenAPIJSON()
 	require.NoError(t, err)
 
 	var doc object
@@ -141,7 +141,7 @@ func TestRelayOpenAPIFollowsPinnedDocument(t *testing.T) {
 	t.Parallel()
 
 	pinned := readYAML(t, specPath)
-	relay := readJSON(t, filepath.Join("..", "..", "..", "cmd", "relayproxy", "api", "testdata", "openapi.golden.json"))
+	relay := relayDocument(t)
 
 	for _, path := range keysOf(sub(pinned, "paths")) {
 		for _, method := range keysOf(sub(pinned, "paths", path)) {

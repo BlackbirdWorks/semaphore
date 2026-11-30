@@ -3,7 +3,7 @@
 ## Overview
 
 The relay proxy exposes REST and streaming endpoints for flag evaluation, tracking, configuration, and monitoring.
-Check the [**OpenAPI specification**](https://github.com/BlackbirdWorks/semaphore/blob/main/cmd/relayproxy/api/testdata/openapi.golden.json) for the full, up-to-date schema.
+Check the [**OpenAPI specification**](https://github.com/BlackbirdWorks/semaphore/blob/main/cmd/relayproxy/api/testdata/fixtures/openapi.json) for the full, up-to-date schema.
 
 ### Endpoint list
 
@@ -44,7 +44,7 @@ The flag change and configuration answers are not built for a request that holds
 
 ## OpenAPI documentation
 
-The OpenAPI 3.1 document is generated from the operations the relay registers and committed as `cmd/relayproxy/api/testdata/openapi.golden.json`. The relay does not serve Swagger UI or the document at runtime.
+The OpenAPI 3.1 document is generated from the operations the relay registers and committed as `cmd/relayproxy/api/testdata/fixtures/openapi.json`. The relay does not serve Swagger UI or the document at runtime.
 
 ## Flag change streams
 

@@ -127,15 +127,22 @@ func orInt(v, fallback int) int {
 
 // Options configures a Resolver.
 type Options struct {
-	// Segments holds the settings of the named segments. A segment that is not here uses Default.
-	Segments map[string]SegmentOptions
 	// Observer (optional) receives the calls and the breaker transitions.
 	Observer Observer
+	// Segments holds the settings of the named segments. A segment that is not here uses Default.
+	Segments map[string]SegmentOptions
+	// Now (optional) is the clock of the resolver: the age of the cached answers, the cool-down of the breakers and
+	// the deadline of a shutdown are read from it. Nil is the clock of the process ([clock.Now]). An embedder that
+	// runs the resolver against a clock of its own (a simulation, a test of its own flow) passes it here.
+	Now func() time.Time
 	// Default is the settings of the segments that Segments does not name.
 	Default SegmentOptions
 	// CallTimeout bounds the shared call to the store, which does not depend on the context of any one caller.
 	// Zero means DefaultCallTimeout.
 	CallTimeout time.Duration
+	// ExistsTimeout bounds the shared call that asks the store whether a segment exists, apart from the lookups of
+	// members. Zero means CallTimeout.
+	ExistsTimeout time.Duration
 	// MaxOverdue is the number of shared calls still running after their call timeout (a store that ignores its
 	// context) from which no new call is started: the lookups that would need one are Unknown with ErrOverdue. It is
 	// a threshold checked when a lookup would start a call, not a hard cap: calls that are started together, or just
@@ -152,7 +159,7 @@ type Options struct {
 }
 
 func (o *Options) validate() error {
-	if o.CallTimeout < 0 || o.MaxIDBytes < 0 || o.MaxOverdue < 0 || o.ShutdownGrace < 0 {
+	if o.CallTimeout < 0 || o.MaxIDBytes < 0 || o.MaxOverdue < 0 || o.ShutdownGrace < 0 || o.ExistsTimeout < 0 {
 		return fmt.Errorf("%w: %w", ErrInvalidOptions, errNegative)
 	}
 

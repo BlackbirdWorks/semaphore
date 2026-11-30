@@ -76,6 +76,15 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_object_oldest_unapplied_age_seconds` | | Seconds since the oldest object that is not `ok` left that state, 0 when all are `ok` |
 | `semaphore_config_unknown_fields` | `kind` (`flagSets`, `flags`, `manifest`, `segments`) | Unknown fields in accepted documents |
 | `semaphore_config_encoded_bytes` | | Bytes held by the stored encodings of object and array values, see [Performance](../performance.md) |
+| `semaphore_config_state_snapshots_waiting` | | Manifest snapshots that wait for the engine before the state directory is written. A number that keeps growing means the engine stalls |
+| `semaphore_config_state_objects_indexed_total` | | Objects visited to find the content the runtime holds when the state directory is written: about one per object of the manifest and write |
+| `semaphore_config_refresh_waiting` | | Refresh calls that wait for the next round of the manifest reader. A number that keeps growing means the store answers slowly |
+| `semaphore_flag_compiled_queries` | | Query texts whose compiled form is kept for rules that were not validated. The relay validates what it loads: expect zero |
+| `semaphore_flag_parsed_queries` | | Parsed nikunjy queries kept for the loaded flags. A reload that drops flags releases their texts |
+| `semaphore_flag_validated_queries` | | Query texts whose compiled form is kept for the validated flags. Flags that share a query text share one entry; a reload that drops flags releases their texts |
+| `semaphore_flag_scheduled_flags` | | Flags with a scheduled rollout whose flag at a step is kept |
+| `semaphore_flag_queries_compiled_total` | | Times a query text was compiled since the relay started: once per text while a loaded flag keeps it, however many flags and evaluations use it |
+| `semaphore_flag_queries_parsed_total` | | Times a nikunjy query text was parsed since the relay started |
 | `semaphore_config_summaries_total` | | Status summaries built, one per swapped runtime. A scrape evaluates no flag, so its cost does not grow with the number of flags |
 | `semaphore_config_reader_rejections_total` | `reason` | Manifests rejected by the reader before the engine: `channel-mismatch`, `decode`, `duplicate-name`, `generation-conflict`, `invalid`, `invalid-checksum`, `invalid-name`, `invalid-value`, `lower-generation`, `missing-value`, `signature-invalid`, `signature-malformed`, `signature-mismatch`, `signature-missing`, `signature-unknown-key`, `too-large-total`, `too-many-objects`, `unsupported-version`, `wrong-kind` |
 | `semaphore_segment_lookups_total` | `connection`, `result` (`hit`, `miss`, `coalesced`, `short_circuited`, `unknown`) | Lookups of the `lookup` mode |

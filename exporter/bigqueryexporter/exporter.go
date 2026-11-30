@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/googlecreds"
 )
 
 var (
@@ -74,8 +75,6 @@ type Exporter struct {
 	// client is the initialized BigQuery client.
 	client  bigQueryClient
 	initErr error
-	// newClientFunc is used only for unit testing purposes.
-	newClientFunc func(context.Context, string, ...option.ClientOption) (bigQueryClient, error)
 	// ProjectID is the ID of the GCP project containing the BigQuery dataset.
 	ProjectID string
 	// DatasetID is the BigQuery dataset receiving the events.
@@ -86,7 +85,10 @@ type Exporter struct {
 	// GoogleCredentials is an optional Google credentials JSON.
 	// If empty, Application Default Credentials are used.
 	GoogleCredentials []byte
-	initOnce          sync.Once
+	// ClientOptions are more options of the BigQuery client, applied after the credentials: a custom endpoint, a
+	// transport. Empty by default.
+	ClientOptions []option.ClientOption
+	initOnce      sync.Once
 	// AutoMigrate creates the dataset and tables with the expected schema if they do not exist.
 	AutoMigrate bool
 }
@@ -130,12 +132,7 @@ func (e *Exporter) Close() error {
 		return nil
 	}
 
-	err := client.Close()
-	if err != nil {
-		return fmt.Errorf("close BigQuery client: %w", err)
-	}
-
-	return nil
+	return errors.Join(client.Close())
 }
 
 func (e *Exporter) tableName() string {
@@ -148,23 +145,25 @@ func (e *Exporter) tableName() string {
 
 func (e *Exporter) initClient(ctx context.Context) error {
 	e.initOnce.Do(func() {
-		if e.client != nil {
-			return
-		}
-
 		var opts []option.ClientOption
 		if len(e.GoogleCredentials) > 0 {
 			opts = append(
 				opts,
-				option.WithAuthCredentialsJSON(credentialsType(e.GoogleCredentials), e.GoogleCredentials),
+				option.WithAuthCredentialsJSON(googlecreds.Type(e.GoogleCredentials), e.GoogleCredentials),
 			)
 		}
 
-		if e.newClientFunc != nil {
-			e.client, e.initErr = e.newClientFunc(ctx, e.ProjectID, opts...)
-		} else {
-			e.client, e.initErr = newBigQueryClient(ctx, e.ProjectID, opts...)
+		opts = append(opts, e.ClientOptions...)
+
+		client, err := newBigQueryClient(ctx, e.ProjectID, opts...)
+		if err != nil {
+			// not stored: a nil *realBigQueryClient in the interface is not a nil client, Close would call it
+			e.initErr = err
+
+			return
 		}
+
+		e.client = client
 	})
 
 	return e.initErr
@@ -353,32 +352,6 @@ func trackingEventSchema() bigquery.Schema {
 	}
 }
 
-// credentialsType inspects the "type" field of a Google credentials JSON blob
-// and maps it to the option.CredentialsType expected by
-// option.WithAuthCredentialsJSON. It defaults to ServiceAccount, which is the
-// most common credential shape, when the type is missing or unrecognized.
-func credentialsType(creds []byte) option.CredentialsType {
-	var parsed struct {
-		Type string `json:"type"`
-	}
-
-	err := json.Unmarshal(creds, &parsed)
-	if err != nil {
-		return option.ServiceAccount
-	}
-
-	switch parsed.Type {
-	case "authorized_user":
-		return option.AuthorizedUser
-	case "impersonated_service_account":
-		return option.ImpersonatedServiceAccount
-	case "external_account":
-		return option.ExternalAccount
-	default:
-		return option.ServiceAccount
-	}
-}
-
 func newBigQueryClient(
 	ctx context.Context,
 	projectID string,
@@ -429,13 +402,11 @@ func (c *realBigQueryClient) EnsureTable(
 	return nil
 }
 
+// Close releases the client. bigquery.Client.Close can only fail when the storage read client was enabled with
+// EnableStorageReadClient, which this exporter never does, so the error is always nil.
+// [errors.Join] passes nil through and wraps an error, so there is no branch that no input can reach.
 func (c *realBigQueryClient) Close() error {
-	err := c.client.Close()
-	if err != nil {
-		return fmt.Errorf("close BigQuery client: %w", err)
-	}
-
-	return nil
+	return errors.Join(c.client.Close())
 }
 
 func isAlreadyExists(err error) bool {

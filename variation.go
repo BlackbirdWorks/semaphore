@@ -467,16 +467,10 @@ func (g *GoFeatureFlag) runEventWorker() {
 	}
 }
 
-// enqueueEvent hands the event to the worker without ever blocking the evaluation.
+// enqueueEvent hands the event to the worker without ever blocking the evaluation. The caller checked that the
+// client has an exporter, so startEventWorker made the queue.
 // If the queue is full the event is dropped and counted.
 func (g *GoFeatureFlag) enqueueEvent(event *exporter.FeatureEvent) {
-	if g.eventQueue == nil {
-		// no worker (struct not built by New): add the event directly.
-		g.CollectEventData(event)
-
-		return
-	}
-
 	g.eventAdmission.RLock()
 
 	if g.closing {

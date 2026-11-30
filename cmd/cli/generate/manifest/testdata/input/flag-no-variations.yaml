@@ -1,0 +1,15 @@
+test-flag:
+  variations:
+    Default: false
+    False: false
+    True: true
+  defaultRule:
+    name: defaultRule
+    variation: Default
+  metadata:
+    defaultValue: false
+
+empty-flag:
+  defaultRule:
+    name: defaultRule
+    variation: Default

@@ -1,0 +1,396 @@
+package s3exporterv2_test
+
+import (
+	"bytes"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/s3exporterv2"
+	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+)
+
+const (
+	testBucket    = "test"
+	flagVariation = "^/flag-variation-"
+	testRegion    = "eu-west-1"
+	keyID         = "AKIDTEST"
+	chainRegion   = "from-the-chain"
+	chainKeyID    = "AKIDCHAIN"
+	envProfile    = "AWS_PROFILE"
+)
+
+var credentialScope = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/`)
+
+// upload is what the fake S3 endpoint saw of one request.
+type upload struct {
+	method string
+	path   string
+	body   string
+	keyID  string
+	region string
+}
+
+// fakeS3 is an S3 endpoint that accepts every upload, and keeps the requests.
+type fakeS3 struct {
+	url     string
+	uploads []upload
+	mu      sync.Mutex
+}
+
+func newFakeS3(tb testing.TB, status int) *fakeS3 {
+	tb.Helper()
+
+	fake := &fakeS3{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(tb, err)
+
+		got := upload{method: r.Method, path: r.URL.Path, body: string(body)}
+		if match := credentialScope.FindStringSubmatch(r.Header.Get("Authorization")); match != nil {
+			got.keyID, got.region = match[1], match[2]
+		}
+
+		fake.mu.Lock()
+		fake.uploads = append(fake.uploads, got)
+		fake.mu.Unlock()
+
+		w.Header().Set("ETag", `"etag"`)
+		w.WriteHeader(status)
+	}))
+	tb.Cleanup(srv.Close)
+
+	fake.url = srv.URL
+
+	return fake
+}
+
+func (f *fakeS3) all() []upload {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]upload(nil), f.uploads...)
+}
+
+// connection is the configuration of a connection that points at the fake endpoint.
+func connection(fake *fakeS3) *aws.Config {
+	return &aws.Config{
+		Region:       testRegion,
+		BaseEndpoint: aws.String(fake.url),
+		Credentials:  credentials.NewStaticCredentialsProvider(keyID, "secret", ""),
+	}
+}
+
+func feature() *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: fixtures.UserKeyABCD,
+		CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault, Value: "YO",
+		Default: false, Source: fixtures.SourceServer,
+	}
+}
+
+func TestExporter_IsBulk(t *testing.T) {
+	t.Parallel()
+
+	exp := s3exporterv2.Exporter{}
+	assert.True(t, exp.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
+}
+
+func TestExporter_Export(t *testing.T) {
+	t.Parallel()
+
+	hostname, _ := os.Hostname()
+	events := []exporter.ExportableEvent{feature()}
+
+	tests := []struct {
+		wantFile     string
+		wantName     string
+		format       string
+		s3Path       string
+		filename     string
+		csvTemplate  string
+		wantErr      string
+		name         string
+		bucket       string
+		events       []exporter.ExportableEvent
+		status       int
+		calls        int
+		wantNoUpload bool
+		noEndpoint   bool
+		nilCtx       bool
+		useClient    bool
+		wrongConfig  bool
+	}{
+		{
+			name: "all default", bucket: testBucket, events: events, wantFile: fixtures.AllDefaultJSONPath,
+			wantName: flagVariation + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "all default with a nil context", bucket: testBucket, events: events, nilCtx: true,
+			wantFile: fixtures.AllDefaultJSONPath, wantName: flagVariation + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "with a path", bucket: testBucket, s3Path: "random/path", events: events,
+			wantFile: fixtures.AllDefaultJSONPath,
+			wantName: "^random/path/flag-variation-" + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "a given client", bucket: testBucket, events: events, useClient: true,
+			wantFile: fixtures.AllDefaultJSONPath, wantName: flagVariation + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "a given client wins over a configuration", bucket: testBucket, events: events, useClient: true,
+			wrongConfig: true, wantFile: fixtures.AllDefaultJSONPath,
+			wantName: flagVariation + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "ten goroutines export at the same time", bucket: testBucket, events: events, calls: 10,
+			wantFile: fixtures.AllDefaultJSONPath, wantName: flagVariation + hostname + fixtures.JSONFileSuffixPattern,
+		},
+		{
+			name: "all default CSV", bucket: testBucket, format: protocol.FormatCSV, events: events,
+			wantFile: "./testdata/all_default.csv", wantName: flagVariation + hostname + "-[0-9]*\\.csv$",
+		},
+		{
+			name:        "custom CSV",
+			bucket:      testBucket,
+			format:      protocol.FormatCSV,
+			csvTemplate: "{{ .Kind}};{{ .ContextKind}}\n",
+			events:      events,
+			wantFile:    "./testdata/custom_csv_format.csv",
+			wantName:    flagVariation + hostname + "-[0-9]*\\.csv$",
+		},
+		{
+			name: "custom file name", bucket: testBucket, format: "json", filename: "{{ .Format}}-test-{{ .Timestamp}}",
+			events: events, wantFile: fixtures.AllDefaultJSONPath, wantName: "^/json-test-[0-9]*$",
+		},
+		{
+			name: "an unknown format is the extension of the file", bucket: testBucket, format: "xxx", events: events,
+			wantFile: fixtures.AllDefaultJSONPath, wantName: flagVariation + hostname + "-[0-9]*\\.xxx$",
+		},
+		{
+			name: "the endpoint refuses the upload", bucket: testBucket, events: events, status: http.StatusForbidden,
+			wantErr: "upload export file to S3",
+		},
+		{
+			name: "an invalid file name template", bucket: testBucket, filename: "{{ .InvalidField}}", events: events,
+			wantErr: "export events to temp file for S3", wantNoUpload: true,
+		},
+		{
+			name:         "an invalid CSV template",
+			bucket:       testBucket,
+			format:       protocol.FormatCSV,
+			csvTemplate:  "{{ .Foo}}",
+			events:       events,
+			wantErr:      "export events to temp file for S3",
+			wantNoUpload: true,
+		},
+		{
+			name: "no bucket", events: events, wantErr: "S3 exporter: Bucket is required", wantNoUpload: true,
+		},
+		{
+			name:         "no region",
+			bucket:       "empty",
+			noEndpoint:   true,
+			wantErr:      "resolve endpoint: endpoint rule error, Invalid region",
+			wantNoUpload: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			status := tt.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+
+			fake := newFakeS3(t, status)
+			cfg := connection(fake)
+
+			if tt.noEndpoint {
+				cfg = &aws.Config{}
+			}
+
+			exp := &s3exporterv2.Exporter{
+				Bucket: tt.bucket, Format: tt.format, S3Path: tt.s3Path, Filename: tt.filename,
+				CsvTemplate: tt.csvTemplate, AwsConfig: cfg,
+			}
+
+			if tt.useClient {
+				exp.S3Client = s3.NewFromConfig(*connection(fake))
+				exp.AwsConfig = nil
+
+				if tt.wrongConfig {
+					exp.AwsConfig = &aws.Config{Region: "ignored"}
+				}
+			}
+
+			ctx := t.Context()
+			if tt.nilCtx {
+				ctx = nil
+			}
+
+			calls := max(tt.calls, 1)
+			logs := make([]bytes.Buffer, calls)
+			errs := make([]error, calls)
+
+			var wg sync.WaitGroup
+
+			for i := range calls {
+				wg.Go(func() {
+					errs[i] = exp.Export(ctx, slog.New(slog.NewTextHandler(&logs[i], nil)), tt.events)
+				})
+			}
+
+			wg.Wait()
+
+			for _, err := range errs {
+				if tt.wantErr != "" {
+					require.ErrorContains(t, err, tt.wantErr)
+				} else {
+					require.NoError(t, err)
+				}
+			}
+
+			got := fake.all()
+			if tt.wantNoUpload {
+				assert.Empty(t, got)
+
+				return
+			}
+
+			if tt.wantErr != "" {
+				assert.Len(t, got, 1, "the refused upload reached the endpoint")
+
+				return
+			}
+
+			require.Len(t, got, calls)
+
+			want, readErr := os.ReadFile(tt.wantFile)
+			require.NoError(t, readErr)
+
+			for i, one := range got {
+				assert.Equal(t, string(want), one.body, "invalid file content")
+				assert.Equal(t, http.MethodPut, one.method)
+				assert.Regexp(t, tt.wantName, strings.TrimPrefix(one.path, "/"+tt.bucket+"/"), "invalid file name")
+				assert.Equal(t, keyID, one.keyID)
+				assert.Equal(t, testRegion, one.region)
+				assert.Contains(
+					t,
+					logs[i].String(),
+					"[S3Exporter] file uploaded.",
+					"logged through the logger given to Export",
+				)
+			}
+		})
+	}
+}
+
+// environment is a row of TestExporter_Export_Environment: the process environment before the call, then the one
+// before a second call. "{url}" stands for the address of the fake endpoint and "{tmp}" for a new empty directory.
+type environment struct {
+	env         map[string]string
+	thenEnv     map[string]string
+	name        string
+	wantErr     string
+	wantKeyID   string
+	wantRegion  string
+	wantUploads int
+	noConfig    bool
+	wantTmpFree bool
+}
+
+// Export reads the process environment (the temporary directory, the default AWS chain). Not parallel: the rows
+// set environment variables.
+func TestExporter_Export_Environment(t *testing.T) {
+	tests := []environment{
+		{
+			name: "the temporary directory is removed", env: map[string]string{"TMPDIR": "{tmp}"},
+			wantUploads: 1, wantKeyID: keyID, wantRegion: testRegion, wantTmpFree: true,
+		},
+		{
+			name: "a temporary directory that cannot be created", env: map[string]string{"TMPDIR": "/does/not/exist"},
+			wantErr: "create temp dir for S3 export",
+		},
+		{
+			name: "a given configuration skips the default chain",
+			env:  map[string]string{envProfile: "profile-that-does-not-exist"}, wantUploads: 1,
+			wantKeyID: keyID, wantRegion: testRegion,
+		},
+		{
+			name: "the default chain is loaded again at the next call after a failure", noConfig: true,
+			env: map[string]string{
+				"AWS_REGION": chainRegion, "AWS_ACCESS_KEY_ID": chainKeyID, "AWS_SECRET_ACCESS_KEY": "secret",
+				"AWS_ENDPOINT_URL": "{url}", envProfile: "profile-that-does-not-exist",
+			},
+			thenEnv: map[string]string{envProfile: ""}, wantErr: "impossible to init S3 exporter",
+			wantUploads: 1, wantKeyID: chainKeyID, wantRegion: chainRegion,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newFakeS3(t, http.StatusOK)
+			tmp := t.TempDir()
+			expand := func(value string) string {
+				return strings.NewReplacer("{url}", fake.url, "{tmp}", tmp).Replace(value)
+			}
+
+			for key, value := range tt.env {
+				t.Setenv(key, expand(value))
+			}
+
+			exp := &s3exporterv2.Exporter{Bucket: testBucket}
+			if !tt.noConfig {
+				exp.AwsConfig = connection(fake)
+			}
+
+			events := []exporter.ExportableEvent{feature()}
+			err := exp.Export(t.Context(), slog.Default(), events)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Empty(t, fake.all())
+			} else {
+				require.NoError(t, err)
+			}
+
+			if tt.thenEnv != nil {
+				for key, value := range tt.thenEnv {
+					t.Setenv(key, expand(value))
+				}
+
+				require.NoError(t, exp.Export(t.Context(), slog.Default(), events))
+			}
+
+			got := fake.all()
+			require.Len(t, got, tt.wantUploads)
+
+			for _, one := range got {
+				assert.Equal(t, tt.wantKeyID, one.keyID)
+				assert.Equal(t, tt.wantRegion, one.region)
+			}
+
+			if tt.wantTmpFree {
+				left, readErr := os.ReadDir(tmp)
+				require.NoError(t, readErr)
+				assert.Empty(t, left, "Export() must remove its temp directory (os.RemoveAll)")
+			}
+		})
+	}
+}

@@ -30,8 +30,8 @@ const (
 
 // Exporter sends evaluation events as OpenTelemetry logs.
 type Exporter struct {
-	// tracerProvider is where the tracer comes from (the global OpenTelemetry provider when nil).
-	tracerProvider trace.TracerProvider
+	// TracerProvider is where the tracer comes from. Default: the global OpenTelemetry provider.
+	TracerProvider trace.TracerProvider
 	tracer         trace.Tracer
 	// TracerName allows overriding the OpenTelemetry tracer name.
 	// Default: semaphore
@@ -76,8 +76,8 @@ func (e *Exporter) init() {
 			e.TracerName = defaultTracerName
 		}
 
-		if e.tracerProvider != nil {
-			e.tracer = e.tracerProvider.Tracer(e.TracerName)
+		if e.TracerProvider != nil {
+			e.tracer = e.TracerProvider.Tracer(e.TracerName)
 
 			return
 		}

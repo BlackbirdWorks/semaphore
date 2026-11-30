@@ -2,22 +2,19 @@ package parser
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/blang/semver/v4"
+
+	"github.com/blackbirdworks/semaphore/rules/parser/internal/attrstack"
+	"github.com/blackbirdworks/semaphore/rules/parser/internal/hashset"
+	"github.com/blackbirdworks/semaphore/rules/parser/internal/plainversion"
 )
 
 const (
 	trueLiteral = "true"
-)
-
-const (
-	// versionDots is the number of dots of a semantic version: the last number has no dot after it.
-	versionDots = 2
 )
 
 type nodeKind int
@@ -63,14 +60,14 @@ type node struct {
 type compareNode struct {
 	node
 
-	listOp  Operand // lists: the parsed list ([]int, []float64 or []string)
-	rightOp Operand // valueConst: operand set for the rule value
-	valErr  error   // valueConst: error set on eval (invalid integer)
-	listErr error   // lists: parse error of the first bad element; the list then holds the elements before it
-	intSet  *intSet // long int lists: hash index over listOp, used by IN
+	listOp  Operand         // lists: the parsed list ([]int, []float64 or []string)
+	rightOp Operand         // valueConst: operand set for the rule value
+	valErr  error           // valueConst: error set on eval (invalid integer)
+	listErr error           // lists: parse error of the first bad element; the list then holds the elements before it
+	intSet  *hashset.IntSet // long int lists: hash index over listOp, used by IN
 	apply   func(Operand, Operand) (bool, error)
 	version *versionCompare // set instead of using apply for a pre-parsed rule version
-	strSet  *strSet         // long string lists: the packed list and its hash index, used by IN; listOp is nil then
+	strSet  *hashset.StrSet // long string lists: the packed list and its hash index, used by IN; listOp is nil then
 	// compare
 	attrPath string
 	path     []string
@@ -96,62 +93,17 @@ type evalState struct {
 	err      error
 	debugErr error
 	item     map[string]any
-	stack    attrStack
+	stack    attrstack.Stack
 	// reached is set by the first pass of a rule with segment terms when it reaches a segment term, see evalToSegment.
 	reached bool
-}
-
-// attrStack is the visitor's attribute stack. The first attrStackInline
-// entries live in the struct itself so that, with evalState on the
-// goroutine stack, nested paths do not allocate; deeper entries spill to
-// more. Nothing takes the address of inline, which would move the whole
-// evalState to the heap.
-type attrStack struct {
-	inline [attrStackInline]any
-	more   []any
-	n      int
-}
-
-const attrStackInline = 4
-
-func (s *attrStack) push(v any) {
-	if s.n < attrStackInline {
-		s.inline[s.n] = v
-	} else {
-		s.more = append(s.more, v)
-	}
-
-	s.n++
-}
-
-// top returns the last pushed entry; s must not be empty.
-func (s *attrStack) top() any {
-	if s.n <= attrStackInline {
-		return s.inline[s.n-1]
-	}
-
-	return s.more[s.n-1-attrStackInline]
-}
-
-// pop drops the last pushed entry; s must not be empty.
-func (s *attrStack) pop() {
-	s.n--
-	if s.n >= attrStackInline {
-		s.more = s.more[:s.n-attrStackInline]
-	}
-}
-
-func (s *attrStack) clear() {
-	s.n = 0
-	s.more = s.more[:0]
 }
 
 func (st *evalState) resolve(path []string) {
 	last := len(path) - 1
 	for _, name := range path[:last] {
 		var item any
-		if st.stack.n > 0 {
-			item = st.stack.top()
+		if st.stack.Len() > 0 {
+			item = st.stack.Top()
 		} else {
 			item = st.item
 		}
@@ -161,13 +113,13 @@ func (st *evalState) resolve(path []string) {
 		}
 
 		m := assertMap(item)
-		st.stack.push(m[name])
+		st.stack.Push(m[name])
 	}
 
 	var item any
-	if st.stack.n > 0 {
-		item = st.stack.top()
-		st.stack.pop()
+	if st.stack.Len() > 0 {
+		item = st.stack.Top()
+		st.stack.Pop()
 	} else {
 		item = st.item
 	}
@@ -178,7 +130,7 @@ func (st *evalState) resolve(path []string) {
 
 	m := assertMap(item)
 	st.leftOp = m[path[last]]
-	st.stack.clear()
+	st.stack.Clear()
 }
 
 func (n *node) eval(state *evalState) bool {
@@ -394,7 +346,7 @@ func (n *compareNode) evalCompare(state *evalState) bool {
 // lookup path (errors, stale operands, operators other than IN).
 func (n *compareNode) listValue() any {
 	if n.strSet != nil {
-		return n.strSet.slice()
+		return n.strSet.Slice()
 	}
 
 	return n.listOp
@@ -420,14 +372,14 @@ func (n *compareNode) setIN(state *evalState) (bool, bool) {
 			return false, false
 		}
 
-		return n.strSet.has(left), true
+		return n.strSet.Has(left), true
 	case n.intSet != nil:
 		left, ok := state.leftOp.(int)
 		if !ok {
 			return false, false
 		}
 
-		return n.intSet.has(left), true
+		return n.intSet.Has(left), true
 	}
 
 	return false, false
@@ -494,8 +446,16 @@ func cloneErr(err error) error {
 	return err
 }
 
-func compileQuery(tree antlr.ParseTree) *node {
-	return compileTree(tree, &sourceText{})
+// compileQuery compiles the parse tree of a rule without segment terms. A tree that the compiler does not handle is
+// refused with [ErrNotCompiled].
+func compileQuery(tree antlr.ParseTree) (root *node, err error) { //nolint:nonamedreturns // recover sets the error
+	defer func() {
+		if info := recover(); info != nil {
+			root, err = nil, fmt.Errorf("%w: %v", ErrNotCompiled, info)
+		}
+	}()
+
+	return compileTree(tree, &sourceText{}), nil
 }
 
 // compileSegmentQuery is compileQuery for a rule that has segment() terms: it also returns the terms.
@@ -506,7 +466,7 @@ func compileSegmentQuery(
 
 	defer func() {
 		if info := recover(); info != nil {
-			root, terms, err = nil, nil, fmt.Errorf("%w: %v", errNotCompiled, info)
+			root, terms, err = nil, nil, fmt.Errorf("%w: %v", ErrNotCompiled, info)
 		}
 	}()
 
@@ -678,7 +638,7 @@ func (c *versionCompare) compare(left Operand) (bool, error) {
 		return false, newInvalidOperandError(left, leftVal)
 	}
 
-	leftVer, ok := parsePlainVersion(leftVal)
+	leftVer, ok := plainversion.Parse(leftVal)
 	if !ok {
 		var err error
 
@@ -689,94 +649,6 @@ func (c *versionCompare) compare(left Operand) (bool, error) {
 	}
 
 	return c.want(leftVer.Compare(c.right)), nil
-}
-
-// parsePlainVersion parses "MAJOR.MINOR.PATCH" with optional "+build"
-// metadata without allocating. It only accepts strings that semver.Make
-// accepts, and returns the same Major, Minor and Patch with no prerelease;
-// build metadata is validated but dropped since Compare ignores it. Anything
-// else (prerelease, errors) reports false so the caller uses semver.Make.
-func parsePlainVersion(raw string) (semver.Version, bool) {
-	var ver semver.Version
-
-	core := raw
-	if before, after, ok := strings.Cut(raw, "+"); ok {
-		if !validBuild(after) {
-			return ver, false
-		}
-
-		core = before
-	}
-
-	var nums [3]uint64
-	for i := range nums {
-		end := len(core)
-		if i < versionDots {
-			end = strings.IndexByte(core, '.')
-			if end < 0 {
-				return ver, false
-			}
-		}
-
-		n, ok := parseVersionNumber(core[:end])
-		if !ok {
-			return ver, false
-		}
-
-		nums[i] = n
-		if i < versionDots {
-			core = core[end+1:]
-		}
-	}
-
-	ver.Major, ver.Minor, ver.Patch = nums[0], nums[1], nums[2]
-
-	return ver, true
-}
-
-// parseVersionNumber accepts a non-empty run of digits without leading
-// zeroes that fits in a uint64, like semver.Parse does for a version number.
-func parseVersionNumber(raw string) (uint64, bool) {
-	if raw == "" || (len(raw) > 1 && raw[0] == '0') {
-		return 0, false
-	}
-
-	for i := range len(raw) {
-		if raw[i] < '0' || raw[i] > '9' {
-			return 0, false
-		}
-	}
-
-	n, err := strconv.ParseUint(raw, 10, 64)
-
-	return n, err == nil
-}
-
-// validBuild reports whether build is dot separated, non-empty identifiers of
-// [0-9A-Za-z-], the build metadata semver.Parse accepts.
-func validBuild(build string) bool {
-	start := 0
-
-	for i := 0; i <= len(build); i++ {
-		if i == len(build) || build[i] == '.' {
-			if i == start {
-				return false
-			}
-
-			start = i + 1
-
-			continue
-		}
-
-		c := build[i]
-
-		valid := c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-'
-		if !valid {
-			return false
-		}
-	}
-
-	return true
 }
 
 // compileValue pre-parses the right-hand side of a comparison into target, wires
@@ -866,8 +738,8 @@ func (n *compareNode) compileInts(ctx *ListOfIntsContext) {
 	capped := slices.Clip(ints)
 
 	n.listOp = capped
-	if len(ints) >= inSetMinLen && len(ints) < math.MaxUint32 {
-		n.intSet = newIntSet(capped)
+	if len(ints) >= inSetMinLen {
+		n.intSet = hashset.NewIntSet(capped)
 	}
 }
 
@@ -916,7 +788,7 @@ func (n *compareNode) compileStrings(ctx *ListOfStringsContext, src *sourceText)
 	}
 
 	if len(tokens) >= inSetMinLen {
-		if set := newStrSet(tokens, src); set != nil {
+		if set := packStrings(tokens, src); set != nil {
 			n.strSet = set
 
 			return

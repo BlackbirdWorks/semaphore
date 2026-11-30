@@ -212,16 +212,8 @@ func (r *Rule) validateVariationResult(variations map[string]*any) error {
 	return nil
 }
 
-// isQueryValid validates the query configuration of the rule.
-// It checks that the query is not empty and that the query format is valid.
-// The query format can be either JSONLogic or Nikunjy.
-func (r *Rule) isQueryValid(svc *Service, defaultRule bool) error {
-	_, err := r.validateQuery(svc, defaultRule)
-
-	return err
-}
-
-// validateQuery is isQueryValid. It also returns the evaluator of a nikunjy query.
+// validateQuery validates the query configuration of the rule: that the query is not empty and that its format is
+// valid, JSONLogic or Nikunjy. It also returns the evaluator of a nikunjy query.
 func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*parser.Evaluator, error) {
 	if defaultRule {
 		if r.Query != nil && hasSegmentTerm(r.GetQuery()) {
@@ -250,6 +242,6 @@ func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*parser.Evaluator,
 
 		return nil, nil //nolint:nilnil // a nil evaluator means the query is JSONLogic, not nikunjy
 	default:
-		return svc.nikunjy.validateEvaluator(r.GetTrimmedQuery())
+		return svc.nikunjy.Validate(r.GetTrimmedQuery()) //nolint:wrapcheck // Validate reports "invalid query: ..."
 	}
 }

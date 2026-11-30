@@ -14,8 +14,9 @@ import (
 )
 
 // firstFailsExporter blocks its first Export until release is closed, then fails it; the following
-// calls succeed. It records when each call starts and when the first one ended.
+// calls succeed. It records, on the clock of the test, when each call starts and when the first one ended.
 type firstFailsExporter struct {
+	clock    *stepClock
 	firstEnd time.Time
 	release  chan struct{}
 	started  chan struct{}
@@ -26,7 +27,7 @@ type firstFailsExporter struct {
 func (*firstFailsExporter) IsBulk() bool { return true }
 func (e *firstFailsExporter) Export(_ context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
 	e.mu.Lock()
-	e.starts = append(e.starts, time.Now())
+	e.starts = append(e.starts, e.clock.now())
 	n := len(e.starts)
 	e.mu.Unlock()
 
@@ -34,7 +35,7 @@ func (e *firstFailsExporter) Export(_ context.Context, _ *slog.Logger, _ []expor
 		close(e.started)
 		<-e.release
 		e.mu.Lock()
-		e.firstEnd = time.Now()
+		e.firstEnd = e.clock.now()
 		e.mu.Unlock()
 
 		return assert.AnError
@@ -44,7 +45,8 @@ func (e *firstFailsExporter) Export(_ context.Context, _ *slog.Logger, _ []expor
 }
 
 // A batch that arrives while an export is running must not make the worker retry a failed export
-// right away: the retry of the event-count trigger waits for flushRetryBackoff (1s).
+// right away: the retry of the event-count trigger waits for flushRetryBackoff (1s). The clock is the one of the
+// test, which moves it a step at each poll, so the wait is measured without any real delay.
 func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 	t.Parallel()
 
@@ -58,33 +60,30 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			name:       "a second batch arrives during the failing export",
 			firstBatch: 10,
 			queued:     20,
-			wantMinGap: 900 * time.Millisecond,
+			wantMinGap: time.Second,
 		},
 		{
 			name:       "a small second batch arrives during the failing export",
 			firstBatch: 10,
 			queued:     1,
-			wantMinGap: 900 * time.Millisecond,
+			wantMinGap: time.Second,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			exp := &firstFailsExporter{release: make(chan struct{}), started: make(chan struct{})}
+			clk := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+			exp := &firstFailsExporter{clock: clk, release: make(chan struct{}), started: make(chan struct{})}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
-				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: 1000,
+				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: 1000, Now: clk.now,
 			}}, time.Hour, nil)
 			asyncMgr, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent])
 			require.True(t, ok)
 
 			asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, tt.firstBatch))
 
-			select {
-			case <-exp.started:
-			case <-time.After(time.Minute):
-				require.Fail(t, "the export did not start")
-			}
+			<-exp.started
 			// the export is blocked: the next batch asks for another flush
 			asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, tt.queued))
 			close(exp.release)
@@ -94,6 +93,7 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 
 			require.Eventually(t, func() bool {
 				asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, 10))
+				clk.advance(100 * time.Millisecond)
 				exp.mu.Lock()
 				defer exp.mu.Unlock()
 
@@ -104,7 +104,7 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 				}
 
 				return false
-			}, time.Minute, 10*time.Millisecond)
+			}, time.Minute, time.Millisecond)
 
 			exp.mu.Lock()
 			gap := second.Sub(exp.firstEnd)

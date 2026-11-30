@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -19,26 +18,22 @@ var (
 // Evaluator evaluates a single parsed rule against attribute maps.
 //
 // It is safe for concurrent Process calls. It must not be copied after first
-// use: it holds a [sync.Once] and an [atomic.Pointer], and go vet's copylocks
+// use: it holds an [atomic.Pointer], and go vet's copylocks
 // check flags copies. Each call clears LastDebugErr on entry; once calls
 // quiesce it holds the error of the last call to finish (nil if that call was
 // clean or panicked). Reset clears it.
 type Evaluator struct {
-	// tree is kept until the first Process compiles it into root, after
-	// which it is dropped. If compiling fails, tree stays and Process falls
-	// back to walking it with the visitor.
-	tree antlr.ParseTree
 	// lastDebugErr is atomic so concurrent Process calls do not race on it;
 	// with concurrent callers it holds the error of whichever call finished last.
-	lastDebugErr  atomic.Pointer[error]
-	root          *node
-	testHookPanic func()
-	rule          string
-	terms         []SegmentTerm
-	once          sync.Once
+	lastDebugErr atomic.Pointer[error]
+	root         *node
+	rule         string
+	terms        []SegmentTerm
 }
 
-// NewEvaluator parses and compiles a JSON query rule into an Evaluator.
+// NewEvaluator parses and compiles a JSON query rule into an Evaluator. A rule that parses but cannot be compiled is
+// refused with an error, so an Evaluator is always compiled; the compiler handles every tree that the grammar makes
+// (the tests check that), so that error is a guard and not a path that a rule reaches.
 func NewEvaluator(rule string) (ret *Evaluator, retErr error) { //nolint:nonamedreturns // recover sets the result
 	// antlr lib has panics for exceptions so we have to put a recover here
 	// in the unlikely case there is an exception
@@ -59,18 +54,16 @@ func NewEvaluator(rule string) (ret *Evaluator, retErr error) { //nolint:nonamed
 		return nil, err
 	}
 
-	evaluator := &Evaluator{
-		rule: rule,
-		tree: parsed.tree,
-	}
-	if hasSegments {
-		root, terms, compileErr := compileSegmentQuery(parsed.tree)
-		if compileErr != nil {
-			return nil, compileErr
-		}
+	evaluator := &Evaluator{rule: rule}
 
-		evaluator.root, evaluator.terms, evaluator.tree = root, terms, nil
-		evaluator.once.Do(func() {}) // compiled
+	if hasSegments {
+		evaluator.root, evaluator.terms, err = compileSegmentQuery(parsed.tree)
+	} else {
+		evaluator.root, err = compileQuery(parsed.tree)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	return evaluator, nil
@@ -174,10 +167,6 @@ type parsedRule struct {
 	tree antlr.ParseTree
 }
 
-func parseRule(rule string) (parsedRule, error) {
-	return parseRuleText(rule, rule)
-}
-
 // parseRuleText parses text, the rule once its segment() calls are replaced, and names rule in the errors.
 func parseRuleText(rule, text string) (parsedRule, error) {
 	input := antlr.NewInputStream(normalizeRuleInput(text))
@@ -219,7 +208,7 @@ func (e *Evaluator) LastDebugErr() error {
 	return nil
 }
 
-// Process evaluates items against the rule. The rule is compiled on first use.
+// Process evaluates items against the rule.
 //
 //nolint:nonamedreturns // recover sets the result
 func (e *Evaluator) Process(items map[string]any) (ret bool, retErr error) {
@@ -241,8 +230,6 @@ func (e *Evaluator) Process(items map[string]any) (ret bool, retErr error) {
 		return false, ErrSegmentsNotResolved
 	}
 
-	e.once.Do(e.compile)
-
 	var (
 		result bool
 		err    error
@@ -254,14 +241,8 @@ func (e *Evaluator) Process(items map[string]any) (ret bool, retErr error) {
 		result = e.root.eval(&st)
 		err = st.err
 		e.setDebugErr(st.debugErr)
-	case e.tree != nil:
-		result, err = e.visit(items)
 	default:
 		err = errInvalidRule2
-	}
-
-	if e.testHookPanic != nil {
-		defer e.testHookPanic()
 	}
 
 	if err != nil {
@@ -286,38 +267,15 @@ func (e *Evaluator) setDebugErr(err error) {
 	e.lastDebugErr.Store(&box)
 }
 
-// compile turns the parse tree into the node tree used by Process. It runs
-// once; a panic leaves the tree in place so Process uses the visitor instead.
-func (e *Evaluator) compile() {
-	defer func() {
-		// Deliberately silent: compiling is only an optimization. A panic
-		// here (e.g. a tree shape compileQuery does not expect) must not
-		// change what Process returns, so drop any partial result and keep
-		// the tree; Process then walks it with the visitor, which reports
-		// whatever error or result the uncompiled evaluator always did.
-		if info := recover(); info != nil {
-			e.root = nil
-		}
-	}()
+// quoteChars is the number of characters of the quotes around a string literal.
+const quoteChars = 2
 
-	if e.tree == nil {
-		return
+func getString(s string) string {
+	if len(s) > quoteChars {
+		return s[1 : len(s)-1]
 	}
 
-	e.root = compileQuery(e.tree)
-	e.tree = nil
-}
-
-func (e *Evaluator) visit(items map[string]any) (bool, error) {
-	visitor := NewJSONQueryVisitorImpl(items)
-	result := visitor.Visit(e.tree)
-	e.setDebugErr(visitor.debugErr)
-
-	if result == nil || visitor.err != nil {
-		return false, visitor.err
-	}
-
-	return assertBool(result), visitor.err
+	return ""
 }
 
 // Evaluate reports whether the rule matches the items, and false if the rule does not compile.
@@ -339,15 +297,6 @@ func (e recoveredPanicError) Error() string { return fmt.Sprintf("%q", e.info) }
 
 // The assert functions return v as the type they name. A mismatch is a bug of the evaluator, not a bad rule: they
 // panic, and the recover of the evaluation reports it as an error, as the unchecked type assertion they replace did.
-
-func assertBool(v any) bool {
-	res, ok := v.(bool)
-	if !ok {
-		panicConversion(v, "bool")
-	}
-
-	return res
-}
 
 func assertString(v any) string {
 	res, ok := v.(string)

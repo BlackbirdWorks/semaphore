@@ -23,8 +23,6 @@ type Exporter struct {
 	// PublishSettings controls the bundling of published messages.
 	// If not set pubsub.DefaultPublishSettings are used.
 	PublishSettings *pubsub.PublishSettings
-	// newClientFunc is used only for unit testing purposes.
-	newClientFunc func(context.Context, string, ...option.ClientOption) (*pubsub.Client, error)
 	// publisher facilitates publishing messages on a PubSub topic.
 	publisher *pubsub.Topic
 	// ProjectID is a project to which the PubSub topic belongs.
@@ -75,13 +73,9 @@ func (*Exporter) IsBulk() bool {
 
 // initPublisher inits PubSub topic publisher according to the provided configuration.
 func (e *Exporter) initPublisher(ctx context.Context) error {
-	if e.newClientFunc == nil {
-		e.newClientFunc = pubsub.NewClient
-	}
-
-	client, err := e.newClientFunc(ctx, e.ProjectID, e.Options...)
+	client, err := pubsub.NewClient(ctx, e.ProjectID, e.Options...)
 	if err != nil {
-		return err
+		return fmt.Errorf("create pubsub client: %w", err)
 	}
 
 	topic := client.Topic(e.Topic)

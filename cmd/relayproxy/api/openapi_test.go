@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -11,18 +10,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-// TestOpenAPI compares the document generated from the registered operations with the committed copy: a change of
-// the API shows in the review. GOLDEN_UPDATE=1 rewrites the files.
-func TestOpenAPI(t *testing.T) {
+// TestOpenAPIJSON compares the document generated from the registered operations with the committed copy: a change of
+// the API shows in the review. UPDATE_FIXTURES=1 rewrites the file.
+func TestOpenAPIJSON(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		file string
+		name    string
+		fixture string
 	}{
-		{name: "document", file: "testdata/openapi.golden.json"},
+		{name: "document", fixture: "openapi.json"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -31,15 +31,7 @@ func TestOpenAPI(t *testing.T) {
 			got, err := api.OpenAPIJSON()
 			require.NoError(t, err)
 
-			if os.Getenv(goldenUpdate) != "" {
-				require.NoError(t, os.WriteFile(tt.file, got, 0o600))
-
-				return
-			}
-
-			want, err := os.ReadFile(tt.file)
-			require.NoError(t, err, "missing golden file, run with GOLDEN_UPDATE=1")
-			assert.Equal(t, string(want), string(got))
+			fixture.Assert(t, fixturesFS, tt.fixture, got)
 		})
 	}
 }

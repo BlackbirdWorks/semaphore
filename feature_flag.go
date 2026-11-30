@@ -126,6 +126,7 @@ func initializeRetrieverManager(
 		EnablePollingJitter:             config.EnablePollingJitter,
 		PollingInterval:                 config.PollingInterval,
 		Name:                            config.Name,
+		Ticker:                          nil, // the real ticker of the polling interval
 	}
 
 	notificationService := initializeNotificationService(config)

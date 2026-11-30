@@ -194,7 +194,7 @@ func (e *expr) rules(members [][]string) string {
 		return `targetingKey in ` + jsonList(members[e.segment])
 	case exprPlain:
 		if e.pass {
-			return `plan eq "pro"`
+			return nikunjyPlanPro
 		}
 
 		return `plan eq "free"`

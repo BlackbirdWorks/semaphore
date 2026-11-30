@@ -34,6 +34,7 @@ type toyStore struct {
 	bodies           map[string]*storetest.Hang
 	etags            map[string]string
 	release          chan struct{}
+	lateEntry        chan struct{}
 	admit            chan struct{}
 	defect           string
 	nextID           int
@@ -43,6 +44,7 @@ type toyStore struct {
 	generationETags  bool
 	nilEmpty         bool
 	ctxWorker        bool
+	checksContext    bool
 	notModifiedFirst bool
 	literalETags     bool
 }
@@ -131,6 +133,10 @@ func toyFixture(defect string) (storetest.Fixture, *toyStore) {
 }
 
 func (s *toyStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+	if s.checksContext && ctx.Err() != nil {
+		return manifestreader.Object{}, fmt.Errorf("toy: %w", ctx.Err())
+	}
+
 	s.startWorkers(ctx)
 
 	if s.defect == defectLeaksAndFails {
@@ -444,6 +450,14 @@ func (s *toyStore) answer(content []byte, etag, held string) (manifestreader.Obj
 // into a deadline that it never looks at again, as a store does that hands the deadline to the I/O it starts, and
 // ignores Done: Done is authoritative, so the suite has to reject it.
 func (s *toyStore) block(ctx context.Context, hang *storetest.Hang) error {
+	if s.lateEntry != nil {
+		select { // the read reaches the backend when the test lets it
+		case <-s.lateEntry:
+		case <-ctx.Done():
+			return fmt.Errorf("toy: %w", ctx.Err())
+		}
+	}
+
 	if s.defect != defectOneShotDeadline {
 		return hang.Block(ctx)
 	}
@@ -749,6 +763,11 @@ func TestSuiteAcceptsConformingToys(t *testing.T) {
 		},
 		{
 			name: "a worker per read that ends with the context", configure: func(s *toyStore) { s.ctxWorker = true },
+			wantNotRun: []string{caseKeys},
+		},
+		{
+			name:       "a store that looks at its context before it reads",
+			configure:  func(s *toyStore) { s.checksContext = true },
 			wantNotRun: []string{caseKeys},
 		},
 		{

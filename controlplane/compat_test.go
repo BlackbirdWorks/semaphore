@@ -13,7 +13,7 @@ import (
 )
 
 // TestCompatVersion1 reads the documents of testdata/compat/v1, which were written by the marshallers of format
-// version 1 and are frozen: they are never regenerated (unlike testdata/golden). Every later version of this
+// version 1 and are frozen: they are never regenerated (unlike testdata/fixtures). Every later version of this
 // package must still parse them to the same values and write them back byte for byte. A change that needs a
 // different byte here is a change of the wire format and needs a new directory, not an edit of this one.
 func TestCompatVersion1(t *testing.T) {

@@ -23,6 +23,10 @@ type RuntimeConfig struct {
 	After func(time.Duration) <-chan time.Time
 	Now   func() time.Time
 	Rand  func() float64
+	// ExporterDrainContext and NotifierDrainContext replace the drain deadline of each side, see
+	// [DispatcherConfig.DrainContext].
+	ExporterDrainContext DrainContextFunc
+	NotifierDrainContext DrainContextFunc
 	// Builder builds the exporters and notifiers.
 	Builder Builder
 	// QueueSize, Workers and BatchSize size the event channel, the worker pool and its batches.
@@ -51,11 +55,11 @@ func NewRuntime(cfg *RuntimeConfig) *Runtime {
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
 			Workers: cfg.Workers, BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After,
-			Now: cfg.Now, Rand: cfg.Rand,
+			Now: cfg.Now, Rand: cfg.Rand, DrainContext: cfg.ExporterDrainContext,
 		}),
 		Notifications: NewNotifications(&NotificationsConfig{
 			Logger: cfg.Logger, Broadcast: cfg.Broadcast, Builder: cfg.Builder, QueueSize: cfg.NotifierQueueSize,
-			DrainTimeout: cfg.DrainTimeout,
+			DrainTimeout: cfg.DrainTimeout, DrainContext: cfg.NotifierDrainContext,
 		}),
 	}
 }
@@ -88,7 +92,7 @@ type ReloadReport struct {
 // failing entry is named).
 func (r *Runtime) Reload(
 	ctx context.Context, specs Specs,
-) (ReloadReport, error) { //nolint:unparam // the report is read by the callers outside this package
+) (ReloadReport, error) {
 	expDefs, expErr := r.builder.Exporters(ctx, specs)
 	notDefs, notErr := r.builder.Notifiers(ctx, specs)
 
@@ -97,7 +101,7 @@ func (r *Runtime) Reload(
 		return ReloadReport{}, err
 	}
 
-	return r.apply(ctx, expDefs, notDefs)
+	return r.Apply(ctx, expDefs, notDefs)
 }
 
 // Shutdown shuts down the notification worker and the dispatcher within the deadline of ctx.
@@ -134,6 +138,33 @@ type swapped struct {
 	leavingNotifiers []*notifierRun
 }
 
+// Apply publishes the two sets of definitions, in one operation, and waits for the drains of what left: the part of a
+// [Runtime.Reload] that comes after the build, for a caller that builds definitions of its own (see
+// [NewExporterDef] and [NewNotifierDef]). When one side is closed nothing is changed and the error says so.
+func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []NotifierDef) (ReloadReport, error) {
+	set, err := r.swapBoth(ctx, expDefs, notDefs)
+	if err != nil {
+		return ReloadReport{}, err
+	}
+
+	// both drain waits start now, each with its deadline measured from the swap, and run at the same time: neither
+	// side's wait delays the other's cut
+	expCtx, cancelExp := r.Dispatcher.newDrainContext(ctx, r.Dispatcher.longestDrainOf(set.leavingExporters))
+	defer cancelExp()
+
+	notCtx, cancelNot := r.Notifications.newDrainContext(ctx)
+	defer cancelNot()
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() { r.Dispatcher.finishReload(expCtx, &set.report.Exporters, set.leavingExporters) })
+	wg.Go(func() { r.Notifications.finishReload(notCtx, &set.report.Notifiers, set.leavingNotifiers) })
+
+	wg.Wait()
+
+	return set.report, nil
+}
+
 // swapBoth checks that both sides are open and publishes both sets, in one operation: reloads are serialised,
 // and both lifecycle locks are held, so that no other reload and no shutdown can come between the two sets.
 // The locks are released before the drains are waited for.
@@ -157,30 +188,4 @@ func (r *Runtime) swapBoth(ctx context.Context, expDefs []ExporterDef, notDefs [
 	out.report.Notifiers, out.leavingNotifiers = r.Notifications.swapSetLocked(ctx, notDefs)
 
 	return out, nil
-}
-
-// apply publishes the two sets and waits for the drains of what left: the part of a reload that comes after the
-// build.
-func (r *Runtime) apply(ctx context.Context, expDefs []ExporterDef, notDefs []NotifierDef) (ReloadReport, error) {
-	set, err := r.swapBoth(ctx, expDefs, notDefs)
-	if err != nil {
-		return ReloadReport{}, err
-	}
-
-	// both drain waits start now, each with its deadline measured from the swap, and run at the same time: neither
-	// side's wait delays the other's cut
-	expCtx, cancelExp := r.Dispatcher.newDrainContext(ctx, r.Dispatcher.longestDrainOf(set.leavingExporters))
-	defer cancelExp()
-
-	notCtx, cancelNot := r.Notifications.newDrainContext(ctx)
-	defer cancelNot()
-
-	var wg sync.WaitGroup
-
-	wg.Go(func() { r.Dispatcher.finishReload(expCtx, &set.report.Exporters, set.leavingExporters) })
-	wg.Go(func() { r.Notifications.finishReload(notCtx, &set.report.Notifiers, set.leavingNotifiers) })
-
-	wg.Wait()
-
-	return set.report, nil
 }

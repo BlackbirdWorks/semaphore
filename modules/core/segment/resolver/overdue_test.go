@@ -235,3 +235,79 @@ func TestShutdownWaitsForAnExistsInFlight(t *testing.T) {
 	require.NoError(t, existsErr)
 	require.NoError(t, res.Shutdown(context.Background()))
 }
+
+// A lookup that comes after the deadline of a stuck call does not join that call: it starts a call of its own, once
+// the breaker lets one through.
+func TestResolver_Contains_DoesNotJoinAFlightPastItsDeadline(t *testing.T) {
+	t.Parallel()
+
+	clk := newStepClock()
+	store := deafStore(t)
+	res := newResolver(t, store, &resolver.Options{
+		CallTimeout: time.Nanosecond,
+		MaxOverdue:  100,
+		Now:         clk.Now,
+		Default:     resolver.SegmentOptions{BreakerFailures: 1, BreakerCooldown: time.Minute, NoCache: true},
+	})
+
+	first := []segment.Lookup{lk(segBeta, idAlice)}
+
+	require.ErrorIs(t, res.Contains(context.Background(), first), resolver.ErrWaiting)
+	awaitEntered(t, store.entered, store.gate) // the call is in the store, and it does not return
+	require.Eventually(t, func() bool { return res.Status().Overdue == 1 }, eventuallyWait, eventuallyTick)
+
+	// the cool-down has not passed: the breaker answers, the store is not asked
+	refused := []segment.Lookup{lk(segBeta, idAlice)}
+
+	require.ErrorIs(t, res.Contains(context.Background(), refused), resolver.ErrCircuitOpen)
+
+	// after the cool-down the probe of the same id is a call of its own
+	clk.Advance(time.Minute)
+
+	retry := []segment.Lookup{lk(segBeta, idAlice)}
+
+	require.ErrorIs(t, res.Contains(context.Background(), retry), resolver.ErrWaiting)
+	awaitEntered(t, store.entered, store.gate)
+
+	assert.Equal(t, [][]string{{callAlice}, {callAlice}}, store.callList(), "the retry reached the store")
+	assert.Equal(t, uint64(0), res.Status().Segments[segBeta].Joined, "it did not join the stuck call")
+}
+
+// An existence check that ignores its deadline is overdue like a lookup: it counts toward MaxOverdue until it
+// returns, and what it answers late says nothing about the segment.
+func TestResolver_Contains_AStuckExistenceCheckTripsTheThreshold(t *testing.T) {
+	t.Parallel()
+
+	store := &hungExistsStore{gate: make(chan struct{}), entered: make(chan struct{}, 1)}
+	res := newResolver(t, store, &resolver.Options{
+		MaxOverdue: 1, ExistsTimeout: time.Nanosecond,
+		Default: resolver.SegmentOptions{NoCache: true, NoBreaker: true},
+	})
+
+	// the store answers Unknown for this segment, so the resolver asks Exists, which does not return
+	unknown := []segment.Lookup{lk(segBeta, idAlice)}
+
+	require.NoError(t, res.Contains(context.Background(), unknown))
+
+	var reached struct{}
+
+	receive(t, store.entered, &reached, "the check never reached the store")
+	require.Eventually(t, func() bool { return res.Status().Overdue == 1 }, eventuallyWait, eventuallyTick)
+
+	// the threshold is reached: a lookup that needs a call is refused, and the store is not called
+	refused := []segment.Lookup{lk(segOther, idAlice)}
+
+	require.ErrorIs(t, res.Contains(context.Background(), refused), resolver.ErrOverdue)
+	assert.Equal(t, []segment.State{segment.Unknown}, states(refused))
+	assert.Equal(t, []string{callAlice}, store.callList(), "no call for the refused lookup")
+
+	store.Release()
+
+	require.Eventually(t, func() bool { return res.Status().Overdue == 0 }, eventuallyWait, eventuallyTick)
+
+	// the late answer did not make the segment not loaded: the next lookup asks the store again
+	again := []segment.Lookup{lk(segBeta, idAlice)}
+
+	require.NoError(t, res.Contains(context.Background(), again))
+	assert.Equal(t, []string{callAlice, callAlice}, store.callList())
+}

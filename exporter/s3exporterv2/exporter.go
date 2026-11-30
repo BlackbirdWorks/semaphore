@@ -2,6 +2,7 @@ package s3exporterv2
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -19,13 +20,11 @@ import (
 
 var _ exporter.Exporter = &Exporter{}
 
+var errNoBucket = errors.New("S3 exporter: Bucket is required")
+
 // Exporter uploads evaluation events to Amazon S3.
 type Exporter struct {
-	s3Uploader UploaderAPI
-	// loadConfig loads the configuration of the default AWS chain when AwsConfig is nil. It is nil in production (then
-	// config.LoadDefaultConfig) and is replaced only by tests: an exporter that is given its configuration, as the
-	// relay proxy does from the connection factory, never calls it.
-	loadConfig func(context.Context) (aws.Config, error)
+	s3Uploader *transfermanager.Client
 	// AwsConfig is the AWS SDK configuration object we will use to
 	// upload your exported data files.
 	AwsConfig *aws.Config
@@ -77,6 +76,10 @@ func (f *Exporter) Export(
 ) error {
 	ctx = internal.ContextOrBackground(ctx)
 
+	if f.Bucket == "" {
+		return errNoBucket
+	}
+
 	// always through the initialiser: it takes the lock, so s3Uploader is never read while another call writes it
 	initErr := f.initializeUploader(ctx)
 	if initErr != nil {
@@ -112,19 +115,7 @@ func (f *Exporter) Export(
 	}
 
 	for _, file := range files {
-		// read file
-		fileHandle, openErr := os.Open(outputDir + "/" + file.Name())
-		if openErr != nil {
-			logger.ErrorContext(
-				ctx,
-				"[S3Exporter] impossible to open the file",
-				slog.String("path", outputDir+"/"+file.Name()),
-			)
-
-			continue
-		}
-
-		uploadFileErr := f.uploadFile(ctx, logger, fileHandle, file.Name())
+		uploadFileErr := f.uploadFile(ctx, logger, outputDir+"/"+file.Name(), file.Name())
 		if uploadFileErr != nil {
 			return uploadFileErr
 		}
@@ -146,12 +137,6 @@ func (f *Exporter) initializeUploader(ctx context.Context) error {
 		return nil
 	}
 
-	if f.s3Uploader != nil { // an uploader that was set up by hand (a test double) is kept
-		f.initDone = true
-
-		return nil
-	}
-
 	if f.S3Client != nil {
 		f.s3Uploader = transfermanager.New(f.S3Client)
 		f.initDone = true
@@ -160,7 +145,7 @@ func (f *Exporter) initializeUploader(ctx context.Context) error {
 	}
 
 	if f.AwsConfig == nil {
-		cfg, err := f.defaultConfig(ctx)
+		cfg, err := loadDefaultConfig(ctx)
 		if err != nil {
 			return fmt.Errorf("impossible to init S3 exporter: %w", err)
 		}
@@ -175,15 +160,20 @@ func (f *Exporter) initializeUploader(ctx context.Context) error {
 	return nil
 }
 
-// uploadFile uploads a single file to S3 and closes the file handle before
-// returning. Keeping the defer here (instead of in the calling loop) ensures at
-// most one file descriptor is open at a time, regardless of batch size.
+// uploadFile opens a single file, uploads it to S3 and closes it before
+// returning, so at most one file descriptor is open at a time, regardless of batch size.
+// A file that cannot be opened fails the export, so the events are not dropped.
 func (f *Exporter) uploadFile(
 	ctx context.Context,
 	logger *slog.Logger,
-	fileHandle *os.File,
+	path string,
 	fileName string,
 ) error {
+	fileHandle, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open export file for S3: %w", err)
+	}
+
 	defer func() { _ = fileHandle.Close() }()
 
 	result, err := f.s3Uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{
@@ -207,11 +197,7 @@ func (f *Exporter) uploadFile(
 
 // defaultConfig loads the configuration of the default AWS chain; only an exporter used as a library, without an
 // AwsConfig, reaches it.
-func (f *Exporter) defaultConfig(ctx context.Context) (aws.Config, error) {
-	if f.loadConfig != nil {
-		return f.loadConfig(ctx)
-	}
-
+func loadDefaultConfig(ctx context.Context) (aws.Config, error) {
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		return aws.Config{}, fmt.Errorf("load the default AWS configuration: %w", err)

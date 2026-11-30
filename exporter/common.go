@@ -39,8 +39,8 @@ const timestampSuffixRange = 1_000_000_000_000
 // uniqueTimestamp returns the value of the {{ .Timestamp}} field of a file name: the milliseconds since the epoch
 // followed by 12 random decimal digits. The value is not guaranteed to be unique: two flushes in the same
 // millisecond draw the same digits, and so get the same name, with a chance of about 1 in 10^12. Flushes in
-// different milliseconds always differ in the first digits. In practice that keeps a store that replaces an object
-// of the same name (S3, GCS, Azure) from losing the events of a flush.
+// different milliseconds have different millisecond digits (the part before the random digits). In practice that
+// keeps a store that replaces an object of the same name (S3, GCS, Azure) from losing the events of a flush.
 // The value is only digits, so that it stays valid in a file name or an object key, and it sorts by time.
 func uniqueTimestamp() string {
 	var raw [8]byte
@@ -51,9 +51,9 @@ func uniqueTimestamp() string {
 	return fmt.Sprintf("%d%012d", clock.Now().UnixMilli(), binary.BigEndian.Uint64(raw[:])%timestampSuffixRange)
 }
 
-// ComputeFilename is computing the filename to use for the export file. The {{ .Timestamp}} field changes with every
-// call, with the collision chance described at uniqueTimestamp; a template without it gives the same name to every
-// call.
+// ComputeFilename is computing the filename to use for the export file. The {{ .Timestamp}} field is almost always
+// different from one call to the next, with the collision chance described at uniqueTimestamp; a template without
+// it gives the same name to every call.
 func ComputeFilename(tmpl *template.Template, format string) (string, error) {
 	hostname, _ := os.Hostname()
 	timestamp := uniqueTimestamp()

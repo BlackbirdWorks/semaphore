@@ -266,7 +266,7 @@ func Run(t *testing.T, backend string, waivers Waivers, factory Factory) Report 
 				t.Cleanup(func() { checkNoLeak(t, runID, current.name) })
 
 				fixture := factory(t)
-				checkWaivers(t, waivers, &fixture)
+				verifyWaivers(t, waivers, &fixture)
 
 				reason := unsupportedReason(&fixture, current.needs)
 
@@ -299,9 +299,9 @@ func Run(t *testing.T, backend string, waivers Waivers, factory Factory) Report 
 	return report
 }
 
-// checkWaivers fails unless the fixture declares exactly the waivers the test of the store passed to [Run], and
+// verifyWaivers fails unless the fixture declares exactly the waivers the test of the store passed to [Run], and
 // every waiver has a reason.
-func checkWaivers(t TB, waivers Waivers, fixture *Fixture) {
+func verifyWaivers(t TB, waivers Waivers, fixture *Fixture) {
 	t.Helper()
 
 	assert.Equal(t, nilIfEmpty(waivers), nilIfEmpty(fixture.Unsupported),
@@ -312,6 +312,18 @@ func checkWaivers(t TB, waivers Waivers, fixture *Fixture) {
 			assert.NotEmpty(t, strings.TrimSpace(reason), "the waiver of %s has no reason", capability)
 		}
 	}
+}
+
+// CheckWaivers makes the check of the waivers that [Run] makes for every case, and returns what it reported as
+// failed: nothing when the fixture declares exactly the waivers the test of the store states, each with a reason.
+// Like [Check] it exists so that a test can show that the suite catches a store that drops a guarantee unannounced.
+func CheckWaivers(waivers Waivers, fixture Fixture) []string {
+	rec := newRecorder()
+	defer rec.stop()
+
+	verifyWaivers(rec, waivers, &fixture)
+
+	return rec.failures()
 }
 
 func nilIfEmpty(m Waivers) Waivers {

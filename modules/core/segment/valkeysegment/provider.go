@@ -195,7 +195,7 @@ func Dial(clientOpt *valkey.ClientOption, opts *Options) (*Provider, error) {
 
 	opts = replicaDefault(clientOpt, opts)
 
-	owned := buildClientOption(clientOpt, opts)
+	owned := ClientOption(clientOpt, opts)
 
 	client, err := valkey.NewClient(owned)
 	if err != nil {
@@ -232,8 +232,9 @@ func replicaDefault(clientOpt *valkey.ClientOption, opts *Options) *Options {
 	return &eff
 }
 
-// buildClientOption returns the valkey-go options that Dial uses: clientOpt with the client settings of opts.
-func buildClientOption(clientOpt *valkey.ClientOption, opts *Options) valkey.ClientOption {
+// ClientOption returns the valkey-go options that Dial uses: clientOpt with the client settings of opts, which it
+// does not change. A caller that makes its own client for [New] takes the same settings from it.
+func ClientOption(clientOpt *valkey.ClientOption, opts *Options) valkey.ClientOption {
 	owned := *clientOpt
 	owned.DisableCache = true // lookups use DoMulti, which is never cached: the resolver caches
 	owned.DisableRetry = !opts.Retry

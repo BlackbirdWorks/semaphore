@@ -11,16 +11,13 @@ import (
 )
 
 var (
-	errK8sClientIsNil = errors.New("k8s client is nil after initialization")
-	errKey            = errors.New("key")
+	errKey = errors.New("key")
 )
 
 // Retriever is a configuration struct for a Kubernetes retriever.
 type Retriever struct {
-	ClientConfig restclient.Config
-	client       kubernetes.Interface
-	// newClient creates the client from ClientConfig (kubernetes.NewForConfig when nil). The tests set it.
-	newClient     func(*restclient.Config) (kubernetes.Interface, error)
+	ClientConfig  restclient.Config
+	client        kubernetes.Interface
 	Namespace     string
 	ConfigMapName string
 	Key           string
@@ -31,10 +28,6 @@ func (s *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	clientErr := s.ensureClient()
 	if clientErr != nil {
 		return nil, fmt.Errorf("unable to create client, error: %w", clientErr)
-	}
-
-	if s.client == nil {
-		return nil, errK8sClientIsNil
 	}
 
 	configMap, err := s.client.CoreV1().
@@ -61,17 +54,6 @@ func (s *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 // ensureClient creates the Kubernetes client of the retriever when it is not already set.
 func (s *Retriever) ensureClient() error {
 	if s.client != nil {
-		return nil
-	}
-
-	if s.newClient != nil {
-		client, err := s.newClient(&s.ClientConfig)
-		if err != nil {
-			return err
-		}
-
-		s.client = client
-
 		return nil
 	}
 

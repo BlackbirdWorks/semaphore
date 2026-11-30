@@ -823,3 +823,78 @@ func TestASlowProviderThatAnswersInTimePasses(t *testing.T) {
 	assert.Empty(t, report.Failed)
 	assert.Equal(t, segmenttest.CaseNames(), report.Ran)
 }
+
+// TestFixture_After: the suite waits on the timer of the fixture, and the deadline of a case that makes many calls
+// one after the other is as many bounds as it has calls, plus two for the steps around them, so a provider that is
+// slow but answers each call within the bound passes. The timer here never fires: it only tells what was asked.
+// The fixed deadline of six bounds that the suite had before would fail the rows of the two cases that make the
+// most calls.
+func TestFixture_After(t *testing.T) {
+	t.Parallel()
+
+	const bound = 300 * time.Millisecond
+
+	var (
+		mu    sync.Mutex
+		asked [][]time.Duration
+	)
+
+	base := toyFactory(t, defectNone)
+	factory := func(data segmenttest.Data) (segmenttest.Fixture, error) {
+		fixture, err := base(data)
+
+		mu.Lock()
+		idx := len(asked)
+		asked = append(asked, nil)
+		mu.Unlock()
+
+		fixture.After = func(wait time.Duration) <-chan time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+
+			asked[idx] = append(asked[idx], wait)
+
+			return make(chan time.Time)
+		}
+
+		return fixture, err
+	}
+
+	report := segmenttest.Check(factory, nil)
+	require.Equal(t, segmenttest.CaseNames(), report.Ran)
+	assert.Empty(t, report.Failed)
+
+	tests := []struct {
+		name       string
+		caseName   string
+		wantBounds int
+	}{
+		{name: "a case with a call or two", caseName: segmenttest.CasePositions, wantBounds: 3},
+		{
+			name:       "the concurrent case: 25 calls one after the other for each worker",
+			caseName:   segmenttest.CaseConcurrent,
+			wantBounds: 27,
+		},
+		{
+			name:       "the retained slice case: the rounds of two phases",
+			caseName:   segmenttest.CaseSliceNotRetained,
+			wantBounds: 53,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			idx := slices.Index(report.Ran, tt.caseName)
+			require.GreaterOrEqual(t, idx, 0)
+
+			mu.Lock()
+			got := slices.Clone(asked[idx])
+			mu.Unlock()
+
+			assert.Contains(t, got, time.Duration(tt.wantBounds)*bound, "the deadline of the case")
+			assert.NotContains(t, got, 6*bound, "the fixed deadline of six bounds")
+		})
+	}
+}
