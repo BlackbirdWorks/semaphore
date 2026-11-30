@@ -202,3 +202,8 @@ func TestAPIFlagChange_FlagSetWithoutHashesFails(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, httpErr.Code)
 	assert.Equal(t, controller.ErrNoFlagChange.Error(), httpErr.Message)
 }
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (plainFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}

@@ -108,7 +108,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value (the result is the
 	// request's own copy: the flag is not touched)
-	enc, _ := flagset.(service.ValueEncoder)
+	enc := flagset.Capabilities().Values
 	flagValue.Value = helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason, flagValue.Value)
 
 	var body any = flagValue

@@ -47,12 +47,12 @@ const (
 var errStoreDown = errors.New("store down")
 
 // failingProvider is a provider whose store is down.
-type failingProvider struct{}
+type failingProvider struct{ segment.NoCapabilities }
 
 func (failingProvider) Contains(context.Context, []segment.Lookup) error { return errStoreDown }
 
 // silentProvider answers nothing and reports no error: every lookup stays unknown.
-type silentProvider struct{}
+type silentProvider struct{ segment.NoCapabilities }
 
 func (silentProvider) Contains(context.Context, []segment.Lookup) error { return nil }
 
@@ -520,7 +520,7 @@ func TestSegmentRuleEvaluation(t *testing.T) {
 }
 
 // nilProvider marks the cases that run without a provider.
-type nilProvider struct{}
+type nilProvider struct{ segment.NoCapabilities }
 
 func (nilProvider) Contains(context.Context, []segment.Lookup) error { return nil }
 

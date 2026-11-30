@@ -58,32 +58,46 @@ type Root interface {
 	ReadFile(name string, limit int64) ([]byte, error)
 	// Lstat returns the information of a name without following a symlink.
 	Lstat(name string) (fs.FileInfo, error)
+	// ReadDir returns the names of a directory, in no particular order.
+	ReadDir(name string) ([]string, error)
+	// RootWriter changes the directory.
+	RootWriter
+	// Close releases the lock and the directory.
+	Close() error
+	// RootReport states how the lock and the flush of the directory went.
+	RootReport
+}
+
+// RootWriter is the part of [Root] that changes the directory.
+type RootWriter interface {
 	// Create creates a new file of mode 0600 for writing; it fails when the name exists.
 	Create(name string) (File, error)
 	// Rename replaces newname by oldname atomically.
 	Rename(oldname, newname string) error
 	// Remove removes a file.
 	Remove(name string) error
-	// ReadDir returns the names of a directory, in no particular order.
-	ReadDir(name string) ([]string, error)
 	// MkdirAll creates a directory of mode 0700 and its parents.
 	MkdirAll(name string) error
 	// SyncDir flushes the entries of a directory to disk.
 	SyncDir(name string) error
-	// Close releases the lock and the directory.
-	Close() error
 }
 
-// exclusiveRoot is implemented by a root that can tell whether the lock is really held.
-type exclusiveRoot interface{ Exclusive() bool }
-
-// isExclusive tells whether this store has the directory to itself: its lock is held. A root that cannot say is not
-// trusted with it.
-func isExclusive(root Root) bool {
-	reporter, ok := root.(exclusiveRoot)
-
-	return ok && reporter.Exclusive()
+// RootReport is the part of [Root] that tells how the lock and the flush of the parents of the directory went.
+type RootReport interface {
+	// Exclusive tells whether the lock is really held, so the store has the directory to itself. A root that cannot say
+	// returns false: it is not trusted with it.
+	Exclusive() bool
+	// UnlinkWhileLocked tells how a lock file is removed: while the lock is still held (Unix: the standard way, with the
+	// check of the opener that the file it locked is still at the path), or after it was released and closed (Windows,
+	// which cannot remove an open file, and has no lock to protect).
+	UnlinkWhileLocked() bool
+	// ParentSync tells how the flush of the parents of a created directory went: [manifestreader.ParentSyncSkipped]
+	// when it was skipped, empty otherwise.
+	ParentSync() string
 }
+
+// isExclusive tells whether this store has the directory to itself: its lock is held.
+func isExclusive(root Root) bool { return root != nil && root.Exclusive() }
 
 // File is a file being written.
 type File interface {

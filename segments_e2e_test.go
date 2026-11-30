@@ -30,7 +30,7 @@ const (
 
 var errSegmentStoreDown = errors.New("segment store down")
 
-type downProvider struct{}
+type downProvider struct{ segment.NoCapabilities }
 
 func (downProvider) Contains(context.Context, []segment.Lookup) error { return errSegmentStoreDown }
 

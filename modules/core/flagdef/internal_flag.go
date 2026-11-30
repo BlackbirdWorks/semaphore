@@ -326,6 +326,9 @@ func (f *InternalFlag) GetDefaultRule() *Rule {
 	return f.DefaultRule
 }
 
+// Internal returns the flag itself.
+func (f *InternalFlag) Internal() *InternalFlag { return f }
+
 // IsTrackEvents is the getter of the field TrackEvents.
 func (f *InternalFlag) IsTrackEvents() bool {
 	if f.TrackEvents == nil {

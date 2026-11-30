@@ -58,8 +58,10 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		return nil, fmt.Errorf("getting the flag set of the flag change: %w", httpErr)
 	}
 
-	changer, ok := flagset.(service.FlagChanger)
-	if !ok {
+	caps := flagset.Capabilities()
+
+	changer := caps.Changes
+	if changer == nil {
 		return nil, fmt.Errorf(
 			"reading the flag change: %w",
 			helper.NewHTTPError(http.StatusInternalServerError, ErrNoFlagChange.Error()),
@@ -67,7 +69,7 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 	}
 
 	// the tag of the body is known for the flag set: a request that holds it is answered with no body built
-	if tagger, tags := flagset.(service.FlagChangeTagger); tags {
+	if tagger := caps.ChangeTags; tagger != nil {
 		tag, tagErr := tagger.FlagChangeTag()
 		if tagErr == nil && middleware.Revalidate(ctx, tag) {
 			return &FlagChangeOutput{
@@ -78,7 +80,7 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 	}
 
 	// the body is encoded once for the flag set: the request sends the bytes its tag was made from
-	if bodier, stores := flagset.(service.FlagChangeBodier); stores {
+	if bodier := caps.ChangeBodies; bodier != nil {
 		body, bodyErr := bodier.FlagChangeBody()
 		if bodyErr != nil {
 			return nil, fmt.Errorf(

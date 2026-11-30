@@ -132,8 +132,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: tt.exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQueued,
 			}}, time.Hour, nil)
-			asyncMgr, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent])
-			require.True(t, ok)
+			asyncMgr := mgr
 
 			total := 0
 
@@ -155,8 +154,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 			}
 
 			if tt.wantDroped {
-				dc, dcOK := mgr.(exporter.DroppedEventsCounter)
-				require.True(t, dcOK)
+				dc := mgr
 				assert.Positive(t, dc.DroppedEvents())
 			}
 			// events queued after Stop are only stored: no goroutine is started

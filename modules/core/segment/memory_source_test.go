@@ -386,3 +386,31 @@ func TestAConsumerThatStopsEndsTheStreamWithoutTheInjectedError(t *testing.T) {
 		})
 	}
 }
+
+// A provider states each optional behaviour whose method it has: a type that has Exists reports the Existencer.
+func TestMemoryProvidersStateTheirCapabilities(t *testing.T) {
+	t.Parallel()
+
+	source := segment.NewMemorySource(nil)
+
+	tests := []struct {
+		provider segment.Provider
+		want     segment.Capabilities
+		name     string
+	}{
+		{name: "memory source", provider: source, want: segment.Capabilities{Existencer: source}},
+		{name: "memory provider", provider: segment.NewMemoryProvider(nil), want: segment.Capabilities{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.provider.Capabilities())
+
+			if tt.want.Existencer != nil {
+				assert.Same(t, tt.provider, tt.provider.Capabilities().Existencer)
+			}
+		})
+	}
+}

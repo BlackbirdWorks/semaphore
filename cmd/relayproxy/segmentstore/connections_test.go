@@ -221,8 +221,8 @@ func TestConnectionsRun(t *testing.T) {
 	_, err = binding.Versioner.Version(t.Context(), segAudience)
 	require.ErrorIs(t, err, segmentstore.ErrNotConnected)
 
-	reporter, ok := binding.Provider.(segment.HealthReporter)
-	require.True(t, ok)
+	reporter := binding.Provider.Capabilities().Health
+	require.NotNil(t, reporter)
 	assert.Equal(t, "unavailable", reporter.Health().Failure)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -502,8 +502,8 @@ func TestConnectionsBindingEdges(t *testing.T) {
 				lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}}
 				require.NoError(t, binding.Provider.Contains(t.Context(), lookups))
 
-				reporter, ok := binding.Provider.(segment.HealthReporter)
-				require.True(t, ok)
+				reporter := binding.Provider.Capabilities().Health
+				require.NotNil(t, reporter)
 				assert.Equal(t, segment.Health{Ready: true}, reporter.Health())
 			},
 		},
@@ -512,8 +512,8 @@ func TestConnectionsBindingEdges(t *testing.T) {
 			check: func(t *testing.T, binding *flagruntime.Binding) {
 				t.Helper()
 
-				reporter, ok := binding.Provider.(segment.HealthReporter)
-				require.True(t, ok)
+				reporter := binding.Provider.Capabilities().Health
+				require.NotNil(t, reporter)
 				assert.Equal(t, segment.Health{Ready: true}, reporter.Health(), "a connected store is not failing")
 			},
 		},
@@ -760,8 +760,8 @@ func TestConnectionsRedisProbe(t *testing.T) {
 	require.Error(t, binding.Provider.Contains(t.Context(), lookups))
 	assert.Equal(t, segment.Unknown, lookups[0].State)
 
-	reporter, ok := binding.Provider.(segment.HealthReporter)
-	require.True(t, ok)
+	reporter := binding.Provider.Capabilities().Health
+	require.NotNil(t, reporter)
 	assert.NotEmpty(t, reporter.Health().Failure)
 
 	cancel()

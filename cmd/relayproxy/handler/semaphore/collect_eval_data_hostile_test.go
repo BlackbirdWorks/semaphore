@@ -158,3 +158,8 @@ func BenchmarkCollectEvalData_Hostile(b *testing.B) {
 		}
 	}
 }
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (discardSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}

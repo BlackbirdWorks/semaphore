@@ -57,6 +57,8 @@ type SegmentBinder interface {
 // view is built off to the side with the flag set, swapped in with it and carried over by pointer while the flag set
 // is. It holds no connection: dropping it releases what nothing else references.
 type SegmentView struct {
+	segment.NoCapabilities
+
 	byName map[string]*viewGroup
 	groups []*viewGroup
 	// traced is true when the relay exports traces: only then is the lookup step a span.

@@ -70,6 +70,9 @@ func NewMemorySource(members map[string][]string) *MemorySource {
 	return src
 }
 
+// Capabilities states the existence check of the source: it answers [Existencer] itself.
+func (m *MemorySource) Capabilities() Capabilities { return Capabilities{Existencer: m} }
+
 // Set replaces the members of a segment (creating it) and gives it a new version.
 func (m *MemorySource) Set(name string, ids []string) {
 	m.mu.Lock()

@@ -17,6 +17,8 @@ import (
 // hungExistsStore answers the lookups at once (Member for the segment segOther, Unknown for any other, so the
 // resolver asks Exists) and never returns from Exists until it is released, whatever its context says.
 type hungExistsStore struct {
+	segment.NoCapabilities
+
 	gate     chan struct{}
 	entered  chan struct{}
 	calls    []string
@@ -43,7 +45,7 @@ func (s *hungExistsStore) Contains(_ context.Context, lookups []segment.Lookup) 
 func (s *hungExistsStore) Exists(
 	_ context.Context,
 	names []string,
-) ([]segment.State, error) { //nolint:unparam // the interface returns an error
+) ([]segment.State, error) {
 	s.existsOf.Add(1)
 
 	select {
@@ -58,6 +60,11 @@ func (s *hungExistsStore) Exists(
 
 // Release lets the checks that are stuck return; newResolver calls it before it shuts the resolver down.
 func (s *hungExistsStore) Release() { s.once.Do(func() { close(s.gate) }) }
+
+// Capabilities states the behaviour of the fake.
+func (s *hungExistsStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: s}
+}
 
 func (s *hungExistsStore) callList() []string {
 	s.mu.Lock()

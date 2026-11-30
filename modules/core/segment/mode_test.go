@@ -116,7 +116,7 @@ func TestModeEffective(t *testing.T) {
 }
 
 // lookupOnly is a store that serves lookup and nothing else.
-type lookupOnly struct{}
+type lookupOnly struct{ segment.NoCapabilities }
 
 func (lookupOnly) Contains(context.Context, []segment.Lookup) error { return nil }
 

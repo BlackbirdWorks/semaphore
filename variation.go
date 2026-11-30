@@ -268,21 +268,13 @@ func (g *GoFeatureFlag) CollectEventData(event *exporter.FeatureEvent) {
 	}
 }
 
-// queueEvents adds the events in the exporter without waiting for a flush (see exporter.AsyncManager).
+// queueEvents adds the events in the exporter without waiting for a flush (see exporter.Manager.QueueEvents).
 func (g *GoFeatureFlag) queueEvents(events []*exporter.FeatureEvent) {
 	if g.featureEventDataExporter == nil {
 		return
 	}
 
-	if m, ok := g.featureEventDataExporter.(exporter.AsyncManager[*exporter.FeatureEvent]); ok {
-		m.QueueEvents(events)
-
-		return
-	}
-
-	for _, event := range events {
-		g.featureEventDataExporter.AddEvent(event)
-	}
+	g.featureEventDataExporter.QueueEvents(events)
 }
 
 // CollectTrackingEventData is collecting tracking events and sending them to the data exporter to be stored.
@@ -538,12 +530,12 @@ func (g *GoFeatureFlag) DroppedEvents() int64 {
 	}
 
 	total := g.droppedEvents.Load()
-	if c, ok := g.featureEventDataExporter.(exporter.DroppedEventsCounter); ok {
-		total += c.DroppedEvents()
+	if g.featureEventDataExporter != nil {
+		total += g.featureEventDataExporter.DroppedEvents()
 	}
 
-	if c, ok := g.trackingEventDataExporter.(exporter.DroppedEventsCounter); ok {
-		total += c.DroppedEvents()
+	if g.trackingEventDataExporter != nil {
+		total += g.trackingEventDataExporter.DroppedEvents()
 	}
 
 	return total

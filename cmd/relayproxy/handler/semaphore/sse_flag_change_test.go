@@ -39,6 +39,8 @@ var (
 )
 
 type mockFlagsetManagerSSE struct {
+	service.NoResolverCapabilities
+
 	err         error
 	flagsetName string
 	// wantKey, when set, is the only key that resolves: any other key is refused.

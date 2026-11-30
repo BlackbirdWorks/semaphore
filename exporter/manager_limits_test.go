@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 )
@@ -62,8 +61,7 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 				{Exporter: small, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: tt.smallLimit},
 				{Exporter: large, FlushInterval: time.Hour, MaxEventInMemory: 100000, MaxQueuedEvents: tt.largeLimit},
 			}, time.Hour, nil)
-			am, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent])
-			require.True(t, ok)
+			am := mgr
 
 			for range tt.events {
 				if tt.async {
@@ -73,8 +71,7 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 				}
 			}
 
-			dc, ok := mgr.(exporter.DroppedEventsCounter)
-			require.True(t, ok)
+			dc := mgr
 
 			dropped := dc.DroppedEvents()
 

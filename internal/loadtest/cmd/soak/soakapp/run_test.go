@@ -93,10 +93,7 @@ func driveSamples(sampleCount, evalsPerSample int, gotOpts *loadtest.Options, go
 			})
 		}
 
-		flagsPerCall := 1
-		if weighted, ok := target.(loadtest.Weighted); ok && weighted.FlagsPerCall() > 0 {
-			flagsPerCall = weighted.FlagsPerCall()
-		}
+		flagsPerCall := max(1, target.FlagsPerCall())
 
 		if gotFlagsPerCall != nil {
 			*gotFlagsPerCall = flagsPerCall

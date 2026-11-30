@@ -17,12 +17,15 @@ import (
 
 // stopGateManager is a manager whose Stop signals that it was called and then waits for a gate.
 type stopGateManager struct {
+	exporter.NoDrops
+
 	gate    chan struct{}
 	entered chan struct{}
 }
 
-func (*stopGateManager) AddEvent(events.Event) {}
-func (*stopGateManager) Start()                {}
+func (*stopGateManager) AddEvent(events.Event)      {}
+func (*stopGateManager) QueueEvents([]events.Event) {}
+func (*stopGateManager) Start()                     {}
 
 func (s *stopGateManager) Stop() {
 	if s.entered != nil {
@@ -78,7 +81,7 @@ func (m *managerSequence) fake(idx int) *fakeManager {
 }
 
 func exporterDefs(identity string) []events.ExporterDef {
-	return []events.ExporterDef{events.NewExporterDef("e", "file", identity, echoExporter{}, exporter.Config{})}
+	return []events.ExporterDef{events.NewExporterDef("e", "file", identity, echoExporter{}, nil, exporter.Config{})}
 }
 
 func notifierDefs(identity string, notify notifier.Notifier) []events.NotifierDef {

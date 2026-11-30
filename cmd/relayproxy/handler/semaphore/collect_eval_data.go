@@ -111,7 +111,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	// invalid counts the events that failed conversion and millis the creation dates that were in milliseconds: the
 	// request logs them once, never one line per event (a caller can send any number of them).
 	invalid, millis := 0, 0
-	_, tells := flagset.(service.EventAcceptor)
+	tells := flagset.Capabilities().Events != nil
 
 	// a caller without a key is a caller of the public flags only: its events are for these flags, the others are
 	// dropped and counted, and the answer is the same whether a flag exists or not
@@ -207,7 +207,7 @@ func collectTracking(flagset service.FlagSet, event *collectedEvent, tells bool)
 // collectTrackingEvent hands the event to the flag set and reports whether it was accepted, as
 // [collectFeatureEvent] does.
 func collectTrackingEvent(flagset service.FlagSet, event *exporter.TrackingEvent) bool {
-	if acceptor, ok := flagset.(service.EventAcceptor); ok {
+	if acceptor := flagset.Capabilities().Events; acceptor != nil {
 		return acceptor.AcceptTrackingEventData(event)
 	}
 
@@ -247,7 +247,7 @@ func boolToInt(b bool) int {
 // collectFeatureEvent hands the event to the flag set and reports whether it was accepted. A flag set that has a
 // bounded queue (the config v2 core) says when it dropped the event; any other flag set always accepts.
 func collectFeatureEvent(flagset service.FlagSet, event *exporter.FeatureEvent) bool {
-	if acceptor, ok := flagset.(service.EventAcceptor); ok {
+	if acceptor := flagset.Capabilities().Events; acceptor != nil {
 		return acceptor.AcceptEventData(event)
 	}
 
@@ -279,8 +279,8 @@ type publicFilter struct {
 }
 
 func newPublicFilter(flagset service.FlagSet) *publicFilter {
-	scope, ok := flagset.(service.PublicScope)
-	if !ok || !scope.IsPublic() {
+	scope := flagset.Capabilities().Public
+	if scope == nil || !scope.IsPublic() {
 		return &publicFilter{scope: nil, refused: 0}
 	}
 

@@ -2,9 +2,37 @@ package segment
 
 import "context"
 
-// The interfaces below are optional: a Provider may implement them, and the code that owns the provider (the relay
-// proxy) reaches them with a type assertion, so it can start, stop and report on any store in the same way. The
-// engine does not call them, and the Provider interface does not change.
+// The interfaces below are optional behaviour of a [Provider]: it states which it has in [Provider.Capabilities], and
+// the code that owns the provider (the relay proxy) reaches them there, so it can start, stop and report on any store
+// in the same way. The engine calls only [StaleReporter] and the marker of [Capabilities.AnswersFromMemory].
+
+// Capabilities is the optional behaviour of a [Provider]: a nil field, or false, is a behaviour that the provider has
+// not. The value is cheap and made on each call; the fields point to the provider itself, or to a part of it.
+type Capabilities struct {
+	// Initializer is set for a provider that has something to check or prepare before the first lookup.
+	Initializer Initializer
+	// Shutdowner is set for a provider that holds a resource that must be released.
+	Shutdowner Shutdowner
+	// Existencer is set for a provider that can tell whether a segment is loaded.
+	Existencer Existencer
+	// Health is set for a provider that reports its health.
+	Health HealthReporter
+	// Atomic is set for a provider that can answer from one consistent read of its store, see [AtomicExistencer].
+	Atomic AtomicExistencer
+	// Stale is set for a provider that can answer from data that is older than it should be.
+	Stale StaleReporter
+	// AnswersFromMemory is true for a provider that can answer from memory after the context of the request has ended:
+	// the evaluation calls it then too (the other providers are not called), and a lookup that it could not answer
+	// stays Unknown.
+	AnswersFromMemory bool
+}
+
+// NoCapabilities is the default of the method Capabilities of [Provider]: a provider that has none embeds it. A type
+// that has some defines the method itself, which wins over the embedded one.
+type NoCapabilities struct{}
+
+// Capabilities returns none.
+func (NoCapabilities) Capabilities() Capabilities { return Capabilities{} }
 
 // Initializer is implemented by a provider that has something to check or prepare before the first lookup. Init
 // returns an error when the store cannot serve lookups.
@@ -31,7 +59,7 @@ type Existencer interface {
 //
 // AtomicExistence reports whether the provider does that now, for the lookups that it answers with a missing segment
 // as Unknown. It is false for a provider that cannot (the store has no transaction), that was configured not to, or
-// that has no existence check at all (a missing segment is a non-member by its settings). A provider that is not an
+// that has no existence check at all (a missing segment is a non-member by its settings). A provider that states no
 // AtomicExistencer is the same as one that reports false. The method is cheap and safe for concurrent use.
 //
 // A provider that reports false keeps the non-atomic behaviour that it documents: the existence and the membership
@@ -43,9 +71,13 @@ type AtomicExistencer interface {
 // HasAtomicExistence reports whether provider is an [AtomicExistencer] that reports true. A nil provider, one that is
 // not an AtomicExistencer, and one that reports false give false: the caller falls back to the non-atomic behaviour.
 func HasAtomicExistence(provider Provider) bool {
-	atomic, ok := provider.(AtomicExistencer)
+	if provider == nil {
+		return false
+	}
 
-	return ok && atomic.AtomicExistence()
+	atomic := provider.Capabilities().Atomic
+
+	return atomic != nil && atomic.AtomicExistence()
 }
 
 // Health is a snapshot of the health of a provider.
