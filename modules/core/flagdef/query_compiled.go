@@ -37,10 +37,7 @@ func (s *Service) compiledQuery(raw string) *compiledQuery {
 
 	s.compilations.Add(1)
 
-	actual, loaded := s.compiled.LoadOrStore(raw, compiled)
-	if !loaded {
-		s.compiledHeld.Add(1)
-	}
+	actual, _ := s.compiled.LoadOrStore(raw, compiled)
 
 	return ptrOr(actual, compiled)
 }

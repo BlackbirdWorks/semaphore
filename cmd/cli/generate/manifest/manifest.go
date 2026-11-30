@@ -1,13 +1,13 @@
 package manifest
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 
+	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/internal/logcapture"
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/model"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	confighelper "github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
@@ -51,7 +51,7 @@ func NewManifest(configFile, configFormat, flagManifestDestination string) (Mani
 
 // Generate the manifest file.
 func (m *Manifest) Generate() (helper.Output, error) {
-	var captured []capturedRecord
+	var captured []logcapture.Record
 
 	flags := make(map[string]flagdef.InternalFlag)
 	for k, v := range m.dtos {
@@ -61,9 +61,9 @@ func (m *Manifest) Generate() (helper.Output, error) {
 	output := helper.Output{}
 
 	definitions, err := manifest.GenerateDefinitionFromInternalFlags(
-		flags, manifest.WithLogger(slog.New(slogHandlerForRecords(&captured))))
+		flags, manifest.WithLogger(slog.New(logcapture.New(&captured))))
 	for _, rec := range captured {
-		output.Add(rec.message, slogLevelToOutputLevel(rec.level))
+		output.Add(rec.Message, slogLevelToOutputLevel(rec.Level))
 	}
 
 	if err != nil {
@@ -104,39 +104,6 @@ func (m *Manifest) storeManifest(definitionsJSON string) error {
 	}
 
 	return nil
-}
-
-type capturedRecord struct {
-	message string
-	level   slog.Level
-}
-
-// captureHandler records each slog record for replay into helper.Output. The manifest generator logs flat records,
-// without groups or attributes added to its logger: the handler it embeds drops those.
-type captureHandler struct {
-	slog.Handler
-
-	records *[]capturedRecord
-}
-
-func (*captureHandler) Enabled(context.Context, slog.Level) bool { return true }
-
-//nolint:gocritic // hugeParam: signature fixed by log/slog.Handler
-func (h *captureHandler) Handle(_ context.Context, r slog.Record) error {
-	message := r.Message
-	r.Attrs(func(a slog.Attr) bool {
-		message += " " + a.Key + "=" + a.Value.String()
-
-		return true
-	})
-
-	*h.records = append(*h.records, capturedRecord{level: r.Level, message: message})
-
-	return nil
-}
-
-func slogHandlerForRecords(records *[]capturedRecord) slog.Handler {
-	return &captureHandler{Handler: slog.DiscardHandler, records: records}
 }
 
 // slogLevelToOutputLevel maps an error to the error level; the manifest generator logs nothing but warnings and

@@ -4,8 +4,10 @@ package flagdef
 // can export the numbers as metrics, to see a cache that grows without end or a query that is compiled again and
 // again.
 //
-// The numbers are read one after the other, without a lock: a view taken while flags are evaluated or loaded may not
-// be consistent between two fields. Reading it does not slow the evaluations down.
+// Each number is exact when it is read, and they are read one after the other: a view taken while flags are evaluated
+// or loaded may not be consistent between two fields. Reading it counts the entries that are held, so it takes time in
+// proportion to their number: read it when you export metrics, not for each evaluation. It does not slow the
+// evaluations down.
 type Stats struct {
 	// QueriesCompiled is the number of times a query text was compiled, since the Service was created, by the
 	// validation of a flag or by an evaluation of a rule that was not validated. A query text is compiled once while a
@@ -42,9 +44,23 @@ func (s *Service) Stats() Stats {
 	return Stats{
 		QueriesCompiled:  s.compilations.Load(),
 		QueriesParsed:    s.nikunjy.Parsed(),
-		CompiledQueries:  int(max(s.compiledHeld.Load(), 0)),
+		CompiledQueries:  s.compiledLen(),
 		ValidatedQueries: s.queries.Len(),
 		ParsedQueries:    s.nikunjy.Len(),
 		ScheduledFlags:   s.scheduled.Len(),
 	}
+}
+
+// compiledLen is the number of entries of the compiled queries of the rules that were not validated. It counts them,
+// so it is exact whatever runs beside it.
+func (s *Service) compiledLen() int {
+	count := 0
+
+	s.compiled.Range(func(any, any) bool {
+		count++
+
+		return true
+	})
+
+	return count
 }

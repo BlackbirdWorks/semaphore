@@ -60,16 +60,29 @@ type Options struct {
 	// Ticks are the moments of the samples; nil is one every Interval.
 	Ticks <-chan time.Time
 	// HeapTicks are the moments at which the watchdog reads the heap against MaxHeapBytes; nil is one every 200 ms.
-	HeapTicks          <-chan time.Time
-	Name               string
-	Duration           time.Duration
-	Interval           time.Duration
-	Workers            int
-	WarmupIntervals    int
-	HeapTolerance      float64
+	HeapTicks <-chan time.Time
+	// Name names the run in the report.
+	Name string
+	// Duration is the length of the run.
+	Duration time.Duration
+	// Interval is the sampling period (default 5s).
+	Interval time.Duration
+	// Workers is the number of goroutines evaluating at max rate (default GOMAXPROCS).
+	Workers int
+	// WarmupIntervals is the number of leading samples ignored by the verdict
+	// (default max(2, 20% of the samples)).
+	WarmupIntervals int
+	// HeapTolerance is the maximum relative growth of the median post-GC HeapInuse between the first and
+	// the last half of the measured window (default 0.25 = 25%).
+	HeapTolerance float64
+	// HeapMinGrowthBytes is an absolute allowance under which growth never fails (default 32 MiB).
 	HeapMinGrowthBytes uint64
-	GoroutineSlack     int
-	MaxHeapBytes       uint64
+	// GoroutineSlack is the number of goroutines the count may exceed its value at the end of the
+	// warm-up by (default 64).
+	GoroutineSlack int
+	// MaxHeapBytes aborts the run (verdict FAIL) when the live heap exceeds it, to protect the
+	// machine from an unbounded leak (default 6 GiB).
+	MaxHeapBytes uint64
 }
 
 // Sample is one line of the time series.

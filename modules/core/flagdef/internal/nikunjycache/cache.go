@@ -61,9 +61,8 @@ type Cache struct {
 	// epoch counts the resets. The cleanups of the rule lists that were retained before a reset must not
 	// release anything from what was rebuilt after it, so each one remembers the epoch it was registered in.
 	epoch atomic.Uint64
-	// held is the number of evaluators in entries and parsed the number of queries parsed since the start. Both move
-	// only when a query is parsed, stored or released, never when one is read.
-	held   atomic.Int64
+	// parsed is the number of queries parsed since the start. It moves only when a query is parsed, never when one is
+	// read.
 	parsed atomic.Uint64
 	// keysMinQueryLen is the length from which a query is given a key. A short query is hashed and
 	// compared by get faster than a key is saved, released and looked up: giving it a key would only
@@ -214,10 +213,7 @@ func (c *Cache) Get(query string) (*parser.Evaluator, error) {
 		return nil, fmt.Errorf("parsing the query: %w", err)
 	}
 
-	actual, loaded := c.entries.LoadOrStore(query, eval)
-	if !loaded {
-		c.held.Add(1)
-	}
+	actual, _ := c.entries.LoadOrStore(query, eval)
 
 	return ptrOr(actual, eval), nil
 }
@@ -468,7 +464,6 @@ func (c *Cache) Reset() {
 	c.keysMu.Unlock()
 	c.refsMu.Unlock()
 	c.entries.Clear()
-	c.held.Store(0)
 	c.byKey.Clear()
 	c.refsMu.Lock()
 	clear(c.refs)
@@ -478,8 +473,19 @@ func (c *Cache) Reset() {
 	c.keysMu.Unlock()
 }
 
-// Len is the number of parsed queries that the cache holds.
-func (c *Cache) Len() int { return int(max(c.held.Load(), 0)) }
+// Len is the number of parsed queries that the cache holds. It counts the entries, so it is exact whatever runs beside
+// it, and it takes time in proportion to their number: read it for a view of the cache, not on the evaluation path.
+func (c *Cache) Len() int {
+	count := 0
+
+	c.entries.Range(func(any, any) bool {
+		count++
+
+		return true
+	})
+
+	return count
+}
 
 // Parsed is the number of queries that the cache parsed since it was created: a query that is read from the cache is
 // not parsed again.
@@ -624,9 +630,7 @@ func (c *Cache) releaseAt(epoch uint64, queries []string) {
 		if c.refs[q] <= 0 {
 			delete(c.refs, q)
 
-			if _, loaded := c.entries.LoadAndDelete(q); loaded {
-				c.held.Add(-1)
-			}
+			c.entries.Delete(q)
 		}
 	}
 }

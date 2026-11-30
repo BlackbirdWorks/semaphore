@@ -3,6 +3,7 @@ package flagdef_test
 import (
 	"fmt"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -299,6 +300,84 @@ func TestService_Stats_Reloads(t *testing.T) {
 			}
 
 			require.Eventually(t, held, 10*time.Second, time.Millisecond, "the Service holds too much")
+		})
+	}
+}
+
+// The numbers of Stats are exact: after evaluations that ran beside Close calls, what Stats counts is what is held.
+// Evaluating every flag again compiles, parses or builds what Close dropped, so each number then is the number of
+// flags.
+func TestService_Stats_ExactAfterConcurrentClose(t *testing.T) {
+	t.Parallel()
+
+	const (
+		flagCount = 24
+		workers   = 4
+		rounds    = 30
+	)
+
+	date := clocktest.Instant()
+
+	tests := []struct {
+		flag func(i int) *flagdef.InternalFlag
+		want func(stats flagdef.Stats) int
+		name string
+	}{
+		{
+			name: "compiled JsonLogic queries",
+			flag: func(i int) *flagdef.InternalFlag {
+				return onOffFlag(queryRule("a", fmt.Sprintf(`{"==": [{"var": "plan"}, "pro%d"]}`, i)))
+			},
+			want: func(stats flagdef.Stats) int { return stats.CompiledQueries },
+		},
+		{
+			name: "parsed nikunjy queries",
+			flag: func(i int) *flagdef.InternalFlag {
+				return onOffFlag(queryRule("a", fmt.Sprintf(`plan eq "pro%d"`, i)))
+			},
+			want: func(stats flagdef.Stats) int { return stats.ParsedQueries },
+		},
+		{
+			name: "scheduled flags",
+			flag: func(int) *flagdef.InternalFlag { return scheduledFlag(date) },
+			want: func(stats flagdef.Stats) int { return stats.ScheduledFlags },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := flagdef.NewService()
+			flags := make([]*flagdef.InternalFlag, flagCount)
+
+			for i := range flags {
+				flags[i] = tt.flag(i)
+			}
+
+			var wg sync.WaitGroup
+
+			for worker := range workers {
+				wg.Go(func() {
+					for round := range rounds {
+						for i, flag := range flags {
+							evaluate(svc, flag, date.Add(3*time.Hour))
+
+							if (i+round+worker)%flagCount == 0 {
+								svc.Close()
+							}
+						}
+					}
+				})
+			}
+
+			wg.Wait()
+
+			for _, flag := range flags {
+				evaluate(svc, flag, date.Add(3*time.Hour))
+			}
+
+			assert.Equal(t, flagCount, tt.want(svc.Stats()), "%+v", svc.Stats())
 		})
 	}
 }

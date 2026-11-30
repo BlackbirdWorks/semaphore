@@ -79,14 +79,33 @@ type Data map[string][]string
 
 // Fixture is a provider under test and the handle behind it.
 type Fixture struct {
-	Provider    segment.Provider
-	Backend     Backend
-	Racer       Racer
+	// Provider is the provider under test, holding the members of the Data.
+	Provider segment.Provider
+	// Backend arranges faults in the store behind the provider. A provider that has no store to fail (an in-memory
+	// one) leaves it nil: the suite then wraps the provider in a decorator of its own that fails and hangs on
+	// request, so the cases that need a fault still run. That is a limit: the fault comes from the decorator, so
+	// those cases check the answers of the provider when it is healthy and the expectations of the suite, not the
+	// error paths of the provider itself.
+	Backend Backend
+	// Racer (optional) arranges that a segment is created while a lookup runs. The case of
+	// [segment.AtomicExistencer] runs only for a fixture that has one, whose Missing is segment.MissingUnknown and
+	// whose provider reports [segment.HasAtomicExistence]; a provider that does not report it keeps the non-atomic
+	// behaviour that it documents, and the case is skipped for it.
+	Racer Racer
+	// Unsupported lists the faults that the backend cannot arrange, with a reason for each: only CapPartial and
+	// CapHang can be waived, and only with a Backend. The run must declare the same waivers (see [Run]).
 	Unsupported Waivers
-	Close       func()
-	After       func(time.Duration) <-chan time.Time
-	Missing     segment.MissingKey
-	Bound       time.Duration
+	// Close (optional) releases the provider after the case.
+	Close func()
+	// After (optional) is the timer of the waits of the suite (the deadline of a case, the wait for a call that
+	// never answers, the wait for leaked goroutines). Nil is [time.After]; a test of the suite itself passes a timer
+	// that it fires by hand, so that it does not wait on the wall clock.
+	After func(time.Duration) <-chan time.Time
+	// Missing is what the provider answers for a segment that does not exist: the default (empty) is
+	// segment.MissingNotMember, and segment.MissingUnknown is the explicit opt-in.
+	Missing segment.MissingKey
+	// Bound is how long a case waits for a call that is known to fail by never answering. Zero means ten seconds.
+	Bound time.Duration
 }
 
 // after is the timer of the fixture.

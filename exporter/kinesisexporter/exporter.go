@@ -391,7 +391,7 @@ func (e *Exporter) sendChunk(
 
 		output, err := e.client.PutRecords(ctx, &req)
 		if err != nil {
-			return fmt.Errorf("send: %w", err)
+			return fmt.Errorf("send: put kinesis records: %w", err)
 		}
 
 		retry, failures := rejectedRecords(pending, output)

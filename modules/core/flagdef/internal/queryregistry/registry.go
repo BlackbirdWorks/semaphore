@@ -65,22 +65,35 @@ func Retain[R, V any](
 			continue
 		}
 
-		r.mu.Lock()
-		if r.refs == nil {
-			r.refs = map[string]int{}
+		if r.add(epoch, raw, compiled) {
+			raws = append(raws, raw)
 		}
-
-		r.refs[raw]++
-		r.mu.Unlock()
-
-		r.entries.LoadOrStore(raw, compiled)
-
-		raws = append(raws, raw)
 	}
 
 	if len(raws) > 0 {
 		runtime.AddCleanup(rules, func(texts []string) { r.release(epoch, texts) }, raws)
 	}
+}
+
+// add references the query text and stores its compiled form, unless a reset ran since epoch: what is stored after a
+// reset must be released by a cleanup of the epoch after it, and this list has none. It reports whether the text is
+// referenced.
+func (r *Registry[V]) add(epoch uint64, raw string, compiled *V) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.epoch.Load() != epoch {
+		return false
+	}
+
+	if r.refs == nil {
+		r.refs = map[string]int{}
+	}
+
+	r.refs[raw]++
+	r.entries.LoadOrStore(raw, compiled)
+
+	return true
 }
 
 // release drops one reference to each query, and the entry of a query that nothing references any more.
