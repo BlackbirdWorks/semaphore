@@ -124,9 +124,9 @@ type scanner struct {
 	fset       *token.FileSet
 	sites      map[string]site
 	seen       map[string]bool
-	allow      []Allowed
 	root       string
 	modulePath string
+	allow      []Allowed
 }
 
 // CheckAssertions type-checks the non-test, non-generated Go files of the module in dir and reports every type
@@ -575,10 +575,11 @@ func (s *scanner) report() []Finding {
 
 		msg := found.message
 		if idx >= 0 {
+			limit := s.allow[idx].want()
 			msg = fmt.Sprintf(
-				"%s (the allow-list allows %d assertion(s) of %s in %s of %s, and this is one more. Do not raise the count: "+
-					"add the method to the port)",
-				found.message, s.allow[idx].want(), found.typ, found.function, found.file,
+				"%s (the allow-list allows %d here, and this is one more. Do not raise the count: add the method to the port)",
+				found.message,
+				limit,
 			)
 		}
 
