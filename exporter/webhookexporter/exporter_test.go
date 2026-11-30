@@ -1,4 +1,4 @@
-package webhookexporter
+package webhookexporter_test
 
 import (
 	"context"
@@ -10,8 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
 
 const (
@@ -24,7 +25,8 @@ type webhookExportFields struct {
 	Headers     map[string][]string
 	EndpointURL string
 	Secret      string
-	httpClient  testhelpers.HTTPClientMock
+	statusCode  int
+	unreachable bool
 }
 
 type webhookExportArgs struct {
@@ -39,11 +41,12 @@ type webhookExportExpected struct {
 }
 
 type webhookExportCase struct {
-	expected webhookExportExpected
-	name     string
-	args     webhookExportArgs
-	fields   webhookExportFields
-	wantErr  bool
+	expected   webhookExportExpected
+	name       string
+	wantErrMsg string
+	args       webhookExportArgs
+	fields     webhookExportFields
+	wantErr    bool
 }
 
 func runWebhookExportTests(t *testing.T, tests []webhookExportCase) {
@@ -54,48 +57,69 @@ func runWebhookExportTests(t *testing.T, tests []webhookExportCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			webhookExp := &Exporter{
-				EndpointURL: tt.fields.EndpointURL,
+			sink := httpsink.New(t, tt.fields.statusCode)
+
+			endpoint := tt.fields.EndpointURL
+
+			switch {
+			case tt.fields.unreachable:
+				endpoint = httpsink.Unreachable(t)
+			case endpoint == httpValidComWebhook:
+				endpoint = sink.URL
+			}
+
+			webhookExp := &webhookexporter.Exporter{
+				EndpointURL: endpoint,
 				Secret:      tt.fields.Secret,
 				Meta:        tt.fields.Meta,
-				httpClient:  &tt.fields.httpClient,
 				Headers:     tt.fields.Headers,
 			}
 
 			err := webhookExp.Export(context.Background(), tt.args.logger, tt.args.featureEvents)
 			if tt.wantErr {
-				assert.Error(t, err)
+				require.Error(t, err)
+
+				if tt.wantErrMsg != "" {
+					require.EqualError(t, err, tt.wantErrMsg)
+				}
+
+				if tt.fields.unreachable {
+					assert.NotContains(t, err.Error(), endpoint)
+				}
 
 				return
 			}
 
 			require.NoError(t, err)
 
+			reqs := sink.Requests()
+			require.Len(t, reqs, 1)
+
 			if tt.expected.bodyFilePath != "" {
 				c, readFileErr := os.ReadFile(tt.expected.bodyFilePath)
 				require.NoError(t, readFileErr)
-				assert.JSONEq(t, string(c), tt.fields.httpClient.Body)
+				assert.JSONEq(t, string(c), reqs[0].Body)
 			}
 
 			if tt.expected.signHeader != "" {
-				assert.Equal(t, tt.expected.signHeader, tt.fields.httpClient.Signature)
+				assert.Equal(t, tt.expected.signHeader, reqs[0].Header.Get("X-Hub-Signature-256"))
 			}
 
-			if tt.expected.headers != nil {
-				assert.Equal(t, tt.expected.headers, tt.fields.httpClient.Headers)
+			for name, values := range tt.expected.headers {
+				assert.Equal(t, values, reqs[0].Header.Values(name), name)
 			}
 		})
 	}
 }
 
-func TestWebhook_IsBulk(t *testing.T) {
+func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
-	exp := Exporter{}
+	exp := webhookexporter.Exporter{}
 	assert.True(t, exp.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
 }
 
-func TestWebhook_Export(t *testing.T) {
+func TestExporter_Export(t *testing.T) {
 	t.Parallel()
 
 	logger := slog.Default()
@@ -103,15 +127,16 @@ func TestWebhook_Export(t *testing.T) {
 		{
 			name: "Invalid EndpointURL",
 			fields: webhookExportFields{
-				EndpointURL: " http://invalid.com",
+				EndpointURL: " http://invalid.com/",
 			},
-			wantErr: true,
+			wantErr:    true,
+			wantErrMsg: "building the webhook request: parse \"[REDACTED]\": invalid URL",
 		},
 		{
 			name: "valid without signature",
 			fields: webhookExportFields{
 				EndpointURL: httpValidComWebhook,
-				httpClient:  testhelpers.HTTPClientMock{StatusCode: 200, ForceError: false},
+				statusCode:  200,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
 			},
 			args: webhookExportArgs{
@@ -152,7 +177,7 @@ func TestWebhook_Export(t *testing.T) {
 			name: "valid with signature",
 			fields: webhookExportFields{
 				EndpointURL: httpValidComWebhook,
-				httpClient:  testhelpers.HTTPClientMock{StatusCode: 200, ForceError: false},
+				statusCode:  200,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
 				Secret:      fixtures.SecretValue,
 			},
@@ -190,19 +215,11 @@ func TestWebhook_Export(t *testing.T) {
 			},
 			wantErr: false,
 		},
-	})
-}
-
-func TestWebhook_Export_ErrorsAndHeaders(t *testing.T) {
-	t.Parallel()
-
-	logger := slog.Default()
-	runWebhookExportTests(t, []webhookExportCase{
 		{
 			name: "http error while calling webhook",
 			fields: webhookExportFields{
 				EndpointURL: httpValidComWebhook,
-				httpClient:  testhelpers.HTTPClientMock{StatusCode: 400, ForceError: false},
+				statusCode:  400,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
 				Secret:      fixtures.SecretValue,
 			},
@@ -239,7 +256,8 @@ func TestWebhook_Export_ErrorsAndHeaders(t *testing.T) {
 			name: "error in the during the Do call",
 			fields: webhookExportFields{
 				EndpointURL: httpValidComWebhook,
-				httpClient:  testhelpers.HTTPClientMock{StatusCode: 200, ForceError: true},
+				statusCode:  200,
+				unreachable: true,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
 				Secret:      fixtures.SecretValue,
 			},
@@ -276,7 +294,7 @@ func TestWebhook_Export_ErrorsAndHeaders(t *testing.T) {
 			name: "expect exporter to send custom headers",
 			fields: webhookExportFields{
 				EndpointURL: httpValidComWebhook,
-				httpClient:  testhelpers.HTTPClientMock{StatusCode: 200, ForceError: false},
+				statusCode:  200,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
 				Headers:     map[string][]string{"Authorization": {"Bearer auth_token"}},
 			},
@@ -318,23 +336,4 @@ func TestWebhook_Export_ErrorsAndHeaders(t *testing.T) {
 			wantErr: false,
 		},
 	})
-}
-
-func TestWebhook_Export_impossibleToParse(t *testing.T) {
-	t.Parallel()
-
-	f := &Exporter{
-		EndpointURL: " http://invalid.com/",
-	}
-
-	err := f.Export(
-		context.Background(),
-		slog.Default(),
-		[]exporter.ExportableEvent{},
-	)
-	assert.EqualError(
-		t,
-		err,
-		"building the webhook request: parse \"[REDACTED]\": invalid URL",
-	)
 }
