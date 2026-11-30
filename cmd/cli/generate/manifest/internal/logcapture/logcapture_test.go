@@ -19,7 +19,7 @@ func TestHandler(t *testing.T) {
 	}{
 		{
 			name: "a warning with an attribute",
-			log:  func(logger *slog.Logger) { logger.Warn("flag ignored", "flag", "f") },
+			log:  func(logger *slog.Logger) { logger.Warn("flag ignored", slog.String("flag", "f")) },
 			want: []logcapture.Record{{Level: slog.LevelWarn, Message: "flag ignored flag=f"}},
 		},
 		{
@@ -47,26 +47,26 @@ func TestHandler(t *testing.T) {
 		{
 			name: "a logger with attributes still captures, the attributes come after the message",
 			log: func(logger *slog.Logger) {
-				logger.With("flag", "f").Warn("ignored", "why", "no default")
+				logger.With(slog.String("flag", "f")).Warn("ignored", slog.String("why", "no default"))
 			},
 			want: []logcapture.Record{{Level: slog.LevelWarn, Message: "ignored flag=f why=no default"}},
 		},
 		{
 			name: "a logger with a group still captures, the keys after it are dotted",
 			log: func(logger *slog.Logger) {
-				logger.WithGroup("g").With("a", 1).Warn("grouped", "b", 2)
+				logger.WithGroup("g").With(slog.Int("a", 1)).Warn("grouped", slog.Int("b", 2))
 			},
 			want: []logcapture.Record{{Level: slog.LevelWarn, Message: "grouped g.a=1 g.b=2"}},
 		},
 		{
 			name: "an empty group name changes nothing",
-			log:  func(logger *slog.Logger) { logger.WithGroup("").Warn("plain", "k", "v") },
+			log:  func(logger *slog.Logger) { logger.WithGroup("").Warn("plain", slog.String("k", "v")) },
 			want: []logcapture.Record{{Level: slog.LevelWarn, Message: "plain k=v"}},
 		},
 		{
 			name: "a derived logger does not change the one it came from",
 			log: func(logger *slog.Logger) {
-				_ = logger.With("x", "y")
+				_ = logger.With(slog.String("x", "y"))
 
 				logger.Warn("original")
 			},

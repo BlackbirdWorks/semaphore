@@ -129,9 +129,9 @@ func bulkCases() []bulkCase {
 	}
 }
 
-// TestServer_BulkEvaluateFixtures pins the status, the contract headers and the body of the bulk OFREP evaluation for a table
-// of requests: the bodies are the answers of the relay before the evaluation hot path of the bulk endpoint changed,
-// and stay byte for byte. UPDATE_FIXTURES=1 rewrites the files.
+// TestServer_BulkEvaluateFixtures pins the status, the contract headers and the body of the bulk OFREP evaluation for
+// a table of requests: the bodies are the answers of the relay before the evaluation hot path of the bulk endpoint
+// changed, and stay byte for byte. UPDATE_FIXTURES=1 rewrites the files.
 func TestServer_BulkEvaluateFixtures(t *testing.T) {
 	t.Parallel()
 

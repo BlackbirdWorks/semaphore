@@ -62,8 +62,8 @@ func bearer(key string) http.Header {
 	return http.Header{authorization: {"Bearer " + key}, contentType: {applicationJSON}}
 }
 
-func post(name, path, body string) equivCase {
-	return equivCase{name: name, method: http.MethodPost, path: path, body: body, headers: keyHeader(tenantKey)}
+func post(name, target, body string) equivCase {
+	return equivCase{name: name, method: http.MethodPost, path: target, body: body, headers: keyHeader(tenantKey)}
 }
 
 func ofrep(name, flag, body string) equivCase {
@@ -147,9 +147,9 @@ func evalCases() []equivCase {
 
 func authCases() []equivCase {
 	body := `{"context":{"targetingKey":"u"}}`
-	path := pathOFREPOne + "bool-flag"
+	endpoint := pathOFREPOne + "bool-flag"
 	request := func(name string, headers http.Header) equivCase {
-		return equivCase{name: name, method: http.MethodPost, path: path, body: body, headers: headers}
+		return equivCase{name: name, method: http.MethodPost, path: endpoint, body: body, headers: headers}
 	}
 
 	return []equivCase{
@@ -221,8 +221,8 @@ func render(status int, header http.Header, body []byte) string {
 }
 
 // TestServer_Fixtures serves the flags from a v2 core and asks it every question of the table. The status, the contract
-// headers and the body of each answer are pinned in testdata/fixtures/answers: they are the answers that the relay gave before
-// the first version of the configuration went away, so a change of the wire contract shows in the review.
+// headers and the body of each answer are pinned in testdata/fixtures/answers: they are the answers that the relay gave
+// before the first version of the configuration went away, so a change of the wire contract shows in the review.
 // UPDATE_FIXTURES=1 rewrites the files.
 func TestServer_Fixtures(t *testing.T) {
 	t.Parallel()
