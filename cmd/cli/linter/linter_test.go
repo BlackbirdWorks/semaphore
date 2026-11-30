@@ -1,24 +1,27 @@
-package linter
+package linter_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/cmd/cli/linter"
 	"github.com/blackbirdworks/semaphore/internal/protocol"
 )
+
+const invalidJSON = "testdata/invalid.json"
 
 func TestLinter_Lint(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name     string
-		linter   Linter
+		linter   linter.Linter
 		wantErrs []string
 	}{
 		{
 			name: "flag-config.yaml",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "../../../testdata/flag-config.yaml",
 				InputFormat: "YAML",
 			},
@@ -26,7 +29,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "flag-config.json",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "../../../testdata/flag-config.json",
 				InputFormat: "JSON",
 			},
@@ -34,7 +37,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "flag-config.toml",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "../../../testdata/flag-config.toml",
 				InputFormat: "TOML",
 			},
@@ -42,7 +45,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "invalid yaml",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "testdata/invalid.yaml",
 				InputFormat: protocol.FormatYAML,
 			},
@@ -53,8 +56,8 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "invalid json",
-			linter: Linter{
-				InputFile:   "testdata/invalid.json",
+			linter: linter.Linter{
+				InputFile:   invalidJSON,
 				InputFormat: "json",
 			},
 			wantErrs: []string{
@@ -64,8 +67,8 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "invalid input format",
-			linter: Linter{
-				InputFile:   "testdata/invalid.json",
+			linter: linter.Linter{
+				InputFile:   invalidJSON,
 				InputFormat: "swift",
 			},
 			wantErrs: []string{
@@ -74,7 +77,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "invalid toml",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "testdata/invalid.toml",
 				InputFormat: "toml",
 			},
@@ -84,7 +87,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "no variation",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "testdata/no-variation.yaml",
 				InputFormat: protocol.FormatYAML,
 			},
@@ -94,7 +97,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "no default rule",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "testdata/no-default-rule.yaml",
 				InputFormat: protocol.FormatYAML,
 			},
@@ -104,7 +107,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "invalid rule",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "testdata/invalid-rule.yaml",
 				InputFormat: protocol.FormatYAML,
 			},
@@ -114,7 +117,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name: "invalid file",
-			linter: Linter{
+			linter: linter.Linter{
 				InputFile:   "testdata/unknown.yaml",
 				InputFormat: protocol.FormatYAML,
 			},

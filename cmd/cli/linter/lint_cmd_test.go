@@ -48,7 +48,7 @@ func TestCmdLint(t *testing.T) {
 		},
 		{
 			name:    "invalid configuration",
-			args:    []string{"testdata/invalid.json", formatJSON},
+			args:    []string{invalidJSON, formatJSON},
 			wantErr: assert.Error,
 			expectedStderr: "ERROR: testdata/invalid.json: could not parse file (json): decoding the flags: " +
 				"invalid character ':' after top-level value\n",
@@ -130,7 +130,7 @@ func TestCmdLintWriteErrorsAndHelp(t *testing.T) {
 		},
 		{
 			name:   "invalid config stderr write error",
-			args:   []string{"testdata/invalid.json", formatJSON},
+			args:   []string{invalidJSON, formatJSON},
 			stdout: io.Discard,
 			stderr: failingWriter{},
 		},
