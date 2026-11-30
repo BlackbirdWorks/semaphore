@@ -131,21 +131,25 @@ One core, 100 flags in the flag set unless said otherwise, whole handler chain, 
 relay binary with its committed profile allocates one less per request, see [PGO](pgo.md#measured-gain)). Each figure
 is the median of five runs. A 304 does not depend on the number of flags except for the configuration (derived from the flags it lists).
 
+The B/op and allocs/op columns are current. The ns/op columns are the figures of the first measurement, before the
+changes of [the second phase](#phase-2-the-collector-and-the-handler-chain): a time taken on another machine does not
+compare, so those rows keep their old figure and the gain is in the table below.
+
 | Path | ns/op | B/op | allocs/op | four cores, ns/op |
 |---|---|---|---|---|
-| OFREP single, static | 10,050 | 3,182 | 43 | 2,630 |
-| OFREP single, query | 11,200 | 3,208 | 45 | 2,930 |
-| OFREP bulk, 100 flags | 108,500 | 14,130 | 170 | 26,200 |
-| OFREP bulk, 1,000 flags | 983,000 | 115,474 | 1,370 | 241,000 |
-| OFREP bulk, 304 | 6,400 | 2,299 | 29 | 1,720 |
-| Version 1 single | 9,280 | 2,974 | 37 | 2,400 |
-| Version 1 all flags | 160,600 | 52,622 | 280 | 39,100 |
-| Flag change, 200 (1,000 flags) | 212,900 | 5,995 | 1,031 | 54,900 |
-| Flag change, 304 | 4,840 | 1,968 | 29 | 1,320 |
-| Configuration, 200 (1,000 flags) | 2,149,000 | 279,816 | 7,381 | 541,000 |
-| Configuration, 304 (1,000 flags) | 39,000 | 2,433 | 36 | 9,860 |
-| Refused key | 3,050 | 979 | 16 | |
-| Collector, 100 events | 1,905,000 | 868,323 | 13,238 | 507,000 |
+| OFREP single, static | 10,050 | 2,971 | 35 | 2,630 |
+| OFREP single, query | 11,200 | 3,000 | 37 | 2,930 |
+| OFREP bulk, 100 flags | 108,500 | 13,994 | 163 | 26,200 |
+| OFREP bulk, 1,000 flags | 983,000 | 115,339 | 1,363 | 241,000 |
+| OFREP bulk, 304 | 6,400 | 2,160 | 22 | 1,720 |
+| Version 1 single | 9,280 | 2,811 | 29 | 2,400 |
+| Version 1 all flags | 160,600 | 52,494 | 273 | 39,100 |
+| Flag change, 200 (1,000 flags) | 212,900 | 5,860 | 1,024 | 54,900 |
+| Flag change, 304 | 4,840 | 1,840 | 22 | 1,320 |
+| Configuration, 200 (1,000 flags) | 2,149,000 | 279,681 | 7,374 | 541,000 |
+| Configuration, 304 (1,000 flags) | 39,000 | 2,297 | 29 | 9,860 |
+| Refused key | 3,050 | 856 | 10 | |
+| Collector, 100 events | 1,905,000 | 39,131 | 1,231 | 507,000 |
 | Reload, 1,000 flags | 50,200,000 | 14,662,582 | 250,201 | |
 | Engine, static / query / percentage | 177 / 781 / 342 | 24 / 40 / 24 | 1 / 2 / 1 | |
 | `Process` of one rule (rule engine) | 37 to 111 | 0 | 0 | |
@@ -153,3 +157,31 @@ is the median of five runs. A 304 does not depend on the number of flags except 
 | Load of 1,000 flags with distinct queries | 21,200,000 | 10,028,302 | 165,121 | |
 
 The engine, the rule engine and the single evaluation do not depend on the size of the flag set.
+
+## Phase 2: the collector and the handler chain
+
+Two changes of the second phase, measured with the loop above (ten rounds, one measurement of each binary per round,
+pinned to two cores, `-test.cpu 1`; four pinned cores, `-test.cpu 4`, for the parallel column) on one second machine, so
+the times are only comparable with each other. 100 flags, the median of ten.
+
+- The collector reads each event straight from the bytes of the request into its feature or tracking event: no map per
+  event and no `mapstructure`. What it accepts and refuses, the text of each refusal and the events the exporters receive
+  are the same: `collect_eval_data_reference_test.go` in `cmd/relayproxy/handler/semaphore` holds a copy of the old reading
+  and compares the two for recorded bodies and under fuzzing.
+- The chain around every request sets its constant headers from one slice each, takes the recorder of the metrics from a
+  pool, builds the label of a route once, and builds the access log record only for a line that is written.
+
+| Path | before | after | allocs before | allocs after |
+|---|---|---|---|---|
+| Collector, 1 event | 19.1 µs | 6.4 µs | 169 | 43 |
+| Collector, 100 events | 1,331 µs | 159 µs | 13,238 | 1,231 |
+| Collector, 10,000 events | 135.7 ms | 16.3 ms | 1,320,111 | 120,052 |
+| Collector, 100 events, four cores | 370 µs | 42 µs | 13,240 | 1,231 |
+| Refused key | 2.31 µs | 2.08 µs | 18 | 10 |
+| OFREP bulk, 304 | 3.98 µs | 3.78 µs | 29 | 22 |
+| Flag change, 304 | 3.13 µs | 2.96 µs | 29 | 22 |
+| OFREP single, static | 5.75 µs | 5.50 µs | 43 | 35 |
+
+- The memory of a request of 10,000 events falls from 86.6 MiB to 7.4 MiB (8.7 kB to 0.39 kB per event).
+- What is left in the chain is the request logger, the access log and the panic recovery of `huma-middleware` (one
+  allocation each, 4 of 22 in a 304), the two contexts of the key check, and the routing of `net/http`.
