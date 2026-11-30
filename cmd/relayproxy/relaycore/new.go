@@ -45,8 +45,10 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		return nil, &BuildError{Path: "controlPlane", Err: ErrNoControlPlane}
 	}
 
-	if _, ok := cfg.Connections[plane.Connection]; !ok {
-		return nil, &BuildError{Path: "controlPlane.connection", Err: ErrUnknownConnection}
+	if cfg.FlagSets == nil {
+		if _, ok := cfg.Connections[plane.Connection]; !ok {
+			return nil, &BuildError{Path: "controlPlane.connection", Err: ErrUnknownConnection}
+		}
 	}
 
 	// the file asked for these admin keys: the relay never serves with fewer than that
@@ -90,18 +92,27 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	stores, err := objectStores(ctx, c.factory, cfg, deps.Secrets)
+	stores, listers, err := objectStores(ctx, c.factory, cfg, deps.Secrets)
 	if err != nil {
 		return err
 	}
 
 	c.collectIdlers(stores)
 
-	rcfg := tunedReaderConfig(plane, deps)
+	rcfg := tunedReaderConfig(cfg, deps)
 
 	err = checkPolling(rcfg)
 	if err != nil {
 		return err
+	}
+
+	readerStores := stores
+
+	if cfg.FlagSets != nil {
+		readerStores, err = c.newDirect(cfg, rcfg, stores, listers)
+		if err != nil {
+			return err
+		}
 	}
 
 	//nolint:contextcheck // the state directory opens without a context
@@ -114,12 +125,16 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		hooks.Save = c.writer.Offer
 	}
 
-	opts, err := c.readerOptions(plane, stores, hooks, deps)
+	if c.direct != nil {
+		hooks.Restore = seedingRestore(hooks.Restore, c.direct)
+	}
+
+	opts, err := c.readerOptions(plane, readerStores, hooks, deps)
 	if err != nil {
 		return err
 	}
 
-	c.reader, err = manifestreader.New(stores[plane.Connection], rcfg, opts...)
+	c.reader, err = manifestreader.New(readerStores[rcfg.Connection], rcfg, opts...)
 	if err != nil {
 		return &BuildError{Path: "controlPlane.manifest", Err: err}
 	}
@@ -230,7 +245,12 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		}
 
 		// the reader of the manifest: its polls and the writes of the state directory, with the connection as the one label
-		c.readerMetrics, err = metric.NewManifestReader(c.registry, cfg.ControlPlane.Connection, c.readerStatus)
+		metricsConn := cfg.ControlPlane.Connection
+		if c.direct != nil {
+			metricsConn = directMetricsConnection
+		}
+
+		c.readerMetrics, err = metric.NewManifestReader(c.registry, metricsConn, c.readerStatus)
 		if err != nil {
 			return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the reader metrics: %w", err)}
 		}

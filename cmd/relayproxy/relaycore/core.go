@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
@@ -70,6 +71,8 @@ type Status struct {
 	Events events.Status `json:"events"`
 	// Reloads counts the rounds of the engine by outcome since the core was built.
 	Reloads ReloadStats `json:"reloads"`
+	// Direct is the status of the source that computes the manifest; nil in the published way.
+	Direct *directsource.Status `json:"direct,omitempty"`
 	// Source is the status of the reader, the engine and the running runtime.
 	Source controlsource.Status `json:"source"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
@@ -166,6 +169,8 @@ type Core struct {
 
 	stateDisabled string
 	reloads       reloadstats.Counter
+	// direct is the source that computes the manifest; nil in the published way.
+	direct *directsource.Source
 
 	// mu guards phase and cancel: the one place the lifecycle is decided.
 	mu sync.Mutex
@@ -200,7 +205,15 @@ func (c *Core) Status() Status {
 		source.Reader.State = c.state.Hooks().StateStatus()
 	}
 
+	var direct *directsource.Status
+
+	if c.direct != nil {
+		status := c.direct.Status()
+		direct = &status
+	}
+
 	return Status{
+		Direct:           direct,
 		Accelerator:      c.acceleratorStatus(),
 		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),

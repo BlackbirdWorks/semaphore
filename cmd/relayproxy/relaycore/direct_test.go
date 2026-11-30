@@ -1,0 +1,144 @@
+package relaycore_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+)
+
+// directStore is a store of flag set files and flag files for the direct way.
+type directStore struct {
+	// env holds the secrets the file refers to.
+	env    map[string]string
+	put    func(key string, data []byte)
+	remove func(key string)
+	// doc is the bootstrap file whose flagSets.sources point at the store.
+	doc string
+	// tune adjusts the dependencies of the core.
+	tune func(*relaycore.Deps)
+	// after runs once the flag set is live and nothing changes; poll makes one round.
+	after func(t *testing.T, poll func())
+}
+
+const setFileOne = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
+
+// directTail is the part of a bootstrap file the direct way shares: no jitter, an exporter and a notifier.
+func directTail(sources string) string {
+	return "flagSets:\n  sources:\n" + sources + "controlPlane:\n  direct: {jitter: 0}\n" +
+		"exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " +
+		hookEnv + "}}\n"
+}
+
+// runDirect is the path of a user to a client through the relay core: files in a store, the core finding the flag
+// set files itself, and the evaluator answering for a key. Every change goes live after one poll.
+func runDirect(t *testing.T, store *directStore) {
+	t.Helper()
+
+	hookURL, _ := hookServer(t)
+	store.env[hookEnv] = hookURL
+	opts := secretOptions(store.env)
+
+	store.put("flags/a.yaml", flagsYAML(1))
+	store.put("flags/b.yaml", flagsYAML(2))
+	store.put("flagsets/one.yaml", []byte(setFileOne))
+
+	cfg := parse(t, store.doc, opts)
+	rdeps, harness := newDeps(t, opts)
+
+	if store.tune != nil {
+		store.tune(rdeps)
+	}
+
+	harness.start(t, cfg, rdeps)
+	harness.settle(t)
+
+	// 1. a cold start serves the flag set, with no manifest anywhere
+	harness.awaitGeneration(t, 1)
+
+	got, route := harness.value("key-one")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 1, got)
+
+	status := harness.core.Status().Direct
+	require.NotNil(t, status)
+	assert.Equal(t, 1, status.FlagSets)
+	assert.Empty(t, status.Invalid)
+
+	if store.after != nil {
+		store.after(t, func() { harness.poll(t) })
+	}
+
+	// 2. a changed flag file is live after one poll
+	store.put("flags/a.yaml", flagsYAML(10))
+	harness.poll(t)
+	harness.awaitGeneration(t, 2)
+
+	got, _ = harness.value("key-one")
+	assert.EqualValues(t, 10, got)
+
+	// 3. a new flag set file with a new key and a flag file of its own, live after one poll
+	setOne := harness.core.Holder().Load().FlagSets["one"]
+	store.put("flagsets/team/two.yaml", []byte("apiKeys: [key-two]\nflags:\n  - {key: flags/b.yaml}\n"))
+	harness.poll(t)
+	harness.awaitGeneration(t, 3)
+
+	got, route = harness.value("key-two")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 2, got, "the name of the flag set is the file name")
+	assert.Same(t, setOne, harness.core.Holder().Load().FlagSets["one"])
+
+	// 4. a flag set file that names a connection the bootstrap file does not have is refused, and the rest serves on
+	store.put("flagsets/evil.yaml", []byte("apiKeys: [key-evil]\nflags:\n  - {connection: elsewhere, key: x.yaml}\n"))
+	harness.poll(t)
+
+	_, route = harness.value("key-evil")
+	assert.Equal(t, flagruntime.RouteUnknown, route)
+
+	status = harness.core.Status().Direct
+	require.Len(t, status.Invalid, 1)
+	assert.Contains(t, status.Invalid[0].File, "evil.yaml")
+	assert.Contains(t, status.Invalid[0].Reason, "elsewhere")
+
+	// 5. a flag set file that breaks keeps its last good version
+	store.put("flagsets/team/two.yaml", []byte("apiKeys: [key-two\n"))
+	harness.poll(t)
+
+	got, _ = harness.value("key-two")
+	assert.EqualValues(t, 2, got)
+	assert.True(t, harness.core.Status().Direct.Invalid[len(harness.core.Status().Direct.Invalid)-1].KeptPrevious)
+
+	// 6. a removed flag set file removes the flag set and its key
+	store.remove("flagsets/one.yaml")
+	harness.poll(t)
+	harness.awaitGeneration(t, 4)
+
+	_, route = harness.value("key-one")
+	assert.Equal(t, flagruntime.RouteUnknown, route)
+
+	got, _ = harness.value("key-two")
+	assert.EqualValues(t, 2, got)
+}
+
+// The direct way on a directory.
+func TestE2E_DirectFiles(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	put := filePut(t, dir)
+
+	runDirect(t, &directStore{
+		env: map[string]string{},
+		put: put,
+		remove: func(key string) {
+			require.NoError(t, os.Remove(filepath.Join(dir, key)))
+		},
+		doc: "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
+			directTail("    - {connection: src, prefix: flagsets/}\n"),
+	})
+}

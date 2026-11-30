@@ -21,7 +21,7 @@ const pathMetrics = "observability.metrics"
 // file is validated before: the connections it names exist and have the types it needs.
 func (c *Core) assembleAccelerator(ctx context.Context, cfg *bootstrap.Config, deps *Deps) error {
 	accel := cfg.ControlPlane.Manifest.Accelerator
-	if accel == nil {
+	if accel == nil || cfg.FlagSets != nil {
 		return nil
 	}
 

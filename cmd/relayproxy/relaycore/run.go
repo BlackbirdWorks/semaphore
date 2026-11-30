@@ -120,6 +120,15 @@ func (c *Core) Reload(cfg *bootstrap.Config) error {
 		return ErrClosed
 	}
 
+	if c.direct != nil {
+		err := c.reloadDirect(cfg)
+		if err != nil {
+			return err
+		}
+	} else if cfg.FlagSets != nil {
+		return &BuildError{Path: "flagSets", Err: ErrModeChange}
+	}
+
 	c.engine.Reload(cfg)
 
 	return nil

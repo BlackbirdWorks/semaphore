@@ -57,12 +57,14 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `controlPlane.connection` | restart | `controlPlane.connection` |
 | `controlPlane.stateDir` | restart | `controlPlane.stateDir` |
 | `controlPlane.manifest` | restart | `controlPlane.manifest` |
+| `controlPlane.direct` | restart | `controlPlane.direct` |
 | `exporters` | restart | `exporters` |
 | `notifiers` | restart | `notifiers` |
 | `observability` | restart | `observability` |
 | `evaluation` | restart | `evaluation` |
 | `segments` | restart | `segments` |
 | `auth` | live |  |
+| `flagSets` | live |  |
 
 The full list of keys with their reload is in the [schema reference](../reference/schema.md#bootstrap-file).
 
