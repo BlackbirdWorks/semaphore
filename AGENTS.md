@@ -142,6 +142,11 @@ Tags, releases and images are created only by the release workflow, run by hand 
 - Keep `docs/**/*.md` valid plain Markdown (no VitePress frontmatter outside `docs/index.md`, relative `.md` links, no blank lines inside HTML `<table>` blocks).
 - When adding, removing, or renaming a page, update `docs/README.md` and the sidebar in `docs/.vitepress/config.mts`, then check with `task docs-build`.
 - **No machine specs**: keep benchmark/perf hardware vague (e.g. "commodity 4-core / 8-thread Linux machine"). Never include CPU models, exact RAM, hostnames, local paths, or kernel patch versions.
+- **Two audiences, two places.**
+  - User docs (everything under `docs/` except `docs/dev/`) are for people who run the relay or embed the Go module. They are the site navigation.
+  - Developer docs live in `docs/dev/` (index: `docs/dev/README.md`). They are for people who work on Semaphore itself: releasing, PGO, the test fleet, performance and scale methods, and the internals of a feature. They are not in the site sidebar and no user page links to them, except the one "Contributing / internals" link of `docs/README.md` and the site menu.
+  - A new feature gets a user page. It gets a developer page only when a future developer needs something the code does not say (a method, a design reason, how to run a test). Keep the two apart: no internals in a user page, no usage guide in a developer page.
+  - In user pages call the configuration "the configuration" or "the bootstrap file", never "config v2" or "version 2 configuration" (the file field `version: 2` and the error `version 2 required` are real identifiers and stay).
 - **Audience**: docs are for users of the product (people who run or integrate it), not for its maintainers.
   - A page says what the feature is and when you need it, in one or two sentences.
   - It shows a working example first: a configuration snippet, a command, or a request and its answer.
