@@ -44,21 +44,6 @@ func (s *Source) Status() Status {
 	return s.stats
 }
 
-// Manifest returns the computed manifest and its content checksum; false before the first successful round.
-func (s *Source) Manifest() (*controlplane.Manifest, string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.manifest == nil {
-		return nil, "", false
-	}
-
-	copied := *s.manifest
-	copied.Objects = append([]controlplane.ManifestObject(nil), s.manifest.Objects...)
-
-	return &copied, s.sum, true
-}
-
 // Problem is a flag set file that cannot be served as it is now.
 type Problem struct {
 	// File is the connection and key of the flag set file.

@@ -799,7 +799,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	}
 
 	if backend.ReadTwice {
-		again, readErr := backend.Store.Get(ctx, req0(w.ref.Key, s.cfg.MaxObjectBytes))
+		again, readErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: s.cfg.MaxObjectBytes})
 		if readErr != nil {
 			return s.unreadable(readErr)
 		}
@@ -815,10 +815,6 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	ent.validate(w)
 
 	return ent, nil
-}
-
-func req0(key string, limit int64) manifestreader.GetRequest {
-	return manifestreader.GetRequest{Key: key, Limit: limit}
 }
 
 // unreadable maps the failure of a read: a missing or too large object is a problem of the content, any other

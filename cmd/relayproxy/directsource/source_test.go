@@ -1,6 +1,7 @@
 package directsource_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -535,4 +536,183 @@ func TestSource_Get_ObjectLimit(t *testing.T) {
 	status := src.Status()
 	require.Len(t, status.Invalid, 1)
 	assert.Contains(t, status.Invalid[0].Reason, "over 100 bytes")
+}
+
+// flipStore answers the second read of every object with other bytes, as a file that is still being written does.
+type flipStore struct {
+	*memStore
+
+	reads map[string]int
+}
+
+func (f *flipStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+	obj, err := f.memStore.Get(ctx, req)
+	if err != nil {
+		return obj, err
+	}
+
+	f.mu.Lock()
+	f.reads[req.Key]++
+	count := f.reads[req.Key]
+	f.mu.Unlock()
+
+	if count%2 == 0 {
+		obj.Bytes = append(obj.Bytes, '#')
+	}
+
+	return obj, nil
+}
+
+// An object that changes between its two reads is not taken, and the flag sets that need it are not served.
+func TestSource_Get_ReadTwice(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		readTwice    bool
+		wantFlagSets int
+		wantInvalid  int
+	}{
+		{name: "a stable read", readTwice: false, wantFlagSets: 1},
+		{name: "an object that changes while it is read", readTwice: true, wantInvalid: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &flipStore{
+				memStore: newMemStore(map[string]string{setOneKey: setA, fileA: flagFile(1)}), reads: map[string]int{},
+			}
+			src, err := directsource.New(&directsource.Config{
+				Backends: map[string]directsource.Backend{
+					connSrc: {Store: store, Lister: store.memStore, ReadTwice: tt.readTwice},
+				},
+				Spec: directsource.Spec{Sources: []directsource.SourceSpec{{Connection: connSrc, Prefix: setsPrefix}}},
+			})
+			require.NoError(t, err)
+
+			_, err = round(src, "")
+			require.NoError(t, err)
+
+			status := src.Status()
+			assert.Equal(t, tt.wantFlagSets, status.FlagSets)
+			assert.Len(t, status.Invalid, tt.wantInvalid)
+		})
+	}
+}
+
+// The entries of a flag set file are checked one by one, and a bad one is a problem of that file only.
+func TestSource_Get_Entries(t *testing.T) {
+	t.Parallel()
+
+	toml := "[f]\n[f.variations]\nv = 1\n[f.defaultRule]\nvariation = \"v\"\n"
+	segments := "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - {name: eu, members: [a]}\n"
+
+	tests := []struct {
+		files       map[string]string
+		name        string
+		wantInvalid string
+		wantFlags   int
+	}{
+		{
+			name: "a toml flag file, and a segments file",
+			files: map[string]string{
+				setOneKey:          "apiKeys: [k]\nflags:\n  - {key: flags/t.toml}\nsegments:\n  - {key: segments/eu.yaml}\n",
+				"flags/t.toml":     toml,
+				"segments/eu.yaml": segments,
+			},
+		},
+		{
+			name:        "a key and a prefix together",
+			files:       map[string]string{setOneKey: "apiKeys: [k]\nflags:\n  - {key: a.yaml, prefix: flags/}\n"},
+			wantInvalid: "exactly one of key and prefix",
+		},
+		{
+			name:        "an entry with neither",
+			files:       map[string]string{setOneKey: "apiKeys: [k]\nflags:\n  - {}\n"},
+			wantInvalid: "exactly one of key and prefix",
+		},
+		{
+			name:        "a key that starts with a slash",
+			files:       map[string]string{setOneKey: "apiKeys: [k]\nflags:\n  - {key: /flags/a.yaml}\n"},
+			wantInvalid: "slash",
+		},
+		{
+			name:        "a key with an extension that is not read",
+			files:       map[string]string{setOneKey: "apiKeys: [k]\nflags:\n  - {key: flags/a.txt}\n"},
+			wantInvalid: "extension",
+		},
+		{
+			name: "an empty flag file",
+			files: map[string]string{
+				setOneKey:      "apiKeys: [k]\nflags:\n  - {key: flags/a.toml}\n",
+				"flags/a.toml": "",
+			},
+			wantInvalid: "empty",
+		},
+		{
+			name:        "two documents in one flag set file",
+			files:       map[string]string{setOneKey: "apiKeys: [k]\n---\nname: other\n"},
+			wantInvalid: "more than one document",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(tt.files)
+			src := newSource(t, map[string]*memStore{connSrc: store}, directsource.SourceSpec{
+				Connection: connSrc, Prefix: setsPrefix,
+			})
+
+			_, err := round(src, "")
+			require.NoError(t, err)
+
+			status := src.Status()
+
+			if tt.wantInvalid == "" {
+				assert.Empty(t, status.Invalid)
+				assert.Equal(t, 1, status.FlagSets)
+
+				return
+			}
+
+			require.Len(t, status.Invalid, 1)
+			assert.Contains(t, status.Invalid[0].Reason, tt.wantInvalid)
+		})
+	}
+}
+
+// The reader asks the store of a connection for an object by key: unchanged is answered as not modified, a larger
+// object than the reader accepts as too large, and an unknown key goes to the store.
+func TestCached_Get(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{setOneKey: setA, fileA: flagFile(1)})
+	src := newSource(t, map[string]*memStore{connSrc: store}, directsource.SourceSpec{
+		Connection: connSrc, Prefix: setsPrefix,
+	})
+
+	_, err := round(src, "")
+	require.NoError(t, err)
+
+	cached := src.Wrap(connSrc, store)
+	obj, err := cached.Get(t.Context(), manifestreader.GetRequest{Key: fileA, Limit: 1 << 20})
+	require.NoError(t, err)
+
+	_, err = cached.Get(t.Context(), manifestreader.GetRequest{Key: fileA, ETag: obj.ETag, Limit: 1 << 20})
+	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+
+	_, err = cached.Get(t.Context(), manifestreader.GetRequest{Key: fileA, Limit: 3})
+	require.ErrorIs(t, err, manifestreader.ErrTooLarge)
+
+	_, err = cached.Get(t.Context(), manifestreader.GetRequest{Key: "missing", Limit: 3})
+	require.ErrorIs(t, err, manifestreader.ErrNotFound)
+
+	store.down(false, true)
+
+	_, err = cached.Get(t.Context(), manifestreader.GetRequest{Key: "missing", Limit: 3})
+	require.Error(t, err)
 }
