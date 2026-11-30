@@ -89,3 +89,46 @@ func TestWrap(t *testing.T) {
 		})
 	}
 }
+
+type closing struct {
+	store
+	closed, idled atomic.Bool
+}
+
+func (c *closing) Close() error {
+	c.closed.Store(true)
+
+	return nil
+}
+
+func (c *closing) CloseIdleConnections() { c.idled.Store(true) }
+
+func TestStore_Close(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		inner      manifestreader.ObjectStore
+		wantClosed bool
+	}{
+		{name: "a store that closes", inner: &closing{}, wantClosed: true},
+		{name: "a store that does not", inner: &store{}, wantClosed: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			limited, lister := ratelimit.Wrap("c", 5, tt.inner, nil, func() time.Time { return time.Unix(0, 0) })
+
+			require.NoError(t, limited.Close())
+			limited.CloseIdleConnections()
+			assert.Nil(t, lister)
+
+			if inner, ok := tt.inner.(*closing); ok {
+				assert.Equal(t, tt.wantClosed, inner.closed.Load())
+				assert.Equal(t, tt.wantClosed, inner.idled.Load())
+			}
+		})
+	}
+}
