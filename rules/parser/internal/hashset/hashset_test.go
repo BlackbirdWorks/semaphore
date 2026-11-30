@@ -52,33 +52,29 @@ func TestNewIntSet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		ints      []int
-		wantHits  []int
-		wantMiss  []int
-		wantBytes int
+		name     string
+		ints     []int
+		wantHits []int
+		wantMiss []int
 	}{
 		{
-			name:      "a few elements",
-			ints:      []int{3, 1, 4, 1, 5, 9, 2, 6},
-			wantHits:  []int{3, 1, 4, 5, 9, 2, 6},
-			wantMiss:  []int{0, 7, 8, 10, -1, math.MaxInt, math.MinInt},
-			wantBytes: 4 * 16,
+			name:     "a few elements",
+			ints:     []int{3, 1, 4, 1, 5, 9, 2, 6},
+			wantHits: []int{3, 1, 4, 5, 9, 2, 6},
+			wantMiss: []int{0, 7, 8, 10, -1, math.MaxInt, math.MinInt},
 		},
 		{
-			name:      "extreme values",
-			ints:      []int{math.MaxInt, math.MinInt, 0, -1},
-			wantHits:  []int{math.MaxInt, math.MinInt, 0, -1},
-			wantMiss:  []int{1, math.MaxInt - 1, math.MinInt + 1},
-			wantBytes: 4 * 8,
+			name:     "extreme values",
+			ints:     []int{math.MaxInt, math.MinInt, 0, -1},
+			wantHits: []int{math.MaxInt, math.MinInt, 0, -1},
+			wantMiss: []int{1, math.MaxInt - 1, math.MinInt + 1},
 		},
-		{name: "empty list", ints: []int{}, wantMiss: []int{0, 1}, wantBytes: 4 * 8},
+		{name: "empty list", ints: []int{}, wantMiss: []int{0, 1}},
 		{
-			name:      "a long list",
-			ints:      seqInts(1000),
-			wantHits:  []int{0, 1, 500, 999},
-			wantMiss:  []int{-1, 1000, 100000},
-			wantBytes: 4 * 2048,
+			name:     "a long list",
+			ints:     seqInts(1000),
+			wantHits: []int{0, 1, 500, 999},
+			wantMiss: []int{-1, 1000, 100000},
 		},
 	}
 	for _, tt := range tests {
@@ -95,8 +91,6 @@ func TestNewIntSet(t *testing.T) {
 			for _, v := range tt.wantMiss {
 				assert.False(t, set.Has(v), "miss %d", v)
 			}
-
-			assert.Equal(t, tt.wantBytes, set.Bytes())
 		})
 	}
 }
@@ -121,8 +115,6 @@ func TestIntSet_Has(t *testing.T) {
 			}
 
 			assert.Zero(t, misses, "numbers that are wrongly in or out of the set")
-			assert.LessOrEqual(t, set.Bytes(), 16*size, "at most 4 slots of 4 bytes per element")
-			assert.GreaterOrEqual(t, set.Bytes(), 6*size, "at least 1.5 slots of 4 bytes per element")
 		})
 	}
 }
@@ -156,24 +148,21 @@ func TestStrSet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		strs      []string
-		wantHits  []string
-		wantMiss  []string
-		wantBytes int
+		name     string
+		strs     []string
+		wantHits []string
+		wantMiss []string
 	}{
 		{
-			name:      "a few elements, with an empty one and a duplicate",
-			strs:      []string{"a", "bc", "", "bc", "éß"},
-			wantHits:  []string{"a", "bc", "", "éß"},
-			wantMiss:  []string{"b", "c", "A", "é", "abc"},
-			wantBytes: len("abcbcéß") + 4*6 + 4*8,
+			name:     "a few elements, with an empty one and a duplicate",
+			strs:     []string{"a", "bc", "", "bc", "éß"},
+			wantHits: []string{"a", "bc", "", "éß"},
+			wantMiss: []string{"b", "c", "A", "é", "abc"},
 		},
 		{
-			name:      "no element",
-			strs:      []string{},
-			wantMiss:  []string{"", "a"},
-			wantBytes: 4*1 + 4*8,
+			name:     "no element",
+			strs:     []string{},
+			wantMiss: []string{"", "a"},
 		},
 	}
 	for _, tt := range tests {
@@ -191,14 +180,12 @@ func TestStrSet(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.strs, set.Slice())
-			assert.Equal(t, tt.wantBytes, set.Bytes())
 		})
 	}
 }
 
-// TestStrSet_Bytes checks that a long list stays compact: the packed elements, their offsets and a table of 1.5 to
-// 4 slots per element.
-func TestStrSet_Bytes(t *testing.T) {
+// TestStrSet_LongLists checks that the elements of long lists are found and no other string is.
+func TestStrSet_LongLists(t *testing.T) {
 	t.Parallel()
 
 	for _, size := range []int{1000, 300_000} {
@@ -217,8 +204,6 @@ func TestStrSet_Bytes(t *testing.T) {
 			for _, s := range []string{"", "u", "U1", "u" + strconv.Itoa(size)} {
 				assert.False(t, set.Has(s), s)
 			}
-
-			assert.LessOrEqual(t, float64(set.Bytes())/float64(size), 30.0, "bytes per element")
 		})
 	}
 }

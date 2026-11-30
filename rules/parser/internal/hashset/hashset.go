@@ -15,8 +15,6 @@ const (
 	// fibonacciMultiplier is 2^64 / golden ratio, the multiplier of the multiplicative (Fibonacci) hash.
 	fibonacciMultiplier = 0x9E3779B97F4A7C15
 	wordBits            = 64
-	// uint32Bytes is the size of a slot and of an end offset.
-	uint32Bytes = 4
 )
 
 func tableSize(n int) int {
@@ -61,11 +59,6 @@ func (s *StrSet) Slice() []string {
 	}
 
 	return out
-}
-
-// Bytes is the memory that the set holds: the packed elements, their end offsets and the table.
-func (s *StrSet) Bytes() int {
-	return len(s.data) + uint32Bytes*len(s.ends) + uint32Bytes*len(s.tab)
 }
 
 func (s *StrSet) at(i uint32) string { return s.data[s.ends[i]:s.ends[i+1]] }
@@ -162,11 +155,6 @@ func (s *IntSet) Has(target int) bool {
 			return true
 		}
 	}
-}
-
-// Bytes is the memory that the set holds besides the list that it indexes: the table.
-func (s *IntSet) Bytes() int {
-	return uint32Bytes * len(s.tab)
 }
 
 func (s *IntSet) slot(v int) uint64 {
