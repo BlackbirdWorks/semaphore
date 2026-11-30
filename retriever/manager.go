@@ -59,6 +59,7 @@ type Manager struct {
 	cacheManager     cache.Manager
 	logger           *slog.Logger
 	retrievers       []Retriever
+	managed          []Managed
 	onErrorRetriever []Retriever
 	config           ManagerConfig
 	// pollingWg is done when the polling goroutine started by Init has returned.
@@ -73,6 +74,7 @@ func NewManager(
 	config ManagerConfig, retrievers []Retriever, cacheManager cache.Manager, logger *slog.Logger) *Manager {
 	return &Manager{
 		retrievers:       retrievers,
+		managed:          adaptAll(retrievers),
 		onErrorRetriever: make([]Retriever, 0),
 		logger:           internal.LoggerOrDiscard(logger),
 		cacheManager:     cacheManager,
@@ -80,10 +82,20 @@ func NewManager(
 	}
 }
 
+// adaptAll looks up what each retriever can do, once.
+func adaptAll(retrievers []Retriever) []Managed {
+	managed := make([]Managed, len(retrievers))
+	for i, r := range retrievers {
+		managed[i] = Adapt(r)
+	}
+
+	return managed
+}
+
 // Init the retrievers.
 // This function will call the Init function of the retrievers that implements the InitializableRetriever interface.
 func (m *Manager) Init(ctx context.Context) error {
-	err := m.initRetrievers(ctx, m.retrievers)
+	err := m.initRetrievers(ctx, m.managed)
 	if err != nil {
 		return err
 	}
@@ -150,12 +162,10 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 
 	onErrorRetriever := make([]Retriever, 0)
 
-	for _, retriever := range m.retrievers {
-		if r, ok := retriever.(CommonInitializableRetriever); ok {
-			err := r.Shutdown(ctx)
-			if err != nil {
-				onErrorRetriever = append(onErrorRetriever, retriever)
-			}
+	for _, retriever := range m.managed {
+		err := retriever.Shutdown(ctx)
+		if err != nil {
+			onErrorRetriever = append(onErrorRetriever, retriever.Source())
 		}
 	}
 
@@ -231,51 +241,16 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 }
 
 // initRetrievers is a helper function to initialize the retrievers.
-func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []Retriever) error {
+// A retriever that fails to initialize is appended to the onErrorRetriever slice.
+func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []Managed) error {
 	m.onErrorRetriever = make([]Retriever, 0)
 	for _, retriever := range retrieversToInit {
-		m.tryInitializeLegacy(ctx, retriever)
-		m.tryInitializeStandard(ctx, retriever)
-		m.tryInitializeWithFlagset(ctx, retriever)
+		if retriever.Init(ctx, m.logger, m.config.Name) != nil {
+			m.onErrorRetriever = append(m.onErrorRetriever, retriever.Source())
+		}
 	}
 
 	return m.checkInitializationErrors()
-}
-
-// tryInitializeLegacy attempts to initialize a retriever using the legacy interface.
-// This function will append the retriever to the onErrorRetriever slice if the initialization fails.
-// If retriever implements the InitializableRetrieverLegacy interface, it will be initialized using
-// the legacy interface.
-func (m *Manager) tryInitializeLegacy(ctx context.Context, retriever Retriever) {
-	if r, ok := retriever.(InitializableRetrieverLegacy); ok {
-		if r.Init(ctx, slog.NewLogLogger(m.logger.Handler(), slog.LevelError)) != nil {
-			m.onErrorRetriever = append(m.onErrorRetriever, retriever)
-		}
-	}
-}
-
-// tryInitializeStandard attempts to initialize a retriever using the standard interface.
-// This function will append the retriever to the onErrorRetriever slice if the initialization fails.
-// If retriever implements the InitializableRetriever interface, it will be initialized using
-// the standard interface.
-func (m *Manager) tryInitializeStandard(ctx context.Context, retriever Retriever) {
-	if r, ok := retriever.(InitializableRetriever); ok {
-		if r.Init(ctx, m.logger) != nil {
-			m.onErrorRetriever = append(m.onErrorRetriever, retriever)
-		}
-	}
-}
-
-// tryInitializeWithFlagset attempts to initialize a retriever using the flagset interface.
-// This function will append the retriever to the onErrorRetriever slice if the initialization fails.
-// If retriever implements the InitializableRetrieverWithFlagset interface, it will be initialized using
-// the flagset interface.
-func (m *Manager) tryInitializeWithFlagset(ctx context.Context, retriever Retriever) {
-	if r, ok := retriever.(InitializableRetrieverWithFlagset); ok {
-		if r.Init(ctx, m.logger, m.config.Name) != nil {
-			m.onErrorRetriever = append(m.onErrorRetriever, retriever)
-		}
-	}
 }
 
 // checkInitializationErrors returns an error if any retrievers failed to initialize.
@@ -290,10 +265,10 @@ func (m *Manager) checkInitializationErrors() error {
 // retrieveFlagsAndUpdateCache is a function that will retrieve the flags from the retrievers and update the cache.
 func (m *Manager) retrieveFlagsAndUpdateCache(ctx context.Context, isInit bool) error {
 	if len(m.onErrorRetriever) > 0 {
-		_ = m.initRetrievers(ctx, m.onErrorRetriever)
+		_ = m.initRetrievers(ctx, adaptAll(m.onErrorRetriever))
 	}
 
-	newFlags, err := retrieve(ctx, m.retrievers, m.config.FileFormat, isInit)
+	newFlags, err := retrieve(ctx, m.managed, m.config.FileFormat, isInit)
 	if err != nil {
 		return err
 	}
@@ -360,7 +335,7 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 			// we found the configuration file on the disk
 			r := &fileretriever.Retriever{Path: m.config.PersistentFlagConfigurationFile}
 
-			newFlags, retrieveErr := retrieve(ctx, []Retriever{r}, m.config.FileFormat, true)
+			newFlags, retrieveErr := retrieve(ctx, []Managed{Adapt(r)}, m.config.FileFormat, true)
 			if retrieveErr != nil {
 				return retrieveErr
 			}
@@ -379,7 +354,7 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 // On a refresh (isInit false) an empty read is refused with ErrEmptyContent; on the first load it keeps
 // meaning "no flags".
 func retrieve(
-	ctx context.Context, retrievers []Retriever, fileFormat string, isInit bool,
+	ctx context.Context, retrievers []Managed, fileFormat string, isInit bool,
 ) (map[string]dto.DTO, error) {
 	// Results is the type that will receive the results when calling
 	// all the retrievers.
@@ -400,8 +375,7 @@ func retrieve(
 		// Launching GO routines to retrieve all files in parallel.
 		wg.Go(func() {
 			// If the retriever is not ready, we ignore it
-			if rr, ok := r.(CommonInitializableRetriever); ok &&
-				rr.Status() != RetrieverReady {
+			if !r.Ready() {
 				resultsChan <- Results{Error: nil, Value: map[string]dto.DTO{}, Index: index}
 
 				return
@@ -420,7 +394,7 @@ func retrieve(
 				return
 			}
 
-			convertedFlag, err := cache.ConvertToFlagStruct(rawValue, getOutputFormat(r, fileFormat))
+			convertedFlag, err := cache.ConvertToFlagStruct(rawValue, r.OutputFormat(fileFormat))
 			if err == nil && !isInit && convertedFlag == nil {
 				// No document at all (comments, `---`, `null`): not the explicit `{}`.
 				err = ErrEmptyContent
@@ -454,17 +428,4 @@ func retrieve(
 	}
 
 	return newFlags, nil
-}
-
-// getOutputFormat returns the output format of the retriever.
-// If the retriever implements the FormatHinter interface, it will return the output format declared by the retriever.
-// Otherwise, it will return the file format passed as parameter.
-func getOutputFormat(r Retriever, fileFormat string) string {
-	if hinter, ok := r.(FormatHinter); ok {
-		if hint := hinter.OutputFormat(); hint != "" {
-			return hint
-		}
-	}
-
-	return fileFormat
 }

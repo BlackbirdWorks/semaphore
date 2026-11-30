@@ -29,7 +29,7 @@ func keptAssertions() []archtest.Allowed {
 			"walked layer by layer on purpose"
 	)
 
-	return []archtest.Allowed{
+	kept := []archtest.Allowed{
 		{
 			File: "cmd/cli/publish/publish.go", Func: "leaves", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
@@ -80,7 +80,23 @@ func keptAssertions() []archtest.Allowed {
 			Group: archtest.GroupKept, Reason: exporterGenerations,
 		},
 	}
+
+	for _, typ := range []string{
+		"retriever.InitializableRetrieverLegacy", "retriever.InitializableRetriever",
+		"retriever.InitializableRetrieverWithFlagset", "retriever.CommonInitializableRetriever",
+		"retriever.FormatHinter",
+	} {
+		kept = append(kept, archtest.Allowed{
+			File: "retriever/managed.go", Func: "Adapt", Type: typ, Group: archtest.GroupKept, Reason: retrieverGenerations,
+		})
+	}
+
+	return kept
 }
+
+// retrieverGenerations is why the type switch on the retriever is not a capability lookup.
+const retrieverGenerations = "the retriever contract has three generations of Init behind the one-method port, which " +
+	"user code implements: a dispatch on the version, made once by retriever.Adapt, not an optional capability"
 
 // exporterGenerations is why the type switch on the exporter is not a capability lookup.
 const (
@@ -95,8 +111,6 @@ const exporterGenerations = "the exporter contract has three generations behind 
 // nextAssertions is "file|function|type" of each assertion of groupNext, one per line, with "|count" when the function
 // asserts the type more than once.
 const nextAssertions = `
-	cmd/cli/evaluate/evaluate_cmd.go|tryInitializeStandard|retriever.InitializableRetriever
-	cmd/cli/evaluate/evaluate_cmd.go|tryInitializeWithFlagset|retriever.InitializableRetrieverWithFlagset
 	cmd/relayproxy/api/routes.go|Server.addProbeRoutes|service.Probes
 	cmd/relayproxy/corehttp/configmetrics.go|ConfigCollector.collectWork|corehttp.WorkSource
 	cmd/relayproxy/events/managed.go|newManaged|exporter.AsyncManager[events.Event]
@@ -149,12 +163,6 @@ const nextAssertions = `
 	modules/core/segment/resolver/resolver.go|Resolver.confirmNotLoaded|segment.Existencer
 	modules/core/segment/segmenttest/segmenttest.go|prepare|segment.Shutdowner
 	notifier/describe.go|internal|notifier.Wrapper
-	retriever/manager.go|Manager.Shutdown|retriever.CommonInitializableRetriever
-	retriever/manager.go|Manager.tryInitializeLegacy|retriever.InitializableRetrieverLegacy
-	retriever/manager.go|Manager.tryInitializeStandard|retriever.InitializableRetriever
-	retriever/manager.go|Manager.tryInitializeWithFlagset|retriever.InitializableRetrieverWithFlagset
-	retriever/manager.go|retrieve|retriever.CommonInitializableRetriever
-	retriever/manager.go|getOutputFormat|retriever.FormatHinter
 	variation.go|GoFeatureFlag.queueEvents|exporter.AsyncManager[*exporter.FeatureEvent]
 	variation.go|GoFeatureFlag.DroppedEvents|exporter.DroppedEventsCounter|2
 `
