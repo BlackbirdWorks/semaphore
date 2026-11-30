@@ -93,16 +93,6 @@ func (r *toldSet) AcceptTrackingEventData(event *exporter.TrackingEvent) bool {
 	return true
 }
 
-// setResolver gives every key the same flag set.
-type setResolver struct {
-	service.FlagSetResolver
-
-	set service.FlagSet
-}
-
-//nolint:ireturn // the seam of the HTTP layer
-func (r setResolver) FlagSet(string) (service.FlagSet, error) { return r.set, nil }
-
 // describeCollect is what a body does to the collector: the answer, and the events as the exporters get them, with
 // the type of every value. It is run once for a flag set that tells and is public, once for a plain one.
 func describeCollect(tb testing.TB, body []byte) string {
@@ -128,7 +118,7 @@ func describeCollect(tb testing.TB, body []byte) string {
 				func() []*exporter.TrackingEvent { return s.tracking }, func() int { return s.dropped }
 		}
 
-		ctrl := controller.NewCollectEvalData(setResolver{set: set}, &metric.Metrics{}, 0)
+		ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, 0)
 		got, err := ctrl.Handle(tb.Context(), &controller.CollectEvalDataInput{
 			Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
 		})

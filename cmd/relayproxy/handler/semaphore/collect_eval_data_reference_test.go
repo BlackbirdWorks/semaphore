@@ -20,6 +20,9 @@ import (
 // makes the typed event. The fuzz target below holds the collector to it for any body: same answer, same events,
 // same types of the values. It is a copy for the test only, nothing in production calls it.
 
+// hostileSeedSize is the size of the bodies of the hostile shapes that seed the fuzz target.
+const hostileSeedSize = 128 << 10
+
 // keyField and defaultField are the names of two fields of an event that the generator and the filter name.
 const (
 	keyField     = "key"
@@ -207,6 +210,34 @@ func referenceOne(body []byte, told bool) string {
 	return out.String()
 }
 
+// referenceIngest reads and converts the events of the body the way the reference does and returns how many it kept,
+// without writing them down: the cost of the old reading, for the rows that compare what a body costs.
+func referenceIngest(body []byte) int {
+	var request CollectEvalDataRequest
+
+	if json.Unmarshal(body, &request) != nil {
+		return 0
+	}
+
+	kept := 0
+
+	for _, event := range request.Events.items {
+		if event["kind"] == "tracking" {
+			if _, err := referenceTracking(event); err == nil {
+				kept++
+			}
+
+			continue
+		}
+
+		if _, err := referenceFeature(event, request.Meta); err == nil {
+			kept++
+		}
+	}
+
+	return kept
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1
@@ -283,6 +314,11 @@ func generatedBody(rng *rand.Rand) string {
 func FuzzCollectEvalData_Handle(f *testing.F) {
 	for _, row := range recordedCollectRows(f) {
 		f.Add(row.body)
+	}
+
+	// the shapes that make a decoder work harder than its input, small enough to compare quickly
+	for _, shape := range hostileShapes() {
+		f.Add(shape.build(hostileSeedSize))
 	}
 
 	rng := rand.New(rand.NewPCG(10, 2))
