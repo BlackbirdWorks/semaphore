@@ -193,9 +193,9 @@ func TestFinding_String(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		finding archtest.Finding
 		name    string
 		want    string
+		finding archtest.Finding
 	}{
 		{
 			name:    "with a position",
