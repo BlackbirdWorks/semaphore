@@ -97,7 +97,16 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 
 	c.collectIdlers(stores)
 
-	err = c.assembleReader(ctx, cfg, deps, stores, listers)
+	rcfg, readerStores, err := c.prepareReader(cfg, deps, stores, listers)
+	if err != nil {
+		return err
+	}
+
+	//nolint:contextcheck // the state directory opens without a context
+	state, hooks, reason := openStateDir(cfg.ControlPlane, rcfg, deps, c.log)
+	c.state, c.stateDisabled = state, reason
+
+	err = c.assembleReader(cfg.ControlPlane, rcfg, hooks, deps, readerStores)
 	if err != nil {
 		return err
 	}
@@ -329,31 +338,36 @@ func (c *Core) collectIdlers(stores map[string]manifestreader.ObjectStore) {
 	}
 }
 
-// assembleReader builds the manifest reader and the state directory behind it, for the published way or the direct way.
-func (c *Core) assembleReader(
-	ctx context.Context, cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
+// prepareReader makes the configuration of the manifest reader and the stores it reads from, for the published way or
+// the direct way.
+func (c *Core) prepareReader(
+	cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
 	listers map[string]manifestreader.Lister,
-) error {
-	plane := cfg.ControlPlane
+) (*manifestreader.Config, map[string]manifestreader.ObjectStore, error) {
 	rcfg := tunedReaderConfig(cfg, deps)
 
 	err := checkPolling(rcfg)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
-	readerStores := stores
-
-	if cfg.FlagSets != nil {
-		readerStores, err = c.newDirect(cfg, rcfg, stores, listers)
-		if err != nil {
-			return err
-		}
+	if cfg.FlagSets == nil {
+		return rcfg, stores, nil
 	}
 
-	state, hooks, reason := openStateDir(plane, rcfg, deps, c.log)
-	c.state, c.stateDisabled = state, reason
+	readerStores, err := c.newDirect(cfg, rcfg, stores, listers)
+	if err != nil {
+		return nil, nil, err
+	}
 
+	return rcfg, readerStores, nil
+}
+
+// assembleReader builds the manifest reader on the hooks of the state directory.
+func (c *Core) assembleReader(
+	plane *bootstrap.ControlPlane, rcfg *manifestreader.Config, hooks manifestreader.Hooks, deps *Deps,
+	stores map[string]manifestreader.ObjectStore,
+) error {
 	// the state directory holds what the engine applied: the reader offers its snapshots, the engine decides
 	if hooks.Save != nil {
 		c.writer = statewriter.New(hooks.Save, func() uint64 { return c.engine.Taken() })
@@ -364,12 +378,12 @@ func (c *Core) assembleReader(
 		hooks.Restore = seedingRestore(hooks.Restore, c.direct)
 	}
 
-	opts, err := c.readerOptions(plane, readerStores, hooks, deps)
+	opts, err := c.readerOptions(plane, stores, hooks, deps)
 	if err != nil {
 		return err
 	}
 
-	c.reader, err = manifestreader.New(readerStores[rcfg.Connection], rcfg, opts...)
+	c.reader, err = manifestreader.New(stores[rcfg.Connection], rcfg, opts...)
 	if err != nil {
 		return &BuildError{Path: "controlPlane.manifest", Err: err}
 	}

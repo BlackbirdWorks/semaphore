@@ -68,7 +68,7 @@ type listWalk struct {
 	req     ListRequest
 }
 
-// visit is the function of fs.WalkDir.
+// visit is the function of [fs.WalkDir].
 func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {
 	switch {
 	case err != nil:
@@ -100,11 +100,10 @@ func listItem(root *os.Root, key string, entry fs.DirEntry) (ListEntry, bool, er
 	}
 
 	if info.Mode()&fs.ModeSymlink != 0 {
-		resolved, statErr := root.Stat(key)
-		unresolved := statErr != nil
+		resolved, found := statLink(root, key)
 
 		switch {
-		case unresolved:
+		case !found:
 			return ListEntry{Key: key, Marker: "unresolved-link"}, true, nil
 		case resolved.IsDir():
 			return ListEntry{}, false, nil
@@ -116,4 +115,11 @@ func listItem(root *os.Root, key string, entry fs.DirEntry) (ListEntry, bool, er
 	marker := strconv.FormatInt(info.Size(), 10) + "/" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 
 	return ListEntry{Key: key, Size: info.Size(), Marker: marker}, true, nil
+}
+
+// statLink describes what the link at key points to inside the root, and whether it resolves.
+func statLink(root *os.Root, key string) (fs.FileInfo, bool) {
+	info, err := root.Stat(key)
+
+	return info, err == nil
 }

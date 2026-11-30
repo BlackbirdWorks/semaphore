@@ -27,12 +27,12 @@ func TestFileStore_List(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "secret.yaml"), []byte("x"), 0o600))
 
 	tests := []struct {
+		wantErr  error
 		setup    func(t *testing.T, dir string)
 		name     string
 		prefix   string
-		limit    int
 		wantKeys []string
-		wantErr  error
+		limit    int
 	}{
 		{
 			name: "every file below the directory of the prefix", prefix: listPrefix, limit: 10,

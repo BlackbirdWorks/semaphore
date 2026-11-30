@@ -46,7 +46,8 @@ func TestFlagSets_Errors(t *testing.T) {
 		},
 		{
 			name:     "a source on a connection with no bucket",
-			doc:      "version: 2\nconnections:\n  control: {type: s3, region: us-east-1}\nflagSets:\n  sources:\n    - {connection: control}\n",
+			doc: "version: 2\nconnections:\n  control: {type: s3, region: us-east-1}\n" +
+				"flagSets:\n  sources:\n    - {connection: control}\n",
 			wantErr:  bootstrap.ErrMissingValue,
 			wantPath: pathSourceConn,
 			wantLine: 6,
@@ -85,8 +86,8 @@ func TestFlagSets_Valid(t *testing.T) {
 	tests := []struct {
 		name         string
 		doc          string
-		wantInterval time.Duration
 		wantState    string
+		wantInterval time.Duration
 		wantSources  int
 	}{
 		{name: "the defaults", doc: directDoc, wantInterval: time.Minute, wantSources: 1},
@@ -101,7 +102,8 @@ func TestFlagSets_Valid(t *testing.T) {
 			name:         "two sources on two connections",
 			wantInterval: time.Minute,
 			wantSources:  2,
-			doc:          control + "  other: {type: file, path: /tmp}\nflagSets:\n  sources:\n    - {connection: control}\n    - {connection: other, prefix: flagsets}\n",
+			doc: control + "  other: {type: file, path: /tmp}\nflagSets:\n  sources:\n" +
+				"    - {connection: control}\n    - {connection: other, prefix: flagsets}\n",
 		},
 	}
 
