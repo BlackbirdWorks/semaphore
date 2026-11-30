@@ -216,9 +216,7 @@ Key layouts (see [Redis](../configure-flags/segments-redis.md) and [Valkey](../c
 | `set` (default) | `key` of the definition, or `<keyPrefix>{<name>}` (prefix `semaphore:segment:`) | one set |
 | `keys` | `key` of the definition (a prefix), or `<keyPrefix><name>:` | one key `<prefix><id>` for each member |
 
-- The keys of an import (`<key>:import:...`) keep the cluster slot of the live key, so the scripts work on a cluster.
-- The version key is a string: a time, a dot and 16 random hex characters, so every bump is a different value. Keep it
-  outside the prefix of a `keys` segment, or `stat` counts it.
+- Keep the version key outside the prefix of a `keys` segment, or `stat` counts it.
 - The tool refuses (exit code 2) a segment whose keys can meet those of another segment of the same document on the same
   connection. It removes only keys that it created under its own token.
 - The live key has no ttl.

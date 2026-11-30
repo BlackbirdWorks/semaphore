@@ -10,17 +10,27 @@ cd semaphore
 task build-relayproxy   # binary: out/bin/semaphore
 ```
 
-## Release archives (available after the first release)
+## Release archives
 
 Archives for Linux, macOS and Windows are attached to each
 [GitHub Release](https://github.com/BlackbirdWorks/semaphore/releases):
 `semaphore_<version>_<Os>_<arch>.tar.gz` (`.zip` on Windows), with `checksums.txt`, an SBOM per
-archive and a build provenance attestation. See [Releasing](../RELEASING.md#verify-a-release)
-to verify them.
+archive and a build provenance attestation. Verify a download:
+
+```shell
+V=<version>   # a release without the leading v, see the Releases page
+curl -fLO https://github.com/BlackbirdWorks/semaphore/releases/download/v$V/checksums.txt
+curl -fLO https://github.com/BlackbirdWorks/semaphore/releases/download/v$V/semaphore_${V}_Linux_x86_64.tar.gz
+sha256sum --ignore-missing -c checksums.txt
+gh attestation verify semaphore_${V}_Linux_x86_64.tar.gz -R BlackbirdWorks/semaphore
+```
+
+- Images are not attested or signed; the release archives are.
+- There are no 32-bit builds.
 
 ## Docker
 
-Images are published to `ghcr.io/blackbirdworks/semaphore` (available after the first release):
+Images are published to `ghcr.io/blackbirdworks/semaphore` (the tags of the releases):
 `:v<version>`, `:latest` (distroless), `-bookworm` / `-trixie` (Debian slim) and `-fips` variants, for
 linux/amd64 and linux/arm64 (64-bit only; there are no 32-bit builds). The image runs as the non-root user 65532.
 
@@ -36,7 +46,7 @@ Until then, build a local image from source:
 task build-relayproxy-docker   # image: semaphore:local
 ```
 
-The image sets `/usr/local/bin/semaphore` as `ENTRYPOINT`. With no arguments, it needs `--config` (or `SEMAPHORE_CONFIG`) with the path of a version 2 bootstrap file; any arguments are passed directly to `semaphore`. Use `--entrypoint` to override it. Pass options as flags:
+The image sets `/usr/local/bin/semaphore` as `ENTRYPOINT`. With no arguments, it needs `--config` (or `SEMAPHORE_CONFIG`) with the path of the bootstrap file; any arguments are passed directly to `semaphore`. Use `--entrypoint` to override it. Pass options as flags:
 
 ```shell
 docker run -p 1031:1031 -w /cfg -v $(pwd)/cmd/relayproxy/testdata/dockerhub-example:/cfg:ro \

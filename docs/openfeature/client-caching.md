@@ -70,9 +70,9 @@ An `ETag` is strong and in double quotes: treat it as opaque. A request that car
 
 | Endpoint | `ETag` and `304` | What the tag covers |
 | --- | --- | --- |
-| `POST /ofrep/v1/evaluate/flags` (bulk) | yes | the whole body: every flag of the request for this context, and the `eventStreams` entry; a hash of the body (a length and a SHA-1) |
+| `POST /ofrep/v1/evaluate/flags` (bulk) | yes | the whole body: every flag of the request for this context, and the `eventStreams` entry |
 | `POST /ofrep/v1/evaluate/flags/{key}` (single) | no | not applicable: a client holds the value while the marker allows it |
-| `GET /v1/flag/change` | yes | the hashes of the flags of the flag set: `{"flags": {"key": hash}, "hash": hash}`; a hash of the body (a length and a SHA-1) |
+| `GET /v1/flag/change` | yes | the hashes of the flags of the flag set: `{"flags": {"key": hash}, "hash": hash}` |
 | `POST /v1/flag/configuration` | yes | what the answer is made of: the definitions of the flags of the request (the client evaluates in process), the segments their rules use, and the enrichment the answer shows (not the environment name); it does not change with `Last-Modified` or with a flag the request does not list |
 | `POST /v1/feature/{flag_key}/eval`, `POST /v1/allflags` | no | not applicable |
 

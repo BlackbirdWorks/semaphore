@@ -1,9 +1,9 @@
-# Bootstrap file, version 2
+# Bootstrap file
 
-The version 2 bootstrap file is the new configuration format of the relay proxy: connections to backends, the
+The bootstrap file is the configuration of the relay proxy: connections to backends, the
 control plane location, listeners, observability and admin keys. It is strict: an unknown key is an error.
 
-> **Status.** This is the only format the relay reads (`cmd/relayproxy/bootstrap`). A version 1 file is rejected with
+> **Status.** This is the only format the relay reads (`cmd/relayproxy/bootstrap`). A file in the old configuration format is rejected with
 > `version 2 required` and nothing starts. See [Run, reload and stop](#run-reload-and-stop) for what the relay does with it.
 
 ## Run, reload and stop
@@ -11,7 +11,7 @@ control plane location, listeners, observability and admin keys. It is strict: a
 - Start: `semaphore --config bootstrap.yaml` (or `SEMAPHORE_CONFIG`). The flags `--log-level`, `--log-format`, `--listen`,
   `--ops-listen`, `--manifest-key` and `--state-dir` (given empty it means no state directory, whatever the variable and the file say) override the variables, which override the file, at the start and on
   every reload. Boolean flags (`--help`, `--version`) take `true`, `1`, `yes`, `false`, `0` or `no` in any case, only with `=` and the long name (`--help=no`; `-h=false` is a usage error). `--help` prints the flags and their variables and exits 0 (it wins over `--version`, and `--help=false` or `--version=false` request nothing); an unknown flag prints the usage on stderr and exits 2, with `--version` too (the command line is parsed strictly before the version is printed). Every reference of `auth.adminKeys` must resolve at the start: if one does not, the relay exits with a
-  path-addressed error that holds no secret. An invalid or version 1 file exits with a non-zero
+  path-addressed error that holds no secret. An invalid file or one in the old format exits with a non-zero
   status and starts nothing. After the start the process never exits because the store is unreachable: `/readyz` shows
   the state, see [probes](probes.md).
 - Listeners: one `api` listener and at most one `ops` listener, each with its own address (the ops listener can bind another host, for
@@ -73,7 +73,7 @@ The full list of keys with their reload is in the [schema reference](../referenc
 - An address `host:port` (a listener, a Kafka broker, a store address, the OTLP endpoint) writes its port as digits
   only, from 1 to 65535, with no sign and no leading zero (`1031`, not `+1031` or `01031`): the file is compared as
   written and the server binds the number. An address that breaks the rule is refused with the path of the key.
-- Unknown keys are rejected. `studio` and the AWS Lambda `server.mode` are not part of version 2, so they are unknown
+- Unknown keys are rejected. `studio` and the AWS Lambda `server.mode` are not part of the bootstrap file, so they are unknown
   keys. Inline `flagSets` is reserved and rejected: flag sets arrive from the manifest.
 - Every error names the path of the key and its line, for example
   `controlPlane.manifest.pollInterval (line 12): invalid duration: expected a positive duration such as "60s"`.
@@ -414,7 +414,7 @@ The sampler is given to the OpenTelemetry SDK through `OTEL_TRACES_SAMPLER` when
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `contextEnrichment` | map | none | strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity: quote the text); merged into the context of every evaluation, and it wins over a request attribute of the same name, as in version 1 |
+| `contextEnrichment` | map | none | strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity: quote the text); merged into the context of every evaluation, and it wins over a request attribute of the same name, as in the old relay configuration |
 | `environment` | string | none | added to the enrichment under the key `env` |
 | `disableSemaphoreMetadata` | boolean | `false` | keeps `semaphore_cacheable` out of the OFREP metadata; `gofeatureflag_cacheable` is always sent |
 
@@ -600,7 +600,7 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `resolver.shutdownGrace` | duration | `5s` | positive |
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
 | `resolver.maxIdBytes` | integer | `512` | 1 or more |
-| `resolver.default.normalize` | string | `none` | `none`, `trimLower` |
+| `resolver.default.normalize` | string | `none` | `none`, `trimLower`; applies to `lookup` segments only |
 | `resolver.default.ttl` | duration | `30s` | positive; how long a member is cached |
 | `resolver.default.negativeTtl` | duration | `5s` | positive |
 | `resolver.default.maxEntries` | integer | `10000` | 1 or more |
@@ -744,7 +744,7 @@ metric registry) and the consumer and admin settings are not available.
 
 ### `notifiers.<name>`
 
-`kind` is required; `meta` (map of string) is valid for every kind. The notifier key `slackWebhookURL` is not accepted: use `webhookUrl`.
+`kind` is required; `meta` (map of string) is valid for every kind. The notifier key `slackWebhookUrl` is not accepted: use `webhookUrl`.
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
@@ -768,7 +768,7 @@ This file is the fixture test input of the package (`cmd/relayproxy/bootstrap/te
 
 <!-- full-example -->
 ```yaml
-# Complete example of the version 2 bootstrap file: every section, with the secrets as references.
+# Complete example of the bootstrap file: every section, with the secrets as references.
 version: 2
 server:
   listeners:

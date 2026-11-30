@@ -43,7 +43,7 @@ Build and run the relay proxy locally on the example file store, or pull the con
 
 ```shell
 task build-relayproxy        # binary: out/bin/semaphore
-cd cmd/relayproxy/testdata/dockerhub-example   # a version 2 bootstrap file and a file store with flags
+cd cmd/relayproxy/testdata/dockerhub-example   # a bootstrap file and a file store with flags
 ../../../../out/bin/semaphore --config bootstrap.yaml
 ```
 

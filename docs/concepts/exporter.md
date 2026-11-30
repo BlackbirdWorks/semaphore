@@ -28,8 +28,8 @@ Google Cloud BigQuery, AWS SQS, AWS Redshift, Webhook, Log and OpenTelemetry.
 
 - `feature` (default): one event per flag evaluation, see [flag usage tracking](../tracking/flag-usage-tracking.md).
 - `tracking`: custom events of the [OpenFeature Tracking API](../tracking/tracking-api.md). The relay proxy accepts them
-  on `POST /v1/data/collector` and drops them: an exporter with `eventType: tracking` fails to build there. The Go
-  module delivers them.
+  on `POST /v1/data/collector` and delivers them to the exporters of this type. With no tracking exporter they are
+  dropped.
 
 A feature event holds the flag key, the returned variation, `userKey`, `contextKind`, the evaluation source (for example
 `SERVER` or `PROVIDER_CACHE`) and the exporter metadata. The full evaluation context is exported only on tracking events.

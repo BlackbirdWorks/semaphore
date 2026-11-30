@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Commit a new default.pgo on the PGO_BRANCH branch and open, or update, the pull request (docs/pgo.md).
+# Commit a new default.pgo on the PGO_BRANCH branch and open, or update, the pull request (docs/dev/pgo.md).
 #   pgo-open-pr.sh PROFILE BODY_FILE
 # Environment: GH_TOKEN (the workflow token), REPO (owner/name), BASE_SHA (the commit of the default branch that the
 # profile was produced on), PGO_BRANCH (the fixed branch name: a rerun updates the same pull request).
@@ -49,7 +49,7 @@ jq -n --arg repo "$REPO" --arg branch "$PGO_BRANCH" --arg head "$head" --arg pat
 	    branch: { repositoryNameWithOwner: $repo, branchName: $branch },
 	    expectedHeadOid: $head,
 	    message: { headline: $headline,
-	               body: "Produced by the PGO workflow from the fleet workload (docs/pgo.md)." },
+	               body: "Produced by the PGO workflow from the fleet workload (docs/dev/pgo.md)." },
 	    fileChanges: { additions: [ { path: $path, contents: $contents } ] } } } }' > "$work/request.json"
 oid=$(gh api graphql --input "$work/request.json" --jq '.data.createCommitOnBranch.commit.oid // empty')
 [[ -n "$oid" ]] || { echo "::error::createCommitOnBranch returned no commit" >&2; exit 1; }

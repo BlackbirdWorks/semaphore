@@ -1,5 +1,7 @@
 # Fleet test
 
+For developers. The user page is [Performance](../performance.md).
+
 An end-to-end test that runs one relay proxy on a generated fleet: many flag sets, each with many flags of every shape
 that matters for cost. It evaluates every flag set in parallel, publishes a reload in the middle of the run, and checks
 every result against what the generator predicts. The code is in `internal/fleet`.

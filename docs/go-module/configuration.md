@@ -83,21 +83,6 @@ y.BoolVariation("test-flag", user, false)
 
 Set `Offline: true` in `ffclient.Config` to stop remote retrieval, data export, and notifications and fall back to default values (useful for on-premise or disconnected environments).
 
-## Watch the query caches
-
-The client keeps the parsed and compiled targeting queries in memory. `Stats` tells you how many, so you can export them as metrics and see a cache that grows or a query that is compiled again and again.
-
-```go
-stats := client.EvaluationService().Stats()
-
-fmt.Println(stats.QueriesCompiled, stats.CompiledQueries)
-```
-
-- `QueriesCompiled`, `QueriesParsed`: totals since the client started. They stay flat once your flags are loaded and evaluated.
-- `ValidatedQueries`, `ParsedQueries`, `ScheduledFlags`: what is held now for the flags you loaded. A reload releases what the removed flags used.
-- `CompiledQueries`: query texts of flags that were evaluated without being loaded. Only `Close` empties it; for flags the client loaded it is zero.
-- The numbers are read one after the other: a view taken during a reload may not add up.
-
 ## Advanced configuration
 
 - [Export data from your flag variations](data_collection.md)

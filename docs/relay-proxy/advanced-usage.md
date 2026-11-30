@@ -18,7 +18,7 @@ Send the flag file as the request body and set `Content-Type` to select the form
 - `application/yaml`, `application/x-yaml`, or `text/yaml` (default max body: 64 KiB)
 - `application/toml` (default max body: 64 KiB)
 
-The body limits are fixed: the bootstrap file does not set them. Raising YAML or TOML limits makes parsing more expensive because cost grows quadratically with body size. An empty body, `null`, or `{}` returns `200` with `valid: true` and no flags (an empty JSON body is a syntax error and returns `400`).
+The limits are set by `server.validateFlags.maxJsonBodySize`, `maxYamlBodySize` and `maxTomlBodySize` (defaults `1MiB`, `64KiB` and `64KiB`); a larger body gets a `413`. Raising the YAML or TOML limit makes parsing slower, so raise it only if you need it. An empty body, `null`, or `{}` returns `200` with `valid: true` and no flags (an empty JSON body is a syntax error and returns `400`).
 
 ```shell
 curl -X 'POST' \
@@ -104,5 +104,5 @@ GODEBUG=fips140=only ./out/bin/semaphore-fips --config=/semaphore/config.yaml
 The FIPS build covers cryptography only. The released images already run as the non-root user 65532. In addition:
 
 - Run the container with all capabilities dropped, no privilege escalation, the `RuntimeDefault` seccomp profile and, where your setup allows it, a read-only root filesystem.
-- If you use the file exporter or `persistentFlagConfigurationFile` (both write files), keep the root filesystem read-only and mount a writable volume for those paths, owned by or writable for uid 65532.
+- If you use the file exporter or `controlPlane.stateDir` (both write files), keep the root filesystem read-only and mount a writable volume for those paths, owned by or writable for uid 65532.
 - Combine this with your platform's pod security standards as appropriate.

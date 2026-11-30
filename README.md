@@ -16,7 +16,7 @@ standard OpenFeature SDKs and the GO Feature Flag OpenFeature providers keep wor
 tests of `openfeature/provider_tests` run those upstream providers against this relay proxy. The names that GO Feature
 Flag used (the `gofeatureflag` evaluation context key, the `gofeatureflag_cacheable` metadata, the
 `X-GOFEATUREFLAG-VERSION` header, the `gofeatureflag_` metric prefix) are still accepted or emitted next to the Semaphore
-ones. The relay proxy no longer looks for a configuration file by name: it reads the version 2 bootstrap file given with `--config` or `SEMAPHORE_CONFIG`. See the [migration table](docs/migration/rename-to-semaphore.md).
+ones. The relay proxy no longer looks for a configuration file by name: it reads the bootstrap file given with `--config` or `SEMAPHORE_CONFIG`. See the [migration table](docs/migration/rename-to-semaphore.md).
 
 ## How it differs from upstream
 
@@ -30,7 +30,7 @@ Build the relay proxy and run it on the example file store (requires Go, see `go
 
 ```shell
 task build-relayproxy        # binary: out/bin/semaphore
-cd cmd/relayproxy/testdata/dockerhub-example   # a version 2 bootstrap file and a file store with flags
+cd cmd/relayproxy/testdata/dockerhub-example   # a bootstrap file and a file store with flags
 ../../../../out/bin/semaphore --config bootstrap.yaml
 ```
 

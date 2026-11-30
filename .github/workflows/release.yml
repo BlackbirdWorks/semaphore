@@ -19,7 +19,7 @@ name: Release
 #   - release_tag=<tag> on a manual run with dry_run=false started ON that tag (
 #     `gh workflow run release.yml --ref <tag> ...`), to re-publish a tag whose release run failed. The attestations take
 #     their source commit from the run, so the run must be on the tag for them to name the built commit.
-# See docs/RELEASING.md.
+# See docs/dev/releasing.md.
 
 on:
   push:

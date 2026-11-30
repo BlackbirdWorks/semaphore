@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -414,69 +415,147 @@ func holdingListener(t *testing.T) string {
 	return lis.Addr().String()
 }
 
+// pipeServer is an HTTP server on in-memory connections: the store dials it through HTTPStoreConfig.DialContext, so a
+// test inside a synctest bubble runs every timer of the store and of the server in fake time.
+type pipeServer struct {
+	conns chan net.Conn
+}
+
+func (p *pipeServer) Accept() (net.Conn, error) {
+	conn, ok := <-p.conns
+	if !ok {
+		return nil, net.ErrClosed
+	}
+
+	return conn, nil
+}
+
+func (*pipeServer) Close() error { return nil }
+
+func (*pipeServer) Addr() net.Addr { return pipeAddr{} }
+
+type pipeAddr struct{}
+
+func (pipeAddr) Network() string { return "pipe" }
+
+func (pipeAddr) String() string { return "pipe.test:80" }
+
+// dial is the DialContext of the store: the other end of the pipe goes to the server.
+func (p *pipeServer) dial(ctx context.Context, _, _ string) (net.Conn, error) {
+	client, server := net.Pipe()
+
+	select {
+	case p.conns <- server:
+		return client, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// startPipeServer serves handler on in-memory connections and stops it, with every connection, at cleanup. It must
+// run inside a synctest bubble: the goroutines of the server end with it.
+func startPipeServer(t *testing.T, handler http.Handler) *pipeServer {
+	t.Helper()
+
+	pipe := &pipeServer{conns: make(chan net.Conn)}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: time.Minute}
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_ = srv.Serve(pipe)
+	}()
+
+	t.Cleanup(func() {
+		close(pipe.conns)
+
+		_ = srv.Close()
+
+		<-done
+	})
+
+	return pipe
+}
+
 // TestHTTPStore_Timeouts: each phase has its own bound, and the whole Get has one. A timeout is a failure to try
-// again.
+// again, and the error names the phase that ran out. The store runs over in-memory connections inside a synctest
+// bubble, so every timer is a fake one: the phase is decided by the gates of the handler and by the order of the
+// timers, never by how fast a machine is.
 func TestHTTPStore_Timeouts(t *testing.T) {
 	t.Parallel()
 
-	stall := func(_ http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
-	}
+	const (
+		errHeaderTimeout  = "timeout awaiting response headers"
+		errRequestTimeout = "context deadline exceeded"
+	)
 
-	headersThenStall := func(w http.ResponseWriter, r *http.Request) {
+	// stall never answers.
+	stall := func(_ http.ResponseWriter, r *http.Request, _ *timeoutGates) { <-r.Context().Done() }
+
+	// headersThenStall sends the headers and a part of the body, tells the test, and never finishes the body.
+	headersThenStall := func(w http.ResponseWriter, r *http.Request, gates *timeoutGates) {
 		w.Header().Set("Content-Length", "1000")
 		_, _ = w.Write([]byte("partial"))
+		_ = http.NewResponseController(w).Flush()
 
-		if flusher, ok := w.(http.Flusher); ok {
-			flusher.Flush()
-		}
+		close(gates.headersFlushed)
 
 		<-r.Context().Done()
 	}
 
-	// the headers come at once, the body after the header timeout has passed
-	slowBody := func(w http.ResponseWriter, r *http.Request) {
+	// gatedBody sends the headers, tells the test, and sends the body when the test opens the gate.
+	gatedBody := func(w http.ResponseWriter, r *http.Request, gates *timeoutGates) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(bodyPayload)))
 		w.WriteHeader(http.StatusOK)
+		_ = http.NewResponseController(w).Flush()
 
-		if flusher, ok := w.(http.Flusher); ok {
-			flusher.Flush()
-		}
+		close(gates.headersFlushed)
 
 		select {
-		case <-time.After(2 * shortWait):
+		case <-gates.releaseBody:
 			_, _ = w.Write([]byte(bodyPayload))
 		case <-r.Context().Done():
 		}
 	}
 
 	tests := []struct {
-		handler http.HandlerFunc
+		handler func(http.ResponseWriter, *http.Request, *timeoutGates)
 		mod     func(*manifestreader.HTTPStoreConfig)
 		name    string
 		// wantBody is the object of a read that must succeed; empty means the read must time out
 		wantBody string
+		// wantErr is the text of the timeout that ends a read that must time out: the timer that fired
+		wantErr string
+		// wantHeaders says whether the handler sent the headers before the read ended: the phase it ended in. The
+		// pipe hands every write to the reader, so a flushed header is a header the store has.
+		wantHeaders bool
+		// pastHeaderTimeout holds the body back until the header timeout has passed, in fake time
+		pastHeaderTimeout time.Duration
 	}{
 		{
-			name: "no response headers in time", handler: stall,
+			name: "no response headers in time", handler: stall, wantErr: errHeaderTimeout,
 			mod: func(cfg *manifestreader.HTTPStoreConfig) { cfg.HeaderTimeout = shortWait },
 		},
 		{
 			name: "the whole request is bounded while the headers are awaited", handler: stall,
-			mod: func(cfg *manifestreader.HTTPStoreConfig) { cfg.RequestTimeout = shortWait },
+			wantErr: errRequestTimeout,
+			mod:     func(cfg *manifestreader.HTTPStoreConfig) { cfg.RequestTimeout = shortWait },
 		},
 		{
 			name: "the whole request is bounded while the body is read", handler: headersThenStall,
+			wantErr: errRequestTimeout, wantHeaders: true,
 			mod: func(cfg *manifestreader.HTTPStoreConfig) { cfg.RequestTimeout = shortWait },
 		},
 		{
 			name:    "the header timeout does not bound the body: it arrives after it",
-			handler: slowBody,
+			handler: gatedBody,
 			mod: func(cfg *manifestreader.HTTPStoreConfig) {
 				cfg.HeaderTimeout = shortWait
 				cfg.RequestTimeout = time.Minute
 			},
-			wantBody: bodyPayload,
+			pastHeaderTimeout: 2 * shortWait,
+			wantBody:          bodyPayload,
 		},
 		{
 			name:    "the request timeout ends a stalled body after the header timeout",
@@ -485,6 +564,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 				cfg.HeaderTimeout = shortWait
 				cfg.RequestTimeout = 3 * shortWait
 			},
+			wantErr: errRequestTimeout, wantHeaders: true,
 		},
 	}
 
@@ -492,23 +572,61 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv, _ := startHTTP(t, tt.handler)
-			store := storeOn(t, srv.URL, tt.mod)
+			synctest.Test(t, func(t *testing.T) {
+				gates := &timeoutGates{headersFlushed: make(chan struct{}), releaseBody: make(chan struct{})}
+				pipe := startPipeServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					tt.handler(w, r, gates)
+				}))
+				store := storeOn(t, "http://pipe.test/c", func(cfg *manifestreader.HTTPStoreConfig) {
+					cfg.AllowCleartext = true
+					cfg.DialContext = pipe.dial
+					tt.mod(cfg)
+				})
 
-			obj, err := getHTTP(t.Context(), store, "a", "")
+				type result struct {
+					err error
+					obj manifestreader.Object
+				}
 
-			if tt.wantBody != "" {
-				assertHTTP(t, &httpWant{body: tt.wantBody}, obj, err)
+				results := make(chan result, 1)
 
-				return
-			}
+				go func() {
+					obj, err := getHTTP(t.Context(), store, "a", "")
+					results <- result{obj: obj, err: err}
+				}()
 
-			assertHTTP(t, &httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true}, obj, err)
+				if tt.pastHeaderTimeout > 0 {
+					<-gates.headersFlushed
+					// every goroutine is blocked: the fake clock moves past the header timeout, and only then is
+					// the body released
+					time.Sleep(tt.pastHeaderTimeout)
+					close(gates.releaseBody)
+				}
 
-			var timeout interface{ Timeout() bool }
+				got := <-results
 
-			require.ErrorAs(t, err, &timeout)
-			assert.True(t, timeout.Timeout(), "the cause is a timeout: %v", err)
+				if tt.wantBody != "" {
+					assertHTTP(t, &httpWant{body: tt.wantBody}, got.obj, got.err)
+
+					return
+				}
+
+				want := &httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true}
+				assertHTTP(t, want, got.obj, got.err)
+
+				var timeout interface{ Timeout() bool }
+
+				require.ErrorAs(t, got.err, &timeout)
+				assert.True(t, timeout.Timeout(), "the cause is a timeout: %v", got.err)
+				assert.Contains(t, got.err.Error(), tt.wantErr, "the timer that fired")
+
+				select {
+				case <-gates.headersFlushed:
+					assert.True(t, tt.wantHeaders, "the headers had come: the read ended in the body")
+				default:
+					assert.False(t, tt.wantHeaders, "no headers had come: the read ended awaiting them")
+				}
+			})
 		})
 	}
 
@@ -641,4 +759,12 @@ func TestHTTPStore_RequestShape(t *testing.T) {
 	assert.Equal(t, "semaphore-manifestreader", seen.header.Get("User-Agent"))
 	assert.Equal(t, []string{encodingIdentity}, seen.header.Values("Accept-Encoding"))
 	assert.Empty(t, seen.header.Get("Authorization"), "no header that was not configured")
+}
+
+// timeoutGates are the signals between a handler of TestHTTPStore_Timeouts and the test.
+type timeoutGates struct {
+	// headersFlushed is closed when the handler has sent the headers.
+	headersFlushed chan struct{}
+	// releaseBody lets the handler send the body.
+	releaseBody chan struct{}
 }

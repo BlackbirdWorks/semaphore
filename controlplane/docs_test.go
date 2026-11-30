@@ -131,6 +131,7 @@ func TestSegmentsDocsExamples(t *testing.T) {
 	pages := []string{
 		"../docs/configure-flags/segments-static.md", "../docs/configure-flags/segments-dynamic.md",
 		"../docs/configure-flags/segments-choosing.md",
+		"../docs/configure-flags/segments-redis.md", "../docs/configure-flags/segments-valkey.md",
 	}
 
 	for _, page := range pages {

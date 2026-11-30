@@ -40,7 +40,7 @@ Retriever: &s3retrieverv2.Retriever{
 | Field           | Mandatory | Description |
 |-----------------|:---------:|-------------|
 | **`Bucket`**    | Yes       | Name of your S3 bucket. |
-| **`Item`**      | No        | Location of your file in the bucket. If omitted, the retriever runs in folder mode and merges files (see [above](#load-several-files-from-a-folder)). |
+| **`Item`**      | No        | Location of your file in the bucket. If omitted, the retriever runs in folder mode and merges files (see [above](#configure-the-go-module)). |
 | **`Prefix`**    | No        | _Folder mode only._ Key prefix _(ex: `flags/`)_. Empty or `/` targets the bucket root. Requires `s3:ListBucket`. |
 | **`Pattern`**   | No        | _Folder mode only._ Glob matched against the file name only; cannot contain `/` _(ex: `*.yaml`)_. |
 | **`Recursive`** | No        | _Folder mode only._ If `true`, files in nested "folders" are also loaded. Defaults to `false`. |

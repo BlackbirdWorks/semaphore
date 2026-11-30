@@ -136,7 +136,7 @@ jobs:
       contents: read
     env:
       # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
-      # recompiles every dependency with it (docs/pgo.md). The build and release-check jobs deliberately do not set it.
+      # recompiles every dependency with it (docs/dev/pgo.md). The build and release-check jobs deliberately do not set it.
       GOFLAGS: -pgo=off
     steps:
       - name: Checkout repository
@@ -203,7 +203,7 @@ jobs:
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
-      # recompiles every dependency with it (docs/pgo.md). The build and release-check jobs deliberately do not set it.
+      # recompiles every dependency with it (docs/dev/pgo.md). The build and release-check jobs deliberately do not set it.
       GOFLAGS: -pgo=off
     strategy:
       fail-fast: false
@@ -265,7 +265,7 @@ jobs:
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
-      # recompiles every dependency with it (docs/pgo.md). The build and release-check jobs deliberately do not set it.
+      # recompiles every dependency with it (docs/dev/pgo.md). The build and release-check jobs deliberately do not set it.
       GOFLAGS: -pgo=off
     steps:
       - name: Checkout repository
@@ -327,7 +327,7 @@ jobs:
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
-      # recompiles every dependency with it (docs/pgo.md). The build and release-check jobs deliberately do not set it.
+      # recompiles every dependency with it (docs/dev/pgo.md). The build and release-check jobs deliberately do not set it.
       GOFLAGS: -pgo=off
     steps:
       - name: Checkout repository

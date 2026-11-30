@@ -8,7 +8,7 @@ The wire protocol did not change: standard OpenFeature SDKs and GO Feature Flag 
 
 - Operator- and client-facing names now use Semaphore names.
 - Legacy names are still accepted (or emitted alongside new ones) unless the table says otherwise.
-- The relay proxy reads one version 2 [bootstrap file](../relay-proxy/bootstrap-config.md): the legacy configuration file and environment names are gone.
+- The relay proxy reads one [bootstrap file](../relay-proxy/bootstrap-config.md): the legacy configuration file and environment names are gone.
 
 When the relay proxy *reads* the legacy evaluation context key, it logs **one** warning per process. When both names are
 set, the Semaphore name wins.
@@ -21,7 +21,7 @@ set, the Semaphore name wins.
 | Binary path in the image `/go-feature-flag` | `/usr/local/bin/semaphore` (now the image `ENTRYPOINT`: arguments are passed directly, `docker run IMAGE --config=...`; use `--entrypoint` to run something else) | No: update any `command:` / `docker run ... /go-feature-flag` override; a `command:` that repeated the binary path must become `args:` without it (or be removed) |
 | Image `thomaspoignant/go-feature-flag` | `ghcr.io/blackbirdworks/semaphore` | No (different registry) |
 | Image `thomaspoignant/go-feature-flag-cli` | `ghcr.io/blackbirdworks/semaphore-cli` | No |
-| Relay proxy config file `goff-proxy.<yaml\|toml\|json\|yml>`, folders `/goff/`, `/etc/opt/goff/`, the `GOFF` environment prefix | `--config` (or `SEMAPHORE_CONFIG`) of a version 2 bootstrap file | No: the relay reads one version 2 file, the legacy names are gone |
+| Relay proxy config file `goff-proxy.<yaml\|toml\|json\|yml>`, folders `/goff/`, `/etc/opt/goff/`, the `GOFF` environment prefix | `--config` (or `SEMAPHORE_CONFIG`) of the bootstrap file | No: the relay reads one bootstrap file, the legacy names are gone |
 | Default flag file of the CLI `flags.goff.<ext>` | `flags.semaphore.<ext>` | Yes; warns once |
 | Evaluation context key `gofeatureflag` (`gofeatureflag.flagList`, `.currentDateTime`, `.exporterMetadata`) | `semaphore` (same sub-keys) | Yes, field by field; `semaphore` wins; warns once |
 | OFREP response metadata `gofeatureflag_cacheable` | `semaphore_cacheable` | Both are sent; `evaluation.disableSemaphoreMetadata: true` sends only the legacy one |
@@ -41,7 +41,7 @@ set, the Semaphore name wins.
 
 ## Migrating step by step
 
-1. Write the version 2 [bootstrap file](../relay-proxy/bootstrap-config.md): the relay refuses a version 1 file and does not start.
+1. Write the [bootstrap file](../relay-proxy/bootstrap-config.md): the relay refuses a file in the old configuration format and does not start.
 2. Deploy the new binary or image and pass the file with `--config`.
 3. Move your dashboards and alerts to the `semaphore_` series; set `observability.metrics.legacyNames: true` until complete.
 4. Update Go imports:

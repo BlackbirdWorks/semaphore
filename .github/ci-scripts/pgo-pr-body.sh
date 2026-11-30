@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Print the body of the profile refresh pull request from the files of the pgo workflow (docs/pgo.md).
+# Print the body of the profile refresh pull request from the files of the pgo workflow (docs/dev/pgo.md).
 #   pgo-pr-body.sh DIR     DIR holds overlap.txt, decision.txt, regress-*.txt and the benchmark tables (../pgo-bench)
 set -euo pipefail
 
@@ -17,7 +17,7 @@ table() {
 }
 
 cat <<BODY
-Weekly refresh of \`cmd/relayproxy/default.pgo\` (the PGO workflow, docs/pgo.md).
+Weekly refresh of \`cmd/relayproxy/default.pgo\` (the PGO workflow, docs/dev/pgo.md).
 
 The profile comes from the fleet workload (full size, fixed number of requests, steady state only, samples of the relay's HTTP
 server only). It is opened because its hot functions differ from the committed profile and no hot-path benchmark regressed.
