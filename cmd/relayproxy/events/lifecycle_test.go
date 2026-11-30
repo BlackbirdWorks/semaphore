@@ -792,12 +792,12 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 		{
 			name: "the close ends first", ctx: context.Background, wantErr: nil,
 			beforeResult: func(release func()) { release() },
-			wantOrder:    []string{"gate-released", "wait-returned"},
+			wantOrder:    []string{gateReleased, waitReturned},
 		},
 		{
 			name: "the context ends first", ctx: canceled, wantErr: context.Canceled,
 			beforeResult: func(func()) {},
-			wantOrder:    []string{"wait-returned", "gate-released"},
+			wantOrder:    []string{waitReturned, gateReleased},
 		},
 	}
 
@@ -836,7 +836,7 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 
 			release := func() {
 				once.Do(func() {
-					record("gate-released")
+					record(gateReleased)
 					close(fac.stopGate)
 				})
 			}
@@ -847,7 +847,7 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			go func() {
 				waitErr := disp.WaitDrains(waitCtx)
 
-				record("wait-returned")
+				record(waitReturned)
 
 				result <- waitErr
 			}()

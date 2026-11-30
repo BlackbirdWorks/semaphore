@@ -165,7 +165,7 @@ func (b Builder) exporter(
 
 	pipe := PipelineOf(exp)
 
-	def := buildDef(name, exp.Kind, id.String(), built.Exporter, exporter.Config{
+	def := NewExporterDef(name, exp.Kind, id.String(), built.Exporter, exporter.Config{
 		Exporter:         nil,
 		FlushInterval:    flushInterval(exp),
 		MaxEventInMemory: maxEventInMemory(exp),
@@ -173,7 +173,7 @@ func (b Builder) exporter(
 		MaxBytes:         pipe.MaxBytes,
 		MaxFlushBackoff:  0, // set by the dispatcher, with its clock
 		Now:              nil,
-	}, id.secrets)
+	}, id.secrets...)
 	def.Pipeline = pipe
 	def.EventType = exp.EventType
 
@@ -181,16 +181,17 @@ func (b Builder) exporter(
 }
 
 // NewExporterDef wraps an engine exporter in a definition the dispatcher can run: the exporter of cfg is
-// replaced by a wrapper that counts what it exports. The builder uses it; so does a caller with an exporter of
-// its own. Two definitions of one name with the same identity are the same exporter to a reload.
-func NewExporterDef(name, kind, identity string, exp exporter.Exporter, cfg exporter.Config) ExporterDef {
-	return buildDef(name, kind, identity, exp, cfg, nil)
-}
-
-func buildDef(
-	name, kind, identity string, exp exporter.Exporter, cfg exporter.Config, secrets []string,
+// replaced by a wrapper that counts what it exports and hides the secrets from its errors: the error message of
+// a failed export shows [bootstrap.RedactedValue] in place of each secret, in the forms it can take (raw, escaped
+// for JSON, a query or a path, base64 in both alphabets, padded or not). A secret shorter than eight characters is
+// not looked for. The builder uses it with the secrets of the entry; so does a caller with an exporter of its
+// own. Two definitions of one name with the same identity are the same exporter to a reload.
+func NewExporterDef(
+	name, kind, identity string, exp exporter.Exporter, cfg exporter.Config, secrets ...string,
 ) ExporterDef {
-	counter := &countingExporter{inner: exp, instance: &instanceStats{}, secrets: scrubForms(secrets)}
+	counter := &countingExporter{
+		inner: exp, instance: &instanceStats{}, name: &nameStats{}, secrets: scrubForms(secrets),
+	}
 	cfg.Exporter = counter
 
 	return ExporterDef{Name: name, Kind: kind, Identity: identity, Inner: Seal(exp), Config: cfg}
@@ -215,7 +216,7 @@ func (d *ExporterDef) LogValue() slog.Value {
 	return slog.StringValue(d.String())
 }
 
-// wrapper returns the counting wrapper that buildDef put in the configuration. It is not a field: a field of the
+// wrapper returns the counting wrapper that NewExporterDef put in the configuration. It is not a field: a field of the
 // definition that holds the wrapper would print the secrets it scrubs when the definition is printed by value.
 func (d *ExporterDef) wrapper() *countingExporter {
 	wrapper, _ := d.Config.Exporter.(*countingExporter)

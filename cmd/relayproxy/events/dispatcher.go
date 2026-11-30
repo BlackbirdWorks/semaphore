@@ -42,11 +42,16 @@ type EventManager = exporter.Manager[Event]
 // exporter, so M exporters are M managers whatever the number of flag sets.
 type NewManagerFunc func(name string, cfg exporter.Config, logger *slog.Logger) EventManager
 
+// DrainContextFunc makes the context that bounds one drain, from the context of the reload.
+type DrainContextFunc func(parent context.Context) (context.Context, context.CancelFunc)
+
 // DispatcherConfig configures a [Dispatcher]. Zero values take the defaults.
 type DispatcherConfig struct {
-	Logger       *slog.Logger
-	NewManager   NewManagerFunc
-	drainContext func(parent context.Context) (context.Context, context.CancelFunc)
+	Logger     *slog.Logger
+	NewManager NewManagerFunc
+	// DrainContext makes the context that bounds the drain of what a reload replaces or removes. The default is
+	// the drain timeout, counted from the call; the context of the reload does not cancel it.
+	DrainContext DrainContextFunc
 	// After is the timer of the block deadline and of the retry waits, Now the clock of the time budget of a retry
 	// and Rand the source of the jitter of the waits (a value in [0, 1)). The defaults are [time.After],
 	// [clock.Now] and [rand.Float64]; a test injects them.

@@ -885,3 +885,31 @@ func cleanupBounded(tb testing.TB, shutdown func()) {
 		}
 	})
 }
+
+// openOnCleanup opens the gates of a table row when the test ends.
+func openOnCleanup(tb testing.TB, gates ...chan struct{}) {
+	tb.Helper()
+
+	tb.Cleanup(func() {
+		for _, gate := range gates {
+			if gate != nil {
+				safeClose(gate)
+			}
+		}
+	})
+}
+
+// shutdownOnCleanup shuts a runtime down when the test ends and waits for it for a bounded time: a shutdown that
+// waits for a worker held on a gate cannot hang the test, the gates are opened by their own cleanups, which run
+// after this one.
+func shutdownOnCleanup(tb testing.TB, rt *events.Runtime) {
+	tb.Helper()
+
+	cleanupBounded(tb, func() { _, _ = rt.Shutdown(context.Background()) })
+}
+
+// Names of the steps of the tests of the drains.
+const (
+	gateReleased = "gate-released"
+	waitReturned = "wait-returned"
+)
