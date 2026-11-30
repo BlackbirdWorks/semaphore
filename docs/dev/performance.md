@@ -1,6 +1,6 @@
-# Performance: the soak harness
+# Performance: the soak harness, the benchmarks and the allocation guard
 
-For developers. The user page is [Performance](../performance.md). The numbers below come from the harness.
+For developers. The user page is [Performance](../performance.md). The numbers of the first paragraph come from the harness, the table of figures from the benchmarks.
 
 On a commodity 4-core machine, one relay proxy answers about 60,000 single-flag evaluations per second over HTTP/1.1
 with a median latency around 0.1 ms. A bulk request that returns 48 flags answers about 20,000 times per second, which
@@ -30,3 +30,92 @@ Object and array variation values are encoded once, when the flags are loaded, s
 A request that holds the tag of the flag change or configuration answer is answered `304` without building the body, so
 the cost does not depend on the number of flags. A bulk request that holds a tag the relay remembers is answered without
 an evaluation, see [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation).
+
+## Benchmarks of the hot paths
+
+The benchmarks measure one thing each, without a network. Run them on a quiet machine, with test binaries built once and
+pinned to CPUs, as in [the rules of the repository](../../AGENTS.md#performance):
+
+```shell
+go test -c -o /tmp/corehttp.test ./cmd/relayproxy/corehttp
+cd cmd/relayproxy/corehttp
+taskset -c 2,3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
+  -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 10 > new.txt     # one core at a time
+taskset -c 0-3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^parallel$' \
+  -test.benchmem -test.cpu 4 -test.count 10 > new-parallel.txt                  # the production shape
+benchstat base.txt new.txt
+```
+
+- Always pass `-test.cpu`: without it the number of threads follows the machine and the figures do not compare.
+- Check `uptime` first (load under 1), and run one thing at a time. Alternate the base and the new binary.
+- A sub-benchmark name is split at every `/` and each part is a regular expression that matches anywhere:
+  `flags=100` also selects `flags=1000`. Anchor it, `^flags=100$`.
+- `-tags=bench` builds the benchmarks of the root package and of the stream service.
+
+What the benchmarks of the relay do:
+
+- `BenchmarkHotPaths` (`cmd/relayproxy/corehttp`) sends one request again and again through the whole handler chain
+  (authentication, routing, middleware, handler, encoding) with a writer that keeps the status only. Every endpoint of the
+  evaluation path has a row for 1, 100 and 1,000 flags, serial and from all the cores; the conditional ones also have a
+  `304` row.
+- `BenchmarkCollector`, `BenchmarkReload`, `BenchmarkRefusal` and `BenchmarkRefusalParallel` measure the event
+  collector, a swap of a generation and the refusal of a bad key.
+- The engine, the rule engine, the stream fan-out and the load of flags have their own benchmarks in their packages.
+
+Rules for a benchmark: build the inputs before the timer, call `b.ReportAllocs()`, keep the result, and never call
+`require` in the loop (`require.NoError(b, nil)` costs 150 ns because it calls `b.Helper`, `require.Equal` 350 ns): check
+with a plain `if` and call `require` only on failure. Goroutines of `RunParallel` build nothing and call no `require`.
+
+## Allocation guard
+
+Every main path has a test, `Test..._AllocationsBudget`, with the exact number of allocations of one operation:
+
+| Package | Paths |
+|---|---|
+| `cmd/relayproxy/corehttp` | OFREP single and bulk, version 1 single and all flags, flag change, configuration, collector, a refused key, through the whole chain |
+| root | one evaluation (no rule, query, percentage) and the state of all flags |
+| `rules/parser` | `Process` on ten kinds of rule |
+| `cmd/relayproxy/service/stream` | a broadcast to 1 and 100 clients |
+| `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags |
+
+- A figure that rose fails the row: remove the allocation, or, if it is needed, say why in the pull request and set the
+  new figure in the row. A figure that fell fails it too: an optimisation worked, set the new figure so the gain is kept.
+- To read the figures of every row, run the test with `-v`: it logs them. Under `-race` the rows have their own figures
+  (`wantRaceAllocs`).
+- The figure is the least of 100 single runs with the garbage collector off, after one collection. The collection
+  empties the `sync.Pool`s once, before the runs, and no collection runs during them. The race detector drops one item in
+  four from a pool at random, so a row that evaluates a query uses a flag set without one, and the build row is a floor
+  under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, at their exact figures.
+- What the least of 100 can hide: an allocation that a request makes only now and then (less than once in 100 requests,
+  or only on a cold cache or an empty pool). The guard measures the request that finds everything in place.
+- The bulk and all-flags rows use flags without a query (see above), so a query that allocates once per flag (33 per
+  request of 100 flags, `pkgs/evalcore/serializer.go`) is not guarded by them. The rows for a single evaluation with a
+  query are.
+
+## Figures
+
+One core, 100 flags in the flag set unless said otherwise, whole handler chain, no network. Each figure is the median
+of five runs. A 304 does not depend on the number of flags except for the configuration (derived from the flags it lists).
+
+| Path | ns/op | B/op | allocs/op | four cores, ns/op |
+|---|---|---|---|---|
+| OFREP single, static | 10,050 | 3,182 | 43 | 2,630 |
+| OFREP single, query | 11,200 | 3,208 | 45 | 2,930 |
+| OFREP bulk, 100 flags | 108,500 | 14,130 | 170 | 26,200 |
+| OFREP bulk, 1,000 flags | 983,000 | 115,474 | 1,370 | 241,000 |
+| OFREP bulk, 304 | 6,400 | 2,299 | 29 | 1,720 |
+| Version 1 single | 9,280 | 2,974 | 37 | 2,400 |
+| Version 1 all flags | 160,600 | 52,622 | 280 | 39,100 |
+| Flag change, 200 (1,000 flags) | 212,900 | 5,995 | 1,031 | 54,900 |
+| Flag change, 304 | 4,840 | 1,968 | 29 | 1,320 |
+| Configuration, 200 (1,000 flags) | 2,149,000 | 279,816 | 7,381 | 541,000 |
+| Configuration, 304 (1,000 flags) | 39,000 | 2,433 | 36 | 9,860 |
+| Refused key | 3,050 | 979 | 16 | |
+| Collector, 100 events | 1,905,000 | 868,323 | 13,238 | 507,000 |
+| Reload, 1,000 flags | 50,200,000 | 14,662,582 | 250,201 | |
+| Engine, static / query / percentage | 177 / 781 / 342 | 24 / 40 / 24 | 1 / 2 / 1 | |
+| `Process` of one rule (rule engine) | 37 to 111 | 0 | 0 | |
+| Stream broadcast, 100 clients | 132,800 | 53,050 | 903 | |
+| Load of 1,000 flags with distinct queries | 21,200,000 | 10,028,302 | 165,121 | |
+
+The engine, the rule engine and the single evaluation do not depend on the size of the flag set.
