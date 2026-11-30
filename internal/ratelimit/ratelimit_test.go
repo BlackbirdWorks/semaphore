@@ -2,6 +2,7 @@ package ratelimit_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,6 +91,8 @@ func TestWrap(t *testing.T) {
 	}
 }
 
+var errClose = errors.New("close failed")
+
 type closing struct {
 	store
 	closed, idled atomic.Bool
@@ -98,7 +101,7 @@ type closing struct {
 func (c *closing) Close() error {
 	c.closed.Store(true)
 
-	return nil
+	return errClose
 }
 
 func (c *closing) CloseIdleConnections() { c.idled.Store(true) }
@@ -107,8 +110,8 @@ func TestStore_Close(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
 		inner      manifestreader.ObjectStore
+		name       string
 		wantClosed bool
 	}{
 		{name: "a store that closes", inner: &closing{}, wantClosed: true},
@@ -121,13 +124,20 @@ func TestStore_Close(t *testing.T) {
 
 			limited, lister := ratelimit.Wrap("c", 5, tt.inner, nil, func() time.Time { return time.Unix(0, 0) })
 
-			require.NoError(t, limited.Close())
+			err := limited.Close()
 			limited.CloseIdleConnections()
+
 			assert.Nil(t, lister)
 
+			if tt.wantClosed {
+				require.ErrorIs(t, err, errClose)
+			} else {
+				require.NoError(t, err)
+			}
+
 			if inner, ok := tt.inner.(*closing); ok {
-				assert.Equal(t, tt.wantClosed, inner.closed.Load())
-				assert.Equal(t, tt.wantClosed, inner.idled.Load())
+				assert.True(t, inner.closed.Load())
+				assert.True(t, inner.idled.Load())
 			}
 		})
 	}
