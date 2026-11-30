@@ -2,9 +2,10 @@ package webhooknotifier_test
 
 import (
 	"io"
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,15 +82,38 @@ func newBlockingEndpoint(t *testing.T) *blockingEndpoint {
 	t.Helper()
 
 	endpoint := &blockingEndpoint{arrived: make(chan received, 2), release: make(chan struct{})}
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
-		body, _ := io.ReadAll(req.Body)
-		endpoint.arrived <- received{header: req.Header.Clone(), body: string(body)}
 
-		<-endpoint.release
-	}))
-	t.Cleanup(server.Close)
+	// Not httptest.NewServer: its Close drops the idle connections of http.DefaultTransport, which the other tests of
+	// the package share, and a request of one of them fails with "CloseIdleConnections called".
+	var lc net.ListenConfig
 
-	endpoint.url = server.URL
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	server := &http.Server{
+		ReadHeaderTimeout: time.Minute,
+		Handler: http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+			body, _ := io.ReadAll(req.Body)
+			endpoint.arrived <- received{header: req.Header.Clone(), body: string(body)}
+
+			<-endpoint.release
+		}),
+	}
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_ = server.Serve(listener)
+	}()
+
+	t.Cleanup(func() {
+		_ = server.Close()
+
+		<-done
+	})
+
+	endpoint.url = "http://" + listener.Addr().String()
 
 	return endpoint
 }
