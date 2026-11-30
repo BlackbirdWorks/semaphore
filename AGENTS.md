@@ -38,6 +38,10 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
     `Service.Stats()`); each new exported symbol has a production use.
   - One table test per exported symbol, named after it (`TestExporter_Export`); rows carry explicit `want...` fields.
     Rows that need `t.Setenv` cannot be parallel: they get one table of their own (`TestExporter_Export_Environment`).
+- Expected outputs and sample documents are fixtures: files under `testdata/fixtures`, embedded with
+  `//go:embed testdata/fixtures` and read through `testhelpers/fixture` (`fixture.Read`, `fixture.Assert`), never by path.
+  `UPDATE_FIXTURES=1 go test ./pkg` rewrites them from the output (review the diff); the tests of `testhelpers/fixture`
+  fail for a fixture no test names or a test that reads the directory by path.
 - No wall clock: read time through `clock.Now` (`modules/core/clock`), set it once per test package in `TestMain` with
   `clocktest` (fixed or stepping clock), and never reassign it in a test.
 - Never call `require` off the test goroutine (goroutines, handlers): use `assert`.
