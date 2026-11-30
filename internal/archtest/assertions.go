@@ -122,11 +122,11 @@ type site struct {
 // scanner collects the findings of the packages.
 type scanner struct {
 	fset       *token.FileSet
-	root       string
-	modulePath string
-	allow      []Allowed
 	sites      map[string]site
 	seen       map[string]bool
+	allow      []Allowed
+	root       string
+	modulePath string
 }
 
 // CheckAssertions type-checks the non-test, non-generated Go files of the module in dir and reports every type
@@ -582,7 +582,9 @@ func (s *scanner) report() []Finding {
 			)
 		}
 
-		out = append(out, Finding{File: found.file, Line: found.line, Func: found.function, Type: found.typ, Message: msg})
+		out = append(out, Finding{
+			File: found.file, Line: found.line, Func: found.function, Type: found.typ, Message: msg,
+		})
 	}
 
 	for i, entry := range s.allow {
