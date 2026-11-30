@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
@@ -195,39 +196,53 @@ type readRequest struct {
 	body   string
 	// holds is "" for no If-None-Match, "current" for the tag that the same request got, or the value itself.
 	holds string
+	// wantStatus is the status of the answer: 304 for a tag that is the current one (or *), a full answer for any
+	// other value of If-None-Match, a refusal for a body that is not JSON.
+	wantStatus int
 }
 
 func readRequests(scenario *readCase) []readRequest {
 	list := fmt.Sprintf(`{"flags":[%q]}`, scenario.first)
 	messy := fmt.Sprintf(`{"flags":[%q,%q,%q,%q]}`, scenario.unknown, scenario.second, scenario.first, scenario.first)
-	json := func(name, body, holds string) readRequest {
-		return readRequest{name: name, method: http.MethodPost, path: pathConfig, body: body, holds: holds}
+	json := func(name, body, holds string, wantStatus int) readRequest {
+		return readRequest{
+			name: name, method: http.MethodPost, path: pathConfig, body: body, holds: holds, wantStatus: wantStatus,
+		}
+	}
+	change := func(name, holds string, wantStatus int) readRequest {
+		return readRequest{name: name, method: http.MethodGet, path: pathChange, holds: holds, wantStatus: wantStatus}
 	}
 
+	const (
+		full     = http.StatusOK
+		notFresh = http.StatusNotModified
+		refused  = http.StatusBadRequest
+	)
+
 	return []readRequest{
-		{name: "change", method: http.MethodGet, path: pathChange},
-		{name: "change-current", method: http.MethodGet, path: pathChange, holds: "current"},
-		{name: "change-weak-current", method: http.MethodGet, path: pathChange, holds: heldWeak},
-		{name: "change-stale", method: http.MethodGet, path: pathChange, holds: staleTag},
-		{name: "change-malformed", method: http.MethodGet, path: pathChange, holds: "not a tag"},
-		{name: "change-star", method: http.MethodGet, path: pathChange, holds: "*"},
-		{name: "change-list-of-tags", method: http.MethodGet, path: pathChange, holds: heldTagList},
-		json("configuration", `{}`, ""),
-		json("configuration-current", `{}`, "current"),
-		json("configuration-weak-current", `{}`, "weak"),
-		json("configuration-stale", `{}`, staleConfigTag),
-		json("configuration-malformed", `{}`, "not a tag"),
-		json("configuration-star", `{}`, "*"),
-		json("configuration-list", list, ""),
-		json("configuration-list-current", list, "current"),
-		json("configuration-list-stale", list, staleConfigTag),
-		json("configuration-messy-list", messy, ""),
-		json("configuration-messy-list-current", messy, "current"),
-		json("configuration-empty-list", `{"flags":[]}`, ""),
-		json("configuration-unknown-only", fmt.Sprintf(`{"flags":[%q]}`, scenario.unknown), ""),
-		json("configuration-null-list", `{"flags":null}`, ""),
-		json("configuration-no-body-fields", `{"other":1}`, ""),
-		json("configuration-invalid", `{`, ""),
+		change("change", "", full),
+		change("change-current", "current", notFresh),
+		change("change-weak-current", heldWeak, notFresh),
+		change("change-stale", staleTag, full),
+		change("change-malformed", "not a tag", full),
+		change("change-star", "*", notFresh),
+		change("change-list-of-tags", heldTagList, notFresh),
+		json("configuration", `{}`, "", full),
+		json("configuration-current", `{}`, "current", notFresh),
+		json("configuration-weak-current", `{}`, heldWeak, notFresh),
+		json("configuration-stale", `{}`, staleConfigTag, full),
+		json("configuration-malformed", `{}`, "not a tag", full),
+		json("configuration-star", `{}`, "*", notFresh),
+		json("configuration-list", list, "", full),
+		json("configuration-list-current", list, "current", notFresh),
+		json("configuration-list-stale", list, staleConfigTag, full),
+		json("configuration-messy-list", messy, "", full),
+		json("configuration-messy-list-current", messy, "current", notFresh),
+		json("configuration-empty-list", `{"flags":[]}`, "", full),
+		json("configuration-unknown-only", fmt.Sprintf(`{"flags":[%q]}`, scenario.unknown), "", full),
+		json("configuration-null-list", `{"flags":null}`, "", full),
+		json("configuration-no-body-fields", `{"other":1}`, "", full),
+		json("configuration-invalid", `{`, "", refused),
 	}
 }
 
@@ -272,6 +287,8 @@ func TestE2E_ReadAnswersAreByteIdentical(t *testing.T) {
 				}
 
 				status, header, body := do(t, req.method, rig.url+req.path, req.body, headers)
+
+				assert.Equal(t, req.wantStatus, status, req.name)
 
 				if req.holds == "" {
 					tags[req.name] = header.Get("ETag")
