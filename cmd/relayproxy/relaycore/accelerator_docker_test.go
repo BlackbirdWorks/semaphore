@@ -215,7 +215,8 @@ func TestE2E_EventAccelerator(t *testing.T) {
 			wantPoll: requestCounts{Total: 1, Manifest: 1, NotModified: 1},
 		},
 		{
-			name: "off: no accelerator and no request to a queue", wantPoll: requestCounts{Total: 1, Manifest: 1, NotModified: 1},
+			name:     "off: no accelerator and no request to a queue",
+			wantPoll: requestCounts{Total: 1, Manifest: 1, NotModified: 1},
 		},
 		{
 			name: "reload: the interval changed", setting: acceleratorOn, reloaded: true,
@@ -260,7 +261,11 @@ func TestE2E_EventAccelerator(t *testing.T) {
 				require.NoError(t, accel.core.Reload(parse(t, accel.docFor(tt.reload), accel.opts)))
 				assert.Equal(t, flagruntime.OutcomeApplied, accel.awaitRound(t).Outcome,
 					"the pending restart is a new status")
-				assert.Contains(t, accel.core.Status().Source.Runtime.PendingRestart, flagruntime.SettingControlPlaneMan)
+				assert.Contains(
+					t,
+					accel.core.Status().Source.Runtime.PendingRestart,
+					flagruntime.SettingControlPlaneMan,
+				)
 				assert.Equal(t, requestCounts{}, accel.s3Requests(), "a reload costs no request")
 			default:
 				accel.wire.take()

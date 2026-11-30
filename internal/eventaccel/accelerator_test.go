@@ -2,9 +2,9 @@ package eventaccel_test
 
 import (
 	"bytes"
-	"log/slog"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -68,16 +68,16 @@ type step struct {
 // was answered and its messages deleted.
 type scriptedQueue struct {
 	deleteErr error
-	// deleteFails is how many deletes fail: zero for all of them when deleteErr is set.
-	deleteFails int64
-	failed      atomic.Int64
 	drained   chan struct{}
 	begun     chan struct{}
 	steps     []step
-	deleted   atomic.Int64
-	next      int
-	begin     sync.Once
-	mu        sync.Mutex
+	// deleteFails is how many deletes fail: zero for all of them when deleteErr is set.
+	deleteFails int64
+	failed      atomic.Int64
+	deleted     atomic.Int64
+	next        int
+	begin       sync.Once
+	mu          sync.Mutex
 }
 
 func (q *scriptedQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) {
@@ -151,11 +151,6 @@ func (p *recordingPoller) Nudge(etag string) bool {
 // runCase is one run of the accelerator on a scripted queue.
 type runCase struct {
 	deleteErr    error
-	// deleteFails limits the failed deletes to the first ones, zero for all.
-	deleteFails int64
-	// wantDeleteErrors is the count of failed deletes; wantDegradedLogs the lines about the degraded state.
-	wantDeleteErrors uint64
-	wantDegradedLogs int
 	wantPolls    map[string]uint64
 	wantMessages map[string]uint64
 	name         string
@@ -163,11 +158,16 @@ type runCase struct {
 	wantState    string
 	wantNudges   []string
 	steps        []step
-	wantErrors   uint64
-	wantBackoffs int
-	runTwice     bool
-	pollerPanics bool
-	pollerAnswer bool
+	// deleteFails limits the failed deletes to the first ones, zero for all.
+	deleteFails int64
+	// wantDeleteErrors is the count of failed deletes; wantDegradedLogs the lines about the degraded state.
+	wantDeleteErrors uint64
+	wantDegradedLogs int
+	wantErrors       uint64
+	wantBackoffs     int
+	runTwice         bool
+	pollerPanics     bool
+	pollerAnswer     bool
 }
 
 // runCases are the runs of TestAccelerator_Run.
@@ -359,8 +359,8 @@ func TestAccelerator_Run(t *testing.T) {
 				steps:       tt.steps,
 				deleteErr:   tt.deleteErr,
 				deleteFails: tt.deleteFails,
-				drained:   make(chan struct{}),
-				begun:     make(chan struct{}),
+				drained:     make(chan struct{}),
+				begun:       make(chan struct{}),
 			}
 			if len(tt.steps) == 0 {
 				close(queue.drained)

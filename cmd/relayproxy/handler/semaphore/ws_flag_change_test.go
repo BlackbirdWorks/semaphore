@@ -29,6 +29,8 @@ const (
 	rightFlag                     = "right-flag"
 	websocketServiceCleanupFailed = "websocket service cleanup failed"
 	wrongFlag                     = "wrong-flag"
+	headerAPIKey                  = "X-Api-Key"
+	headerAuthorization           = "Authorization"
 )
 
 var errNoFlagSetAssociated = errors.New("no flag set associated to the API key")
@@ -660,25 +662,27 @@ func TestWSFlagChange_Handler(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name: "key in X-API-Key", header: http.Header{"X-Api-Key": {knownKey}},
+			name: "key in X-API-Key", header: http.Header{headerAPIKey: {knownKey}},
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
-			name: "key in Authorization Bearer", header: http.Header{"Authorization": {"Bearer " + knownKey}},
+			name: "key in Authorization Bearer", header: http.Header{headerAuthorization: {"Bearer " + knownKey}},
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{name: "key in the query", query: "?apiKey=" + knownKey, wantStatus: http.StatusSwitchingProtocols},
 		{
-			name: "the header beats the query", header: http.Header{"X-Api-Key": {knownKey}}, query: "?apiKey=other-key",
+			name:       "the header beats the query",
+			header:     http.Header{headerAPIKey: {knownKey}},
+			query:      "?apiKey=other-key",
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
-			name: "a wrong key is refused", header: http.Header{"X-Api-Key": {"other-key"}},
+			name: "a wrong key is refused", header: http.Header{headerAPIKey: {"other-key"}},
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name: "a wrong header key is refused although the query key is right",
-			header: http.Header{"X-Api-Key": {"other-key"}}, query: "?apiKey=" + knownKey,
+			name:   "a wrong header key is refused although the query key is right",
+			header: http.Header{headerAPIKey: {"other-key"}}, query: "?apiKey=" + knownKey,
 			wantStatus: http.StatusBadRequest,
 		},
 	}
@@ -728,7 +732,12 @@ func TestWSFlagChange_Handler(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			require.Eventually(t, func() bool { return websocketService.Connections() == 1 }, 10*time.Second, time.Millisecond)
+			require.Eventually(
+				t,
+				func() bool { return websocketService.Connections() == 1 },
+				10*time.Second,
+				time.Millisecond,
+			)
 
 			(<-ends)()
 
@@ -746,7 +755,12 @@ func TestWSFlagChange_Handler(t *testing.T) {
 				require.FailNow(t, "the connection did not end with its request")
 			}
 
-			require.Eventually(t, func() bool { return websocketService.Connections() == 0 }, 10*time.Second, time.Millisecond)
+			require.Eventually(
+				t,
+				func() bool { return websocketService.Connections() == 0 },
+				10*time.Second,
+				time.Millisecond,
+			)
 		})
 	}
 }

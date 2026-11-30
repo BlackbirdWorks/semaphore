@@ -195,8 +195,11 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 		query  string
 	}{
 		{name: "the key in the query", query: "?apiKey=key-a"},
-		{name: "the key in X-API-Key: it is in no URL", header: http.Header{"X-Api-Key": {"key-a"}}},
-		{name: "the key as a bearer token: it is in no URL", header: http.Header{"Authorization": {"Bearer key-a"}}},
+		{name: "the key in X-API-Key: it is in no URL", header: http.Header{headerAPIKey: {"key-a"}}},
+		{
+			name:   "the key as a bearer token: it is in no URL",
+			header: http.Header{headerAuthorization: {"Bearer key-a"}},
+		},
 	}
 
 	for _, tt := range tests {

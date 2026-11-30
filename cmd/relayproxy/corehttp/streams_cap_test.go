@@ -127,8 +127,15 @@ func TestStreams_Limiter(t *testing.T) {
 		wantRefusedNow int
 	}{
 		{
-			name: "SSE over the cap with the key in X-API-Key", path: ssePath, header: apiKeyHeader, key: tenantKey,
-			max: 1, wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8", wantBody: bodyStreamCap, wantRefused: 1,
+			name:           "SSE over the cap with the key in X-API-Key",
+			path:           ssePath,
+			header:         apiKeyHeader,
+			key:            tenantKey,
+			max:            1,
+			wantStatus:     http.StatusServiceUnavailable,
+			wantRetryAfter: "8",
+			wantBody:       bodyStreamCap,
+			wantRefused:    1,
 		},
 		{
 			name: "SSE over the cap with the key as a bearer token", path: ssePath, header: "Authorization",

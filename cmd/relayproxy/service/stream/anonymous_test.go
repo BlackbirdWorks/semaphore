@@ -1,8 +1,8 @@
 package stream_test
 
 import (
-	"context"
 	"bufio"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -229,6 +229,17 @@ func (c *stuckConn) Close() error {
 
 var errClosedStuck = errors.New("the stuck connection was closed")
 
+// awaitSignal waits for the signal; the guard ends the wait only when the test has failed.
+func awaitSignal[T any](guard context.Context, t *testing.T, signal <-chan T, failure string) {
+	t.Helper()
+
+	select {
+	case <-signal:
+	case <-guard.Done():
+		require.FailNow(t, failure)
+	}
+}
+
 // A client that never reads must not hold anything of the service: the next broadcast ends within the write timeout,
 // the stuck client is closed and removed, the others get the change, and a disconnect or a registration never waits
 // for the write.
@@ -286,11 +297,7 @@ func TestWebsocketStuckClientHoldsNothing(t *testing.T) {
 				close(broadcast)
 			}()
 
-			select {
-			case <-stuck.entered:
-			case <-guard.Done():
-				require.FailNow(t, "the broadcast did not reach the stuck client")
-			}
+			awaitSignal(guard, t, stuck.entered, "the broadcast did not reach the stuck client")
 
 			// while the write is pending: a disconnect and a registration return, and the revoked client is closed
 			done := make(chan struct{})
@@ -301,11 +308,7 @@ func TestWebsocketStuckClientHoldsNothing(t *testing.T) {
 				close(done)
 			}()
 
-			select {
-			case <-done:
-			case <-guard.Done():
-				require.FailNow(t, "the service waited for a client that does not read")
-			}
+			awaitSignal(guard, t, done, "the service waited for a client that does not read")
 
 			_, anonClosed := anon.counts()
 			assert.Equal(t, 1, anonClosed, "the revoked client is closed at once")
@@ -315,11 +318,7 @@ func TestWebsocketStuckClientHoldsNothing(t *testing.T) {
 			}
 
 			if tt.wantBroadcast {
-				select {
-				case <-broadcast:
-				case <-guard.Done():
-					require.FailNow(t, "the broadcast did not end within the write timeout")
-				}
+				awaitSignal(guard, t, broadcast, "the broadcast did not end within the write timeout")
 			}
 
 			select {

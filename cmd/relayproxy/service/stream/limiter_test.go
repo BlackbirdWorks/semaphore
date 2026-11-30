@@ -241,7 +241,7 @@ func TestLimiter_Drain(t *testing.T) {
 		streams        int
 		failOnWait     int
 		releaseOnWait  int
-		wantReleased  int
+		wantReleased   int
 		wantRefusesNew bool
 		drainInAdmit   bool
 	}{
@@ -257,7 +257,7 @@ func TestLimiter_Drain(t *testing.T) {
 			wantClosedAt: []int{0, 1}, wantReleased: 1, wantRefusesNew: true,
 		},
 		{
-			name: "a stream admitted just before the drain started is refused, not left out of it",
+			name:   "a stream admitted just before the drain started is refused, not left out of it",
 			window: 4 * time.Second, jitters: []float64{0}, drainInAdmit: true,
 			wantWaits: []time.Duration{4 * time.Second}, wantClosedAt: []int{0}, wantRefusesNew: true,
 		},

@@ -277,19 +277,19 @@ func TestReader_Nudge(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		failWith       error
 		name           string
 		etag           string
 		useHeldETag    string
 		publishGen     uint64
 		wantGeneration uint64
-		wantCalls      int
+		wantDropped    uint64
 		wantSpread     time.Duration
+		wantWait       time.Duration
+		wantCalls      int
+		nudges         int
 		notStarted     bool
 		stopped        bool
-		wantDropped    uint64
-		wantWait       time.Duration
-		nudges         int
-		failWith       error
 		changeObject   bool
 		wantNudged     bool
 	}{
@@ -314,7 +314,7 @@ func TestReader_Nudge(t *testing.T) {
 			changeObject: true, wantNudged: true, wantGeneration: 2, wantCalls: 2, wantSpread: 2500 * time.Millisecond,
 		},
 		{
-			name: "a nudge during the backoff after a failed poll does not poll: the backoff runs to its deadline",
+			name:     "a nudge during the backoff after a failed poll does not poll: the backoff runs to its deadline",
 			failWith: asked(0), wantWait: sec(60), wantNudged: false, wantDropped: 1, wantGeneration: 1, wantCalls: 1,
 		},
 		{
@@ -380,14 +380,7 @@ func TestReader_Nudge(t *testing.T) {
 				return
 			}
 
-			etag := tt.etag
-
-			switch tt.useHeldETag {
-			case heldPlain:
-				etag = held
-			case "weak":
-				etag = `W/"` + strings.Trim(held, `"`) + `"`
-			}
+			etag := nudgeETag(tt.etag, tt.useHeldETag, held)
 
 			if tt.stopped {
 				rdr.stop()
@@ -470,4 +463,16 @@ func burstOfNudges(t *testing.T, store *fakeStore, nudges, wantCalls int) {
 
 	assert.Len(t, store.takeCalls(), wantCalls)
 	assert.Equal(t, uint64(1), rdr.reader.Status().Manifest.Generation)
+}
+
+// nudgeETag is the ETag a row of TestReader_Nudge names: its own, or the one the reader holds (plain or weak).
+func nudgeETag(own, useHeld, held string) string {
+	switch useHeld {
+	case heldPlain:
+		return held
+	case "weak":
+		return `W/"` + strings.Trim(held, `"`) + `"`
+	}
+
+	return own
 }

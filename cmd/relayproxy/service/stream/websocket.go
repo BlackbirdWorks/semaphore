@@ -66,9 +66,9 @@ type WebsocketServiceImpl struct {
 	inactive           map[WebsocketConnector]string
 	mutex              *sync.RWMutex
 	closed             chan struct{}
+	writeTimer         func(conn WebsocketConnector, timeout time.Duration) (<-chan time.Time, func())
 	hasher             keyHasher
 	writeTimeout       time.Duration
-	writeTimer         func(conn WebsocketConnector, timeout time.Duration) (<-chan time.Time, func())
 	includeFlagDetails bool
 }
 

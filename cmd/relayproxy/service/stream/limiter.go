@@ -91,8 +91,15 @@ func NewLimiter(opts ...Option) *Limiter {
 	cfg := newOptions(opts...)
 
 	limiter := &Limiter{
-		max: int64(cfg.maxStreams), jitter: cfg.jitter, log: cfg.log, admitted: cfg.admitted, slots: map[*Slot]struct{}{},
-		reconnectMin: cfg.reconnectMin, reconnectMax: cfg.reconnectMax,
+		max: int64(
+			cfg.maxStreams,
+		),
+		jitter:       cfg.jitter,
+		log:          cfg.log,
+		admitted:     cfg.admitted,
+		slots:        map[*Slot]struct{}{},
+		reconnectMin: cfg.reconnectMin,
+		reconnectMax: cfg.reconnectMax,
 	}
 
 	// the largest Retry-After is the window rounded up; a refusal says one second at least

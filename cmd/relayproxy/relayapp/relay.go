@@ -318,7 +318,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		return nil, err
 	}
 
-	streams, err := newStreams(ctx, cfg, logger, opts, metrics)
+	streams, err := newStreams(ctx, cfg, logger, metrics)
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +486,7 @@ func newMetrics(cfg *bootstrap.Config, version string) (*metric.Metrics, error) 
 
 // newStreams builds the change streams of the file, with their series when there are metrics.
 func newStreams(
-	ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts *runOptions, metrics *metric.Metrics,
+	ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, metrics *metric.Metrics,
 ) (*corehttp.Streams, error) {
 	// the workers outlive the start: only their profiler labels come from ctx
 	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger)...)

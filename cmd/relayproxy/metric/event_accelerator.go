@@ -48,7 +48,8 @@ func NewEventAccelerator(
 		),
 		polls: prom.NewDesc(name("polls_total"),
 			"Requests of a poll made by the event accelerator, by result (requested: the reader was asked, unneeded: "+
-				"the reader turned it down: it had read that manifest already, or it was waiting after failed polls).", []string{labelResult}, constLabels),
+				"the reader turned it down: it had read that manifest already, or it was waiting after failed polls).",
+			[]string{labelResult}, constLabels),
 		errors: prom.NewDesc(name("receive_errors_total"),
 			"Receives from the event accelerator queue that failed; the polling of the manifest is not affected.",
 			nil, constLabels),
