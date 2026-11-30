@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
@@ -26,6 +27,8 @@ type limiter struct {
 	tokens     float64
 	perSecond  int
 	mu         sync.Mutex
+	// refused counts the requests that were not made because the limit was reached.
+	refused atomic.Uint64
 }
 
 // take uses one request of the limit, or fails with [ErrRateLimited] when none is left.
@@ -42,6 +45,8 @@ func (l *limiter) take() error {
 	l.last = at
 
 	if l.tokens < 1 {
+		l.refused.Add(1)
+
 		return fmt.Errorf("%w: connection %q allows %d requests per second", ErrRateLimited, l.connection, l.perSecond)
 	}
 
@@ -79,6 +84,16 @@ func Wrap(connection string, perSecond int, store manifestreader.ObjectStore, li
 
 	return &Store{inner: store, lim: lim}, limitedLister
 }
+
+// Connection is the name of the connection the limit belongs to.
+func (s *Store) Connection() string { return s.lim.connection }
+
+// PerSecond is the limit, in requests per second.
+func (s *Store) PerSecond() int { return s.lim.perSecond }
+
+// Refused is the number of requests of the connection that were refused because the limit was reached, since the
+// store was made.
+func (s *Store) Refused() uint64 { return s.lim.refused.Load() }
 
 // Get implements [manifestreader.ObjectStore].
 func (s *Store) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {

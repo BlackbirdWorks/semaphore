@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -45,6 +48,8 @@ type Deps struct {
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
 	NewManager events.NewManagerFunc
+	// Now is the clock of the request limits of the connections; nil is [clock.Now].
+	Now func() time.Time
 	// Broadcast is called with every change of a flag set, see [events.RuntimeConfig.Broadcast].
 	Broadcast func(flagruntime.Change)
 	// Hooks are the hooks of the reconcile engine.
@@ -73,6 +78,8 @@ type Status struct {
 	Reloads ReloadStats `json:"reloads"`
 	// Direct is the status of the source that computes the manifest; nil in the published way.
 	Direct *directsource.Status `json:"direct,omitempty"`
+	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
+	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
 	// Source is the status of the reader, the engine and the running runtime.
 	Source controlsource.Status `json:"source"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
@@ -80,6 +87,28 @@ type Status struct {
 	// Bootstrapped is true once the first round that carried the bootstrap file ended, whatever its outcome. It is a
 	// fact of the engine, not inferred from the snapshot: a file equal to the empty runtime swaps nothing.
 	Bootstrapped bool `json:"bootstrapped"`
+}
+
+// RequestLimitStatus is the request limit of one connection and what it refused.
+type RequestLimitStatus struct {
+	// Connection is the name of the connection.
+	Connection string `json:"connection"`
+	// MaxPerSecond is the limit of maxRequestsPerSecond.
+	MaxPerSecond int `json:"maxPerSecond"`
+	// Refused counts the requests that were not made because the limit was reached.
+	Refused uint64 `json:"refused"`
+}
+
+// requestLimits reads the limits of the connections, in name order.
+func (c *Core) requestLimits() []RequestLimitStatus {
+	var out []RequestLimitStatus
+
+	for _, name := range slices.Sorted(maps.Keys(c.limits)) {
+		limit := c.limits[name]
+		out = append(out, RequestLimitStatus{Connection: name, MaxPerSecond: limit.PerSecond(), Refused: limit.Refused()})
+	}
+
+	return out
 }
 
 // WorkStats is the work the relay does besides serving, read at scrape time by the metrics and by nothing on the path
@@ -138,6 +167,8 @@ type Core struct {
 	source *controlsource.Source
 	events *events.Runtime
 	state  *statedir.Store
+	// limits are the request limits of the connections that have one, by connection name.
+	limits map[string]*ratelimit.Store
 	// writer hands the cache directory what the runtime serves; nil without a cache directory.
 	writer *statewriter.Writer
 	// segs owns the stores of the dynamic segments.
@@ -215,6 +246,7 @@ func (c *Core) Status() Status {
 
 	return Status{
 		Direct:           direct,
+		RequestLimits:    c.requestLimits(),
 		Accelerator:      c.acceleratorStatus(),
 		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),

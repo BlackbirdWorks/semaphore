@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
@@ -94,6 +95,13 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	if err != nil {
 		return err
 	}
+
+	now := deps.Now
+	if now == nil {
+		now = clock.Now
+	}
+
+	c.limits = limitRequests(cfg, stores, listers, now)
 
 	c.collectIdlers(stores)
 

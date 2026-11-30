@@ -85,6 +85,7 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_flag_scheduled_flags` | | Flags with a scheduled rollout whose flag at a step is kept |
 | `semaphore_flag_queries_compiled_total` | | Times a query text was compiled since the relay started: once per text while a loaded flag keeps it, however many flags and evaluations use it |
 | `semaphore_flag_queries_parsed_total` | | Times a nikunjy query text was parsed since the relay started |
+| `semaphore_connection_requests_refused_total` | `connection` | Requests of a connection that were not made because its `maxRequestsPerSecond` was reached. The same count is `requestLimits[].refused` in `/info` |
 | `semaphore_config_summaries_total` | | Status summaries built, one per swapped runtime. A scrape evaluates no flag, so its cost does not grow with the number of flags |
 | `semaphore_config_reader_rejections_total` | `reason` | Manifests rejected by the reader before the engine: `channel-mismatch`, `decode`, `duplicate-name`, `generation-conflict`, `invalid`, `invalid-checksum`, `invalid-name`, `invalid-value`, `lower-generation`, `missing-value`, `signature-invalid`, `signature-malformed`, `signature-mismatch`, `signature-missing`, `signature-unknown-key`, `too-large-total`, `too-many-objects`, `unsupported-version`, `wrong-kind` |
 | `semaphore_segment_lookups_total` | `connection`, `result` (`hit`, `miss`, `coalesced`, `short_circuited`, `unknown`) | Lookups of the `lookup` mode |

@@ -39,6 +39,7 @@ const (
 	metricScheduledFlags   = "semaphore_flag_scheduled_flags"
 	metricQueriesCompiled  = "semaphore_flag_queries_compiled_total"
 	metricQueriesParsed    = "semaphore_flag_queries_parsed_total"
+	metricRefused          = "semaphore_connection_requests_refused_total"
 )
 
 // maxNamedResources caps the series of semaphore_resource_status: one per resource that is not ready, the first
@@ -63,7 +64,7 @@ func MetricNames() []string {
 		metricResource, metricPending, metricRejected, metricPresent, metricObjects, metricObjectAge,
 		metricSummaries, metricUnknownFields, metricReaderRejections, metricEncodedBytes, metricStateWaiting,
 		metricStateIndexed, metricRefreshWaiting, metricCompiledQueries, metricParsedQueries, metricValidatedQueries,
-		metricScheduledFlags, metricQueriesCompiled, metricQueriesParsed,
+		metricScheduledFlags, metricQueriesCompiled, metricQueriesParsed, metricRefused,
 	}
 }
 
@@ -78,6 +79,7 @@ type ConfigCollector struct {
 	generation, snapshot, reloads, lastSuccess, age, counts, named, pending *prom.Desc
 	rejected, present, objects, objectAge, summaries                        *prom.Desc
 	unknownFields, readerRejections, encodedBytes                           *prom.Desc
+	refused                                                                 *prom.Desc
 	stateWaiting, stateIndexed, refreshWaiting                              *prom.Desc
 	compiledQueries, parsedQueries, validatedQueries, scheduledFlags        *prom.Desc
 	queriesCompiled, queriesParsed                                          *prom.Desc
@@ -152,6 +154,8 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 		queriesCompiled: desc(metricQueriesCompiled, "Times a query text was compiled since the relay started: once "+
 			"per text, whatever the number of flags and evaluations that use it."),
 		queriesParsed: desc(metricQueriesParsed, "Times a nikunjy query text was parsed since the relay started."),
+		refused: desc(metricRefused, "Requests of a connection that were not made because its maxRequestsPerSecond "+
+			"was reached, by connection.", "connection"),
 	}
 }
 
@@ -170,7 +174,7 @@ func (c *ConfigCollector) Describe(out chan<- *prom.Desc) {
 		c.generation, c.snapshot, c.reloads, c.lastSuccess, c.age, c.counts, c.named, c.pending,
 		c.rejected, c.present, c.objects, c.objectAge, c.summaries, c.unknownFields, c.readerRejections, c.encodedBytes,
 		c.stateWaiting, c.stateIndexed, c.refreshWaiting, c.compiledQueries, c.parsedQueries, c.validatedQueries,
-		c.scheduledFlags, c.queriesCompiled, c.queriesParsed,
+		c.scheduledFlags, c.queriesCompiled, c.queriesParsed, c.refused,
 	} {
 		out <- desc
 	}
@@ -218,6 +222,10 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 	counter(c.summaries, float64(c.sums.computed.Load()))
 
 	c.collectWork(out)
+
+	for _, limit := range status.RequestLimits {
+		counter(c.refused, float64(limit.Refused), limit.Connection)
+	}
 
 	c.collectRejected(out, &status.Reloads, sum)
 	c.collectReaderAndUnknown(out, &status, sum)

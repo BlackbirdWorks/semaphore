@@ -147,6 +147,8 @@ means no limit.
 - It is shared by the whole connection, so one flag set that asks for many files can use it up for the others. The
   caps on `prefix` entries bound that.
 - It needs a restart to change.
+- The refused requests are counted for each connection: the metric `semaphore_connection_requests_refused_total` and
+  `requestLimits` in `/info`.
 - How to size it: Amazon S3 supports at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD requests per second per
   partitioned prefix, and answers `503 Slow Down` above what a prefix can take. A relay needs far less: one list per
   source per look, plus one request for each changed object.

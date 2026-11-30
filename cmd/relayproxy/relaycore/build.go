@@ -14,7 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 	"github.com/blackbirdworks/semaphore/internal/ratelimit"
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 // registerConnections loads the AWS backed connections into the factory, in name order. A file connection is no
@@ -87,29 +86,33 @@ func objectStores(
 		}
 	}
 
-	limitRequests(cfg, stores, listers)
-
 	return stores, listers, nil
 }
 
 // limitRequests puts the store and lister of every connection that has maxRequestsPerSecond behind one limit: what the
-// direct way and the published way ask of the connection counts against it together.
+// direct way and the published way ask of the connection counts against it together. It returns the
+// limited stores by connection name, to read what they refused. now is the clock of the limits.
 func limitRequests(
 	cfg *bootstrap.Config, stores map[string]manifestreader.ObjectStore, listers map[string]manifestreader.Lister,
-) {
+	now func() time.Time,
+) map[string]*ratelimit.Store {
+	limits := map[string]*ratelimit.Store{}
+
 	for name, store := range stores {
 		limit := cfg.Connections[name].MaxRequestsPerSecond()
 		if limit <= 0 {
 			continue
 		}
 
-		limited, limitedLister := ratelimit.Wrap(name, limit, store, listers[name], clock.Now)
-		stores[name] = limited
+		limited, limitedLister := ratelimit.Wrap(name, limit, store, listers[name], now)
+		stores[name], limits[name] = limited, limited
 
 		if limitedLister != nil {
 			listers[name] = limitedLister
 		}
 	}
+
+	return limits
 }
 
 // readerConfig is the configuration of the manifest reader for the controlPlane section.

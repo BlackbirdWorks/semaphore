@@ -226,3 +226,21 @@ func TestConfigCollector_StateWriterOfACore(t *testing.T) {
 
 	assert.Equal(t, relaycore.StateWriterStats{Waiting: 0, Indexed: 2}, rig.core.WorkStats().StateWriter)
 }
+
+// The requests a connection refused because of its limit are a counter by connection.
+func TestConfigCollector_RefusedRequests(t *testing.T) {
+	t.Parallel()
+
+	col := corehttp.NewConfigCollector(&fixedSource{status: relaycore.Status{RequestLimits: []relaycore.RequestLimitStatus{
+		{Connection: "a", MaxPerSecond: 5, Refused: 3}, {Connection: "b", MaxPerSecond: 1},
+	}}})
+
+	expected := "# HELP semaphore_connection_requests_refused_total Requests of a connection that were not made " +
+		"because its maxRequestsPerSecond was reached, by connection.\n" +
+		"# TYPE semaphore_connection_requests_refused_total counter\n" +
+		"semaphore_connection_requests_refused_total{connection=\"a\"} 3\n" +
+		"semaphore_connection_requests_refused_total{connection=\"b\"} 0\n"
+
+	require.NoError(t, testutil.CollectAndCompare(col, strings.NewReader(expected),
+		"semaphore_connection_requests_refused_total"))
+}

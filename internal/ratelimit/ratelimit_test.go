@@ -80,10 +80,14 @@ func TestWrap(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantRefused, refused(tt.requests))
+			assert.EqualValues(t, tt.wantRefused, limited.Refused())
+			assert.Equal(t, "c", limited.Connection())
+			assert.Equal(t, tt.perSecond, limited.PerSecond())
 
 			now = now.Add(tt.advance)
 
 			assert.Equal(t, tt.wantAfter, refused(tt.afterAdvance))
+			assert.EqualValues(t, tt.wantRefused+tt.wantAfter, limited.Refused())
 			wantMade := tt.requests + tt.afterAdvance - tt.wantRefused - tt.wantAfter
 
 			assert.EqualValues(t, wantMade, inner.gets.Load()+inner.lists.Load())
