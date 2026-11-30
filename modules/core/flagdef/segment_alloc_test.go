@@ -27,13 +27,13 @@ func minAllocs(f func()) float64 {
 
 const allocRuns = 60
 
-// TestEvaluationAllocations pins the allocations of one evaluation of a flag with one targeting rule. The numbers of
-// the flags without segments were measured on the engine before the segments existed: they must not grow. A rule
-// with a segment term allocates what the same rule without one allocates, plus the vector of the lookups that the
-// provider fills (one allocation for the rule, whatever the number of terms).
+// TestEvaluationAllocations_AllocationsBudget pins the allocations of one evaluation of a flag with one targeting rule.
+// The numbers of the flags without segments were measured on the engine before the segments existed: they must not
+// grow. A rule with a segment term allocates what the same rule without one allocates, plus the vector of the lookups
+// that the provider fills (one allocation for the rule, whatever the number of terms).
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestEvaluationAllocations(t *testing.T) {
+func TestEvaluationAllocations_AllocationsBudget(t *testing.T) {
 	provider := segment.NewMemoryProvider(map[string][]string{"beta": {keyAlice}, segChurned: {"bob"}})
 
 	allocsOf := func(t *testing.T, query, key string) (float64, string) {

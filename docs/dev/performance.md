@@ -85,9 +85,26 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
 
 - A figure that rose fails the row: remove the allocation, or, if it is needed, say why in the pull request and set the
   new figure in the row. A figure that fell fails it too: an optimisation worked, set the new figure so the gain is kept.
+- The failure message of a row names the path, the budget and the measured figure, and says whether it ROSE or FELL.
+  To find the new allocation of a path that rose, run the test in the package directory with a memory profile that
+  records every allocation, and list the top functions:
+
+  ```shell
+  go test -pgo=off -run '^TestXxx_AllocationsBudget$' -memprofile mem.out -memprofilerate=1
+  go tool pprof -sample_index=alloc_objects -top mem.out
+  ```
+
+- One naming rule: every test that counts allocations with `testing.AllocsPerRun` (directly or through a helper) is
+  named `Test..._AllocationsBudget`. `task test-alloc-guard` selects the packages and the tests by that name, and first
+  runs `.github/ci-scripts/alloc_guard.py check`, which fails and lists a test that counts allocations under another
+  name.
 - To read the figures of every row, run the test with `-v`: it logs them. Under `-race` the rows have their own figures
   (`wantRaceAllocs`).
-- The figure is the least of 100 single runs with the garbage collector off, after one collection. The collection
+- The figure is the least of 100 single runs (15 for the build row) with the garbage collector off, after one
+  collection. A minimum is the right measure because the noise is only ever added: `testing.AllocsPerRun` counts the
+  mallocs of the whole process, and the Go runtime refreshes its type-assertion and type-switch caches at random, about
+  1 call in 1024 (`runtime/iface.go`), and each refresh allocates. A run can therefore measure one or two more than
+  the real figure, never fewer, and the least sample is the real one. The collection
   empties the `sync.Pool`s once, before the runs, and no collection runs during them. The race detector drops one item in
   four from a pool at random, so a row that evaluates a query uses a flag set without one, and the build row is a floor
   under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, at their exact figures.

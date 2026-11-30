@@ -96,7 +96,7 @@ func BenchmarkETagRoutes(b *testing.B) {
 // full answer of the same endpoint allocates for 1000 flags, which is the control row (it must allocate, at least once
 // per flag). It is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too, and a test
 // that changes the working directory (which is process wide) cannot be parallel.
-func TestETagRoutes_Allocations(t *testing.T) {
+func TestETagRoutes_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	small := newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(10)})

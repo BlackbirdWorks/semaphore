@@ -71,7 +71,7 @@ func TestMetadataWithStatus(t *testing.T) {
 // not parallel: AllocsPerRun cannot run in a parallel test.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestMetadataWithStatusAllocatesNothingForAHealthyStatus(t *testing.T) {
+func TestMetadataWithStatusAllocatesNothingForAHealthyStatus_AllocationsBudget(t *testing.T) {
 	own := map[string]any{"a": 1}
 	state := flagstate.FlagState{Metadata: own, SegmentStatus: segment.StatusHealthy}
 

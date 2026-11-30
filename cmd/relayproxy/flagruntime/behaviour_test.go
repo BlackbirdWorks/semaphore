@@ -377,11 +377,11 @@ func TestNoSecretInAnyOutput(t *testing.T) {
 	}
 }
 
-// TestReadPathDoesNotAllocate is not parallel on purpose: AllocsPerRun counts the allocations of the parallel
-// tests too.
+// TestReadPathDoesNotAllocate_AllocationsBudget is not parallel on purpose: AllocsPerRun counts the allocations of the
+// parallel tests too.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestReadPathDoesNotAllocate(t *testing.T) {
+func TestReadPathDoesNotAllocate_AllocationsBudget(t *testing.T) {
 	r := newRig(t, flagruntime.Hooks{})
 	r.start()
 
@@ -417,11 +417,11 @@ func TestReadPathDoesNotAllocate(t *testing.T) {
 	assert.False(t, ok, "a nil flag set has no flags")
 }
 
-// TestZeroHolderDoesNotAllocateAfterTheFirstLoad is not parallel on purpose: AllocsPerRun counts the allocations of
-// the parallel tests too.
+// TestZeroHolderDoesNotAllocateAfterTheFirstLoad_AllocationsBudget is not parallel on purpose: AllocsPerRun counts the
+// allocations of the parallel tests too.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestZeroHolderDoesNotAllocateAfterTheFirstLoad(t *testing.T) {
+func TestZeroHolderDoesNotAllocateAfterTheFirstLoad_AllocationsBudget(t *testing.T) {
 	var zero flagruntime.Holder
 
 	first := zero.Load()

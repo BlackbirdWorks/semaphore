@@ -82,11 +82,11 @@ func stdlibKeys(_ []string, attr slog.Attr) slog.Attr {
 	return attr
 }
 
-// TestAllocations holds the allocation budget of the logging path: an enabled record with 5 typed attributes and a
-// disabled one allocate nothing. It is not parallel on purpose: the allocations of the other tests would count.
+// TestAllocationsBudget holds the allocation budget of the logging path: an enabled record with 5 typed attributes and
+// a disabled one allocate nothing. It is not parallel on purpose: the allocations of the other tests would count.
 //
 //nolint:paralleltest // AllocsPerRun counts the allocations of the parallel tests too
-func TestAllocations(t *testing.T) {
+func TestAllocationsBudget(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
 		name       string

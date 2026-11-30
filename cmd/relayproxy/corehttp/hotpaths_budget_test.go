@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/testhelpers/allocguard"
 )
 
 // hotBudget is one row of the allocation guard of the hot paths: one request through the whole handler chain of the
@@ -150,7 +151,7 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			want = tt.wantRaceAllocs
 		}
 
-		assert.InDelta(t, want, got, 0, "%s: allocations per request (race build: %t)", tt.name, raceBuild)
+		allocguard.Assert(t, fmt.Sprintf("%s (race build: %t)", tt.name, raceBuild), want, got)
 	}
 }
 

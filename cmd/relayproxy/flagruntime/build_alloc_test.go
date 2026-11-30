@@ -2,9 +2,9 @@ package flagruntime_test
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"runtime/debug"
-	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,21 +12,27 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/testhelpers/allocguard"
 )
 
 // buildSamples is how many single builds the least figure is taken over without the race detector (a build of 1,000
 // flags takes 70 ms there). A build allocates the same number of times every time, but AllocsPerRun counts the mallocs
-// of the whole process, and about one run in ten of a build measured one or two more (a goroutine of the process that
-// ran meanwhile; the first runs of a process are the noisiest). The least of many runs is the build alone: with three
-// samples about one test run in ten saw only noisy samples and failed, with fifteen none did in 90 runs.
+// of the whole process, and some runs measured one or two more, never fewer. The cause is the Go runtime: a type
+// assertion or type switch that takes the slow path refreshes the cache of its call site with probability 1 in 1024
+// (`cheaprand()&1023` in runtime/iface.go), and building that cache allocates. A build runs hundreds of thousands of
+// assertions (the ANTLR parser, the YAML decoder), so a few caches refresh by chance in the first runs of a process,
+// and fewer later, as the caches fill. Warming up cannot remove it, because the refresh is random. The noise is only
+// ever added, so the least of many runs is the build alone: with three samples about one test run in ten saw only
+// noisy samples and failed, with fifteen none did in 90 runs.
 const buildSamples = 15
 
 // raceBuildSamples is the same under the race detector, where a build takes seconds and the figure is a lower bound.
 const raceBuildSamples = 3
 
 // leastAllocs is the allocations that one run of work makes by itself: the least of samples runs, each measured alone
-// with [testing.AllocsPerRun], which counts the mallocs of the whole process (a goroutine that runs meanwhile adds to a
-// sample but never takes from it). The garbage collector is off while the samples run, and it runs once before them.
+// with [testing.AllocsPerRun], which counts the mallocs of the whole process (other work, such as a refresh of a
+// runtime type-assertion cache, adds to a sample but never takes from it). The garbage collector is off while the
+// samples run, and it runs once before them.
 func leastAllocs(samples int, work func()) float64 {
 	previous := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(previous)
@@ -101,14 +107,6 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 			continue
 		}
 
-		assert.InDelta(
-			t,
-			tt.wantAllocs,
-			allocs,
-			0,
-			"%s: allocations per build of %s flags",
-			tt.name,
-			strconv.Itoa(tt.flags),
-		)
+		allocguard.Assert(t, fmt.Sprintf("build of %d flags", tt.flags), tt.wantAllocs, allocs)
 	}
 }

@@ -197,7 +197,7 @@ func TestAnAnswerFetchedUnderAnOldVersionIsNotCached(t *testing.T) {
 }
 
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestVersionedCacheHitAllocatesNothing(t *testing.T) {
+func TestVersionedCacheHitAllocatesNothing_AllocationsBudget(t *testing.T) {
 	src := segment.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
 	res := versioned(t, src, segAlphaName)
 	lookups := []segment.Lookup{{Segment: segAlphaName, ID: "a"}}

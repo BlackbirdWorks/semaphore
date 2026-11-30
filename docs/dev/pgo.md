@@ -57,10 +57,29 @@ the result stays on the stack after inlining (`cmd/relayproxy/flagruntime/evalua
 Measured on a quiet machine: the handler benchmarks of `corehttp` and `handler/ofrep`, built with `-pgo=off` and with the
 committed profile, run interleaved on pinned CPUs, count 10, `benchstat`.
 
-- The time gain is small and not the same for every path: the geometric mean is 1.6% faster. The bulk and the OFREP
-  handler rows are 3% to 4.5% faster; the single evaluation through the whole chain is 2.2% to 2.4% slower.
-- The differences are larger than the noise (each row is within 1% across runs, p below 0.001), so they are real, and
-  small: the profile does not change which path is the cost.
+- Each row below is the time per operation without the profile and with it (10 runs each, `benchstat`). A row is
+  significant when p is 0.05 or less (0.000 is printed for p below 0.0005); the others are marked "no change".
+
+  | Benchmark | Change | p |
+  |---|---|---|
+  | OFREP single, static, 200 | 2.36% slower | 0.000 |
+  | OFREP single, query, 200 | 2.21% slower | 0.000 |
+  | OFREP bulk, 200 | 3.22% faster | 0.000 |
+  | OFREP bulk, 304 | 3.13% faster | 0.000 |
+  | version 1 single (`eval`) | no change | 0.128 |
+  | version 1 all flags (`allflags`) | 1.56% faster | 0.001 |
+  | flag change, 200 | 2.09% faster | 0.000 |
+  | flag change, 304 | 4.50% slower | 0.000 |
+  | `Evaluate` serial | 4.51% faster | 0.000 |
+  | `Evaluate` parallel | 4.17% faster | 0.000 |
+  | `BulkEvaluate` `query` serial | 3.27% faster | 0.000 |
+  | `BulkEvaluate` `query` parallel | 3.12% faster | 0.000 |
+  | `BulkEvaluate` `query?other=1` serial | 2.62% faster | 0.000 |
+  | `BulkEvaluate` `query?other=1` parallel | 3.05% faster | 0.000 |
+
+  The geometric mean is 1.56% faster. In plain words: the profile gives a small gain on the bulk paths and a small loss
+  on single evaluation (and on the 304 of a flag change), so the result is mixed, and the profile does not change which
+  path is the cost.
 - Allocations change by one per request in `corehttp` (43 to 42 for a single evaluation, 29 to 28 for a 304), and the
   bytes by about 1%. The guard of the allocations is therefore measured without the profile (`-pgo=off`).
 - To repeat it, use `task pgo-bench`, see [Measure it yourself](#measure-it-yourself).

@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"fmt"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -10,14 +11,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/rules/parser"
+	"github.com/blackbirdworks/semaphore/testhelpers/allocguard"
 )
 
 // allocSamples is how many single runs steadyAllocs measures.
 const allocSamples = 100
 
 // steadyAllocs is the allocations that one run of work makes by itself: the least of [allocSamples] runs, each
-// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. A goroutine that runs
-// meanwhile adds to a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
+// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. Other work of the process
+// (a goroutine, or the runtime, which refreshes its type-assertion caches at random and allocates when it does) adds to
+// a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
 // race detector, which drops one put in four at random) makes a sample allocate more, so the least sample is the cost
 // of a run that finds what it needs in the pools: the same figure in every process, with and without -race. The
 // garbage collector is off while the samples run, and it runs once before them: a collection empties the pools too.
@@ -95,7 +98,7 @@ func TestEvaluator_Process_AllocationsBudget(t *testing.T) {
 		}
 
 		t.Logf("%-28s %v allocations per call", tt.name, allocs)
-		assert.InDelta(t, want, allocs, 0, "%s: allocations per call (race build: %t)", tt.name, raceBuild)
+		allocguard.Assert(t, fmt.Sprintf("%s (race build: %t)", tt.name, raceBuild), want, allocs)
 	}
 
 	// the control: a call that parses the rule allocates, so the measure above sees allocations when there are some

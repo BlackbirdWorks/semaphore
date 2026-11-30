@@ -102,7 +102,7 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 // same for 10 and for 100 flags, and a fraction of what the evaluation of the 100 flags allocates, which is the control
 // row (it must allocate, at least once per flag). It is not parallel on purpose: AllocsPerRun counts the allocations of
 // the parallel tests too, and a test that changes the working directory (which is process wide) cannot be parallel.
-func TestBulkEvaluate_Allocations(t *testing.T) {
+func TestBulkEvaluate_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	small := newBulkRoute(t, 10)

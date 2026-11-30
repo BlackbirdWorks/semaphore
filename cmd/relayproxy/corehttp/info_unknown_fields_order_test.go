@@ -160,7 +160,7 @@ func statusOf(objects map[string]*flagruntime.ObjectStatus) *relaycore.Status {
 //
 // The test is serial: AllocsPerRun counts the allocations of the whole process, so no parallel test may run during it.
 // t.Chdir makes the test serial for the runner and for paralleltest alike.
-func TestUnknownFieldsInfoKeepsTheTenSmallestPaths(t *testing.T) {
+func TestUnknownFieldsInfoKeepsTheTenSmallestPaths_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	reference := func(objects map[string]*flagruntime.ObjectStatus) ([]string, int) {
