@@ -9,8 +9,10 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 ## Relay proxy
 - [Overview](relay-proxy/README.md)
 - [Installation](relay-proxy/install.md)
-- [Getting started](relay-proxy/getting-started.md) and [with a file store](relay-proxy/getting-started-file-store.md) (no emulator)
+- [Getting started](relay-proxy/getting-started.md) and [with a directory](relay-proxy/getting-started-file-store.md) (no emulator)
 - [Bootstrap file](relay-proxy/bootstrap-config.md) (the configuration of the relay: connections, flag sets, API keys, exporters)
+- [Flag sets from your buckets](relay-proxy/flag-sources.md) (the direct way: the relay finds flag set files in S3 and serves them, no publish step)
+- [Two ways to run](relay-proxy/direct-or-published.md) (direct flag sources or a published manifest)
 - [Schema reference](reference/schema.md) (generated: bootstrap file, manifest, flag-set and segments documents)
 - [Relay core](relay-proxy/relay-core.md) (how the relay starts, reloads in place and shuts down)
 - [Runbook](relay-proxy/runbook.md) (store outage, bad object, rejected generation, `pendingRestart`, key rotation, rollback)
