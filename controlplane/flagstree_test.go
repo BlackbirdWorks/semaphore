@@ -1,12 +1,14 @@
 package controlplane_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
@@ -410,6 +412,80 @@ func TestFlagsTree_DecodeEntries_Many(t *testing.T) {
 			require.Len(t, got, tt.count)
 			assert.Equal(t, tt.count-1, got[fmt.Sprintf("k%d", tt.count-1)].X)
 			assert.Equal(t, 0, got["k0"].X)
+		})
+	}
+}
+
+// TestFlagsTree_LibraryErrors checks that each reader reports the error of the YAML library with its text unchanged,
+// and that errors.As still reaches the type of the library error.
+func TestFlagsTree_LibraryErrors(t *testing.T) {
+	t.Parallel()
+
+	type value struct {
+		X int `yaml:"x"`
+	}
+
+	tests := []struct {
+		run      func(t *testing.T) error
+		libError func() error
+		name     string
+		wantType bool
+	}{
+		{
+			name: "ParseFlagsTree, a syntax error",
+			run: func(*testing.T) error {
+				_, err := controlplane.ParseFlagsTree([]byte("a: [\n"))
+
+				return err
+			},
+			libError: func() error {
+				var doc yaml.Node
+
+				return yaml.NewDecoder(strings.NewReader("a: [\n")).Decode(&doc)
+			},
+		},
+		{
+			name: "Decode, a value of the wrong type",
+			run: func(t *testing.T) error {
+				tree, err := controlplane.ParseFlagsTree([]byte("a: {x: text}\n"))
+				require.NoError(t, err)
+
+				return tree.Decode(&map[string]value{})
+			},
+			libError: func() error { return yaml.Unmarshal([]byte("a: {x: text}\n"), &map[string]value{}) },
+			wantType: true,
+		},
+		{
+			name: "DecodeEntries, a value of the wrong type",
+			run: func(t *testing.T) error {
+				tree, err := controlplane.ParseFlagsTree([]byte("a: {x: text}\n"))
+				require.NoError(t, err)
+
+				entries, plain := tree.Entries()
+				require.True(t, plain)
+
+				return tree.DecodeEntries(entries, &map[string]value{})
+			},
+			libError: func() error { return yaml.Unmarshal([]byte("a: {x: text}\n"), &map[string]value{}) },
+			wantType: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := tt.run(t)
+			want := tt.libError()
+
+			require.Error(t, got)
+			require.Error(t, want)
+			assert.Equal(t, want.Error(), got.Error())
+			require.Error(t, errors.Unwrap(got))
+
+			var typeErr *yaml.TypeError
+
+			assert.Equal(t, tt.wantType, errors.As(got, &typeErr))
 		})
 	}
 }

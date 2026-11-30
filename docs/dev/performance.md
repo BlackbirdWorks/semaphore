@@ -175,6 +175,10 @@ Why taking a flag over is safe:
 - A file that is not a plain mapping (a merge key, an alias, a duplicate key, a decode error, JSON
   text, another format) is read by the whole-file readers: the answers, the errors and their text are the same as before.
   A name that is written twice is found before any chunk is decoded, so the error is the one of the whole file.
+- A flag that is taken over does not write again the log lines that validation writes when a flag is built. The only
+  line of that kind is the warning about a rule that uses a segment the service does not define, and it is written
+  only when the service has a segment catalogue, which the relay never gives it: a user of the relay sees no
+  difference. (Evaluation log lines are not part of the build.)
 - Flags are immutable after a build: two generations hold the same flag value and nobody writes it. A test holds the
   old generation with weak pointers and shows that it is collected once the new one runs (what only it held is
   released; what was shared stays).

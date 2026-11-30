@@ -46,6 +46,14 @@ type FlagCheck struct {
 	Steps int
 }
 
+// libraryError is an error of the YAML library that a reader reports as the engine parser does: its text is the text
+// of the library, unchanged, and [errors.Is] and [errors.As] reach the library error (for example a [yaml.TypeError]).
+type libraryError struct{ err error }
+
+func (e *libraryError) Error() string { return e.err.Error() }
+
+func (e *libraryError) Unwrap() error { return e.err }
+
 // ParseFlagsTree reads the first YAML document of a flag file, as the engine parser does, and notes whether a second
 // document follows. The caller has checked that the text is not JSON (that is read by another path). The error is the
 // one of the YAML library, unchanged. An empty file gives an empty tree.
@@ -60,7 +68,7 @@ func ParseFlagsTree(data []byte) (*FlagsTree, error) {
 	}
 
 	if err != nil {
-		return nil, err //nolint:wrapcheck // the caller reports the library error as the engine parser does
+		return nil, &libraryError{err: err}
 	}
 
 	tree := &FlagsTree{doc: &doc}
@@ -84,7 +92,12 @@ func (t *FlagsTree) Decode(out any) error {
 		return nil
 	}
 
-	return t.doc.Decode(out) //nolint:wrapcheck // the caller reports the library error as the engine parser does
+	err := t.doc.Decode(out)
+	if err != nil {
+		return &libraryError{err: err}
+	}
+
+	return nil
 }
 
 // UnknownFields checks the whole file against the flag format and lists the unknown fields, as [UnmarshalFlags]
@@ -203,7 +216,7 @@ func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
 
 		err := chunk.Decode(out)
 		if err != nil {
-			return err //nolint:wrapcheck // the caller reports the library error as the engine parser does
+			return &libraryError{err: err}
 		}
 	}
 
