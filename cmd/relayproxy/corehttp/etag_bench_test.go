@@ -29,11 +29,11 @@ type etagRoute struct {
 
 func etagRoutes() []etagRoute {
 	return []etagRoute{
-		{name: "flag-change", method: http.MethodGet, path: pathChange},
+		{name: routeChange, method: http.MethodGet, path: pathChange},
 		{name: "flag-configuration", method: http.MethodPost, path: pathConfig, body: `{}`},
 		{name: "flag-configuration-list", method: http.MethodPost, path: pathConfig,
 			body: `{"flags":["flag-1","flag-2","flag-3"]}`},
-		{name: "ofrep-bulk", method: http.MethodPost, path: pathBulk, body: etagBenchBody},
+		{name: routeBulk, method: http.MethodPost, path: pathBulk, body: etagBenchBody},
 	}
 }
 

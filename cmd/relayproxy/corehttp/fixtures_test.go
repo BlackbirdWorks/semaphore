@@ -25,6 +25,13 @@ const (
 	msgOFREPNoFlagSet = `the API key does not give access to a flag set`
 )
 
+// The names of the routes of the benchmarks and of their rows.
+const (
+	routeBulk   = "ofrep-bulk"
+	routeEval   = "eval"
+	routeChange = "flag-change"
+)
+
 const (
 	pathOFREPBulk = "/ofrep/v1/evaluate/flags"
 	pathOFREPOne  = "/ofrep/v1/evaluate/flags/"

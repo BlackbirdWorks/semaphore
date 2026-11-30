@@ -43,6 +43,7 @@ func BenchmarkServer_FlagSetKeyAuth(b *testing.B) {
 
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
+
 		if rec.Code == http.StatusUnauthorized {
 			require.NotEqual(b, http.StatusUnauthorized, rec.Code)
 		}

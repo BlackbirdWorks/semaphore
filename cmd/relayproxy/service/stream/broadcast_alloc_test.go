@@ -16,22 +16,22 @@ import (
 // allocSamples is how many single runs steadyAllocs measures.
 const allocSamples = 100
 
-// steadyAllocs is the allocations of one run of fn that its own work makes: the least of [allocSamples] runs, each
-// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. A goroutine that happens to
-// run meanwhile adds to a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
+// steadyAllocs is the allocations that one run of work makes by itself: the least of [allocSamples] runs, each
+// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. A goroutine that runs
+// meanwhile adds to a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
 // race detector, which drops one put in four at random) makes a sample allocate more, so the least sample is the cost
-// of a run that finds what it needs in the pools: the same figure in every process, with and without -race. The garbage
-// collector is off while the samples run, and it runs once before them: a collection empties the pools too.
-func steadyAllocs(fn func()) float64 {
+// of a run that finds what it needs in the pools: the same figure in every process, with and without -race. The
+// garbage collector is off while the samples run, and it runs once before them: a collection empties the pools too.
+func steadyAllocs(work func()) float64 {
 	previous := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(previous)
 
 	runtime.GC()
 
-	least := testing.AllocsPerRun(1, fn)
+	least := testing.AllocsPerRun(1, work)
 
 	for range allocSamples - 1 {
-		least = min(least, testing.AllocsPerRun(1, fn))
+		least = min(least, testing.AllocsPerRun(1, work))
 	}
 
 	return least
@@ -67,7 +67,11 @@ func TestWebsocketService_BroadcastFlagChanges_AllocationsBudget(t *testing.T) {
 		delivered := make([]atomic.Int64, tt.clients)
 
 		for i := range tt.clients {
-			conn := &mockConn{writeJSONFunc: func(any) error { delivered[i].Add(1); return nil }}
+			conn := &mockConn{writeJSONFunc: func(any) error {
+				delivered[i].Add(1)
+
+				return nil
+			}}
 			registerActive(t, svc, conn, "set", fmt.Sprintf("key-%d", i))
 		}
 
@@ -75,7 +79,14 @@ func TestWebsocketService_BroadcastFlagChanges_AllocationsBudget(t *testing.T) {
 		allocs := steadyAllocs(func() { svc.BroadcastFlagChanges("set", diff) })
 
 		for i := range delivered {
-			assert.Equal(t, delivered[0].Load(), delivered[i].Load(), "%s: client %d got as many messages as the first", tt.name, i)
+			assert.Equal(
+				t,
+				delivered[0].Load(),
+				delivered[i].Load(),
+				"%s: client %d got as many messages as the first",
+				tt.name,
+				i,
+			)
 		}
 
 		assert.Positive(t, delivered[0].Load(), "%s: the broadcast reaches the clients", tt.name)

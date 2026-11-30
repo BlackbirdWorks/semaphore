@@ -39,21 +39,20 @@ type hotBudget struct {
 // of 100 single requests with the garbage collector off, so a goroutine of the runtime that allocates meanwhile never
 // adds to it, and no collection empties the pools).
 //
-// What the least of 100 can hide: an allocation that a request makes only now and then (one in more than 100 requests,
-// or only when a pool is empty, a cache is cold or a buffer has to grow). The figure is the cost of a request that finds
-// everything in place, which is the steady state of the relay and the cost that a regression moves. A cost that is paid
-// once is not a per request cost and the guard does not see it either.
+// What the least of 100 can hide: an allocation that a request makes only now and then (one in more than 100
+// requests, or only when a pool is empty, a cache is cold or a buffer has to grow). The figure is the cost of a request
+// that finds everything in place, which is the steady state of the relay and the cost that a regression moves. A cost
+// that is paid once is not a per request cost and the guard does not see it either.
 //
 // A row that fails says one of two things.
 //   - The figure rose: the change allocates more on a hot path. Remove the allocation. If it is needed, say why in the
 //     pull request, and set the new figure here, in the row and in the race row.
 //   - The figure fell: an optimisation worked. Lower the figure, so that the gain is kept.
 //
-// To read the figures of every row after a change: go test -run TestHotPaths_AllocationsBudget -v ./cmd/relayproxy/corehttp
-// prints them (the race figures with -race). The test is not parallel on purpose: AllocsPerRun counts the allocations
-// of the parallel tests too.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
+// To read the figures of every row after a change, run
+// `go test -run TestHotPaths_AllocationsBudget -v ./cmd/relayproxy/corehttp`: it prints them (the race figures with
+// -race). The test is not parallel on purpose (t.Chdir forbids it, and AllocsPerRun counts the allocations of the
+// parallel tests too).
 func TestHotPaths_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
@@ -77,20 +76,37 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody, wantAllocs: 43, wantRaceAllocs: 43},
 		{name: "OFREP single, query", handler: querying.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: "/ofrep/v1/evaluate/flags/flag-1", body: hotContextBody, wantAllocs: 45, wantRaceAllocs: 45},
-		{name: "OFREP single, percentage", handler: querying.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: "/ofrep/v1/evaluate/flags/flag-2", body: hotContextBody, wantAllocs: 43, wantRaceAllocs: 43},
+		{
+			name:           "OFREP single, percentage",
+			handler:        querying.handler,
+			method:         http.MethodPost,
+			wantStatus:     http.StatusOK,
+			path:           "/ofrep/v1/evaluate/flags/flag-2",
+			body:           hotContextBody,
+			wantAllocs:     43,
+			wantRaceAllocs: 43,
+		},
 		{name: "OFREP bulk, 100 flags", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: pathBulk, body: hotContextBody, wantAllocs: 136, wantRaceAllocs: 137},
 		{name: "OFREP bulk, 1000 flags", handler: large.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: pathBulk, body: hotContextBody, wantAllocs: 1036, wantRaceAllocs: 1037},
-		{name: "OFREP bulk 304, 1000 flags", handler: large.handler, method: http.MethodPost,
-			path: pathBulk, body: hotContextBody, ifNoneMatch: true, wantStatus: http.StatusNotModified, wantAllocs: 29, wantRaceAllocs: 29},
+		{
+			name:           "OFREP bulk 304, 1000 flags",
+			handler:        large.handler,
+			method:         http.MethodPost,
+			path:           pathBulk,
+			body:           hotContextBody,
+			ifNoneMatch:    true,
+			wantStatus:     http.StatusNotModified,
+			wantAllocs:     29,
+			wantRaceAllocs: 29,
+		},
 		{name: "version 1 single", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: "/v1/feature/flag-0/eval", body: hotEvalBody, wantAllocs: 37, wantRaceAllocs: 37},
 		{name: "version 1 all flags, 100 flags", handler: small.handler, method: http.MethodPost,
-			path: "/v1/allflags", body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 246, wantRaceAllocs: 246},
+			path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 246, wantRaceAllocs: 246},
 		{name: "version 1 all flags, 1000 flags", handler: large.handler, method: http.MethodPost,
-			path: "/v1/allflags", body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 2057, wantRaceAllocs: 2057},
+			path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 2057, wantRaceAllocs: 2057},
 		{name: "flag change", handler: large.handler, method: http.MethodGet, path: pathChange,
 			wantStatus: http.StatusOK, wantAllocs: 1031, wantRaceAllocs: 1031},
 		{name: "flag change 304", handler: large.handler, method: http.MethodGet, path: pathChange,

@@ -3,7 +3,6 @@ package corehttp_test
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -82,16 +81,6 @@ func newValueRoutes(tb testing.TB, flags int, value string) *valueRoutes {
 	}
 }
 
-func valueRequest(tb testing.TB, path, body string) *http.Request {
-	tb.Helper()
-
-	req := httptest.NewRequestWithContext(tb.Context(), http.MethodPost, path, strings.NewReader(body))
-	req.Header.Set(contentType, "application/json")
-	req.Header.Set(xAPIKey, tenantKey)
-
-	return req
-}
-
 // BenchmarkValueEncoding measures what a variation value costs on the evaluation endpoints, by kind of value: OFREP
 // single and bulk (10, 100 and 1000 flags), and the version 1 single and all flags answers, through the handlers.
 func BenchmarkValueEncoding(b *testing.B) {
@@ -112,10 +101,7 @@ func BenchmarkValueEncoding(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				if err := single.ofrep.Evaluate(lean.prepare()); err != nil {
-					require.NoError(b, err)
-				}
-				single.status = lean.sink.status
+				single.status = lean.call(b, single.ofrep.Evaluate)
 			}
 
 			require.Equal(b, http.StatusOK, single.status)
@@ -129,10 +115,7 @@ func BenchmarkValueEncoding(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				if err := single.eval.Handler(lean.prepare()); err != nil {
-					require.NoError(b, err)
-				}
-				single.status = lean.sink.status
+				single.status = lean.call(b, single.eval.Handler)
 			}
 
 			require.Equal(b, http.StatusOK, single.status)
@@ -148,10 +131,7 @@ func BenchmarkValueEncoding(b *testing.B) {
 				b.ReportAllocs()
 
 				for b.Loop() {
-					if err := bulk.ofrep.BulkEvaluate(lean.prepare()); err != nil {
-						require.NoError(b, err)
-					}
-					bulk.status = lean.sink.status
+					bulk.status = lean.call(b, bulk.ofrep.BulkEvaluate)
 				}
 
 				require.Equal(b, http.StatusOK, bulk.status)
@@ -160,12 +140,16 @@ func BenchmarkValueEncoding(b *testing.B) {
 			b.Run("ofrep-bulk-parallel/"+name, func(b *testing.B) {
 				bulk := newValueRoutes(b, flags, kinds[kind])
 
+				source := requestSource(func() *leanRequest {
+					return newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags", flagBody, "")
+				})
+
 				var failures atomic.Int64
 
 				b.ReportAllocs()
 				b.ResetTimer()
 				b.RunParallel(func(pb *testing.PB) {
-					lean := newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags", flagBody, "")
+					lean := source()
 
 					for pb.Next() {
 						err := bulk.ofrep.BulkEvaluate(lean.prepare())
@@ -184,10 +168,7 @@ func BenchmarkValueEncoding(b *testing.B) {
 				b.ReportAllocs()
 
 				for b.Loop() {
-					if err := bulk.all.Handler(lean.prepare()); err != nil {
-						require.NoError(b, err)
-					}
-					bulk.status = lean.sink.status
+					bulk.status = lean.call(b, bulk.all.Handler)
 				}
 
 				require.Equal(b, http.StatusOK, bulk.status)

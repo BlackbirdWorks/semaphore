@@ -15,28 +15,28 @@ import (
 )
 
 // buildSamples is how many single builds the least figure is taken over without the race detector (a build of 1,000
-// flags takes 70 ms there). A build allocates the same number of times every time, but AllocsPerRun counts the mallocs of
-// the whole process, and about one run in ten of a build measured one or two more (a goroutine of the process that ran
-// meanwhile; the first runs of a process are the noisiest). The least of many runs is the build alone: with three samples
-// about one test run in ten saw only noisy samples and failed, with fifteen none did in 90 runs.
+// flags takes 70 ms there). A build allocates the same number of times every time, but AllocsPerRun counts the mallocs
+// of the whole process, and about one run in ten of a build measured one or two more (a goroutine of the process that
+// ran meanwhile; the first runs of a process are the noisiest). The least of many runs is the build alone: with three
+// samples about one test run in ten saw only noisy samples and failed, with fifteen none did in 90 runs.
 const buildSamples = 15
 
 // raceBuildSamples is the same under the race detector, where a build takes seconds and the figure is a lower bound.
 const raceBuildSamples = 3
 
-// leastAllocs is the allocations of one run of fn that its own work makes: the least of samples runs, each measured alone
+// leastAllocs is the allocations that one run of work makes by itself: the least of samples runs, each measured alone
 // with [testing.AllocsPerRun], which counts the mallocs of the whole process (a goroutine that runs meanwhile adds to a
 // sample but never takes from it). The garbage collector is off while the samples run, and it runs once before them.
-func leastAllocs(samples int, fn func()) float64 {
+func leastAllocs(samples int, work func()) float64 {
 	previous := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(previous)
 
 	runtime.GC()
 
-	least := testing.AllocsPerRun(1, fn)
+	least := testing.AllocsPerRun(1, work)
 
 	for range samples - 1 {
-		least = min(least, testing.AllocsPerRun(1, fn))
+		least = min(least, testing.AllocsPerRun(1, work))
 	}
 
 	return least
@@ -48,8 +48,8 @@ func leastAllocs(samples int, fn func()) float64 {
 // a row is exact without the race detector, and under -race it is a lower bound (see the row).
 //
 // A row that fails says one of two things.
-//   - The figure rose: a reload allocates more. Remove the allocation. If it is needed, say why in the pull request, and
-//     set the new figure here.
+//   - The figure rose: a reload allocates more. Remove the allocation. If it is needed, say why in the pull request,
+//     and set the new figure here.
 //   - The figure fell: an optimisation worked. Lower the figure, so that the gain is kept.
 //
 // The test is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
@@ -82,7 +82,8 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 		)
 
 		allocs := leastAllocs(samples, func() {
-			built, errRun = flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{}).Build(context.Background(), published)
+			built, errRun = flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{}).
+				Build(context.Background(), published)
 		})
 
 		require.NoError(t, errRun, tt.name)
@@ -100,6 +101,14 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 			continue
 		}
 
-		assert.InDelta(t, tt.wantAllocs, allocs, 0, "%s: allocations per build of %s flags", tt.name, strconv.Itoa(tt.flags))
+		assert.InDelta(
+			t,
+			tt.wantAllocs,
+			allocs,
+			0,
+			"%s: allocations per build of %s flags",
+			tt.name,
+			strconv.Itoa(tt.flags),
+		)
 	}
 }

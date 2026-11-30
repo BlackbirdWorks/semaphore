@@ -9,9 +9,9 @@ import (
 )
 
 // assertValueAllocationsBudget pins the allocations of the evaluation handlers for each kind of value to the figure
-// that they are measured at: the figure is exact, so a rise (more work on the hot path) and a fall (a gain to keep) both
-// fail, and the row is set to the new figure on purpose. The figure is the one of the handler: the request is built
-// once and sent again. It is called by [TestHotPath_AllocationsBudget], which is not parallel:
+// that they are measured at: the figure is exact, so a rise (more work on the hot path) and a fall (a gain to keep)
+// both fail, and the row is set to the new figure on purpose. The figure is the one of the handler: the request is
+// built once and sent again. It is called by [TestHotPath_AllocationsBudget], which is not parallel:
 // AllocsPerRun counts the allocations of the parallel tests too.
 func assertValueAllocationsBudget(t *testing.T) {
 	t.Helper()

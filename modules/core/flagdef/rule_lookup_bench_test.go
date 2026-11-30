@@ -264,7 +264,11 @@ func smallQueries(n int) []string {
 // benchLoad measures the first load of count flags that each carry a distinct short query, the shape of a typical
 // configuration file, into a Service that has compiled nothing. (It used one Service for every iteration, so only the
 // first iteration compiled and the figure fell with the number of iterations: 22 ms became 4 ms for 1000 flags.)
-func benchLoad(b *testing.B, count int) { benchColdLoad(b, count, count) }
+func benchLoad(b *testing.B, count int) {
+	b.Helper()
+
+	benchColdLoad(b, count, count)
+}
 
 // benchColdLoad measures the first load of count flags into a Service that has compiled nothing: every query is
 // compiled, as at the start of a relay or for a flag set of new queries. The flags carry one of texts distinct queries
@@ -292,7 +296,8 @@ func benchColdLoad(b *testing.B, count, texts int) {
 		b.StartTimer()
 
 		for _, flg := range flags {
-			if err := flg.IsValid(svc); err != nil {
+			err := flg.IsValid(svc)
+			if err != nil {
 				require.NoError(b, err)
 			}
 		}

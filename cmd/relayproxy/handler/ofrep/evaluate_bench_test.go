@@ -46,8 +46,8 @@ func (*rewind) Close() error                 { return nil }
 type benchRequest struct {
 	req  *http.Request
 	body *rewind
-	data []byte
 	sink sinkWriter
+	data []byte
 }
 
 func newBenchRequest(tb testing.TB, target string, data []byte, pathValue string) *benchRequest {
@@ -76,6 +76,17 @@ func (l *benchRequest) prepare() (http.ResponseWriter, *http.Request) {
 	return &l.sink, l.req
 }
 
+// call sends the request once more through a handler that returns an error. The check is a plain if: require costs
+// 150 ns a call, which a benchmark of 7 µs must not measure.
+func (l *benchRequest) call(tb testing.TB, handler func(http.ResponseWriter, *http.Request) error) {
+	tb.Helper()
+
+	err := handler(l.prepare())
+	if err != nil {
+		require.NoError(tb, err)
+	}
+}
+
 // BenchmarkEvaluate measures one OFREP single-flag evaluation through the handler, request binding and response
 // writing included, serial and from all the cores. It guards the evaluation hot path: allocations per operation must
 // not increase.
@@ -94,9 +105,7 @@ func BenchmarkEvaluate(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			if err := ctrl.Evaluate(lean.prepare()); err != nil {
-				require.NoError(b, err)
-			}
+			lean.call(b, ctrl.Evaluate)
 		}
 
 		require.Equal(b, http.StatusOK, lean.sink.status)
@@ -139,9 +148,7 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				if err := ctrl.BulkEvaluate(lean.prepare()); err != nil {
-					require.NoError(b, err)
-				}
+				lean.call(b, ctrl.BulkEvaluate)
 			}
 
 			require.Equal(b, http.StatusOK, lean.sink.status)

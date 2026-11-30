@@ -17,7 +17,8 @@ import (
 
 const (
 	sdkDefault = "sdkDefault"
-	// benchUsers is the number of distinct users that the benchmarks cycle through: a power of two, so that the index is a mask.
+	// benchUsers is the number of distinct users that the benchmarks cycle through: a power of two, so that the index
+	// is a mask.
 	benchUsers = 1024
 )
 
@@ -347,7 +348,11 @@ func BenchmarkJSONVar_RuleComplex(b *testing.B) {
 
 func BenchmarkJSONVar_RolloutProgressive(b *testing.B) {
 	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
-		_, err := client.JSONVariation("json-rollout-progressive", user, map[string]any{sdkDefault: fixtures.FlagsetDefault})
+		_, err := client.JSONVariation(
+			"json-rollout-progressive",
+			user,
+			map[string]any{sdkDefault: fixtures.FlagsetDefault},
+		)
 
 		return err
 	})
@@ -355,7 +360,11 @@ func BenchmarkJSONVar_RolloutProgressive(b *testing.B) {
 
 func BenchmarkJSONVar_RolloutScheduled(b *testing.B) {
 	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
-		_, err := client.JSONVariation("json-rollout-scheduled", user, map[string]any{sdkDefault: fixtures.FlagsetDefault})
+		_, err := client.JSONVariation(
+			"json-rollout-scheduled",
+			user,
+			map[string]any{sdkDefault: fixtures.FlagsetDefault},
+		)
 
 		return err
 	})
@@ -403,7 +412,11 @@ func BenchmarkJSONArrayVar_RuleComplex(b *testing.B) {
 
 func BenchmarkJSONArrayVar_RolloutProgressive(b *testing.B) {
 	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
-		_, err := client.JSONArrayVariation("jsonArr-rollout-progressive", user, []any{sdkDefault, fixtures.FlagsetDefault})
+		_, err := client.JSONArrayVariation(
+			"jsonArr-rollout-progressive",
+			user,
+			[]any{sdkDefault, fixtures.FlagsetDefault},
+		)
 
 		return err
 	})
@@ -411,7 +424,11 @@ func BenchmarkJSONArrayVar_RolloutProgressive(b *testing.B) {
 
 func BenchmarkJSONArrayVar_RolloutScheduled(b *testing.B) {
 	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
-		_, err := client.JSONArrayVariation("jsonArr-rollout-scheduled", user, []any{sdkDefault, fixtures.FlagsetDefault})
+		_, err := client.JSONArrayVariation(
+			"jsonArr-rollout-scheduled",
+			user,
+			[]any{sdkDefault, fixtures.FlagsetDefault},
+		)
 
 		return err
 	})

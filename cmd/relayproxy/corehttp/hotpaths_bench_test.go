@@ -39,8 +39,8 @@ func (*rewindBody) Close() error                 { return nil }
 type leanRequest struct {
 	req  *http.Request
 	body *rewindBody
-	data []byte
 	sink sinkWriter
+	data []byte
 }
 
 func newLeanRequest(tb testing.TB, method, path, body, ifNoneMatch string) *leanRequest {
@@ -80,6 +80,19 @@ func (l *leanRequest) prepare() (http.ResponseWriter, *http.Request) {
 	return &l.sink, l.req
 }
 
+// call sends the request once more through a handler that returns an error, and returns the status. The check is a
+// plain if: require costs 150 ns a call, which a benchmark of 5 µs must not measure.
+func (l *leanRequest) call(tb testing.TB, handler func(http.ResponseWriter, *http.Request) error) int {
+	tb.Helper()
+
+	err := handler(l.prepare())
+	if err != nil {
+		require.NoError(tb, err)
+	}
+
+	return l.sink.status
+}
+
 // serve sends the request once more through the handler and returns the status.
 func (l *leanRequest) serve(handler http.Handler) int {
 	handler.ServeHTTP(l.prepare())
@@ -88,7 +101,8 @@ func (l *leanRequest) serve(handler http.Handler) int {
 }
 
 // requestSource builds one request for each goroutine of a RunParallel before the timer starts, so that no goroutine
-// of the benchmark builds one (a failed `require` must run on the goroutine of the benchmark). It hands them out one by one.
+// of the benchmark builds one (a failed `require` must run on the goroutine of the benchmark). It hands them out one
+// by one.
 func requestSource(build func() *leanRequest) func() *leanRequest {
 	items := make([]*leanRequest, runtime.GOMAXPROCS(0))
 	for i := range items {
@@ -114,7 +128,12 @@ type hotRoute struct {
 
 func hotRoutes() []hotRoute {
 	return []hotRoute{
-		{name: "ofrep-single-static", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody},
+		{
+			name:   "ofrep-single-static",
+			method: http.MethodPost,
+			path:   "/ofrep/v1/evaluate/flags/flag-0",
+			body:   hotContextBody,
+		},
 		{
 			name: "ofrep-single-query", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-1",
 			body: hotContextBody, minFlags: 2,
@@ -123,10 +142,10 @@ func hotRoutes() []hotRoute {
 			name: "ofrep-single-percentage", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/flag-2",
 			body: hotContextBody, minFlags: 3,
 		},
-		{name: "ofrep-bulk", method: http.MethodPost, path: pathBulk, body: hotContextBody, conditional: true},
-		{name: "eval", method: http.MethodPost, path: "/v1/feature/flag-0/eval", body: hotEvalBody},
-		{name: "allflags", method: http.MethodPost, path: "/v1/allflags", body: hotAllBody},
-		{name: "flag-change", method: http.MethodGet, path: pathChange, conditional: true},
+		{name: routeBulk, method: http.MethodPost, path: pathBulk, body: hotContextBody, conditional: true},
+		{name: routeEval, method: http.MethodPost, path: "/v1/feature/flag-0/eval", body: hotEvalBody},
+		{name: "allflags", method: http.MethodPost, path: pathAllFlags, body: hotAllBody},
+		{name: routeChange, method: http.MethodGet, path: pathChange, conditional: true},
 		{name: "flag-configuration", method: http.MethodPost, path: pathConfig, body: `{}`, conditional: true},
 	}
 }
@@ -214,8 +233,8 @@ func BenchmarkHotPaths(b *testing.B) {
 }
 
 // BenchmarkRefusalParallel is the refusal of a request for its API key from all the cores at once, through the whole
-// handler chain: a wrong key, a missing key, a key of 64 KiB, and a malformed Authorization header, on the endpoints that
-// clients call most. The rows of BenchmarkRefusal are the serial ones.
+// handler chain: a wrong key, a missing key, a key of 64 KiB, and a malformed Authorization header, on the endpoints
+// that clients call most. The rows of BenchmarkRefusal are the serial ones.
 func BenchmarkRefusalParallel(b *testing.B) {
 	rig := newV2(b)
 	handler, _ := rig.chain(b)
@@ -235,7 +254,12 @@ func BenchmarkRefusalParallel(b *testing.B) {
 				b.ResetTimer()
 				b.RunParallel(func(pb *testing.PB) {
 					req, body := newRefusalRequest(b, &endpoint, &tt)
-					lean := &leanRequest{req: req, data: body, body: &rewindBody{}, sink: sinkWriter{header: http.Header{}}}
+					lean := &leanRequest{
+						req:  req,
+						data: body,
+						body: &rewindBody{},
+						sink: sinkWriter{header: http.Header{}},
+					}
 					req.Body = lean.body
 
 					for pb.Next() {
@@ -307,7 +331,11 @@ func BenchmarkReload(b *testing.B) {
 			rig := newV2With(b, &v2Options{flags: loadtest.ManyFlagsYAML(flags)})
 			variants := [2][]byte{
 				[]byte(loadtest.ManyFlagsYAML(flags)),
-				[]byte(loadtest.ManyFlagsYAML(flags) + "extra-flag:\n  variations: {A: true, B: false}\n  defaultRule: {variation: A}\n"),
+				[]byte(
+					loadtest.ManyFlagsYAML(
+						flags,
+					) + "extra-flag:\n  variations: {A: true, B: false}\n  defaultRule: {variation: A}\n",
+				),
 			}
 
 			b.ReportAllocs()

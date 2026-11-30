@@ -15,30 +15,30 @@ import (
 // allocSamples is how many single runs steadyAllocs measures.
 const allocSamples = 100
 
-// steadyAllocs is the allocations of one run of fn that its own work makes: the least of [allocSamples] runs, each
-// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. A goroutine that happens to
-// run meanwhile adds to a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
+// steadyAllocs is the allocations that one run of work makes by itself: the least of [allocSamples] runs, each
+// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. A goroutine that runs
+// meanwhile adds to a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
 // race detector, which drops one put in four at random) makes a sample allocate more, so the least sample is the cost
-// of a run that finds what it needs in the pools: the same figure in every process, with and without -race. The garbage
-// collector is off while the samples run, and it runs once before them: a collection empties the pools too.
-func steadyAllocs(fn func()) float64 {
+// of a run that finds what it needs in the pools: the same figure in every process, with and without -race. The
+// garbage collector is off while the samples run, and it runs once before them: a collection empties the pools too.
+func steadyAllocs(work func()) float64 {
 	previous := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(previous)
 
 	runtime.GC()
 
-	least := testing.AllocsPerRun(1, fn)
+	least := testing.AllocsPerRun(1, work)
 
 	for range allocSamples - 1 {
-		least = min(least, testing.AllocsPerRun(1, fn))
+		least = min(least, testing.AllocsPerRun(1, work))
 	}
 
 	return least
 }
 
 // TestEvaluator_Process_AllocationsBudget is the allocation guard of the rule engine: the allocations of one call of
-// Process on a compiled rule, for the kinds of rule that flags use (a comparison, a list, a version, a nested attribute,
-// a logical expression, a list of 1000 strings). The figure of a row is exact, with and without -race.
+// Process on a compiled rule, for the kinds of rule that flags use (a comparison, a list, a version, a nested
+// attribute, a logical expression, a list of 1000 strings). The figure of a row is exact, with and without -race.
 //
 // A row that fails says one of two things.
 //   - The figure rose: the change allocates more on the hot path of the rules. Remove the allocation. If it is needed,
@@ -62,7 +62,11 @@ func TestEvaluator_Process_AllocationsBudget(t *testing.T) {
 		{name: "integer equality", rule: xEqOne, want: false},
 		{name: "integer in a list of 5", rule: yInOneToFive, want: false},
 		{name: "string equality", rule: `z eq "asdada"`, want: true},
-		{name: "string in a list of 4", rule: `z in ["abcd", "efghijkl", "asdada", "asdoisahdadoihasdoisdwoqeioheqcnac"]`, want: true},
+		{
+			name: "string in a list of 4",
+			rule: `z in ["abcd", "efghijkl", "asdada", "asdoisahdadoihasdoisdwoqeioheqcnac"]`,
+			want: true,
+		},
 		{name: "float comparison", rule: `aa == 123123131.1232313131312312`, want: false},
 		{name: "version comparison", rule: `jh gt 1.2.0`, want: true},
 		{name: "nested attribute", rule: uPlanEqProAnd, want: true},

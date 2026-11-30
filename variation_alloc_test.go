@@ -22,22 +22,22 @@ import (
 // allocSamples is how many single runs steadyAllocs measures.
 const allocSamples = 100
 
-// steadyAllocs is the allocations of one run of fn that its own work makes: the least of [allocSamples] runs, each
-// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. A goroutine that happens to
-// run meanwhile adds to a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
+// steadyAllocs is the allocations that one run of work makes by itself: the least of [allocSamples] runs, each
+// measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. A goroutine that runs
+// meanwhile adds to a sample but never takes from it, and a [sync.Pool] that lost an item (it always can, under the
 // race detector, which drops one put in four at random) makes a sample allocate more, so the least sample is the cost
-// of a run that finds what it needs in the pools: the same figure in every process, with and without -race. The garbage
-// collector is off while the samples run, and it runs once before them: a collection empties the pools too.
-func steadyAllocs(fn func()) float64 {
+// of a run that finds what it needs in the pools: the same figure in every process, with and without -race. The
+// garbage collector is off while the samples run, and it runs once before them: a collection empties the pools too.
+func steadyAllocs(work func()) float64 {
 	previous := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(previous)
 
 	runtime.GC()
 
-	least := testing.AllocsPerRun(1, fn)
+	least := testing.AllocsPerRun(1, work)
 
 	for range allocSamples - 1 {
-		least = min(least, testing.AllocsPerRun(1, fn))
+		least = min(least, testing.AllocsPerRun(1, work))
 	}
 
 	return least
@@ -69,17 +69,20 @@ func allocClient(t *testing.T, flags string) *ffclient.GoFeatureFlag {
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(flags), 0o600))
 
-	client, err := ffclient.New(&ffclient.Config{PollingInterval: time.Hour, Retriever: &fileretriever.Retriever{Path: path}})
+	client, err := ffclient.New(
+		&ffclient.Config{PollingInterval: time.Hour, Retriever: &fileretriever.Retriever{Path: path}},
+	)
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
 	return client
 }
 
-// TestGoFeatureFlag_AllocationsBudget is the allocation guard of the engine: the allocations of one evaluation of a flag
-// without a rule, with a query and with a percentage rollout, and of the state of all the flags of a flag set of 100
-// flags. The figure of a row is exact, with and without -race: the flags that the rows evaluate in bulk have no query,
-// because the rule engine takes the maps of its queries from a sync.Pool that the race detector empties at random.
+// TestGoFeatureFlag_AllocationsBudget is the allocation guard of the engine: the allocations of one evaluation of a
+// flag without a rule, with a query and with a percentage rollout, and of the state of all the flags of a flag set of
+// 100 flags. The figure of a row is exact, with and without -race: the flags that the rows evaluate in bulk have no
+// query, because the rule engine takes the maps of its queries from a [sync.Pool] that the race detector empties at
+// random.
 //
 // A row that fails says one of two things.
 //   - The figure rose: the change allocates more on the hot path of the engine. Remove the allocation. If it is needed,
@@ -95,10 +98,10 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 	ctx := ffcontext.NewEvaluationContextBuilder("user-1").AddCustom("tier", "vip").Build()
 
 	tests := []struct {
-		run  func() (any, error)
-		name string
+		run func() (any, error)
 		// want is the answer of the row: a row that does not hold it measured another path.
 		want           any
+		name           string
 		wantAllocs     float64
 		wantRaceAllocs float64
 	}{
