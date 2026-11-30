@@ -131,6 +131,7 @@ func allCases() []contractCase {
 		{name: "cancel-leaves-nothing-behind", run: caseNoLeakAfterCancel, needs: []Capability{CapHang}},
 		{name: "gets-leave-no-goroutine-behind", run: caseGetsLeaveNothing},
 		{name: "concurrent-gets", run: caseConcurrentGets},
+		{name: "lifecycle-releases-without-breaking-reads", run: caseLifecycle},
 	}
 }
 
@@ -466,6 +467,25 @@ func caseConditionalOverLimit(t TB, fixture Fixture) {
 
 	_, err = get(t.Context(), t, fixture, keyMain, stale[0], int64(len(content))-1)
 	require.ErrorIs(t, err, manifestreader.ErrTooLarge, "another ETag: the object is read and it is too large")
+}
+
+// caseLifecycle checks the lifecycle methods of the port: closing the idle connections is repeatable and a read
+// after it still works, and Close of a store that is no longer used returns nil the first time.
+func caseLifecycle(t TB, fixture Fixture) {
+	t.Helper()
+
+	mustPut(t, fixture, keyMain, []byte("lifecycle"))
+
+	before := mustGet(t, fixture, keyMain, "", bigLimit)
+
+	fixture.Store.CloseIdleConnections()
+	fixture.Store.CloseIdleConnections()
+
+	after := mustGet(t, fixture, keyMain, "", bigLimit)
+	assert.Equal(t, before.Bytes, after.Bytes, "a read after CloseIdleConnections returns the same bytes")
+	assert.Equal(t, before.ETag, after.ETag, "a read after CloseIdleConnections returns the same ETag")
+
+	require.NoError(t, fixture.Store.Close(), "[lifecycle-close] the first Close of a store returns nil")
 }
 
 func caseEmptyObject(t TB, fixture Fixture) {

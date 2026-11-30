@@ -21,10 +21,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
+var _ manifestreader.ObjectStore = (*memStore)(nil)
+
 var errListDown = errors.New("the store is down")
 
 // memStore is an object store with a listing: a bucket in memory that counts its requests.
 type memStore struct {
+	manifestreader.NoLifecycle
+
 	objects map[string][]byte
 	// denied are the keys the store refuses to read, as S3 does for a key it does not allow.
 	denied map[string]bool

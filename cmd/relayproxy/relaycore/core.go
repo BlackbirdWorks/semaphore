@@ -2,7 +2,6 @@ package relaycore
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"maps"
 	"slices"
@@ -145,11 +144,14 @@ type Core struct {
 	shutdownErr error
 	log         *slog.Logger
 	factory     *connection.Factory
-	svc         *flagdef.Service
-	holder      *flagruntime.Holder
-	engine      *flagruntime.Engine
-	eval        *flagruntime.Evaluator
-	reader      *manifestreader.Reader
+	// stores are the object stores of the connections, in the order of their names: when the core is released their
+	// idle connections are closed, then their clients (a store without either does nothing).
+	stores []manifestreader.ObjectStore
+	svc    *flagdef.Service
+	holder *flagruntime.Holder
+	engine *flagruntime.Engine
+	eval   *flagruntime.Evaluator
+	reader *manifestreader.Reader
 	// accel is the event accelerator of the reader, nil when the file does not ask for it.
 	accel  *eventaccel.Accelerator
 	source *controlsource.Source
@@ -186,11 +188,7 @@ type Core struct {
 	unknownFields unknownTracker
 
 	stateDisabled string
-	// idlers are the stores that keep a pool of idle connections, closed when the core is released.
-	idlers []interface{ CloseIdleConnections() }
-	// closers are the stores that hold a client to release (googleStorage, azureBlobStorage).
-	closers []io.Closer
-	reloads reloadstats.Counter
+	reloads       reloadstats.Counter
 	// releaseOnce runs the cleanup once.
 	releaseOnce sync.Once
 

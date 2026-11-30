@@ -14,7 +14,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 )
 
-type store struct{ gets, lists atomic.Int64 }
+type store struct {
+	manifestreader.NoLifecycle
+
+	gets, lists atomic.Int64
+}
 
 func (s *store) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
 	s.gets.Add(1)

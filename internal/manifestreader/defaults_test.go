@@ -12,7 +12,11 @@ import (
 )
 
 // signalStore answers every request with ErrNotFound, and tells the test about the first one.
-type signalStore struct{ asked chan struct{} }
+type signalStore struct {
+	manifestreader.NoLifecycle
+
+	asked chan struct{}
+}
 
 func (s signalStore) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
 	select {

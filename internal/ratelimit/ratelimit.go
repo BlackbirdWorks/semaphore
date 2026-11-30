@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -125,24 +124,17 @@ func (l *Lister) List(ctx context.Context, req manifestreader.ListRequest) ([]ma
 	return entries, nil
 }
 
-// CloseIdleConnections passes the call on to the store behind the limit, when it has such a method.
-func (s *Store) CloseIdleConnections() {
-	if idler, ok := s.inner.(interface{ CloseIdleConnections() }); ok {
-		idler.CloseIdleConnections()
-	}
-}
+// CloseIdleConnections passes the call on to the store behind the limit.
+func (s *Store) CloseIdleConnections() { s.inner.CloseIdleConnections() }
 
-// Close closes the store behind the limit, when it can be closed.
+// Close closes the store behind the limit.
 func (s *Store) Close() error {
-	closer, ok := s.inner.(io.Closer)
-	if !ok {
-		return nil
-	}
-
-	err := closer.Close()
+	err := s.inner.Close()
 	if err != nil {
 		return fmt.Errorf("close: %w", err)
 	}
 
 	return nil
 }
+
+var _ manifestreader.ObjectStore = (*Store)(nil)

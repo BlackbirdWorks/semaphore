@@ -12,6 +12,8 @@ import (
 // WebsocketConnector is an interface to be able to mock websocket.Conn.
 type WebsocketConnector interface {
 	WriteJSON(v any) error
+	// Close closes the connection: the service does it when the access of the client ends or a write is stuck.
+	Close() error
 }
 
 // KeyedWebsocketService is what a websocket service does for the connections that authenticated with an API key.
@@ -206,9 +208,7 @@ func (w *WebsocketServiceImpl) DisconnectRevoked(routes KeyRoutes) []func() {
 }
 
 func closeConn(conn WebsocketConnector) {
-	if closer, ok := conn.(interface{ Close() error }); ok {
-		_ = closer.Close()
-	}
+	_ = conn.Close()
 }
 
 // DisconnectAnonymous closes the connections without a key whose flag set is not keep. They are out of the list
@@ -230,9 +230,7 @@ func (w *WebsocketServiceImpl) DisconnectAnonymous(keep string) {
 	w.mutex.Unlock()
 
 	for _, conn := range revoked {
-		if closer, ok := conn.(interface{ Close() error }); ok {
-			_ = closer.Close()
-		}
+		_ = conn.Close()
 	}
 }
 
@@ -325,7 +323,5 @@ func (w *WebsocketServiceImpl) startWriteTimer(conn WebsocketConnector) (<-chan 
 func (w *WebsocketServiceImpl) drop(conn WebsocketConnector) {
 	w.Deregister(conn)
 
-	if closer, ok := conn.(interface{ Close() error }); ok {
-		_ = closer.Close()
-	}
+	_ = conn.Close()
 }

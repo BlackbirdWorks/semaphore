@@ -39,6 +39,8 @@ type storeCall struct {
 
 // memStore is the object store of the reader: bytes by key, with ETags, a call log and failures to inject.
 type memStore struct {
+	manifestreader.NoLifecycle
+
 	objects map[string][]byte
 	fails   map[string][]error
 	calls   []storeCall

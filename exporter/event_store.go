@@ -122,7 +122,59 @@ type EventStore[T ExportableEvent] interface {
 
 	// Stop is closing the Event store and stop the periodic cleaning.
 	Stop()
+
+	ConsumerLimiter
+	BatchProcessor[T]
+	BulkAdder[T]
+	QueueKeeper
 }
+
+// ConsumerLimiter is the part of the [EventStore] port that limits the events kept for each consumer.
+type ConsumerLimiter interface {
+	// SetConsumerLimit sets the maximum number of events that the consumer may have pending; 0 removes the limit.
+	// A store without a limit per consumer ignores it.
+	SetConsumerLimit(consumerID string, limit int64)
+}
+
+// BatchProcessor is the part of the [EventStore] port that hands the pending events over in batches of a size in bytes.
+type BatchProcessor[T ExportableEvent] interface {
+	// SetSizer makes the store keep the size of each event it is given, so that PendingBytes and
+	// ProcessPendingBatches can use it. It is called before the first event is added. A store that does not
+	// measure its events ignores it.
+	SetSizer(sizer func(T) int)
+
+	// PendingBytes is the size of the events of the consumer that are not consumed yet (0 for a store that does
+	// not measure them).
+	PendingBytes(consumerID string) int64
+
+	// ProcessPendingBatches is ProcessPendingEvents for batches of at most maxBytes (an event larger than that is
+	// a batch of its own). A store that cannot cut batches passes all the pending events at once.
+	ProcessPendingBatches(
+		consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
+	) error
+}
+
+// BulkAdder is the part of the [EventStore] port that adds several events at once.
+type BulkAdder[T ExportableEvent] interface {
+	// AddAll is Add for several events, with one lock acquisition. A store without a faster way adds them one by
+	// one.
+	AddAll(data []T)
+
+	// AddWhileRoom adds the events of the beginning of data that fit, without dropping or evicting anything, and
+	// returns how many it added. A store without a limit adds all of them.
+	AddWhileRoom(data []T) int
+}
+
+// QueueKeeper is the part of the [EventStore] port that reports and releases the queue.
+type QueueKeeper interface {
+	// DroppedEvents is the number of events dropped because the store was full (0 for a store without a limit).
+	DroppedEvents() int64
+
+	// CleanQueue releases the events that every consumer has already processed.
+	CleanQueue()
+}
+
+var _ EventStore[*FeatureEvent] = (*eventStoreImpl[*FeatureEvent])(nil)
 
 // EventStoreItem is an item of the event store that wraps one event of type T.
 type EventStoreItem[T ExportableEvent] struct {

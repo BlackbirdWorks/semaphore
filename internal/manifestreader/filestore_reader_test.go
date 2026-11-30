@@ -28,6 +28,10 @@ func (r *recordingStore) Get(ctx context.Context, req manifestreader.GetRequest)
 	return r.inner.Get(ctx, req)
 }
 
+func (r *recordingStore) Close() error { return r.inner.Close() }
+
+func (r *recordingStore) CloseIdleConnections() { r.inner.CloseIdleConnections() }
+
 func (r *recordingStore) take() []call {
 	r.mu.Lock()
 	defer r.mu.Unlock()

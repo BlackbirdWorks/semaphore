@@ -28,6 +28,8 @@ type threadSafeConn struct {
 	mu   sync.Mutex
 }
 
+var _ stream.WebsocketConnector = (*threadSafeConn)(nil)
+
 // writeConn is what the writers use of a websocket connection: *websocket.Conn implements it.
 type writeConn interface {
 	SetWriteDeadline(deadline time.Time) error
