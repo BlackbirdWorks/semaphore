@@ -33,6 +33,9 @@ const (
 	// or two swaps beyond it.
 	memMarginPercent = 25
 	percent          = 100
+	// memRefreshPercent is the heap that a refresh may hold above the one after a request, as a share of the heap of one
+	// generation: the retired generation was about a sixth of it.
+	memRefreshPercent = 5
 )
 
 // heapNow is the heap that is live after a full collection. The collection runs twice: the first one may queue
@@ -183,6 +186,21 @@ func TestFleet_Memory(t *testing.T) {
 	t.Logf("heap after the requests: %d (reference %d)", afterRequests, reference)
 
 	assert.LessOrEqual(t, afterRequests, reference+margin, "the heap grew with the requests")
+
+	// right after a refresh, before any request meets the new generation: the generation that was retired is already
+	// released (the adapter makes its views when the runtime is stored), so the heap is the one of a relay that was asked
+	// since, not one retired generation higher
+	swap(swaps)
+
+	afterRefresh := heapNow()
+
+	require.NoError(t, bulkAll(t.Context(), client, rel.BaseURL, flt))
+
+	afterAsked := heapNow()
+	t.Logf("heap right after a refresh: %d, after a request to every flag set: %d", afterRefresh, afterAsked)
+
+	assert.LessOrEqual(t, afterRefresh, afterAsked+generation*memRefreshPercent/percent,
+		"the retired generation is still held until a request meets the new one")
 
 	// the generator is part of the reference: it must stay live up to here, or its release would hide a growth
 	runtime.KeepAlive(flt)

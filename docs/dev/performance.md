@@ -28,8 +28,60 @@ Object and array variation values are encoded once, when the flags are loaded, s
 ## Conditional requests
 
 A request that holds the tag of the flag change or configuration answer is answered `304` without building the body, so
-the cost does not depend on the number of flags. A bulk request that holds a tag the relay remembers is answered without
-an evaluation, see [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation).
+the cost does not depend on the number of flags (for the configuration, of the answer that lists every flag: the tag of
+a list is made from the flags it lists). A bulk request that holds a tag the relay remembers is answered without an
+evaluation, see [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation).
+
+## Stored answers
+
+The `200` of the flag change and configuration endpoints is made from bytes that the flag set stored, not encoded for
+each request. Nothing is stored at a swap: each piece is made by the first request that needs it and kept for the
+life of the flag set. A flag set that a later generation carries over by pointer keeps its pieces.
+
+- Flag change: the body (`{"flags":{...},"hash":n}` and its newline) is encoded once, and the tag is made from the same
+  bytes. A request writes them as they are.
+- Configuration: the member of each flag (`"key":{...}`, with the default of `trackEvents` and the segments the flag
+  uses) is encoded once. A request lists its flags in key order and copies the members into one buffer. The shown
+  enrichment is encoded once, with the evaluator. The tag of the answer that lists every flag is kept for the flag
+  set and the enrichment.
+- What each costs in memory, measured on flags of about 120 bytes of JSON (a real flag is larger, and the members grow
+  with it):
+
+  | Flags in the flag set | Flag change body | Configuration members | One configuration answer (transient) |
+  |---|---|---|---|
+  | 1,000 | 22 KB | 244 KB (244 bytes a flag) | 124 KB |
+  | 10,000 | 228 KB | 2.3 MB (230 bytes a flag) | 1.25 MB |
+
+  The built flag set itself is 1.2 MB at 1,000 flags and 9.6 MB at 10,000, so the members add about a fifth, and only
+  for a flag set whose configuration was asked for. The bound is the JSON of the flags of the flag set plus about 100
+  bytes a flag. The gauge `semaphore_config_encoded_bytes` counts the encoded variation values only, not these.
+- Each flag set stores its own pieces, so two flag sets on the same source store them twice: a keyed flag set and a
+  public one (a flag set with no key) built from the same flag object. Measured on 1,000 flags, the heap grew by 477 KB
+  for the first answers of a keyed set alone, 467 KB for a public set alone, and for both 468 KB and then 433 KB more
+  for the second. The public flag set made from one source shares the flags with it, not the stored pieces; sharing
+  them would need the two flag sets to be built from one parsed object, which they are not today, so the cost is
+  stated, not removed. A public flag set that is the only user of its source (the usual case) stores them once.
+- The first request after a swap pays what a request paid before (about 2 ms for the configuration of 1,000 flags), once
+  for each flag set that changed. A swap itself costs the same as before (1,000 flags: 50.5 ms, 250,185
+  allocations before and 50.4 ms, 250,190 after; 10,000 flags: 1.150 s before, 1.170 s after, +1.7%, 2,494,647 and
+  2,494,654 allocations).
+
+## The views of a swap
+
+The HTTP adapter makes the views of the flag sets of a runtime when the runtime is stored (the holder calls it right
+after the store), not on the first keyed request. Until then the adapter held the previous runtime, with its flag sets
+and tables: about 8 MB at 300 flag sets and 30,000 flags. `TestFleet_Memory` (`SEMAPHORE_FLEET_SIZE=full`) reads the
+heap right after a refresh: 110.0 MB before, 100.6 MB now (101.6 MB after a request to every flag set). A request that
+loaded a runtime before a swap gets views that are not kept, so it cannot hold the old runtime again.
+
+- The adapter registers its function with `Holder.OnStore` first, then makes the table from the runtime that is current
+  at that moment: a store before the registration is the runtime the table is made from, a store after it reaches the
+  function, so no store is missed.
+- A function of `OnStore` must not panic. If it does, the holder recovers it, logs it at the error level through the
+  logger of the engine and goes on with the other functions and the rest of the swap, so the status and the
+  statistics always match the runtime that readers see.
+- There is no unregister. The adapter of a core lives as long as the holder of the core, which is as long as the relay
+  (nothing closes an adapter); a test builds a core for each adapter.
 
 ## Benchmarks of the hot paths
 
@@ -121,35 +173,51 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
   every run, however often it makes it: one request in 1,000, one in 10, even one in two. A single run without it sets
   the figure. The guard counts only what every request allocates, and it measures the request that finds everything in
   place (a warm cache, a full pool).
-- The bulk and all-flags rows use flags without a query (see above), so a query that allocates once per flag (33 per
-  request of 100 flags, `pkgs/evalcore/serializer.go`) is not guarded by them. The rows for a single evaluation with a
-  query are.
+- The bulk and all-flags rows named "pool free" use flags without a query (see above). The rows "a third with a query"
+  have queries and run without `-race` only.
+- The rows that evaluate a query on the tier ("on the tier") come twice, "same key again" and "new key". The flags of
+  these rows query an attribute of the context, so every key takes the same path through them. The map of a query
+  context keeps the box of the targeting key it was last filled from, so "same key again" (one user over and over)
+  allocates less than "new key" (a different user with every request, the keys made before the measure). Real traffic
+  is "new key": read that row for the cost a request pays, and the other for the best case. The rows without "on the
+  tier" query the key (only one user matches) and send one user, as they did before.
+
+  | Row | main, same key | main, new key | now, same key again | now, new key |
+  |---|---|---|---|---|
+  | OFREP single, query on the tier (whole chain) | 45 | 46 | 34 | 36 |
+  | OFREP bulk, 100 flags, a third with a query on the tier | 202 | 202 | 162 | 163 |
+  | Version 1 all flags, 100 flags, a third with a query on the tier | 312 | 312 | 272 | 273 |
+  | Engine, `BoolVariation` with a query | 3 | 3 | 2 | 3 |
+  | Engine, `AllFlagsState`, 100 flags, a third with a query | 82 | 82 | 49 | 50 |
+  | Engine, one flag with a rule (`Value`: a nikunjy rule, a jsonlogic rule) | 2 and 10 | 2 and 10 | 1 and 9 | 2 and 10 |
+
+  So for new users the gain of a single evaluation of the relay is 2 allocations, not 3 (the key box does not help
+  it), the engine's single query evaluation gains nothing, and a request that evaluates many flags (a bulk request, all
+  flags) gains about 32 or 33 either way: one box serves the rest of the request.
 
 ## Figures
 
 One core, 100 flags in the flag set unless said otherwise, whole handler chain, no network, built with `-pgo=off` (the
 relay binary with its committed profile allocates one less per request, see [PGO](pgo.md#measured-gain)). Each figure
-is the median of five runs. A 304 does not depend on the number of flags except for the configuration (derived from the flags it lists).
-
-The B/op and allocs/op columns are current and measured (the rows of 1,000 flags too). The ns/op columns are the figures of the first measurement, before the
-changes of [the second phase](#phase-2-the-collector-and-the-handler-chain): a time taken on another machine does not
-compare, so those rows keep their old figure and the gain is in the table below.
+is the median of five runs (ten for the serial figures that changed). The B/op and allocs/op columns are measured on the
+branch (the rows of 1,000 flags too) and current; the ns/op columns are the figures of the earlier measurements, a time
+taken on another machine does not compare, and the gain of the second phase is in the table below. A 304 does not depend on the number of flags, except for the configuration of a list of flags (derived from the flags it lists).
 
 | Path | ns/op | B/op | allocs/op | four cores, ns/op |
 |---|---|---|---|---|
-| OFREP single, static | 10,050 | 2,971 | 35 | 2,630 |
-| OFREP single, query | 11,200 | 3,000 | 37 | 2,930 |
-| OFREP bulk, 100 flags | 108,500 | 13,994 | 163 | 26,200 |
-| OFREP bulk, 1,000 flags | 983,000 | 115,324 | 1,363 | 241,000 |
+| OFREP single, static | 9,495 | 2,635 | 33 | 2,470 |
+| OFREP single, query (same user again) | 10,764 | 2,648 | 34 | 2,789 |
+| OFREP bulk, 100 flags | 107,745 | 13,466 | 130 | 25,870 |
+| OFREP bulk, 1,000 flags | 974,565 | 109,999 | 1,030 | 235,800 |
 | OFREP bulk, 304 | 6,400 | 2,160 | 22 | 1,720 |
-| Version 1 single | 9,280 | 2,811 | 29 | 2,400 |
-| Version 1 all flags | 160,600 | 52,494 | 273 | 39,100 |
-| Flag change, 200 (1,000 flags) | 212,900 | 5,858 | 1,024 | 54,900 |
-| Flag change, 304 | 4,840 | 1,840 | 22 | 1,320 |
-| Configuration, 200 (1,000 flags) | 2,149,000 | 279,659 | 7,373 | 541,000 |
-| Configuration, 304 (1,000 flags) | 39,000 | 2,297 | 29 | 9,860 |
+| Version 1 single | 8,490 | 2,475 | 27 | 2,214 |
+| Version 1 all flags | 159,172 | 51,966 | 240 | 38,570 |
+| Flag change, 200 (1,000 flags) | 4,693 | 1,880 | 21 | 1,286 |
+| Flag change, 304 | 4,750 | 1,896 | 22 | 1,308 |
+| Configuration, 200 (1,000 flags) | 91,131 | 133,470 | 30 | 24,480 |
+| Configuration, 304 (1,000 flags) | 7,440 | 2,344 | 29 | 1,900 |
 | Refused key | 3,050 | 856 | 10 | |
-| Collector, 100 events | 1,905,000 | 26,030 | 431 | 507,000 |
+| Collector, 100 events | 1,905,000 | 26,037 | 431 | 507,000 |
 | Reload, 1,000 flags | 50,200,000 | 14,662,582 | 250,201 | |
 | Engine, static / query / percentage | 177 / 781 / 342 | 24 / 40 / 24 | 1 / 2 / 1 | |
 | `Process` of one rule (rule engine) | 37 to 111 | 0 | 0 | |
@@ -162,7 +230,7 @@ The engine, the rule engine and the single evaluation do not depend on the size 
 
 Two changes of the second phase, measured with the loop above (ten rounds, one measurement of each binary per round,
 pinned to two cores, `-test.cpu 1`; four pinned cores, `-test.cpu 4`, for the parallel column) on one second machine, so
-the times are only comparable with each other. 100 flags, the median of ten.
+the times are only comparable with each other. 100 flags, the median of ten. The base is `main` with the stored answers and the tables built at the swap.
 
 - The collector reads each event straight from the bytes of the request into its feature or tracking event: no map per
   event and no `mapstructure`. What it accepts and refuses, the text of each refusal and the events the exporters receive
@@ -176,14 +244,14 @@ the times are only comparable with each other. 100 flags, the median of ten.
 
 | Path | before | after | allocs before | allocs after |
 |---|---|---|---|---|
-| Collector, 1 event | 18.7 µs | 6.3 µs | 169 | 35 |
-| Collector, 100 events | 1,274 µs | 145 µs | 13,238 | 431 |
-| Collector, 10,000 events | 133.3 ms | 14.4 ms | 1,320,111 | 40,051 |
-| Collector, 100 events, four cores | 358 µs | 38.6 µs | 13,240 | 431 |
-| Refused key | 2.31 µs | 2.08 µs | 18 | 10 |
-| OFREP bulk, 304 | 3.98 µs | 3.78 µs | 29 | 22 |
-| Flag change, 304 | 3.13 µs | 2.96 µs | 29 | 22 |
-| OFREP single, static | 5.75 µs | 5.50 µs | 43 | 35 |
+| Collector, 1 event | 18.4 µs | 6.3 µs | 169 | 35 |
+| Collector, 100 events | 1,264 µs | 144 µs | 13,238 | 431 |
+| Collector, 10,000 events | 132.3 ms | 14.4 ms | 1,320,105 | 40,053 |
+| Collector, 100 events, four cores | 357 µs | 38.4 µs | 13,240 | 431 |
+| Refused key | 2.22 µs | 2.03 µs | 18 | 10 |
+| OFREP bulk, 304 | 3.81 µs | 3.62 µs | 29 | 22 |
+| Flag change, 304 | 3.05 µs | 2.88 µs | 29 | 22 |
+| OFREP single, static | 5.25 µs | 5.13 µs | 41 | 33 |
 
 - The memory of a request of 10,000 events falls from 86.6 MiB to 6.2 MiB (8.7 kB to 0.26 kB per event).
 - What is left in the chain is the request logger, the access log and the panic recovery of `huma-middleware` (one

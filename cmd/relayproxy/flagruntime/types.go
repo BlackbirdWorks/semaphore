@@ -1,6 +1,8 @@
 package flagruntime
 
 import (
+	"context"
+	"log/slog"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -86,14 +88,19 @@ type FlagSet struct {
 	// uses is, for each flag of the set that uses segments, the segments it uses and whether one is dynamic.
 	uses   map[string]segUse
 	change *changeMemo
-	Name   string
-	State  SetState
+	// config is the stored encoding of the flags of the configuration answer, made by the first call of ConfigBody.
+	config *configEncoding
+	// fullTag is the configuration tag of the answer that lists every flag, made by the first call of ConfigTag.
+	fullTag atomic.Pointer[fullConfigTag]
+	Name    string
+	State   SetState
 	// sorted is the sorted keys of the flags, made by the first call of sortedKeys.
 	sorted     []string
 	Hash       uint64
 	APIKeys    int
 	Rejected   int
 	changeOnce sync.Once
+	configOnce sync.Once
 	preTagOnce sync.Once
 	sortedOnce sync.Once
 }
@@ -140,6 +147,11 @@ func (f *FlagSet) SegmentCatalog() *segment.Catalog {
 // one empty Runtime, so Load does not allocate afterwards. [NewHolder] stores it up front.
 type Holder struct {
 	p atomic.Pointer[Runtime]
+	// subs are the functions called after each store, see [Holder.OnStore]. They are replaced as a whole, never
+	// changed, so the store reads them without a lock.
+	subs atomic.Pointer[[]func(*Runtime)]
+	// subscribe orders the callers of OnStore.
+	subscribe sync.Mutex
 }
 
 // NewHolder returns a Holder that holds a valid empty Runtime.
@@ -161,9 +173,56 @@ func (h *Holder) Load() *Runtime {
 	return h.p.Load()
 }
 
-// store publishes a Runtime: the only write of the Holder, made by the engine goroutine.
-func (h *Holder) store(r *Runtime) {
+// OnStore registers callback to be called with each Runtime that is stored from now on, on the goroutine that stores
+// it, right after the store. A reader that loads the Runtime between the store and the call sees the new Runtime
+// already, so callback is for work that makes later requests cheaper (a table of views), never for what a request
+// needs to be correct. It must be quick and must not block: it holds up the engine.
+//
+// A callback must not panic. If it does, the holder recovers, logs it at the error level through the logger of the
+// engine and goes on: the other callbacks are called and the swap ends, so the engine state and the statistics always
+// match the Runtime that readers see. The callbacks of a Holder are kept for its life: there is no way to remove one,
+// so register one only for an owner that lives as long as the Holder (the adapter of a core does).
+//
+// A callback registered concurrently with a store may or may not be called for that store, so the registrant loads
+// the current Runtime after it registered, to cover the Runtime it did not see.
+func (h *Holder) OnStore(callback func(*Runtime)) {
+	h.subscribe.Lock()
+	defer h.subscribe.Unlock()
+
+	var next []func(*Runtime)
+	if current := h.subs.Load(); current != nil {
+		next = append(next, *current...)
+	}
+
+	next = append(next, callback)
+	h.subs.Store(&next)
+}
+
+// store publishes a Runtime: the only write of the Holder, made by the engine goroutine. A panic of a callback is
+// recovered, see [Holder.OnStore].
+func (h *Holder) store(ctx context.Context, logger *slog.Logger, r *Runtime) {
 	h.p.Store(r)
+
+	if subs := h.subs.Load(); subs != nil {
+		for _, callback := range *subs {
+			callOnStore(ctx, logger, callback, r)
+		}
+	}
+}
+
+// callOnStore calls one callback of OnStore and recovers its panic, so that one callback cannot cut the swap short.
+func callOnStore(ctx context.Context, logger *slog.Logger, callback func(*Runtime), r *Runtime) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logger.LogAttrs(
+				ctx, slog.LevelError, "a function of the holder panicked after a store: the swap goes on",
+				slog.Any("panic", recovered), slog.Uint64("generation", r.Generation),
+				slog.Uint64("snapshot", r.Snapshot),
+			)
+		}
+	}()
+
+	callback(r)
 }
 
 func newEmptyRuntime() *Runtime {

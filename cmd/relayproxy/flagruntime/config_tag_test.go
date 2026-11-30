@@ -2,6 +2,8 @@ package flagruntime_test
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -56,6 +58,9 @@ func TestEvaluator_ConfigTag(t *testing.T) {
 	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
 	})
+	sameEnrichment := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
+	})
 	otherEnrichment := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "us"},
 	})
@@ -96,6 +101,31 @@ func TestEvaluator_ConfigTag(t *testing.T) {
 			name: "the same request twice", wantEqual: true,
 			left:  tagged{eval: plain, set: base.FlagSets["a"], keys: list},
 			right: tagged{eval: plain, set: base.FlagSets["a"], keys: list},
+		},
+		{
+			name: "every flag twice (the second answer is the stored one)", wantEqual: true,
+			left:  tagged{eval: plain, set: base.FlagSets["a"]},
+			right: tagged{eval: plain, set: base.FlagSets["a"]},
+		},
+		{
+			name:      "every flag and the same flags listed in order",
+			wantEqual: true,
+			left:      tagged{eval: plain, set: base.FlagSets["a"]},
+			right: tagged{
+				eval: plain,
+				set:  base.FlagSets["a"],
+				keys: slices.Sorted(maps.Keys(base.FlagSets["a"].Flags)),
+			},
+		},
+		{
+			name: "every flag with another evaluator that shows the same enrichment", wantEqual: true,
+			left:  tagged{eval: enriched, set: base.FlagSets["a"]},
+			right: tagged{eval: sameEnrichment, set: base.FlagSets["a"]},
+		},
+		{
+			name:  "every flag with another enrichment, after the first tag was stored",
+			left:  tagged{eval: plain, set: base.FlagSets["a"]},
+			right: tagged{eval: enriched, set: base.FlagSets["a"]},
 		},
 		{
 			name: "a rebuild of the same content", wantEqual: true,
@@ -251,6 +281,180 @@ func TestFlagSet_ChangeTag(t *testing.T) {
 				first,
 				"the bytes of the document and its final newline",
 			)
+		})
+	}
+}
+
+// ChangeBody is the document that the flag change endpoint writes and that its tag is made from: the JSON of the
+// answer and a final newline, encoded once for the flag set, and the same bytes (not a copy) for every caller. A nil
+// flag set has no body.
+func TestFlagSet_ChangeBody(t *testing.T) {
+	t.Parallel()
+
+	run := preTagRuntime(t)
+
+	tests := []struct {
+		set       *flagruntime.FlagSet
+		name      string
+		wantEmpty bool
+	}{
+		{name: "a flag set with segments", set: run.FlagSets["a"]},
+		{name: "a flag set of one flag", set: run.FlagSets[cleanSetName]},
+		{name: "a nil flag set", set: nil, wantEmpty: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			first, err := tt.set.ChangeBody()
+			require.NoError(t, err)
+
+			second, err := tt.set.ChangeBody()
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantEmpty, first == nil)
+
+			if tt.wantEmpty {
+				return
+			}
+
+			assert.Same(t, &first[0], &second[0], "the bytes are encoded once")
+
+			change, err := tt.set.Change()
+			require.NoError(t, err)
+
+			want, err := json.Marshal(change)
+			require.NoError(t, err)
+
+			assert.Equal(t, string(want)+"\n", string(first), "the document and its final newline")
+
+			tag, err := tt.set.ChangeTag(func(body []byte) string { return string(body) })
+			require.NoError(t, err)
+
+			assert.Equal(t, string(first), tag, "the tag is made of the bytes that are stored")
+		})
+	}
+}
+
+// ConfigBody assembles the configuration answer from the encodings that the flag set made of its flags: the flags that
+// are listed and that the flag set holds, in key order, each with the default of trackEvents and the segments its rules
+// use, then the shown enrichment. It reports false for a flag set that is not there and for an enrichment that has no
+// JSON form.
+func TestEvaluator_ConfigBody(t *testing.T) {
+	t.Parallel()
+
+	run := configRuntime(t, useFlagsYAML+preTagExtraFlagYAML, cleanFlagYAML)
+	set := run.FlagSets["a"]
+	clean := run.FlagSets[cleanSetName]
+
+	plain := flagruntime.NewEvaluator(newService(t), nil)
+	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		Environment: prodEnv, EvaluationContextEnrichment: map[string]any{regionKey: "eu", enrichmentEnvKey: "A<"},
+	})
+	unencodable := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: map[string]any{"fn": func() {}},
+	})
+
+	type answer struct {
+		Flags      map[string]json.RawMessage `json:"flags"`
+		Enrichment map[string]any             `json:"evaluationContextEnrichment"`
+	}
+
+	tests := []struct {
+		wantEnrichment map[string]any
+		eval           *flagruntime.Evaluator
+		set            *flagruntime.FlagSet
+		name           string
+		keys           []string
+		wantFlags      []string
+		wantSegments   int
+		wantBuilt      bool
+	}{
+		{
+			name: "every flag", eval: plain, set: set, wantBuilt: true,
+			wantFlags: slices.Sorted(maps.Keys(set.Flags)), wantSegments: 4,
+		},
+		{
+			name: "a list in any order with a repeat and an unknown name", eval: plain, set: set, wantBuilt: true,
+			keys:      []string{staticFlagName, missingFlag, plainFlagName, staticFlagName},
+			wantFlags: []string{plainFlagName, staticFlagName}, wantSegments: 1,
+		},
+		{
+			name: "names the flag set does not hold", eval: plain, set: set, wantBuilt: true,
+			keys: []string{missingFlag}, wantFlags: []string{},
+		},
+		{
+			name: "a flag set with no segments", eval: plain, set: clean, wantBuilt: true,
+			wantFlags: slices.Sorted(maps.Keys(clean.Flags)),
+		},
+		{
+			name: "the shown enrichment, not the environment", eval: enriched, set: clean, wantBuilt: true,
+			wantFlags:      slices.Sorted(maps.Keys(clean.Flags)),
+			wantEnrichment: map[string]any{regionKey: "eu", enrichmentEnvKey: "A<"},
+		},
+		{name: "an enrichment with no JSON form", eval: unencodable, set: set},
+		{name: "a flag set that is not there", eval: plain, set: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body, listed, built := tt.eval.ConfigBody(tt.set, tt.keys)
+			assert.Equal(t, tt.wantBuilt, built)
+
+			if !tt.wantBuilt {
+				assert.Nil(t, body)
+
+				return
+			}
+
+			assert.Equal(t, len(tt.wantFlags), listed)
+			assert.Equal(t, byte('\n'), body[len(body)-1], "the final newline of the encoder")
+
+			var got answer
+
+			require.NoError(t, json.Unmarshal(body, &got))
+			assert.ElementsMatch(t, tt.wantFlags, slices.Collect(maps.Keys(got.Flags)))
+			assert.Equal(t, tt.wantEnrichment, got.Enrichment)
+
+			withSegments := 0
+
+			for key, raw := range got.Flags {
+				want, err := json.Marshal(tt.set.Flags[key])
+				require.NoError(t, err)
+
+				var shown, plainFlag map[string]json.RawMessage
+
+				require.NoError(t, json.Unmarshal(raw, &shown))
+				require.NoError(t, json.Unmarshal(want, &plainFlag))
+
+				assert.Contains(t, shown, "trackEvents", key)
+
+				names, _ := tt.set.SegmentUse(key)
+				assert.Equal(t, len(names) > 0, shown["segments"] != nil, key)
+
+				if len(names) > 0 {
+					withSegments++
+				}
+
+				for member, value := range plainFlag {
+					assert.JSONEq(t, string(value), string(shown[member]), "%s: %s", key, member)
+				}
+			}
+
+			assert.Equal(t, tt.wantSegments, withSegments, "the flags that name segments")
+
+			again, _, _ := tt.eval.ConfigBody(tt.set, tt.keys)
+			assert.Equal(t, string(body), string(again), "the same bytes for the same request")
+
+			if len(body) > 0 {
+				body[0] = 'X'
+
+				changed, _, _ := tt.eval.ConfigBody(tt.set, tt.keys)
+				assert.Equal(t, byte('{'), changed[0], "the caller owns the slice: changing it changes nothing stored")
+			}
 		})
 	}
 }

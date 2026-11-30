@@ -1,0 +1,217 @@
+=== change
+status: 200
+Content-Type: application/json
+Etag: "292-29744b717e5cb9c8b02011f412e902420dfdfb39"
+Vary: Origin
+Content-Length: 292
+body-bytes: 292
+
+{"flags":{"beta-flag":867634619,"bool-flag":3254359302,"bucket-flag":1135601691,"disabled-flag":3414892586,"json-flag":2329031900,"number-flag":3252269160,"scheduled-future-flag":565463773,"scheduled-over-flag":229719814,"string-flag":23422859,"untracked-flag":4281417546},"hash":2519482640}
+
+=== change-current
+status: 304
+Etag: "292-29744b717e5cb9c8b02011f412e902420dfdfb39"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-weak-current
+status: 304
+Etag: "292-29744b717e5cb9c8b02011f412e902420dfdfb39"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-stale
+status: 200
+Content-Type: application/json
+Etag: "292-29744b717e5cb9c8b02011f412e902420dfdfb39"
+Vary: Origin
+Content-Length: 292
+body-bytes: 292
+
+{"flags":{"beta-flag":867634619,"bool-flag":3254359302,"bucket-flag":1135601691,"disabled-flag":3414892586,"json-flag":2329031900,"number-flag":3252269160,"scheduled-future-flag":565463773,"scheduled-over-flag":229719814,"string-flag":23422859,"untracked-flag":4281417546},"hash":2519482640}
+
+=== change-malformed
+status: 200
+Content-Type: application/json
+Etag: "292-29744b717e5cb9c8b02011f412e902420dfdfb39"
+Vary: Origin
+Content-Length: 292
+body-bytes: 292
+
+{"flags":{"beta-flag":867634619,"bool-flag":3254359302,"bucket-flag":1135601691,"disabled-flag":3414892586,"json-flag":2329031900,"number-flag":3252269160,"scheduled-future-flag":565463773,"scheduled-over-flag":229719814,"string-flag":23422859,"untracked-flag":4281417546},"hash":2519482640}
+
+=== change-star
+status: 304
+Etag: "292-29744b717e5cb9c8b02011f412e902420dfdfb39"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-list-of-tags
+status: 304
+Etag: "292-29744b717e5cb9c8b02011f412e902420dfdfb39"
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration
+status: 200
+Content-Type: application/json
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 1910
+body-bytes: 1910
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false},"bool-flag":{"variations":{"disabled":false,"enabled":true},"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"enabled"}],"defaultRule":{"name":"default","variation":"disabled"},"trackEvents":true,"metadata":{"defaultValue":false,"description":"a boolean","team":"core"}},"bucket-flag":{"variations":{"a":"a","b":"b"},"defaultRule":{"name":"default","percentage":{"a":50,"b":50}},"trackEvents":true},"disabled-flag":{"variations":{"a":1,"b":2},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true,"disable":true},"json-flag":{"variations":{"off":{"name":"off"},"on":{"items":[1,2],"name":"on","nested":{"deep":true}}},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"number-flag":{"variations":{"high":42,"low":1},"targeting":[{"name":"big","query":"size gt 10","variation":"high"}],"defaultRule":{"name":"default","variation":"low"},"trackEvents":true},"scheduled-future-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2030-01-01T00:00:00Z"}],"trackEvents":true},"scheduled-over-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2022-01-01T00:00:00Z"}],"trackEvents":true},"string-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true},"untracked-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":false}}}
+
+=== configuration-current
+status: 304
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-weak-current
+status: 304
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 1910
+body-bytes: 1910
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false},"bool-flag":{"variations":{"disabled":false,"enabled":true},"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"enabled"}],"defaultRule":{"name":"default","variation":"disabled"},"trackEvents":true,"metadata":{"defaultValue":false,"description":"a boolean","team":"core"}},"bucket-flag":{"variations":{"a":"a","b":"b"},"defaultRule":{"name":"default","percentage":{"a":50,"b":50}},"trackEvents":true},"disabled-flag":{"variations":{"a":1,"b":2},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true,"disable":true},"json-flag":{"variations":{"off":{"name":"off"},"on":{"items":[1,2],"name":"on","nested":{"deep":true}}},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"number-flag":{"variations":{"high":42,"low":1},"targeting":[{"name":"big","query":"size gt 10","variation":"high"}],"defaultRule":{"name":"default","variation":"low"},"trackEvents":true},"scheduled-future-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2030-01-01T00:00:00Z"}],"trackEvents":true},"scheduled-over-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2022-01-01T00:00:00Z"}],"trackEvents":true},"string-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true},"untracked-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":false}}}
+
+=== configuration-malformed
+status: 200
+Content-Type: application/json
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 1910
+body-bytes: 1910
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false},"bool-flag":{"variations":{"disabled":false,"enabled":true},"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"enabled"}],"defaultRule":{"name":"default","variation":"disabled"},"trackEvents":true,"metadata":{"defaultValue":false,"description":"a boolean","team":"core"}},"bucket-flag":{"variations":{"a":"a","b":"b"},"defaultRule":{"name":"default","percentage":{"a":50,"b":50}},"trackEvents":true},"disabled-flag":{"variations":{"a":1,"b":2},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true,"disable":true},"json-flag":{"variations":{"off":{"name":"off"},"on":{"items":[1,2],"name":"on","nested":{"deep":true}}},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"number-flag":{"variations":{"high":42,"low":1},"targeting":[{"name":"big","query":"size gt 10","variation":"high"}],"defaultRule":{"name":"default","variation":"low"},"trackEvents":true},"scheduled-future-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2030-01-01T00:00:00Z"}],"trackEvents":true},"scheduled-over-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2022-01-01T00:00:00Z"}],"trackEvents":true},"string-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true},"untracked-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":false}}}
+
+=== configuration-star
+status: 304
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-d887283d245842ba"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 280
+body-bytes: 280
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false}}}
+
+=== configuration-list-current
+status: 304
+Etag: "cfg-d887283d245842ba"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-d887283d245842ba"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 280
+body-bytes: 280
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false}}}
+
+=== configuration-messy-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-61d9a25ca75c22b8"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 567
+body-bytes: 567
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false},"bool-flag":{"variations":{"disabled":false,"enabled":true},"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"enabled"}],"defaultRule":{"name":"default","variation":"disabled"},"trackEvents":true,"metadata":{"defaultValue":false,"description":"a boolean","team":"core"}}}}
+
+=== configuration-messy-list-current
+status: 304
+Etag: "cfg-61d9a25ca75c22b8"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-empty-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 1910
+body-bytes: 1910
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false},"bool-flag":{"variations":{"disabled":false,"enabled":true},"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"enabled"}],"defaultRule":{"name":"default","variation":"disabled"},"trackEvents":true,"metadata":{"defaultValue":false,"description":"a boolean","team":"core"}},"bucket-flag":{"variations":{"a":"a","b":"b"},"defaultRule":{"name":"default","percentage":{"a":50,"b":50}},"trackEvents":true},"disabled-flag":{"variations":{"a":1,"b":2},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true,"disable":true},"json-flag":{"variations":{"off":{"name":"off"},"on":{"items":[1,2],"name":"on","nested":{"deep":true}}},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"number-flag":{"variations":{"high":42,"low":1},"targeting":[{"name":"big","query":"size gt 10","variation":"high"}],"defaultRule":{"name":"default","variation":"low"},"trackEvents":true},"scheduled-future-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2030-01-01T00:00:00Z"}],"trackEvents":true},"scheduled-over-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2022-01-01T00:00:00Z"}],"trackEvents":true},"string-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true},"untracked-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":false}}}
+
+=== configuration-unknown-only
+status: 200
+Content-Type: application/json
+Etag: "cfg-24f616237e121b2b"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 13
+body-bytes: 13
+
+{"flags":{}}
+
+=== configuration-null-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 1910
+body-bytes: 1910
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false},"bool-flag":{"variations":{"disabled":false,"enabled":true},"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"enabled"}],"defaultRule":{"name":"default","variation":"disabled"},"trackEvents":true,"metadata":{"defaultValue":false,"description":"a boolean","team":"core"}},"bucket-flag":{"variations":{"a":"a","b":"b"},"defaultRule":{"name":"default","percentage":{"a":50,"b":50}},"trackEvents":true},"disabled-flag":{"variations":{"a":1,"b":2},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true,"disable":true},"json-flag":{"variations":{"off":{"name":"off"},"on":{"items":[1,2],"name":"on","nested":{"deep":true}}},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"number-flag":{"variations":{"high":42,"low":1},"targeting":[{"name":"big","query":"size gt 10","variation":"high"}],"defaultRule":{"name":"default","variation":"low"},"trackEvents":true},"scheduled-future-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2030-01-01T00:00:00Z"}],"trackEvents":true},"scheduled-over-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2022-01-01T00:00:00Z"}],"trackEvents":true},"string-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true},"untracked-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":false}}}
+
+=== configuration-no-body-fields
+status: 200
+Content-Type: application/json
+Etag: "cfg-9e5c030d91af4342"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 1910
+body-bytes: 1910
+
+{"flags":{"beta-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"members","query":"targetingKey in segment(\"beta\")","variation":"on"}],"defaultRule":{"name":"default","variation":"off"},"trackEvents":true,"segments":["beta"],"requiresServerEvaluation":false},"bool-flag":{"variations":{"disabled":false,"enabled":true},"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"enabled"}],"defaultRule":{"name":"default","variation":"disabled"},"trackEvents":true,"metadata":{"defaultValue":false,"description":"a boolean","team":"core"}},"bucket-flag":{"variations":{"a":"a","b":"b"},"defaultRule":{"name":"default","percentage":{"a":50,"b":50}},"trackEvents":true},"disabled-flag":{"variations":{"a":1,"b":2},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true,"disable":true},"json-flag":{"variations":{"off":{"name":"off"},"on":{"items":[1,2],"name":"on","nested":{"deep":true}}},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"number-flag":{"variations":{"high":42,"low":1},"targeting":[{"name":"big","query":"size gt 10","variation":"high"}],"defaultRule":{"name":"default","variation":"low"},"trackEvents":true},"scheduled-future-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2030-01-01T00:00:00Z"}],"trackEvents":true},"scheduled-over-flag":{"variations":{"new":"new","old":"old"},"defaultRule":{"name":"default","variation":"old"},"scheduledRollout":[{"defaultRule":{"name":"default","variation":"new"},"date":"2022-01-01T00:00:00Z"}],"trackEvents":true},"string-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":true},"untracked-flag":{"variations":{"a":"alpha","b":"beta"},"defaultRule":{"name":"default","variation":"a"},"trackEvents":false}}}
+
+=== configuration-invalid
+status: 400
+Content-Type: application/json
+Vary: Origin
+Content-Length: 146
+body-bytes: 146
+
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=unexpected end of JSON input"}
+

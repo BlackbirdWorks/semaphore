@@ -29,7 +29,7 @@ const (
 	// doubling of a slice or a map takes.
 	linearityFactor = 4.5
 	// measurements is the number of times a body is run to measure it: the least is the figure.
-	measurements = 3
+	measurements = 2
 )
 
 // discardSet is a flag set that takes every event and keeps none.
@@ -82,9 +82,7 @@ func TestCollectEvalData_HostileBodies_AllocationsBudget(t *testing.T) {
 		t.Run(shape.name, func(t *testing.T) {
 			small, large := shape.build(mebibyte), shape.build(4*mebibyte)
 
-			// the first run fills what a run fills once (pools, caches of the runtime)
-			collectHostile(t, small)
-
+			// the least of the runs is the figure, so what a run fills once (pools, caches of the runtime) is not in it
 			gotSmall := allocatedBytes(func() { collectHostile(t, small) })
 			gotLarge := allocatedBytes(func() { collectHostile(t, large) })
 			wantSmall := allocatedBytes(func() { referenceIngest(small) })

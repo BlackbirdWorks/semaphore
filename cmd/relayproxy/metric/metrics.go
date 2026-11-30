@@ -305,8 +305,8 @@ func (m *Metrics) Enabled() bool {
 // IncFlagEvaluation increments the evaluation counter of the named flag.
 func (m *Metrics) IncFlagEvaluation(flagName string) {
 	if m.flagEvaluationCounter.MetricVec != nil {
-		labels := prom.Labels{flagNameLabel: flagName}
-		m.flagEvaluationCounter.With(labels).Inc()
+		// the label values in the order of the label names, as the vector was made with: no map for each evaluation
+		m.flagEvaluationCounter.WithLabelValues(flagName).Inc()
 	}
 }
 

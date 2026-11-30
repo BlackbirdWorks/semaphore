@@ -1,0 +1,217 @@
+=== change
+status: 200
+Content-Type: application/json
+Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
+Vary: Origin
+Content-Length: 50
+body-bytes: 50
+
+{"flags":{"flag-0":1485213593},"hash":4219652198}
+
+=== change-current
+status: 304
+Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-weak-current
+status: 304
+Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-stale
+status: 200
+Content-Type: application/json
+Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
+Vary: Origin
+Content-Length: 50
+body-bytes: 50
+
+{"flags":{"flag-0":1485213593},"hash":4219652198}
+
+=== change-malformed
+status: 200
+Content-Type: application/json
+Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
+Vary: Origin
+Content-Length: 50
+body-bytes: 50
+
+{"flags":{"flag-0":1485213593},"hash":4219652198}
+
+=== change-star
+status: 304
+Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-list-of-tags
+status: 304
+Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-current
+status: 304
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-weak-current
+status: 304
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-malformed
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-star
+status: 304
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-list-current
+status: 304
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-messy-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-380caa424b0ef90d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-messy-list-current
+status: 304
+Etag: "cfg-380caa424b0ef90d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-empty-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-unknown-only
+status: 200
+Content-Type: application/json
+Etag: "cfg-24f616237e121b2b"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 13
+body-bytes: 13
+
+{"flags":{}}
+
+=== configuration-null-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-no-body-fields
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-invalid
+status: 400
+Content-Type: application/json
+Vary: Origin
+Content-Length: 146
+body-bytes: 146
+
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=unexpected end of JSON input"}
+
