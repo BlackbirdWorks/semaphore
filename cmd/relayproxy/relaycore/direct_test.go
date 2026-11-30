@@ -18,12 +18,12 @@ type directStore struct {
 	env    map[string]string
 	put    func(key string, data []byte)
 	remove func(key string)
-	// doc is the bootstrap file whose flagSets.sources point at the store.
-	doc string
 	// tune adjusts the dependencies of the core.
 	tune func(*relaycore.Deps)
 	// after runs once the flag set is live and nothing changes; poll makes one round.
 	after func(t *testing.T, poll func())
+	// doc is the bootstrap file whose flagSets.sources point at the store.
+	doc string
 }
 
 const setFileOne = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
@@ -84,6 +84,7 @@ func runDirect(t *testing.T, store *directStore) {
 
 	// 3. a new flag set file with a new key and a flag file of its own, live after one poll
 	setOne := harness.core.Holder().Load().FlagSets["one"]
+
 	store.put("flagsets/team/two.yaml", []byte("apiKeys: [key-two]\nflags:\n  - {key: flags/b.yaml}\n"))
 	harness.poll(t)
 	harness.awaitGeneration(t, 3)

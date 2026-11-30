@@ -69,6 +69,7 @@ func TestE2E_DirectS3(t *testing.T) {
 
 			// an unchanged round: one list, and one conditional read of the flag file the flag set names
 			lists, gets, cond := wire.lists.Load(), wire.gets.Load(), wire.conditional.Load()
+
 			poll()
 
 			assert.EqualValues(t, 1, wire.lists.Load()-lists, "one list a round")

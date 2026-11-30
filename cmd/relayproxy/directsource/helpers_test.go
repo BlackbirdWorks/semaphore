@@ -41,27 +41,6 @@ func newMemStore(files map[string]string) *memStore {
 	return store
 }
 
-func (m *memStore) put(key, body string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.objects[key] = []byte(body)
-}
-
-func (m *memStore) remove(key string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	delete(m.objects, key)
-}
-
-func (m *memStore) down(list, get bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.failList, m.failGet = list, get
-}
-
 func etagOf(body []byte) string {
 	sum := sha256.Sum256(body)
 
@@ -125,13 +104,39 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) ([]ma
 	return entries, nil
 }
 
+func (m *memStore) put(key, body string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.objects[key] = []byte(body)
+}
+
+func (m *memStore) remove(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.objects, key)
+}
+
+func (m *memStore) down(list, get bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.failList, m.failGet = list, get
+}
+
 func flagFile(value int) string {
 	return fmt.Sprintf("f:\n  variations: {v: %d}\n  defaultRule: {variation: v}\n", value)
 }
 
 const (
-	setA = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
-	setB = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
+	connSrc    = "src"
+	setsPrefix = "flagsets/"
+	setOneKey  = "flagsets/one.yaml"
+	fileA      = "flags/a.yaml"
+	fileB      = "flags/b.yaml"
+	setA       = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
+	setB       = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
 )
 
 // newSource builds a source on the stores, by connection name, with the sources of the spec.

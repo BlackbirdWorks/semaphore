@@ -273,29 +273,11 @@ func (v *validator) notifier(path string, notif *Notifier) {
 }
 
 func (v *validator) controlPlane() {
-	plane := v.cfg.ControlPlane
-	direct := v.cfg.FlagSets != nil
-	published := plane != nil && (plane.Connection != "" || plane.Manifest.Key != "")
-
-	switch {
-	case direct && published:
-		v.failf("flagSets", ErrNotAllowed, "flagSets.sources (direct flag set files) and controlPlane.connection "+
-			"with controlPlane.manifest.key (a published manifest) are two ways of running: set one of them")
-
-		return
-	case direct:
-		v.flagSets()
-		v.directBounds(plane.Direct)
-
-		return
-	case plane != nil && !published:
-		v.failf("controlPlane", ErrMissingValue, "set flagSets.sources (the relay reads flag set files itself) "+
-			"or controlPlane.connection with controlPlane.manifest.key (a published manifest)")
-
-		return
-	case plane == nil:
+	if v.waysOfRunning() {
 		return
 	}
+
+	plane := v.cfg.ControlPlane
 
 	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile, TypeHTTP,
 		TypeGoogleStorage, TypeAzureBlobStorage)
@@ -320,6 +302,36 @@ func (v *validator) controlPlane() {
 
 	v.signatures(conn, ok, &manifest)
 	v.eventAccelerator(conn, ok, manifest.Accelerator)
+}
+
+// waysOfRunning checks which way the file runs the relay, and reports whether the published way's checks are not
+// needed: the direct way (flagSets.sources) or no control plane at all.
+func (v *validator) waysOfRunning() bool {
+	plane := v.cfg.ControlPlane
+	direct := v.cfg.FlagSets != nil
+	published := plane != nil && (plane.Connection != "" || plane.Manifest.Key != "")
+
+	switch {
+	case direct && published:
+		v.failf("flagSets", ErrNotAllowed, "flagSets.sources (direct flag set files) and controlPlane.connection "+
+			"with controlPlane.manifest.key (a published manifest) are two ways of running: set one of them")
+
+		return true
+	case direct:
+		v.flagSets()
+		v.directBounds(plane.Direct)
+
+		return true
+	case plane != nil && !published:
+		v.failf("controlPlane", ErrMissingValue, "set flagSets.sources (the relay reads flag set files itself) "+
+			"or controlPlane.connection with controlPlane.manifest.key (a published manifest)")
+
+		return true
+	case plane == nil:
+		return true
+	}
+
+	return false
 }
 
 // The paths of the settings of the event accelerator.

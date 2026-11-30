@@ -884,16 +884,22 @@ func decodeSetFile(body []byte) (*setFile, error) {
 	return &file, nil
 }
 
+// refGroup is the references of one kind of a flag set file and the list of the flag set that names them.
+type refGroup struct {
+	into *[]string
+	kind string
+	refs []FileRef
+}
+
 // variantOf builds what the current content of a setUnit would serve, and validates it as the publisher does.
 func variantOf(unt *setUnit, entries map[string]*entry) (*variant, error) {
 	vari := &variant{name: unt.name, keys: slices.Clone(unt.file.APIKeys)}
 	set := controlplane.FlagSet{Name: unt.name, APIKeys: slices.Clone(unt.file.APIKeys)}
 
-	for _, group := range []struct {
-		kind string
-		refs []FileRef
-		into *[]string
-	}{{controlplane.KindFlags, unt.flags, &set.Sources}, {controlplane.KindSegments, unt.segs, &set.SegmentSources}} {
+	for _, group := range []refGroup{
+		{kind: controlplane.KindFlags, refs: unt.flags, into: &set.Sources},
+		{kind: controlplane.KindSegments, refs: unt.segs, into: &set.SegmentSources},
+	} {
 		for _, ref := range group.refs {
 			w := want{kind: group.kind, ref: ref}
 
