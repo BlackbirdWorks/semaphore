@@ -390,7 +390,7 @@ func newPollingManager(t *testing.T, r retriever.Retriever, jitter bool) *retrie
 	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
 	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in ffclient.Config.
 	return retriever.NewManager(retriever.ManagerConfig{
-		FileFormat:      protocol.FormatJSON,
+		FileFormat:          protocol.FormatJSON,
 		PollingInterval:     10 * time.Millisecond,
 		EnablePollingJitter: jitter,
 	}, []retriever.Retriever{r}, cacheManager, logger)

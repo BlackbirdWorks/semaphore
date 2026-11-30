@@ -16,8 +16,8 @@ var (
 
 // Retriever is a configuration struct for a Kubernetes retriever.
 type Retriever struct {
-	ClientConfig restclient.Config
-	client       kubernetes.Interface
+	ClientConfig  restclient.Config
+	client        kubernetes.Interface
 	Namespace     string
 	ConfigMapName string
 	Key           string

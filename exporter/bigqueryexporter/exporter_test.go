@@ -179,15 +179,15 @@ func (unsupportedEvent) FormatInCSV(_ *template.Template) ([]byte, error) { retu
 
 func featureColumns() []string {
 	return []string{
-	"kind:STRING", "context_kind:STRING", "user_key:STRING", "creation_date:INTEGER", "key:STRING",
-	"variation:STRING", "value:JSON", "default:BOOLEAN", "version:STRING", "source:STRING", "metadata:JSON",
+		"kind:STRING", "context_kind:STRING", "user_key:STRING", "creation_date:INTEGER", "key:STRING",
+		"variation:STRING", "value:JSON", "default:BOOLEAN", "version:STRING", "source:STRING", "metadata:JSON",
 	}
 }
 
 func trackingColumns() []string {
 	return []string{
-	"kind:STRING", "context_kind:STRING", "user_key:STRING", "creation_date:INTEGER", "key:STRING",
-	"tracking_details:JSON", "evaluation_context:JSON",
+		"kind:STRING", "context_kind:STRING", "user_key:STRING", "creation_date:INTEGER", "key:STRING",
+		"tracking_details:JSON", "evaluation_context:JSON",
 	}
 }
 
@@ -247,10 +247,17 @@ func TestExporter_Export(t *testing.T) {
 			wantRows: map[string][][]sentRow{insertFeature: {{{
 				InsertID: "flag-key|user-key|1617970547",
 				JSON: map[string]any{
-					"kind": fixtures.KindFeature, "context_kind": fixtures.ContextKindUser,
-					"user_key": fixtures.UserKeyUser, "creation_date": float64(1617970547), "key": fixtures.FlagKeyGeneric,
-					"variation": fixtures.VariationA, "value": `{"enabled":true}`, "default": false, "version": "v1",
-					"source": fixtures.SourceServer, "metadata": `{"provider":"go"}`,
+					"kind":          fixtures.KindFeature,
+					"context_kind":  fixtures.ContextKindUser,
+					"user_key":      fixtures.UserKeyUser,
+					"creation_date": float64(1617970547),
+					"key":           fixtures.FlagKeyGeneric,
+					"variation":     fixtures.VariationA,
+					"value":         `{"enabled":true}`,
+					"default":       false,
+					"version":       "v1",
+					"source":        fixtures.SourceServer,
+					"metadata":      `{"provider":"go"}`,
 				},
 			}}}},
 		},
@@ -260,9 +267,13 @@ func TestExporter_Export(t *testing.T) {
 			wantRows: map[string][][]sentRow{insertTracking: {{{
 				InsertID: "checkout|user-key|1617970547",
 				JSON: map[string]any{
-					"kind": fixtures.KindTracking, "context_kind": fixtures.ContextKindUser,
-					"user_key": fixtures.UserKeyUser, "creation_date": float64(1617970547), "key": fixtures.TrackingEventKey,
-					"tracking_details": `{"amount":42}`, "evaluation_context": `{"country":"FR"}`,
+					"kind":               fixtures.KindTracking,
+					"context_kind":       fixtures.ContextKindUser,
+					"user_key":           fixtures.UserKeyUser,
+					"creation_date":      float64(1617970547),
+					"key":                fixtures.TrackingEventKey,
+					"tracking_details":   `{"amount":42}`,
+					"evaluation_context": `{"country":"FR"}`,
 				},
 			}}}},
 		},
@@ -298,8 +309,10 @@ func TestExporter_Export(t *testing.T) {
 		},
 		{name: "auto migrate skips an empty batch", events: nil, autoMigrate: true, status: ok},
 		{
-			name: "an event this exporter does not handle", events: []exporter.ExportableEvent{unsupportedEvent{key: "x"}},
-			autoMigrate: true, status: ok,
+			name:        "an event this exporter does not handle",
+			events:      []exporter.ExportableEvent{unsupportedEvent{key: "x"}},
+			autoMigrate: true,
+			status:      ok,
 		},
 		{
 			name: "the dataset cannot be created", events: simpleFeature, table: featureTable, autoMigrate: true,
@@ -413,9 +426,12 @@ func TestExporter_Export_concurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	for range goroutines {
 		wg.Go(func() {
-			assert.NoError(t, exp.Export(context.Background(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{
-				&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true},
-			}))
+			assert.NoError(
+				t,
+				exp.Export(context.Background(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{
+					&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true},
+				}),
+			)
 		})
 	}
 

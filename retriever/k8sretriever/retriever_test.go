@@ -67,8 +67,12 @@ func apiServer(tb testing.TB) *httptest.Server {
 
 		writer.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(writer).Encode(map[string]any{
-			"apiVersion": "v1", "kind": "Status", "status": "Failure", "reason": "NotFound", "code": http.StatusNotFound,
-			"message": `configmaps "` + req.URL.Path[len(req.URL.Path)-len("NotExisting"):] + `" not found`,
+			"apiVersion": "v1",
+			"kind":       "Status",
+			"status":     "Failure",
+			"reason":     "NotFound",
+			"code":       http.StatusNotFound,
+			"message":    `configmaps "` + req.URL.Path[len(req.URL.Path)-len("NotExisting"):] + `" not found`,
 		})
 	}))
 	tb.Cleanup(server.Close)
@@ -90,7 +94,13 @@ func TestRetriever_Retrieve(t *testing.T) {
 		want          string
 		wantErr       string
 	}{
-		{name: "ConfigMap existing", namespace: namespace, configMapName: configMapOne, key: valid, want: expectedContent},
+		{
+			name:          "ConfigMap existing",
+			namespace:     namespace,
+			configMapName: configMapOne,
+			key:           valid,
+			want:          expectedContent,
+		},
 		{
 			name: "Key not existing", namespace: namespace, configMapName: configMapOne, key: "INVALID",
 			wantErr: "key INVALID not existing in config map ConfigMap1.Namespace",

@@ -78,9 +78,9 @@ type managerImpl[T ExportableEvent] struct {
 	// which Go measures with the monotonic clock when the reading has one, so a step of the wall clock does not
 	// shorten or stretch the pause.
 	clockBases []time.Time
-	consumers       []DataExporter[T]
-	flushWg         sync.WaitGroup
-	stopMu          sync.RWMutex
+	consumers  []DataExporter[T]
+	flushWg    sync.WaitGroup
+	stopMu     sync.RWMutex
 	// flushEnded is closed (and replaced) each time a background flush round ends, see waitForRoom.
 	flushEndedMu sync.Mutex
 	stopped      bool
