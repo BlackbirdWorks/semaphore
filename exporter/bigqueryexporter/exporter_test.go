@@ -60,6 +60,8 @@ type fakeBigQuery struct {
 
 type statuses struct {
 	dataset, table, insert int
+	// garbledTable makes the answer of the table creation a body that is not JSON.
+	garbledTable bool
 }
 
 func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
@@ -84,6 +86,13 @@ func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
+
+		if status.garbledTable && strings.HasSuffix(r.URL.Path, "/tables") {
+			_, _ = w.Write([]byte("not json"))
+
+			return
+		}
+
 		_, _ = w.Write([]byte("{}"))
 	}))
 	tb.Cleanup(srv.Close)
@@ -322,6 +331,12 @@ func TestExporter_Export(t *testing.T) {
 		{
 			name: "the table cannot be created", events: simpleFeature, table: featureTable, autoMigrate: true,
 			status:  statuses{dataset: http.StatusOK, table: http.StatusForbidden},
+			wantErr: "create BigQuery table", wantLines: []string{datasetsPath, tablesPath},
+			wantSchemas: [][]string{featureColumns()},
+		},
+		{
+			name: "the answer to the table creation is not understood", events: simpleFeature, table: featureTable,
+			autoMigrate: true, status: statuses{dataset: http.StatusOK, table: http.StatusOK, garbledTable: true},
 			wantErr: "create BigQuery table", wantLines: []string{datasetsPath, tablesPath},
 			wantSchemas: [][]string{featureColumns()},
 		},
