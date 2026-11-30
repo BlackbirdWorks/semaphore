@@ -9,21 +9,83 @@ the workload is the generator of the [fleet test](fleet-test.md).
 ## Produce the profile
 
 ```shell
-task pgo-profile                                                            # writes cmd/relayproxy/default.pgo, about 3 minutes
-task pgo-profile PGO_OUT=/path/new.pgo PGO_REQUESTS=500000 PGO_SIZE=small   # a smaller one, elsewhere
+task pgo-profile                                       # full size, writes cmd/relayproxy/default.pgo, about 20 minutes
+task pgo-profile PGO_OUT=/path/new.pgo PGO_SIZE=small  # small size (about 2 minutes), elsewhere
+PGO_PROFILE_DIR=/path/groups task pgo-profile PGO_OUT=/path/new.pgo   # also keep the profile of every group
 ```
 
-The task runs `TestFleet_Profile` (`internal/fleet`). It only exists with the `pgo` build tag, so no test shard runs it.
+The profile comes from every fleet test, merged into one file. `.github/ci-scripts/pgo.sh profile` runs the fleet tests at the
+chosen size, one `go test` per group, so that each group writes its own CPU profile, then merges them:
 
-- The relay is the in-process one of `internal/loadtest/relay`, on the generated fleet (file store, full size: 300 flag
-  sets, 30,000 flags). PGO matches on function names, so this profile applies to the `cmd/relayproxy` binary.
-- The work is a fixed number of requests, not a duration: a warm-up of one fifth, then 2,000,000 profiled requests.
-  The profile starts after the warm-up.
-- The mix is fixed by request number: 9 of 20 OFREP single, 7 of 20 OFREP bulk, 4 of 20 `/v1` evaluation. One reload is
-  published in the middle.
-- The client shares the process. The script keeps only the samples whose stack goes through the relay's HTTP server
-  (`-focus='net/http\.\(\*conn\)\.serve$'`), so client and test code is dropped.
+| Group | Tests | Why |
+|---|---|---|
+| `steady` | `TestFleet_Profile` (build tag `pgo`) | the weighted request mix on the file store: the bulk of the profile |
+| `stores` | `TestFleet_FileStore`, `TestFleet_HTTPStore`, `TestFleet_GCSStore`, `TestFleet_AzureStore` | store readers and the reload |
+| `exporters` | `TestE2E_FleetEvents_` File, Webhook, Log, Kafka, PubSub | event intake and the plain and queue exporters |
+| `failing` | `TestE2E_FleetEvents_FailingExporter` | the retry and the queue limit of an exporter that fails |
+| `docker` | `TestE2E_FleetS3Store`, `TestE2E_FleetEvents_` S3, SQS, Kinesis | the S3 store and the AWS exporters (build tag `docker`, needs Docker) |
+
+`TestFleet_Memory` (forced garbage collections, one request per heap sample) is not in the profile: the samples of it would
+be the test's own GC calls.
+
+- Every run is `go test -pgo=off -count=1`, without `-race`. A profile must not be shaped by the previous profile, and the
+  race detector adds cost to every memory access, which would skew the weights that PGO reads. The tests with `-race` are the
+  job `fleet-full` of the weekly workflow; the profile is a second run of the same tests.
+- Each group writes its own file: `<name>.pprof` (the whole test process) and `<name>.relay.pb.gz` (the relay's samples),
+  in `$PGO_PROFILE_DIR` (default: a temporary directory that is removed). The workflow uploads them with the result.
+  A group that fails fails the command.
+- The merge is `go tool pprof -proto` over the `*.relay.pb.gz` files. Go profiles carry their symbols, so the test binaries
+  are not needed to merge them.
+- The relay is the in-process one of `internal/loadtest/relay`. PGO matches on function names, so this profile applies to
+  the `cmd/relayproxy` binary.
+- `TestFleet_Profile` does a fixed number of requests, not a duration: a warm-up of one fifth, then 2,000,000 profiled
+  requests (`PGO_REQUESTS`). It starts its own CPU profile after the warm-up, which is why that group has no `-cpuprofile`.
+  The mix is fixed by request number: 9 of 20 OFREP single, 7 of 20 OFREP bulk, 4 of 20 `/v1` evaluation. One reload is
+  published in the middle. This is the weighting that [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84)
+  asks for (production relays serve mostly single and bulk evaluation).
 - One frame is hidden, `Evaluator.RawVariation` (callers and callees stay). See [the hidden frame](#the-hidden-frame).
+
+### What is in the profile, and what is not
+
+A whole-process profile holds the work of the test: the generator, the checks of every answer, the fake servers and sinks,
+the clients of the emulator, the garbage collector working for all of it. PGO only uses samples of functions that exist in the
+binary that is built, so test-only functions cost nothing, but shared code (JSON, the HTTP client and server, the AWS SDK)
+can be over-weighted by the test's use of it. So the relay's samples are cut out of each group before the merge:
+
+- `TestFleet_Profile`: the samples whose stack goes through the HTTP server of the relay
+  (`-focus='net/http\.\(\*conn\)\.serve$'`). The client goroutines have no such frame. The test has no server of its own.
+- The other groups: the samples whose stack has a frame of this module outside the test code
+  (`-focus='github\.com/blackbirdworks/semaphore/' -ignore='semaphore/(internal/fleet|testhelpers)'`). The fake servers of
+  these tests also run `net/http` `conn.serve`, so the HTTP frame is not enough there. The rule drops the test's own work
+  (generator, checks, fake servers, emulator clients, background garbage collection). It also drops the HTTP parsing of the
+  relay's own requests in these groups, which have no frame of the module: the weighted mix of `TestFleet_Profile` has it.
+- A traffic-phase hook (a profile that starts when traffic starts and stops before the checks) was tried on paper and not
+  built: the client, the generator and the relay run at the same time in the traffic phase, so the window does not remove
+  the test's share.
+
+Measured at the small size (the weight of each group is in samples of CPU time, `TestFleet_Profile` at its default 2,000,000
+requests):
+
+| Group | Samples of the process | Samples kept as the relay's |
+|---|---|---|
+| `steady` | 169.25 s | 103.11 s (61%) |
+| `stores` | 3.84 s | 1.00 s (26%) |
+| `exporters` | 1.59 s | 0.47 s (30%) |
+| `failing` | 0.63 s | 0.19 s (30%) |
+| `docker` | 2.17 s | 0.71 s (33%) |
+| merged | 177.5 s | 105.48 s (59%) |
+
+- Of what is kept, 41% of the samples have a frame of the module outside the test code (the relay's own packages:
+  `internal/flagstate`, `modules/core/flagdef`, the handlers and so on, and the libraries they call). The rest is the standard
+  library of the relay's server: reading the request (`readRequest`), the system calls that write the answer
+  (`Syscall6`, 16%), the runtime. The `TestFleet_Profile` profile alone has the same share (41.1%; merged 41.2%).
+- The top 30 functions of the merged profile are the top 30 of `TestFleet_Profile` alone (overlap 30 of 30): `Syscall6`,
+  the JSON encoder (`encoding/json/v2`), map access, `mallocgc`, `flagstate.FromFlagEvaluationAt`,
+  `flagdef.(*Internal...)`. The other groups add under 3% of the samples at the small size, in code the weighted mix does not
+  run (the exporters, the store readers, the AWS and Kafka clients): they widen the profile without moving its weights.
+  The full size gives the stores and exporters more requests, so their share is larger there. The hot path stays
+  dominated by the weighted mix.
+- The overlap of the top 30 with the committed `default.pgo` is 20 of 30 at the small size.
 
 ## Use it
 
@@ -92,11 +154,11 @@ when CI passes.
 
 | Job | Needs | What it does | Token permissions | Duration |
 |---|---|---|---|---|
-| `fleet-full` | | the fleet test at the full size, `-race`, on the file store and on the S3 emulator | `contents: read` | about 50 minutes |
-| `profile` | `fleet-full` | runs the fleet workload (full size), checks that the file is a real profile with samples, prints its overlap with the committed one | `contents: read` | about 10 minutes |
+| `fleet-full` | | the fleet tests at the full size, with `-race` (the correctness gate; no profile is taken from this run) | `contents: read` | about 50 minutes |
+| `profile` | `fleet-full` | pulls the emulator image, runs the same fleet tests again without `-race`, each group with a CPU profile, merges them, checks that the file is a real profile with samples, prints its overlap with the committed one, uploads the profile of every group | `contents: read` | about 20 minutes (bound 60) |
 | `open-pr` | `profile` | checks the profile again, commits it, opens or updates the pull request, starts CI on its branch, enables auto-merge | `contents: write`, `pull-requests: write`, `actions: write` | a few minutes |
 
-About 1 hour in all.
+About 1 hour 10 minutes in all. The `profile` figure is an estimate: the fleet tests without `-race` are several times faster than the 50 minutes with it, plus the build of the test binaries and the image pull. It is not measured at the full size yet.
 
 - A failure of `fleet-full` means no profile and no pull request.
 - A profile that does not parse, or has no samples, fails the `profile` job: nothing is committed.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Profile-guided optimisation helpers of the relay proxy (docs/dev/pgo.md). Run from anywhere; works on the root module.
 #
-#   profile OUT              run the fleet workload and write the filtered CPU profile to OUT
+#   profile OUT              run every fleet test group (no -race), keep the relay's samples of each, merge them into OUT
 #   check BINARY             fail unless BINARY was built with a PGO profile (go version -m shows -pgo=)
 #   overlap OLD NEW [N]      print the share of the top N (default 30) functions by flat time of OLD that NEW also has
 #   bench OUTDIR NAME=PROFILE...
@@ -13,8 +13,9 @@
 #   changed OLD NEW          print changed=false when NEW is byte-identical to OLD (nothing to commit), changed=true otherwise
 #
 # Environment:
-#   PGO_REQUESTS     profiled requests of the workload (default 2000000)
+#   PGO_REQUESTS     profiled requests of TestFleet_Profile (default 2000000)
 #   PGO_SIZE         fleet size, small or full (default full)
+#   PGO_PROFILE_DIR  keep the profile of every group of `profile` here (default: a temporary directory, removed)
 #   PGO_BENCH_COUNT  runs of every benchmark, interleaved per round (default 10)
 #   PGO_BENCH_TIME   -test.benchtime of every run (default 100ms: the whole set takes long at the default 1s)
 #   PGO_BENCH_CPUS   CPUs the benchmark binaries are pinned to with taskset (default 2,3); empty: not pinned
@@ -27,24 +28,70 @@ cd "$root"
 # The hot path of AGENTS.md: the packages whose benchmarks must not regress, with the relay handlers.
 bench_pkgs=(. ./rules/parser ./modules/core/flagdef ./internal/cache ./cmd/relayproxy/corehttp ./cmd/relayproxy/handler/ofrep)
 
+# The groups of the profile: NAME|TAGS|TEST PATTERN. One go test per group, so each writes its own CPU profile. TAGS is a
+# go build tag list, empty for none. The groups with the docker tag need the emulator image (pulled by the test helpers).
+profile_groups=(
+	'steady|pgo|^TestFleet_Profile$'
+	'stores||^TestFleet_(FileStore|HTTPStore|GCSStore|AzureStore)$'
+	'exporters||^TestE2E_FleetEvents_(File|Webhook|Log|Kafka|PubSub)Exporter$'
+	'failing||^TestE2E_FleetEvents_FailingExporter$'
+	'docker|docker|^TestE2E_Fleet(S3Store|Events_(S3|SQS|Kinesis)Exporter)$'
+)
+
+# The relay runs in the test process, next to the generator, the checks, the fake servers and the emulator clients. The
+# samples that count are the relay's. A sample is the relay's when its stack has a frame of the module outside the test
+# code (internal/fleet, testhelpers). The steady group is filtered the stricter way it always was: the stack goes through
+# the HTTP server of the relay (its client goroutines have no such frame, its fake servers do not exist).
+relay_focus='github\.com/blackbirdworks/semaphore/'
+test_ignore='semaphore/(internal/fleet|testhelpers)'
+serve_focus='net/http\.\(\*conn\)\.serve$'
+# The frame of Evaluator.RawVariation is hidden (its callers and callees stay): with it, the compiler inlines it into
+# its caller and its 144-byte result then escapes, which adds one allocation (72 to 216 B/op, 2 to 3 allocs/op) to
+# the corehttp single evaluation benchmark. AGENTS.md forbids more allocations on the hot path. Remove the hide when
+# the result no longer escapes after inlining (flagruntime/evaluator.go).
+hide_frame='flagruntime\.\(\*Evaluator\)\.RawVariation$'
+
+# profile OUT: run every group one after the other (a group that fails fails the command), keep the relay's samples of
+# each, merge them into OUT. $PGO_PROFILE_DIR (default: a temporary directory that is removed) receives, per group,
+# <name>.pprof (the whole process) and <name>.relay.pb.gz (the relay's samples): the files that make OUT.
 profile() {
-	local out=$1 tmp
+	local out=$1 dir=${PGO_PROFILE_DIR:-} spec name tags pattern cpu files=() tmp
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/pgo-profile.XXXXXX")
 	trap 'rm -rf "$tmp"' RETURN
-	SEMAPHORE_FLEET_SIZE="${PGO_SIZE:-full}" SEMAPHORE_PGO_REQUESTS="${PGO_REQUESTS:-2000000}" \
-		SEMAPHORE_PGO_PROFILE="$tmp/raw.pb.gz" \
-		go test -tags=pgo -run '^TestFleet_Profile$' -count=1 -timeout 60m ./internal/fleet
-	# The relay runs in the test process next to the client of the workload. Keep the samples whose stack goes through
-	# the HTTP server of the relay: the client goroutines and the test code are dropped. PGO matches on function names,
-	# so the profile of the in-process relay applies to the relay binary.
-	# The frame of Evaluator.RawVariation is hidden (its callers and callees stay): with it, the compiler inlines it into
-	# its caller and its 144-byte result then escapes, which adds one allocation (72 to 216 B/op, 2 to 3 allocs/op) to
-	# the corehttp single evaluation benchmark. AGENTS.md forbids more allocations on the hot path. Remove the hide when
-	# the result no longer escapes after inlining (flagruntime/evaluator.go).
-	go tool pprof -proto -focus='net/http\.\(\*conn\)\.serve$' -hide='flagruntime\.\(\*Evaluator\)\.RawVariation$' \
-		-output "$out" "$tmp/raw.pb.gz" > /dev/null
+	[[ -n "$dir" ]] || dir=$tmp
+	mkdir -p "$dir"
+	for spec in "${profile_groups[@]}"; do
+		IFS='|' read -r name tags pattern <<< "$spec"
+		# the steady test starts its own CPU profile (after its warm-up): go test cannot profile it as well
+		cpu=1
+		[[ "$name" != steady ]] || cpu=
+		echo "== profile group $name: $pattern"
+		# -pgo=off: a profile must not be shaped by the previous one. No -race: its instrumentation would skew the weights.
+		SEMAPHORE_FLEET_SIZE="${PGO_SIZE:-full}" SEMAPHORE_PGO_REQUESTS="${PGO_REQUESTS:-2000000}" \
+			SEMAPHORE_PGO_PROFILE="$dir/$name.pb.gz" \
+			go test ${tags:+-tags="$tags"} -pgo=off -run "$pattern" -count=1 -timeout 60m \
+			${cpu:+-cpuprofile "$dir/$name.pprof"} -o "$dir/$name.test" ./internal/fleet
+		# the steady test writes to SEMAPHORE_PGO_PROFILE; the others to -cpuprofile
+		[[ -n "$cpu" ]] || { [[ ! -s "$dir/$name.pb.gz" ]] || mv "$dir/$name.pb.gz" "$dir/$name.pprof"; }
+		[[ -s "$dir/$name.pprof" ]] || { echo "::error::group $name wrote no CPU profile" >&2; return 1; }
+		if [[ -n "$cpu" ]]; then
+			go tool pprof -proto -focus="$relay_focus" -ignore="$test_ignore" -hide="$hide_frame" \
+				-output "$dir/$name.relay.pb.gz" "$dir/$name.pprof" > /dev/null
+		else
+			go tool pprof -proto -focus="$serve_focus" -hide="$hide_frame" \
+				-output "$dir/$name.relay.pb.gz" "$dir/$name.pprof" > /dev/null
+		fi
+		echo "group $name: $(profile_total "$dir/$name.pprof") in the process, $(profile_total "$dir/$name.relay.pb.gz") the relay's"
+		files+=("$dir/$name.relay.pb.gz")
+	done
+	go tool pprof -proto -output "$out" "${files[@]}" > /dev/null
 	ls -l "$out"
 	go tool pprof -top -nodecount=15 "$out" 2> /dev/null | sed -n 4,22p
+}
+
+# total samples of a profile, as pprof prints it (for example 5.16s)
+profile_total() {
+	go tool pprof -top -nodecount=1 "$1" 2> /dev/null | sed -n 's/^Duration:.*Total samples = \([^ ]*\) .*/\1/p'
 }
 
 check() {
