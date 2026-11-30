@@ -15,7 +15,7 @@
 // To rewrite the fixtures from the output of the tests, run them with UPDATE_FIXTURES=1 (not in parallel with the
 // other tests of the package, and review the diff): [Assert] writes the file in the source tree instead of comparing.
 // [CheckUsage] fails for a fixture that no test of its package names, and for a test that reads the fixture
-// directory by path.
+// directory by path (a comment may name it).
 //
 // This package is not [github.com/blackbirdworks/semaphore/testhelpers/fixtures], which holds shared constants.
 package fixture

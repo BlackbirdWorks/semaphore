@@ -73,6 +73,7 @@ func checkPackage(tb testing.TB, root, pkg string) []string {
 			switch {
 			case strings.Contains(line, embedDirective):
 				embedded = true
+			case strings.HasPrefix(strings.TrimSpace(line), "//"): // a comment may name the directory
 			case strings.Contains(line, Dir):
 				problems = append(
 					problems,

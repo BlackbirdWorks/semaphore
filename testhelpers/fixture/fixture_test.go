@@ -296,6 +296,13 @@ func TestCheckUsage(t *testing.T) {
 			wantFailure: "reads " + fixture.Dir + " by path",
 		},
 		{
+			name: "a comment may name the directory",
+			files: layout{
+				at("a.txt"): "a",
+				pTest:       embedLine + `var _ = "a.txt"` + "\n// the files are in " + fixture.Dir + "/a.txt",
+			},
+		},
+		{
 			name: "the other directories of testdata are not fixtures",
 			files: layout{
 				at(aTxt): "a", "p/testdata/other/x.txt": "x",
