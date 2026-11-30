@@ -52,9 +52,6 @@ var (
 	_ ChangeNotifier = (*MemorySource)(nil)
 )
 
-// Capabilities states the existence check of the source: it answers [Existencer] itself.
-func (m *MemorySource) Capabilities() Capabilities { return Capabilities{Existencer: m} }
-
 // NewMemorySource returns a source holding the members, each segment at a fresh version.
 func NewMemorySource(members map[string][]string) *MemorySource {
 	src := &MemorySource{
@@ -72,6 +69,9 @@ func NewMemorySource(members map[string][]string) *MemorySource {
 
 	return src
 }
+
+// Capabilities states the existence check of the source: it answers [Existencer] itself.
+func (m *MemorySource) Capabilities() Capabilities { return Capabilities{Existencer: m} }
 
 // Set replaces the members of a segment (creating it) and gives it a new version.
 func (m *MemorySource) Set(name string, ids []string) {

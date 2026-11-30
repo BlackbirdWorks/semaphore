@@ -52,7 +52,14 @@ func TestExporterPanicIsRecoveredByTheEngineManager(t *testing.T) {
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
 		// one event is enough to start a flush
-		events.NewExporterDef("a", "file", "v1", sink, nil, exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 1}),
+		events.NewExporterDef(
+			"a",
+			"file",
+			"v1",
+			sink,
+			nil,
+			exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 1},
+		),
 	})
 	require.NoError(t, err)
 

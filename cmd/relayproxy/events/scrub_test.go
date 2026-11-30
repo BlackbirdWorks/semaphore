@@ -147,7 +147,14 @@ func TestNewExporterDef(t *testing.T) {
 				secrets = []string{token}
 			}
 
-			def := events.NewExporterDef("a", "file", "v1", echoExporter{err: tt.err}, nil, exporter.Config{}, secrets...)
+			def := events.NewExporterDef(
+				"a",
+				"file",
+				"v1",
+				echoExporter{err: tt.err},
+				nil,
+				exporter.Config{},
+				secrets...)
 
 			wrapper, ok := def.Config.Exporter.(exporter.Exporter)
 			require.True(t, ok)

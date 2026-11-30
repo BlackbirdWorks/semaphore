@@ -193,7 +193,14 @@ func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
 
 			disp := newDispatcher(t, &events.DispatcherConfig{QueueSize: queue})
 
-			def := events.NewExporterDef("a", "file", "v1", &nopExporter{}, nil, exporter.Config{FlushInterval: time.Hour})
+			def := events.NewExporterDef(
+				"a",
+				"file",
+				"v1",
+				&nopExporter{},
+				nil,
+				exporter.Config{FlushInterval: time.Hour},
+			)
 			def.EventType = tt.eventType
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{def})
