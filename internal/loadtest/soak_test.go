@@ -377,13 +377,16 @@ func TestRun_SamplesOnItsOwnTimer(t *testing.T) {
 	assert.Positive(t, rep.TotalEval)
 }
 
-// TestRun_AbortsOnHeapCap: the watchdog polls the heap on a timer of its own (a fifth of a second); the cap is
-// below any heap, so the first poll ends the run.
+// TestRun_AbortsOnHeapCap: the watchdog reads the heap at each of its ticks; the cap is below any heap, so the
+// first tick ends the run.
 func TestRun_AbortsOnHeapCap(t *testing.T) {
 	t.Parallel()
 
+	heapTicks := make(chan time.Time, 1)
+	heapTicks <- time.Time{}
+
 	rep := loadtest.Run(t.Context(), newFakeTarget(0), &loadtest.Options{
-		Duration: time.Hour, Ticks: make(chan time.Time), Workers: 1, MaxHeapBytes: 1,
+		Duration: time.Hour, Ticks: make(chan time.Time), HeapTicks: heapTicks, Workers: 1, MaxHeapBytes: 1,
 	}, nil)
 	assert.False(t, rep.Pass)
 

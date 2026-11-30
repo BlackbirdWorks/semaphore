@@ -57,7 +57,10 @@ type Weighted interface {
 
 // Options configure Run.
 type Options struct {
-	Ticks              <-chan time.Time
+	// Ticks are the moments of the samples; nil is one every Interval.
+	Ticks <-chan time.Time
+	// HeapTicks are the moments at which the watchdog reads the heap against MaxHeapBytes; nil is one every 200 ms.
+	HeapTicks          <-chan time.Time
 	Name               string
 	Duration           time.Duration
 	Interval           time.Duration
@@ -133,7 +136,7 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 	defer cancel()
 
 	var abortedAt atomic.Int64
-	go watchdog(ctx, cancel, opts.MaxHeapBytes, &abortedAt)
+	go watchdog(ctx, cancel, opts.MaxHeapBytes, opts.HeapTicks, &abortedAt)
 
 	stats := make([]*workerStats, opts.Workers)
 
@@ -270,18 +273,24 @@ func takeSample(elapsed, interval time.Duration, calls, errs int64, hist []int64
 }
 
 // watchdog cancels the run when the live heap exceeds maxHeap, recording when in abortedAt.
-func watchdog(ctx context.Context, cancel context.CancelFunc, maxHeap uint64, abortedAt *atomic.Int64) {
+func watchdog(
+	ctx context.Context, cancel context.CancelFunc, maxHeap uint64, heapTicks <-chan time.Time, abortedAt *atomic.Int64,
+) {
 	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	start := time.Now()
 
-	ticker := time.NewTicker(heapPollInterval)
-	defer ticker.Stop()
+	if heapTicks == nil {
+		ticker := time.NewTicker(heapPollInterval)
+		defer ticker.Stop()
+
+		heapTicks = ticker.C
+	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-heapTicks:
 			metrics.Read(sample)
 
 			if sample[0].Value.Kind() == metrics.KindUint64 && sample[0].Value.Uint64() > maxHeap {
