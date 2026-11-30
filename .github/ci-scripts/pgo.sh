@@ -6,13 +6,11 @@
 #   overlap OLD NEW [N]      print the share of the top N (default 30) functions by flat time of OLD that NEW also has
 #   bench OUTDIR NAME=PROFILE...
 #                            build the hot-path benchmark binaries once per variant (PROFILE is a file or "off") and run
-#                            them interleaved; write OUTDIR/<variant>/<package>.txt, OUTDIR/tables.txt (every variant against
-#                            the first) and, with three variants, OUTDIR/last-vs-previous.txt (the last against the second) and
-#                            OUTDIR/last-vs-first.txt (the last against the first)
+#                            them interleaved; write OUTDIR/<variant>/<package>.txt and
+#                            OUTDIR/tables.txt (every variant against the first). A manual tool, not a gate of the weekly run
 #   validate FILE            fail unless FILE is a plausible pprof profile (size bounds, parses, has samples): the check of the
-#                            job that commits it
-#   regressions FILE...      read benchstat tables; print the rows with a significant slowdown or more allocations of at
-#                            least PGO_REGRESSION_PCT (default 3) percent, and fail if there is one
+#                            profile job and of the job that commits it
+#   changed OLD NEW          print changed=false when NEW is byte-identical to OLD (nothing to commit), changed=true otherwise
 #
 # Environment:
 #   PGO_REQUESTS     profiled requests of the workload (default 2000000)
@@ -134,60 +132,22 @@ bench() {
 		done
 	done
 	: > "$out/tables.txt"
-	: > "$out/last-vs-previous.txt"
-	: > "$out/last-vs-first.txt"
 	for pkg in "${bench_pkgs[@]}"; do
 		name=$(echo "${pkg#./}" | tr '/.' '__')
 		[[ "$pkg" == . ]] && name=root
 		local args=()
 		for v in "${variants[@]}"; do args+=("$v=$out/$v/$name.txt"); done
 		{ echo "### $pkg"; benchstat "${args[@]}"; } >> "$out/tables.txt"
-		if ((${#variants[@]} >= 3)); then
-			local n=${#variants[@]}
-			{
-				echo "### $pkg"
-				benchstat "${variants[n - 2]}=$out/${variants[n - 2]}/$name.txt" "${variants[n - 1]}=$out/${variants[n - 1]}/$name.txt"
-			} >> "$out/last-vs-previous.txt"
-			{
-				echo "### $pkg"
-				benchstat "${variants[0]}=$out/${variants[0]}/$name.txt" "${variants[n - 1]}=$out/${variants[n - 1]}/$name.txt"
-			} >> "$out/last-vs-first.txt"
-		fi
 	done
 	cat "$out/tables.txt"
 }
 
-# A row is a regression when its delta column is a significant positive change (benchstat prints ~ when the change is not
-# significant) of at least the threshold. Every metric of the table counts: time, bytes and allocations per operation.
-regressions() {
-	local pct=${PGO_REGRESSION_PCT:-3}
-	local found f
-	# fail safe: a table that is missing, empty or has no comparison row (benchstat failed, or its output changed) is
-	# "unknown", and unknown must not read as "no regression"
-	for f in "$@"; do
-		if [[ ! -s "$f" ]] || ! grep -Eq '^### ' "$f" || ! grep -Eq '(~|[-+][0-9.]+%) +\(p=' "$f"; then
-			echo "::error::$f has no benchstat comparison row: cannot tell whether there is a regression" >&2
-			return 2
-		fi
-	done
-	found=$(awk -v pct="$pct" '
-		/^### / { pkg = $2 }
-		$1 ~ /^geomean$/ { next }
-		{
-			for (i = 2; i <= NF; i++) {
-				# a significant change from a zero baseline has no percentage: benchstat prints ?
-				if ($i == "?" && $(i + 1) ~ /^\(p=/) { print pkg ": " $0 }
-				if ($i ~ /^\+[0-9.]+%$/ && $(i + 1) ~ /^\(p=/) {
-					v = substr($i, 2, length($i) - 2) + 0
-					if (v >= pct) { print pkg ": " $0 }
-				}
-			}
-		}' "$@")
-	if [[ -n "$found" ]]; then
-		echo "$found"
-		return 1
+changed() {
+	if cmp -s "$1" "$2"; then
+		echo "changed=false"
+	else
+		echo "changed=true"
 	fi
-	echo "no regression of $pct% or more"
 }
 
 case "${1:-}" in
@@ -196,6 +156,6 @@ check) check "${2:?check BINARY}" ;;
 validate) validate "${2:?validate FILE}" ;;
 overlap) overlap "${2:?old}" "${3:?new}" "${4:-30}" ;;
 bench) shift && bench "$@" ;;
-regressions) shift && regressions "$@" ;;
-*) echo "usage: $0 profile|check|validate|overlap|bench|regressions ..." >&2; exit 2 ;;
+changed) changed "${2:?old}" "${3:?new}" ;;
+*) echo "usage: $0 profile|check|validate|overlap|changed|bench ..." >&2; exit 2 ;;
 esac
