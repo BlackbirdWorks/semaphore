@@ -206,7 +206,7 @@ func (s *scanner) syntacticAssertion(file, function, importPath string, imports 
 		return
 	}
 
-	pos := s.fset.Position(target.Pos())
+	pos := s.position(target.Pos())
 	s.sites[fmt.Sprintf("%s:%d:%d", pos.Filename, pos.Line, pos.Column)] = site{
 		file: file, function: function, typ: typ, message: msg, line: pos.Line, col: pos.Column,
 	}

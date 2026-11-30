@@ -90,4 +90,12 @@ standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not fl
   - Review is the guard for those files. Keep platform and tag files small and free of assertions.
   - A file for another operating system or tag, or a combination of tags that none of these builds, is not checked.
 - A site that several scans see is reported once, by its position.
+- A wrapper that embeds `NoLifecycle` (or another no-op default) instead of forwarding passes the check: it finds
+  assertions, not missing forwards. Review is the guard; the one allowed case is above.
+- The allow-list names a type by package name and type name (`capabilities.Cap`). Two interfaces with the same package
+  name and type name asserted in one function of one file cannot be told apart. This needs a contrived layout.
+- A file with `import "C"` is not listed with `CGO_ENABLED=0` and so is not scanned. The module has none; keep it so.
+- Version dispatch is a kept exception: the type switch of `dataExporterImpl.sendEvents` on the union type
+  `CommonExporter` chooses between three generations of the exporter contract. It is not an optional capability, and
+  has an allow-list entry with that reason.
 - Type switches and assertions in test files are not checked: tests may use them.

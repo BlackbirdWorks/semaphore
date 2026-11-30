@@ -142,7 +142,26 @@ func plain[T any](v T) bool {
 	_, ok := any(v).(io.Closer)
 	return ok
 }
+
+func nested[P interface{ interface{ Port } }](p P) bool {
+	_, ok := any(p).(io.Closer)
+	return ok
+}
 `
+
+// writeModule writes the files of a module called "fixture".
+func writeModule(t *testing.T, files map[string]string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module fixture\n\ngo 1.21\n"), 0o600))
+
+	for name, content := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+
+	return dir
+}
 
 // helperSource is the case the check cannot see: the port is handed to a helper that takes any and asserts there.
 const helperSource = `package fixture
@@ -257,6 +276,7 @@ func TestCheckAssertions(t *testing.T) {
 				{File: fileAny, Line: 36, Func: "constrained", Type: typeCloser},
 				{File: fileAny, Line: 41, Func: "embedded", Type: typeCloser},
 				{File: fileAny, Line: 46, Func: "target", Type: "T"},
+				{File: fileAny, Line: 61, Func: "nested", Type: typeCloser},
 			},
 			wantMessages: []string{
 				"convert: fixture.Port is asserted to io.Closer: " + portNotice,
@@ -266,7 +286,25 @@ func TestCheckAssertions(t *testing.T) {
 				"constrained: fixture.Port is asserted to io.Closer: " + portNotice,
 				"embedded: fixture.Port is asserted to io.Closer: " + portNotice,
 				"target: fixture.Port is asserted to T: " + portNotice,
+				"nested: fixture.Port is asserted to io.Closer: " + portNotice,
 			},
+		},
+		{
+			name: "an inline interface in parentheses is found",
+			files: map[string]string{
+				fileAny: "package fixture\n\nfunc f(v any) bool {\n\t_, ok := v.((interface{ Close() error }))\n\treturn ok\n}\n",
+			},
+			wantFindings: []want{{File: fileAny, Line: 4, Func: "f", Type: typeClose}},
+			wantMessages: []string{"f: " + inlineNotice},
+		},
+		{
+			name: "a line directive does not move the reported line",
+			files: map[string]string{
+				fileAny: "package fixture\n\nfunc f(v any) bool {\n//line elsewhere.go:100\n" +
+					"\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n",
+			},
+			wantFindings: []want{{File: fileAny, Line: 5, Func: "f", Type: typeClose}},
+			wantMessages: []string{"f: " + inlineNotice},
 		},
 		{
 			name:         "a port handed to a helper that takes any is out of reach (left to review)",
@@ -338,12 +376,7 @@ func TestCheckAssertions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			dir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module fixture\n\ngo 1.21\n"), 0o600))
-
-			for name, content := range tt.files {
-				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
-			}
+			dir := writeModule(t, tt.files)
 
 			builds := tt.builds
 			if builds == nil {
@@ -374,6 +407,44 @@ func TestCheckAssertions(t *testing.T) {
 			for i, prefix := range tt.wantMessages {
 				assert.Contains(t, messages[i], prefix)
 			}
+		})
+	}
+}
+
+// TestCheckAssertions_Environment runs without t.Parallel: it sets the environment of the go command.
+func TestCheckAssertions_Environment(t *testing.T) {
+	tests := []struct {
+		files     map[string]string
+		name      string
+		env       string
+		wantLines []int
+	}{
+		{
+			name: "GOFLAGS=-race of the caller does not hide a file that the race tag excludes",
+			env:  "-race",
+			files: map[string]string{
+				"port.go": "package fixture\n\ntype Port interface{ Get() string }\n",
+				"norace.go": "//go:build !race\n\npackage fixture\n\nimport \"io\"\n\n" +
+					"func f(p Port) bool {\n\t_, ok := p.(io.Closer)\n\treturn ok\n}\n",
+			},
+			wantLines: []int{8},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GOFLAGS", tt.env)
+
+			findings, err := archtest.CheckAssertions(t.Context(), writeModule(t, tt.files), []archtest.Build{{}}, nil)
+			require.NoError(t, err)
+
+			var got []int
+
+			for _, f := range findings {
+				got = append(got, f.Line)
+			}
+
+			assert.Equal(t, tt.wantLines, got)
 		})
 	}
 }

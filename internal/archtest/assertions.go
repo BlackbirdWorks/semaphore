@@ -213,6 +213,8 @@ func list(ctx context.Context, dir string, build Build, patterns, extra []string
 	// no cgo: the packages are read from source, and the pure Go files of the standard library are enough (the module has
 	// no cgo file). It also makes the result the same on a machine that sets CGO_ENABLED=1.
 	cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
+	// no inherited flags: GOFLAGS=-race would add the race tag to every listing and change what each build sees
+	cmd.Env = append(cmd.Env, "GOFLAGS=")
 
 	cmd.Stderr = &stderr
 
@@ -251,9 +253,9 @@ func (s *scanner) decl(file *ast.File, decl ast.Decl, judge judgeFunc) {
 		name = funcName(fn)
 	}
 
-	rel, err := filepath.Rel(s.root, s.fset.Position(file.Pos()).Filename)
+	rel, err := filepath.Rel(s.root, s.position(file.Pos()).Filename)
 	if err != nil {
-		rel = s.fset.Position(file.Pos()).Filename
+		rel = s.position(file.Pos()).Filename
 	}
 
 	rel = filepath.ToSlash(rel)
@@ -337,7 +339,7 @@ func (s *scanner) assertion(file, function string, operand, target ast.Expr, inf
 		return
 	}
 
-	_, inline := target.(*ast.InterfaceType)
+	_, inline := ast.Unparen(target).(*ast.InterfaceType)
 	port := s.operandPort(operand, info)
 
 	if !inline && port == "" {
@@ -345,7 +347,7 @@ func (s *scanner) assertion(file, function string, operand, target ast.Expr, inf
 	}
 
 	typ := types.TypeString(known.Type, packageName)
-	pos := s.fset.Position(target.Pos())
+	pos := s.position(target.Pos())
 
 	msg := fmt.Sprintf("%s: %s", function, adviceInline)
 	if !inline {
@@ -389,16 +391,32 @@ func (s *scanner) operandPort(operand ast.Expr, info *types.Info) string {
 		return name
 	}
 
-	// an unnamed constraint may embed a port: interface{ Port }
-	if iface, ok := typ.(*types.Interface); ok {
-		for embedded := range iface.EmbeddedTypes() {
-			if name := s.portName(embedded); name != "" {
-				return name
-			}
+	return s.embeddedPort(typ)
+}
+
+// embeddedPort looks for a port in the embeddings of an unnamed constraint: interface{ Port }, at any depth.
+func (s *scanner) embeddedPort(typ types.Type) string {
+	iface, ok := typ.(*types.Interface)
+	if !ok {
+		return ""
+	}
+
+	for embedded := range iface.EmbeddedTypes() {
+		if name := s.portName(embedded); name != "" {
+			return name
+		}
+
+		if name := s.embeddedPort(embedded); name != "" {
+			return name
 		}
 	}
 
 	return ""
+}
+
+// position is the physical place of a node: a //line directive does not move it.
+func (s *scanner) position(pos token.Pos) token.Position {
+	return s.fset.PositionFor(pos, false)
 }
 
 // isTypeParam says whether t is a type parameter.
