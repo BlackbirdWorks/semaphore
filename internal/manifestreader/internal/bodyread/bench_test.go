@@ -1,15 +1,17 @@
 //go:build bench
 
-package manifestreader
+package bodyread_test
 
 import (
 	"bytes"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/blackbirdworks/semaphore/internal/manifestreader/internal/bodyread"
 )
 
-// BenchmarkReadBody measures the body path of the S3 store for a small body and a large limit, with and without
+// BenchmarkReadBody measures the body read of the object stores for a small body and a large limit, with and without
 // a Content-Length.
 func BenchmarkReadBody(b *testing.B) {
 	const limit = 16 << 20
@@ -21,7 +23,7 @@ func BenchmarkReadBody(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = readBody(bytes.NewReader([]byte(body)), &length, limit)
+			_, _ = bodyread.Read(bytes.NewReader([]byte(body)), &length, limit)
 		}
 	})
 
@@ -29,7 +31,7 @@ func BenchmarkReadBody(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = readBody(io.NopCloser(strings.NewReader(body)), nil, limit)
+			_, _ = bodyread.Read(io.NopCloser(strings.NewReader(body)), nil, limit)
 		}
 	})
 
@@ -45,7 +47,7 @@ func BenchmarkReadBody(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = readBody(strings.NewReader(data), nil, near)
+				_, _ = bodyread.Read(strings.NewReader(data), nil, near)
 			}
 		})
 	}

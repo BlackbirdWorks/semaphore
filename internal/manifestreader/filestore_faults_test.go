@@ -1,4 +1,4 @@
-package manifestreader
+package manifestreader_test
 
 import (
 	"bytes"
@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,16 +19,89 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-// These tests step into a Get at exact points of its read, through the hooks of the store: a context that ends
-// during a read, a writer that changes the file between the two passes, a read that fails half way.
+// These tests step into a Get at exact points of its read, through a file system that wraps the real one: a
+// context that ends during a read, a writer that changes the file between the two passes, a read that fails half
+// way.
 
 const (
 	hookSparseSize = 8 << 20
 	hookKey        = "dir/object.json"
 	heldETag       = `"held"`
 )
+
+var errDisk = errors.New("disk on fire")
+
+// faultFS wraps the file system of the operating system. A file it opens is read in passes: the first one starts
+// at the first read, the next one after a Seek (a conditional Get hashes the file, then seeks back to read it).
+type faultFS struct {
+	// wrap wraps the file as one pass reads it, from 1; nil leaves it alone.
+	wrap func(key string, pass int, src io.Reader) io.Reader
+	// between runs when the file is rewound for the next pass, before the rewind.
+	between func(key string)
+	// stat replaces the stat of the open file.
+	stat func(manifestreader.Stater) (fs.FileInfo, error)
+}
+
+func (f faultFS) OpenFile(root, key string) (manifestreader.File, error) {
+	file, err := manifestreader.OSFileSystem{}.OpenFile(root, key)
+	if err != nil {
+		return manifestreader.File{}, err
+	}
+
+	wrapped := &faultFile{ReadSeekCloser: file.ReadSeekCloser, Stater: file.Stater, fsys: f, key: key, pass: 1}
+
+	return manifestreader.File{ReadSeekCloser: wrapped, Stater: wrapped}, nil
+}
+
+func (f faultFS) wrapped(key string, pass int, src io.Reader) io.Reader {
+	if f.wrap == nil {
+		return src
+	}
+
+	return f.wrap(key, pass, src)
+}
+
+type faultFile struct {
+	io.ReadSeekCloser
+	manifestreader.Stater
+
+	src  io.Reader
+	fsys faultFS
+	key  string
+	pass int
+}
+
+// Read starts the pass at its first read: what is armed to happen as a pass starts happens after the open.
+func (f *faultFile) Read(buf []byte) (int, error) {
+	if f.src == nil {
+		f.src = f.fsys.wrapped(f.key, f.pass, f.ReadSeekCloser)
+	}
+
+	return f.src.Read(buf)
+}
+
+func (f *faultFile) Seek(offset int64, whence int) (int64, error) {
+	if f.fsys.between != nil {
+		f.fsys.between(f.key)
+	}
+
+	pos, err := f.ReadSeekCloser.Seek(offset, whence)
+	f.pass++
+	f.src = nil
+
+	return pos, err
+}
+
+func (f *faultFile) Stat() (fs.FileInfo, error) {
+	if f.fsys.stat != nil {
+		return f.fsys.stat(f.Stater)
+	}
+
+	return f.Stater.Stat()
+}
 
 // countdownContext reports an error after a number of looks at it: the context ends "during the read", whatever
 // the speed of the machine.
@@ -52,13 +127,15 @@ func (c *countdownContext) Err() error {
 	return nil
 }
 
-// countingWrap counts the bytes the file served in one pass.
-type countingWrap struct {
+// countedFS counts the bytes the files served, in every pass.
+type countedFS struct {
 	served atomic.Int64
 }
 
-func (c *countingWrap) wrap(_ int, src io.Reader) io.Reader {
-	return countReader{src: src, total: &c.served}
+func (c *countedFS) fsys() faultFS {
+	return faultFS{wrap: func(_ string, _ int, src io.Reader) io.Reader {
+		return countReader{src: src, total: &c.served}
+	}}
 }
 
 type countReader struct {
@@ -82,13 +159,17 @@ func sparseFile(t *testing.T, dir string, size int64) {
 	require.NoError(t, file.Close())
 }
 
-func hookStore(t *testing.T, hooks *fileHooks) (*FileStore, string) {
+// faultStore is a store over a fresh directory, with a "dir" subdirectory, that reads through fsys.
+func faultStore(t *testing.T, fsys manifestreader.FileSystem) (*manifestreader.FileStore, string) {
 	t.Helper()
 
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "dir"), 0o750))
 
-	return &FileStore{root: dir, hooks: hooks}, dir
+	store, err := manifestreader.NewFileStore(dir, manifestreader.WithFileSystem(fsys))
+	require.NoError(t, err)
+
+	return store, dir
 }
 
 func etagOfBytes(data []byte) string {
@@ -104,51 +185,36 @@ func TestFileStore_ContextEndsDuringTheRead(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		cause         error
-		name          string
-		etag          string
-		wantReason    string
-		looks         int64
-		wantRetryable bool
+		cause error
+		name  string
+		etag  string
+		looks int64
 	}{
-		{
-			name: "cancelled during the hashing pass", cause: context.Canceled, etag: heldETag, looks: 4,
-			wantReason: ReasonError, wantRetryable: true,
-		},
-		{
-			name: "deadline during the hashing pass", cause: context.DeadlineExceeded, etag: heldETag, looks: 4,
-			wantReason: ReasonError, wantRetryable: true,
-		},
-		{
-			name: "cancelled during the read pass", cause: context.Canceled, looks: 4,
-			wantReason: ReasonError, wantRetryable: true,
-		},
-		{
-			name: "deadline during the read pass", cause: context.DeadlineExceeded, looks: 4,
-			wantReason: ReasonError, wantRetryable: true,
-		},
+		{name: "cancelled during the hashing pass", cause: context.Canceled, etag: heldETag, looks: 4},
+		{name: "deadline during the hashing pass", cause: context.DeadlineExceeded, etag: heldETag, looks: 4},
+		{name: "cancelled during the read pass", cause: context.Canceled, looks: 4},
+		{name: "deadline during the read pass", cause: context.DeadlineExceeded, looks: 4},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			counter := &countingWrap{}
-			store, dir := hookStore(t, &fileHooks{wrap: counter.wrap})
+			counter := &countedFS{}
+			store, dir := faultStore(t, counter.fsys())
 			sparseFile(t, dir, hookSparseSize)
 
 			ctx := newCountdown(t.Context(), tt.looks, tt.cause)
 
-			obj, err := store.Get(ctx, GetRequest{Key: hookKey, ETag: tt.etag, Limit: hookSparseSize})
+			obj, err := store.Get(ctx, manifestreader.GetRequest{Key: hookKey, ETag: tt.etag, Limit: hookSparseSize})
 			require.ErrorIs(t, err, tt.cause)
-			assert.Equal(t, Object{}, obj)
+			assert.Equal(t, manifestreader.Object{}, obj)
 
-			fetchErr, ok := errors.AsType[*FetchError](err)
+			fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
 			require.True(t, ok)
-			assert.Equal(t, tt.wantRetryable, fetchErr.Retryable)
-			assert.Equal(t, tt.wantReason, fetchErr.Reason)
-			assert.LessOrEqual(t, counter.served.Load(), tt.looks*fileChunk, "the read stopped with the context")
-			assert.Less(t, counter.served.Load(), int64(hookSparseSize))
+			assert.True(t, fetchErr.Retryable)
+			assert.Equal(t, manifestreader.ReasonError, fetchErr.Reason)
+			assert.Less(t, counter.served.Load(), int64(hookSparseSize/8), "the read stopped with the context")
 		})
 	}
 }
@@ -209,11 +275,11 @@ func TestFileStore_FileChangesBetweenThePasses(t *testing.T) {
 
 			var path string
 
-			store, dir := hookStore(t, &fileHooks{between: func() { tt.change(t, path) }})
+			store, dir := faultStore(t, faultFS{between: func(string) { tt.change(t, path) }})
 			path = filepath.Join(dir, filepath.FromSlash(hookKey))
 			require.NoError(t, os.WriteFile(path, original, 0o600))
 
-			obj, err := store.Get(t.Context(), GetRequest{Key: hookKey, ETag: heldETag, Limit: 1 << 10})
+			obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: hookKey, ETag: heldETag, Limit: 1 << 10})
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantBytes, bytes.Clone(obj.Bytes))
 			assert.Equal(t, etagOfBytes(tt.wantBytes), obj.ETag, "the ETag is the one of the bytes returned")
@@ -226,13 +292,15 @@ func TestFileStore_FileChangesBackToTheHeldContentBetweenThePasses(t *testing.T)
 
 	var path string
 
-	store, dir := hookStore(t, &fileHooks{between: func() {
+	store, dir := faultStore(t, faultFS{between: func(string) {
 		require.NoError(t, os.WriteFile(path, []byte("held content"), 0o600))
 	}})
 	path = filepath.Join(dir, filepath.FromSlash(hookKey))
 	require.NoError(t, os.WriteFile(path, []byte("other content"), 0o600))
 
-	obj, err := store.Get(t.Context(), GetRequest{Key: hookKey, ETag: etagOfBytes([]byte("held content")), Limit: 100})
+	obj, err := store.Get(t.Context(), manifestreader.GetRequest{
+		Key: hookKey, ETag: etagOfBytes([]byte("held content")), Limit: 100,
+	})
 	require.NoError(t, err, "a full answer, not a not-modified one: the hashing pass saw other bytes")
 	assert.Equal(t, []byte("held content"), obj.Bytes)
 	assert.Equal(t, etagOfBytes([]byte("held content")), obj.ETag)
@@ -241,9 +309,9 @@ func TestFileStore_FileChangesBackToTheHeldContentBetweenThePasses(t *testing.T)
 func TestFileStore_ReadErrorsAndGrowth(t *testing.T) {
 	t.Parallel()
 
-	failing := func(pass int) func(int, io.Reader) io.Reader {
-		return func(got int, src io.Reader) io.Reader {
-			if got != pass {
+	failing := func(failPass int) func(string, int, io.Reader) io.Reader {
+		return func(_ string, pass int, src io.Reader) io.Reader {
+			if pass != failPass {
 				return src
 			}
 
@@ -251,8 +319,8 @@ func TestFileStore_ReadErrorsAndGrowth(t *testing.T) {
 		}
 	}
 
-	growing := func(got int, src io.Reader) io.Reader {
-		if got != passHash {
+	growing := func(_ string, pass int, src io.Reader) io.Reader {
+		if pass != 1 {
 			return src
 		}
 
@@ -260,7 +328,7 @@ func TestFileStore_ReadErrorsAndGrowth(t *testing.T) {
 	}
 
 	tests := []struct {
-		wrap          func(int, io.Reader) io.Reader
+		wrap          func(string, int, io.Reader) io.Reader
 		wantIs        error
 		name          string
 		etag          string
@@ -268,16 +336,20 @@ func TestFileStore_ReadErrorsAndGrowth(t *testing.T) {
 		wantRetryable bool
 	}{
 		{
-			name: "a read error during the hashing pass", wrap: failing(passHash), etag: heldETag,
-			wantIs: errDisk, wantReason: ReasonError, wantRetryable: true,
+			name: "a read error during the hashing pass", wrap: failing(1), etag: heldETag,
+			wantIs: errDisk, wantReason: manifestreader.ReasonError, wantRetryable: true,
 		},
 		{
-			name: "a read error during the read pass", wrap: failing(passRead),
-			wantIs: errDisk, wantReason: ReasonError, wantRetryable: true,
+			name: "a read error during the read pass", wrap: failing(1),
+			wantIs: errDisk, wantReason: manifestreader.ReasonError, wantRetryable: true,
+		},
+		{
+			name: "a read error during the read pass after a hashing pass", wrap: failing(2), etag: heldETag,
+			wantIs: errDisk, wantReason: manifestreader.ReasonError, wantRetryable: true,
 		},
 		{
 			name: "a file that grew past the limit after it was opened", wrap: growing, etag: heldETag,
-			wantIs: ErrTooLarge,
+			wantIs: manifestreader.ErrTooLarge,
 		},
 	}
 
@@ -285,18 +357,18 @@ func TestFileStore_ReadErrorsAndGrowth(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, dir := hookStore(t, &fileHooks{wrap: tt.wrap})
+			store, dir := faultStore(t, faultFS{wrap: tt.wrap})
 			require.NoError(
 				t,
 				os.WriteFile(filepath.Join(dir, filepath.FromSlash(hookKey)), []byte("0123456789"), 0o600),
 			)
 
-			obj, err := store.Get(t.Context(), GetRequest{Key: hookKey, ETag: tt.etag, Limit: 10})
+			obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: hookKey, ETag: tt.etag, Limit: 10})
 			require.ErrorIs(t, err, tt.wantIs)
-			assert.Equal(t, Object{}, obj)
+			assert.Equal(t, manifestreader.Object{}, obj)
 
 			if tt.wantReason != "" {
-				fetchErr, ok := errors.AsType[*FetchError](err)
+				fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
 				require.True(t, ok)
 				assert.Equal(t, tt.wantReason, fetchErr.Reason)
 				assert.Equal(t, tt.wantRetryable, fetchErr.Retryable)
@@ -312,15 +384,17 @@ func (errReader) Read([]byte) (int, error) { return 0, errDisk }
 func TestFileStore_StatOfTheOpenFileFails(t *testing.T) {
 	t.Parallel()
 
-	store, dir := hookStore(t, &fileHooks{stat: func(*os.File) (os.FileInfo, error) { return nil, &fsError{errno: 5} }})
+	store, dir := faultStore(t, faultFS{stat: func(manifestreader.Stater) (fs.FileInfo, error) {
+		return nil, &fs.PathError{Op: "fstat", Path: hookKey, Err: syscall.EIO}
+	}})
 	require.NoError(t, os.WriteFile(filepath.Join(dir, filepath.FromSlash(hookKey)), []byte("x"), 0o600))
 
-	obj, err := store.Get(t.Context(), GetRequest{Key: hookKey, Limit: 10})
-	assert.Equal(t, Object{}, obj)
+	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: hookKey, Limit: 10})
+	assert.Equal(t, manifestreader.Object{}, obj)
 
-	fetchErr, ok := errors.AsType[*FetchError](err)
+	fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
 	require.True(t, ok)
-	assert.Equal(t, ReasonError, fetchErr.Reason)
+	assert.Equal(t, manifestreader.ReasonError, fetchErr.Reason)
 	assert.True(t, fetchErr.Retryable)
 }
 
@@ -330,63 +404,64 @@ func TestFileStore_StatOfTheOpenFileFails(t *testing.T) {
 func TestFileStore_ConcurrentNonAtomicWriter(t *testing.T) {
 	t.Parallel()
 
-	store, dir := hookStore(t, nil)
+	store, dir := faultStore(t, manifestreader.OSFileSystem{})
 	path := filepath.Join(dir, filepath.FromSlash(hookKey))
 	contents := [][]byte{bytes.Repeat([]byte("a"), 100_000), bytes.Repeat([]byte("b"), 90_000), []byte("short")}
 	require.NoError(t, os.WriteFile(path, contents[0], 0o600))
 
 	const writes, readers, reads = 60, 4, 30
 
-	done := make(chan struct{})
+	writeErr := make(chan error, 1)
 
 	go func() {
-		defer close(done)
-
 		for i := range writes {
-			assert.NoError(
-				t,
-				os.WriteFile(path, contents[i%len(contents)], 0o600),
-			)
+			err := os.WriteFile(path, contents[i%len(contents)], 0o600)
+			if err != nil {
+				writeErr <- err
+
+				return
+			}
 		}
+
+		writeErr <- nil
 	}()
 
-	results := make(chan Object, readers*reads)
+	type answer struct {
+		err error
+		obj manifestreader.Object
+	}
 
-	var readersDone atomic.Int32
+	answers := make(chan answer, readers*reads)
 
 	for range readers {
 		go func() {
-			defer func() {
-				if readersDone.Add(1) == readers {
-					close(results)
-				}
-			}()
-
 			for range reads {
-				obj, err := store.Get(t.Context(), GetRequest{Key: hookKey, Limit: 1 << 20})
-				if assert.NoError(t, err) {
-					results <- obj
-				}
+				obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: hookKey, Limit: 1 << 20})
+				answers <- answer{obj: obj, err: err}
 			}
 		}()
 	}
 
-	for obj := range results {
-		assert.Equal(t, etagOfBytes(obj.Bytes), obj.ETag, "the ETag of the bytes returned, whatever they are")
+	for range readers * reads {
+		got := <-answers
+		require.NoError(t, got.err)
+		assert.Equal(t, etagOfBytes(got.obj.Bytes), got.obj.ETag, "the ETag of the bytes returned, whatever they are")
 	}
 
-	<-done
+	require.NoError(t, <-writeErr)
 }
 
 // ---- the reader over a store that is read while a writer is at work ----
 
-// tornHarness runs a Reader over a FileStore whose hooks tear the next read of a file in place.
+// tornHarness runs a Reader over a FileStore whose file system tears the next read of a file in place.
 type tornHarness struct {
-	tearKey atomic.Value // the key whose next read is torn
-	t       *testing.T
-	reader  *Reader
-	sched   *roundScheduler
-	root    string
+	tearBetween atomic.Value // the key whose next read is torn between the passes
+	tearAtRead  atomic.Value // the key whose next read is torn as it starts
+	tearErr     atomic.Value // the first error of a tear
+	t           *testing.T
+	reader      *manifestreader.Reader
+	sched       *roundScheduler
+	root        string
 }
 
 type roundScheduler struct {
@@ -405,20 +480,44 @@ func (s *roundScheduler) Wait(ctx context.Context, _ time.Duration) error {
 	}
 }
 
+// round lets the reader run one round and waits for it to end. A failed tear is reported here, in the test.
 func (h *tornHarness) round() {
 	h.t.Helper()
 
 	h.sched.release <- struct{}{}
 
 	<-h.sched.entered
+
+	tearErr, _ := h.tearErr.Load().(error)
+	require.NoError(h.t, tearErr, "tearing the file")
 }
 
-func (h *tornHarness) snapshot() *Snapshot {
+func (h *tornHarness) snapshot() *manifestreader.Snapshot {
 	select {
 	case snap := <-h.reader.Snapshots():
 		return snap
 	default:
 		return nil
+	}
+}
+
+// tear cuts the file in half, in place, once, if key is the one that was armed.
+func (h *tornHarness) tear(armed *atomic.Value, key string) {
+	if want, _ := armed.Load().(string); want == "" || want != key {
+		return
+	}
+
+	armed.Store("")
+
+	path := filepath.Join(h.root, filepath.FromSlash(key))
+
+	info, err := os.Stat(path)
+	if err == nil {
+		err = os.Truncate(path, info.Size()/2)
+	}
+
+	if err != nil {
+		h.tearErr.CompareAndSwap(nil, err)
 	}
 }
 
@@ -439,7 +538,7 @@ func writeManifest(t *testing.T, root string, gen uint64, entries ...controlplan
 	t.Helper()
 
 	data, err := controlplane.MarshalManifest(&controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: "stable",
+		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: testChannel,
 		Generation: gen, Objects: entries,
 	})
 	require.NoError(t, err)
@@ -459,41 +558,29 @@ func writeObject(t *testing.T, root string, entry *controlplane.ManifestObject, 
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 }
 
-// startTorn publishes generation 1 (alpha) and starts a reader whose store tears the reads of tearKey: the file
-// is cut in half, in place, at the moment the store reads it (between the passes of a conditional read, at the
-// start of the read pass of an unconditional one).
+// startTorn publishes generation 1 (alpha) and starts a reader whose store tears the reads of the armed key: the
+// file is cut in half, in place, at the moment the store reads it (between the passes of a conditional read, at
+// the start of the read of an unconditional one).
 func startTorn(t *testing.T) (*tornHarness, *controlplane.ManifestObject) {
 	t.Helper()
 
 	root := t.TempDir()
 	harness := &tornHarness{t: t, root: root}
 
-	tear := func() {
-		key, _ := harness.tearKey.Load().(string)
-		if key == "" {
-			return
-		}
-
-		harness.tearKey.Store("")
-
-		path := filepath.Join(root, filepath.FromSlash(key))
-		info, err := os.Stat(path)
-		assert.NoError(t, err)
-		assert.NoError(t, os.Truncate(path, info.Size()/2))
-	}
-
-	store := &FileStore{root: root, hooks: &fileHooks{
-		between: tear,
-		wrap: func(pass int, src io.Reader) io.Reader {
-			if pass != passRead {
-				return src
+	fsys := faultFS{
+		between: func(key string) { harness.tear(&harness.tearBetween, key) },
+		wrap: func(key string, pass int, src io.Reader) io.Reader {
+			if pass == 1 {
+				// an unconditional read has no pass in between: it is torn as it starts
+				harness.tear(&harness.tearAtRead, key)
 			}
-
-			tear() // an unconditional read has no pass in between: it is torn as it starts
 
 			return src
 		},
-	}}
+	}
+
+	store, err := manifestreader.NewFileStore(root, manifestreader.WithFileSystem(fsys))
+	require.NoError(t, err)
 
 	alpha := objectEntry(t, "alpha", `{"alpha":1}`)
 	writeObject(t, root, &alpha, `{"alpha":1}`)
@@ -501,10 +588,10 @@ func startTorn(t *testing.T) (*tornHarness, *controlplane.ManifestObject) {
 
 	harness.sched = &roundScheduler{entered: make(chan struct{}, 8), release: make(chan struct{})}
 
-	reader, err := New(store, &Config{
-		ManifestKey: "manifest.yaml", Connection: "control", Channel: "stable", DisableJitter: true,
+	reader, err := manifestreader.New(store, &manifestreader.Config{
+		ManifestKey: "manifest.yaml", Connection: "control", Channel: testChannel, DisableJitter: true,
 		FetchConcurrency: 1,
-	}, WithScheduler(harness.sched), WithJitter(func() float64 { return 0 }))
+	}, manifestreader.WithScheduler(harness.sched), manifestreader.WithJitter(func() float64 { return 0 }))
 	require.NoError(t, err)
 
 	harness.reader = reader
@@ -539,11 +626,11 @@ func TestReader_TornManifestReadIsRejectedAndRecovers(t *testing.T) {
 
 	// the reader polls while the manifest of generation 2 is being written: it reads half of it
 	full := writeManifest(t, harness.root, 2, *alpha, beta)
-	harness.tearKey.Store("manifest.yaml")
+	harness.tearBetween.Store("manifest.yaml")
 	harness.round()
 
 	assert.Nil(t, harness.snapshot())
-	assert.Equal(t, OutcomeInvalid, harness.reader.Status().Manifest.Outcome)
+	assert.Equal(t, manifestreader.OutcomeInvalid, harness.reader.Status().Manifest.Outcome)
 	assert.Equal(t, uint64(1), harness.reader.Status().Manifest.Generation, "generation 1 is still held")
 
 	// the writer is done: the next poll reads the whole file, which has another ETag
@@ -553,8 +640,8 @@ func TestReader_TornManifestReadIsRejectedAndRecovers(t *testing.T) {
 	snap := harness.snapshot()
 	require.NotNil(t, snap)
 	assert.Equal(t, uint64(2), snap.Generation)
-	assert.Equal(t, StateOK, snap.Objects["beta"].State)
-	assert.Equal(t, OutcomeAccepted, harness.reader.Status().Manifest.Outcome)
+	assert.Equal(t, manifestreader.StateOK, snap.Objects["beta"].State)
+	assert.Equal(t, manifestreader.OutcomeAccepted, harness.reader.Status().Manifest.Outcome)
 }
 
 func TestReader_TornObjectReadIsStaleAndRecovers(t *testing.T) {
@@ -567,13 +654,13 @@ func TestReader_TornObjectReadIsStaleAndRecovers(t *testing.T) {
 	writeManifest(t, harness.root, 2, alpha2)
 
 	// the object file is cut in half in place as the reader reads it
-	harness.tearKey.Store(alpha2.Key)
+	harness.tearAtRead.Store(alpha2.Key)
 	harness.round()
 
 	snap := harness.snapshot()
 	require.NotNil(t, snap)
-	assert.Equal(t, StateStale, snap.Objects["alpha"].State)
-	assert.Equal(t, ReasonSizeMismatch, snap.Objects["alpha"].Reason)
+	assert.Equal(t, manifestreader.StateStale, snap.Objects["alpha"].State)
+	assert.Equal(t, manifestreader.ReasonSizeMismatch, snap.Objects["alpha"].Reason)
 	assert.Equal(t, []byte(`{"alpha":1}`), snap.Objects["alpha"].Bytes, "the last good content is served")
 	assert.Equal(t, alpha.Checksum, snap.Objects["alpha"].Checksum)
 
@@ -583,6 +670,6 @@ func TestReader_TornObjectReadIsStaleAndRecovers(t *testing.T) {
 
 	snap = harness.snapshot()
 	require.NotNil(t, snap)
-	assert.Equal(t, StateOK, snap.Objects["alpha"].State)
+	assert.Equal(t, manifestreader.StateOK, snap.Objects["alpha"].State)
 	assert.JSONEq(t, `{"alpha":"second"}`, string(snap.Objects["alpha"].Bytes))
 }

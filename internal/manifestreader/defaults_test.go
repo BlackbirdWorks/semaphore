@@ -127,6 +127,9 @@ func TestNew_DefaultSchedulerStopsWithTheContext(t *testing.T) {
 		require.FailNow(t, "the reader did not ask the store")
 	}
 
+	// the round ends when the status counts its poll: the reader waits for the next one from then on
+	require.Eventually(t, func() bool { return reader.Status().Polls == 1 }, wait, time.Millisecond)
+
 	cancel()
 
 	select {

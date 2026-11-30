@@ -177,7 +177,16 @@ func TestCloudStore_ObjectNamesRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	keys := []string{
-		"a b/c.yaml", "p%25/x", "h#a/sh?q=1/z", "ü/é.yaml", "a+b/c", "x%2Fy", "a;b/c", "a\\b", "[x]/*", "tab\tname",
+		"a b/c.yaml",
+		"p%25/x",
+		"h#a/sh?q=1/z",
+		"ü/é.yaml",
+		"a+b/c",
+		"x%2Fy",
+		"a;b/c",
+		keyBackslash,
+		"[x]/*",
+		"tab\tname",
 	}
 
 	fixtures := map[string]func(*testing.T) storetest.Fixture{nameGCS: gcsFixtureOf(""), nameAzure: azFixtureOf("")}

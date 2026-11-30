@@ -3,6 +3,7 @@
 package manifestreader_test
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -111,4 +112,30 @@ func TestFileStore_FIFOInPlaceOfTheRootDoesNotBlock(t *testing.T) {
 	writeTree(t, root, map[string]string{fileA: "content again"})
 
 	assert.Equal(t, []byte("content again"), mustGetFile(t, store, fileA, "").Bytes)
+}
+
+// TestFileStore_Get_SocketOpenErrors: opening a socket fails with ENXIO on Linux and with EOPNOTSUPP on macOS and
+// the BSDs; both are a file that is not regular, and neither is retried as a transient error.
+func TestFileStore_Get_SocketOpenErrors(t *testing.T) {
+	t.Parallel()
+
+	for _, errno := range []syscall.Errno{syscall.ENXIO, syscall.EOPNOTSUPP} {
+		t.Run(errno.Error(), func(t *testing.T) {
+			t.Parallel()
+
+			store := scriptedStore(
+				t,
+				func() (manifestreader.File, error) { return manifestreader.File{}, pathErr(errno) },
+			)
+
+			_, got := store.Get(t.Context(), manifestreader.GetRequest{Key: "dir/object.json", Limit: 10})
+
+			fetchErr, ok := errors.AsType[*manifestreader.FetchError](got)
+			require.True(t, ok, "%T", got)
+			assert.Equal(t, manifestreader.ReasonDenied, fetchErr.Reason)
+			assert.False(t, fetchErr.Retryable)
+			require.ErrorIs(t, got, manifestreader.ErrNotRegular)
+			assert.ErrorIs(t, got, errno)
+		})
+	}
 }

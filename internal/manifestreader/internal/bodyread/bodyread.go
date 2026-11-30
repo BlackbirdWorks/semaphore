@@ -1,0 +1,81 @@
+// Package bodyread reads the body of an object store's answer into one buffer, within the limit of the call.
+package bodyread
+
+import (
+	"errors"
+	"io"
+	"math"
+	"slices"
+)
+
+// ErrTooLarge is the error of a body longer than the limit.
+var ErrTooLarge = errors.New("bodyread: body too large")
+
+// spareDivisor makes the spare capacity that [rightSize] keeps a quarter of the body.
+const spareDivisor = 4
+
+// Read reads the body. With a content length it reads into one buffer of exactly that size. Without one it reads
+// at most limit plus one byte (which tells an over-limit body from one at the limit), growing as the body arrives,
+// and returns a buffer of exactly the size of the body (its capacity is its length), so that a body much smaller
+// than the limit does not keep a limit-sized buffer. It never returns more than limit bytes.
+//
+// A body longer than limit is [ErrTooLarge], whatever else the same read returned: the answer does not depend on a
+// transfer error that came after the extra byte. A body that ends before its content length is
+// [io.ErrUnexpectedEOF]; any other transfer error is returned as it is.
+func Read(body io.Reader, contentLength *int64, limit int64) ([]byte, error) {
+	if contentLength == nil {
+		return readUnknownLength(body, limit)
+	}
+
+	if *contentLength > limit {
+		return nil, ErrTooLarge
+	}
+
+	buf := make([]byte, *contentLength)
+
+	read, err := io.ReadFull(body, buf)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, err //nolint:wrapcheck // the caller classifies it
+	}
+
+	if int64(read) < *contentLength {
+		// the body ended before its content length: a broken transfer
+		return nil, io.ErrUnexpectedEOF
+	}
+
+	return buf, nil
+}
+
+// readUnknownLength reads a body whose length the answer did not give.
+func readUnknownLength(body io.Reader, limit int64) ([]byte, error) {
+	window := limit
+	if window < math.MaxInt64 {
+		window++
+	}
+
+	data, err := io.ReadAll(io.LimitReader(body, window))
+
+	if int64(len(data)) > limit {
+		return nil, ErrTooLarge
+	}
+
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller classifies it
+	}
+
+	return rightSize(data), nil
+}
+
+// rightSize returns data with no spare capacity. When the spare capacity is small it only caps the capacity (no
+// second buffer: the peak stays near the size of the body); when it is large (a small body that ReadAll grew past)
+// it copies into a buffer of exactly the size, which is cheap because the body is small.
+func rightSize(data []byte) []byte {
+	if spare := cap(data) - len(data); spare <= len(data)/spareDivisor {
+		return slices.Clip(data)
+	}
+
+	out := make([]byte, len(data))
+	copy(out, data)
+
+	return out
+}
