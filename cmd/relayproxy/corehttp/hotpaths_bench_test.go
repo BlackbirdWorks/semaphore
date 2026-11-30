@@ -356,6 +356,40 @@ func BenchmarkReload(b *testing.B) {
 	}
 }
 
+// BenchmarkReloadChanged is BenchmarkReload for a flags object of which a given share of the flags changes in every
+// round: none (the bytes of the object change, no flag does), 1% and every flag. The two variants alternate, so every
+// round changes the object and the same flags.
+func BenchmarkReloadChanged(b *testing.B) {
+	for _, flags := range []int{1000, 10000} {
+		for _, percent := range []int{0, 1, 100} {
+			b.Run("flags="+strconv.Itoa(flags)+"/changed="+strconv.Itoa(percent)+"pct", func(b *testing.B) {
+				base := loadtest.ManyFlagsYAMLChanged(flags, 0)
+				other := loadtest.ManyFlagsYAMLChanged(flags, flags*percent/100)
+
+				if percent == 0 {
+					other += "# revision\n"
+				}
+
+				rig := newV2With(b, &v2Options{flags: base})
+				variants := [2][]byte{[]byte(base), []byte(other)}
+
+				b.ReportAllocs()
+
+				for i := 0; b.Loop(); i++ {
+					b.StopTimer()
+
+					rig.flags[flagsObject] = variants[(i+1)%2]
+					rig.publish(b)
+
+					b.StartTimer()
+
+					rig.poll(b)
+				}
+			})
+		}
+	}
+}
+
 // sinkManager is the manager of the exporters of the benchmarks that take the events and keep nothing.
 type sinkManager struct{}
 

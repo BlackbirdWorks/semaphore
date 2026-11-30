@@ -36,6 +36,32 @@ func TestMessage(t *testing.T) {
 			name: "above 10% fails", budget: 100, measured: 111,
 			want: []string{"budget 100", "measured 111", "ROSE by 11"},
 		},
+		{name: "budget 0, none passes", budget: 0, measured: 0},
+		{name: "budget 0, one passes", budget: 0, measured: 1},
+		{
+			name: "budget 0, two fails", budget: 0, measured: 2,
+			want: []string{"budget 0", "measured 2", "ROSE by 2"},
+		},
+		{name: "budget 10, one above passes", budget: 10, measured: 11},
+		{
+			name: "budget 10, two above fails", budget: 10, measured: 12,
+			want: []string{"budget 10", "measured 12", "ROSE by 2"},
+		},
+		{name: "budget 15, one above passes", budget: 15, measured: 16},
+		{
+			name: "budget 15, two above fails", budget: 15, measured: 17,
+			want: []string{"budget 15", "measured 17", "ROSE by 2"},
+		},
+		{name: "budget 19, one above passes", budget: 19, measured: 20},
+		{
+			name: "budget 19, two above fails", budget: 19, measured: 21,
+			want: []string{"budget 19", "measured 21", "ROSE by 2"},
+		},
+		{name: "budget 20, two above passes", budget: 20, measured: 22},
+		{
+			name: "budget 20, three above fails", budget: 20, measured: 23,
+			want: []string{"budget 20", "measured 23", "ROSE by 3"},
+		},
 		{name: "equal passes", budget: 43, measured: 43},
 		{name: "below passes", budget: 43, measured: 41},
 		{name: "far below passes", budget: 43, measured: 20},
@@ -80,6 +106,22 @@ func TestHint(t *testing.T) {
 			},
 		},
 		{name: "two below a small budget", budget: 7, measured: 5, want: []string{"Lower the budget to 5"}},
+		{name: "budget 0, none", budget: 0, measured: 0},
+		{name: "budget 10, one below", budget: 10, measured: 9},
+		{
+			name: "budget 10, two below", budget: 10, measured: 8,
+			want: []string{"budget 10", "measured 8", "Lower the budget to 8"},
+		},
+		{name: "budget 19, one below", budget: 19, measured: 18},
+		{
+			name: "budget 19, two below", budget: 19, measured: 17,
+			want: []string{"budget 19", "measured 17", "Lower the budget to 17"},
+		},
+		{name: "budget 20, two below", budget: 20, measured: 18},
+		{
+			name: "budget 20, three below", budget: 20, measured: 17,
+			want: []string{"budget 20", "measured 17", "Lower the budget to 17"},
+		},
 	}
 
 	for _, tt := range tests {

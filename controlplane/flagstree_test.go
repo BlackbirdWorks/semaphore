@@ -1,0 +1,330 @@
+package controlplane_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/controlplane"
+)
+
+const treeFlagText = "variations: {v: 1}\ndefaultRule: {variation: v}\n"
+
+func entryNames(entries []controlplane.FlagEntry) []string {
+	var names []string
+
+	for i := range entries {
+		names = append(names, entries[i].Name)
+	}
+
+	return names
+}
+
+func TestFlagsTree_Entries(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		data      string
+		wantNames []string
+		wantPlain bool
+	}{
+		{name: "a plain mapping, sorted by name", data: "b:\n  x: 1\na:\n  y: 2\n", wantNames: []string{"a", "b"}, wantPlain: true},
+		{name: "quoted keys are strings", data: "\"b\": 1\n'a': 2\n", wantNames: []string{"a", "b"}, wantPlain: true},
+		{name: "a null value is a flag without fields", data: "a:\nb: 1\n", wantNames: []string{"a", "b"}, wantPlain: true},
+		{name: "an empty file", data: "", wantPlain: false},
+		{name: "a list", data: "- a\n- b\n"},
+		{name: "a scalar", data: "just text\n"},
+		{name: "a merge key", data: "base: &b {x: 1}\nc:\n  <<: *b\n"},
+		{name: "an alias in a value", data: "a: &a {x: 1}\nb: *a\n"},
+		{name: "an alias deep in a value", data: "a: &a 1\nb:\n  c: [*a]\n"},
+		{name: "a duplicate key", data: "a: 1\nb: 2\na: 3\n"},
+		{name: "a key that is a number", data: "1: a\n"},
+		{name: "a key that is null", data: "~: a\n"},
+		{name: "a key that is a list", data: "? [a]\n: b\n"},
+		{name: "a tagged mapping", data: "!!set {a, b}\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := controlplane.ParseFlagsTree([]byte(tt.data))
+			require.NoError(t, err)
+
+			entries, plain := tree.Entries()
+
+			assert.Equal(t, tt.wantPlain, plain)
+			assert.Equal(t, tt.wantNames, entryNames(entries))
+		})
+	}
+}
+
+func TestFlagsTree_Entries_Digest(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		first      string
+		second     string
+		wantSame   bool
+		firstName  string
+		secondName string
+	}{
+		{name: "the same text", first: "a: {x: 1, y: [1, 2]}\n", second: "a: {x: 1, y: [1, 2]}\n", wantSame: true},
+		{name: "other lines, comments and other flags around", first: "a: {x: 1}\n", second: "# top\nz: 1\n\na:   {x: 1}   # end\n", wantSame: true},
+		{name: "another name, same value", first: "a: {x: 1}\n", second: "b: {x: 1}\n", secondName: "b", wantSame: true},
+		{name: "one byte of a number", first: "a: {x: 1}\n", second: "a: {x: 2}\n"},
+		{name: "one byte of a key", first: "a: {x: 1}\n", second: "a: {y: 1}\n"},
+		{name: "a quoted number is a string", first: "a: {x: 1}\n", second: "a: {x: '1'}\n"},
+		{name: "the order of the keys is a different text", first: "a: {x: 1, y: 2}\n", second: "a: {y: 2, x: 1}\n"},
+		{name: "a value split another way", first: "a: [ab, c]\n", second: "a: [a, bc]\n"},
+		{name: "a text that looks like two", first: "a: [\"a\", \"b\"]\n", second: "a: [\"a\\\", \\\"b\"]\n"},
+		{name: "a list in a list", first: "a: [[1], 2]\n", second: "a: [[1, 2]]\n"},
+		{name: "a flow and a block mapping", first: "a: {x: 1}\n", second: "a:\n  x: 1\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			digest := func(data, name string) [32]byte {
+				tree, err := controlplane.ParseFlagsTree([]byte(data))
+				require.NoError(t, err)
+
+				entries, plain := tree.Entries()
+				require.True(t, plain)
+
+				for i := range entries {
+					if entries[i].Name == name {
+						return entries[i].Digest
+					}
+				}
+
+				require.FailNow(t, "no flag of that name", name)
+
+				return [32]byte{}
+			}
+
+			firstName, secondName := "a", tt.secondName
+			if secondName == "" {
+				secondName = "a"
+			}
+
+			assert.Equal(t, tt.wantSame, digest(tt.first, firstName) == digest(tt.second, secondName))
+		})
+	}
+}
+
+func TestFlagsTree_Single(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		data       string
+		wantSingle bool
+	}{
+		{name: "one document", data: "a: {}\n", wantSingle: true},
+		{name: "an empty file", data: "", wantSingle: true},
+		{name: "two documents", data: "a: {}\n---\nb: {}\n"},
+		{name: "a second document that is broken", data: "a: {}\n---\nb: [\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := controlplane.ParseFlagsTree([]byte(tt.data))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantSingle, tree.Single())
+
+			_, unknownErr := tree.UnknownFields()
+			assert.Equal(t, !tt.wantSingle, unknownErr != nil, "a file with a second document reports no unknown fields")
+		})
+	}
+}
+
+func TestParseFlagsTree_Error(t *testing.T) {
+	t.Parallel()
+
+	_, err := controlplane.ParseFlagsTree([]byte("a: [\n"))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "yaml: line")
+}
+
+// TestFlagsTree_CheckEntry reads every flag of a file as the whole-file reader does: the unknown fields of the
+// flags, put together in the order of the names, are the ones of [controlplane.UnmarshalFlags], and a flag that the
+// whole-file reader refuses is refused.
+func TestFlagsTree_CheckEntry(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		data string
+	}{
+		{name: "no unknown field", data: "a: {" + strings.TrimSpace(strings.ReplaceAll(treeFlagText, "\n", ", ")) + "}\n"},
+		{name: "unknown fields in two flags", data: "b:\n  extra: 1\n  variations: {v: 1}\na:\n  other: {x: [1]}\n  variations: {v: 1}\n"},
+		{name: "an unknown field in a list", data: "a:\n  rules:\n    - name: r\n      bogus: 1\n"},
+		{name: "a field of the wrong type", data: "a:\n  disable: [1]\n"},
+		{name: "a number out of range", data: "a:\n  version: 1\n  metadata: {n: 1e999}\n"},
+		{name: "a timestamp that is not one", data: "a:\n  scheduled:\n    - date: nope\n"},
+		{name: "null flags", data: "a:\nb: ~\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want, wantInfo, wantErr := controlplane.UnmarshalFlags([]byte(tt.data), controlplane.FormatYAML)
+			_ = want
+
+			tree, err := controlplane.ParseFlagsTree([]byte(tt.data))
+			require.NoError(t, err)
+
+			entries, plain := tree.Entries()
+			require.True(t, plain)
+
+			var (
+				unknown []string
+				steps   int
+				failed  error
+			)
+
+			for i := range entries {
+				check, checkErr := tree.CheckEntry(&entries[i])
+				if checkErr != nil {
+					failed = checkErr
+
+					break
+				}
+
+				unknown = append(unknown, check.Unknown...)
+				steps += check.Steps
+			}
+
+			if wantErr != nil {
+				require.Error(t, failed, "a file that the whole-file reader refuses")
+
+				return
+			}
+
+			require.NoError(t, failed)
+			assert.Equal(t, wantInfo.UnknownFields, unknown)
+			assert.False(t, controlplane.StepsExceeded(steps))
+		})
+	}
+}
+
+func TestStepsExceeded(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		steps int
+		want  bool
+	}{
+		{name: "none", steps: 0},
+		{name: "a few", steps: 1000},
+		{name: "the most the check allows, with the step of the top level", steps: 999_999},
+		{name: "one more", steps: 1_000_000, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, controlplane.StepsExceeded(tt.steps))
+		})
+	}
+}
+
+// TestFlagsTree_DecodeEntries decodes only the entries it is given, with the values of the whole file.
+func TestFlagsTree_DecodeEntries(t *testing.T) {
+	t.Parallel()
+
+	data := "a: {x: 1}\nb: {x: 2}\nc: {x: 3}\n"
+
+	tree, err := controlplane.ParseFlagsTree([]byte(data))
+	require.NoError(t, err)
+
+	entries, plain := tree.Entries()
+	require.True(t, plain)
+
+	type value struct {
+		X int `yaml:"x"`
+	}
+
+	tests := []struct {
+		name    string
+		pick    []int
+		wantErr bool
+		want    map[string]value
+	}{
+		{name: "none", pick: nil, want: map[string]value{}},
+		{name: "the middle one", pick: []int{1}, want: map[string]value{"b": {X: 2}}},
+		{name: "two", pick: []int{0, 2}, want: map[string]value{"a": {X: 1}, "c": {X: 3}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			picked := make([]controlplane.FlagEntry, 0, len(tt.pick))
+			for _, index := range tt.pick {
+				picked = append(picked, entries[index])
+			}
+
+			got := map[string]value{}
+
+			require.NoError(t, tree.DecodeEntries(picked, &got))
+			assert.Equal(t, tt.want, got)
+		})
+	}
+
+	// a value of the wrong type is an error
+	wrong := map[string]struct{ X []int }{}
+	require.Error(t, tree.DecodeEntries(entries, &wrong))
+}
+
+// TestFlagsTree_Hostile reads shapes that make a reader do more work than its input, once: the digest of a text with
+// nothing in common with the others, a deep value and a mapping of many keys.
+func TestFlagsTree_Hostile(t *testing.T) {
+	t.Parallel()
+
+	var many strings.Builder
+
+	for i := range 20000 {
+		fmt.Fprintf(&many, "k%d: {x: %d}\n", i, i)
+	}
+
+	tests := []struct {
+		name      string
+		data      string
+		wantCount int
+	}{
+		{name: "many flags", data: many.String(), wantCount: 20000},
+		{name: "a deep value", data: "a: " + strings.Repeat("[", 5000) + strings.Repeat("]", 5000) + "\n", wantCount: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := controlplane.ParseFlagsTree([]byte(tt.data))
+			require.NoError(t, err)
+
+			entries, plain := tree.Entries()
+			require.True(t, plain)
+			assert.Len(t, entries, tt.wantCount)
+
+			for i := range entries {
+				_, _ = tree.CheckEntry(&entries[i])
+			}
+		})
+	}
+}

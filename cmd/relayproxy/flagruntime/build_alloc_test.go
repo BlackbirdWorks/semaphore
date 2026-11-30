@@ -50,8 +50,11 @@ func leastAllocs(samples int, work func()) float64 {
 
 // TestBuilder_Build_AllocationsBudget is the allocation guard of a reload: the allocations of building a generation
 // whose one flags object holds 1,000 flags (a third of them with a query, which is compiled when the flag
-// is validated), from a builder that has parsed nothing, so every flag is parsed, validated and built. The figure of
-// a row is exact without the race detector, and under -race it is a lower bound (see the row).
+// is validated). The rows are a first build (a builder that has parsed nothing, so every flag is parsed, validated
+// and built) and the build that follows a generation that holds the flags already: nothing changed but the bytes of
+// the object, 1% of the flags changed, and every flag changed (nothing can be taken over, and the build costs what a
+// first build does). The figure of a row is exact without the race detector, and under -race it is a lower bound (see
+// the row).
 //
 // A row fails only when its figure is more than 10% above the budget (one more for a budget under 10). The budget
 // is the figure that was measured, and the rest is headroom.
@@ -67,9 +70,16 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 	tests := []struct {
 		name       string
 		flags      int
+		changed    int  // the flags that differ from the ones of the running generation
+		revised    bool // the object differs from the running one by a comment
+		warm       bool // a generation that holds the flags is running
 		wantAllocs float64
+		wantReused int
 	}{
-		{name: "1000 flags", flags: 1000, wantAllocs: 247751},
+		{name: "1000 flags", flags: 1000, wantAllocs: 150031},
+		{name: "1000 flags, nothing changed", flags: 1000, revised: true, warm: true, wantAllocs: 68514, wantReused: 1000},
+		{name: "1000 flags, 1% changed", flags: 1000, changed: 10, warm: true, wantAllocs: 69400, wantReused: 990},
+		{name: "1000 flags, every flag changed", flags: 1000, changed: 1000, warm: true, wantAllocs: 156854, wantReused: 0},
 	}
 
 	samples := buildSamples
@@ -78,11 +88,32 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		published := content(1, objs{
-			flagsName: obj(flagruntime.KindFlags, []byte(loadtest.ManyFlagsYAML(tt.flags))),
-			setsName:  setsObj(t, fset("tenant", src(flagsName), keyA)),
-		})
+		before := loadtest.ManyFlagsYAMLChanged(tt.flags, 0)
+		after := loadtest.ManyFlagsYAMLChanged(tt.flags, tt.changed)
+
+		if tt.revised {
+			after += "# revision\n"
+		}
+
+		contentOf := func(gen uint64, text string) *flagruntime.Content {
+			return content(gen, objs{
+				flagsName: obj(flagruntime.KindFlags, []byte(text)),
+				setsName:  setsObj(t, fset("tenant", src(flagsName), keyA)),
+			})
+		}
+
 		svc := newService(t)
+		builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
+		published, parsed := contentOf(1, after), 2
+
+		if tt.warm {
+			// the running generation: committed, so that the build under measure has a previous state
+			first, err := builder.Build(context.Background(), contentOf(1, before))
+			require.NoError(t, err, tt.name)
+			builder.Commit(first)
+
+			published, parsed = contentOf(2, after), 1
+		}
 
 		var (
 			built  *flagruntime.Built
@@ -90,15 +121,15 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 		)
 
 		allocs := leastAllocs(samples, func() {
-			built, errRun = flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{}).
-				Build(context.Background(), published)
+			built, errRun = builder.Build(context.Background(), published)
 		})
 
 		require.NoError(t, errRun, tt.name)
 		assert.Equal(t, 1, built.Stats.Rebuilt, "%s: the flag set is built", tt.name)
-		assert.Equal(t, 2, built.Stats.Parsed, "%s: both objects are parsed", tt.name)
+		assert.Equal(t, parsed, built.Stats.Parsed, "%s: the objects that are parsed", tt.name)
+		assert.Equal(t, tt.wantReused, built.Stats.FlagsReused, "%s: the flags taken over from the running generation", tt.name)
 
-		t.Logf("%-12s %v allocations per build", tt.name, allocs)
+		t.Logf("%-32s %v allocations per build", tt.name, allocs)
 
 		if raceBuild {
 			// a build takes thousands of items out of sync.Pools, which the race detector empties at random: the figure of a
@@ -109,6 +140,6 @@ func TestBuilder_Build_AllocationsBudget(t *testing.T) {
 			continue
 		}
 
-		allocguard.Assert(t, fmt.Sprintf("build of %d flags", tt.flags), tt.wantAllocs, allocs)
+		allocguard.Assert(t, fmt.Sprintf("build, %s", tt.name), tt.wantAllocs, allocs)
 	}
 }

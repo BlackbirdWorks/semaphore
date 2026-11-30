@@ -54,6 +54,11 @@ func repeated(kind string, size int, member func(i int) string) []byte {
 	return body.Bytes()
 }
 
+// numberBody is a feature event whose value is the number literal.
+func numberBody(literal string) []byte {
+	return []byte(eventsOpen + `feature","key":"pub","value":` + literal + eventsClose)
+}
+
 func nested(open, closer string, depth int, inner string) string {
 	return strings.Repeat(open, depth) + inner + strings.Repeat(closer, depth)
 }
@@ -152,6 +157,21 @@ func hostileShapes() []hostileShape {
 			body.WriteString(`}` + eventsClose)
 
 			return body.Bytes()
+		}},
+		{name: "a huge integer out of the range of a float", build: func(size int) []byte {
+			return numberBody(strings.Repeat("9", size-64))
+		}},
+		{name: "a huge number of zeros before the first digit", build: func(size int) []byte {
+			return numberBody("0." + strings.Repeat("0", size-64) + "1")
+		}},
+		{name: "a huge fraction", build: func(size int) []byte {
+			return numberBody("1." + strings.Repeat("7", size-64))
+		}},
+		{name: "a huge exponent", build: func(size int) []byte {
+			return numberBody("1e" + strings.Repeat("9", size-64))
+		}},
+		{name: "a huge number with a huge exponent", build: func(size int) []byte {
+			return numberBody(strings.Repeat("3", size/2-64) + "e-" + strings.Repeat("9", size/2))
 		}},
 		{name: "an element with unknown fields", build: func(size int) []byte {
 			return repeated("feature", size, func(i int) string { return `"u` + strconv.Itoa(i) + `":1` })

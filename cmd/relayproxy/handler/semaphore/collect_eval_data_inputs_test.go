@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 //go:embed testdata/fixtures
@@ -147,6 +149,48 @@ func describeCollect(tb testing.TB, body []byte) string {
 	}
 
 	return out.String()
+}
+
+// describeCounters is what the request tells about the events it did not take as they were: the number of events that
+// could not be converted and of creation dates in milliseconds, from the line the request logs ("invalid=0 millis=0"
+// when it logs none). It runs as describeCollect does, once for a flag set that tells and is public, once for a plain one.
+func describeCounters(t *testing.T, body []byte) string {
+	t.Helper()
+
+	var out strings.Builder
+
+	for _, told := range []bool{true, false} {
+		var set service.FlagSet = &plainSet{}
+		if told {
+			set = &toldSet{recordingSet{told: true}}
+		}
+
+		logger, logs := slogutil.NewObserver(slog.LevelDebug)
+		ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, 0)
+		_, err := ctrl.Handle(requestContext(t, logger, "req-1"), &controller.CollectEvalDataInput{
+			Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
+		})
+
+		fmt.Fprintf(&out, "told=%t: ", told)
+
+		invalid, millis := int64(0), int64(0)
+		if err == nil {
+			for _, entry := range logs.All() {
+				invalid += loggedCount(entry.ContextMap(), "invalid")
+				millis += loggedCount(entry.ContextMap(), "creationDateInMilliseconds")
+			}
+		}
+
+		fmt.Fprintf(&out, "invalid=%d millis=%d\n", invalid, millis)
+	}
+
+	return out.String()
+}
+
+func loggedCount(fields map[string]any, name string) int64 {
+	count, _ := fields[name].(int64)
+
+	return count
 }
 
 // plainSet is a flag set that is not the public one and does not tell.

@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +15,7 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
@@ -99,12 +103,20 @@ func referenceCreationDate(input int64) int64 {
 	return input
 }
 
-func referenceFeature(event map[string]any, meta exporter.FeatureEventMetadata) (*exporter.FeatureEvent, error) {
+// referenceMillis is 1 when the creation date is in milliseconds, which the request counts.
+func referenceMillis(input int64) int {
+	const maxSeconds = 9999999999
+
+	return boolInt(input > maxSeconds)
+}
+
+// referenceFeature converts an event, and says whether its creation date was in milliseconds.
+func referenceFeature(event map[string]any, meta exporter.FeatureEventMetadata) (*exporter.FeatureEvent, int, error) {
 	var featureEv exporter.FeatureEvent
 
 	err := mapstructure.Decode(event, &featureEv)
 	if err != nil {
-		return nil, fmt.Errorf("decode feature event: %w", err)
+		return nil, 0, fmt.Errorf("decode feature event: %w", err)
 	}
 
 	if featureEv.Source == "" {
@@ -115,73 +127,89 @@ func referenceFeature(event map[string]any, meta exporter.FeatureEventMetadata) 
 		featureEv.Metadata = meta
 	}
 
+	millis := referenceMillis(featureEv.CreationDate)
 	featureEv.CreationDate = referenceCreationDate(featureEv.CreationDate)
 
-	return &featureEv, nil
+	return &featureEv, millis, nil
 }
 
-func referenceTracking(event map[string]any) (*exporter.TrackingEvent, error) {
+func referenceTracking(event map[string]any) (*exporter.TrackingEvent, int, error) {
 	var trackingEv exporter.TrackingEvent
 
 	marshalled, err := json.Marshal(event)
 	if err != nil {
-		return nil, fmt.Errorf("marshal tracking event: %w", err)
+		return nil, 0, fmt.Errorf("marshal tracking event: %w", err)
 	}
 
 	err = json.Unmarshal(marshalled, &trackingEv)
 	if err != nil {
-		return nil, fmt.Errorf("unmarshal tracking event: %w", err)
+		return nil, 0, fmt.Errorf("unmarshal tracking event: %w", err)
 	}
 
+	millis := referenceMillis(trackingEv.CreationDate)
 	trackingEv.CreationDate = referenceCreationDate(trackingEv.CreationDate)
 
-	return &trackingEv, nil
+	return &trackingEv, millis, nil
 }
 
 // referenceCollect is describeCollect for the reference collector.
 func referenceCollect(body []byte) string {
-	var out strings.Builder
+	text, _ := referenceAnswer(body)
+
+	return text
+}
+
+// referenceAnswer is describeCollect and describeCounters for the reference collector, for a body: the answer and the
+// events, and the counts of the events that were not converted and of the creation dates in milliseconds.
+func referenceAnswer(body []byte) (string, string) {
+	var out, counts strings.Builder
 
 	for _, told := range []bool{true, false} {
 		fmt.Fprintf(&out, "told=%t: ", told)
+		fmt.Fprintf(&counts, "told=%t: ", told)
 
-		out.WriteString(referenceOne(body, told))
+		text, counted := referenceOne(body, told)
+
+		out.WriteString(text)
+		counts.WriteString(counted)
 	}
 
-	return out.String()
+	return out.String(), counts.String()
 }
 
-func referenceOne(body []byte, told bool) string {
+// referenceOne is the answer to a body for a flag set that tells (and is public) or not, and the counters of the line
+// the request logs ("invalid=0 millis=0" when it logs none).
+func referenceOne(body []byte, told bool) (string, string) {
 	var request CollectEvalDataRequest
 
 	if len(body) > 0 {
 		err := json.Unmarshal(body, &request)
 		if err != nil {
-			return fmt.Sprintf("%d %q\n", 400,
-				"collectEvalData: invalid input data code=400, message=Bad Request, err="+
-					strings.ReplaceAll(err.Error(), "semaphore_test.", "semaphore."))
+			return fmt.Sprintf("%d %q\n", 400, referenceRefusal(err)), noCounters
 		}
 	}
 
 	if request.Events.items == nil {
-		return fmt.Sprintf("%d %q\n", 400, "collectEvalData: invalid input data")
+		return fmt.Sprintf("%d %q\n", 400, "collectEvalData: invalid input data"), noCounters
 	}
 
 	var features []*exporter.FeatureEvent
 
 	var tracking []*exporter.TrackingEvent
 
-	notIngested, dropped := 0, 0
+	notIngested, dropped, invalid, millis := 0, 0, 0, 0
 
 	for _, event := range request.Events.items {
 		if event[kindField] == "tracking" {
-			tracked, err := referenceTracking(event)
+			tracked, inMillis, err := referenceTracking(event)
 
 			switch {
 			case err != nil:
 				notIngested += boolInt(told)
+				invalid++
 			default:
 				tracking = append(tracking, tracked)
+				millis += inMillis
 			}
 
 			continue
@@ -195,14 +223,16 @@ func referenceOne(body []byte, told bool) string {
 			continue
 		}
 
-		featured, err := referenceFeature(event, request.Meta)
+		featured, inMillis, err := referenceFeature(event, request.Meta)
 		if err != nil {
 			notIngested += boolInt(told)
+			invalid++
 
 			continue
 		}
 
 		features = append(features, featured)
+		millis += inMillis
 	}
 
 	var out strings.Builder
@@ -217,30 +247,44 @@ func referenceOne(body []byte, told bool) string {
 		out.WriteString("  " + dumpTrackingEvent(ev) + "\n")
 	}
 
-	return out.String()
+	return out.String(), fmt.Sprintf("invalid=%d millis=%d\n", invalid, millis)
 }
+
+// noCounters is the counters of a request that logs no line.
+const noCounters = "invalid=0 millis=0\n"
 
 // referenceIngest reads and converts the events of the body the way the reference does, without writing them down: the
 // cost of the old reading, for the rows that compare what a body costs.
 func referenceIngest(body []byte) {
 	var request CollectEvalDataRequest
 
-	err := json.Unmarshal(body, &request)
+	err := helper.DecodeJSON(body, &request)
 	if err != nil {
+		// the answer of the old reading to a body that does not decode holds the text of the error, which it made as
+		// the handler still does
+		_ = fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
+			http.StatusBadRequest, fmt.Sprintf("collectEvalData: invalid input data %v", err)))
+
 		return
 	}
 
 	for _, event := range request.Events.items {
 		if event[kindField] == "tracking" {
-			_, err = referenceTracking(event)
+			_, _, err = referenceTracking(event)
 		} else {
-			_, err = referenceFeature(event, request.Meta)
+			_, _, err = referenceFeature(event, request.Meta)
 		}
 
 		if err != nil {
 			continue
 		}
 	}
+}
+
+// referenceRefusal is the text of the answer to a body that does not decode.
+func referenceRefusal(err error) string {
+	return "collectEvalData: invalid input data code=400, message=Bad Request, err=" +
+		strings.ReplaceAll(err.Error(), "semaphore_test.", "semaphore.")
 }
 
 func boolInt(b bool) int {
@@ -332,20 +376,23 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, body []byte) {
-		got := describeCollect(t, body)
-		want := referenceCollect(body)
+		got := describeCollect(t, body) + "counters: " + describeCounters(t, body)
 
-		if got == want {
-			return
-		}
+		// the reference takes one of two keys that are the same without case at random: the answer of the collector must
+		// be one of the answers that the reference gives, the events and the counters of the request both
+		answers := map[string]struct{}{}
 
-		// the reference takes one of two keys that are the same without case at random: it must agree with itself
-		for range referenceRepeats {
-			if referenceCollect(body) != want {
-				t.Skip("the reference is not deterministic for this body")
+		for range referenceRepeats + 1 {
+			text, counted := referenceAnswer(body)
+			want := text + "counters: " + counted
+
+			if got == want {
+				return
 			}
+
+			answers[want] = struct{}{}
 		}
 
-		assert.Equal(t, want, got)
+		assert.Contains(t, slices.Sorted(maps.Keys(answers)), got, "not one of the %d answers of the reference", len(answers))
 	})
 }

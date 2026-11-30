@@ -466,14 +466,172 @@ func (s *eventScanner) numberEnd(pos int) int {
 	exponent := bytes.ContainsAny(s.data[start:pos], "eE")
 
 	// a number without an exponent and of fewer than 300 digits is far below the largest float64
-	if exponent || pos-start > maxPlainNumberLength {
-		_, err := strconv.ParseFloat(string(s.data[start:pos]), float64Bits)
-		if err != nil && isRange(err) {
-			s.bad = true
-		}
+	if (exponent || pos-start > maxPlainNumberLength) && outOfRange(s.data[start:pos]) {
+		s.bad = true
 	}
 
 	return pos
+}
+
+// overflowFrom is the smallest positive number that a float64 cannot hold, as the digits of an integer: halfway between
+// the largest float64 and the next power of two, 2^1024 - 2^970 (a number that is exactly halfway rounds to the even
+// neighbour, which is out of range). It has overflowDigits digits.
+const (
+	overflowFrom   = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792"
+	overflowDigits = len(overflowFrom)
+	// exponentStop is the exponent from which [strconv.ParseFloat] reads no more digits of an exponent: a larger one is
+	// out of range or zero whatever follows, except when the mantissa has as many digits as that.
+	exponentStop = 10_000
+)
+
+// outOfRange tells whether the number text is too large for a float64, as [strconv.ParseFloat] reports it with
+// [strconv.ErrRange], and false for a text that it does not read as a number (that is another error). It reads the
+// text once and copies nothing: the digits are compared with the first number that does not fit.
+func outOfRange(num []byte) bool {
+	pos := 0
+	if pos < len(num) && (num[pos] == '-' || num[pos] == '+') {
+		pos++
+	}
+
+	// the digits of the mantissa: lead zeros are skipped, the point splits the integer part from the fraction
+	var (
+		first     = -1 // position of the first digit that is not zero
+		intDigits = 0  // digits before the point, zeros included
+		digits    = 0
+		leadZeros = 0
+		point     = false
+	)
+
+	for ; pos < len(num); pos++ {
+		char := num[pos]
+
+		switch {
+		case char >= '0' && char <= '9':
+			if first < 0 && char == '0' {
+				leadZeros++
+			} else if first < 0 {
+				first = pos
+			}
+
+			digits++
+
+			if !point {
+				intDigits++
+			}
+		case char == '.' && !point:
+			point = true
+		default:
+			return outOfRangeWithExponent(num, pos, first, digits, intDigits-leadZeros)
+		}
+	}
+
+	return outOfRangeWithExponent(num, pos, first, digits, intDigits-leadZeros)
+}
+
+// outOfRangeWithExponent finishes outOfRange at pos, the end of the mantissa: first is where its first digit that is
+// not zero is, digits how many digits it has, and order the position of that digit before the point (negative after
+// it).
+func outOfRangeWithExponent(num []byte, pos, first, digits, order int) bool {
+	if digits == 0 {
+		return false // no digit at all is not a number
+	}
+
+	exponent := 0
+
+	if pos < len(num) {
+		if num[pos] != 'e' && num[pos] != 'E' {
+			return false
+		}
+
+		var ok bool
+
+		exponent, ok = readExponent(num[pos+1:])
+		if !ok {
+			return false
+		}
+	}
+
+	if first < 0 {
+		return false // zero
+	}
+
+	// the value is 0.DIGITS x 10^magnitude, DIGITS being the digits from the first that is not zero
+	magnitude := order + exponent
+
+	switch {
+	case magnitude > overflowDigits:
+		return true
+	case magnitude < overflowDigits:
+		return false
+	}
+
+	return digitsReach(num[first:], overflowFrom)
+}
+
+// readExponent reads the part of a number after its e: a sign, then digits. ok is false when there is no digit or when
+// something else follows. The digits of a very large exponent are read as ParseFloat reads them: it stops at 10,000.
+func readExponent(text []byte) (int, bool) {
+	pos, negative := 0, false
+
+	if pos < len(text) && (text[pos] == '-' || text[pos] == '+') {
+		negative = text[pos] == '-'
+		pos++
+	}
+
+	if pos == len(text) {
+		return 0, false
+	}
+
+	value := 0
+
+	for ; pos < len(text); pos++ {
+		if text[pos] < '0' || text[pos] > '9' {
+			return 0, false
+		}
+
+		if value < exponentStop {
+			value = value*10 + int(text[pos]-'0')
+		}
+	}
+
+	if negative {
+		return -value, true
+	}
+
+	return value, true
+}
+
+// digitsReach tells whether the digits of a number, from its first digit that is not zero up to its exponent (the point
+// is skipped), make a number that is at least threshold, when both have the same number of digits before the point. Only
+// the first len(threshold) digits count: more digits can only make a number larger.
+func digitsReach(mantissa []byte, threshold string) bool {
+	index := 0
+
+	for _, char := range mantissa {
+		if char == 'e' || char == 'E' {
+			break
+		}
+
+		if char == '.' {
+			continue
+		}
+
+		if index == len(threshold) {
+			return true
+		}
+
+		switch {
+		case char > threshold[index]:
+			return true
+		case char < threshold[index]:
+			return false
+		}
+
+		index++
+	}
+
+	// fewer digits than the threshold: the missing ones are zeros, which equal the threshold only when it ends there
+	return index == len(threshold)
 }
 
 // numberText returns the position after the characters of the number at pos.
@@ -498,10 +656,6 @@ const (
 
 func isNumberChar(char byte) bool {
 	return char >= '0' && char <= '9' || char == '-' || char == '+' || char == '.' || char == 'e' || char == 'E'
-}
-
-func isRange(err error) bool {
-	return errors.Is(err, strconv.ErrRange)
 }
 
 // isString says that the value is the string text.

@@ -1,6 +1,8 @@
 package semaphore_test
 
 import (
+	"errors"
+	"net/http"
 	"runtime"
 	"strconv"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -41,7 +44,8 @@ type discardSet struct{ service.FlagSet }
 func (discardSet) CollectEventData(*exporter.FeatureEvent)          {}
 func (discardSet) CollectTrackingEventData(*exporter.TrackingEvent) {}
 
-// collectHostile is one request of the body to the collector.
+// collectHostile is one request of the body to the collector. A body that the collector refuses as undecodable (a number
+// that does not fit a float64) is an answer, as an accepted one is: any other error is a failure.
 func collectHostile(tb testing.TB, body []byte) {
 	tb.Helper()
 
@@ -50,7 +54,11 @@ func collectHostile(tb testing.TB, body []byte) {
 		Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
 	})
 
-	require.NoError(tb, err)
+	if err != nil {
+		httpErr, ok := errors.AsType[*helper.HTTPError](err)
+		require.True(tb, ok, "the answer is an HTTP error: %v", err)
+		require.Equal(tb, http.StatusBadRequest, httpErr.Code)
+	}
 }
 
 // allocatedBytes is the least number of bytes that run allocates in measurements runs, from the count of the runtime.
