@@ -128,8 +128,8 @@ type FlagChangeTagger interface {
 	FlagChangeTag() (string, error)
 }
 
-// FlagChangeBodier is a [FlagSet] that keeps the body of the flag change answer: it is encoded once for the flag set (the
-// bytes its tag is made from) and every request sends the same bytes.
+// FlagChangeBodier is a [FlagSet] that keeps the body of the flag change answer: it is encoded once for the flag set
+// (the bytes its tag is made from) and every request sends the same bytes.
 type FlagChangeBodier interface {
 	// FlagChangeBody returns the body of the flag change answer with its final newline, and the error of
 	// [FlagChanger.FlagChange]. The bytes are shared: the caller only writes them.
@@ -141,6 +141,14 @@ type ConfigTagger interface {
 	// ConfigTag returns the ETag of the configuration of flagsToList (every flag when empty), and whether the flag set
 	// can tell it. Two flag sets that give the same tag give the same flags, segments and enrichment in the answer.
 	ConfigTag(flagsToList []string) (string, bool)
+}
+
+// ConfigBodier is a [FlagSet] that keeps the encoding of each of its flags for the configuration answer: the body is
+// assembled from those pieces, no flag is encoded for the request.
+type ConfigBodier interface {
+	// ConfigBody returns the body of the configuration answer for flagsToList (every flag when empty), with its final
+	// newline, the number of flags in it, and whether the flag set could build it. The slice belongs to the caller.
+	ConfigBody(flagsToList []string) (body []byte, flags int, built bool)
 }
 
 // EvaluationIdentity is what makes the answer of a bulk evaluation: the flag set and the evaluation environment its

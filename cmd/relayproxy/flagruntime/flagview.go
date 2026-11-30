@@ -59,14 +59,14 @@ type changeMemo struct {
 	sums map[string]uint64
 	// plain is the 64-bit hash of the encoding of each flag alone: the configuration endpoint encodes the flag and not
 	// the members of its segments, so its tag does not follow them.
-	plain  map[string]uint64
+	plain map[string]uint64
+	// tag is the tag of the body of the flag change answer, made by the first call of ChangeTag.
+	tag    changeTag
 	change FlagChange
 	// body is the body of the flag change answer, made by the first call of ChangeBody or ChangeTag.
 	body     changeBody
 	bodyOnce sync.Once
-	// tag is the tag of the body of the flag change answer, made by the first call of ChangeTag.
-	tag     changeTag
-	tagOnce sync.Once
+	tagOnce  sync.Once
 }
 
 // changeBody is the memoized body of the flag change answer: the document and its final newline. It is written once
@@ -253,9 +253,16 @@ func (e *Evaluator) ConfigTag(set *FlagSet, keys []string) (uint64, bool) {
 	sum := mixUint(mixString(fnvOffset, configTagScheme), enr.configuredID)
 
 	if len(keys) == 0 {
+		// the answer that lists every flag: the hash of its flags is made once per flag set and enrichment
+		if known := set.fullTag.Load(); known != nil && known.enrichment == enr.configuredID {
+			return known.sum, true
+		}
+
 		for _, key := range set.sortedKeys() {
 			sum = set.mixConfigFlag(sum, memo, key)
 		}
+
+		set.fullTag.Store(&fullConfigTag{enrichment: enr.configuredID, sum: sum})
 
 		return sum, true
 	}

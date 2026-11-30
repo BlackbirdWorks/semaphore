@@ -26,107 +26,132 @@ const (
 	// oddKeysYAML is flags whose keys the JSON encoding escapes or writes as they are.
 	oddKeysYAML = "\"odd<&>flag\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
 		"\"caf\u00e9-\\u2028-flag\":\n  variations: {on: \"a<b&c\"}\n  defaultRule: {variation: on}\n" +
+		"\"\U0001F600-emoji\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
+		"\"\uff5e-high-bmp\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
 		"plain:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n  trackEvents: true\n"
 	enrichmentExtra = "evaluation:\n  environment: prod\n" +
 		"  contextEnrichment: {env: from-file, region: eu, \"a<b\": \"x&y\", nested: {n: [1, 2]}}\n"
 	enrichmentOnlyEnv = "evaluation:\n  environment: prod\n"
+	noSuchFlag        = "no-such-flag"
+	boolFlag          = "bool-flag"
+	heldWeak          = "weak"
+	heldTagList       = "list"
 )
 
-// readScenario is a relay with flags, and the headers of the client that reads them.
-type readScenario struct {
-	build   func(t *testing.T) *v2
+// readCase is a relay with flags, and the headers of the client that reads them.
+type readCase struct {
+	build   func(tb testing.TB) *v2
 	headers http.Header
 	name    string
 	// first, second and unknown are the names of flags of the flag set (and one it does not hold) for the lists.
 	first, second, unknown string
 }
 
-func readScenarios() []readScenario {
-	many := func(count int) func(t *testing.T) *v2 {
-		return func(t *testing.T) *v2 {
-			t.Helper()
+func readCases() []readCase {
+	many := func(count int) func(tb testing.TB) *v2 {
+		return func(tb testing.TB) *v2 {
+			tb.Helper()
 
-			return newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(count)})
+			return newV2With(tb, &v2Options{flags: loadtest.ManyFlagsYAML(count)})
 		}
 	}
 
-	manyNames := func(name string, count int) readScenario {
-		return readScenario{
+	manyNames := func(name string, count int) readCase {
+		return readCase{
 			name: name, build: many(count), headers: keyHeader(tenantKey),
 			first: "flag-0", second: fmt.Sprintf("flag-%d", min(count-1, 1)), unknown: "flag-absent",
 		}
 	}
 
-	return []readScenario{
+	return []readCase{
 		{
-			name: "default-flags", build: func(t *testing.T) *v2 { return newV2(t) }, headers: keyHeader(tenantKey),
-			first: "bool-flag", second: "string-flag", unknown: "no-such-flag",
+			name: "default-flags", build: newV2, headers: keyHeader(tenantKey),
+			first: boolFlag, second: changeTenantFlag, unknown: noSuchFlag,
 		},
 		manyNames("flags-1", 1),
 		manyNames("flags-100", 100),
 		manyNames("flags-1000", 1000),
 		{
 			name: "other-flag-set", headers: keyHeader(otherKey),
-			first: "added-flag", second: "bool-flag", unknown: "no-such-flag",
-			build: func(t *testing.T) *v2 {
-				t.Helper()
+			first: "added-flag", second: boolFlag, unknown: noSuchFlag,
+			build: func(tb testing.TB) *v2 {
+				tb.Helper()
 
-				rig := newV2(t)
+				rig := newV2(tb)
 				rig.flags[otherSetName] = []byte(addedFlagYAML + flagsYAML)
 				rig.sets = append(rig.sets, controlplane.FlagSet{
 					Name: otherSetName, Sources: []string{otherSetName}, APIKeys: []string{otherKey},
 				})
-				rig.publish(t)
-				rig.poll(t)
+				rig.publish(tb)
+				rig.poll(tb)
 
 				return rig
 			},
 		},
 		{
 			name: "public-flag-set", headers: withJSON(http.Header{}),
-			first: "open-a", second: "open-b", unknown: "no-such-flag",
-			build: func(t *testing.T) *v2 {
-				t.Helper()
+			first: "open-a", second: "open-b", unknown: noSuchFlag,
+			build: func(tb testing.TB) *v2 {
+				tb.Helper()
 
-				rig := newV2(t)
+				rig := newV2(tb)
 				rig.flags[changeOpenObject] = []byte(changeOpenYAML)
-				rig.sets = append(rig.sets, controlplane.FlagSet{Name: changeOpenSet, Sources: []string{changeOpenObject}})
-				rig.publish(t)
-				rig.poll(t)
+				rig.sets = append(
+					rig.sets,
+					controlplane.FlagSet{Name: changeOpenSet, Sources: []string{changeOpenObject}},
+				)
+				rig.publish(tb)
+				rig.poll(tb)
 
 				return rig
 			},
 		},
 		{
 			name: "odd-keys", headers: keyHeader(tenantKey),
-			first: "odd<&>flag", second: "plain", unknown: "no-such-flag",
-			build: func(t *testing.T) *v2 { return newV2With(t, &v2Options{flags: oddKeysYAML}) },
+			first: "odd<&>flag", second: "plain", unknown: noSuchFlag,
+			build: func(tb testing.TB) *v2 {
+				tb.Helper()
+
+				return newV2With(tb, &v2Options{flags: oddKeysYAML})
+			},
 		},
 		{
 			name: "enrichment", headers: keyHeader(tenantKey),
-			first: "bool-flag", second: "string-flag", unknown: "no-such-flag",
-			build: func(t *testing.T) *v2 { return newV2With(t, &v2Options{extra: enrichmentExtra}) },
+			first: boolFlag, second: changeTenantFlag, unknown: noSuchFlag,
+			build: func(tb testing.TB) *v2 {
+				tb.Helper()
+
+				return newV2With(tb, &v2Options{extra: enrichmentExtra})
+			},
 		},
 		{
 			name: "environment-only", headers: keyHeader(tenantKey),
-			first: "bool-flag", second: "string-flag", unknown: "no-such-flag",
-			build: func(t *testing.T) *v2 { return newV2With(t, &v2Options{extra: enrichmentOnlyEnv}) },
+			first: boolFlag, second: changeTenantFlag, unknown: noSuchFlag,
+			build: func(tb testing.TB) *v2 {
+				tb.Helper()
+
+				return newV2With(tb, &v2Options{extra: enrichmentOnlyEnv})
+			},
 		},
 		{
 			name: "segments", headers: keyHeader(tenantKey),
-			first: "beta-flag", second: "bool-flag", unknown: "no-such-flag",
-			build: func(t *testing.T) *v2 {
-				t.Helper()
+			first: "beta-flag", second: boolFlag, unknown: noSuchFlag,
+			build: func(tb testing.TB) *v2 {
+				tb.Helper()
 
-				rig := newV2With(t, &v2Options{connections: deadConnection(t)})
+				rig := newV2With(tb, &v2Options{connections: deadConnection(tb)})
 				rig.flags[segFlagsObject] = []byte(segFlagsYAML)
 				rig.segments = map[string][]byte{segObjectName: []byte(segDocOne)}
-				rig.sets = []controlplane.FlagSet{{
-					Name: setName, Sources: []string{flagsObject, segFlagsObject}, SegmentSources: []string{segObjectName},
-					APIKeys: []string{tenantKey},
-				}}
-				rig.publish(t)
-				rig.poll(t)
+				rig.sets = []controlplane.FlagSet{
+					{
+						Name:           setName,
+						Sources:        []string{flagsObject, segFlagsObject},
+						SegmentSources: []string{segObjectName},
+						APIKeys:        []string{tenantKey},
+					},
+				}
+				rig.publish(tb)
+				rig.poll(tb)
 
 				return rig
 			},
@@ -172,9 +197,9 @@ type readRequest struct {
 	holds string
 }
 
-func readRequests(sc *readScenario) []readRequest {
-	list := fmt.Sprintf(`{"flags":[%q]}`, sc.first)
-	messy := fmt.Sprintf(`{"flags":[%q,%q,%q,%q]}`, sc.unknown, sc.second, sc.first, sc.first)
+func readRequests(scenario *readCase) []readRequest {
+	list := fmt.Sprintf(`{"flags":[%q]}`, scenario.first)
+	messy := fmt.Sprintf(`{"flags":[%q,%q,%q,%q]}`, scenario.unknown, scenario.second, scenario.first, scenario.first)
 	json := func(name, body, holds string) readRequest {
 		return readRequest{name: name, method: http.MethodPost, path: pathConfig, body: body, holds: holds}
 	}
@@ -182,11 +207,11 @@ func readRequests(sc *readScenario) []readRequest {
 	return []readRequest{
 		{name: "change", method: http.MethodGet, path: pathChange},
 		{name: "change-current", method: http.MethodGet, path: pathChange, holds: "current"},
-		{name: "change-weak-current", method: http.MethodGet, path: pathChange, holds: "weak"},
+		{name: "change-weak-current", method: http.MethodGet, path: pathChange, holds: heldWeak},
 		{name: "change-stale", method: http.MethodGet, path: pathChange, holds: staleTag},
 		{name: "change-malformed", method: http.MethodGet, path: pathChange, holds: "not a tag"},
 		{name: "change-star", method: http.MethodGet, path: pathChange, holds: "*"},
-		{name: "change-list-of-tags", method: http.MethodGet, path: pathChange, holds: "list"},
+		{name: "change-list-of-tags", method: http.MethodGet, path: pathChange, holds: heldTagList},
 		json("configuration", `{}`, ""),
 		json("configuration-current", `{}`, "current"),
 		json("configuration-weak-current", `{}`, "weak"),
@@ -199,7 +224,7 @@ func readRequests(sc *readScenario) []readRequest {
 		json("configuration-messy-list", messy, ""),
 		json("configuration-messy-list-current", messy, "current"),
 		json("configuration-empty-list", `{"flags":[]}`, ""),
-		json("configuration-unknown-only", fmt.Sprintf(`{"flags":[%q]}`, sc.unknown), ""),
+		json("configuration-unknown-only", fmt.Sprintf(`{"flags":[%q]}`, scenario.unknown), ""),
 		json("configuration-null-list", `{"flags":null}`, ""),
 		json("configuration-no-body-fields", `{"other":1}`, ""),
 		json("configuration-invalid", `{`, ""),
@@ -213,31 +238,31 @@ func readRequests(sc *readScenario) []readRequest {
 func TestE2E_ReadAnswersAreByteIdentical(t *testing.T) {
 	t.Parallel()
 
-	for _, sc := range readScenarios() {
-		t.Run(sc.name, func(t *testing.T) {
+	for _, scenario := range readCases() {
+		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := sc.build(t)
+			rig := scenario.build(t)
 
 			var doc strings.Builder
 
 			tags := map[string]string{}
 
-			for _, req := range readRequests(&sc) {
-				headers := sc.headers.Clone()
+			for _, req := range readRequests(&scenario) {
+				headers := scenario.headers.Clone()
 
 				switch req.holds {
 				case "":
-				case "current", "weak", "list":
+				case "current", heldWeak, heldTagList:
 					base := strings.TrimSuffix(strings.TrimSuffix(req.name, "-current"), "-weak")
 					base = strings.TrimSuffix(base, "-list-of-tags")
 					tag := tags[base]
 					require.NotEmpty(t, tag, "the tag of %s", base)
 
 					switch req.holds {
-					case "weak":
+					case heldWeak:
 						tag = "W/" + tag
-					case "list":
+					case heldTagList:
 						tag = `"x", ` + tag + `, "y"`
 					}
 
@@ -255,7 +280,7 @@ func TestE2E_ReadAnswersAreByteIdentical(t *testing.T) {
 				fmt.Fprintf(&doc, "=== %s\n%s\n", req.name, renderRead(status, header, body))
 			}
 
-			fixture.Assert(t, fixturesFS, path.Join("reads", sc.name+".txt"), doc.String())
+			fixture.Assert(t, fixturesFS, path.Join("reads", scenario.name+".txt"), doc.String())
 		})
 	}
 }

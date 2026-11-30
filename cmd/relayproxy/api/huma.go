@@ -37,9 +37,9 @@ This API is mostly used by all the OpenFeature providers.`
 // before huma (HTML characters escaped, a newline after the document).
 func jsonFormat() huma.Format {
 	return huma.Format{
-		Marshal: func(w io.Writer, v any) error {
+		Marshal: func(w io.Writer, value any) error {
 			// a body that holds its encoding is written as it is: the same bytes the encoder gives, made once
-			if stored, ok := v.(helper.StoredBody); ok {
+			if stored, ok := value.(helper.StoredBody); ok {
 				if data := stored.StoredJSON(); data != nil {
 					_, err := w.Write(data)
 
@@ -47,7 +47,7 @@ func jsonFormat() huma.Format {
 				}
 			}
 
-			return json.NewEncoder(w).Encode(v)
+			return json.NewEncoder(w).Encode(value)
 		},
 		Unmarshal: json.Unmarshal,
 	}

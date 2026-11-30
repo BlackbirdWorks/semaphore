@@ -11,20 +11,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// readLog is what a client got: the bodies of the answers, and what failed.
+type readLog struct {
+	answers  []string
+	failures []string
+}
+
 // readUntil is one client of the read endpoints that runs until it is stopped and keeps every answer it got.
-func readUntil(tb testing.TB, stop <-chan struct{}, rig *v2, method, target, body string) (answers, failures []string) {
+func readUntil(tb testing.TB, stop <-chan struct{}, rig *v2, method, target, body string) readLog {
 	tb.Helper()
+
+	var log readLog
 
 	for {
 		select {
 		case <-stop:
-			return answers, failures
+			return log
 		default:
 		}
 
 		req, err := http.NewRequestWithContext(tb.Context(), method, rig.url+target, strings.NewReader(body))
 		if err != nil {
-			failures = append(failures, err.Error())
+			log.failures = append(log.failures, err.Error())
 
 			continue
 		}
@@ -34,7 +42,7 @@ func readUntil(tb testing.TB, stop <-chan struct{}, rig *v2, method, target, bod
 
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			failures = append(failures, err.Error())
+			log.failures = append(log.failures, err.Error())
 
 			continue
 		}
@@ -44,11 +52,11 @@ func readUntil(tb testing.TB, stop <-chan struct{}, rig *v2, method, target, bod
 
 		switch {
 		case err != nil:
-			failures = append(failures, err.Error())
+			log.failures = append(log.failures, err.Error())
 		case resp.StatusCode != http.StatusOK:
-			failures = append(failures, resp.Status+" "+string(data))
+			log.failures = append(log.failures, resp.Status+" "+string(data))
 		default:
-			answers = append(answers, string(data))
+			log.answers = append(log.answers, string(data))
 		}
 	}
 }
@@ -100,14 +108,13 @@ func TestE2E_ReadAnswersAreOfOneGenerationDuringSwaps(t *testing.T) {
 			require.NotEqual(t, bodyA, bodyB, "the two generations answer differently")
 
 			stop := make(chan struct{})
-			got := make([][]string, readers)
-			failed := make([][]string, readers)
+			logs := make([]readLog, readers)
 
 			var group sync.WaitGroup
 
 			for i := range readers {
 				group.Go(func() {
-					got[i], failed[i] = readUntil(t, stop, rig, tt.method, tt.path, tt.body)
+					logs[i] = readUntil(t, stop, rig, tt.method, tt.path, tt.body)
 				})
 			}
 
@@ -128,9 +135,9 @@ func TestE2E_ReadAnswersAreOfOneGenerationDuringSwaps(t *testing.T) {
 			total := 0
 
 			for i := range readers {
-				assert.Empty(t, failed[i], "reader %d failed", i)
+				assert.Empty(t, logs[i].failures, "reader %d failed", i)
 
-				for _, answer := range got[i] {
+				for _, answer := range logs[i].answers {
 					total++
 
 					if answer != bodyA && answer != bodyB {

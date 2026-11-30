@@ -240,6 +240,7 @@ var (
 	_ service.FlagChangeTagger = (*view)(nil)
 	_ service.FlagChangeBodier = (*view)(nil)
 	_ service.ConfigTagger     = (*view)(nil)
+	_ service.ConfigBodier     = (*view)(nil)
 	_ service.SegmentUser      = (*view)(nil)
 	_ service.ConfigVersioned  = (*view)(nil)
 	_ service.EvaluationTagger = (*view)(nil)
@@ -376,6 +377,11 @@ func (v *view) ConfigTag(flagsToList []string) (string, bool) {
 	tag = append(tag, '"')
 
 	return string(tag), true
+}
+
+// ConfigBody is the body of the configuration answer of the listed flags, assembled from the encodings of the flag set.
+func (v *view) ConfigBody(flagsToList []string) ([]byte, int, bool) {
+	return v.adapter.eval.ConfigBody(v.set, flagsToList)
 }
 
 // configTagPrefix starts the tag of a configuration: it is not the form of the tag of a body.

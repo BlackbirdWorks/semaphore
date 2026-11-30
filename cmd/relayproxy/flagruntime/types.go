@@ -86,14 +86,19 @@ type FlagSet struct {
 	// uses is, for each flag of the set that uses segments, the segments it uses and whether one is dynamic.
 	uses   map[string]segUse
 	change *changeMemo
-	Name   string
-	State  SetState
+	// config is the stored encoding of the flags of the configuration answer, made by the first call of ConfigBody.
+	config *configEncoding
+	// fullTag is the configuration tag of the answer that lists every flag, made by the first call of ConfigTag.
+	fullTag atomic.Pointer[fullConfigTag]
+	Name    string
+	State   SetState
 	// sorted is the sorted keys of the flags, made by the first call of sortedKeys.
 	sorted     []string
 	Hash       uint64
 	APIKeys    int
 	Rejected   int
 	changeOnce sync.Once
+	configOnce sync.Once
 	preTagOnce sync.Once
 	sortedOnce sync.Once
 }

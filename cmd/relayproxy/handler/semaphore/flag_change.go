@@ -70,7 +70,10 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 	if tagger, tags := flagset.(service.FlagChangeTagger); tags {
 		tag, tagErr := tagger.FlagChangeTag()
 		if tagErr == nil && middleware.Revalidate(ctx, tag) {
-			return &FlagChangeOutput{Body: FlagChangeResponse{Flags: nil, Hash: 0}, Status: http.StatusNotModified}, nil
+			return &FlagChangeOutput{
+				Body:   FlagChangeResponse{Flags: nil, Hash: 0, stored: nil},
+				Status: http.StatusNotModified,
+			}, nil
 		}
 	}
 
@@ -84,7 +87,9 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 			)
 		}
 
-		return &FlagChangeOutput{Body: FlagChangeResponse{Flags: nil, Hash: 0, stored: body}, Status: http.StatusOK}, nil
+		stored := FlagChangeResponse{Flags: nil, Hash: 0, stored: body}
+
+		return &FlagChangeOutput{Body: stored, Status: http.StatusOK}, nil
 	}
 
 	flagHashes, hash, err := changer.FlagChange()
@@ -95,5 +100,7 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		)
 	}
 
-	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes, stored: nil}, Status: http.StatusOK}, nil
+	encoded := FlagChangeResponse{Hash: hash, Flags: flagHashes, stored: nil}
+
+	return &FlagChangeOutput{Body: encoded, Status: http.StatusOK}, nil
 }

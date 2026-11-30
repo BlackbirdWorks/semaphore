@@ -62,7 +62,13 @@ type FlagConfigurationResponse struct {
 	EvaluationContextEnrichment map[string]any          `json:"evaluationContextEnrichment,omitempty"`
 	ErrorCode                   string                  `json:"errorCode,omitempty"`
 	ErrorDetails                string                  `json:"errorDetails,omitempty"`
+	// stored is the encoded body, assembled from the encodings the flag set keeps; empty when the response is encoded
+	// from its fields.
+	stored []byte
 }
+
+// StoredJSON returns the encoded body that was assembled for the request, or nil.
+func (r FlagConfigurationResponse) StoredJSON() []byte { return r.stored }
 
 // MarshalJSON encodes an answer without error with its flags member, empty when there is no flag: a provider (the
 // Java one) takes an answer with no flag map for a failed refresh. An error answer has no flags.
@@ -231,6 +237,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 				EvaluationContextEnrichment: nil,
 				ErrorCode:                   FlagConfigErrorInvalidRequest,
 				ErrorDetails:                fmt.Sprintf("impossible to read request body: %s", err),
+				stored:                      nil,
 			},
 		}, nil
 	}
@@ -251,9 +258,17 @@ func (h *FlagConfigurationAPICtrl) Handle(
 					EvaluationContextEnrichment: nil,
 					ErrorCode:                   "",
 					ErrorDetails:                "",
+					stored:                      nil,
 				},
 			}, nil
 		}
+	}
+
+	// the flags are encoded once for the flag set: the body is assembled from those encodings
+	if out, listed, built := storedConfiguration(flagset, reqBody.Flags); built {
+		span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", listed))
+
+		return out, nil
 	}
 
 	flags, err := flagset.GetFlagsFromCache()
@@ -266,6 +281,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 				EvaluationContextEnrichment: nil,
 				ErrorCode:                   FlagConfigErrorRetrievingFlags,
 				ErrorDetails:                fmt.Sprintf("impossible to retrieve flag configuration: %s", err),
+				stored:                      nil,
 			},
 		}, nil
 	}
@@ -299,6 +315,33 @@ func (h *FlagConfigurationAPICtrl) Handle(
 			Flags:                       flags,
 			ErrorCode:                   "",
 			ErrorDetails:                "",
+			stored:                      nil,
 		},
 	}, nil
+}
+
+// storedConfiguration answers from the encodings the flag set keeps: the answer, the number of flags in it, and whether
+// the flag set could build it.
+func storedConfiguration(flagset service.FlagSet, keys []string) (*FlagConfigurationOutput, int, bool) {
+	bodier, ok := flagset.(service.ConfigBodier)
+	if !ok {
+		return nil, 0, false
+	}
+
+	body, listed, built := bodier.ConfigBody(keys)
+	if !built {
+		return nil, 0, false
+	}
+
+	return &FlagConfigurationOutput{
+		Status:       http.StatusOK,
+		LastModified: flagset.GetCacheRefreshDate().Format(time.RFC1123),
+		Body: FlagConfigurationResponse{
+			Flags:                       nil,
+			EvaluationContextEnrichment: nil,
+			ErrorCode:                   "",
+			ErrorDetails:                "",
+			stored:                      body,
+		},
+	}, listed, true
 }
