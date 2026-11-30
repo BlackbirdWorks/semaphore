@@ -12,7 +12,7 @@ curl -s http://localhost:1031/readyz
 
 | Endpoint | 200 | 503 |
 | --- | --- | --- |
-| `/livez` | `{"live": true}` while the process serves. Never depends on the control plane | never |
+| `/livez` | `{"live": true}` while the process serves. Never depends on the bucket | never |
 | `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-manifest`, `waiting-for-segment-stores`, `shutting-down`) |
 | `/startupz` | `{"ready": true}` once the first bootstrap round has ended | `{"ready": false, "reason": "starting"}` |
 | `/health` | `{"initialized": true}`, always | never |
@@ -20,14 +20,14 @@ curl -s http://localhost:1031/readyz
 
 ## Readiness rules
 
-- The relay is not ready until the first round of the engine has ended (`starting`) and the first manifest outcome is
-  known (`waiting-for-manifest`): a manifest applied, even one with zero objects, or the verified copy of the state
-  directory. Without either, the relay retries with backoff and stays up.
+- The relay is not ready until the first round of the engine has ended (`starting`) and the first look at the flag
+  set files has ended (reason `waiting-for-manifest`, a name from before): a look that succeeded, even one that found no file, or the copy in the
+  cache directory. Without either, the relay retries with backoff and stays up.
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
   `segments.waitForStores: false` in the [bootstrap file](bootstrap-config.md#segments) to skip the wait.
-- Once ready the relay stays ready through any later S3 or manifest outage and serves the last known good content.
+- Once ready the relay stays ready through any later bucket outage and serves the last known good content.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
 - A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, or a degraded or pending
   flag set makes the state `degraded`, never unready.
@@ -39,11 +39,12 @@ curl -s http://localhost:1031/readyz
 
 | Field | Content |
 | --- | --- |
-| `generation`, `snapshot` | Applied manifest generation and the local swap counter |
-| `reader` | The last manifest outcome (`accepted`, `invalid`, `lower-generation`, `generation-conflict`, `channel-mismatch`), its `reason` and time `at` |
+| `generation`, `snapshot` | Applied generation and the local swap counter |
+| `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason, the counts of flag sets and flags, see [flag sets from your buckets](flag-sources.md#see-what-the-relay-holds) |
+| `requestLimits`, `eventAccelerator` | Per connection request limit and its refused count; the [event accelerator](event-accelerator.md) state |
 | `lastReload`, `lastApplied`, `lastRejected` | Rounds with outcome, code, generation and time. `lastRejected` stays until a later round is applied |
 | `reloads` | Rounds by outcome |
-| `staleness` | Last confirmation by the control plane, last successful reload, age in seconds |
+| `staleness` | Last confirmation by the bucket, last successful reload, age in seconds |
 | `flagSets` | Per flag set: state `ready`, `degraded` or `pending`, problems, flags, API key count, rejected flags, and `segments` (static and dynamic counts, `dynamicStates`) |
 | `segmentStores` | Each connection that serves segments: `name`, `kind`, `state` (`idle`, `connecting`, `connected`, `error`, `closed`) |
 | `segmentBindings` | `live` bindings, and per connection the `snapshot` sets by state with their `members` |
@@ -66,7 +67,7 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_config_snapshot` | | Local swap counter |
 | `semaphore_config_reload_total` | `result` (`applied`, `rejected`, `ignored`) | Reconcile rounds |
 | `semaphore_config_last_success_timestamp_seconds` | | Unix time of the last applied round, 0 when none |
-| `semaphore_config_age_seconds` | | Seconds since the control plane last confirmed the manifest |
+| `semaphore_config_age_seconds` | | Seconds since a look at the bucket last confirmed what the relay holds |
 | `semaphore_config_pending_restart` | | Settings that changed and need a restart |
 | `semaphore_resource_count` | `kind` (`flagset`, `object`, `dynamicSegment`, `unresolvedSegment`), `state` | Resources by state |
 | `semaphore_resource_status` | `kind`, `name`, `state` | 1 for a resource that is not ready, at most 100 per kind |
@@ -74,11 +75,11 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_flags_rejected` | `reason` (`kept`, `dropped`) | Rejected flags in the running generation. Alert on it for "still rejected" |
 | `semaphore_object_status` | `state` (`ok`, `stale`, `missing`, `pending`, `invalid`) | Source objects by state. An object with a rejected flag is still `ok` |
 | `semaphore_object_oldest_unapplied_age_seconds` | | Seconds since the oldest object that is not `ok` left that state, 0 when all are `ok` |
-| `semaphore_config_unknown_fields` | `kind` (`flagSets`, `flags`, `manifest`, `segments`) | Unknown fields in accepted documents |
+| `semaphore_config_unknown_fields` | `kind` (`flags`, `segments`) | Unknown fields in accepted flag files and segments files |
 | `semaphore_config_encoded_bytes` | | Bytes held by the stored encodings of object and array values, see [Performance](../performance.md) |
-| `semaphore_config_state_snapshots_waiting` | | Manifest snapshots that wait for the engine before the cache directory is written. A number that keeps growing means the engine stalls |
-| `semaphore_config_state_objects_indexed_total` | | Objects visited to find the content the runtime holds when the cache directory is written: about one per object of the manifest and write |
-| `semaphore_config_refresh_waiting` | | Refresh calls that wait for the next round of the manifest reader. A number that keeps growing means the store answers slowly |
+| `semaphore_config_state_snapshots_waiting` | | Snapshots that wait for the engine before the cache directory is written. A number that keeps growing means the engine stalls |
+| `semaphore_config_state_objects_indexed_total` | | Objects visited to find the content the runtime holds when the cache directory is written: about one per served object and write |
+| `semaphore_config_refresh_waiting` | | Refresh calls that wait for the next look at the bucket. A number that keeps growing means the store answers slowly |
 | `semaphore_flag_compiled_queries` | | Query texts whose compiled form is kept for rules that were not validated. The relay validates what it loads: expect zero |
 | `semaphore_flag_parsed_queries` | | Parsed nikunjy queries kept for the loaded flags. A reload that drops flags releases their texts |
 | `semaphore_flag_validated_queries` | | Query texts whose compiled form is kept for the validated flags. Flags that share a query text share one entry; a reload that drops flags releases their texts |
@@ -98,7 +99,7 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_segment_snapshot_sets`, `semaphore_segment_snapshot_members`, `semaphore_segment_bindings` | `connection`, `state` (`loaded`, `stale`, `missing`, `never_loaded`) on the first | Sets, members and bindings of the `snapshot` mode |
 | `semaphore_segment_named_lookups_total`, `semaphore_segment_named_unknown_total`, `semaphore_segment_named_overflow_total` | `segment`, `result` or `reason` | Off unless `observability.metrics.perSegmentLabels` is `true`: lookups by segment name, at most `maxSegmentLabels` names (default 100), the others under `segment="other"` |
 
-The generation the reader fetched, the S3 requests and the exporters have their own metrics (`semaphore_manifest_*`,
+The look at the flag set files, the S3 requests and the exporters have their own metrics (`semaphore_flagsource_*`,
 `semaphore_s3_requests_total`, `semaphore_exporter_*`). The served generation is
 `semaphore_config_generation{layer="applied"}`.
 
@@ -132,7 +133,7 @@ is both an admin key and an API key of a flag set grants **nothing** while the c
 - One `ERROR` line names the flag set and never the key.
 
 If every admin key is disabled, the relay still serves flags and the admin endpoints answer `401` until the bootstrap
-file or the published document is fixed. A reload of the bootstrap file (`SIGHUP`) that rotates the admin key makes the
+file or the flag set file is fixed. A reload of the bootstrap file (`SIGHUP`) that rotates the admin key makes the
 flag-set key route again.
 
 ## Kubernetes
@@ -150,7 +151,7 @@ readinessProbe:
   periodSeconds: 5
 ```
 
-Use `/livez` for liveness: it never fails because the control plane is down, so a storage outage does not restart the
+Use `/livez` for liveness: it never fails because the bucket is down, so a storage outage does not restart the
 relay.
 
 ## Shutdown in Kubernetes

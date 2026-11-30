@@ -1,11 +1,11 @@
 # Relay Proxy
 
-The **relay proxy** is the stateless HTTP backend for Semaphore. It reads flag sets from a control plane store (S3 or a directory), keeps them in memory, and serves evaluations to any [OpenFeature](https://openfeature.dev) SDK using [OFREP](../openfeature/ofrep.md).
+The **relay proxy** is the stateless HTTP backend for Semaphore. It reads flag sets from flag set files in S3 or a directory, keeps them in memory, and serves evaluations to any [OpenFeature](https://openfeature.dev) SDK using [OFREP](../openfeature/ofrep.md).
 
 ## Key traits
 
 - **Stateless and lightweight**: single Go binary with no database required.
-- **Always up to date**: polls the control plane manifest and applies a change after one poll, without a restart.
+- **Always up to date**: polls the flag set files and applies a change after one poll, without a restart.
 - **Drop-in OpenFeature backend**: use standard OpenFeature SDKs in any language without custom providers.
 
 > [!NOTE]
@@ -15,5 +15,5 @@ The **relay proxy** is the stateless HTTP backend for Semaphore. It reads flag s
 
 - [Getting started](getting-started.md) — run the relay proxy locally in a few minutes.
 - [Installation](install.md) — Docker images, release binaries, and FIPS 140-3 builds.
-- [Flag sets from your buckets](flag-sources.md) and [two ways to run](direct-or-published.md) — the direct way and the published way.
-- [Bootstrap file reference](bootstrap-config.md) — connections, control plane, listeners, exporters and notifiers.
+- [Flag sets from your buckets](flag-sources.md) — how the relay finds and serves your flag set files.
+- [Bootstrap file reference](bootstrap-config.md) — connections, flag set sources, listeners, exporters and notifiers.

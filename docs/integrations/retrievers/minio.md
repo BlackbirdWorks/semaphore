@@ -1,7 +1,7 @@
 # MinIO
 
 > [!NOTE]
-> The relay proxy does not run retrievers: it reads its control plane from an S3 compatible store (`type: s3` with an
+> The relay proxy does not run retrievers: it reads flag set files from an S3 compatible store (`type: s3` with an
 > `endpoint`), see below. The Go module is not affected.
 
 ## Overview
@@ -12,7 +12,7 @@ The same applies when [exporting evaluation data to MinIO](../exporters/minio.md
 
 ## Configure the relay proxy
 
-The relay proxy reads its control plane from an S3 compatible store through a `type: s3` connection of the
+The relay proxy reads flag set files from an S3 compatible store through a `type: s3` connection of the
 [bootstrap file](../../relay-proxy/bootstrap-config.md). Set `endpoint` to your server and `pathStyle: true`, which
 addresses the bucket as `{endpoint}/{bucket}`, so a hostname endpoint works with no DNS setup on the MinIO side:
 
@@ -37,16 +37,16 @@ auth:
   adminKeys: [{fromEnv: SEMAPHORE_ADMIN_KEY}]
 ```
 
-The relay serves nothing until the bucket exists and holds a control plane. Before it can serve flags:
+The relay serves nothing until the bucket exists and holds a flag set file. Before it can serve flags:
 
 1. Create the bucket, for example with the MinIO client: `mc alias set local http://localhost:9000 minioadmin minioadmin`
    then `mc mb local/my-featureflag-bucket`.
-2. Publish the flags and the manifest, with the secrets the bootstrap file names in the environment (`MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`): `semaphore-cli publish ./flags-repo --config bootstrap.yaml`.
-   - The host name `minio` resolves only inside the Compose network.
-   - From the host, give the publisher a copy of the file with `endpoint: http://localhost:9000`, or run the command in a container of the Compose network.
-   - The source directory layout and the other flags are in [Publish](../../tooling/publish.md).
+2. Upload the flag files and the flag set files with the MinIO client, for example
+   `mc cp checkout.yaml local/my-featureflag-bucket/flags/` and `mc cp web.yaml local/my-featureflag-bucket/flagsets/`.
+   - The host name `minio` resolves only inside the Compose network; from the host use `http://localhost:9000`.
+   - The format of the files is in [flag sets from your buckets](../../relay-proxy/flag-sources.md).
 
-The relay then picks the manifest up at its next poll.
+The relay then picks the files up at its next poll.
 
 In Docker Compose, mount the file and pass it with `--config`:
 

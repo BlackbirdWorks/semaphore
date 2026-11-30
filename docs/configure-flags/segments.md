@@ -30,7 +30,7 @@ beta-feature:
 ```
 
 > [!NOTE]
-> On the relay proxy, static segments come from a published `Segments` document (see [Segments - static](segments-static.md))
+> On the relay proxy, static segments come from a `Segments` file (see [Segments - static](segments-static.md))
 > and dynamic segments from a Redis or Valkey connection (see [Segments - dynamic](segments-dynamic.md)). Go applications
 > can use both (see [Use segments in the Go module](#use-segments-in-the-go-module)).
 

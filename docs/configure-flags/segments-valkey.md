@@ -7,7 +7,7 @@ atomic existence check. See [Segments - dynamic](segments-dynamic.md) to choose 
 
 ## Example
 
-The definition (a `Segments` document that the flag set lists in `segmentSources`):
+The definition (a `Segments` file that the flag set file lists in `segments`):
 
 <!-- segments-doc -->
 ```yaml
@@ -46,7 +46,7 @@ semaphore-cli segment import --config relay.yaml --segments segments.yaml --segm
 valkey-cli SET semaphore:segment:beta:version "$(date +%s)"   # the relay pulls the set again within version.interval
 ```
 
-- For a set, a swap to a new key also works: build the new set under another key and publish the definition with that
+- For a set, a swap to a new key also works: build the new set under another key and save the definition with that
   key. See [Make the relay pull a segment again](segments-dynamic.md#make-the-relay-pull-a-segment-again).
 - `semaphore-cli segment import` swaps a whole set in one step, see [Segment](../tooling/segment.md).
 

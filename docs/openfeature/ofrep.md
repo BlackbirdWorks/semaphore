@@ -34,7 +34,7 @@ Run the [relay proxy](../relay-proxy/README.md) in your infrastructure. It expos
 The `ETag` is a hash of the response body, so it follows what the client receives. `If-None-Match` with the tag of the
 last answer gives `304` and no body.
 
-- A published change to a flag the request evaluates gives a new tag. A change that does not alter the result for the
+- A change in a flag file for a flag the request evaluates gives a new tag. A change that does not alter the result for the
   request (a rule that only matches another user, a flag outside the requested `flagList`, another flag set, a new
   generation with the same content) keeps the tag, so the client keeps its cache.
 - A tag of one context never validates a context whose result differs.
@@ -45,10 +45,10 @@ The bulk operation accepts `flagConfigEtag` and `flagConfigLastModified` (query)
 re-fetch that a change notification triggered, with the values of the notification (`etag`, `lastModified`).
 
 - `flagConfigEtag` takes precedence; the date decides only when no `etag` is sent.
-- If the request names a configuration the replica has not loaded, the replica checks its control plane at once and
+- If the request names a configuration the replica has not loaded, the replica looks at the bucket at once and
   answers with what it has afterwards. The wait is bounded to 2 seconds, and the answer is never an error.
 - A replica starts at most one such check per second, however many requests carry a value it does not know, see
-  [control-plane polling](../concepts/control-plane-polling.md#client-triggered-rounds).
+  [how the relay picks up changes](../concepts/control-plane-polling.md#how-fast-a-change-arrives).
 - A value that is not a unix time or an ISO 8601 date-time is ignored.
 - `If-None-Match` still decides `304` after the check: a provider that sends its previous tag with the parameters gets
   the new body (`200`) from a replica that was behind.
@@ -58,7 +58,7 @@ re-fetch that a change notification triggered, with the values of the notificati
 With `server.ofrepEventStream` set, the bulk response has `eventStreams: [{"type": "sse", "url": ..., "inactivityDelaySec": ...}]`. The entry uses the `url` form (the document allows `url` or `endpoint`): browsers cannot send headers to an `EventSource`, so the URL carries the API key of the request. Treat it as secret.
 
 1. The provider evaluates in bulk and connects to the `url`.
-2. A change is published. Every relay that serves the flag set sends `{"type": "refetchEvaluation", "etag": "...", "lastModified": 1771622898}`.
+2. A flag file changes. Every relay that serves the flag set sends `{"type": "refetchEvaluation", "etag": "...", "lastModified": 1771622898}`.
 3. The provider evaluates in bulk again with `flagConfigEtag`, `flagConfigLastModified` and its last `ETag` in `If-None-Match`.
 4. It receives the new values (`200`) or `304` when the change does not touch its result.
 
@@ -79,8 +79,8 @@ headers. This is what the OFREP protocol leaves to the server, and the key stays
 A key reaches the flags of its flag set only, for a single and a bulk evaluation:
 
 - A flag that exists in another flag set is `404` `FLAG_NOT_FOUND` (single) or absent from the bulk response; a flag of the same name in two flag sets returns the value of each set's own flag.
-- Flags published without an API key (the public flag set) are served to requests without a key only, and a keyed request never sees them.
-- An unknown key is `401`, and so is a missing key unless the relay publishes a public (keyless) flag set: then a request without a key is served that set. An admin key is `403`.
+- Flags of a flag set file without `apiKeys` (the public flag set) are served to requests without a key only, and a keyed request never sees them.
+- An unknown key is `401`, and so is a missing key unless a flag set file is public (it has no `apiKeys`): then a request without a key is served that set. An admin key is `403`.
 
 ### JavaScript SDK examples
 

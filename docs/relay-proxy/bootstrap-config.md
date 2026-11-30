@@ -1,7 +1,7 @@
 # Bootstrap file
 
-The bootstrap file is the configuration of the relay proxy: connections to backends, the
-control plane location, listeners, observability and admin keys. It is strict: an unknown key is an error.
+The bootstrap file is the configuration of the relay proxy: connections to backends, where the
+flag set files are, listeners, observability and admin keys. It is strict: an unknown key is an error.
 
 > **Status.** This is the only format the relay reads (`cmd/relayproxy/bootstrap`). A file in the old configuration format is rejected with
 > `version 2 required` and nothing starts. See [Run, reload and stop](#run-reload-and-stop) for what the relay does with it.
@@ -18,7 +18,7 @@ control plane location, listeners, observability and admin keys. It is strict: a
   example `127.0.0.1:1032`), with ports from 1 to 65535 (`:0` is refused by the relay and by `semaphore-cli config validate`, with the path of the
   address; a tool that only reads the file does not check the layout). More
   listeners and the same address twice are refused by the validation (`semaphore-cli config
-  validate` and the relay agree; the publish command does not check them). The API can serve on a unix socket
+  validate` and the relay agree). The API can serve on a unix socket
   instead of an `api` listener, see [Unix socket](#unix-socket). `h2c` in `protocols` enables HTTP/2 over
   cleartext on the `api` listener. A `tls` block makes a listener serve HTTPS, and `h2` adds HTTP/2 over TLS, see
   [TLS and HTTP/2](#tls-and-http-2).
@@ -29,9 +29,9 @@ control plane location, listeners, observability and admin keys. It is strict: a
   is the `runtime reload` line (see [the reload log line](probes.md#reload-log-line)) and the status. A reload whose admin key reference does not resolve is rejected as a
   whole and the running keys stay. A change of the file on disk is not watched: send `SIGHUP`.
 - Stop: on `SIGTERM` or `SIGINT` the relay shuts down in the order described in [Shutdown](#shutdown).
-- Removed with the switch: the AWS Lambda mode and artifact are gone (`/admin/v1/retriever/refresh` polls the control
-  plane on request, see [advanced usage](advanced-usage.md)), and so are the retrievers other than the control plane
-  store (they come back with the retriever kinds of the control plane, issue #57).
+- Removed with the switch: the AWS Lambda mode and artifact are gone (`/admin/v1/retriever/refresh` makes the relay
+  look at the flag set files now, see [advanced usage](advanced-usage.md)), and so are the retrievers other than
+  flag set files in S3 or in a directory (more kinds of flag source come later, issue #57).
 
 ## Reload of each setting
 
@@ -54,10 +54,12 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `connections` | restart | `connections` |
 | `controlPlane` | restart | `controlPlane` |
-| `controlPlane.connection` | restart | `controlPlane.connection` |
 | `controlPlane.cacheDir` | restart | `controlPlane.cacheDir` |
-| `controlPlane.manifest` | restart | `controlPlane.manifest` |
-| `controlPlane.direct` | restart | `controlPlane.direct` |
+| `flagSets.pollInterval` | restart | `flagSets.pollInterval` |
+| `flagSets.jitter` | restart | `flagSets.jitter` |
+| `flagSets.maxObjects` | restart | `flagSets.maxObjects` |
+| `flagSets.claimGrace` | restart | `flagSets.claimGrace` |
+| `flagSets.eventAccelerator` | restart | `flagSets.eventAccelerator` |
 | `exporters` | restart | `exporters` |
 | `notifiers` | restart | `notifiers` |
 | `observability` | restart | `observability` |
@@ -65,6 +67,9 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `segments` | restart | `segments` |
 | `auth` | live |  |
 | `flagSets` | live |  |
+
+The sources (`flagSets.sources`) apply live; the other keys of `flagSets` need a restart. Flag set files and flag
+files are not part of the bootstrap file: the relay picks up a change in the bucket by itself, with no reload.
 
 The full list of keys with their reload is in the [schema reference](../reference/schema.md#bootstrap-file).
 
@@ -76,9 +81,9 @@ The full list of keys with their reload is in the [schema reference](../referenc
   only, from 1 to 65535, with no sign and no leading zero (`1031`, not `+1031` or `01031`): the file is compared as
   written and the server binds the number. An address that breaks the rule is refused with the path of the key.
 - Unknown keys are rejected. `studio` and the AWS Lambda `server.mode` are not part of the bootstrap file, so they are unknown
-  keys. Inline `flagSets` is reserved and rejected: flag sets arrive from the manifest.
+  keys. Flag sets are not written in this file: they are flag set files in your buckets.
 - Every error names the path of the key and its line, for example
-  `controlPlane.manifest.pollInterval (line 12): invalid duration: expected a positive duration such as "60s"`.
+  `flagSets.pollInterval (line 12): invalid duration: expected a positive duration such as "60s"`.
   An error never contains a secret or an admin key. It does name keys, types and references written in the file
   (for example an unknown key or a connection name), except under `auth`, where an unknown key is reported by path
   and line only, so that a mis-indented admin key is not echoed.
@@ -91,8 +96,7 @@ The full list of keys with their reload is in the [schema reference](../referenc
   (`autoMigrate: false` on a `log` exporter).
 - Names (connections, exporters, notifiers, listeners) match `^[a-z][a-z0-9-]{0,62}$`, are unique per kind, and
   `default` is reserved.
-- A file with only `connections`, or with a `controlPlane` and nothing else optional, is valid. Without `controlPlane`
-  the relay runs with no flag sets.
+- The relay needs a `flagSets` section with at least one source: it refuses to start without one.
 - The JSON Schema is generated from the Go types: `.schema/bootstrap-schema.json`. It carries the enumerations,
   ranges, defaults, name patterns and the keys required, and the keys not allowed, per kind and per credentials type (an absent or empty
   credentials `type` is `chain`). It also carries the Redshift rules: exactly one of `clusterIdentifier` and
@@ -155,9 +159,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
   `--log-format`, `--listen`, `--ops-listen` and `--cache-dir`.
 - `SEMAPHORE_OPS_LISTEN` sets the address of the first `ops` listener. When there is none it adds a listener named
   `ops` (or `ops-2`, ... when that name is taken).
-- The JSON Schema describes the file before overrides, so `controlPlane.manifest.key` and `listeners[].address` are
-  optional in it; the loader still requires an effective value.
-- `SEMAPHORE_MANIFEST_KEY` and `SEMAPHORE_CACHE_DIR` only apply when the file has a `controlPlane`.
+- The JSON Schema describes the file before overrides, so `listeners[].address` is optional in it; the loader still
+  requires an effective value.
 - The standard AWS SDK variables keep working for `credentials.type: chain`, and the OpenTelemetry SDK variables for
   tracing. Semaphore does not map them.
 
@@ -175,8 +178,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `connections` | map of name to connection | none | see below |
 | `exporters` | map of name to exporter | none | see below |
 | `notifiers` | map of name to notifier | none | see below |
-| `flagSets` | object | none | see below: the direct way |
-| `controlPlane` | object | none (no control plane) | see below |
+| `flagSets` | object | none | see below |
+| `controlPlane` | object | none | only `cacheDir`, see below |
 | `segments` | object | none (no segment) | see below |
 
 ### `server`
@@ -439,13 +442,13 @@ Public flags are not a bootstrap setting: see [Public flags](#public-flags).
 
 ### Public flags
 
-A flag set that is published **without API keys** (no `apiKeys` in its entry of the flag-set document) is public: a request without a key is served by the public flags: the evaluation, the bulk evaluation, OFREP, the flag change and the streams, everything a key of a flag set can do, and never the admin endpoints. Like the other flag sets, it changes with the published generation: no `SIGHUP`, no restart.
+A flag set file **without `apiKeys`** is public: a request without a key is served by the public flags: the evaluation, the bulk evaluation, OFREP, the flag change and the streams, everything a key of a flag set can do, and never the admin endpoints. Like the other flag sets, it changes when its file changes: no `SIGHUP`, no restart.
 
-- Several flag sets without keys form **one public namespace**. A flag key that two of them define is an error: the generation is rejected as a whole, the relay keeps the last known good (`code: build-failed`, with the flag key and the two flag sets in the log). `semaphore-cli publish` and `publish verify` [catch it before the upload](../tooling/publish.md#flag-sets-without-api-keys).
+- Several flag sets without keys form **one public namespace**. A flag key that two of them define is an error: the file that held the key keeps it, the other file is invalid (see [flag sets from your buckets](flag-sources.md#what-happens-on-an-error)).
 - A request **with** a key behaves as before: a wrong key is `401`, it never falls back to the public flags.
-- When the generation has no flag set without keys, a request without a key is refused (`401`). When the generation that publishes the keys of the last public flag set arrives, the open streams of the clients without a key are closed (they reconnect and are refused).
+- When no flag set file is public, a request without a key is refused (`401`). When the last public flag set gets API keys or is removed, the open streams of the clients without a key are closed (they reconnect and are refused).
 - **What a caller without a key can do:** it is a caller of the public flags only. It evaluates them (single, bulk,
-  OFREP), reads their configuration, change hashes and manifest, follows their changes on the streams, and sends
+  OFREP), reads their configuration, change hashes and the OpenFeature manifest, follows their changes on the streams, and sends
   evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
   exist, and an evaluation event for any other flag key is dropped and counted (`semaphore_events_dropped_total` with
   `reason="not_public"`), with the same answer as for any other batch. The admin endpoints need an admin key.
@@ -461,82 +464,51 @@ A flag set that is published **without API keys** (no `apiKeys` in its entry of 
 
 ### `flagSets`
 
-The direct way: the relay finds flag set files in your buckets and serves them. See [flag sets from your
-buckets](flag-sources.md) for the files, and [two ways to run](direct-or-published.md) for the choice against a
-published manifest.
+The relay finds flag set files in your buckets and serves them. See [flag sets from your buckets](flag-sources.md)
+for the files.
+
+```yaml
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: team-a, prefix: flagsets/}
+    - {connection: team-b}
+```
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
 | `sources[].connection` | string | required | name of a connection of type `s3` or `file` |
 | `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added |
+| `pollInterval` | duration | `60s` | at least `1s` |
+| `jitter` | number | `0.1` | 0 up to, not including, 1 |
+| `maxObjects` | integer | `20000` | 1 or more; a look that finds more objects fails |
+| `claimGrace` | duration | `10m` | 0 or more; how long a released flag set name or API key stays reserved for its file, `0` is off |
+| `eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`; see [Event accelerator](event-accelerator.md) |
+| `eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 
-- `flagSets` and `controlPlane.connection` with `controlPlane.manifest` are two ways of running: set one of them.
-- `flagSets` reloads live (`SIGHUP`). A source that names a connection the running relay does not have is refused as a
-  whole and logged: a new connection needs a restart.
+- `flagSets.sources` reloads live (`SIGHUP`). A source that names a connection the running relay does not have is
+  refused as a whole and logged: a new connection needs a restart.
+- The other keys of `flagSets` need a restart.
 
 ### `controlPlane`
 
-In the direct way only `direct` and `cacheDir` apply. In the published way only `connection`, `manifest` and `cacheDir` apply.
+Only one key: the optional [cache directory](flag-sources.md#cache-directory).
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `connection` | string | required in the published way | name of an `s3` connection that sets a `bucket`, of a `file`, `http`, `googleStorage` or `azureBlobStorage` connection |
-| `manifest.key` | string | required (or `SEMAPHORE_MANIFEST_KEY`) | S3: an object key without a leading slash. File: a clean relative path below the directory (no `./`, no `..`, not absolute). HTTP: the same, at most 1024 bytes. Google and Azure: the same, with no control character and no trailing dot, and the object name (prefix included) at most 1024 bytes |
-| `manifest.channel` | string | `stable` | the expected channel name, not blank. A manifest of another channel is rejected as a whole (`channel-mismatch`) and the last known good content is kept |
-| `manifest.pollInterval` | duration | `60s` | at least `1s` (checked by the loader and `config validate`, not by the JSON Schema; `publish` does not check it); overrides the connection's `poll.interval` |
-| `manifest.jitter` | number | `0.1` | 0 up to, not including, 1 |
-| `manifest.maxObjects` | integer | `20000` | 1 or more |
-| `manifest.signatures.required` | boolean | `false` | `true` verifies the signature of every manifest before it is applied (see [Manifest signing](manifest-signing.md)); `false` never requests the signature object |
-| `manifest.signatures.keys[].id` | string | required | the key id the publisher writes in its signatures: 1 to 64 characters of `A-Z a-z 0-9 . _ -`, unique in the list |
-| `manifest.signatures.keys[].publicKey` | string | none | the PEM (PKIX) text of an ed25519 public key; set exactly one of `publicKey` and `publicKeyFile` |
-| `manifest.signatures.keys[].publicKeyFile` | string | none | the path of a file with the PEM (PKIX) public key, read at start |
-| `manifest.eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`, for an `s3` control plane; see [Event accelerator](event-accelerator.md) |
-| `manifest.eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
-| `direct.pollInterval` | duration | `60s` | direct way: at least `1s` |
-| `direct.jitter` | number | `0.1` | direct way: 0 up to, not including, 1 |
-| `direct.maxObjects` | integer | `20000` | direct way: 1 or more; a look that finds more objects fails |
-| `direct.claimGrace` | duration | `10m` | direct way: 0 or more; how long a released flag set name or API key stays reserved for its file, `0` is off; see [flag sets from your buckets](flag-sources.md) |
 | `cacheDir` | string | none | a directory path |
 
-**Selecting a channel.** A replica group reads one manifest and belongs to one channel. Set `manifest.key` to the key of the
-channel (`manifests/canary.yaml`, or `SEMAPHORE_MANIFEST_KEY`) and `manifest.channel` to its name (`canary`); the default
-channel is `stable`, so a group on another channel must set both. If the manifest at the key carries another channel, the
-reader rejects it whole, keeps what it serves and shows `channel-mismatch` in `/info` (`config.reader`) and the rejection
-metric. See [Channels](../tooling/publish.md#channels) and [Promote](../tooling/publish.md#promote).
-
-### Optional cache directory
-
-The relay is stateless: unset `controlPlane.cacheDir` means it writes nothing to disk for flag data and keeps everything
-in memory. Each replica reads the buckets itself, so it runs in Kubernetes without a volume. Set a cache directory only
-if you want a restarted container to serve the last good content while the store is unreachable (then use an `emptyDir`).
-It is only a cache: an empty, stale, damaged or read-only directory is logged and never changes what is served while the
-store is reachable.
-
-`controlPlane.cacheDir` is where the relay keeps the generation it serves, so that a restart while the control plane is
-unreachable serves it at once. The directory holds the API keys of the flag set files in clear (the files have mode `0600`, the directory `0700`): treat it as a secret, see [security](security.md#cache-directory). The directory holds **what the relay serves**, and only that:
-
-- It is written after the engine stored the content of a generation, and it is derived from the running runtime: the
-  manifest of the generation that runs and, for every object, the bytes of the checksum the runtime holds. A
-  generation that the engine rejects (a build failure, a flag key defined in two public flag sets) is never written, a
-  change of the bootstrap file (an admin key) that is stored in the same round as rejected content writes nothing of
-  that content, and a first generation that is never applied leaves no manifest or object on disk.
-- An object the runtime holds from earlier content (its download failed, or its bytes could not be decoded) is written
-  with the bytes the runtime holds, as a stale object, never with the latest bytes the reader fetched for its name. At
-  restart it is stale with the same bytes.
-- The write happens after the swap, off the request path and off the engine: the relay never waits for the disk. Objects whose checksum is already on disk are not written again, and an identical state is not written at all. After a failed save the store does not trust its earlier writes: it may write an object again although its checksum file exists (an extra write, never a skipped one). The
-  files are written to a temporary name and renamed, so a crash leaves the previous state readable, and a half
-  written file is never loaded.
-- **What a restart does not restore**: a flag that fails validation keeps serving its earlier definition while the relay
-  runs. The directory holds the bytes of the object, not that earlier definition, so a restart serves no such flag
-  (the other flags of the object are served). `/info` counts them: `objects[].kept` per object and
-  `config.state.keptFlags` in all.
-- A write that fails (a full disk, a permission) is logged, counted in `semaphore_manifest_state_saves_total` with `result="error"`
-  (its labels are the connection and the result), and its closed reason is `config.state.lastSaveError` in `/info`; both are current when the write ends. The relay goes on serving. At shutdown the
-  last applied generation is written within the shutdown deadline.
+- The relay is stateless: without `cacheDir` it writes nothing to disk and keeps everything in memory.
+- With it, a restarted relay serves the last good flags while the bucket is down. Use an `emptyDir` on Kubernetes.
+- The directory holds the API keys of the flag set files in clear (files `0600`, directory `0700`): treat it as a
+  secret, see [security](security.md#cache-directory).
+- It is only a cache: an empty, old or damaged directory never changes what is served while the bucket is reachable.
+- A failed write is logged and counted in `semaphore_flagsource_state_saves_total` with `result="error"`; the relay
+  goes on serving. The reason is `config.state.lastSaveError` in `/info`.
 
 ### `connections.<name>`
 
-Every connection has a `type`. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are supported. Types that are planned
+Every connection has a `type`. A flag set source uses an `s3` or `file` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted (`http`, `googleStorage` and `azureBlobStorage` are not used by a feature yet). Types that are planned
 but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
@@ -565,14 +537,14 @@ Extra keys per type:
 
 | Type | Key | Type | Default | Allowed |
 |---|---|---|---|---|
-| `s3` | `bucket` | string | none | required when the connection is the control plane |
+| `s3` | `bucket` | string | none | required when the connection is a flag set source |
 | `s3` | `pathStyle` | boolean | `false` | |
-| `s3` | `poll.interval` | duration | `60s` | positive |
-| `s3` | `poll.jitter` | number | `0.1` | 0 to 1 |
+| `s3` | `poll.interval` | duration | `60s` | positive; accepted but not used: the interval is `flagSets.pollInterval` |
+| `s3` | `poll.jitter` | number | `0.1` | 0 to 1; accepted but not used: the spread is `flagSets.jitter` |
 | `s3` | `requestChecksumCalculation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `s3` | `responseChecksumValidation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `file` | `path` | string | required | a directory; object keys are read below it, and no key can leave it |
-| any object store | `maxRequestsPerSecond` | integer | none | 0 or more; caps the requests through the connection (listings and reads, both ways of running), a request over it fails and is retried at the next poll; shared by everything on the connection; a change needs a restart. S3 supports at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD requests per second per partitioned prefix. See [request limit](flag-sources.md#request-limit) |
+| any object store | `maxRequestsPerSecond` | integer | none | 0 or more; caps the requests through the connection (listings and reads), a request over it is refused and is retried at the next poll; shared by everything on the connection; a change needs a restart. S3 supports at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD requests per second per partitioned prefix. See [request limit](flag-sources.md#request-limit) |
 | `http` | `url` | string | required | the base URL; `https`, or `http` for a loopback host or with `allowCleartext`; no credentials, query or fragment; a key is read at `<url>/<key>` |
 | `http` | `allowCleartext` | boolean | `false` | lets `url` be `http://` for a host that is not a loopback address |
 | `http` | `headers` | map of secret | none | headers sent with every request; each value is `fromEnv` or `fromFile`; names the store sets itself are refused |
@@ -582,7 +554,7 @@ Extra keys per type:
 | `http` | `timeouts.responseHeader` | duration | `20s` | positive, at most `10m` and at most `timeouts.request` |
 | `http` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
 | `http` | `maxRedirects` | integer | `3` | 0 to 10; the same origin only (scheme, host and port), plus `http` on port 80 to `https` on port 443; never to a lower scheme |
-| `googleStorage` | `bucket` | string | required | non-blank; a key is read at `<prefix>/<key>`, see [cloud stores](../concepts/control-plane-cloud-stores.md) |
+| `googleStorage` | `bucket` | string | required | non-blank; a key is read at `<prefix>/<key>`, for later flag source kinds |
 | `googleStorage` | `prefix` | string | none | a clean relative path put before every key |
 | `googleStorage` | `endpoint` | string | none (Google Cloud Storage) | the JSON API address of an emulator; `https`, or `http` for a loopback host; no credentials, query or fragment |
 | `googleStorage` | `credentialsJson` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the key file of a service account; a set value that is empty is refused |
@@ -593,6 +565,8 @@ Extra keys per type:
 | `azureBlobStorage` | `endpoint` | string | `https://<accountName>.blob.core.windows.net` | `https`, or `http` for a loopback host; no credentials, query or fragment |
 | `azureBlobStorage` | `accountKey` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the shared key of the account; a set value that is empty is refused |
 | `azureBlobStorage` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
+| `googleStorage` | | `bucket` | `googleCredentials` (secret), `path`, `filename`, `csvTemplate`, `format`, `parquetCompressionCodec` |
+| `azureBlobStorage` | | `container`, `accountName` | `accountKey` (secret), `path`, `filename`, `csvTemplate`, `format`, `parquetCompressionCodec` |
 | `kinesis` | `stream` | string | none | |
 | `sqs` | `queueUrl` | string | none | an `http` or `https` URL without credentials |
 
@@ -626,7 +600,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 
 ### `segments`
 
-Process-level settings of the segment resolver (cache, breaker, timeouts). The segment definitions are not in this file: they are published with the flags and arrive through the control plane. A definition names one of the `redis` or `valkey` connections above.
+Process-level settings of the segment resolver (cache, breaker, timeouts). The segment definitions are not in this file: they are in the segments files that the flag set files name. A definition names one of the `redis` or `valkey` connections above.
 
 The relay validates this section and serves the `lookup` mode with it (see [Segments - dynamic](../configure-flags/segments-dynamic.md#what-happens-when-the-store-is-down)). A change of this section needs a restart. `resolver.shutdownGrace` bounds the stop of a resolver at shutdown; a reload never stops the shared clients.
 
@@ -713,13 +687,11 @@ The pipeline settings of an exporter (see [Events and notifiers](../concepts/eve
 | `log` | | | `logFormat` |
 | `s3` | `s3` with a `bucket` | `connection` | `path`, `filename`, `csvTemplate`, `format`, `parquetCompressionCodec` |
 | `kinesis` | `kinesis` | `connection`, and a stream (`streamName`, `streamArn`, or `stream` on the connection) | `format` |
-| `googleStorage` | | `bucket` | `googleCredentials` (secret), `path`, `filename`, `csvTemplate`, `format`, `parquetCompressionCodec` |
 | `sqs` | `sqs` | `connection`, and a queue (`queueUrl` here or on the connection) | `format` (accepted and ignored) |
 | `kafka` | | `kafka.topic`, `kafka.addresses` (each `host:port`, without credentials) | `format`, the producer settings of `kafka` (see [Kafka producer settings](#exporters-name-kafka)) |
 | `pubsub` | | `projectId`, `topic` | `googleCredentials` (secret) |
 | `bigquery` | | `projectId`, `datasetId` | `tableName`, `googleCredentials` (secret), `autoMigrate` |
 | `redshift` | `redshift` | `connection`, `database`, one of `clusterIdentifier` or `workgroupName` | `dbUser` (not with `workgroupName` or `secretArn`), `secretArn`, `tableName`, `autoMigrate` |
-| `azureBlobStorage` | | `container`, `accountName` | `accountKey` (secret), `path`, `filename`, `csvTemplate`, `format`, `parquetCompressionCodec` |
 | `opentelemetry` | | | `tracerName` |
 
 `format` is `json` (default for the file, s3, googleStorage and azureBlobStorage kinds), `csv` or `parquet`. The `kinesis`, `kafka` and `sqs` kinds accept it but always write JSON (`sqs` also ignores it for its message body): `csv` and `parquet` are valid there and have no effect.
@@ -922,7 +894,11 @@ auth:
     - {fromEnv: SEMAPHORE_ADMIN_KEY}
 flagSets:
   sources:
-    - {connection: control, prefix: flagsets/}
+    - {connection: control, prefix: flagsets/prod-us-east-1/}
+  pollInterval: 60s
+  jitter: 0.1
+  maxObjects: 20000
+controlPlane:
   cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
@@ -932,26 +908,4 @@ segments:
     maxOverdue: 8
     maxIdBytes: 512
     default: {normalize: trimLower, ttl: 30s, negativeTtl: 5s, maxEntries: 10000, shards: 16, breakerFailures: 5, breakerCooldown: 10s}
-```
-
-### The direct way
-
-The same file as above has a published control plane. This one runs the direct way: it replaces `controlPlane.connection`
-and `controlPlane.manifest` by `flagSets`. Everything else (server, observability, auth, exporters) is as above.
-
-```yaml
-version: 2
-connections:
-  team-a: {type: s3, bucket: acme-team-a, region: us-east-1}
-  team-b: {type: s3, bucket: acme-team-b, region: us-east-1}
-auth:
-  adminKeys:
-    - {fromEnv: SEMAPHORE_ADMIN_KEY}
-flagSets:
-  pollInterval: 30s
-  jitter: 0.1
-  maxObjects: 20000
-  sources:
-    - {connection: team-a, prefix: flagsets/}
-    - {connection: team-b}
 ```
