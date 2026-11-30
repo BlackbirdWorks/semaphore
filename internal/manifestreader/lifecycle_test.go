@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
+const closeA = "close a"
+
 var (
 	errCloseA = errors.New("close a failed")
 	errCloseC = errors.New("close c failed")
@@ -103,7 +105,7 @@ func TestReleaseStores(t *testing.T) {
 					&loggedStore{name: "a", log: log}, &loggedStore{name: "b", log: log},
 				}
 			},
-			wantCalls: []string{"idle a", "idle b", "close a", "close b"},
+			wantCalls: []string{"idle a", "idle b", closeA, "close b"},
 		},
 		{
 			name: "a store with the default lifecycle does nothing and one with an idle pool only closes it",
@@ -121,7 +123,7 @@ func TestReleaseStores(t *testing.T) {
 					&loggedStore{name: "c", log: log, closeErr: errCloseC},
 				}
 			},
-			wantCalls:  []string{"idle a", "idle b", "idle c", "close a", "close b", "close c"},
+			wantCalls:  []string{"idle a", "idle b", "idle c", closeA, "close b", "close c"},
 			wantErrors: []error{errCloseA, errCloseC},
 		},
 	}
@@ -149,7 +151,7 @@ func TestReleaseStores_NilReporter(t *testing.T) {
 	stores := []manifestreader.ObjectStore{&loggedStore{name: "a", log: log, closeErr: errCloseA}}
 
 	require.NotPanics(t, func() { manifestreader.ReleaseStores(stores, nil) })
-	assert.Equal(t, []string{"idle a", "close a"}, log.take())
+	assert.Equal(t, []string{"idle a", closeA}, log.take())
 }
 
 func TestNoLifecycle(t *testing.T) {

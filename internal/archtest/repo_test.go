@@ -30,7 +30,7 @@ func keptAssertions() []archtest.Allowed {
 
 	return []archtest.Allowed{
 		{
-			File: "cmd/cli/publish/publish.go", Func: "leaves", Type: "interface{Unwrap() []error}",
+			File: "cmd/cli/publish/publish.go", Func: "leaves", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
 		},
 		{
@@ -38,7 +38,7 @@ func keptAssertions() []archtest.Allowed {
 			Group: archtest.GroupKept, Reason: unwrapOne,
 		},
 		{
-			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: "interface{Unwrap() []error}",
+			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
 		},
 		{
@@ -46,7 +46,7 @@ func keptAssertions() []archtest.Allowed {
 			Group: archtest.GroupKept, Reason: unwrapOne,
 		},
 		{
-			File: "controlplane/s3publish/verify.go", Func: "flatten", Type: "interface{Unwrap() []error}",
+			File: "controlplane/s3publish/verify.go", Func: "flatten", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
 		},
 		{
@@ -61,27 +61,33 @@ func keptAssertions() []archtest.Allowed {
 			Reason: "the valkey client reports its mode only when the dialled client does (a third-party contract)",
 		},
 		{
-			File:   "exporter/data_exporter.go",
-			Func:   "dataExporterImpl.sendEvents",
+			File:   exporterFile,
+			Func:   exporterFunc,
 			Type:   "exporter.DeprecatedExporterV1",
 			Group:  archtest.GroupKept,
 			Reason: exporterGenerations,
 		},
 		{
-			File:   "exporter/data_exporter.go",
-			Func:   "dataExporterImpl.sendEvents",
+			File:   exporterFile,
+			Func:   exporterFunc,
 			Type:   "exporter.DeprecatedExporterV2",
 			Group:  archtest.GroupKept,
 			Reason: exporterGenerations,
 		},
 		{
-			File: "exporter/data_exporter.go", Func: "dataExporterImpl.sendEvents", Type: "exporter.Exporter",
+			File: exporterFile, Func: exporterFunc, Type: "exporter.Exporter",
 			Group: archtest.GroupKept, Reason: exporterGenerations,
 		},
 	}
 }
 
 // exporterGenerations is why the type switch on the exporter is not a capability lookup.
+const (
+	exporterFile  = "exporter/data_exporter.go"
+	exporterFunc  = "dataExporterImpl.sendEvents"
+	typeUnwrapAll = "interface{Unwrap() []error}"
+)
+
 const exporterGenerations = "the exporter contract has three generations behind the union type CommonExporter: a " +
 	"dispatch on the version, not an optional capability"
 
@@ -158,7 +164,7 @@ func allowedAssertions(t *testing.T) []archtest.Allowed {
 
 	allowed := keptAssertions()
 
-	for _, line := range strings.Split(strings.TrimSpace(nextAssertions), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(nextAssertions), "\n") {
 		parts := strings.Split(strings.TrimSpace(line), "|")
 		require.Len(t, parts, 3, line)
 

@@ -64,8 +64,8 @@ func (f Finding) String() string {
 var ErrLoad = errors.New("archtest: cannot load the packages")
 
 const (
-	adviceInline = "an inline interface assertion hides an optional behaviour of the value. State the behaviour as a method " +
-		"of the port (embed the no-op default type of the port for the implementations that have nothing to do), or " +
+	adviceInline = "an inline interface assertion hides an optional behaviour of the value. State the behaviour as a " +
+		"method of the port (embed the no-op default type of the port for the implementations that have nothing to do), or " +
 		"return it from the constructor, and forward it in every wrapper"
 	advicePort = "a port is asserted to another interface, so a wrapper that forgets the capability loses it without a " +
 		"build error. Add the capability to the port as a method (with an embeddable no-op default), and forward it in " +
@@ -73,16 +73,17 @@ const (
 		"of the archtest, with its reason"
 )
 
-// listedPackage is the part of `go list -json` that the check reads.
+// listedPackage is the part of `go list -json` that the check reads (the decoder matches the names of its keys
+// without regard to case).
 type listedPackage struct {
 	Module *struct {
-		Path string `json:"Path"`
-	} `json:"Module"`
-	ImportPath string   `json:"ImportPath"`
-	Dir        string   `json:"Dir"`
-	Export     string   `json:"Export"`
-	GoFiles    []string `json:"GoFiles"`
-	DepOnly    bool     `json:"DepOnly"`
+		Path string `json:"path"`
+	} `json:"module"`
+	ImportPath string   `json:"importPath"`
+	Dir        string   `json:"dir"`
+	Export     string   `json:"export"`
+	GoFiles    []string `json:"goFiles"`
+	DepOnly    bool     `json:"depOnly"`
 }
 
 // CheckAssertions type-checks the non-test, non-generated Go files of the module in dir (built with the build tags)
@@ -332,10 +333,10 @@ func (s *scanner) assertion(file, function string, operand, target ast.Expr, inf
 	typ := types.TypeString(known.Type, packageName)
 	pos := s.fset.Position(target.Pos())
 
-	if idx := slices.IndexFunc(
-		s.allow,
-		func(a Allowed) bool { return a.File == file && a.Func == function && a.Type == typ },
-	); idx >= 0 {
+	idx := slices.IndexFunc(s.allow, func(entry Allowed) bool {
+		return entry.File == file && entry.Func == function && entry.Type == typ
+	})
+	if idx >= 0 {
 		s.used[idx]++
 
 		return
@@ -399,16 +400,16 @@ func (s *scanner) report() []Finding {
 		return a.Line - b.Line
 	})
 
-	for i, a := range s.allow {
+	for i, entry := range s.allow {
 		if s.used[i] == 0 {
 			out = append(out, Finding{
-				Func: a.Func,
-				Type: a.Type,
+				Func: entry.Func,
+				Type: entry.Type,
 				Message: fmt.Sprintf(
 					"stale allow-list entry: %s in %s of %s matches no assertion any more. Remove the entry",
-					a.Type,
-					a.Func,
-					a.File,
+					entry.Type,
+					entry.Func,
+					entry.File,
 				),
 			})
 		}
