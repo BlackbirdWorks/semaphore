@@ -194,7 +194,23 @@ func NewExporterDef(
 	}
 	cfg.Exporter = counter
 
-	return ExporterDef{Name: name, Kind: kind, Identity: identity, Inner: Seal(exp), Config: cfg}
+	return ExporterDef{
+		Name: name, Kind: kind, Identity: identity, Inner: Seal(exp), Config: cfg,
+	}
+}
+
+// Redact returns text with every secret of the definition replaced by [bootstrap.RedactedValue], in the forms a
+// secret can take (raw, escaped for JSON, a query or a path, base64 in both alphabets, padded or not). It is the
+// scrubbing that the errors of a failed export go through, for a text of your own that may carry one (the message of
+// an error of the exporter that you log). A secret shorter than eight characters is not looked for. A definition
+// without secrets returns text unchanged.
+func (d *ExporterDef) Redact(text string) string {
+	wrapper := d.wrapper()
+	if wrapper == nil {
+		return text
+	}
+
+	return redactForms(wrapper.secrets, text)
 }
 
 // String implements [fmt.Stringer]: the name, the kind and the identity, never the exporter. A definition that
