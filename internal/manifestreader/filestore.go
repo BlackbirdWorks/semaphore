@@ -1,6 +1,7 @@
 package manifestreader
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -409,4 +411,87 @@ func classifyRoot(err error) error {
 	}
 
 	return &FetchError{Err: err, Reason: ReasonError, Retryable: true}
+}
+
+var _ Lister = (*FileStore)(nil)
+
+// List implements [Lister]: the regular files and symbolic links below the directory part of req.Prefix whose key
+// starts with req.Prefix. The marker of an entry is its size and modification time, so a listing reads no file.
+// A symbolic link to a directory is not followed (a link loop cannot make the listing run for ever); a link to a
+// file is listed, and a Get refuses it when it leaves the root, as for any key. A missing directory is an empty
+// listing.
+func (s *FileStore) List(ctx context.Context, req ListRequest) ([]ListEntry, error) {
+	err := ctx.Err()
+	if err != nil {
+		return nil, interrupted(err)
+	}
+
+	root, err := OpenFileRoot(s.root)
+	if err != nil {
+		return nil, classifyFileError(err)
+	}
+
+	defer func() { _ = root.Close() }()
+
+	start := "."
+	if slash := strings.LastIndex(req.Prefix, "/"); slash >= 0 {
+		start = cmp.Or(strings.TrimSuffix(req.Prefix[:slash], "/"), ".")
+	}
+
+	if !fs.ValidPath(start) {
+		return nil, &FetchError{Err: ErrKeyRefused, Reason: ReasonDenied}
+	}
+
+	var entries []ListEntry
+
+	walkErr := fs.WalkDir(root.FS(), start, func(key string, entry fs.DirEntry, err error) error {
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err() //nolint:wrapcheck // classified by the caller below
+		case err != nil:
+			return err
+		case entry.IsDir():
+			return nil
+		case !strings.HasPrefix(key, req.Prefix):
+			return nil
+		case len(entries) >= req.Limit:
+			return ErrTooManyKeys
+		}
+
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			return infoErr //nolint:wrapcheck // classified by the caller below
+		}
+
+		if info.Mode()&fs.ModeSymlink != 0 {
+			resolved, statErr := root.Stat(key)
+			if statErr != nil || resolved.IsDir() {
+				if statErr == nil {
+					return nil // a link to a directory is not followed
+				}
+
+				entries = append(entries, ListEntry{Key: key, Marker: "unresolved-link"})
+
+				return nil
+			}
+
+			info = resolved
+		}
+
+		entries = append(entries, ListEntry{
+			Key: key, Size: info.Size(),
+			Marker: strconv.FormatInt(info.Size(), 10) + "/" + strconv.FormatInt(info.ModTime().UnixNano(), 10),
+		})
+
+		return nil
+	})
+
+	switch {
+	case walkErr == nil, errors.Is(walkErr, fs.ErrNotExist):
+		return entries, nil
+	case errors.Is(walkErr, ErrTooManyKeys):
+		return nil, ErrTooManyKeys
+	}
+
+	return nil, fileFailure(ctx, walkErr)
 }

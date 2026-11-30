@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -151,4 +152,50 @@ func isNotFound(err error, status int, withVersion bool) bool {
 	apiErr, isAPI := errors.AsType[smithy.APIError](err)
 
 	return withVersion && isAPI && apiErr.ErrorCode() == "InvalidArgument"
+}
+
+var _ Lister = (*S3Store)(nil)
+
+// List implements [Lister] with ListObjectsV2 on the bucket of the store, one request per page of up to 1000 keys.
+// The marker of an entry is its ETag and size together.
+func (s *S3Store) List(ctx context.Context, req ListRequest) ([]ListEntry, error) {
+	client, err := s.provider.S3(ctx, s.connection)
+	if err != nil {
+		return nil, &FetchError{Err: err, Reason: ReasonDenied, Retryable: false}
+	}
+
+	var entries []ListEntry
+
+	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket)}
+	if req.Prefix != "" {
+		input.Prefix = aws.String(req.Prefix)
+	}
+
+	for {
+		out, listErr := client.ListObjectsV2(ctx, input)
+		if listErr != nil {
+			return nil, classifyS3(listErr, false)
+		}
+
+		for i := range out.Contents {
+			if len(entries) >= req.Limit {
+				return nil, ErrTooManyKeys
+			}
+
+			obj := &out.Contents[i]
+			size := aws.ToInt64(obj.Size)
+			etag := aws.ToString(obj.ETag)
+			entries = append(entries, ListEntry{
+				Key: aws.ToString(obj.Key), Marker: etag + "/" + strconv.FormatInt(size, 10), Size: size,
+			})
+		}
+
+		if !aws.ToBool(out.IsTruncated) || out.NextContinuationToken == nil {
+			break
+		}
+
+		input.ContinuationToken = out.NextContinuationToken
+	}
+
+	return entries, nil
 }

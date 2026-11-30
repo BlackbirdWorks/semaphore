@@ -160,9 +160,14 @@ func (c *Config) applyOverrides(overrides *Overrides, opts LoadOptions) map[stri
 
 	c.applyShutdownEnv(opts, sources)
 
+	if c.ControlPlane == nil && c.FlagSets != nil {
+		// the direct way has no controlPlane section of its own, but the state directory still lives there
+		c.ControlPlane = &ControlPlane{}
+	}
+
 	if c.ControlPlane != nil {
 		manifestKey := source{flag: "--manifest-key", env: EnvManifestKey}
-		if v, from := opts.pickSource(overrides.ManifestKey, manifestKey); v != "" {
+		if v, from := opts.pickSource(overrides.ManifestKey, manifestKey); v != "" && c.FlagSets == nil {
 			c.ControlPlane.Manifest.Key = v
 			sources["controlPlane.manifest.key"] = from
 		}
