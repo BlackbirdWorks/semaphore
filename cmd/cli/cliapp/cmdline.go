@@ -71,7 +71,7 @@ func helpVars(build Build) kong.Vars {
 		"helpLint":     "🛑 Lint Semaphore configuration file.",
 		"helpGenerate": "🏗️ Generate Semaphore related files",
 		"helpPublish":  "Publish flag files and flag-set documents to S3 behind a manifest",
-		"helpConfig":   "Validate and print the version 2 bootstrap file of the relay proxy",
+		"helpConfig":   "Validate and print the bootstrap file of the relay proxy",
 	}
 	maps.Copy(vars, config.HelpVars())
 	maps.Copy(vars, evaluate.HelpVars())

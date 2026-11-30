@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -97,11 +98,13 @@ type StoreOptions struct {
 
 // Relay is a running relay proxy: a version 2 core on a file store, and its HTTP server when it listens.
 type Relay struct {
-	sink    *httptest.Server
-	server  *api.Server
-	core    *relaycore.Core
-	streams *corehttp.Streams
-	cancel  context.CancelFunc
+	// newManager builds the manager of each exporter; nil is the default manager.
+	newManager events.NewManagerFunc
+	sink       *httptest.Server
+	server     *api.Server
+	core       *relaycore.Core
+	streams    *corehttp.Streams
+	cancel     context.CancelFunc
 	// FlagSets finds the flag set of APIKey, to build handlers in-process.
 	FlagSets service.FlagSetResolver
 	// Metrics are the metrics of the handlers.
@@ -171,12 +174,21 @@ func StartDocument(doc string, lookupEnv func(string) (string, bool), opts *Opti
 // log exporter (nil: they are discarded).
 func StartDocumentWithLogger(
 	doc string, lookupEnv func(string) (string, bool), opts *Options, logger *slog.Logger,
+) (*Relay, error) {
+	return StartDocumentWithManager(doc, lookupEnv, opts, logger, nil)
+}
+
+// StartDocumentWithManager is StartDocumentWithLogger with the function that builds the manager of each exporter (nil:
+// the default manager). A test sets the clock and the limits of the managers with it.
+func StartDocumentWithManager(
+	doc string, lookupEnv func(string) (string, bool), opts *Options, logger *slog.Logger,
+	newManager events.NewManagerFunc,
 ) (_ *Relay, err error) {
 	if lookupEnv == nil {
 		lookupEnv = func(string) (string, bool) { return "", false }
 	}
 
-	r := &Relay{lookupEnv: lookupEnv, log: logger}
+	r := &Relay{lookupEnv: lookupEnv, log: logger, newManager: newManager}
 
 	defer func() {
 		if err != nil {
@@ -228,6 +240,9 @@ func (r *Relay) Refresh(ctx context.Context) (uint64, error) {
 // Status is the status of the core of the relay: its exporters, their counters and the event queue. It can be read
 // after Close.
 func (r *Relay) Status() relaycore.Status { return r.core.Status() }
+
+// OpenStreams is the number of change streams (SSE) that clients have open on the relay.
+func (r *Relay) OpenStreams() int { return r.streams.Connected().SSE }
 
 // Dir returns the temporary directory holding the flag file (removed by Close).
 func (r *Relay) Dir() string { return r.dir }
@@ -285,6 +300,7 @@ func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.
 	core, err := relaycore.New(ctx, cfg, &relaycore.Deps{
 		Logger:     r.logger(),
 		Registerer: r.Metrics.Registry,
+		NewManager: r.newManager,
 		Broadcast:  r.streams.Broadcast,
 		Secrets:    r.secrets(),
 		// the spread is a random wait before the fetch of a new generation (it protects a store from a fleet): the

@@ -513,3 +513,83 @@ func TestSettings_CollectorMaxBodyBytes(t *testing.T) {
 		})
 	}
 }
+
+// TestSettings_CollectorMaxEvents checks the limit of events of a request of the data collector through the whole
+// chain: a request of up to the limit is handled whole, a larger one is refused with a 413 and the message of the
+// refusal names the limit, and zero is the default limit. The refusal has the shape of the refusal for the size.
+func TestSettings_CollectorMaxEvents(t *testing.T) {
+	t.Parallel()
+
+	const defaultLimit = 20000
+
+	body := func(events int) string {
+		return `{"events":[` + strings.Repeat(
+			`{"kind":"tracking","key":"k"},`,
+			events-1,
+		) + `{"kind":"tracking","key":"k"}]}`
+	}
+
+	tests := []struct {
+		name         string
+		wantMessage  string
+		limit        int
+		events       int
+		wantStatus   int
+		wantIngested int
+	}{
+		{name: "a request at the limit is accepted", limit: 3, events: 3, wantStatus: http.StatusOK, wantIngested: 3},
+		{
+			name: "a request one event over the limit is refused", limit: 3, events: 4,
+			wantStatus:  http.StatusRequestEntityTooLarge,
+			wantMessage: "collectEvalData: too many events in the request: the limit is 3",
+		},
+		{
+			name: "the default limit takes 20000 events", limit: 0, events: defaultLimit,
+			wantStatus: http.StatusOK, wantIngested: defaultLimit,
+		},
+		{
+			name: "the default limit refuses 20001 events", limit: 0, events: defaultLimit + 1,
+			wantStatus:  http.StatusRequestEntityTooLarge,
+			wantMessage: "collectEvalData: too many events in the request: the limit is 20000",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := testConfig(t)
+			conf.settings.CollectorMaxEvents = tt.limit
+			flagsetManager := newDefaultFlags(t, nil)
+			conf.flags = flagsetManager
+			t.Cleanup(flagsetManager.Close)
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			logger, logs := slogutil.NewObserver(slog.LevelInfo)
+			srv := newTestServer(t, conf, &service.Services{Metrics: metrics}, logger)
+			req := httptest.NewRequestWithContext(
+				t.Context(), http.MethodPost, v1DataCollector, strings.NewReader(body(tt.events)))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.LessOrEqual(t, len(logs.All()), 1, "a refusal writes at most one line")
+
+			if tt.wantStatus != http.StatusOK {
+				assert.JSONEq(t, `{"message":"`+tt.wantMessage+`"}`, rec.Body.String())
+
+				return
+			}
+
+			var got struct {
+				Ingested int `json:"ingestedContentCount"`
+			}
+
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			assert.Equal(t, tt.wantIngested, got.Ingested)
+		})
+	}
+}

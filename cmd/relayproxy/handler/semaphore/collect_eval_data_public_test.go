@@ -79,7 +79,7 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 			`","variation":"v","value":true,"default":false}`
 	}
 
-	body := `{"meta":{"app":"x"},"events":[` + event("pub") + "," + event("private") + "," + event("nope") + `]}`
+	body := `{"meta":{"app":"x"},"events":[` + event(publicKey) + "," + event("private") + "," + event("nope") + `]}`
 
 	tests := []struct {
 		name         string
@@ -96,8 +96,12 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set := &publicFlagSet{flags: map[string]struct{}{"pub": {}}, public: tt.public}
-			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{})
+			set := &publicFlagSet{flags: map[string]struct{}{publicKey: {}}, public: tt.public}
+			ctrl := controller.NewCollectEvalData(
+				publicResolver{set: set},
+				&metric.Metrics{},
+				controller.DefaultCollectorMaxEvents,
+			)
 
 			out, err := ctrl.Handle(context.Background(), &controller.CollectEvalDataInput{
 				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(body),
@@ -195,7 +199,11 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 			t.Parallel()
 
 			set := &publicFlagSet{flags: map[string]struct{}{}, public: tt.public, full: tt.full}
-			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{})
+			ctrl := controller.NewCollectEvalData(
+				publicResolver{set: set},
+				&metric.Metrics{},
+				controller.DefaultCollectorMaxEvents,
+			)
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			out, err := ctrl.Handle(requestContext(t, logger, "req-1"), &controller.CollectEvalDataInput{

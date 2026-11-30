@@ -604,11 +604,18 @@ func runFleet(t *testing.T, store *fleetStore) {
 
 	var stopOnce sync.Once
 
+	var watching *watchers
+
 	stop := func() {
 		stopOnce.Do(func() {
 			cancel()
 			wg.Wait()
 			transport.CloseIdleConnections()
+
+			if watching != nil {
+				watching.closeAll(t, rel)
+			}
+
 			rel.Close()
 
 			if store.release != nil {
@@ -619,6 +626,13 @@ func runFleet(t *testing.T, store *fleetStore) {
 	defer stop()
 
 	require.NoError(t, getOK(ctx, run, "/readyz"))
+
+	// a stream client and a configuration check for a sample of the sets that the reload changes
+	sample := changedSets(flt, watchedSets)
+	require.NotEmpty(t, sample, "the reload changes a flag set")
+
+	watching = openWatchers(ctx, t, rel.BaseURL, sample)
+	watching.requireQuiet(t)
 
 	for w := range stat {
 		stat[w] = &stats{}
@@ -650,6 +664,11 @@ func runFleet(t *testing.T, store *fleetStore) {
 	require.EqualValues(t, 2, served, "the generation the relay reports after the refresh")
 
 	run.phase.Store(phaseAfter)
+
+	eventCtx, cancelEvents := context.WithTimeout(ctx, settleBound)
+	watching.check(eventCtx, t, rel.BaseURL)
+	cancelEvents()
+
 	wg.Wait()
 
 	total := &stats{}

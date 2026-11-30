@@ -2,14 +2,18 @@ package relay_test
 
 import (
 	"fmt"
+	"log/slog"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/controlplane/filepublish"
 	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
+	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -168,4 +172,66 @@ func TestRelay_Refresh(t *testing.T) {
 	served, err = rel.Refresh(t.Context())
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, served)
+}
+
+// TestStartDocumentWithManager checks that the function that builds the managers is asked for each exporter of the
+// document, by its name, and that the relay has no open stream before a client connects.
+func TestStartDocumentWithManager(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		exporters   string
+		wantNames   []string
+		wantStreams int
+	}{
+		{name: "one exporter", exporters: "exporters:\n  probe: {kind: log}\n", wantNames: []string{"probe"}},
+		{name: "no exporter", exporters: "", wantNames: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			store, err := filepublish.New(dir)
+			require.NoError(t, err)
+
+			flt, err := fleet.New(
+				&fleet.Config{Now: clock.Now(), Size: fleet.Size{FlagSets: 1, FlagsPerSet: 1, Contexts: 1}, Seed: 1},
+			)
+			require.NoError(t, err)
+
+			pub, err := newPublisher(store)
+			require.NoError(t, err)
+
+			require.EqualValues(t, 1, publishDocument(t, pub, flt, fleet.First))
+
+			var (
+				mu    sync.Mutex
+				names []string
+			)
+
+			rel, err := relay.StartDocumentWithManager(
+				fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir), pub.ManifestKey(), "stable")+tt.exporters,
+				nil, &relay.Options{Listen: true, ReadySeconds: 60}, nil,
+				func(name string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
+					mu.Lock()
+
+					names = append(names, name)
+					mu.Unlock()
+
+					return exporter.NewManager[events.Event]([]exporter.Config{cfg}, 0, logger)
+				},
+			)
+			require.NoError(t, err)
+			t.Cleanup(rel.Close)
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			assert.Equal(t, tt.wantNames, names)
+			assert.Equal(t, tt.wantStreams, rel.OpenStreams())
+		})
+	}
 }

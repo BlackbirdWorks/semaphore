@@ -3,6 +3,8 @@ package bootstrap
 import (
 	"strings"
 	"time"
+
+	"github.com/invopop/jsonschema"
 )
 
 // The paths of the settings of the server that are checked together.
@@ -50,6 +52,8 @@ const (
 	pathStreamsMax = "server.streams.maxConnections"
 	pathStreamsMin = "server.streams.reconnectMin"
 	pathStreamsMx  = "server.streams.reconnectMax"
+	// pathCollectorMaxEvents is the path of the limit of events per request of the data collector.
+	pathCollectorMaxEvents = "server.collector.maxEvents"
 )
 
 // ValidateFlags are the limits of the body of POST /admin/v1/flags/validate, by format.
@@ -62,10 +66,26 @@ type ValidateFlags struct {
 	MaxTOMLBodySize *ByteSize `json:"maxTomlBodySize,omitempty" jsonschema_description:"Largest TOML body. Default 64KiB, applied by the endpoint when unset or zero." yaml:"maxTomlBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
-// Collector is the limit of the body of POST /v1/data/collector.
+// Collector is the limits of a request of POST /v1/data/collector.
 type Collector struct {
 	// MaxBodySize is the largest request body. Default 16MiB, applied by the endpoint when unset or zero.
 	MaxBodySize *ByteSize `json:"maxBodySize,omitempty" jsonschema_description:"Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero." yaml:"maxBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// MaxEvents is the largest number of events in one request. Default 20000, applied by the endpoint when unset or
+	// zero; a negative value is refused.
+	MaxEvents *EventLimit `json:"maxEvents,omitempty" yaml:"maxEvents,omitempty"`
+}
+
+// EventLimit is a number of events: the setting of the most events in one request of the data collector.
+type EventLimit int
+
+// JSONSchema describes the integer, with the default of the setting and the answer of the endpoint.
+func (EventLimit) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Type:    "integer",
+		Minimum: "0",
+		Description: "Largest number of events in one request of the data collector. Default 20000, applied by the " +
+			"endpoint when unset or zero. A request with more events gets a 413 and nothing of it is queued.",
+	}
 }
 
 // serverSettings checks the settings of the server that are not listeners.
@@ -79,6 +99,14 @@ func (v *validator) serverSettings() {
 
 	v.eventStream(&server.OFREPEventStream)
 	v.streams(&server.Streams)
+	v.collector(&server.Collector)
+}
+
+// collector checks the limits of the data collector.
+func (v *validator) collector(collector *Collector) {
+	if collector.MaxEvents != nil && *collector.MaxEvents < 0 {
+		v.failf(pathCollectorMaxEvents, ErrInvalidValue, "expected zero (the default) or more")
+	}
 }
 
 // streams checks the limits of the change streams.

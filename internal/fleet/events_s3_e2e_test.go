@@ -37,7 +37,7 @@ func s3Sink(t *testing.T) *eventSink {
 			", bucket: " + bucket +
 			", pathStyle: true, credentials: {type: static, accessKeyId: {fromEnv: FLEET_AK}, " +
 			"secretAccessKey: {fromEnv: FLEET_SK}}}\n",
-		env:     map[string]string{"FLEET_AK": gopherstack.AccessKey, "FLEET_SK": gopherstack.SecretKey},
+		env:     awsEnv(),
 		section: "{kind: s3, connection: ev, path: " + s3Path + ", format: json, flushInterval: 1h, maxEventInMemory: 64}",
 		release: transport.CloseIdleConnections,
 		read: func(t *testing.T) []string {

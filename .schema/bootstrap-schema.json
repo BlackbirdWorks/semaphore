@@ -99,6 +99,9 @@
                 "maxBodySize": {
                     "$ref": "#/$defs/ByteSize",
                     "description": "Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero."
+                },
+                "maxEvents": {
+                    "$ref": "#/$defs/EventLimit"
                 }
             },
             "additionalProperties": false,
@@ -406,6 +409,11 @@
             "required": [
                 "connection"
             ]
+        },
+        "EventLimit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Largest number of events in one request of the data collector. Default 20000, applied by the endpoint when unset or zero. A request with more events gets a 413 and nothing of it is queued."
         },
         "Exporter": {
             "allOf": [
@@ -2795,5 +2803,5 @@
             "type": "object"
         }
     },
-    "title": "Semaphore relay proxy bootstrap file, version 2"
+    "title": "Semaphore relay proxy bootstrap file"
 }

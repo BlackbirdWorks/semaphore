@@ -79,6 +79,9 @@ type Settings struct {
 	// CollectorMaxBodyBytes is the largest request body of the data collector; zero is
 	// [controller.DefaultCollectorMaxBodyBytes].
 	CollectorMaxBodyBytes int64
+	// CollectorMaxEvents is the largest number of events in one request of the data collector; zero is
+	// [controller.DefaultCollectorMaxEvents].
+	CollectorMaxEvents int
 	// Port is the port of the API listener.
 	Port int
 	// MonitoringPort is the port of the dedicated monitoring listener, 0 when the API listener serves the

@@ -25,17 +25,18 @@ func TestServerSettings(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantEvents    *bootstrap.EventLimit
 		name          string
 		doc           string
 		wantErr       string
 		wantStreamURL string
 		wantWindow    string
-		wantMax       int
 		wantDelay     int
 		wantJSON      int64
 		wantYAML      int64
 		wantTOML      int64
 		wantCollector int64
+		wantMax       int
 		wantPprof     bool
 		wantHide      bool
 	}{
@@ -92,6 +93,32 @@ func TestServerSettings(t *testing.T) {
 			doc:           settingsBase + "server:\n  collector: {maxBodySize: 32MiB}\n",
 			wantCollector: 32 << 20,
 			wantMax:       bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name: "the collector event limit is read",
+			doc:  settingsBase + "server:\n  collector: {maxEvents: 5000}\n",
+			wantEvents: new(
+				bootstrap.EventLimit(5000),
+			),
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: defaultWindow,
+		},
+		{
+			name:       "a collector event limit of zero is the default of the endpoint",
+			wantEvents: new(bootstrap.EventLimit(0)),
+			doc:        settingsBase + "server:\n  collector: {maxEvents: 0}\n",
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: defaultWindow,
+		},
+		{
+			name:    "a negative collector event limit",
+			doc:     settingsBase + "server:\n  collector: {maxEvents: -1}\n",
+			wantErr: "server.collector.maxEvents (line 8): invalid value: expected zero (the default) or more",
+		},
+		{
+			name:    "a collector event limit that is not a number",
+			doc:     settingsBase + "server:\n  collector: {maxEvents: lots}\n",
+			wantErr: "server.collector.maxEvents",
 		},
 		{
 			name: "a collector body limit of zero is the default of the endpoint", doc: settingsBase +
@@ -188,6 +215,7 @@ func TestServerSettings(t *testing.T) {
 			assert.Equal(t, tt.wantYAML, sizeOf(cfg.Server.ValidateFlags.MaxYAMLBodySize))
 			assert.Equal(t, tt.wantTOML, sizeOf(cfg.Server.ValidateFlags.MaxTOMLBodySize))
 			assert.Equal(t, tt.wantCollector, sizeOf(cfg.Server.Collector.MaxBodySize))
+			assert.Equal(t, tt.wantEvents, cfg.Server.Collector.MaxEvents)
 		})
 	}
 }

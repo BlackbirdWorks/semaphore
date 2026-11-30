@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -68,6 +69,16 @@ type eventSink struct {
 	section string
 	// connections is more connections of the bootstrap file, as YAML lines indented by two spaces.
 	connections string
+	// maxQueued is the most events that the exporter of the sink may hold queued while the traffic runs (0: no
+	// bound): the driver waits for it, for a sink that is slower than the relay.
+	maxQueued int64
+	// retained, when it is not zero, is the most events that the sink can give back (the emulator keeps no more): the
+	// events that it returns are then a part of those that were sent, at least that many, and the accounting of the
+	// relay side stays exact.
+	retained int
+	// want is the number of events that the sink must hold once the relay stopped; a queue that is read back reads at
+	// least that many, then stops at the first read that returns nothing more.
+	want int
 }
 
 // lockedBuffer is a buffer that the goroutines of the relay write to.
@@ -248,13 +259,38 @@ type eventDriver struct {
 	trigger chan struct{}
 	// gate holds the last evaluation of the passes until the reload is served: traffic is left for the new generation.
 	gate chan struct{}
-	base string
-	once sync.Once
-	sent atomic.Int64
+	// ready says whether the exporters can take more events (nil: always). The driver waits for it before each
+	// evaluation: an exporter that sends a message at a time is slower than the relay is fast, and its queue would
+	// overflow and drop, which is what it is meant to do but not what the accounting of this test is about.
+	ready func() bool
+	base  string
+	once  sync.Once
+	sent  atomic.Int64
 	// ingested sums ingestedContentCount of the answers of the collector.
 	ingested atomic.Int64
 	// at is the number of requests after which the reload is published.
 	at int64
+}
+
+// paceTick is the interval at which a driver that waits for its exporters looks again.
+const paceTick = 5 * time.Millisecond
+
+// pace waits until the exporters can take more events, or the context ends.
+func (d *eventDriver) pace(ctx context.Context) {
+	if d.ready == nil || d.ready() {
+		return
+	}
+
+	ticker := time.NewTicker(paceTick)
+	defer ticker.Stop()
+
+	for !d.ready() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (d *eventDriver) post(ctx context.Context, path, key string, body any) ([]byte, error) {
@@ -364,6 +400,8 @@ func (d *eventDriver) pass(ctx context.Context, sets []*fleet.Set, contexts, pas
 					return want, tracked, fmt.Errorf("cancelled: %w", ctx.Err())
 				}
 
+				d.pace(ctx)
+
 				_, err := d.post(ctx, "/v1/feature/"+flag.Key+"/eval", set.APIKey, v1Body(v1Context(user, evc)))
 				if err != nil {
 					return want, tracked, fmt.Errorf("eval %s: %w", flag.Key, err)
@@ -409,18 +447,38 @@ func (d *eventDriver) keyless(ctx context.Context, other string) ([]string, erro
 	return want, d.collect(ctx, "", evs)
 }
 
-func statusOf(t *testing.T, st *events.Status, name string) *events.ExporterStatus {
-	t.Helper()
-
+// queuedOf is the events that the exporter holds, 0 for one that is not in the status.
+func queuedOf(st *events.Status, name string) int64 {
 	for i := range st.Exporters {
 		if st.Exporters[i].Name == name {
-			return &st.Exporters[i]
+			return st.Exporters[i].Queued
 		}
 	}
 
-	require.Fail(t, "no exporter "+name)
+	return 0
+}
 
-	return nil
+func statusOf(t *testing.T, st *events.Status, name string) *events.ExporterStatus {
+	t.Helper()
+
+	found, ok := findStatus(st, name)
+	if !ok {
+		require.Fail(t, "no exporter "+name)
+	}
+
+	return found
+}
+
+// findStatus is the status of the exporter, and false when it is not there. It asserts nothing: a condition that
+// runs in a goroutine of its own (Eventually) uses it.
+func findStatus(st *events.Status, name string) (*events.ExporterStatus, bool) {
+	for i := range st.Exporters {
+		if st.Exporters[i].Name == name {
+			return &st.Exporters[i], true
+		}
+	}
+
+	return nil, false
 }
 
 // runEvents runs the fleet with exporters and checks the accounting of the events: every evaluation that must give an
@@ -469,6 +527,14 @@ func runEvents(t *testing.T, sink *eventSink) {
 		client: &http.Client{Transport: transport}, base: rel.BaseURL, trigger: make(chan struct{}),
 		gate: make(chan struct{}),
 		at:   int64(len(flt.Sets)*min(contexts, size.Contexts)*size.FlagsPerSet) / 2,
+	}
+
+	if sink.maxQueued > 0 {
+		drv.ready = func() bool {
+			status := rel.Status().Events
+
+			return queuedOf(&status, featureExporter) <= sink.maxQueued
+		}
 	}
 
 	var (
@@ -559,6 +625,7 @@ func runEvents(t *testing.T, sink *eventSink) {
 	feature := evaluated + len(publicWant)
 	refused := refusedFlagEvents
 
+	sink.want = len(want)
 	got := sink.read(t)
 	t.Logf(
 		"offered feature %d tracking %d refused %d; accepted %d dropped %d; sink %d; flushes %d",
@@ -573,8 +640,16 @@ func runEvents(t *testing.T, sink *eventSink) {
 	slices.Sort(got)
 	slices.Sort(want)
 
-	// the exporters got every event exactly once: the same sorted list, with no event twice
-	assert.Equal(t, want, got, "the events that the sink received")
+	if sink.retained > 0 {
+		// a sink that keeps no more than that many events (see eventSink.retained): what it holds is a part of what
+		// was sent, no event twice; the exporter side below is still exact
+		assert.GreaterOrEqual(t, len(got), min(sink.retained, len(want)), "events that the sink kept")
+		assert.Empty(t, unknownIn(want, got), "the sink holds only events that were sent")
+		assert.Len(t, slices.Compact(slices.Clone(got)), len(got), "no event twice in the sink")
+	} else {
+		// the exporters got every event exactly once: the same sorted list, with no event twice
+		assert.Equal(t, want, got, "the events that the sink received")
+	}
 
 	trackedGot := jsonLines(t, trackDir)
 	assert.Len(t, trackedGot, tracked+keylessTracking, "tracking events in the file")

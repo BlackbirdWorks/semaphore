@@ -494,6 +494,14 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			},
 		},
 		{
+			name: "a change of the collector event limit alone is reported",
+			edits: [][2]string{
+				{socketLine, socketLine + "\n  collector: {maxEvents: 5000}"},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerCollector},
+		},
+		{
 			name:        "the evaluation settings are reported",
 			extra:       "evaluation: {environment: staging}\n",
 			wantAdmin:   []string{adminOne},

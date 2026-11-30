@@ -1652,7 +1652,7 @@
     },
     "/livez": {
       "get": {
-        "description": "200 `{\"live\": true}` while the process serves. It never depends on the control plane or any flag set. Served by the config v2 runtime. No API key.",
+        "description": "200 `{\"live\": true}` while the process serves. It never depends on the control plane or any flag set. Served by the relay runtime. No API key.",
         "operationId": "livez",
         "responses": {
           "200": {
@@ -1992,7 +1992,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "200 `{\"ready\": true, \"state\": \"empty|serving|degraded\"}` when the relay is able to serve, else 503 with a reason. Once ready the relay stays ready until shutdown. Served by the config v2 runtime. No API key.",
+        "description": "200 `{\"ready\": true, \"state\": \"empty|serving|degraded\"}` when the relay is able to serve, else 503 with a reason. Once ready the relay stays ready until shutdown. Served by the relay runtime. No API key.",
         "operationId": "readyz",
         "responses": {
           "200": {
@@ -2024,7 +2024,7 @@
     },
     "/startupz": {
       "get": {
-        "description": "200 once the first bootstrap round has ended, else 503 `{\"ready\": false, \"reason\": \"starting\"}`. Served by the config v2 runtime. No API key.",
+        "description": "200 once the first bootstrap round has ended, else 503 `{\"ready\": false, \"reason\": \"starting\"}`. Served by the relay runtime. No API key.",
         "operationId": "startupz",
         "responses": {
           "200": {
@@ -2148,7 +2148,7 @@
     },
     "/stream/v1/ws/flag/change": {
       "get": {
-        "description": "This endpoint is a websocket endpoint to be notified about flag changes;\nevery change pushes a notifier.DiffCache message to the client.\nWhen disableFlagDetailsInStream is true, values are empty objects.\n\nThe key is optional when a flag set is published without API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "description": "This endpoint is a websocket endpoint to be notified about flag changes;\nevery change pushes a notifier.DiffCache message to the client: the flags that were added,\nupdated and deleted, with their definitions.\n\nThe key is optional when a flag set is published without API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
         "operationId": "wsFlagChange",
         "responses": {
           "200": {
@@ -2325,6 +2325,16 @@
               }
             },
             "description": "Bad Request"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
           },
           "500": {
             "content": {
@@ -2555,7 +2565,7 @@
     "/ws/v1/flag/change": {
       "get": {
         "deprecated": true,
-        "description": "Deprecated: use /stream/v1/ws/flag/change instead. This endpoint\nis a websocket endpoint to be notified about flag changes; every\nchange pushes a notifier.DiffCache message to the client.\nWhen disableFlagDetailsInStream is true, values are empty objects.\n\nThe key is optional when a flag set is published without API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "description": "Deprecated: use /stream/v1/ws/flag/change instead. This endpoint\nis a websocket endpoint to be notified about flag changes; every\nchange pushes a notifier.DiffCache message to the client: the flags that were added,\nupdated and deleted, with their definitions.\n\nThe key is optional when a flag set is published without API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
         "operationId": "wsFlagChangeLegacy",
         "responses": {
           "200": {
