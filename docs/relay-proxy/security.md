@@ -41,7 +41,7 @@ wrong key is still refused with `401`, it never falls back to them.
 
 ## Plain keys in published documents
 
-The flag-set document holds the API keys as plain strings, as the configuration file of version 1 did. Whoever can read
+The flag-set document holds the API keys as plain strings, as the old relay configuration file did. Whoever can read
 the object can use the keys. The protection is the store:
 
 - Give the relay read access to the control-plane bucket and nothing more. Give write access to the publisher only.

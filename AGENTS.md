@@ -92,7 +92,7 @@ benchstat base.txt new.txt                           # alternate base and new ru
 
 The names below are client contracts. The Semaphore name is canonical, the legacy GO Feature Flag name is an alias
 that keeps working (one warning per owner (client, CLI command) and kind when it is used, `modules/core/legacy`). Do not remove an alias
-without a coordinated migration, see `docs/migration/rename-to-semaphore.md` for the full table. The relay reads one version 2
+without a coordinated migration, see `docs/migration/rename-to-semaphore.md` for the full table. The relay reads one
 bootstrap file: its configuration file, folder and environment aliases are gone.
 
 - Evaluation-context key `semaphore` (and its sub-keys), legacy `gofeatureflag`; OFREP metadata `semaphore_cacheable` and `gofeatureflag_cacheable`; headers `X-SEMAPHORE-VERSION` and `X-GOFEATUREFLAG-VERSION`.
@@ -133,7 +133,7 @@ task provider-tests
 
 ## Releases
 
-Tags, releases and images are created only by the release workflow, run by hand with a bump type (minor or major); never tag or publish by hand, except that an owner may push a pre-release tag (`-alpha.N`, `-beta.N`, `-rc.N`) which the same workflow publishes. See [docs/RELEASING.md](docs/RELEASING.md).
+Tags, releases and images are created only by the release workflow, run by hand with a bump type (minor or major); never tag or publish by hand, except that an owner may push a pre-release tag (`-alpha.N`, `-beta.N`, `-rc.N`) which the same workflow publishes. See [docs/dev/releasing.md](docs/dev/releasing.md).
 
 ## Documentation
 
@@ -142,11 +142,16 @@ Tags, releases and images are created only by the release workflow, run by hand 
 - Keep `docs/**/*.md` valid plain Markdown (no VitePress frontmatter outside `docs/index.md`, relative `.md` links, no blank lines inside HTML `<table>` blocks).
 - When adding, removing, or renaming a page, update `docs/README.md` and the sidebar in `docs/.vitepress/config.mts`, then check with `task docs-build`.
 - **No machine specs**: keep benchmark/perf hardware vague (e.g. "commodity 4-core / 8-thread Linux machine"). Never include CPU models, exact RAM, hostnames, local paths, or kernel patch versions.
-- **Audience**: docs are for users of the product (people who run or integrate it), not for its maintainers.
+- **Two audiences, two places.**
+  - User docs (everything under `docs/` except `docs/dev/`) are for people who run the relay or embed the Go module. They are the site navigation.
+  - Developer docs live in `docs/dev/` (index: `docs/dev/README.md`). They are for people who work on Semaphore itself: releasing, PGO, the test fleet, performance and scale methods, and the internals of a feature. They are not in the site sidebar and no user page links to them, except the one "Contributing / internals" link of `docs/README.md` and the site menu.
+  - A new feature gets a user page. It gets a developer page only when a future developer needs something the code does not say (a method, a design reason, how to run a test). Keep the two apart: no internals in a user page, no usage guide in a developer page.
+  - In user pages call the configuration "the configuration" or "the bootstrap file", never "config v2" or "version 2 configuration" (the file field `version: 2` and the error `version 2 required` are real identifiers and stay).
+- **Audience of user docs**: user pages are for users of the product (people who run or integrate it), not for its maintainers. Maintainer material lives in `docs/dev/`.
   - A page says what the feature is and when you need it, in one or two sentences.
   - It shows a working example first: a configuration snippet, a command, or a request and its answer.
   - It lists the settings a user changes, with their defaults, and the few limits and warnings a user must know (an outage, data loss, a security mistake). The schema reference holds every key: link to it instead of repeating it.
-  - Implementation mechanics, measurements, edge-case catalogues and design reasoning stay out of the docs. Git history keeps them.
+  - Implementation mechanics, measurements, edge-case catalogues and design reasoning stay out of the user pages. They may go to a page in `docs/dev/`; otherwise git history keeps them.
   - Every example is validated against the code or loaded by a test (`internal/docstest` loads bootstrap files and control-plane documents that pages show).
 - **Readable blocks**: break dense text up. A reviewer can check each rule below by looking at the page.
   - No paragraph or bullet runs longer than about four lines at normal width (about 340 characters). A block that is longer gets a short lead sentence and sub-bullets.

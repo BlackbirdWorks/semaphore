@@ -86,7 +86,11 @@ export default withMermaid({
             const [rawPath, hash] = href.split('#');
             const dir = path.posix.dirname(env.relativePath);
             const resolved = path.posix.normalize(path.posix.join(dir === '.' ? '' : dir, rawPath));
-            if (resolved.startsWith('../')) {
+            if (resolved === 'README.md') {
+              // The root README.md is published as /overview (see rewrites), not as the home page.
+              const anchor = hash ? `#${hash}` : '';
+              token.attrSet('href', `${path.posix.relative(dir === '.' ? '' : dir, 'overview') || 'overview'}${anchor}`);
+            } else if (resolved.startsWith('../')) {
               const repoRel = resolved.replace(/^(\.\.\/)+/, '');
               const anchor = hash ? `#${hash}` : '';
               token.attrSet('href', `https://github.com/BlackbirdWorks/semaphore/blob/main/${repoRel}${anchor}`);
@@ -150,10 +154,7 @@ export default withMermaid({
         items: [
           { text: 'Documentation Index', link: '/overview' },
           { text: 'Performance', link: '/performance' },
-          { text: 'Scale', link: '/scale' },
-          { text: 'Fleet test', link: '/fleet-test' },
-          { text: 'PGO', link: '/pgo' },
-          { text: 'Releasing', link: '/RELEASING' },
+          { text: 'Contributing / internals', link: '/dev/' },
           { text: 'GitHub Releases', link: 'https://github.com/BlackbirdWorks/semaphore/releases' },
         ],
       },
@@ -297,6 +298,7 @@ export default withMermaid({
           { text: 'Target a User', link: '/go-module/target_user' },
           { text: 'Data Collection', link: '/go-module/data_collection' },
           { text: 'Notifiers', link: '/go-module/notifier' },
+          { text: 'Segment Stores', link: '/go-module/segment-stores' },
           { text: 'Control Plane Documents', link: '/go-module/controlplane' },
           { text: 'Document Versions', link: '/go-module/document-versioning' },
           { text: 'Publish to S3', link: '/go-module/s3publish' },
@@ -310,10 +312,7 @@ export default withMermaid({
           { text: 'Evaluation Context', link: '/concepts/evaluation-context' },
           { text: 'Flag Sets', link: '/concepts/flagset' },
           { text: 'Live Reload', link: '/concepts/live-reload' },
-          { text: 'Reload Semantics', link: '/concepts/reload-semantics' },
           { text: 'Manifest and Documents', link: '/concepts/manifest-and-documents' },
-          { text: 'Request Budget', link: '/concepts/request-budget' },
-          { text: 'Flag Sets and Evaluation', link: '/concepts/flag-sets-and-evaluation' },
           { text: 'Connections', link: '/concepts/connections' },
           { text: 'Events and Notifiers', link: '/concepts/events-and-notifiers' },
           { text: 'Control-Plane Polling', link: '/concepts/control-plane-polling' },
@@ -344,11 +343,7 @@ export default withMermaid({
         collapsed: true,
         items: [
           { text: 'Performance', link: '/performance' },
-          { text: 'Scale', link: '/scale' },
-          { text: 'Fleet test', link: '/fleet-test' },
-          { text: 'PGO', link: '/pgo' },
-          { text: 'Releasing', link: '/RELEASING' },
-          { text: 'From go-feature-flag (config v1)', link: '/migration/from-go-feature-flag' },
+          { text: 'Migrate from GO Feature Flag', link: '/migration/from-go-feature-flag' },
           { text: 'Rename to Semaphore', link: '/migration/rename-to-semaphore' },
           { text: 'Prometheus Metric Renames', link: '/migration/metric-renames' },
           { text: 'Removal of ffuser', link: '/migration/remove-ffuser' },

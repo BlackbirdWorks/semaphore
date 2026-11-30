@@ -17,7 +17,7 @@ go get github.com/blackbirdworks/semaphore
 >
 > `go get github.com/blackbirdworks/semaphore@<version>` needs a published version:
 >
-> - No release tag exists on the repository yet, so use a pseudo-version of a commit of `main` (`@main`) until one is tagged.
+> - Use a release tag (`@vX.Y.Z`), or `@main` for the latest commit.
 >
 > To get the same behaviour as this repository, repeat the replacement in your `go.mod`:
 >

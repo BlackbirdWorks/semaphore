@@ -48,7 +48,7 @@ scream-level-feature:
 
 ### Rules format
 
-Semaphore's native query engine lives in `rules/` and is derived from [`nikunjy/rules`](https://github.com/nikunjy/rules) (see `NOTICE`).
+The native query format is a short readable expression.
 
 - Operators are case-insensitive (for example, `eq` or `EQ`).
 - Combine expressions with logical `AND` and `OR`.
@@ -86,7 +86,7 @@ Comparison operators (`a`, `b` denote equivalent aliases):
 
 ### JsonLogic format
 
-Semaphore also supports [`JsonLogic`](http://jsonlogic.com/) queries via [`diegoholiveira/jsonlogic`](https://github.com/diegoholiveira/jsonlogic).
+Semaphore also supports [`JsonLogic`](http://jsonlogic.com/) queries.
 
 Write the `query` field as a valid JSON string representing a `JsonLogic` expression. The text is read as written, so it can span lines wherever JSON allows whitespace; a line break inside a string literal makes the query invalid. The rule matches when the expression evaluates to `true`; any other result is treated as `false`.
 

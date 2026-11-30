@@ -38,8 +38,6 @@ last answer gives `304` and no body.
   request (a rule that only matches another user, a flag outside the requested `flagList`, another flag set, a new
   generation with the same content) keeps the tag, so the client keeps its cache.
 - A tag of one context never validates a context whose result differs.
-- The relay remembers the last 8192 answers, so a revalidation of a remembered request evaluates no flag. Flags with a
-  scheduled rollout, an experimentation, a progressive rollout or a dynamic segment are evaluated on every request.
 
 ### Configuration parameters
 
@@ -71,8 +69,7 @@ headers. This is what the OFREP protocol leaves to the server, and the key stays
   or as a bearer token. Only then is the key in no URL.
 - A browser `EventSource` cannot do that: it must connect to the `url` as advertised, so the key is in the URL it uses.
 
-- The relay masks `apiKey` in its access logs and records it in no trace attribute and no metric label (tests pin the
-  logs and the spans).
+- The relay masks `apiKey` in its access logs and records it in no trace attribute and no metric label.
 - Keep it out of the logs of any proxy or load balancer in front of the relay.
 - Mind that the browser can expose it through history or a `Referer` header.
 - Use keys that grant flag evaluation only (never an admin key).
@@ -126,8 +123,7 @@ curl 'http://localhost:1031/ofrep/v1/evaluate/flags/my-flag' -X POST \
 
 ## Specification version
 
-The relay proxy follows the OFREP OpenAPI document version `0.4.0`. A conformance suite (`task ofrep-conformance`)
-starts real relays and checks every response against it.
+The relay proxy follows the OFREP OpenAPI document version `0.4.0`. Every response is checked against it in CI.
 
 - The relay has no rate limit, so it never answers `429`. It answers `500` only for a fault of its own.
 - The pinned document types an object flag value as `object` and has no array type. The relay returns a JSON array as is

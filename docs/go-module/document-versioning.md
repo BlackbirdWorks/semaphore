@@ -39,22 +39,3 @@ A flag object has no header: its format (`yaml`, `json`, `toml`) and its content
 | a newer content `version` of one object | only that object degrades (`unsupported-version`) keeping last-known-good; other objects update | works |
 | a newer `apiVersion` | the manifest is rejected whole, the relay keeps serving the held one | works |
 | the current format | works | works |
-
-## Vectors
-
-`controlplane/testdata/v1/forward-compatible/` holds forward-compatible documents: extra fields that this version
-does not know (each with a `<file>.unknown` sidecar listing expected unknown paths) or an object entry with a newer
-content `version` (with a `<file>.degraded` sidecar listing `<kind> <name> <code> <path>`):
-
-- `manifest-extra-fields.yaml` and `manifest-extra-fields.json`
-- `manifest-object-unsupported-version.yaml`
-- `flagset-extra-fields.yaml`
-- `flags-extra-fields.yaml`
-- `segments-extra-fields.yaml`
-
-`controlplane/testdata/v1/invalid/` holds the documents that every reader must reject, with the expected error class in a
-sidecar `<file>.error`. Any other implementation of the format can run both sets, see the
-[package page](controlplane.md#conformance-vectors).
-
-A test pins every exported field of the structs with its `json` and `yaml` tags, so a change of the wire format fails
-the build.

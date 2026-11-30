@@ -38,7 +38,7 @@ Three endpoints send an `ETag` with a `200` and answer `304` with no body to a r
 | --- | --- | --- |
 | `GET /v1/flag/change` | the body of the flag set, computed once and again after a reload that changes it | Answers `304`. It builds no body. |
 | `POST /v1/flag/configuration` | what the body is made of: the flags it lists and the enrichment of the flag set. It does not change with the members of a segment or with a flag the request does not list | Answers `304` with `Last-Modified`. It builds no body. |
-| `POST /ofrep/v1/evaluate/flags` | the bytes of the body: a length and the SHA-1 of the body | See [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation). |
+| `POST /ofrep/v1/evaluate/flags` | the bytes of the body | See [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation). |
 
 The flag change and configuration answers are not built for a request that holds the tag. A flag set that cannot tell its tag before it builds the body (an enrichment that has no JSON form, for the configuration) sends no `ETag`.
 
@@ -93,12 +93,7 @@ was withdrawn, is refused; a key that moved to another flag set reconnects and l
 - Other keys of the same flag set, and streams without a key (see public flags), are not touched.
 - A key rotation with an overlap (the old and the new key both valid in a generation) disconnects nobody; the old
   streams end in the generation that drops the old key.
-- The relay keeps a keyed hash of the key a client authenticated with (never the key), and checks it when the runtime
-  is swapped, not per message. The check never waits for a client: the sockets are closed by a worker of their own.
-- A connection that registers with a key receives nothing until the relay checked the key again after the registration,
-  so a key revoked by a swap that ran before it never gets a change.
-- Every write of an SSE stream has a 10 second deadline, renewed per write: a client that stopped reading is dropped, and
-  a revoked stream ends at once even if its write is blocked on the network.
+- A stream write that is blocked for more than 10 seconds drops the client: a client that stopped reading does not hold a stream open.
 
 > Older versions sent changes from every flag set to every WebSocket client. Open one connection per flag set if you need multiple sets.
 > The deprecated `/ws/v1/flag/change` endpoint follows the same rules; migrate clients to `/stream/v1/ws/flag/change`.

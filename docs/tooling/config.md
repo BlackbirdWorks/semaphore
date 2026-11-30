@@ -1,10 +1,10 @@
 # Config
 
-`semaphore-cli config` checks the version 2 [bootstrap file](../relay-proxy/bootstrap-config.md) with the strict loader that the
+`semaphore-cli config` checks the [bootstrap file](../relay-proxy/bootstrap-config.md) with the strict loader that the
 relay will use.
 
 > [!NOTE]
-> The relay reads the version 2 format only: a valid file here is a file the relay starts from, and the effective print
+> The relay reads the one bootstrap format only: a valid file here is a file the relay starts from, and the effective print
 > shows what it runs with.
 
 ## Validate
@@ -19,7 +19,7 @@ semaphore-cli config validate bootstrap.yaml
 bootstrap.yaml: connections.control.bogus (line 6): unknown key
 ```
 
-- A version 1 file fails with `version 2 required`. Unknown keys, bad references, bad values and inline secrets are errors.
+- A file of the old relay configuration format fails with `version 2 required`. Unknown keys, bad references, bad values and inline secrets are errors.
 - Secret references (`fromEnv`, `fromFile`) are checked for their shape, not resolved.
 - `--output json` prints `{"file", "valid", "error": {"path", "line", "message"}}` (the error only when invalid).
 - A file that cannot be read exits 1.

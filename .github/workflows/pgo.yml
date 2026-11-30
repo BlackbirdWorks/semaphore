@@ -1,6 +1,6 @@
 name: PGO and fleet run
 
-# Weekly run of the fleet workload (docs/pgo.md, docs/fleet-test.md):
+# Weekly run of the fleet workload (docs/dev/pgo.md, docs/dev/fleet-test.md):
 #
 #   fleet-full  the fleet end-to-end test at the full size (the store kinds, the event accounting, memory, S3 emulator): a failure fails the run.
 #   profile     the fleet workload against the relay, a new CPU profile, its comparison with the committed
@@ -49,7 +49,7 @@ jobs:
       contents: read
     env:
       SEMAPHORE_FLEET_SIZE: full
-      # The fleet tests do not need the PGO profile of the relay (docs/pgo.md).
+      # The fleet tests do not need the PGO profile of the relay (docs/dev/pgo.md).
       GOFLAGS: -pgo=off
     steps:
       - name: Checkout repository

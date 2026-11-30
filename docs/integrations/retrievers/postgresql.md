@@ -81,4 +81,4 @@ defer client.Close()
 |---------------|:---------:|-------------|
 | **`URI`**     | Yes       | Connection URI of your PostgreSQL instance. |
 | **`Table`**   | Yes       | Name of the table storing your flags. |
-| **`Columns`** | No        | Custom column name mapping (`map[string]string`). See [How to use custom column names](#how-to-use-custom-column-names). |
+| **`Columns`** | No        | Custom column name mapping (`map[string]string`). See [PostgreSQL table format](#postgresql-table-format). |

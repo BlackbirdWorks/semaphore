@@ -119,6 +119,11 @@ func (HTTPHeaders) MarshalYAML() (any, error) { return headersRedacted, nil }
 
 // HTTPStoreConfig is the setting of an [HTTPStore].
 type HTTPStoreConfig struct {
+	// DialContext opens the connections of the store. Nil means a [net.Dialer] bounded by ConnectTimeout, which also
+	// refuses a cleartext connection to an address that is not a loopback one (unless AllowCleartext is set). A
+	// function set here replaces that dialer and its checks: it is for a caller that owns the transport, such as a
+	// test that runs the store over an in-memory connection.
+	DialContext func(ctx context.Context, network, address string) (net.Conn, error) `json:"-" yaml:"-"`
 	// Headers are sent with every request, for example Authorization. The values are secrets: the store never
 	// prints them, and never sends them to another host.
 	Headers HTTPHeaders
@@ -221,9 +226,14 @@ func NewHTTPStore(cfg *HTTPStoreConfig) (*HTTPStore, error) {
 	}
 
 	// no Proxy: the store talks to the address it is given, like the clients of the connection factory
+	dial := dialer.DialContext
+	if cfg.DialContext != nil {
+		dial = cfg.DialContext
+	}
+
 	transport := &http.Transport{
 		TLSClientConfig:        tlsCfg,
-		DialContext:            dialer.DialContext,
+		DialContext:            dial,
 		TLSHandshakeTimeout:    connect,
 		ResponseHeaderTimeout:  positiveOr(cfg.HeaderTimeout, DefaultHTTPHeaderTimeout),
 		MaxResponseHeaderBytes: httpMaxHeaderBytes,

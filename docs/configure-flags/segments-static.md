@@ -1,36 +1,12 @@
 # Segments - static
 
-A static segment is a segment of type `file`: its members ship with the flag configuration and are held in the memory of the process as a hash set. See [Segments](segments.md) for what a segment is, the rule syntax and the two answers (member, not a member).
+A static segment is a segment of type `file`: its members are written in a published `Segments` document and ship with the
+flags. Use it for small lists that change rarely (an internal testers list, a handful of accounts). See
+[Segments](segments.md) for what a segment is, the rule syntax and the two answers (member, not a member).
 
-- Use it for small lists that change rarely (an internal testers list, a handful of accounts).
-- A lookup is a hash lookup in memory: no network, so the answer is never missing because of a store. It is not a member when no provider holds the segment (unknown only for a segment with `onError: unknown`, see [Failure policy of a segment](segments.md#failure-policy-of-a-segment)).
-- Memory grows with the list. For a large or fast changing audience use a [dynamic segment](segments-dynamic.md).
-- Freshness is the time of the last load of the member file.
+## Example
 
-## In the relay proxy
-
-A flag set lists the `Segments` documents that its rules can use in `segmentSources`. When the relay proxy builds the flag set it makes one catalog of the segments of those documents (a later source wins on a repeated name).
-
-- The members of a static segment are read once for each version of the document, held as a hash set in memory and shared by the flag sets that list the document.
-- A rule over a static segment is answered from that set: no call to a provider and no allocation more than the same rule over an `in [...]` list.
-
-- **A flag set is built only when every one of its sources resolves** (the flags objects and the `Segments` objects).
-  - A new flag set whose segment source never loaded stays `pending` and serves no flag.
-  - Only a flag set with an earlier valid build keeps serving it, flags and catalog together, so a change of another source never builds it against an incomplete catalog.
-- **A reload that changes the members** builds a new catalog for the flag sets that list the document and the next request uses it.
-  - A flag set that does not list the document is not rebuilt.
-  - The flags that use a changed segment are reported as updated to the change streams (WebSocket, SSE, OFREP event stream) and their hash in `/v1/flag/change` changes.
-  - A segment that no flag uses changes nothing.
-- **The public flag set** keeps, for each flag, the catalog of the flag set that the flag comes from: two public flag sets can define a segment of the same name with different members, and a flag always uses the members of its own flag set.
-- **A segments object that stops being good** (a version that does not decode or validate, or is stale) keeps serving its last good members.
-  - The evaluation still reports `HEALTHY`: static members are published content like flags, and a flag that is kept as last known good is not marked in a response either.
-  - The degradation is in `/info`: the object shows `invalid` or `stale` with the checksum that it still holds, and the flag sets that list it.
-- `/info` shows, for each flag set, how many static and dynamic segments it has (`segments`, left out when it has none). A segment source that is not a loaded `Segments` object makes the entry of the flag set invalid: a flag set that was built keeps its last build, a new one stays pending.
-
-## Published form
-
-In a flag set published through the control plane, a static segment is a definition with inline `members` in a
-document of kind `Segments` (see [the document format](../go-module/controlplane.md#segments-document)):
+A `Segments` document with two static segments (see [the document format](../go-module/controlplane.md#segments-document)):
 
 <!-- segments-doc -->
 ```yaml
@@ -45,12 +21,31 @@ segments:
     members: []
 ```
 
-Duplicates are rejected, an empty list is allowed, and the list is bounded (100000 members, 4 MiB).
+A flag set lists the document in `segmentSources`, and its rules use the segment:
 
-## Member file
+```yaml
+query: targetingKey in segment("beta-testers")
+```
 
-- One value per line. A UTF-8 byte order mark, blanks, carriage returns and blank lines are ignored; duplicates are one member.
-- `segment.ReadMemberSet` reads the file into a set, bounded by `segment.Limits` (rows and bytes, with defaults).
+Publish with [`semaphore-cli publish`](../tooling/publish.md). A change of members reaches the relay with the next
+generation of the control plane.
+
+## Limits
+
+- At most 100000 members and 4 MiB for each segment. Duplicates are rejected, an empty list is allowed.
+- Memory grows with the list. For a large or fast changing audience use a [dynamic segment](segments-dynamic.md).
+- A lookup is made in memory: it never fails because of a store. The members are as fresh as the last published
+  generation.
+- A flag set is served only when every one of its sources (flags and `Segments` documents) has loaded. A new flag set
+  whose segment document never loaded stays `pending` and serves no flag. A flag set that was built keeps its last build.
+- A `Segments` document that stops being good (does not decode or validate, or is stale) keeps serving its last good
+  members. The evaluation still reports `HEALTHY`; `/info` shows the object as `invalid` or `stale`.
+- A change of members is reported as an update of the flags that use the segment (change streams, `/v1/flag/change`).
+  A segment that no flag uses changes nothing.
+- A flag set can list several documents in `segmentSources`: a later source wins on a repeated segment name.
+- Two public flag sets can define a segment of the same name with different members: a flag always uses the members of
+  its own flag set.
+- `/info` shows how many static and dynamic segments each flag set has.
 
 ## Use it in the Go module
 
@@ -69,4 +64,5 @@ client, err := ffclient.New(&ffclient.Config{
 ```
 
 - `segment.NewMemoryProvider` and `segment.NewMemoryProviderFromSets` build the provider from member sets.
-- Loading a member file from an S3 object, and the relay proxy settings, are not available yet (see [Segments](segments.md)).
+- `segment.ReadMemberSet` reads a member file (one value per line; blanks, a byte order mark and blank lines are
+  ignored; duplicates are one member), bounded by `segment.Limits`.

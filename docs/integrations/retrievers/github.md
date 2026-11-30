@@ -48,7 +48,7 @@ defer client.Close()
 
 You can authenticate as a [GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/about-creating-github-apps) instead of using a personal access token. This removes the dependency on a user account and gives you fine-grained, repo-scoped permissions.
 
-The retriever handles the OAuth flow internally: it signs a short-lived JWT with the app's private key, exchanges it for an installation token, caches the token, and refreshes it automatically before expiry.
+The retriever signs in with the app's private key and renews its access token by itself.
 
 **GitHub App prerequisites:**
 - Repository permission: **Contents: read-only** (Metadata: read is implicit).

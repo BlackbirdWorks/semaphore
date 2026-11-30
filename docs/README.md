@@ -8,9 +8,9 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 
 ## Relay proxy
 - [Overview](relay-proxy/README.md)
-- [Installation](relay-proxy/install.md) and [Releasing](RELEASING.md)
+- [Installation](relay-proxy/install.md)
 - [Getting started](relay-proxy/getting-started.md) and [with a file store](relay-proxy/getting-started-file-store.md) (no emulator)
-- [Bootstrap file, version 2](relay-proxy/bootstrap-config.md) (the configuration of the relay: connections, flag sets, API keys, exporters)
+- [Bootstrap file](relay-proxy/bootstrap-config.md) (the configuration of the relay: connections, flag sets, API keys, exporters)
 - [Schema reference](reference/schema.md) (generated: bootstrap file, manifest, flag-set and segments documents)
 - [Relay core](relay-proxy/relay-core.md) (how the relay starts, reloads in place and shuts down)
 - [Runbook](relay-proxy/runbook.md) (store outage, bad object, rejected generation, `pendingRestart`, key rotation, rollback)
@@ -21,25 +21,19 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Change stream limits](relay-proxy/stream-limits.md) (cap of open streams, reconnect jitter, key in a header)
 - [Event accelerator](relay-proxy/event-accelerator.md) (poll the manifest as soon as S3 says it changed)
 - [Client compatibility](relay-proxy/client-compatibility.md) (OpenFeature and OFREP provider test coverage)
-- [Performance](performance.md) (throughput and latency, single and bulk evaluation, HTTP/1.1 and HTTP/2)
-- [Scale](scale.md) (thousands of flag sets, reloaded in place: what is tested and how to run the full size)
-- [Fleet test](fleet-test.md) (a seeded fleet of flag sets evaluated in parallel through one relay, with a reload; sizes and run time)
-- [PGO](pgo.md) (profile-guided optimisation of the relay: how the profile is produced, reviewed and used; the measured gain)
+- [Performance](performance.md) (what to expect: throughput, latency and thousands of flag sets, and the limits)
 - [Advanced usage](relay-proxy/advanced-usage.md) (manual refresh, flag validation, FIPS)
 
 ## Concepts
 - [Architecture](concepts/architecture.md)
 - [Flag evaluation](concepts/flag-evaluation.md)
 - [Evaluation context](concepts/evaluation-context.md)
-- [Flag sets](concepts/flagset.md)
-- [Live reload](concepts/live-reload.md)
-- [Reload semantics](concepts/reload-semantics.md)
+- [Flag sets](concepts/flagset.md) (definition, API keys and what a key gets)
+- [Live reload](concepts/live-reload.md) (what a reload keeps, flag-set states, what needs a restart)
 - [Manifest and document model](concepts/manifest-and-documents.md)
-- [Store request budget](concepts/request-budget.md)
-- [Flag sets and evaluation](concepts/flag-sets-and-evaluation.md)
 - [Connections](concepts/connections.md)
 - [Events and notifiers](concepts/events-and-notifiers.md)
-- [Control-plane polling](concepts/control-plane-polling.md)
+- [Control-plane polling](concepts/control-plane-polling.md) (poll settings, request budget, failures, state directory)
 - [Control-plane file store](concepts/control-plane-file-store.md)
 - [Control-plane HTTP store](concepts/control-plane-http-store.md)
 - [Control-plane Google Cloud Storage and Azure Blob Storage stores](concepts/control-plane-cloud-stores.md)
@@ -68,11 +62,12 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Configuration](go-module/configuration.md)
 - [Store flags](go-module/store_file.md), [target a user](go-module/target_user.md), [collect data](go-module/data_collection.md), [notifiers](go-module/notifier.md)
 - [Control plane document format](go-module/controlplane.md) (manifest, flag-set documents and flag objects for publishers)
+- [Segment stores](go-module/segment-stores.md) (Redis and Valkey segment providers, for embedding the engine)
 - [Document versions and compatibility](go-module/document-versioning.md)
 - [Publish to S3 (`s3publish`)](go-module/s3publish.md) (upload protocol: objects first, manifest last, conditional writes)
 
 ## Migration
-- [From the go-feature-flag relay proxy (config v1)](migration/from-go-feature-flag.md)
+- [Migrate from GO Feature Flag](migration/from-go-feature-flag.md)
 - [Rename to Semaphore (old names that are still accepted)](migration/rename-to-semaphore.md)
 - [Prometheus metric renames](migration/metric-renames.md)
 - [Removal of `ffuser` and the `user` request field](migration/remove-ffuser.md)
@@ -82,3 +77,6 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 ## Tooling
 - [Command line](tooling/cli.md): [evaluate](tooling/evaluate.md), [lint](tooling/linter.md), [generate](tooling/generate.md), [publish](tooling/publish.md), [config](tooling/config.md), [segment](tooling/segment.md)
 - [Auto-complete (JSON schema)](tooling/autocomplete.md)
+
+## Contributing
+- [Contributing / internals](dev/README.md) (for people who work on Semaphore itself: releasing, PGO, test fleet, performance harness)

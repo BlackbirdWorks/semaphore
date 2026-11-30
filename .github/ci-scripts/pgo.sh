@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Profile-guided optimisation helpers of the relay proxy (docs/pgo.md). Run from anywhere; works on the root module.
+# Profile-guided optimisation helpers of the relay proxy (docs/dev/pgo.md). Run from anywhere; works on the root module.
 #
 #   profile OUT              run the fleet workload and write the filtered CPU profile to OUT
 #   check BINARY             fail unless BINARY was built with a PGO profile (go version -m shows -pgo=)

@@ -60,7 +60,7 @@ When the store cannot answer:
 - A `snapshot` that was loaded keeps answering from the last good set with `STALE`.
 - The segment `onError` setting can change the answer.
 
-The full list, row by row, is the table [What happens when the store is down](segments-dynamic.md#what-happens-when-the-store-is-down). The chaos tests check each row (kill, pause, added latency), and the [runbook](../relay-proxy/runbook.md#segment-store-outages) says what to look at.
+The full list, row by row, is the table [What happens when the store is down](segments-dynamic.md#what-happens-when-the-store-is-down). The [runbook](../relay-proxy/runbook.md#segment-store-outages) says what to look at.
 
 ## Move a large inline list into a store
 
