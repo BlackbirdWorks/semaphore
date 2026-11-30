@@ -1,12 +1,19 @@
-package corehttp
+package corehttp_test
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -15,8 +22,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// TestConfigInfo pins the objects of /info for the states the e2e scenarios cannot reach: a stale object keeps its held
-// checksum, shows the listed one and the closed reason; free text never appears.
 const (
 	usedName   = "used"
 	unusedName = "unused"
@@ -27,9 +32,68 @@ const (
 	outIgnore  = "ignored"
 	outApply   = "applied"
 	outReject  = "rejected"
+
+	nameNoRuntime = "no runtime"
+	nameShared    = "shared"
+	stateDegraded = "degraded"
+	stateReady    = "ready"
 )
 
-func TestConfigInfo(t *testing.T) {
+// statusSource is a core that has a fixed status and no flag set: /info answers from the status.
+type statusSource struct {
+	holder *flagruntime.Holder
+	status relaycore.Status
+}
+
+func (s *statusSource) Holder() *flagruntime.Holder     { return s.holder }
+func (*statusSource) Evaluator() *flagruntime.Evaluator { return nil }
+func (s *statusSource) Status() relaycore.Status        { return s.status }
+func (*statusSource) Collect(events.Event) bool         { return false }
+func (*statusSource) DropNotPublic(int)                 {}
+func (*statusSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
+	return relaycore.RefreshResult{}, nil
+}
+
+// infoConfig serves /info of a core with the status and returns the config part of the answer, as JSON.
+func infoConfig(t *testing.T, status *relaycore.Status) []byte {
+	t.Helper()
+
+	streams := corehttp.NewStreams(t.Context())
+
+	t.Cleanup(func() { assert.NoError(t, streams.Close(context.Background())) })
+
+	srv, err := corehttp.New(
+		&statusSource{holder: flagruntime.NewHolder(), status: *status},
+		&corehttp.Config{Settings: &api.Settings{}, Streams: streams},
+	)
+	require.NoError(t, err)
+
+	code, _, body := do(t, http.MethodGet, serve(t, &srv)+"/info", "", nil)
+	require.Equal(t, http.StatusOK, code)
+
+	var info struct {
+		Config json.RawMessage `json:"config"`
+	}
+
+	require.NoError(t, json.Unmarshal(body, &info))
+
+	return info.Config
+}
+
+func infoOfStatus(t *testing.T, status *relaycore.Status) model.ConfigInfo {
+	t.Helper()
+
+	var cfg model.ConfigInfo
+
+	require.NoError(t, json.Unmarshal(infoConfig(t, status), &cfg))
+
+	return cfg
+}
+
+// TestInfo pins the objects of /info for the states the e2e scenarios cannot reach: a stale object keeps its held
+// checksum, shows the listed one and the closed reason; free text never appears. Before any runtime the lists are
+// empty, not null.
+func TestInfo(t *testing.T) {
 	t.Parallel()
 
 	now := clock.Now()
@@ -73,9 +137,9 @@ func TestConfigInfo(t *testing.T) {
 		},
 	}
 
-	want := model.ConfigInfo{
+	wantFull := model.ConfigInfo{
 		EventAccelerator: &model.EventAcceleratorInfo{
-			State: "degraded", LastMessage: &synced, ReceiveErrors: 3, MinIntervalSeconds: 10,
+			State: stateDegraded, LastMessage: &synced, ReceiveErrors: 3, MinIntervalSeconds: 10,
 			DeleteErrors: 2, LastDeleteError: &synced,
 			Messages: map[string]uint64{"matched": 2, "skipped": 5, "malformed": 1},
 			Polls:    map[string]uint64{"requested": 2, "unneeded": 0},
@@ -87,8 +151,8 @@ func TestConfigInfo(t *testing.T) {
 		Staleness:    model.StalenessInfo{LastConfirmed: &synced, LastSuccessfulReload: &synced, AgeSeconds: 90},
 		Reloads:      map[string]uint64{outApply: 2, outReject: 1, outIgnore: 0},
 		FlagSets: []model.FlagSetInfo{
-			{Name: "a", State: "ready", Problems: []model.ProblemInfo{}, Flags: 3},
-			{Name: "b", State: "degraded", APIKeys: 2,
+			{Name: "a", State: stateReady, Problems: []model.ProblemInfo{}, Flags: 3},
+			{Name: "b", State: stateDegraded, APIKeys: 2,
 				Problems: []model.ProblemInfo{{Code: "source-degraded", Subject: staleName}}},
 		},
 		Objects: []model.ObjectInfo{
@@ -101,25 +165,39 @@ func TestConfigInfo(t *testing.T) {
 		Generation:     4, Snapshot: 5,
 	}
 
-	assert.Equal(t, want, configInfo(&status, now))
+	wantNone := model.ConfigInfo{
+		Reloads:        map[string]uint64{outApply: 0, outReject: 0, outIgnore: 0},
+		FlagSets:       []model.FlagSetInfo{},
+		Objects:        []model.ObjectInfo{},
+		Withdrawn:      []model.WithdrawnInfo{},
+		PendingRestart: []string{},
+		Public:         model.PublicInfo{Sets: []string{}, Flags: 0, Present: false},
+	}
+
+	tests := []struct {
+		status *relaycore.Status
+		name   string
+		want   model.ConfigInfo
+	}{
+		{name: "full runtime", status: &status, want: wantFull},
+		{name: nameNoRuntime, status: &relaycore.Status{}, want: wantNone},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want, err := json.Marshal(tt.want)
+			require.NoError(t, err)
+
+			assert.JSONEq(t, string(want), string(infoConfig(t, tt.status)))
+		})
+	}
 }
 
-// TestConfigInfo_NoRuntime pins /info before any runtime: empty lists, not null.
-func TestConfigInfo_NoRuntime(t *testing.T) {
-	t.Parallel()
-
-	got := configInfo(&relaycore.Status{}, clock.Now())
-
-	assert.Equal(t, map[string]uint64{outApply: 0, outReject: 0, outIgnore: 0}, got.Reloads)
-	assert.Equal(t, []model.FlagSetInfo{}, got.FlagSets)
-	assert.Equal(t, []model.ObjectInfo{}, got.Objects)
-	assert.Equal(t, []string{}, got.PendingRestart)
-	assert.Equal(t, model.StalenessInfo{}, got.Staleness)
-}
-
-// keptFlags of /info counts the flags that a restart would lose: the rejected flags that are still served from an
+// The kept flags of /info count the flags that a restart would lose: the rejected flags that are still served from an
 // earlier version, in the objects that a flag set serves from.
-func TestConfigInfoKeptFlagsCountOnlyTheObjectsAFlagSetUses(t *testing.T) {
+func TestInfo_KeptFlags(t *testing.T) {
 	t.Parallel()
 
 	kept := []flagruntime.FlagRejection{{Flag: "x", Kept: true}, {Flag: "y"}, {Flag: "z", Kept: true}}
@@ -154,7 +232,7 @@ func TestConfigInfoKeptFlagsCountOnlyTheObjectsAFlagSetUses(t *testing.T) {
 				Runtime: &flagruntime.Status{Objects: objects, FlagSets: tt.sets},
 			}}
 
-			got := configInfo(&status, clock.Now())
+			got := infoOfStatus(t, &status)
 			assert.Equal(t, tt.wantKept, got.State.KeptFlags)
 
 			perObject := 0

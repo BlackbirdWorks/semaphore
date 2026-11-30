@@ -80,7 +80,7 @@ func TestReadiness(t *testing.T) {
 		steps []step
 	}{
 		{"cold start without manifest then manifest", []step{
-			{name: "no runtime", status: &relaycore.Status{}, wantReadyz: 503, wantReadyBod: notReadyStarting,
+			{name: nameNoRuntime, status: &relaycore.Status{}, wantReadyz: 503, wantReadyBod: notReadyStarting,
 				wantStartz: 503, wantStartBod: notReadyStarting},
 			{name: "empty runtime", status: runtimeStatus(0, 0, nil, nil), wantReadyz: 503,
 				wantReadyBod: notReadyStarting, wantStartz: 503, wantStartBod: notReadyStarting},
@@ -111,7 +111,7 @@ func TestReadiness(t *testing.T) {
 				wantReadyBod: bodyEmpty, wantStartz: 200, wantStartBod: bodyStarted},
 		}},
 		{"once ready it stays ready", []step{
-			{name: "ready", status: runtimeStatus(2, 1, serving(), okObject), wantReadyz: 200,
+			{name: stateReady, status: runtimeStatus(2, 1, serving(), okObject), wantReadyz: 200,
 				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 			{name: "generation reads zero again", status: runtimeStatus(2, 0, serving(), okObject),
 				wantReadyz: 200, wantReadyBod: bodyServing, wantStartz: 200,
@@ -130,7 +130,7 @@ func TestReadiness(t *testing.T) {
 			}, wantReadyz: 200, wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 		}},
 		{"shutdown is first", []step{
-			{name: "ready", status: runtimeStatus(2, 1, serving(), okObject), wantReadyz: 200,
+			{name: stateReady, status: runtimeStatus(2, 1, serving(), okObject), wantReadyz: 200,
 				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 			{name: "begin shutdown", status: runtimeStatus(2, 1, serving(), okObject), beginStop: true,
 				wantReadyz: 503, wantReadyBod: notReadyStop, wantStartz: 200, wantStartBod: bodyStarted},
@@ -187,7 +187,7 @@ func TestReadiness_ClosedLists(t *testing.T) {
 		[]string{"starting", "waiting-for-manifest", "waiting-for-segment-stores", "shutting-down"},
 		corehttp.Reasons(),
 	)
-	assert.Equal(t, []string{"empty", "serving", "degraded"}, corehttp.ReadyStates())
+	assert.Equal(t, []string{"empty", "serving", stateDegraded}, corehttp.ReadyStates())
 }
 
 const (
