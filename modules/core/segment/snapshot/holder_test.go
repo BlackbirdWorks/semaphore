@@ -724,3 +724,20 @@ func TestAHolderReportsStaleOnlyWhileItServesALastKnownGoodSet(t *testing.T) {
 		assert.Equal(t, step.wantStale, holder.Stale(), step.name)
 	}
 }
+
+func TestCapabilities_HolderStatesStale(t *testing.T) {
+	t.Parallel()
+
+	holder, _ := loaded(t, "a")
+
+	caps := holder.Capabilities()
+
+	assert.Same(t, holder, caps.Stale)
+	assert.False(t, caps.Stale.Stale())
+	assert.Nil(t, caps.Initializer)
+	assert.Nil(t, caps.Shutdowner)
+	assert.Nil(t, caps.Existencer)
+	assert.Nil(t, caps.Health)
+	assert.Nil(t, caps.Atomic)
+	assert.False(t, caps.AnswersFromMemory)
+}

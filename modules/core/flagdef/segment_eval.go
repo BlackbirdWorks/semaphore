@@ -293,7 +293,7 @@ func (q *queryContext) defines(name string) bool {
 // lookup was answered. A provider that returns an error may have answered some lookups first: the answers that are
 // Member or NotMember are kept, the others are Unknown, and the health is a store error. A state that is not one of
 // the three constants is Unknown. A provider that panics is not trusted: every state is reset to Unknown. The provider
-// is not called when the context of the request has ended, unless it is an [segment.EndedContextProvider]; the end of
+// is not called when the context of the request has ended, unless it states [segment.Capabilities.AnswersFromMemory]; the end of
 // the request is not logged as a failure.
 func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	ctx := q.requestContext
@@ -350,9 +350,7 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 
 // answersWhenEnded reports whether the provider answers from memory when the context of the request has ended.
 func (q *queryContext) answersWhenEnded() bool {
-	_, ok := q.segments.(segment.EndedContextProvider)
-
-	return ok
+	return q.segments != nil && q.segments.Capabilities().AnswersFromMemory
 }
 
 // sanitize makes every state that is not one of the three constants Unknown.
@@ -390,8 +388,8 @@ func (q *queryContext) callProvider(ctx context.Context, lookups []segment.Looku
 		}
 
 		// Stale is part of the provider: a panic here is a provider that panicked, and is not trusted
-		reporter, ok := q.segments.(segment.StaleReporter)
-		stale = ok && reporter.Stale()
+		reporter := q.segments.Capabilities().Stale
+		stale = reporter != nil && reporter.Stale()
 	}()
 
 	return stale, err

@@ -99,8 +99,8 @@ func loadSegments() map[string]valkeysegment.SegmentOptions {
 func shutdownProvider(tb testing.TB, prov segment.Provider) {
 	tb.Helper()
 
-	stopper, ok := prov.(segment.Shutdowner)
-	require.True(tb, ok)
+	stopper := prov.Capabilities().Shutdowner
+	require.NotNil(tb, stopper)
 
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 	defer cancel()

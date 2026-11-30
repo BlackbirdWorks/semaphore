@@ -229,7 +229,7 @@ func TestSegmentRuleWithTooManyTerms(t *testing.T) {
 }
 
 // panicProvider is a provider that crashes.
-type panicProvider struct{}
+type panicProvider struct{ segment.NoCapabilities }
 
 func (panicProvider) Contains(context.Context, []segment.Lookup) error { panic("provider crashed") }
 

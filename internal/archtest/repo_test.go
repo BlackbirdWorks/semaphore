@@ -157,16 +157,6 @@ const nextAssertions = `
 	cmd/relayproxy/handler/semaphore/retriever_refresh.go|ForceFlagsRefresh.Handle|service.Refresher
 	cmd/relayproxy/handler/semaphore/retriever_refresh.go|ForceFlagsRefresh.Handle|service.RefreshUnsupported
 	cmd/relayproxy/handler/semaphore/sse_flag_change.go|SSEFlagChange.state|service.ConfigVersioned
-	cmd/relayproxy/segmentstore/connections.go|lazyBinding.Health|segment.HealthReporter
-	modules/core/flagdef/segment_eval.go|queryContext.answersWhenEnded|segment.EndedContextProvider
-	modules/core/flagdef/segment_eval.go|queryContext.callProvider|segment.StaleReporter
-	modules/core/segment/lifecycle.go|HasAtomicExistence|segment.AtomicExistencer
-	modules/core/segment/resolver/resolver.go|Resolver.Health|segment.HealthReporter
-	modules/core/segment/resolver/resolver.go|Resolver.Init|segment.Initializer
-	modules/core/segment/resolver/resolver.go|Resolver.Exists|segment.Existencer
-	modules/core/segment/resolver/resolver.go|Resolver.Shutdown|segment.Shutdowner
-	modules/core/segment/resolver/resolver.go|Resolver.confirmNotLoaded|segment.Existencer
-	modules/core/segment/segmenttest/segmenttest.go|prepare|segment.Shutdowner
 `
 
 const (

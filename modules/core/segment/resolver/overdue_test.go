@@ -311,3 +311,8 @@ func TestResolver_Contains_AStuckExistenceCheckTripsTheThreshold(t *testing.T) {
 	require.NoError(t, res.Contains(context.Background(), again))
 	assert.Equal(t, []string{callAlice, callAlice}, store.callList())
 }
+
+// Capabilities states the behaviour of the fake.
+func (x *gatedLifecycle) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: x, Initializer: x}
+}

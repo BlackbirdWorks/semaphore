@@ -59,6 +59,8 @@ const (
 
 // toy is a correct in-memory provider with one defect that a test switches on.
 type toy struct {
+	segment.NoCapabilities
+
 	members  map[string]map[string]bool
 	late     map[string][]string // segments that appear in the next call that names them
 	failSeg  map[string]bool
@@ -897,4 +899,9 @@ func TestFixture_After(t *testing.T) {
 			assert.NotContains(t, got, 6*bound, "the fixed deadline of six bounds")
 		})
 	}
+}
+
+// Capabilities states the behaviour of the fake.
+func (x *toy) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Atomic: x, Shutdowner: x}
 }

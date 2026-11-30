@@ -451,7 +451,7 @@ func prepare(fixture *Fixture) prepared {
 		fixture: *fixture, waived: fixture.Unsupported, atomic: segment.HasAtomicExistence(fixture.Provider),
 	}
 
-	if shutdowner, ok := fixture.Provider.(segment.Shutdowner); ok {
+	if shutdowner := fixture.Provider.Capabilities().Shutdowner; shutdowner != nil {
 		prep.shutdown = shutdowner.Shutdown
 	}
 
@@ -659,8 +659,11 @@ func Run(t *testing.T, factory Factory, waivers Waivers) Report {
 
 // faultProvider wraps a provider that has no store to fail: it fails, fails for one segment, or hangs on request,
 // and calls the provider the rest of the time. It answers the way a provider that follows the contract does:
-// nothing is answered when the call fails, and a state that the caller left is reset.
+// nothing is answered when the call fails, and a state that the caller left is reset. It does not own the provider,
+// so it states no capability: the suite reads them from the provider itself.
 type faultProvider struct {
+	segment.NoCapabilities
+
 	inner   segment.Provider
 	gate    chan struct{}
 	entered chan struct{}

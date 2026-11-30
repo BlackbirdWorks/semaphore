@@ -618,7 +618,7 @@ func awaitEntered(t *testing.T, entered <-chan struct{}, gate chan struct{}) {
 }
 
 // answersThenPanics sets an answer and then panics: the engine does not trust a provider that panicked.
-type answersThenPanics struct{}
+type answersThenPanics struct{ segment.NoCapabilities }
 
 func (answersThenPanics) Contains(_ context.Context, lookups []segment.Lookup) error {
 	lookups[0].State = segment.Member
@@ -960,3 +960,23 @@ const (
 	nameInit   = "Init"
 	nameExists = "Exists"
 )
+
+// Capabilities states the behaviour of the fake.
+func (x leakyLifecycle) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: x, Initializer: x}
+}
+
+// Capabilities states the behaviour of the fake.
+func (x blockingShutdown) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Shutdowner: x}
+}
+
+// Capabilities states the behaviour of the fake.
+func (x gatedExists) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: x}
+}
+
+// Capabilities states the behaviour of the fake.
+func (x panicky) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: x, Initializer: x, Shutdowner: x}
+}

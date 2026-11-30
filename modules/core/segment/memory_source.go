@@ -30,6 +30,8 @@ const (
 // mutable, with a version for each segment, injectable failures and a hook inside the member stream, so a test can
 // drive any state of a store. It is safe for concurrent use.
 type MemorySource struct {
+	NoCapabilities
+
 	sets     map[string]*MemberSet
 	versions map[string]string
 	fails    map[Op]error

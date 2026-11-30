@@ -310,3 +310,8 @@ func TestResolver_Shutdown_GraceCountsFromTheFirstCall(t *testing.T) {
 	receive(t, secondDone, &secondErr, "the second Shutdown did not end")
 	require.NoError(t, secondErr)
 }
+
+// Capabilities states the behaviour of the fake.
+func (x *stoppedByContext) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Shutdowner: x}
+}

@@ -627,3 +627,8 @@ func (l *lifecycleStore) Exists(
 
 	return out, nil
 }
+
+// Capabilities states the behaviour of the fake.
+func (x *lifecycleStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: x, Initializer: x, Shutdowner: x}
+}

@@ -19,7 +19,7 @@ func (atomicStore) Contains(context.Context, []segment.Lookup) error { return ni
 func (s atomicStore) AtomicExistence() bool { return s.atomic }
 
 // plainStore is a store that does not implement the interface.
-type plainStore struct{}
+type plainStore struct{ segment.NoCapabilities }
 
 func (plainStore) Contains(context.Context, []segment.Lookup) error { return nil }
 
@@ -47,4 +47,9 @@ func TestResolverAtomicExistence(t *testing.T) {
 			assert.Equal(t, tt.want, segment.HasAtomicExistence(res))
 		})
 	}
+}
+
+// Capabilities states the behaviour of the fake.
+func (x atomicStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Atomic: x}
 }

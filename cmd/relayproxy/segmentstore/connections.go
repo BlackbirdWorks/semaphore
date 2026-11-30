@@ -353,10 +353,14 @@ func (l *lazyBinding) Members(ctx context.Context, name string) iter.Seq2[string
 	}
 }
 
+// Capabilities implements [segment.Provider]: the binding reports the health of the store behind it. It does not start or
+// stop the store: the connection owns it.
+func (l *lazyBinding) Capabilities() segment.Capabilities { return segment.Capabilities{Health: l} }
+
 // Health implements [segment.HealthReporter].
 func (l *lazyBinding) Health() segment.Health {
 	if b := l.inner.Load(); b != nil {
-		if reporter, ok := b.Provider.(segment.HealthReporter); ok {
+		if reporter := b.Provider.Capabilities().Health; reporter != nil {
 			return reporter.Health()
 		}
 

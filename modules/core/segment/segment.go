@@ -86,16 +86,14 @@ type Lookup struct {
 // Contains must honour ctx, must not retain lookups after it returns, must not change Segment or ID, and is called by
 // concurrent evaluations: it must be safe for concurrent use. The slice is one per call and can have several lookups
 // of the same segment, so a store can answer them in one round trip.
+//
+// Capabilities states the optional behaviour of the provider (see [Capabilities]); a provider that has none embeds
+// [NoCapabilities]. A provider that wraps another states what it forwards, and it does so on purpose: it owns the
+// wrapped provider (it starts and stops it) or it does not.
 type Provider interface {
 	Contains(ctx context.Context, lookups []Lookup) error
-}
-
-// EndedContextProvider is implemented by a provider that can answer from memory after the context of the request has
-// ended: the evaluation calls it then too (the other providers are not called), and a lookup that it could not answer
-// stays Unknown. The method only marks the capability.
-type EndedContextProvider interface {
-	Provider
-	AnswersFromMemory()
+	// Capabilities returns the optional behaviour of the provider.
+	Capabilities() Capabilities
 }
 
 // Type is the kind of store of the members of a segment.

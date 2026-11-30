@@ -17,6 +17,8 @@ import (
 // hungExistsStore answers the lookups at once (Member for the segment segOther, Unknown for any other, so the
 // resolver asks Exists) and never returns from Exists until it is released, whatever its context says.
 type hungExistsStore struct {
+	segment.NoCapabilities
+
 	gate     chan struct{}
 	entered  chan struct{}
 	calls    []string
@@ -115,4 +117,9 @@ func TestAHungExistenceCheckIsOnePerSegment(t *testing.T) {
 	assert.Equal(t, []segment.State{segment.Member}, []segment.State{other[0].State})
 	assert.Equal(t, wantOverdue, res.Status().Overdue)
 	assert.Equal(t, append(wantCalls, segOther+":"+idAlice), store.callList())
+}
+
+// Capabilities states the behaviour of the fake.
+func (x *hungExistsStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: x}
 }

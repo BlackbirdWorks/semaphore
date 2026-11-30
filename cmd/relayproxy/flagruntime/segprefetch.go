@@ -59,9 +59,10 @@ func (p *prefetched) Contains(ctx context.Context, lookups []segment.Lookup) err
 	return nil
 }
 
-// AnswersFromMemory implements [segment.EndedContextProvider]: the answers of the batch are in memory, whatever the
-// state of the request.
-func (*prefetched) AnswersFromMemory() {}
+// Capabilities implements [segment.Provider]: the answers of the batch are in memory.
+func (*prefetched) Capabilities() segment.Capabilities {
+	return segment.Capabilities{AnswersFromMemory: true}
+}
 
 // batch collects the memberships that the flags of an evaluation need.
 type batch struct {
