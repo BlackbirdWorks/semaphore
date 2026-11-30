@@ -33,8 +33,9 @@ type FlagEntry struct {
 	value *yaml.Node
 	// Name is the key of the flag.
 	Name string
-	// Digest is the SHA-256 of the value node tree: kind, style, tag and text of every node, in order. Two flags with
-	// the same digest decode to the same value, whatever line they sit on and whatever the text around them is.
+	// Digest is the SHA-256 of the value node tree: kind, style, tag, anchor and text of every node, in order. Two
+	// flags with the same digest decode and check the same, whatever line they sit on and whatever the text around
+	// them is. The anchor is in it because the check of a time reads it (an anchored time is refused).
 	Digest [sha256.Size]byte
 }
 
@@ -177,6 +178,8 @@ func appendNode(buf []byte, node *yaml.Node) ([]byte, bool) {
 	buf = binary.AppendUvarint(buf, uint64(node.Style))
 	buf = binary.AppendUvarint(buf, uint64(len(node.Tag)))
 	buf = append(buf, node.Tag...)
+	buf = binary.AppendUvarint(buf, uint64(len(node.Anchor)))
+	buf = append(buf, node.Anchor...)
 	buf = binary.AppendUvarint(buf, uint64(len(node.Value)))
 	buf = append(buf, node.Value...)
 	buf = binary.AppendUvarint(buf, uint64(len(node.Content)))

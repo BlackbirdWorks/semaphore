@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -375,33 +375,140 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 		f.Add([]byte(generatedBody(rng)))
 	}
 
-	f.Fuzz(func(t *testing.T, body []byte) {
-		gotText, gotCounted := describeCollect(t, body), describeCounters(t, body)
-		got := gotText + "counters: " + gotCounted
+	f.Add(caseVariantBody(64))
 
-		// the reference takes one of two keys that are the same without case at random, once for each flag set that
-		// it reads the body for: the answer of the collector for a flag set must be one of the answers that the
-		// reference gives for it, the events and the counters of the request both
-		text, counted := referenceAnswer(body)
-		if got == text+"counters: "+counted {
-			return
+	f.Fuzz(func(t *testing.T, body []byte) {
+		assertAgreesWithReference(t, body)
+	})
+}
+
+// caseVariantBody is a body of count events whose keys differ only in case: the reference takes one of the two values
+// of each event at random, so the set of answers for the whole body is of 2 to the power of count.
+func caseVariantBody(count int) []byte {
+	events := make([]string, count)
+	for i := range events {
+		events[i] = `{"key":"pub","vAlue":1,"VaLue":2}`
+	}
+
+	return []byte(`{"events":[` + strings.Join(events, ",") + `]}`)
+}
+
+// assertAgreesWithReference holds the collector to the reference for a body. What the reference decides the same way
+// on every run (the status, the text of an error, the counters, the number of events, a field with no key spelled two
+// ways) is compared exactly. The reference takes one of two keys that are the same without case at random, once for
+// each event and each flag set that it reads the body for, so the answer of the collector for a flag set is held to the
+// values that the reference gave for the same event and the same field, not to one of its answers as a whole: for a
+// body of many such events no sample of reference runs holds the one answer that the collector gives.
+func assertAgreesWithReference(t *testing.T, body []byte) {
+	t.Helper()
+
+	gotText, gotCounted := describeCollect(t, body), describeCounters(t, body)
+
+	// the reference takes one of two keys that are the same without case at random: the answer of the collector for a
+	// flag set must be one of the answers that the reference gives for it, event by event and field by field
+	text, counted := referenceAnswer(body)
+	if gotText+"counters: "+gotCounted == text+"counters: "+counted {
+		return
+	}
+
+	samples := [modeCount][]string{}
+
+	for mode, part := range modeParts(text, counted) {
+		samples[mode] = append(samples[mode], part)
+	}
+
+	for range referenceRepeats {
+		text, counted = referenceAnswer(body)
+
+		for mode, part := range modeParts(text, counted) {
+			samples[mode] = append(samples[mode], part)
+		}
+	}
+
+	for mode, part := range modeParts(gotText, gotCounted) {
+		assert.True(t, agreesWithSamples(part, samples[mode]),
+			"not what the reference gives for flag set %d, event by event and field by field:\n%s", mode, part)
+	}
+}
+
+// fieldMarker finds the start of each field of a dumped event.
+var fieldMarker = regexp.MustCompile(
+	`(?:^|[ {])(?:kind|contextKind|userKey|creationDate|key|variation|value|default|version|source|metadata|` +
+		`context|details)=`)
+
+// pieces splits a line into its fields, so that a field is compared with the same field of the sampled lines.
+func pieces(line string) []string {
+	starts := fieldMarker.FindAllStringIndex(line, -1)
+	if len(starts) == 0 {
+		return []string{line}
+	}
+
+	out := make([]string, 0, len(starts)+1)
+	out = append(out, line[:starts[0][0]])
+
+	for i, loc := range starts {
+		end := len(line)
+		if i+1 < len(starts) {
+			end = starts[i+1][0]
 		}
 
-		seen := [modeCount]map[string]struct{}{{}, {}}
+		out = append(out, line[loc[0]:end])
+	}
 
-		for range referenceRepeats {
-			text, counted = referenceAnswer(body)
+	return out
+}
 
-			for mode, part := range modeParts(text, counted) {
-				seen[mode][part] = struct{}{}
+// agreesWithSamples tells whether the part (an answer and its counters for one flag set) is made of what the samples
+// hold, line by line: when the samples have as many lines as the part, each line of it is split into fields and each
+// field is one of those that a sample has for that line and that place; a line that no sample splits into as many
+// fields is one of the sampled lines whole. Samples of other lengths (an event that is one kind or the other) leave
+// the part to be one of the sampled answers.
+func agreesWithSamples(part string, samples []string) bool {
+	got := strings.Split(part, "\n")
+	rows := make([][]string, len(samples))
+
+	for i, sample := range samples {
+		rows[i] = strings.Split(sample, "\n")
+
+		if len(rows[i]) != len(got) {
+			return slices.Contains(samples, part)
+		}
+	}
+
+	for line := range got {
+		fields := pieces(got[line])
+		seen := make([]map[string]struct{}, len(fields))
+		whole := map[string]struct{}{}
+
+		for i := range seen {
+			seen[i] = map[string]struct{}{}
+		}
+
+		for _, row := range rows {
+			whole[row[line]] = struct{}{}
+
+			sampled := pieces(row[line])
+			if len(sampled) != len(fields) {
+				continue
+			}
+
+			for i, piece := range sampled {
+				seen[i][piece] = struct{}{}
 			}
 		}
 
-		for mode, part := range modeParts(gotText, gotCounted) {
-			assert.Contains(t, slices.Sorted(maps.Keys(seen[mode])), part,
-				"not one of the %d answers of the reference for flag set %d", len(seen[mode]), mode)
+		if _, ok := whole[got[line]]; ok {
+			continue
 		}
-	})
+
+		for i, piece := range fields {
+			if _, ok := seen[i][piece]; !ok {
+				return false
+			}
+		}
+	}
+
+	return true
 }
 
 // modeCount is the number of flag sets a body is read for: one that tells and is public, and a plain one.
@@ -420,4 +527,34 @@ func modeParts(text, counted string) [modeCount]string {
 	parts[1] = textSecond + "counters: " + countSecond
 
 	return parts
+}
+
+// TestCollectEvalData_CaseVariantKeys holds the collector to the reference for bodies whose events have keys that are
+// the same without case: the reference takes one of them at random, so each event is held to the values it gave.
+func TestCollectEvalData_CaseVariantKeys(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body []byte
+	}{
+		{name: "one event", body: caseVariantBody(1)},
+		{name: "64 events", body: caseVariantBody(64)},
+		{
+			name: "a field of each event and a plain one",
+			body: []byte(`{"events":[{"key":"pub","vAlue":1,"VaLue":2,"variation":"a"},{"key":"pub","value":3}]}`),
+		},
+		{
+			name: "two kinds of one event",
+			body: []byte(`{"events":[{"kind":"tracking","Kind":"feature","key":"pub"}]}`),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assertAgreesWithReference(t, tt.body)
+		})
+	}
 }

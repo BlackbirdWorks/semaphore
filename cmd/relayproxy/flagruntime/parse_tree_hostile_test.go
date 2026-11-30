@@ -140,9 +140,9 @@ func TestBuilder_Build_ReusedFlagsShapes(t *testing.T) {
 			after: treeFlag("a", 1, "") + treeFlag("c", 2, ""), wantReused: 1,
 		},
 		{
-			name: "an anchor that no alias uses", before: two,
+			name: "an anchor that no alias uses is another text", before: two,
 			after:      "a: &x\n" + strings.TrimPrefix(treeFlag("a", 1, ""), "a:\n") + treeFlag("b", 2, ""),
-			wantReused: 2,
+			wantReused: 1,
 		},
 		{
 			name: "a flag is written in flow style", before: two,
