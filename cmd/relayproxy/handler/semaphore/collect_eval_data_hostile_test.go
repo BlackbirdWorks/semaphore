@@ -90,11 +90,13 @@ func TestCollectEvalData_HostileBodies_AllocationsBudget(t *testing.T) {
 			wantSmall := allocatedBytes(func() { referenceIngest(small) })
 			wantLarge := allocatedBytes(func() { referenceIngest(large) })
 
-			t.Logf("1 MiB: %d bytes (reference %d), 4 MiB: %d bytes (reference %d)", gotSmall, wantSmall, gotLarge, wantLarge)
+			t.Logf("1 MiB: %d bytes (reference %d), 4 MiB: %d bytes (reference %d)",
+				gotSmall, wantSmall, gotLarge, wantLarge)
 
 			assert.LessOrEqual(t, gotSmall, wantSmall, "1 MiB: more than the reference")
 			assert.LessOrEqual(t, gotLarge, wantLarge, "4 MiB: more than the reference")
-			assert.LessOrEqual(t, float64(gotLarge), linearityFactor*float64(max(gotSmall, 1)), "4 times the body, more than 4.5 times the bytes")
+			assert.LessOrEqual(t, float64(gotLarge), linearityFactor*float64(max(gotSmall, 1)),
+				"4 times the body, more than 4.5 times the bytes")
 		})
 	}
 }

@@ -25,8 +25,13 @@ const hostileSeedSize = 128 << 10
 
 // keyField and defaultField are the names of two fields of an event that the generator and the filter name.
 const (
-	keyField     = "key"
-	defaultField = "default"
+	kindField              = "kind"
+	userKeyField           = "userKey"
+	keyField               = "key"
+	defaultField           = "default"
+	contextKindField       = "contextKind"
+	creationDateField      = "creationDate"
+	evaluationContextField = "evaluationContext"
 )
 
 // CollectEvalDataRequest has the name of the request of the handler: the decoder puts it in the text of an error.
@@ -164,7 +169,7 @@ func referenceOne(body []byte, told bool) string {
 	notIngested, dropped := 0, 0
 
 	for _, event := range request.Events.items {
-		if event["kind"] == "tracking" {
+		if event[kindField] == "tracking" {
 			tracked, err := referenceTracking(event)
 
 			switch {
@@ -210,32 +215,27 @@ func referenceOne(body []byte, told bool) string {
 	return out.String()
 }
 
-// referenceIngest reads and converts the events of the body the way the reference does and returns how many it kept,
-// without writing them down: the cost of the old reading, for the rows that compare what a body costs.
-func referenceIngest(body []byte) int {
+// referenceIngest reads and converts the events of the body the way the reference does, without writing them down: the
+// cost of the old reading, for the rows that compare what a body costs.
+func referenceIngest(body []byte) {
 	var request CollectEvalDataRequest
 
-	if json.Unmarshal(body, &request) != nil {
-		return 0
+	err := json.Unmarshal(body, &request)
+	if err != nil {
+		return
 	}
-
-	kept := 0
 
 	for _, event := range request.Events.items {
-		if event["kind"] == "tracking" {
-			if _, err := referenceTracking(event); err == nil {
-				kept++
-			}
+		if event[kindField] == "tracking" {
+			_, err = referenceTracking(event)
+		} else {
+			_, err = referenceFeature(event, request.Meta)
+		}
 
+		if err != nil {
 			continue
 		}
-
-		if _, err := referenceFeature(event, request.Meta); err == nil {
-			kept++
-		}
 	}
-
-	return kept
 }
 
 func boolInt(b bool) int {
@@ -252,8 +252,8 @@ func boolInt(b bool) int {
 func generatedEvent(rng *rand.Rand) string {
 	kinds := []string{`"feature"`, `"tracking"`, `"feature"`, `"other"`, `5`, `null`}
 	fields := []string{
-		"kind", "contextKind", "userKey", "creationDate", keyField, "variation", "value", defaultField, "version",
-		"source", "metadata", "evaluationContext", "trackingEventDetails", "unknown", "other",
+		kindField, contextKindField, userKeyField, creationDateField, keyField, "variation", "value", defaultField,
+		"version", "source", "metadata", evaluationContextField, "trackingEventDetails", "unknown", "other",
 	}
 	values := []string{
 		`"u"`, `""`, `"éé\n"`, `5`, `1680246000011`, `1680246000`, `1.5`, `-3`, `1e3`, `1e21`, `true`, `false`, `null`,

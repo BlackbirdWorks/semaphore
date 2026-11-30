@@ -10,8 +10,8 @@ import (
 // hostileShape builds a request body of about the given number of bytes in one shape that a caller can send to make
 // a decoder work harder than the size of its body: the body must cost time and memory in proportion to its size.
 type hostileShape struct {
-	name  string
 	build func(size int) []byte
+	name  string
 }
 
 const (
@@ -54,8 +54,8 @@ func repeated(kind string, size int, member func(i int) string) []byte {
 	return body.Bytes()
 }
 
-func nested(open, close string, depth int, inner string) string {
-	return strings.Repeat(open, depth) + inner + strings.Repeat(close, depth)
+func nested(open, closer string, depth int, inner string) string {
+	return strings.Repeat(open, depth) + inner + strings.Repeat(closer, depth)
 }
 
 // hostileShapes are the bodies of the rows that guard the cost of the collector.
@@ -63,32 +63,36 @@ func hostileShapes() []hostileShape {
 	const trackingDetails = "trackingEventDetails"
 
 	return []hostileShape{
-		{"deep array around a long string in value", func(size int) []byte {
+		{name: "deep array around a long string in value", build: func(size int) []byte {
 			return []byte(eventsOpen + `feature","key":"pub","value":` +
 				nested("[", "]", hostileDepth, `"`+strings.Repeat("x", size-2*hostileDepth-64)+`"`) + eventsClose)
 		}},
-		{"deep object around a long string in metadata", func(size int) []byte {
+		{name: "deep object around a long string in metadata", build: func(size int) []byte {
 			return []byte(eventsOpen + `feature","key":"pub","metadata":{"a":` +
-				nested(`{"a":`, "}", hostileDepth, `"`+strings.Repeat("x", size-6*hostileDepth-64)+`"`) + `}` + eventsClose)
+				nested(`{"a":`, "}", hostileDepth, `"`+strings.Repeat("x", size-6*hostileDepth-64)+`"`) +
+				`}` + eventsClose)
 		}},
-		{"deep array around a long string in evaluationContext", func(size int) []byte {
+		{name: "deep array around a long string in evaluationContext", build: func(size int) []byte {
 			return []byte(eventsOpen + `tracking","evaluationContext":{"a":` +
 				nested("[", "]", hostileDepth, `"`+strings.Repeat("x", size-2*hostileDepth-64)+`"`) + `}` + eventsClose)
 		}},
-		{"case variants of trackingEventDetails, descending", func(size int) []byte {
+		{name: "case variants of trackingEventDetails, descending", build: func(size int) []byte {
 			count := size / (len(trackingDetails) + 7)
 
 			return repeated("tracking", size, func(i int) string {
 				return `"` + caseVariant(trackingDetails, count-i) + `":{}`
 			})
 		}},
-		{"case variants of trackingEventDetails, ascending", func(size int) []byte {
+		{name: "case variants of trackingEventDetails, ascending", build: func(size int) []byte {
 			return repeated("tracking", size, func(i int) string {
 				return `"` + caseVariant(trackingDetails, i) + `":{}`
 			})
 		}},
-		{"case variants of every tracking field, descending", func(size int) []byte {
-			names := []string{"kind", "contextKind", "userKey", "creationDate", "key", "evaluationContext", trackingDetails}
+		{name: "case variants of every tracking field, descending", build: func(size int) []byte {
+			names := []string{
+				kindField, contextKindField, userKeyField, creationDateField, keyField, evaluationContextField,
+				trackingDetails,
+			}
 
 			return repeated("tracking", size, func(i int) string {
 				name := names[i%len(names)]
@@ -96,8 +100,11 @@ func hostileShapes() []hostileShape {
 				return `"` + caseVariant(name, 1<<len(name)-1-i/len(names)%(1<<len(name))) + `":null`
 			})
 		}},
-		{"case variants of every feature field", func(size int) []byte {
-			names := []string{"contextKind", "userKey", "creationDate", "variation", "value", "default", "version", "source"}
+		{name: "case variants of every feature field", build: func(size int) []byte {
+			names := []string{
+				contextKindField, userKeyField, creationDateField, "variation", "value", defaultField, "version",
+				"source",
+			}
 
 			return repeated("feature", size, func(i int) string {
 				name := names[i%len(names)]
@@ -105,22 +112,22 @@ func hostileShapes() []hostileShape {
 				return `"` + caseVariant(name, i/len(names)%(1<<len(name))) + `":null`
 			})
 		}},
-		{"duplicate kind keys", func(size int) []byte {
+		{name: "duplicate kind keys", build: func(size int) []byte {
 			return repeated("feature", size, func(int) string { return `"kind":"feature"` })
 		}},
-		{"duplicate trackingEventDetails keys", func(size int) []byte {
+		{name: "duplicate trackingEventDetails keys", build: func(size int) []byte {
 			return repeated("tracking", size, func(int) string { return `"trackingEventDetails":{"a":1}` })
 		}},
-		{"non-ASCII keys naming a field", func(size int) []byte {
+		{name: "non-ASCII keys naming a field", build: func(size int) []byte {
 			return repeated("feature", size, func(int) string { return `"Key":"x"` })
 		}},
-		{"non-ASCII keys of other words", func(size int) []byte {
+		{name: "non-ASCII keys of other words", build: func(size int) []byte {
 			return repeated("feature", size, func(int) string { return `"ключ":"x"` })
 		}},
-		{"escaped keys naming a field", func(size int) []byte {
+		{name: "escaped keys naming a field", build: func(size int) []byte {
 			return repeated("feature", size, func(int) string { return `"KEY":1` })
 		}},
-		{"huge metadata", func(size int) []byte {
+		{name: "huge metadata", build: func(size int) []byte {
 			var body bytes.Buffer
 
 			body.WriteString(eventsOpen + `feature","key":"pub","metadata":{"k":0`)
@@ -133,7 +140,7 @@ func hostileShapes() []hostileShape {
 
 			return body.Bytes()
 		}},
-		{"huge evaluationContext", func(size int) []byte {
+		{name: "huge evaluationContext", build: func(size int) []byte {
 			var body bytes.Buffer
 
 			body.WriteString(eventsOpen + `tracking","evaluationContext":{"k":0`)
@@ -146,10 +153,10 @@ func hostileShapes() []hostileShape {
 
 			return body.Bytes()
 		}},
-		{"an element with unknown fields", func(size int) []byte {
+		{name: "an element with unknown fields", build: func(size int) []byte {
 			return repeated("feature", size, func(i int) string { return `"u` + strconv.Itoa(i) + `":1` })
 		}},
-		{"many small events", func(size int) []byte {
+		{name: "many small events", build: func(size int) []byte {
 			const event = `{"kind":"feature","key":"pub","userKey":"u","value":true},`
 
 			return []byte(`{"events":[` + strings.Repeat(event, size/len(event)) + `{}]}`)

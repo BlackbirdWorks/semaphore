@@ -97,24 +97,24 @@ type member struct {
 
 // eventScanner reads the events of one array.
 type eventScanner struct {
-	// the names of the fields of the two kinds of event
-	featureNames  [featFields]string
-	trackingNames [trackFields]string
-	lastText      string
-	data          []byte
-	// members are the keys of the element that name a field of a tracking event, one for each distinct key.
-	members []member
 	// variants maps a key that is not the name of the field to its member, made when the element has one.
 	variants map[string]int
+	lastText string
+	// the names of the fields of the two kinds of event
+	trackingNames [trackFields]string
+	featureNames  [featFields]string
+	// members are the keys of the element that name a field of a tracking event, one for each distinct key.
+	members []member
+	data    []byte
 	// chosen are the values that name each field of a feature event, and exactFeature says that the key was the name.
-	chosen       [featFields]span
-	exactFeature [featFields]bool
+	chosen [featFields]span
 	// exactAt is the member of the key that is the name of each tracking field, plus one, zero for none.
 	exactAt [trackFields]int
-	// keyBuf is the room to unescape a key, which is not zeroed again for each key
-	keyBuf [maxMatchingKey]byte
 	// the last string that was decoded, so a key read twice is decoded once
 	lastSpan span
+	// keyBuf is the room to unescape a key, which is not zeroed again for each key
+	keyBuf       [maxMatchingKey]byte
+	exactFeature [featFields]bool
 	// bad is set when the generic decoder would have refused the array
 	bad bool
 }
@@ -700,7 +700,7 @@ func appendEscape(out, raw []byte) ([]byte, int) {
 		}
 
 		if pair := utf16.DecodeRune(first, hexEscape(raw[unicodeEscape:])); pair != utf8.RuneError {
-			return utf8.AppendRune(out, pair), 2 * unicodeEscape
+			return utf8.AppendRune(out, pair), surrogatePairEscape
 		}
 
 		return utf8.AppendRune(out, utf8.RuneError), unicodeEscape
@@ -709,8 +709,13 @@ func appendEscape(out, raw []byte) ([]byte, int) {
 	}
 }
 
-// unicodeEscape is the length of \uXXXX.
-const unicodeEscape = 6
+// unicodeEscape is the length of \uXXXX, and surrogatePairEscape the length of two.
+const (
+	unicodeEscape       = 6
+	surrogatePairEscape = 2 * unicodeEscape
+	hexDigitBits        = 4
+	hexLetterBase       = 10
+)
 
 // hexEscape returns the character of the \uXXXX at the start of raw, or -1 when raw does not start with one.
 func hexEscape(raw []byte) rune {
@@ -723,11 +728,11 @@ func hexEscape(raw []byte) rune {
 	for _, digit := range raw[2:unicodeEscape] {
 		switch {
 		case digit >= '0' && digit <= '9':
-			number = number<<4 + rune(digit-'0')
+			number = number<<hexDigitBits + rune(digit-'0')
 		case digit >= 'a' && digit <= 'f':
-			number = number<<4 + rune(digit-'a'+10)
+			number = number<<hexDigitBits + rune(digit-'a'+hexLetterBase)
 		case digit >= 'A' && digit <= 'F':
-			number = number<<4 + rune(digit-'A'+10)
+			number = number<<hexDigitBits + rune(digit-'A'+hexLetterBase)
 		default:
 			return -1
 		}
