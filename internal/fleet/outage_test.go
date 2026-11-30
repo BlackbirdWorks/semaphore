@@ -42,9 +42,8 @@ const (
 	// outageContexts is the contexts of each flag set that a pass evaluates.
 	outageContexts = 1
 	// heapRoom is the growth of the live heap of the process, in bytes, that the traffic of the outage may cause besides
-	// the events that the flaky exporter keeps: the caches that a pass warms (connections, buffers). It was 0.3 to
-	// 0.4 MB when measured with the small fleet, with and without the race detector; it is the same for one pass and
-	// for four, which is what the test checks. heapPerEvent is what an event kept by the exporter may cost: an event
+	// the events that the flaky exporter keeps (connections, buffers). It is the same for one pass and for four, which
+	// is what the test checks. heapPerEvent is what an event kept by the exporter may cost: an event
 	// is about a kilobyte, four times that is the margin of its queue entry and its copies.
 	heapRoom     = 4 << 20
 	heapPerEvent = 4 << 10
@@ -311,10 +310,13 @@ func runOutage(t *testing.T, tt *outageRow) {
 	// the traffic before the outage: everything is delivered as usual
 	flaky.mode.Store(modeUp)
 
-	heapBefore := heapNow()
 	offered := sendPass()
 	t.Logf("%d feature events in a pass", offered)
 	requireSettled(t, rel, offered, tracked)
+
+	// the first pass warmed what the relay keeps for the flag sets that it evaluated (the caches of the queries): the
+	// growth that the outage causes is measured from here
+	heapBefore := heapNow()
 
 	snapshot := rel.Status().Events
 	before := *statusOf(t, &snapshot, flakyExporter)
