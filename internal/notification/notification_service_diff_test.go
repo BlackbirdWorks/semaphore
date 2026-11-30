@@ -1,22 +1,20 @@
-package notification
+package notification_test
 
 import (
+	"log/slog"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-func Test_notificationService_getDifferences(t *testing.T) {
+func TestServiceImpl_Notify_Difference(t *testing.T) {
 	t.Parallel()
-
-	type fields struct {
-		Notifiers []notifier.Notifier
-	}
 
 	type args struct {
 		oldCache map[string]flagdef.Flag
@@ -24,10 +22,9 @@ func Test_notificationService_getDifferences(t *testing.T) {
 	}
 
 	tests := []struct {
-		want   notifier.DiffCache
-		args   args
-		name   string
-		fields fields
+		want notifier.DiffCache
+		args args
+		name string
 	}{
 		{
 			name: "Delete flag",
@@ -249,12 +246,35 @@ func Test_notificationService_getDifferences(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := &ServiceImpl{
-				Notifiers: tt.fields.Notifiers,
-				waitGroup: &sync.WaitGroup{},
-			}
-			got := c.getDifferences(tt.args.oldCache, tt.args.newCache)
-			assert.Equal(t, tt.want, got)
+			rec := &recordingNotifier{}
+			svc := notification.NewService([]notifier.Notifier{rec})
+
+			svc.Notify(tt.args.oldCache, tt.args.newCache, slog.New(slog.DiscardHandler))
+			svc.Close()
+
+			assert.Equal(t, []notifier.DiffCache{tt.want}, rec.diffs())
 		})
 	}
+}
+
+// recordingNotifier keeps the differences that it is told about.
+type recordingNotifier struct {
+	got []notifier.DiffCache
+	mu  sync.Mutex
+}
+
+func (r *recordingNotifier) Notify(diff notifier.DiffCache) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.got = append(r.got, diff)
+
+	return nil
+}
+
+func (r *recordingNotifier) diffs() []notifier.DiffCache {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]notifier.DiffCache(nil), r.got...)
 }
