@@ -202,43 +202,36 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 		maxMem  int64
 		maxQ    int64
 		wantCap int64
+		// wantCalls is one: the first flush fails and the clock of the test never moves, so the pause never ends.
+		wantCalls int32
 	}{
-		{name: "default limit is 4x MaxEventInMemory", maxMem: 20000, wantCap: 80000},
-		{name: "default limit has a floor", maxMem: 10, wantCap: 50000},
-		{name: "explicit limit", maxMem: 10, maxQ: 25, wantCap: 25},
+		{name: "default limit is 4x MaxEventInMemory", maxMem: 20000, wantCap: 80000, wantCalls: 1},
+		{name: "default limit has a floor", maxMem: 10, wantCap: 50000, wantCalls: 1},
+		{name: "explicit limit", maxMem: 10, maxQ: 25, wantCap: 25, wantCalls: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			exp := &failingExporter{}
+			clk := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQ,
+				Now: clk.now,
 			}}, time.Hour, nil)
 			defer mgr.Stop()
 
 			const totalEvents = 100000
-			// The flush backoff compares time.Now().UnixNano() (wall clock) against its deadline, on
-			// purpose: it paces real goroutines, and the package clock is frozen by TestMain. Measure
-			// the elapsed time on that same wall clock. A backwards wall-clock step during the test
-			// is out of scope (a negative elapsed is treated as 0).
-			begin := time.Now().UnixNano()
-
 			for range totalEvents {
 				mgr.AddEvent(&exporter.FeatureEvent{Key: "k"})
 			}
 
-			elapsed := max(time.Duration(time.Now().UnixNano()-begin), 0)
 			dc, ok := mgr.(exporter.DroppedEventsCounter)
 			require.True(t, ok)
 			assert.Equal(t, int64(totalEvents)-tt.wantCap, dc.DroppedEvents())
 			// Without backoff the exporter would have been called for every event above the threshold.
-			// A failed flush delays the next event-count flush by flushRetryBackoff (1s) from the end
-			// of the failed attempt, so two attempts start at least 1s apart: during elapsed, at most
-			// one attempt per whole second after the first one. The bound is exact whatever the
-			// speed of the machine (a slow runner gets more windows, never more attempts per window).
-			assert.LessOrEqual(t, int64(exp.calls.Load()), 1+int64(elapsed/time.Second))
+			assert.Equal(t, tt.wantCalls, exp.calls.Load())
 		})
 	}
 }
