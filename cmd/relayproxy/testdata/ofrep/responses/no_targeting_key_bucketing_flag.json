@@ -1,5 +1,6 @@
 {
   "errorCode": "TARGETING_KEY_MISSING",
   "errorDetails": "Error while evaluating the flag: number-flag",
+  "reason": "ERROR",
   "key": "number-flag"
 }

@@ -41,6 +41,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		DisableSemaphoreMetadata: cfg.Evaluation.DisableSemaphoreMetadata,
 		Pprof:                    cfg.Server.Ops.Pprof.Enabled,
 		ValidateFlags:            validateFlagsLimits(&cfg.Server.ValidateFlags),
+		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
 		Telemetry: opentelemetry.Settings{
 			Version:      version,
 			OTLPEndpoint: cfg.Observability.Tracing.OTLPEndpoint,
@@ -274,4 +275,14 @@ func validateFlagsLimits(file *bootstrap.ValidateFlags) controller.ValidateFlags
 	}
 
 	return limits
+}
+
+// collectorMaxBodyBytes returns the limit of the body of the data collector; zero when the file does not set it,
+// which the collector reads as its default.
+func collectorMaxBodyBytes(file *bootstrap.Collector) int64 {
+	if file.MaxBodySize == nil {
+		return 0
+	}
+
+	return int64(*file.MaxBodySize)
 }

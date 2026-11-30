@@ -52,7 +52,7 @@ type collectEvalDataWant struct {
 	collectedDataFile string
 	httpCode          int
 	errorCode         int
-	warnings          int
+	lines             int
 	handlerErr        bool
 }
 
@@ -104,10 +104,10 @@ func runCollectEvalDataTests(t *testing.T, tests []collectEvalDataCase) {
 			})
 
 			// the lines of the handler go through the logger of the request, with its request ID.
-			require.Len(t, logs.All(), tt.want.warnings)
+			require.Len(t, logs.All(), tt.want.lines)
 
 			for _, entry := range logs.All() {
-				assert.Equal(t, slog.LevelWarn, entry.Level)
+				assert.Equal(t, slog.LevelDebug, entry.Level)
 				assert.Equal(t, "req-1", entry.ContextMap()["request_id"])
 			}
 
@@ -232,7 +232,7 @@ func Test_collect_eval_data_Handler_ErrorsAndMetadata(t *testing.T) {
 				httpCode:          http.StatusOK,
 				bodyFile:          testdataDir + collectEvalDataValid,
 				collectedDataFile: testdataDir + "/collect_eval_data/valid_collected_data_with_timestamp_ms.json",
-				warnings:          1,
+				lines:             1,
 			},
 		},
 		{

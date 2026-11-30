@@ -231,7 +231,7 @@ func operationOFREPEval(api huma.API) *huma.Operation {
 				api,
 				"Forbidden - The API key does not give access to a flag set (an admin key)",
 			),
-			statusKey(http.StatusNotFound): jsonResponse[model.OFREPEvaluateResponseError](
+			statusKey(http.StatusNotFound): jsonResponse[model.OFREPNotFoundResponseError](
 				api,
 				"Flag Not Found",
 			),

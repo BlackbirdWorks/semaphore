@@ -1,4 +1,5 @@
 {
   "errorCode": "INVALID_CONTEXT",
-  "errorDetails": "Semaphore requires an evaluation context in the request."
+  "errorDetails": "Semaphore requires an evaluation context in the request.",
+  "reason": "ERROR"
 }

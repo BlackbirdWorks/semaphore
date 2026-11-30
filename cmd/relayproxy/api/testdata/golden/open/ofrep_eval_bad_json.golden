@@ -4,4 +4,4 @@ Vary: Origin
 X-Gofeatureflag-Version: v0.0.0-golden
 X-Semaphore-Version: v0.0.0-golden
 ---
-"{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=unexpected end of JSON input\",\"key\":\"test-flag\"}\n"
+"{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=unexpected end of JSON input\",\"reason\":\"ERROR\",\"key\":\"test-flag\"}\n"

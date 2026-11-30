@@ -735,6 +735,12 @@
           },
           "errorDetails": {
             "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ERROR"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -781,6 +787,12 @@
             "type": "string"
           },
           "key": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ERROR"
+            ],
             "type": "string"
           }
         },
@@ -864,6 +876,29 @@
           "key",
           "reason",
           "variant"
+        ],
+        "type": "object"
+      },
+      "OFREPNotFoundResponseError": {
+        "additionalProperties": false,
+        "properties": {
+          "errorCode": {
+            "enum": [
+              "FLAG_NOT_FOUND"
+            ],
+            "type": "string"
+          },
+          "errorDetails": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "errorCode",
+          "errorDetails",
+          "key"
         ],
         "type": "object"
       },
@@ -1800,7 +1835,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OFREPEvaluateResponseError"
+                  "$ref": "#/components/schemas/OFREPNotFoundResponseError"
                 }
               }
             },

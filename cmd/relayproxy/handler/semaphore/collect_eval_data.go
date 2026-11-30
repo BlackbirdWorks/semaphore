@@ -18,7 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/exporter"
 )
@@ -91,9 +90,12 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	logger := logging.FromContext(ctx)
 
 	var counterTracking, counterEvaluation int
-	// notIngested counts the feature events that did not reach the exporters of a flag set that tells (the v2 core):
-	// the ones that failed conversion and the ones its queue refused.
+	// notIngested counts the events that did not reach the exporters of a flag set that tells (the v2 core): the
+	// ones that failed conversion and the ones its queue refused.
 	notIngested := 0
+	// invalid counts the events that failed conversion and millis the creation dates that were in milliseconds: the
+	// request logs them once, never one line per event (a caller can send any number of them).
+	invalid, millis := 0, 0
 	_, tells := flagset.(service.EventAcceptor)
 
 	// a caller without a key is a caller of the public flags only: its events are for these flags, the others are
@@ -120,10 +122,19 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 			// all good, keep going
 		}
 
-		done := collectOne(ctx, flagset, filter, event, reqBody.Meta, tells, logger)
+		done := collectOne(flagset, filter, event, reqBody.Meta, tells)
 		counterTracking += done.tracked
 		counterEvaluation += done.evaluated
 		notIngested += done.refused
+		invalid += done.invalid
+		millis += done.millis
+	}
+
+	if invalid > 0 || millis > 0 {
+		logger.LogAttrs(ctx, slog.LevelDebug, "events of the collector that were not taken as they were",
+			slog.Int("events", len(reqBody.Events)),
+			slog.Int("invalid", invalid),
+			slog.Int("creationDateInMilliseconds", millis))
 	}
 
 	span.SetAttributes(attribute.Int("collectEventData.trackingCollectionSize", counterTracking))
@@ -139,83 +150,81 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	}}, nil
 }
 
-// eventCounts is what became of one event: one of the counts is 1.
+// eventCounts is what became of one event: one of tracked, evaluated and refused is 1, or none of them when the event
+// was counted as ingested although it was not taken (a flag set that does not tell). invalid is 1 when the event
+// could not be converted, millis is 1 when its creation date was in milliseconds.
 type eventCounts struct {
-	tracked, evaluated, refused int
+	tracked, evaluated, refused, invalid, millis int
 }
 
-// collectOne hands one event to the flag set and says what became of it: one of the three counts is 1. A tracking
-// event that could not be converted is logged and counted as none.
+// collectOne hands one event to the flag set and says what became of it. An event that could not be converted is
+// counted, not logged: the request logs the counts once.
 func collectOne(
-	ctx context.Context, flagset service.FlagSet, filter *publicFilter, event map[string]any,
-	meta exporter.FeatureEventMetadata, tells bool, logger *slog.Logger,
+	flagset service.FlagSet, filter *publicFilter, event map[string]any,
+	meta exporter.FeatureEventMetadata, tells bool,
 ) eventCounts {
 	if event["kind"] == "tracking" {
-		switch collectTracking(ctx, flagset, filter, event, logger) {
-		case trackingCollected:
-			return eventCounts{tracked: 1}
-		case trackingRefused:
-			return eventCounts{refused: 1}
-		case trackingInvalid:
-		}
-
-		return eventCounts{}
+		return collectTracking(flagset, event, tells)
 	}
 
-	if filter.refuses(event) || !collectFeature(ctx, flagset, event, meta, tells, logger) {
+	if filter.refuses(event) {
 		return eventCounts{refused: 1}
 	}
 
-	return eventCounts{evaluated: 1}
+	return collectFeature(flagset, event, meta, tells)
 }
 
-// trackingOutcome is what became of a tracking event.
-type trackingOutcome int
-
-const (
-	// trackingCollected: the event was handed to the exporters.
-	trackingCollected trackingOutcome = iota
-	// trackingRefused: the caller has no key, a tracking event has no flag key to check against the public flags.
-	trackingRefused
-	// trackingInvalid: the event could not be converted, it is logged and left out.
-	trackingInvalid
-)
-
-// collectTracking hands a tracking event to the flag set, unless the caller has no key.
-func collectTracking(
-	ctx context.Context, flagset service.FlagSet, filter *publicFilter, event map[string]any, logger *slog.Logger,
-) trackingOutcome {
-	if filter.refusesTracking() {
-		return trackingRefused
-	}
-
-	trackingEv, err := convertTrackingEvent(ctx, event, logger)
+// collectTracking hands a tracking event to the flag set. The caller needs no key of its own: a caller without a key
+// is a caller of the public flag set, and a tracking event has no flag key to check against the public flags. A flag
+// set that tells counts the event as not ingested when it could not be converted or its queue refused it.
+func collectTracking(flagset service.FlagSet, event map[string]any, tells bool) eventCounts {
+	trackingEv, millis, err := convertTrackingEvent(event)
 	if err != nil {
-		logger.LogAttrs(ctx, slog.LevelError, "impossible to convert the event to a tracking event", cmdlog.Err(err))
-
-		return trackingInvalid
+		return eventCounts{refused: boolToInt(tells), invalid: 1}
 	}
 
-	flagset.CollectTrackingEventData(trackingEv)
+	if !collectTrackingEvent(flagset, trackingEv) {
+		return eventCounts{refused: 1, millis: millis}
+	}
 
-	return trackingCollected
+	return eventCounts{tracked: 1, millis: millis}
 }
 
-// collectFeature converts a feature event and hands it to the flag set. It reports whether the event counts as
-// ingested: a flag set that tells (the v2 core) counts only the events it accepted, any other counts every event that
-// was converted.
+// collectTrackingEvent hands the event to the flag set and reports whether it was accepted, as
+// [collectFeatureEvent] does.
+func collectTrackingEvent(flagset service.FlagSet, event *exporter.TrackingEvent) bool {
+	if acceptor, ok := flagset.(service.EventAcceptor); ok {
+		return acceptor.AcceptTrackingEventData(event)
+	}
+
+	flagset.CollectTrackingEventData(event)
+
+	return true
+}
+
+// collectFeature converts a feature event and hands it to the flag set. A flag set that tells (the v2 core) counts
+// only the events it accepted as ingested, any other counts every event that was converted.
 func collectFeature(
-	ctx context.Context, flagset service.FlagSet, event map[string]any, meta exporter.FeatureEventMetadata,
-	tells bool, logger *slog.Logger,
-) bool {
-	featureEv, err := convertFeatureEvent(ctx, event, meta, logger)
+	flagset service.FlagSet, event map[string]any, meta exporter.FeatureEventMetadata, tells bool,
+) eventCounts {
+	featureEv, millis, err := convertFeatureEvent(event, meta)
 	if err != nil {
-		logger.LogAttrs(ctx, slog.LevelError, "impossible to convert the event to a feature event", cmdlog.Err(err))
-
-		return !tells
+		return eventCounts{refused: boolToInt(tells), invalid: 1}
 	}
 
-	return collectFeatureEvent(flagset, featureEv)
+	if !collectFeatureEvent(flagset, featureEv) {
+		return eventCounts{refused: 1, millis: millis}
+	}
+
+	return eventCounts{evaluated: 1, millis: millis}
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
 }
 
 // collectFeatureEvent hands the event to the flag set and reports whether it was accepted. A flag set that has a
@@ -230,38 +239,36 @@ func collectFeatureEvent(flagset service.FlagSet, event *exporter.FeatureEvent) 
 	return true
 }
 
-func convertTrackingEvent(
-	ctx context.Context,
-	event map[string]any,
-	logger *slog.Logger,
-) (*exporter.TrackingEvent, error) {
+// convertTrackingEvent converts the event and says whether its creation date was in milliseconds (1) or not (0).
+func convertTrackingEvent(event map[string]any) (*exporter.TrackingEvent, int, error) {
 	var trackingEv exporter.TrackingEvent
 
 	marshalled, err := json.Marshal(event)
 	if err != nil {
-		return nil, fmt.Errorf("marshal tracking event: %w", err)
+		return nil, 0, fmt.Errorf("marshal tracking event: %w", err)
 	}
 
 	err = json.Unmarshal(marshalled, &trackingEv)
 	if err != nil {
-		return nil, fmt.Errorf("unmarshal tracking event: %w", err)
+		return nil, 0, fmt.Errorf("unmarshal tracking event: %w", err)
 	}
 
-	trackingEv.CreationDate = formatCreationDate(ctx, trackingEv.CreationDate, logger)
+	var millis int
 
-	return &trackingEv, nil
+	trackingEv.CreationDate, millis = formatCreationDate(trackingEv.CreationDate)
+
+	return &trackingEv, millis, nil
 }
 
+// convertFeatureEvent converts the event and says whether its creation date was in milliseconds (1) or not (0).
 func convertFeatureEvent(
-	ctx context.Context,
-	event map[string]any,
-	metadata exporter.FeatureEventMetadata,
-	logger *slog.Logger) (*exporter.FeatureEvent, error) {
+	event map[string]any, metadata exporter.FeatureEventMetadata,
+) (*exporter.FeatureEvent, int, error) {
 	var featureEv exporter.FeatureEvent
 
 	err := mapstructure.Decode(event, &featureEv)
 	if err != nil {
-		return nil, fmt.Errorf("decode feature event: %w", err)
+		return nil, 0, fmt.Errorf("decode feature event: %w", err)
 	}
 
 	if featureEv.Source == "" {
@@ -272,26 +279,26 @@ func convertFeatureEvent(
 		featureEv.Metadata = metadata
 	}
 
-	featureEv.CreationDate = formatCreationDate(ctx, featureEv.CreationDate, logger)
+	var millis int
 
-	return &featureEv, nil
+	featureEv.CreationDate, millis = formatCreationDate(featureEv.CreationDate)
+
+	return &featureEv, millis, nil
 }
 
-func formatCreationDate(ctx context.Context, input int64, logger *slog.Logger) int64 {
+// formatCreationDate returns the creation date in seconds, and 1 when the input was in milliseconds.
+func formatCreationDate(input int64) (int64, int) {
 	if input > maxCreationDateSeconds {
-		logger.LogAttrs(ctx, slog.LevelWarn,
-			"creationDate received is in milliseconds, we convert it to seconds",
-			slog.Int64("creationDate", input))
 		// if we receive a timestamp in milliseconds, we convert it to seconds
 		// but since it is totally possible to have a timestamp in seconds that is bigger than 9999999999
 		// we will accept timestamp up to 9999999999 (2286-11-20 18:46:39 +0100 CET)
 		converted, _ := strconv.ParseInt(
 			strconv.FormatInt(input, 10)[:10], 10, 64)
 
-		return converted
+		return converted, 1
 	}
 
-	return input
+	return input, 0
 }
 
 // publicFilter keeps the events of a caller without a key to the public flags. The zero value, and the filter of a
@@ -313,18 +320,6 @@ func newPublicFilter(flagset service.FlagSet) *publicFilter {
 // refuses reports whether the event is for a flag that is not public, and counts it.
 func (f *publicFilter) refuses(event map[string]any) bool {
 	if f.scope == nil || f.scope.HasFlag(flagKeyOf(event)) {
-		return false
-	}
-
-	f.refused++
-
-	return true
-}
-
-// refusesTracking reports whether a tracking event is refused, and counts it: the events of a caller without a key
-// (the public flag set) never reach the tracking exporters.
-func (f *publicFilter) refusesTracking() bool {
-	if f.scope == nil {
 		return false
 	}
 

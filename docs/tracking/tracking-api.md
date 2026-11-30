@@ -34,7 +34,11 @@ sequenceDiagram
 ```
 
 > [!NOTE]
-> Tracking events are accepted only from a caller that presents an API key. A caller without a key (the [public flags](../relay-proxy/bootstrap-config.md#public-flags)) cannot send them: they are refused, counted as dropped with `reason="not_public"`, and left out of `ingestedContentCount`.
+> A caller without an API key can send tracking events when a [public flag set](../relay-proxy/bootstrap-config.md#public-flags) exists. Without a public flag set, a request without a key is refused (`401`).
+> Security: with a public flag set, anyone who can reach the relay can write tracking events to the tracking exporters.
+> Tracking events share the queue with evaluation events: when it is full, both are dropped and not counted in `ingestedContentCount`.
+> A request is bounded by `server.collector.maxBodySize` (default `16MiB`; a larger body gets a `413`) and the read timeout of the server.
+> An event that cannot be read is left out of the count.
 
 ## Setup
 

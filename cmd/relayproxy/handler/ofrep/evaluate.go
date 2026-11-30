@@ -136,13 +136,13 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	h.countEvaluation(ctx, flagKey, flagValue.ErrorCode)
 
 	if flagValue.Reason == flagdef.ReasonError {
-		httpStatus := http.StatusBadRequest
+		details := "Error while evaluating the flag: " + flagKey
+
 		if flagValue.ErrorCode == flagdef.ErrorCodeFlagNotFound {
-			httpStatus = http.StatusNotFound
+			return writeJSON(w, http.StatusNotFound, NewNotFoundError(flagKey, details))
 		}
 
-		return writeJSON(w, httpStatus, NewEvaluateError(flagKey, flagValue.ErrorCode,
-			"Error while evaluating the flag: "+flagKey))
+		return writeJSON(w, http.StatusBadRequest, NewEvaluateError(flagKey, flagValue.ErrorCode, details))
 	}
 
 	// a span that is not recording drops its attributes: the value is not formatted for it

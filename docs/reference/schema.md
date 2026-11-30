@@ -256,6 +256,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `segments.resolver.shutdownGrace` | duration |  |  | restart |  |  |
 | `segments.waitForStores` | boolean |  |  | restart |  |  |
 | `server` | object |  |  | per key |  |  |
+| `server.collector` | object |  |  | restart |  |  |
+| `server.collector.maxBodySize` | size |  |  | restart |  |  |
 | `server.hideBanner` | boolean |  |  | restart |  |  |
 | `server.listeners` | list of object |  |  | restart |  |  |
 | `server.listeners[].address` | string |  |  | restart |  |  |

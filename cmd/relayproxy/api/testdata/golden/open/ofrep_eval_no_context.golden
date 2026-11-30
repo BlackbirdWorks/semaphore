@@ -4,4 +4,4 @@ Vary: Origin
 X-Gofeatureflag-Version: v0.0.0-golden
 X-Semaphore-Version: v0.0.0-golden
 ---
-"{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"key\":\"test-flag\"}\n"
+"{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"test-flag\"}\n"

@@ -686,7 +686,7 @@
   "[|] ofrep bucket-flag": {
     "contentType": "application/json",
     "etag": "",
-    "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: bucket-flag\",\"key\":\"bucket-flag\"}\n",
+    "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: bucket-flag\",\"reason\":\"ERROR\",\"key\":\"bucket-flag\"}\n",
     "status": 400
   },
   "[|] ofrep bulk": {
@@ -788,7 +788,7 @@
   "[|] ofrep ramp-flag": {
     "contentType": "application/json",
     "etag": "",
-    "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: ramp-flag\",\"key\":\"ramp-flag\"}\n",
+    "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: ramp-flag\",\"reason\":\"ERROR\",\"key\":\"ramp-flag\"}\n",
     "status": 400
   },
   "[|] ofrep rule-flag": {

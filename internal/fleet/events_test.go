@@ -46,9 +46,11 @@ const (
 	publicFlag = "public-flag"
 	// collectorPath takes the events of the providers.
 	collectorPath = "/v1/data/collector"
-	// refusedFlagEvents and refusedTracking are the events that a caller without a key sends and that the policy refuses.
+	// refusedFlagEvents are the events of flags that are not public that a caller without a key sends: the policy
+	// refuses them. keylessTracking are its tracking events, which have no flag key and are accepted, and publicEvents
+	// its events of the public flag.
 	refusedFlagEvents = 3
-	refusedTracking   = 4
+	keylessTracking   = 4
 	publicEvents      = 2
 	// fullContexts bounds the contexts that the full size evaluates: the events are counted one by one.
 	fullContexts = 2
@@ -384,9 +386,10 @@ func (d *eventDriver) pass(ctx context.Context, sets []*fleet.Set, contexts, pas
 	return want, tracked, nil
 }
 
-// keyless sends what a caller without a key may and may not send, and returns the feature events that are accepted.
+// keyless sends what a caller without a key may and may not send: events of the public flag and tracking events are
+// accepted, events of any other flag are refused. It returns the feature events that are accepted.
 func (d *eventDriver) keyless(ctx context.Context, other string) ([]string, error) {
-	evs := make([]map[string]any, 0, publicEvents+refusedFlagEvents+refusedTracking)
+	evs := make([]map[string]any, 0, publicEvents+refusedFlagEvents+keylessTracking)
 	want := make([]string, 0, publicEvents)
 
 	for i := range publicEvents {
@@ -399,8 +402,8 @@ func (d *eventDriver) keyless(ctx context.Context, other string) ([]string, erro
 		evs = append(evs, featureEvent(fmt.Sprintf("refused-%d", i), other))
 	}
 
-	for i := range refusedTracking {
-		evs = append(evs, trackingEvent(fmt.Sprintf("refused-t-%d", i)))
+	for i := range keylessTracking {
+		evs = append(evs, trackingEvent(fmt.Sprintf("pub-track-%d", i)))
 	}
 
 	return want, d.collect(ctx, "", evs)
@@ -554,13 +557,13 @@ func runEvents(t *testing.T, sink *eventSink) {
 
 	status := rel.Status().Events
 	feature := evaluated + len(publicWant)
-	refused := refusedFlagEvents + refusedTracking
+	refused := refusedFlagEvents
 
 	got := sink.read(t)
 	t.Logf(
 		"offered feature %d tracking %d refused %d; accepted %d dropped %d; sink %d; flushes %d",
 		feature,
-		tracked,
+		tracked+keylessTracking,
 		refused,
 		status.Queue.Accepted,
 		status.Queue.Dropped.Total(),
@@ -574,21 +577,22 @@ func runEvents(t *testing.T, sink *eventSink) {
 	assert.Equal(t, want, got, "the events that the sink received")
 
 	trackedGot := jsonLines(t, trackDir)
-	assert.Len(t, trackedGot, tracked, "tracking events in the file")
-	assert.Len(t, slices.Compact(slices.Sorted(slices.Values(trackedGot))), tracked, "no tracking event twice")
+	assert.Len(t, trackedGot, tracked+keylessTracking, "tracking events in the file")
+	assert.Len(t, slices.Compact(slices.Sorted(slices.Values(trackedGot))), tracked+keylessTracking,
+		"no tracking event twice")
 
 	// the counters of the relay add up to what was sent
-	assert.EqualValues(t, feature+tracked, status.Queue.Accepted, "accepted")
+	assert.EqualValues(t, feature+tracked+keylessTracking, status.Queue.Accepted, "accepted")
 	assert.EqualValues(t, refused, status.Queue.Dropped.NotPublic, "refused by the policy")
 	assert.EqualValues(t, refused, status.Queue.Dropped.Total(), "no other drop")
 	assert.Equal(t, size.FlagSets*min(contexts, size.Contexts)*size.FlagsPerSet*evalPasses, evaluated,
 		"one evaluation per flag, context and pass")
-	assert.EqualValues(t, tracked+len(publicWant), drv.ingested.Load(), "ingested by the collector")
+	assert.EqualValues(t, tracked+keylessTracking+len(publicWant), drv.ingested.Load(), "ingested by the collector")
 
 	for _, row := range []struct {
 		name string
 		want int
-	}{{featureExporter, feature}, {trackingExporter, tracked}} {
+	}{{featureExporter, feature}, {trackingExporter, tracked + keylessTracking}} {
 		exp := statusOf(t, &status, row.name)
 		assert.EqualValues(t, row.want, exp.Handed, row.name+" handed")
 		assert.EqualValues(t, row.want, exp.Exported, row.name+" exported")

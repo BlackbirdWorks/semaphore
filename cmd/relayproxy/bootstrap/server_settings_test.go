@@ -30,6 +30,7 @@ func TestServerSettings(t *testing.T) {
 		wantJSON      int64
 		wantYAML      int64
 		wantTOML      int64
+		wantCollector int64
 		wantPprof     bool
 		wantHide      bool
 	}{
@@ -44,6 +45,20 @@ func TestServerSettings(t *testing.T) {
 				"  validateFlags: {maxJsonBodySize: 2MiB, maxYamlBodySize: 100KiB, maxTomlBodySize: 1500B}\n",
 			wantStreamURL: "https://flags.example.com/base", wantDelay: 30,
 			wantJSON: 2 << 20, wantYAML: 100 << 10, wantTOML: 1500,
+		},
+		{
+			name:          "the collector body limit is read",
+			doc:           settingsBase + "server:\n  collector: {maxBodySize: 32MiB}\n",
+			wantCollector: 32 << 20,
+		},
+		{
+			name: "a collector body limit of zero is the default of the endpoint", doc: settingsBase +
+				"server:\n  collector: {maxBodySize: 0B}\n",
+		},
+		{
+			name:    "a collector body limit that is a bare number",
+			doc:     settingsBase + "server:\n  collector: {maxBodySize: 100}\n",
+			wantErr: "invalid size: write it as a string such as \"64KiB\"",
 		},
 		{
 			name: "a size of zero is the default of the endpoint", doc: settingsBase +
@@ -123,6 +138,7 @@ func TestServerSettings(t *testing.T) {
 			assert.Equal(t, tt.wantJSON, sizeOf(cfg.Server.ValidateFlags.MaxJSONBodySize))
 			assert.Equal(t, tt.wantYAML, sizeOf(cfg.Server.ValidateFlags.MaxYAMLBodySize))
 			assert.Equal(t, tt.wantTOML, sizeOf(cfg.Server.ValidateFlags.MaxTOMLBodySize))
+			assert.Equal(t, tt.wantCollector, sizeOf(cfg.Server.Collector.MaxBodySize))
 		})
 	}
 }
