@@ -567,7 +567,7 @@ func TestValueEncoding_FlagSetsOfObjects(t *testing.T) {
 	tests := []struct {
 		name, key, flag, wantEncoded string
 	}{
-		{name: "later source wins with a value that has none", key: tenantKey, flag: "shared"},
+		{name: "later source wins with a value that has none", key: tenantKey, flag: nameShared},
 		{name: "earlier source", key: tenantKey, flag: "only-a", wantEncoded: `{"a":1}`},
 		{name: "later source", key: tenantKey, flag: "only-b", wantEncoded: `["b"]`},
 		{name: "public flag of the first flag set", key: "", flag: "shared", wantEncoded: `{"from":"a","list":[1]}`},

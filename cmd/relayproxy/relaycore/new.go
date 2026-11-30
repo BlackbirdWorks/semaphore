@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -108,11 +109,9 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	c.state, c.stateDisabled = state, reason
 
 	// the state directory holds what the engine applied: the reader offers its snapshots, the engine decides
-	var persist *persister
-
 	if hooks.Save != nil {
-		persist = newPersister(hooks.Save, func() uint64 { return c.engine.Taken() })
-		hooks.Save = persist.offer
+		c.writer = statewriter.New(hooks.Save, func() uint64 { return c.engine.Taken() })
+		hooks.Save = c.writer.Offer
 	}
 
 	opts, err := c.readerOptions(plane, stores, hooks, deps)
@@ -135,10 +134,10 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	afterRound := engineHooks.AfterRound
 	engineHooks.AfterRound = func(res flagruntime.RoundResult) {
 		c.recordRound(ctx, &res)
-		c.reloads.recordRejected(&res, c.holder.Load().Status.Objects)
+		c.reloads.RecordRejected(&res, c.holder.Load().Status.Objects)
 
-		if persist != nil {
-			persist.decided(&res, c.holder.Load().Status.Objects)
+		if c.writer != nil {
+			c.writer.Decided(&res, c.holder.Load().Status.Objects)
 		}
 
 		if afterRound != nil {
@@ -289,7 +288,7 @@ func (c *Core) registerSegmentSeries(ctx context.Context) {
 
 // recordRound counts a round, then follows the live segments of the generation that it applied.
 func (c *Core) recordRound(ctx context.Context, res *flagruntime.RoundResult) {
-	c.reloads.record(res)
+	c.reloads.Record(res)
 	c.noteUnknownFields(ctx, res)
 	c.noteLiveSegments(ctx, res)
 }

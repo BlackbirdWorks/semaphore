@@ -1,0 +1,484 @@
+package bigqueryexporter_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"text/template"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/api/option"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/bigqueryexporter"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+)
+
+const (
+	fakeProject     = "fake-project"
+	datasetsPath    = "POST /projects/fake-project/datasets"
+	tablesPath      = "POST /projects/fake-project/datasets/fake-dataset/tables"
+	insertFeature   = "POST /projects/fake-project/datasets/fake-dataset/tables/feature-table/insertAll"
+	insertTracking  = "POST /projects/fake-project/datasets/fake-dataset/tables/tracking-table/insertAll"
+	insertDefault   = "POST /projects/fake-project/datasets/fake-dataset/tables/feature_flag_evaluations/insertAll"
+	featureTable    = "feature-table"
+	trackingTable   = "tracking-table"
+	amount          = "amount"
+	country         = "country"
+	unsupportedFunc = "unsupported type: func"
+	// maxRowsPerInsert is the number of rows BigQuery accepts in one streaming insert, with a margin.
+	maxRowsPerInsert = 10000
+)
+
+// sentRow is a row of an insertAll request.
+type sentRow struct {
+	JSON     map[string]any `json:"json"`
+	InsertID string         `json:"insertId"`
+}
+
+// request is a call the fake endpoint received.
+type request struct {
+	line string
+	body []byte
+}
+
+// fakeBigQuery is a BigQuery endpoint: it answers the creation of the dataset, the creation of the table and the
+// insertion of rows with the status of the case, and keeps what it received.
+type fakeBigQuery struct {
+	url      string
+	requests []request
+	mu       sync.Mutex
+}
+
+type statuses struct {
+	dataset, table, insert int
+}
+
+func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
+	tb.Helper()
+
+	fake := &fakeBigQuery{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+
+		fake.mu.Lock()
+		fake.requests = append(fake.requests, request{line: r.Method + " " + r.URL.Path, body: body})
+		fake.mu.Unlock()
+
+		code := status.insert
+
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/datasets"):
+			code = status.dataset
+		case strings.HasSuffix(r.URL.Path, "/tables"):
+			code = status.table
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte("{}"))
+	}))
+	tb.Cleanup(srv.Close)
+
+	fake.url = srv.URL
+
+	return fake
+}
+
+func (f *fakeBigQuery) lines() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	lines := make([]string, 0, len(f.requests))
+
+	for _, req := range f.requests {
+		lines = append(lines, req.line)
+	}
+
+	return lines
+}
+
+// rows returns the rows of each insertAll request to the path, in order.
+func (f *fakeBigQuery) rows(tb testing.TB, line string) [][]sentRow {
+	tb.Helper()
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var batches [][]sentRow
+
+	for _, req := range f.requests {
+		if req.line != line {
+			continue
+		}
+
+		var body struct {
+			Rows []sentRow `json:"rows"`
+		}
+
+		require.NoError(tb, json.Unmarshal(req.body, &body))
+
+		batches = append(batches, body.Rows)
+	}
+
+	return batches
+}
+
+// schemas returns the columns ("name:type") of the table of each table creation request.
+func (f *fakeBigQuery) schemas(tb testing.TB) [][]string {
+	tb.Helper()
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var schemas [][]string
+
+	for _, req := range f.requests {
+		if req.line != tablesPath {
+			continue
+		}
+
+		var body struct {
+			Schema struct {
+				Fields []struct {
+					Name string `json:"name"`
+					Type string `json:"type"`
+				} `json:"fields"`
+			} `json:"schema"`
+		}
+
+		require.NoError(tb, json.Unmarshal(req.body, &body))
+
+		columns := make([]string, 0, len(body.Schema.Fields))
+		for _, field := range body.Schema.Fields {
+			columns = append(columns, field.Name+":"+field.Type)
+		}
+
+		schemas = append(schemas, columns)
+	}
+
+	return schemas
+}
+
+// unsupportedEvent is an exportable event this exporter does not handle.
+type unsupportedEvent struct{ key string }
+
+func (unsupportedEvent) GetUserKey() string                               { return "" }
+func (u unsupportedEvent) GetKey() string                                 { return u.key }
+func (unsupportedEvent) GetCreationDate() int64                           { return 0 }
+func (unsupportedEvent) FormatInJSON() ([]byte, error)                    { return nil, nil }
+func (unsupportedEvent) FormatInCSV(_ *template.Template) ([]byte, error) { return nil, nil }
+
+func featureColumns() []string {
+	return []string{
+		"kind:STRING", "context_kind:STRING", "user_key:STRING", "creation_date:INTEGER", "key:STRING",
+		"variation:STRING", "value:JSON", "default:BOOLEAN", "version:STRING", "source:STRING", "metadata:JSON",
+	}
+}
+
+func trackingColumns() []string {
+	return []string{
+		"kind:STRING", "context_kind:STRING", "user_key:STRING", "creation_date:INTEGER", "key:STRING",
+		"tracking_details:JSON", "evaluation_context:JSON",
+	}
+}
+
+func TestExporter_IsBulk(t *testing.T) {
+	t.Parallel()
+
+	e := &bigqueryexporter.Exporter{}
+
+	assert.True(t, e.IsBulk(), "BigQuery exporter is a bulk one")
+}
+
+func manyEvents(count int) []exporter.ExportableEvent {
+	events := make([]exporter.ExportableEvent, 0, count)
+	for i := range count {
+		events = append(events, &exporter.FeatureEvent{
+			Kind: fixtures.KindFeature, UserKey: fmt.Sprintf("user-%d", i), CreationDate: int64(i),
+			Key: fixtures.FlagKeyGeneric, Value: true,
+		})
+	}
+
+	return events
+}
+
+func TestExporter_Export(t *testing.T) {
+	t.Parallel()
+
+	ok := statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK}
+	feature := &exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: fixtures.ContextKindUser, UserKey: fixtures.UserKeyUser,
+		CreationDate: 1617970547, Key: fixtures.FlagKeyGeneric, Variation: fixtures.VariationA,
+		Value: map[string]any{"enabled": true}, Version: "v1", Source: fixtures.SourceServer,
+		Metadata: map[string]any{"provider": "go"},
+	}
+	tracking := &exporter.TrackingEvent{
+		Kind: fixtures.KindTracking, ContextKind: fixtures.ContextKindUser, UserKey: fixtures.UserKeyUser,
+		CreationDate: 1617970547, Key: fixtures.TrackingEventKey,
+		TrackingDetails: map[string]any{amount: 42}, EvaluationContext: map[string]any{country: "FR"},
+	}
+	simpleFeature := []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true}}
+
+	tests := []struct {
+		wantRows      map[string][][]sentRow
+		wantRowCounts map[string][]int
+		name          string
+		table         string
+		wantErr       string
+		events        []exporter.ExportableEvent
+		credentials   []byte
+		wantLines     []string
+		wantSchemas   [][]string
+		status        statuses
+		autoMigrate   bool
+	}{
+		{
+			name: "a feature event", events: []exporter.ExportableEvent{feature}, table: featureTable, status: ok,
+			wantLines: []string{insertFeature},
+			wantRows: map[string][][]sentRow{insertFeature: {{{
+				InsertID: "flag-key|user-key|1617970547",
+				JSON: map[string]any{
+					"kind":          fixtures.KindFeature,
+					"context_kind":  fixtures.ContextKindUser,
+					"user_key":      fixtures.UserKeyUser,
+					"creation_date": float64(1617970547),
+					"key":           fixtures.FlagKeyGeneric,
+					"variation":     fixtures.VariationA,
+					"value":         `{"enabled":true}`,
+					"default":       false,
+					"version":       "v1",
+					"source":        fixtures.SourceServer,
+					"metadata":      `{"provider":"go"}`,
+				},
+			}}}},
+		},
+		{
+			name: "a tracking event", events: []exporter.ExportableEvent{tracking}, table: trackingTable, status: ok,
+			wantLines: []string{insertTracking},
+			wantRows: map[string][][]sentRow{insertTracking: {{{
+				InsertID: "checkout|user-key|1617970547",
+				JSON: map[string]any{
+					"kind":               fixtures.KindTracking,
+					"context_kind":       fixtures.ContextKindUser,
+					"user_key":           fixtures.UserKeyUser,
+					"creation_date":      float64(1617970547),
+					"key":                fixtures.TrackingEventKey,
+					"tracking_details":   `{"amount":42}`,
+					"evaluation_context": `{"country":"FR"}`,
+				},
+			}}}},
+		},
+		{
+			name: "a mixed batch", events: []exporter.ExportableEvent{feature, tracking, feature}, table: featureTable,
+			status: ok, wantErr: "mixed event types",
+		},
+		{
+			name: "the default table name", events: simpleFeature, status: ok,
+			wantLines: []string{insertDefault}, wantRowCounts: map[string][]int{insertDefault: {1}},
+		},
+		{
+			name: "auto migrate creates the feature table", events: simpleFeature, table: featureTable, status: ok,
+			autoMigrate: true, wantLines: []string{datasetsPath, tablesPath, insertFeature},
+			wantSchemas: [][]string{featureColumns()}, wantRowCounts: map[string][]int{insertFeature: {1}},
+		},
+		{
+			name: "auto migrate creates the tracking table", table: trackingTable, status: ok, autoMigrate: true,
+			events:    []exporter.ExportableEvent{&exporter.TrackingEvent{Kind: fixtures.KindTracking}},
+			wantLines: []string{datasetsPath, tablesPath, insertTracking}, wantSchemas: [][]string{trackingColumns()},
+			wantRowCounts: map[string][]int{insertTracking: {1}},
+		},
+		{
+			name:   "auto migrate accepts a dataset and a table that exist",
+			events: simpleFeature, table: featureTable, autoMigrate: true,
+			status:    statuses{dataset: http.StatusConflict, table: http.StatusConflict, insert: http.StatusOK},
+			wantLines: []string{datasetsPath, tablesPath, insertFeature}, wantSchemas: [][]string{featureColumns()},
+			wantRowCounts: map[string][]int{insertFeature: {1}},
+		},
+		{
+			name: "no table is created without auto migrate", events: simpleFeature, table: featureTable, status: ok,
+			wantLines: []string{insertFeature}, wantRowCounts: map[string][]int{insertFeature: {1}},
+		},
+		{name: "auto migrate skips an empty batch", events: nil, autoMigrate: true, status: ok},
+		{
+			name:        "an event this exporter does not handle",
+			events:      []exporter.ExportableEvent{unsupportedEvent{key: "x"}},
+			autoMigrate: true,
+			status:      ok,
+		},
+		{
+			name: "the dataset cannot be created", events: simpleFeature, table: featureTable, autoMigrate: true,
+			status:  statuses{dataset: http.StatusInternalServerError},
+			wantErr: "create BigQuery dataset", wantLines: []string{datasetsPath},
+		},
+		{
+			name: "the table cannot be created", events: simpleFeature, table: featureTable, autoMigrate: true,
+			status:  statuses{dataset: http.StatusOK, table: http.StatusForbidden},
+			wantErr: "create BigQuery table", wantLines: []string{datasetsPath, tablesPath},
+			wantSchemas: [][]string{featureColumns()},
+		},
+		{
+			name: "the feature rows cannot be inserted", events: simpleFeature, table: featureTable,
+			status:  statuses{insert: http.StatusBadRequest},
+			wantErr: "put rows to BigQuery inserter", wantLines: []string{insertFeature},
+		},
+		{
+			name: "the tracking rows cannot be inserted", table: trackingTable,
+			events:  []exporter.ExportableEvent{&exporter.TrackingEvent{Kind: fixtures.KindTracking}},
+			status:  statuses{insert: http.StatusBadRequest},
+			wantErr: "put rows to BigQuery inserter", wantLines: []string{insertTracking},
+		},
+		{
+			name: "a feature value that cannot be marshalled", status: ok, wantErr: unsupportedFunc,
+			events: []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: func() {}}},
+		},
+		{
+			name: "feature metadata that cannot be marshalled", status: ok, wantErr: unsupportedFunc,
+			events: []exporter.ExportableEvent{&exporter.FeatureEvent{
+				Kind: fixtures.KindFeature, Value: true, Metadata: map[string]any{fixtures.BadContent: func() {}},
+			}},
+		},
+		{
+			name: "tracking details that cannot be marshalled", status: ok, wantErr: unsupportedFunc,
+			events: []exporter.ExportableEvent{&exporter.TrackingEvent{
+				Kind: fixtures.KindTracking, TrackingDetails: map[string]any{fixtures.BadContent: func() {}},
+			}},
+		},
+		{
+			name: "an evaluation context that cannot be marshalled", status: ok, wantErr: unsupportedFunc,
+			events: []exporter.ExportableEvent{&exporter.TrackingEvent{
+				Kind: fixtures.KindTracking, TrackingDetails: map[string]any{amount: 42},
+				EvaluationContext: map[string]any{fixtures.BadContent: func() {}},
+			}},
+		},
+		{
+			name: "credentials that are not usable", events: simpleFeature, table: featureTable, status: ok,
+			credentials: []byte("not json"), wantErr: "create BigQuery client",
+		},
+		{
+			name: "rows over the limit of one insert are chunked", events: manyEvents(maxRowsPerInsert + 3),
+			table: featureTable, status: ok, wantLines: []string{insertFeature, insertFeature},
+			wantRowCounts: map[string][]int{insertFeature: {maxRowsPerInsert, 3}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeBigQuery(t, tt.status)
+			exp := &bigqueryexporter.Exporter{
+				ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: tt.table,
+				AutoMigrate: tt.autoMigrate, GoogleCredentials: tt.credentials,
+				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+			}
+
+			err := exp.Export(context.Background(), slog.New(slog.DiscardHandler), tt.events)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantLines, append([]string(nil), fake.lines()...))
+
+			for line, want := range tt.wantRows {
+				assert.Equal(t, want, fake.rows(t, line))
+			}
+
+			for line, want := range tt.wantRowCounts {
+				var counts []int
+				for _, batch := range fake.rows(t, line) {
+					counts = append(counts, len(batch))
+				}
+
+				assert.Equal(t, want, counts)
+			}
+
+			if tt.wantSchemas != nil {
+				assert.Equal(t, tt.wantSchemas, fake.schemas(t))
+			}
+
+			require.NoError(t, exp.Close())
+		})
+	}
+}
+
+// Several goroutines that export at the same time build the client once and every row arrives.
+func TestExporter_Export_concurrent(t *testing.T) {
+	t.Parallel()
+
+	const goroutines = 50
+
+	fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+		ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+
+	var wg sync.WaitGroup
+	for range goroutines {
+		wg.Go(func() {
+			assert.NoError(
+				t,
+				exp.Export(context.Background(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{
+					&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true},
+				}),
+			)
+		})
+	}
+
+	wg.Wait()
+
+	want := make([]string, goroutines)
+	for i := range want {
+		want[i] = insertFeature
+	}
+
+	assert.Equal(t, want, fake.lines())
+	require.NoError(t, exp.Close())
+}
+
+func TestExporter_Close(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// export makes the exporter build its client before Close.
+		export bool
+		calls  int
+	}{
+		{name: "an initialised exporter closes its client", export: true, calls: 2},
+		{name: "an exporter that never exported has nothing to close", export: false, calls: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeBigQuery(t, statuses{insert: http.StatusOK})
+			exp := &bigqueryexporter.Exporter{
+				ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+			}
+
+			if tt.export {
+				require.NoError(t, exp.Export(context.Background(), slog.New(slog.DiscardHandler),
+					[]exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true}}))
+			}
+
+			errs := make([]error, 0, tt.calls)
+			for range tt.calls {
+				errs = append(errs, exp.Close())
+			}
+
+			assert.Equal(t, make([]error, tt.calls), errs)
+		})
+	}
+}

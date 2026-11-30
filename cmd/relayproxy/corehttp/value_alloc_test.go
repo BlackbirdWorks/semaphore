@@ -81,7 +81,7 @@ func assertValueAllocationsBudget(t *testing.T) {
 	for _, tt := range tests {
 		tt.run()
 
-		got := testing.AllocsPerRun(50, tt.run)
+		got := steadyAllocs(50, tt.run)
 
 		want := tt.wantAllocs
 		if raceBuild {

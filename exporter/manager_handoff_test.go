@@ -42,7 +42,11 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				}
 			}
 
-			mgr := exporter.NewManager[*exporter.FeatureEvent](cfgs, time.Hour, nil)
+			mgr := exporter.NewManager[*exporter.FeatureEvent](
+				cfgs, time.Hour, nil,
+				// the wait for room ends with the flush: a long budget keeps the test independent of the machine load
+				exporter.WithFlushWaitBudget(time.Hour),
+			)
 
 			asyncMgr, ok := mgr.(exporter.AsyncManager[*exporter.FeatureEvent])
 			require.True(t, ok)

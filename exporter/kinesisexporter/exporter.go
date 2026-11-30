@@ -36,9 +36,9 @@ const (
 	maxRecordsPerCall = 500
 	maxBytesPerCall   = 5 * Mb
 
-	maxAttempts = 3
-	baseBackoff = 100 * time.Millisecond
-	maxBackoff  = 2 * time.Second
+	maxAttempts        = 3
+	defaultBaseBackoff = 100 * time.Millisecond
+	defaultMaxBackoff  = 2 * time.Second
 )
 
 // DefaultPartitionKey is the partition key function used when none is configured.
@@ -48,45 +48,13 @@ func DefaultPartitionKey(ctx context.Context, _ exporter.ExportableEvent) string
 	return "default"
 }
 
-// MessageSender sends encoded messages to Kinesis.
-type MessageSender interface {
-	SendMessages(
-		ctx context.Context,
-		msgs *kinesis.PutRecordsInput,
-	) (*kinesis.PutRecordsOutput, error)
-}
-
-// DefaultKinesisSender sends messages to Kinesis with the AWS SDK.
-type DefaultKinesisSender struct {
-	*kinesis.Client
-}
-
-// SendMessages sends the messages to Kinesis.
-func (k *DefaultKinesisSender) SendMessages(
-	ctx context.Context,
-	msgs *kinesis.PutRecordsInput,
-) (*kinesis.PutRecordsOutput, error) {
-	out, err := k.PutRecords(ctx, msgs)
-	if err != nil {
-		return nil, fmt.Errorf("put kinesis records: %w", err)
-	}
-
-	return out, nil
-}
-
 // Exporter sends evaluation events to Amazon Kinesis.
 type Exporter struct {
-	sender MessageSender
-	// loadConfig loads the configuration of the default AWS chain when AwsConfig is nil. It is nil in production (then
-	// config.LoadDefaultConfig) and is replaced only by tests: an exporter that is given its configuration, as the
-	// relay proxy does from the connection factory, never calls it.
-	loadConfig func(context.Context) (aws.Config, error)
+	client *kinesis.Client
 	// AwsConfig is the AWS SDK configuration object we will use to
 	// upload your exported data files.
 	AwsConfig *aws.Config
 	Settings  *Settings
-	// sleep replaces the real backoff wait, it is only set by tests.
-	sleep func(ctx context.Context, d time.Duration) error
 	// Format is the output format you want in your exported file.
 	// Available format are JSON, CSV and Parquet.
 	// Default: JSON
@@ -100,6 +68,11 @@ type Exporter struct {
 	// initMu guards the initialisation, which is retried by the next call until it has succeeded.
 	initMu   sync.Mutex
 	initDone bool
+	// BaseBackoff is the longest pause after the first failed attempt to send the records Kinesis rejected; the
+	// pause doubles with each attempt up to MaxBackoff, with full jitter. Default: 100ms.
+	BaseBackoff time.Duration
+	// MaxBackoff caps the pause between two attempts. Default: 2s.
+	MaxBackoff time.Duration
 }
 
 // PartitionKeyFunc returns the partition key of an evaluation event.
@@ -287,7 +260,7 @@ func rejectedRecords(
 	pending []types.PutRecordsRequestEntry,
 	output *kinesis.PutRecordsOutput,
 ) ([]types.PutRecordsRequestEntry, []types.PutRecordsResultEntry) {
-	if output == nil || len(output.Records) != len(pending) {
+	if len(output.Records) != len(pending) {
 		unknown := types.PutRecordsResultEntry{
 			ErrorCode:    aws.String("UnverifiableResponse"),
 			ErrorMessage: aws.String("response does not match the request"),
@@ -340,16 +313,25 @@ func distinctCodes(failures []types.PutRecordsResultEntry) string {
 	return strings.Join(codes, ", ")
 }
 
-// backoff returns an exponential delay with full jitter for the given attempt (1-based).
-func backoff(attempt int) time.Duration {
-	d := min(baseBackoff<<(attempt-1), maxBackoff)
-
-	return rand.N(d) + 1 //nolint:gosec // jitter does not need a CSPRNG
-}
-
 // IsBulk returns false: this exporter sends each event on its own as a Kinesis record, it does not batch events.
 func (*Exporter) IsBulk() bool {
 	return false
+}
+
+// backoff returns an exponential delay with full jitter for the given attempt (1-based).
+func (e *Exporter) backoff(attempt int) time.Duration {
+	base, ceiling := e.BaseBackoff, e.MaxBackoff
+	if base <= 0 {
+		base = defaultBaseBackoff
+	}
+
+	if ceiling <= 0 {
+		ceiling = defaultMaxBackoff
+	}
+
+	d := min(base<<(attempt-1), ceiling)
+
+	return rand.N(d) + 1 //nolint:gosec // jitter does not need a CSPRNG
 }
 
 func (e *Exporter) initializeProducer(ctx context.Context) error {
@@ -365,7 +347,7 @@ func (e *Exporter) initializeProducer(ctx context.Context) error {
 	}
 
 	if e.AwsConfig == nil {
-		cfg, err := e.defaultConfig(ctx)
+		cfg, err := loadDefaultConfig(ctx)
 		if err != nil {
 			return fmt.Errorf("impossible to init Kinesis exporter: %w", err)
 		}
@@ -373,10 +355,8 @@ func (e *Exporter) initializeProducer(ctx context.Context) error {
 		e.AwsConfig = &cfg
 	}
 
-	if e.sender == nil {
-		e.sender = &DefaultKinesisSender{
-			kinesis.NewFromConfig(*e.AwsConfig, e.KinesisOptions...),
-		}
+	if e.client == nil {
+		e.client = kinesis.NewFromConfig(*e.AwsConfig, e.KinesisOptions...)
 	}
 
 	e.initDone = true
@@ -409,7 +389,7 @@ func (e *Exporter) sendChunk(
 		req := *input
 		req.Records = pending
 
-		output, err := e.sender.SendMessages(ctx, &req)
+		output, err := e.client.PutRecords(ctx, &req)
 		if err != nil {
 			return fmt.Errorf("send: %w", err)
 		}
@@ -429,7 +409,7 @@ func (e *Exporter) sendChunk(
 
 		pending = retry
 
-		waitErr := e.wait(ctx, backoff(attempt))
+		waitErr := e.wait(ctx, e.backoff(attempt))
 		if waitErr != nil {
 			return fmt.Errorf("send: %d of %d records failed, retry interrupted: %w",
 				len(retry), total, waitErr)
@@ -437,12 +417,8 @@ func (e *Exporter) sendChunk(
 	}
 }
 
-// wait blocks for d or until ctx is done. It uses the injectable sleep when set.
-func (e *Exporter) wait(ctx context.Context, d time.Duration) error {
-	if e.sleep != nil {
-		return e.sleep(ctx, d)
-	}
-
+// wait blocks for d or until ctx is done.
+func (*Exporter) wait(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
 
@@ -466,11 +442,7 @@ func (*Exporter) formatMessage(event exporter.ExportableEvent) ([]byte, error) {
 
 // defaultConfig loads the configuration of the default AWS chain; it is only reached by an exporter that is used as
 // a library and has no AwsConfig.
-func (e *Exporter) defaultConfig(ctx context.Context) (aws.Config, error) {
-	if e.loadConfig != nil {
-		return e.loadConfig(ctx)
-	}
-
+func loadDefaultConfig(ctx context.Context) (aws.Config, error) {
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		return aws.Config{}, fmt.Errorf("load the default AWS configuration: %w", err)

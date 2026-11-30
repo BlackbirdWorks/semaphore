@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
@@ -798,4 +799,39 @@ func TestSerializeJitter(t *testing.T) {
 			assert.Equal(t, tt.wantDraws, count)
 		})
 	}
+}
+
+// Collect hands an event to the exporters and says whether it was accepted; DropNotPublic counts the events that a
+// caller without a key sent for a flag that is not public.
+func TestCore_Collect(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	deps, harness := newDeps(t, opts)
+	pub := twoSets(t, filePut(t, dir))
+	pub.publish()
+
+	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	event := &exporter.FeatureEvent{Kind: "feature", Key: flagName}
+
+	assert.True(t, harness.core.Collect(event), "the event is accepted")
+
+	select {
+	case got := <-harness.exports.got:
+		assert.Same(t, event, got)
+	case <-time.After(waitBound):
+		require.FailNow(t, "the event did not reach the exporter")
+	}
+
+	harness.core.DropNotPublic(3)
+	harness.core.DropNotPublic(0)
+
+	status := harness.core.Status()
+	assert.Equal(t, uint64(3), status.Events.Queue.Dropped.NotPublic)
+	assert.Equal(t, uint64(1), status.Events.Queue.Accepted)
 }

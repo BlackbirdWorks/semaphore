@@ -74,17 +74,37 @@ type managerImpl[T ExportableEvent] struct {
 	flushFailures   []atomic.Int64
 	maxFlushBackoff []time.Duration
 	clocks          []func() time.Time
-	consumers       []DataExporter[T]
-	flushWg         sync.WaitGroup
-	stopMu          sync.RWMutex
+	// clockBases is, per consumer, the first reading of its clock: the pause is kept as the time elapsed since it,
+	// which Go measures with the monotonic clock when the reading has one, so a step of the wall clock does not
+	// shorten or stretch the pause.
+	clockBases []time.Time
+	consumers  []DataExporter[T]
+	flushWg    sync.WaitGroup
+	stopMu     sync.RWMutex
 	// flushEnded is closed (and replaced) each time a background flush round ends, see waitForRoom.
 	flushEndedMu sync.Mutex
 	stopped      bool
+	// flushWaitBudget is the longest a handoff waits for a flush to make room.
+	flushWaitBudget time.Duration
 }
 
 // flushWaitBudget is the longest a handoff waits for the flush of a consumer to make room in the
 // store before it drops what does not fit.
 const flushWaitBudget = 200 * time.Millisecond
+
+// ManagerOption changes a setting of the manager that has a default.
+type ManagerOption func(*managerSettings)
+
+type managerSettings struct {
+	flushWaitBudget time.Duration
+}
+
+// WithFlushWaitBudget sets the longest a handoff (QueueEvents) waits for a running flush to make room in the store
+// before it drops what does not fit; the default is 200 ms. A test that needs every event kept, whatever the load of
+// the machine, sets a long one: the wait ends as soon as the flush does.
+func WithFlushWaitBudget(budget time.Duration) ManagerOption {
+	return func(settings *managerSettings) { settings.flushWaitBudget = budget }
+}
 
 // flushRetryBackoff is the delay before the event-count trigger retries a failed flush: without
 // it, a failing exporter would be called (with all the pending events) on every added event.
@@ -96,7 +116,7 @@ const flushBackoffFactor = 2
 
 // NewManager returns a manager that sends evaluation events to the exporters.
 func NewManager[T ExportableEvent](exporters []Config,
-	exporterCleanQueueInterval time.Duration, logger *slog.Logger,
+	exporterCleanQueueInterval time.Duration, logger *slog.Logger, opts ...ManagerOption,
 ) Manager[T] {
 	if exporterCleanQueueInterval == 0 {
 		// default value for the exporterCleanQueueDuration is 1 minute
@@ -163,7 +183,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		}
 	}
 
-	mgr.initFlushPauses(exporters)
+	mgr.initSettings(exporters, opts)
 
 	mgr.flushRunning = make([]atomic.Bool, len(consumers))
 	mgr.flushAgain = make([]atomic.Bool, len(consumers))
@@ -174,12 +194,20 @@ func NewManager[T ExportableEvent](exporters []Config,
 	return mgr
 }
 
-// initFlushPauses sets up the pause after a failed flush of each consumer.
-func (m *managerImpl[T]) initFlushPauses(exporters []Config) {
+// initSettings sets up the options of the manager and the pause after a failed flush of each consumer.
+func (m *managerImpl[T]) initSettings(exporters []Config, opts []ManagerOption) {
+	settings := managerSettings{flushWaitBudget: flushWaitBudget}
+	for _, opt := range opts {
+		opt(&settings)
+	}
+
+	m.flushWaitBudget = settings.flushWaitBudget
+
 	m.nextFlushAfter = make([]atomic.Int64, len(exporters))
 	m.flushFailures = make([]atomic.Int64, len(exporters))
 	m.maxFlushBackoff = make([]time.Duration, len(exporters))
 	m.clocks = make([]func() time.Time, len(exporters))
+	m.clockBases = make([]time.Time, len(exporters))
 
 	for idx := range exporters {
 		m.maxFlushBackoff[idx] = exporters[idx].MaxFlushBackoff
@@ -188,6 +216,8 @@ func (m *managerImpl[T]) initFlushPauses(exporters []Config) {
 		if exporters[idx].Now != nil {
 			m.clocks[idx] = exporters[idx].Now
 		}
+
+		m.clockBases[idx] = m.clocks[idx]()
 	}
 }
 
@@ -277,7 +307,7 @@ func (*managerImpl[T]) addAll(store EventStore[T], events []T) {
 
 // addEventsWaiting adds a handoff that may be larger than the room of the store: what fits is added,
 // the flush the consumers reach is started, and if the consumer that holds the most events is
-// flushing the handoff waits (at most flushWaitBudget, and never for a consumer that is known to be
+// flushing the handoff waits (at most the flush wait budget, and never for a consumer that is known to be
 // stuck) for the room it will make, instead of dropping events an idle exporter could have taken.
 // Only what still does not fit is added with the drop policy of the store.
 func (m *managerImpl[T]) addEventsWaiting(
@@ -285,7 +315,7 @@ func (m *managerImpl[T]) addEventsWaiting(
 ) {
 	// The wait budget and the flush back-off below measure real elapsed time (they pace goroutines
 	// and tickers), so they use the real clock rather than clock.Now.
-	deadline := time.Now().Add(flushWaitBudget)
+	deadline := time.Now().Add(m.flushWaitBudget)
 
 	rest := events
 	for len(rest) > 0 {
@@ -505,14 +535,19 @@ func (m *managerImpl[T]) flushNow(i int, checkProgress bool) {
 func (m *managerImpl[T]) paused(i int) bool {
 	until := m.nextFlushAfter[i].Load()
 
-	return until != 0 && m.clocks[i]().UnixNano() < until
+	return until != 0 && m.sinceBase(i) < until
 }
 
-// pauseUntil is the time (unix nano) the event-count trigger stays paused until after a failed flush: it saturates
-// instead of overflowing with a huge pause.
+// sinceBase is the time (nanoseconds) the clock of the consumer has run since its first reading.
+func (m *managerImpl[T]) sinceBase(i int) int64 {
+	return int64(m.clocks[i]().Sub(m.clockBases[i]))
+}
+
+// pauseUntil is the time (nanoseconds since the first reading of the clock) the event-count trigger stays paused
+// until after a failed flush: it saturates instead of overflowing with a huge pause.
 func (m *managerImpl[T]) pauseUntil(i int) int64 {
 	pause := m.flushPause(i)
-	nowNano := m.clocks[i]().UnixNano()
+	nowNano := m.sinceBase(i)
 
 	if int64(pause) > math.MaxInt64-nowNano {
 		return math.MaxInt64

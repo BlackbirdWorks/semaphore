@@ -24,11 +24,7 @@ var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events to Amazon SQS.
 type Exporter struct {
-	sqsService SQSSendMessageAPI
-	// loadConfig loads the configuration of the default AWS chain when AwsConfig is nil. It is nil in production (then
-	// config.LoadDefaultConfig) and is replaced only by tests: an exporter that is given its configuration, as the
-	// relay proxy does from the connection factory, never calls it.
-	loadConfig func(context.Context) (aws.Config, error)
+	sqsService *sqs.Client
 	// AwsConfig is the AWS SDK configuration object we will use to
 	// upload your exported data files.
 	AwsConfig *aws.Config
@@ -84,14 +80,6 @@ func (*Exporter) IsBulk() bool {
 	return false
 }
 
-// SQSSendMessageAPI defines the interface for the GetQueueUrl and SendMessage functions.
-// We use this interface to test the functions using a mocked service.
-type SQSSendMessageAPI interface {
-	SendMessage(ctx context.Context,
-		params *sqs.SendMessageInput,
-		optFns ...func(*sqs.Options)) (*sqs.SendMessageOutput, error)
-}
-
 // initialize loads the configuration when none was given and builds the SQS service; it is retried by the next call
 // until it has succeeded.
 func (f *Exporter) initialize(ctx context.Context) error {
@@ -103,7 +91,7 @@ func (f *Exporter) initialize(ctx context.Context) error {
 	}
 
 	if f.AwsConfig == nil {
-		cfg, err := f.defaultConfig(ctx)
+		cfg, err := loadDefaultConfig(ctx)
 		if err != nil {
 			return fmt.Errorf("impossible to init SQS exporter: %w", err)
 		}
@@ -120,13 +108,9 @@ func (f *Exporter) initialize(ctx context.Context) error {
 	return nil
 }
 
-// defaultConfig loads the configuration of the default AWS chain; it is only reached by an exporter that is used as
-// a library and has no AwsConfig.
-func (f *Exporter) defaultConfig(ctx context.Context) (aws.Config, error) {
-	if f.loadConfig != nil {
-		return f.loadConfig(ctx)
-	}
-
+// loadDefaultConfig loads the configuration of the default AWS chain; it is only reached by an exporter that is used
+// as a library and has no AwsConfig.
+func loadDefaultConfig(ctx context.Context) (aws.Config, error) {
 	cfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		return aws.Config{}, fmt.Errorf("load the default AWS configuration: %w", err)

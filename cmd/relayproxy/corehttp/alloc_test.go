@@ -48,7 +48,7 @@ func newHotPath(tb testing.TB) hotPath {
 // TestHotPath_AllocationsBudget pins the allocations of the authentication and of one evaluation on the v2 path to the
 // budget they had when they were measured against the first version of the relay: the authentication allocates once,
 // one evaluation twice. The figures hold under -race too. It is not parallel on purpose: AllocsPerRun counts the
-// allocations of the parallel tests too.
+// allocations of the parallel tests too, and the smallest of several samples drops the ones of other goroutines.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
 func TestHotPath_AllocationsBudget(t *testing.T) {
@@ -63,13 +63,29 @@ func TestHotPath_AllocationsBudget(t *testing.T) {
 		{name: "single evaluation", run: hotPath.evaluate, wantAllocs: 2},
 	}
 	for _, tt := range tests {
-		got := testing.AllocsPerRun(200, func() { tt.run(path, t) })
+		got := steadyAllocs(200, func() { tt.run(path, t) })
 
 		assert.Positive(t, got, "%s: the measure sees the allocations", tt.name)
 		assert.LessOrEqual(t, got, tt.wantAllocs, "%s: allocations per operation", tt.name)
 	}
 
 	assertValueAllocationsBudget(t)
+}
+
+// allocSamples is how many measures steadyAllocs takes.
+const allocSamples = 7
+
+// steadyAllocs is the allocations per run of fn that its own work makes. [testing.AllocsPerRun] counts the mallocs of
+// the whole process, so a goroutine that happens to run meanwhile (the scheduler of a core, the garbage collector's
+// helpers under load) adds to a sample but never takes from it: the smallest of several samples is the work of fn.
+func steadyAllocs(runs int, fn func()) float64 {
+	least := testing.AllocsPerRun(runs, fn)
+
+	for range allocSamples - 1 {
+		least = min(least, testing.AllocsPerRun(runs, fn))
+	}
+
+	return least
 }
 
 func BenchmarkAuthenticateFlagSet(b *testing.B) {

@@ -610,13 +610,37 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 	}
 }
 
-// A quiet stream is not reset between two events: the write deadline is cleared after each write, so a stream that is
-// idle for longer than the deadline still gets the next change. HTTP/2 resets a stream whose deadline expires, HTTP/1.1
-// does not care; both are served.
+// deadlineLog records the write deadlines that a stream sets on its response, and passes them on.
+type deadlineLog struct {
+	http.ResponseWriter
+
+	deadlines []time.Time
+	mu        sync.Mutex
+}
+
+func (d *deadlineLog) SetWriteDeadline(deadline time.Time) error {
+	d.mu.Lock()
+	d.deadlines = append(d.deadlines, deadline)
+	d.mu.Unlock()
+
+	return http.NewResponseController(d.ResponseWriter).SetWriteDeadline(deadline)
+}
+
+func (d *deadlineLog) Unwrap() http.ResponseWriter { return d.ResponseWriter }
+
+func (d *deadlineLog) log() []time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return append([]time.Time(nil), d.deadlines...)
+}
+
+// A quiet stream is not reset between two events: the write deadline of a write is cleared once the write is done, so
+// a stream that is idle for longer than the deadline still gets the next change. HTTP/2 resets a stream whose deadline
+// expires, HTTP/1.1 does not care; both are served. The deadline is long: what is asserted is the sequence of the
+// deadlines that the stream set (each one armed is cleared), not how long the stream was quiet.
 func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 	t.Parallel()
-
-	const deadline = 30 * time.Millisecond
 
 	tests := []struct {
 		name         string
@@ -631,15 +655,20 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewSSEService(stream.WithWriteTimeout(deadline), stream.WithSSEHeartbeatInterval(0))
+			svc := stream.NewSSEService(stream.WithWriteTimeout(time.Minute), stream.WithSSEHeartbeatInterval(0))
 			t.Cleanup(svc.Close)
 
 			subscribed := make(chan string, 1)
+			finished := make(chan struct{})
+			log := &deadlineLog{}
 
 			svc.SetOnSubscribe(func(id string) { subscribed <- id })
 
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				svc.ServeKeyed(w, r, keyOne, func() bool { return true })
+				defer close(finished)
+
+				log.ResponseWriter = w
+				svc.ServeKeyed(log, r, keyOne, func() bool { return true })
 			}))
 			srv.EnableHTTP2 = tt.http2
 
@@ -656,6 +685,7 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 
 			resp, err := srv.Client().Do(req)
 			require.NoError(t, err)
+
 			t.Cleanup(func() { _ = resp.Body.Close() })
 
 			assert.Equal(t, tt.wantProtocol, resp.ProtoMajor)
@@ -675,12 +705,9 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 
 			select {
 			case <-subscribed:
-			case <-time.After(anonBound):
-				require.FailNow(t, "the client did not subscribe")
+			case <-client.ended:
+				require.FailNow(t, "the stream ended before the client subscribed")
 			}
-
-			// the stream is idle for several deadlines: a deadline left armed would have reset it by now
-			<-time.After(5 * deadline)
 
 			require.NoError(t, svc.BroadcastFlagChanges(setOne, notifier.DiffCache{}))
 
@@ -688,9 +715,25 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 			case line := <-client.lines:
 				assert.Contains(t, line, "refetchEvaluation")
 			case <-client.ended:
-				assert.Fail(t, "the quiet stream was reset")
-			case <-time.After(anonBound):
-				assert.Fail(t, "the quiet stream did not get the change")
+				require.FailNow(t, "the quiet stream was reset")
+			}
+
+			require.NoError(t, resp.Body.Close())
+			<-finished
+
+			// every deadline that the stream armed was cleared by the next one: an armed deadline that is left
+			// would reset a quiet HTTP/2 stream
+			deadlines := log.log()
+			require.NotEmpty(t, deadlines)
+
+			for i, deadline := range deadlines {
+				if i%2 == 1 {
+					assert.True(t, deadline.IsZero(), "deadline %d clears the one before it", i)
+
+					continue
+				}
+
+				assert.False(t, deadline.IsZero(), "deadline %d is armed", i)
 			}
 		})
 	}
