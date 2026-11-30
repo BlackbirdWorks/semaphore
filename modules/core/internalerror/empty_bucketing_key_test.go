@@ -1,13 +1,14 @@
-package internalerror
+package internalerror_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 )
 
-func TestEmptyBucketingKeyErrorError(t *testing.T) {
+func TestEmptyBucketingKeyError_Error(t *testing.T) {
 	t.Parallel()
 
 	type fields struct {
@@ -54,23 +55,10 @@ func TestEmptyBucketingKeyErrorError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			e := &EmptyBucketingKeyError{
+			e := &internalerror.EmptyBucketingKeyError{
 				Message: tt.fields.Message,
 			}
 			assert.EqualError(t, e, tt.want)
 		})
 	}
-}
-
-func TestEmptyBucketingKeyErrorImplementsErrorInterface(t *testing.T) {
-	t.Parallel()
-
-	var err error
-
-	e := &EmptyBucketingKeyError{
-		Message: "test error",
-	}
-	err = e
-	require.Error(t, err, "EmptyBucketingKeyError should implement error interface")
-	assert.Equal(t, "Error: test error", err.Error())
 }

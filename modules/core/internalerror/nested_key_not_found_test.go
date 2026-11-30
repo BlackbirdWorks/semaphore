@@ -1,9 +1,11 @@
-package internalerror
+package internalerror_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 )
 
 func TestNestedKeyNotFoundError_Error(t *testing.T) {
@@ -43,7 +45,7 @@ func TestNestedKeyNotFoundError_Error(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			e := &NestedKeyNotFoundError{
+			e := &internalerror.NestedKeyNotFoundError{
 				Key: tt.fields.Key,
 			}
 			assert.EqualError(t, e, tt.want)

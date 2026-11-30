@@ -1,4 +1,4 @@
-package internalerror
+package internalerror_test
 
 import (
 	"testing"
@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 )
 
 func TestRuleNotApply_Error(t *testing.T) {
@@ -30,7 +31,7 @@ func TestRuleNotApply_Error(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			m := &RuleNotApplyError{
+			m := &internalerror.RuleNotApplyError{
 				Context: tt.fields.Context,
 			}
 			assert.EqualError(t, m, tt.want)
