@@ -359,11 +359,19 @@ variation = "A"
 	}
 }
 
-// countingRetriever counts how many times Retrieve was called. It is read from the test
-// goroutine while the background updater writes to it, hence the mutex.
+// countingRetriever counts how many times Retrieve was called, and answers with the body it holds. It is read from the
+// test goroutine while the background updater writes to it, hence the mutex. Every call is announced on retrieved.
 type countingRetriever struct {
-	mu    sync.Mutex
-	calls int
+	retrieved chan struct{}
+	body      string
+	mu        sync.Mutex
+	calls     int
+}
+
+const singleFlagBody = `{"test-flag":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"}}}`
+
+func newCountingRetriever() *countingRetriever {
+	return &countingRetriever{retrieved: make(chan struct{}, 64)}
 }
 
 func (r *countingRetriever) Retrieve(_ context.Context) ([]byte, error) {
@@ -372,8 +380,16 @@ func (r *countingRetriever) Retrieve(_ context.Context) ([]byte, error) {
 
 	r.calls++
 
-	return []byte(`{"test-flag":{"variations":{"A":true,"B":false},` +
-		`"defaultRule":{"variation":"A"}}}`), nil
+	select {
+	case r.retrieved <- struct{}{}:
+	default: // nobody listens: the retriever of a test that does not poll
+	}
+
+	if r.body == "" {
+		return []byte(singleFlagBody), nil
+	}
+
+	return []byte(r.body), nil
 }
 
 func (r *countingRetriever) Calls() int {
@@ -383,7 +399,65 @@ func (r *countingRetriever) Calls() int {
 	return r.calls
 }
 
-func newPollingManager(t *testing.T, r retriever.Retriever, jitter bool) *retriever.Manager {
+func (r *countingRetriever) setBody(body string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.body = body
+}
+
+// manualTicker is a Ticker that polls when the test says so: it keeps the interval the manager asked for and counts
+// the stops.
+type manualTicker struct {
+	ticks     chan time.Time
+	intervals []time.Duration
+	stops     int
+	mu        sync.Mutex
+}
+
+func newManualTicker() *manualTicker { return &manualTicker{ticks: make(chan time.Time, 1)} }
+
+func (m *manualTicker) New(interval time.Duration) (<-chan time.Time, func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.intervals = append(m.intervals, interval)
+
+	return m.ticks, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+
+		m.stops++
+	}
+}
+
+func (m *manualTicker) asked() []time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return slices.Clone(m.intervals)
+}
+
+func (m *manualTicker) stopped() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.stops
+}
+
+// poll makes the manager poll once and returns when its retrievers have been called for it. The manager polls from its
+// own goroutine, so the call is announced on the retriever.
+func poll(t *testing.T, ticker *manualTicker, r *countingRetriever) {
+	t.Helper()
+
+	ticker.ticks <- time.Time{}
+
+	<-r.retrieved
+}
+
+func newPollingManager(
+	t *testing.T, r retriever.Retriever, jitter bool, ticker retriever.Ticker,
+) *retriever.Manager {
 	t.Helper()
 
 	logger := slog.New(slog.DiscardHandler)
@@ -391,9 +465,73 @@ func newPollingManager(t *testing.T, r retriever.Retriever, jitter bool) *retrie
 	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in ffclient.Config.
 	return retriever.NewManager(retriever.ManagerConfig{
 		FileFormat:          protocol.FormatJSON,
-		PollingInterval:     10 * time.Millisecond,
+		PollingInterval:     pollingInterval,
 		EnablePollingJitter: jitter,
+		Ticker:              ticker,
 	}, []retriever.Retriever{r}, cacheManager, logger)
+}
+
+const pollingInterval = 100 * time.Millisecond
+
+// TestManager_StartPolling: every tick of the ticker polls the retrievers and updates the cache, and the interval of
+// the ticker is the polling interval, moved by at most a tenth with the jitter.
+func TestManager_StartPolling(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		wantNewFlags []string
+		wantMin      time.Duration
+		wantMax      time.Duration
+		jitter       bool
+	}{
+		{
+			name: "without jitter", wantMin: pollingInterval, wantMax: pollingInterval,
+			wantNewFlags: []string{"second-flag"},
+		},
+		{
+			name: "with jitter", jitter: true, wantMin: pollingInterval * 9 / 10, wantMax: pollingInterval * 11 / 10,
+			wantNewFlags: []string{"second-flag"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			r := newCountingRetriever()
+			ticker := newManualTicker()
+			manager := newPollingManager(t, r, tt.jitter, ticker.New)
+			require.NoError(t, manager.Init(ctx))
+			t.Cleanup(func() { assert.NoError(t, manager.Shutdown(ctx)) })
+
+			<-r.retrieved // the retrieval of Init
+
+			intervals := ticker.asked()
+			require.Len(t, intervals, 1)
+			assert.GreaterOrEqual(t, intervals[0], tt.wantMin)
+			assert.LessOrEqual(t, intervals[0], tt.wantMax)
+
+			for _, key := range tt.wantNewFlags {
+				_, err := manager.GetFlag(key)
+				require.Error(t, err, "the flag is not there before the poll")
+			}
+
+			// a poll that finds a second flag
+			r.setBody(`{"test-flag":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"}},` +
+				`"second-flag":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"B"}}}`)
+			poll(t, ticker, r)
+
+			assert.Equal(t, 2, r.Calls())
+
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				for _, key := range tt.wantNewFlags {
+					_, err := manager.GetFlag(key)
+					assert.NoError(c, err, "the poll updates the cache")
+				}
+			}, time.Minute, time.Millisecond)
+		})
+	}
 }
 
 // TestManagerShutdownStopsThePolling makes sure that Shutdown stops the background updater.
@@ -414,20 +552,25 @@ func TestManagerShutdownStopsThePolling(t *testing.T) {
 			t.Parallel()
 
 			ctx := context.Background()
-			r := &countingRetriever{}
-			manager := newPollingManager(t, r, tt.jitter)
+			r := newCountingRetriever()
+			ticker := newManualTicker()
+			manager := newPollingManager(t, r, tt.jitter, ticker.New)
 			require.NoError(t, manager.Init(ctx))
 
-			require.Eventually(t, func() bool { return r.Calls() > 1 },
-				time.Second, 10*time.Millisecond, "the polling never started")
+			<-r.retrieved // the retrieval of Init
+			poll(t, ticker, r)
 
 			require.NoError(t, manager.Shutdown(ctx))
 
 			callsAtShutdown := r.Calls()
 
-			require.Never(t, func() bool { return r.Calls() > callsAtShutdown },
-				200*time.Millisecond, 10*time.Millisecond,
-				"the background updater is still polling after Shutdown")
+			// Shutdown has waited for the polling goroutine: nobody receives this tick any more, so it stays in the
+			// channel and the retriever is not called.
+			ticker.ticks <- time.Time{}
+
+			assert.Len(t, ticker.ticks, 1, "the tick was not taken")
+			assert.Equal(t, callsAtShutdown, r.Calls(), "the background updater is still polling after Shutdown")
+			assert.Equal(t, 1, ticker.stopped(), "the ticker is stopped")
 		})
 	}
 }
@@ -439,7 +582,7 @@ func TestManagerStopPollingIsIdempotent(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	manager := newPollingManager(t, &countingRetriever{}, false)
+	manager := newPollingManager(t, newCountingRetriever(), false, nil)
 	require.NoError(t, manager.Init(ctx))
 
 	var shutdownErr error
@@ -464,7 +607,7 @@ func TestManagerStopPollingWithPollingDisabled(t *testing.T) {
 	manager := retriever.NewManager(retriever.ManagerConfig{
 		FileFormat:      protocol.FormatJSON,
 		PollingInterval: -1 * time.Second,
-	}, []retriever.Retriever{&countingRetriever{}}, cacheManager, logger)
+	}, []retriever.Retriever{newCountingRetriever()}, cacheManager, logger)
 	require.NoError(t, manager.Init(ctx))
 
 	var shutdownErr error
