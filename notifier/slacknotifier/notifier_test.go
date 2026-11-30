@@ -250,6 +250,9 @@ func TestNotifier_Notify(t *testing.T) {
 // otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
 type otherFlag struct{ flagdef.Flag }
 
+// Internal says that the flag has no internal flag inside.
+func (otherFlag) Internal() *flagdef.InternalFlag { return nil }
+
 // ownerDiff is the update of a flag whose owner metadata becomes the value.
 func ownerDiff(value string) notifier.DiffCache {
 	return notifier.DiffCache{

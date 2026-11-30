@@ -237,3 +237,6 @@ func (rt *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 
 // otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
 type otherFlag struct{ flagdef.Flag }
+
+// Internal says that the flag has no internal flag inside.
+func (otherFlag) Internal() *flagdef.InternalFlag { return nil }
