@@ -2,12 +2,12 @@ package semaphore
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
-	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -85,15 +85,14 @@ func trackingFieldNames() [trackFields]string {
 // span is the part [start, end) of the array.
 type span struct{ start, end int }
 
-// member is one key of an element that names a field of an event, with the span of its value.
+// member is a key of a tracking event that names a field, with the span of its value. A key that is repeated keeps
+// one member, the last value, as the map of the generic decoder did.
 type member struct {
-	// key is the decoded key when it is not plain ASCII, empty otherwise (the key is then data[key.start:key.end]).
-	decodedKey string
-	key, value span
-	// feature and tracking are the indexes of the field that the key names for each kind of event, -1 for none.
-	feature, tracking int8
-	// exactFeature and exactTracking say that the key is the name of the field, not only the same without case.
-	exactFeature, exactTracking bool
+	// name is the decoded key.
+	name  string
+	value span
+	// tracking is the index of the field that the key names.
+	tracking int8
 }
 
 // eventScanner reads the events of one array.
@@ -103,7 +102,15 @@ type eventScanner struct {
 	trackingNames [trackFields]string
 	lastText      string
 	data          []byte
-	members       []member
+	// members are the keys of the element that name a field of a tracking event, one for each distinct key.
+	members []member
+	// variants maps a key that is not the name of the field to its member, made when the element has one.
+	variants map[string]int
+	// chosen are the values that name each field of a feature event, and exactFeature says that the key was the name.
+	chosen       [featFields]span
+	exactFeature [featFields]bool
+	// exactAt is the member of the key that is the name of each tracking field, plus one, zero for none.
+	exactAt [trackFields]int
 	// the last string that was decoded, so a key read twice is decoded once
 	lastSpan span
 	// bad is set when the generic decoder would have refused the array
@@ -112,6 +119,10 @@ type eventScanner struct {
 
 // initialMembers is the room for the members of an element that name a field, which no event of the providers exceeds.
 const initialMembers = 16
+
+// maxMatchingKey is the length in the request of the longest key that can name a field: at most 20 characters of at
+// most 6 bytes (an escape).
+const maxMatchingKey = 120
 
 // scanEvents decodes the array into events. It returns false when the generic decoder would have refused the array.
 func scanEvents(data []byte, capacity int) ([]collectedEvent, bool) {
@@ -162,7 +173,7 @@ func (s *eventScanner) event(pos int, event *collectedEvent) int {
 	switch s.data[pos] {
 	case 'n':
 		// null is an event without a field: the generic decoder made it a nil map
-		s.members = s.members[:0]
+		s.reset()
 		s.finish(event)
 
 		return pos + len("null")
@@ -175,9 +186,28 @@ func (s *eventScanner) event(pos int, event *collectedEvent) int {
 	}
 }
 
+// reset empties what the previous element left. A table that grew large is dropped, not emptied, so an element
+// costs nothing for the size of an earlier one.
+func (s *eventScanner) reset() {
+	const keepMembers = 1024
+
+	if cap(s.members) > keepMembers {
+		s.members = make([]member, 0, initialMembers)
+	}
+
+	s.members = s.members[:0]
+	s.variants = nil
+	s.exactAt = [trackFields]int{}
+	s.exactFeature = [featFields]bool{}
+
+	for i := range s.chosen {
+		s.chosen[i] = span{-1, -1}
+	}
+}
+
 // object reads the members of the object at pos, then converts them.
 func (s *eventScanner) object(pos int, event *collectedEvent) int {
-	s.members = s.members[:0]
+	s.reset()
 	pos = s.skipSpace(pos + 1)
 
 	var kindSpan, keySpan span
@@ -195,9 +225,7 @@ func (s *eventScanner) object(pos int, event *collectedEvent) int {
 			return len(s.data)
 		}
 
-		key := span{keyStart, keyEnd}
-		value := span{pos, valueEnd}
-		s.classify(key, value, &kindSpan, &keySpan)
+		s.classify(span{keyStart, keyEnd}, span{pos, valueEnd}, &kindSpan, &keySpan)
 
 		pos = s.skipSpace(valueEnd)
 		if s.data[pos] == ',' {
@@ -217,15 +245,20 @@ func (s *eventScanner) object(pos int, event *collectedEvent) int {
 }
 
 // classify records the member: whether its key is the key "kind" or "key" of the element, and which fields it names.
+// A feature event keeps the value of each field as it goes, a tracking event keeps one member for each distinct key,
+// so the memory is the one of what is kept and not of what is scanned.
 func (s *eventScanner) classify(key, value span, kindSpan, keySpan *span) {
 	raw := s.data[key.start+1 : key.end-1]
-	plain := isPlainKey(raw)
 	name := raw
-	decoded := ""
 
-	if !plain {
-		decoded = s.text(key)
-		name = []byte(decoded)
+	var buf [maxMatchingKey]byte
+
+	if !isPlainKey(raw) {
+		if len(raw) > maxMatchingKey {
+			return // too long to name a field
+		}
+
+		name = appendUnquoted(buf[:0], raw)
 	}
 
 	if string(name) == "kind" {
@@ -236,17 +269,46 @@ func (s *eventScanner) classify(key, value span, kindSpan, keySpan *span) {
 		*keySpan = value
 	}
 
-	feature, exactFeature := matchName(name, plain, s.featureNames[:])
-	tracking, exactTracking := matchName(name, plain, s.trackingNames[:])
+	feature, exactFeature := matchName(name, s.featureNames[:])
+	if feature >= 0 && (exactFeature || !s.exactFeature[feature]) {
+		s.chosen[feature] = value
+		s.exactFeature[feature] = s.exactFeature[feature] || exactFeature
+	}
 
-	if feature < 0 && tracking < 0 {
+	tracking, exactTracking := matchName(name, s.trackingNames[:])
+	if tracking >= 0 {
+		s.addMember(name, value, tracking, exactTracking)
+	}
+}
+
+// addMember keeps the value of the tracking field that the key names, the last one of a key that is repeated.
+func (s *eventScanner) addMember(name []byte, value span, tracking int8, exact bool) {
+	if exact {
+		if at := s.exactAt[tracking]; at > 0 {
+			s.members[at-1].value = value
+
+			return
+		}
+
+		s.members = append(s.members, member{name: s.trackingNames[tracking], value: value, tracking: tracking})
+		s.exactAt[tracking] = len(s.members)
+
 		return
 	}
 
-	s.members = append(s.members, member{
-		decodedKey: decoded, key: key, value: value,
-		feature: feature, tracking: tracking, exactFeature: exactFeature, exactTracking: exactTracking,
-	})
+	if at, ok := s.variants[string(name)]; ok {
+		s.members[at].value = value
+
+		return
+	}
+
+	if s.variants == nil {
+		s.variants = map[string]int{}
+	}
+
+	text := string(name)
+	s.variants[text] = len(s.members)
+	s.members = append(s.members, member{name: text, value: value, tracking: tracking})
 }
 
 // isPlainKey says that the bytes between the quotes of a key are the key itself: ASCII with no escape.
@@ -260,9 +322,8 @@ func isPlainKey(raw []byte) bool {
 	return true
 }
 
-// matchName returns the index of the name that key is, or is without case, and whether it is the name itself. ascii
-// says that the key has no byte over 127.
-func matchName(key []byte, ascii bool, names []string) (int8, bool) {
+// matchName returns the index of the name that key is, or is without case, and whether it is the name itself.
+func matchName(key []byte, names []string) (int8, bool) {
 	found := int8(-1)
 
 	for i, name := range names {
@@ -270,7 +331,7 @@ func matchName(key []byte, ascii bool, names []string) (int8, bool) {
 			return int8(i), true
 		}
 
-		if found < 0 && equalFold(key, ascii, name) {
+		if found < 0 && equalFold(key, name) {
 			found = int8(i)
 		}
 	}
@@ -278,25 +339,43 @@ func matchName(key []byte, ascii bool, names []string) (int8, bool) {
 	return found, false
 }
 
-// equalFold is [strings.EqualFold] of a key and a name, with no allocation for an ASCII key.
-func equalFold(key []byte, ascii bool, name string) bool {
-	if !ascii {
-		return strings.EqualFold(string(key), name)
-	}
+// equalFold is [strings.EqualFold] of a key and a name that is ASCII, with no allocation. The only characters over 127
+// that are the same as an ASCII letter without case are the Kelvin sign (k) and the long s.
+func equalFold(key []byte, name string) bool {
+	pos := 0
 
-	if len(key) != len(name) {
-		return false
-	}
-
-	for i, char := range key {
-		other := name[i]
-		if char != other && lower(char) != lower(other) {
+	for i := range len(name) {
+		if pos >= len(key) {
 			return false
 		}
+
+		want := lower(name[i])
+
+		if char := key[pos]; char < utf8.RuneSelf {
+			if lower(char) != want {
+				return false
+			}
+
+			pos++
+
+			continue
+		}
+
+		char, size := utf8.DecodeRune(key[pos:])
+		if char != kelvinSign && char != longS || char == kelvinSign && want != 'k' || char == longS && want != 's' {
+			return false
+		}
+
+		pos += size
 	}
 
-	return true
+	return pos == len(key)
 }
+
+const (
+	kelvinSign = '\u212A'
+	longS      = '\u017F'
+)
 
 func lower(char byte) byte {
 	if char >= 'A' && char <= 'Z' {
@@ -381,18 +460,8 @@ func (s *eventScanner) containerEnd(pos int) int {
 // numberEnd returns the position after the number at pos, and sets bad when it is out of range.
 func (s *eventScanner) numberEnd(pos int) int {
 	start := pos
-	exponent := false
-
-	for ; pos < len(s.data); pos++ {
-		char := s.data[pos]
-		if char == 'e' || char == 'E' {
-			exponent = true
-		}
-
-		if !isNumberChar(char) {
-			break
-		}
-	}
+	pos = numberText(s.data, pos)
+	exponent := bytes.ContainsAny(s.data[start:pos], "eE")
 
 	// a number without an exponent and of fewer than 300 digits is far below the largest float64
 	if exponent || pos-start > maxPlainNumberLength {
@@ -400,6 +469,15 @@ func (s *eventScanner) numberEnd(pos int) int {
 		if err != nil && isRange(err) {
 			s.bad = true
 		}
+	}
+
+	return pos
+}
+
+// numberText returns the position after the characters of the number at pos.
+func numberText(data []byte, pos int) int {
+	for pos < len(data) && isNumberChar(data[pos]) {
+		pos++
 	}
 
 	return pos
@@ -458,8 +536,8 @@ func (s *eventScanner) text(where span) string {
 	case !bytes.ContainsRune(raw, '\\') && utf8.Valid(raw):
 		text = string(raw)
 	default:
-		// an escape, or bytes that are not UTF-8: the decoder of the standard library gives the text
-		_ = json.Unmarshal(s.data[where.start:where.end], &text)
+		// an escape, or bytes that are not UTF-8
+		text = string(appendUnquoted(make([]byte, 0, len(raw)), raw))
 	}
 
 	s.lastSpan, s.lastText = where, text
@@ -490,92 +568,181 @@ func internText(raw []byte) string {
 // value decodes the JSON value at the span into the types of the standard decoder: float64, string, bool, nil, a slice
 // of values and a map of them.
 func (s *eventScanner) value(where span) any {
-	switch char := s.data[where.start]; char {
-	case '"':
-		return s.text(where)
-	case 't':
-		return true
-	case 'f':
-		return false
-	case 'n':
-		return nil
-	case '[':
-		return s.decodeArray(where)
-	case '{':
-		return s.decodeObject(where)
-	default:
-		number, _ := strconv.ParseFloat(string(s.data[where.start:where.end]), float64Bits)
+	decoded, _ := s.decode(where.start)
 
-		return number
+	return decoded
+}
+
+// decode decodes the value at pos and returns the position after it. A value is read once, whatever its nesting: an
+// element hands the position after it back to its container, nothing measures a value that is decoded after. The
+// depth is the one the decoder that calls it allows (the document was checked, 10,000 levels at most).
+func (s *eventScanner) decode(pos int) (any, int) {
+	switch s.data[pos] {
+	case '"':
+		end := s.stringEnd(pos)
+
+		return s.text(span{pos, end}), end
+	case 't':
+		return true, pos + len("true")
+	case 'f':
+		return false, pos + len("false")
+	case 'n':
+		return nil, pos + len("null")
+	case '[':
+		return s.decodeArray(pos)
+	case '{':
+		return s.decodeObject(pos)
+	default:
+		end := numberText(s.data, pos)
+		number, _ := strconv.ParseFloat(string(s.data[pos:end]), float64Bits)
+
+		return number, end
 	}
 }
 
-// decodeArray decodes the array at the span.
-func (s *eventScanner) decodeArray(where span) []any {
+// decodeArray decodes the array at pos and returns the position after it.
+func (s *eventScanner) decodeArray(pos int) ([]any, int) {
 	items := []any{}
-	pos := s.skipSpace(where.start + 1)
+	pos = s.skipSpace(pos + 1)
 
-	for pos < where.end && s.data[pos] != ']' {
-		end := s.valueEnd(pos)
-		items = append(items, s.value(span{pos, end}))
-		pos = s.skipSpace(end)
+	for pos < len(s.data) && s.data[pos] != ']' {
+		var item any
+
+		item, pos = s.decode(pos)
+		items = append(items, item)
+		pos = s.skipSpace(pos)
 
 		if s.data[pos] == ',' {
 			pos = s.skipSpace(pos + 1)
 		}
 	}
 
-	return items
+	return items, pos + 1
 }
 
-// decodeObject decodes the object at the span into a map; a key that is repeated keeps its last value.
-func (s *eventScanner) decodeObject(where span) map[string]any {
+// decodeObject decodes the object at pos into a map and returns the position after it; a key that is repeated keeps
+// its last value.
+func (s *eventScanner) decodeObject(pos int) (map[string]any, int) {
 	out := map[string]any{}
-	pos := s.skipSpace(where.start + 1)
 
-	for pos < where.end && s.data[pos] != '}' {
+	return out, s.decodeObjectInto(out, pos)
+}
+
+// decodeObjectInto adds the members of the object at pos to out and returns the position after it.
+func (s *eventScanner) decodeObjectInto(out map[string]any, pos int) int {
+	pos = s.skipSpace(pos + 1)
+
+	for pos < len(s.data) && s.data[pos] != '}' {
 		keyEnd := s.stringEnd(pos)
 		key := s.text(span{pos, keyEnd})
 		pos = s.skipSpace(s.skipSpace(keyEnd) + 1)
-		end := s.valueEnd(pos)
-		out[key] = s.value(span{pos, end})
-		pos = s.skipSpace(end)
+
+		var item any
+
+		item, pos = s.decode(pos)
+		out[key] = item
+		pos = s.skipSpace(pos)
 
 		if s.data[pos] == ',' {
 			pos = s.skipSpace(pos + 1)
+		}
+	}
+
+	return pos + 1
+}
+
+// appendUnquoted appends the text of the bytes between the quotes of a JSON string, as the standard decoder reads
+// it: escapes are replaced, and a byte that is not UTF-8 or a lone surrogate becomes U+FFFD.
+func appendUnquoted(out, raw []byte) []byte {
+	for pos := 0; pos < len(raw); {
+		char := raw[pos]
+
+		switch {
+		case char == '\\':
+			var consumed int
+
+			out, consumed = appendEscape(out, raw[pos:])
+			pos += consumed
+		case char < utf8.RuneSelf:
+			out = append(out, char)
+			pos++
+		default:
+			decoded, size := utf8.DecodeRune(raw[pos:])
+			out = utf8.AppendRune(out, decoded)
+			pos += size
 		}
 	}
 
 	return out
 }
 
+// appendEscape appends the character of the escape at the start of raw and returns the bytes it used.
+func appendEscape(out, raw []byte) ([]byte, int) {
+	const shortEscape = 2
+
+	switch raw[1] {
+	case 'b':
+		return append(out, '\b'), shortEscape
+	case 'f':
+		return append(out, '\f'), shortEscape
+	case 'n':
+		return append(out, '\n'), shortEscape
+	case 'r':
+		return append(out, '\r'), shortEscape
+	case 't':
+		return append(out, '\t'), shortEscape
+	case 'u':
+		first := hexEscape(raw)
+		if !utf16.IsSurrogate(first) {
+			return utf8.AppendRune(out, first), unicodeEscape
+		}
+
+		if pair := utf16.DecodeRune(first, hexEscape(raw[unicodeEscape:])); pair != utf8.RuneError {
+			return utf8.AppendRune(out, pair), 2 * unicodeEscape
+		}
+
+		return utf8.AppendRune(out, utf8.RuneError), unicodeEscape
+	default: // the quote, the backslash and the slash stand for themselves
+		return append(out, raw[1]), shortEscape
+	}
+}
+
+// unicodeEscape is the length of \uXXXX.
+const unicodeEscape = 6
+
+// hexEscape returns the character of the \uXXXX at the start of raw, or -1 when raw does not start with one.
+func hexEscape(raw []byte) rune {
+	if len(raw) < unicodeEscape || raw[0] != '\\' || raw[1] != 'u' {
+		return -1
+	}
+
+	var number rune
+
+	for _, digit := range raw[2:unicodeEscape] {
+		switch {
+		case digit >= '0' && digit <= '9':
+			number = number<<4 + rune(digit-'0')
+		case digit >= 'a' && digit <= 'f':
+			number = number<<4 + rune(digit-'a'+10)
+		case digit >= 'A' && digit <= 'F':
+			number = number<<4 + rune(digit-'A'+10)
+		default:
+			return -1
+		}
+	}
+
+	return number
+}
+
 // convertFeature builds the feature event, as mapstructure did: the value of a field is the one of the key that is
 // the name of the field, or else the one that is the same without case; it must have the type of the field, null is
 // no value, and a value of another type refuses the event.
 func (s *eventScanner) convertFeature(event *collectedEvent) {
-	var chosen [featFields]span
-
-	var exact [featFields]bool
-
-	for i := range chosen {
-		chosen[i] = span{-1, -1}
-	}
-
-	for _, mem := range s.members {
-		if mem.feature < 0 {
-			continue
-		}
-
-		idx := mem.feature
-		if mem.exactFeature || !exact[idx] {
-			chosen[idx] = mem.value
-			exact[idx] = exact[idx] || mem.exactFeature
-		}
-	}
+	chosen := &s.chosen
 
 	var feature exporter.FeatureEvent
 
-	if !s.featureFields(&feature, &chosen) {
+	if !s.featureFields(&feature, chosen) {
 		return
 	}
 
@@ -649,7 +816,7 @@ func (s *eventScanner) featureMetadata(feature *exporter.FeatureEvent, where spa
 		return false
 	}
 
-	feature.Metadata = s.decodeObject(where)
+	feature.Metadata, _ = s.decodeObject(where.start)
 
 	return true
 }
@@ -693,15 +860,12 @@ func (s *eventScanner) setString(out *string, where span) bool {
 // event: the members are applied in the order of their keys, a key that is the same without case as a name is that
 // field, and a value of another type refuses the event.
 func (s *eventScanner) convertTracking(event *collectedEvent) {
-	applied := s.sortedMembers()
+	// the keys are distinct, in the order of their text as the encoder wrote a map
+	slices.SortFunc(s.members, func(a, b member) int { return strings.Compare(a.name, b.name) })
 
 	var tracking exporter.TrackingEvent
 
-	for _, mem := range applied {
-		if mem.tracking < 0 {
-			continue
-		}
-
+	for _, mem := range s.members {
 		if !s.applyTracking(&tracking, mem) {
 			return
 		}
@@ -709,37 +873,6 @@ func (s *eventScanner) convertTracking(event *collectedEvent) {
 
 	tracking.CreationDate, event.millis = formatCreationDate(tracking.CreationDate)
 	event.tracking = &tracking
-}
-
-// sortedMembers returns the members in the order of their decoded keys, with the last of two equal keys only.
-func (s *eventScanner) sortedMembers() []member {
-	members := s.members
-
-	for i := 1; i < len(members); i++ {
-		for j := i; j > 0 && s.keyText(members[j]) < s.keyText(members[j-1]); j-- {
-			members[j], members[j-1] = members[j-1], members[j]
-		}
-	}
-
-	out := members[:0]
-
-	for i, mem := range members {
-		if i+1 < len(members) && s.keyText(members[i+1]) == s.keyText(mem) {
-			continue
-		}
-
-		out = append(out, mem)
-	}
-
-	return out
-}
-
-func (s *eventScanner) keyText(mem member) string {
-	if mem.decodedKey != "" {
-		return mem.decodedKey
-	}
-
-	return string(s.data[mem.key.start+1 : mem.key.end-1])
 }
 
 // applyTracking sets the field that the member names and reports whether its value has the type of the field.
@@ -843,12 +976,13 @@ func (s *eventScanner) mergeMap(current map[string]any, where span) (map[string]
 	case 'n':
 		return nil, true
 	case '{':
-		decoded := s.decodeObject(where)
 		if current == nil {
+			decoded, _ := s.decodeObject(where.start)
+
 			return decoded, true
 		}
 
-		maps.Copy(current, decoded)
+		s.decodeObjectInto(current, where.start)
 
 		return current, true
 	default:
