@@ -376,29 +376,48 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, body []byte) {
-		got := describeCollect(t, body) + "counters: " + describeCounters(t, body)
+		gotText, gotCounted := describeCollect(t, body), describeCounters(t, body)
+		got := gotText + "counters: " + gotCounted
 
-		// the reference takes one of two keys that are the same without case at random: the answer of the collector must
-		// be one of the answers that the reference gives, the events and the counters of the request both
-		answers := map[string]struct{}{}
-
-		for range referenceRepeats + 1 {
-			text, counted := referenceAnswer(body)
-			want := text + "counters: " + counted
-
-			if got == want {
-				return
-			}
-
-			answers[want] = struct{}{}
+		// the reference takes one of two keys that are the same without case at random, once for each flag set that
+		// it reads the body for: the answer of the collector for a flag set must be one of the answers that the
+		// reference gives for it, the events and the counters of the request both
+		text, counted := referenceAnswer(body)
+		if got == text+"counters: "+counted {
+			return
 		}
 
-		assert.Contains(
-			t,
-			slices.Sorted(maps.Keys(answers)),
-			got,
-			"not one of the %d answers of the reference",
-			len(answers),
-		)
+		seen := [modeCount]map[string]struct{}{{}, {}}
+
+		for range referenceRepeats {
+			text, counted = referenceAnswer(body)
+
+			for mode, part := range modeParts(text, counted) {
+				seen[mode][part] = struct{}{}
+			}
+		}
+
+		for mode, part := range modeParts(gotText, gotCounted) {
+			assert.Contains(t, slices.Sorted(maps.Keys(seen[mode])), part,
+				"not one of the %d answers of the reference for flag set %d", len(seen[mode]), mode)
+		}
 	})
+}
+
+// modeCount is the number of flag sets a body is read for: one that tells and is public, and a plain one.
+const modeCount = 2
+
+// modeParts splits the answer and the counters of a body into the parts of the two flag sets.
+func modeParts(text, counted string) [modeCount]string {
+	const second = "told=false: "
+
+	var parts [modeCount]string
+
+	textFirst, textSecond, _ := strings.Cut(text, second)
+	countFirst, countSecond, _ := strings.Cut(counted, second)
+
+	parts[0] = textFirst + "counters: " + countFirst
+	parts[1] = textSecond + "counters: " + countSecond
+
+	return parts
 }
