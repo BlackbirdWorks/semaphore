@@ -23,11 +23,15 @@ func TestResolver_Capabilities(t *testing.T) {
 		wantInit   bool
 	}{
 		{
-			name: "a plain store", store: func() segment.Provider { return plainStore{} }, wantHealth: segment.Health{Ready: true},
+			name:       "a plain store",
+			store:      func() segment.Provider { return plainStore{} },
+			wantHealth: segment.Health{Ready: true},
 		},
 		{
-			name: "a store with a lifecycle", store: func() segment.Provider { return &lifecycleStore{fakeStore: betaStore()} }, wantHealth: segment.Health{Ready: true},
-			wantInit: true,
+			name:       "a store with a lifecycle",
+			store:      func() segment.Provider { return &lifecycleStore{fakeStore: betaStore()} },
+			wantHealth: segment.Health{Ready: true},
+			wantInit:   true,
 		},
 		{
 			name: "a store that does an atomic check", store: func() segment.Provider { return atomicStore{atomic: true} },

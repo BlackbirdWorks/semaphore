@@ -646,6 +646,6 @@ func TestValueEncoding_Budget(t *testing.T) {
 }
 
 // Capabilities states what the stub has: nothing of the flag set it wraps.
-func (s plainSet) Capabilities() service.FlagSetCapabilities {
-	return service.FlagSetCapabilities{Ordered: s, Tagger: s, Versioned: s}
+func (p plainSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Ordered: p, Tagger: p, Versioned: p}
 }

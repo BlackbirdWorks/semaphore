@@ -26,6 +26,7 @@ const (
 // nothing.
 type plainManager struct {
 	exporter.NoDrops
+
 	added []events.Event
 	mu    sync.Mutex
 }
@@ -37,7 +38,7 @@ func (p *plainManager) AddEvent(event events.Event) {
 	p.added = append(p.added, event)
 }
 
-func (p *plainManager) QueueEvents(events []events.Event) { exporter.AddEach(p, events) }
+func (p *plainManager) QueueEvents(batch []events.Event) { exporter.AddEach(p, batch) }
 
 func (*plainManager) Start() {}
 func (*plainManager) Stop()  {}
@@ -77,6 +78,7 @@ func (c closerExporter) Close() error {
 // loggingManager records when it is stopped.
 type loggingManager struct {
 	exporter.NoDrops
+
 	log *orderLog
 }
 

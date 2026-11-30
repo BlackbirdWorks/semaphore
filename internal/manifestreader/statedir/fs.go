@@ -72,6 +72,12 @@ type Root interface {
 	SyncDir(name string) error
 	// Close releases the lock and the directory.
 	Close() error
+	// RootReport states how the lock and the flush of the directory went.
+	RootReport
+}
+
+// RootReport is the part of [Root] that tells how the lock and the flush of the parents of the directory went.
+type RootReport interface {
 	// Exclusive tells whether the lock is really held, so the store has the directory to itself. A root that cannot say
 	// returns false: it is not trusted with it.
 	Exclusive() bool

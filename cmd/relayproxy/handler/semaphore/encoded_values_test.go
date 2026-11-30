@@ -105,6 +105,6 @@ func TestEncodedValues(t *testing.T) {
 }
 
 // Capabilities states what the stub has: nothing of the flag set it wraps.
-func (s encodedSet) Capabilities() service.FlagSetCapabilities {
-	return service.FlagSetCapabilities{Values: s}
+func (e encodedSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Values: e}
 }

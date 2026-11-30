@@ -528,6 +528,11 @@ func (p *toy) LoadDuringLookup(seg string, members []string) {
 	p.late[seg] = members
 }
 
+// Capabilities states the behaviour of the fake.
+func (p *toy) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Atomic: p, Shutdowner: p}
+}
+
 func (p *toy) stopLeaks() {
 	select {
 	case <-p.leakStop:
@@ -899,9 +904,4 @@ func TestFixture_After(t *testing.T) {
 			assert.NotContains(t, got, 6*bound, "the fixed deadline of six bounds")
 		})
 	}
-}
-
-// Capabilities states the behaviour of the fake.
-func (x *toy) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Atomic: x, Shutdowner: x}
 }

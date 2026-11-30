@@ -212,6 +212,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			} else {
 				assert.Nil(t, built[0].Closer)
 			}
+
 			assert.Equal(
 				t,
 				defaults.FlushInterval,

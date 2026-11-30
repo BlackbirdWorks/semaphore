@@ -74,6 +74,7 @@ func defaultLogFormatFor(eventType string) string {
 // builtExporter is the exporter a builder made: a struct, so that the builders return a concrete type.
 type builtExporter struct {
 	exporter.Exporter
+
 	// closer releases what the exporter holds, nil when it holds nothing: the exporters of Kafka, Pub/Sub and BigQuery
 	// have a client.
 	closer io.Closer
@@ -84,6 +85,9 @@ type ExporterDef struct {
 	// Inner is the engine exporter, without the wrapper that counts what it exports. It is sealed: it holds the
 	// secrets of the entry in clear.
 	Inner Sealed[exporter.Exporter]
+	// Closer releases what the exporter holds (a client); the dispatcher calls it once, after the manager stopped. Nil
+	// for an exporter that holds nothing.
+	Closer io.Closer
 	// Name is the name of the entry in the exporters section.
 	Name string
 	// Kind is the kind of the exporter.
@@ -99,9 +103,6 @@ type ExporterDef struct {
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
-	// Closer releases what the exporter holds (a client); the dispatcher calls it once, after the manager stopped. Nil
-	// for an exporter that holds nothing.
-	Closer io.Closer
 }
 
 // Exporters builds the exporters of the specs, sorted by name. It returns every failing entry, each as an

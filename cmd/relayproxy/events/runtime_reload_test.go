@@ -18,6 +18,7 @@ import (
 // stopGateManager is a manager whose Stop signals that it was called and then waits for a gate.
 type stopGateManager struct {
 	exporter.NoDrops
+
 	gate    chan struct{}
 	entered chan struct{}
 }

@@ -124,7 +124,7 @@ func (g *gatedLifecycle) Release() {
 	}
 }
 
-func (g *gatedLifecycle) Init(context.Context) error { //nolint:unparam // the interface returns an error
+func (g *gatedLifecycle) Init(context.Context) error {
 	g.record(evInit)
 
 	return nil
@@ -133,7 +133,7 @@ func (g *gatedLifecycle) Init(context.Context) error { //nolint:unparam // the i
 func (g *gatedLifecycle) Exists(
 	_ context.Context,
 	names []string,
-) ([]segment.State, error) { //nolint:unparam // the interface returns an error
+) ([]segment.State, error) {
 	g.record(evExists)
 
 	if g.existsEntered != nil {
@@ -143,6 +143,11 @@ func (g *gatedLifecycle) Exists(
 	}
 
 	return make([]segment.State, len(names)), nil
+}
+
+// Capabilities states the behaviour of the fake.
+func (g *gatedLifecycle) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: g, Initializer: g}
 }
 
 func (g *gatedLifecycle) record(event string) {
@@ -310,9 +315,4 @@ func TestResolver_Contains_AStuckExistenceCheckTripsTheThreshold(t *testing.T) {
 
 	require.NoError(t, res.Contains(context.Background(), again))
 	assert.Equal(t, []string{callAlice, callAlice}, store.callList())
-}
-
-// Capabilities states the behaviour of the fake.
-func (x *gatedLifecycle) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Existencer: x, Initializer: x}
 }

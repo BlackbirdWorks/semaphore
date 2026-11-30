@@ -69,6 +69,7 @@ func (t *timers) recorded() []time.Duration {
 // one that succeeds, are the engine's. It makes the cut of the batches independent of the timing of the flushes.
 type storeManager struct {
 	exporter.NoDrops
+
 	events []exporter.ExportableEvent
 	cfg    exporter.Config
 	mu     sync.Mutex

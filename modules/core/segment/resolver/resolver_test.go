@@ -599,13 +599,13 @@ type lifecycleStore struct {
 	events []string
 }
 
-func (l *lifecycleStore) Init(context.Context) error { //nolint:unparam // the interface returns an error
+func (l *lifecycleStore) Init(context.Context) error {
 	l.events = append(l.events, evInit)
 
 	return nil
 }
 
-func (l *lifecycleStore) Shutdown(context.Context) error { //nolint:unparam // the interface returns an error
+func (l *lifecycleStore) Shutdown(context.Context) error {
 	l.events = append(l.events, evShutdown)
 
 	return nil
@@ -614,7 +614,7 @@ func (l *lifecycleStore) Shutdown(context.Context) error { //nolint:unparam // t
 func (l *lifecycleStore) Exists(
 	_ context.Context,
 	names []string,
-) ([]segment.State, error) { //nolint:unparam // the interface returns an error
+) ([]segment.State, error) {
 	l.events = append(l.events, evExists)
 
 	out := make([]segment.State, len(names))
@@ -629,6 +629,6 @@ func (l *lifecycleStore) Exists(
 }
 
 // Capabilities states the behaviour of the fake.
-func (x *lifecycleStore) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Existencer: x, Initializer: x, Shutdowner: x}
+func (l *lifecycleStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: l, Initializer: l, Shutdowner: l}
 }

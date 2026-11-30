@@ -66,11 +66,6 @@ var (
 	_ service.Refresher       = (*Adapter)(nil)
 )
 
-// Capabilities implements [service.FlagSetResolver]: the adapter polls the control plane on request.
-func (a *Adapter) Capabilities() service.ResolverCapabilities {
-	return service.ResolverCapabilities{Refresher: a}
-}
-
 // NewAdapter returns the adapter of a core.
 func NewAdapter(src Source) *Adapter {
 	adapter := &Adapter{
@@ -91,6 +86,11 @@ func NewAdapter(src Source) *Adapter {
 	adapter.views(adapter.holder.Load())
 
 	return adapter
+}
+
+// Capabilities implements [service.FlagSetResolver]: the adapter polls the control plane on request.
+func (a *Adapter) Capabilities() service.ResolverCapabilities {
+	return service.ResolverCapabilities{Refresher: a}
 }
 
 // viewTable holds the views of the flag sets of one runtime.

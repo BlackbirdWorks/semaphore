@@ -714,7 +714,7 @@ type blockingShutdown struct {
 	release chan struct{}
 }
 
-func (b blockingShutdown) Shutdown(context.Context) error { //nolint:unparam // the interface returns an error
+func (b blockingShutdown) Shutdown(context.Context) error {
 	b.entered <- struct{}{}
 
 	<-b.release
@@ -832,7 +832,7 @@ type panicky struct {
 	panicIn string
 }
 
-func (p panicky) Init(context.Context) error { //nolint:unparam // the interface returns an error
+func (p panicky) Init(context.Context) error {
 	if p.panicIn == evInit {
 		panic(secretID)
 	}
@@ -843,7 +843,7 @@ func (p panicky) Init(context.Context) error { //nolint:unparam // the interface
 func (p panicky) Exists(
 	_ context.Context,
 	names []string,
-) ([]segment.State, error) { //nolint:unparam // the interface returns an error
+) ([]segment.State, error) {
 	if p.panicIn == evExists {
 		panic(secretID)
 	}
@@ -851,7 +851,7 @@ func (p panicky) Exists(
 	return make([]segment.State, len(names)), nil
 }
 
-func (p panicky) Shutdown(context.Context) error { //nolint:unparam // the interface returns an error
+func (p panicky) Shutdown(context.Context) error {
 	if p.panicIn == evShutdown {
 		panic(secretID)
 	}
@@ -967,16 +967,16 @@ func (x leakyLifecycle) Capabilities() segment.Capabilities {
 }
 
 // Capabilities states the behaviour of the fake.
-func (x blockingShutdown) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Shutdowner: x}
+func (b blockingShutdown) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Shutdowner: b}
 }
 
 // Capabilities states the behaviour of the fake.
-func (x gatedExists) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Existencer: x}
+func (g gatedExists) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: g}
 }
 
 // Capabilities states the behaviour of the fake.
-func (x panicky) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Existencer: x, Initializer: x, Shutdowner: x}
+func (p panicky) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: p, Initializer: p, Shutdowner: p}
 }

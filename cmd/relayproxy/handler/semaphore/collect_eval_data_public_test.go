@@ -229,6 +229,6 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 }
 
 // Capabilities states what the stub has: nothing of the flag set it wraps.
-func (s *publicFlagSet) Capabilities() service.FlagSetCapabilities {
-	return service.FlagSetCapabilities{Public: s, Events: s}
+func (p *publicFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Public: p, Events: p}
 }

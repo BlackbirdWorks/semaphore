@@ -117,11 +117,11 @@ func TestSegmentStalePanicIsAProviderPanic(t *testing.T) {
 }
 
 // Capabilities states the behaviour of the fake.
-func (x staleProvider) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Stale: x}
+func (p staleProvider) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Stale: p}
 }
 
 // Capabilities states the behaviour of the fake.
-func (x panicsOnStale) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Stale: x}
+func (p panicsOnStale) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Stale: p}
 }

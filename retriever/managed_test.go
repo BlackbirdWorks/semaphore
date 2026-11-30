@@ -12,11 +12,17 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mock/mockretriever"
 )
 
+const (
+	formatYAML = "yaml"
+	formatTOML = "toml"
+)
+
 // hinted is a plain retriever that declares its output format.
 type hinted struct {
-	mockretriever.SimpleRetriever
 	format string
 }
+
+func (*hinted) Retrieve(context.Context) ([]byte, error) { return nil, nil }
 
 func (h *hinted) OutputFormat() string { return h.format }
 
@@ -36,7 +42,7 @@ func TestAdapt_Lifecycle(t *testing.T) {
 		require.NoError(t, managed.Shutdown(context.Background()))
 		assert.True(t, managed.Ready())
 		assert.False(t, managed.TakesFlagset())
-		assert.Same(t, plain, managed.Source())
+		assert.Same(t, plain, managed.Source)
 	})
 
 	t.Run("standard retriever gets the logger", func(t *testing.T) {
@@ -98,9 +104,9 @@ func TestAdapt_OutputFormat(t *testing.T) {
 		fallback string
 		want     string
 	}{
-		{name: "no hint", source: mockretriever.NewSimpleRetriever("x"), fallback: "yaml", want: "yaml"},
-		{name: "hint wins", source: &hinted{format: "json"}, fallback: "yaml", want: "json"},
-		{name: "empty hint falls back", source: &hinted{}, fallback: "toml", want: "toml"},
+		{name: "no hint", source: mockretriever.NewSimpleRetriever("x"), fallback: formatYAML, want: formatYAML},
+		{name: "hint wins", source: &hinted{format: "json"}, fallback: formatYAML, want: "json"},
+		{name: "empty hint falls back", source: &hinted{}, fallback: formatTOML, want: formatTOML},
 	}
 
 	for _, tt := range tests {

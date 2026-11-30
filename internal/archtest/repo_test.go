@@ -2,6 +2,7 @@ package archtest_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,34 +72,46 @@ func keptAssertions() []archtest.Allowed {
 		},
 	}
 
-	for _, entry := range []struct{ fn, typ string }{
-		{"checkContextTimeout", "redissegment.nodeOptions"},
-		{"checkContextTimeout", "redissegment.clusterOptions"},
-		{"New", "redissegment.txClient"},
-		{"New", "redissegment.clusterOptions"},
-	} {
-		kept = append(kept, archtest.Allowed{
-			File: "modules/core/segment/redissegment/provider.go", Func: entry.fn, Type: entry.typ,
-			Group: archtest.GroupKept, Reason: goRedisClients,
-		})
+	return slices.Concat(kept, goRedisAssertions(), retrieverAssertions())
+}
+
+// goRedisAssertions are the lookups on the go-redis client types.
+func goRedisAssertions() []archtest.Allowed {
+	const (
+		provider = "modules/core/segment/redissegment/provider.go"
+		newFunc  = "New"
+	)
+
+	entry := func(file, fn, typ string) archtest.Allowed {
+		return archtest.Allowed{File: file, Func: fn, Type: typ, Group: archtest.GroupKept, Reason: goRedisClients}
 	}
 
-	kept = append(kept, archtest.Allowed{
-		File: "modules/core/segment/redissegment/snapshot.go", Func: "Provider.primaryOf",
-		Type: "redissegment.masterFinder", Group: archtest.GroupKept, Reason: goRedisClients,
-	})
+	return []archtest.Allowed{
+		entry(provider, "checkContextTimeout", "redissegment.nodeOptions"),
+		entry(provider, "checkContextTimeout", "redissegment.clusterOptions"),
+		entry(provider, newFunc, "redissegment.txClient"),
+		entry(provider, newFunc, "redissegment.clusterOptions"),
+		entry("modules/core/segment/redissegment/snapshot.go", "Provider.primaryOf", "redissegment.masterFinder"),
+	}
+}
 
-	for _, typ := range []string{
+// retrieverAssertions are the generations of the retriever contract, looked up once by retriever.Adapt.
+func retrieverAssertions() []archtest.Allowed {
+	types := []string{
 		"retriever.InitializableRetrieverLegacy", "retriever.InitializableRetriever",
 		"retriever.InitializableRetrieverWithFlagset", "retriever.CommonInitializableRetriever",
 		"retriever.FormatHinter",
-	} {
-		kept = append(kept, archtest.Allowed{
-			File: "retriever/managed.go", Func: "Adapt", Type: typ, Group: archtest.GroupKept, Reason: retrieverGenerations,
+	}
+	allowed := make([]archtest.Allowed, 0, len(types))
+
+	for _, typ := range types {
+		allowed = append(allowed, archtest.Allowed{
+			File: "retriever/managed.go", Func: "Adapt", Type: typ,
+			Group: archtest.GroupKept, Reason: retrieverGenerations,
 		})
 	}
 
-	return kept
+	return allowed
 }
 
 // goRedisClients is why the lookups on the go-redis client are not capabilities of a port of this module.

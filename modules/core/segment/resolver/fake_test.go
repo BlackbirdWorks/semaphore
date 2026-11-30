@@ -263,6 +263,6 @@ func waitIdle(t *testing.T, res *resolver.Resolver) {
 }
 
 // Capabilities states the behaviour of the fake.
-func (x existsStore) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Existencer: x}
+func (e existsStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: e}
 }

@@ -2,6 +2,7 @@ package retriever
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 )
 
@@ -10,7 +11,8 @@ import (
 // the rest of the code calls plain methods. A retriever that has none of the optional behaviour is initialised and
 // shut down by doing nothing, and is always ready.
 type Managed struct {
-	source    Retriever
+	// Source is the retriever that was adapted.
+	Source    Retriever
 	init      func(ctx context.Context, logger *slog.Logger, flagset *string) error
 	lifecycle CommonInitializableRetriever
 	hinter    FormatHinter
@@ -22,7 +24,7 @@ type Managed struct {
 // logger, a structured logger, a structured logger with a flagset) behind the one-method port [Retriever], which user
 // code implements, so the generation is a dispatch on the version of the contract, as the exporter has.
 func Adapt(r Retriever) Managed {
-	managed := Managed{source: r}
+	managed := Managed{Source: r}
 
 	switch typed := r.(type) {
 	case InitializableRetrieverLegacy:
@@ -50,12 +52,6 @@ func Adapt(r Retriever) Managed {
 	return managed
 }
 
-// Source is the retriever that was adapted.
-func (m Managed) Source() Retriever { return m.source }
-
-// Retrieve loads the flag configuration.
-func (m Managed) Retrieve(ctx context.Context) ([]byte, error) { return m.source.Retrieve(ctx) }
-
 // Init initialises the retriever with the logger and, for a retriever that takes one, the flagset. It does nothing
 // for a retriever that cannot be initialised.
 func (m Managed) Init(ctx context.Context, logger *slog.Logger, flagset *string) error {
@@ -75,7 +71,12 @@ func (m Managed) Shutdown(ctx context.Context) error {
 		return nil
 	}
 
-	return m.lifecycle.Shutdown(ctx)
+	err := m.lifecycle.Shutdown(ctx)
+	if err != nil {
+		return fmt.Errorf("shutting down the retriever: %w", err)
+	}
+
+	return nil
 }
 
 // Ready reports whether the retriever may be used: a retriever without a status is always ready.

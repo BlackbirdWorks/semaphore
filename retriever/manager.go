@@ -165,7 +165,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	for _, retriever := range m.managed {
 		err := retriever.Shutdown(ctx)
 		if err != nil {
-			onErrorRetriever = append(onErrorRetriever, retriever.Source())
+			onErrorRetriever = append(onErrorRetriever, retriever.Source)
 		}
 	}
 
@@ -246,7 +246,7 @@ func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []Managed
 	m.onErrorRetriever = make([]Retriever, 0)
 	for _, retriever := range retrieversToInit {
 		if retriever.Init(ctx, m.logger, m.config.Name) != nil {
-			m.onErrorRetriever = append(m.onErrorRetriever, retriever.Source())
+			m.onErrorRetriever = append(m.onErrorRetriever, retriever.Source)
 		}
 	}
 
@@ -381,7 +381,7 @@ func retrieve(
 				return
 			}
 
-			rawValue, err := r.Retrieve(ctx)
+			rawValue, err := r.Source.Retrieve(ctx)
 			if err != nil {
 				resultsChan <- Results{Error: err, Value: nil, Index: index}
 

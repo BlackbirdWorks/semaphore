@@ -45,7 +45,7 @@ func (s *hungExistsStore) Contains(_ context.Context, lookups []segment.Lookup) 
 func (s *hungExistsStore) Exists(
 	_ context.Context,
 	names []string,
-) ([]segment.State, error) { //nolint:unparam // the interface returns an error
+) ([]segment.State, error) {
 	s.existsOf.Add(1)
 
 	select {
@@ -60,6 +60,11 @@ func (s *hungExistsStore) Exists(
 
 // Release lets the checks that are stuck return; newResolver calls it before it shuts the resolver down.
 func (s *hungExistsStore) Release() { s.once.Do(func() { close(s.gate) }) }
+
+// Capabilities states the behaviour of the fake.
+func (s *hungExistsStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: s}
+}
 
 func (s *hungExistsStore) callList() []string {
 	s.mu.Lock()
@@ -117,9 +122,4 @@ func TestAHungExistenceCheckIsOnePerSegment(t *testing.T) {
 	assert.Equal(t, []segment.State{segment.Member}, []segment.State{other[0].State})
 	assert.Equal(t, wantOverdue, res.Status().Overdue)
 	assert.Equal(t, append(wantCalls, segOther+":"+idAlice), store.callList())
-}
-
-// Capabilities states the behaviour of the fake.
-func (x *hungExistsStore) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Existencer: x}
 }

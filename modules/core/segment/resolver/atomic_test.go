@@ -50,6 +50,6 @@ func TestResolverAtomicExistence(t *testing.T) {
 }
 
 // Capabilities states the behaviour of the fake.
-func (x atomicStore) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Atomic: x}
+func (s atomicStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Atomic: s}
 }

@@ -293,8 +293,8 @@ func (q *queryContext) defines(name string) bool {
 // lookup was answered. A provider that returns an error may have answered some lookups first: the answers that are
 // Member or NotMember are kept, the others are Unknown, and the health is a store error. A state that is not one of
 // the three constants is Unknown. A provider that panics is not trusted: every state is reset to Unknown. The provider
-// is not called when the context of the request has ended, unless it states [segment.Capabilities.AnswersFromMemory]; the end of
-// the request is not logged as a failure.
+// is not called when the context of the request has ended, unless it states [segment.Capabilities.AnswersFromMemory];
+// the end of the request is not logged as a failure.
 func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	ctx := q.requestContext
 	if ctx == nil {

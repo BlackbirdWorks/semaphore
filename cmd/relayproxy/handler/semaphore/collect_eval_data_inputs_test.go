@@ -296,8 +296,8 @@ func recordedCollectRows(tb testing.TB) []collectRecorded {
 }
 
 // Capabilities states what the stub has: nothing of the flag set it wraps.
-func (s *recordingSet) Capabilities() service.FlagSetCapabilities {
-	return service.FlagSetCapabilities{Public: s}
+func (r *recordingSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Public: r}
 }
 
 // Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.

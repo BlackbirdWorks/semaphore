@@ -51,8 +51,8 @@ func TestHasAtomicExistence(t *testing.T) {
 }
 
 // Capabilities states the behaviour of the fake.
-func (x atomicProvider) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Atomic: x}
+func (p atomicProvider) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Atomic: p}
 }
 
 // A provider states its optional behaviour in Capabilities: the default states none, and the memory providers have
