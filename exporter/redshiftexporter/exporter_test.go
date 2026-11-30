@@ -30,6 +30,10 @@ const (
 	statementBytesLimit = 100 * 1024
 	paramBytesLimit     = 180 * 1024
 
+	// A batch is at most 40 statements and 1 MB.
+	statementsPerBatchLimit = 40
+	batchBytesLimit         = 1 << 20
+
 	featureColumns = `("kind", "context_kind", "user_key", "creation_date", "key", "variation", ` +
 		`"value", "default", "version", "source", "metadata")`
 	createFeatureTable = `CREATE TABLE IF NOT EXISTS "feature_flag_evaluations" ("kind" VARCHAR(50), ` +
@@ -530,10 +534,14 @@ func assertBatchLimits(t *testing.T, batch *batchRequest) {
 
 	assert.Len(t, names, len(batch.Parameters))
 	assert.LessOrEqual(t, paramBytes, paramBytesLimit)
+	assert.LessOrEqual(t, len(batch.Sqls), statementsPerBatchLimit)
 
 	used := map[string]struct{}{}
+	batchBytes := paramBytes
 
 	for _, sql := range batch.Sqls {
+		batchBytes += len(sql)
+
 		assert.LessOrEqual(t, len(sql), statementBytesLimit)
 
 		for _, placeholder := range paramRegex.FindAllString(sql, -1) {
@@ -542,6 +550,7 @@ func assertBatchLimits(t *testing.T, batch *batchRequest) {
 	}
 
 	assert.Equal(t, names, used)
+	assert.LessOrEqual(t, batchBytes, batchBytesLimit)
 }
 
 func TestExporter_Export_Skipped(t *testing.T) {

@@ -59,48 +59,60 @@ const (
 // store holds no state and is safe for concurrent use; the root is opened on each call, so a root that is
 // replaced (a swapped mount) is followed.
 type FileStore struct {
-	// hooks is the seam of the tests of this package (nil in production): a fault or a concurrent writer injected
-	// at an exact point of a read.
-	hooks *fileHooks
-	root  string
+	fsys FileSystem
+	root string
 }
 
-// The passes of a conditional read, as the hooks name them.
-const (
-	passHash = 1
-	passRead = 2
-)
-
-// fileHooks are the points where a test can step into a Get.
-type fileHooks struct {
-	// wrap wraps the file as one pass reads it (passHash or passRead).
-	wrap func(pass int, src io.Reader) io.Reader
-	// between runs after the hashing pass said "changed" and before the read pass starts.
-	between func()
-	// stat replaces the stat of the open file.
-	stat func(file *os.File) (os.FileInfo, error)
+// File is an open file of a [FileSystem]: its content, and what it is.
+type File struct {
+	io.ReadSeekCloser
+	// Stater describes the open file. The type is read from the handle, never from an earlier lookup, so a path
+	// swapped in between cannot make the store read a file it did not look at: the store serves a file that is
+	// regular and refuses any other.
+	Stater
 }
 
-func (h *fileHooks) reader(pass int, src io.Reader) io.Reader {
-	if h == nil || h.wrap == nil {
-		return src
+// Stater describes an open file; an [*os.File] is one.
+type Stater interface {
+	Stat() (fs.FileInfo, error)
+}
+
+// FileSystem opens the files of a [FileStore]. [OSFileSystem] is the one the store uses unless
+// [WithFileSystem] sets another: a wrapper around it can inject a fault, or a writer, at an exact point of a
+// read.
+type FileSystem interface {
+	// OpenFile opens the valid key (see [ValidFileKey]) under the directory root for reading, and describes the
+	// open file. An error of the root directory has [ErrRootUnavailable] among its causes.
+	OpenFile(root, key string) (File, error)
+}
+
+// OSFileSystem is the [FileSystem] of the operating system: the root is opened with [OpenFileRoot] and the key
+// with [FileOpenFlags], so the key cannot leave the root and a FIFO does not block.
+type OSFileSystem struct{}
+
+// OpenFile implements [FileSystem].
+func (OSFileSystem) OpenFile(root, key string) (File, error) {
+	dir, err := OpenFileRoot(root)
+	if err != nil {
+		return File{}, err
 	}
 
-	return h.wrap(pass, src)
-}
+	defer func() { _ = dir.Close() }()
 
-func (h *fileHooks) betweenPasses() {
-	if h != nil && h.between != nil {
-		h.between()
-	}
-}
-
-func (h *fileHooks) stater(file *os.File) (os.FileInfo, error) {
-	if h != nil && h.stat != nil {
-		return h.stat(file)
+	file, err := dir.OpenFile(FileKeyPath(key), openFlags, 0)
+	if err != nil {
+		return File{}, fmt.Errorf("open: %w", err)
 	}
 
-	return file.Stat() //nolint:wrapcheck // open wraps it
+	return File{ReadSeekCloser: file, Stater: file}, nil
+}
+
+// FileStoreOption configures [NewFileStore].
+type FileStoreOption func(*FileStore)
+
+// WithFileSystem sets the file system of the store (default [OSFileSystem]).
+func WithFileSystem(fsys FileSystem) FileStoreOption {
+	return func(s *FileStore) { s.fsys = fsys }
 }
 
 var _ ObjectStore = (*FileStore)(nil)
@@ -108,7 +120,7 @@ var _ ObjectStore = (*FileStore)(nil)
 // NewFileStore returns the store of the directory root. It checks that root is a directory now; a root that
 // disappears later (an unmounted volume) makes Get fail with a retryable [*FetchError] whose causes include
 // [ErrRootUnavailable], so the reader backs off and recovers when the root is back.
-func NewFileStore(root string) (*FileStore, error) {
+func NewFileStore(root string, opts ...FileStoreOption) (*FileStore, error) {
 	if root == "" {
 		return nil, fmt.Errorf("%w: the root directory is empty", ErrInvalidConfig)
 	}
@@ -127,7 +139,13 @@ func NewFileStore(root string) (*FileStore, error) {
 		return nil, fmt.Errorf("%w: root directory %q is not a directory", ErrInvalidConfig, root)
 	}
 
-	return &FileStore{root: abs}, nil
+	store := &FileStore{root: abs, fsys: OSFileSystem{}}
+
+	for _, opt := range opts {
+		opt(store)
+	}
+
+	return store, nil
 }
 
 // Get implements [ObjectStore]. See [FileStore] for the rules.
@@ -147,9 +165,9 @@ func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 
 	limit := max(req.Limit, 0)
 
-	file, size, err := s.open(req.Key)
+	file, size, err := s.open(ctx, req.Key)
 	if err != nil {
-		return Object{}, fileFailure(ctx, err)
+		return Object{}, err
 	}
 
 	defer func() { _ = file.Close() }()
@@ -159,7 +177,7 @@ func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 	}
 
 	if req.ETag != "" {
-		sum, hashErr := hashFile(ctx, s.hooks.reader(passHash, file), limit)
+		sum, hashErr := hashFile(ctx, file.ReadSeekCloser, limit)
 		if hashErr != nil {
 			return Object{}, fileFailure(ctx, hashErr)
 		}
@@ -168,15 +186,13 @@ func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 			return Object{}, ErrNotModified
 		}
 
-		s.hooks.betweenPasses()
-
 		_, err = file.Seek(0, io.SeekStart)
 		if err != nil {
 			return Object{}, fileFailure(ctx, err)
 		}
 	}
 
-	data, err := readBounded(ctx, s.hooks.reader(passRead, file), size, limit)
+	data, err := readBounded(ctx, file.ReadSeekCloser, size, limit)
 	if err != nil {
 		return Object{}, fileFailure(ctx, err)
 	}
@@ -184,33 +200,27 @@ func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 	return Object{Bytes: data, ETag: etagOfSum(sha256.Sum256(data))}, nil
 }
 
-// open opens the key under the root without blocking, and returns the file with the size it had.
-func (s *FileStore) open(key string) (*os.File, int64, error) {
-	root, err := OpenFileRoot(s.root)
+// open opens the key under the root without blocking, and returns the file with the size it had. A failure is
+// already classified (see [fileFailure]).
+func (s *FileStore) open(ctx context.Context, key string) (File, int64, error) {
+	file, err := s.fsys.OpenFile(s.root, key)
 	if err != nil {
-		return nil, 0, err
-	}
-
-	defer func() { _ = root.Close() }()
-
-	file, err := root.OpenFile(FileKeyPath(key), openFlags, 0)
-	if err != nil {
-		return nil, 0, fmt.Errorf("open: %w", err)
+		return File{}, 0, fileFailure(ctx, err)
 	}
 
 	// the type is read from the open file, not from an earlier lookup: a path swapped between the two cannot
 	// make the store read a file it did not look at
-	info, err := s.hooks.stater(file)
+	info, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
 
-		return nil, 0, fmt.Errorf("stat: %w", err)
+		return File{}, 0, fileFailure(ctx, fmt.Errorf("stat: %w", err))
 	}
 
 	if !info.Mode().IsRegular() {
 		_ = file.Close()
 
-		return nil, 0, fmt.Errorf("%w: %s", ErrNotRegular, info.Mode().Type())
+		return File{}, 0, fileFailure(ctx, fmt.Errorf("%w: %s", ErrNotRegular, info.Mode().Type()))
 	}
 
 	return file, info.Size(), nil

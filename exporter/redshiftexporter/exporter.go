@@ -58,10 +58,6 @@ const (
 	maxStatementBytes = 100 * 1024
 	// maxRowsPerStatement bounds the number of rows (and parameters) of a single INSERT.
 	maxRowsPerStatement = 500
-	// maxStatementsPerBatch is the maximum number of SQL statements of a BatchExecuteStatement call.
-	maxStatementsPerBatch = 40
-	// maxBatchBytes bounds the size of a BatchExecuteStatement call (SQL text + parameters).
-	maxBatchBytes = 1 << 20
 	// maxBatchParamBytes bounds the parameters of a BatchExecuteStatement call: they are shared by all
 	// its statements and the Data API rejects more than 200KB of them ("Parameter size exceeds 200 kB").
 	// They are measured JSON-encoded, as sent on the wire, with a safe margin.
@@ -218,7 +214,7 @@ type batch struct {
 }
 
 // Export inserts the events in the configured Redshift table.
-// Each group of up to maxStatementsPerBatch INSERT statements (and maxBatchBytes) runs in a single transaction.
+// Each group of INSERT statements (one BatchExecuteStatement call) runs in a single transaction.
 func (e *Exporter) Export(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -737,9 +733,12 @@ func insertPrefix(table string, columns []column) string {
 	return fmt.Sprintf("INSERT INTO %s (%s) VALUES ", quoteTableName(table), strings.Join(quoted, ", "))
 }
 
-// buildBatches builds multi-rows INSERT statements and groups them in batches of up to
-// maxStatementsPerBatch statements, maxBatchBytes and maxBatchParamBytes. Parameters are shared
-// by all the statements of a batch, so they are numbered across the whole batch.
+// buildBatches builds multi-rows INSERT statements and groups them in batches of up to maxBatchParamBytes of
+// parameters. Parameters are shared by all the statements of a batch, so they are numbered across the whole batch.
+// The Data API also limits a batch to 40 statements and 1 MB. The parameter bound keeps a batch far under both: a
+// full statement (500 rows, or 100 KB of text) holds at least tens of KB of parameters, at most a few statements
+// fit in 180 KB, and a statement is no larger than its parameters plus their placeholders. The tests assert
+// both limits on every batch they send.
 func buildBatches(table string, columns []column, rows []row) []batch {
 	prefix := insertPrefix(table, columns)
 
@@ -748,12 +747,11 @@ func buildBatches(table string, columns []column, rows []row) []batch {
 		b       batch
 	)
 
-	batchBytes, batchParamBytes := 0, 0
+	batchParamBytes := 0
 	for _, rowChunk := range chunkRows(rows, len(prefix)) {
-		if len(b.sqls) > 0 && (len(b.sqls) == maxStatementsPerBatch || batchBytes+rowChunk.size > maxBatchBytes ||
-			batchParamBytes+rowChunk.paramSize > maxBatchParamBytes) {
+		if len(b.sqls) > 0 && batchParamBytes+rowChunk.paramSize > maxBatchParamBytes {
 			batches = append(batches, b)
-			b, batchBytes, batchParamBytes = batch{}, 0, 0
+			b, batchParamBytes = batch{}, 0
 		}
 
 		var sql strings.Builder
@@ -771,7 +769,6 @@ func buildBatches(table string, columns []column, rows []row) []batch {
 		}
 
 		b.sqls = append(b.sqls, sql.String())
-		batchBytes += rowChunk.size
 		batchParamBytes += rowChunk.paramSize
 	}
 

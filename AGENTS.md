@@ -30,8 +30,14 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - testify only: `require` stops the test, `assert` continues; `t.Fatal*`/`t.Error*` are forbidden (lint).
 - Every test and every table case asserts the outcome against an expected value in a `want...` field; "no error" alone is
   not enough when a concrete result exists.
-- Black-box tests in `package x_test` by default; white-box tests that need unexported names live in `*_internal_test.go`.
-  Never add `export_test.go`.
+- Black-box tests only: `package x_test`, through the exported API. No `*_internal_test.go`, no `export_test.go`, no
+  exported hook that only a test calls (`testpackage` enforces the package name).
+  - Unexported logic is tested through the exported API that uses it, or moved to a small package with its own API, or
+    its dependency (clock, ticker, filesystem, transport) is injected through a real option with a production default.
+  - Behaviour a test cannot see (a counter, a queue depth) gets real, documented observability (for example
+    `Service.Stats()`); each new exported symbol has a production use.
+  - One table test per exported symbol, named after it (`TestExporter_Export`); rows carry explicit `want...` fields.
+    Rows that need `t.Setenv` cannot be parallel: they get one table of their own (`TestExporter_Export_Environment`).
 - No wall clock: read time through `clock.Now` (`modules/core/clock`), set it once per test package in `TestMain` with
   `clocktest` (fixed or stepping clock), and never reassign it in a test.
 - Never call `require` off the test goroutine (goroutines, handlers): use `assert`.

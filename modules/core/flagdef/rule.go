@@ -294,7 +294,7 @@ func evaluateRule(compiled *compiledQuery, queryCtx *queryContext) (success bool
 
 		return isJSONLogicTruthy(result)
 	default:
-		evaluator, err := queryCtx.svc.nikunjy.get(query)
+		evaluator, err := queryCtx.svc.nikunjy.Get(query)
 		if err != nil {
 			queryCtx.svc.logger.Error("error while parsing the nikunjy query",
 				slog.String(queryName, query), slog.Any(errorLiteral, err))
@@ -605,7 +605,7 @@ func (r *Rule) evaluateOutcome(key, flagName string, queryCtx *queryContext) (st
 func (r *Rule) evaluateQuery(queryCtx *queryContext) bool {
 	if r.QueryHash != 0 { // the rule was validated
 		raw := r.GetQuery()
-		if ev := queryCtx.svc.nikunjy.lookup(r.QueryHash, raw); ev != nil {
+		if ev := queryCtx.svc.nikunjy.Lookup(r.QueryHash, raw); ev != nil {
 			if ev.HasSegments() {
 				return r.evaluateNikunjySegments(ev, raw, queryCtx)
 			}

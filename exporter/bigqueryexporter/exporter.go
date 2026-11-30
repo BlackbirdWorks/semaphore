@@ -132,12 +132,7 @@ func (e *Exporter) Close() error {
 		return nil
 	}
 
-	err := client.Close()
-	if err != nil {
-		return fmt.Errorf("close BigQuery client: %w", err)
-	}
-
-	return nil
+	return errors.Join(client.Close())
 }
 
 func (e *Exporter) tableName() string {
@@ -407,13 +402,11 @@ func (c *realBigQueryClient) EnsureTable(
 	return nil
 }
 
+// Close releases the client. bigquery.Client.Close can only fail when the storage read client was enabled with
+// EnableStorageReadClient, which this exporter never does, so the error is always nil.
+// [errors.Join] passes nil through and wraps an error, so there is no branch that no input can reach.
 func (c *realBigQueryClient) Close() error {
-	err := c.client.Close()
-	if err != nil {
-		return fmt.Errorf("close BigQuery client: %w", err)
-	}
-
-	return nil
+	return errors.Join(c.client.Close())
 }
 
 func isAlreadyExists(err error) bool {

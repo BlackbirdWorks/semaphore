@@ -4,10 +4,14 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/queryregistry"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/scheduledmemo"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
@@ -22,22 +26,16 @@ import (
 // neither contend on each other nor evict each other's entries. A Service is safe for concurrent
 // use. Its caches are released when it is garbage collected; Close releases them earlier.
 type Service struct {
-	// queryMaps recycles the maps of the queryContexts: a map is only read by the query engines
-	// during an evaluation and never retained, so it is cleared and reused by the next evaluation.
-	queryMaps sync.Pool
-	nikunjy   *nikunjyEvaluatorCache
-	// logger receives the errors of the evaluation (a query that does not parse or panics, ...).
-	logger *slog.Logger
-	// segments defines the segments that the rules can use, nil when none is configured.
-	segments *segment.Catalog
-	// legacy reports, once, the use of a legacy name that the evaluation reads (the legacy
-	// evaluation context attribute).
-	legacy    *legacy.Warner
-	scheduled scheduledMemo
-	// compiled memoizes the compiled form of the queries, see compiledQuery.
-	compiled sync.Map // map[string]*compiledQuery
-	// segmentQueries holds the compiled segment queries of the validated rules, see segmentQueries.
-	segmentQueries segmentQueries
+	queryMaps      sync.Pool
+	nikunjy        *nikunjycache.Cache
+	logger         *slog.Logger
+	segments       *segment.Catalog
+	legacy         *legacy.Warner
+	compiled       sync.Map
+	scheduled      scheduledmemo.Memo[ScheduledStep, InternalFlag]
+	segmentQueries queryregistry.Registry[compiledQuery]
+	compilations   atomic.Uint64
+	compiledHeld   atomic.Int64
 }
 
 // ServiceOption customizes the Service that NewService creates.
@@ -64,7 +62,7 @@ var errNoService = errors.New("no flag.Service: pass the Service of the client i
 // NewService creates an empty Service.
 func NewService(opts ...ServiceOption) *Service {
 	svc := &Service{
-		nikunjy: newNikunjyEvaluatorCache(),
+		nikunjy: nikunjycache.New(),
 		queryMaps: sync.Pool{
 			New: func() any { return make(map[string]any, queryMapSize) },
 		},
@@ -95,10 +93,11 @@ func (s *Service) Close() {
 		return
 	}
 
-	s.nikunjy.reset()
-	s.scheduled.entries.Clear()
+	s.nikunjy.Reset()
+	s.scheduled.Clear()
 	s.compiled.Clear()
-	s.segmentQueries.reset()
+	s.compiledHeld.Store(0)
+	s.segmentQueries.Reset()
 }
 
 // evaluationDate is the date of an evaluation: the currentDateTime of the context, or the clock.

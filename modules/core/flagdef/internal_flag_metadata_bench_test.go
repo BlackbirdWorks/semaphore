@@ -14,7 +14,7 @@ func BenchmarkInternalFlagValue_DisabledWithMetadata(b *testing.B) {
 		Variations:  &map[string]*any{"on": new(any("on"))},
 		DefaultRule: &flagdef.Rule{VariationResult: new("on")},
 		Disable:     new(true),
-		Metadata:    &map[string]any{"owner": "team-a", "description": "a flag"},
+		Metadata:    &map[string]any{ownerKey: "team-a", "description": "a flag"},
 	}
 	flagContext := flagdef.Context{Service: flagdef.NewService()}
 	evalCtx := ffcontext.NewEvaluationContext("user")

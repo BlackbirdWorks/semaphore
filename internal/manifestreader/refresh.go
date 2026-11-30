@@ -163,6 +163,21 @@ func (r *Reader) Nudge(etag string) bool {
 // NudgesDropped is the number of nudges that were turned down because the reader was waiting after failed polls.
 func (r *Reader) NudgesDropped() uint64 { return r.refresh.dropped.Load() }
 
+// RefreshWaiting is the number of [Reader.Refresh] calls that wait for a round that has not begun: the ones that
+// arrived while a round was running, or before the loop got to run one. They all share that round. The round that
+// runs, and the calls it serves, are not counted. An operator reads it to tell a relay whose refresh calls queue up
+// behind a slow store from one that answers them.
+func (r *Reader) RefreshWaiting() int {
+	r.refresh.mu.Lock()
+	defer r.refresh.mu.Unlock()
+
+	if r.refresh.pending == nil {
+		return 0
+	}
+
+	return r.refresh.pending.waiters
+}
+
 // setQuiet says whether the loop waits after a failure. Entering that wait drops the nudges that were accepted before:
 // they asked for a poll while the reader still believed the store was well.
 func (t *refresher) setQuiet(quiet bool) {

@@ -98,16 +98,18 @@ type File interface {
 // write and lock it. Its owner does not matter: a volume that Kubernetes mounts with fsGroup is owned by root and
 // group-writable. A directory that does not exist is created with mode 0700; an existing one keeps its mode.
 type OSFS struct {
-	// syncDir flushes a directory; nil is the real one. A test replaces it.
-	syncDir func(string) error
+	// SyncDir flushes the entries of a directory, by its path: it is called for the parent of each directory that
+	// Open creates. Nil is the flush of the platform. Set it for a file system that refuses to flush a directory.
+	SyncDir func(string) error
 	// pending remembers the flushes that failed, by state directory, until they succeed.
 	pending *pendingFlushes
-	// flushDir flushes an open directory; nil is the one of the platform. A test replaces it.
-	flushDir func(*os.File) error
-	// beforeFlock, afterLock and afterRelease are hooks of tests (nil in production) for the lock of the roots.
-	beforeFlock  func()
-	afterLock    func()
-	afterRelease func()
+	// FlushDir flushes the entries of an open directory, for [Root.SyncDir]. Nil is the flush of the platform
+	// (which does nothing on Windows). Set it for a file system that refuses to flush a directory.
+	FlushDir func(*os.File) error
+	// LockFile takes the exclusive lock on the open lock file of the state directory, without waiting: it returns
+	// [ErrLocked] when another owner holds it. Nil is [LockFileExclusive]. Set it to wrap the platform lock, for
+	// example to log or to delay it.
+	LockFile func(*os.File) error
 }
 
 // pendingFlushes are the parent directories that a failed flush left to flush, by the state directory they lead to.
@@ -157,7 +159,7 @@ func (p *pendingFlushes) set(dir string, state pendingFlush) {
 
 // NewOSFS returns the real file system.
 func NewOSFS() OSFS {
-	return OSFS{syncDir: syncPath, pending: &pendingFlushes{byDir: map[string]pendingFlush{}}}
+	return OSFS{SyncDir: syncPath, pending: &pendingFlushes{byDir: map[string]pendingFlush{}}}
 }
 
 // Open implements [FS]. A directory that Open creates is made durable: the parent of each directory it created is
@@ -210,15 +212,17 @@ func (o OSFS) Open(dir string) (Root, error) { //nolint:ireturn // implements th
 		parentSync = manifestreader.ParentSyncSkipped
 	}
 
-	flush := o.flushDir
+	flush := o.FlushDir
 	if flush == nil {
 		flush = flushDir
 	}
 
-	return &osRoot{
-		root: root, parentSync: parentSync, flush: flush,
-		beforeFlock: o.beforeFlock, afterLock: o.afterLock, afterRelease: o.afterRelease,
-	}, nil
+	lock := o.LockFile
+	if lock == nil {
+		lock = LockFileExclusive
+	}
+
+	return &osRoot{root: root, parentSync: parentSync, flush: flush, lockFile: lock}, nil
 }
 
 // create makes the directory and the missing directories above it, and returns the parents to flush, top down.
@@ -258,7 +262,7 @@ func (OSFS) create(clean string) ([]string, error) {
 // stops, remembers what is left (this parent included), and fails with [ErrParentSync]. When all is done nothing
 // stays pending.
 func (o OSFS) flush(dir string, pending pendingFlush) (bool, error) {
-	syncDir := o.syncDir
+	syncDir := o.SyncDir
 	if syncDir == nil {
 		syncDir = syncPath
 	}
@@ -299,13 +303,10 @@ const (
 )
 
 type osRoot struct {
-	// beforeFlock, afterLock and afterRelease are hooks of tests, nil in production: they run after the lock file is
-	// opened and before it is locked, after the lock is taken, and after it is released.
-	beforeFlock  func()
-	afterLock    func()
-	afterRelease func()
-	// flush flushes an open directory: flushDir of the platform, or the one of a test.
-	flush      func(*os.File) error
+	// flush flushes an open directory: flushDir of the platform, or [OSFS.FlushDir].
+	flush func(*os.File) error
+	// lockFile locks the open lock file: [LockFileExclusive], or [OSFS.LockFile].
+	lockFile   func(*os.File) error
 	root       *os.Root
 	lock       *os.File
 	parentSync string
@@ -326,11 +327,7 @@ func (r *osRoot) Lock() (func() error, bool, error) {
 			return nil, false, wrapPermission(fmt.Errorf("statedir: open lock file: %w", err))
 		}
 
-		if r.beforeFlock != nil {
-			r.beforeFlock()
-		}
-
-		err = lockFileExclusive(file)
+		err = r.lockFile(file)
 		if err != nil {
 			_ = file.Close()
 
@@ -339,10 +336,6 @@ func (r *osRoot) Lock() (func() error, bool, error) {
 
 		if r.atPath(file) {
 			r.lock = file
-
-			if r.afterLock != nil {
-				r.afterLock()
-			}
 
 			return r.unlock, created, nil
 		}
@@ -543,10 +536,6 @@ func (r *osRoot) unlock() error {
 
 	err := r.lock.Close()
 	r.lock = nil
-
-	if r.afterRelease != nil {
-		r.afterRelease()
-	}
 
 	if err != nil {
 		return fmt.Errorf("statedir: close lock: %w", err)

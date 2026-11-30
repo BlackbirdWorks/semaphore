@@ -58,7 +58,7 @@ func TestUnknownFlagGolden(t *testing.T) {
 		wantText string
 		args     []string
 	}{
-		{name: "double-dash unknown flag", args: []string{"--nope"}, wantText: string(golden)},
+		{name: "double-dash unknown flag", args: []string{flagNope}, wantText: string(golden)},
 		{
 			name:     "single-dash unknown flag",
 			args:     []string{"-nope"},

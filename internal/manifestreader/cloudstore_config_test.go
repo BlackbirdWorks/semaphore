@@ -56,7 +56,7 @@ func TestNewGCSStore(t *testing.T) {
 		},
 		{
 			name: "prefix with a parent element",
-			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Prefix: "a/../b"},
+			cfg:  manifestreader.GCSStoreConfig{Bucket: "b", Prefix: keyParentInside},
 			want: msgBadPrefix,
 		},
 		{

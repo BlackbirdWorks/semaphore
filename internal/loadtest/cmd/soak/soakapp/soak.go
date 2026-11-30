@@ -29,12 +29,12 @@ var (
 // Main parses args and runs the soak harness until ctx is cancelled, returning the process exit code
 // (0 PASS, 1 FAIL, 2 usage or setup error, 130 interrupted).
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	return run(ctx, args, stdout, stderr, loadtest.Run)
+	return Run(ctx, args, stdout, stderr, loadtest.Run)
 }
 
-// soakRunner executes the soak loop against target and returns its report.
-// Production calls pass [loadtest.Run]; tests inject a deterministic sampler.
-type soakRunner func(
+// Runner executes the soak loop against target and returns its report. [Main] uses [loadtest.Run]; a test can
+// pass a deterministic sampler to [Run] instead of the one that waits for the clock.
+type Runner func(
 	ctx context.Context,
 	target loadtest.Target,
 	opts *loadtest.Options,
@@ -55,16 +55,17 @@ func (s soakTarget) FlagsPerCall() int {
 	return 1
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer, execute soakRunner) int {
-	opts, err := parseCommandLine(args)
+// Run is [Main] with the soak loop that execute stands for.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer, execute Runner) int {
+	opts, err := ParseCommandLine(args)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "soak: %v\n\n%s", err, usageText())
+		_, _ = fmt.Fprintf(stderr, "soak: %v\n\n%s", err, UsageText())
 
 		return exitUsage
 	}
 
 	if opts.Help {
-		_, _ = fmt.Fprint(stdout, usageText())
+		_, _ = fmt.Fprint(stdout, UsageText())
 
 		return 0
 	}
@@ -122,7 +123,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, execute s
 }
 
 // newTarget builds the target selected by the options.
-func newTarget(ctx context.Context, opts *cli, workers int) (soakTarget, error) {
+func newTarget(ctx context.Context, opts *Command, workers int) (soakTarget, error) {
 	mode, err := loadtest.ParseExporterMode(opts.Exporter)
 	if err != nil {
 		return soakTarget{}, fmt.Errorf("parse exporter mode: %w", err)

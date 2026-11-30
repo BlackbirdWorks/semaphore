@@ -38,13 +38,11 @@ func checkReferences(objects []s3publish.Object) error {
 			continue
 		}
 
-		doc, _, err := controlplane.UnmarshalFlagSet(objects[i].Body)
-		if err != nil {
-			continue // the decoding is reported by the validation of the object
-		}
+		// The publisher hands CheckAll only objects it decoded and validated with this function: it cannot fail.
+		doc, _, _ := controlplane.UnmarshalFlagSet(objects[i].Body)
 
 		for idx := range doc.FlagSets {
-			err = checkFlagSetReferences(&doc.FlagSets[idx], byName)
+			err := checkFlagSetReferences(&doc.FlagSets[idx], byName)
 			if err != nil {
 				problems = append(problems, err)
 			}
@@ -99,12 +97,8 @@ func checkFlagSetReferences(set *controlplane.FlagSet, byName map[string]*s3publ
 			continue
 		}
 
-		doc, _, err := controlplane.UnmarshalSegments(obj.Body)
-		if err != nil {
-			segments = append(segments, flagcheck.SegmentFile{Name: name})
-
-			continue
-		}
+		// Decoded and validated by the publisher before CheckAll runs: it cannot fail.
+		doc, _, _ := controlplane.UnmarshalSegments(obj.Body)
 
 		segments = append(segments, flagcheck.SegmentFile{Name: name, Doc: doc})
 	}

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -598,6 +599,12 @@ func TestStore_ATakenTemporaryNameIsReplaced(t *testing.T) {
 func TestStore_LeftoverTemporaryFilesAreRemovedOnlyWhereTheLockIsHeld(t *testing.T) {
 	t.Parallel()
 
+	// what is not ".tmp-" and exactly 16 lower case hex digits is somebody else's, in both directories
+	lookalikes := []string{
+		".tmp-0123456789abcde", ".tmp-0123456789abcdef0", ".tmp-0123456789ABCDEF", ".tmp-0123456789abcdeg",
+		".tmp-", "tmp-0123456789abcdef",
+	}
+
 	tests := []struct {
 		name      string
 		wantNames []string
@@ -641,9 +648,18 @@ func TestStore_LeftoverTemporaryFilesAreRemovedOnlyWhereTheLockIsHeld(t *testing
 			disk.write(tmpUserObject, []byte("mine"))
 			disk.write(notesObject, []byte("mine"))
 
+			want := slices.Clone(tt.wantNames)
+
+			for _, name := range lookalikes {
+				disk.write(name, []byte("another tool"))
+				disk.write("objects/"+name, []byte("another tool"))
+
+				want = append(want, name, "objects/"+name)
+			}
+
 			run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha))
 
-			assert.ElementsMatch(t, tt.wantNames, disk.names())
+			assert.ElementsMatch(t, want, disk.names())
 		})
 	}
 }

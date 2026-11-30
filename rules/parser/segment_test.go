@@ -464,6 +464,8 @@ func FuzzSegmentRule(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, rule string) {
 		evaluator, err := parser.NewEvaluator(rule)
+		require.NotErrorIs(t, err, parser.ErrNotCompiled, "a rule that parses must compile")
+
 		if err != nil || !evaluator.HasSegments() {
 			return
 		}

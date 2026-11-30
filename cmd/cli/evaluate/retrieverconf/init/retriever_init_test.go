@@ -3,6 +3,7 @@ package init_test
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +45,9 @@ type initRetrieverCase struct {
 	wantType               retriever.Retriever
 	conf                   *retrieverconf.RetrieverConf
 	wantErr                assert.ErrorAssertionFunc
+	check                  func(t *testing.T, r retriever.Retriever)
 	name                   string
+	opts                   []initretriever.Option
 	skipCompleteValidation bool
 }
 
@@ -55,7 +58,7 @@ func runInitRetrieverTests(t *testing.T, tests []initRetrieverCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := initretriever.Retriever(tt.conf)
+			got, err := initretriever.Retriever(tt.conf, tt.opts...)
 			tt.wantErr(t, err)
 
 			if err == nil {
@@ -63,6 +66,10 @@ func runInitRetrieverTests(t *testing.T, tests []initRetrieverCase) {
 
 				if !tt.skipCompleteValidation {
 					assert.Equal(t, tt.want, got.Retriever)
+				}
+
+				if tt.check != nil {
+					tt.check(t, got.Retriever)
 				}
 			}
 		})
@@ -137,7 +144,10 @@ func databaseAndClusterCases() []initRetrieverCase {
 func TestRetriever(t *testing.T) {
 	t.Parallel()
 
-	runInitRetrieverTests(t, slices.Concat(sourceControlCases(), storageAndHTTPCases(), databaseAndClusterCases()))
+	runInitRetrieverTests(t, slices.Concat(
+		sourceControlCases(), storageAndHTTPCases(), databaseAndClusterCases(), redisCases(), postgresPoolCases(),
+		unsupportedCases(),
+	))
 }
 
 // sourceControlCases are the cases of the retrievers that read a file of a repository.
@@ -430,15 +440,10 @@ func storageAndHTTPCases() []initRetrieverCase {
 	}
 }
 
-func TestRetriever_redis(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		conf              *retrieverconf.RetrieverConf
-		validateRetriever func(t *testing.T, r retriever.Retriever)
-		name              string
-		wantErr           bool
-	}{
+// redisCases are the cases of the Redis retriever, checked field by field: the options are built from the
+// serializable ones.
+func redisCases() []initRetrieverCase {
+	return []initRetrieverCase{
 		{
 			name: "Redis with RedisOptions",
 			conf: &retrieverconf.RetrieverConf{
@@ -450,8 +455,9 @@ func TestRetriever_redis(t *testing.T) {
 				},
 				RedisPrefix: test,
 			},
-			wantErr: false,
-			validateRetriever: func(t *testing.T, r retriever.Retriever) {
+			wantErr:  assert.NoError,
+			wantType: &redisretriever.Retriever{}, skipCompleteValidation: true,
+			check: func(t *testing.T, r retriever.Retriever) {
 				t.Helper()
 
 				redisRet, ok := r.(*redisretriever.Retriever)
@@ -474,8 +480,9 @@ func TestRetriever_redis(t *testing.T) {
 				},
 				RedisPrefix: "flags:",
 			},
-			wantErr: false,
-			validateRetriever: func(t *testing.T, r retriever.Retriever) {
+			wantErr:  assert.NoError,
+			wantType: &redisretriever.Retriever{}, skipCompleteValidation: true,
+			check: func(t *testing.T, r retriever.Retriever) {
 				t.Helper()
 
 				redisRet, ok := r.(*redisretriever.Retriever)
@@ -497,8 +504,9 @@ func TestRetriever_redis(t *testing.T) {
 				},
 				RedisPrefix: test,
 			},
-			wantErr: false,
-			validateRetriever: func(t *testing.T, r retriever.Retriever) {
+			wantErr:  assert.NoError,
+			wantType: &redisretriever.Retriever{}, skipCompleteValidation: true,
+			check: func(t *testing.T, r retriever.Retriever) {
 				t.Helper()
 
 				redisRet, ok := r.(*redisretriever.Retriever)
@@ -525,8 +533,9 @@ func TestRetriever_redis(t *testing.T) {
 					ContextTimeoutEnabled: true,
 				},
 			},
-			wantErr: false,
-			validateRetriever: func(t *testing.T, r retriever.Retriever) {
+			wantErr:  assert.NoError,
+			wantType: &redisretriever.Retriever{}, skipCompleteValidation: true,
+			check: func(t *testing.T, r retriever.Retriever) {
 				t.Helper()
 
 				redisRet, ok := r.(*redisretriever.Retriever)
@@ -544,76 +553,79 @@ func TestRetriever_redis(t *testing.T) {
 			},
 		},
 	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+// postgresPoolCases are the cases of the pool registry of the PostgreSQL retriever.
+func postgresPoolCases() []initRetrieverCase {
+	pools := postgresqlretriever.NewPoolRegistry()
+	conf := &retrieverconf.RetrieverConf{
+		Kind: retrieverconf.PostgreSQLRetriever, URI: "postgres://localhost/db", Table: fixtures.FlagsDir,
+	}
+	samePools := func(want *postgresqlretriever.PoolRegistry) func(t *testing.T, r retriever.Retriever) {
+		return func(t *testing.T, r retriever.Retriever) {
+			t.Helper()
 
-			got, err := initretriever.Retriever(tt.conf)
-			if tt.wantErr {
-				assert.Error(t, err)
-			} else {
-				require.NoError(t, err)
-				assert.NotNil(t, got.Retriever)
-				assert.IsType(t, &redisretriever.Retriever{}, got.Retriever)
+			pg, ok := r.(*postgresqlretriever.Retriever)
+			require.True(t, ok)
+			assert.Same(t, want, pg.Pools)
+		}
+	}
 
-				if tt.validateRetriever != nil {
-					tt.validateRetriever(t, got.Retriever)
-				}
-			}
-		})
+	return []initRetrieverCase{
+		{
+			name: "the registry of the caller is shared", conf: conf, wantErr: assert.NoError,
+			opts:     []initretriever.Option{initretriever.WithPostgresPools(pools)},
+			wantType: &postgresqlretriever.Retriever{}, skipCompleteValidation: true, check: samePools(pools),
+		},
+		{
+			name: "without it the retriever owns its pool", conf: conf, wantErr: assert.NoError,
+			wantType: &postgresqlretriever.Retriever{}, skipCompleteValidation: true, check: samePools(nil),
+		},
 	}
 }
 
-func TestRetriever_postgresPools(t *testing.T) {
-	t.Parallel()
+// unsupportedCases are the cases of a kind that no retriever has.
+func unsupportedCases() []initRetrieverCase {
+	return []initRetrieverCase{
+		{
+			name: "an unknown kind", conf: &retrieverconf.RetrieverConf{Kind: "unknown"},
+			wantErr: func(t assert.TestingT, err error, _ ...any) bool {
+				return assert.EqualError(t, err, `invalid retriever: kind "unknown" is not supported`)
+			},
+		},
+	}
+}
 
-	pools := postgresqlretriever.NewPoolRegistry()
-
+// An S3 retriever reads the default AWS chain, which reads the environment of the process. Not parallel: the rows set
+// environment variables.
+func TestRetriever_Environment(t *testing.T) {
 	tests := []struct {
-		wantPools *postgresqlretriever.PoolRegistry
-		name      string
-		opts      []initretriever.Option
+		conf    *retrieverconf.RetrieverConf
+		env     map[string]string
+		name    string
+		wantErr string
 	}{
 		{
-			name:      "the registry of the caller is shared",
-			opts:      []initretriever.Option{initretriever.WithPostgresPools(pools)},
-			wantPools: pools,
+			name: "an S3 retriever without an AWS configuration",
+			conf: &retrieverconf.RetrieverConf{Kind: "s3", Bucket: myBucketName},
+			env: map[string]string{
+				"AWS_PROFILE": "profile-that-does-not-exist", "AWS_CONFIG_FILE": "{dir}/missing",
+				"AWS_SHARED_CREDENTIALS_FILE": "{dir}/missing",
+			},
+			wantErr: "load AWS default config",
 		},
-		{name: "without it the retriever owns its pool", opts: nil, wantPools: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+			dir := t.TempDir()
 
-			got, err := initretriever.Retriever(&retrieverconf.RetrieverConf{
-				Kind: retrieverconf.PostgreSQLRetriever, URI: "postgres://localhost/db", Table: fixtures.FlagsDir,
-			}, tt.opts...)
+			for key, value := range tt.env {
+				t.Setenv(key, strings.ReplaceAll(value, "{dir}", dir))
+			}
 
-			require.NoError(t, err)
+			_, err := initretriever.Retriever(tt.conf)
 
-			pg, ok := got.Retriever.(*postgresqlretriever.Retriever)
-			require.True(t, ok)
-			assert.Same(t, tt.wantPools, pg.Pools)
+			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
-}
-
-func TestRetriever_unknownKind(t *testing.T) {
-	t.Parallel()
-
-	_, err := initretriever.Retriever(&retrieverconf.RetrieverConf{Kind: "unknown"})
-
-	require.EqualError(t, err, `invalid retriever: kind "unknown" is not supported`)
-}
-
-// An S3 retriever reads the default AWS chain, which reads the environment of the process: not parallel.
-func TestRetriever_s3WithoutAWSConfiguration(t *testing.T) {
-	t.Setenv("AWS_PROFILE", "profile-that-does-not-exist")
-	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/missing")
-	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/missing")
-
-	_, err := initretriever.Retriever(&retrieverconf.RetrieverConf{Kind: "s3", Bucket: myBucketName})
-
-	require.ErrorContains(t, err, "load AWS default config")
 }

@@ -33,11 +33,11 @@ func (r *Resolver) install(name, token string, gen *uint64) bool {
 	sst.mu.Lock()
 	defer sst.mu.Unlock()
 
-	if gen != nil && sst.cache.gen.Load() != *gen {
+	if gen != nil && sst.cache.Generation() != *gen {
 		return false // a newer change arrived while the version was being read: it wins
 	}
 
-	if !sst.cache.setVersion(token) {
+	if !sst.cache.SetVersion(token) {
 		return false
 	}
 
@@ -55,7 +55,7 @@ func (r *Resolver) generationOf(name string) (uint64, bool) {
 		return 0, false
 	}
 
-	return sst.cache.gen.Load(), true
+	return sst.cache.Generation(), true
 }
 
 // RefreshVersions is one step of the version watcher, driven by the caller off the request path (the resolver has no

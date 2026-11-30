@@ -36,6 +36,8 @@ const (
 	keyID                 = "AKIDTEST"
 	region                = "eu-west-1"
 	megabyte              = 1024 * 1024
+	envProfile            = "profile-that-does-not-exist"
+	profileVar            = "AWS_PROFILE"
 )
 
 var credentialScope = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/`)
@@ -298,11 +300,39 @@ type exportCase struct {
 	wantCounts []int
 	wantStream string
 	wantArn    string
-	wantErr    []string
+	// wantPartitionKey and wantHashKey are what every record carries, when the case sets them.
+	wantPartitionKey string
+	wantHashKey      string
+	wantErr          []string
+	// backoff is the pause between two attempts; the default is a millisecond.
+	backoff time.Duration
+	// cancelOnFirstAnswer cancels the context of the export when the endpoint has sent its first answer.
+	cancelOnFirstAnswer bool
 }
 
 func exportCases() []exportCase {
 	return []exportCase{
+		{
+			name: "the settings say the partition key and the explicit hash key of every record", events: newEvents(1),
+			respond: acceptAll, wantData: [][]int{{0}}, wantStream: testStream,
+			settings: kinesisexporter.NewSettings(
+				kinesisexporter.WithStreamName(testStream),
+				kinesisexporter.WithExplicitHashKey(testExplicitHashKey),
+				kinesisexporter.WithPartitionKey(
+					func(context.Context, exporter.ExportableEvent) string { return "test-key" },
+				),
+			),
+			wantPartitionKey: "test-key", wantHashKey: testExplicitHashKey,
+		},
+		{
+			name: "a cancellation during the wait between two attempts ends the export", events: newEvents(1),
+			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
+			// every record is rejected, the context is cancelled once the first answer is sent, and the pause is an
+			// hour: only the cancellation can end it
+			respond:  reject(internalFailure, func(_, _ int) bool { return true }),
+			backoff:  time.Hour,
+			wantData: [][]int{{0}}, wantErr: []string{context.Canceled.Error()}, cancelOnFirstAnswer: true,
+		},
 		{
 			name: "records of a stream name", events: newEvents(3), respond: acceptAll,
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
@@ -476,14 +506,30 @@ func TestExporter_Export(t *testing.T) {
 func checkExport(t *testing.T, tt *exportCase) {
 	t.Helper()
 
-	fake := newFakeKinesis(t, tt.respond)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 
-	exp := &kinesisexporter.Exporter{
-		AwsConfig: connection(fake), Settings: tt.settings,
-		BaseBackoff: time.Millisecond, MaxBackoff: time.Millisecond,
+	respond := tt.respond
+	if tt.cancelOnFirstAnswer {
+		respond = func(index int, got *call) (int, string) {
+			cancel()
+
+			return tt.respond(index, got)
+		}
 	}
 
-	err := exp.Export(t.Context(), slog.New(slog.DiscardHandler), tt.events)
+	fake := newFakeKinesis(t, respond)
+
+	backoff := tt.backoff
+	if backoff == 0 {
+		backoff = time.Millisecond
+	}
+
+	exp := &kinesisexporter.Exporter{
+		AwsConfig: connection(fake), Settings: tt.settings, BaseBackoff: backoff, MaxBackoff: backoff,
+	}
+
+	err := exp.Export(ctx, slog.New(slog.DiscardHandler), tt.events)
 	if len(tt.wantErr) > 0 {
 		require.Error(t, err)
 
@@ -517,100 +563,87 @@ func checkExport(t *testing.T, tt *exportCase) {
 		wantStream = testStream
 	}
 
-	for _, c := range got {
-		assert.Equal(t, wantStream, c.streamName)
-		assert.Equal(t, tt.wantArn, c.streamARN)
-		assert.Equal(t, keyID, c.keyID)
-		assert.Equal(t, region, c.region)
-	}
-}
+	for _, sent := range got {
+		assert.Equal(t, wantStream, sent.streamName)
+		assert.Equal(t, tt.wantArn, sent.streamARN)
+		assert.Equal(t, keyID, sent.keyID)
+		assert.Equal(t, region, sent.region)
 
-// The settings say which partition key and explicit hash key every record carries.
-func TestExporter_Export_recordSettings(t *testing.T) {
-	t.Parallel()
-
-	fake := newFakeKinesis(t, acceptAll)
-	exp := &kinesisexporter.Exporter{
-		AwsConfig: connection(fake),
-		Settings: kinesisexporter.NewSettings(
-			kinesisexporter.WithStreamName(testStream),
-			kinesisexporter.WithExplicitHashKey(testExplicitHashKey),
-			kinesisexporter.WithPartitionKey(
-				func(context.Context, exporter.ExportableEvent) string { return "test-key" },
-			),
-		),
-	}
-
-	require.NoError(t, exp.Export(t.Context(), slog.Default(), newEvents(1)))
-
-	got := fake.all()
-	require.Len(t, got, 1)
-	assert.Equal(t, "test-key", got[0].partitionKey)
-	assert.Equal(t, testExplicitHashKey, got[0].hashKey)
-}
-
-// The wait between two attempts honours the context: a cancellation during it ends the export.
-func TestExporter_Export_cancelledDuringTheWait(t *testing.T) {
-	t.Parallel()
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	// every record is rejected, and the context is cancelled once the first answer is sent
-	fake := newFakeKinesis(t, func(_ int, got *call) (int, string) {
-		records := make([]string, len(got.data))
-		for i := range records {
-			records[i] = fmt.Sprintf(`{"ErrorCode":%q}`, internalFailure)
+		if tt.wantPartitionKey != "" {
+			assert.Equal(t, tt.wantPartitionKey, sent.partitionKey)
+			assert.Equal(t, tt.wantHashKey, sent.hashKey)
 		}
-
-		cancel()
-
-		return http.StatusOK, fmt.Sprintf(
-			`{"FailedRecordCount":%d,"Records":[%s]}`,
-			len(records),
-			strings.Join(records, ","),
-		)
-	})
-
-	// the pause is an hour: only the cancellation can end it
-	exp := &kinesisexporter.Exporter{
-		AwsConfig: connection(fake), BaseBackoff: time.Hour, MaxBackoff: time.Hour,
-		Settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 	}
-
-	err := exp.Export(ctx, slog.Default(), newEvents(1))
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Len(t, fake.all(), 1, "no second attempt")
 }
 
-// Without a configuration the exporter loads the default AWS chain, and tries again at the next call when that failed.
-// A configuration that is given never loads it. Not parallel: the chain reads the environment of the process.
-func TestExporter_Export_defaultChain(t *testing.T) {
-	fake := newFakeKinesis(t, acceptAll)
+// environment is a row of TestExporter_Export_Environment: the environment before the call and the one before the
+// second call. "{url}" stands for the address of the fake endpoint.
+type environment struct {
+	env        map[string]string
+	thenEnv    map[string]string
+	name       string
+	wantErr    string
+	wantKeyIDs []string
+	noConfig   bool
+}
 
-	t.Setenv("AWS_REGION", "from-the-chain")
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIDCHAIN")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("AWS_ENDPOINT_URL", fake.url)
-	t.Setenv("AWS_PROFILE", "profile-that-does-not-exist")
+// Export reads the AWS_* variables of the process when it has no configuration, and tries again at the next call when
+// that failed. A configuration that is given never loads the chain. Not parallel: the rows set environment variables.
+func TestExporter_Export_Environment(t *testing.T) {
+	tests := []environment{
+		{
+			name: "the chain is loaded again at the next call after a failure", noConfig: true,
+			env: map[string]string{
+				"AWS_REGION": "from-the-chain", "AWS_ACCESS_KEY_ID": "AKIDCHAIN", "AWS_SECRET_ACCESS_KEY": "secret",
+				"AWS_ENDPOINT_URL": "{url}", profileVar: envProfile,
+			},
+			thenEnv: map[string]string{profileVar: ""}, wantErr: "impossible to init Kinesis exporter",
+			wantKeyIDs: []string{"AKIDCHAIN"},
+		},
+		{
+			name:       "a given configuration never loads the chain",
+			env:        map[string]string{profileVar: envProfile},
+			wantKeyIDs: []string{keyID},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newFakeKinesis(t, acceptAll)
 
-	settings := kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream))
-	given := &kinesisexporter.Exporter{AwsConfig: connection(fake), Settings: settings}
-	chain := &kinesisexporter.Exporter{Settings: settings}
+			for key, value := range tt.env {
+				t.Setenv(key, strings.ReplaceAll(value, "{url}", fake.url))
+			}
 
-	require.NoError(t, given.Export(t.Context(), slog.Default(), newEvents(1)))
-	require.ErrorContains(
-		t,
-		chain.Export(t.Context(), slog.Default(), newEvents(1)),
-		"impossible to init Kinesis exporter",
-	)
+			exp := &kinesisexporter.Exporter{
+				Settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
+			}
+			if !tt.noConfig {
+				exp.AwsConfig = connection(fake)
+			}
 
-	t.Setenv("AWS_PROFILE", "")
-	require.NoError(t, chain.Export(t.Context(), slog.Default(), newEvents(1)))
+			err := exp.Export(t.Context(), slog.Default(), newEvents(1))
 
-	got := fake.all()
-	require.Len(t, got, 2)
-	assert.Equal(t, keyID, got[0].keyID)
-	assert.Equal(t, "AKIDCHAIN", got[1].keyID)
-	assert.Equal(t, "from-the-chain", got[1].region)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Empty(t, fake.all(), "nothing is sent when the chain cannot be loaded")
+			} else {
+				require.NoError(t, err)
+			}
+
+			if tt.thenEnv != nil {
+				for key, value := range tt.thenEnv {
+					t.Setenv(key, value)
+				}
+
+				require.NoError(t, exp.Export(t.Context(), slog.Default(), newEvents(1)))
+			}
+
+			keyIDs := make([]string, 0, len(tt.wantKeyIDs))
+			for _, got := range fake.all() {
+				keyIDs = append(keyIDs, got.keyID)
+			}
+
+			assert.Equal(t, tt.wantKeyIDs, keyIDs)
+		})
+	}
 }

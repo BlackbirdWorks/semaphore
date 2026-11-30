@@ -230,6 +230,13 @@ func TestTimeouts(t *testing.T) {
 	t.Run("a body read longer than RequestTimeout is not cut", func(t *testing.T) {
 		t.Parallel()
 
+		// RequestTimeout bounds the wait for the headers: the headers must come in time on a loaded machine, so
+		// it is long next to a scheduling delay (a tenth of a second was not), and the body then outlasts it
+		const (
+			bodyTimeout = time.Second
+			bodyDelay   = bodyTimeout + bodyTimeout/5
+		)
+
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", "11")
 			_, _ = io.WriteString(w, "hello")
@@ -242,7 +249,7 @@ func TestTimeouts(t *testing.T) {
 			select {
 			// the property under test is a duration: the body takes longer than RequestTimeout, so real time must
 			// elapse (this is not a synchronisation)
-			case <-time.After(3 * timeout):
+			case <-time.After(bodyDelay):
 			case <-r.Context().Done():
 				return
 			}
@@ -254,7 +261,7 @@ func TestTimeouts(t *testing.T) {
 		fac := connection.New()
 		require.NoError(t, fac.Set(connC, other(func(spec *connection.S3Spec) {
 			spec.Endpoint = srv.URL
-			spec.RequestTimeout = timeout
+			spec.RequestTimeout = bodyTimeout
 			spec.Retry.MaxAttempts = 1
 		})))
 

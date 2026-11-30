@@ -70,7 +70,7 @@ func (r *Rule) evaluateSegments(compiled *compiledQuery, queryCtx *queryContext)
 	}
 
 	// compiled.segments is only set for a Rules query that calls segment(): it has terms when it parses
-	evaluator, err := queryCtx.svc.nikunjy.get(compiled.trimmed)
+	evaluator, err := queryCtx.svc.nikunjy.Get(compiled.trimmed)
 	if err != nil {
 		return evaluateRule(compiled, queryCtx)
 	}

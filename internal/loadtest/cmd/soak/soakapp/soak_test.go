@@ -56,7 +56,7 @@ func TestMain_SetupErrors(t *testing.T) {
 			name:       "exporter that the endpoint never exercises",
 			wantCode:   2,
 			wantStderr: "does not emit events",
-			args:       []string{targetFlag, relayName, endpointFlag, "ofrep-bulk", exporterFlag, "slow"},
+			args:       []string{targetFlag, relayName, endpointFlag, ofrepBulkEndpoint, exporterFlag, slowExporter},
 		},
 	}
 
@@ -84,7 +84,7 @@ func TestMain_Interrupted(t *testing.T) {
 
 	code := soakapp.Main(
 		ctx,
-		[]string{targetFlag, library, "--duration", "5s", "--interval", "5s", "--workers", "1"},
+		[]string{targetFlag, library, durationFlag, "5s", "--interval", "5s", "--workers", "1"},
 		&stdout,
 		&stderr,
 	)

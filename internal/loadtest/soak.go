@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"math/bits"
 	"runtime"
 	"runtime/metrics"
 	"slices"
@@ -13,13 +12,11 @@ import (
 	"sync/atomic"
 	"text/tabwriter"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/internal/loadtest/internal/latency"
 )
 
 const (
-	// The latency histogram has subBuckets log scale sub-buckets per power of two.
-	subBuckets    = 4
-	subBucketBits = 2
-	subBucketMask = subBuckets - 1
 	// Defaults of the options of Run.
 	defaultSampleInterval = 5 * time.Second
 	defaultHeapMinGrowth  = 32 << 20
@@ -60,26 +57,19 @@ type Weighted interface {
 
 // Options configure Run.
 type Options struct {
-	Name     string
-	Duration time.Duration
-	// Interval is the sampling period (default 5s).
-	Interval time.Duration
-	// Workers is the number of goroutines evaluating at max rate (default GOMAXPROCS).
-	Workers int
-	// WarmupIntervals is the number of leading samples ignored by the verdict
-	// (default max(2, 20% of the samples)).
-	WarmupIntervals int
-	// HeapTolerance is the maximum relative growth of the median post-GC HeapInuse between the first and
-	// the last half of the measured window (default 0.25 = 25%).
-	HeapTolerance float64
-	// HeapMinGrowthBytes is an absolute allowance under which growth never fails (default 32 MiB).
+	// Ticks are the moments of the samples; nil is one every Interval.
+	Ticks <-chan time.Time
+	// HeapTicks are the moments at which the watchdog reads the heap against MaxHeapBytes; nil is one every 200 ms.
+	HeapTicks          <-chan time.Time
+	Name               string
+	Duration           time.Duration
+	Interval           time.Duration
+	Workers            int
+	WarmupIntervals    int
+	HeapTolerance      float64
 	HeapMinGrowthBytes uint64
-	// GoroutineSlack is the number of goroutines the count may exceed its value at the end of the
-	// warm-up by (default 64).
-	GoroutineSlack int
-	// MaxHeapBytes aborts the run (verdict FAIL) when the live heap exceeds it, to protect the
-	// machine from an unbounded leak (default 6 GiB).
-	MaxHeapBytes uint64
+	GoroutineSlack     int
+	MaxHeapBytes       uint64
 }
 
 // Sample is one line of the time series.
@@ -126,59 +116,14 @@ type Report struct {
 	Pass            bool
 }
 
-const (
-	latSample  = 16 // 1 evaluation out of latSample is timed
-	latBuckets = 64 * 4
-)
+// latSample: 1 evaluation out of latSample is timed.
+const latSample = 16
 
 type workerStats struct {
 	count atomic.Int64
 	errs  atomic.Int64
-	hist  [latBuckets]atomic.Int64
+	hist  [latency.Buckets]atomic.Int64
 	_     [64]byte
-}
-
-// bucket maps a duration to a log scale bucket with 4 sub-buckets per power of two.
-func bucket(durNs int64) int {
-	if durNs < 1 {
-		durNs = 1
-	}
-
-	bitLen := bits.Len64(uint64(durNs)) - 1
-
-	sub := 0
-	if bitLen >= subBucketBits {
-		sub = int((uint64(durNs) >> (bitLen - subBucketBits)) & subBucketMask)
-	}
-
-	return bitLen*subBuckets + sub
-}
-
-func bucketUpper(b int) time.Duration {
-	l, sub := b/subBuckets, b%subBuckets
-	if l < subBucketBits {
-		return time.Duration(1 << (l + 1))
-	}
-
-	return time.Duration(int64(subBuckets+sub+1) << (l - subBucketBits))
-}
-
-func quantile(hist []int64, total int64, q float64) time.Duration {
-	if total == 0 {
-		return 0
-	}
-
-	target := int64(float64(total) * q)
-
-	var cum int64
-	for i, c := range hist {
-		cum += c
-		if cum > target {
-			return bucketUpper(i)
-		}
-	}
-
-	return bucketUpper(len(hist) - 1)
 }
 
 // Run evaluates the target at max rate with Workers goroutines for Duration and samples the
@@ -191,7 +136,7 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 	defer cancel()
 
 	var abortedAt atomic.Int64
-	go watchdog(ctx, cancel, opts.MaxHeapBytes, &abortedAt)
+	go watchdog(ctx, cancel, opts.MaxHeapBytes, opts.HeapTicks, &abortedAt)
 
 	stats := make([]*workerStats, opts.Workers)
 
@@ -213,10 +158,15 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 
 	var lastCount, lastErr int64
 
-	ticker := time.NewTicker(opts.Interval)
-	defer ticker.Stop()
+	ticks := opts.Ticks
+	if ticks == nil {
+		ticker := time.NewTicker(opts.Interval)
+		defer ticker.Stop()
 
-	hist := make([]int64, latBuckets)
+		ticks = ticker.C
+	}
+
+	hist := make([]int64, latency.Buckets)
 
 	var sampleHists [][]int64
 
@@ -225,7 +175,10 @@ loop:
 		select {
 		case <-ctx.Done():
 			break loop
-		case <-ticker.C:
+		case _, open := <-ticks:
+			if !open {
+				break loop
+			}
 		}
 
 		now := time.Now()
@@ -254,9 +207,9 @@ loop:
 	}
 
 	rep.Extra = t.Extra()
-	judge(&rep, opts)
+	Judge(&rep, opts)
 
-	rep.Window = summarize(rep.Samples, sampleHists, warmupCount(len(rep.Samples), opts), flagsPerCall(t))
+	rep.Window = Summarize(rep.Samples, sampleHists, warmupCount(len(rep.Samples), opts), flagsPerCall(t))
 	if a := abortedAt.Load(); a > 0 {
 		rep.Pass = false
 		rep.Reasons = append(rep.Reasons, fmt.Sprintf(
@@ -309,8 +262,8 @@ func takeSample(elapsed, interval time.Duration, calls, errs int64, hist []int64
 		Elapsed:     elapsed.Round(time.Second),
 		EvalsPerSec: float64(calls) / interval.Seconds(),
 		Errors:      errs,
-		P50:         quantile(hist, nLat, quantileMedian),
-		P99:         quantile(hist, nLat, quantileP99),
+		P50:         latency.Quantile(hist, nLat, quantileMedian),
+		P99:         latency.Quantile(hist, nLat, quantileP99),
 		HeapAlloc:   memStats.HeapAlloc,
 		HeapInuse:   memStats.HeapInuse,
 		HeapObjects: memStats.HeapObjects,
@@ -320,18 +273,24 @@ func takeSample(elapsed, interval time.Duration, calls, errs int64, hist []int64
 }
 
 // watchdog cancels the run when the live heap exceeds maxHeap, recording when in abortedAt.
-func watchdog(ctx context.Context, cancel context.CancelFunc, maxHeap uint64, abortedAt *atomic.Int64) {
+func watchdog(
+	ctx context.Context, cancel context.CancelFunc, maxHeap uint64, heapTicks <-chan time.Time, abortedAt *atomic.Int64,
+) {
 	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	start := time.Now()
 
-	ticker := time.NewTicker(heapPollInterval)
-	defer ticker.Stop()
+	if heapTicks == nil {
+		ticker := time.NewTicker(heapPollInterval)
+		defer ticker.Stop()
+
+		heapTicks = ticker.C
+	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-heapTicks:
 			metrics.Read(sample)
 
 			if sample[0].Value.Kind() == metrics.KindUint64 && sample[0].Value.Uint64() > maxHeap {
@@ -355,7 +314,7 @@ func evalLoop(ctx context.Context, t Target, w int, stats *workerStats) {
 				stats.errs.Add(1)
 			}
 
-			stats.hist[bucket(time.Since(start).Nanoseconds())].Add(1)
+			stats.hist[latency.Bucket(time.Since(start).Nanoseconds())].Add(1)
 		} else {
 			err := t.Eval(w, i)
 			if err != nil {
@@ -417,14 +376,15 @@ func flagsPerCall(t Target) int {
 	return 1
 }
 
-// summarize computes the Window of the samples after warm. hists holds the latency histogram of each sample.
-func summarize(samples []Sample, hists [][]int64, warm, perCall int) Window {
+// Summarize computes the Window of the samples after the first warm ones (the warm-up). hists holds the latency
+// histogram of each sample (see [latency.Buckets]); perCall is the number of flags one call evaluates.
+func Summarize(samples []Sample, hists [][]int64, warm, perCall int) Window {
 	if warm >= len(samples) {
 		return Window{}
 	}
 
 	w := Window{Samples: len(samples) - warm, FlagsPerCall: perCall}
-	merged := make([]int64, latBuckets)
+	merged := make([]int64, latency.Buckets)
 
 	var total int64
 
@@ -440,24 +400,14 @@ func summarize(samples []Sample, hists [][]int64, warm, perCall int) Window {
 
 	w.CallsPerSec /= float64(w.Samples)
 	w.FlagsPerSec = w.CallsPerSec * float64(perCall)
-	w.P50, w.P95, w.P99 = quantile(
-		merged,
-		total,
-		quantileMedian,
-	), quantile(
-		merged,
-		total,
-		quantileP95,
-	), quantile(
-		merged,
-		total,
-		quantileP99,
-	)
+	w.P50 = latency.Quantile(merged, total, quantileMedian)
+	w.P95 = latency.Quantile(merged, total, quantileP95)
+	w.P99 = latency.Quantile(merged, total, quantileP99)
 
 	return w
 }
 
-// judge computes the "memory stable" verdict.
+// Judge sets the verdict of r: whether the run was memory stable, and the reasons when it was not.
 //
 // After the warm-up, the median post-GC HeapInuse of the last half of the samples is compared with
 // the one of the first half; the run fails when it grew by more than both HeapTolerance of the
@@ -466,7 +416,7 @@ func summarize(samples []Sample, hists [][]int64, warm, perCall int) Window {
 // which a peak or a single sample does not: a leak raises the median, a bounded backlog does not.
 // It also fails when the goroutine count exceeds its value at the end of
 // the warm-up by more than GoroutineSlack.
-func judge(r *Report, opts *Options) {
+func Judge(r *Report, opts *Options) {
 	r.Pass = true
 	if r.TotalErr > 0 {
 		r.Pass = false
