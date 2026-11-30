@@ -335,10 +335,29 @@ func (d *kinesisDrain) finish(t *testing.T) []string {
 
 	require.Empty(t, d.errs, "read of the stream failed")
 
+	seen := make(map[string]struct{}, len(d.bodies))
 	out := make([]string, 0, len(d.bodies))
+	repeated := 0
+
 	for _, body := range d.bodies {
-		out = append(out, eventIDs(t, strings.NewReader(body))...)
+		for _, event := range eventIDs(t, strings.NewReader(body)) {
+			// PutRecords is at-least-once: the SDK sends a request again when its answer is lost, and the emulator
+			// has stored its records already. Two records with the same event are one event of the relay: the stream
+			// does not tell a request that was sent twice from an event that was sent twice, and the status of the
+			// relay (every event handed was exported once) says the relay sent each one once.
+			if _, dup := seen[event]; dup {
+				repeated++
+
+				continue
+			}
+
+			seen[event] = struct{}{}
+
+			out = append(out, event)
+		}
 	}
+
+	t.Logf("kinesis: %d records, %d of them repeat an event (PutRecords retries)", len(d.bodies), repeated)
 
 	return out
 }
