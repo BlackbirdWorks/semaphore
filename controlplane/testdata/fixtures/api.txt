@@ -132,6 +132,7 @@ func ValidateFlagSet(doc *FlagSetDocument, manifest *Manifest) error
 func ValidateFlagSetDocuments(docs []*FlagSetDocument, manifest *Manifest) error
 func ValidateFlags(flags Flags) error
 func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error
+func ValidateObject(entry *ManifestObject, body []byte) (DecodeInfo, *FlagSetDocument, error)
 func ValidateSegments(doc *SegmentsDocument) error
 func VerifyChecksum(data []byte, want Checksum) error
 func WithMaxObjects(limit int) ValidateOption

@@ -161,7 +161,7 @@ func (p *Publisher) validateContents(items []planned, manifest *controlplane.Man
 		item := &items[i]
 		name := label(item.entry.Name, item.source)
 
-		info, doc, err := validateContent(item.entry, item.body)
+		info, doc, err := controlplane.ValidateObject(item.entry, item.body)
 		if err != nil {
 			return nil, invalid(name, err)
 		}
@@ -206,54 +206,6 @@ func (p *Publisher) validateContents(items []planned, manifest *controlplane.Man
 	}
 
 	return warnings, nil
-}
-
-// validateContent decodes and validates the bytes of one object by its kind. For a flag-set document it returns
-// the decoded document; the documents are validated together by the caller. The errors are the ones of the
-// controlplane package.
-func validateContent(
-	entry *controlplane.ManifestObject, body []byte,
-) (controlplane.DecodeInfo, *controlplane.FlagSetDocument, error) {
-	switch entry.Kind {
-	case controlplane.KindFlags:
-		if entry.Format == controlplane.FormatTOML {
-			// The format package does not read TOML; the relay does. Only the Check hook can look inside.
-			return controlplane.DecodeInfo{}, nil, nil
-		}
-
-		flags, info, err := controlplane.UnmarshalFlags(body, entry.Format)
-		if err != nil {
-			return info, nil, fmt.Errorf("decode flags: %w", err)
-		}
-
-		err = controlplane.ValidateFlags(flags)
-		if err != nil {
-			return info, nil, fmt.Errorf("validate flags: %w", err)
-		}
-
-		return info, nil, nil
-	case controlplane.KindFlagSets:
-		doc, info, err := controlplane.UnmarshalFlagSet(body)
-		if err != nil {
-			return info, nil, fmt.Errorf("decode flag sets: %w", err)
-		}
-
-		return info, doc, nil
-	case controlplane.KindSegments:
-		doc, info, err := controlplane.UnmarshalSegments(body)
-		if err != nil {
-			return info, nil, fmt.Errorf("decode segments: %w", err)
-		}
-
-		err = controlplane.ValidateSegments(doc)
-		if err != nil {
-			return info, nil, fmt.Errorf("validate segments: %w", err)
-		}
-
-		return info, nil, nil
-	}
-
-	return controlplane.DecodeInfo{}, nil, fmt.Errorf("%w: kind %q", controlplane.ErrInvalid, entry.Kind)
 }
 
 // label names an object in an error: its name and, when known, where it came from.

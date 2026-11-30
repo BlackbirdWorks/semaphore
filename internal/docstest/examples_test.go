@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -77,36 +76,6 @@ func stripComments(text string) string {
 		_, after, _ := strings.Cut(trimmed, "\n")
 		text = after
 	}
-}
-
-// The flag-set document of the getting-started page is a valid document that the flag set `web` names its API key in.
-func TestGettingStartedFlagSetDocument(t *testing.T) {
-	t.Parallel()
-
-	docs := make([]string, 0, 4)
-
-	for _, block := range fences(t, gettingPage) {
-		docs = append(docs, heredocs(block.body, "YAML")...)
-	}
-
-	var found *controlplane.FlagSetDocument
-
-	for _, doc := range docs {
-		if !strings.Contains(doc, "kind: FlagSet") {
-			continue
-		}
-
-		parsed, _, err := controlplane.UnmarshalFlagSet([]byte(doc))
-		require.NoError(t, err)
-
-		found = parsed
-	}
-
-	require.NotNil(t, found)
-	require.Len(t, found.FlagSets, 1)
-	assert.Equal(t, "web", found.FlagSets[0].Name)
-	assert.Equal(t, []string{"checkout"}, found.FlagSets[0].Sources)
-	assert.Equal(t, []string{"8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10"}, found.FlagSets[0].APIKeys)
 }
 
 // Every fenced block of the getting-started page is marked: a shell block is run, a text block is the output of the

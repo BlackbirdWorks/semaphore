@@ -273,10 +273,11 @@ func (v *validator) notifier(path string, notif *Notifier) {
 }
 
 func (v *validator) controlPlane() {
-	plane := v.cfg.ControlPlane
-	if plane == nil {
+	if v.waysOfRunning() {
 		return
 	}
+
+	plane := v.cfg.ControlPlane
 
 	conn, ok := v.connectionRef("controlPlane.connection", plane.Connection, TypeS3, TypeFile, TypeHTTP,
 		TypeGoogleStorage, TypeAzureBlobStorage)
@@ -301,6 +302,36 @@ func (v *validator) controlPlane() {
 
 	v.signatures(conn, ok, &manifest)
 	v.eventAccelerator(conn, ok, manifest.Accelerator)
+}
+
+// waysOfRunning checks which way the file runs the relay, and reports whether the published way's checks are not
+// needed: the direct way (flagSets.sources) or no control plane at all.
+func (v *validator) waysOfRunning() bool {
+	plane := v.cfg.ControlPlane
+	direct := v.cfg.FlagSets != nil
+	published := plane != nil && (plane.Connection != "" || plane.Manifest.Key != "")
+
+	switch {
+	case direct && published:
+		v.failf("flagSets", ErrNotAllowed, "flagSets.sources (direct flag set files) and controlPlane.connection "+
+			"with controlPlane.manifest.key (a published manifest) are two ways of running: set one of them")
+
+		return true
+	case direct:
+		v.flagSets()
+		v.directBounds(plane.Direct)
+
+		return true
+	case plane != nil && !published:
+		v.failf("controlPlane", ErrMissingValue, "set flagSets.sources (the relay reads flag set files itself) "+
+			"or controlPlane.connection with controlPlane.manifest.key (a published manifest)")
+
+		return true
+	case plane == nil:
+		return true
+	}
+
+	return false
 }
 
 // The paths of the settings of the event accelerator.
@@ -490,3 +521,58 @@ const (
 	keyInitialBackoff = "initialBackoff"
 	keyMaxBackoff     = "maxBackoff"
 )
+
+// flagSets checks the sources of the direct way.
+func (v *validator) flagSets() {
+	sources := v.cfg.FlagSets.Sources
+	if len(sources) == 0 {
+		v.failf("flagSets.sources", ErrMissingValue, "name at least one source: a connection and a prefix")
+	}
+
+	seen := map[FlagSetSource]int{}
+
+	for i, src := range sources {
+		base := "flagSets.sources[" + strconv.Itoa(i) + "]"
+
+		conn, ok := v.connectionRef(base+".connection", src.Connection, TypeS3, TypeFile)
+		if ok && conn.S3 != nil && conn.S3.Bucket == "" {
+			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", src.Connection)
+		}
+
+		if strings.HasPrefix(src.Prefix, "/") || strings.ContainsRune(src.Prefix, 0) ||
+			strings.Contains(src.Prefix, "..") {
+			v.failf(base+".prefix", ErrInvalidValue, "expected a key prefix without a leading slash and without ..")
+		}
+
+		if first, dup := seen[src]; dup {
+			v.failf(base, ErrDuplicateKey, "same connection and prefix as flagSets.sources[%d]", first)
+		}
+
+		seen[src] = i
+	}
+}
+
+// directBounds checks the polling of the direct way, as pollingBounds does for the manifest.
+func (v *validator) directBounds(direct Direct) {
+	if v.opts.SkipRelayChecks {
+		return
+	}
+
+	if !(*direct.Jitter >= 0 && *direct.Jitter < manifestreader.MaxJitterFraction) {
+		v.failf("controlPlane.direct.jitter", ErrInvalidValue, "expected a number from 0 up to, not including, %v",
+			manifestreader.MaxJitterFraction)
+	}
+
+	if time.Duration(*direct.PollInterval) < manifestreader.MinPollInterval {
+		v.failf(
+			"controlPlane.direct.pollInterval",
+			ErrInvalidValue,
+			"expected at least %s",
+			manifestreader.MinPollInterval,
+		)
+	}
+
+	if *direct.MaxObjects < 1 {
+		v.failf("controlPlane.direct.maxObjects", ErrInvalidValue, "expected a positive integer")
+	}
+}

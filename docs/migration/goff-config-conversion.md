@@ -25,9 +25,9 @@ Inputs the agent needs:
 Outputs the agent must produce:
 
 - `bootstrap.yaml`: the Semaphore bootstrap file.
-- A source directory for [`semaphore-cli publish`](../tooling/publish.md): `flags/` with the flag files and
-  `flagsets/` with the flag-set documents.
-- The list of manual steps (what the agent cannot do: create a bucket, set a variable, schedule a publish).
+- The files the relay reads, in a bucket or a directory: `flags/` with the flag files and `flagsets/` with one flag
+  set file for each flag set (see [flag sets from your buckets](../relay-proxy/flag-sources.md)).
+- The list of manual steps (what the agent cannot do: create a bucket, set a variable, upload the files).
 - The list of dropped settings (what has no equivalent).
 - The report of [report template](#report-template).
 
@@ -35,10 +35,11 @@ What changes in shape, in one table:
 
 | Old relay | Semaphore |
 |---|---|
-| One file with the retrievers, exporters, notifiers and keys | A bootstrap file (relay, connections, exporters, notifiers, admin keys) and published documents (flags and flag sets with their keys) |
-| The relay polls each retriever for the flag file | The relay polls one manifest in a control plane store. You publish the flags to that store with `semaphore-cli publish` |
+| One file with the retrievers, exporters, notifiers and keys | A bootstrap file (relay, connections, exporters, notifiers, admin keys) and flag set files (the flags and the keys of each flag set) in a bucket or a directory |
+| The relay polls each retriever for the flag file | The relay polls the buckets named in `flagSets.sources`, finds the flag set files and serves them. There is no publish step |
 | Exporters, notifiers and polling per flag set | Exporters, notifiers and polling belong to the whole relay |
-| The flag file is YAML, JSON or TOML | A flag file is YAML or JSON, and its name matches `^[a-z][a-z0-9-]{0,62}$` |
+| The flag file is YAML, JSON or TOML | A flag file is YAML, JSON or TOML, and a flag set name matches `^[a-z][a-z0-9-]{0,62}$` |
+| The published manifest of `semaphore-cli publish` | The alternative way, see [two ways to run](../relay-proxy/direct-or-published.md) |
 
 ## Conversion procedure
 
@@ -56,12 +57,12 @@ Work through the steps in this order. Each step names the table that holds its r
      [table 4](#table-4-settings-that-load-flag-sets-remotely).
    - Else the **single form**: the top-level `retriever` and `retrievers` make one flag set.
 3. **Server.** Convert with [table 1](#table-1-the-relay-and-its-server).
-4. **Flag sources.** For each retriever, get the flag file and put it in `flags/`. Convert with
-   [table 5](#table-5-retrievers-the-flag-sources). The flag file content does not change, see
-   [the flag file format](#the-flag-file-format).
-5. **Control plane store.** Write `connections` and `controlPlane`. Choose the store as in
-   [Control plane store](#control-plane-store).
-6. **Flag sets and keys.** Write one flag-set document. Use the rules of
+4. **Flag sources.** For each retriever, find the flag file. An `s3` or `file` retriever is read where it is; any other
+   kind is downloaded to `flags/`. Convert with [table 5](#table-5-retrievers-the-flag-sources). The flag file content
+   does not change, see [the flag file format](#the-flag-file-format).
+5. **Where the files live.** Write `connections`, `flagSets.sources` and `controlPlane.direct`. Choose the store as in
+   [Where the files live](#where-the-files-live).
+6. **Flag sets and keys.** Write one flag set file for each flag set. Use the rules of
    [Flag sets](#flag-sets) and [API keys](#api-keys).
 7. **Admin keys.** Convert `authorizedKeys.admin` to `auth.adminKeys`, see [API keys](#api-keys).
 8. **Exporters.** Convert with [table 6](#table-6-exporters).
@@ -98,64 +99,71 @@ A flag file of the old relay loads unchanged. Evidence:
   two TOML files.
 - The flag schema of Semaphore has one addition: the rule key `onError`, for segments. A file without it is valid.
 
-What differs is the layout the publisher requires:
+What differs is where the relay finds the file:
 
 | Old relay | Semaphore | What the agent does |
 |---|---|---|
-| Any file name, for example `flags.goff.yaml` | `flags/<name>.yaml`, `.yml` or `.json` with `<name>` matching `^[a-z][a-z0-9-]{0,62}$` | Rename: `flags.goff.yaml` becomes `flags/flags.yaml` |
-| `fileFormat: toml` and `.toml` files | The publisher reads YAML and JSON only | Convert the file to YAML. Run `semaphore-cli lint` on the result. Report it |
-| One file read from a URL, bucket, repository, ... | One file in `flags/` | Download it once. Report that the relay no longer reads the old location |
-| Several retrievers, a later one overrides an earlier one | `sources: [a, b]` of the flag set: a later source wins on a duplicate flag key | Keep the order |
-| Object names unique per kind | Names are unique in the whole tree (flag files, flag sets, segments) | Give a flag-set document a name that no flag file has, for example `main-sets` |
+| Any file name, for example `flags.goff.yaml` | Any key with the extension `.yaml`, `.yml`, `.json` or `.toml`, named by a `key` entry of a flag set file | Keep the name, or copy the file to `flags/flags.yaml` |
+| `fileFormat: toml` and `.toml` files | A TOML flag file is read as it is | Keep it. Report nothing |
+| One file read from a URL, bucket, repository, ... | One flag file in the bucket or the directory of `flagSets.sources` | An `s3` or `file` location is read in place. For other kinds, download the file once and report that the relay no longer reads the old location |
+| Several retrievers, a later one overrides an earlier one | `flags: [a, b]` of the flag set file: a later entry wins on a duplicate flag key | Keep the order |
+| A flag set `name` | `name` of the flag set file, or its file name without the extension | Match `^[a-z][a-z0-9-]{0,62}$`; a flag set name is used once in all sources |
 
-### Control plane store
+Keep flag files out of the prefix of `flagSets.sources`: every YAML or JSON file below it is read as a flag set file.
 
-The relay reads flags from one store. Pick it with this rule:
+### Where the files live
+
+The relay reads the flag set files and the flag files from `s3` or `file` connections. Pick them with this rule:
 
 | The old relay read flags from | Use | Keys |
 |---|---|---|
-| A `file` retriever | A `file` connection: a directory the relay and the publisher can both read | `connections.<name>.type: file`, `connections.<name>.path` |
-| An `s3` retriever | An `s3` connection, in a new bucket (the publisher writes `objects/` and `manifests/`) | `connections.<name>.type: s3`, `connections.<name>.region`, `connections.<name>.bucket` |
-| `googleStorage` or `azureBlobStorage` | A connection of that type: the relay reads it, `semaphore-cli publish` cannot write it. Prefer `s3` or `file` | see [connections](../concepts/connections.md) |
-| `http` | An `http` store is read-only: prefer `s3` or `file` | `connections.<name>.url` |
-| Any other kind | A `file` or `s3` connection. Ask the user which | |
+| A `file` retriever | A `file` connection on the directory that holds the flag file (or a copy of it) | `connections.<name>.type: file`, `connections.<name>.path` |
+| An `s3` retriever | An `s3` connection on the same bucket: the flag file is read in place | `connections.<name>.type: s3`, `connections.<name>.region`, `connections.<name>.bucket` |
+| `googleStorage`, `azureBlobStorage` or `http` | The relay reads these only as a published manifest. Copy the flag file to an `s3` bucket or a directory | see [two ways to run](../relay-proxy/direct-or-published.md) |
+| Any other kind | Download the flag file to an `s3` bucket or a directory. Ask the user which | |
 
 - `connections.<name>.region` is required for `s3`. The old relay had no such key: ask the user, or read `AWS_REGION`.
 - AWS credentials stay on the default chain (`connections.<name>.credentials.type: chain`). Write nothing for them.
-- Always write `controlPlane.connection` and `controlPlane.manifest.key`. Use `manifests/stable.yaml`.
-- Add the manual step: create the bucket or directory and grant the relay read access and the publisher write access.
+- Always write `flagSets.sources`: one entry with the connection and the `prefix` that holds the flag set files
+  (`flagsets/`). Keep the flag files under another prefix (`flags/`).
+- The old `pollingInterval` becomes `controlPlane.direct.pollInterval`, see [table 3](#table-3-polling-and-flag-set-settings).
+- Add the manual step: create the bucket or directory, put the files in it, and give the relay `s3:ListBucket` and
+  `s3:GetObject`.
 
 ### Flag sets
 
-**Single form** (no `flagsets`). Write one flag set:
+Write one flag set file for each flag set, in `flagsets/` of the source: `flagsets/<name>.yaml`.
 
-| Old relay | Flag set |
+**Single form** (no `flagsets`). Write one flag set file, `flagsets/main.yaml`:
+
+| Old relay | Flag set file |
 |---|---|
-| `retriever` first, then `retrievers` in order | `sources`: the flag files, in that order |
+| `retriever` first, then `retrievers` in order | `flags`: one entry for each retriever, in that order |
 | `authorizedKeys.evaluation` and the deprecated top-level `apiKeys` | `apiKeys`: both lists, without duplicates |
 | No `authorizedKeys.evaluation` and no `apiKeys` | No `apiKeys`: the flag set is public, see [API keys](#api-keys) |
-| (no name) | `name: main` |
+| (no name) | The file name `main.yaml`: the name is `main` |
 
-**Flag-sets form** (`flagsets`). Write one flag-set entry for each old entry, in one document:
+**Flag-sets form** (`flagsets`). Write one flag set file for each old entry:
 
-| Old relay (`flagsets[]`) | Flag set |
+| Old relay (`flagsets[]`) | Flag set file |
 |---|---|
-| `name` | `name`, made lower case with hyphens. No name: `set-1`, `set-2`, ... |
+| `name` | `name`, or the file name: lower case with hyphens. No name: `set-1`, `set-2`, ... |
 | `apiKeys` | `apiKeys` |
-| `retriever`, `retrievers` | `sources`, in order. Two flag sets that read the same location share one flag file |
+| `retriever`, `retrievers` | `flags`, in order. Two flag sets that read the same location name the same flag file |
 | `exporter`, `exporters`, `notifiers`, `notifier` | Moved to the relay: see [table 6](#table-6-exporters) and [table 7](#table-7-notifiers) |
 | `pollingInterval`, `enablePollingJitter`, `evaluationContextEnrichment`, `environment`, ... | Moved to the relay: see [table 3](#table-3-polling-and-flag-set-settings) |
 
-The flag-set document, in YAML:
+The flag set file, in YAML:
 
 ```yaml
-apiVersion: semaphore/v1
-kind: FlagSet
-flagSets:
-  - name: main
-    sources: [flags]
-    apiKeys: [my-key]
+apiKeys: [my-key]
+flags:
+  - key: flags/flags.yaml
 ```
+
+A flag entry is `key` (a file of the same connection), `connection` with `key` (a file of another connection of the
+bootstrap file) or `prefix` (every flag file below it). The full reference is in
+[flag sets from your buckets](../relay-proxy/flag-sources.md#the-flag-set-file).
 
 ## Mapping tables
 
@@ -225,26 +233,26 @@ list entries.
 
 ### Table 3: polling and flag-set settings
 
-These fields exist at the top level and in every `flagsets[]` entry. Semaphore has one value for the whole relay. If
+These fields exist at the top level and in every `flagsets[]` entry. Semaphore has one value for the whole relay, and a flag set file has no polling interval, exporter, notifier or enrichment of its own. If
 several flag sets give different values, use the smallest `pollInterval`, use the enrichment only when all are equal,
 and report the difference.
 
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
-| `pollingInterval`, `flagsets[].pollingInterval` | `controlPlane.manifest.pollInterval` | Milliseconds to a duration: `30000` is `30s`. Default `60000` and `60s`. Minimum `1s`. A negative value (polling off) has no equivalent | renamed |
-| `enablePollingJitter`, `flagsets[].enablePollingJitter` | `controlPlane.manifest.jitter` | The default differs: old `false` (none), new `0.1` (10%, always on). Write nothing. Write `jitter: 0` only if the user needs exact polling times, and report the difference | renamed |
+| `pollingInterval`, `flagsets[].pollingInterval` | `controlPlane.direct.pollInterval` | Milliseconds to a duration: `30000` is `30s`. Default `60000` and `60s`. Minimum `1s`. A negative value (polling off) has no equivalent. A published manifest uses `controlPlane.manifest.pollInterval` | renamed |
+| `enablePollingJitter`, `flagsets[].enablePollingJitter` | `controlPlane.direct.jitter` | The default differs: old `false` (none), new `0.1` (10%, always on). Write nothing. Write `jitter: 0` only if the user needs exact polling times, and report the difference | renamed |
 | `startWithRetrieverError`, `flagsets[].startWithRetrieverError` | | The relay always starts and retries with backoff, see [behaviour differences](#behaviour-differences) | not needed |
 | `disableNotifierOnInit`, `flagsets[].disableNotifierOnInit` | | No key. A new flag set announces all its flags as added to the notifiers at the first generation, as with the old default `false`. Report it when the old value is `true` | not supported |
 | `persistentFlagConfigurationFile`, `flagsets[].persistentFlagConfigurationFile` | `controlPlane.stateDir` | A file becomes a directory the relay can write. The file itself is not read | restructured |
-| `fileFormat`, `flagsets[].fileFormat` | | The format comes from the file extension. `toml` needs a conversion, see [the flag file format](#the-flag-file-format) | not needed |
+| `fileFormat`, `flagsets[].fileFormat` | | The format comes from the file extension (`.yaml`, `.yml`, `.json`, `.toml`) | not needed |
 | `evaluationContextEnrichment` | `evaluation.contextEnrichment` | See table 2 | renamed |
 | `environment` | `evaluation.environment` | See table 2 | renamed |
 
 ### Table 4: settings that load flag sets remotely
 
-The old relay can load the `flagsets` list from a URL or a retriever. Semaphore reads flag sets from the published
-documents only. Read the remote document once, then convert its `flagsets` as in the flag-sets form, and report that
-the relay no longer follows the remote document. A change needs a new `publish`.
+The old relay can load the `flagsets` list from a URL or a retriever. Semaphore reads flag set files from its sources
+only. Read the remote document once, then convert its `flagsets` to flag set files as in the flag-sets form, and report
+that the relay no longer follows the remote document: a change is a change of a flag set file.
 
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
@@ -256,24 +264,26 @@ the relay no longer follows the remote document. A change needs a new `publish`.
 | `flagSetRetriever.pollingInterval` | | The relay does not poll it | not supported |
 | `flagSetRetriever.cacheFile` | | No equivalent | not supported |
 | `flagSetRetriever` (all retriever keys: `bucket`, `item`, `prefix`, ...) | | Same keys as [table 5](#table-5-retrievers-the-flag-sources). Use them for the fetch | not supported |
-| `flagsets`, `flagsets[].name`, `flagsets[].apiKeys` | `flagSets[].name`, `flagSets[].apiKeys` | In the flag-set document, see [Flag sets](#flag-sets) | restructured |
+| `flagsets`, `flagsets[].name`, `flagsets[].apiKeys` | `name`, `apiKeys` of a flag set file | One file for each flag set, see [Flag sets](#flag-sets) | restructured |
 
 ### Table 5: retrievers (the flag sources)
 
-The relay no longer reads a retriever. It reads the manifest of the control plane store. A retriever tells the agent
-where to download the flag file once. The keys are the same in `retriever`, `retrievers[]`, `flagsets[].retriever`
+The relay no longer reads a retriever. It reads flag set files from `s3` and `file` connections, and the flag files
+they name. A retriever of one of these two kinds is read in place; for any other kind it tells the agent where to
+download the flag file once. The keys are the same in `retriever`, `retrievers[]`, `flagsets[].retriever`
 and `flagsets[].retrievers[]`.
 
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
-| `retriever`, `retrievers` | `sources` of a flag set | Each retriever is one flag file in `flags/`, or several in folder mode. List them in order | restructured |
-| `retrievers[].kind` | `connections.<name>.type` | `s3`, `file`, `http`, `googleStorage` and `azureBlobStorage` can be the type of the control plane store, see [Control plane store](#control-plane-store). Any kind is a place to download from | restructured |
-| `retrievers[].kind: github`, `gitlab`, `bitbucket`, `configmap`, `mongodb`, `postgresql`, `redis` | | The relay cannot read these as a store. Download the file (a clone, `kubectl get`, a query). Report: a pipeline must run `publish` when the flags change | not supported |
-| `retrievers[].bucket` | `connections.<name>.bucket` | `s3` and `googleStorage`. For the control plane use a new bucket | restructured |
-| `retrievers[].item` | | `s3`: the object to download. It becomes `flags/<name>.yaml` | restructured |
+| `retriever`, `retrievers` | `flags` of a flag set file | Each retriever is one `key` entry, or one `prefix` entry in folder mode. List them in order | restructured |
+| `retrievers[].kind` | `connections.<name>.type` | `s3` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
+| `retrievers[].kind: github`, `gitlab`, `bitbucket`, `configmap`, `mongodb`, `postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
+| `retrievers[].bucket` | `connections.<name>.bucket` | `s3`: the bucket of the connection. `googleStorage`: copy the file to an `s3` bucket | restructured |
+| `retrievers[].item` | `key` of a `flags` entry | `s3`: the object, read in place | restructured |
 | `retrievers[].object` | | `googleStorage` and `azureBlobStorage`: the object to download | restructured |
-| `retrievers[].path` | | `file`: the file to copy. Git kinds: the path in the repository | restructured |
-| `retrievers[].prefix`, `retrievers[].pattern`, `retrievers[].recursive` | | Folder mode of `s3`: download each matching object as its own flag file. List them in `sources` in key order | restructured |
+| `retrievers[].path` | `key` of a `flags` entry | `file`: the file, below the directory of the `file` connection. Git kinds: the path in the repository, for the download | restructured |
+| `retrievers[].prefix` | `prefix` of a `flags` entry | Folder mode of `s3`: every flag file below the prefix, in key order | restructured |
+| `retrievers[].pattern`, `retrievers[].recursive` | | A `prefix` entry always reads every flag file below the prefix. Move files that must not be read to another prefix, and report it | not supported |
 | `retrievers[].url` | `connections.<name>.url` | `http`: the file to download. The key is only used if the control plane is an `http` store | restructured |
 | `retrievers[].method`, `retrievers[].body` | | Used for the download only | not needed |
 | `retrievers[].headers` | `connections.<name>.headers` | Used for the download. In an `http` store each value is a secret reference | restructured |
@@ -291,16 +301,16 @@ and `flagsets[].retrievers[]`.
 | `retrievers[].githubAppPrivateKey`, `retrievers[].githubAppPrivateKeyFile` | | Same | not supported |
 | `retrievers[].baseUrl` | | Git kinds on a private host: download only | not supported |
 | `retrievers[].namespace`, `retrievers[].configmap`, `retrievers[].key` | | `configmap`: download only | not supported |
-| `retrievers[].uri`, `retrievers[].table`, `retrievers[].columns` | | `postgresql`: build the flag file from the rows, then publish it | not supported |
-| `retrievers[].database`, `retrievers[].collection` | | `mongodb`: build the flag file from the documents, then publish it | not supported |
-| `retrievers[].redisPrefix` | | `redis`: build the flag file from the keys, then publish it | not supported |
+| `retrievers[].uri`, `retrievers[].table`, `retrievers[].columns` | | `postgresql`: build the flag file from the rows, then put it in the bucket | not supported |
+| `retrievers[].database`, `retrievers[].collection` | | `mongodb`: build the flag file from the documents, then put it in the bucket | not supported |
+| `retrievers[].redisPrefix` | | `redis`: build the flag file from the keys, then put it in the bucket | not supported |
 | `retrievers[].redisOptions.addr`, `redisOptions.network`, `redisOptions.username`, `redisOptions.password`, `redisOptions.db`, `redisOptions.protocol`, `redisOptions.clientName`, `redisOptions.tlsEnabled` | | `redis` kind: used for the download only | not supported |
 | `redisOptions.maxRetries`, `redisOptions.minRetryBackoff`, `redisOptions.maxRetryBackoff`, `redisOptions.dialTimeout`, `redisOptions.readTimeout`, `redisOptions.writeTimeout`, `redisOptions.contextTimeoutEnabled` | | `redis` kind: used for the download only | not supported |
 | `redisOptions.poolFIFO`, `redisOptions.poolSize`, `redisOptions.poolTimeout`, `redisOptions.minIdleConns`, `redisOptions.maxIdleConns`, `redisOptions.connMaxIdleTime`, `redisOptions.connMaxLifetime` | | `redis` kind: used for the download only | not supported |
 | `redisOptions.disableIdentity`, `redisOptions.disableIndentity`, `redisOptions.identitySuffix` | | `redis` kind: used for the download only | not supported |
 
-Tell the user for every retriever: the relay no longer reads the old location. Flags reach the relay only after
-`semaphore-cli publish`. Propose a pipeline that runs `publish` when the source changes.
+Tell the user for every retriever of another kind than `s3` and `file`: the relay no longer reads the old location.
+Propose a pipeline that copies the flag file to the bucket when the source changes.
 
 ### Table 6: exporters
 
@@ -431,8 +441,8 @@ hash.
 
 | Old relay | Semaphore |
 |---|---|
-| `authorizedKeys.evaluation` (single form) | `apiKeys` of the one flag set |
-| `flagsets[].apiKeys` | `apiKeys` of the matching flag set |
+| `authorizedKeys.evaluation` (single form) | `apiKeys` of the one flag set file |
+| `flagsets[].apiKeys` | `apiKeys` of the matching flag set file |
 | `authorizedKeys.evaluation` together with `flagsets` | Drop it. In the old relay a key there passed authentication but matched no flag set |
 | `authorizedKeys.admin` | `auth.adminKeys`: plain strings, or `{fromEnv: NAME}`, `{fromEnvB64: NAME}`, `{fromFile: PATH}` (all optional) |
 | `X-API-Key` or `Authorization` header | The same two headers |
@@ -446,7 +456,7 @@ Rules:
   tell the user to give such a client a flag-set key.
 - A flag set with no `apiKeys` is a public flag set. In the old relay the equivalent is a file with no
   `authorizedKeys.evaluation`, no `apiKeys` and no `flagsets`: every request is accepted, whatever its key. Convert it
-  to one flag set with no `apiKeys`. Admin keys alone do not close the old relay, and do not close this flag set.
+  to one flag set file with no `apiKeys`. Admin keys alone do not close the old relay, and do not close this flag set.
 - Public flag sets differ from the old open mode:
   - A request with a wrong key gets `401`: it never falls back to the public flags.
   - All flag sets without keys share one namespace: a flag key must not be in two of them.
@@ -484,9 +494,9 @@ Report each key moved, each key dropped and each public flag set. Never print a 
 | `LOGFORMAT` | `SEMAPHORE_LOG_FORMAT` (`--log-format`) | `logfmt` is `text` |
 | `SERVER_PORT`, `SERVER_HOST`, `LISTEN` | `SEMAPHORE_LISTEN` (`--listen`) | One value `host:port`, for example `:8080`. It creates the `api` listener if there is none |
 | `SERVER_MONITORINGPORT`, `MONITORINGPORT` | `SEMAPHORE_OPS_LISTEN` (`--ops-listen`) | One value `host:port`. It creates an `ops` listener if there is none |
-| `POLLINGINTERVAL` | none | Write `controlPlane.manifest.pollInterval` in the file |
+| `POLLINGINTERVAL` | none | Write `controlPlane.direct.pollInterval` in the file |
 | `PERSISTENTFLAGCONFIGURATIONFILE` | `SEMAPHORE_STATE_DIR` (`--state-dir`) | A directory, not a file |
-| `RETRIEVERS_<i>_*`, `RETRIEVER_*` | none | Flags are published, see [conversion procedure](#conversion-procedure) |
+| `RETRIEVERS_<i>_*`, `RETRIEVER_*` | none | Flags are flag files under the sources, see [conversion procedure](#conversion-procedure) |
 | `EXPORTERS_<i>_*`, `NOTIFIERS_<i>_*`, `FLAGSETS_<i>_*`, `AUTHORIZEDKEYS_*` and every other option | none | Write the setting in the file. Read secrets with `{fromEnv: NAME}`, where `NAME` is any variable you choose |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`, `OTEL_SERVICE_NAME` | the same variables | The OpenTelemetry SDK reads them. A variable that is set wins over `observability.tracing` |
 | `JAEGER_*` | none | The remote Jaeger sampler does not exist |
@@ -505,7 +515,7 @@ use the tables of [mapping tables](#mapping-tables) as if the option were in the
 | Config mounted at `/goff/goff-proxy.yaml` and found by default | Mount the file anywhere and pass `--config=PATH`, or set `SEMAPHORE_CONFIG` |
 | Port `1031` | Port `1031`, the same |
 | Monitoring port from `server.monitoringPort` | An `ops` listener. Without one, `/health`, `/info` and `/metrics` are on the `api` listener, as in the old relay |
-| Flag file in the image or a volume | None. Flags come from the control plane store: mount the store directory (a `file` store) or give the relay access to the bucket |
+| Flag file in the image or a volume | None. Flags come from the sources: mount the directory (a `file` connection) or give the relay access to the bucket |
 | `/health` as the probe | `/livez`, `/readyz` and `/startupz`; `/health` also exists. Use `/readyz` for readiness, see [probes](../relay-proxy/probes.md) |
 | Image user | Non-root user `65532`. A `controlPlane.stateDir` must be writable by it |
 | Entry point `/go-feature-flag` | Entry point `/usr/local/bin/semaphore` |
@@ -518,9 +528,9 @@ italics in the comments. The values of the examples are not real: the bucket nam
 The tree of every source directory is:
 
 ```text
-flags-repo/
+<bucket or directory>/
   flags/<name>.yaml         one file for each flag source
-  flagsets/<name>.yaml      the flag-set document
+  flagsets/<name>.yaml      one flag set file for each flag set
 ```
 
 After each example, the agent runs the commands of [validation](#validation).
@@ -543,8 +553,8 @@ authorizedKeys:
 Steps taken:
 
 - Form: single. One flag set `main` with the key `my-key`.
-- Copy `/goff/flags.goff.yaml` to `flags-repo/flags/flags.yaml`, unchanged.
-- The retriever is `file`, so the control plane store is a `file` connection.
+- Copy `/goff/flags.goff.yaml` to `/var/lib/semaphore/control/flags/flags.yaml`, unchanged.
+- The retriever is `file`, so the connection is a `file` connection on the directory `/var/lib/semaphore/control`.
 
 <!-- example: a/after/bootstrap.yaml -->
 ```yaml
@@ -552,24 +562,21 @@ Steps taken:
 version: 2
 connections:
   control: {type: file, path: /var/lib/semaphore/control}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
-```
-
-<!-- example: a/after/flagsets/main-sets.yaml -->
-```yaml
-# flags-repo/flagsets/main-sets.yaml
-apiVersion: semaphore/v1
-kind: FlagSet
 flagSets:
-  - name: main
-    sources: [flags]
-    apiKeys: [my-key]
+  sources:
+    - {connection: control, prefix: flagsets/}
 ```
 
-Manual steps: create `/var/lib/semaphore/control`; run `semaphore-cli publish ./flags-repo --config bootstrap.yaml`
-each time the flag file changes.
+<!-- example: a/after/flagsets/main.yaml -->
+```yaml
+# /var/lib/semaphore/control/flagsets/main.yaml
+apiKeys: [my-key]
+flags:
+  - key: flags/flags.yaml
+```
+
+Manual steps: create `/var/lib/semaphore/control/flags` and `/var/lib/semaphore/control/flagsets` and write the two
+files. A later change of either file reaches the relay at its next poll (default `60s`).
 
 ### Example B: S3, polling, a webhook exporter and a Slack notifier
 
@@ -610,8 +617,8 @@ authorizedKeys:
 Steps taken:
 
 - Server: `port` and `monitoringPort` become an `api` and an `ops` listener.
-- Download `flags/flags.goff.yaml` from `acme-flags` to `flags-repo/flags/flags.yaml`.
-- The control plane is a new S3 bucket, `acme-flags-control`, in `eu-west-1` (the user gave the region).
+- The retriever is `s3`: the relay reads `flags/flags.goff.yaml` in `acme-flags` in place, with no copy. The new flag
+  set file goes in the same bucket, under `flagsets/` (the user gave the region `eu-west-1`).
 - `pollingInterval: 30000` is `30s`. `enablePollingJitter: true` is the default `jitter`: nothing to write.
 - `persistentFlagConfigurationFile` becomes the directory `controlPlane.stateDir`.
 - The webhook URL, its secret and the header value become variables.
@@ -628,11 +635,13 @@ server:
 observability:
   logging: {level: warn}
 connections:
-  control: {type: s3, region: eu-west-1, bucket: acme-flags-control}
+  control: {type: s3, region: eu-west-1, bucket: acme-flags}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml, pollInterval: 30s}
   stateDir: /var/lib/semaphore/state
+  direct: {pollInterval: 30s}
 exporters:
   events-webhook:
     kind: webhook
@@ -650,19 +659,16 @@ auth:
   adminKeys: [admin-key]
 ```
 
-<!-- example: b/after/flagsets/main-sets.yaml -->
+<!-- example: b/after/flagsets/main.yaml -->
 ```yaml
-# flags-repo/flagsets/main-sets.yaml
-apiVersion: semaphore/v1
-kind: FlagSet
-flagSets:
-  - name: main
-    sources: [flags]
-    apiKeys: [web-key, mobile-key]
+# s3://acme-flags/flagsets/main.yaml
+apiKeys: [web-key, mobile-key]
+flags:
+  - key: flags/flags.goff.yaml
 ```
 
-Manual steps: create the bucket `acme-flags-control` and give the relay `s3:GetObject` and the publisher
-`s3:GetObject`, `s3:PutObject` and `s3:ListBucket`; set `EVENTS_WEBHOOK_URL`
+Manual steps: upload `flagsets/main.yaml` to `acme-flags`, and give the relay `s3:ListBucket` and `s3:GetObject` on
+that bucket; set `EVENTS_WEBHOOK_URL`
 (`https://events.acme.example/goff`), `EVENTS_WEBHOOK_SECRET`, `EVENTS_WEBHOOK_TEAM` (`flags`) and
 `SLACK_WEBHOOK_URL`; make `/var/lib/semaphore/state` writable.
 
@@ -710,8 +716,9 @@ flagsets:
 Steps taken:
 
 - Form: flag sets. The name `Web` becomes `web`.
-- Three flag files: `shared` (read by both flag sets, so one file), `web` and `mobile`.
-- `sources` keep the retriever order: the later file wins on a duplicate flag key.
+- The `s3` flag files are read in place: `shared/flags.goff.yaml` (read by both flag sets, so named twice) and
+  `web/flags.goff.yaml`. The `file` retriever of `mobile` is copied to `flags/mobile.yaml` in the bucket.
+- The flag set files keep the retriever order: the later file wins on a duplicate flag key.
 - Each exporter moves to the relay. The `s3` exporter needs a connection for `acme-web-events`.
 - Report: both exporters now receive the events of both flag sets.
 
@@ -720,11 +727,11 @@ Steps taken:
 # bootstrap.yaml
 version: 2
 connections:
-  control: {type: s3, region: eu-west-1, bucket: acme-flags-control}
+  control: {type: s3, region: eu-west-1, bucket: acme-flags}
   web-events: {type: s3, region: eu-west-1, bucket: acme-web-events}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 exporters:
   web-events-s3:
     kind: s3
@@ -738,21 +745,26 @@ auth:
   adminKeys: [admin-key]
 ```
 
-<!-- example: c/after/flagsets/sets.yaml -->
+<!-- example: c/after/flagsets/web.yaml -->
 ```yaml
-# flags-repo/flagsets/sets.yaml
-apiVersion: semaphore/v1
-kind: FlagSet
-flagSets:
-  - name: web
-    sources: [shared, web]
-    apiKeys: [web-key]
-  - name: mobile
-    sources: [shared, mobile]
-    apiKeys: [mobile-key, mobile-beta-key]
+# s3://acme-flags/flagsets/web.yaml
+apiKeys: [web-key]
+flags:
+  - key: shared/flags.goff.yaml
+  - key: web/flags.goff.yaml
 ```
 
-The flag files are `flags-repo/flags/shared.yaml`, `web.yaml` and `mobile.yaml`.
+<!-- example: c/after/flagsets/mobile.yaml -->
+```yaml
+# s3://acme-flags/flagsets/mobile.yaml
+apiKeys: [mobile-key, mobile-beta-key]
+flags:
+  - key: shared/flags.goff.yaml
+  - key: flags/mobile.yaml
+```
+
+Manual steps: copy `/goff/mobile.goff.yaml` to `s3://acme-flags/flags/mobile.yaml`; upload the two flag set files to
+`flagsets/`. The flag files stay outside `flagsets/`.
 
 ### Example D: Kafka, OpenTelemetry and logging
 
@@ -815,9 +827,9 @@ observability:
     sampler: parentbased_traceidratio
 connections:
   control: {type: file, path: /var/lib/semaphore/control}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 exporters:
   events-kafka:
     kind: kafka
@@ -828,15 +840,12 @@ exporters:
       addresses: ["kafka-1:9092", "kafka-2:9092"]
 ```
 
-<!-- example: d/after/flagsets/main-sets.yaml -->
+<!-- example: d/after/flagsets/main.yaml -->
 ```yaml
-# flags-repo/flagsets/main-sets.yaml
-apiVersion: semaphore/v1
-kind: FlagSet
-flagSets:
-  - name: main
-    sources: [flags]
-    apiKeys: [app-key]
+# /var/lib/semaphore/control/flagsets/main.yaml
+apiKeys: [app-key]
+flags:
+  - key: flags/flags.yaml
 ```
 
 Manual steps: set `OTEL_TRACES_SAMPLER_ARG` (for example `0.1`); the relay needs a reachable Kafka cluster to start
@@ -899,9 +908,11 @@ observability:
   logging: {level: info}
 connections:
   control: {type: file, path: /var/lib/semaphore/control}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml, pollInterval: 120s}
+  direct: {pollInterval: 120s}
 exporters:
   events-file:
     kind: file
@@ -914,32 +925,29 @@ notifiers:
     webhookUrl: {fromEnv: SLACK_WEBHOOK_URL}
 ```
 
-<!-- example: e/after/flagsets/main-sets.yaml -->
+<!-- example: e/after/flagsets/main.yaml -->
 ```yaml
-# flags-repo/flagsets/main-sets.yaml
-apiVersion: semaphore/v1
-kind: FlagSet
-flagSets:
-  - name: main
-    sources: [flags]
-    apiKeys: [web-key]
+# /var/lib/semaphore/control/flagsets/main.yaml
+apiKeys: [web-key]
+flags:
+  - key: flags/flags.toml
 ```
 
-The agent also downloads `flags/flags.toml` with the token of the old file, converts it to YAML as
-`flags-repo/flags/flags.yaml` and runs `semaphore-cli lint` on it. The report it gives the user:
+The agent also downloads `flags/flags.toml` with the token of the old file to
+`/var/lib/semaphore/control/flags/flags.toml` (a TOML flag file is read as it is) and runs `semaphore-cli lint` on it.
+The report it gives the user:
 
 ```text
 Converted
 - server.port -> server.listeners (api, :1031)
 - logLevel -> observability.logging.level
-- pollingInterval 120000 -> controlPlane.manifest.pollInterval 120s
-- retrievers (github) -> flags/flags.yaml, flag set main (1 key), file store /var/lib/semaphore/control
+- pollingInterval 120000 -> controlPlane.direct.pollInterval 120s
+- retrievers (github) -> flags/flags.toml, flag set file flagsets/main.yaml (1 key), file connection /var/lib/semaphore/control
 - exporters[0] (file) -> exporters.events-file
 - notifiers[0] (slack) -> notifiers.team-slack (URL read from SLACK_WEBHOOK_URL)
-- authorizedKeys.evaluation (1 key) -> flagSets[main].apiKeys
+- authorizedKeys.evaluation (1 key) -> apiKeys of flagsets/main.yaml
 
 Renamed or restructured
-- flags.toml converted to YAML (fileFormat: toml)
 - slackWebhookUrl -> webhookUrl
 
 Dropped (no equivalent)
@@ -953,8 +961,8 @@ Dropped (no equivalent)
   configured (no endpoint), so nothing was written
 
 Manual steps
-- Create /var/lib/semaphore/control and run: semaphore-cli publish ./flags-repo --config bootstrap.yaml
-- The github retriever is not read by the relay: run that command in CI when acme/flag-config changes
+- Create /var/lib/semaphore/control with flags/ and flagsets/ and write the two files
+- The github retriever is not read by the relay: copy flags.toml in CI when acme/flag-config changes
 - Set SLACK_WEBHOOK_URL
 - The token of the github retriever was used for the download only; it is not in the new files
 ```
@@ -969,16 +977,16 @@ Only what the code does today.
   `/stream/v1/ws/flag/change` and `/stream/v1/sse/flag/change`. See [endpoints](../relay-proxy/endpoints.md).
 - **Endpoints dropped.** The Swagger UI.
 - **Endpoints added.** `/livez`, `/readyz`, `/startupz` and `/admin/v1/flags/validate`.
-- **Retriever refresh.** `POST /admin/v1/retriever/refresh` polls the control plane now. It does not read the old flag
+- **Retriever refresh.** `POST /admin/v1/retriever/refresh` looks at the sources now. It does not read the old flag
   location.
 - **Start with an unreachable store.**
   - The old relay stopped unless `startWithRetrieverError` was `true`.
-  - Semaphore always starts. `/readyz` answers `503` with `waiting-for-manifest` until the first manifest is applied.
+  - Semaphore always starts. `/readyz` answers `503` with `waiting-for-manifest` until the first look at the sources succeeds.
   - With `controlPlane.stateDir`, a restart serves the last verified generation at once.
   - See [probes](../relay-proxy/probes.md).
-- **Reload.** The old relay watched its file and the retrievers. Semaphore applies a flag change when a new manifest
-  generation appears, in place. A change of the bootstrap file needs a restart, except `auth.adminKeys`, which
-  `SIGHUP` reloads. See [live reload](../concepts/live-reload.md).
+- **Reload.** The old relay watched its file and the retrievers. Semaphore looks at the sources every
+  `controlPlane.direct.pollInterval` and applies a change of a flag set file or a flag file in place. A change of the
+  bootstrap file needs a restart, except `auth.adminKeys` and `flagSets`, which `SIGHUP` reloads. See [live reload](../concepts/live-reload.md).
 - **Keys.** Every request needs a key unless a flag set is public, see [API keys](#api-keys).
 - **Exporters and notifiers.** They belong to the whole relay.
 - **Limits.**
@@ -1000,18 +1008,14 @@ Run these commands in order. Stop at the first failure and fix its cause.
 ```shell
 semaphore-cli config validate bootstrap.yaml
 semaphore-cli config print --effective bootstrap.yaml
-semaphore-cli lint flags-repo/flags/flags.yaml
-semaphore-cli publish ./flags-repo --config bootstrap.yaml --dry-run
-semaphore-cli publish ./flags-repo --config bootstrap.yaml
-semaphore-cli publish verify --config bootstrap.yaml
+semaphore-cli lint flags/flags.yaml
 ```
 
 - `config validate` prints `bootstrap.yaml: valid` and exits 0. An error prints the file, the key path and the line,
   and exits 2. It checks the shape of a secret reference, not that the variable is set.
 - Run `lint` on every flag file. Use `-f json` for a JSON file.
-- `--dry-run` reads the store and writes nothing. It needs the store to exist.
-- `publish` prints `published generation 1 (was 0) to manifests/stable.yaml, channel stable`.
-- `publish verify` prints `ok: every checked object matches its size and checksum`.
+- `lint` runs on the local copy of the flag file, before it goes in the bucket.
+- To run with a published manifest instead, see [two ways to run](../relay-proxy/direct-or-published.md).
 
 Start the relay with the variables of the manual steps set:
 
@@ -1047,11 +1051,10 @@ Final checklist for the agent:
 - [ ] Every field of the old file is converted, in the manual steps or in the dropped list.
 - [ ] `version: 2` is the first key and `config validate` says `valid`.
 - [ ] No secret is written inline. Each `fromEnv` name is in the manual steps.
-- [ ] Every flag file passes `semaphore-cli lint`. No flag file is TOML.
-- [ ] Names match `^[a-z][a-z0-9-]{0,62}$` and no name is repeated across flag files and flag sets.
+- [ ] Every flag file passes `semaphore-cli lint`.
+- [ ] Flag set names match `^[a-z][a-z0-9-]{0,62}$` and no name is repeated. No flag file is under a source prefix.
 - [ ] Every key of the old file is in a flag set or in `auth.adminKeys`, and no key is in two places.
 - [ ] A public flag set exists only if the old relay was open.
-- [ ] `publish --dry-run`, `publish` and `publish verify` succeed.
 - [ ] The relay starts and `/readyz` answers `200`.
 - [ ] The report lists what was dropped and what the user must do.
 
@@ -1079,11 +1082,10 @@ Manual steps
 
 Files written
 - bootstrap.yaml
-- flags-repo/flags/<name>.yaml
-- flags-repo/flagsets/<name>.yaml
+- flags/<name>.yaml
+- flagsets/<name>.yaml
 
 Validation
 - config validate: <result>
-- publish --dry-run: <result>
 - start and /readyz: <result>
 ```

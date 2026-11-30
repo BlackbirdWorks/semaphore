@@ -148,6 +148,9 @@
                 "controlPlane": {
                     "$ref": "#/$defs/ControlPlane"
                 },
+                "flagSets": {
+                    "$ref": "#/$defs/FlagSets"
+                },
                 "segments": {
                     "$ref": "#/$defs/Segments"
                 },
@@ -214,6 +217,9 @@
             "properties": {
                 "manifest": {
                     "$ref": "#/$defs/Manifest"
+                },
+                "direct": {
+                    "$ref": "#/$defs/Direct"
                 },
                 "connection": {
                     "type": "string"
@@ -372,6 +378,26 @@
             "type": "string",
             "pattern": "^\\+?(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$",
             "description": "Duration string, for example 10s or 1m30s. Zero (0s) means no delay; negative durations are rejected."
+        },
+        "Direct": {
+            "properties": {
+                "pollInterval": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "jitter": {
+                    "type": "number",
+                    "exclusiveMaximum": 1,
+                    "minimum": 0,
+                    "default": 0.1
+                },
+                "maxObjects": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 20000
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
         },
         "Duration": {
             "type": "string",
@@ -1326,6 +1352,36 @@
             "required": [
                 "type",
                 "path"
+            ]
+        },
+        "FlagSetSource": {
+            "properties": {
+                "connection": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "connection"
+            ]
+        },
+        "FlagSets": {
+            "properties": {
+                "sources": {
+                    "items": {
+                        "$ref": "#/$defs/FlagSetSource"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "sources"
             ]
         },
         "GoogleStorageConnection": {
