@@ -299,9 +299,6 @@ type exportCase struct {
 	wantStream string
 	wantArn    string
 	wantErr    []string
-	wantSleeps int
-	// realWait leaves the wait between two attempts to the exporter (at most a tenth of a second).
-	realWait bool
 }
 
 func exportCases() []exportCase {
@@ -345,7 +342,7 @@ func exportCases() []exportCase {
 			respond: reject(provisionedThroughput, func(call, rec int) bool {
 				return call == 0 && (rec == 1 || rec == 3)
 			}),
-			wantData: [][]int{{0, 1, 2, 3}, {1, 3}}, wantSleeps: 1,
+			wantData: [][]int{{0, 1, 2, 3}, {1, 3}},
 		},
 		{
 			name: "a failure that stays is reported with its counts and codes", events: newEvents(3),
@@ -353,27 +350,26 @@ func exportCases() []exportCase {
 			respond: func(index int, got *call) (int, string) {
 				return reject(internalFailure, func(_, rec int) bool { return rec == 0 })(index, got)
 			},
-			wantData:   [][]int{{0, 1, 2}, {0}, {0}},
-			wantErr:    []string{"1 of 3 records failed", internalFailure},
-			wantSleeps: maxAttempts - 1,
+			wantData: [][]int{{0, 1, 2}, {0}, {0}},
+			wantErr:  []string{"1 of 3 records failed", internalFailure},
 		},
 		{
 			name: "the count of failures is omitted but an entry is rejected", events: newEvents(2),
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 			respond:  answer(fmt.Sprintf(`{"Records":[%s,%s]}`, okEntry, badEntry)),
-			wantData: [][]int{{0, 1}, {1}}, wantSleeps: 1,
+			wantData: [][]int{{0, 1}, {1}},
 		},
 		{
 			name: "the count of failures is zero but an entry is rejected", events: newEvents(2),
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 			respond:  answer(fmt.Sprintf(`{"FailedRecordCount":0,"Records":[%s,%s]}`, badEntry, okEntry)),
-			wantData: [][]int{{0, 1}, {0}}, wantSleeps: 1,
+			wantData: [][]int{{0, 1}, {0}},
 		},
 		{
 			name: "an entry with neither a sequence number nor an error code", events: newEvents(2),
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 			respond:  answer(fmt.Sprintf(`{"FailedRecordCount":0,"Records":[%s,{}]}`, okEntry)),
-			wantData: [][]int{{0, 1}, {1}}, wantSleeps: 1,
+			wantData: [][]int{{0, 1}, {1}},
 		},
 		{
 			name: "a positive count of failures but every entry accepted", events: newEvents(2),
@@ -385,18 +381,18 @@ func exportCases() []exportCase {
 			name: "fewer results than records resends everything", events: newEvents(2),
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 			respond:  answer(fmt.Sprintf(`{"FailedRecordCount":0,"Records":[%s]}`, okEntry)),
-			wantData: [][]int{{0, 1}, {0, 1}}, wantSleeps: 1,
+			wantData: [][]int{{0, 1}, {0, 1}},
 		},
 		{
 			name: "more results than records resends everything", events: newEvents(2),
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 			respond:  answer(fmt.Sprintf(`{"FailedRecordCount":0,"Records":[%s,%s,%s]}`, okEntry, okEntry, okEntry)),
-			wantData: [][]int{{0, 1}, {0, 1}}, wantSleeps: 1,
+			wantData: [][]int{{0, 1}, {0, 1}},
 		},
 		{
 			name: "no results at all resends everything", events: newEvents(2),
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
-			respond:  answer(`{}`), wantData: [][]int{{0, 1}, {0, 1}}, wantSleeps: 1,
+			respond:  answer(`{}`), wantData: [][]int{{0, 1}, {0, 1}},
 		},
 		{
 			name:     "answers that cannot be verified are never acknowledged",
@@ -408,11 +404,10 @@ func exportCases() []exportCase {
 				{0, 1},
 				{0, 1},
 			},
-			wantErr:    []string{"2 of 2 records failed", "UnverifiableResponse"},
-			wantSleeps: maxAttempts - 1,
+			wantErr: []string{"2 of 2 records failed", "UnverifiableResponse"},
 		},
 		{
-			name: "a rejected record is resent after the real wait", events: newEvents(2), realWait: true,
+			name: "a rejected record is resent", events: newEvents(2),
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 			respond:  reject(provisionedThroughput, func(call, rec int) bool { return call == 0 && rec == 0 }),
 			wantData: [][]int{{0, 1}, {0}},
@@ -424,7 +419,6 @@ func exportCases() []exportCase {
 				return http.StatusOK, `{"FailedRecordCount":1,"Records":[{"ErrorMessage":"rejected"}]}`
 			},
 			wantData: [][]int{{0}, {0}, {0}}, wantErr: []string{"1 of 1 records failed", "Unknown"},
-			wantSleeps: maxAttempts - 1,
 		},
 		{
 			name: "an event that cannot be encoded", events: []exporter.ExportableEvent{&unencodableEvent{}},
@@ -484,24 +478,9 @@ func checkExport(t *testing.T, tt *exportCase) {
 
 	fake := newFakeKinesis(t, tt.respond)
 
-	var (
-		sleeps int
-		mu     sync.Mutex
-	)
-
 	exp := &kinesisexporter.Exporter{
 		AwsConfig: connection(fake), Settings: tt.settings,
-		Sleep: func(context.Context, time.Duration) error {
-			mu.Lock()
-			defer mu.Unlock()
-
-			sleeps++
-
-			return nil
-		},
-	}
-	if tt.realWait {
-		exp.Sleep = nil
+		BaseBackoff: time.Millisecond, MaxBackoff: time.Millisecond,
 	}
 
 	err := exp.Export(t.Context(), slog.New(slog.DiscardHandler), tt.events)
@@ -544,10 +523,6 @@ func checkExport(t *testing.T, tt *exportCase) {
 		assert.Equal(t, keyID, c.keyID)
 		assert.Equal(t, region, c.region)
 	}
-
-	mu.Lock()
-	assert.Equal(t, tt.wantSleeps, sleeps)
-	mu.Unlock()
 }
 
 // The settings say which partition key and explicit hash key every record carries.
@@ -578,48 +553,34 @@ func TestExporter_Export_recordSettings(t *testing.T) {
 func TestExporter_Export_cancelledDuringTheWait(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		sleep func(context.Context, time.Duration) error
-		name  string
-	}{
-		{name: "the default wait"},
-		{name: "a wait that reports the cancellation", sleep: func(ctx context.Context, _ time.Duration) error {
-			return ctx.Err()
-		}},
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// every record is rejected, and the context is cancelled once the first answer is sent
+	fake := newFakeKinesis(t, func(_ int, got *call) (int, string) {
+		records := make([]string, len(got.data))
+		for i := range records {
+			records[i] = fmt.Sprintf(`{"ErrorCode":%q}`, internalFailure)
+		}
+
+		cancel()
+
+		return http.StatusOK, fmt.Sprintf(
+			`{"FailedRecordCount":%d,"Records":[%s]}`,
+			len(records),
+			strings.Join(records, ","),
+		)
+	})
+
+	// the pause is an hour: only the cancellation can end it
+	exp := &kinesisexporter.Exporter{
+		AwsConfig: connection(fake), BaseBackoff: time.Hour, MaxBackoff: time.Hour,
+		Settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-
-			// every record is rejected, and the context is cancelled once the first answer is sent
-			fake := newFakeKinesis(t, func(_ int, got *call) (int, string) {
-				records := make([]string, len(got.data))
-				for i := range records {
-					records[i] = fmt.Sprintf(`{"ErrorCode":%q}`, internalFailure)
-				}
-
-				cancel()
-
-				return http.StatusOK, fmt.Sprintf(
-					`{"FailedRecordCount":%d,"Records":[%s]}`,
-					len(records),
-					strings.Join(records, ","),
-				)
-			})
-
-			exp := &kinesisexporter.Exporter{
-				AwsConfig: connection(fake), Sleep: tt.sleep,
-				Settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
-			}
-
-			err := exp.Export(ctx, slog.Default(), newEvents(1))
-			require.ErrorIs(t, err, context.Canceled)
-			assert.Len(t, fake.all(), 1, "no second attempt")
-		})
-	}
+	err := exp.Export(ctx, slog.Default(), newEvents(1))
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Len(t, fake.all(), 1, "no second attempt")
 }
 
 // Without a configuration the exporter loads the default AWS chain, and tries again at the next call when that failed.

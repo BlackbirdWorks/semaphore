@@ -36,9 +36,9 @@ const (
 	maxRecordsPerCall = 500
 	maxBytesPerCall   = 5 * Mb
 
-	maxAttempts = 3
-	baseBackoff = 100 * time.Millisecond
-	maxBackoff  = 2 * time.Second
+	maxAttempts        = 3
+	defaultBaseBackoff = 100 * time.Millisecond
+	defaultMaxBackoff  = 2 * time.Second
 )
 
 // DefaultPartitionKey is the partition key function used when none is configured.
@@ -55,9 +55,6 @@ type Exporter struct {
 	// upload your exported data files.
 	AwsConfig *aws.Config
 	Settings  *Settings
-	// Sleep waits between two attempts to send the records Kinesis rejected, for d or until ctx is done. Default: a
-	// wait on a timer that honours the context.
-	Sleep func(ctx context.Context, d time.Duration) error
 	// Format is the output format you want in your exported file.
 	// Available format are JSON, CSV and Parquet.
 	// Default: JSON
@@ -71,6 +68,11 @@ type Exporter struct {
 	// initMu guards the initialisation, which is retried by the next call until it has succeeded.
 	initMu   sync.Mutex
 	initDone bool
+	// BaseBackoff is the longest pause after the first failed attempt to send the records Kinesis rejected; the
+	// pause doubles with each attempt up to MaxBackoff, with full jitter. Default: 100ms.
+	BaseBackoff time.Duration
+	// MaxBackoff caps the pause between two attempts. Default: 2s.
+	MaxBackoff time.Duration
 }
 
 // PartitionKeyFunc returns the partition key of an evaluation event.
@@ -311,16 +313,25 @@ func distinctCodes(failures []types.PutRecordsResultEntry) string {
 	return strings.Join(codes, ", ")
 }
 
-// backoff returns an exponential delay with full jitter for the given attempt (1-based).
-func backoff(attempt int) time.Duration {
-	d := min(baseBackoff<<(attempt-1), maxBackoff)
-
-	return rand.N(d) + 1 //nolint:gosec // jitter does not need a CSPRNG
-}
-
 // IsBulk returns false: this exporter sends each event on its own as a Kinesis record, it does not batch events.
 func (*Exporter) IsBulk() bool {
 	return false
+}
+
+// backoff returns an exponential delay with full jitter for the given attempt (1-based).
+func (e *Exporter) backoff(attempt int) time.Duration {
+	base, ceiling := e.BaseBackoff, e.MaxBackoff
+	if base <= 0 {
+		base = defaultBaseBackoff
+	}
+
+	if ceiling <= 0 {
+		ceiling = defaultMaxBackoff
+	}
+
+	d := min(base<<(attempt-1), ceiling)
+
+	return rand.N(d) + 1 //nolint:gosec // jitter does not need a CSPRNG
 }
 
 func (e *Exporter) initializeProducer(ctx context.Context) error {
@@ -398,7 +409,7 @@ func (e *Exporter) sendChunk(
 
 		pending = retry
 
-		waitErr := e.wait(ctx, backoff(attempt))
+		waitErr := e.wait(ctx, e.backoff(attempt))
 		if waitErr != nil {
 			return fmt.Errorf("send: %d of %d records failed, retry interrupted: %w",
 				len(retry), total, waitErr)
@@ -406,12 +417,8 @@ func (e *Exporter) sendChunk(
 	}
 }
 
-// wait blocks for d or until ctx is done. It uses Sleep when set.
-func (e *Exporter) wait(ctx context.Context, d time.Duration) error {
-	if e.Sleep != nil {
-		return e.Sleep(ctx, d)
-	}
-
+// wait blocks for d or until ctx is done.
+func (*Exporter) wait(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
 
