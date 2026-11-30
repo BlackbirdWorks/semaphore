@@ -241,6 +241,9 @@ func (r *Relay) Refresh(ctx context.Context) (uint64, error) {
 // after Close.
 func (r *Relay) Status() relaycore.Status { return r.core.Status() }
 
+// OpenStreams is the number of change streams (SSE) that clients have open on the relay.
+func (r *Relay) OpenStreams() int { return r.streams.Connected().SSE }
+
 // Dir returns the temporary directory holding the flag file (removed by Close).
 func (r *Relay) Dir() string { return r.dir }
 
