@@ -31,6 +31,8 @@ type OtelService struct {
 	meterProvider     *sdkmetric.MeterProvider
 	// metricReader replaces the reader built from the OTEL_* environment, see WithMetricReader.
 	metricReader sdkmetric.Reader
+	// spanExporter replaces the exporter built from the OTEL_* environment, see WithSpanExporter.
+	spanExporter sdktrace.SpanExporter
 }
 
 // Option customizes an OtelService.
@@ -40,6 +42,12 @@ type Option func(*OtelService)
 // variables select. It is for the tests, which read the metrics themselves.
 func WithMetricReader(reader sdkmetric.Reader) Option {
 	return func(s *OtelService) { s.metricReader = reader }
+}
+
+// WithSpanExporter makes the spans go to the exporter instead of the one that the OTEL_* environment variables
+// select. It is for the tests, which read the spans themselves.
+func WithSpanExporter(exporter sdktrace.SpanExporter) Option {
+	return func(s *OtelService) { s.spanExporter = exporter }
 }
 
 // NewOtelService returns an OtelService, with no provider: Init creates them.
@@ -92,9 +100,15 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 		return nil
 	}
 
-	exporter, err := autoexport.NewSpanExporter(ctx)
-	if err != nil {
-		return fmt.Errorf("initializing OTel exporter: %w", err)
+	exporter := s.spanExporter
+
+	if exporter == nil {
+		var err error
+
+		exporter, err = autoexport.NewSpanExporter(ctx)
+		if err != nil {
+			return fmt.Errorf("initializing OTel exporter: %w", err)
+		}
 	}
 
 	serviceName := "semaphore"
