@@ -2326,6 +2326,16 @@
             },
             "description": "Bad Request"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
           "500": {
             "content": {
               "application/json": {

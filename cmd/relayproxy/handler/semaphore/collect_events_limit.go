@@ -1,0 +1,159 @@
+package semaphore
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+)
+
+// DefaultCollectorMaxEvents is the default largest number of events in one request of the data collector. An official
+// provider flushes at 10000 pending events and keeps at most twice that after a failed flush: no official client
+// sends more.
+const DefaultCollectorMaxEvents = 20000
+
+// tooManyEventsError is the error of a request that holds more events than the limit.
+type tooManyEventsError struct {
+	limit int
+}
+
+func (e *tooManyEventsError) Error() string {
+	return fmt.Sprintf("too many events in the request: the limit is %d", e.limit)
+}
+
+// boundedEvents is the list of events of a request. It counts the elements of the array before it decodes them, and
+// stops counting at the first element past the limit: a body of millions of tiny events never becomes millions of
+// maps, and nothing of an array that is over the limit is decoded.
+type boundedEvents struct {
+	items []map[string]any
+	limit int
+}
+
+// UnmarshalJSON decodes a JSON array of objects, as a slice of maps does, and refuses an array of more than the
+// limit. The array has been checked to be valid JSON by the decoder that calls it.
+func (b *boundedEvents) UnmarshalJSON(data []byte) error {
+	count, over := countElements(data, b.limit)
+	if over {
+		return &tooManyEventsError{limit: b.limit}
+	}
+
+	if count == 0 && !isArray(data) {
+		// null, or not an array: the decoder of the slice answers as it always did
+		return b.decode(data)
+	}
+
+	// the slice has its final size from the start: the decoder does not grow it step by step
+	b.items = make([]map[string]any, 0, count)
+
+	return b.decode(data)
+}
+
+// decode decodes the array in the items.
+func (b *boundedEvents) decode(data []byte) error {
+	err := json.Unmarshal(data, &b.items)
+	if err != nil {
+		return fmt.Errorf("decode the events: %w", err)
+	}
+
+	return nil
+}
+
+// isArray says whether the JSON value is an array.
+func isArray(data []byte) bool {
+	data = bytes.TrimSpace(data)
+
+	return len(data) > 0 && data[0] == '['
+}
+
+// countElements returns the number of elements of the JSON array, and true when it holds more than limit (then the
+// count is not final: it stops at the first element past the limit). It reads the bytes once and allocates nothing. A
+// value that is not an array holds none.
+func countElements(data []byte, limit int) (int, bool) {
+	data = bytes.TrimSpace(data)
+	if len(data) < 2 || data[0] != '[' {
+		return 0, false
+	}
+
+	var counter elementCounter
+
+	for _, char := range data[1:] {
+		if counter.inString {
+			counter.stringChar(char)
+
+			continue
+		}
+
+		if char == ']' && counter.depth == 0 {
+			break
+		}
+
+		counter.structureChar(char)
+
+		if counter.elements > limit {
+			return counter.elements, true
+		}
+	}
+
+	return counter.elements, false
+}
+
+// elementCounter is the state of the count of the elements of a JSON array: the depth of the nesting inside an
+// element, whether a string is open (and its last character was a backslash), and whether the current element was
+// counted already.
+type elementCounter struct {
+	elements int
+	depth    int
+	inString bool
+	escaped  bool
+	counted  bool
+}
+
+// stringChar moves the counter over a character inside a string.
+func (c *elementCounter) stringChar(char byte) {
+	switch {
+	case c.escaped:
+		c.escaped = false
+	case char == '\\':
+		c.escaped = true
+	case char == '"':
+		c.inString = false
+	}
+}
+
+// structureChar moves the counter over a character outside a string. The first character of an element, at the
+// depth of the array, counts it.
+func (c *elementCounter) structureChar(char byte) {
+	switch char {
+	case ' ', '\t', '\r', '\n':
+		return
+	case ',':
+		if c.depth == 0 {
+			c.counted = false
+		}
+
+		return
+	case ']', '}':
+		c.depth--
+
+		return
+	}
+
+	if c.depth == 0 && !c.counted {
+		c.counted = true
+		c.elements++
+	}
+
+	switch char {
+	case '"':
+		c.inString = true
+	case '[', '{':
+		c.depth++
+	}
+}
+
+// collectRequest is the body of a request of the data collector, decoded with a limit on its events.
+type collectRequest struct {
+	Meta   exporter.FeatureEventMetadata `json:"meta"`
+	Events boundedEvents                 `json:"events"`
+}

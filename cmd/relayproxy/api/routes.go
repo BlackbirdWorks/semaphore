@@ -204,7 +204,8 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 		ofrep.WithLegacyMetadataOnly(s.settings.DisableSemaphoreMetadata),
 	)
 	cManifest := manifest.NewManifest(s.flagSets(), s.services.Metrics)
-	cEvalDataCollector := controller.NewCollectEvalData(s.flagSets(), s.services.Metrics)
+	cEvalDataCollector := controller.NewCollectEvalData(
+		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents))
 	cRetrieverRefresh := controller.NewForceFlagsRefresh(s.flagSets(), s.services.Metrics)
 	cValidateFlags := controller.NewValidateFlags(
 		s.settings.Version,
@@ -415,6 +416,16 @@ func documentedSettings() Settings { return Settings{Pprof: true, Swagger: true}
 func collectorLimit(configured int64) int64 {
 	if configured <= 0 {
 		return controller.DefaultCollectorMaxBodyBytes
+	}
+
+	return configured
+}
+
+// collectorEventLimit is the most events in one request of the data collector: the setting, or the default when it is
+// not set.
+func collectorEventLimit(configured int) int {
+	if configured <= 0 {
+		return controller.DefaultCollectorMaxEvents
 	}
 
 	return configured

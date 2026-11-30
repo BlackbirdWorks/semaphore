@@ -85,7 +85,11 @@ func runCollectEvalDataTests(t *testing.T, tests []collectEvalDataCase) {
 			cfg.DataExporters = []ffclient.DataExporter{mock.FileExporter(exporterFile.Name(), "")}
 			flagsetManager := newCollectFlagSets(t, tt.named, &cfg)
 
-			ctrl := controller.NewCollectEvalData(flagsetManager, &metric.Metrics{})
+			ctrl := controller.NewCollectEvalData(
+				flagsetManager,
+				&metric.Metrics{},
+				controller.DefaultCollectorMaxEvents,
+			)
 
 			// read wantBody request file
 			var bodyReq []byte
@@ -219,7 +223,7 @@ func Test_collect_eval_data_Handler_ErrorsAndMetadata(t *testing.T) {
 			want: collectEvalDataWant{
 				handlerErr: true,
 				httpCode:   http.StatusBadRequest,
-				errorMsg:   "collectEvalData: invalid input data",
+				errorMsg:   invalidInput,
 				errorCode:  http.StatusBadRequest,
 			},
 		},
@@ -285,7 +289,7 @@ func TestCollectEvalData_Handler_cancellation(t *testing.T) {
 	cfg := mock.FileConfig(configFlagsLocation)
 	flagsetManager := mock.NewDefault(t, &cfg)
 
-	ctrl := controller.NewCollectEvalData(flagsetManager, &metric.Metrics{})
+	ctrl := controller.NewCollectEvalData(flagsetManager, &metric.Metrics{}, controller.DefaultCollectorMaxEvents)
 
 	// large payload with 20,000 events to ensure processing takes time
 	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"f","variation":"` +
@@ -374,7 +378,11 @@ func Test_collect_tracking_and_evaluation_events(t *testing.T) {
 			}
 			flagsetManager := newCollectFlagSets(t, tt.named, &cfg)
 
-			ctrl := controller.NewCollectEvalData(flagsetManager, &metric.Metrics{})
+			ctrl := controller.NewCollectEvalData(
+				flagsetManager,
+				&metric.Metrics{},
+				controller.DefaultCollectorMaxEvents,
+			)
 			bodyReq, err := os.ReadFile(
 				testdataDir + "/collect_eval_data/valid_request_mix_tracking_evaluation.json")
 			require.NoError(t, err)

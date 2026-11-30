@@ -206,6 +206,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.validateFlags.maxYamlBodySize` | size | `64KiB` | as above |
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
 | `server.collector.maxBodySize` | size | `16MiB` | as above |
+| `server.collector.maxEvents` | integer | `20000` | `0` means the default; a request with more events gets a `413` and nothing of it is queued; a negative value is refused |
 
 - With no listener and no `server.unixSocketPath`, the relay has one `api` listener on `:1031`.
 - At least one listener has the role `api`, unless `server.unixSocketPath` is set. Names and addresses are unique.

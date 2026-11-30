@@ -3,6 +3,7 @@ package semaphore
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -31,16 +32,25 @@ const (
 type CollectEvalData struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
+	// maxEvents is the largest number of events in one request.
+	maxEvents int
 }
 
-// NewCollectEvalData initialize the controller for the /data/collector endpoint.
+// NewCollectEvalData initialize the controller for the /data/collector endpoint. A request of more than maxEvents
+// events is refused with 413 and nothing of it is ingested; zero or less is [DefaultCollectorMaxEvents].
 func NewCollectEvalData(
 	flagsetManager service.FlagSetResolver,
 	metrics *metric.Metrics,
+	maxEvents int,
 ) *CollectEvalData {
+	if maxEvents <= 0 {
+		maxEvents = DefaultCollectorMaxEvents
+	}
+
 	return &CollectEvalData{
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
+		maxEvents:      maxEvents,
 	}
 }
 
@@ -62,23 +72,30 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	ctx, span := otel.Tracer(configfile.OtelTracerName).Start(ctx, "collectEventData")
 	defer span.End()
 
-	reqBody := new(model.CollectEvalDataRequest)
+	decoded := collectRequest{Events: boundedEvents{limit: h.maxEvents}}
 
-	bindErr := helper.BindRawBody(input.ContentType(), input.RawBody, reqBody)
+	bindErr := helper.BindRawBody(input.ContentType(), input.RawBody, &decoded)
 	if bindErr != nil {
+		if tooMany, ok := errors.AsType[*tooManyEventsError](bindErr); ok {
+			return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
+				http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
+		}
+
 		return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
 			http.StatusBadRequest,
 			fmt.Sprintf("collectEvalData: invalid input data %v", bindErr)))
 	}
 
-	if reqBody.Events == nil {
+	events, meta := decoded.Events.items, decoded.Meta
+
+	if events == nil {
 		return nil, fmt.Errorf(
 			"checking the evaluation data: %w",
 			helper.NewHTTPError(http.StatusBadRequest, "collectEvalData: invalid input data"),
 		)
 	}
 
-	span.SetAttributes(attribute.Int("collectEventData.eventCollectionSize", len(reqBody.Events)))
+	span.SetAttributes(attribute.Int("collectEventData.eventCollectionSize", len(events)))
 
 	// The flag set is looked up after the body is read, not taken from the authentication: the events are
 	// acknowledged to the flag set, which must not have been closed by a reload while the body was received.
@@ -102,17 +119,17 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	// dropped and counted, and the answer is the same whether a flag exists or not
 	filter := newPublicFilter(flagset)
 
-	for i, event := range reqBody.Events {
+	for i, event := range events {
 		// Check if context is cancelled before processing each event, to avoid
 		// long delays on large payloads.
 		select {
 		case <-ctx.Done():
 			err := fmt.Errorf("context cancelled after processing %d/%d events: %w",
-				i, len(reqBody.Events), ctx.Err())
+				i, len(events), ctx.Err())
 			span.SetAttributes(
 				attribute.Int("processed_tracking", counterTracking),
 				attribute.Int("processed_evaluation", counterEvaluation),
-				attribute.Int("total_events", len(reqBody.Events)),
+				attribute.Int("total_events", len(events)),
 			)
 			span.RecordError(err)
 			span.SetStatus(codes.Error, err.Error())
@@ -122,7 +139,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 			// all good, keep going
 		}
 
-		done := collectOne(flagset, filter, event, reqBody.Meta, tells)
+		done := collectOne(flagset, filter, event, meta, tells)
 		counterTracking += done.tracked
 		counterEvaluation += done.evaluated
 		notIngested += done.refused
@@ -132,7 +149,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 
 	if invalid > 0 || millis > 0 {
 		logger.LogAttrs(ctx, slog.LevelDebug, "events of the collector that were not taken as they were",
-			slog.Int("events", len(reqBody.Events)),
+			slog.Int("events", len(events)),
 			slog.Int("invalid", invalid),
 			slog.Int("creationDateInMilliseconds", millis))
 	}
@@ -141,12 +158,12 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	span.SetAttributes(
 		attribute.Int("collectEventData.evaluationCollectionSize", counterEvaluation),
 	)
-	h.metrics.IncCollectEvalData(float64(len(reqBody.Events)))
+	h.metrics.IncCollectEvalData(float64(len(events)))
 
 	filter.report()
 
 	return &CollectEvalDataOutput{Body: model.CollectEvalDataResponse{
-		IngestedContentCount: len(reqBody.Events) - notIngested,
+		IngestedContentCount: len(events) - notIngested,
 	}}, nil
 }
 

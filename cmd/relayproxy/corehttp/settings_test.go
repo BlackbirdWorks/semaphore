@@ -238,6 +238,8 @@ func TestSettingsFromServerSettings(t *testing.T) {
 		name       string
 		wantLimits controller.ValidateFlagsLimits
 		wantBody   int64
+		// wantEvents is the limit of events per request of the collector, zero for the default of the collector.
+		wantEvents int
 		wantPprof  bool
 		wantStream bool
 		wantErr    bool
@@ -277,6 +279,12 @@ func TestSettingsFromServerSettings(t *testing.T) {
 				Listeners: []bootstrap.Listener{apiOnly}, Collector: bootstrap.Collector{MaxBodySize: &collectorLimit},
 			},
 		},
+		{
+			name: "collector event limit set", wantEvents: 5000,
+			server: bootstrap.Server{
+				Listeners: []bootstrap.Listener{apiOnly}, Collector: bootstrap.Collector{MaxEvents: new(5000)},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -294,6 +302,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 			assert.Equal(t, tt.wantStream, got.OfrepEventStream.IsEnabled())
 			assert.Equal(t, tt.wantLimits, got.ValidateFlags)
 			assert.Equal(t, tt.wantBody, got.CollectorMaxBodyBytes)
+			assert.Equal(t, tt.wantEvents, got.CollectorMaxEvents)
 		})
 	}
 }

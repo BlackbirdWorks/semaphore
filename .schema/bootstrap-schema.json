@@ -99,6 +99,10 @@
                 "maxBodySize": {
                     "$ref": "#/$defs/ByteSize",
                     "description": "Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero."
+                },
+                "maxEvents": {
+                    "type": "integer",
+                    "description": "Most events per request"
                 }
             },
             "additionalProperties": false,

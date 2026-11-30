@@ -42,6 +42,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		Pprof:                    cfg.Server.Ops.Pprof.Enabled,
 		ValidateFlags:            validateFlagsLimits(&cfg.Server.ValidateFlags),
 		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
+		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
 		Telemetry: opentelemetry.Settings{
 			Version:      version,
 			OTLPEndpoint: cfg.Observability.Tracing.OTLPEndpoint,
@@ -285,4 +286,14 @@ func collectorMaxBodyBytes(file *bootstrap.Collector) int64 {
 	}
 
 	return int64(*file.MaxBodySize)
+}
+
+// collectorMaxEvents returns the limit of events in one request of the data collector; zero when the file does not set
+// it, which the collector reads as its default.
+func collectorMaxEvents(file *bootstrap.Collector) int {
+	if file.MaxEvents == nil {
+		return 0
+	}
+
+	return *file.MaxEvents
 }

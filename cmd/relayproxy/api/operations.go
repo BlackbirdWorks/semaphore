@@ -581,6 +581,6 @@ func operationCollector() *huma.Operation {
 		Description: "This endpoint is receiving the events of your flags usage to send them in the data collector.\n\n" +
 			"It is used by the different Open Feature providers to send in bulk all the cached events to avoid\n" +
 			"to lose track of what happen when a cached flag is used.",
-		Errors: []int{http.StatusBadRequest, http.StatusInternalServerError},
+		Errors: []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusInternalServerError},
 	}
 }
