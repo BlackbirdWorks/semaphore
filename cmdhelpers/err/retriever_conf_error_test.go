@@ -1,4 +1,4 @@
-package err
+package err_test
 
 import (
 	"testing"
@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	cmderr "github.com/blackbirdworks/semaphore/cmdhelpers/err"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -15,51 +16,6 @@ const (
 	invalidRetrieverNoBucket     = `invalid retriever: no "bucket" property found for kind "s3"`
 	invalidRetrieverNoBucketName = `invalid retriever: no "bucket-name" property found for kind "s3"`
 )
-
-func TestNewRetrieverConfError(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name         string
-		property     string
-		kind         string
-		wantProperty string
-		wantKind     string
-	}{
-		{
-			name:         "simple property and kind",
-			property:     bucket,
-			kind:         "s3",
-			wantProperty: bucket,
-			wantKind:     "s3",
-		},
-		{
-			name:         "camelCase property",
-			property:     bucketName,
-			kind:         "s3",
-			wantProperty: bucketName,
-			wantKind:     "s3",
-		},
-		{
-			name:         "empty strings",
-			property:     "",
-			kind:         "",
-			wantProperty: "",
-			wantKind:     "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := NewRetrieverConfError(tt.property, tt.kind)
-			require.NotNil(t, err, "expected non-nil error")
-			assert.Equal(t, tt.wantProperty, err.property, "property should match")
-			assert.Equal(t, tt.wantKind, err.kind, "kind should match")
-		})
-	}
-}
 
 func TestRetrieverConfError_Error(t *testing.T) {
 	t.Parallel()
@@ -100,7 +56,7 @@ func TestRetrieverConfError_Error(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := NewRetrieverConfError(tt.property, tt.kind)
+			err := cmderr.NewRetrieverConfError(tt.property, tt.kind)
 			got := err.Error()
 			assert.Equal(t, tt.expected, got, "Error() message should match expected format")
 		})
@@ -182,7 +138,7 @@ func TestRetrieverConfError_CliErrorMessage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := NewRetrieverConfError(tt.property, tt.kind)
+			err := cmderr.NewRetrieverConfError(tt.property, tt.kind)
 			got := err.CliErrorMessage()
 			assert.Equal(t, tt.expected, got, "CliErrorMessage() should convert camelCase to kebab-case")
 		})
@@ -192,10 +148,8 @@ func TestRetrieverConfError_CliErrorMessage(t *testing.T) {
 func TestRetrieverConfError_ImplementsError(t *testing.T) {
 	t.Parallel()
 
-	var _ error = &RetrieverConfError{}
+	var got error = cmderr.NewRetrieverConfError(fixtures.PlaceholderTest, fixtures.PlaceholderTest)
 
-	err := NewRetrieverConfError(fixtures.PlaceholderTest, fixtures.PlaceholderTest)
-	require.NotNil(t, err, "expected non-nil error")
-	assert.Equal(t, fixtures.PlaceholderTest, err.property, "property should match")
-	assert.Equal(t, fixtures.PlaceholderTest, err.kind, "kind should match")
+	require.Error(t, got)
+	assert.EqualError(t, got, `invalid retriever: no "test" property found for kind "test"`)
 }
