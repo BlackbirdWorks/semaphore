@@ -2,6 +2,7 @@ package s3exporterv2
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -18,6 +19,8 @@ import (
 )
 
 var _ exporter.Exporter = &Exporter{}
+
+var errNoBucket = errors.New("S3 exporter: Bucket is required")
 
 // Exporter uploads evaluation events to Amazon S3.
 type Exporter struct {
@@ -72,6 +75,10 @@ func (f *Exporter) Export(
 	events []exporter.ExportableEvent,
 ) error {
 	ctx = internal.ContextOrBackground(ctx)
+
+	if f.Bucket == "" {
+		return errNoBucket
+	}
 
 	// always through the initialiser: it takes the lock, so s3Uploader is never read while another call writes it
 	initErr := f.initializeUploader(ctx)

@@ -174,8 +174,16 @@ func TestExporter_Export(t *testing.T) {
 			wantErr: "export events to temp file for S3", wantNoUpload: true,
 		},
 		{
-			name: "an invalid CSV template", format: protocol.FormatCSV, csvTemplate: "{{ .Foo}}", events: events,
-			wantErr: "export events to temp file for S3", wantNoUpload: true,
+			name:         "an invalid CSV template",
+			bucket:       testBucket,
+			format:       protocol.FormatCSV,
+			csvTemplate:  "{{ .Foo}}",
+			events:       events,
+			wantErr:      "export events to temp file for S3",
+			wantNoUpload: true,
+		},
+		{
+			name: "no bucket", events: events, wantErr: "S3 exporter: Bucket is required", wantNoUpload: true,
 		},
 		{
 			name:         "no region",
