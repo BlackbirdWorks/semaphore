@@ -1,4 +1,6 @@
-package flagdef
+// Package nikunjycache keeps one parsed evaluator for each nikunjy query of the rules, and the keys that the rules
+// that were validated use to find it.
+package nikunjycache
 
 import (
 	"encoding/binary"
@@ -28,7 +30,7 @@ const (
 	finalShift2 = 29
 )
 
-// nikunjyEvaluatorCache keeps one parsed *parser.Evaluator per query string. Parsing the
+// Cache keeps one parsed *parser.Evaluator per query string. Parsing the
 // query via ANTLR is the dominant cost of a nikunjy rule evaluation. An evaluator compiles
 // its rule on the first Process and is then safe for concurrent use, so one evaluator per
 // query serves every evaluation, and the garbage collector never drops it while the query
@@ -44,44 +46,44 @@ const (
 // rule does not look its query up in entries. When a rule is validated, its query is hashed
 // once and the hash is saved in the rule (Rule.QueryHash); byKey maps that hash to the
 // evaluator, and evaluating the rule only reads byKey (see lookup).
-type nikunjyEvaluatorCache struct {
+type Cache struct {
 	refs map[string]int
-	// hash is the hash saved in the rules. It is a field so that tests can force collisions.
-	hash    func(string) uint64
+	// hash is the hash saved in the rules, see WithHash.
+	hash func(string) uint64
+	// parse parses a query that is not cached, see WithParser.
+	parse   func(string) (*parser.Evaluator, error)
 	keyRefs map[uint64]int // the validated rule lists that use each key, protected by keysMu
 	entries sync.Map       // map[string]*parser.Evaluator
 	// byKey maps a rule's QueryHash to the evaluator of the rule's query text. A key is
 	// shared by the rules that have the same text, and is never shared by two different
 	// texts: intern gives the second text of a hash another key.
-	byKey sync.Map // map[uint64]*nikunjyKeyedEvaluator
+	byKey sync.Map // map[uint64]*keyedEvaluator
 	// epoch counts the resets. The cleanups of the rule lists that were retained before a reset must not
 	// release anything from what was rebuilt after it, so each one remembers the epoch it was registered in.
 	epoch atomic.Uint64
 	// keysMinQueryLen is the length from which a query is given a key. A short query is hashed and
 	// compared by get faster than a key is saved, released and looked up: giving it a key would only
-	// make loading slower and keep its evaluator in memory. It is a field so that tests can give
-	// keys to short queries.
+	// make loading slower and keep its evaluator in memory. See WithKeysMinQueryLen.
 	keysMinQueryLen int
 	refsMu          sync.Mutex
 	keysMu          sync.Mutex
 	// keysEnabled is whether index saves keys. It is not when the keys could not be released: the
-	// rules are then evaluated through get, as rules that are not validated. It is a field so that
-	// tests can run that case.
+	// rules are then evaluated through get, as rules that are not validated. See WithKeys.
 	keysEnabled bool
 }
 
-// defaultNikunjyKeysMinQueryLen is the default length from which a nikunjy query is given a key.
-const defaultNikunjyKeysMinQueryLen = 1024
+// defaultKeysMinQueryLen is the default length from which a nikunjy query is given a key.
+const defaultKeysMinQueryLen = 1024
 
-// nikunjyKeyedEvaluator is the evaluator of a query text. Its key is only used for rules
+// keyedEvaluator is the evaluator of a query text. Its key is only used for rules
 // whose query is that text: lookup compares the text.
-type nikunjyKeyedEvaluator struct {
+type keyedEvaluator struct {
 	evaluator *parser.Evaluator
 	query     string
 }
 
-// nikunjyRuleQuery is the query of rule number rule of the retained rules.
-type nikunjyRuleQuery struct {
+// RuleQuery is the query of rule number rule of the retained rules.
+type RuleQuery struct {
 	raw     string
 	trimmed string
 	rule    int
@@ -90,19 +92,19 @@ type nikunjyRuleQuery struct {
 	hashed bool
 }
 
-// nikunjyKnownQuery is what known found for the query of a rule that qualifies for a key.
-type nikunjyKnownQuery struct {
-	// evaluator is the evaluator of a query whose text has a key already: the rule is validated
+// KnownQuery is what Known found for the query of a rule that qualifies for a key.
+type KnownQuery struct {
+	// Evaluator is the evaluator of a query whose text has a key already: the rule is validated
 	// by it, with no lookup of its text in the evaluator cache.
-	evaluator *parser.Evaluator
+	Evaluator *parser.Evaluator
 	// hash is the hash of the text of a query that has no key yet.
 	hash uint64
 }
 
-// hashNikunjyQuery is a fast, non-cryptographic hash of the bytes of the query, that reads
+// hashQuery is a fast, non-cryptographic hash of the bytes of the query, that reads
 // them 32 at a time. It does not rely on the runtime (no hash/maphash) and it has no seed, so
 // the hash of a query is the same in every process. Its collisions are handled by intern.
-func hashNikunjyQuery(query string) uint64 {
+func hashQuery(query string) uint64 {
 	const (
 		prime1 = 0x9E3779B185EBCA87
 		prime2 = 0xC2B2AE3D27D4EB4F
@@ -139,23 +141,69 @@ func hashNikunjyQuery(query string) uint64 {
 	return hashVal
 }
 
-func newNikunjyEvaluatorCache() *nikunjyEvaluatorCache {
-	return &nikunjyEvaluatorCache{
+// Access is how the cache reads the rules of type R that it indexes. All the functions are required.
+type Access[R any] struct {
+	// Enabled reports whether the rule is evaluated: a disabled rule is not given a key.
+	Enabled func(*R) bool
+	// Query returns the pointer to the text of the query of the rule, nil if it has none. The cache replaces the text
+	// of an indexed rule by another string with the same bytes, so that the rules with one text share its memory.
+	Query func(*R) *string
+	// Hash returns the pointer to the key that the cache saves in the rule, 0 for a rule that was not indexed.
+	Hash func(*R) *uint64
+	// IsNikunjy reports whether the query text is a nikunjy query (it is not when it is a JsonLogic query).
+	IsNikunjy func(raw string) bool
+}
+
+// Option customizes the Cache that New creates.
+type Option func(*Cache)
+
+// WithHash sets the hash that gives the keys of the queries. A key is never shared by two texts, whatever the hash:
+// the default one is fast and has no seed, this one lets a caller force collisions.
+func WithHash(hash func(string) uint64) Option {
+	return func(c *Cache) { c.hash = hash }
+}
+
+// WithKeysMinQueryLen sets the length from which a query is given a key (default 1024).
+func WithKeysMinQueryLen(minLen int) Option {
+	return func(c *Cache) { c.keysMinQueryLen = minLen }
+}
+
+// WithKeys sets whether the queries are given keys (default true). Without keys the rules are evaluated through
+// Get, as the rules that were not validated are.
+func WithKeys(enabled bool) Option {
+	return func(c *Cache) { c.keysEnabled = enabled }
+}
+
+// WithParser sets the function that parses the queries that are not cached (default parser.NewEvaluator).
+func WithParser(parse func(string) (*parser.Evaluator, error)) Option {
+	return func(c *Cache) { c.parse = parse }
+}
+
+// New creates an empty Cache.
+func New(opts ...Option) *Cache {
+	cache := &Cache{
 		refs:    map[string]int{},
-		hash:    hashNikunjyQuery,
+		hash:    hashQuery,
+		parse:   parser.NewEvaluator,
 		keyRefs: map[uint64]int{},
 
 		keysEnabled:     true,
-		keysMinQueryLen: defaultNikunjyKeysMinQueryLen,
+		keysMinQueryLen: defaultKeysMinQueryLen,
 	}
+	for _, opt := range opts {
+		opt(cache)
+	}
+
+	return cache
 }
 
-func (c *nikunjyEvaluatorCache) get(query string) (*parser.Evaluator, error) {
+// Get returns the evaluator of the query, parsed once for every query text.
+func (c *Cache) Get(query string) (*parser.Evaluator, error) {
 	if v, ok := loadPtr[parser.Evaluator](&c.entries, query); ok {
 		return v, nil
 	}
 
-	eval, err := parser.NewEvaluator(query)
+	eval, err := c.parse(query)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the query: %w", err)
 	}
@@ -165,17 +213,10 @@ func (c *nikunjyEvaluatorCache) get(query string) (*parser.Evaluator, error) {
 	return ptrOr(actual, eval), nil
 }
 
-// validate parses the query through the cache and evaluates it on an empty context. That
-// first Process also compiles the rule, so its first evaluation does not pay for it.
-func (c *nikunjyEvaluatorCache) validate(query string) error {
-	_, err := c.validateEvaluator(query)
-
-	return err
-}
-
-// validateEvaluator is validate. It also returns the evaluator of the query.
-func (c *nikunjyEvaluatorCache) validateEvaluator(query string) (*parser.Evaluator, error) {
-	evaluator, err := c.get(query)
+// Validate parses the query through the cache and evaluates it on an empty context. That
+// first Process also compiles the rule, so its first evaluation does not pay for it. It returns the evaluator.
+func (c *Cache) Validate(query string) (*parser.Evaluator, error) {
+	evaluator, err := c.Get(query)
 	if err != nil {
 		return nil, fmt.Errorf("invalid query: %w", err)
 	}
@@ -193,30 +234,33 @@ func (c *nikunjyEvaluatorCache) validateEvaluator(query string) (*parser.Evaluat
 	return evaluator, nil
 }
 
-// retain keeps the entries of the nikunjy queries in rules until rules is garbage
+// Retain keeps the entries of the nikunjy queries in rules until rules is garbage
 // collected. After a configuration reload, the rules of the previous configuration
 // become unreachable, and the queries that no remaining rule list uses are evicted.
 // The queries that known found are not retained: their keys keep them.
 //
 // It returns the queries of the rules, for index.
-func (c *nikunjyEvaluatorCache) retain(rules *[]Rule, known []nikunjyKnownQuery) []nikunjyRuleQuery {
+func Retain[R any](cache *Cache, access Access[R], rules *[]R, known []KnownQuery) []RuleQuery {
 	if rules == nil {
 		return nil
 	}
 	// The epoch is read before anything is counted: a reset in between makes the cleanup a no-op (the
 	// entries are kept), never an eviction of what the rebuilt cache holds.
-	epoch := c.epoch.Load()
+	epoch := cache.epoch.Load()
 	queries := make([]string, 0, len(*rules))
 
-	ruleQueries := make([]nikunjyRuleQuery, 0, len(*rules))
+	ruleQueries := make([]RuleQuery, 0, len(*rules))
 	for i := range *rules {
-		if len(known) > i && known[i].evaluator != nil {
+		if len(known) > i && known[i].Evaluator != nil {
 			continue
 		}
 
-		raw := (*rules)[i].GetQuery()
+		raw := ""
+		if query := access.Query(&(*rules)[i]); query != nil {
+			raw = *query
+		}
 
-		if queryFormatOf(raw) != NikunjyQueryFormat {
+		if !access.IsNikunjy(raw) {
 			continue
 		}
 
@@ -224,7 +268,7 @@ func (c *nikunjyEvaluatorCache) retain(rules *[]Rule, known []nikunjyKnownQuery)
 
 		queries = append(queries, trimmed)
 		if trimmed != "" {
-			q := nikunjyRuleQuery{rule: i, raw: raw, trimmed: trimmed}
+			q := RuleQuery{rule: i, raw: raw, trimmed: trimmed}
 			if len(known) > i && known[i].hash != 0 {
 				q.hash, q.hashed = known[i].hash, true
 			}
@@ -237,12 +281,12 @@ func (c *nikunjyEvaluatorCache) retain(rules *[]Rule, known []nikunjyKnownQuery)
 		return nil
 	}
 
-	c.refsMu.Lock()
+	cache.refsMu.Lock()
 	for _, q := range queries {
-		c.refs[q]++
+		cache.refs[q]++
 	}
-	c.refsMu.Unlock()
-	runtime.AddCleanup(rules, func(q []string) { c.releaseAt(epoch, q) }, queries)
+	cache.refsMu.Unlock()
+	runtime.AddCleanup(rules, func(q []string) { cache.releaseAt(epoch, q) }, queries)
 
 	return ruleQueries
 }
@@ -252,59 +296,56 @@ func (c *nikunjyEvaluatorCache) retain(rules *[]Rule, known []nikunjyKnownQuery)
 func mayBeNikunjyQuery(query string) bool {
 	trimmed := strings.TrimLeft(query, " \t\n\r")
 
-	return !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, null)
+	return !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "null")
 }
 
-// known looks up the queries of the enabled rules that qualify for a key by their hash, before
+// Known looks up the queries of the enabled rules that qualify for a key by their hash, before
 // the rules are validated. A query whose text has a key already was validated, and its evaluator
 // is kept: the rule is then validated without looking its text up in the evaluator cache, and
 // the text is read once, to hash it and to compare it with the text of the key, as it is for the
 // queries of the previous load. The keys it finds are released once rules is garbage collected.
 // For the other queries it saves the hash, for index. It returns nil if no query qualifies.
-func (c *nikunjyEvaluatorCache) known(rules *[]Rule) []nikunjyKnownQuery {
-	if rules == nil || !c.keysEnabled {
+func Known[R any](cache *Cache, access Access[R], rules *[]R) []KnownQuery {
+	if rules == nil || !cache.keysEnabled {
 		return nil
 	}
 
-	epoch := c.epoch.Load() // before the references are counted, see retain
+	epoch := cache.epoch.Load() // before the references are counted, see retain
 
 	var (
-		found []nikunjyKnownQuery
+		found []KnownQuery
 		keys  []uint64
 	)
 
 	for i := range *rules {
 		r := &(*rules)[i]
-		if !c.qualifiesForKnown(r) {
+		if !qualifiesForKnown(cache, access, r) {
 			continue
 		}
 
 		if found == nil {
-			found = make([]nikunjyKnownQuery, len(*rules))
+			found = make([]KnownQuery, len(*rules))
 		}
 
-		key, entry, hash := c.knownEntry(r)
+		key, entry, hash := knownEntry(cache, access, r)
 		if entry == nil {
 			found[i].hash = hash
 
 			continue
 		}
 
-		found[i].evaluator = entry.evaluator
+		found[i].Evaluator = entry.evaluator
 
 		keys = append(keys, key)
 		// The rule shares the bytes of the text of its key: see index.
-		if unsafe.StringData(
-			*r.Query,
-		) != unsafe.StringData(
-			entry.query,
-		) {
-			*r.Query = entry.query
+		query := access.Query(r)
+		if unsafe.StringData(*query) != unsafe.StringData(entry.query) {
+			*query = entry.query
 		}
 	}
 
 	if len(keys) > 0 {
-		runtime.AddCleanup(rules, func(k []uint64) { c.unindexAt(epoch, k) }, keys)
+		runtime.AddCleanup(rules, func(k []uint64) { cache.unindexAt(epoch, k) }, keys)
 	}
 
 	return found
@@ -312,84 +353,149 @@ func (c *nikunjyEvaluatorCache) known(rules *[]Rule) []nikunjyKnownQuery {
 
 // qualifiesForKnown is true for an enabled rule whose query may be a nikunjy query long enough
 // to have a key.
-func (c *nikunjyEvaluatorCache) qualifiesForKnown(r *Rule) bool {
-	return !r.IsDisable() && r.Query != nil && len(*r.Query) >= c.keysMinQueryLen &&
-		mayBeNikunjyQuery(*r.Query)
+func qualifiesForKnown[R any](cache *Cache, access Access[R], r *R) bool {
+	query := access.Query(r)
+
+	return access.Enabled(r) && query != nil && len(*query) >= cache.keysMinQueryLen && mayBeNikunjyQuery(*query)
 }
 
 // knownEntry finds the entry of the query of r. A rule that was validated before has its key and
 // text already. Otherwise the query is hashed, the hash is returned so that index does not hash
 // it again, and the key is saved in r if the query has one. It returns a nil entry if the query
 // has no key.
-func (c *nikunjyEvaluatorCache) knownEntry(r *Rule) (uint64, *nikunjyKeyedEvaluator, uint64) {
-	raw := *r.Query
+func knownEntry[R any](cache *Cache, access Access[R], r *R) (uint64, *keyedEvaluator, uint64) {
+	raw := *access.Query(r)
+	hashField := access.Hash(r)
 
-	key := r.QueryHash
-	if entry := c.referenceEntry(key, raw); entry != nil {
+	key := *hashField
+	if entry := cache.referenceEntry(key, raw); entry != nil {
 		return key, entry, 0
 	}
 
-	hash := c.hash(raw)
+	hash := cache.hash(raw)
 
-	key, entry := c.find(hash, raw)
+	key, entry := cache.find(hash, raw)
 	if entry != nil {
-		r.QueryHash = key
+		*hashField = key
 	}
 
 	return key, entry, hash
 }
 
-// index saves the hash of the queries in their rules, so that evaluating a rule finds its
+// Index saves the hash of the queries in their rules, so that evaluating a rule finds its
 // evaluator without hashing the query. It must run once the queries are validated, and only for
 // the queries that retain returned for rules; evaluators[i] is the evaluator that validated the
 // query of rules[i]. The keys it adds are removed once rules is garbage collected. It is the only
 // code that writes QueryHash and the Query of a rule (with known), so rules must not be
 // evaluated while they are indexed for the first time: a configuration is validated before it is
 // served.
-func (c *nikunjyEvaluatorCache) index(rules *[]Rule, queries []nikunjyRuleQuery, evaluators []*parser.Evaluator) {
-	if !c.keysEnabled {
+func Index[R any](cache *Cache, access Access[R], rules *[]R, queries []RuleQuery, evaluators []*parser.Evaluator) {
+	if !cache.keysEnabled {
 		return
 	}
 
-	epoch := c.epoch.Load() // before the references are counted, see retain
+	epoch := cache.epoch.Load() // before the references are counted, see retain
 
 	keys := make([]uint64, 0, len(queries))
 	for _, query := range queries {
 		evaluator := evaluators[query.rule]
 
 		r := &(*rules)[query.rule]
-		if evaluator == nil || len(query.raw) < c.keysMinQueryLen || r.Query == nil || *r.Query != query.raw {
+		text := access.Query(r)
+
+		if evaluator == nil || len(query.raw) < cache.keysMinQueryLen || text == nil || *text != query.raw {
 			continue // not validated, short, or changed while the rules were validated
 		}
 
 		hash := query.hash
 		if !query.hashed {
-			hash = c.hash(query.raw)
+			hash = cache.hash(query.raw)
 		}
 
-		key, entry := c.intern(query.raw, hash, evaluator)
+		key, entry := cache.intern(query.raw, hash, evaluator)
 		keys = append(keys, key)
-		r.QueryHash = key
+		*access.Hash(r) = key
 		// The rule shares the bytes of the text of its key. The text is the same, but the
 		// evaluation of the rule recognizes it without reading its bytes, and the memory of the
 		// copies that every flag holds is released.
-		if unsafe.StringData(
-			query.raw,
-		) != unsafe.StringData(
-			entry.query,
-		) {
-			*r.Query = entry.query
+		if unsafe.StringData(query.raw) != unsafe.StringData(entry.query) {
+			*text = entry.query
 		}
 	}
 
 	if len(keys) > 0 {
-		runtime.AddCleanup(rules, func(k []uint64) { c.unindexAt(epoch, k) }, keys)
+		runtime.AddCleanup(rules, func(k []uint64) { cache.unindexAt(epoch, k) }, keys)
 	}
+}
+
+// Lookup returns the evaluator of a validated rule from the key saved in it, or nil when
+// the rule has no key or the key does not lead to its query, in which case the caller uses
+// get. It compares raw, the query of the rule, with the text that the key was given for:
+// so a rule whose query was changed after its validation, or whose key was copied or
+// guessed wrong, never gets the evaluator of another query. The comparison is cheap
+// when the texts share their bytes, which they do for the rules that were validated (index
+// makes them share), as the runtime sees that the two strings are the same memory before it reads them.
+func (c *Cache) Lookup(key uint64, raw string) *parser.Evaluator {
+	if key == 0 {
+		return nil
+	}
+
+	e, ok := loadPtr[keyedEvaluator](&c.byKey, key)
+	if !ok || e.query != raw {
+		return nil
+	}
+
+	return e.evaluator
+}
+
+// Reset drops every evaluator and key. The rule lists that were validated keep working: a key that
+// no longer leads to an evaluator falls back to get, and the reference counts restart from zero. The
+// cleanups of the rule lists retained before the reset are ignored (see epoch), so they cannot evict what
+// the rule lists validated after it retain.
+func (c *Cache) Reset() {
+	c.refsMu.Lock()
+	c.keysMu.Lock()
+	c.epoch.Add(1)
+	c.keysMu.Unlock()
+	c.refsMu.Unlock()
+	c.entries.Clear()
+	c.byKey.Clear()
+	c.refsMu.Lock()
+	clear(c.refs)
+	c.refsMu.Unlock()
+	c.keysMu.Lock()
+	clear(c.keyRefs)
+	c.keysMu.Unlock()
+}
+
+// loadPtr loads the value of key from m if it is a *T.
+func loadPtr[T any](m *sync.Map, key any) (*T, bool) {
+	v, ok := m.Load(key)
+	if !ok {
+		return nil, false
+	}
+
+	typed, ok := v.(*T)
+	if !ok {
+		return nil, false
+	}
+
+	return typed, true
+}
+
+// ptrOr is v as a *T, or fallback when it is not one.
+func ptrOr[T any](v any, fallback *T) *T {
+	typed, ok := v.(*T)
+	if !ok {
+		return fallback
+	}
+
+	return typed
 }
 
 // referenceEntry counts a reference to key and returns its entry if it is the key of the text
 // raw, and returns nil otherwise.
-func (c *nikunjyEvaluatorCache) referenceEntry(key uint64, raw string) *nikunjyKeyedEvaluator {
+func (c *Cache) referenceEntry(key uint64, raw string) *keyedEvaluator {
 	if key == 0 {
 		return nil
 	}
@@ -397,7 +503,7 @@ func (c *nikunjyEvaluatorCache) referenceEntry(key uint64, raw string) *nikunjyK
 	c.keysMu.Lock()
 	defer c.keysMu.Unlock()
 
-	entry, ok := loadPtr[nikunjyKeyedEvaluator](&c.byKey, key)
+	entry, ok := loadPtr[keyedEvaluator](&c.byKey, key)
 	if !ok || entry.query != raw {
 		return nil
 	}
@@ -409,7 +515,7 @@ func (c *nikunjyEvaluatorCache) referenceEntry(key uint64, raw string) *nikunjyK
 
 // find counts a reference to the entry of the text raw, whose hash is hash, and returns its key
 // and the entry. It returns a nil entry if there is none. The keys are probed as intern does.
-func (c *nikunjyEvaluatorCache) find(hash uint64, raw string) (uint64, *nikunjyKeyedEvaluator) {
+func (c *Cache) find(hash uint64, raw string) (uint64, *keyedEvaluator) {
 	c.keysMu.Lock()
 	defer c.keysMu.Unlock()
 
@@ -418,7 +524,7 @@ func (c *nikunjyEvaluatorCache) find(hash uint64, raw string) (uint64, *nikunjyK
 			continue
 		}
 
-		entry, ok := loadPtr[nikunjyKeyedEvaluator](&c.byKey, key)
+		entry, ok := loadPtr[keyedEvaluator](&c.byKey, key)
 		if !ok {
 			return 0, nil
 		}
@@ -436,11 +542,11 @@ func (c *nikunjyEvaluatorCache) find(hash uint64, raw string) (uint64, *nikunjyK
 // probed linearly until one is free or has the text raw. So a key never leads to the evaluator of
 // another text. Texts are compared in full, once for each rule that is validated, never while
 // comparing queries while evaluating. evaluator is stored when the key has no entry yet.
-func (c *nikunjyEvaluatorCache) intern(
+func (c *Cache) intern(
 	raw string,
 	hash uint64,
 	evaluator *parser.Evaluator,
-) (uint64, *nikunjyKeyedEvaluator) {
+) (uint64, *keyedEvaluator) {
 	c.keysMu.Lock()
 	defer c.keysMu.Unlock()
 
@@ -449,9 +555,9 @@ func (c *nikunjyEvaluatorCache) intern(
 			continue
 		}
 
-		entry, ok := loadPtr[nikunjyKeyedEvaluator](&c.byKey, key)
+		entry, ok := loadPtr[keyedEvaluator](&c.byKey, key)
 		if !ok {
-			entry = &nikunjyKeyedEvaluator{query: raw, evaluator: evaluator}
+			entry = &keyedEvaluator{query: raw, evaluator: evaluator}
 			c.byKey.Store(key, entry)
 			c.keyRefs[key]++
 
@@ -469,7 +575,7 @@ func (c *nikunjyEvaluatorCache) intern(
 // unindexAt releases the keys of a collected rule list that was indexed in epoch (it does nothing once the
 // cache was reset). A rule that still has a key that was removed falls back to get, which is slower but
 // returns the same evaluator.
-func (c *nikunjyEvaluatorCache) unindexAt(epoch uint64, keys []uint64) {
+func (c *Cache) unindexAt(epoch uint64, keys []uint64) {
 	c.keysMu.Lock()
 	defer c.keysMu.Unlock()
 
@@ -486,29 +592,9 @@ func (c *nikunjyEvaluatorCache) unindexAt(epoch uint64, keys []uint64) {
 	}
 }
 
-// lookup returns the evaluator of a validated rule from the key saved in it, or nil when
-// the rule has no key or the key does not lead to its query, in which case the caller uses
-// get. It compares raw, the query of the rule, with the text that the key was given for:
-// so a rule whose query was changed after its validation, or whose key was copied or
-// guessed wrong, never gets the evaluator of another query. The comparison is cheap
-// when the texts share their bytes, which they do for the rules that were validated (index
-// makes them share), as the runtime sees that the two strings are the same memory before it reads them.
-func (c *nikunjyEvaluatorCache) lookup(key uint64, raw string) *parser.Evaluator {
-	if key == 0 {
-		return nil
-	}
-
-	e, ok := loadPtr[nikunjyKeyedEvaluator](&c.byKey, key)
-	if !ok || e.query != raw {
-		return nil
-	}
-
-	return e.evaluator
-}
-
 // releaseAt releases the queries of a collected rule list that was retained in epoch (it does nothing once the
 // cache was reset).
-func (c *nikunjyEvaluatorCache) releaseAt(epoch uint64, queries []string) {
+func (c *Cache) releaseAt(epoch uint64, queries []string) {
 	c.refsMu.Lock()
 	defer c.refsMu.Unlock()
 
@@ -523,24 +609,4 @@ func (c *nikunjyEvaluatorCache) releaseAt(epoch uint64, queries []string) {
 			c.entries.Delete(q)
 		}
 	}
-}
-
-// reset drops every evaluator and key. The rule lists that were validated keep working: a key that
-// no longer leads to an evaluator falls back to get, and the reference counts restart from zero. The
-// cleanups of the rule lists retained before the reset are ignored (see epoch), so they cannot evict what
-// the rule lists validated after it retain.
-func (c *nikunjyEvaluatorCache) reset() {
-	c.refsMu.Lock()
-	c.keysMu.Lock()
-	c.epoch.Add(1)
-	c.keysMu.Unlock()
-	c.refsMu.Unlock()
-	c.entries.Clear()
-	c.byKey.Clear()
-	c.refsMu.Lock()
-	clear(c.refs)
-	c.refsMu.Unlock()
-	c.keysMu.Lock()
-	clear(c.keyRefs)
-	c.keysMu.Unlock()
 }

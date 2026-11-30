@@ -242,6 +242,6 @@ func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*parser.Evaluator,
 
 		return nil, nil //nolint:nilnil // a nil evaluator means the query is JSONLogic, not nikunjy
 	default:
-		return svc.nikunjy.validateEvaluator(r.GetTrimmedQuery())
+		return svc.nikunjy.Validate(r.GetTrimmedQuery()) //nolint:wrapcheck // Validate reports "invalid query: ..."
 	}
 }

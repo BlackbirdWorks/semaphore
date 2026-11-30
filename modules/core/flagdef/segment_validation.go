@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
@@ -83,7 +84,7 @@ func (s *Service) queryTerms(rule *Rule, ev *parser.Evaluator) []parser.SegmentT
 		return nil
 	}
 
-	evaluator, err := s.nikunjy.get(trimmed)
+	evaluator, err := s.nikunjy.Get(trimmed)
 	if err != nil {
 		return nil
 	}
@@ -104,7 +105,7 @@ func (f *InternalFlag) validateScheduledSegments(svc *Service) error {
 		where := fmt.Sprintf("scheduled step %d", i)
 
 		// the parsed queries of the step live as long as its rules, like those of the rules of the flag
-		svc.nikunjy.retain(step.Rules, nil)
+		nikunjycache.Retain(svc.nikunjy, ruleAccess(), step.Rules, nil)
 
 		rules := step.GetRules()
 		for j := range rules {
@@ -160,7 +161,7 @@ func (r *Rule) validateStepSegments(svc *Service, isDefault bool) error {
 		return newCompiledQuery(raw).segErr
 	}
 
-	_, err = svc.nikunjy.get(trimmed)
+	_, err = svc.nikunjy.Get(trimmed)
 	if err != nil {
 		return fmt.Errorf("parsing the query: %w", err)
 	}

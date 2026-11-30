@@ -32,7 +32,7 @@ func TestInternalFlag_Value_MetadataBelongsToTheCaller(t *testing.T) {
 	t.Parallel()
 
 	variations := func() *map[string]*any {
-		return &map[string]*any{"on": new(any("on")), "off": new(any("off"))}
+		return &map[string]*any{"on": new(any("on")), variantOff: new(any(variantOff))}
 	}
 
 	tests := []struct {

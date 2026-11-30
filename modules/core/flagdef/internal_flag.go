@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
@@ -79,7 +80,7 @@ func (f *InternalFlag) Value(
 	flagName string,
 	evaluationCtx ffcontext.Context,
 	flagContext Context,
-) (any, ResolutionDetails) { //nolint:unparam // the result is read through the Flag interface
+) (any, ResolutionDetails) {
 	// if the evaluation context is nil, we create a new one with an empty key
 	// this is to avoid any nil pointer exception.
 	if evaluationCtx == nil {
@@ -257,8 +258,8 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 
 	// Retained before the rules are validated, so the parses made by the validation
 	// stay cached even if a previous configuration's rules are collected meanwhile.
-	known := svc.nikunjy.known(f.Rules)
-	ruleQueries := svc.nikunjy.retain(f.Rules, known)
+	known := nikunjycache.Known(svc.nikunjy, ruleAccess(), f.Rules)
+	ruleQueries := nikunjycache.Retain(svc.nikunjy, ruleAccess(), f.Rules, known)
 
 	const isDefaultRule = true
 	// Validate rules
@@ -277,16 +278,16 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return err
 	}
 
-	svc.segmentQueries.retain(f.Rules)
+	retainSegmentQueries(&svc.segmentQueries, f.Rules)
 
 	if f.Scheduled != nil {
 		for i := range *f.Scheduled {
-			svc.segmentQueries.retain((*f.Scheduled)[i].Rules)
+			retainSegmentQueries(&svc.segmentQueries, (*f.Scheduled)[i].Rules)
 		}
 	}
 
 	// The queries are parsed now: index them to evaluate the rules without hashing them.
-	svc.nikunjy.index(f.Rules, ruleQueries, evaluators)
+	nikunjycache.Index(svc.nikunjy, ruleAccess(), f.Rules, ruleQueries, evaluators)
 
 	return nil
 }
@@ -644,7 +645,7 @@ func (f *InternalFlag) isExperimentationOver(evaluationDate time.Time) bool {
 
 // validateRules validates the rules (not the default one) and returns the evaluator of their nikunjy
 // queries, known being the evaluators that were validated before (nil if there is none).
-func (f *InternalFlag) validateRules(svc *Service, known []nikunjyKnownQuery) ([]*parser.Evaluator, error) {
+func (f *InternalFlag) validateRules(svc *Service, known []nikunjycache.KnownQuery) ([]*parser.Evaluator, error) {
 	const isDefaultRule = false
 
 	ruleNames := map[string]any{}
@@ -659,7 +660,7 @@ func (f *InternalFlag) validateRules(svc *Service, known []nikunjyKnownQuery) ([
 			knownEvaluator *parser.Evaluator
 		)
 		if known != nil {
-			knownEvaluator = known[i].evaluator
+			knownEvaluator = known[i].Evaluator
 		}
 
 		evaluators[i], err = rule.validate(svc, isDefaultRule, f.GetVariations(), knownEvaluator)

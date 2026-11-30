@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -28,7 +29,7 @@ func (s *Service) compiledQuery(raw string) *compiledQuery {
 	}
 
 	// the segment queries of the rules that were validated are compiled already, and live with their rules
-	if v, ok := s.segmentQueries.load(raw); ok {
+	if v, ok := s.segmentQueries.Load(raw); ok {
 		return v
 	}
 
@@ -58,4 +59,14 @@ func newCompiledQuery(raw string) *compiledQuery {
 	}
 
 	return compiled
+}
+
+// ruleAccess is how the cache of the nikunjy evaluators reads a rule.
+func ruleAccess() nikunjycache.Access[Rule] {
+	return nikunjycache.Access[Rule]{
+		Enabled:   func(r *Rule) bool { return !r.IsDisable() },
+		Query:     func(r *Rule) *string { return r.Query },
+		Hash:      func(r *Rule) *uint64 { return &r.QueryHash },
+		IsNikunjy: func(raw string) bool { return queryFormatOf(raw) == NikunjyQueryFormat },
+	}
 }
