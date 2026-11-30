@@ -1,0 +1,7 @@
+status: 400
+Content-Type: application/json
+Vary: Origin
+X-Gofeatureflag-Version: v0.0.0-fixture
+X-Semaphore-Version: v0.0.0-fixture
+---
+"{\"message\":\"assertRequest: the 'user' field is no longer supported, send an 'evaluationContext' instead\"}\n"

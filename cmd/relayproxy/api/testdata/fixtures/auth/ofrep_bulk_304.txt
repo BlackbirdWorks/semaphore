@@ -1,0 +1,7 @@
+status: 304
+Etag: "311-35b0df80e7ebf5612cdccfcd9afcea11b95f2e1e"
+Vary: Origin
+X-Gofeatureflag-Version: v0.0.0-fixture
+X-Semaphore-Version: v0.0.0-fixture
+---
+""

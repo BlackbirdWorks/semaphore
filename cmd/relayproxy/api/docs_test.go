@@ -368,7 +368,7 @@ func Test_Upload(t *testing.T) {
 			}
 
 			// the outcome, end to end
-			baseURL := startGoldenServer(t, testConfig(t), api.WithReadTimeout(tt.timeout))
+			baseURL := startFixtureServer(t, testConfig(t), api.WithReadTimeout(tt.timeout))
 			conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(
 				t.Context(),
 				protocol.NetworkTCP,

@@ -764,7 +764,7 @@ metric registry) and the consumer and admin settings are not available.
 
 ## Full example
 
-This file is the golden test input of the package (`cmd/relayproxy/bootstrap/testdata/bootstrap.yaml`): a test checks that this block is that file, and that it passes `semaphore-cli config validate`.
+This file is the fixture test input of the package (`cmd/relayproxy/bootstrap/testdata/bootstrap.yaml`): a test checks that this block is that file, and that it passes `semaphore-cli config validate`.
 
 <!-- full-example -->
 ```yaml

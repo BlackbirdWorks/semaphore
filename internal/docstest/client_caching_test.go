@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/configsync"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
@@ -19,8 +20,7 @@ const (
 	methodPost = "post"
 	methodGet  = "get"
 
-	cachingPage   = docsRoot + "/openfeature/client-caching.md"
-	openAPIGolden = repoRoot + "/cmd/relayproxy/api/testdata/openapi.golden.json"
+	cachingPage = docsRoot + "/openfeature/client-caching.md"
 )
 
 func readText(t *testing.T, path string) string {
@@ -99,7 +99,9 @@ func TestClientCachingPageEndpointsMatchTheOpenAPIDocument(t *testing.T) {
 		} `json:"paths"`
 	}
 
-	require.NoError(t, json.Unmarshal([]byte(readText(t, openAPIGolden)), &doc))
+	raw, err := api.OpenAPIJSON()
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &doc))
 
 	tests := []struct {
 		method          string

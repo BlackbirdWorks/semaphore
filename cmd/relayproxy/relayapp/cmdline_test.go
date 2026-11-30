@@ -2,6 +2,7 @@ package relayapp_test
 
 import (
 	"bytes"
+	"embed"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,7 +12,11 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 // TestMain pins the clock once for the whole package.
 func TestMain(m *testing.M) {
@@ -37,12 +42,11 @@ const (
 	exitUsage = 2
 )
 
-// The help text and the usage printed with an unknown flag are pinned by a golden file.
-func TestHelpGolden(t *testing.T) {
+// The help text and the usage printed with an unknown flag are pinned by a fixture file.
+func TestHelp(t *testing.T) {
 	t.Parallel()
 
-	golden, err := os.ReadFile(filepath.Join("testdata", "help.golden"))
-	require.NoError(t, err)
+	help := fixture.ReadString(t, fixturesFS, "help.txt")
 
 	tests := []struct {
 		name       string
@@ -51,10 +55,10 @@ func TestHelpGolden(t *testing.T) {
 		args       []string
 		wantCode   int
 	}{
-		{name: helpName, args: []string{helpFlag}, wantStdout: string(golden)},
+		{name: helpName, args: []string{helpFlag}, wantStdout: help},
 		{
 			name: "unknown flag", args: []string{unknownFlag}, wantCode: exitUsage,
-			wantStderr: "semaphore: invalid command line: unknown flag --nope\n\n" + string(golden),
+			wantStderr: "semaphore: invalid command line: unknown flag --nope\n\n" + help,
 		},
 	}
 	for _, tt := range tests {

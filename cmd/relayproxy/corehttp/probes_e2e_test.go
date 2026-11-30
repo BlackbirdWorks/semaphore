@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 const (
@@ -182,12 +183,12 @@ func TestInfo_CompatAndZeroFlagSets(t *testing.T) {
 	assert.Contains(t, raw, "config")
 }
 
-// TestInfo_DegradedGolden pins /info after a bad object and a withdrawn flag set, and that no key is in it.
-func TestInfo_DegradedGolden(t *testing.T) {
+// TestInfo_Degraded pins /info after a bad object and a withdrawn flag set, and that no key is in it.
+func TestInfo_Degraded(t *testing.T) {
 	t.Parallel()
 
 	// a cold start: the bootstrap round ends alone before the first manifest. On a warm start the engine could take the
-	// file and the first manifest in one round (it is latest-wins), and the golden count of applied rounds would be
+	// file and the first manifest in one round (it is latest-wins), and the fixture count of applied rounds would be
 	// 3 or 4 depending on the scheduling.
 	rig := newV2With(t, &v2Options{cold: true})
 	rig.publish(t)
@@ -223,21 +224,14 @@ func TestInfo_DegradedGolden(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &info))
 	require.NotNil(t, info.Config)
 
-	// the dates come from the clocks of the stores: the golden pins the rest
+	// the dates come from the clocks of the stores: the fixture pins the rest
 	info.LatestCacheRefresh, info.Flagsets = nil, nil
 	info.Config.Staleness = model.StalenessInfo{}
 
 	got, err := json.MarshalIndent(info, "", "  ")
 	require.NoError(t, err)
 
-	golden := filepath.Join("testdata", "info_degraded.golden.json")
-	if os.Getenv("GOLDEN_UPDATE") != "" {
-		require.NoError(t, os.WriteFile(golden, append(got, '\n'), 0o600))
-	}
-
-	want, err := os.ReadFile(golden)
-	require.NoError(t, err)
-	assert.JSONEq(t, string(want), string(got))
+	fixture.Assert(t, fixturesFS, "info_degraded.json", append(got, '\n'))
 }
 
 var errVeto = errors.New("vetoed by the test")

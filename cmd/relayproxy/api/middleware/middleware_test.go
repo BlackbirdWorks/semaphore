@@ -574,7 +574,7 @@ func TestBodyTag(t *testing.T) {
 	}{
 		{name: "empty", body: "", want: `"0-da39a3ee5e6b4b0d3255bfef95601890afd80709"`},
 		{
-			name: "the flag change body of the golden answers",
+			name: "the flag change body of the fixture answers",
 			body: `{"flags":{"test-flag":1012343640,"test-flag2":4000570807},"hash":2288668776}` + "\n",
 			want: `"77-acddbd6524b942c89c572237829efa3fef4c15de"`,
 		},

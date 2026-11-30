@@ -17,7 +17,7 @@ In an application, this looks like `client.track("event-name", context, details)
 
 ## How it works
 
-The relay proxy accepts tracking events on `POST /v1/data/collector` (see `cmd/relayproxy/api/testdata/openapi.golden.json` for the request schema) and forwards them to your configured **tracking** exporters. The relay proxy never calls `track` itself.
+The relay proxy accepts tracking events on `POST /v1/data/collector` (see `cmd/relayproxy/api/testdata/fixtures/openapi.json` for the request schema) and forwards them to your configured **tracking** exporters. The relay proxy never calls `track` itself.
 
 > [!NOTE]
 > Generic OFREP providers do not call `POST /v1/data/collector`. Sending tracking events requires a provider that implements this endpoint (the GO Feature Flag providers do, see [client compatibility](../relay-proxy/client-compatibility.md)) or a direct HTTP request from your application.

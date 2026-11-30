@@ -1,0 +1,8 @@
+status: 400
+Content-Type: text/plain; charset=utf-8
+Vary: Origin
+X-Gofeatureflag-Version: v0.0.0-fixture
+X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
+---
+"Bad Request\n"

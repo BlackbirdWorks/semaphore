@@ -397,7 +397,7 @@ func OpenAPI() *huma.OpenAPI {
 	return rs.api.OpenAPI()
 }
 
-// OpenAPIJSON returns the OpenAPI document as it is committed in the golden file: indented JSON, with a newline at
+// OpenAPIJSON returns the OpenAPI document as it is committed in the OpenAPI fixture: indented JSON, with a newline at
 // the end.
 func OpenAPIJSON() ([]byte, error) {
 	doc, err := json.MarshalIndent(OpenAPI(), "", "  ")

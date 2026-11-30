@@ -2,6 +2,7 @@ package bootstrap_test
 
 import (
 	"bytes"
+	"embed"
 	"os"
 	"testing"
 
@@ -9,7 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 func loadExample(t *testing.T) *bootstrap.Config {
 	t.Helper()
@@ -23,7 +28,7 @@ func loadExample(t *testing.T) *bootstrap.Config {
 	return cfg
 }
 
-func TestExampleEffectivePrintGolden(t *testing.T) {
+func TestExampleEffectivePrint(t *testing.T) {
 	t.Parallel()
 
 	cfg := loadExample(t)
@@ -31,9 +36,7 @@ func TestExampleEffectivePrintGolden(t *testing.T) {
 	var got bytes.Buffer
 	require.NoError(t, cfg.Print(&got))
 
-	want, err := os.ReadFile("testdata/bootstrap.effective.golden.yaml")
-	require.NoError(t, err)
-	assert.Equal(t, string(want), got.String())
+	fixture.Assert(t, fixturesFS, "bootstrap.effective.yaml", got.String())
 }
 
 func TestExampleContent(t *testing.T) {
