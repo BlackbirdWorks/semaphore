@@ -10,16 +10,16 @@ guess a key: if this page has no row for a field, report it as not converted.
   repeat it.
 - In this page "the old relay" is the `GO Feature Flag` relay proxy.
 
-## 1. Purpose and how to use this page
+## Purpose and how to use this page
 
 Inputs the agent needs:
 
 - The old configuration file (YAML, JSON or TOML). It is `goff-proxy.yaml` by default and is searched in `./`,
   `/goff/` and `/etc/opt/goff/`.
-- The environment variables of the old relay. They override the file. See [section 5](#5-environment-variables-and-command-line).
+- The environment variables of the old relay. They override the file. See [environment variables and command line](#environment-variables-and-command-line).
 - The command line of the old relay. It has one flag: `--config`.
 - The flag files, or the means to download them: a path, a bucket, a URL, a repository.
-- The answers to the questions in [section 2](#2-conversion-procedure) that the files cannot give (a region, a bucket
+- The answers to the questions in [conversion procedure](#conversion-procedure) that the files cannot give (a region, a bucket
   for the new control plane).
 
 Outputs the agent must produce:
@@ -29,7 +29,7 @@ Outputs the agent must produce:
   `flagsets/` with the flag-set documents.
 - The list of manual steps (what the agent cannot do: create a bucket, set a variable, schedule a publish).
 - The list of dropped settings (what has no equivalent).
-- The report of [section 9](#9-report-template).
+- The report of [report template](#report-template).
 
 What changes in shape, in one table:
 
@@ -40,13 +40,13 @@ What changes in shape, in one table:
 | Exporters, notifiers and polling per flag set | Exporters, notifiers and polling belong to the whole relay |
 | The flag file is YAML, JSON or TOML | A flag file is YAML or JSON, and its name matches `^[a-z][a-z0-9-]{0,62}$` |
 
-## 2. Conversion procedure
+## Conversion procedure
 
 Work through the steps in this order. Each step names the table that holds its rules.
 
 1. **Collect the old configuration.**
    - Read the file. Apply the environment variables over it: a variable overrides the file. The rules are in
-     [section 5](#5-environment-variables-and-command-line).
+     [environment variables and command line](#environment-variables-and-command-line).
    - If the file has `envVariablePrefix`, read the variables with that prefix.
 2. **Pick the form.** The old relay uses the first that applies:
    - `flagsets` is not empty: the **flag-sets form**. Ignore the top-level `retriever`, `retrievers`, `exporter`,
@@ -62,8 +62,8 @@ Work through the steps in this order. Each step names the table that holds its r
 5. **Control plane store.** Write `connections` and `controlPlane`. Choose the store as in
    [Control plane store](#control-plane-store).
 6. **Flag sets and keys.** Write one flag-set document. Use the rules of
-   [Flag sets](#flag-sets) and [section 4](#4-api-keys).
-7. **Admin keys.** Convert `authorizedKeys.admin` to `auth.adminKeys`, see [section 4](#4-api-keys).
+   [Flag sets](#flag-sets) and [API keys](#api-keys).
+7. **Admin keys.** Convert `authorizedKeys.admin` to `auth.adminKeys`, see [API keys](#api-keys).
 8. **Exporters.** Convert with [table 6](#table-6-exporters).
 9. **Notifiers.** Convert with [table 7](#table-7-notifiers).
 10. **Telemetry and logging.** Convert with [table 2](#table-2-logging-telemetry-and-the-rest).
@@ -71,8 +71,8 @@ Work through the steps in this order. Each step names the table that holds its r
     [table 2](#table-2-logging-telemetry-and-the-rest) and [table 3](#table-3-polling-and-flag-set-settings).
 12. **Check the completeness.** Every field of the old file must be in the converted file, in the manual steps or in
     the dropped list. A field that is in none of them is a mistake.
-13. **Validate** with [section 8](#8-validation).
-14. **Report** with [section 9](#9-report-template).
+13. **Validate** with [validation](#validation).
+14. **Report** with [report template](#report-template).
 
 Rules for every step:
 
@@ -130,7 +130,7 @@ The relay reads flags from one store. Pick it with this rule:
 |---|---|
 | `retriever` first, then `retrievers` in order | `sources`: the flag files, in that order |
 | `authorizedKeys.evaluation` and the deprecated top-level `apiKeys` | `apiKeys`: both lists, without duplicates |
-| No `authorizedKeys.evaluation` and no `apiKeys` | No `apiKeys`: the flag set is public, see [section 4](#4-api-keys) |
+| No `authorizedKeys.evaluation` and no `apiKeys` | No `apiKeys`: the flag set is public, see [API keys](#api-keys) |
 | (no name) | `name: main` |
 
 **Flag-sets form** (`flagsets`). Write one flag-set entry for each old entry, in one document:
@@ -154,7 +154,7 @@ flagSets:
     apiKeys: [my-key]
 ```
 
-## 3. Mapping tables
+## Mapping tables
 
 Status values:
 
@@ -197,7 +197,7 @@ list entries.
 | `disableVersionHeader` | | The version header is always sent | not supported |
 | `disableFlagDetailsInStream` | | The change streams always carry the flag definitions | not supported |
 | `version` | `version` | The old key held the build version and the loader overwrote it. Always write `version: 2` | not needed |
-| `envVariablePrefix` | | The variables are the fixed `SEMAPHORE_*` ones, see [section 5](#5-environment-variables-and-command-line) | not supported |
+| `envVariablePrefix` | | The variables are the fixed `SEMAPHORE_*` ones, see [environment variables and command line](#environment-variables-and-command-line) | not supported |
 
 ### Table 2: logging, telemetry and the rest
 
@@ -230,7 +230,7 @@ and report the difference.
 |---|---|---|---|
 | `pollingInterval`, `flagsets[].pollingInterval` | `controlPlane.manifest.pollInterval` | Milliseconds to a duration: `30000` is `30s`. Default `60000` and `60s`. Minimum `1s`. A negative value (polling off) has no equivalent | renamed |
 | `enablePollingJitter`, `flagsets[].enablePollingJitter` | `controlPlane.manifest.jitter` | The default differs: old `false` (none), new `0.1` (10%, always on). Write nothing. Write `jitter: 0` only if the user needs exact polling times, and report the difference | renamed |
-| `startWithRetrieverError`, `flagsets[].startWithRetrieverError` | | The relay always starts and retries with backoff, see [section 7](#7-behaviour-differences) | not needed |
+| `startWithRetrieverError`, `flagsets[].startWithRetrieverError` | | The relay always starts and retries with backoff, see [behaviour differences](#behaviour-differences) | not needed |
 | `disableNotifierOnInit`, `flagsets[].disableNotifierOnInit` | | No key. A new flag set announces all its flags as added to the notifiers at the first generation, as with the old default `false`. Report it when the old value is `true` | not supported |
 | `persistentFlagConfigurationFile`, `flagsets[].persistentFlagConfigurationFile` | `controlPlane.stateDir` | A file becomes a directory the relay can write. The file itself is not read | restructured |
 | `fileFormat`, `flagsets[].fileFormat` | | The format comes from the file extension. `toml` needs a conversion, see [the flag file format](#the-flag-file-format) | not needed |
@@ -347,7 +347,7 @@ An exporter of kind `s3`, `kinesis` or `sqs` names a `connection` of the same ty
 | `exporters[].tracerName` | `exporters.<name>.tracerName` | Same. `opentelemetry` | same |
 | `exporters[].kafka.topic` | `exporters.<name>.kafka.topic` | Same | same |
 | `exporters[].kafka.addresses` | `exporters.<name>.kafka.addresses` | A list of `host:port`. A comma-separated string becomes a list | same |
-| `exporters[].kafka.config` | `exporters.<name>.kafka.*` | The Sarama settings. Lower-case the first letter of each path part and lower-case an all-capitals part: `Producer.Compression` is `kafka.producer.compression`, `Net.SASL.Enable` is `kafka.net.sasl.enable`. Keep a key only if it is in [the Kafka settings](../relay-proxy/bootstrap-config.md#exporters-name-kafka). Passwords are secret references | restructured |
+| `exporters[].kafka.config` | `exporters.<name>.kafka.*` | The Sarama settings. Lower-case the first letter of each path part and lower-case an all-capitals part: `Producer.Compression` is `kafka.producer.compression`, `Net.SASL.Enable` is `kafka.net.sasl.enable`. An all-capitals suffix `ID` becomes `Id`: `ClientID` is `kafka.clientId`, `RackID` is `kafka.rackId`, `SCRAMAuthzID` is `kafka.net.sasl.scramAuthzId`. Keep a key only if it is in [the Kafka settings](../relay-proxy/bootstrap-config.md#exporters-name-kafka). Passwords are secret references | restructured |
 
 New keys with no old field: `exporters.<name>.overflowPolicy`, `exporters.<name>.blockTimeout`,
 `exporters.<name>.maxBytes`, `exporters.<name>.drainTimeout` and `exporters.<name>.retry.*`. Write none of them unless
@@ -372,13 +372,13 @@ A notifier list becomes a map: `notifiers.<name>`. Every notifier receives the c
 
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
-| `authorizedKeys.evaluation` | `flagSets[].apiKeys` | The keys of the flag set. See [section 4](#4-api-keys) | restructured |
+| `authorizedKeys.evaluation` | `flagSets[].apiKeys` | The keys of the flag set. See [API keys](#api-keys) | restructured |
 | `apiKeys` | `flagSets[].apiKeys` | Deprecated form of `authorizedKeys.evaluation` | restructured |
 | `authorizedKeys.admin` | `auth.adminKeys` | A list of plain strings | renamed |
 | `flagsets[].apiKeys` | `flagSets[].apiKeys` | The keys of that flag set | restructured |
 | `flagsets[].name` | `flagSets[].name` | Lower case with hyphens | renamed |
 
-## 4. API keys
+## API keys
 
 Plain string keys work as they are. Copy them unchanged. Semaphore has no hashed key form, so there is nothing to
 hash.
@@ -409,7 +409,7 @@ Rules:
 
 Report each key moved, each key dropped and each public flag set. Never print a key in the report: print its count.
 
-## 5. Environment variables and command line
+## Environment variables and command line
 
 ### Old relay
 
@@ -440,7 +440,7 @@ Report each key moved, each key dropped and each public flag set. Never print a 
 | `SERVER_MONITORINGPORT`, `MONITORINGPORT` | `SEMAPHORE_OPS_LISTEN` (`--ops-listen`) | One value `host:port`. It creates an `ops` listener if there is none |
 | `POLLINGINTERVAL` | none | Write `controlPlane.manifest.pollInterval` in the file |
 | `PERSISTENTFLAGCONFIGURATIONFILE` | `SEMAPHORE_STATE_DIR` (`--state-dir`) | A directory, not a file |
-| `RETRIEVERS_<i>_*`, `RETRIEVER_*` | none | Flags are published, see [section 2](#2-conversion-procedure) |
+| `RETRIEVERS_<i>_*`, `RETRIEVER_*` | none | Flags are published, see [conversion procedure](#conversion-procedure) |
 | `EXPORTERS_<i>_*`, `NOTIFIERS_<i>_*`, `FLAGSETS_<i>_*`, `AUTHORIZEDKEYS_*` and every other option | none | Write the setting in the file. Read secrets with `{fromEnv: NAME}`, where `NAME` is any variable you choose |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`, `OTEL_SERVICE_NAME` | the same variables | The OpenTelemetry SDK reads them. A variable that is set wins over `observability.tracing` |
 | `JAEGER_*` | none | The remote Jaeger sampler does not exist |
@@ -449,7 +449,7 @@ Report each key moved, each key dropped and each public flag set. Never print a 
 | (none) | `SEMAPHORE_SHUTDOWN_DRAIN_DELAY`, `SEMAPHORE_SHUTDOWN_TIMEOUT` | `server.shutdown.drainDelay` (`0s`), `server.shutdown.timeout` (`15s`) |
 
 An old deployment set most options through variables. For each such variable, find its option with the rule above, then
-use the tables of [section 3](#3-mapping-tables) as if the option were in the file.
+use the tables of [mapping tables](#mapping-tables) as if the option were in the file.
 
 ### Container deployments
 
@@ -464,7 +464,7 @@ use the tables of [section 3](#3-mapping-tables) as if the option were in the fi
 | Image user | Non-root user `65532`. A `controlPlane.stateDir` must be writable by it |
 | Entry point `/go-feature-flag` | Entry point `/usr/local/bin/semaphore` |
 
-## 6. Worked examples
+## Worked examples
 
 Each example shows the old file and the files it becomes. The names that the agent had to choose are written in
 italics in the comments. The values of the examples are not real: the bucket names, hosts and keys are placeholders.
@@ -477,7 +477,7 @@ flags-repo/
   flagsets/<name>.yaml      the flag-set document
 ```
 
-After each example, the agent runs the commands of [section 8](#8-validation).
+After each example, the agent runs the commands of [validation](#validation).
 
 ### Example A: a file retriever and one key
 
@@ -913,7 +913,7 @@ Manual steps
 - The token of the github retriever was used for the download only; it is not in the new files
 ```
 
-## 7. Behaviour differences
+## Behaviour differences
 
 Only what the code does today.
 
@@ -933,7 +933,7 @@ Only what the code does today.
 - **Reload.** The old relay watched its file and the retrievers. Semaphore applies a flag change when a new manifest
   generation appears, in place. A change of the bootstrap file needs a restart, except `auth.adminKeys`, which
   `SIGHUP` reloads. See [live reload](../concepts/live-reload.md).
-- **Keys.** Every request needs a key unless a flag set is public, see [section 4](#4-api-keys).
+- **Keys.** Every request needs a key unless a flag set is public, see [API keys](#api-keys).
 - **Exporters and notifiers.** They belong to the whole relay.
 - **Limits.**
   - `server.collector.maxEvents` (default `20000`) and `server.collector.maxBodySize` (default `16MiB`): a larger
@@ -947,7 +947,7 @@ Only what the code does today.
   [metric renames](metric-renames.md).
 - **Rules.** Some JsonLogic rules evaluate differently, see [JsonLogic behaviour changes](jsonlogic-3-11.md).
 
-## 8. Validation
+## Validation
 
 Run these commands in order. Stop at the first failure and fix its cause.
 
@@ -970,7 +970,7 @@ semaphore-cli publish verify --config bootstrap.yaml
 Start the relay with the variables of the manual steps set:
 
 ```shell
-SEMAPHORE_LISTEN=:1031 semaphore --config bootstrap.yaml
+semaphore --config bootstrap.yaml
 curl -s http://localhost:1031/readyz
 ```
 
@@ -982,7 +982,7 @@ A healthy start logs these lines (JSON, shortened):
 "msg":"runtime reload","outcome":"applied","code":"applied","generation":1
 ```
 
-`/readyz` answers `{"state":"serving","ready":true}`. With an `ops` listener, ask that listener.
+`/readyz` answers `{"state":"serving","ready":true}`. Adapt the address to the converted file: ask the `ops` listener when there is one, and use `curl --unix-socket PATH http://localhost/readyz` with `server.unixSocketPath`. To move a listener without editing the file, set `SEMAPHORE_LISTEN`, but not with `server.unixSocketPath`.
 
 An exporter that cannot start (for example a Kafka cluster that is not reachable) does not stop the relay: `/readyz`
 and `/info` report it, and the other exporters keep running.
@@ -1009,7 +1009,7 @@ Final checklist for the agent:
 - [ ] The relay starts and `/readyz` answers `200`.
 - [ ] The report lists what was dropped and what the user must do.
 
-## 9. Report template
+## Report template
 
 Give the user this block, filled in. Print counts of keys, not keys.
 
