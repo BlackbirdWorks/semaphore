@@ -18,10 +18,11 @@ const (
 	flagTarget = "target"
 )
 
-// errUsage is wrapped by the error of command line flags that do not parse.
-var errUsage = errors.New("invalid command line")
+// ErrUsage is wrapped by the error of command line flags that do not parse.
+var ErrUsage = errors.New("invalid command line")
 
-type cli struct {
+// Command is the command line of the soak command.
+type Command struct {
 	Target        string        `default:"library"               help:"library | relay"          name:"target"`
 	Endpoint      string        `default:"semaphore-eval"        help:"${helpEndpoint}"          name:"endpoint"`
 	Protocol      string        `default:"http1"                 help:"${helpProtocol}"          name:"protocol"`
@@ -121,7 +122,7 @@ func normalizeArgs(args []string) []string {
 	return out
 }
 
-func newParser(command *cli, out io.Writer) (*kong.Kong, error) {
+func newParser(command *Command, out io.Writer) (*kong.Kong, error) {
 	parser, err := kong.New(
 		command,
 		kong.Name("soak"),
@@ -133,31 +134,35 @@ func newParser(command *cli, out io.Writer) (*kong.Kong, error) {
 		helpVars(),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUsage, err)
+		return nil, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
 	return parser, nil
 }
 
-func parseCommandLine(args []string) (cli, error) {
-	var command cli
+// ParseCommandLine parses the arguments of the command. Besides the double-dash flags of kong it takes the
+// single-dash spellings of the standard library (-target relay, -help), and a value that starts with a dash after
+// a flag that takes one. An error wraps [ErrUsage].
+func ParseCommandLine(args []string) (Command, error) {
+	var command Command
 
 	parser, err := newParser(&command, io.Discard)
 	if err != nil {
-		return cli{}, err
+		return Command{}, err
 	}
 
 	_, err = parser.Parse(normalizeArgs(args))
 	if err != nil {
-		return cli{}, fmt.Errorf("%w: %w", errUsage, err)
+		return Command{}, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
 	return command, nil
 }
 
-func usageText() string {
+// UsageText is the help of the command.
+func UsageText() string {
 	var (
-		command cli
+		command Command
 		out     strings.Builder
 	)
 

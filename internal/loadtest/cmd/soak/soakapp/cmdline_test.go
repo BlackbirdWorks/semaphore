@@ -1,4 +1,4 @@
-package soakapp
+package soakapp_test
 
 import (
 	"testing"
@@ -6,23 +6,22 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/loadtest/cmd/soak/soakapp"
 )
 
 const (
-	targetLibrary  = "library"
-	targetRelay    = "relay"
 	singleTarget   = "-target"
 	singleNopeFlag = "-nope"
 	dashCPUProfile = "-cpu.pprof"
-	flagLongTarget = "--target"
 	flagLongFlag   = "--flag"
 	flagLongWorker = "--workers"
 	flagLongWarmup = "--warmup"
 )
 
-func defaultCLI() cli {
-	return cli{
-		Target:        targetLibrary,
+func defaultCLI() soakapp.Command {
+	return soakapp.Command{
+		Target:        library,
 		Endpoint:      "semaphore-eval",
 		Protocol:      "http1",
 		Exporter:      "discard",
@@ -35,7 +34,7 @@ func defaultCLI() cli {
 	}
 }
 
-func withCLIFields(fn func(*cli)) cli {
+func withCLIFields(fn func(*soakapp.Command)) soakapp.Command {
 	c := defaultCLI()
 	fn(&c)
 
@@ -48,7 +47,7 @@ func TestParseCommandLine(t *testing.T) {
 	tests := []struct {
 		name    string
 		args    []string
-		want    cli
+		want    soakapp.Command
 		wantErr bool
 	}{
 		{
@@ -59,9 +58,9 @@ func TestParseCommandLine(t *testing.T) {
 			name: "all flags with double dash",
 			args: []string{
 				"--target=relay",
-				"--endpoint", "ofrep-bulk",
+				endpointFlag, ofrepBulkEndpoint,
 				"--protocol=h2c",
-				"--exporter", "slow",
+				exporterFlag, slowExporter,
 				"--flag=custom-flag",
 				"--cpuprofile=/tmp/cpu.pprof",
 				"--duration=30s",
@@ -72,11 +71,11 @@ func TestParseCommandLine(t *testing.T) {
 				"--workers=4",
 				"--warmup=3",
 			},
-			want: cli{
-				Target:        targetRelay,
-				Endpoint:      "ofrep-bulk",
+			want: soakapp.Command{
+				Target:        relayName,
+				Endpoint:      ofrepBulkEndpoint,
 				Protocol:      "h2c",
-				Exporter:      "slow",
+				Exporter:      slowExporter,
 				FlagKey:       "custom-flag",
 				CPUProfile:    "/tmp/cpu.pprof",
 				Duration:      30 * time.Second,
@@ -91,14 +90,14 @@ func TestParseCommandLine(t *testing.T) {
 		{
 			name: "legacy single-dash flags",
 			args: []string{
-				singleTarget, targetRelay,
+				singleTarget, relayName,
 				"-endpoint=ofrep-eval",
 				"-duration", "10s",
 				"-heap-tolerance=0.1",
 				"-workers", "2",
 			},
-			want: withCLIFields(func(c *cli) {
-				c.Target = targetRelay
+			want: withCLIFields(func(c *soakapp.Command) {
+				c.Target = relayName
 				c.Endpoint = "ofrep-eval"
 				c.Duration = 10 * time.Second
 				c.HeapTolerance = 0.1
@@ -108,7 +107,7 @@ func TestParseCommandLine(t *testing.T) {
 		{
 			name: "help long and short",
 			args: []string{"-h"},
-			want: withCLIFields(func(c *cli) { c.Help = true }),
+			want: withCLIFields(func(c *soakapp.Command) { c.Help = true }),
 		},
 		{
 			name: "help=false",
@@ -118,16 +117,34 @@ func TestParseCommandLine(t *testing.T) {
 		{
 			name: "dash-prefixed profile filename and negative workers",
 			args: []string{"-cpuprofile", dashCPUProfile, flagLongFlag, singleTarget, "-workers", "-1"},
-			want: withCLIFields(func(c *cli) {
+			want: withCLIFields(func(c *soakapp.Command) {
 				c.CPUProfile = dashCPUProfile
 				c.FlagKey = singleTarget
 				c.Workers = -1
 			}),
 		},
-		{name: "unknown flag", args: []string{"--nope"}, wantErr: true},
+		{
+			name: "single-dash value flags and help",
+			args: []string{singleTarget, relayName, "-help"},
+			want: withCLIFields(func(c *soakapp.Command) {
+				c.Target = relayName
+				c.Help = true
+			}),
+		},
+		{
+			name:    "single-dash unknown flag after a value flag",
+			args:    []string{singleTarget, relayName, singleNopeFlag},
+			wantErr: true,
+		},
+		{
+			name:    "a terminator stops the rewriting",
+			args:    []string{singleTarget, library, "--", "-endpoint", "x"},
+			wantErr: true,
+		},
+		{name: "unknown flag", args: []string{flagNope}, wantErr: true},
 		{name: "unknown single-dash flag", args: []string{singleNopeFlag}, wantErr: true},
-		{name: "unknown flag after help", args: []string{"--help", "--nope"}, wantErr: true},
-		{name: "invalid duration", args: []string{"--duration", "abc"}, wantErr: true},
+		{name: "unknown flag after help", args: []string{"--help", flagNope}, wantErr: true},
+		{name: "invalid duration", args: []string{durationFlag, "abc"}, wantErr: true},
 		{name: "invalid workers", args: []string{flagLongWorker, "abc"}, wantErr: true},
 		{name: "unexpected positional arg after --", args: []string{"--", singleTarget}, wantErr: true},
 	}
@@ -136,49 +153,15 @@ func TestParseCommandLine(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := parseCommandLine(tt.args)
+			got, err := soakapp.ParseCommandLine(tt.args)
 			if tt.wantErr {
-				require.ErrorIs(t, err, errUsage)
+				require.ErrorIs(t, err, soakapp.ErrUsage)
 
 				return
 			}
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestNormalizeArgs(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		args []string
-		want []string
-	}{
-		{
-			name: "single-dash value and help flags",
-			args: []string{singleTarget, targetRelay, "-help", "-h", singleNopeFlag},
-			want: []string{flagLongTarget, targetRelay, "--help", "-h", singleNopeFlag},
-		},
-		{
-			name: "double-dash value starting with dash is joined with equals",
-			args: []string{flagLongFlag, singleTarget, "-cpuprofile", dashCPUProfile, "-endpoint=ofrep-eval"},
-			want: []string{"--flag=-target", "--cpuprofile=" + dashCPUProfile, "--endpoint=ofrep-eval"},
-		},
-		{
-			name: "double-dash terminator stops normalization",
-			args: []string{singleTarget, targetLibrary, "--", "-endpoint", "x"},
-			want: []string{flagLongTarget, targetLibrary, "--", "-endpoint", "x"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, normalizeArgs(tt.args))
 		})
 	}
 }

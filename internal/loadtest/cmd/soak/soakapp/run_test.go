@@ -1,4 +1,4 @@
-package soakapp
+package soakapp_test
 
 import (
 	"bytes"
@@ -15,12 +15,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/internal/loadtest/cmd/soak/soakapp"
 )
 
 const (
 	passVerdict        = "PASS memory-stable"
 	failVerdict        = "FAIL memory-stable"
 	ofrepBulkEndpoint  = "ofrep-bulk"
+	slowExporter       = "slow"
+	flagNope           = "--nope"
+	durationFlag       = "--duration"
 	h2cProtocol        = "h2c"
 	discardExporter    = "discard"
 	testWarmupMin      = 2
@@ -39,11 +43,12 @@ const (
 	testCallsPerSec    = 100.0
 	testTrackingModes  = 2
 	exitFail           = 1
+	exitUsageCode      = 2
 )
 
-// driveSamples returns a deterministic soakRunner that drives a fixed number of sampler ticks and
+// driveSamples returns a deterministic soakapp.Runner that drives a fixed number of sampler ticks and
 // evaluations against target without depending on wall-clock ticks, GC, or process memory metrics.
-func driveSamples(sampleCount, evalsPerSample int, gotOpts *loadtest.Options, gotFlagsPerCall *int) soakRunner {
+func driveSamples(sampleCount, evalsPerSample int, gotOpts *loadtest.Options, gotFlagsPerCall *int) soakapp.Runner {
 	return func(
 		ctx context.Context,
 		target loadtest.Target,
@@ -175,8 +180,8 @@ func TestRun_Verdicts(t *testing.T) {
 		{
 			name: "library target",
 			args: []string{
-				flagLongTarget, targetLibrary,
-				"--duration", "1s",
+				targetFlag, library,
+				durationFlag, "1s",
 				"--interval", "100ms",
 				flagLongWarmup, "1",
 				flagLongWorker, "2",
@@ -206,7 +211,7 @@ func TestRun_Verdicts(t *testing.T) {
 		{
 			name: "library target default workers and legacy flags",
 			args: []string{
-				singleTarget, targetLibrary,
+				singleTarget, library,
 				"-duration", "600ms",
 				"-interval", "100ms",
 				"-warmup", "1",
@@ -226,7 +231,7 @@ func TestRun_Verdicts(t *testing.T) {
 		{
 			name: "library target fail verdict on evaluation errors",
 			args: []string{
-				flagLongTarget, targetLibrary,
+				targetFlag, library,
 				flagLongFlag, "does-not-exist",
 				flagLongWarmup, "1",
 				flagLongWorker, "2",
@@ -238,7 +243,7 @@ func TestRun_Verdicts(t *testing.T) {
 		{
 			name: "library target fail verdict on insufficient samples",
 			args: []string{
-				flagLongTarget, targetLibrary,
+				targetFlag, library,
 				flagLongWarmup, "1",
 				flagLongWorker, "2",
 			},
@@ -249,7 +254,7 @@ func TestRun_Verdicts(t *testing.T) {
 		{
 			name: "relay bulk endpoint over h2c",
 			args: []string{
-				flagLongTarget, targetRelay,
+				targetFlag, relayName,
 				"--endpoint", ofrepBulkEndpoint,
 				"--protocol", h2cProtocol,
 				"--exporter", discardExporter,
@@ -280,7 +285,7 @@ func TestRun_Verdicts(t *testing.T) {
 			)
 
 			runner := driveSamples(tt.samples, testEvalsPerSample, &gotOpts, &gotFlags)
-			code := run(t.Context(), tt.args, &stdout, &stderr, runner)
+			code := soakapp.Run(t.Context(), tt.args, &stdout, &stderr, runner)
 			assert.Equal(t, tt.wantCode, code, "stdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
 			assert.Empty(t, stderr.String())
 
@@ -318,7 +323,7 @@ func TestRun_CPUProfile(t *testing.T) {
 				path := filepath.Join(t.TempDir(), "cpu.pprof")
 
 				return []string{
-					flagLongTarget, targetLibrary, "--cpuprofile", path,
+					targetFlag, library, "--cpuprofile", path,
 					flagLongWarmup, "1", flagLongWorker, "2",
 				}, path
 			},
@@ -333,7 +338,7 @@ func TestRun_CPUProfile(t *testing.T) {
 
 				return []string{"--cpuprofile", filepath.Join(t.TempDir(), "missing", "cpu.pprof")}, ""
 			},
-			wantCode:   exitUsage,
+			wantCode:   exitUsageCode,
 			wantStderr: "create CPU profile file",
 		},
 	}
@@ -346,7 +351,7 @@ func TestRun_CPUProfile(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 
-			code := run(
+			code := soakapp.Run(
 				t.Context(),
 				args,
 				&stdout,
