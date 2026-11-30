@@ -133,7 +133,7 @@ task provider-tests
 
 ## Releases
 
-Tags, releases and images are created only by the release workflow, run by hand with a bump type (minor or major); never tag or publish by hand, except that an owner may push a pre-release tag (`-alpha.N`, `-beta.N`, `-rc.N`) which the same workflow publishes. See [docs/RELEASING.md](docs/RELEASING.md).
+Tags, releases and images are created only by the release workflow, run by hand with a bump type (minor or major); never tag or publish by hand, except that an owner may push a pre-release tag (`-alpha.N`, `-beta.N`, `-rc.N`) which the same workflow publishes. See [docs/dev/releasing.md](docs/dev/releasing.md).
 
 ## Documentation
 

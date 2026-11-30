@@ -15,8 +15,18 @@ task build-relayproxy   # binary: out/bin/semaphore
 Archives for Linux, macOS and Windows are attached to each
 [GitHub Release](https://github.com/BlackbirdWorks/semaphore/releases):
 `semaphore_<version>_<Os>_<arch>.tar.gz` (`.zip` on Windows), with `checksums.txt`, an SBOM per
-archive and a build provenance attestation. See [Releasing](../RELEASING.md#verify-a-release)
-to verify them.
+archive and a build provenance attestation. Verify a download:
+
+```shell
+V=0.1.0
+curl -fLO https://github.com/BlackbirdWorks/semaphore/releases/download/v$V/checksums.txt
+curl -fLO https://github.com/BlackbirdWorks/semaphore/releases/download/v$V/semaphore_${V}_Linux_x86_64.tar.gz
+sha256sum --ignore-missing -c checksums.txt
+gh attestation verify semaphore_${V}_Linux_x86_64.tar.gz -R BlackbirdWorks/semaphore
+```
+
+- Images are not attested or signed; the release archives are.
+- There are no 32-bit builds.
 
 ## Docker
 

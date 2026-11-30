@@ -1,4 +1,6 @@
-# Scale
+# Scale: the test and how to run it
+
+For developers. The user page is [Performance](../performance.md).
 
 The relay targets thousands of flag sets, each with dozens to a hundred flags, reloaded in place and atomically. The
 suite proves it at 5000 flag sets x 100 flags (500,000 flags).
@@ -13,8 +15,8 @@ What to expect on a commodity 4-core machine at that size:
 
 - A change of one flags object rebuilds only the flag sets that list it: the cost follows the change, not the fleet.
 - A reader that evaluates during a swap never gets a failed evaluation or a mix of two generations.
-- A cold start with a [state directory](concepts/control-plane-polling.md) fetches no object. Without it, the relay
-  fetches every object once. See [Measured](relay-proxy/relay-core.md#measured).
+- A cold start with a [state directory](../concepts/control-plane-polling.md) fetches no object. Without it, the relay
+  fetches every object once. See [Measured](../relay-proxy/relay-core.md#measured).
 
 Run the full size with the `bench` build tag:
 
