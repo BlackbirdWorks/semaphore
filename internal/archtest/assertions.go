@@ -212,9 +212,8 @@ func list(ctx context.Context, dir string, build Build, patterns, extra []string
 
 	// no cgo: the packages are read from source, and the pure Go files of the standard library are enough (the module has
 	// no cgo file). It also makes the result the same on a machine that sets CGO_ENABLED=1.
-	cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
-	// no inherited flags: GOFLAGS=-race would add the race tag to every listing and change what each build sees
-	cmd.Env = append(cmd.Env, "GOFLAGS=")
+	// Also no inherited flags: GOFLAGS=-race would add the race tag to every listing and change what each build sees.
+	cmd.Env = append(cmd.Env, "CGO_ENABLED=0", "GOFLAGS=")
 
 	cmd.Stderr = &stderr
 

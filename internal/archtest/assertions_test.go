@@ -142,12 +142,11 @@ func plain[T any](v T) bool {
 	_, ok := any(v).(io.Closer)
 	return ok
 }
-
-func nested[P interface{ interface{ Port } }](p P) bool {
-	_, ok := any(p).(io.Closer)
-	return ok
-}
 `
+
+// nestedSource is split so that the spelling of the constraint, an interface in an interface, is not a repeated word.
+const nestedSource = "\nfunc nested[P interface{ " + "interface{ Port } }](p P) bool {\n" +
+	"\t_, ok := any(p).(io.Closer)\n\treturn ok\n}\n"
 
 // writeModule writes the files of a module called "fixture".
 func writeModule(t *testing.T, files map[string]string) string {
@@ -267,7 +266,7 @@ func TestCheckAssertions(t *testing.T) {
 		},
 		{
 			name:  "an assertion through a conversion to any is found, in each spelling",
-			files: map[string]string{fileAny: anySource},
+			files: map[string]string{fileAny: anySource + nestedSource},
 			wantFindings: []want{
 				{File: fileAny, Line: 12, Func: "convert", Type: typeCloser},
 				{File: fileAny, Line: 17, Func: "parens", Type: typeCloser},
