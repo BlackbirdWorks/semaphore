@@ -41,7 +41,7 @@ func newSnapEnv(tb testing.TB, srv *e2eServer, id int64) *snapEnv {
 		segs[name] = valkeysegment.SegmentOptions{Key: env.setKey(name), VersionKey: env.prefix + name + ":version"}
 	}
 
-	prov, err := valkeysegment.Dial(srv.defaultOption(), &valkeysegment.Options{Segments: segs})
+	prov, err := valkeysegment.Dial(srv.defaultOption(), &valkeysegment.Options{Segments: segs, Timeout: e2eTimeout})
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {

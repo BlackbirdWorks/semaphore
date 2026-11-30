@@ -125,6 +125,11 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return &BuildError{Path: "controlPlane.manifest", Err: err}
 	}
 
+	err = c.assembleAccelerator(ctx, cfg, deps)
+	if err != nil {
+		return err
+	}
+
 	c.svc = flagdef.NewService(flagdef.WithLogger(c.log))
 	engineHooks := deps.Hooks
 	afterRound := engineHooks.AfterRound
@@ -229,6 +234,11 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		c.readerMetrics, err = metric.NewManifestReader(c.registry, cfg.ControlPlane.Connection, c.readerStatus)
 		if err != nil {
 			return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the reader metrics: %w", err)}
+		}
+
+		err = c.registerAcceleratorMetrics(cfg)
+		if err != nil {
+			return err
 		}
 	}
 

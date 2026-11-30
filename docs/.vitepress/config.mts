@@ -184,6 +184,8 @@ export default withMermaid({
           { text: 'Runbook', link: '/relay-proxy/runbook' },
           { text: 'Security', link: '/relay-proxy/security' },
           { text: 'API Endpoints', link: '/relay-proxy/endpoints' },
+          { text: 'Change Stream Limits', link: '/relay-proxy/stream-limits' },
+          { text: 'Event Accelerator', link: '/relay-proxy/event-accelerator' },
           { text: 'Client Compatibility', link: '/relay-proxy/client-compatibility' },
           { text: 'Observability', link: '/relay-proxy/observability' },
           { text: 'Profiling', link: '/relay-proxy/profiling' },

@@ -8,6 +8,8 @@ var (
 	ErrNoControlPlane = errors.New("the bootstrap file has no controlPlane section")
 	// ErrUnknownConnection is returned when a section names a connection that the file does not define.
 	ErrUnknownConnection = errors.New("unknown connection")
+	// ErrAcceleratorNeedsS3 is returned when the event accelerator is set and the control plane is not an S3 bucket.
+	ErrAcceleratorNeedsS3 = errors.New("the event accelerator needs an s3 control plane")
 	// ErrNilConfig is returned when no bootstrap configuration is given.
 	ErrNilConfig = errors.New("no bootstrap configuration")
 	// ErrClosed is returned by [Core.Run] and [Core.Reload] after [Core.Shutdown].

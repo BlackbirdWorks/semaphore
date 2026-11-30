@@ -300,6 +300,37 @@ func (v *validator) controlPlane() {
 	}
 
 	v.signatures(conn, ok, &manifest)
+	v.eventAccelerator(conn, ok, manifest.Accelerator)
+}
+
+// The paths of the settings of the event accelerator.
+const (
+	pathAccelerator   = "controlPlane.manifest.eventAccelerator"
+	pathAccelInterval = pathAccelerator + ".minInterval"
+)
+
+// eventAccelerator checks the notification of the manifest: it needs an S3 control plane (S3 sends the events) and an
+// sqs connection that sets the queue.
+func (v *validator) eventAccelerator(plane Connection, found bool, accel *EventAccelerator) {
+	if accel == nil {
+		return
+	}
+
+	if found && plane.S3 == nil {
+		v.failf(pathAccelerator, ErrInvalidValue, "only an s3 control plane sends event notifications")
+	}
+
+	queue, ok := v.connectionRef(pathAccelerator+".connection", accel.Connection, TypeSQS)
+	if ok && queue.SQS.QueueURL == "" {
+		v.failf(pathAccelerator+".connection", ErrMissingValue, "connection %q sets no queueUrl", accel.Connection)
+	}
+
+	if accel.MinInterval != nil &&
+		(time.Duration(*accel.MinInterval) < MinAcceleratorInterval ||
+			time.Duration(*accel.MinInterval) > MaxAcceleratorInterval) {
+		v.failf(pathAccelInterval, ErrInvalidValue, "expected from %s to %s", MinAcceleratorInterval,
+			MaxAcceleratorInterval)
+	}
 }
 
 // signatures checks the trusted keys of the manifest signature: ids, uniqueness, and the key text when it is inline.

@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 )
 
@@ -312,18 +313,16 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		return nil, fmt.Errorf("server settings: %w", err)
 	}
 
-	metrics := &metric.Metrics{}
-
-	if enabled := cfg.Observability.Metrics.Enabled; enabled == nil || *enabled {
-		metrics, err = metric.NewMetrics(metric.MetricsOpts{
-			Version: opts.Build.Version, EnableBulkMetricFlagNames: cfg.Observability.Metrics.PerFlagLabels,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
-		}
+	metrics, err := newMetrics(cfg, opts.Build.Version)
+	if err != nil {
+		return nil, err
 	}
 
-	streams := corehttp.NewStreams(ctx) // the workers outlive the start: only their profiler labels come from ctx
+	streams, err := newStreams(ctx, cfg, logger, metrics)
+	if err != nil {
+		return nil, err
+	}
+
 	deps := opts.Deps
 	deps.Logger = logger
 	deps.Secrets = opts.Load
@@ -469,6 +468,67 @@ func (r *relay) Shutdown(ctx context.Context) error {
 	return err
 }
 
+// newMetrics makes the metrics of the file: none (the zero value) when the file turns them off.
+func newMetrics(cfg *bootstrap.Config, version string) (*metric.Metrics, error) {
+	if enabled := cfg.Observability.Metrics.Enabled; enabled != nil && !*enabled {
+		return &metric.Metrics{}, nil
+	}
+
+	metrics, err := metric.NewMetrics(metric.MetricsOpts{
+		Version: version, EnableBulkMetricFlagNames: cfg.Observability.Metrics.PerFlagLabels,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
+	}
+
+	return metrics, nil
+}
+
+// newStreams builds the change streams of the file, with their series when there are metrics.
+func newStreams(
+	ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, metrics *metric.Metrics,
+) (*corehttp.Streams, error) {
+	// the workers outlive the start: only their profiler labels come from ctx
+	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger)...)
+
+	if metrics.Enabled() {
+		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
+		if err != nil {
+			_ = streams.Close(ctx)
+
+			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
+		}
+	}
+
+	return streams, nil
+}
+
+// streamOptions are the options of the change streams: the cap and the reconnect window of the file (with the
+// defaults when it leaves them unset).
+func streamOptions(cfg *bootstrap.Config, logger *slog.Logger) []stream.Option {
+	streams := &cfg.Server.Streams
+
+	maxStreams, reconnectMin, reconnectMax := bootstrap.DefaultMaxStreams, bootstrap.DefaultReconnectMin,
+		bootstrap.DefaultReconnectMax
+
+	if streams.MaxConnections != nil {
+		maxStreams = *streams.MaxConnections
+	}
+
+	if streams.ReconnectMin != nil {
+		reconnectMin = time.Duration(*streams.ReconnectMin)
+	}
+
+	if streams.ReconnectMax != nil {
+		reconnectMax = time.Duration(*streams.ReconnectMax)
+	}
+
+	return []stream.Option{
+		stream.WithMaxStreams(maxStreams), stream.WithReconnectWindow(reconnectMin, reconnectMax),
+		stream.WithLogger(logger),
+	}
+}
+
 // shutdownDelay is the value of an optional duration of the file; unset is zero.
 func shutdownDelay(d *bootstrap.Delay) time.Duration {
 	if d == nil {
@@ -562,7 +622,9 @@ func (r *relay) drain(ctx context.Context) {
 		wait = sleepContext
 	}
 
-	err := wait(ctx, r.drainDelay)
+	// the streams close one by one over the delay, each at a moment of its own, so that their clients come back to the
+	// other replicas spread over it and not at the same instant; the waits add up to the delay
+	err := r.streams.Drain(ctx, r.drainDelay, wait)
 	if err != nil {
 		r.log.LogAttrs(
 			context.WithoutCancel(ctx),

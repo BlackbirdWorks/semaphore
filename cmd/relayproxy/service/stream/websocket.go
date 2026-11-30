@@ -66,6 +66,7 @@ type WebsocketServiceImpl struct {
 	inactive           map[WebsocketConnector]string
 	mutex              *sync.RWMutex
 	closed             chan struct{}
+	writeTimer         func(conn WebsocketConnector, timeout time.Duration) (<-chan time.Time, func())
 	hasher             keyHasher
 	writeTimeout       time.Duration
 	includeFlagDetails bool
@@ -85,6 +86,7 @@ func NewWebsocketService(opts ...Option) *WebsocketServiceImpl {
 		closed:             make(chan struct{}),
 		includeFlagDetails: streamOpts.includeFlagDetails,
 		writeTimeout:       streamOpts.writeTimeout,
+		writeTimer:         streamOpts.writeTimer,
 	}
 }
 
@@ -297,15 +299,26 @@ func (w *WebsocketServiceImpl) write(conn WebsocketConnector, payload any) bool 
 
 	go func() { result <- conn.WriteJSON(payload) }()
 
-	timer := time.NewTimer(w.writeTimeout)
-	defer timer.Stop()
+	late, stop := w.startWriteTimer(conn)
+	defer stop()
 
 	select {
 	case err := <-result:
 		return err == nil
-	case <-timer.C:
+	case <-late:
 		return false
 	}
+}
+
+// startWriteTimer starts the timeout of a write to conn.
+func (w *WebsocketServiceImpl) startWriteTimer(conn WebsocketConnector) (<-chan time.Time, func()) {
+	if w.writeTimer != nil {
+		return w.writeTimer(conn, w.writeTimeout)
+	}
+
+	timer := time.NewTimer(w.writeTimeout)
+
+	return timer.C, func() { timer.Stop() }
 }
 
 // drop removes a client and closes its connection, which ends a write that is stuck on it.
