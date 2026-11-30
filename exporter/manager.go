@@ -60,8 +60,6 @@ type managerImpl[T ExportableEvent] struct {
 	// flushThresholds is, per consumer, the number of pending events that triggers a flush: its
 	// MaxEventInMemory, capped by its queue limit (a threshold above the limit could never be reached).
 	flushThresholds []int64
-	// flushWaitBudget is the longest a handoff waits for a flush to make room.
-	flushWaitBudget time.Duration
 	// maxBytes is, per consumer, the size of pending events that triggers a flush (0: no limit); the store keeps
 	// the sizes.
 	maxBytes   []int64
@@ -86,6 +84,8 @@ type managerImpl[T ExportableEvent] struct {
 	// flushEnded is closed (and replaced) each time a background flush round ends, see waitForRoom.
 	flushEndedMu sync.Mutex
 	stopped      bool
+	// flushWaitBudget is the longest a handoff waits for a flush to make room.
+	flushWaitBudget time.Duration
 }
 
 // flushWaitBudget is the longest a handoff waits for the flush of a consumer to make room in the
@@ -118,11 +118,6 @@ const flushBackoffFactor = 2
 func NewManager[T ExportableEvent](exporters []Config,
 	exporterCleanQueueInterval time.Duration, logger *slog.Logger, opts ...ManagerOption,
 ) Manager[T] {
-	settings := managerSettings{flushWaitBudget: flushWaitBudget}
-	for _, opt := range opts {
-		opt(&settings)
-	}
-
 	if exporterCleanQueueInterval == 0 {
 		// default value for the exporterCleanQueueDuration is 1 minute
 		exporterCleanQueueInterval = DefaultExporterCleanQueueInterval
@@ -133,8 +128,6 @@ func NewManager[T ExportableEvent](exporters []Config,
 		flushEnded: make(chan struct{}),
 		stopCh:     make(chan struct{}),
 		dropSignal: make(chan struct{}, 1),
-
-		flushWaitBudget: settings.flushWaitBudget,
 	}
 
 	var maxQueued int64
@@ -190,7 +183,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		}
 	}
 
-	mgr.initFlushPauses(exporters)
+	mgr.initSettings(exporters, opts)
 
 	mgr.flushRunning = make([]atomic.Bool, len(consumers))
 	mgr.flushAgain = make([]atomic.Bool, len(consumers))
@@ -201,8 +194,15 @@ func NewManager[T ExportableEvent](exporters []Config,
 	return mgr
 }
 
-// initFlushPauses sets up the pause after a failed flush of each consumer.
-func (m *managerImpl[T]) initFlushPauses(exporters []Config) {
+// initSettings sets up the options of the manager and the pause after a failed flush of each consumer.
+func (m *managerImpl[T]) initSettings(exporters []Config, opts []ManagerOption) {
+	settings := managerSettings{flushWaitBudget: flushWaitBudget}
+	for _, opt := range opts {
+		opt(&settings)
+	}
+
+	m.flushWaitBudget = settings.flushWaitBudget
+
 	m.nextFlushAfter = make([]atomic.Int64, len(exporters))
 	m.flushFailures = make([]atomic.Int64, len(exporters))
 	m.maxFlushBackoff = make([]time.Duration, len(exporters))
