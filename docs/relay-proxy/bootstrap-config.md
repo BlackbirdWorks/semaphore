@@ -514,7 +514,7 @@ It is only a cache: an empty, stale, damaged or read-only directory is logged an
 store is reachable.
 
 `controlPlane.cacheDir` is where the relay keeps the generation it serves, so that a restart while the control plane is
-unreachable serves it at once. The directory holds **what the relay serves**, and only that:
+unreachable serves it at once. The directory holds the API keys of the flag set files in clear (the files have mode `0600`, the directory `0700`): treat it as a secret, see [security](security.md#cache-directory). The directory holds **what the relay serves**, and only that:
 
 - It is written after the engine stored the content of a generation, and it is derived from the running runtime: the
   manifest of the generation that runs and, for every object, the bytes of the checksum the runtime holds. A

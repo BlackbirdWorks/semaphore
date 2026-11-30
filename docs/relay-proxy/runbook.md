@@ -21,7 +21,7 @@ What to do:
 - Fix the store, the credentials or the network. The relay polls again by itself, with a growing delay that is capped
   (5 minutes), and recovers without a restart.
 - Alert on `semaphore_config_age_seconds`, not on `/readyz`.
-- A replica that restarts during the outage serves the saved state at once when `controlPlane.cacheDir` is set. Without
+- In the published way, a replica that restarts during the outage serves the saved state at once when `controlPlane.cacheDir` is set. Without
   it the replica waits: `/readyz` answers `waiting-for-manifest`.
 
 ## An object is corrupted or missing
@@ -166,10 +166,10 @@ manifest. The first manifest of a new channel is written by `publish --channel <
 |---|---|
 | Metric | `semaphore_manifest_state_saves_total{result="error"}` grows. |
 | `/info` | `config.state.lastSaveError` is not empty, and `config.state.saveErrors` grows. |
-| Log | `"state directory: save failed, polling goes on"`. |
+| Log | `"cache directory: save failed, polling goes on"`. |
 
 The relay keeps serving. Fix the disk or the permissions of the directory ([security](security.md#cache-directory)).
-At the start, `"state directory: manifest copy is corrupt, starting empty"` says the saved copy was not used and the
+At the start, `"cache directory: manifest copy is corrupt, starting empty"` says the saved copy was not used and the
 relay read the store.
 
 ## Segment store outages

@@ -17,7 +17,7 @@ import (
 
 var errSpy = errors.New("sync failed")
 
-// TestOSFS_OpenFlushesTheParentOfEachDirectoryItCreates: a state directory that Open creates is reachable after a
+// TestOSFS_OpenFlushesTheParentOfEachDirectoryItCreates: a cache directory that Open creates is reachable after a
 // power loss only when the entry of every created directory is durable, so the parent of each is flushed, top down;
 // an existing directory costs no flush.
 func TestOSFS_OpenFlushesTheParentOfEachDirectoryItCreates(t *testing.T) {

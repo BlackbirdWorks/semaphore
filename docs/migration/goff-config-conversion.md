@@ -243,7 +243,7 @@ and report the difference.
 | `enablePollingJitter`, `flagsets[].enablePollingJitter` | `controlPlane.direct.jitter` | The default differs: old `false` (none), new `0.1` (10%, always on). Write nothing. Write `jitter: 0` only if the user needs exact polling times, and report the difference | renamed |
 | `startWithRetrieverError`, `flagsets[].startWithRetrieverError` | | The relay always starts and retries with backoff, see [behaviour differences](#behaviour-differences) | not needed |
 | `disableNotifierOnInit`, `flagsets[].disableNotifierOnInit` | | No key. A new flag set announces all its flags as added to the notifiers at the first generation, as with the old default `false`. Report it when the old value is `true` | not supported |
-| `persistentFlagConfigurationFile`, `flagsets[].persistentFlagConfigurationFile` | `controlPlane.cacheDir` | A file becomes a directory the relay can write. The file itself is not read | restructured |
+| `persistentFlagConfigurationFile`, `flagsets[].persistentFlagConfigurationFile` | none (direct way); `controlPlane.cacheDir` (published way only) | The direct way keeps no flag data on disk. The file itself is not read | restructured |
 | `fileFormat`, `flagsets[].fileFormat` | | The format comes from the file extension (`.yaml`, `.yml`, `.json`, `.toml`) | not needed |
 | `evaluationContextEnrichment` | `evaluation.contextEnrichment` | See table 2 | renamed |
 | `environment` | `evaluation.environment` | See table 2 | renamed |
@@ -517,7 +517,7 @@ use the tables of [mapping tables](#mapping-tables) as if the option were in the
 | Monitoring port from `server.monitoringPort` | An `ops` listener. Without one, `/health`, `/info` and `/metrics` are on the `api` listener, as in the old relay |
 | Flag file in the image or a volume | None. Flags come from the sources: mount the directory (a `file` connection) or give the relay access to the bucket |
 | `/health` as the probe | `/livez`, `/readyz` and `/startupz`; `/health` also exists. Use `/readyz` for readiness, see [probes](../relay-proxy/probes.md) |
-| Image user | Non-root user `65532`. A `controlPlane.cacheDir` must be writable by it |
+| Image user | Non-root user `65532`. The direct way needs no writable path for flag data. A published-way `controlPlane.cacheDir` must be writable by it |
 | Entry point `/go-feature-flag` | Entry point `/usr/local/bin/semaphore` |
 
 ## Worked examples
@@ -620,7 +620,7 @@ Steps taken:
 - The retriever is `s3`: the relay reads `flags/flags.goff.yaml` in `acme-flags` in place, with no copy. The new flag
   set file goes in the same bucket, under `flagsets/` (the user gave the region `eu-west-1`).
 - `pollingInterval: 30000` is `30s`. `enablePollingJitter: true` is the default `jitter`: nothing to write.
-- `persistentFlagConfigurationFile` becomes the directory `controlPlane.cacheDir`.
+- `persistentFlagConfigurationFile` is dropped: the direct way keeps no flag data on disk.
 - The webhook URL, its secret and the header value become variables.
 - The two evaluation keys go to the flag set. The admin key goes to `auth.adminKeys`.
 
@@ -640,7 +640,6 @@ flagSets:
   sources:
     - {connection: control, prefix: flagsets/}
 controlPlane:
-  cacheDir: /var/lib/semaphore/state
   direct: {pollInterval: 30s}
 exporters:
   events-webhook:
@@ -982,7 +981,7 @@ Only what the code does today.
 - **Start with an unreachable store.**
   - The old relay stopped unless `startWithRetrieverError` was `true`.
   - Semaphore always starts. `/readyz` answers `503` with `waiting-for-manifest` until the first look at the sources succeeds.
-  - With `controlPlane.cacheDir`, a restart serves the last verified generation at once.
+  - In the published way, with `controlPlane.cacheDir`, a restart serves the last verified generation at once.
   - See [probes](../relay-proxy/probes.md).
 - **Reload.** The old relay watched its file and the retrievers. Semaphore looks at the sources every
   `controlPlane.direct.pollInterval` and applies a change of a flag set file or a flag file in place. A change of the

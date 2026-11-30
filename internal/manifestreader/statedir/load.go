@@ -70,7 +70,7 @@ func (s *Store) load() (*manifestreader.Restored, int, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, 0, nil
 	case errors.Is(err, ErrNotRegular), errors.Is(err, ErrFileTooLarge):
-		s.log.LogAttrs(ctx, slog.LevelWarn, "state directory: manifest copy is not usable, starting empty")
+		s.log.LogAttrs(ctx, slog.LevelWarn, "cache directory: manifest copy is not usable, starting empty")
 
 		return nil, 0, nil
 	case err != nil:
@@ -80,7 +80,7 @@ func (s *Store) load() (*manifestreader.Restored, int, error) {
 	var env envelope
 
 	if !s.validEnvelope(raw, &env) {
-		s.log.LogAttrs(ctx, slog.LevelWarn, "state directory: manifest copy is corrupt, starting empty")
+		s.log.LogAttrs(ctx, slog.LevelWarn, "cache directory: manifest copy is corrupt, starting empty")
 
 		return nil, 0, nil
 	}
@@ -111,7 +111,7 @@ func (s *Store) load() (*manifestreader.Restored, int, error) {
 	}
 
 	if discarded > 0 {
-		s.log.LogAttrs(ctx, slog.LevelWarn, "state directory: objects discarded, they are fetched again",
+		s.log.LogAttrs(ctx, slog.LevelWarn, "cache directory: objects discarded, they are fetched again",
 			slog.Int("count", discarded))
 	}
 

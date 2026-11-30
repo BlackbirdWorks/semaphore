@@ -396,7 +396,7 @@ func (r *Reader) restore(ctx context.Context) {
 func (r *Reader) afterRestore(accepted bool) {
 	if accepted {
 		if r.verifier != nil {
-			// the saved ETag is not covered by the signature: whoever can write the state directory could pair an
+			// the saved ETag is not covered by the signature: whoever can write the cache directory could pair an
 			// older, validly signed manifest with the ETag of the current one and get a 304 that keeps the old
 			// generation. The first poll reads the manifest.
 			r.setSeen("")
@@ -417,7 +417,7 @@ func (r *Reader) afterRestore(accepted bool) {
 // restoredTrusted reports whether the restored state may be served. Without verification it always may. With it, the
 // saved manifest must verify against the saved signature document and the keys trusted now, offline: a state
 // directory that holds no signature, a signature that does not fit the manifest, or one by a key that is not trusted
-// any more (or never was) is not restored, and the reader starts as with no state. The state directory is not an
+// any more (or never was) is not restored, and the reader starts as with no state. The cache directory is not an
 // authority: whoever can write it must not get a manifest served that no trusted key signed.
 func (r *Reader) restoredTrusted(ctx context.Context, restored *Restored) bool {
 	if r.verifier == nil {
