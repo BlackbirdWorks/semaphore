@@ -20,11 +20,10 @@ func NewEvaluateError(
 }
 
 // NewNotFoundError returns the 404 OFREP error response for a flag that does not exist: it has no reason.
-func NewNotFoundError(key, errorDetails string) *model.OFREPEvaluateResponseError {
-	return &model.OFREPEvaluateResponseError{
+func NewNotFoundError(key, errorDetails string) *model.OFREPNotFoundResponseError {
+	return &model.OFREPNotFoundResponseError{
 		ErrorCode:    flagdef.ErrorCodeFlagNotFound,
 		ErrorDetails: errorDetails,
-		Reason:       "",
 		Key:          key,
 	}
 }
