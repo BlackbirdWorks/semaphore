@@ -96,7 +96,7 @@ const (
 	receivers = 8
 	// maxEmptyReceives is the empty answers in a row after which a receiver gives up on a queue that holds fewer
 	// messages than it must: a failure bound.
-	maxEmptyReceives = 20
+	maxEmptyReceives = 10
 )
 
 // inbox is the messages that the receivers took, by identifier, and the errors they met: a receiver only records, the
@@ -174,9 +174,12 @@ func readSQS(t *testing.T, client *sqs.Client, queueURL string, want int) []stri
 			empty := 0
 
 			for {
+				// a receive that follows an empty answer is a long poll: the queue may answer a short poll with
+				// nothing while messages are there
 				callCtx, cancelCall := context.WithTimeout(ctx, callTimeout)
 				got, err := client.ReceiveMessage(callCtx, &sqs.ReceiveMessageInput{
-					QueueUrl: aws.String(queueURL), MaxNumberOfMessages: receiveBatch, WaitTimeSeconds: 0,
+					QueueUrl: aws.String(queueURL), MaxNumberOfMessages: receiveBatch,
+					WaitTimeSeconds: min(int32(empty), 1),
 				})
 
 				cancelCall()
