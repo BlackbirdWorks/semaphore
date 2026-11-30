@@ -61,9 +61,19 @@ type changeMemo struct {
 	// the members of its segments, so its tag does not follow them.
 	plain  map[string]uint64
 	change FlagChange
+	// body is the body of the flag change answer, made by the first call of ChangeBody or ChangeTag.
+	body     changeBody
+	bodyOnce sync.Once
 	// tag is the tag of the body of the flag change answer, made by the first call of ChangeTag.
 	tag     changeTag
 	tagOnce sync.Once
+}
+
+// changeBody is the memoized body of the flag change answer: the document and its final newline. It is written once
+// and never changed, so every request can send it.
+type changeBody struct {
+	err  error
+	data []byte
 }
 
 // changeTag is the memoized tag of the body of the flag change answer.
@@ -155,11 +165,44 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 	return &changeMemo{change: FlagChange{Hash: evalcore.Hash(whole), Flags: hashes}, sums: sums, plain: plain}
 }
 
-// ChangeTag returns the tag of the body that the flag change endpoint sends for this flag set: tagOf of the JSON
-// document `{"flags":{...},"hash":n}` and its final newline, byte for byte what the endpoint writes. The flag set is
-// immutable, so the document is encoded and tagged once, by the first call, and every later call returns the same
-// string without allocating; every caller passes the same tagOf. A flag set that a later generation carries over by
-// pointer keeps its tag. The error is the one of [FlagSet.Change]; a nil flag set has no tag.
+// ChangeBody returns the body that the flag change endpoint sends for this flag set: the JSON document
+// `{"flags":{...},"hash":n}` and its final newline, byte for byte what the endpoint encodes for [FlagSet.Change]. The
+// flag set is immutable, so the document is encoded once, by the first call, and every later call returns the same
+// bytes without allocating. The slice is shared and READ-ONLY: write it, never change it. A flag set that a later
+// generation carries over by pointer keeps its body, which lives and dies with the flag set (about 30 bytes per flag
+// plus the length of its key). The error is the one of [FlagSet.Change]; a nil flag set has no body.
+func (f *FlagSet) ChangeBody() ([]byte, error) {
+	if f == nil {
+		return nil, nil
+	}
+
+	memo := f.changeMemo()
+
+	memo.bodyOnce.Do(func() {
+		if memo.err != nil {
+			memo.body = changeBody{err: memo.err}
+
+			return
+		}
+
+		body, err := json.Marshal(memo.change)
+		if err != nil {
+			memo.body = changeBody{err: fmt.Errorf("encoding the flag change: %w", err)}
+
+			return
+		}
+
+		memo.body = changeBody{data: append(body, '\n')}
+	})
+
+	return memo.body.data, memo.body.err
+}
+
+// ChangeTag returns the tag of the body that the flag change endpoint sends for this flag set: tagOf of the bytes of
+// [FlagSet.ChangeBody]. The flag set is immutable, so the document is tagged once, by the first call, and every later
+// call returns the same string without allocating; every caller passes the same tagOf. A flag set that a later
+// generation carries over by pointer keeps its tag. The error is the one of [FlagSet.Change]; a nil flag set has no
+// tag.
 func (f *FlagSet) ChangeTag(tagOf func(body []byte) string) (string, error) {
 	if f == nil {
 		return "", nil
@@ -168,20 +211,14 @@ func (f *FlagSet) ChangeTag(tagOf func(body []byte) string) (string, error) {
 	memo := f.changeMemo()
 
 	memo.tagOnce.Do(func() {
-		if memo.err != nil {
-			memo.tag = changeTag{err: memo.err}
-
-			return
-		}
-
-		body, err := json.Marshal(memo.change)
+		body, err := f.ChangeBody()
 		if err != nil {
-			memo.tag = changeTag{err: fmt.Errorf("encoding the flag change: %w", err)}
+			memo.tag = changeTag{err: err}
 
 			return
 		}
 
-		memo.tag = changeTag{tag: tagOf(append(body, '\n'))}
+		memo.tag = changeTag{tag: tagOf(body)}
 	})
 
 	return memo.tag.tag, memo.tag.err

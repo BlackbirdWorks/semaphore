@@ -128,6 +128,14 @@ type FlagChangeTagger interface {
 	FlagChangeTag() (string, error)
 }
 
+// FlagChangeBodier is a [FlagSet] that keeps the body of the flag change answer: it is encoded once for the flag set (the
+// bytes its tag is made from) and every request sends the same bytes.
+type FlagChangeBodier interface {
+	// FlagChangeBody returns the body of the flag change answer with its final newline, and the error of
+	// [FlagChanger.FlagChange]. The bytes are shared: the caller only writes them.
+	FlagChangeBody() ([]byte, error)
+}
+
 // ConfigTagger is a [FlagSet] that knows the ETag of the answer of the flag configuration endpoint without building it.
 type ConfigTagger interface {
 	// ConfigTag returns the ETag of the configuration of flagsToList (every flag when empty), and whether the flag set

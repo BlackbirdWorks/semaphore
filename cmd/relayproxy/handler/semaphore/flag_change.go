@@ -29,8 +29,14 @@ func NewAPIFlagChange(flagsetManager service.FlagSetResolver, metrics *metric.Me
 // FlagChangeResponse is the response of the flag change endpoint.
 type FlagChangeResponse struct {
 	Flags map[string]uint32 `json:"flags"`
-	Hash  uint32            `json:"hash"`
+	// stored is the encoded body of the flag set, the bytes that Flags and Hash encode to; empty when the response is
+	// encoded from them.
+	stored []byte
+	Hash   uint32 `json:"hash"`
 }
+
+// StoredJSON returns the encoded body that the flag set keeps, or nil.
+func (r FlagChangeResponse) StoredJSON() []byte { return r.stored }
 
 // FlagChangeInput is the request of the flag change endpoint.
 type FlagChangeInput struct {
@@ -68,6 +74,19 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		}
 	}
 
+	// the body is encoded once for the flag set: the request sends the bytes its tag was made from
+	if bodier, stores := flagset.(service.FlagChangeBodier); stores {
+		body, bodyErr := bodier.FlagChangeBody()
+		if bodyErr != nil {
+			return nil, fmt.Errorf(
+				"reading the flag change: %w",
+				helper.NewHTTPError(http.StatusInternalServerError, bodyErr.Error()),
+			)
+		}
+
+		return &FlagChangeOutput{Body: FlagChangeResponse{Flags: nil, Hash: 0, stored: body}, Status: http.StatusOK}, nil
+	}
+
 	flagHashes, hash, err := changer.FlagChange()
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -76,5 +95,5 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		)
 	}
 
-	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes}, Status: http.StatusOK}, nil
+	return &FlagChangeOutput{Body: FlagChangeResponse{Hash: hash, Flags: flagHashes, stored: nil}, Status: http.StatusOK}, nil
 }

@@ -38,6 +38,15 @@ This API is mostly used by all the OpenFeature providers.`
 func jsonFormat() huma.Format {
 	return huma.Format{
 		Marshal: func(w io.Writer, v any) error {
+			// a body that holds its encoding is written as it is: the same bytes the encoder gives, made once
+			if stored, ok := v.(helper.StoredBody); ok {
+				if data := stored.StoredJSON(); data != nil {
+					_, err := w.Write(data)
+
+					return err //nolint:wrapcheck // the error of the writer of the response, as the encoder returns it
+				}
+			}
+
 			return json.NewEncoder(w).Encode(v)
 		},
 		Unmarshal: json.Unmarshal,

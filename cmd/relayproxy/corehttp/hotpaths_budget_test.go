@@ -109,7 +109,7 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 		{name: "version 1 all flags, 1000 flags", handler: large.handler, method: http.MethodPost,
 			path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 2057, wantRaceAllocs: 2057},
 		{name: "flag change", handler: large.handler, method: http.MethodGet, path: pathChange,
-			wantStatus: http.StatusOK, wantAllocs: 1031, wantRaceAllocs: 1031},
+			wantStatus: http.StatusOK, wantAllocs: 28, wantRaceAllocs: 28},
 		{name: "flag change 304", handler: large.handler, method: http.MethodGet, path: pathChange,
 			ifNoneMatch: true, wantStatus: http.StatusNotModified, wantAllocs: 29, wantRaceAllocs: 29},
 		{name: "flag configuration, 1 flag", handler: large.handler, method: http.MethodPost, path: pathConfig,

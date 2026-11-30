@@ -238,6 +238,7 @@ var (
 	_ service.EventAcceptor    = (*view)(nil)
 	_ service.FlagChanger      = (*view)(nil)
 	_ service.FlagChangeTagger = (*view)(nil)
+	_ service.FlagChangeBodier = (*view)(nil)
 	_ service.ConfigTagger     = (*view)(nil)
 	_ service.SegmentUser      = (*view)(nil)
 	_ service.ConfigVersioned  = (*view)(nil)
@@ -347,6 +348,16 @@ func (v *view) FlagChangeTag() (string, error) {
 	}
 
 	return tag, nil
+}
+
+// FlagChangeBody is the body of the flag change answer, encoded once for the flag set.
+func (v *view) FlagChangeBody() ([]byte, error) {
+	body, err := v.set.ChangeBody()
+	if err != nil {
+		return nil, fmt.Errorf("encoding the flag change of %q: %w", v.set.Name, err)
+	}
+
+	return body, nil
 }
 
 // ConfigTag is the ETag of the configuration of the listed flags: the hash of what the answer is made of, in double

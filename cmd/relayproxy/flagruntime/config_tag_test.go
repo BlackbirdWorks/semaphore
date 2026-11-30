@@ -254,3 +254,55 @@ func TestFlagSet_ChangeTag(t *testing.T) {
 		})
 	}
 }
+
+// ChangeBody is the document that the flag change endpoint writes and that its tag is made from: the JSON of the
+// answer and a final newline, encoded once for the flag set, and the same bytes (not a copy) for every caller. A nil
+// flag set has no body.
+func TestFlagSet_ChangeBody(t *testing.T) {
+	t.Parallel()
+
+	run := preTagRuntime(t)
+
+	tests := []struct {
+		set       *flagruntime.FlagSet
+		name      string
+		wantEmpty bool
+	}{
+		{name: "a flag set with segments", set: run.FlagSets["a"]},
+		{name: "a flag set of one flag", set: run.FlagSets[cleanSetName]},
+		{name: "no flag set", set: nil, wantEmpty: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			first, err := tt.set.ChangeBody()
+			require.NoError(t, err)
+
+			second, err := tt.set.ChangeBody()
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantEmpty, first == nil)
+
+			if tt.wantEmpty {
+				return
+			}
+
+			assert.Same(t, &first[0], &second[0], "the bytes are encoded once")
+
+			change, err := tt.set.Change()
+			require.NoError(t, err)
+
+			want, err := json.Marshal(change)
+			require.NoError(t, err)
+
+			assert.Equal(t, string(want)+"\n", string(first), "the document and its final newline")
+
+			tag, err := tt.set.ChangeTag(func(body []byte) string { return string(body) })
+			require.NoError(t, err)
+
+			assert.Equal(t, string(first), tag, "the tag is made of the bytes that are stored")
+		})
+	}
+}

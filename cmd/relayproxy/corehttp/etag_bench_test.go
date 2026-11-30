@@ -25,11 +25,13 @@ type etagRoute struct {
 	method string
 	path   string
 	body   string
+	// stored says that the full answer is made once for the flag set and sent as it is.
+	stored bool
 }
 
 func etagRoutes() []etagRoute {
 	return []etagRoute{
-		{name: routeChange, method: http.MethodGet, path: pathChange},
+		{name: routeChange, method: http.MethodGet, path: pathChange, stored: true},
 		{name: "flag-configuration", method: http.MethodPost, path: pathConfig, body: `{}`},
 		{name: "flag-configuration-list", method: http.MethodPost, path: pathConfig,
 			body: `{"flags":["flag-1","flag-2","flag-3"]}`},
@@ -94,7 +96,7 @@ func BenchmarkETagRoutes(b *testing.B) {
 // A request that holds the tag of the current body is answered with nothing built: the allocations of the 304 of the
 // flag change and of the configuration endpoints are the same for 10 and for 1000 flags, and a fraction of what the
 // full answer of the same endpoint allocates for 1000 flags, which is the control row (it must allocate, at least once
-// per flag). It is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too, and a test
+// per flag); an answer that the flag set stores allocates as the 304 does. It is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too, and a test
 // that changes the working directory (which is process wide) cannot be parallel.
 func TestETagRoutes_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -136,13 +138,15 @@ func TestETagRoutes_AllocationsBudget(t *testing.T) {
 
 		// the race detector adds an allocation or two to a run, whatever the flags
 		assert.InDelta(t, notModifiedSmall, notModifiedLarge, 3, route.name+": the 304 does not allocate per flag")
-		assert.GreaterOrEqual(
-			t,
-			evaluated,
-			float64(1000),
-			route.name+": the control, the full answer allocates per flag",
-		)
-		assert.Less(t, notModifiedLarge*3, evaluated, route.name+": the 304 allocates a fraction of the answer")
+
+		if route.stored {
+			// the answer is the bytes that the flag set stored: it allocates as much as the 304 does
+			assert.InDelta(t, notModifiedLarge, evaluated, 3, route.name+": the full answer is stored")
+		} else {
+			assert.GreaterOrEqual(t, evaluated, float64(1000), route.name+": the control, the full answer allocates per flag")
+			assert.Less(t, notModifiedLarge*3, evaluated, route.name+": the 304 allocates a fraction of the answer")
+		}
+
 		t.Logf("%s: 304 of 10 flags %v allocs, 304 of 1000 flags %v allocs, 200 of 1000 flags %v allocs",
 			route.name, notModifiedSmall, notModifiedLarge, evaluated)
 	}
