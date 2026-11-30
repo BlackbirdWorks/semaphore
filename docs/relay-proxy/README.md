@@ -15,4 +15,5 @@ The **relay proxy** is the stateless HTTP backend for Semaphore. It reads flag s
 
 - [Getting started](getting-started.md) — run the relay proxy locally in a few minutes.
 - [Installation](install.md) — Docker images, release binaries, and FIPS 140-3 builds.
+- [Flag sets from your buckets](flag-sources.md) and [two ways to run](direct-or-published.md) — the direct way and the published way.
 - [Bootstrap file reference](bootstrap-config.md) — connections, control plane, listeners, exporters and notifiers.

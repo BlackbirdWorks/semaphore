@@ -1,0 +1,181 @@
+# Flag sets from your buckets
+
+The relay can read its flag sets straight from your S3 buckets (or directories). You name the buckets in the
+[bootstrap file](bootstrap-config.md). Under each prefix the relay finds **flag set files**, polls them, works out what
+changed and serves it. You add, change and remove flag sets and flags by writing and deleting files: no restart and no
+publish step.
+
+This is the direct way, and it is how GO Feature Flag runs. The other way, a manifest that `semaphore-cli publish`
+writes, is described in [two ways to run](direct-or-published.md). For a first run see [getting started](getting-started.md).
+
+## Example
+
+Two buckets, one prefix each. A bucket can hold many flag sets.
+
+```yaml
+version: 2
+connections:
+  team-a: {type: s3, bucket: acme-team-a, region: us-east-1}
+  team-b: {type: s3, bucket: acme-team-b, region: us-east-1}
+flagSets:
+  sources:
+    - {connection: team-a, prefix: flagsets/}
+    - {connection: team-b}
+controlPlane:
+  direct: {pollInterval: 30s}
+```
+
+A flag set file `flagsets/checkout.yaml` in `team-a`:
+
+```yaml
+apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+flags:
+  - key: flags/checkout.yaml
+  - connection: team-b
+    key: shared/flags.yaml
+  - prefix: flags/team-a/
+```
+
+## Bootstrap keys
+
+| Key | Default | Meaning |
+|---|---|---|
+| `flagSets.sources[].connection` | required | A connection of type `s3` or `file` |
+| `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added |
+| `controlPlane.direct.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
+| `controlPlane.direct.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
+| `controlPlane.direct.maxObjects` | `20000` | The most objects one look may find; more fails the look |
+| `controlPlane.stateDir` | none | A directory where the relay keeps what it serves, for a restart while the bucket is down |
+
+- `flagSets.sources` and `controlPlane.connection` with `controlPlane.manifest` are two ways of running. Set one of them:
+  the relay refuses to start with both, and with neither.
+- The `controlPlane` section is optional in the direct way.
+- The word `path` is never used for S3: a source is a connection and a `prefix`.
+
+## The flag set file
+
+Every object under a prefix with the extension `.yaml`, `.yml` or `.json` is a flag set file.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `name` | the file name without its extension | The name of the flag set: 1 to 63 characters of `a-z`, `0-9` and `-`, starting with a letter |
+| `apiKeys` | none: a [public flag set](#public-flag-sets) | The API keys of the flag set, plain strings |
+| `flags` | none | The flag files of the flag set, in order |
+| `segments` | none | The segment files of the flag set, same entry shape as `flags` |
+
+Each entry of `flags` and `segments` is one of:
+
+| Entry | Meaning |
+|---|---|
+| `key: flags/checkout.yaml` | One file of the same connection as the flag set file |
+| `connection: team-b` with `key: shared/flags.yaml` | One file of another connection of the bootstrap file |
+| `prefix: flags/team-a/` | Every `.yaml`, `.yml` and `.json` file under the prefix (also `.toml` for flags), in key order |
+
+- Each entry sets exactly one of `key` and `prefix`. Without a `connection` it uses the connection of the flag set file.
+- Unknown fields are an error, so a typo is found.
+- Several files that define the same flag key: the later one wins, as with the published way.
+- A flag set file can only use connections that the bootstrap file names. This is the security boundary: whoever writes
+  a flag set file cannot make the relay read another bucket. A flag set that names an unknown connection is not served.
+- No flag set file, no flag set: a bucket that holds flag files alone serves nothing.
+- A flag file is the [flag format](../configure-flags/create-flags.md), the same one the published way uses.
+
+## How the relay finds files
+
+- The relay lists every source recursively on each look.
+- A file with another extension is ignored, and so is a file whose name starts with a dot. The relay logs the ignored
+  keys once, not on every look.
+- **Keep flag files out of the flag set prefix.** A flag file under a source prefix is read as a flag set file and
+  fails. Use two prefixes: `flagsets/` for the sources and `flags/` for the flag files.
+- A file removed from the bucket removes its flag set, and its keys, at the next look.
+
+## What a look costs
+
+Per look and per source:
+
+- One `ListObjectsV2` request for each 1000 objects under the prefix.
+- One `GET` for each flag set file that changed since the last look (the relay compares the ETag and the size from the
+  list).
+- One conditional `GET` for each flag file named with `key` (`304` when unchanged), and one list for each `prefix`
+  entry.
+
+A bucket that did not change costs the lists and the conditional requests only. A longer `pollInterval` is the way
+to lower the request count.
+
+## What happens on an error
+
+The relay keeps serving the last good state, and never serves half of a change.
+
+| Situation | Result |
+|---|---|
+| The bucket is unreachable, access is denied, or a look finds more than `maxObjects` objects | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. |
+| One flag set file does not parse, names an unknown connection, has an invalid name, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. The other flag sets go on. The file is listed in `/info`. |
+| Two files with the same flag set name, or two flag sets with the same API key | The flag set that held the name (or the key) in the last state keeps it. The other file is an error. Nothing is merged. At the first look the file with the smaller object key wins. |
+| A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
+| A flag set file is removed | The flag set and its keys are gone at the next look. |
+
+- The last good version of one file is kept in memory only. After a restart a broken file serves nothing, until it is fixed.
+- With no flag set file the relay is ready and serves no flag set: every key is `401`.
+- If the first look fails and there is no state directory, the relay is not ready.
+
+## Public flag sets
+
+A flag set file **without `apiKeys`** is a public flag set: anyone who can reach the relay reads its flags, without a
+key.
+
+> **Warning.** A flag set file that you forget to give `apiKeys` becomes public. Check the flags of such a file before
+> you save it. The rules of the public namespace are in [public flags](bootstrap-config.md#public-flags).
+
+## What needs a restart
+
+| Change | Needs a restart |
+|---|---|
+| Add, change or remove a flag set file or a flag file | No |
+| Change `flagSets.sources` and send `SIGHUP` | No, when every connection it names is already in the running relay |
+| A source that names a new connection | Yes: connections are read at the start. The reload is refused and logged. |
+| Change `connections` or `controlPlane.direct` | Yes |
+
+## See what the relay holds
+
+- `GET /info` on the ops listener: the `direct` part of the configuration shows the generation, the content checksum,
+  the number of flag sets and flags, the time of the last look, the last error and the files that are invalid.
+- `GET /admin/v1/manifest` (admin key): prints the manifest the relay computed from the files. It is what you would
+  publish; see [two ways to run](direct-or-published.md#moving-between-the-ways).
+- Metrics: `semaphore_direct_*`, see [observability](observability.md).
+
+## IAM permissions
+
+The relay only reads. For a bucket `acme-team-a` and the prefix `flagsets/`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::acme-team-a",
+      "Condition": {"StringLike": {"s3:prefix": ["flagsets/*", "flags/*"]}}
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": ["arn:aws:s3:::acme-team-a/flagsets/*", "arn:aws:s3:::acme-team-a/flags/*"]
+    }
+  ]
+}
+```
+
+- `s3:ListBucket` covers the source prefixes and the `prefix` entries of the flag set files.
+- `s3:GetObject` covers the flag set files and every flag file they name.
+
+## Troubleshooting
+
+- **Every key answers `401`.** No flag set file was found, or the file has no `apiKeys` and you sent a key. Check
+  `/info` for the flag set list, the prefix and the extension of the file.
+- **A flag set is missing.** Look in `/info` for the file in the invalid list: it gives the reason (parse error,
+  unknown connection, missing flag file, duplicate name or key).
+- **Access denied in the log.** The role lacks `s3:ListBucket` on the prefix or `s3:GetObject` on a key.
+- **A flag file is listed as an invalid flag set.** It is under a source prefix: move it out.
+- **A change does not show.** The relay looks every `pollInterval`: wait for it, or check that the object was written
+  to the prefix of a source.
+- **The relay refuses to start.** Either `flagSets.sources` or `controlPlane.connection`, never both; the message names both.
