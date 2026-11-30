@@ -1,4 +1,4 @@
-package statedir
+package statedir_test
 
 import (
 	"errors"
@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
 var errSpy = errors.New("sync failed")
@@ -52,7 +52,7 @@ func TestOSFS_OpenFlushesTheParentOfEachDirectoryItCreates(t *testing.T) {
 
 			var synced []string
 
-			opener := OSFS{syncDir: func(path string) error {
+			opener := statedir.OSFS{SyncDir: func(path string) error {
 				synced = append(synced, path)
 
 				return tt.syncErr
@@ -90,8 +90,8 @@ func TestOSFS_AFailedFlushIsRememberedAndRetriedByTheNextOpen(t *testing.T) {
 		fail   = map[string]error{filepath.Join(base, "a"): errBusy}
 	)
 
-	opener := NewOSFS()
-	opener.syncDir = func(path string) error {
+	opener := statedir.NewOSFS()
+	opener.SyncDir = func(path string) error {
 		synced = append(synced, path)
 
 		return fail[path]
@@ -99,14 +99,14 @@ func TestOSFS_AFailedFlushIsRememberedAndRetriedByTheNextOpen(t *testing.T) {
 
 	// the first open creates the path, flushes base, and fails on base/a
 	_, err := opener.Open(dir)
-	require.ErrorIs(t, err, ErrParentSync)
+	require.ErrorIs(t, err, statedir.ErrParentSync)
 	require.ErrorIs(t, err, errBusy)
 	assert.Equal(t, []string{base, filepath.Join(base, "a")}, synced)
 
 	// the path exists now; the next open flushes only what was left, and fails again the same way
 	synced = nil
 	_, err = opener.Open(dir)
-	require.ErrorIs(t, err, ErrParentSync)
+	require.ErrorIs(t, err, statedir.ErrParentSync)
 	assert.Equal(t, []string{filepath.Join(base, "a")}, synced)
 
 	// the flush works: the open succeeds, and the one after it has nothing left to flush
@@ -134,8 +134,8 @@ func TestOSFS_APermissionErrorOnTheFlushSkipsIt(t *testing.T) {
 
 	var synced []string
 
-	opener := NewOSFS()
-	opener.syncDir = func(path string) error {
+	opener := statedir.NewOSFS()
+	opener.SyncDir = func(path string) error {
 		synced = append(synced, path)
 
 		if path == base {
@@ -169,7 +169,7 @@ func TestNew_RetriesAFailedParentFlushWithItsOwnOpener(t *testing.T) {
 		wantSynced int
 	}{
 		{name: "the flush works the second time", failures: 1, wantSynced: 2},
-		{name: "the flush fails twice", failures: 2, wantErr: ErrParentSync, wantSynced: 2},
+		{name: "the flush fails twice", failures: 2, wantErr: statedir.ErrParentSync, wantSynced: 2},
 		{name: "the flush works", failures: 0, wantSynced: 1},
 	}
 
@@ -179,11 +179,11 @@ func TestNew_RetriesAFailedParentFlushWithItsOwnOpener(t *testing.T) {
 
 			var (
 				synced  int
-				opener  = NewOSFS()
+				opener  = statedir.NewOSFS()
 				dirPath = filepath.Join(t.TempDir(), "state")
 			)
 
-			opener.syncDir = func(string) error {
+			opener.SyncDir = func(string) error {
 				synced++
 				if synced <= tt.failures {
 					return errBusy
@@ -192,7 +192,7 @@ func TestNew_RetriesAFailedParentFlushWithItsOwnOpener(t *testing.T) {
 				return nil
 			}
 
-			store, err := New(Config{FS: opener, Dir: dirPath})
+			store, err := statedir.New(statedir.Config{FS: opener, Dir: dirPath})
 
 			assert.Equal(t, tt.wantSynced, synced)
 
@@ -222,7 +222,7 @@ func TestOSRoot_TheLayoutStepFollowsTheDirectoryFlushOfThePlatform(t *testing.T)
 		{
 			name:       "a platform that cannot flush a directory and says so",
 			flush:      func(*os.File) error { return errNoFlush },
-			wantReason: ReasonIO,
+			wantReason: statedir.ReasonIO,
 		},
 		{name: "a platform where the flush does nothing", flush: func(*os.File) error { return nil }},
 	}
@@ -231,21 +231,14 @@ func TestOSRoot_TheLayoutStepFollowsTheDirectoryFlushOfThePlatform(t *testing.T)
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			opener := NewOSFS()
-			opener.flushDir = tt.flush
-			opener.syncDir = func(string) error { return nil }
+			opener := statedir.NewOSFS()
+			opener.FlushDir = tt.flush
+			opener.SyncDir = func(string) error { return nil }
 
-			store, err := New(Config{FS: opener, Dir: filepath.Join(t.TempDir(), "state")})
-			require.NoError(t, err)
+			run := openStore(t, opener, statedir.Config{Dir: filepath.Join(t.TempDir(), "state")})
+			run.saveAndFlush(persistOf(etagOne, manifestOne))
 
-			defer func() { require.NoError(t, store.Close()) }()
-
-			store.Hooks().Save(manifestreader.Persist{
-				Snapshot: &manifestreader.Snapshot{}, ETag: "e", Manifest: []byte("m"),
-			})
-
-			res := store.write(t.Context(), store.pending)
-			assert.Equal(t, tt.wantReason, res.reason)
+			assert.Equal(t, tt.wantReason, run.store.Hooks().StateStatus().LastSaveError)
 		})
 	}
 }
@@ -286,8 +279,8 @@ func TestNew_AParentFlushThatWasSkippedStaysSkippedAcrossARetry(t *testing.T) {
 			dir := filepath.Join(base, "a", "state")
 			answers := map[string][]error{base: tt.outer, filepath.Join(base, "a"): tt.inner}
 
-			opener := NewOSFS()
-			opener.syncDir = func(path string) error {
+			opener := statedir.NewOSFS()
+			opener.SyncDir = func(path string) error {
 				list := answers[path]
 				if len(list) == 0 {
 					return nil
@@ -300,7 +293,9 @@ func TestNew_AParentFlushThatWasSkippedStaysSkippedAcrossARetry(t *testing.T) {
 
 			var logs strings.Builder
 
-			store, err := New(Config{FS: opener, Dir: dir, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+			store, err := statedir.New(
+				statedir.Config{FS: opener, Dir: dir, Logger: slog.New(slog.NewTextHandler(&logs, nil))},
+			)
 			require.NoError(t, err, "New retries the flush once with its opener")
 
 			defer func() { require.NoError(t, store.Close()) }()

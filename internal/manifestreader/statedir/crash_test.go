@@ -205,25 +205,40 @@ func runCrashTable(
 	}
 }
 
+// saveFailure is a failure of the file system during a save, and the reason the status reports it under. A nil
+// failStep fails the creation of the first object.
+type saveFailure struct {
+	err        error
+	failStep   func(t *testing.T, ops []string) int
+	name       string
+	wantReason string
+}
+
 func TestStore_SaveFailuresAreReportedAndTheNextSaveRecovers(t *testing.T) {
 	t.Parallel()
 
 	stateB := persistOf(etagB, manifestB, "b1", "b2")
 	stateC := persistOf(`"eC"`, "manifest-C", "c1", "b2")
 
-	tests := []struct {
-		err        error
-		failStep   func(t *testing.T, ops []string) int
-		name       string
-		wantReason string
-	}{
+	tests := slices.Concat([]saveFailure{
 		{
 			name:       "disk full on write",
 			failStep:   firstStep("write objects/"),
 			err:        syscall.ENOSPC,
-			wantReason: "no-space",
+			wantReason: statedir.ReasonNoSpace,
 		},
-		{name: "disk full on create", failStep: firstStep(opCreateObj), err: syscall.ENOSPC, wantReason: "no-space"},
+		{
+			name:       "disk full on create",
+			failStep:   firstStep(opCreateObj),
+			err:        syscall.ENOSPC,
+			wantReason: statedir.ReasonNoSpace,
+		},
+		{
+			name:       "a wrapped full disk",
+			failStep:   firstStep(opCreateObj),
+			err:        fmt.Errorf("write: %w", syscall.ENOSPC),
+			wantReason: statedir.ReasonNoSpace,
+		},
 		{
 			name:       "EIO on write of the manifest",
 			failStep:   onManifestFile("write .tmp-"),
@@ -244,18 +259,27 @@ func TestStore_SaveFailuresAreReportedAndTheNextSaveRecovers(t *testing.T) {
 			err:        syscall.EIO,
 			wantReason: "io",
 		},
-		{name: "read-only file system", failStep: firstStep(opCreateObj), err: syscall.EROFS, wantReason: "denied"},
+		{
+			name:       "read-only file system",
+			failStep:   firstStep(opCreateObj),
+			err:        syscall.EROFS,
+			wantReason: statedir.ReasonDenied,
+		},
 		{
 			name:       "permission denied",
 			failStep:   onManifestFile("create .tmp-"),
 			err:        syscall.EACCES,
-			wantReason: "denied",
+			wantReason: statedir.ReasonDenied,
 		},
-	}
+	}, platformFailures())
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			if tt.failStep == nil {
+				tt.failStep = firstStep(opCreateObj)
+			}
 
 			// a probe finds the step of the operation
 			probe := &faults{}

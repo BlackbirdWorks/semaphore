@@ -16,9 +16,9 @@ const hasFileLock = true
 // released after, so that no other opener can lock a file that is about to disappear.
 const unlinkWhileLocked = true
 
-// lockFileExclusive takes a non-blocking exclusive flock; the kernel drops it when the process ends, so a crash
+// LockFileExclusive takes a non-blocking exclusive flock; the kernel drops it when the process ends, so a crash
 // leaves no stale lock.
-func lockFileExclusive(file *os.File) error {
+func LockFileExclusive(file *os.File) error {
 	err := syscall.Flock(
 		int(file.Fd()),
 		syscall.LOCK_EX|syscall.LOCK_NB,

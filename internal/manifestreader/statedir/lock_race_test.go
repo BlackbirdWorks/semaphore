@@ -1,16 +1,21 @@
 //go:build unix
 
-package statedir
+package statedir_test
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
 // TestOSRoot_ARefusedOpenerNeverLeavesAnotherOneLockingAnUnlinkedFile: the first opener takes the lock, finds the
@@ -32,18 +37,18 @@ func TestOSRoot_ARefusedOpenerNeverLeavesAnotherOneLockingAnUnlinkedFile(t *test
 	}{
 		{
 			name:           "the foreign file goes away: the second opener gets the directory on the file at the path",
-			wantNames:      []string{lockFile},
+			wantNames:      []string{lockName},
 			wantLockAtPath: true,
 		},
 		{
 			name:          "the foreign file stays: the lock file the retry made is removed, the foreign file is untouched",
 			foreignStays:  true,
-			wantSecondErr: ErrUnsafe,
+			wantSecondErr: statedir.ErrUnsafe,
 			wantNames:     []string{"notes.txt"},
 		},
 		{
 			name: "a lock file was there for the retry: it stays", foreignStays: true, recreateLock: true,
-			wantSecondErr: ErrUnsafe, wantNames: []string{lockFile, "notes.txt"},
+			wantSecondErr: statedir.ErrUnsafe, wantNames: []string{lockName, "notes.txt"},
 		},
 	}
 
@@ -71,21 +76,24 @@ func runLockRace(
 		secondOpened  = make(chan struct{})
 		firstReleased = make(chan struct{})
 		foreign       = filepath.Join(dir, "notes.txt")
-		hookErrs      = make(chan error, 4) // the hooks run on other goroutines: their errors are checked at the end
+		hookErrs      = make(chan error, 8) // the hooks run on other goroutines: their errors are checked at the end
 	)
 
-	wait := func(ch <-chan struct{}) {
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	await := func(ch <-chan struct{}) {
 		select {
 		case <-ch:
-		case <-time.After(bound):
-			assert.Fail(t, "a step of the arrangement did not happen")
+		case <-ctx.Done():
+			hookErrs <- errStepMissing
 		}
 	}
 
-	first := NewOSFS()
+	first := &hookedFS{inner: statedir.NewOSFS()}
 	first.afterLock = func() {
 		close(firstLocked)
-		wait(secondOpened)
+		await(secondOpened)
 		// the directory changes between the two inspections of the first opener: it is refused
 		hookErrs <- os.WriteFile(foreign, []byte("x"), 0o600)
 	}
@@ -95,30 +103,30 @@ func runLockRace(
 		}
 
 		if recreateLock {
-			hookErrs <- os.WriteFile(filepath.Join(dir, lockFile), nil, 0o600)
+			hookErrs <- os.WriteFile(filepath.Join(dir, lockName), nil, 0o600)
 		}
 
 		close(firstReleased)
 	}
 
-	second := NewOSFS()
+	second := statedir.NewOSFS()
 
 	var opened bool
 
-	second.beforeFlock = func() {
-		if opened {
-			return
+	second.LockFile = func(file *os.File) error {
+		if !opened {
+			opened = true
+
+			// the second opener has the lock file open, and waits until the first one released it
+			close(secondOpened)
+			await(firstReleased)
 		}
 
-		opened = true
-
-		// the second opener has the lock file open, and waits until the first one released it
-		close(secondOpened)
-		wait(firstReleased)
+		return statedir.LockFileExclusive(file)
 	}
 
 	type result struct {
-		store *Store
+		store *statedir.Store
 		err   error
 	}
 
@@ -126,18 +134,18 @@ func runLockRace(
 	secondDone := make(chan result, 1)
 
 	go func() {
-		store, err := New(Config{FS: first, Dir: dir})
+		store, err := statedir.New(statedir.Config{FS: first, Dir: dir})
 		firstDone <- result{store, err}
 	}()
 
-	wait(firstLocked)
+	await(firstLocked)
 
 	go func() {
-		store, err := New(Config{FS: second, Dir: dir})
+		store, err := statedir.New(statedir.Config{FS: second, Dir: dir})
 		secondDone <- result{store, err}
 	}()
 
-	got := [2]result{await(t, firstDone), await(t, secondDone)}
+	got := [2]result{receive(ctx, t, firstDone), receive(ctx, t, secondDone)}
 
 	close(hookErrs)
 
@@ -146,7 +154,7 @@ func runLockRace(
 	}
 
 	slices.Sort(wantNames)
-	require.ErrorIs(t, got[0].err, ErrUnsafe, "the first opener was refused")
+	require.ErrorIs(t, got[0].err, statedir.ErrUnsafe, "the first opener was refused")
 
 	if wantSecondErr != nil {
 		require.ErrorIs(t, got[1].err, wantSecondErr)
@@ -167,7 +175,7 @@ func runLockRace(
 	}
 
 	if wantLockAtPath {
-		assertLockAtPath(t, got[1].store, dir)
+		assertLockAtPath(t, dir)
 	}
 }
 
@@ -187,34 +195,103 @@ func sortedNames(t *testing.T, dir string) []string {
 	return names
 }
 
-// assertLockAtPath: the lock of the opener is on the file at the path.
-func assertLockAtPath(t *testing.T, store *Store, dir string) {
+// assertLockAtPath: the lock of the second opener is on the file at the path. When it was on a file that is no
+// longer there, a third opener would lock the new file and get the directory too.
+func assertLockAtPath(t *testing.T, dir string) {
 	t.Helper()
 
-	root, ok := store.root.(*osRoot)
-	require.True(t, ok)
-	require.NotNil(t, root.lock)
+	third, err := statedir.New(statedir.Config{FS: statedir.NewOSFS(), Dir: dir})
 
-	held, err := root.lock.Stat()
-	require.NoError(t, err)
-
-	named, err := os.Lstat(filepath.Join(dir, lockFile))
-	require.NoError(t, err, "there is a lock file at the path")
-	assert.True(t, os.SameFile(held, named), "the lock is on the file that is at the path, not on an unlinked one")
+	require.ErrorIs(t, err, statedir.ErrLocked, "a third opener is refused while the second holds the directory")
+	assert.Nil(t, third)
 }
 
-// await receives the result of an opener, failing the test when it does not come.
-func await[T any](t *testing.T, ch <-chan T) T { //nolint:ireturn // a generic helper of the test
+// receive returns what an opener sent, failing the test when it does not come before ctx ends.
+func receive[T any](ctx context.Context, t *testing.T, ch <-chan T) T { //nolint:ireturn // a generic helper
 	t.Helper()
 
 	select {
 	case value := <-ch:
 		return value
-	case <-time.After(10 * time.Second):
+	case <-ctx.Done():
 		require.FailNow(t, "an opener did not return")
 	}
 
 	var zero T
 
 	return zero
+}
+
+var errStepMissing = errors.New("a step of the arrangement did not happen")
+
+// hookedFS is the file system of the process with two hooks on the lock of its roots: afterLock runs when a lock was
+// taken, before Lock returns, and afterRelease when it was released. Each runs at most once.
+type hookedFS struct {
+	afterLock    func()
+	afterRelease func()
+	inner        statedir.OSFS
+}
+
+func (h *hookedFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
+	root, err := h.inner.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return &hookedRoot{Root: root, fs: h}, nil
+}
+
+type hookedRoot struct {
+	statedir.Root
+
+	fs       *hookedFS
+	locked   sync.Once
+	released sync.Once
+}
+
+func (r *hookedRoot) Lock() (func() error, bool, error) {
+	release, created, err := r.Root.Lock()
+	if err != nil {
+		return nil, false, err
+	}
+
+	r.locked.Do(func() {
+		if r.fs.afterLock != nil {
+			r.fs.afterLock()
+		}
+	})
+
+	return func() error {
+		releaseErr := release()
+
+		r.released.Do(func() {
+			if r.fs.afterRelease != nil {
+				r.fs.afterRelease()
+			}
+		})
+
+		return releaseErr
+	}, created, nil
+}
+
+// The optional methods of the root that the store asks for are the ones of the root underneath.
+func (r *hookedRoot) UnlinkWhileLocked() bool {
+	held, ok := r.Root.(interface{ UnlinkWhileLocked() bool })
+
+	return ok && held.UnlinkWhileLocked()
+}
+
+func (r *hookedRoot) Exclusive() bool {
+	held, ok := r.Root.(interface{ Exclusive() bool })
+
+	return ok && held.Exclusive()
+}
+
+func (r *hookedRoot) ParentSync() string {
+	held, ok := r.Root.(interface{ ParentSync() string })
+	if !ok {
+		return ""
+	}
+
+	return held.ParentSync()
 }
