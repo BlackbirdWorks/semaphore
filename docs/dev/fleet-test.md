@@ -9,7 +9,7 @@ every result against what the generator predicts. The code is in `internal/fleet
 ## Run it
 
 ```shell
-# small size, every store kind and the exporters that need no container (part of `go test ./...`)
+# small size, the stores and the exporters that need no container (part of `go test ./...`)
 go test -race -run 'TestFleet_|TestE2E_FleetEvents_' -v ./internal/fleet
 
 # small size with the S3 store and the S3, SQS and Kinesis exporters (needs Docker)

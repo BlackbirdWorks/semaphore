@@ -246,7 +246,7 @@ func BenchmarkCollectEvalData_Handle(b *testing.B) {
 	}{
 		{name: "batch of 100", body: requestOf(limitEvents(100)...)},
 		{name: "batch of 10000", body: requestOf(limitEvents(10000)...)},
-		{name: "refused, one over", body: requestOf(limitEvents(101)...)},
+		{name: "refused, one over", body: requestOf(limitEvents(10001)...)},
 		{name: "refused, a million tiny events", body: `{"events":[` + strings.Repeat("{},", tinyEvents-1) + `{}]}`},
 	}
 

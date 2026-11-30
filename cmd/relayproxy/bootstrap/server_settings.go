@@ -81,7 +81,8 @@ type EventLimit int
 // JSONSchema describes the integer, with the default of the setting and the answer of the endpoint.
 func (EventLimit) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{
-		Type: "integer",
+		Type:    "integer",
+		Minimum: "0",
 		Description: "Largest number of events in one request of the data collector. Default 20000, applied by the " +
 			"endpoint when unset or zero. A request with more events gets a 413 and nothing of it is queued.",
 	}

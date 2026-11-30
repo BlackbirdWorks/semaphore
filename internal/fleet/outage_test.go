@@ -357,7 +357,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 	offered := sendPass()
 	t.Logf("%d feature events in a pass", offered)
-	requireSettled(t, rel, offered, tracked)
+	requireSettled(t, rel, offered, tracked, flakyExporter)
 
 	// the first pass warmed what the relay keeps for the flag sets that it evaluated (the caches of the queries): the
 	// growth that the outage causes is measured from here
@@ -507,8 +507,9 @@ func runOutage(t *testing.T, tt *outageRow) {
 }
 
 // requireSettled waits until the exporters were handed all the events that the passes sent, and the exporters that are
-// healthy flushed every full batch: the dispatcher hands events over in the background.
-func requireSettled(t *testing.T, rel *relay.Relay, offered, tracked int) {
+// healthy flushed every full batch: the dispatcher hands events over in the background. The exporters named in
+// alsoFlushed (the flaky one, while its endpoint is up) must have flushed every full batch too.
+func requireSettled(t *testing.T, rel *relay.Relay, offered, tracked int, alsoFlushed ...string) {
 	t.Helper()
 
 	require.Eventually(t, func() bool {
@@ -528,7 +529,7 @@ func requireSettled(t *testing.T, rel *relay.Relay, offered, tracked int) {
 	require.Eventually(t, func() bool {
 		snapshot := rel.Status().Events
 
-		for _, name := range []string{steadyHook, steadyFile} {
+		for _, name := range append([]string{steadyHook, steadyFile}, alsoFlushed...) {
 			if exp, ok := findStatus(&snapshot, name); !ok || exp.Queued >= batchSize {
 				return false
 			}
