@@ -141,6 +141,9 @@ key.
 - The same `direct` part lists the manifest the relay computed from the files: the flag files and flag sets it serves,
   with their keys, sizes and checksums. It never holds an API key or the content of a file. See
   [two ways to run](direct-or-published.md#moving-between-the-ways).
+- Metrics: `semaphore_direct_rounds_total`, `semaphore_direct_round_failures_total`, `semaphore_direct_invalid_files`,
+  `semaphore_direct_flag_sets`, `semaphore_direct_flags` and `semaphore_direct_last_round_timestamp_seconds`. The
+  requests to the bucket are in the existing request metric of the connection.
 
 ## IAM permissions
 
