@@ -173,7 +173,7 @@ func (b Builder) exporter(
 
 	pipe := PipelineOf(exp)
 
-	def := NewExporterDef(name, exp.Kind, id.String(), built.Exporter, exporter.Config{
+	def := NewExporterDef(name, exp.Kind, id.String(), built.Exporter, built.closer, exporter.Config{
 		Exporter:         nil,
 		FlushInterval:    flushInterval(exp),
 		MaxEventInMemory: maxEventInMemory(exp),
@@ -184,7 +184,6 @@ func (b Builder) exporter(
 	}, id.secrets...)
 	def.Pipeline = pipe
 	def.EventType = exp.EventType
-	def.Closer = built.closer
 
 	return def, nil
 }
@@ -195,8 +194,12 @@ func (b Builder) exporter(
 // for JSON, a query or a path, base64 in both alphabets, padded or not). A secret shorter than eight characters is
 // not looked for. The builder uses it with the secrets of the entry; so does a caller with an exporter of its
 // own. Two definitions of one name with the same identity are the same exporter to a reload.
+//
+// closer is what the definition closes once its manager stopped and flushed the exporter: the exporter itself when it
+// holds a client (a producer, a connection), or nil when it holds none. The dispatcher does not look at the exporter
+// to find out, so a caller whose exporter has a Close method passes it here, or the exporter is never closed.
 func NewExporterDef(
-	name, kind, identity string, exp exporter.Exporter, cfg exporter.Config, secrets ...string,
+	name, kind, identity string, exp exporter.Exporter, closer io.Closer, cfg exporter.Config, secrets ...string,
 ) ExporterDef {
 	counter := &countingExporter{
 		inner: exp, instance: &instanceStats{}, name: &nameStats{}, secrets: scrubForms(secrets),
@@ -204,7 +207,7 @@ func NewExporterDef(
 	cfg.Exporter = counter
 
 	return ExporterDef{
-		Name: name, Kind: kind, Identity: identity, Inner: Seal(exp), Config: cfg,
+		Name: name, Kind: kind, Identity: identity, Inner: Seal(exp), Config: cfg, Closer: closer,
 	}
 }
 

@@ -28,7 +28,9 @@ Pick the form that reads best for the port.
   - Example: `segment.Provider` has `Capabilities() segment.Capabilities`; a provider with none embeds
     `segment.NoCapabilities`. `service.FlagSet`, `service.FlagSetResolver` and `service.Monitoring` do the same.
 - A dispatch on the generation of a contract that user code implements (the three `Init` signatures of a retriever,
-  the three generations of an exporter) is made in one place (`retriever.Adapt`) and is in the kept list.
+  the three generations of an exporter) is made in one place (`retriever.Adapt`) and is in the kept list. So are the
+  two optional capabilities of the one-method retriever port (`CommonInitializableRetriever`, `FormatHinter`): user
+  code implements the port, so it cannot gain a method or a capabilities struct.
 - Add `var _ Port = (*Impl)(nil)` next to every implementation.
 - No reflection and no `any` to look for the capability.
 

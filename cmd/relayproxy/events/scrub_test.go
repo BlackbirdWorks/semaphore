@@ -147,7 +147,7 @@ func TestNewExporterDef(t *testing.T) {
 				secrets = []string{token}
 			}
 
-			def := events.NewExporterDef("a", "file", "v1", echoExporter{err: tt.err}, exporter.Config{}, secrets...)
+			def := events.NewExporterDef("a", "file", "v1", echoExporter{err: tt.err}, nil, exporter.Config{}, secrets...)
 
 			wrapper, ok := def.Config.Exporter.(exporter.Exporter)
 			require.True(t, ok)
@@ -164,7 +164,7 @@ func TestNewExporterDef(t *testing.T) {
 func TestNewExporterDef_PrintsNothing(t *testing.T) {
 	t.Parallel()
 
-	def := events.NewExporterDef("a", "file", "v1", echoExporter{}, exporter.Config{}, "a-secret-of-some-length")
+	def := events.NewExporterDef("a", "file", "v1", echoExporter{}, nil, exporter.Config{}, "a-secret-of-some-length")
 
 	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
 		assert.Equal(t, redacted, fmt.Sprintf(format, def.Config.Exporter), format)

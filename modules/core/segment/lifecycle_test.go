@@ -66,7 +66,6 @@ func TestCapabilities_DefaultsStateNone(t *testing.T) {
 	}{
 		{name: "the default", provider: plainProvider{}},
 		{name: "the memory provider", provider: segment.NewMemoryProvider(nil)},
-		{name: "the memory source", provider: segment.NewMemorySource(nil)},
 	}
 
 	for _, tt := range tests {

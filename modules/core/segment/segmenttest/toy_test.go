@@ -395,6 +395,17 @@ func TestInvalidWaiversStopTheRun(t *testing.T) {
 			},
 			want: "a fixture without a Backend is wrapped by the suite and has nothing to waive",
 		},
+		{
+			name: "a fixture without a provider", fixture: nil, declared: nil,
+			factory: func(t *testing.T, _ segmenttest.Waivers) segmenttest.Factory {
+				t.Helper()
+
+				return func(segmenttest.Data) (segmenttest.Fixture, error) {
+					return segmenttest.Fixture{Missing: segment.MissingUnknown}, nil
+				}
+			},
+			want: "the fixture has no Provider: the factory must return one",
+		},
 	}
 
 	for _, tt := range tests {

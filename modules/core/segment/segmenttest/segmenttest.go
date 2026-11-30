@@ -418,6 +418,10 @@ func validateWaivers(waivers Waivers) []string {
 
 // checkFixture compares the waivers of the fixture with the ones that the run declares.
 func checkFixture(fixture *Fixture, declared Waivers) string {
+	if fixture.Provider == nil {
+		return "the fixture has no Provider: the factory must return one"
+	}
+
 	for _, problem := range validateWaivers(fixture.Unsupported) {
 		return "fixture waivers: " + problem
 	}
@@ -629,7 +633,7 @@ func Run(t *testing.T, factory Factory, waivers Waivers) Report {
 
 				switch {
 				case result.invalid != "":
-					assert.Fail(t, "invalid waivers: "+result.invalid)
+					assert.Fail(t, "invalid fixture or waivers: "+result.invalid)
 					report.Invalid = append(report.Invalid, result.invalid)
 				case result.unsupported != "":
 					t.Logf("unsupported: %s (%s)", tcase.name, result.unsupported)

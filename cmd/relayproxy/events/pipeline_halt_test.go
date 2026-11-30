@@ -68,7 +68,7 @@ func TestDispatcher_NoAttemptAfterTheDrainDeadline(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, exporter.Config{
+			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{
 				MaxBytes: 2 * size, FlushInterval: time.Hour, MaxEventInMemory: count,
 			})
 			expDef.Pipeline = events.Pipeline{MaxBytes: 2 * size, DrainTimeout: time.Nanosecond, Retry: tt.retry}
@@ -123,7 +123,7 @@ func TestDispatcher_NoRetryFollowsOnExhausted(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, exporter.Config{MaxEventInMemory: 1})
+			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{MaxEventInMemory: 1})
 			expDef.Pipeline = events.Pipeline{Retry: tt.retry}
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})

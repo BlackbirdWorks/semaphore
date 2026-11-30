@@ -94,7 +94,7 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{
-				events.NewExporterDef("a", "webhook", "v1", sink,
+				events.NewExporterDef("a", "webhook", "v1", sink, nil,
 					exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 1}, tt.secrets...),
 			})
 			require.NoError(t, err)

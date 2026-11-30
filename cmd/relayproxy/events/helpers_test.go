@@ -261,7 +261,7 @@ func (n *nopExporter) Export(_ context.Context, _ *slog.Logger, batch []exporter
 
 // def is the definition of an exporter with a fake engine exporter.
 func def(name, identity string) events.ExporterDef {
-	return events.NewExporterDef(name, "file", identity, &nopExporter{}, exporter.Config{})
+	return events.NewExporterDef(name, "file", identity, &nopExporter{}, nil, exporter.Config{})
 }
 
 // names returns def(name, "v1") for each name.

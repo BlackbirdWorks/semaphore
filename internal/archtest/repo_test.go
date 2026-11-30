@@ -95,19 +95,27 @@ func goRedisAssertions() []archtest.Allowed {
 	}
 }
 
-// retrieverAssertions are the generations of the retriever contract, looked up once by retriever.Adapt.
+// retrieverAssertions are the lookups on the retriever, made once by retriever.Adapt: the generations of Init, and
+// two optional capabilities of the one-method port.
 func retrieverAssertions() []archtest.Allowed {
-	types := []string{
+	generations := []string{
 		"retriever.InitializableRetrieverLegacy", "retriever.InitializableRetriever",
-		"retriever.InitializableRetrieverWithFlagset", "retriever.CommonInitializableRetriever",
-		"retriever.FormatHinter",
+		"retriever.InitializableRetrieverWithFlagset",
 	}
-	allowed := make([]archtest.Allowed, 0, len(types))
+	optional := []string{"retriever.CommonInitializableRetriever", "retriever.FormatHinter"}
+	allowed := make([]archtest.Allowed, 0, len(generations)+len(optional))
 
-	for _, typ := range types {
+	for _, typ := range generations {
 		allowed = append(allowed, archtest.Allowed{
 			File: "retriever/managed.go", Func: "Adapt", Type: typ,
 			Group: archtest.GroupKept, Reason: retrieverGenerations,
+		})
+	}
+
+	for _, typ := range optional {
+		allowed = append(allowed, archtest.Allowed{
+			File: "retriever/managed.go", Func: "Adapt", Type: typ,
+			Group: archtest.GroupKept, Reason: retrieverOptional,
 		})
 	}
 
@@ -122,6 +130,11 @@ const goRedisClients = "the go-redis client types differ in the methods they hav
 // retrieverGenerations is why the type switch on the retriever is not a capability lookup.
 const retrieverGenerations = "the retriever contract has three generations of Init behind the one-method port, which " +
 	"user code implements: a dispatch on the version, made once by retriever.Adapt, not an optional capability"
+
+// retrieverOptional is why the lookups of Shutdown, Status and the format hint on the retriever are kept.
+const retrieverOptional = "an optional capability (Shutdown and Status, or the format hint) of the retriever port, " +
+	"which is one method that user code implements: it cannot gain a method or a capabilities struct without " +
+	"breaking that code, so retriever.Adapt looks it up once"
 
 // exporterGenerations is why the type switch on the exporter is not a capability lookup.
 const (

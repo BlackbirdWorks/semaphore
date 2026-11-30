@@ -220,8 +220,7 @@ func TestDispatcher_ExporterCloseFollowsTheFinalFlush(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			exp, closer := tt.exporter(log)
-			def := events.NewExporterDef("a", "file", "v1", exp, exporter.Config{})
-			def.Closer = closer
+			def := events.NewExporterDef("a", "file", "v1", exp, closer, exporter.Config{})
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{def})
 			require.NoError(t, err)

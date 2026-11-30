@@ -81,7 +81,7 @@ func (m *managerSequence) fake(idx int) *fakeManager {
 }
 
 func exporterDefs(identity string) []events.ExporterDef {
-	return []events.ExporterDef{events.NewExporterDef("e", "file", identity, echoExporter{}, exporter.Config{})}
+	return []events.ExporterDef{events.NewExporterDef("e", "file", identity, echoExporter{}, nil, exporter.Config{})}
 }
 
 func notifierDefs(identity string, notify notifier.Notifier) []events.NotifierDef {

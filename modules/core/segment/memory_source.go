@@ -30,8 +30,6 @@ const (
 // mutable, with a version for each segment, injectable failures and a hook inside the member stream, so a test can
 // drive any state of a store. It is safe for concurrent use.
 type MemorySource struct {
-	NoCapabilities
-
 	sets     map[string]*MemberSet
 	versions map[string]string
 	fails    map[Op]error
@@ -53,6 +51,9 @@ var (
 	_ Existencer     = (*MemorySource)(nil)
 	_ ChangeNotifier = (*MemorySource)(nil)
 )
+
+// Capabilities states the existence check of the source: it answers [Existencer] itself.
+func (m *MemorySource) Capabilities() Capabilities { return Capabilities{Existencer: m} }
 
 // NewMemorySource returns a source holding the members, each segment at a fresh version.
 func NewMemorySource(members map[string][]string) *MemorySource {

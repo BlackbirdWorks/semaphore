@@ -85,7 +85,7 @@ func TestDispatcher_NoDuplicateWithTheEngineManager(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, exporter.Config{
+			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{
 				MaxBytes: 2 * size, FlushInterval: time.Hour, MaxEventInMemory: 1000,
 			})
 			expDef.Pipeline = events.Pipeline{MaxBytes: 2 * size, Retry: tt.retry}
@@ -136,7 +136,7 @@ func TestDispatcher_RetryWaitEndsAtTheDrainDeadline(t *testing.T) {
 
 			// one event reaches the threshold of the engine manager: it flushes, fails, and waits to retry
 			sink := &flaky{failFirst: -1}
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, exporter.Config{MaxEventInMemory: 1})
+			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{MaxEventInMemory: 1})
 			expDef.Pipeline = events.Pipeline{
 				DrainTimeout: time.Nanosecond,
 				Retry: events.RetryPolicy{
@@ -308,7 +308,7 @@ func TestDispatcher_BackoffDoesNotOverflow(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{After: tim.after, Now: tim.now, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, exporter.Config{MaxEventInMemory: 1})
+			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{MaxEventInMemory: 1})
 			expDef.Pipeline = events.Pipeline{Retry: tt.retry}
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})

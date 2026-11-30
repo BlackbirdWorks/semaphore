@@ -2,7 +2,7 @@ package goroutinelabels_test
 
 import (
 	"context"
-	"fmt"
+	"crypto/rand"
 	"runtime/pprof"
 	"testing"
 
@@ -70,8 +70,8 @@ func TestLive(t *testing.T) {
 
 	const workers = 3
 
-	// a value of its own for each run: a worker of an earlier run (-count) may still be on its way out, with its label
-	value := fmt.Sprintf("live-case-%p", new(byte))
+	// a value of its own for each run (random, so unique across -count and processes): a worker of an earlier run (-count) may still be on its way out, with its label
+	value := "live-case-" + rand.Text()
 
 	started := make(chan struct{})
 	release := make(chan struct{})
