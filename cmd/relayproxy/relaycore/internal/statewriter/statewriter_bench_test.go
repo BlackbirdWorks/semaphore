@@ -1,12 +1,13 @@
 //go:build bench
 
-package relaycore
+package statewriter_test
 
 import (
 	"fmt"
 	"testing"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
@@ -32,14 +33,15 @@ func bigSnapshot(n int) (manifestreader.Persist, map[string]*flagruntime.ObjectS
 	}, status
 }
 
-// BenchmarkPersisterServed is the cost of what is handed to the state store for a manifest of 20,000 objects.
-func BenchmarkPersisterServed(b *testing.B) {
+// BenchmarkWriter_Decided is the cost of what is handed to the state store for a manifest of 20,000 objects.
+func BenchmarkWriter_Decided(b *testing.B) {
 	persist, status := bigSnapshot(20000)
 
 	b.ReportAllocs()
 
 	for b.Loop() {
-		p := newPersister(func(manifestreader.Persist) {}, never)
-		_ = p.served(persist.Snapshot, status)
+		writer := statewriter.New(func(manifestreader.Persist) {}, never)
+		writer.Offer(persist)
+		writer.Decided(round(1, flagruntime.OutcomeApplied, true), status)
 	}
 }
