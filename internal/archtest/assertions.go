@@ -574,12 +574,12 @@ func (s *scanner) report() []Finding {
 		}
 
 		msg := found.message
+
 		if idx >= 0 {
-			limit := s.allow[idx].want()
 			msg = fmt.Sprintf(
 				"%s (the allow-list allows %d here, and this is one more. Do not raise the count: add the method to the port)",
 				found.message,
-				limit,
+				s.allow[idx].want(),
 			)
 		}
 
