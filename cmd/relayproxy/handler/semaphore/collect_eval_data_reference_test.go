@@ -20,6 +20,10 @@ import (
 // makes the typed event. The fuzz target below holds the collector to it for any body: same answer, same events,
 // same types of the values. It is a copy for the test only, nothing in production calls it.
 
+// referenceRepeats is how many times the reference runs again on a body that differs, to find out whether it agrees with
+// itself: one of two keys that are the same without case is taken at random, so a body can need many runs to show it.
+const referenceRepeats = 40
+
 // hostileSeedSize is the size of the bodies of the hostile shapes that seed the fuzz target.
 const hostileSeedSize = 128 << 10
 
@@ -335,7 +339,7 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 		}
 
 		// the reference takes one of two keys that are the same without case at random: it must agree with itself
-		for range 5 {
+		for range referenceRepeats {
 			if referenceCollect(body) != want {
 				t.Skip("the reference is not deterministic for this body")
 			}
