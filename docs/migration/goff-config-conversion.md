@@ -81,6 +81,9 @@ Rules for every step:
 - A secret is never written inline. The loader refuses `endpointUrl: https://...` with `inline secret not allowed`.
   Write `{fromEnv: NAME}` and add `NAME` to the manual steps. `fromFile: PATH` and `fromEnvB64: NAME` also work.
 - A duration is a string: `60s`, not `60000`.
+- A value is converted, not only its key. See [Table 9](#table-9-value-conversions) and
+  [Table 10](#table-10-kafka-settings-with-enumerated-values).
+- A value with no counterpart is not written and not guessed. Leave the key out and report the old key and value.
 - Names (connections, exporters, notifiers, listeners, flag sets, flag files) match `^[a-z][a-z0-9-]{0,62}$`. Use
   lower case and hyphens. The name `default` is reserved for connections, exporters, notifiers and listeners.
 - Report each rename of a name that the user chose (a flag set `Web` becomes `web`).
@@ -204,7 +207,7 @@ list entries.
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
 | `logLevel` | `observability.logging.level` | Lower case. `dpanic`, `panic` and `fatal` become `error`. Default `info` in both | renamed |
-| `logFormat` | `observability.logging.format` | `logfmt` becomes `text`; `json` stays. Default `json` in both | renamed |
+| `logFormat` | `observability.logging.format` | `logfmt` becomes `text`; `json` stays. Lower case (the old relay accepted any case). Default `json` in both | renamed |
 | `openTelemetryOtlpEndpoint` | `observability.tracing.otlpEndpoint` | `host:port` or an `http` or `https` URL, with no credentials | renamed |
 | `otel.exporter.otlp.endpoint` | `observability.tracing.otlpEndpoint` | Use it when `openTelemetryOtlpEndpoint` is not set. The variable `OTEL_EXPORTER_OTLP_ENDPOINT` also starts tracing | renamed |
 | `otel.service.name` | `observability.tracing.serviceName` | Default `semaphore` | renamed |
@@ -345,9 +348,10 @@ An exporter of kind `s3`, `kinesis` or `sqs` names a `connection` of the same ty
 | `exporters[].accountKey` | `exporters.<name>.accountKey` | A secret: `{fromEnv: NAME}` | restructured |
 | `exporters[].container` | `exporters.<name>.container` | Same. `azureBlobStorage` | same |
 | `exporters[].tracerName` | `exporters.<name>.tracerName` | Same. `opentelemetry` | same |
+| `exporters[].kafka` | `exporters.<name>.kafka` | The Kafka settings object. Convert its keys with the next rows | same |
 | `exporters[].kafka.topic` | `exporters.<name>.kafka.topic` | Same | same |
 | `exporters[].kafka.addresses` | `exporters.<name>.kafka.addresses` | A list of `host:port`. A comma-separated string becomes a list | same |
-| `exporters[].kafka.config` | `exporters.<name>.kafka.*` | The Sarama settings. Lower-case the first letter of each path part and lower-case an all-capitals part: `Producer.Compression` is `kafka.producer.compression`, `Net.SASL.Enable` is `kafka.net.sasl.enable`. An all-capitals suffix `ID` becomes `Id`: `ClientID` is `kafka.clientId`, `RackID` is `kafka.rackId`, `SCRAMAuthzID` is `kafka.net.sasl.scramAuthzId`. Keep a key only if it is in [the Kafka settings](../relay-proxy/bootstrap-config.md#exporters-name-kafka). Passwords are secret references | restructured |
+| `exporters[].kafka.config` | `exporters.<name>.kafka.*` | The Sarama settings. Lower-case the first letter of each path part and lower-case an all-capitals part: `Producer.Compression` is `kafka.producer.compression`, `Net.SASL.Enable` is `kafka.net.sasl.enable`. An all-capitals suffix `ID` becomes `Id`: `ClientID` is `kafka.clientId`, `RackID` is `kafka.rackId`, `SCRAMAuthzID` is `kafka.net.sasl.scramAuthzId`. Keep a key only if it is in [the Kafka settings](../relay-proxy/bootstrap-config.md#exporters-name-kafka). Convert the values with [Table 10](#table-10-kafka-settings-with-enumerated-values). Passwords are secret references | restructured |
 
 New keys with no old field: `exporters.<name>.overflowPolicy`, `exporters.<name>.blockTimeout`,
 `exporters.<name>.maxBytes`, `exporters.<name>.drainTimeout` and `exporters.<name>.retry.*`. Write none of them unless
@@ -377,6 +381,48 @@ A notifier list becomes a map: `notifiers.<name>`. Every notifier receives the c
 | `authorizedKeys.admin` | `auth.adminKeys` | A list of plain strings | renamed |
 | `flagsets[].apiKeys` | `flagSets[].apiKeys` | The keys of that flag set | restructured |
 | `flagsets[].name` | `flagSets[].name` | Lower case with hyphens | renamed |
+
+### Table 9: value conversions
+
+The key may be the same and still need a new value. Check every value against this table.
+
+| Setting | Old value | Semaphore value |
+|---|---|---|
+| Milliseconds: `pollingInterval`, `exporters[].flushInterval`, `retrievers[].timeout`, `studio.pollingInterval` | An integer of milliseconds (`30000`) | A duration string (`30s`). Drop the setting where table 3, 4 or 5 says so |
+| Kafka durations (`Net.DialTimeout`, `Producer.Flush.Frequency`, ...) | A string (`5s`) or an integer of nanoseconds (`5000000000`) | A duration string: `5s`. Divide a number by 1,000,000,000 for seconds |
+| `exporterCleanQueueInterval` | A duration (`2m`) | Not written: the setting is dropped |
+| Booleans, for example `hideBanner`, `enablePprof`, `autoMigrate`, `kafka.config.Net.SASL.Enable` | `true`, or the text `"true"` (an environment variable is always text) | The YAML boolean `true` or `false`. The loader refuses `"true"` |
+| Integers, for example `server.port` | A number, or digits as text | A YAML integer. In an address write digits only: `":1031"` |
+| `logLevel` | Any case. `dpanic`, `panic`, `fatal` allowed | Lower case `debug`, `info`, `warn`, `error`. `dpanic`, `panic` and `fatal` become `error` |
+| `logFormat` | `json` or `logfmt`, any case | `json` or `text` |
+| `exporters[].format` | `JSON`, `CSV`, `Parquet` (the spelling of the old documentation) | `json`, `csv`, `parquet` |
+| `exporters[].parquetCompressionCodec` | `SNAPPY`, `GZIP`, ... (upper case) | The same text |
+| `exporters[].eventType`, `exporters[].kind`, `notifiers[].kind` | `feature`, `tracking`, and the kind names | The same text |
+| `otel.traces.sampler` | The OpenTelemetry names, or `jaeger_remote` | `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. Any other value (`jaeger_remote`) has no counterpart |
+| `exporters[].headers`, `notifiers[].headers` | A list of values for each name | One value for each name, as `{fromEnv: NAME}` |
+| `exporters[].kafka.addresses` | A list, or one text with commas | A list of `host:port` |
+| `evaluationContextEnrichment` values | Any YAML value, a timestamp included | A string, number, boolean, list or map. Quote a timestamp: `"2026-01-01T00:00:00Z"` |
+
+### Table 10: Kafka settings with enumerated values
+
+The old relay decodes `kafka.config` into a Sarama configuration. It accepts a number for an enumerated setting and,
+for the compression only, a lower-case name. Semaphore accepts the names below as strings and refuses a number. The key
+is the Sarama path, case does not matter in the old file.
+
+| Old key | Old value | Semaphore key and value |
+|---|---|---|
+| `Producer.Compression` | `0` or `none`, `1` or `gzip`, `2` or `snappy`, `3` or `lz4`, `4` or `zstd`. Upper case (`GZIP`) is refused | `kafka.producer.compression`: `none`, `gzip`, `snappy`, `lz4`, `zstd` |
+| `Producer.RequiredAcks` | `0`, `1`, `-1` (a name is refused) | `kafka.producer.requiredAcks`: `0` is `none`, `1` is `local`, `-1` is `all` |
+| `Net.SASL.GSSAPI.AuthType` | `1`, `2` (a name is refused) | `kafka.net.sasl.gssapi.authType`: `1` is `user`, `2` is `keytab` |
+| `Net.SASL.Mechanism` | `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI` or `OAUTHBEARER` | `kafka.net.sasl.mechanism`: the same text. `OAUTHBEARER` has no counterpart |
+| `Net.SASL.Version` | `0` or `1` | `kafka.net.sasl.version`: the same integer |
+| `Producer.CompressionLevel` | An integer. `-1000` is the Sarama default | `kafka.producer.compressionLevel`: the same integer. Leave it out for `-1000` |
+| `Version` | The old decoder refuses a text, so a file cannot set it | Write nothing. Optional new key `kafka.version`, for example `3.6.0` |
+| `Producer.Partitioner` | A function: a file cannot set it | Write nothing. Optional new key `kafka.producer.partitioner`: `hash`, `random`, `roundrobin` |
+| Any other enumerated setting (consumer, balance strategy, and so on) | | Not available: report it |
+
+A Kafka setting that is not in [the Kafka settings](../relay-proxy/bootstrap-config.md#exporters-name-kafka) is not
+converted: report the old key and value.
 
 ## API keys
 

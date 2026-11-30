@@ -209,5 +209,9 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
   version header (it is always sent).
 - **Names.** Go imports, binaries and images changed, see [rename to Semaphore](rename-to-semaphore.md).
 - **Metrics.** Some metrics were renamed, see [metric renames](metric-renames.md).
+- **Log values.** `logFormat: logfmt` is `observability.logging.format: text`. The levels `dpanic`, `panic` and `fatal` are not accepted: use `error`. Write both in lower case.
+- **Tracing sampler.** An old file with an OTLP endpoint and no sampler sampled every trace. The default of `observability.tracing.sampler` is `parentbased_always_off`: set `always_on` to keep the old behaviour.
+- **Names.** A flag file is `flags/<name>.yaml`, `.yml` or `.json`, and a flag set has a `name`. Both match `^[a-z][a-z0-9-]{0,62}$`, and a name is used once in the whole published directory. `flags.goff.yaml` is refused: rename it `flags.yaml`.
+- **Profiler.** The old relay started the pprof endpoints when `logLevel` was `debug`, even without `enablePprof`. Semaphore starts them only with `server.ops.pprof.enabled`.
 - **Rules.** Some JsonLogic rules evaluate differently, see [JsonLogic behaviour changes](jsonlogic-3-11.md).
 - **Providers.** A few provider behaviours are listed under the limits of [client compatibility](../relay-proxy/client-compatibility.md#limits).
