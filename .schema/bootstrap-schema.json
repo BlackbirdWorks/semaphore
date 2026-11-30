@@ -45,6 +45,9 @@
         },
         "AzureBlobStorageConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
@@ -64,9 +67,6 @@
                 },
                 "prefix": {
                     "type": "string"
-                },
-                "maxRequestsPerSecond": {
-                    "type": "integer"
                 },
                 "endpoint": {
                     "type": "string"
@@ -1342,6 +1342,9 @@
         },
         "FileConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -1351,9 +1354,6 @@
                 "path": {
                     "type": "string",
                     "pattern": "\\S"
-                },
-                "maxRequestsPerSecond": {
-                    "type": "integer"
                 }
             },
             "additionalProperties": false,
@@ -1395,6 +1395,9 @@
         },
         "GoogleStorageConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
@@ -1410,9 +1413,6 @@
                 },
                 "prefix": {
                     "type": "string"
-                },
-                "maxRequestsPerSecond": {
-                    "type": "integer"
                 },
                 "endpoint": {
                     "type": "string"
@@ -1430,6 +1430,9 @@
         },
         "HTTPConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "tls": {
                     "$ref": "#/$defs/HTTPTLS"
                 },
@@ -1446,9 +1449,6 @@
                     "type": "integer",
                     "maximum": 10,
                     "minimum": 0
-                },
-                "maxRequestsPerSecond": {
-                    "type": "integer"
                 },
                 "type": {
                     "type": "string",
