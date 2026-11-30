@@ -2,7 +2,6 @@ package semaphore
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,7 +9,6 @@ import (
 	"strconv"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
-	"github.com/go-viper/mapstructure/v2"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -88,7 +86,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 
 	events, meta := decoded.Events.items, decoded.Meta
 
-	if events == nil {
+	if !decoded.Events.present {
 		return nil, fmt.Errorf(
 			"checking the evaluation data: %w",
 			helper.NewHTTPError(http.StatusBadRequest, "collectEvalData: invalid input data"),
@@ -119,7 +117,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	// dropped and counted, and the answer is the same whether a flag exists or not
 	filter := newPublicFilter(flagset)
 
-	for i, event := range events {
+	for i := range events {
 		// Check if context is cancelled before processing each event, to avoid
 		// long delays on large payloads.
 		select {
@@ -139,7 +137,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 			// all good, keep going
 		}
 
-		done := collectOne(flagset, filter, event, meta, tells)
+		done := collectOne(flagset, filter, &events[i], meta, tells)
 		counterTracking += done.tracked
 		counterEvaluation += done.evaluated
 		notIngested += done.refused
@@ -177,14 +175,14 @@ type eventCounts struct {
 // collectOne hands one event to the flag set and says what became of it. An event that could not be converted is
 // counted, not logged: the request logs the counts once.
 func collectOne(
-	flagset service.FlagSet, filter *publicFilter, event map[string]any,
+	flagset service.FlagSet, filter *publicFilter, event *collectedEvent,
 	meta exporter.FeatureEventMetadata, tells bool,
 ) eventCounts {
-	if event["kind"] == "tracking" {
+	if event.isTracking {
 		return collectTracking(flagset, event, tells)
 	}
 
-	if filter.refuses(event) {
+	if filter.refuses(event.flagKey) {
 		return eventCounts{refused: 1}
 	}
 
@@ -194,17 +192,16 @@ func collectOne(
 // collectTracking hands a tracking event to the flag set. The caller needs no key of its own: a caller without a key
 // is a caller of the public flag set, and a tracking event has no flag key to check against the public flags. A flag
 // set that tells counts the event as not ingested when it could not be converted or its queue refused it.
-func collectTracking(flagset service.FlagSet, event map[string]any, tells bool) eventCounts {
-	trackingEv, millis, err := convertTrackingEvent(event)
-	if err != nil {
+func collectTracking(flagset service.FlagSet, event *collectedEvent, tells bool) eventCounts {
+	if event.tracking == nil {
 		return eventCounts{refused: boolToInt(tells), invalid: 1}
 	}
 
-	if !collectTrackingEvent(flagset, trackingEv) {
-		return eventCounts{refused: 1, millis: millis}
+	if !collectTrackingEvent(flagset, event.tracking) {
+		return eventCounts{refused: 1, millis: event.millis}
 	}
 
-	return eventCounts{tracked: 1, millis: millis}
+	return eventCounts{tracked: 1, millis: event.millis}
 }
 
 // collectTrackingEvent hands the event to the flag set and reports whether it was accepted, as
@@ -222,18 +219,21 @@ func collectTrackingEvent(flagset service.FlagSet, event *exporter.TrackingEvent
 // collectFeature converts a feature event and hands it to the flag set. A flag set that tells (the v2 core) counts
 // only the events it accepted as ingested, any other counts every event that was converted.
 func collectFeature(
-	flagset service.FlagSet, event map[string]any, meta exporter.FeatureEventMetadata, tells bool,
+	flagset service.FlagSet, event *collectedEvent, meta exporter.FeatureEventMetadata, tells bool,
 ) eventCounts {
-	featureEv, millis, err := convertFeatureEvent(event, meta)
-	if err != nil {
+	if event.feature == nil {
 		return eventCounts{refused: boolToInt(tells), invalid: 1}
 	}
 
-	if !collectFeatureEvent(flagset, featureEv) {
-		return eventCounts{refused: 1, millis: millis}
+	if meta != nil {
+		event.feature.Metadata = meta
 	}
 
-	return eventCounts{evaluated: 1, millis: millis}
+	if !collectFeatureEvent(flagset, event.feature) {
+		return eventCounts{refused: 1, millis: event.millis}
+	}
+
+	return eventCounts{evaluated: 1, millis: event.millis}
 }
 
 func boolToInt(b bool) int {
@@ -254,53 +254,6 @@ func collectFeatureEvent(flagset service.FlagSet, event *exporter.FeatureEvent) 
 	flagset.CollectEventData(event)
 
 	return true
-}
-
-// convertTrackingEvent converts the event and says whether its creation date was in milliseconds (1) or not (0).
-func convertTrackingEvent(event map[string]any) (*exporter.TrackingEvent, int, error) {
-	var trackingEv exporter.TrackingEvent
-
-	marshalled, err := json.Marshal(event)
-	if err != nil {
-		return nil, 0, fmt.Errorf("marshal tracking event: %w", err)
-	}
-
-	err = json.Unmarshal(marshalled, &trackingEv)
-	if err != nil {
-		return nil, 0, fmt.Errorf("unmarshal tracking event: %w", err)
-	}
-
-	var millis int
-
-	trackingEv.CreationDate, millis = formatCreationDate(trackingEv.CreationDate)
-
-	return &trackingEv, millis, nil
-}
-
-// convertFeatureEvent converts the event and says whether its creation date was in milliseconds (1) or not (0).
-func convertFeatureEvent(
-	event map[string]any, metadata exporter.FeatureEventMetadata,
-) (*exporter.FeatureEvent, int, error) {
-	var featureEv exporter.FeatureEvent
-
-	err := mapstructure.Decode(event, &featureEv)
-	if err != nil {
-		return nil, 0, fmt.Errorf("decode feature event: %w", err)
-	}
-
-	if featureEv.Source == "" {
-		featureEv.Source = "PROVIDER_CACHE"
-	}
-
-	if metadata != nil {
-		featureEv.Metadata = metadata
-	}
-
-	var millis int
-
-	featureEv.CreationDate, millis = formatCreationDate(featureEv.CreationDate)
-
-	return &featureEv, millis, nil
 }
 
 // formatCreationDate returns the creation date in seconds, and 1 when the input was in milliseconds.
@@ -335,8 +288,8 @@ func newPublicFilter(flagset service.FlagSet) *publicFilter {
 }
 
 // refuses reports whether the event is for a flag that is not public, and counts it.
-func (f *publicFilter) refuses(event map[string]any) bool {
-	if f.scope == nil || f.scope.HasFlag(flagKeyOf(event)) {
+func (f *publicFilter) refuses(flagKey string) bool {
+	if f.scope == nil || f.scope.HasFlag(flagKey) {
 		return false
 	}
 
@@ -350,11 +303,4 @@ func (f *publicFilter) report() {
 	if f.scope != nil {
 		f.scope.DropNotPublic(f.refused)
 	}
-}
-
-// flagKeyOf is the flag key of a feature event, empty when it has none.
-func flagKeyOf(event map[string]any) string {
-	key, _ := event["key"].(string)
-
-	return key
 }

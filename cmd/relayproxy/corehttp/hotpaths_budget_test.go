@@ -117,9 +117,9 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 		{name: "flag configuration 304", handler: large.handler, method: http.MethodPost, path: pathConfig,
 			body: `{}`, ifNoneMatch: true, wantStatus: http.StatusNotModified, wantAllocs: 36, wantRaceAllocs: 36},
 		{name: "collector, 1 event", handler: collecting.handler, method: http.MethodPost, path: pathCollector,
-			body: collectBody(1), wantStatus: http.StatusOK, wantAllocs: 169, wantRaceAllocs: 169},
+			body: collectBody(1), wantStatus: http.StatusOK, wantAllocs: 50, wantRaceAllocs: 50},
 		{name: "collector, 100 events", handler: collecting.handler, method: http.MethodPost, path: pathCollector,
-			body: collectBody(100), wantStatus: http.StatusOK, wantAllocs: 13237, wantRaceAllocs: 13237},
+			body: collectBody(100), wantStatus: http.StatusOK, wantAllocs: 1238, wantRaceAllocs: 1238},
 		{name: "refusal, wrong key", handler: chain, method: http.MethodPost, path: pathBulk,
 			body: hotContextBody, wantStatus: http.StatusUnauthorized, wantAllocs: 14, wantRaceAllocs: 14},
 	}
