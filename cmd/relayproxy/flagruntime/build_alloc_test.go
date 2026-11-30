@@ -53,11 +53,12 @@ func leastAllocs(samples int, work func()) float64 {
 // is validated), from a builder that has parsed nothing, so every flag is parsed, validated and built. The figure of
 // a row is exact without the race detector, and under -race it is a lower bound (see the row).
 //
-// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10): the budget is the
-// figure that was measured, and the rest is headroom.
+// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10). The budget
+// is the figure that was measured, and the rest is headroom.
 //   - The figure rose: a reload allocates more. Remove the allocation. If it is needed, say why in the pull request,
 //     and set the new figure here.
-//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is kept.
+//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is
+//     kept.
 //
 // The test is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
 //

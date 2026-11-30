@@ -32,7 +32,10 @@ func TestMessage(t *testing.T) {
 			want: []string{"budget 7", "measured 9", "ROSE by 2"},
 		},
 		{name: "10% above passes", budget: 100, measured: 110},
-		{name: "above 10% fails", budget: 100, measured: 111, want: []string{"budget 100", "measured 111", "ROSE by 11"}},
+		{
+			name: "above 10% fails", budget: 100, measured: 111,
+			want: []string{"budget 100", "measured 111", "ROSE by 11"},
+		},
 		{name: "equal passes", budget: 43, measured: 43},
 		{name: "below passes", budget: 43, measured: 41},
 		{name: "far below passes", budget: 43, measured: 20},
@@ -71,7 +74,10 @@ func TestHint(t *testing.T) {
 		{name: "one below a small budget", budget: 7, measured: 6},
 		{
 			name: "far below", budget: 100, measured: 80,
-			want: []string{"OFREP single", "budget 100", "measured 80", "Lower the budget to 80", "docs/dev/performance.md#allocation-guard"},
+			want: []string{
+				"OFREP single", "budget 100", "measured 80", "Lower the budget to 80",
+				"docs/dev/performance.md#allocation-guard",
+			},
 		},
 		{name: "two below a small budget", budget: 7, measured: 5, want: []string{"Lower the budget to 5"}},
 	}

@@ -76,8 +76,8 @@ func allocatedBytes(run func()) uint64 {
 
 // The collector allocates in proportion to the body and no more than the old reading did: 4 times the body allocates
 // at most 4.4 times the bytes (a decoder that read each byte once per level of nesting, or kept every repeated key,
-// would not), and on every row it allocates at most 110% of what the reference does. The counts of the runtime are exact, so
-// the rows need no clock. The rows run one after the other: the count is of the whole process.
+// would not), and on every row it allocates at most 110% of what the reference does. The counts of the runtime are
+// exact, so the rows need no clock. The rows run one after the other: the count is of the whole process.
 //
 //nolint:paralleltest // the count of allocations is of the whole process: a parallel test would add to it
 func TestCollectEvalData_HostileBodies_AllocationsBudget(t *testing.T) {
@@ -94,8 +94,10 @@ func TestCollectEvalData_HostileBodies_AllocationsBudget(t *testing.T) {
 			t.Logf("1 MiB: %d bytes (reference %d), 4 MiB: %d bytes (reference %d)",
 				gotSmall, wantSmall, gotLarge, wantLarge)
 
-			assert.LessOrEqual(t, float64(gotSmall), referenceFactor*float64(wantSmall), "1 MiB: more than the reference")
-			assert.LessOrEqual(t, float64(gotLarge), referenceFactor*float64(wantLarge), "4 MiB: more than the reference")
+			assert.LessOrEqual(t, float64(gotSmall), referenceFactor*float64(wantSmall),
+				"1 MiB: more than the reference")
+			assert.LessOrEqual(t, float64(gotLarge), referenceFactor*float64(wantLarge),
+				"4 MiB: more than the reference")
 			assert.LessOrEqual(t, float64(gotLarge), linearityFactor*float64(max(gotSmall, 1)),
 				"4 times the body, more than 4.4 times the bytes")
 		})

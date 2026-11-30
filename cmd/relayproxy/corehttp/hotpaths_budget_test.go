@@ -55,11 +55,12 @@ type hotBudget struct {
 // that finds everything in place, which is the steady state of the relay and the cost that a regression moves. A cost
 // that is paid once is not a per request cost and the guard does not see it either.
 //
-// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10): the budget is the
-// figure that was measured, and the rest is headroom.
+// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10). The budget
+// is the figure that was measured, and the rest is headroom.
 //   - The figure rose: the change allocates more on a hot path. Remove the allocation. If it is needed, say why in the
 //     pull request, and set the new figure here, in the row and in the race row.
-//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is kept.
+//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is
+//     kept.
 //
 // To read the figures of every row after a change, run
 // `go test -run TestHotPaths_AllocationsBudget -v ./cmd/relayproxy/corehttp`: it prints them (the race figures with
