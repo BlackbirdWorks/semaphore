@@ -12,9 +12,9 @@ import (
 
 var errUnknown = errors.New("unknown entry")
 
-// TestAcquire: an entry that was retired between the lookup and the lock is skipped, and the lookup is asked
-// again; the lock that comes back is held and live.
-func TestAcquire(t *testing.T) {
+// TestDo: an entry that was retired between the lookup and the lock is skipped, and the lookup is asked
+// again; the work runs once, under the lock of the live entry.
+func TestDo(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -44,9 +44,13 @@ func TestAcquire(t *testing.T) {
 			}
 
 			live := &lease.Lock{}
+			retired := make(chan struct{})
 			lookups := 0
 
-			got, err := lease.Acquire(func() (*lease.Lock, error) {
+			ran := 0
+			retiredDuringWork := false
+
+			err := lease.Do(func() (*lease.Lock, error) {
 				lookups++
 
 				switch {
@@ -57,34 +61,33 @@ func TestAcquire(t *testing.T) {
 				default:
 					return live, nil
 				}
+			}, func() {
+				ran++
+
+				// the lock is held: a retirement waits for the work, and runs once it is done
+				go func() {
+					live.Retire(func() { close(retired) })
+				}()
+
+				select {
+				case <-retired:
+					retiredDuringWork = true
+				default:
+				}
 			})
 
 			assert.Equal(t, tt.wantLookups, lookups)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.Nil(t, got)
+				assert.Zero(t, ran, "the work does not run")
 
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Same(t, live, got)
-
-			// the lock is held: a retirement waits for the caller, and runs once it unlocked
-			retired := make(chan struct{})
-
-			go func() {
-				live.Retire(func() { close(retired) })
-			}()
-
-			select {
-			case <-retired:
-				require.FailNow(t, "the entry was retired while a caller held it")
-			default:
-			}
-
-			got.Unlock()
+			assert.Equal(t, 1, ran)
+			assert.False(t, retiredDuringWork, "the entry was retired while the work held it")
 			<-retired
 		})
 	}
@@ -105,7 +108,9 @@ func TestLock_Retire(t *testing.T) {
 	next := &lease.Lock{}
 	lookups := 0
 
-	got, err := lease.Acquire(func() (*lease.Lock, error) {
+	var worked *lease.Lock
+
+	err := lease.Do(func() (*lease.Lock, error) {
 		lookups++
 
 		if lookups == 1 {
@@ -113,9 +118,8 @@ func TestLock_Retire(t *testing.T) {
 		}
 
 		return next, nil
-	})
+	}, func() { worked = next })
 	require.NoError(t, err)
-	assert.Same(t, next, got)
+	assert.Same(t, next, worked)
 	assert.Equal(t, 2, lookups)
-	got.Unlock()
 }

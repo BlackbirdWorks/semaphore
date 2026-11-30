@@ -2,8 +2,8 @@
 //
 // A caller looks an entry up in a registry (under the lock of the registry), then locks the entry to work on it
 // (under the lock of the entry): the registry lock is not held meanwhile, so that one slow piece of work does not
-// stop the others. The entry may leave the registry between the two steps. [Acquire] handles that: it never
-// returns a lock that was retired, it looks the entry up again.
+// stop the others. The entry may leave the registry between the two steps. [Do] handles that: it never
+// runs work under a lock that was retired, it looks the entry up again.
 package lease
 
 import "sync"
@@ -15,8 +15,8 @@ type Lock struct {
 }
 
 // Retire marks the entry as gone, then runs onRetire under the lock of the entry. It waits for the caller that
-// holds the lock, whose work is then complete when onRetire runs: it can close what that work built. Nobody gets
-// the lock of a retired entry from [Acquire] afterwards. onRetire may be nil.
+// holds the lock, whose work is then complete when onRetire runs: it can close what that work built. Nobody runs
+// work on a retired entry through [Do] afterwards. onRetire may be nil.
 func (l *Lock) Retire(onRetire func()) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -28,34 +28,33 @@ func (l *Lock) Retire(onRetire func()) {
 	}
 }
 
-// Unlock releases a lock that [Acquire] returned.
-func (l *Lock) Unlock() { l.mu.Unlock() }
-
-// tryLock locks l and reports whether the entry is still live; a retired entry is returned unlocked.
-func (l *Lock) tryLock() bool {
+// run runs work under the lock of the entry and reports true, or reports false without running it when the entry
+// was retired.
+func (l *Lock) run(work func()) bool {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 
 	if l.retired {
-		l.mu.Unlock()
-
 		return false
 	}
+
+	work()
 
 	return true
 }
 
-// Acquire looks an entry up with lookup and locks it. When the entry was retired between the lookup and the
-// lock, it looks up again, so the caller gets the entry that replaced it, or the error of the lookup when there
-// is none. The caller calls [Lock.Unlock] on the returned lock when its work is done.
-func Acquire(lookup func() (*Lock, error)) (*Lock, error) {
+// Do looks an entry up with lookup and runs work under its lock. When the entry was retired between the lookup and
+// the lock, it looks up again, so work runs on the entry that replaced it; the error of the lookup is returned
+// when there is none, and work does not run. The lock is released when work returns.
+func Do(lookup func() (*Lock, error), work func()) error {
 	for {
 		lock, err := lookup()
 		if err != nil {
-			return nil, err
+			return err
 		}
 
-		if lock.tryLock() {
-			return lock, nil
+		if lock.run(work) {
+			return nil
 		}
 	}
 }

@@ -298,36 +298,41 @@ func (f *Factory) withEntry(ctx context.Context, name string, wantS3 bool, use f
 	var (
 		ent       *entry
 		lookupErr error
+		useErr    error
+		built     bool
 	)
 
-	lock, err := lease.Acquire(func() (*lease.Lock, error) {
-		ent, lookupErr = f.lookup(name)
+	err := lease.Do(func() (*lease.Lock, error) {
+		var cur *entry
+
+		cur, lookupErr = f.lookup(name)
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
 
-		return &ent.lock, nil
+		ent = cur
+
+		return &cur.lock, nil
+	}, func() {
+		built, useErr = f.useLocked(ctx, name, ent, wantS3, use)
 	})
 	if err != nil {
-		return lookupErr // the only error Acquire returns is the one of the lookup
+		return lookupErr // the only error Do returns is the one of the lookup
 	}
 
-	built, err := f.useLocked(ctx, name, ent, wantS3, use, lock)
 	if built && f.logger != nil {
 		f.logger.LogAttrs(ctx, slog.LevelDebug, "connection client built",
 			slog.String("connection", name), slog.String("kind", ent.kind))
 	}
 
-	return err
+	return useErr
 }
 
-// useLocked is the locked part of [Factory.withEntry], which unlocks lock when it is done; built reports that
-// this call built the configuration.
+// useLocked is the part of [Factory.withEntry] that runs under the lock of the entry; built reports that this call
+// built the configuration.
 func (f *Factory) useLocked(
-	ctx context.Context, name string, ent *entry, wantS3 bool, use func(*entry, *aws.Config), lock *lease.Lock,
+	ctx context.Context, name string, ent *entry, wantS3 bool, use func(*entry, *aws.Config),
 ) (bool, error) {
-	defer lock.Unlock()
-
 	if _, isS3 := ent.spec.(*S3Spec); wantS3 && !isS3 {
 		return false, &KindError{Name: name, Want: KindS3, Got: ent.kind}
 	}
