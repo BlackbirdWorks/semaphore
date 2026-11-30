@@ -13,6 +13,23 @@ import (
 
 const refreshBound = 10 * time.Second
 
+// notFoundStore answers every request with ErrNotFound.
+type notFoundStore struct{}
+
+func (notFoundStore) Get(context.Context, GetRequest) (Object, error) { return Object{}, ErrNotFound }
+
+// announcingScheduler tells the test that the reader is about to wait, then waits as the scheduler it wraps.
+type announcingScheduler struct {
+	inner   Scheduler
+	waiting chan struct{}
+}
+
+func (a *announcingScheduler) Wait(ctx context.Context, d time.Duration) error {
+	a.waiting <- struct{}{}
+
+	return a.inner.Wait(ctx, d)
+}
+
 // gatedStore answers every request with ErrNotFound, and holds the ones after the first until the test releases them.
 type gatedStore struct {
 	entered chan struct{}
