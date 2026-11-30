@@ -44,9 +44,13 @@ const (
 	// heapRoom is the growth of the live heap of the process, in bytes, that the traffic of the outage may cause besides
 	// the events that the flaky exporter keeps (connections, buffers). It is the same for one pass and for four, which
 	// is what the test checks. heapPerEvent is what an event kept by the exporter may cost: an event
-	// is about a kilobyte, four times that is the margin of its queue entry and its copies.
-	heapRoom     = 4 << 20
-	heapPerEvent = 4 << 10
+	// is about a kilobyte, four times that is the margin of its queue entry and its copies. heapPerRequest is what the
+	// test itself keeps for each event of the outage: its key in the list of the events that it sent and in the list
+	// that the healthy webhook received, about 64 bytes each, with the margin of the allocator. An exporter that
+	// retained the events that it dropped would cost a kilobyte each, four times that bound.
+	heapRoom       = 4 << 20
+	heapPerEvent   = 4 << 10
+	heapPerRequest = 256
 )
 
 // stepClock is the clock of the manager of the flaky exporter: it stands still until the test moves it, so a pause that
@@ -379,7 +383,8 @@ func runOutage(t *testing.T, tt *outageRow) {
 	// memory is bounded: the heap with the outage is no larger than the room of the caches, whatever the passes
 	growth := int64(heapNow()) - int64(heapBefore)
 	t.Logf("growth of the live heap during the outage: %d bytes", growth)
-	assert.Less(t, growth, int64(heapRoom)+wantKept*heapPerEvent, "growth of the live heap during the outage")
+	assert.Less(t, growth, int64(heapRoom)+wantKept*heapPerEvent+int64(outage)*heapPerRequest,
+		"growth of the live heap during the outage")
 
 	// recovery: the endpoint answers again, the pause ends, and the next events flush everything that was kept
 	flaky.mode.Store(modeUp)
