@@ -446,8 +446,16 @@ func cloneErr(err error) error {
 	return err
 }
 
-func compileQuery(tree antlr.ParseTree) *node {
-	return compileTree(tree, &sourceText{})
+// compileQuery compiles the parse tree of a rule without segment terms. A tree that the compiler does not handle is
+// refused with [ErrNotCompiled].
+func compileQuery(tree antlr.ParseTree) (root *node, err error) { //nolint:nonamedreturns // recover sets the error
+	defer func() {
+		if info := recover(); info != nil {
+			root, err = nil, fmt.Errorf("%w: %v", ErrNotCompiled, info)
+		}
+	}()
+
+	return compileTree(tree, &sourceText{}), nil
 }
 
 // compileSegmentQuery is compileQuery for a rule that has segment() terms: it also returns the terms.
@@ -458,7 +466,7 @@ func compileSegmentQuery(
 
 	defer func() {
 		if info := recover(); info != nil {
-			root, terms, err = nil, nil, fmt.Errorf("%w: %v", errNotCompiled, info)
+			root, terms, err = nil, nil, fmt.Errorf("%w: %v", ErrNotCompiled, info)
 		}
 	}()
 

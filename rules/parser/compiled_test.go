@@ -1044,3 +1044,27 @@ func testProcessConcurrentStaleList(t *testing.T) {
 		})
 	}
 }
+
+// FuzzNewEvaluator: every rule that the grammar accepts compiles. The compiler is the only evaluation path, so a
+// rule that parses and is refused with ErrNotCompiled is a bug of the compiler; a rule that is refused for another
+// reason is a syntax error. A rule that is accepted evaluates without a panic.
+func FuzzNewEvaluator(f *testing.F) {
+	for _, seed := range []string{
+		`a eq 1`, `a eq "x" and b ne 2.5`, `not (a in [1, 2, 3])`, `a.b.c pr`, `v gt 1.2.3 or w lt 2.0.0`,
+		`a co "x" or a sw "y" or a ew "z"`, `a eq true`, `a eq null`, `a in ["x", "y"] and (b gt 3)`,
+		`a. b`, `a eq`, `((a eq 1)`, `a in [1, "x"]`, `a eq 99999999999999999999`, `é eq "ü"`,
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, rule string) {
+		evaluator, err := parser.NewEvaluator(rule)
+		require.NotErrorIs(t, err, parser.ErrNotCompiled, "a rule that parses must compile: %q", rule)
+
+		if err != nil || evaluator.HasSegments() {
+			return
+		}
+
+		_, _ = evaluator.Process(map[string]any{"a": 1, "b": "x"})
+	})
+}

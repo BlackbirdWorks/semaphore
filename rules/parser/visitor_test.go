@@ -65,6 +65,9 @@ func assertAgreesWithVisitor(t *testing.T, rule string, inputs []map[string]any,
 
 	repeated, err := parser.NewEvaluator(rule)
 	if err != nil {
+		// every rule that parses compiles: the compiler is what evaluates it, there is no other path
+		require.NotErrorIs(t, err, parser.ErrNotCompiled, "a rule that parses must compile: %q", rule)
+
 		return
 	}
 

@@ -46,7 +46,9 @@ var (
 	// ErrSegmentStates is returned by ProcessSegments when it is not given one state for each segment term.
 	ErrSegmentStates = errors.New("one segment state is needed for each segment term")
 	errTooManyTerms  = fmt.Errorf("%w: too many segment() terms in the rule", ErrSegmentSyntax)
-	errNotCompiled   = errors.New("the rule could not be compiled")
+	// ErrNotCompiled is returned by NewEvaluator for a rule that parses but that the compiler does not handle. The
+	// compiler handles every tree that the grammar makes, so this error is a guard that no rule is known to reach.
+	ErrNotCompiled = errors.New("the rule could not be compiled")
 )
 
 // SegmentError is the error of a segment() term that is not valid. It wraps ErrSegmentSyntax.
