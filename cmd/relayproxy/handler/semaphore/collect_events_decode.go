@@ -111,6 +111,8 @@ type eventScanner struct {
 	exactFeature [featFields]bool
 	// exactAt is the member of the key that is the name of each tracking field, plus one, zero for none.
 	exactAt [trackFields]int
+	// keyBuf is the room to unescape a key, which is not zeroed again for each key
+	keyBuf [maxMatchingKey]byte
 	// the last string that was decoded, so a key read twice is decoded once
 	lastSpan span
 	// bad is set when the generic decoder would have refused the array
@@ -250,15 +252,14 @@ func (s *eventScanner) object(pos int, event *collectedEvent) int {
 func (s *eventScanner) classify(key, value span, kindSpan, keySpan *span) {
 	raw := s.data[key.start+1 : key.end-1]
 	name := raw
+	plain := isPlainKey(raw)
 
-	var buf [maxMatchingKey]byte
-
-	if !isPlainKey(raw) {
+	if !plain {
 		if len(raw) > maxMatchingKey {
 			return // too long to name a field
 		}
 
-		name = appendUnquoted(buf[:0], raw)
+		name = appendUnquoted(s.keyBuf[:0], raw)
 	}
 
 	if string(name) == "kind" {
@@ -269,13 +270,13 @@ func (s *eventScanner) classify(key, value span, kindSpan, keySpan *span) {
 		*keySpan = value
 	}
 
-	feature, exactFeature := matchName(name, s.featureNames[:])
+	feature, exactFeature := matchName(name, plain, s.featureNames[:])
 	if feature >= 0 && (exactFeature || !s.exactFeature[feature]) {
 		s.chosen[feature] = value
 		s.exactFeature[feature] = s.exactFeature[feature] || exactFeature
 	}
 
-	tracking, exactTracking := matchName(name, s.trackingNames[:])
+	tracking, exactTracking := matchName(name, plain, s.trackingNames[:])
 	if tracking >= 0 {
 		s.addMember(name, value, tracking, exactTracking)
 	}
@@ -322,8 +323,9 @@ func isPlainKey(raw []byte) bool {
 	return true
 }
 
-// matchName returns the index of the name that key is, or is without case, and whether it is the name itself.
-func matchName(key []byte, names []string) (int8, bool) {
+// matchName returns the index of the name that key is, or is without case, and whether it is the name itself. ascii
+// says that the key has no byte over 127, so a name of another length is not it.
+func matchName(key []byte, ascii bool, names []string) (int8, bool) {
 	found := int8(-1)
 
 	for i, name := range names {
@@ -331,7 +333,7 @@ func matchName(key []byte, names []string) (int8, bool) {
 			return int8(i), true
 		}
 
-		if found < 0 && equalFold(key, name) {
+		if found < 0 && (!ascii || len(key) == len(name)) && equalFold(key, name) {
 			found = int8(i)
 		}
 	}
