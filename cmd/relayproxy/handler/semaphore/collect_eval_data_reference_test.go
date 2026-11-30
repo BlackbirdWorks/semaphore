@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -376,6 +375,7 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 	}
 
 	f.Add(caseVariantBody(64))
+	f.Add(caseVariantRefusedBody(64))
 
 	f.Fuzz(func(t *testing.T, body []byte) {
 		assertAgreesWithReference(t, body)
@@ -391,6 +391,13 @@ func caseVariantBody(count int) []byte {
 	}
 
 	return []byte(`{"events":[` + strings.Join(events, ",") + `]}`)
+}
+
+// caseVariantRefusedBody is caseVariantBody with one more event that the reference takes or refuses, by the one of two
+// keys it picks.
+func caseVariantRefusedBody(count int) []byte {
+	return []byte(`{"events":[` + strings.Repeat(`{"key":"pub","vAlue":1,"VaLue":2},`, count) +
+		`{"key":"pub","uSeRkEy":"u","UsErKeY":[]}]}`)
 }
 
 // assertAgreesWithReference holds the collector to the reference for a body. What the reference decides the same way
@@ -461,17 +468,20 @@ func pieces(line string) []string {
 // agreesWithSamples tells whether the part (an answer and its counters for one flag set) is made of what the samples
 // hold, line by line: when the samples have as many lines as the part, each line of it is split into fields and each
 // field is one of those that a sample has for that line and that place; a line that no sample splits into as many
-// fields is one of the sampled lines whole. Samples of other lengths (an event that is one kind or the other) leave
-// the part to be one of the sampled answers.
+// fields is one of the sampled lines whole. Samples of other lengths (an event that the reference takes or refuses
+// by the key it picks) cannot be lined up: then each line that is not an event is one that a sample has, each event
+// is made of fields that a sampled event has in the same place, and the part has no more events than a sample.
 func agreesWithSamples(part string, samples []string) bool {
 	got := strings.Split(part, "\n")
 	rows := make([][]string, len(samples))
 
 	for i, sample := range samples {
 		rows[i] = strings.Split(sample, "\n")
+	}
 
-		if len(rows[i]) != len(got) {
-			return slices.Contains(samples, part)
+	for _, row := range rows {
+		if len(row) != len(got) {
+			return agreesUnaligned(got, rows)
 		}
 	}
 
@@ -529,6 +539,64 @@ func modeParts(text, counted string) [modeCount]string {
 	return parts
 }
 
+// agreesUnaligned is [agreesWithSamples] for samples whose lines do not line up with the lines of the part.
+func agreesUnaligned(got []string, rows [][]string) bool {
+	const eventIndent = "  "
+
+	others := map[string]struct{}{}
+	fields := map[[2]int]map[string]struct{}{}
+	most := 0
+
+	for _, row := range rows {
+		events := 0
+
+		for _, line := range row {
+			if !strings.HasPrefix(line, eventIndent) {
+				others[line] = struct{}{}
+
+				continue
+			}
+
+			events++
+
+			sampled := pieces(line)
+			for i, piece := range sampled {
+				key := [2]int{len(sampled), i}
+				if fields[key] == nil {
+					fields[key] = map[string]struct{}{}
+				}
+
+				fields[key][piece] = struct{}{}
+			}
+		}
+
+		most = max(most, events)
+	}
+
+	events := 0
+
+	for _, line := range got {
+		if !strings.HasPrefix(line, eventIndent) {
+			if _, ok := others[line]; !ok {
+				return false
+			}
+
+			continue
+		}
+
+		events++
+
+		sampled := pieces(line)
+		for i, piece := range sampled {
+			if _, ok := fields[[2]int{len(sampled), i}][piece]; !ok {
+				return false
+			}
+		}
+	}
+
+	return events <= most
+}
+
 // TestCollectEvalData_CaseVariantKeys holds the collector to the reference for bodies whose events have keys that are
 // the same without case: the reference takes one of them at random, so each event is held to the values it gave.
 func TestCollectEvalData_CaseVariantKeys(t *testing.T) {
@@ -543,6 +611,10 @@ func TestCollectEvalData_CaseVariantKeys(t *testing.T) {
 		{
 			name: "a field of each event and a plain one",
 			body: []byte(`{"events":[{"key":"pub","vAlue":1,"VaLue":2,"variation":"a"},{"key":"pub","value":3}]}`),
+		},
+		{
+			name: "64 events and one that the reference takes or refuses by the key it picks",
+			body: caseVariantRefusedBody(64),
 		},
 		{
 			name: "two kinds of one event",
