@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest/internal/goroutinelabels"
 )
 
 // Capability is something a backend may not be able to arrange.
@@ -569,7 +570,7 @@ func waitForLeaks(name string, bound time.Duration) int {
 	deadline := time.After(bound)
 
 	for {
-		left := labelled(name)
+		left := goroutinelabels.Live(labelKey, name)
 		if left == 0 {
 			return 0
 		}
@@ -581,40 +582,6 @@ func waitForLeaks(name string, bound time.Duration) int {
 			runtime.Gosched()
 		}
 	}
-}
-
-// labelled counts the goroutines that carry the label of the case in the goroutine profile.
-func labelled(name string) int {
-	var dump strings.Builder
-
-	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
-
-	return countLabelled(dump.String(), name)
-}
-
-// countLabelled counts, in a goroutine profile (debug level 1), the goroutines that carry the label of the case. A
-// header "N @ ..." stands for N goroutines with the same stack and labels, and the labels line can hold other
-// labels besides ours.
-func countLabelled(dump, name string) int {
-	want := fmt.Sprintf("%q:%q", labelKey, name)
-	total, group := 0, 0
-
-	for line := range strings.SplitSeq(dump, "\n") {
-		if count, _, found := strings.Cut(line, " @ "); found {
-			parsed, err := strconv.Atoi(count)
-			if err == nil {
-				group = parsed
-			}
-
-			continue
-		}
-
-		if strings.HasPrefix(line, "# labels: {") && strings.Contains(line, want) {
-			total += group
-		}
-	}
-
-	return total
 }
 
 // Run runs every case as a subtest of "cases", in parallel, and fails the ones that failed: a filter of `go test
@@ -1115,7 +1082,8 @@ func casePrefilled(cas *scene) {
 	cas.fx.Backend.FailSegment(beta)
 
 	partial := []segment.Lookup{
-		{Segment: alpha, ID: "m1", State: segment.NotMember}, {Segment: beta, ID: "only-beta", State: segment.Member},
+		{Segment: alpha, ID: "m1", State: segment.NotMember},
+		{Segment: beta, ID: "only-beta", State: segment.Member},
 		{Segment: beta, ID: "absent", State: segment.NotMember},
 	}
 
