@@ -13,7 +13,10 @@ import (
 )
 
 // parseTree parses a rule that is already written with single spaces, with the generated lexer and parser.
-func parseTree(tb testing.TB, rule string) *parser.QueryContext {
+// parsedRule is the parse tree of a rule.
+type parsedRule struct{ tree antlr.ParseTree }
+
+func parseTree(tb testing.TB, rule string) parsedRule {
 	tb.Helper()
 
 	listener := &lexErrorCounter{DefaultErrorListener: antlr.NewDefaultErrorListener()}
@@ -26,18 +29,17 @@ func parseTree(tb testing.TB, rule string) *parser.QueryContext {
 	query.RemoveErrorListeners()
 	query.AddErrorListener(listener)
 
-	tree, ok := query.Query().(*parser.QueryContext)
-	require.True(tb, ok)
+	tree := query.Query()
 
 	require.Zero(tb, listener.errs, "syntax errors in %q", rule)
 
-	return tree
+	return parsedRule{tree: tree}
 }
 
 // visitorProcess runs a tree through the ANTLR visitor, as Evaluator.Process did before rules were compiled.
 //
 //nolint:nonamedreturns // recover sets the result
-func visitorProcess(tree antlr.ParseTree, items map[string]any) (ret bool, retErr, debugErr error) {
+func visitorProcess(rule parsedRule, items map[string]any) (ret bool, retErr, debugErr error) {
 	defer func() {
 		if info := recover(); info != nil {
 			retErr = recoveredPanicError{info: info}
@@ -45,7 +47,7 @@ func visitorProcess(tree antlr.ParseTree, items map[string]any) (ret bool, retEr
 		}
 	}()
 
-	res := parser.EvaluateTree(tree, items)
+	res := parser.EvaluateTree(rule.tree, items)
 
 	return res.Match, res.Err, res.DebugErr
 }
