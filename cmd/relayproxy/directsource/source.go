@@ -121,7 +121,6 @@ type Source struct {
 	keyOwner map[string]holder
 	pubOwner map[string]string
 	now      func() time.Time
-	roundNo  uint64
 
 	manifest   *controlplane.Manifest
 	served     map[string]servedObject
@@ -134,8 +133,9 @@ type Source struct {
 	spec       Spec
 	cfg        Config
 
-	stats Status
-	gen   uint64
+	stats   Status
+	gen     uint64
+	roundNo uint64
 
 	// roundMu serialises the rounds and guards cache and lastGood.
 	roundMu sync.Mutex
@@ -947,7 +947,8 @@ func (s *Source) resolveLoc(
 		unt.failf("%s: %s", kind, keyProblem(loc.Key+loc.Prefix))
 	case loc.Key != "":
 		if _, ok := formatOf(loc.Key, kind); !ok {
-			unt.failf("%s: the extension of the key %s is not .yaml, .yml, .json (.toml for flags)", kind, shown(loc.Key))
+			unt.failf("%s: the extension of the key %s is not .yaml, .yml, .json (.toml for flags)", kind,
+				shown(loc.Key))
 
 			return nil, nil
 		}
@@ -1284,12 +1285,12 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	return ent, nil
 }
 
-// changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes between
-// the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
+// changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes
+// between the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
 func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
-	again, err := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
-	if err != nil {
-		ent, readErr := unreadable(err, w.limit)
+	again, getErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
+	if getErr != nil {
+		ent, readErr := unreadable(getErr, w.limit)
 
 		return false, ent, readErr
 	}

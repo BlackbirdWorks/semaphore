@@ -35,6 +35,8 @@ type HTTPTimeouts struct {
 // HTTPConnection is a connection of type http: the objects of the control plane are files below a base URL, read
 // with GET and conditional requests.
 type HTTPConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	TLS      *HTTPTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	// Headers are sent with every request, for example Authorization. Each value is a secret reference.
@@ -42,7 +44,6 @@ type HTTPConnection struct {
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.
 	// Default 3, 0 follows none.
 	MaxRedirects *int `json:"maxRedirects,omitempty" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
-	RequestLimit `yaml:",inline"`
 
 	Type string `json:"type" jsonschema:"enum=http" yaml:"type"`
 	// URL is the base URL: a key is read at <url>/<key>. https, or http for a loopback host (or with

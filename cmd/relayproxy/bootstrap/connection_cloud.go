@@ -43,12 +43,13 @@ func (c *CloudConnection) AzureBlobStorage() *AzureBlobStorageConnection {
 // GoogleStorageConnection is a connection of type googleStorage: the objects of the control plane are objects of one
 // Google Cloud Storage bucket, read with generation preconditions.
 type GoogleStorageConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	Type     string         `json:"type"               jsonschema:"enum=googleStorage" yaml:"type"`
 	Bucket   string         `json:"bucket,omitempty"   yaml:"bucket,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
-	RequestLimit `yaml:",inline"`
 	// Endpoint overrides the JSON API address, for an emulator: https, or http for a loopback host.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
 	// CredentialsJSON is the key file of a service account, as a secret reference. Without it the ambient credentials
@@ -59,13 +60,14 @@ type GoogleStorageConnection struct {
 // AzureBlobStorageConnection is a connection of type azureBlobStorage: the objects of the control plane are blobs of
 // one container, read with If-None-Match.
 type AzureBlobStorageConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	Timeouts    *CloudTimeouts `json:"timeouts,omitempty"    yaml:"timeouts,omitempty"`
 	Type        string         `json:"type"                  jsonschema:"enum=azureBlobStorage" yaml:"type"`
 	AccountName string         `json:"accountName,omitempty" yaml:"accountName,omitempty"`
 	Container   string         `json:"container,omitempty"   yaml:"container,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
-	RequestLimit `yaml:",inline"`
 	// Endpoint overrides the address of the blob service, for an emulator or a private endpoint: https, or http for a
 	// loopback host. Default https://<accountName>.blob.core.windows.net.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`

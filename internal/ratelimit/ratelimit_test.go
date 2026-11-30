@@ -83,7 +83,9 @@ func TestWrap(t *testing.T) {
 			now = now.Add(tt.advance)
 
 			assert.Equal(t, tt.wantAfter, refused(tt.afterAdvance))
-			assert.EqualValues(t, tt.requests+tt.afterAdvance-tt.wantRefused-tt.wantAfter, inner.gets.Load()+inner.lists.Load())
+			wantMade := tt.requests + tt.afterAdvance - tt.wantRefused - tt.wantAfter
+
+			assert.EqualValues(t, wantMade, inner.gets.Load()+inner.lists.Load())
 		})
 	}
 }
