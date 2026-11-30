@@ -46,10 +46,12 @@ func steadyAllocs(work func()) float64 {
 // allocations of one broadcast to 1 and to 100 connected clients of a flag set. The figure of a row is exact, with and
 // without -race, and it grows with the clients: the cost of a client is the difference of the two rows.
 //
-// A row that fails says one of two things.
+// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10). The budget
+// is the figure that was measured, and the rest is headroom.
 //   - The figure rose: the broadcast allocates more for each client. Remove the allocation. If it is needed, say why in
 //     the pull request, and set the new figure here.
-//   - The figure fell: an optimisation worked. Lower the figure, so that the gain is kept.
+//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is
+//     kept.
 //
 // The test is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
 //

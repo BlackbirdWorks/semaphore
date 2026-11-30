@@ -13,10 +13,18 @@ func CORS() Func {
 		http.MethodPatch, http.MethodPost, http.MethodDelete,
 	}, ",")
 
+	// the value of Vary of a response that has none yet: one slice with no spare room, the same for every response
+	// (Add copies it, Set and Del replace it)
+	varyOrigin := []string{"Origin"}[:1:1]
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			hdr := w.Header()
-			hdr.Add("Vary", "Origin")
+			if _, has := hdr["Vary"]; has {
+				hdr.Add("Vary", "Origin")
+			} else {
+				hdr["Vary"] = varyOrigin
+			}
 
 			if r.Header.Get("Origin") == "" {
 				next.ServeHTTP(w, r)

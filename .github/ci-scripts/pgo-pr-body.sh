@@ -1,68 +1,47 @@
 #!/usr/bin/env bash
 # Print the body of the profile refresh pull request from the files of the pgo workflow (docs/dev/pgo.md).
-#   pgo-pr-body.sh DIR     DIR holds overlap.txt, decision.txt, regress-*.txt and the benchmark tables (../pgo-bench)
+#   pgo-pr-body.sh DIR     DIR holds top.txt (the top functions of the new profile) and overlap.txt (information only)
+# Environment: PGO_COMMIT (the commit that was profiled), PGO_DATE (default: today, UTC).
 set -euo pipefail
 
-dir=${1:?directory of the comparison files}
-bench="$dir/../pgo-bench"
-# A pull request body is at most 65536 characters: each benchstat table is cut well below that.
-limit=${PGO_BODY_TABLE_BYTES:-20000}
-table() {
-	if (($(wc -c < "$1") > limit)); then
-		head -c "$limit" "$1"
-		printf '\n... cut at %s bytes; the whole table is in the artifact "pgo" of the run.\n' "$limit"
-	else
-		cat "$1"
-	fi
-}
+dir=${1:?directory of the profile files}
+commit=${PGO_COMMIT:?commit that was profiled}
+date=${PGO_DATE:-$(date -u +%F)}
 
 cat <<BODY
 Weekly refresh of \`cmd/relayproxy/default.pgo\` (the PGO workflow, docs/dev/pgo.md).
 
-The profile comes from the fleet workload (full size, fixed number of requests, steady state only, samples of the relay's HTTP
-server only). It is opened because its hot functions differ from the committed profile and no hot-path benchmark regressed.
+- Date: ${date}
+- Commit profiled: ${commit}
+- Workload: the fleet tests at full size, without \`-race\`, each group with its own CPU profile, merged into one file. Only the relay's samples are kept (the generator, the checks, the fake servers and the emulator clients of the tests are dropped).
+- Profile sources:
+  - \`TestFleet_Profile\`: the weighted mix (9 of 20 OFREP single, 7 of 20 OFREP bulk, 4 of 20 \`/v1\`), file store, 2,000,000 requests;
+  - the stores: \`TestFleet_FileStore\`, \`TestFleet_HTTPStore\`, \`TestFleet_GCSStore\`, \`TestFleet_AzureStore\`;
+  - the exporters: \`TestE2E_FleetEvents_\` File, Webhook, Log, Kafka, PubSub;
+  - the failing exporter: \`TestE2E_FleetEvents_FailingExporter\`;
+  - the S3 emulator: \`TestE2E_FleetS3Store\`, \`TestE2E_FleetEvents_\` S3, SQS, Kinesis.
+  The profile of every group is in the artifact \`pgo\` of the run (\`groups/\`).
+
+The refresh is not gated by a benchmark: the profile is always updated, after the full-size fleet test (\`fleet-full\`, with \`-race\`, about
+50 minutes) passed. To measure the profile by hand: \`task pgo-bench PGO_NEW=<the profile of this branch>\`.
 
 ## Merging
 
-This pull request was opened by the workflow with its \`GITHUB_TOKEN\`. The workflow never merges, approves or enables
-auto-merge: a maintainer reviews and merges it by hand. A pull request opened with \`GITHUB_TOKEN\` does not start CI: close
-and reopen it to start the required \`ci-ok\` check.
+This pull request was opened by the workflow. It starts CI by dispatching \`ci.yml\` on its branch (a pull request opened with
+\`GITHUB_TOKEN\` starts no workflow by itself) and enables auto-merge (squash): it merges when \`ci-ok\` and the other required
+checks pass. The workflow never approves it. If \`main\` moves first, auto-merge waits; close the pull request and the next run recreates the branch.
 
-## Decision
+## Top functions of the new profile
 
 \`\`\`
-$(cat "$dir/decision.txt")
+$(cat "$dir/top.txt")
+\`\`\`
+
+## Overlap with the committed profile (information only)
+
+\`\`\`
 $(cat "$dir/overlap.txt")
 \`\`\`
-
-- Differs: less than the minimum share of the top 30 functions by flat time (the committed profile's) is in the new profile.
-- Regression: a significant slowdown or more allocations of ${PGO_REGRESSION_PCT:-3}% or more on a hot-path benchmark,
-  new profile against the committed one, and against no profile.
-
-## Benchmarks: no profile (off), committed profile, new profile
-
-These numbers come from a shared CI runner, without pinned CPUs: they are indicative. The decision to merge uses the local
-protocol of AGENTS.md (pinned CPUs, load under 3, interleaved binaries, \`benchstat\`); run it before merging:
-
-\`\`\`shell
-task pgo-bench PGO_NEW=<the profile of this branch>
-\`\`\`
-
-<details><summary>benchstat, every variant against no profile</summary>
-
-\`\`\`
-$(table "$bench/tables.txt")
-\`\`\`
-
-</details>
-
-<details><summary>benchstat, new profile against the committed profile</summary>
-
-\`\`\`
-$(table "$bench/last-vs-previous.txt")
-\`\`\`
-
-</details>
 
 Part of #84
 BODY

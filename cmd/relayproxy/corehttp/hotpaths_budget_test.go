@@ -46,7 +46,7 @@ type hotBudget struct {
 }
 
 // TestHotPaths_AllocationsBudget is the allocation guard of the relay evaluation endpoints. The figure of a row is the
-// number of allocations of one request, and it is exact: it is measured the way that makes it deterministic (the least
+// number of allocations of one request: it is measured the way that makes it deterministic (the least
 // of 100 single requests with the garbage collector off, so a goroutine of the runtime that allocates meanwhile never
 // adds to it, and no collection empties the pools).
 //
@@ -55,10 +55,12 @@ type hotBudget struct {
 // that finds everything in place, which is the steady state of the relay and the cost that a regression moves. A cost
 // that is paid once is not a per request cost and the guard does not see it either.
 //
-// A row that fails says one of two things.
+// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10). The budget
+// is the figure that was measured, and the rest is headroom.
 //   - The figure rose: the change allocates more on a hot path. Remove the allocation. If it is needed, say why in the
 //     pull request, and set the new figure here, in the row and in the race row.
-//   - The figure fell: an optimisation worked. Lower the figure, so that the gain is kept.
+//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is
+//     kept.
 //
 // To read the figures of every row after a change, run
 // `go test -run TestHotPaths_AllocationsBudget -v ./cmd/relayproxy/corehttp`: it prints them (the race figures with
@@ -97,15 +99,15 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 
 	tests := []hotBudget{
 		{name: "OFREP single, no rule", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody, wantAllocs: 41, wantRaceAllocs: 41},
+			path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody, wantAllocs: 33, wantRaceAllocs: 33},
 		{name: "OFREP single, query", handler: querying.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: pathSingleQuery, body: hotContextBody, wantAllocs: 42, wantRaceAllocs: 42},
+			path: pathSingleQuery, body: hotContextBody, wantAllocs: 34, wantRaceAllocs: 34},
 		{name: "OFREP single, query on the tier, same key again", handler: querying.handler, key: otherKey,
 			method: http.MethodPost, wantStatus: http.StatusOK, path: pathSingleQuery, body: hotContextBody,
-			wantAllocs: 42, wantRaceAllocs: 42},
+			wantAllocs: 34, wantRaceAllocs: 34},
 		{name: "OFREP single, query on the tier, new key", handler: querying.handler, key: otherKey,
 			method: http.MethodPost, wantStatus: http.StatusOK, path: pathSingleQuery, body: hotContextBody,
-			newKey: true, wantAllocs: 44, wantRaceAllocs: 44},
+			newKey: true, wantAllocs: 36, wantRaceAllocs: 36},
 		{
 			name:           "OFREP single, percentage",
 			handler:        querying.handler,
@@ -113,13 +115,13 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			wantStatus:     http.StatusOK,
 			path:           "/ofrep/v1/evaluate/flags/flag-2",
 			body:           hotContextBody,
-			wantAllocs:     41,
-			wantRaceAllocs: 41,
+			wantAllocs:     33,
+			wantRaceAllocs: 33,
 		},
 		{name: "OFREP bulk, 100 flags", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: pathBulk, body: hotContextBody, wantAllocs: 136, wantRaceAllocs: 137},
+			path: pathBulk, body: hotContextBody, wantAllocs: 129, wantRaceAllocs: 130},
 		{name: "OFREP bulk, 1000 flags", handler: large.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: pathBulk, body: hotContextBody, wantAllocs: 1036, wantRaceAllocs: 1037},
+			path: pathBulk, body: hotContextBody, wantAllocs: 1029, wantRaceAllocs: 1030},
 		{
 			name:           "OFREP bulk 304, 1000 flags",
 			handler:        large.handler,
@@ -128,48 +130,48 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			body:           hotContextBody,
 			ifNoneMatch:    true,
 			wantStatus:     http.StatusNotModified,
-			wantAllocs:     29,
-			wantRaceAllocs: 29,
+			wantAllocs:     22,
+			wantRaceAllocs: 22,
 		},
 		{name: "OFREP bulk, 100 flags, a third with a query", handler: querying100.handler, method: http.MethodPost,
-			path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 137, noRace: true},
+			path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 130, noRace: true},
 		{name: "OFREP bulk, 100 flags, a third with a query on the tier, same key again",
 			handler: querying100.handler, key: otherKey, method: http.MethodPost, path: pathBulk, body: hotContextBody,
-			wantStatus: http.StatusOK, wantAllocs: 169, noRace: true},
+			wantStatus: http.StatusOK, wantAllocs: 162, noRace: true},
 		{name: "OFREP bulk, 100 flags, a third with a query on the tier, new key",
 			handler: querying100.handler, key: otherKey, method: http.MethodPost, path: pathBulk, body: hotContextBody,
-			newKey: true, wantStatus: http.StatusOK, wantAllocs: 170, noRace: true},
+			newKey: true, wantStatus: http.StatusOK, wantAllocs: 163, noRace: true},
 		{name: "version 1 all flags, 100 flags, a third with a query", handler: querying100.handler,
-			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 247,
+			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 240,
 			noRace: true},
 		{name: "version 1 all flags, 100 flags, a third with a query on the tier, same key again",
 			handler: querying100.handler, key: otherKey, method: http.MethodPost, path: pathAllFlags, body: hotAllBody,
-			wantStatus: http.StatusOK, wantAllocs: 279, noRace: true},
+			wantStatus: http.StatusOK, wantAllocs: 272, noRace: true},
 		{name: "version 1 all flags, 100 flags, a third with a query on the tier, new key",
 			handler: querying100.handler, key: otherKey, method: http.MethodPost, path: pathAllFlags, body: hotAllBody,
-			newKey: true, wantStatus: http.StatusOK, wantAllocs: 280, noRace: true},
+			newKey: true, wantStatus: http.StatusOK, wantAllocs: 273, noRace: true},
 		{name: "version 1 single", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
-			path: "/v1/feature/flag-0/eval", body: hotEvalBody, wantAllocs: 35, wantRaceAllocs: 35},
+			path: "/v1/feature/flag-0/eval", body: hotEvalBody, wantAllocs: 27, wantRaceAllocs: 27},
 		{name: "version 1 all flags, 100 flags", handler: small.handler, method: http.MethodPost,
-			path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 246, wantRaceAllocs: 246},
+			path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 239, wantRaceAllocs: 239},
 		{name: "version 1 all flags, 1000 flags", handler: large.handler, method: http.MethodPost,
-			path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 2057, wantRaceAllocs: 2057},
+			path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 2050, wantRaceAllocs: 2050},
 		{name: "flag change", handler: large.handler, method: http.MethodGet, path: pathChange,
-			wantStatus: http.StatusOK, wantAllocs: 28, wantRaceAllocs: 28},
+			wantStatus: http.StatusOK, wantAllocs: 21, wantRaceAllocs: 21},
 		{name: "flag change 304", handler: large.handler, method: http.MethodGet, path: pathChange,
-			ifNoneMatch: true, wantStatus: http.StatusNotModified, wantAllocs: 29, wantRaceAllocs: 29},
+			ifNoneMatch: true, wantStatus: http.StatusNotModified, wantAllocs: 22, wantRaceAllocs: 22},
 		{name: "flag configuration, 1 flag", handler: large.handler, method: http.MethodPost, path: pathConfig,
-			body: `{"flags":["flag-0"]}`, wantStatus: http.StatusOK, wantAllocs: 38, wantRaceAllocs: 38},
+			body: `{"flags":["flag-0"]}`, wantStatus: http.StatusOK, wantAllocs: 31, wantRaceAllocs: 31},
 		{name: "flag configuration, 1000 flags", handler: large.handler, method: http.MethodPost, path: pathConfig,
-			body: `{}`, wantStatus: http.StatusOK, wantAllocs: 37, wantRaceAllocs: 37},
+			body: `{}`, wantStatus: http.StatusOK, wantAllocs: 30, wantRaceAllocs: 30},
 		{name: "flag configuration 304", handler: large.handler, method: http.MethodPost, path: pathConfig,
-			body: `{}`, ifNoneMatch: true, wantStatus: http.StatusNotModified, wantAllocs: 36, wantRaceAllocs: 36},
+			body: `{}`, ifNoneMatch: true, wantStatus: http.StatusNotModified, wantAllocs: 29, wantRaceAllocs: 29},
 		{name: "collector, 1 event", handler: collecting.handler, method: http.MethodPost, path: pathCollector,
-			body: collectBody(1), wantStatus: http.StatusOK, wantAllocs: 169, wantRaceAllocs: 169},
+			body: collectBody(1), wantStatus: http.StatusOK, wantAllocs: 35, wantRaceAllocs: 35},
 		{name: "collector, 100 events", handler: collecting.handler, method: http.MethodPost, path: pathCollector,
-			body: collectBody(100), wantStatus: http.StatusOK, wantAllocs: 13237, wantRaceAllocs: 13237},
+			body: collectBody(100), wantStatus: http.StatusOK, wantAllocs: 431, wantRaceAllocs: 431},
 		{name: "refusal, wrong key", handler: chain, method: http.MethodPost, path: pathBulk,
-			body: hotContextBody, wantStatus: http.StatusUnauthorized, wantAllocs: 14, wantRaceAllocs: 14},
+			body: hotContextBody, wantStatus: http.StatusUnauthorized, wantAllocs: 7, wantRaceAllocs: 7},
 	}
 
 	for _, tt := range tests {

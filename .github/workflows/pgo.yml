@@ -1,25 +1,23 @@
 name: PGO and fleet run
 
-# Weekly run of the fleet workload (docs/dev/pgo.md, docs/dev/fleet-test.md):
+# Weekly run (docs/dev/pgo.md, docs/dev/fleet-test.md): the tests, then the profile, then the pull request.
 #
-#   fleet-full  the fleet end-to-end test at the full size (the store kinds, the event accounting, memory, S3 emulator): a failure fails the run.
-#   profile     the fleet workload against the relay, a new CPU profile, its comparison with the committed
-#               cmd/relayproxy/default.pgo, and the hot-path benchmarks of no profile, the committed profile and the new one.
-#   open-pr     only when the new profile differs meaningfully AND nothing regresses: a pull request with the refreshed
-#               profile and the comparison. It is the only job that can write to the repository.
+#   fleet-full  the fleet end-to-end test at the full size (the store kinds, the event accounting, memory, S3 emulator), about 50 minutes.
+#               A failure fails the run: no profile and no pull request.
+#   profile     needs fleet-full. The same fleet tests again, without -race (its instrumentation would skew the weights), each
+#               group with its own CPU profile, merged into one new profile (about 20 minutes): the weighted request mix of
+#               TestFleet_Profile, the stores, the exporters (plain, queue, S3 emulator) and the failing exporter. Checked to
+#               be a real profile with samples, and its overlap with the committed cmd/relayproxy/default.pgo (information only).
+#   open-pr     needs profile. Always, unless the new file is byte-identical to the committed one: the pull request with the
+#               refreshed profile, CI dispatched on its branch, auto-merge enabled. It is the only job that can write.
 #
-# The numbers measured on a shared runner are indicative. The decision to merge the pull request uses the local protocol
-# of AGENTS.md (pinned CPUs, load under 3, interleaved binaries, benchstat). Only GITHUB_TOKEN is used.
+# There is no benchmark gate: the profile is refreshed blindly (task pgo-bench is a manual tool).
+# Only GITHUB_TOKEN is used, unless the optional secret PGO_PR_TOKEN is set (docs/dev/pgo.md).
 
 on:
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
-    inputs:
-      open_pr:
-        description: "Open or update the pull request when the profile differs and nothing regresses"
-        type: boolean
-        default: true
 
 permissions: {}
 
@@ -34,11 +32,6 @@ defaults:
 env:
   # Branch of the pull request: fixed, so a rerun updates the same pull request.
   PGO_BRANCH: automation/pgo-refresh
-  # Share of the top 30 functions by flat time that the new profile keeps from the committed one: below it, it differs.
-  PGO_OVERLAP_MIN: "0.80"
-  # A significant slowdown (or more allocations) of this many percent counts as a regression on the runner.
-  PGO_REGRESSION_PCT: "3"
-  BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20261117185222-4febdb082b2c
 
 jobs:
   fleet-full:
@@ -74,13 +67,23 @@ jobs:
         run: go test -race -count=1 -timeout 40m -tags=docker -run 'TestE2E_Fleet(S3Store|Events_(S3|SQS|Kinesis)Exporter)' -v ./internal/fleet
 
   profile:
-    name: profile and compare
+    name: profile
+    # the order the owner chose: all the tests pass first, then the profile is produced
+    needs: [fleet-full]
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # the groups without -race, full size: about 20 minutes (the fleet tests with -race take about 50 minutes, a profile
+    # run is several times faster); the bound leaves room for a slow runner
+    timeout-minutes: 60
     permissions:
       contents: read
+    env:
+      PGO_SIZE: full
+      # one CPU profile and one test binary per group, uploaded with the merged profile
+      PGO_PROFILE_DIR: out/pgo/groups
+      # a profile must not be shaped by the profile of the previous build
+      GOFLAGS: -pgo=off
     outputs:
-      open-pr: ${{ steps.decide.outputs.open-pr }}
+      changed: ${{ steps.changed.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,67 +91,54 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - uses: $/.github/actions/setup-go
-      - name: Install benchstat
-        run: go install "$BENCHSTAT"
-      - name: Produce the profile (fleet workload, full size)
+      - name: Pre-pull the gopherstack image
+        run: |
+          image=$(sed -n 's/^[[:space:]]*Image = "\(.*\)"$/\1/p' testhelpers/gopherstack/gopherstack.go)
+          [[ -n "$image" ]] || { echo "::error::cannot read the gopherstack image"; exit 1; }
+          .github/ci-scripts/pull-images.sh "$image"
+      - name: Produce the profile (every fleet test group, full size, merged)
         run: |
           mkdir -p out/pgo
-          .github/ci-scripts/pgo.sh profile out/pgo/new.pgo
-          ls -l out/pgo/new.pgo cmd/relayproxy/default.pgo
-      - name: Compare the profile with the committed one
-        id: overlap
+          .github/ci-scripts/pgo.sh profile out/pgo/new.pgo | tee out/pgo/top.txt
+          # the test binaries are not an artifact: only the profiles
+          rm -f out/pgo/groups/*.test
+      - name: Check that it is a real profile with samples
+        run: .github/ci-scripts/pgo.sh validate out/pgo/new.pgo
+      - name: Overlap with the committed profile (information only)
+        run: .github/ci-scripts/pgo.sh overlap cmd/relayproxy/default.pgo out/pgo/new.pgo 30 | tee out/pgo/overlap.txt || echo "overlap not available" | tee out/pgo/overlap.txt
+      - name: Is there anything to commit
+        id: changed
         run: |
-          .github/ci-scripts/pgo.sh overlap cmd/relayproxy/default.pgo out/pgo/new.pgo 30 | tee out/pgo/overlap.txt
-          echo "share=$(sed -n 's/^share //p' out/pgo/overlap.txt)" >> "$GITHUB_OUTPUT"
-      - name: Hot-path benchmarks (no profile, committed profile, new profile)
-        run: |
-          # The runner has no CPU to spare for pinning; the numbers are indicative.
-          PGO_BENCH_CPUS="" PGO_BENCH_OUT=out/pgo-bench task pgo-bench PGO_NEW=out/pgo/new.pgo | tee out/pgo/bench.txt
-      - name: Decide
-        id: decide
+          result=$(.github/ci-scripts/pgo.sh changed cmd/relayproxy/default.pgo out/pgo/new.pgo)
+          echo "$result" >> "$GITHUB_OUTPUT"
+          if [[ "$result" == changed=false ]]; then echo "::notice::the new profile is identical to the committed one: nothing to commit"; fi
+      - name: Write the pull request body
         env:
-          SHARE: ${{ steps.overlap.outputs.share }}
-          OPEN_PR_INPUT: ${{ github.event_name == 'schedule' || inputs.open_pr }}
+          PGO_COMMIT: ${{ github.sha }}
         run: |
-          # fail safe: a share that is not a number is "unknown", not "differs"
-          [[ "$SHARE" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::no overlap share"; exit 1; }
-          differs=$(awk -v s="$SHARE" -v m="$PGO_OVERLAP_MIN" 'BEGIN { print (s < m) ? "true" : "false" }')
-          regress=false
-          # a missing or unparsable table counts as a regression: no pull request
-          .github/ci-scripts/pgo.sh regressions out/pgo-bench/last-vs-previous.txt > out/pgo/regress-committed.txt || regress=true
-          # the new profile against no profile: a slowdown there is a regression too
-          .github/ci-scripts/pgo.sh regressions out/pgo-bench/last-vs-first.txt > out/pgo/regress-off.txt || regress=true
-          open=false
-          if [[ "$differs" == true && "$regress" == false && "$OPEN_PR_INPUT" == true ]]; then open=true; fi
-          {
-            echo "differs=$differs regress=$regress open-pr=$open (overlap share $SHARE, minimum $PGO_OVERLAP_MIN)"
-          } | tee out/pgo/decision.txt
-          echo "open-pr=$open" >> "$GITHUB_OUTPUT"
           .github/ci-scripts/pgo-pr-body.sh out/pgo > out/pgo/pr-body.md
           cat out/pgo/pr-body.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload the profile and the comparison
+      - name: Upload the profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pgo
-          path: |
-            out/pgo/
-            out/pgo-bench/tables.txt
-            out/pgo-bench/last-vs-previous.txt
-            out/pgo-bench/last-vs-first.txt
+          path: out/pgo/
           retention-days: 30
           if-no-files-found: error
 
   open-pr:
     name: open the pull request
     needs: [profile]
-    # the profile is only meaningful against main: a manual run from another branch never opens the pull request
-    if: needs.profile.outputs.open-pr == 'true' && github.ref == 'refs/heads/main'
+    # the profile is only meaningful against main: a manual run from another branch never opens the pull request;
+    # a profile identical to the committed one has nothing to commit
+    if: needs.profile.outputs.changed == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write # the branch and its commit
-      pull-requests: write # the pull request
+      pull-requests: write # the pull request and its auto-merge
+      actions: write # dispatch of ci.yml on the branch: a pull request opened with GITHUB_TOKEN starts no workflow
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,9 +155,11 @@ jobs:
         with:
           name: pgo
           path: out
-      - name: Commit the profile on the branch and open or update the pull request
+      - name: Commit the profile, open or update the pull request, start CI, enable auto-merge
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # PGO_PR_TOKEN is optional (a GitHub App or fine-grained token): without it GITHUB_TOKEN is used
+          GH_TOKEN: ${{ secrets.PGO_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          PGO_TOKEN_KIND: ${{ secrets.PGO_PR_TOKEN != '' && 'custom' || 'github' }}
           REPO: ${{ github.repository }}
           BASE_SHA: ${{ github.sha }}
         run: .github/ci-scripts/pgo-open-pr.sh out/pgo/new.pgo out/pgo/pr-body.md

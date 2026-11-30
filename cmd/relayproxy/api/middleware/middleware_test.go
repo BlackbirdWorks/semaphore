@@ -752,7 +752,7 @@ func TestPrometheus(t *testing.T) {
 
 			reg := prometheus.NewRegistry()
 
-			cfg := middleware.PrometheusConfig{Registerer: reg, Subsystem: "sub"}
+			cfg := middleware.PrometheusConfig{Registerer: reg, Subsystem: subsystem}
 			if tt.preRegister {
 				_, err := middleware.Prometheus(cfg)
 				require.NoError(t, err)
@@ -823,7 +823,7 @@ func TestPrometheus_RefusedFloodKeepsLabels(t *testing.T) {
 
 	reg := prometheus.NewRegistry()
 
-	prom, err := middleware.Prometheus(middleware.PrometheusConfig{Registerer: reg, Subsystem: "sub"})
+	prom, err := middleware.Prometheus(middleware.PrometheusConfig{Registerer: reg, Subsystem: subsystem})
 	require.NoError(t, err)
 
 	handler := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

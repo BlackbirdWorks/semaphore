@@ -2,6 +2,7 @@ package semaphore_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,25 +50,33 @@ func limitEvents(count int) []string {
 	return out
 }
 
+// collectLimitRow is a row of [TestCollectEvalData_Handle]: a body, and what the collector does with it.
+type collectLimitRow struct {
+	name        string
+	body        string
+	wantMessage string
+	// wantResult is what the collector answered and handed to the flag sets of a recorded row, whatever the flag set
+	// (see describeCollect).
+	wantResult   string
+	wantCode     int
+	maxEvents    int
+	wantIngested int
+	wantAccepted int
+	wantDropped  int
+	public       bool
+	// wantExact says that wantMessage is the whole message, not its start.
+	wantExact bool
+	// recorded says that the row is a recorded body: only wantResult is checked.
+	recorded bool
+}
+
 // TestCollectEvalData_Handle checks the limit of events of one request: a request up to the limit is ingested whole,
 // a larger one is refused with 413 before any event of it is handed to the flag set, and the refusal stops the
 // decoding at the first event past the limit.
 func TestCollectEvalData_Handle(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name         string
-		body         string
-		wantMessage  string
-		wantCode     int
-		maxEvents    int
-		wantIngested int
-		wantAccepted int
-		wantDropped  int
-		public       bool
-		// wantExact says that wantMessage is the whole message, not its start.
-		wantExact bool
-	}{
+	tests := []collectLimitRow{
 		{
 			name: "exactly the limit is ingested", maxEvents: 3, body: requestOf(limitEvents(3)...),
 			wantIngested: 3, wantAccepted: 3,
@@ -202,9 +211,26 @@ func TestCollectEvalData_Handle(t *testing.T) {
 		},
 	}
 
+	recorded := recordedCollectRows(t)
+	recordedRows := make([]collectLimitRow, 0, len(recorded))
+
+	for _, row := range recorded {
+		recordedRows = append(recordedRows, collectLimitRow{
+			name: "recorded: " + row.name, body: string(row.body), recorded: true, wantResult: row.wantResult,
+		})
+	}
+
+	tests = slices.Concat(tests, recordedRows)
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			if tt.recorded {
+				assert.Equal(t, tt.wantResult, describeCollect(t, []byte(tt.body)))
+
+				return
+			}
 
 			set := &publicFlagSet{flags: map[string]struct{}{publicKey: {}}, public: tt.public}
 			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, tt.maxEvents)

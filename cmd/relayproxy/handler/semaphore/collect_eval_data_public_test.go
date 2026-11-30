@@ -63,7 +63,7 @@ func (p *publicFlagSet) CollectEventData(*exporter.FeatureEvent) { p.accepted++ 
 type publicResolver struct {
 	service.FlagSetResolver
 
-	set *publicFlagSet
+	set service.FlagSet
 }
 
 //nolint:ireturn // the seam of the HTTP layer

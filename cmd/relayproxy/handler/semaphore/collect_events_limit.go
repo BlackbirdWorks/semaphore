@@ -25,14 +25,16 @@ func (e *tooManyEventsError) Error() string {
 
 // boundedEvents is the list of events of a request. It counts the elements of the array before it decodes them, and
 // stops counting at the first element past the limit: a body of millions of tiny events never becomes millions of
-// maps, and nothing of an array that is over the limit is decoded.
+// events, and nothing of an array that is over the limit is decoded.
 type boundedEvents struct {
-	items []map[string]any
-	limit int
+	items []collectedEvent
+	// present says that the request had an array of events, empty or not.
+	present bool
+	limit   int
 }
 
-// UnmarshalJSON decodes a JSON array of objects, as a slice of maps does, and refuses an array of more than the
-// limit. The array has been checked to be valid JSON by the decoder that calls it.
+// UnmarshalJSON decodes a JSON array of objects, and refuses an array of more than the limit. The array has been
+// checked to be valid JSON by the decoder that calls it.
 func (b *boundedEvents) UnmarshalJSON(data []byte) error {
 	count, over := countElements(data, b.limit)
 	if over {
@@ -40,21 +42,33 @@ func (b *boundedEvents) UnmarshalJSON(data []byte) error {
 	}
 
 	if count == 0 && !isArray(data) {
-		// null, or not an array: the decoder of the slice answers as it always did
-		return b.decode(data)
+		// null, or not an array: the generic decoder answers as it always did
+		return decodeOther(data)
 	}
 
-	// the slice has its final size from the start: the decoder does not grow it step by step
-	b.items = make([]map[string]any, 0, count)
+	items, ok := scanEvents(bytes.TrimSpace(data), count)
+	if !ok {
+		// an element is not an object, or a number is out of range: the generic decoder says what it said
+		return decodeOther(data)
+	}
 
-	return b.decode(data)
+	b.items, b.present = items, true
+
+	return nil
 }
 
-// decode decodes the array in the items.
-func (b *boundedEvents) decode(data []byte) error {
-	err := json.Unmarshal(data, &b.items)
+// decodeOther decodes the value as the generic decoder does, to get its refusal of a value that is not an array of
+// objects. A value that it takes is null, which is no events.
+func decodeOther(data []byte) error {
+	var generic []map[string]any
+
+	err := json.Unmarshal(data, &generic)
 	if err != nil {
 		return namedAsRequest(err)
+	}
+
+	if generic != nil {
+		return errEventsUndecodable
 	}
 
 	return nil

@@ -77,6 +77,11 @@ const errorKey = "error"
 // (the error among them) to the line.
 func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
 	return func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
+		// the record is built (the address is split, the URI is made) only for a line that is written
+		if !logger.Enabled(ctx, requestLevel(r.Status)) {
+			return
+		}
+
 		rec := RequestRecord{
 			RemoteIP:  remoteIP(r.RemoteAddr),
 			Latency:   r.Duration,
@@ -117,24 +122,27 @@ type RequestRecord struct {
 	Status    int
 }
 
-// LogRequest logs a request at the level of its status: server errors are errors, client errors warnings
-// (a refused API key, 401, is debug), the rest is debug. Nothing is built when the level is disabled.
-func LogRequest(ctx context.Context, logger *slog.Logger, r *RequestRecord) {
-	var level slog.Level
-
-	switch status := r.Status; {
+// requestLevel is the level of the line of a request with that status.
+func requestLevel(status int) slog.Level {
+	switch {
 	case status >= http.StatusInternalServerError:
-		level = slog.LevelError
+		return slog.LevelError
 	case status == http.StatusUnauthorized:
 		// a refused API key is logged at the debug level only: the keys are shipped in external clients, so a stream
 		// of wrong keys is expected traffic, and a warning per refusal would let a client flood the log. The
 		// requests metric counts them (code 401, by route).
-		level = slog.LevelDebug
+		return slog.LevelDebug
 	case status >= http.StatusBadRequest:
-		level = slog.LevelWarn
+		return slog.LevelWarn
 	default:
-		level = slog.LevelDebug
+		return slog.LevelDebug
 	}
+}
+
+// LogRequest logs a request at the level of its status: server errors are errors, client errors warnings
+// (a refused API key, 401, is debug), the rest is debug. Nothing is built when the level is disabled.
+func LogRequest(ctx context.Context, logger *slog.Logger, r *RequestRecord) {
+	level := requestLevel(r.Status)
 
 	if !logger.Enabled(ctx, level) {
 		return

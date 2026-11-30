@@ -335,6 +335,48 @@ func TestLogRequestDisabledLevel_AllocationsBudget(t *testing.T) {
 	assert.Zero(t, logs.Len())
 }
 
+// TestAccessLog checks that the record function writes a line only when the level of the status is enabled, and that
+// the line is the same as ever when it is.
+func TestAccessLog(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		level     slog.Level
+		status    int
+		wantLines int
+	}{
+		{name: "a success below the level", level: slog.LevelInfo, status: http.StatusOK, wantLines: 0},
+		{name: "a success at the level", level: slog.LevelDebug, status: http.StatusOK, wantLines: 1},
+		{name: "a refused key is debug", level: slog.LevelWarn, status: http.StatusUnauthorized, wantLines: 0},
+		{name: "a refused key at debug", level: slog.LevelDebug, status: http.StatusUnauthorized, wantLines: 1},
+		{name: "a client error is a warning", level: slog.LevelWarn, status: http.StatusNotFound, wantLines: 1},
+		{name: "a client error below error", level: slog.LevelError, status: http.StatusNotFound, wantLines: 0},
+		{name: "a server error", level: slog.LevelError, status: http.StatusInternalServerError, wantLines: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			obs, logs := slogutil.NewObserver(tt.level)
+			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tt.status) })
+
+			requestLogger(obs, true)(handler).ServeHTTP(
+				httptest.NewRecorder(),
+				httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, http.NoBody),
+			)
+
+			require.Equal(t, tt.wantLines, logs.Len())
+
+			if tt.wantLines == 1 {
+				assert.Equal(t, int64(tt.status), logs.All()[0].ContextMap()[statusKey])
+				assert.Equal(t, getSomethingRoute, logs.All()[0].ContextMap()[fixtures.LogKeyRequest])
+			}
+		})
+	}
+}
+
 func TestRequestLoggerRequestID(t *testing.T) {
 	t.Parallel()
 

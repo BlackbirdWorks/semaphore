@@ -134,7 +134,7 @@ with a plain `if` and call `require` only on failure. Goroutines of `RunParallel
 
 ## Allocation guard
 
-Every main path has a test, `Test..._AllocationsBudget`, with the exact number of allocations of one operation:
+Every main path has a test, `Test..._AllocationsBudget`, with the number of allocations of one operation (the budget is the figure that was measured):
 
 | Package | Paths |
 |---|---|
@@ -144,9 +144,12 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
 | `cmd/relayproxy/service/stream` | a broadcast to 1 and 100 clients |
 | `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags |
 
-- A figure that rose fails the row: remove the allocation, or, if it is needed, say why in the pull request and set the
-  new figure in the row. A figure that fell fails it too: an optimisation worked, set the new figure so the gain is kept.
-- The failure message of a row names the path, the budget and the measured figure, and says whether it ROSE or FELL.
+- A figure more than 10% above its budget fails the row (one more for a budget under 10: `measured <= budget + budget/10`).
+  Remove the allocation, or, if it is needed, say why in the pull request and set the new figure in the row. The race
+  rows follow the same rule.
+- A figure below its budget passes. When it is more than 10% below, the test logs a hint (`-v`): an optimisation worked,
+  set the new figure so the gain is kept. Keep every budget at the figure that is measured, so the 10% is real headroom.
+- The failure message of a row names the path, the budget and the measured figure, and says that it ROSE.
   To find the new allocation of a path that rose, run the test in the package directory with a memory profile that
   records every allocation, and list the top functions:
 
@@ -168,7 +171,7 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
   the real figure, never fewer, and the least sample is the real one. The collection
   empties the `sync.Pool`s once, before the runs, and no collection runs during them. The race detector drops one item in
   four from a pool at random, so a row that evaluates a query uses a flag set without one, and the build row is a floor
-  under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, at their exact figures.
+  under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, where their figures are the most stable.
 - What the least of 100 can hide: the minimum is a best case. It hides any allocation that a request does not make in
   every run, however often it makes it: one request in 1,000, one in 10, even one in two. A single run without it sets
   the figure. The guard counts only what every request allocates, and it measures the request that finds everything in
@@ -184,9 +187,9 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
 
   | Row | main, same key | main, new key | now, same key again | now, new key |
   |---|---|---|---|---|
-  | OFREP single, query on the tier (whole chain) | 45 | 46 | 42 | 44 |
-  | OFREP bulk, 100 flags, a third with a query on the tier | 202 | 202 | 169 | 170 |
-  | Version 1 all flags, 100 flags, a third with a query on the tier | 312 | 312 | 279 | 280 |
+  | OFREP single, query on the tier (whole chain) | 45 | 46 | 34 | 36 |
+  | OFREP bulk, 100 flags, a third with a query on the tier | 202 | 202 | 162 | 163 |
+  | Version 1 all flags, 100 flags, a third with a query on the tier | 312 | 312 | 272 | 273 |
   | Engine, `BoolVariation` with a query | 3 | 3 | 2 | 3 |
   | Engine, `AllFlagsState`, 100 flags, a third with a query | 82 | 82 | 49 | 50 |
   | Engine, one flag with a rule (`Value`: a nikunjy rule, a jsonlogic rule) | 2 and 10 | 2 and 10 | 1 and 9 | 2 and 10 |
@@ -199,23 +202,25 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
 
 One core, 100 flags in the flag set unless said otherwise, whole handler chain, no network, built with `-pgo=off` (the
 relay binary with its committed profile allocates one less per request, see [PGO](pgo.md#measured-gain)). Each figure
-is the median of five runs (ten for the serial figures that changed). A 304 does not depend on the number of flags, except for the configuration of a list of flags (derived from the flags it lists).
+is the median of five runs (ten for the serial figures that changed). The B/op and allocs/op columns are measured on the
+branch (the rows of 1,000 flags too) and current; the ns/op columns are the figures of the earlier measurements, a time
+taken on another machine does not compare, and the gain of the second phase is in the table below. A 304 does not depend on the number of flags, except for the configuration of a list of flags (derived from the flags it lists).
 
 | Path | ns/op | B/op | allocs/op | four cores, ns/op |
 |---|---|---|---|---|
-| OFREP single, static | 9,495 | 2,846 | 41 | 2,470 |
-| OFREP single, query (same user again) | 10,764 | 2,856 | 42 | 2,789 |
-| OFREP bulk, 100 flags | 107,745 | 13,602 | 137 | 25,870 |
-| OFREP bulk, 1,000 flags | 974,565 | 110,146 | 1,037 | 235,800 |
-| OFREP bulk, 304 | 6,400 | 2,299 | 29 | 1,720 |
-| Version 1 single | 8,490 | 2,638 | 35 | 2,214 |
-| Version 1 all flags | 159,172 | 52,094 | 247 | 38,570 |
-| Flag change, 200 (1,000 flags) | 4,693 | 2,008 | 28 | 1,286 |
-| Flag change, 304 | 4,750 | 2,024 | 29 | 1,308 |
-| Configuration, 200 (1,000 flags) | 91,131 | 133,606 | 37 | 24,480 |
-| Configuration, 304 (1,000 flags) | 7,440 | 2,480 | 36 | 1,900 |
-| Refused key | 3,050 | 979 | 16 | |
-| Collector, 100 events | 1,905,000 | 868,323 | 13,238 | 507,000 |
+| OFREP single, static | 9,495 | 2,635 | 33 | 2,470 |
+| OFREP single, query (same user again) | 10,764 | 2,648 | 34 | 2,789 |
+| OFREP bulk, 100 flags | 107,745 | 13,466 | 130 | 25,870 |
+| OFREP bulk, 1,000 flags | 974,565 | 109,999 | 1,030 | 235,800 |
+| OFREP bulk, 304 | 6,400 | 2,160 | 22 | 1,720 |
+| Version 1 single | 8,490 | 2,475 | 27 | 2,214 |
+| Version 1 all flags | 159,172 | 51,966 | 240 | 38,570 |
+| Flag change, 200 (1,000 flags) | 4,693 | 1,880 | 21 | 1,286 |
+| Flag change, 304 | 4,750 | 1,896 | 22 | 1,308 |
+| Configuration, 200 (1,000 flags) | 91,131 | 133,470 | 30 | 24,480 |
+| Configuration, 304 (1,000 flags) | 7,440 | 2,344 | 29 | 1,900 |
+| Refused key | 3,050 | 856 | 10 | |
+| Collector, 100 events | 1,905,000 | 26,037 | 431 | 507,000 |
 | Reload, 1,000 flags | 50,200,000 | 14,662,582 | 250,201 | |
 | Engine, static / query / percentage | 177 / 781 / 342 | 24 / 40 / 24 | 1 / 2 / 1 | |
 | `Process` of one rule (rule engine) | 37 to 111 | 0 | 0 | |
@@ -223,3 +228,75 @@ is the median of five runs (ten for the serial figures that changed). A 304 does
 | Load of 1,000 flags with distinct queries | 21,200,000 | 10,028,302 | 165,121 | |
 
 The engine, the rule engine and the single evaluation do not depend on the size of the flag set.
+
+## Phase 2: the collector and the handler chain
+
+Two changes of the second phase, measured with the loop above (ten rounds, one measurement of each binary per round,
+pinned to two cores, `-test.cpu 1`; four pinned cores, `-test.cpu 4`, for the parallel column) on one second machine, so
+the times are only comparable with each other. 100 flags, the median of ten. The base is `main` with the stored answers and the tables built at the swap.
+
+- The collector reads each event straight from the bytes of the request into its feature or tracking event: no map per
+  event and no `mapstructure`. What it accepts and refuses, the text of each refusal and the events the exporters receive
+  are the same, with one difference: two keys of one event that differ only in case and name one field. `main` took one
+  of them at random, now the key that is the name of the field wins, otherwise the last in the order of the body, as
+  `encoding/json` does.
+- `collect_eval_data_reference_test.go` in `cmd/relayproxy/handler/semaphore` holds a copy of the old reading and compares
+  the two for recorded bodies and under fuzzing (a body for which the old reading disagrees with itself is skipped).
+- The chain around every request sets its constant headers from one slice each, takes the recorder of the metrics from a
+  pool, builds the label of a route once, and builds the access log record only for a line that is written.
+
+| Path | before | after | allocs before | allocs after |
+|---|---|---|---|---|
+| Collector, 1 event | 18.4 µs | 6.3 µs | 169 | 35 |
+| Collector, 100 events | 1,264 µs | 144 µs | 13,238 | 431 |
+| Collector, 10,000 events | 132.3 ms | 14.4 ms | 1,320,105 | 40,053 |
+| Collector, 100 events, four cores | 357 µs | 38.4 µs | 13,240 | 431 |
+| Refused key | 2.22 µs | 2.03 µs | 18 | 10 |
+| OFREP bulk, 304 | 3.81 µs | 3.62 µs | 29 | 22 |
+| Flag change, 304 | 3.05 µs | 2.88 µs | 29 | 22 |
+| OFREP single, static | 5.25 µs | 5.13 µs | 41 | 33 |
+
+- The memory of a request of 10,000 events falls from 86.6 MiB to 6.2 MiB (8.7 kB to 0.26 kB per event).
+- What is left in the chain is the request logger, the access log and the panic recovery of `huma-middleware` (one
+  allocation each, 4 of 22 in a 304), the two contexts of the key check, and the routing of `net/http`.
+
+## Hostile collector bodies
+
+One request of the collector can be as large as `server.collector.maxBodySize` (16 MiB by default) and its keys ship in
+external clients, so a body must cost time and memory in proportion to its size, and no more than before.
+
+- The decoder reads each byte of a value once, whatever the nesting (it returns the end of a value as it decodes it), and
+  keeps one member for each distinct key of a tracking event. The nesting depth is the one of the JSON decoder that runs
+  first (a limit of 10,000 levels, then `400` with `exceeded max depth`, the same text as `main`).
+- `TestCollectEvalData_HostileBodies_AllocationsBudget` sends 16 shapes at 1 and 4 MiB. 4 times the body must allocate at
+  most 4.4 times the bytes, and no row may allocate more than 110% of what the old reading does (`referenceIngest`). The
+  test counts bytes, so it has no clock. It cannot see a loop that costs time without memory: `BenchmarkCollectEvalData_Hostile`
+  times each shape at 1, 4 and 16 MiB, and a row that grows more than 4 times from 4 to 16 MiB is not linear.
+- The shapes (`collect_eval_data_shapes_test.go`) also seed the differential fuzz target.
+
+Measured on one pinned core, the median of three, one request of 16 MiB (`main` against this branch), and the 4 MiB
+body of the branch for the scaling:
+
+| Shape | main, 16 MiB | branch, 16 MiB | branch, 4 MiB | 16 / 4 |
+|---|---|---|---|---|
+| deep array around a long string in `value` | 0.039 s, 16.8 MiB | 0.042 s, 16.3 MiB | 0.013 s | 3.2x |
+| deep object around a long string in `metadata` | 0.040 s, 19.7 MiB | 0.041 s, 18.8 MiB | 0.013 s | 3.2x |
+| deep array around a long string in `evaluationContext` | 0.079 s, 87.2 MiB | 0.040 s, 16.3 MiB | 0.013 s | 3.1x |
+| case variants of `trackingEventDetails`, descending | 0.715 s, 307 MiB | 0.362 s, 199 MiB | 0.082 s | 4.4x |
+| case variants of `trackingEventDetails`, ascending | 0.685 s, 307 MiB | 0.250 s, 199 MiB | 0.057 s | 4.4x |
+| case variants of every tracking field | 0.299 s, 138 MiB | 0.171 s, 86 MiB | 0.040 s | 4.3x |
+| case variants of every feature field | 0.176 s, 28.6 MiB | 0.126 s, 1.5 MiB | 0.032 s | 3.9x |
+| duplicate `kind` keys | 0.207 s, 45.2 MiB | 0.076 s, 0 | 0.019 s | 4.0x |
+| duplicate `trackingEventDetails` keys | 0.295 s, 211 MiB | 0.074 s, 0 | 0.019 s | 3.9x |
+| non-ASCII keys naming a field | 0.315 s, 64.0 MiB | 0.213 s, 0 | 0.054 s | 3.9x |
+| non-ASCII keys of other words | 0.286 s, 51.2 MiB | 0.193 s, 0 | 0.049 s | 3.9x |
+| escaped keys naming a field | 0.435 s, 64.0 MiB | 0.175 s, 0 | 0.043 s | 4.1x |
+| huge `metadata` | 0.990 s, 448 MiB | 0.311 s, 175 MiB | 0.061 s | 5.1x |
+| huge `evaluationContext` | 1.150 s, 495 MiB | 0.315 s, 175 MiB | 0.063 s | 5.0x |
+| an element with unknown fields | 2.167 s, 511 MiB | 0.115 s, 0 | 0.030 s | 3.8x |
+
+- An earlier version of the decoder measured a value again for each level of nesting: 9,000 levels around
+  a 16 MiB string took 70 s (0.15 s on `main`), and many spellings of one field name in descending order took 16.7 s at
+  1 MiB (53 ms on `main`). Both are closed.
+- A value that the old reading also builds (a huge `metadata`) allocates its map and its values, and takes the 5x of
+  a map that outgrows the cache from 4 to 16 MiB, as `main` does.

@@ -2,7 +2,8 @@
 # Commit a new default.pgo on the PGO_BRANCH branch and open, or update, the pull request (docs/dev/pgo.md).
 #   pgo-open-pr.sh PROFILE BODY_FILE
 # Environment: GH_TOKEN (the workflow token), REPO (owner/name), BASE_SHA (the commit of the default branch that the
-# profile was produced on), PGO_BRANCH (the fixed branch name: a rerun updates the same pull request).
+# profile was produced on), PGO_BRANCH (the fixed branch name: a rerun updates the same pull request),
+# PGO_TOKEN_KIND (github: GITHUB_TOKEN, whose pull request starts no workflow; custom: PGO_PR_TOKEN, whose does; default github).
 #
 # The commit is made with the GraphQL createCommitOnBranch mutation, so GitHub creates and signs it: there is no git
 # push and no signing key in the workflow.
@@ -60,4 +61,16 @@ if [[ -n "$number" ]]; then
 	echo "updated pull request #$number"
 else
 	gh pr create --repo "$REPO" --base main --head "$PGO_BRANCH" --title "$title" --body-file "$body"
+	number=$(gh pr list --repo "$REPO" --head "$PGO_BRANCH" --state open --json number --jq '.[0].number // empty')
+	[[ -n "$number" ]] || { echo "::error::the pull request was not found after it was created" >&2; exit 1; }
 fi
+
+# A pull request opened with GITHUB_TOKEN starts no workflow, so the required ci-ok check would never appear: run ci.yml on
+# the branch by hand (workflow_dispatch is one of the two events the token may start). A custom token starts CI by itself.
+if [[ "${PGO_TOKEN_KIND:-github}" != custom ]]; then
+	gh workflow run ci.yml --repo "$REPO" --ref "$PGO_BRANCH"
+	echo "dispatched ci.yml on $PGO_BRANCH"
+fi
+# The merge happens by itself when the required checks pass; it waits if main moves first (the next run recreates the branch).
+gh pr merge "$number" --repo "$REPO" --auto --squash
+echo "auto-merge enabled on pull request #$number"
