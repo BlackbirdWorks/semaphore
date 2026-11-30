@@ -311,8 +311,8 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 }
 
 type fixedSource struct {
-	work      relaycore.WorkStats
 	status    relaycore.Status
+	work      relaycore.WorkStats
 	workCalls atomic.Int64
 }
 
