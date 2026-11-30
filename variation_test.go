@@ -1,37 +1,37 @@
-package ffclient
+package ffclient_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/thejerf/slogassert"
+	yamlv3 "gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/exporter"
+	ffclient "github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter/logsexporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
-	"github.com/blackbirdworks/semaphore/internal/cache"
-	"github.com/blackbirdworks/semaphore/model/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
-	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
-	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
-	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
+	envKey                       = "env"
 	boolVariationDetails         = "BoolVariationDetails"
 	callVariationBeforeInit      = "Call variation before init of SDK"
 	defaultNotkey                = "default-notkey"
 	disableFlag                  = "disable-flag"
-	bracketPrefixPattern         = "^\\["
 	getDefaultValueIf            = "Get default value if flag disable"
 	getDefaultValueRule          = "Get default value, rule not apply"
 	getDefaultValueWhen          = "Get default value, when rule apply and not right type"
@@ -50,17 +50,16 @@ const (
 	test123                      = "test123"
 	testTwo                      = "test2"
 	testThree                    = "test3"
-	toLogSuffix                  = "to\\]\"\n"
-	userRandomKeyFlag            = "\\] user=\"random-key\", flag=\"key-not-exist\", value=\"\\[to"
 	logDisableFlagBool           = `user="random-key", flag="disable-flag", value="true", variation="SdkDefault"`
 	logKeyNotExistFloat          = `user="random-key", flag="key-not-exist", value="118.12", variation="SdkDefault"`
+	logKeyNotExistArray          = `user="random-key", flag="key-not-exist", value="[toto]", variation="SdkDefault"`
 	logKeyNotExistBool           = `user="random-key", flag="key-not-exist", value="true", variation="SdkDefault"`
 	logTestFlagInt               = `user="random-key", flag="test-flag", value="120", variation="True"`
 	logTestFlagBool              = `user="random-key", flag="test-flag", value="true", variation="True"`
 	userRandomKeySsss            = `user="random-key-ssss1", flag="test-flag", value="false", variation="False"`
 	userUserKeyFlagKey           = "user=\"{{ .UserKey}}\", flag=\"{{ .Key}}\", "
 	valueValueVariationVariation = "value=\"{{ .Value}}\", variation=\"{{ .Variation}}\""
-	yaml                         = "YAML"
+	yamlFormat                   = "YAML"
 )
 
 var (
@@ -68,15 +67,37 @@ var (
 	errFlagKeyNotExist     = errors.New("flag [key-not-exist] does not exists")
 )
 
-type cacheMock struct {
+// flagSource is what a row gives the client: the flag stored under the row's key, or no flag at all when err is set
+// (the key is then not in the flag set, as when the flag does not exist).
+type flagSource struct {
 	flag *flagdef.InternalFlag
 	err  error
 }
 
+// disabledFlag is a valid flag (it has a variation and a default rule) that is switched off.
+func disabledFlag() *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
+		Variations:  &map[string]*any{fixtures.VarTrue: new(any(true))},
+		DefaultRule: &flagdef.Rule{VariationResult: new(fixtures.VarTrue)},
+		Disable:     new(true),
+	}
+}
+
+func newFlagSource(flg *flagdef.InternalFlag, err error) flagSource {
+	return flagSource{flag: flg, err: err}
+}
+
+// staticRetriever returns the same flag file on every call.
+type staticRetriever struct {
+	content []byte
+}
+
+func (r staticRetriever) Retrieve(_ context.Context) ([]byte, error) { return r.content, nil }
+
 type variationArgs[T any] struct {
 	defaultValue  T
 	evaluationCtx ffcontext.Context
-	cacheMock     cache.Manager
+	cacheMock     flagSource
 	flagKey       string
 	offline       bool
 	disableInit   bool
@@ -90,116 +111,86 @@ type variationCase[T any, R any] struct {
 	wantErr     bool
 }
 
-func NewCacheMock(flg *flagdef.InternalFlag, err error) *cacheMock {
-	return &cacheMock{
-		flag: flg,
-		err:  err,
-	}
-}
-
-func (*cacheMock) GetLatestUpdateDate() time.Time {
-	return clocktest.Instant()
-}
-
-func (*cacheMock) ConvertToFlagStruct(_ []byte, _ string) (map[string]dto.DTO, error) {
-	return nil, assert.AnError
-}
-func (*cacheMock) UpdateCache(_ map[string]dto.DTO, _ *slog.Logger, _ bool) error {
-	return nil
-}
-
-func (*cacheMock) Close() {}
-func (c *cacheMock) GetFlag(_ string) (*flagdef.InternalFlag, error) {
-	return c.flag, c.err
-}
-
-func (*cacheMock) AllFlags() (map[string]flagdef.Flag, error) { return nil, assert.AnError }
-
-func (*cacheMock) AllFlagsReadOnly() (map[string]flagdef.Flag, error) { return nil, assert.AnError }
-
-// assertExpectedLog waits for the async logger to flush and asserts that a log
-// message containing expectedLog was emitted. It is a no-op when expectedLog is
-// empty.
-//
-// The log is emitted from a goroutine, so we poll instead of sleeping for a fixed
-// duration: a flat wait is a race on a loaded machine (the Windows timer granularity
-// alone is ~15ms). handler.Assert is mutex-protected, returns the number of matches
-// without failing, and only consumes the messages it matched, so it is safe to call
-// repeatedly from the require.Eventually goroutine. handler.Fail must NOT be called
-// from there: it calls t.Fatalf, which is illegal outside the test goroutine.
-func assertExpectedLog(t *testing.T, handler *slogassert.Handler, expectedLog string) {
+// assertExpectedLog asserts that the logs exporter wrote a line containing expectedLog. The events are flushed by
+// the client's Close, which the caller has run, so the lines are in the observer already. With an empty expectedLog
+// it asserts that no evaluation event was exported.
+func assertExpectedLog(t *testing.T, logs *slogutil.ObservedLogs, expectedLog string) {
 	t.Helper()
 
+	events := logs.FilterMessage("feature event").All()
+
 	if expectedLog == "" {
+		assert.Empty(t, events, "no evaluation event is exported")
+
 		return
 	}
 
-	require.Eventually(t, func() bool {
-		return handler.Assert(func(message slogassert.LogMessage) bool {
-			// the logs exporter logs the formatted event as the "event" attribute
-			return strings.Contains(message.Message, expectedLog) ||
-				strings.Contains(message.Attrs["event"].String(), expectedLog)
-		}) > 0
-	}, 2*time.Second, 20*time.Millisecond,
-		"no log message containing %q was emitted", expectedLog)
+	got := make([]string, 0, len(events))
+
+	for _, entry := range events {
+		got = append(got, fmt.Sprint(entry.ContextMap()["event"]))
+	}
+
+	assert.True(t, slices.ContainsFunc(got, func(line string) bool { return strings.Contains(line, expectedLog) }),
+		"no log line containing %q was exported, got %q", expectedLog, got)
 }
 
+// newVariationTestClient builds the client through New. The flag of the source is served under flagKey by a
+// retriever; the evaluation events go to a logs exporter that writes into the returned logs once the client is closed.
 func newVariationTestClient(
-	logger *slog.Logger,
-	cacheMock cache.Manager,
+	t *testing.T,
+	flagKey string,
+	src flagSource,
 	offline bool,
-) *GoFeatureFlag {
-	mgrCfg := retriever.ManagerConfig{
-		FileFormat:              yaml,
-		DisableNotifierOnInit:   false,
-		StartWithRetrieverError: false,
-		EnablePollingJitter:     true,
-		PollingInterval:         500,
-	}
-	ffLogger := logger
+) (*ffclient.GoFeatureFlag, *slogutil.ObservedLogs) {
+	t.Helper()
 
-	return &GoFeatureFlag{
-		evaluationService: flagdef.NewService(),
-		retrieverManager:  retriever.NewManager(mgrCfg, []retriever.Retriever{}, cacheMock, ffLogger),
-		config: Config{
-			PollingInterval: 0,
-			LeveledLogger:   logger,
-			Offline:         offline,
-		},
-		featureEventDataExporter: exporter.NewManager[*exporter.FeatureEvent](
-			[]exporter.Config{{
-				FlushInterval:    0,
-				MaxEventInMemory: 0,
-				Exporter: &logsexporter.Exporter{
-					LogFormat: userUserKeyFlagKey +
-						valueValueVariationVariation,
-				},
-			}},
-			exporter.DefaultExporterCleanQueueInterval,
-			ffLogger,
-		),
+	flags := map[string]*flagdef.InternalFlag{}
+	if src.err == nil {
+		flags[flagKey] = src.flag
 	}
+
+	content, err := yamlv3.Marshal(flags)
+	require.NoError(t, err)
+
+	logger, logs := slogutil.NewObserver(slog.LevelInfo)
+
+	client, err := ffclient.New(&ffclient.Config{
+		PollingInterval: time.Hour,
+		FileFormat:      yamlFormat,
+		Retriever:       staticRetriever{content: content},
+		LeveledLogger:   logger,
+		Offline:         offline,
+		DataExporter: ffclient.DataExporter{
+			Exporter:      &logsexporter.Exporter{LogFormat: userUserKeyFlagKey + valueValueVariationVariation},
+			FlushInterval: time.Hour,
+		},
+	})
+	require.NoError(t, err)
+
+	return client, logs
 }
 
 func runVariationTests[T any, R any](
 	t *testing.T,
 	label string,
-	evalFn func(*GoFeatureFlag, string, ffcontext.Context, T) (R, error),
+	evalFn func(*ffclient.GoFeatureFlag, string, ffcontext.Context, T) (R, error),
 	tests []variationCase[T, R],
 ) {
 	t.Helper()
 
-	runVariationWithCheck(t, label, evalFn, false, false, func(t *testing.T, want, got R) {
+	runVariationWithCheck(t, label, evalFn, false, func(t *testing.T, want, got R) {
 		t.Helper()
 		assert.Equal(t, want, got, "%s() got = %v, want %v", label, got, want)
 	}, tests)
 }
 
+// runVariationWithCheck runs every row against a client built through New (a nil client when the row says the
+// SDK is not initialised). With alwaysAssertResult the result is compared even when the row wants an error.
 func runVariationWithCheck[T any, R any](
 	t *testing.T,
 	label string,
-	evalFn func(*GoFeatureFlag, string, ffcontext.Context, T) (R, error),
-	logAfterSuccess bool,
+	evalFn func(*ffclient.GoFeatureFlag, string, ffcontext.Context, T) (R, error),
 	alwaysAssertResult bool,
 	assertGot func(t *testing.T, want, got R),
 	tests []variationCase[T, R],
@@ -210,16 +201,20 @@ func runVariationWithCheck[T any, R any](
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := slogassert.New(t, slog.LevelInfo, nil)
+			var (
+				client *ffclient.GoFeatureFlag
+				logs   *slogutil.ObservedLogs
+			)
 
-			var ff *GoFeatureFlag
 			if !tt.args.disableInit {
-				ff = newVariationTestClient(slog.New(handler), tt.args.cacheMock, tt.args.offline)
+				client, logs = newVariationTestClient(t, tt.args.flagKey, tt.args.cacheMock, tt.args.offline)
 			}
 
-			got, err := evalFn(ff, tt.args.flagKey, tt.args.evaluationCtx, tt.args.defaultValue)
-			if !logAfterSuccess {
-				assertExpectedLog(t, handler, tt.expectedLog)
+			got, err := evalFn(client, tt.args.flagKey, tt.args.evaluationCtx, tt.args.defaultValue)
+
+			if client != nil {
+				client.Close()
+				assertExpectedLog(t, logs, tt.expectedLog)
 			}
 
 			if tt.wantErr && !alwaysAssertResult {
@@ -233,27 +228,23 @@ func runVariationWithCheck[T any, R any](
 			}
 
 			assertGot(t, tt.want, got)
-
-			if logAfterSuccess {
-				assertExpectedLog(t, handler, tt.expectedLog)
-			}
 		})
 	}
 }
 
-func TestBoolVariation(t *testing.T) {
+func TestGoFeatureFlag_BoolVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[bool]
 
-	runVariationTests(t, "BoolVariation", (*GoFeatureFlag).BoolVariation, []variationCase[bool, bool]{
+	runVariationTests(t, "BoolVariation", (*ffclient.GoFeatureFlag).BoolVariation, []variationCase[bool, bool]{
 		{
 			name: callVariationBeforeInit,
 			args: args{
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  false,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Variations: &map[string]*any{
 						fixtures.VarTrue:  new(any(true)),
 						fixtures.VarFalse: new(any(false)),
@@ -278,9 +269,7 @@ func TestBoolVariation(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  true,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want:        true,
 			wantErr:     false,
@@ -292,7 +281,7 @@ func TestBoolVariation(t *testing.T) {
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  true,
-				cacheMock: NewCacheMock(
+				cacheMock: newFlagSource(
 					&flagdef.InternalFlag{},
 					errImpossibleToReadThe),
 			},
@@ -306,7 +295,7 @@ func TestBoolVariation(t *testing.T) {
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  true,
-				cacheMock: NewCacheMock(
+				cacheMock: newFlagSource(
 					&flagdef.InternalFlag{},
 					errFlagKeyNotExist,
 				),
@@ -321,7 +310,7 @@ func TestBoolVariation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  true,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -347,22 +336,13 @@ func TestBoolVariation(t *testing.T) {
 			wantErr:     false,
 			expectedLog: `user="random-key", flag="test-flag", value="true", variation="Default"`,
 		},
-	})
-}
-
-func TestBoolVariation_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[bool]
-
-	runVariationTests(t, "BoolVariation", (*GoFeatureFlag).BoolVariation, []variationCase[bool, bool]{
 		{
 			name: getTrueValueRule,
 			args: args{
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 				defaultValue:  true,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -394,7 +374,7 @@ func TestBoolVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(randomKeySsssOne),
 				defaultValue:  true,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -426,7 +406,7 @@ func TestBoolVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 				defaultValue:  true,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -458,7 +438,7 @@ func TestBoolVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 				defaultValue:  true,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -492,9 +472,7 @@ func TestBoolVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  false,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want:        false,
 			wantErr:     false,
@@ -503,440 +481,433 @@ func TestBoolVariation_RuleEvaluation(t *testing.T) {
 	})
 }
 
-func TestBoolVariationDetails(t *testing.T) {
-	t.Parallel()
-
+func boolDetailsRows() []variationCase[bool, model.VariationResult[bool]] {
 	type args = variationArgs[bool]
 
-	runVariationTests(
-		t,
-		boolVariationDetails,
-		(*GoFeatureFlag).BoolVariationDetails,
-		[]variationCase[bool, model.VariationResult[bool]]{
-			{
-				name: callVariationBeforeInit,
-				args: args{
-					flagKey:       keyNotExist,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  false,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VarTrue:  new(any(true)),
-							fixtures.VarFalse: new(any(false)),
-						},
-						Rules: &[]flagdef.Rule{{
-							Query:       new(fixtures.QueryKeyEqKey),
-							Percentages: &map[string]float64{fixtures.VarTrue: 100, fixtures.VarFalse: 0}},
-						},
-						BucketingKey: nil,
-						DefaultRule: &flagdef.Rule{
-							VariationResult: new(fixtures.VarFalse),
-						},
-					}, nil),
-					disableInit: true,
-				},
-				wantErr: true,
-			},
-			{
-				name: getDefaultValueIf,
-				args: args{
-					flagKey:       disableFlag,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        false,
-					Reason:        flagdef.ReasonDisabled,
-					Value:         true,
-					TrackEvents:   true,
-					Cacheable:     true,
-				},
-				wantErr:     false,
-				expectedLog: logDisableFlagBool,
-			},
-			{
-				name: getErrorWhenCache,
-				args: args{
-					flagKey:       keyNotExist,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(
-						&flagdef.InternalFlag{},
-						errImpossibleToReadThe),
-				},
-				wantErr:     true,
-				expectedLog: logKeyNotExistBool,
-			},
-			{
-				name: getDefaultValueWith,
-				args: args{
-					flagKey:       keyNotExist,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(
-						&flagdef.InternalFlag{},
-						errFlagKeyNotExist,
-					),
-				},
-				wantErr:     true,
-				expectedLog: logKeyNotExistBool,
-			},
-			{
-				name: getDefaultValueRule,
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(true)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: fixtures.VariationDefault,
-					Failed:        false,
-					Reason:        flagdef.ReasonDefault,
-					Value:         true,
-					TrackEvents:   true,
-					Cacheable:     true,
-				},
-				wantErr:     false,
-				expectedLog: `user="random-key", flag="test-flag", value="true", variation="Default"`,
-			},
-		})
-}
-
-func TestBoolVariationDetails_RuleMetadata(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[bool]
-
-	runVariationTests(
-		t,
-		boolVariationDetails,
-		(*GoFeatureFlag).BoolVariationDetails,
-		[]variationCase[bool, model.VariationResult[bool]]{
-			{
-				name: getTrueValueRule,
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqRandomKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: fixtures.VariationTrue,
-					Failed:        false,
-					Reason:        flagdef.ReasonTargetingMatch,
-					Value:         true,
-					TrackEvents:   true,
-					Cacheable:     true,
-					Metadata: map[string]any{
-						fixtures.EvaluatedRuleName: fixtures.RuleOne,
+	return []variationCase[bool, model.VariationResult[bool]]{
+		{
+			name: callVariationBeforeInit,
+			args: args{
+				flagKey:       keyNotExist,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  false,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						fixtures.VarTrue:  new(any(true)),
+						fixtures.VarFalse: new(any(false)),
 					},
-				},
-				wantErr:     false,
-				expectedLog: logTestFlagBool,
-			},
-			{
-				name: "Get rule name on metadata, rule apply",
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqRandomKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: fixtures.VariationTrue,
-					Failed:        false,
-					Reason:        flagdef.ReasonTargetingMatch,
-					Value:         true,
-					TrackEvents:   true,
-					Cacheable:     true,
-					Metadata: map[string]any{
-						fixtures.EvaluatedRuleName: fixtures.RuleOne,
+					Rules: &[]flagdef.Rule{{
+						Query:       new(fixtures.QueryKeyEqKey),
+						Percentages: &map[string]float64{fixtures.VarTrue: 100, fixtures.VarFalse: 0}},
 					},
-				},
-				wantErr:     false,
-				expectedLog: logTestFlagBool,
-			},
-			{
-				name: "Get no rule name on metadata, rule apply has not name",
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Query: new(fixtures.QueryKeyEqRandomKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: fixtures.VariationTrue,
-					Failed:        false,
-					Reason:        flagdef.ReasonTargetingMatch,
-					Value:         true,
-					TrackEvents:   true,
-					Cacheable:     true,
-				},
-				wantErr:     false,
-				expectedLog: logTestFlagBool,
-			},
-			{
-				name: getFalseValueRule,
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: anonymousContext(randomKeySsssOne),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.AnonymousEqTrue),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 90,
-									fixtures.VariationTrue:  10,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: fixtures.VariationFalse,
-					Failed:        false,
-					Reason:        flagdef.ReasonTargetingMatchSplit,
-					Value:         false,
-					TrackEvents:   true,
-					Cacheable:     true,
-					Metadata: map[string]any{
-						fixtures.EvaluatedRuleName: fixtures.RuleOne,
+					BucketingKey: nil,
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(fixtures.VarFalse),
 					},
-				},
-				wantErr:     false,
-				expectedLog: userRandomKeySsss,
+				}, nil),
+				disableInit: true,
 			},
-		})
-}
-
-func TestBoolVariationDetails_FallbackAndBucketing(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[bool]
-
-	runVariationTests(
-		t,
-		boolVariationDetails,
-		(*GoFeatureFlag).BoolVariationDetails,
-		[]variationCase[bool, model.VariationResult[bool]]{
-			{
-				name: getDefaultValueWhen,
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqRandomKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(fixtures.PlaceholderXxx)),
-							fixtures.VariationFalse:   new(any(fixtures.PlaceholderXxx)),
-							fixtures.VariationTrue:    new(any(fixtures.PlaceholderXxx)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        true,
-					Reason:        flagdef.ReasonError,
-					ErrorCode:     flagdef.ErrorCodeTypeMismatch,
-					Value:         false,
-					TrackEvents:   true,
-				},
-				wantErr:     true,
-				expectedLog: `user="random-key-ssss1", flag="test-flag", value="true", variation="SdkDefault"`,
+			wantErr: true,
+		},
+		{
+			name: getDefaultValueIf,
+			args: args{
+				flagKey:       disableFlag,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
-			{
-				name: getSdkDefaultValue,
-				args: args{
-					offline:       true,
-					flagKey:       disableFlag,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  false,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        false,
-					Reason:        flagdef.ReasonOffline,
-					Value:         false,
-					TrackEvents:   false,
-				},
-				wantErr:     false,
-				expectedLog: "",
+			want: model.VariationResult[bool]{
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        false,
+				Reason:        flagdef.ReasonDisabled,
+				Value:         true,
+				TrackEvents:   true,
+				Cacheable:     true,
 			},
-			{
-				name: "Evaluation without targetingKey: success",
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: ffcontext.NewEvaluationContext(""),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							"on":                  new(any(true)),
-							fixtures.VariationOff: new(any(false)),
-						},
-						DefaultRule: &flagdef.Rule{
-							VariationResult: new("on"),
-						},
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: "on",
-					Failed:        false,
-					Reason:        flagdef.ReasonStatic,
-					Value:         true,
-					TrackEvents:   true,
-					Cacheable:     true,
-				},
-				wantErr:     false,
-				expectedLog: `user="", flag="test-flag", value="true", variation="on"`,
+			wantErr:     false,
+			expectedLog: logDisableFlagBool,
+		},
+		{
+			name: getErrorWhenCache,
+			args: args{
+				flagKey:       keyNotExist,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock: newFlagSource(
+					&flagdef.InternalFlag{},
+					errImpossibleToReadThe),
 			},
-			{
-				name: "Evaluation without targetingKey: fail because flag requires bucketing",
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: ffcontext.NewEvaluationContext(""),
-					defaultValue:  false,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							"on":                  new(any(true)),
-							fixtures.VariationOff: new(any(false)),
-						},
-						DefaultRule: &flagdef.Rule{
+			wantErr:     true,
+			expectedLog: logKeyNotExistBool,
+		},
+		{
+			name: getDefaultValueWith,
+			args: args{
+				flagKey:       keyNotExist,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock: newFlagSource(
+					&flagdef.InternalFlag{},
+					errFlagKeyNotExist,
+				),
+			},
+			wantErr:     true,
+			expectedLog: logKeyNotExistBool,
+		},
+		{
+			name: getDefaultValueRule,
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.QueryKeyEqKey),
 							Percentages: &map[string]float64{
-								"on":                  100,
-								fixtures.VariationOff: 0,
+								fixtures.VariationFalse: 0,
+								fixtures.VariationTrue:  100,
 							},
 						},
-					}, nil),
-				},
-				want: model.VariationResult[bool]{
-					VariationType: "SdkDefault",
-					Failed:        true,
-					Reason:        flagdef.ReasonError,
-					ErrorCode:     flagdef.ErrorCodeTargetingKeyMissing,
-					ErrorDetails:  "Error: Empty targeting key",
-					Value:         false,
-					TrackEvents:   true,
-					Cacheable:     false,
-				},
-				wantErr:     false,
-				expectedLog: `user="", flag="test-flag", value="false", variation="SdkDefault"`,
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(any(true)),
+						fixtures.VariationFalse:   new(any(false)),
+						fixtures.VariationTrue:    new(any(true)),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
 			},
-		})
+			want: model.VariationResult[bool]{
+				VariationType: fixtures.VariationDefault,
+				Failed:        false,
+				Reason:        flagdef.ReasonDefault,
+				Value:         true,
+				TrackEvents:   true,
+				Cacheable:     true,
+			},
+			wantErr:     false,
+			expectedLog: `user="random-key", flag="test-flag", value="true", variation="Default"`,
+		},
+	}
 }
 
-func TestFloat64Variation(t *testing.T) {
+func boolDetailsRuleMetadataRows() []variationCase[bool, model.VariationResult[bool]] {
+	type args = variationArgs[bool]
+
+	return []variationCase[bool, model.VariationResult[bool]]{
+		{
+			name: getTrueValueRule,
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.QueryKeyEqRandomKey),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 0,
+								fixtures.VariationTrue:  100,
+							},
+						},
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(any(false)),
+						fixtures.VariationFalse:   new(any(false)),
+						fixtures.VariationTrue:    new(any(true)),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
+			},
+			want: model.VariationResult[bool]{
+				VariationType: fixtures.VariationTrue,
+				Failed:        false,
+				Reason:        flagdef.ReasonTargetingMatch,
+				Value:         true,
+				TrackEvents:   true,
+				Cacheable:     true,
+				Metadata: map[string]any{
+					fixtures.EvaluatedRuleName: fixtures.RuleOne,
+				},
+			},
+			wantErr:     false,
+			expectedLog: logTestFlagBool,
+		},
+		{
+			name: "Get rule name on metadata, rule apply",
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.QueryKeyEqRandomKey),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 0,
+								fixtures.VariationTrue:  100,
+							},
+						},
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(any(false)),
+						fixtures.VariationFalse:   new(any(false)),
+						fixtures.VariationTrue:    new(any(true)),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
+			},
+			want: model.VariationResult[bool]{
+				VariationType: fixtures.VariationTrue,
+				Failed:        false,
+				Reason:        flagdef.ReasonTargetingMatch,
+				Value:         true,
+				TrackEvents:   true,
+				Cacheable:     true,
+				Metadata: map[string]any{
+					fixtures.EvaluatedRuleName: fixtures.RuleOne,
+				},
+			},
+			wantErr:     false,
+			expectedLog: logTestFlagBool,
+		},
+		{
+			name: "Get no rule name on metadata, rule apply has not name",
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Query: new(fixtures.QueryKeyEqRandomKey),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 0,
+								fixtures.VariationTrue:  100,
+							},
+						},
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(any(false)),
+						fixtures.VariationFalse:   new(any(false)),
+						fixtures.VariationTrue:    new(any(true)),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
+			},
+			want: model.VariationResult[bool]{
+				VariationType: fixtures.VariationTrue,
+				Failed:        false,
+				Reason:        flagdef.ReasonTargetingMatch,
+				Value:         true,
+				TrackEvents:   true,
+				Cacheable:     true,
+			},
+			wantErr:     false,
+			expectedLog: logTestFlagBool,
+		},
+		{
+			name: getFalseValueRule,
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: anonymousContext(randomKeySsssOne),
+				defaultValue:  true,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.AnonymousEqTrue),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 90,
+								fixtures.VariationTrue:  10,
+							},
+						},
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(any(false)),
+						fixtures.VariationFalse:   new(any(false)),
+						fixtures.VariationTrue:    new(any(true)),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
+			},
+			want: model.VariationResult[bool]{
+				VariationType: fixtures.VariationFalse,
+				Failed:        false,
+				Reason:        flagdef.ReasonTargetingMatchSplit,
+				Value:         false,
+				TrackEvents:   true,
+				Cacheable:     true,
+				Metadata: map[string]any{
+					fixtures.EvaluatedRuleName: fixtures.RuleOne,
+				},
+			},
+			wantErr:     false,
+			expectedLog: userRandomKeySsss,
+		},
+	}
+}
+
+func boolDetailsFallbackRows() []variationCase[bool, model.VariationResult[bool]] {
+	type args = variationArgs[bool]
+
+	return []variationCase[bool, model.VariationResult[bool]]{
+		{
+			name: getDefaultValueWhen,
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
+				defaultValue:  true,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.QueryKeyEqRandomKey),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 0,
+								fixtures.VariationTrue:  100,
+							},
+						},
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(any(fixtures.PlaceholderXxx)),
+						fixtures.VariationFalse:   new(any(fixtures.PlaceholderXxx)),
+						fixtures.VariationTrue:    new(any(fixtures.PlaceholderXxx)),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
+			},
+			want: model.VariationResult[bool]{
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        true,
+				Reason:        flagdef.ReasonError,
+				ErrorCode:     flagdef.ErrorCodeTypeMismatch,
+				Value:         false,
+				TrackEvents:   true,
+			},
+			wantErr:     true,
+			expectedLog: `user="random-key-ssss1", flag="test-flag", value="true", variation="SdkDefault"`,
+		},
+		{
+			name: getSdkDefaultValue,
+			args: args{
+				offline:       true,
+				flagKey:       disableFlag,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  false,
+				cacheMock:     newFlagSource(disabledFlag(), nil),
+			},
+			want: model.VariationResult[bool]{
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        false,
+				Reason:        flagdef.ReasonOffline,
+				Value:         false,
+				TrackEvents:   false,
+			},
+			wantErr:     false,
+			expectedLog: "",
+		},
+		{
+			name: "Evaluation without targetingKey: success",
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: ffcontext.NewEvaluationContext(""),
+				defaultValue:  true,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						"on":                  new(any(true)),
+						fixtures.VariationOff: new(any(false)),
+					},
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new("on"),
+					},
+				}, nil),
+			},
+			want: model.VariationResult[bool]{
+				VariationType: "on",
+				Failed:        false,
+				Reason:        flagdef.ReasonStatic,
+				Value:         true,
+				TrackEvents:   true,
+				Cacheable:     true,
+			},
+			wantErr:     false,
+			expectedLog: `user="", flag="test-flag", value="true", variation="on"`,
+		},
+		{
+			name: "Evaluation without targetingKey: fail because flag requires bucketing",
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: ffcontext.NewEvaluationContext(""),
+				defaultValue:  false,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						"on":                  new(any(true)),
+						fixtures.VariationOff: new(any(false)),
+					},
+					DefaultRule: &flagdef.Rule{
+						Percentages: &map[string]float64{
+							"on":                  100,
+							fixtures.VariationOff: 0,
+						},
+					},
+				}, nil),
+			},
+			want: model.VariationResult[bool]{
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        true,
+				Reason:        flagdef.ReasonError,
+				ErrorCode:     flagdef.ErrorCodeTargetingKeyMissing,
+				ErrorDetails:  "Error: Empty targeting key",
+				Value:         false,
+				TrackEvents:   true,
+				Cacheable:     false,
+			},
+			wantErr:     false,
+			expectedLog: `user="", flag="test-flag", value="false", variation="SdkDefault"`,
+		},
+	}
+}
+
+func TestGoFeatureFlag_BoolVariationDetails(t *testing.T) {
+	t.Parallel()
+
+	runVariationTests(
+		t,
+		boolVariationDetails,
+		(*ffclient.GoFeatureFlag).BoolVariationDetails,
+		slices.Concat(
+			boolDetailsRows(),
+			boolDetailsRuleMetadataRows(),
+			boolDetailsFallbackRows(),
+		),
+	)
+}
+
+func TestGoFeatureFlag_Float64Variation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[float64]
@@ -948,8 +919,7 @@ func TestFloat64Variation(t *testing.T) {
 	runVariationWithCheck(
 		t,
 		"Float64Variation",
-		(*GoFeatureFlag).Float64Variation,
-		false,
+		(*ffclient.GoFeatureFlag).Float64Variation,
 		false,
 		assertFloat64,
 		[]variationCase[float64, float64]{
@@ -959,7 +929,7 @@ func TestFloat64Variation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  123.3,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Variations: &map[string]*any{
 							fixtures.VarTrue:  new(any(true)),
 							fixtures.VarFalse: new(any(false)),
@@ -984,9 +954,7 @@ func TestFloat64Variation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  120.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want:        120.12,
 				wantErr:     false,
@@ -998,7 +966,7 @@ func TestFloat64Variation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errImpossibleToReadThe),
 				},
@@ -1012,7 +980,7 @@ func TestFloat64Variation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errFlagKeyNotExist,
 					),
@@ -1027,7 +995,7 @@ func TestFloat64Variation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1053,33 +1021,13 @@ func TestFloat64Variation(t *testing.T) {
 				wantErr:     false,
 				expectedLog: `user="random-key", flag="test-flag", value="119.12", variation="Default"`,
 			},
-		})
-}
-
-func TestFloat64Variation_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[float64]
-
-	assertFloat64 := func(t *testing.T, want, got float64) {
-		t.Helper()
-		assert.InDelta(t, want, got, 0, "Float64Variation() got = %v, want %v", got, want)
-	}
-	runVariationWithCheck(
-		t,
-		"Float64Variation",
-		(*GoFeatureFlag).Float64Variation,
-		false,
-		false,
-		assertFloat64,
-		[]variationCase[float64, float64]{
 			{
 				name: getTrueValueRule,
 				args: args{
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1111,7 +1059,7 @@ func TestFloat64Variation_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(randomKeySsssOne),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1143,7 +1091,7 @@ func TestFloat64Variation_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1175,7 +1123,7 @@ func TestFloat64Variation_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1209,9 +1157,7 @@ func TestFloat64Variation_RuleEvaluation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want:        118.12,
 				wantErr:     false,
@@ -1220,7 +1166,7 @@ func TestFloat64Variation_RuleEvaluation(t *testing.T) {
 		})
 }
 
-func TestFloat64VariationDetails(t *testing.T) {
+func TestGoFeatureFlag_Float64VariationDetails(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[float64]
@@ -1228,7 +1174,7 @@ func TestFloat64VariationDetails(t *testing.T) {
 	runVariationTests(
 		t,
 		"Float64VariationDetails",
-		(*GoFeatureFlag).Float64VariationDetails,
+		(*ffclient.GoFeatureFlag).Float64VariationDetails,
 		[]variationCase[float64, model.VariationResult[float64]]{
 			{
 				name: callVariationBeforeInit,
@@ -1236,7 +1182,7 @@ func TestFloat64VariationDetails(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  123.3,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Variations: &map[string]*any{
 							fixtures.VarTrue:  new(any(true)),
 							fixtures.VarFalse: new(any(false)),
@@ -1260,9 +1206,7 @@ func TestFloat64VariationDetails(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  120.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want: model.VariationResult[float64]{
 					Value:         120.12,
@@ -1281,7 +1225,7 @@ func TestFloat64VariationDetails(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errImpossibleToReadThe),
 				},
@@ -1294,7 +1238,7 @@ func TestFloat64VariationDetails(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errFlagKeyNotExist,
 					),
@@ -1308,7 +1252,7 @@ func TestFloat64VariationDetails(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1341,26 +1285,13 @@ func TestFloat64VariationDetails(t *testing.T) {
 				wantErr:     false,
 				expectedLog: `user="random-key", flag="test-flag", value="119.12", variation="Default"`,
 			},
-		})
-}
-
-func TestFloat64VariationDetails_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[float64]
-
-	runVariationTests(
-		t,
-		"Float64VariationDetails",
-		(*GoFeatureFlag).Float64VariationDetails,
-		[]variationCase[float64, model.VariationResult[float64]]{
 			{
 				name: getTrueValueRule,
 				args: args{
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1402,7 +1333,7 @@ func TestFloat64VariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(randomKeySsssOne),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1444,7 +1375,7 @@ func TestFloat64VariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1483,9 +1414,7 @@ func TestFloat64VariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118.12,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want: model.VariationResult[float64]{
 					Value:         118.12,
@@ -1500,7 +1429,7 @@ func TestFloat64VariationDetails_RuleEvaluation(t *testing.T) {
 		})
 }
 
-func TestJSONArrayVariation(t *testing.T) {
+func TestGoFeatureFlag_JSONArrayVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[[]any]
@@ -1512,8 +1441,7 @@ func TestJSONArrayVariation(t *testing.T) {
 	runVariationWithCheck(
 		t,
 		jsonArrayVariation,
-		(*GoFeatureFlag).JSONArrayVariation,
-		true,
+		(*ffclient.GoFeatureFlag).JSONArrayVariation,
 		false,
 		assertJSONArray,
 		[]variationCase[[]any, []any]{
@@ -1523,7 +1451,7 @@ func TestJSONArrayVariation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Variations: &map[string]*any{
 							fixtures.VarTrue:  new(any(true)),
 							fixtures.VarFalse: new(any(false)),
@@ -1548,9 +1476,7 @@ func TestJSONArrayVariation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want:        []any{fixtures.PlaceholderToto},
 				wantErr:     false,
@@ -1562,14 +1488,13 @@ func TestJSONArrayVariation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errImpossibleToReadThe),
 				},
-				want:    []any{fixtures.PlaceholderToto},
-				wantErr: true,
-				expectedLog: bracketPrefixPattern + testhelpers.RFC3339Regex + userRandomKeyFlag +
-					toLogSuffix,
+				want:        []any{fixtures.PlaceholderToto},
+				wantErr:     true,
+				expectedLog: logKeyNotExistArray,
 			},
 			{
 				name: getDefaultValueWith,
@@ -1577,15 +1502,14 @@ func TestJSONArrayVariation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errFlagKeyNotExist,
 					),
 				},
-				want:    []any{fixtures.PlaceholderToto},
-				wantErr: true,
-				expectedLog: bracketPrefixPattern + testhelpers.RFC3339Regex + userRandomKeyFlag +
-					toLogSuffix,
+				want:        []any{fixtures.PlaceholderToto},
+				wantErr:     true,
+				expectedLog: logKeyNotExistArray,
 			},
 			{
 				name: getDefaultValueRule,
@@ -1593,7 +1517,7 @@ func TestJSONArrayVariation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1619,33 +1543,13 @@ func TestJSONArrayVariation(t *testing.T) {
 				wantErr:     false,
 				expectedLog: `user="random-key", flag="test-flag", value="[default]", variation="Default"`,
 			},
-		})
-}
-
-func TestJSONArrayVariation_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[[]any]
-
-	assertJSONArray := func(t *testing.T, want, got []any) {
-		t.Helper()
-		assert.Equal(t, want, got, jsonArrayVariationGotV, got, want)
-	}
-	runVariationWithCheck(
-		t,
-		jsonArrayVariation,
-		(*GoFeatureFlag).JSONArrayVariation,
-		true,
-		false,
-		assertJSONArray,
-		[]variationCase[[]any, []any]{
 			{
 				name: getTrueValueRule,
 				args: args{
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1677,7 +1581,7 @@ func TestJSONArrayVariation_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(randomKeySsssOne),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Variations: &map[string]*any{
 							fixtures.VariationDefault: new(any([]any{fixtures.FlagsetDefault})),
 							fixtures.VariationTrue:    new(any([]any{fixtures.TrueLiteral})),
@@ -1702,7 +1606,7 @@ func TestJSONArrayVariation_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1724,11 +1628,9 @@ func TestJSONArrayVariation_RuleEvaluation(t *testing.T) {
 						},
 					}, nil),
 				},
-				want:    []any{fixtures.PlaceholderToto},
-				wantErr: true,
-				expectedLog: bracketPrefixPattern + testhelpers.RFC3339Regex +
-					"\\] user=\"random-key-ssss1\", flag=\"test-flag\", value=\"\\[" +
-					"toto\\]\"\n",
+				want:        []any{fixtures.PlaceholderToto},
+				wantErr:     true,
+				expectedLog: `user="random-key-ssss1", flag="test-flag", value="[toto]", variation="SdkDefault"`,
 			},
 			{
 				name: noExportedLog,
@@ -1736,7 +1638,7 @@ func TestJSONArrayVariation_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Variations: &map[string]*any{
 							fixtures.VariationDefault: new(any([]any{fixtures.FlagsetDefault})),
 							fixtures.VariationTrue:    new(any([]any{fixtures.TrueLiteral})),
@@ -1763,9 +1665,7 @@ func TestJSONArrayVariation_RuleEvaluation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want:        []any{fixtures.PlaceholderToto},
 				wantErr:     false,
@@ -1774,7 +1674,7 @@ func TestJSONArrayVariation_RuleEvaluation(t *testing.T) {
 		})
 }
 
-func TestJSONArrayVariationDetails(t *testing.T) {
+func TestGoFeatureFlag_JSONArrayVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[[]any]
@@ -1786,8 +1686,7 @@ func TestJSONArrayVariationDetails(t *testing.T) {
 	runVariationWithCheck(
 		t,
 		jsonArrayVariation,
-		(*GoFeatureFlag).JSONArrayVariationDetails,
-		true,
+		(*ffclient.GoFeatureFlag).JSONArrayVariationDetails,
 		false,
 		assertJSONArrayDetails,
 		[]variationCase[[]any, model.VariationResult[[]any]]{
@@ -1797,7 +1696,7 @@ func TestJSONArrayVariationDetails(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Variations: &map[string]*any{
 							fixtures.VarTrue:  new(any(true)),
 							fixtures.VarFalse: new(any(false)),
@@ -1821,9 +1720,7 @@ func TestJSONArrayVariationDetails(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want: model.VariationResult[[]any]{
 					TrackEvents:   true,
@@ -1842,13 +1739,12 @@ func TestJSONArrayVariationDetails(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errImpossibleToReadThe),
 				},
-				wantErr: true,
-				expectedLog: bracketPrefixPattern + testhelpers.RFC3339Regex + userRandomKeyFlag +
-					toLogSuffix,
+				wantErr:     true,
+				expectedLog: logKeyNotExistArray,
 			},
 			{
 				name: getDefaultValueWith,
@@ -1856,14 +1752,13 @@ func TestJSONArrayVariationDetails(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errFlagKeyNotExist,
 					),
 				},
-				wantErr: true,
-				expectedLog: bracketPrefixPattern + testhelpers.RFC3339Regex + userRandomKeyFlag +
-					toLogSuffix,
+				wantErr:     true,
+				expectedLog: logKeyNotExistArray,
 			},
 			{
 				name: getDefaultValueRule,
@@ -1871,7 +1766,7 @@ func TestJSONArrayVariationDetails(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1904,33 +1799,13 @@ func TestJSONArrayVariationDetails(t *testing.T) {
 				wantErr:     false,
 				expectedLog: `user="random-key", flag="test-flag", value="[default]", variation="Default"`,
 			},
-		})
-}
-
-func TestJSONArrayVariationDetails_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[[]any]
-
-	assertJSONArrayDetails := func(t *testing.T, want, got model.VariationResult[[]any]) {
-		t.Helper()
-		assert.Equal(t, want, got, jsonArrayVariationGotV, got, want)
-	}
-	runVariationWithCheck(
-		t,
-		jsonArrayVariation,
-		(*GoFeatureFlag).JSONArrayVariationDetails,
-		true,
-		false,
-		assertJSONArrayDetails,
-		[]variationCase[[]any, model.VariationResult[[]any]]{
 			{
 				name: getTrueValueRule,
 				args: args{
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -1972,7 +1847,7 @@ func TestJSONArrayVariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(randomKeySsssOne),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Variations: &map[string]*any{
 							fixtures.VariationDefault: new(any([]any{fixtures.FlagsetDefault})),
 							fixtures.VariationTrue:    new(any([]any{fixtures.TrueLiteral})),
@@ -2004,7 +1879,7 @@ func TestJSONArrayVariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -2033,10 +1908,8 @@ func TestJSONArrayVariationDetails_RuleEvaluation(t *testing.T) {
 					Reason:        flagdef.ReasonDefault,
 					Value:         []any{fixtures.PlaceholderToto},
 				},
-				wantErr: true,
-				expectedLog: bracketPrefixPattern + testhelpers.RFC3339Regex +
-					"\\] user=\"random-key-ssss1\", flag=\"test-flag\", value=\"\\[" +
-					"toto\\]\"\n",
+				wantErr:     true,
+				expectedLog: `user="random-key-ssss1", flag="test-flag", value="[toto]", variation="SdkDefault"`,
 			},
 			{
 				name: getSdkDefaultValue,
@@ -2045,9 +1918,7 @@ func TestJSONArrayVariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  []any{fixtures.PlaceholderToto},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want: model.VariationResult[[]any]{
 					TrackEvents:   false,
@@ -2062,7 +1933,7 @@ func TestJSONArrayVariationDetails_RuleEvaluation(t *testing.T) {
 		})
 }
 
-func TestJSONVariation(t *testing.T) {
+func TestGoFeatureFlag_JSONVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[map[string]any]
@@ -2070,7 +1941,7 @@ func TestJSONVariation(t *testing.T) {
 	runVariationTests(
 		t,
 		"JSONVariation",
-		(*GoFeatureFlag).JSONVariation,
+		(*ffclient.GoFeatureFlag).JSONVariation,
 		[]variationCase[map[string]any, map[string]any]{
 			{
 				name: callVariationBeforeInit,
@@ -2078,7 +1949,7 @@ func TestJSONVariation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Variations: &map[string]*any{
 							fixtures.VarTrue:  new(any(true)),
 							fixtures.VarFalse: new(any(false)),
@@ -2103,9 +1974,7 @@ func TestJSONVariation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want:        map[string]any{defaultNotkey: true},
 				wantErr:     false,
@@ -2117,7 +1986,7 @@ func TestJSONVariation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errImpossibleToReadThe),
 				},
@@ -2131,7 +2000,7 @@ func TestJSONVariation(t *testing.T) {
 					flagKey:       keyNotExist,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: NewCacheMock(
+					cacheMock: newFlagSource(
 						&flagdef.InternalFlag{},
 						errFlagKeyNotExist,
 					),
@@ -2146,7 +2015,7 @@ func TestJSONVariation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -2172,26 +2041,13 @@ func TestJSONVariation(t *testing.T) {
 				wantErr:     false,
 				expectedLog: `user="random-key", flag="test-flag", value="map[default:true]", variation="Default"`,
 			},
-		})
-}
-
-func TestJSONVariation_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[map[string]any]
-
-	runVariationTests(
-		t,
-		"JSONVariation",
-		(*GoFeatureFlag).JSONVariation,
-		[]variationCase[map[string]any, map[string]any]{
 			{
 				name: getTrueValueRule,
 				args: args{
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -2223,7 +2079,7 @@ func TestJSONVariation_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(randomKeySsssOne),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -2255,7 +2111,7 @@ func TestJSONVariation_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -2288,9 +2144,7 @@ func TestJSONVariation_RuleEvaluation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want:        map[string]any{defaultNotkey: true},
 				wantErr:     false,
@@ -2299,12 +2153,12 @@ func TestJSONVariation_RuleEvaluation(t *testing.T) {
 		})
 }
 
-func TestJSONVariationDetails(t *testing.T) {
+func TestGoFeatureFlag_JSONVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
 		evaluationCtx ffcontext.Context
-		cacheMock     cache.Manager
+		cacheMock     flagSource
 		defaultValue  map[string]any
 		flagKey       string
 		offline       bool
@@ -2324,9 +2178,7 @@ func TestJSONVariationDetails(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  map[string]any{defaultNotkey: true},
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[map[string]any]{
 				TrackEvents:   true,
@@ -2345,7 +2197,7 @@ func TestJSONVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  map[string]any{defaultNotkey: true},
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2384,7 +2236,7 @@ func TestJSONVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 				defaultValue:  map[string]any{defaultNotkey: true},
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2426,7 +2278,7 @@ func TestJSONVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(randomKeySsssOne),
 				defaultValue:  map[string]any{defaultNotkey: true},
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2469,9 +2321,7 @@ func TestJSONVariationDetails(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  map[string]any{defaultNotkey: true},
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[map[string]any]{
 				TrackEvents:   false,
@@ -2488,51 +2338,21 @@ func TestJSONVariationDetails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := slogassert.New(t, slog.LevelInfo, nil)
-			logger := slog.New(handler)
-
-			var client *GoFeatureFlag
+			var (
+				client *ffclient.GoFeatureFlag
+				logs   *slogutil.ObservedLogs
+			)
 
 			if !tt.args.disableInit {
-				mgrCfg := retriever.ManagerConfig{
-					FileFormat:              yaml,
-					DisableNotifierOnInit:   false,
-					StartWithRetrieverError: false,
-					EnablePollingJitter:     true,
-					PollingInterval:         500,
-				}
-				client = &GoFeatureFlag{
-					evaluationService: flagdef.NewService(),
-					retrieverManager: retriever.NewManager(
-						mgrCfg,
-						[]retriever.Retriever{},
-						tt.args.cacheMock,
-						logger,
-					),
-					config: Config{
-						PollingInterval: 0,
-						LeveledLogger:   logger,
-						Offline:         tt.args.offline,
-					},
-					featureEventDataExporter: exporter.NewManager[*exporter.FeatureEvent](
-						[]exporter.Config{
-							exporter.Config{
-								FlushInterval:    0,
-								MaxEventInMemory: 0,
-								Exporter: &logsexporter.Exporter{
-									LogFormat: userUserKeyFlagKey +
-										valueValueVariationVariation,
-								},
-							}},
-						exporter.DefaultExporterCleanQueueInterval,
-						logger,
-					),
-				}
+				client, logs = newVariationTestClient(t, tt.args.flagKey, tt.args.cacheMock, tt.args.offline)
 			}
 
 			got, err := client.JSONVariationDetails(tt.args.flagKey, tt.args.evaluationCtx, tt.args.defaultValue)
 
-			assertExpectedLog(t, handler, tt.expectedLog)
+			if client != nil {
+				client.Close()
+				assertExpectedLog(t, logs, tt.expectedLog)
+			}
 
 			if tt.wantErr {
 				assert.Error(t, err, "JSONVariation() error = %v, wantErr %v", err, tt.wantErr)
@@ -2545,19 +2365,19 @@ func TestJSONVariationDetails(t *testing.T) {
 	}
 }
 
-func TestStringVariation(t *testing.T) {
+func TestGoFeatureFlag_StringVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[string]
 
-	runVariationTests(t, "StringVariation", (*GoFeatureFlag).StringVariation, []variationCase[string, string]{
+	runVariationTests(t, "StringVariation", (*ffclient.GoFeatureFlag).StringVariation, []variationCase[string, string]{
 		{
 			name: callVariationBeforeInit,
 			args: args{
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  "",
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Variations: &map[string]*any{
 						fixtures.VarTrue:  new(any(true)),
 						fixtures.VarFalse: new(any(false)),
@@ -2582,9 +2402,7 @@ func TestStringVariation(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want:        defaultNotkey,
 			wantErr:     false,
@@ -2596,7 +2414,7 @@ func TestStringVariation(t *testing.T) {
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(
+				cacheMock: newFlagSource(
 					&flagdef.InternalFlag{},
 					errImpossibleToReadThe),
 			},
@@ -2610,7 +2428,7 @@ func TestStringVariation(t *testing.T) {
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(
+				cacheMock: newFlagSource(
 					&flagdef.InternalFlag{},
 					errFlagKeyNotExist,
 				),
@@ -2626,7 +2444,7 @@ func TestStringVariation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2652,22 +2470,13 @@ func TestStringVariation(t *testing.T) {
 			wantErr:     false,
 			expectedLog: `user="random-key", flag="test-flag", value="default", variation="Default"`,
 		},
-	})
-}
-
-func TestStringVariation_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[string]
-
-	runVariationTests(t, "StringVariation", (*GoFeatureFlag).StringVariation, []variationCase[string, string]{
 		{
 			name: getTrueValueRule,
 			args: args{
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2699,7 +2508,7 @@ func TestStringVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(randomKeySsssOne),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2731,7 +2540,7 @@ func TestStringVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2764,9 +2573,7 @@ func TestStringVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want:        defaultNotkey,
 			wantErr:     false,
@@ -2780,7 +2587,7 @@ func TestStringVariation_RuleEvaluation(t *testing.T) {
 					AddCustom("version", "1.0.0-2345").
 					Build(),
 				defaultValue: fixtures.FlagsetDefault,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:            new("semver_rule"),
@@ -2805,12 +2612,12 @@ func TestStringVariation_RuleEvaluation(t *testing.T) {
 	})
 }
 
-func TestStringVariationDetails(t *testing.T) {
+func TestGoFeatureFlag_StringVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
 		evaluationCtx ffcontext.Context
-		cacheMock     cache.Manager
+		cacheMock     flagSource
 		flagKey       string
 		defaultValue  string
 		offline       bool
@@ -2830,9 +2637,7 @@ func TestStringVariationDetails(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[string]{
 				TrackEvents:   true,
@@ -2851,7 +2656,7 @@ func TestStringVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2890,7 +2695,7 @@ func TestStringVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2932,7 +2737,7 @@ func TestStringVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(randomKeySsssOne),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -2975,9 +2780,7 @@ func TestStringVariationDetails(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  defaultNotkey,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[string]{
 				TrackEvents:   false,
@@ -2994,50 +2797,21 @@ func TestStringVariationDetails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := slogassert.New(t, slog.LevelInfo, nil)
-			logger := slog.New(handler)
-
-			var client *GoFeatureFlag
+			var (
+				client *ffclient.GoFeatureFlag
+				logs   *slogutil.ObservedLogs
+			)
 
 			if !tt.args.disableInit {
-				mgrCfg := retriever.ManagerConfig{
-					FileFormat:              yaml,
-					DisableNotifierOnInit:   false,
-					StartWithRetrieverError: false,
-					EnablePollingJitter:     true,
-					PollingInterval:         500,
-				}
-				client = &GoFeatureFlag{
-					evaluationService: flagdef.NewService(),
-					retrieverManager: retriever.NewManager(
-						mgrCfg,
-						[]retriever.Retriever{},
-						tt.args.cacheMock,
-						logger,
-					),
-					config: Config{
-						PollingInterval: 0,
-						LeveledLogger:   logger,
-						Offline:         tt.args.offline,
-					},
-					featureEventDataExporter: exporter.NewManager[*exporter.FeatureEvent](
-						[]exporter.Config{exporter.Config{
-							FlushInterval:    0,
-							MaxEventInMemory: 0,
-							Exporter: &logsexporter.Exporter{
-								LogFormat: userUserKeyFlagKey +
-									valueValueVariationVariation,
-							},
-						}},
-						exporter.DefaultExporterCleanQueueInterval,
-						logger,
-					),
-				}
+				client, logs = newVariationTestClient(t, tt.args.flagKey, tt.args.cacheMock, tt.args.offline)
 			}
 
 			got, err := client.StringVariationDetails(tt.args.flagKey, tt.args.evaluationCtx, tt.args.defaultValue)
 
-			assertExpectedLog(t, handler, tt.expectedLog)
+			if client != nil {
+				client.Close()
+				assertExpectedLog(t, logs, tt.expectedLog)
+			}
 
 			if tt.wantErr {
 				assert.Error(t, err, "StringVariation() error = %v, wantErr %v", err, tt.wantErr)
@@ -3050,19 +2824,19 @@ func TestStringVariationDetails(t *testing.T) {
 	}
 }
 
-func TestIntVariation(t *testing.T) {
+func TestGoFeatureFlag_IntVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[int]
 
-	runVariationTests(t, intVariation, (*GoFeatureFlag).IntVariation, []variationCase[int, int]{
+	runVariationTests(t, intVariation, (*ffclient.GoFeatureFlag).IntVariation, []variationCase[int, int]{
 		{
 			name: callVariationBeforeInit,
 			args: args{
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  1,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Variations: &map[string]*any{
 						fixtures.VarTrue:  new(any(true)),
 						fixtures.VarFalse: new(any(false)),
@@ -3087,9 +2861,7 @@ func TestIntVariation(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  125,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want:        125,
 			wantErr:     false,
@@ -3101,7 +2873,7 @@ func TestIntVariation(t *testing.T) {
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  118,
-				cacheMock: NewCacheMock(
+				cacheMock: newFlagSource(
 					&flagdef.InternalFlag{},
 					errImpossibleToReadThe),
 			},
@@ -3115,7 +2887,7 @@ func TestIntVariation(t *testing.T) {
 				flagKey:       keyNotExist,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  118,
-				cacheMock: NewCacheMock(
+				cacheMock: newFlagSource(
 					&flagdef.InternalFlag{},
 					errFlagKeyNotExist,
 				),
@@ -3130,7 +2902,7 @@ func TestIntVariation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  118,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -3156,22 +2928,13 @@ func TestIntVariation(t *testing.T) {
 			wantErr:     false,
 			expectedLog: `user="random-key", flag="test-flag", value="119", variation="Default"`,
 		},
-	})
-}
-
-func TestIntVariation_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[int]
-
-	runVariationTests(t, intVariation, (*GoFeatureFlag).IntVariation, []variationCase[int, int]{
 		{
 			name: getTrueValueRule,
 			args: args{
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 				defaultValue:  118,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -3203,7 +2966,7 @@ func TestIntVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(randomKeySsssOne),
 				defaultValue:  118,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -3235,7 +2998,7 @@ func TestIntVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(randomKeySsssOne),
 				defaultValue:  118,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -3267,7 +3030,7 @@ func TestIntVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 				defaultValue:  118,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
 					Rules: &[]flagdef.Rule{
 						{
 							Name:  new(fixtures.RuleOne),
@@ -3300,9 +3063,7 @@ func TestIntVariation_RuleEvaluation(t *testing.T) {
 				flagKey:       disableFlag,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  125,
-				cacheMock: NewCacheMock(&flagdef.InternalFlag{
-					Disable: new(true),
-				}, nil),
+				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want:        125,
 			wantErr:     false,
@@ -3311,7 +3072,7 @@ func TestIntVariation_RuleEvaluation(t *testing.T) {
 	})
 }
 
-func TestIntVariationDetails(t *testing.T) {
+func TestGoFeatureFlag_IntVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[int]
@@ -3319,7 +3080,7 @@ func TestIntVariationDetails(t *testing.T) {
 	runVariationTests(
 		t,
 		intVariation,
-		(*GoFeatureFlag).IntVariationDetails,
+		(*ffclient.GoFeatureFlag).IntVariationDetails,
 		[]variationCase[int, model.VariationResult[int]]{
 			{
 				name: getDefaultValueIf,
@@ -3327,9 +3088,7 @@ func TestIntVariationDetails(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  125,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want: model.VariationResult[int]{
 					TrackEvents:   true,
@@ -3348,7 +3107,7 @@ func TestIntVariationDetails(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  118,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -3381,26 +3140,13 @@ func TestIntVariationDetails(t *testing.T) {
 				wantErr:     false,
 				expectedLog: `user="random-key", flag="test-flag", value="119", variation="Default"`,
 			},
-		})
-}
-
-func TestIntVariationDetails_RuleEvaluation(t *testing.T) {
-	t.Parallel()
-
-	type args = variationArgs[int]
-
-	runVariationTests(
-		t,
-		intVariation,
-		(*GoFeatureFlag).IntVariationDetails,
-		[]variationCase[int, model.VariationResult[int]]{
 			{
 				name: getTrueValueRule,
 				args: args{
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  118,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -3442,7 +3188,7 @@ func TestIntVariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(randomKeySsssOne),
 					defaultValue:  118,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -3484,7 +3230,7 @@ func TestIntVariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  118,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
+					cacheMock: newFlagSource(&flagdef.InternalFlag{
 						Rules: &[]flagdef.Rule{
 							{
 								Name:  new(fixtures.RuleOne),
@@ -3527,9 +3273,7 @@ func TestIntVariationDetails_RuleEvaluation(t *testing.T) {
 					flagKey:       disableFlag,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  125,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
+					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want: model.VariationResult[int]{
 					TrackEvents:   false,
@@ -3544,10 +3288,326 @@ func TestIntVariationDetails_RuleEvaluation(t *testing.T) {
 		})
 }
 
-func TestRawVariation(t *testing.T) {
-	t.Parallel()
-
+func rawVariationRows() []variationCase[any, model.RawVarResult] {
 	type args = variationArgs[any]
+
+	return []variationCase[any, model.RawVarResult]{
+		{
+			name: callVariationBeforeInit,
+			args: args{
+				flagKey:       keyNotExist,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  "",
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						fixtures.VarTrue:  new(any(true)),
+						fixtures.VarFalse: new(any(false)),
+					},
+					Rules: &[]flagdef.Rule{{
+						Query:       new(fixtures.QueryKeyEqKey),
+						Percentages: &map[string]float64{fixtures.VarTrue: 100, fixtures.VarFalse: 0}},
+					},
+					BucketingKey: nil,
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(fixtures.VarFalse),
+					},
+				}, nil),
+				disableInit: true,
+			},
+			wantErr: true,
+			want: model.RawVarResult{
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        true,
+				Reason:        flagdef.ReasonError,
+				ErrorCode:     flagdef.ErrorCodeProviderNotReady,
+				Value:         "",
+			},
+		},
+		{
+			name: getDefaultValueIf,
+			args: args{
+				flagKey:       disableFlag,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock:     newFlagSource(disabledFlag(), nil),
+			},
+			want: model.RawVarResult{
+				Value:         true,
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        false,
+				TrackEvents:   true,
+				Reason:        flagdef.ReasonDisabled,
+				Cacheable:     true,
+			},
+			wantErr:     false,
+			expectedLog: logDisableFlagBool,
+		},
+		{
+			name: getErrorWhenCache,
+			args: args{
+				flagKey:       keyNotExist,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  "defaultValue",
+				cacheMock: newFlagSource(
+					&flagdef.InternalFlag{},
+					errImpossibleToReadThe),
+			},
+			want: model.RawVarResult{
+				Value:         "defaultValue",
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        true,
+				TrackEvents:   true,
+				Reason:        flagdef.ReasonError,
+				ErrorCode:     flagdef.ErrorCodeFlagNotFound,
+				Cacheable:     false,
+			},
+			wantErr:     true,
+			expectedLog: `user="random-key", flag="key-not-exist", value="defaultValue", variation="SdkDefault"`,
+		},
+		{
+			name: getDefaultValueWith,
+			args: args{
+				flagKey:       keyNotExist,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  123456,
+				cacheMock: newFlagSource(
+					&flagdef.InternalFlag{},
+					errFlagKeyNotExist,
+				),
+			},
+			want: model.RawVarResult{
+				Value:         123456,
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        true,
+				TrackEvents:   true,
+				Reason:        flagdef.ReasonError,
+				ErrorCode:     flagdef.ErrorCodeFlagNotFound,
+			},
+			wantErr:     true,
+			expectedLog: `user="random-key", flag="key-not-exist", value="123456", variation="SdkDefault"`,
+		},
+		{
+			name: getDefaultValueRule,
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  map[string]any{test123: fixtures.PlaceholderTest},
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.QueryKeyEqKey),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 0,
+								fixtures.VariationTrue:  100,
+							},
+						},
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(
+							any(map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest}),
+						),
+						fixtures.VariationTrue:  new(any(map[string]any{testTwo: fixtures.PlaceholderTest})),
+						fixtures.VariationFalse: new(any(map[string]any{testThree: fixtures.PlaceholderTest})),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
+			},
+			want: model.RawVarResult{
+				Value:         map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest},
+				VariationType: fixtures.VariationDefault,
+				Failed:        false,
+				TrackEvents:   true,
+				Reason:        flagdef.ReasonDefault,
+				Cacheable:     true,
+			},
+			wantErr:     false,
+			expectedLog: `user="random-key", flag="test-flag", value="map[test:test]", variation="Default"`,
+		},
+	}
+}
+
+func rawVariationRuleRows() []variationCase[any, model.RawVarResult] {
+	type args = variationArgs[any]
+
+	return []variationCase[any, model.RawVarResult]{
+		{
+			name: getTrueValueRule,
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
+				defaultValue:  map[string]any{test123: fixtures.PlaceholderTest},
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.QueryKeyEqRandomKey),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 0,
+								fixtures.VariationTrue:  100,
+							},
+						},
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(
+							any(map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest}),
+						),
+						fixtures.VariationTrue:  new(any(map[string]any{testTwo: fixtures.PlaceholderTest})),
+						fixtures.VariationFalse: new(any(map[string]any{testThree: fixtures.PlaceholderTest})),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
+			},
+			want: model.RawVarResult{
+				Value:         map[string]any{testTwo: fixtures.PlaceholderTest},
+				VariationType: fixtures.VariationTrue,
+				Failed:        false,
+				TrackEvents:   true,
+				Reason:        flagdef.ReasonTargetingMatch,
+				Cacheable:     true,
+				Metadata: map[string]any{
+					fixtures.EvaluatedRuleName: fixtures.RuleOne,
+				},
+			},
+			wantErr:     false,
+			expectedLog: `user="random-key", flag="test-flag", value="map[test2:test]", variation="True"`,
+		},
+		{
+			name: getFalseValueRule,
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: anonymousContext(randomKeySsssOne),
+				defaultValue:  map[string]any{test123: fixtures.PlaceholderTest},
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.AnonymousEqTrue),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 90,
+								fixtures.VariationTrue:  10,
+							},
+						},
+					},
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(
+							any(map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest}),
+						),
+						fixtures.VariationTrue:  new(any(map[string]any{testTwo: fixtures.PlaceholderTest})),
+						fixtures.VariationFalse: new(any(map[string]any{testThree: fixtures.PlaceholderTest})),
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+				}, nil),
+			},
+			want: model.RawVarResult{
+				Value:         map[string]any{testThree: fixtures.PlaceholderTest},
+				VariationType: fixtures.VariationFalse,
+				Failed:        false,
+				TrackEvents:   true,
+				Reason:        flagdef.ReasonTargetingMatchSplit,
+				Cacheable:     true,
+				Metadata: map[string]any{
+					fixtures.EvaluatedRuleName: fixtures.RuleOne,
+				},
+			},
+			wantErr:     false,
+			expectedLog: `user="random-key-ssss1", flag="test-flag", value="map[test3:test]", variation="False"`,
+		},
+		{
+			name: noExportedLog,
+			args: args{
+				flagKey:       fixtures.FlagKeyTest,
+				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
+				defaultValue:  true,
+				cacheMock: newFlagSource(&flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						fixtures.VariationDefault: new(any(false)),
+						fixtures.VariationTrue:    new(any(true)),
+						fixtures.VariationFalse:   new(any(false)),
+					},
+					Rules: &[]flagdef.Rule{
+						{
+							Name:  new(fixtures.RuleOne),
+							Query: new(fixtures.QueryKeyEqRandomKey),
+							Percentages: &map[string]float64{
+								fixtures.VariationFalse: 0,
+								fixtures.VariationTrue:  100,
+							},
+						},
+					},
+					DefaultRule: &flagdef.Rule{
+						Name:            new(fixtures.RuleDefault),
+						VariationResult: new(fixtures.VariationDefault),
+					},
+					TrackEvents: new(false),
+				}, nil),
+			},
+			want: model.RawVarResult{
+				Value:         true,
+				VariationType: fixtures.VariationTrue,
+				Failed:        false,
+				TrackEvents:   false,
+				Reason:        flagdef.ReasonTargetingMatch,
+				Cacheable:     true,
+				Metadata: map[string]any{
+					fixtures.EvaluatedRuleName: fixtures.RuleOne,
+				},
+			},
+			wantErr:     false,
+			expectedLog: "",
+		},
+		{
+			name: getSdkDefaultValue,
+			args: args{
+				offline:       true,
+				flagKey:       disableFlag,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  false,
+				cacheMock:     newFlagSource(disabledFlag(), nil),
+			},
+			want: model.RawVarResult{
+				Value:         false,
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        false,
+				TrackEvents:   false,
+				Reason:        flagdef.ReasonOffline,
+			},
+			wantErr:     false,
+			expectedLog: "",
+		},
+		{
+			name: "should use interface default value if the flag is disabled",
+			args: args{
+				flagKey:       disableFlag,
+				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+				defaultValue:  nil,
+				cacheMock:     newFlagSource(disabledFlag(), nil),
+			},
+			want: model.RawVarResult{
+				TrackEvents:   true,
+				VariationType: flagdef.VariationSDKDefault,
+				Failed:        false,
+				Reason:        flagdef.ReasonDisabled,
+				Value:         nil,
+				Cacheable:     true,
+			},
+			wantErr:     false,
+			expectedLog: `user="random-key", flag="disable-flag", value="<no value>", variation="SdkDefault"`,
+		},
+	}
+}
+
+func TestGoFeatureFlag_RawVariation(t *testing.T) {
+	t.Parallel()
 
 	assertRaw := func(t *testing.T, want, got model.RawVarResult) {
 		t.Helper()
@@ -3556,353 +3616,21 @@ func TestRawVariation(t *testing.T) {
 	runVariationWithCheck(
 		t,
 		"RawVariation",
-		(*GoFeatureFlag).RawVariation,
-		false,
+		(*ffclient.GoFeatureFlag).RawVariation,
 		true,
 		assertRaw,
-		[]variationCase[any, model.RawVarResult]{
-			{
-				name: callVariationBeforeInit,
-				args: args{
-					flagKey:       keyNotExist,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  "",
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VarTrue:  new(any(true)),
-							fixtures.VarFalse: new(any(false)),
-						},
-						Rules: &[]flagdef.Rule{{
-							Query:       new(fixtures.QueryKeyEqKey),
-							Percentages: &map[string]float64{fixtures.VarTrue: 100, fixtures.VarFalse: 0}},
-						},
-						BucketingKey: nil,
-						DefaultRule: &flagdef.Rule{
-							VariationResult: new(fixtures.VarFalse),
-						},
-					}, nil),
-					disableInit: true,
-				},
-				wantErr: true,
-				want: model.RawVarResult{
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        true,
-					Reason:        flagdef.ReasonError,
-					ErrorCode:     flagdef.ErrorCodeProviderNotReady,
-					Value:         "",
-				},
-			},
-			{
-				name: getDefaultValueIf,
-				args: args{
-					flagKey:       disableFlag,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
-				},
-				want: model.RawVarResult{
-					Value:         true,
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        false,
-					TrackEvents:   true,
-					Reason:        flagdef.ReasonDisabled,
-					Cacheable:     true,
-				},
-				wantErr:     false,
-				expectedLog: logDisableFlagBool,
-			},
-			{
-				name: getErrorWhenCache,
-				args: args{
-					flagKey:       keyNotExist,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  "defaultValue",
-					cacheMock: NewCacheMock(
-						&flagdef.InternalFlag{},
-						errImpossibleToReadThe),
-				},
-				want: model.RawVarResult{
-					Value:         "defaultValue",
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        true,
-					TrackEvents:   true,
-					Reason:        flagdef.ReasonError,
-					ErrorCode:     flagdef.ErrorCodeFlagNotFound,
-					Cacheable:     false,
-				},
-				wantErr:     true,
-				expectedLog: `user="random-key", flag="key-not-exist", value="defaultValue", variation="SdkDefault"`,
-			},
-			{
-				name: getDefaultValueWith,
-				args: args{
-					flagKey:       keyNotExist,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  123456,
-					cacheMock: NewCacheMock(
-						&flagdef.InternalFlag{},
-						errFlagKeyNotExist,
-					),
-				},
-				want: model.RawVarResult{
-					Value:         123456,
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        true,
-					TrackEvents:   true,
-					Reason:        flagdef.ReasonError,
-					ErrorCode:     flagdef.ErrorCodeFlagNotFound,
-				},
-				wantErr:     true,
-				expectedLog: `user="random-key", flag="key-not-exist", value="123456", variation="SdkDefault"`,
-			},
-			{
-				name: getDefaultValueRule,
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  map[string]any{test123: fixtures.PlaceholderTest},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(
-								any(map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest}),
-							),
-							fixtures.VariationTrue:  new(any(map[string]any{testTwo: fixtures.PlaceholderTest})),
-							fixtures.VariationFalse: new(any(map[string]any{testThree: fixtures.PlaceholderTest})),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.RawVarResult{
-					Value:         map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest},
-					VariationType: fixtures.VariationDefault,
-					Failed:        false,
-					TrackEvents:   true,
-					Reason:        flagdef.ReasonDefault,
-					Cacheable:     true,
-				},
-				wantErr:     false,
-				expectedLog: `user="random-key", flag="test-flag", value="map[test:test]", variation="Default"`,
-			},
-		})
+		slices.Concat(
+			rawVariationRows(),
+			rawVariationRuleRows(),
+		),
+	)
 }
 
-func TestRawVariation_RuleEvaluation(t *testing.T) {
+func TestNew_EnvironmentAndContextEnrichment(t *testing.T) {
 	t.Parallel()
 
-	type args = variationArgs[any]
-
-	assertRaw := func(t *testing.T, want, got model.RawVarResult) {
-		t.Helper()
-		assert.Equal(t, want, got, "RawVariation() got = %v, want %v", got, want)
-	}
-	runVariationWithCheck(
-		t,
-		"RawVariation",
-		(*GoFeatureFlag).RawVariation,
-		false,
-		true,
-		assertRaw,
-		[]variationCase[any, model.RawVarResult]{
-			{
-				name: getTrueValueRule,
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
-					defaultValue:  map[string]any{test123: fixtures.PlaceholderTest},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqRandomKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(
-								any(map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest}),
-							),
-							fixtures.VariationTrue:  new(any(map[string]any{testTwo: fixtures.PlaceholderTest})),
-							fixtures.VariationFalse: new(any(map[string]any{testThree: fixtures.PlaceholderTest})),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.RawVarResult{
-					Value:         map[string]any{testTwo: fixtures.PlaceholderTest},
-					VariationType: fixtures.VariationTrue,
-					Failed:        false,
-					TrackEvents:   true,
-					Reason:        flagdef.ReasonTargetingMatch,
-					Cacheable:     true,
-					Metadata: map[string]any{
-						fixtures.EvaluatedRuleName: fixtures.RuleOne,
-					},
-				},
-				wantErr:     false,
-				expectedLog: `user="random-key", flag="test-flag", value="map[test2:test]", variation="True"`,
-			},
-			{
-				name: getFalseValueRule,
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: anonymousContext(randomKeySsssOne),
-					defaultValue:  map[string]any{test123: fixtures.PlaceholderTest},
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.AnonymousEqTrue),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 90,
-									fixtures.VariationTrue:  10,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(
-								any(map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest}),
-							),
-							fixtures.VariationTrue:  new(any(map[string]any{testTwo: fixtures.PlaceholderTest})),
-							fixtures.VariationFalse: new(any(map[string]any{testThree: fixtures.PlaceholderTest})),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
-				},
-				want: model.RawVarResult{
-					Value:         map[string]any{testThree: fixtures.PlaceholderTest},
-					VariationType: fixtures.VariationFalse,
-					Failed:        false,
-					TrackEvents:   true,
-					Reason:        flagdef.ReasonTargetingMatchSplit,
-					Cacheable:     true,
-					Metadata: map[string]any{
-						fixtures.EvaluatedRuleName: fixtures.RuleOne,
-					},
-				},
-				wantErr:     false,
-				expectedLog: `user="random-key-ssss1", flag="test-flag", value="map[test3:test]", variation="False"`,
-			},
-			{
-				name: noExportedLog,
-				args: args{
-					flagKey:       fixtures.FlagKeyTest,
-					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
-					defaultValue:  true,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-							fixtures.VariationFalse:   new(any(false)),
-						},
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqRandomKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-						TrackEvents: new(false),
-					}, nil),
-				},
-				want: model.RawVarResult{
-					Value:         true,
-					VariationType: fixtures.VariationTrue,
-					Failed:        false,
-					TrackEvents:   false,
-					Reason:        flagdef.ReasonTargetingMatch,
-					Cacheable:     true,
-					Metadata: map[string]any{
-						fixtures.EvaluatedRuleName: fixtures.RuleOne,
-					},
-				},
-				wantErr:     false,
-				expectedLog: "",
-			},
-			{
-				name: getSdkDefaultValue,
-				args: args{
-					offline:       true,
-					flagKey:       disableFlag,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  false,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
-				},
-				want: model.RawVarResult{
-					Value:         false,
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        false,
-					TrackEvents:   false,
-					Reason:        flagdef.ReasonOffline,
-				},
-				wantErr:     false,
-				expectedLog: "",
-			},
-			{
-				name: "should use interface default value if the flag is disabled",
-				args: args{
-					flagKey:       disableFlag,
-					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-					defaultValue:  nil,
-					cacheMock: NewCacheMock(&flagdef.InternalFlag{
-						Disable: new(true),
-					}, nil),
-				},
-				want: model.RawVarResult{
-					TrackEvents:   true,
-					VariationType: flagdef.VariationSDKDefault,
-					Failed:        false,
-					Reason:        flagdef.ReasonDisabled,
-					Value:         nil,
-					Cacheable:     true,
-				},
-				wantErr:     false,
-				expectedLog: "",
-			},
-		})
-}
-
-func Test_OverrideContextEnrichmentWithEnvironment(t *testing.T) {
-	t.Parallel()
-
-	tempFile, err := os.CreateTemp(t.TempDir(), "")
-	require.NoError(t, err)
-
-	defer tempFile.Close()
-
-	err = os.WriteFile(tempFile.Name(), []byte(`
+	path := filepath.Join(t.TempDir(), "flags.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
 flag1:
  variations:
    enabled: true
@@ -3913,71 +3641,51 @@ flag1:
  defaultRule:
    variation: disabled
 
-`), 0o644)
-	require.NoError(t, err)
+`), 0o600))
 
-	goff, err := New(&Config{
-		PollingInterval: 500 * time.Millisecond,
-		Retriever:       &fileretriever.Retriever{Path: tempFile.Name()},
-		EvaluationContextEnrichment: map[string]any{
-			env: staging,
+	tests := []struct {
+		enrichment  map[string]any
+		name        string
+		environment string
+		want        bool
+	}{
+		{name: "the enrichment sets the environment", enrichment: map[string]any{envKey: staging}, want: true},
+		{
+			name:        "the environment and the enrichment agree",
+			environment: staging,
+			enrichment:  map[string]any{envKey: staging},
+			want:        true,
 		},
-	})
-	require.NoError(t, err)
-
-	res, err1 := goff.BoolVariation(
-		fixtures.FlagKeyOne,
-		ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyMy).Build(),
-		false,
-	)
-	assert.True(t, res)
-	require.NoError(t, err1)
-
-	allFlags := goff.AllFlagsState(ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyMy).Build())
-	assert.Equal(t, true, allFlags.GetFlags()[fixtures.FlagKeyOne].Value)
-
-	goff2, err2 := New(&Config{
-		PollingInterval: 500 * time.Millisecond,
-		Retriever:       &fileretriever.Retriever{Path: tempFile.Name()},
-		Environment:     staging,
-		EvaluationContextEnrichment: map[string]any{
-			env: staging,
+		{
+			name:        "the explicit environment overrides the enrichment",
+			environment: staging,
+			enrichment:  map[string]any{envKey: "prod"},
+			want:        true,
 		},
-	})
-	require.NoError(t, err2)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	res2, err3 := goff2.BoolVariation(
-		fixtures.FlagKeyOne,
-		ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyMy).Build(),
-		false,
-	)
-	assert.True(t, res2)
-	require.NoError(t, err3)
+			goff, err := ffclient.New(&ffclient.Config{
+				PollingInterval:             500 * time.Millisecond,
+				Retriever:                   &fileretriever.Retriever{Path: path},
+				Environment:                 tt.environment,
+				EvaluationContextEnrichment: tt.enrichment,
+			})
+			require.NoError(t, err)
+			t.Cleanup(goff.Close)
 
-	allFlags2 := goff2.AllFlagsState(ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyMy).Build())
-	assert.Equal(t, true, allFlags2.GetFlags()[fixtures.FlagKeyOne].Value)
+			user := ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyMy).Build()
 
-	// Explicit environment should override the environment from the enrichment
-	goff3, err4 := New(&Config{
-		PollingInterval: 500 * time.Millisecond,
-		Retriever:       &fileretriever.Retriever{Path: tempFile.Name()},
-		Environment:     staging,
-		EvaluationContextEnrichment: map[string]any{
-			env: "prod",
-		},
-	})
-	require.NoError(t, err4)
+			got, err := goff.BoolVariation(fixtures.FlagKeyOne, user, false)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 
-	res3, err5 := goff3.BoolVariation(
-		fixtures.FlagKeyOne,
-		ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyMy).Build(),
-		false,
-	)
-	assert.True(t, res3)
-	require.NoError(t, err5)
-
-	allFlags3 := goff3.AllFlagsState(ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyMy).Build())
-	assert.Equal(t, true, allFlags3.GetFlags()[fixtures.FlagKeyOne].Value)
+			allFlags := goff.AllFlagsState(user)
+			assert.Equal(t, tt.want, allFlags.GetFlags()[fixtures.FlagKeyOne].Value)
+		})
+	}
 }
 
 // anonymousContext builds the evaluation context with the deprecated constructor, which the tests keep covering.
