@@ -110,10 +110,10 @@ func allocClient(t *testing.T, flags string) *ffclient.GoFeatureFlag {
 // flag without a rule, with a query and with a percentage rollout, and of the state of all the flags of a flag set of
 // 100 flags. The budget of a row is the figure measured, with and without -race: the flags that the rows evaluate in
 // bulk have no query, because the rule engine takes the maps of its queries from a [sync.Pool] that the race
-// detector empties at random. The rows that evaluate a query come twice: "same key again" evaluates one key over and over, and the map of a
-// query context keeps the box of the key it was last filled from, so it allocates one less than "new key", which gives
-// every evaluation another key, as the traffic of many users does. "new key" is the figure that production pays.
-// The contexts of the new keys are made before the measure.
+// detector empties at random. The rows that evaluate a query come twice: "same key again" evaluates one key over and
+// over, and the map of a query context keeps the box of the key it was last filled from, so it allocates one less
+// than "new key", which gives every evaluation another key, as the traffic of many users does. "new key" is the
+// figure that production pays. The contexts of the new keys are made before the measure.
 //
 // A row fails only when its figure is more than 10% above the budget (one more for a budget under 10). The budget
 // is the figure that was measured, and the rest is headroom.
