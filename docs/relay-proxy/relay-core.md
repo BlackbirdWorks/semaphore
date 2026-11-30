@@ -57,4 +57,5 @@ configuration and change, the manifest, the event collector, the SSE and websock
 - `/admin/v1/retriever/refresh` (admin key) polls the control plane now. It answers when the engine has decided the
   generation the poll found: `applied` says that the relay serves it, `rejection` gives the code when the engine
   refused it and kept the last known good.
-- Tracking events (`kind: tracking`) reach no exporter: they are accepted and dropped.
+- Tracking events (`kind: tracking`) go to the exporters of `eventType: tracking`; a `feature` exporter does not get them.
+  With no tracking exporter they are accepted and dropped.
