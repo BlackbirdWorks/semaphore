@@ -259,12 +259,12 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 // closeStores releases the connections and the clients of the object stores.
 func (c *Core) closeStores(ctx context.Context) {
-	for _, idler := range c.idlers {
-		idler.CloseIdleConnections()
+	for _, store := range c.stores {
+		store.CloseIdleConnections()
 	}
 
-	for _, closer := range c.closers {
-		err := closer.Close()
+	for _, store := range c.stores {
+		err := store.Close()
 		if err != nil {
 			c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
 		}

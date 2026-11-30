@@ -3,7 +3,6 @@ package relaycore
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"slices"
@@ -95,7 +94,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	c.collectIdlers(stores)
+	c.collectStores(stores)
 
 	rcfg := tunedReaderConfig(plane, deps)
 
@@ -339,15 +338,9 @@ func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime)
 // maxLoggedUnresolved bounds the names of the line that reports unresolved segment names.
 const maxLoggedUnresolved = 10
 
-// collectIdlers remembers the stores that keep a pool of idle connections, so that releasing the core closes them.
-func (c *Core) collectIdlers(stores map[string]manifestreader.ObjectStore) {
+// collectStores remembers the stores in the order of their names, so that releasing the core closes them.
+func (c *Core) collectStores(stores map[string]manifestreader.ObjectStore) {
 	for _, name := range slices.Sorted(maps.Keys(stores)) {
-		if idler, ok := stores[name].(interface{ CloseIdleConnections() }); ok {
-			c.idlers = append(c.idlers, idler)
-		}
-
-		if closer, ok := stores[name].(io.Closer); ok {
-			c.closers = append(c.closers, closer)
-		}
+		c.stores = append(c.stores, stores[name])
 	}
 }

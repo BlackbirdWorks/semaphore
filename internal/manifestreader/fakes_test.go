@@ -27,6 +27,8 @@ type call struct {
 // fakeStore is an in-memory ObjectStore that records every call. The ETag of an object is derived from its
 // content, so an unchanged object answers a conditional call with ErrNotModified.
 type fakeStore struct {
+	manifestreader.NoLifecycle
+
 	objects     map[string][]byte
 	etags       map[string]string
 	fails       map[string][]error

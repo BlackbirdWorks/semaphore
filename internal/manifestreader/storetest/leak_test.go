@@ -177,6 +177,8 @@ func TestCheck_OtherGoroutinesAreNotLeaks(t *testing.T) {
 // bodyStore is a store over HTTP whose Get leaves the body of the answer open when leak is set, and reads and
 // closes it otherwise.
 type bodyStore struct {
+	manifestreader.NoLifecycle
+
 	client  *http.Client
 	server  *httptest.Server
 	finish  chan struct{}

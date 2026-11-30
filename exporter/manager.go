@@ -158,9 +158,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 
 		evStore.AddConsumer(consumerID)
 		// the store is sized for the most demanding consumer: the others keep their own limit.
-		if l, ok := evStore.(consumerLimiter); ok {
-			l.SetConsumerLimit(consumerID, limits[index])
-		}
+		evStore.SetConsumerLimit(consumerID, limits[index])
 	}
 
 	mgr.consumers = consumers
@@ -178,9 +176,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 	}
 
 	if slices.ContainsFunc(mgr.maxBytes, func(limit int64) bool { return limit > 0 }) {
-		if sized, ok := evStore.(interface{ SetSizer(func(T) int) }); ok {
-			sized.SetSizer(func(event T) int { return EventSize(event) })
-		}
+		evStore.SetSizer(func(event T) int { return EventSize(event) })
 	}
 
 	mgr.initSettings(exporters, opts)
@@ -256,11 +252,7 @@ func (m *managerImpl[T]) reportDrops() {
 
 // DroppedEvents returns the number of events dropped because the queue was full.
 func (m *managerImpl[T]) DroppedEvents() int64 {
-	if c, ok := (*m.eventStore).(interface{ DroppedEvents() int64 }); ok {
-		return c.DroppedEvents()
-	}
-
-	return 0
+	return (*m.eventStore).DroppedEvents()
 }
 
 // QueueEvents is AddEvent for several events and for the callers that must not wait for the
@@ -283,8 +275,8 @@ func (m *managerImpl[T]) AddEvent(event T) {
 
 func (m *managerImpl[T]) addEvents(events []T, async bool) {
 	store := *m.eventStore
-	if fit, ok := store.(interface{ AddWhileRoom([]T) int }); ok && async && len(events) > 1 {
-		m.addEventsWaiting(store, fit, events)
+	if async && len(events) > 1 {
+		m.addEventsWaiting(store, events)
 
 		return
 	}
@@ -294,15 +286,7 @@ func (m *managerImpl[T]) addEvents(events []T, async bool) {
 }
 
 func (*managerImpl[T]) addAll(store EventStore[T], events []T) {
-	if batch, ok := store.(interface{ AddAll([]T) }); ok {
-		batch.AddAll(events)
-
-		return
-	}
-
-	for _, event := range events {
-		store.Add(event)
-	}
+	store.AddAll(events)
 }
 
 // addEventsWaiting adds a handoff that may be larger than the room of the store: what fits is added,
@@ -311,7 +295,7 @@ func (*managerImpl[T]) addAll(store EventStore[T], events []T) {
 // stuck) for the room it will make, instead of dropping events an idle exporter could have taken.
 // Only what still does not fit is added with the drop policy of the store.
 func (m *managerImpl[T]) addEventsWaiting(
-	store EventStore[T], fit interface{ AddWhileRoom([]T) int }, events []T,
+	store EventStore[T], events []T,
 ) {
 	// The wait budget and the flush back-off below measure real elapsed time (they pace goroutines
 	// and tickers), so they use the real clock rather than clock.Now.
@@ -319,7 +303,7 @@ func (m *managerImpl[T]) addEventsWaiting(
 
 	rest := events
 	for len(rest) > 0 {
-		added := fit.AddWhileRoom(rest)
+		added := store.AddWhileRoom(rest)
 		rest = rest[added:]
 
 		m.triggerFlushes(store, true)
@@ -330,7 +314,7 @@ func (m *managerImpl[T]) addEventsWaiting(
 
 		if !m.waitForRoom(store, deadline) {
 			// the flush we would have waited for may have ended since the last attempt.
-			if added = fit.AddWhileRoom(rest); added == 0 {
+			if added = store.AddWhileRoom(rest); added == 0 {
 				break
 			}
 
@@ -456,9 +440,7 @@ func (m *managerImpl[T]) bytesReached(store EventStore[T], i int, consumerID str
 		return false
 	}
 
-	sized, ok := store.(interface{ PendingBytes(string) int64 })
-
-	return ok && sized.PendingBytes(consumerID) >= m.maxBytes[i]
+	return store.PendingBytes(consumerID) >= m.maxBytes[i]
 }
 
 // flush flushes the consumer, now or (async) in the background goroutine of the consumer.
@@ -511,14 +493,7 @@ func (m *managerImpl[T]) flush(i int, async, checkProgress bool) {
 func (m *managerImpl[T]) flushNow(i int, checkProgress bool) {
 	consumer := m.consumers[i]
 
-	flusher, ok := consumer.(interface{ flushQueue() error })
-	if !ok {
-		consumer.Flush()
-
-		return
-	}
-
-	err := flusher.flushQueue()
+	err := consumer.FlushQueue()
 	if err != nil {
 		if checkProgress {
 			m.nextFlushAfter[i].Store(m.pauseUntil(i))
@@ -603,9 +578,4 @@ func (m *managerImpl[T]) Stop() {
 	// so we stop its periodic cleaning goroutine to avoid leaking it (and the events it retains)
 	// for the lifetime of the process.
 	(*m.eventStore).Stop()
-}
-
-// consumerLimiter is implemented by event stores that limit the events kept for each consumer.
-type consumerLimiter interface {
-	SetConsumerLimit(consumerID string, limit int64)
 }
