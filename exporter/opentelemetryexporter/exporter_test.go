@@ -1,4 +1,4 @@
-package opentelemetryexporter
+package opentelemetryexporter_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/opentelemetryexporter"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -28,7 +29,7 @@ func (MockUnsupportedEvent) GetKey() string                                   { 
 func TestOpenTelemetryIsBulk(t *testing.T) {
 	t.Parallel()
 
-	exp := Exporter{}
+	exp := opentelemetryexporter.Exporter{}
 	assert.False(t, exp.IsBulk(), "OpenTelemetry exporter is not a bulk exporter")
 }
 
@@ -41,9 +42,9 @@ func TestExporterCreatesOneSpanPerEvent(t *testing.T) {
 		sdktrace.WithSpanProcessor(recorder),
 	)
 
-	exp := &Exporter{
+	exp := &opentelemetryexporter.Exporter{
 		TracerName:     "test-tracer",
-		tracerProvider: tracerProvider,
+		TracerProvider: tracerProvider,
 	}
 
 	events := []exporter.ExportableEvent{
@@ -84,8 +85,8 @@ func TestExporterCreatesOneSpanPerEvent(t *testing.T) {
 	spans := recorder.Ended()
 	assert.Len(t, spans, 2, "should create one span per feature event")
 
-	assert.Equal(t, spanName, spans[0].Name())
-	assert.Equal(t, spanName, spans[1].Name())
+	assert.Equal(t, "feature_flag.evaluate", spans[0].Name())
+	assert.Equal(t, "feature_flag.evaluate", spans[1].Name())
 }
 
 func TestExporterSpanAttributes(t *testing.T) {
@@ -97,7 +98,7 @@ func TestExporterSpanAttributes(t *testing.T) {
 		sdktrace.WithSpanProcessor(recorder),
 	)
 
-	exp := &Exporter{tracerProvider: tp}
+	exp := &opentelemetryexporter.Exporter{TracerProvider: tp}
 
 	event := &exporter.FeatureEvent{
 		Kind:         fixtures.KindFeature,
@@ -142,7 +143,7 @@ func TestExporter_Export_IgnoreUnsupportedEventTypes(t *testing.T) {
 
 	recorder := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-	exp := &Exporter{tracerProvider: tp}
+	exp := &opentelemetryexporter.Exporter{TracerProvider: tp}
 
 	events := []exporter.ExportableEvent{MockUnsupportedEvent{}}
 	err := exp.Export(context.Background(), nil, events)

@@ -13,11 +13,6 @@ import (
 
 var _ exporter.Exporter = &Exporter{}
 
-// MessageSender is a Kafka producer that implements the SendMessages method.
-type MessageSender interface {
-	SendMessages(msgs []*sarama.ProducerMessage) error
-}
-
 // Settings contains Kafka-specific configurations needed for message creation.
 type Settings struct {
 	*sarama.Config
@@ -28,10 +23,7 @@ type Settings struct {
 
 // Exporter sends events to a Kafka topic using a synchronous producer.
 type Exporter struct {
-	sender MessageSender
-	// dialer will create the producer. This field is added for dependency injection during testing as sarama
-	// has the annoying tendency to dial as soon as a producer is created.
-	dialer func(addrs []string, config *sarama.Config) (MessageSender, error)
+	sender sarama.SyncProducer
 	// Format is the output format for the message value.
 	// The only available format right now is JSON, and this field provided for future usage.
 	// Default: JSON
@@ -80,14 +72,14 @@ func (e *Exporter) Export(
 // Close releases the producer of the exporter. It does nothing for an exporter that never exported, and it can be
 // called more than once. It must not run at the same time as Export: the relay calls it after the final flush.
 func (e *Exporter) Close() error {
-	closer, ok := e.sender.(interface{ Close() error })
+	producer := e.sender
 	e.sender = nil
 
-	if !ok {
+	if producer == nil {
 		return nil
 	}
 
-	err := closer.Close()
+	err := producer.Close()
 	if err != nil {
 		return fmt.Errorf("close kafka producer: %w", err)
 	}
@@ -100,7 +92,7 @@ func (*Exporter) IsBulk() bool {
 	return false
 }
 
-// initializeProducer runs only once and creates a new producer from the dialer. If the config is not populated a new
+// initializeProducer runs only once and creates a new producer. If the config is not populated a new
 // one will be created with sensible defaults.
 func (e *Exporter) initializeProducer() error {
 	if e.Settings.Config == nil {
@@ -113,21 +105,12 @@ func (e *Exporter) initializeProducer() error {
 		return fmt.Errorf("invalid configuration: %w", validateErr)
 	}
 
-	if e.dialer == nil {
-		e.dialer = func(addrs []string, config *sarama.Config) (MessageSender, error) {
-			// Adapter for the function to comply with the MessageSender interface return
-			return sarama.NewSyncProducer(addrs, config)
-		}
-	}
-
-	var err error
-
-	e.sender, err = e.dialer(e.Settings.Addresses, e.Settings.Config)
+	producer, err := sarama.NewSyncProducer(e.Settings.Addresses, e.Settings.Config)
 	if err != nil {
-		err = fmt.Errorf("producer: %w", err)
-
-		return err
+		return fmt.Errorf("producer: %w", err)
 	}
+
+	e.sender = producer
 
 	return nil
 }

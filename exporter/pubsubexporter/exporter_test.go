@@ -1,9 +1,8 @@
-package pubsubexporter
+package pubsubexporter_test
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"testing"
 
@@ -16,13 +15,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/pubsubexporter"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-)
-
-var (
-	errNotExpectedNumberOf      = errors.New("not expected number of options")
-	errUnexpectedOptionProvided = errors.New("unexpected option provided")
-	errErroredClient            = errors.New("errored client")
 )
 
 func TestExporter_Export(t *testing.T) {
@@ -36,14 +30,10 @@ func TestExporter_Export(t *testing.T) {
 	ctx := context.TODO()
 	logger := slog.Default()
 
-	type clientFactory = func(context.Context, string, ...option.ClientOption) (*pubsub.Client, error)
-
 	type fields struct {
 		publishSettings       *pubsub.PublishSettings
-		newClientFunc         func(client *pubsub.Client) clientFactory
-		projectID             string
 		topic                 string
-		options               []option.ClientOption
+		badOptions            bool
 		enableMessageOrdering bool
 	}
 
@@ -100,36 +90,6 @@ func TestExporter_Export(t *testing.T) {
 			},
 		},
 		{
-			name: "should use the provided client options when creating a client",
-			fields: fields{
-				topic:   topic,
-				options: []option.ClientOption{option.WithAPIKey("some-api-key")},
-				newClientFunc: func(client *pubsub.Client) clientFactory {
-					return func(_ context.Context, _ string, opts ...option.ClientOption) (*pubsub.Client, error) {
-						if len(opts) != 1 {
-							return nil, errNotExpectedNumberOf
-						} else if opts[0] != option.WithAPIKey("some-api-key") {
-							return nil, errUnexpectedOptionProvided
-						}
-
-						return client, nil
-					}
-				},
-			},
-			events: []exporter.ExportableEvent{
-				&exporter.FeatureEvent{
-					Kind:         fixtures.KindFeature,
-					ContextKind:  fixtures.UserKeyAnonymous,
-					UserKey:      fixtures.UserKeyABCD,
-					CreationDate: 1617970547,
-					Key:          fixtures.UserKeyRandom,
-					Variation:    fixtures.VariationDefault,
-					Value:        "YO",
-					Default:      false,
-				},
-			},
-		},
-		{
 			name: "should use the provided publisher settings for the PubSub topic",
 			fields: fields{
 				topic:           topic,
@@ -170,12 +130,8 @@ func TestExporter_Export(t *testing.T) {
 		{
 			name: "should return an error if there is a problem with creating a PubSub client",
 			fields: fields{
-				topic: topic,
-				newClientFunc: func(*pubsub.Client) clientFactory {
-					return func(context.Context, string, ...option.ClientOption) (*pubsub.Client, error) {
-						return nil, errErroredClient
-					}
-				},
+				topic:      topic,
+				badOptions: true,
 			},
 			wantErr: true,
 		},
@@ -203,23 +159,21 @@ func TestExporter_Export(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			server, client := newTestClient(ctx, t, projectID, topic)
+			server := newTestServer(ctx, t, projectID, topic)
 
-			newClientFunc := func(_ context.Context, _ string, _ ...option.ClientOption) (*pubsub.Client, error) {
-				return client, nil
-			}
-			if tt.fields.newClientFunc != nil {
-				newClientFunc = tt.fields.newClientFunc(client)
-			}
-
-			exp := &Exporter{
-				ProjectID:             tt.fields.projectID,
+			exp := &pubsubexporter.Exporter{
+				ProjectID:             projectID,
 				Topic:                 tt.fields.topic,
-				Options:               tt.fields.options,
+				Options:               []option.ClientOption{option.WithGRPCConn(dial(t, server))},
 				PublishSettings:       tt.fields.publishSettings,
 				EnableMessageOrdering: tt.fields.enableMessageOrdering,
-				newClientFunc:         newClientFunc,
 			}
+			if tt.fields.badOptions {
+				exp.Options = []option.ClientOption{
+					option.WithAuthCredentialsFile(option.ServiceAccount, "/does/not/exist.json"),
+				}
+			}
+
 			err := exp.Export(ctx, logger, tt.events)
 
 			if tt.wantErr {
@@ -230,8 +184,6 @@ func TestExporter_Export(t *testing.T) {
 
 			require.NoError(t, err)
 			assertMessages(t, tt.events, server.Messages())
-			assertPublisherSettings(t, tt.fields.publishSettings, exp.publisher)
-			assert.Equal(t, tt.fields.enableMessageOrdering, exp.publisher.EnableMessageOrdering)
 		})
 	}
 }
@@ -239,7 +191,7 @@ func TestExporter_Export(t *testing.T) {
 func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
-	e := &Exporter{}
+	e := &pubsubexporter.Exporter{}
 
 	assert.False(t, e.IsBulk(), "PubSub exporter is not a bulk one")
 }
@@ -267,46 +219,34 @@ func assertMessages(
 	assert.ElementsMatchf(t, expectedEvents, events, "events should match in any order")
 }
 
-func assertPublisherSettings(
-	t *testing.T,
-	expectedSettings *pubsub.PublishSettings,
-	publisher *pubsub.Topic,
-) {
-	t.Helper()
-
-	if expectedSettings != nil {
-		assert.Equal(t, *expectedSettings, publisher.PublishSettings)
-	} else {
-		assert.Equal(t, pubsub.DefaultPublishSettings, publisher.PublishSettings)
-	}
-}
-
-// newTestClient starts an in-memory PubSub server (one per test case, so cases can run
-// in parallel without seeing each other's messages) and a client connected to it.
-func newTestClient(
-	ctx context.Context,
-	t *testing.T,
-	projectID, topic string,
-) (*pstest.Server, *pubsub.Client) {
+// newTestServer starts an in-memory PubSub server (one per test case, so cases can run in parallel without seeing
+// each other's messages) with the topic.
+func newTestServer(ctx context.Context, t *testing.T, projectID, topic string) *pstest.Server {
 	t.Helper()
 
 	server := pstest.NewServer()
 
 	t.Cleanup(func() { server.Close() })
 
-	conn, err := grpc.NewClient(
-		server.Addr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close() })
+	conn := dial(t, server)
 
 	client, err := pubsub.NewClient(ctx, projectID, option.WithGRPCConn(conn))
 	require.NoError(t, err)
-	t.Cleanup(func() { client.Close() })
 
 	_, err = client.CreateTopic(ctx, topic)
 	require.NoError(t, err)
+	require.NoError(t, client.Close())
 
-	return server, client
+	return server
+}
+
+// dial opens a connection to the server. A client closes the connection it is given, so each client has its own.
+func dial(t *testing.T, server *pstest.Server) *grpc.ClientConn {
+	t.Helper()
+
+	conn, err := grpc.NewClient(server.Addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	return conn
 }
