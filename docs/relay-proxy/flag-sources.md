@@ -173,7 +173,7 @@ The relay only reads. For a bucket `acme-team-a` and the prefix `flagsets/`:
 - **Every key answers `401`.** No flag set file was found, or the file has no `apiKeys` and you sent a key. Check
   `/info` for the flag set list, the prefix and the extension of the file.
 - **A flag set is missing.** Look in `/info` for the file in the invalid list: it gives the reason (parse error,
-  unknown connection, missing flag file, duplicate name or key).
+  unknown connection, missing flag file, duplicate name or key). The log has a line `direct source: a flag set file is not usable` with the same reason.
 - **Access denied in the log.** The role lacks `s3:ListBucket` on the prefix or `s3:GetObject` on a key.
 - **A flag file is listed as an invalid flag set.** It is under a source prefix: move it out.
 - **A change does not show.** The relay looks every `pollInterval`: wait for it, or check that the object was written
