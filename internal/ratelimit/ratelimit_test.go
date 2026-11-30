@@ -95,6 +95,7 @@ var errClose = errors.New("close failed")
 
 type closing struct {
 	store
+
 	closed, idled atomic.Bool
 }
 
