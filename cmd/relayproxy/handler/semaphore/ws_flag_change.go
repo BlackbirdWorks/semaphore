@@ -27,9 +27,7 @@ type threadSafeConn struct {
 	conn writeConn
 	// now is the clock the deadlines are measured on; nil is the wall clock, which the network deadlines run on.
 	now func() time.Time
-	// deadline is the time the network gets to take one message.
-	deadline time.Duration
-	mu       sync.Mutex
+	mu  sync.Mutex
 }
 
 // writeConn is what the writers use of a websocket connection: *websocket.Conn implements it.
@@ -80,17 +78,12 @@ func (c *threadSafeConn) write(send func(writeConn) error) error {
 	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now. The service
 	// closes a client that misses its own timeout, this deadline ends the write that the close would otherwise have
 	// to interrupt.
-	deadline := c.deadline
-	if deadline <= 0 {
-		deadline = writeDeadline
-	}
-
 	now := c.now
 	if now == nil {
 		now = time.Now
 	}
 
-	_ = c.conn.SetWriteDeadline(now().Add(deadline))
+	_ = c.conn.SetWriteDeadline(now().Add(writeDeadline))
 
 	return send(c.conn)
 }
@@ -105,9 +98,26 @@ const defaultPingInterval = 1 * time.Second
 type WSFlagChange struct {
 	websocketService stream.WebsocketService
 	flagsetManager   service.FlagSetResolver
-	upgrader         websocket.Upgrader
+	// now is the clock the write deadlines are measured on; nil is the wall clock, which the network deadlines run on.
+	now      func() time.Time
+	upgrader websocket.Upgrader
 	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
 	pingInterval time.Duration
+}
+
+// WSOption configures a WSFlagChange.
+type WSOption func(*WSFlagChange)
+
+// WithPingInterval sets the period of the keep-alive pings; zero or less keeps the default of one second.
+func WithPingInterval(interval time.Duration) WSOption {
+	return func(f *WSFlagChange) { f.pingInterval = interval }
+}
+
+// WithWriteClock sets the clock that the write deadlines of the connections are measured on. The default is the wall
+// clock, which is what a network deadline runs on: another clock is for an embedder that wants to control the
+// deadlines.
+func WithWriteClock(now func() time.Time) WSOption {
+	return func(f *WSFlagChange) { f.now = now }
 }
 
 // NewWsFlagChange is the constructor to create a new controller to handle websocket
@@ -115,8 +125,9 @@ type WSFlagChange struct {
 func NewWsFlagChange(
 	websocketService stream.WebsocketService,
 	flagsetManager service.FlagSetResolver,
+	opts ...WSOption,
 ) *WSFlagChange {
-	return &WSFlagChange{
+	handler := &WSFlagChange{
 		websocketService: websocketService,
 		flagsetManager:   flagsetManager,
 		upgrader: websocket.Upgrader{
@@ -126,6 +137,12 @@ func NewWsFlagChange(
 		},
 		pingInterval: defaultPingInterval,
 	}
+
+	for _, opt := range opts {
+		opt(handler)
+	}
+
+	return handler
 }
 
 // LegacyHandler is the entry point for the websocket endpoint to get notified when a flag has been edited.
@@ -159,7 +176,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// Wrap the connection so that all writes (ping loop + flag-change broadcast)
 	// are serialized through a single mutex. gorilla/websocket only supports one
 	// concurrent writer.
-	safeConn := &threadSafeConn{conn: conn, deadline: writeDeadline}
+	safeConn := &threadSafeConn{conn: conn, now: f.now}
 
 	if apiKey == "" {
 		f.websocketService.RegisterAnonymous(safeConn, flagsetName)
