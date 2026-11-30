@@ -73,6 +73,6 @@ Each level keeps its own last valid version. A failure at one level never freeze
 | Flag | An invalid definition in a valid object | The last valid definition of that flag; the others apply |
 
 An object or flag that a valid manifest removes is not a failure: it disappears. A
-[state directory](../relay-proxy/bootstrap-config.md#controlplane) lets a restarted replica serve the last good content
+[cache directory](../relay-proxy/bootstrap-config.md#controlplane) lets a restarted replica serve the last good content
 while the store is unreachable. The state of each level is in `/info` under `config`, see the
 [runbook](../relay-proxy/runbook.md).

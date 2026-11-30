@@ -39,7 +39,7 @@ type ConfigInfo struct {
 	PendingRestart []string `json:"pendingRestart"`
 	// Public says which flag sets serve the requests without an API key: the flag sets published without a key.
 	Public PublicInfo `json:"public"`
-	// State says how the state directory is doing.
+	// State says how the cache directory is doing.
 	State StateInfo `json:"state"`
 	// DisabledAdminKeys counts the admin keys that are not accepted because a flag set publishes the same key.
 	DisabledAdminKeys int `json:"disabledAdminKeys"`

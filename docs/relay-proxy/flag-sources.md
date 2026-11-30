@@ -45,7 +45,9 @@ flags:
 | `controlPlane.direct.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `controlPlane.direct.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
 | `controlPlane.direct.maxObjects` | `20000` | The most objects one look may find; more fails the look |
-| `controlPlane.stateDir` | none | A directory where the relay keeps what it serves, for a restart while the bucket is down |
+| `controlPlane.direct.claimGrace` | `10m` | How long a flag set name or API key that its file released stays reserved for that file; `0` turns it off |
+| `controlPlane.cacheDir` | none | Optional. A directory where the relay keeps a copy of what it serves, for a restart while the bucket is down |
+| `connections.<name>.maxRequestsPerSecond` | none | Optional cap on the requests through one connection, see [Request limit](#request-limit) |
 
 - `flagSets.sources` and `controlPlane.connection` with `controlPlane.manifest` are two ways of running. Set one of them:
   the relay refuses to start with both, and with neither.
@@ -91,6 +93,11 @@ Each entry of `flags` and `segments` is one of:
 - **Keep flag files out of the flag set prefix.** A flag file under a source prefix is read as a flag set file and
   fails. Use two prefixes: `flagsets/` for the sources and `flags/` for the flag files.
 - A file removed from the bucket removes its flag set, and its keys, at the next look.
+- **The direct way keeps no state on disk.** After a restart the relay reads everything again from the buckets and is
+  ready after the first look that succeeds. With the bucket unreachable at the start it is not ready until it is
+  reachable. `controlPlane.cacheDir` is an optional cache, see [bootstrap keys](#bootstrap-keys).
+- A `prefix` entry lists one directory of at most 1000 keys, and a flag set file may have at most 16 `prefix` entries.
+  A file that goes over either, or names a prefix the store refuses to list, is invalid on its own: the others go on.
 
 ## What a look costs
 
@@ -114,13 +121,35 @@ The relay keeps serving the last good state, and never serves half of a change.
 |---|---|
 | The listing of a source fails, the connection is down, a read is throttled or times out, or the objects of the look pass `controlPlane.direct.maxObjects` (default 20000) or 1 GiB | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. Objects already read are kept, so the next look does not read them again. |
 | One flag set file does not parse, is over 1 MiB, names an unknown connection, has an invalid name, names a key the store refuses (a `..` element, an empty element, a key over 1024 bytes, access denied to that object), lists more than 1000 flag files, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. The other flag sets go on. The file is listed in `invalid` part of `/info` with the reason. The reason holds the line and the kind of the problem, never text of the object. |
-| Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | The flag set file that held it in the state that is served keeps it. The other file is an error. Nothing is merged. With no record (the first start with no state directory, or a state that did not hold it), **neither file gets it**: both are listed as invalid until one of them is changed. The order of the object keys never decides. |
+| Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | The flag set file that held it in the state that is served keeps it. The other file is invalid. Nothing is merged. When no file held it (a start, a new replica), **neither file gets it**: both are listed as invalid, and the reason names the two objects and the name (an API key is shown as `[REDACTED]`). The order of the object keys never decides. |
+| A flag set file is removed, renamed, or stops claiming a name or an API key | The name or key stays reserved for that file for `claimGrace` (default 10 minutes). Another file that claims it meanwhile is invalid, and the reason says when it becomes free. The same file that comes back in that time gets it back at once. Held names and keys are kept in memory only. |
 | A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
 | A flag set file is removed | The flag set and its keys are gone at the next look. |
 
-- The last good version of one file is kept in memory only. After a restart a broken file serves nothing, until it is fixed. Who held each name and key is kept in the state directory (`controlPlane.stateDir`), so a restart does not hand a name or a key to another file.
+- The last good version of one file is kept in memory. After a restart a broken file serves nothing, until it is fixed
+  (with a cache directory, it serves what the cache held).
+- A name or key that two files contest at a start is resolved by you: **remove or fix one of the two files** (the
+  reason in `/info` names both). Give write access to a source prefix only to people you trust with those flag sets.
+- The text of a flag set file that an error repeats (for example a `connection:` value) is quoted, cut to 40
+  characters and free of control characters.
 - With no flag set file the relay is ready and serves no flag set: every key is `401`.
-- If the first look fails and there is no state directory, the relay is not ready.
+- If the first look fails and there is no cache directory, the relay is not ready.
+
+## Request limit
+
+`connections.<name>.maxRequestsPerSecond` caps the requests the relay makes through one connection. Unset or `0`
+means no limit.
+
+- It counts every request on the connection: listings, flag set files, flag files and the published way.
+- A request over the cap is not made and is not waited for. The flag set it belonged to keeps its last good version and
+  is listed as invalid with `request rate limit reached`; the next look asks again. A refused source listing fails the
+  look, and the previous state stays.
+- It is shared by the whole connection, so one flag set that asks for many files can use it up for the others. The
+  caps on `prefix` entries bound that.
+- It needs a restart to change.
+- How to size it: Amazon S3 supports at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD requests per second per
+  partitioned prefix, and answers `503 Slow Down` above what a prefix can take. A relay needs far less: one list per
+  source per look, plus one request for each changed object.
 
 ## Public flag sets
 
@@ -188,4 +217,8 @@ The relay only reads. For a bucket `acme-team-a` and the prefix `flagsets/`:
 - **A flag file is listed as an invalid flag set.** It is under a source prefix: move it out.
 - **A change does not show.** The relay looks every `pollInterval`: wait for it, or check that the object was written
   to the prefix of a source.
+- **A flag set is invalid with `is held for ... until`.** Its name or API key was released by another file less than
+  `claimGrace` ago. Wait until the time in the reason, or put the other file back.
+- **Two files are invalid with `is claimed by A and B`.** Remove or fix one of them.
+- **`request rate limit reached`.** The connection hit `maxRequestsPerSecond`: raise it, or lengthen `pollInterval`.
 - **The relay refuses to start.** Either `flagSets.sources` or `controlPlane.connection`, never both; the message names both.

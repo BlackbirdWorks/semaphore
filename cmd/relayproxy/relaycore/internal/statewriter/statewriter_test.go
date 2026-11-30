@@ -113,7 +113,7 @@ func flagsBytesOf(persist *manifestreader.Persist) string {
 	return string(persist.Snapshot.Objects[objFlags].Bytes)
 }
 
-// The state directory is handed what the runtime serves, once the engine stored the content, whichever of the offer
+// The cache directory is handed what the runtime serves, once the engine stored the content, whichever of the offer
 // of the snapshot and the decision of the round comes first. What is written names the checksum the runtime holds, with
 // the manifest of the generation it runs, and the snapshot of the reader is not changed.
 func TestWriter_Decided(t *testing.T) {

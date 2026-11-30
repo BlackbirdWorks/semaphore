@@ -19,7 +19,7 @@ const (
 	SettingConnections        = "connections"
 	SettingControlPlane       = "controlPlane"
 	SettingControlPlaneConn   = "controlPlane.connection"
-	SettingControlPlaneState  = "controlPlane.stateDir"
+	SettingControlPlaneState  = "controlPlane.cacheDir"
 	SettingControlPlaneMan    = "controlPlane.manifest"
 	SettingControlPlaneDirect = "controlPlane.direct"
 	SettingExporters          = "exporters"
@@ -115,8 +115,8 @@ func rules() []rule {
 		}),
 		restartRule("controlPlane.connection", SettingControlPlaneConn,
 			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.Connection })),
-		restartRule("controlPlane.stateDir", SettingControlPlaneState,
-			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.StateDir })),
+		restartRule("controlPlane.cacheDir", SettingControlPlaneState,
+			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.CacheDir })),
 		restartRule("controlPlane.manifest", SettingControlPlaneMan,
 			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.Manifest })),
 		restartRule("controlPlane.direct", SettingControlPlaneDirect,

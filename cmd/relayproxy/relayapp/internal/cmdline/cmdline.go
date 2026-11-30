@@ -23,7 +23,7 @@ func VersionText(build buildinfo.Linked) string {
 	return buildinfo.Text("semaphore", build, buildinfo.Read(), fips140.Enabled())
 }
 
-// stringFlag is a string flag that knows whether it was given: an explicit empty value (--state-dir=) is given, and
+// stringFlag is a string flag that knows whether it was given: an explicit empty value (--cache-dir=) is given, and
 // differs from no flag. Its value is the next argument whatever it starts with (--config -a.yaml).
 type stringFlag struct {
 	Value string
@@ -46,7 +46,7 @@ func (o *stringFlag) Decode(ctx *kong.DecodeContext) error {
 // environment variable, which wins over the file; the environment is read by [bootstrap.Load], so the variables are
 // named in the help of the flags.
 type cli struct {
-	StateDir    stringFlag `help:"${helpStateDir}"            name:"state-dir"    placeholder:"DIR"`
+	CacheDir    stringFlag `help:"${helpCacheDir}"            name:"cache-dir"    placeholder:"DIR"`
 	Config      stringFlag `help:"${helpConfig}"              name:"config"       placeholder:"FILE"`
 	LogLevel    stringFlag `help:"${helpLogLevel}"            name:"log-level"    placeholder:"LEVEL"`
 	LogFormat   stringFlag `help:"${helpLogFormat}"           name:"log-format"   placeholder:"FORMAT"`
@@ -105,7 +105,7 @@ func printHelp(_ kong.HelpOptions, ctx *kong.Context) error {
 // helpVars are the help texts of the flags: each names the setting and its environment variable.
 func helpVars() kong.Vars {
 	return kong.Vars{
-		"helpStateDir":    "controlPlane.stateDir, empty for no state directory (or " + bootstrap.EnvStateDir + ")",
+		"helpCacheDir":    "controlPlane.cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
 		"helpConfig":      "Location of the bootstrap file (or " + bootstrap.EnvConfig + ")",
 		"helpLogLevel":    "observability.logging.level (or " + bootstrap.EnvLogLevel + ")",
 		"helpLogFormat":   "observability.logging.format (or " + bootstrap.EnvLogFormat + ")",
@@ -163,7 +163,7 @@ func Parse(args []string) (*CommandLine, error) {
 		Overrides: &bootstrap.Overrides{
 			Config: command.Config.Value, LogLevel: command.LogLevel.Value, LogFormat: command.LogFormat.Value,
 			Listen: command.Listen.Value, OpsListen: command.OpsListen.Value, ManifestKey: command.ManifestKey.Value,
-			StateDir: command.StateDir.Value, StateDirGiven: command.StateDir.Given,
+			CacheDir: command.CacheDir.Value, CacheDirGiven: command.CacheDir.Given,
 		},
 	}, nil
 }

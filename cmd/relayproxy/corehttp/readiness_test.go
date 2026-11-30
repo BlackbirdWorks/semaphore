@@ -94,7 +94,7 @@ func TestReadiness(t *testing.T) {
 			{name: "one flag set", status: runtimeStatus(3, 2, serving(), okObject), wantReadyz: 200,
 				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 		}},
-		{"state directory restore is ready at once", []step{
+		{"cache directory restore is ready at once", []step{
 			{name: "restored generation", status: runtimeStatus(1, 7, serving(), okObject), wantReadyz: 200,
 				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 		}},

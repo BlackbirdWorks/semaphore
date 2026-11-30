@@ -132,9 +132,9 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 			"reason"),
 		encodedBytes: desc(metricEncodedBytes, "Bytes held by the stored encodings of object and array variation "+
 			"values in the running generation, each flags object counted once."),
-		stateWaiting: desc(metricStateWaiting, "Snapshots of the manifest that wait for the engine before the state "+
+		stateWaiting: desc(metricStateWaiting, "Snapshots of the manifest that wait for the engine before the cache "+
 			"directory is written. A number that keeps growing means the engine stalls."),
-		stateIndexed: desc(metricStateIndexed, "Objects visited to find the content the runtime holds, when the state "+
+		stateIndexed: desc(metricStateIndexed, "Objects visited to find the content the runtime holds, when the cache "+
 			"directory is written: about one per object of the manifest and write."),
 		refreshWaiting: desc(metricRefreshWaiting, "Refresh calls that wait for the next round of the manifest "+
 			"reader. A number that keeps growing means the store answers slowly."),

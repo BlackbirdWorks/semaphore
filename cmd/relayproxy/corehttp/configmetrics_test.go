@@ -169,7 +169,7 @@ func TestNewConfigCollectorSharing(t *testing.T) {
 	}
 }
 
-// TestConfigCollector_StateWriter pins the series of the writer of the state directory: the snapshots that wait, and
+// TestConfigCollector_StateWriter pins the series of the writer of the cache directory: the snapshots that wait, and
 // the objects visited so far.
 func TestConfigCollector_StateWriter(t *testing.T) {
 	t.Parallel()
@@ -180,7 +180,7 @@ func TestConfigCollector_StateWriter(t *testing.T) {
 		wantIndexed string
 		writer      relaycore.StateWriterStats
 	}{
-		{name: "no state directory", wantWaiting: "0", wantIndexed: "0"},
+		{name: "no cache directory", wantWaiting: "0", wantIndexed: "0"},
 		{
 			name:        "a write made",
 			writer:      relaycore.StateWriterStats{Waiting: 2, Indexed: 40},
@@ -196,11 +196,11 @@ func TestConfigCollector_StateWriter(t *testing.T) {
 			col := corehttp.NewConfigCollector(&fixedSource{work: relaycore.WorkStats{StateWriter: tt.writer}})
 
 			expected := "# HELP semaphore_config_state_objects_indexed_total Objects visited to find the content the " +
-				"runtime holds, when the state directory is written: about one per object of the manifest and write.\n" +
+				"runtime holds, when the cache directory is written: about one per object of the manifest and write.\n" +
 				"# TYPE semaphore_config_state_objects_indexed_total counter\n" +
 				"semaphore_config_state_objects_indexed_total " + tt.wantIndexed + "\n" +
 				"# HELP semaphore_config_state_snapshots_waiting Snapshots of the manifest that wait for the engine " +
-				"before the state directory is written. A number that keeps growing means the engine stalls.\n" +
+				"before the cache directory is written. A number that keeps growing means the engine stalls.\n" +
 				"# TYPE semaphore_config_state_snapshots_waiting gauge\n" +
 				"semaphore_config_state_snapshots_waiting " + tt.wantWaiting + "\n"
 
@@ -210,12 +210,12 @@ func TestConfigCollector_StateWriter(t *testing.T) {
 	}
 }
 
-// A relay with a state directory writes what it serves once the engine applied the content, and counts the objects it
+// A relay with a cache directory writes what it serves once the engine applied the content, and counts the objects it
 // visited for that: the two objects of the first generation (the flags and the flag sets).
 func TestConfigCollector_StateWriterOfACore(t *testing.T) {
 	t.Parallel()
 
-	rig := newV2With(t, &v2Options{stateDir: filepath.Join(t.TempDir(), "state")})
+	rig := newV2With(t, &v2Options{cacheDir: filepath.Join(t.TempDir(), "state")})
 
 	require.Eventually(
 		t,

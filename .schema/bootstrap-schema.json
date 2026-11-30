@@ -65,6 +65,10 @@
                 "prefix": {
                     "type": "string"
                 },
+                "maxRequestsPerSecond": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "endpoint": {
                     "type": "string"
                 },
@@ -224,7 +228,7 @@
                 "connection": {
                     "type": "string"
                 },
-                "stateDir": {
+                "cacheDir": {
                     "type": "string"
                 }
             },
@@ -394,6 +398,9 @@
                     "type": "integer",
                     "minimum": 1,
                     "default": 20000
+                },
+                "claimGrace": {
+                    "$ref": "#/$defs/Duration"
                 }
             },
             "additionalProperties": false,
@@ -1345,6 +1352,10 @@
                 "path": {
                     "type": "string",
                     "pattern": "\\S"
+                },
+                "maxRequestsPerSecond": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1402,6 +1413,10 @@
                 "prefix": {
                     "type": "string"
                 },
+                "maxRequestsPerSecond": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "endpoint": {
                     "type": "string"
                 },
@@ -1433,6 +1448,10 @@
                 "maxRedirects": {
                     "type": "integer",
                     "maximum": 10,
+                    "minimum": 0
+                },
+                "maxRequestsPerSecond": {
+                    "type": "integer",
                     "minimum": 0
                 },
                 "type": {
@@ -2373,6 +2392,10 @@
                 },
                 "pathStyle": {
                     "type": "boolean"
+                },
+                "maxRequestsPerSecond": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,

@@ -35,9 +35,9 @@ const (
 	objectsHelp  = "Objects of the held manifest by state (ok, stale, missing)."
 	failuresHelp = "Objects of the held manifest that are not ok (stale or missing); " +
 		"names and reasons are in the status."
-	savesHelp = "Writes of the state directory by result (ok, partial, error); a failed write never stops polling. " +
+	savesHelp = "Writes of the cache directory by result (ok, partial, error); a failed write never stops polling. " +
 		"partial is a write that kept only part of the objects because of the byte budget."
-	restoreHelp = "Restore of the state directory at start by result (restored, partial, empty, failed, disabled)."
+	restoreHelp = "Restore of the cache directory at start by result (restored, partial, empty, failed, disabled)."
 )
 
 // family is the text of one metric family as the exposition format prints it, for the series of the control
@@ -127,7 +127,7 @@ func TestManifestReader_Collect(t *testing.T) {
 					gaugeKind, `{connection="control"} 150`),
 		},
 		{
-			name: "state directory: saves and the restore result",
+			name: "cache directory: saves and the restore result",
 			status: manifestreader.Status{State: manifestreader.StateStatus{
 				Enabled: true, Saves: 5, SaveErrors: 2, Restore: manifestreader.RestorePartial,
 			}},
@@ -151,7 +151,7 @@ func TestManifestReader_Collect(t *testing.T) {
 				`{connection="control",result="partial"} 2`),
 		},
 		{
-			name: "a refused state directory shows in the restore metric and has no writes",
+			name: "a refused cache directory shows in the restore metric and has no writes",
 			status: manifestreader.Status{State: manifestreader.StateStatus{
 				Restore: manifestreader.RestoreDisabled, DisabledReason: "locked",
 			}},
@@ -162,7 +162,7 @@ func TestManifestReader_Collect(t *testing.T) {
 				`{connection="control",result="partial"} 0`, `{connection="control",result="restored"} 0`),
 		},
 		{
-			name:   "no state directory: no state series",
+			name:   "no cache directory: no state series",
 			status: manifestreader.Status{},
 			names:  []string{savesName, restoreName},
 			want:   "",

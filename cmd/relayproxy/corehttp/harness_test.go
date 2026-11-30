@@ -250,14 +250,14 @@ func newV2(tb testing.TB) *v2 {
 	return newV2With(tb, &v2Options{})
 }
 
-// v2Options shape a v2 rig: a state directory, and a cold start (nothing is published, so the first poll finds no
+// v2Options shape a v2 rig: a cache directory, and a cold start (nothing is published, so the first poll finds no
 // manifest). dir is the store directory; empty makes a new one.
 type v2Options struct {
 	// beforeSwap vetoes a candidate runtime (a rejected round); nil lets every candidate through.
 	beforeSwap func(*flagruntime.Runtime) error
 	// logger receives the logs of the core; nil discards them.
 	logger   *slog.Logger
-	stateDir string
+	cacheDir string
 	dir      string
 	// secrets resolve the fromEnv and fromFile references of the file; the zero value resolves none.
 	secrets bootstrap.LoadOptions
@@ -322,8 +322,8 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	}
 
 	stateLine := ""
-	if opts.stateDir != "" {
-		stateLine = "  stateDir: " + opts.stateDir + "\n"
+	if opts.cacheDir != "" {
+		stateLine = "  cacheDir: " + opts.cacheDir + "\n"
 	}
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
@@ -393,7 +393,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	switch {
 	case !opts.cold:
 		rig.awaitGeneration(tb, 1)
-	case opts.stateDir == "":
+	case opts.cacheDir == "":
 		// the bootstrap round (applied, or ignored when the file equals the empty runtime), before the first manifest
 		select {
 		case <-rig.rounds:

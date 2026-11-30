@@ -71,7 +71,7 @@ Admin keys and flag sets apply live. Every other setting of the bootstrap file n
 `pendingRestart` of the status until then, for example:
 
 - `server.listeners`, `server.unixSocketPath` and `server.shutdown`
-- the control plane connection, state directory and manifest settings
+- the control plane connection, cache directory and manifest settings
 - `connections`, `exporters`, `notifiers`, `observability` and the bootstrap `version`
 
 The reload column of the [schema reference](../reference/schema.md) says which keys are `live` or `restart`.

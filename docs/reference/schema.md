@@ -30,6 +30,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.credentials.tokenFile` | string | for `webIdentity` |  | restart |  | Only for `webIdentity`. |
 | `connections.<name>.credentials.type` | string |  | `chain` | restart | one of `chain`, `static`, `assumeRole`, `webIdentity` |  |
 | `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `kinesis`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart | at least 0 | Only for `azureBlobStorage`, `file`, `googleStorage`, `http`, `s3`. |
 | `connections.<name>.pathStyle` | boolean |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.poll` | object |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.poll.interval` | duration |  | `60s` | restart |  |  |
@@ -80,8 +81,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.pipelining` | string |  | `always` | restart | one of `always`, `auto` | Only for `valkey`. |
 | `connections.<name>.timeouts.io` | duration |  |  | restart |  |  |
 | `controlPlane` | object |  |  | restart |  |  |
+| `controlPlane.cacheDir` | string |  |  | restart |  |  |
 | `controlPlane.connection` | string | yes |  | restart |  |  |
 | `controlPlane.direct` | object |  |  | restart |  |  |
+| `controlPlane.direct.claimGrace` | duration |  |  | restart |  |  |
 | `controlPlane.direct.jitter` | number |  | `0.1` | restart | at least 0; less than 1 |  |
 | `controlPlane.direct.maxObjects` | integer |  | `20000` | restart | at least 1 |  |
 | `controlPlane.direct.pollInterval` | duration |  |  | restart |  |  |
@@ -100,7 +103,6 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `controlPlane.manifest.signatures.keys[].publicKey` | string |  |  | restart |  |  |
 | `controlPlane.manifest.signatures.keys[].publicKeyFile` | string |  |  | restart |  |  |
 | `controlPlane.manifest.signatures.required` | boolean |  |  | restart |  |  |
-| `controlPlane.stateDir` | string |  |  | restart |  |  |
 | `evaluation` | object |  |  | restart |  |  |
 | `evaluation.contextEnrichment` | map |  |  | restart |  | Merged into the context of every evaluation. Values: strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity). |
 | `evaluation.disableSemaphoreMetadata` | boolean |  |  | restart |  |  |

@@ -19,7 +19,7 @@ connections:
     bucket: acme-flags
 controlPlane:
   connection: control
-  stateDir: /var/lib/semaphore/state
+  cacheDir: /var/lib/semaphore/state
   manifest:
     key: manifests/stable.yaml
     channel: stable
@@ -36,7 +36,7 @@ controlPlane:
 | `controlPlane.manifest.jitter` | Random spread of each wait, as a fraction (at least 0, less than 1) | `0.1` |
 | `controlPlane.manifest.maxObjects` | Most objects a manifest may list; a bigger manifest is rejected whole | `20000` |
 | `controlPlane.manifest.channel` | The channel to read; it must equal the one in the manifest | `stable` |
-| `controlPlane.stateDir` | Directory that keeps the last good content over a restart | none |
+| `controlPlane.cacheDir` | Directory that keeps the last good content over a restart | none |
 
 ## Request budget
 
@@ -52,7 +52,7 @@ buckets.
   conditional `GET` of the manifest per `minInterval`. The polling above stays as it is.
 - A new generation costs the manifest `GET` plus one `GET` for each source object whose checksum changed (`K`).
 - A start with no saved state costs the manifest `GET` plus one `GET` for each listed object (`N`), 4 at a
-  time by default (16 at most). A start with a current [state directory](../relay-proxy/bootstrap-config.md#controlplane) costs the
+  time by default (16 at most). A start with a current [cache directory](../relay-proxy/bootstrap-config.md#controlplane) costs the
   conditional manifest `GET` only.
 - A reload of the bootstrap file that changes nothing in the control plane costs no request.
 - A `304` is billed by the store as a `GET`. It is small on the wire.
@@ -106,7 +106,7 @@ same instant. For example 10 replicas and 5 changed objects send 50 object reque
 | Situation | Requests per replica | With `C` = 1 and `N` = 5 |
 |---|---|---|
 | No saved state | `C + N` | 6 |
-| Current state directory | `C` | 1 |
+| Current cache directory | `C` | 1 |
 
 ### Check it with the request metric
 
@@ -172,16 +172,16 @@ A provider that was told of a change re-fetches with `flagConfigEtag` and `flagC
 not loaded that configuration polls its control plane at once. This costs at most one extra manifest `GET` per second
 per replica, however many clients ask. A request waits at most 2 seconds, then gets what the replica has.
 
-## State directory
+## Cache directory
 
-`controlPlane.stateDir` keeps the last accepted manifest and its verified objects on disk. After a restart the relay
+`controlPlane.cacheDir` keeps the last accepted manifest and its verified objects on disk. After a restart the relay
 serves them at once, and one conditional `GET` of the manifest confirms them. If the store is unreachable, the saved
-content is served. Without a state directory a restart is a cold start: it needs the store.
+content is served. Without a cache directory a restart is a cold start: it needs the store.
 
 - The directory is created with mode `0700`. Use a directory the relay owns. A volume root with `lost+found` is not
   accepted: use a subdirectory.
 - The relay refuses a directory that is a symbolic link, world-writable, held by another process (a lock), or not
-  empty and not created by Semaphore. It then runs without a state directory and never fails to start. `/info` shows
+  empty and not created by Semaphore. It then runs without a cache directory and never fails to start. `/info` shows
   `State.Restore = "disabled"` and the reason (`unsafe`, `locked`, `foreign-version`, `parent-sync`, `error`).
 - Do not point two relays at one directory.
 - Nothing unverified is served: the relay checks every saved file against its checksum, and ignores one that fails.
@@ -203,7 +203,7 @@ All series carry the `connection` label. There is no per-object or per-flag seri
 | `semaphore_manifest_backoff_failures` | Consecutive failed polls |
 | `semaphore_manifest_backoff_wait_seconds` | Wait planned before the next poll |
 | `semaphore_manifest_backoff_objects_waiting` | Failed objects waiting for a retry |
-| `semaphore_manifest_state_saves_total{result}` | State directory writes: `ok`, `partial`, `error` |
+| `semaphore_manifest_state_saves_total{result}` | Cache directory writes: `ok`, `partial`, `error` |
 | `semaphore_manifest_state_restore_total{result}` | Restore at start: `restored`, `partial`, `empty`, `failed`, `disabled` |
 
 ## A replica is behind
@@ -217,7 +217,7 @@ All series carry the `connection` label. There is no per-object or per-flag seri
    names it with its reason.
 5. After a restart during an outage, `semaphore_manifest_state_restore_total` shows `restored` (or `partial`) and the
    generation is the saved one until the store answers.
-6. `semaphore_manifest_state_saves_total{result="error"}` rising: the state directory cannot be written. Polling is not
+6. `semaphore_manifest_state_saves_total{result="error"}` rising: the cache directory cannot be written. Polling is not
    affected, but a restart would be a cold start or serve older content.
 7. A rejected manifest (`invalid`, `lower-generation`, `generation-conflict`, `channel-mismatch`) is not a failed poll:
    read the manifest outcome in the status.

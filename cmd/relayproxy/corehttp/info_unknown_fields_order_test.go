@@ -99,13 +99,13 @@ func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 	}
 }
 
-// After a restart from the state directory the relay serves the restored documents, and /info describes them: the
+// After a restart from the cache directory the relay serves the restored documents, and /info describes them: the
 // unknown fields of the manifest and of its objects are there before any poll of the store.
-func TestInfo_UnknownFieldsSurviveARestartFromTheStateDirectory(t *testing.T) {
+func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
 	t.Parallel()
 
-	stateDir := filepath.Join(t.TempDir(), "state")
-	first := newV2With(t, &v2Options{stateDir: stateDir, cold: true})
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true})
 
 	first.flags[flagsObject] = unknownFlagFile("bool-flag", "future", 1)
 	raw := nextManifestBytes(t, first)
@@ -123,8 +123,8 @@ func TestInfo_UnknownFieldsSurviveARestartFromTheStateDirectory(t *testing.T) {
 
 	require.NoError(t, first.core.Shutdown(ctx))
 
-	// the store is empty for the second start: only the state directory has the documents
-	second := newV2With(t, &v2Options{stateDir: stateDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
+	// the store is empty for the second start: only the cache directory has the documents
+	second := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
 	second.awaitGeneration(t, 1)
 
 	require.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.Reader.State.Restore)

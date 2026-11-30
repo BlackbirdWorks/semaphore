@@ -108,7 +108,7 @@ func TestSource_Get_Discovery(t *testing.T) {
 				"flagsets/a/one.yaml": "name: shared\n" + setA, "flagsets/b/two.yaml": "name: shared\n" + setB,
 				fileA: flagFile(1), fileB: flagFile(2),
 			},
-			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "claimed by several",
+			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "none of them held it before",
 		},
 		{
 			name: "the same API key twice", prefix: setsPrefix,
@@ -116,7 +116,7 @@ func TestSource_Get_Discovery(t *testing.T) {
 				setOneKey: setA, "flagsets/two.yaml": "apiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n",
 				fileA: flagFile(1), fileB: flagFile(2),
 			},
-			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "claimed by several",
+			wantFlagSets: 0, wantFlags: 0, wantInvalidSize: 2, wantInvalid: "none of them held it before",
 		},
 	}
 
@@ -262,7 +262,7 @@ func TestSource_Get_StoreFailure(t *testing.T) {
 	}
 }
 
-// restoredOf is what a state directory would give back after a round that produced obj: the manifest and its objects.
+// restoredOf is what a cache directory would give back after a round that produced obj: the manifest and its objects.
 func restoredOf(
 	t *testing.T,
 	src *directsource.Source,

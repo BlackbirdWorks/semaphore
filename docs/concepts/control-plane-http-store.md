@@ -113,4 +113,4 @@ Headers and requests never reach an origin (scheme, host, port) other than the c
 
 A redirect that is not followed fails the read (`denied`) and no request is sent to the other origin.
 
-See [control-plane polling](control-plane-polling.md) for failures, limits and the state directory.
+See [control-plane polling](control-plane-polling.md) for failures, limits and the cache directory.

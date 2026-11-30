@@ -9,7 +9,7 @@ control plane location, listeners, observability and admin keys. It is strict: a
 ## Run, reload and stop
 
 - Start: `semaphore --config bootstrap.yaml` (or `SEMAPHORE_CONFIG`). The flags `--log-level`, `--log-format`, `--listen`,
-  `--ops-listen`, `--manifest-key` and `--state-dir` (given empty it means no state directory, whatever the variable and the file say) override the variables, which override the file, at the start and on
+  `--ops-listen`, `--manifest-key` and `--cache-dir` (given empty it means no cache directory, whatever the variable and the file say) override the variables, which override the file, at the start and on
   every reload. Boolean flags (`--help`, `--version`) take `true`, `1`, `yes`, `false`, `0` or `no` in any case, only with `=` and the long name (`--help=no`; `-h=false` is a usage error). `--help` prints the flags and their variables and exits 0 (it wins over `--version`, and `--help=false` or `--version=false` request nothing); an unknown flag prints the usage on stderr and exits 2, with `--version` too (the command line is parsed strictly before the version is printed). Every reference of `auth.adminKeys` must resolve at the start: if one does not, the relay exits with a
   path-addressed error that holds no secret. An invalid file or one in the old format exits with a non-zero
   status and starts nothing. After the start the process never exits because the store is unreachable: `/readyz` shows
@@ -55,7 +55,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `connections` | restart | `connections` |
 | `controlPlane` | restart | `controlPlane` |
 | `controlPlane.connection` | restart | `controlPlane.connection` |
-| `controlPlane.stateDir` | restart | `controlPlane.stateDir` |
+| `controlPlane.cacheDir` | restart | `controlPlane.cacheDir` |
 | `controlPlane.manifest` | restart | `controlPlane.manifest` |
 | `controlPlane.direct` | restart | `controlPlane.direct` |
 | `exporters` | restart | `exporters` |
@@ -146,19 +146,19 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `SEMAPHORE_LISTEN` | Address of the `api` listener, for example `:8080` (created when missing) |
 | `SEMAPHORE_OPS_LISTEN` | Address of the `ops` listener (created when missing) |
 | `SEMAPHORE_MANIFEST_KEY` | `controlPlane.manifest.key` |
-| `SEMAPHORE_STATE_DIR` | `controlPlane.stateDir` |
+| `SEMAPHORE_CACHE_DIR` | `controlPlane.cacheDir` |
 | `SEMAPHORE_SHUTDOWN_DRAIN_DELAY` | `server.shutdown.drainDelay` |
 | `SEMAPHORE_SHUTDOWN_TIMEOUT` | `server.shutdown.timeout` |
 
 - Every other `SEMAPHORE_*` variable is ignored.
 - A value from a flag or variable that fails validation is reported with its source (`set by flag --listen`,
   `set by environment variable SEMAPHORE_LISTEN`) and no file line. The two shutdown variables have no flag. The flags are `--config`, `--log-level`,
-  `--log-format`, `--listen`, `--ops-listen`, `--manifest-key` and `--state-dir`.
+  `--log-format`, `--listen`, `--ops-listen`, `--manifest-key` and `--cache-dir`.
 - `SEMAPHORE_OPS_LISTEN` sets the address of the first `ops` listener. When there is none it adds a listener named
   `ops` (or `ops-2`, ... when that name is taken).
 - The JSON Schema describes the file before overrides, so `controlPlane.manifest.key` and `listeners[].address` are
   optional in it; the loader still requires an effective value.
-- `SEMAPHORE_MANIFEST_KEY` and `SEMAPHORE_STATE_DIR` only apply when the file has a `controlPlane`.
+- `SEMAPHORE_MANIFEST_KEY` and `SEMAPHORE_CACHE_DIR` only apply when the file has a `controlPlane`.
 - The standard AWS SDK variables keep working for `credentials.type: chain`, and the OpenTelemetry SDK variables for
   tracing. Semaphore does not map them.
 
@@ -391,7 +391,7 @@ The steps run in this order:
    request, so that load balancers and Kubernetes stop sending traffic. `0s` (the default) means no delay.
 3. The change streams close, so that their clients reconnect elsewhere and the server can drain.
 4. The HTTP servers stop gracefully: the requests in flight finish.
-5. The core stops: the event queues are flushed to the exporters and the state directory is written.
+5. The core stops: the event queues are flushed to the exporters and the cache directory is written.
 
 The timeout (`server.shutdown.timeout`, or `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) starts after the drain delay and
 bounds steps 3 to 5. The drain delay is not part of it, so the longest a shutdown takes is the drain delay plus the
@@ -477,7 +477,7 @@ published manifest.
 
 ### `controlPlane`
 
-In the direct way only `direct` and `stateDir` apply. In the published way only `connection`, `manifest` and `stateDir` apply.
+In the direct way only `direct` and `cacheDir` apply. In the published way only `connection`, `manifest` and `cacheDir` apply.
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
@@ -496,7 +496,8 @@ In the direct way only `direct` and `stateDir` apply. In the published way only 
 | `direct.pollInterval` | duration | `60s` | direct way: at least `1s` |
 | `direct.jitter` | number | `0.1` | direct way: 0 up to, not including, 1 |
 | `direct.maxObjects` | integer | `20000` | direct way: 1 or more; a look that finds more objects fails |
-| `stateDir` | string | none | a directory path |
+| `direct.claimGrace` | duration | `10m` | direct way: 0 or more; how long a released flag set name or API key stays reserved for its file, `0` is off; see [flag sets from your buckets](flag-sources.md) |
+| `cacheDir` | string | none | a directory path |
 
 **Selecting a channel.** A replica group reads one manifest and belongs to one channel. Set `manifest.key` to the key of the
 channel (`manifests/canary.yaml`, or `SEMAPHORE_MANIFEST_KEY`) and `manifest.channel` to its name (`canary`); the default
@@ -504,7 +505,15 @@ channel is `stable`, so a group on another channel must set both. If the manifes
 reader rejects it whole, keeps what it serves and shows `channel-mismatch` in `/info` (`config.reader`) and the rejection
 metric. See [Channels](../tooling/publish.md#channels) and [Promote](../tooling/publish.md#promote).
 
-`controlPlane.stateDir` is where the relay keeps the generation it serves, so that a restart while the control plane is
+### Optional cache directory
+
+The relay is stateless: unset `controlPlane.cacheDir` means it writes nothing to disk for flag data and keeps everything
+in memory. Each replica reads the buckets itself, so it runs in Kubernetes without a volume. Set a cache directory only
+if you want a restarted container to serve the last good content while the store is unreachable (then use an `emptyDir`).
+It is only a cache: an empty, stale, damaged or read-only directory is logged and never changes what is served while the
+store is reachable.
+
+`controlPlane.cacheDir` is where the relay keeps the generation it serves, so that a restart while the control plane is
 unreachable serves it at once. The directory holds **what the relay serves**, and only that:
 
 - It is written after the engine stored the content of a generation, and it is derived from the running runtime: the
@@ -564,6 +573,7 @@ Extra keys per type:
 | `s3` | `requestChecksumCalculation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `s3` | `responseChecksumValidation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `file` | `path` | string | required | a directory; object keys are read below it, and no key can leave it |
+| any object store | `maxRequestsPerSecond` | integer | none | 0 or more; caps the requests through the connection (listings and reads, both ways of running), a request over it fails and is retried at the next poll; shared by everything on the connection; a change needs a restart. S3 supports at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD requests per second per partitioned prefix. See [request limit](flag-sources.md#request-limit) |
 | `http` | `url` | string | required | the base URL; `https`, or `http` for a loopback host or with `allowCleartext`; no credentials, query or fragment; a key is read at `<url>/<key>` |
 | `http` | `allowCleartext` | boolean | `false` | lets `url` be `http://` for a host that is not a loopback address |
 | `http` | `headers` | map of secret | none | headers sent with every request; each value is `fromEnv` or `fromFile`; names the store sets itself are refused |
@@ -919,7 +929,7 @@ controlPlane:
     pollInterval: 60s
     jitter: 0.1
     maxObjects: 20000
-  stateDir: /var/lib/semaphore
+  cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
   resolver:
@@ -948,6 +958,5 @@ flagSets:
     - {connection: team-a, prefix: flagsets/}
     - {connection: team-b}
 controlPlane:
-  stateDir: /var/lib/semaphore
   direct: {pollInterval: 30s, jitter: 0.1, maxObjects: 20000}
 ```

@@ -41,7 +41,7 @@ type Deps struct {
 	Jitter func() float64
 	// TuneReader changes the configuration of the reader after it was made from the bootstrap file.
 	TuneReader func(*manifestreader.Config)
-	// StateFS is the file system of the state directory; nil is the real one.
+	// StateFS is the file system of the cache directory; nil is the real one.
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
 	NewManager events.NewManagerFunc
@@ -59,12 +59,12 @@ type Deps struct {
 }
 
 // Status is the status of a core: the joined status of the reader, the source and the engine, the one of the
-// exporters and notifiers, and the state directory. It holds no API key and no secret.
+// exporters and notifiers, and the cache directory. It holds no API key and no secret.
 type Status struct {
 	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
 	Segments SegmentsStatus `json:"segments"`
-	// StateDirDisabled is the reason there is no state directory although one was asked for; empty otherwise.
-	StateDirDisabled string `json:"stateDirDisabled,omitempty"`
+	// CacheDirDisabled is the reason there is no cache directory although one was asked for; empty otherwise.
+	CacheDirDisabled string `json:"cacheDirDisabled,omitempty"`
 	// Accelerator is the status of the event accelerator of the manifest reader; nil when it is not configured.
 	Accelerator *eventaccel.Status `json:"eventAccelerator,omitempty"`
 	// Events is the status of the exporters and notifiers.
@@ -85,7 +85,7 @@ type Status struct {
 // WorkStats is the work the relay does besides serving, read at scrape time by the metrics and by nothing on the path
 // of a probe: it takes locks and walks caches that [Core.Status] does not.
 type WorkStats struct {
-	// StateWriter is the work of the writer of the state directory; zero when there is no state directory.
+	// StateWriter is the work of the writer of the cache directory; zero when there is no cache directory.
 	StateWriter StateWriterStats `json:"stateWriter"`
 	// Evaluation is the view of the caches of the evaluation service that every flag set shares: the queries it
 	// compiled and parsed, and what it keeps. Reading it takes no part in an evaluation.
@@ -98,7 +98,7 @@ type WorkStats struct {
 // the file) by outcome, and keeps the last ones.
 type ReloadStats = reloadstats.Stats
 
-// StateWriterStats is the work of the writer of the state directory: the snapshots that wait for the engine and the
+// StateWriterStats is the work of the writer of the cache directory: the snapshots that wait for the engine and the
 // objects visited to find the content the runtime holds.
 type StateWriterStats = statewriter.Stats
 
@@ -138,7 +138,7 @@ type Core struct {
 	source *controlsource.Source
 	events *events.Runtime
 	state  *statedir.Store
-	// writer hands the state directory what the runtime serves; nil without a state directory.
+	// writer hands the cache directory what the runtime serves; nil without a cache directory.
 	writer *statewriter.Writer
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
@@ -154,7 +154,7 @@ type Core struct {
 	readerMetrics *metric.ManifestReader
 	accelMetrics  *metric.EventAccelerator
 	cancel        context.CancelFunc
-	// runDone is closed when the loops of Run ended and the state directory was flushed.
+	// runDone is closed when the loops of Run ended and the cache directory was flushed.
 	runDone chan struct{}
 	// finished is closed when the first Shutdown did its work, with its error in shutdownErr (written before the
 	// close).
@@ -216,7 +216,7 @@ func (c *Core) Status() Status {
 	return Status{
 		Direct:           direct,
 		Accelerator:      c.acceleratorStatus(),
-		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
+		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),
 		Bootstrapped: c.engine.Bootstrapped(), Segments: c.segmentsStatus(),
 	}
@@ -233,7 +233,7 @@ func (c *Core) WorkStats() WorkStats {
 	return WorkStats{StateWriter: written, Evaluation: c.svc.Stats(), RefreshWaiting: c.reader.RefreshWaiting()}
 }
 
-// readerStatus is the status of the reader with the state of the state directory as it is now.
+// readerStatus is the status of the reader with the state of the cache directory as it is now.
 func (c *Core) readerStatus() manifestreader.Status {
 	status := c.reader.Status()
 	if c.state != nil {

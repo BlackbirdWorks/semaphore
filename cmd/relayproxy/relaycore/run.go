@@ -13,9 +13,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
 
-// Run starts the loops (the reader, the source, the engine, the notification worker and the state directory
+// Run starts the loops (the reader, the source, the engine, the notification worker and the cache directory
 // writer) and blocks until ctx is done or [Core.Shutdown] is called. It returns nil after the loops ended and the
-// state directory wrote what it held. It does not stop the exporters and notifiers: [Core.Shutdown] drains them,
+// cache directory wrote what it held. It does not stop the exporters and notifiers: [Core.Shutdown] drains them,
 // and must always be called. Run can be called once, and not after Shutdown.
 func (c *Core) Run(ctx context.Context) error {
 	c.mu.Lock()
@@ -69,7 +69,7 @@ func (c *Core) Run(ctx context.Context) error {
 		loops.Go(func() { _ = c.accel.Run(runCtx) })
 	}
 
-	// the writer of the state directory outlives the reader: it writes the last snapshot before it returns
+	// the writer of the cache directory outlives the reader: it writes the last snapshot before it returns
 	stateStop := c.runStateWriter(ctx)
 
 	<-runCtx.Done()
@@ -79,7 +79,7 @@ func (c *Core) Run(ctx context.Context) error {
 	return nil
 }
 
-// runStateWriter starts the writer of the state directory, if there is one, and returns the function that stops it
+// runStateWriter starts the writer of the cache directory, if there is one, and returns the function that stops it
 // and waits for its last write.
 func (c *Core) runStateWriter(ctx context.Context) func() {
 	if c.state == nil {
@@ -135,11 +135,11 @@ func (c *Core) Reload(cfg *bootstrap.Config) error {
 }
 
 // Shutdown stops the core in order: it stops the reader, the source and the engine (nothing new enters the
-// runtime), waits for the state directory to write what it holds, drains the exporters and notifiers until the
+// runtime), waits for the cache directory to write what it holds, drains the exporters and notifiers until the
 // deadline of ctx, and releases the connections. It is safe to call without Run, and more than once: a later
 // call waits for the first and returns its result. When ctx ends first, Shutdown returns an error that wraps
 // [ErrNotDrained] and the context error, and what did not stop keeps stopping in the background: a goroutine of
-// the core then releases the state directory and the collector once the loops ended. A later call waits for that
+// the core then releases the cache directory and the collector once the loops ended. A later call waits for that
 // cleanup within its own context.
 func (c *Core) Shutdown(ctx context.Context) error {
 	if !c.shutdownStarted.CompareAndSwap(false, true) {
@@ -195,7 +195,7 @@ func (c *Core) stopAll(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("drain the events: %w", err))
 	}
 
-	// the state directory and the service belong to the loops: they are closed only after the loops ended
+	// the cache directory and the service belong to the loops: they are closed only after the loops ended
 	if loopsDone {
 		c.release(ctx)
 
@@ -212,7 +212,7 @@ func (c *Core) stopAll(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// release frees what the core holds besides the loops: the collector, the state directory, the idle connections
+// release frees what the core holds besides the loops: the collector, the cache directory, the idle connections
 // and the flag service. It runs after the loops ended (or when New failed before they could start).
 func (c *Core) release(ctx context.Context) {
 	c.releaseOnce.Do(func() {
@@ -246,7 +246,7 @@ func (c *Core) releaseAll(ctx context.Context) {
 	if c.state != nil {
 		err := c.state.Close()
 		if err != nil {
-			c.log.LogAttrs(ctx, slog.LevelError, "close the state directory", slog.Any("error", err))
+			c.log.LogAttrs(ctx, slog.LevelError, "close the cache directory", slog.Any("error", err))
 		}
 	}
 

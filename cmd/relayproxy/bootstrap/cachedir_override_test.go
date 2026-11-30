@@ -9,15 +9,15 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 )
 
-// A state directory flag that is given empty means "no state directory" and wins over the variable and the file; a
+// A cache directory flag that is given empty means "no cache directory" and wins over the variable and the file; a
 // flag that is not given leaves them in charge.
 const fromEnvDir = "/from-env"
 
-func TestStateDirFlagGivenEmpty(t *testing.T) {
+func TestCacheDirFlagGivenEmpty(t *testing.T) {
 	t.Parallel()
 
 	const fileDoc = "version: 2\nconnections:\n  c: {type: file, path: /x}\ncontrolPlane:\n  connection: c\n" +
-		"  manifest: {key: m.yaml}\n  stateDir: /from-file\n"
+		"  manifest: {key: m.yaml}\n  cacheDir: /from-file\n"
 
 	tests := []struct {
 		env       envMap
@@ -27,16 +27,16 @@ func TestStateDirFlagGivenEmpty(t *testing.T) {
 		flagGiven bool
 	}{
 		{name: "not given, file only", wantDir: "/from-file"},
-		{name: "not given, env set", env: envMap{bootstrap.EnvStateDir: fromEnvDir}, wantDir: fromEnvDir},
+		{name: "not given, env set", env: envMap{bootstrap.EnvCacheDir: fromEnvDir}, wantDir: fromEnvDir},
 		{name: "given empty, file set", flagGiven: true, wantDir: ""},
 		{
 			name:      "given empty, env and file set",
 			flagGiven: true,
-			env:       envMap{bootstrap.EnvStateDir: fromEnvDir},
+			env:       envMap{bootstrap.EnvCacheDir: fromEnvDir},
 			wantDir:   "",
 		},
 		{name: "given a value, env and file set", flagGiven: true, flag: "/from-flag",
-			env: envMap{bootstrap.EnvStateDir: fromEnvDir}, wantDir: "/from-flag"},
+			env: envMap{bootstrap.EnvCacheDir: fromEnvDir}, wantDir: "/from-flag"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,11 +44,11 @@ func TestStateDirFlagGivenEmpty(t *testing.T) {
 
 			cfg, err := bootstrap.Parse(
 				[]byte(fileDoc),
-				&bootstrap.Overrides{StateDir: tt.flag, StateDirGiven: tt.flagGiven},
+				&bootstrap.Overrides{CacheDir: tt.flag, CacheDirGiven: tt.flagGiven},
 				options(tt.env, nil, false),
 			)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantDir, cfg.ControlPlane.StateDir)
+			assert.Equal(t, tt.wantDir, cfg.ControlPlane.CacheDir)
 		})
 	}
 }

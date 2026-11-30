@@ -1,0 +1,89 @@
+package ratelimit_test
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/ratelimit"
+)
+
+type store struct{ gets, lists atomic.Int64 }
+
+func (s *store) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
+	s.gets.Add(1)
+
+	return manifestreader.Object{Bytes: []byte("x")}, nil
+}
+
+func (s *store) List(context.Context, manifestreader.ListRequest) ([]manifestreader.ListEntry, error) {
+	s.lists.Add(1)
+
+	return nil, nil
+}
+
+func TestWrap(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name         string
+		perSecond    int
+		requests     int
+		advance      time.Duration
+		afterAdvance int
+		wantRefused  int
+		wantAfter    int
+	}{
+		{name: "no limit", perSecond: 0, requests: 50, wantRefused: 0},
+		{name: "refused over the burst", perSecond: 5, requests: 8, wantRefused: 3},
+		{name: "allowed again later", perSecond: 5, requests: 8, advance: time.Second, afterAdvance: 5,
+			wantRefused: 3, wantAfter: 0},
+		{name: "partly refilled", perSecond: 10, requests: 10, advance: 500 * time.Millisecond, afterAdvance: 8,
+			wantRefused: 0, wantAfter: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := start
+			inner := &store{}
+			limited, lister := ratelimit.Wrap("c", tt.perSecond, inner, inner, func() time.Time { return now })
+
+			refused := func(count int) int {
+				got := 0
+
+				for i := range count {
+					var err error
+					if i%2 == 0 {
+						_, err = limited.Get(t.Context(), manifestreader.GetRequest{Key: "k"})
+					} else {
+						_, err = lister.List(t.Context(), manifestreader.ListRequest{Prefix: "p"})
+					}
+
+					if err != nil {
+						require.ErrorIs(t, err, ratelimit.ErrRateLimited)
+
+						got++
+					}
+				}
+
+				return got
+			}
+
+			assert.Equal(t, tt.wantRefused, refused(tt.requests))
+
+			now = now.Add(tt.advance)
+
+			assert.Equal(t, tt.wantAfter, refused(tt.afterAdvance))
+			assert.EqualValues(t, tt.requests+tt.afterAdvance-tt.wantRefused-tt.wantAfter, inner.gets.Load()+inner.lists.Load())
+		})
+	}
+}

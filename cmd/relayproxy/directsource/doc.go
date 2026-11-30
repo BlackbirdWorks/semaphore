@@ -3,7 +3,7 @@
 // A [Source] is a [manifestreader.ObjectStore] for one virtual manifest key. A read of that key runs a round: it
 // lists the prefixes of the discovered sources, reads the objects whose marker moved, validates what it read with the
 // code of the publisher (package controlplane) and returns the manifest that a publisher would have written for the
-// same objects. The manifest reader polls it like a stored manifest, so the polling, the backoff, the state directory,
+// same objects. The manifest reader polls it like a stored manifest, so the polling, the backoff, the cache directory,
 // the last known good content, the swap and the readiness are the ones of the published way.
 //
 // A round is all or nothing: any failure keeps the previous generation (see [Source.Get]).
