@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -150,7 +151,7 @@ func generateTestKey(t *testing.T) (*rsa.PrivateKey, string) {
 	require.NoError(t, err)
 
 	pemBytes := pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
+		Type:  rsaPrivateKeyType,
 		Bytes: x509.MarshalPKCS1PrivateKey(key),
 	})
 
@@ -361,6 +362,37 @@ func TestGitHubAppAuth_ConcurrentRetrieveMintsOnce(t *testing.T) {
 	assert.Equal(t, workers, mock.contentsCalls)
 }
 
+const rsaPrivateKeyType = "RSA PRIVATE KEY"
+
+// tinyKeyPEM is the PEM of an RSA key of 384 bits: it parses, but it is too small for a SHA-256 PKCS#1 v1.5 signature.
+// [rsa.GenerateKey] refuses such a size, so the key is made from two primes.
+func tinyKeyPEM(tb testing.TB) string {
+	tb.Helper()
+
+	const primeBits = 192
+
+	prime1, err := rand.Prime(rand.Reader, primeBits)
+	require.NoError(tb, err)
+
+	prime2, err := rand.Prime(rand.Reader, primeBits)
+	require.NoError(tb, err)
+
+	one := big.NewInt(1)
+	phi := new(big.Int).Mul(new(big.Int).Sub(prime1, one), new(big.Int).Sub(prime2, one))
+
+	const exponent = 65537
+
+	key := &rsa.PrivateKey{
+		D:      new(big.Int).ModInverse(big.NewInt(exponent), phi),
+		Primes: []*big.Int{prime1, prime2},
+	}
+	key.N = new(big.Int).Mul(prime1, prime2)
+	key.E = exponent
+	key.Precompute()
+
+	return string(pem.EncodeToMemory(&pem.Block{Type: rsaPrivateKeyType, Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+}
+
 func TestGitHubAppAuth_Errors(t *testing.T) {
 	t.Parallel()
 
@@ -369,7 +401,8 @@ func TestGitHubAppAuth_Errors(t *testing.T) {
 	ecDER, err := x509.MarshalECPrivateKey(ecKey)
 	require.NoError(t, err)
 	// The PEM decodes but x509.ParsePKCS1PrivateKey fails on the non-RSA bytes.
-	wrongTypePEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: ecDER}))
+	wrongTypePEM := string(pem.EncodeToMemory(&pem.Block{Type: rsaPrivateKeyType, Bytes: ecDER}))
+	tinyPEM := tinyKeyPEM(t)
 
 	tests := []struct {
 		name      string
@@ -420,6 +453,11 @@ func TestGitHubAppAuth_Errors(t *testing.T) {
 			name:      "private key is not RSA",
 			configure: func(r *githubretriever.Retriever) { r.PrivateKey = wrongTypePEM },
 			wantErr:   "failed to parse RSA private key",
+		},
+		{
+			name:      "private key too small to sign",
+			configure: func(r *githubretriever.Retriever) { r.PrivateKey = tinyPEM },
+			wantErr:   "failed to sign",
 		},
 		{
 			name: "private key file missing",

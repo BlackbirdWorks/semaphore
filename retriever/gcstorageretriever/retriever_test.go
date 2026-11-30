@@ -1,4 +1,4 @@
-package gcstorageretriever
+package gcstorageretriever_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/option"
 
+	"github.com/blackbirdworks/semaphore/retriever/gcstorageretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -107,7 +108,7 @@ func TestRetriever_Retrieve(t *testing.T) {
 			mockedStorage := testhelpers.NewMockedGCS(t)
 			mockedStorage.WithFiles(t, tt.storage.bucket, tt.storage.files)
 
-			retriever := &Retriever{
+			retriever := &gcstorageretriever.Retriever{
 				Bucket: tt.fields.Bucket,
 				Object: tt.fields.Object,
 				Options: []option.ClientOption{

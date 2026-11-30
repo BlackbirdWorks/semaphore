@@ -383,7 +383,7 @@ func (r *countingRetriever) Calls() int {
 	return r.calls
 }
 
-func newPollingManager(t *testing.T, r retriever.Retriever) *retriever.Manager {
+func newPollingManager(t *testing.T, r retriever.Retriever, jitter bool) *retriever.Manager {
 	t.Helper()
 
 	logger := slog.New(slog.DiscardHandler)
@@ -391,7 +391,8 @@ func newPollingManager(t *testing.T, r retriever.Retriever) *retriever.Manager {
 	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in ffclient.Config.
 	return retriever.NewManager(retriever.ManagerConfig{
 		FileFormat:      protocol.FormatJSON,
-		PollingInterval: 10 * time.Millisecond,
+		PollingInterval:     10 * time.Millisecond,
+		EnablePollingJitter: jitter,
 	}, []retriever.Retriever{r}, cacheManager, logger)
 }
 
@@ -401,21 +402,34 @@ func newPollingManager(t *testing.T, r retriever.Retriever) *retriever.Manager {
 func TestManagerShutdownStopsThePolling(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
-	r := &countingRetriever{}
-	manager := newPollingManager(t, r)
-	require.NoError(t, manager.Init(ctx))
+	tests := []struct {
+		name   string
+		jitter bool
+	}{
+		{name: "without jitter"},
+		{name: "with jitter", jitter: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.Eventually(t, func() bool { return r.Calls() > 1 },
-		time.Second, 10*time.Millisecond, "the polling never started")
+			ctx := context.Background()
+			r := &countingRetriever{}
+			manager := newPollingManager(t, r, tt.jitter)
+			require.NoError(t, manager.Init(ctx))
 
-	require.NoError(t, manager.Shutdown(ctx))
+			require.Eventually(t, func() bool { return r.Calls() > 1 },
+				time.Second, 10*time.Millisecond, "the polling never started")
 
-	callsAtShutdown := r.Calls()
+			require.NoError(t, manager.Shutdown(ctx))
 
-	require.Never(t, func() bool { return r.Calls() > callsAtShutdown },
-		200*time.Millisecond, 10*time.Millisecond,
-		"the background updater is still polling after Shutdown")
+			callsAtShutdown := r.Calls()
+
+			require.Never(t, func() bool { return r.Calls() > callsAtShutdown },
+				200*time.Millisecond, 10*time.Millisecond,
+				"the background updater is still polling after Shutdown")
+		})
+	}
 }
 
 // TestManagerStopPollingIsIdempotent guards against a "close of closed channel" panic:
@@ -425,7 +439,7 @@ func TestManagerStopPollingIsIdempotent(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	manager := newPollingManager(t, &countingRetriever{})
+	manager := newPollingManager(t, &countingRetriever{}, false)
 	require.NoError(t, manager.Init(ctx))
 
 	var shutdownErr error

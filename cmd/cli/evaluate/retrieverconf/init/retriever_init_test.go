@@ -1,7 +1,8 @@
-package init
+package init_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
+	initretriever "github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/bitbucketretriever"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
@@ -46,7 +48,7 @@ func runInitRetrieverTests(t *testing.T, tests []initRetrieverCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := Retriever(tt.conf)
+			got, err := initretriever.Retriever(tt.conf)
 			tt.wantErr(t, err)
 
 			if err == nil {
@@ -60,10 +62,15 @@ func runInitRetrieverTests(t *testing.T, tests []initRetrieverCase) {
 	}
 }
 
-func Test_InitRetriever(t *testing.T) {
+func TestRetriever(t *testing.T) {
 	t.Parallel()
 
-	runInitRetrieverTests(t, []initRetrieverCase{
+	runInitRetrieverTests(t, slices.Concat(sourceControlCases(), storageAndHTTPCases()))
+}
+
+// sourceControlCases are the cases of the retrievers that read a file of a repository.
+func sourceControlCases() []initRetrieverCase {
+	return []initRetrieverCase{
 		{
 			name:    "Convert Github Retriever",
 			wantErr: assert.NoError,
@@ -181,13 +188,12 @@ func Test_InitRetriever(t *testing.T) {
 			},
 			wantType: &gitlabretriever.Retriever{},
 		},
-	})
+	}
 }
 
-func Test_InitRetriever_StorageAndHTTP(t *testing.T) {
-	t.Parallel()
-
-	runInitRetrieverTests(t, []initRetrieverCase{
+// storageAndHTTPCases are the cases of the retrievers that read a file, an object or a URL.
+func storageAndHTTPCases() []initRetrieverCase {
+	return []initRetrieverCase{
 		{
 			name:    "Convert File Retriever",
 			wantErr: assert.NoError,
@@ -349,10 +355,10 @@ func Test_InitRetriever_StorageAndHTTP(t *testing.T) {
 			},
 			wantType: &postgresqlretriever.Retriever{},
 		},
-	})
+	}
 }
 
-func Test_InitRetriever_Redis(t *testing.T) {
+func TestRetriever_redis(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -471,7 +477,7 @@ func Test_InitRetriever_Redis(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := Retriever(tt.conf)
+			got, err := initretriever.Retriever(tt.conf)
 			if tt.wantErr {
 				assert.Error(t, err)
 			} else {
@@ -487,7 +493,7 @@ func Test_InitRetriever_Redis(t *testing.T) {
 	}
 }
 
-func Test_InitRetriever_WithPostgresPools(t *testing.T) {
+func TestRetriever_postgresPools(t *testing.T) {
 	t.Parallel()
 
 	pools := postgresqlretriever.NewPoolRegistry()
@@ -495,16 +501,20 @@ func Test_InitRetriever_WithPostgresPools(t *testing.T) {
 	tests := []struct {
 		wantPools *postgresqlretriever.PoolRegistry
 		name      string
-		opts      []Option
+		opts      []initretriever.Option
 	}{
-		{name: "the registry of the caller is shared", opts: []Option{WithPostgresPools(pools)}, wantPools: pools},
+		{
+			name:      "the registry of the caller is shared",
+			opts:      []initretriever.Option{initretriever.WithPostgresPools(pools)},
+			wantPools: pools,
+		},
 		{name: "without it the retriever owns its pool", opts: nil, wantPools: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := Retriever(&retrieverconf.RetrieverConf{
+			got, err := initretriever.Retriever(&retrieverconf.RetrieverConf{
 				Kind: retrieverconf.PostgreSQLRetriever, URI: "postgres://localhost/db", Table: fixtures.FlagsDir,
 			}, tt.opts...)
 
@@ -517,10 +527,10 @@ func Test_InitRetriever_WithPostgresPools(t *testing.T) {
 	}
 }
 
-func Test_InitRetriever_UnknownKind(t *testing.T) {
+func TestRetriever_unknownKind(t *testing.T) {
 	t.Parallel()
 
-	_, err := Retriever(&retrieverconf.RetrieverConf{Kind: "unknown"})
+	_, err := initretriever.Retriever(&retrieverconf.RetrieverConf{Kind: "unknown"})
 
 	require.EqualError(t, err, `invalid retriever: kind "unknown" is not supported`)
 }
