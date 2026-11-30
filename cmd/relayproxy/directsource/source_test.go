@@ -423,7 +423,10 @@ func TestSource_Get_Hostile(t *testing.T) {
 
 	many := map[string]string{fileA: flagFile(1)}
 	for i := range 10_000 {
-		many[fmt.Sprintf("flagsets/set-%05d.yaml", i)] = fmt.Sprintf("apiKeys: [key-%d]\nflags:\n  - {key: flags/a.yaml}\n", i)
+		many[fmt.Sprintf("flagsets/set-%05d.yaml", i)] = fmt.Sprintf(
+			"apiKeys: [key-%d]\nflags:\n  - {key: flags/a.yaml}\n",
+			i,
+		)
 	}
 
 	tests := []struct {
@@ -442,7 +445,11 @@ func TestSource_Get_Hostile(t *testing.T) {
 		{
 			name: "more objects than the limit allows", maxObjects: 2,
 			files: map[string]string{
-				fileA: flagFile(1), "flagsets/a.yaml": setA, "flagsets/b.yaml": "apiKeys: [k]\nflags:\n  - {key: flags/a.yaml}\n",
+				fileA: flagFile(
+					1,
+				),
+				"flagsets/a.yaml": setA,
+				"flagsets/b.yaml": "apiKeys: [k]\nflags:\n  - {key: flags/a.yaml}\n",
 			},
 			wantErr: "objects, the limit is",
 		},
@@ -453,14 +460,23 @@ func TestSource_Get_Hostile(t *testing.T) {
 			wantFlagSets: 1, wantInvalid: 1,
 		},
 		{
-			name:         "objects that are not YAML",
-			files:        map[string]string{"flagsets/image.png": "\x89PNG", "flagsets/ok.yaml": setA, fileA: flagFile(1)},
+			name: "objects that are not YAML",
+			files: map[string]string{
+				"flagsets/image.png": "\x89PNG",
+				"flagsets/ok.yaml":   setA,
+				fileA:                flagFile(1),
+			},
 			wantFlagSets: 1,
 		},
 		{
-			name:  "a binary object with a YAML name",
-			files: map[string]string{"flagsets/blob.yaml": "\x00\x01\x02\xff", "flagsets/ok.yaml": setA, fileA: flagFile(1)},
-			wantFlagSets: 1, wantInvalid: 1,
+			name: "a binary object with a YAML name",
+			files: map[string]string{
+				"flagsets/blob.yaml": "\x00\x01\x02\xff",
+				"flagsets/ok.yaml":   setA,
+				fileA:                flagFile(1),
+			},
+			wantFlagSets: 1,
+			wantInvalid:  1,
 		},
 		{
 			name: "a flag file with more flags than it should be trusted with is still checked", wantFlagSets: 0,
@@ -502,7 +518,9 @@ func TestSource_Get_Hostile(t *testing.T) {
 func TestSource_Get_ObjectLimit(t *testing.T) {
 	t.Parallel()
 
-	store := newMemStore(map[string]string{setOneKey: setA, fileA: strings.Repeat("# "+strings.Repeat("x", 80)+"\n", 20) + flagFile(1)})
+	store := newMemStore(
+		map[string]string{setOneKey: setA, fileA: strings.Repeat("# "+strings.Repeat("x", 80)+"\n", 20) + flagFile(1)},
+	)
 	backends := map[string]directsource.Backend{connSrc: {Store: store, Lister: store}}
 
 	src, err := directsource.New(&directsource.Config{

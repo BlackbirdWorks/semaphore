@@ -64,7 +64,9 @@ func TestFileStore_List(t *testing.T) {
 			},
 		},
 		{
-			name: "a link to a file inside is listed, a link to a directory and a loop are not followed", prefix: "", limit: 10,
+			name:   "a link to a file inside is listed, a link to a directory and a loop are not followed",
+			prefix: "",
+			limit:  10,
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
 				writeTree(t, dir, map[string]string{"real/a.yaml": "a"})

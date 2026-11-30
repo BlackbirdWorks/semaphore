@@ -218,6 +218,13 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 			return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the reader metrics: %w", err)}
 		}
 
+		if c.direct != nil {
+			_, err = metric.NewDirect(c.registry, c.direct.Status)
+			if err != nil {
+				return &BuildError{Path: "observability.metrics", Err: err}
+			}
+		}
+
 		err = c.registerAcceleratorMetrics(cfg)
 		if err != nil {
 			return err
