@@ -27,12 +27,12 @@ var errListDown = errors.New("the store is down")
 type memStore struct {
 	objects map[string][]byte
 	// denied are the keys the store refuses to read, as S3 does for a key it does not allow.
-	denied      map[string]bool
+	denied map[string]bool
 	// deniedList are the prefixes the store refuses to list; limits is the largest limit asked for each prefix and
 	// getsByKey the reads of each key. Guarded by mu.
-	deniedList map[string]bool
-	limits     map[string]int
-	getsByKey  map[string]int
+	deniedList  map[string]bool
+	limits      map[string]int
+	getsByKey   map[string]int
 	lists, gets atomic.Int64
 	notModified atomic.Int64
 	mu          sync.Mutex

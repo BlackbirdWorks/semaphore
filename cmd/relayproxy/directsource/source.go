@@ -1271,9 +1271,9 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	}
 
 	if backend.ReadTwice {
-		stable, unstable, err := s.changedWhileRead(ctx, backend, w, obj.Bytes)
+		stable, unstable, readErr := s.changedWhileRead(ctx, backend, w, obj.Bytes)
 		if !stable {
-			return unstable, err
+			return unstable, readErr
 		}
 	}
 
