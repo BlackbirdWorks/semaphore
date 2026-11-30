@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -92,22 +93,15 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 			return nil, fmt.Errorf("%w: %s", errNotAnObject, data)
 		}
 
-		joined := make([]byte, 0, len(data)+len(extra))
-		joined = append(joined, data[:len(data)-1]...)
-
+		separator := []byte(nil)
 		if len(data) > emptyObjectLen {
-			joined = append(joined, ',')
+			separator = []byte{','}
 		}
 
-		joined = append(joined, extra[1:]...)
-		data = joined
+		data = slices.Concat(data[:len(data)-1], separator, extra[1:])
 	}
 
-	member := make([]byte, 0, len(keyJSON)+1+len(data))
-	member = append(member, keyJSON...)
-	member = append(member, ':')
-
-	return append(member, data...), nil
+	return slices.Concat(keyJSON, []byte{':'}, data), nil
 }
 
 // ConfigBody returns the body of the configuration answer for the flags of keys (every flag when empty; a name the

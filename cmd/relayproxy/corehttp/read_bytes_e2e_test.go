@@ -66,14 +66,14 @@ func readCases() []readCase {
 
 	return []readCase{
 		{
-			name: "default-flags", build: newV2, headers: keyHeader(tenantKey),
+			name: "default-flags.txt", build: newV2, headers: keyHeader(tenantKey),
 			first: boolFlag, second: changeTenantFlag, unknown: noSuchFlag,
 		},
-		manyNames("flags-1", 1),
-		manyNames("flags-100", 100),
-		manyNames("flags-1000", 1000),
+		manyNames("flags-1.txt", 1),
+		manyNames("flags-100.txt", 100),
+		manyNames("flags-1000.txt", 1000),
 		{
-			name: "other-flag-set", headers: keyHeader(otherKey),
+			name: "other-flag-set.txt", headers: keyHeader(otherKey),
 			first: "added-flag", second: boolFlag, unknown: noSuchFlag,
 			build: func(tb testing.TB) *v2 {
 				tb.Helper()
@@ -90,7 +90,7 @@ func readCases() []readCase {
 			},
 		},
 		{
-			name: "public-flag-set", headers: withJSON(http.Header{}),
+			name: "public-flag-set.txt", headers: withJSON(http.Header{}),
 			first: "open-a", second: "open-b", unknown: noSuchFlag,
 			build: func(tb testing.TB) *v2 {
 				tb.Helper()
@@ -108,7 +108,7 @@ func readCases() []readCase {
 			},
 		},
 		{
-			name: "odd-keys", headers: keyHeader(tenantKey),
+			name: "odd-keys.txt", headers: keyHeader(tenantKey),
 			first: "odd<&>flag", second: "plain", unknown: noSuchFlag,
 			build: func(tb testing.TB) *v2 {
 				tb.Helper()
@@ -117,7 +117,7 @@ func readCases() []readCase {
 			},
 		},
 		{
-			name: "enrichment", headers: keyHeader(tenantKey),
+			name: "enrichment.txt", headers: keyHeader(tenantKey),
 			first: boolFlag, second: changeTenantFlag, unknown: noSuchFlag,
 			build: func(tb testing.TB) *v2 {
 				tb.Helper()
@@ -126,7 +126,7 @@ func readCases() []readCase {
 			},
 		},
 		{
-			name: "environment-only", headers: keyHeader(tenantKey),
+			name: "environment-only.txt", headers: keyHeader(tenantKey),
 			first: boolFlag, second: changeTenantFlag, unknown: noSuchFlag,
 			build: func(tb testing.TB) *v2 {
 				tb.Helper()
@@ -135,7 +135,7 @@ func readCases() []readCase {
 			},
 		},
 		{
-			name: "segments", headers: keyHeader(tenantKey),
+			name: "segments.txt", headers: keyHeader(tenantKey),
 			first: "beta-flag", second: boolFlag, unknown: noSuchFlag,
 			build: func(tb testing.TB) *v2 {
 				tb.Helper()
@@ -297,7 +297,7 @@ func TestE2E_ReadAnswersAreByteIdentical(t *testing.T) {
 				fmt.Fprintf(&doc, "=== %s\n%s\n", req.name, renderRead(status, header, body))
 			}
 
-			fixture.Assert(t, fixturesFS, path.Join("reads", scenario.name+".txt"), doc.String())
+			fixture.Assert(t, fixturesFS, path.Join("reads", scenario.name), doc.String())
 		})
 	}
 }

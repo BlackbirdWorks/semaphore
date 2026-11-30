@@ -103,9 +103,10 @@ func TestConfigCollector_EvaluationStats(t *testing.T) {
 	evaluate()
 	assertSeries(0, 0, 2, 2, 0, 2, 2)
 
-	// the engine keeps the generation before the current one, so what the flags that were dropped held is released
-	// after two more reloads, once the garbage collector ran: the parsed and the compiled queries are then the current
-	// generation and the one before it (large, and the last two of the changing flag). The totals never fall.
+	// what the flags that were dropped held is released once the garbage collector ran: the parsed and the compiled
+	// queries are then those of the current generation only (large, and the last of the changing flag). The adapter
+	// does not hold the generation of the last request any more (it makes its views when a runtime is stored), so the
+	// query of the flags of that generation (vip) is released too. The totals never fall.
 	reload(evalStatsFlags([2]string{"b", large}))
 
 	for _, query := range []string{`n eq 1`, `n eq 2`, `n eq 3`} {
@@ -117,9 +118,9 @@ func TestConfigCollector_EvaluationStats(t *testing.T) {
 
 		stats := rig.core.WorkStats().Evaluation
 
-		return stats.ParsedQueries == 3 && stats.ValidatedQueries == 3
+		return stats.ParsedQueries == 2 && stats.ValidatedQueries == 2
 	}, waitBound, time.Millisecond)
-	assertSeries(0, 0, 3, 3, 0, 5, 5)
+	assertSeries(0, 0, 2, 2, 0, 5, 5)
 
 	assert.Zero(t, rig.core.WorkStats().RefreshWaiting)
 }
