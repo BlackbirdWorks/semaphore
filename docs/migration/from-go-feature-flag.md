@@ -70,10 +70,9 @@ connections:
   control: {type: s3, region: eu-west-1, bucket: acme-flags}
   evals: {type: s3, region: eu-west-1, bucket: acme-evals}
 flagSets:
+  pollInterval: 60s
   sources:
     - {connection: control, prefix: flagsets/}
-controlPlane:
-  direct: {pollInterval: 60s}
 exporters:
   evals-archive: {kind: s3, connection: evals, path: evaluations/}
 auth:

@@ -263,9 +263,9 @@ connections:
     tls: {enable: true, caBundleFile: /etc/ssl/valkey-ca.pem}
     pipelining: auto
     lookupTimeout: 100ms
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 segments:
   resolver:
     callTimeout: 2s

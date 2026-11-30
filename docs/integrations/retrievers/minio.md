@@ -30,9 +30,9 @@ connections:
       type: static
       accessKeyId: {fromEnv: MINIO_ACCESS_KEY}
       secretAccessKey: {fromEnv: MINIO_SECRET_KEY}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml, channel: stable}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 auth:
   adminKeys: [{fromEnv: SEMAPHORE_ADMIN_KEY}]
 ```

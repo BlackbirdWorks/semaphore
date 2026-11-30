@@ -381,10 +381,11 @@ server:
     - {name: api, address: ":8080"}
 connections:
   main: {type: s3, bucket: b}
+flagSets:
+  sources: [{connection: main}]
+  pollInterval: 30s
 controlPlane:
-  connection: main
   cacheDir: /var/a
-  manifest: {key: m.yaml}
 `
 
 func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
@@ -426,14 +427,14 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			wantPending: []string{flagruntime.SettingServerShutdown},
 		},
 		{
-			name: "a changed unix socket, cache dir and control plane connection are reported",
+			name: "a changed unix socket, cache dir and poll interval are reported",
 			edits: [][2]string{
-				{"/run/a.sock", "/run/b.sock"}, {"/var/a", "/var/b"}, {"connection: main", "connection: other"},
+				{"/run/a.sock", "/run/b.sock"}, {"/var/a", "/var/b"}, {"pollInterval: 30s", "pollInterval: 45s"},
 			},
 			wantAdmin: []string{adminOne},
 			wantPending: []string{
 				flagruntime.SettingControlPlaneState,
-				flagruntime.SettingControlPlaneConn,
+				flagruntime.SettingFlagSetsPolling,
 				flagruntime.SettingServerUnixSocket,
 			},
 		},
@@ -446,10 +447,10 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			wantPending: []string{flagruntime.SettingServerUnixMode},
 		},
 		{
-			name:        "a changed connection and manifest are reported",
-			edits:       [][2]string{{"bucket: b", "bucket: other"}, {"m.yaml", "n.yaml"}},
+			name:        "a changed connection and poll interval are reported",
+			edits:       [][2]string{{"bucket: b", "bucket: other"}, {"pollInterval: 30s", "pollInterval: 45s"}},
 			wantAdmin:   []string{adminOne},
-			wantPending: []string{flagruntime.SettingConnections, flagruntime.SettingControlPlaneMan},
+			wantPending: []string{flagruntime.SettingConnections, flagruntime.SettingFlagSetsPolling},
 		},
 		{
 			name: "a connection that became an http one is reported",
@@ -462,7 +463,7 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 		{
 			name: "a removed control plane is reported",
 			edits: [][2]string{
-				{"controlPlane:\n  connection: main\n  cacheDir: /var/a\n  manifest: {key: m.yaml}\n", ""},
+				{"controlPlane:\n  cacheDir: /var/a\n", ""},
 			},
 			wantAdmin:   []string{adminOne},
 			wantPending: []string{flagruntime.SettingControlPlane},

@@ -27,9 +27,9 @@ connections:
       type: static
       accessKeyId: {fromEnv: ARCHIVE_ACCESS_KEY_ID}
       secretAccessKey: {fromEnv: ARCHIVE_SECRET_ACCESS_KEY}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml, channel: stable}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 ```
 
 ## Settings you change

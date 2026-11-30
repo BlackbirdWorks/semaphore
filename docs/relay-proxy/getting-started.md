@@ -51,10 +51,9 @@ connections:
       accessKeyId: {fromEnv: AWS_ACCESS_KEY_ID}
       secretAccessKey: {fromEnv: AWS_SECRET_ACCESS_KEY}
 flagSets:
+  pollInterval: 2s
   sources:
     - {connection: flags, prefix: flagsets/}
-controlPlane:
-  direct: {pollInterval: 2s}
 YAML
 ```
 

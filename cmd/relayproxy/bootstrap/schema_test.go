@@ -79,7 +79,6 @@ func TestSchemaShape(t *testing.T) {
 		wantOneOf    int
 	}{
 		{name: "root has the version key", def: "Config", wantProperty: "version", wantRequired: []string{"version"}},
-		{name: "control plane", def: defMaxManifest, wantProperty: "maxObjects"},
 		{name: "connection is a union", def: "Connection", wantOneOf: 10},
 		{
 			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: keyCredsJSON,
@@ -171,11 +170,6 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 			want: ".maxAttempts: below the minimum",
 		},
 		{
-			name: "max objects",
-			doc:  "version: 2\ncontrolPlane: {connection: a, manifest: {maxObjects: 0}}\n",
-			want: ".maxObjects: below the minimum",
-		},
-		{
 			name: "checksum",
 			doc:  "version: 2\nconnections: {a: {type: s3, region: r, requestChecksumCalculation: never}}\n",
 			want: "not in the enum",
@@ -224,11 +218,6 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 			want: ".path: does not match the pattern",
 		},
 		{
-			name: "manifest jitter of one",
-			doc:  "version: 2\ncontrolPlane: {connection: a, manifest: {key: k, jitter: 1}}\n",
-			want: ".jitter: at or above the exclusive maximum",
-		},
-		{
 			name: "static credentials",
 			doc:  "version: 2\nconnections: {a: {type: s3, region: r, credentials: {type: static}}}\n",
 			want: "missing accessKeyId",
@@ -261,8 +250,8 @@ func TestSchemaAcceptsFilesThatRelyOnOverrides(t *testing.T) {
 	checker, root, err := newSchemaChecker(raw)
 	require.NoError(t, err)
 
-	// the manifest key comes from SEMAPHORE_MANIFEST_KEY and the listener address from SEMAPHORE_LISTEN
-	file := "version: 2\nconnections: {control: {type: s3, region: r, bucket: b}}\ncontrolPlane: {connection: control}\n" +
+	// the listener address from SEMAPHORE_LISTEN
+	file := "version: 2\nconnections: {control: {type: s3, region: r, bucket: b}}\nflagSets: {sources: [{connection: control}]}\n" +
 		"server: {listeners: [{name: api}]}\n"
 
 	var value any
@@ -270,7 +259,7 @@ func TestSchemaAcceptsFilesThatRelyOnOverrides(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal([]byte(file), &value))
 	assert.Empty(t, checker.check("", root, value))
 
-	env := envMap{bootstrap.EnvManifestKey: "m.json", bootstrap.EnvListen: ":8080"}
+	env := envMap{bootstrap.EnvListen: ":8080"}
 	_, err = bootstrap.Parse([]byte(file), nil, options(env, nil, false))
 	require.NoError(t, err)
 }

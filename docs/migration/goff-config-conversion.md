@@ -637,10 +637,9 @@ observability:
 connections:
   control: {type: s3, region: eu-west-1, bucket: acme-flags}
 flagSets:
+  pollInterval: 30s
   sources:
     - {connection: control, prefix: flagsets/}
-controlPlane:
-  direct: {pollInterval: 30s}
 exporters:
   events-webhook:
     kind: webhook
@@ -908,10 +907,9 @@ observability:
 connections:
   control: {type: file, path: /var/lib/semaphore/control}
 flagSets:
+  pollInterval: 120s
   sources:
     - {connection: control, prefix: flagsets/}
-controlPlane:
-  direct: {pollInterval: 120s}
 exporters:
   events-file:
     kind: file

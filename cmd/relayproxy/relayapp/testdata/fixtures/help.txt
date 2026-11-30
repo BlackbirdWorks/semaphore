@@ -9,6 +9,5 @@ Flags:
       --log-format=FORMAT  observability.logging.format (or SEMAPHORE_LOG_FORMAT)
       --listen=ADDR        Address of the api listener (or SEMAPHORE_LISTEN)
       --ops-listen=ADDR    Address of the ops listener (or SEMAPHORE_OPS_LISTEN)
-      --manifest-key=KEY   controlPlane.manifest.key (or SEMAPHORE_MANIFEST_KEY)
   -v, --version            Print the version and exit
   -h, --help               Print this help and exit (wins over --version)

@@ -37,9 +37,9 @@ connections:
     addresses: ["redis.internal:6379"]
     username: semaphore
     password: {fromEnv: REDIS_PASSWORD}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 ```
 
 - The password is a `fromEnv` or `fromFile` reference. It is never printed.

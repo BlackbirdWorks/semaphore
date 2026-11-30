@@ -9,9 +9,9 @@ keep the clients of a restarted replica from returning at the same moment.
 version: 2
 connections:
   control: {type: file, path: /srv/control}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 server:
   streams:
     maxConnections: 5000

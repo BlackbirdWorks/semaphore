@@ -82,27 +82,6 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.timeouts.io` | duration |  |  | restart |  |  |
 | `controlPlane` | object |  |  | restart |  |  |
 | `controlPlane.cacheDir` | string |  |  | restart |  |  |
-| `controlPlane.connection` | string | yes |  | restart |  |  |
-| `controlPlane.direct` | object |  |  | restart |  |  |
-| `controlPlane.direct.claimGrace` | duration |  |  | restart |  |  |
-| `controlPlane.direct.jitter` | number |  | `0.1` | restart | at least 0; less than 1 |  |
-| `controlPlane.direct.maxObjects` | integer |  | `20000` | restart | at least 1 |  |
-| `controlPlane.direct.pollInterval` | duration |  |  | restart |  |  |
-| `controlPlane.manifest` | object |  |  | restart |  |  |
-| `controlPlane.manifest.channel` | string |  | `stable` | restart |  |  |
-| `controlPlane.manifest.eventAccelerator` | object |  |  | restart |  |  |
-| `controlPlane.manifest.eventAccelerator.connection` | string | yes |  | restart |  |  |
-| `controlPlane.manifest.eventAccelerator.minInterval` | duration |  | `10s` | restart |  |  |
-| `controlPlane.manifest.jitter` | number |  | `0.1` | restart | at least 0; less than 1 |  |
-| `controlPlane.manifest.key` | string |  |  | restart |  |  |
-| `controlPlane.manifest.maxObjects` | integer |  | `20000` | restart | at least 1 |  |
-| `controlPlane.manifest.pollInterval` | duration |  | `60s` | restart |  |  |
-| `controlPlane.manifest.signatures` | object |  |  | restart |  |  |
-| `controlPlane.manifest.signatures.keys` | list of object |  |  | restart |  |  |
-| `controlPlane.manifest.signatures.keys[].id` | string | yes |  | restart |  |  |
-| `controlPlane.manifest.signatures.keys[].publicKey` | string |  |  | restart |  |  |
-| `controlPlane.manifest.signatures.keys[].publicKeyFile` | string |  |  | restart |  |  |
-| `controlPlane.manifest.signatures.required` | boolean |  |  | restart |  |  |
 | `evaluation` | object |  |  | restart |  |  |
 | `evaluation.contextEnrichment` | map |  |  | restart |  | Merged into the context of every evaluation. Values: strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity). |
 | `evaluation.disableSemaphoreMetadata` | boolean |  |  | restart |  |  |
@@ -227,6 +206,13 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.tracerName` | string |  |  | restart |  | Only for `opentelemetry`. |
 | `exporters.<name>.workgroupName` | string |  |  | restart |  | Only for `redshift`. |
 | `flagSets` | object |  |  | live |  |  |
+| `flagSets.claimGrace` | duration |  |  | restart |  |  |
+| `flagSets.eventAccelerator` | object |  |  | restart |  |  |
+| `flagSets.eventAccelerator.connection` | string | yes |  | restart |  |  |
+| `flagSets.eventAccelerator.minInterval` | duration |  | `10s` | restart |  |  |
+| `flagSets.jitter` | number |  | `0.1` | restart | at least 0; less than 1 |  |
+| `flagSets.maxObjects` | integer |  | `20000` | restart | at least 1 |  |
+| `flagSets.pollInterval` | duration |  | `60s` | restart |  |  |
 | `flagSets.sources` | list of object | yes |  | live |  |  |
 | `flagSets.sources[].connection` | string | yes |  | live |  |  |
 | `flagSets.sources[].prefix` | string |  |  | live |  |  |

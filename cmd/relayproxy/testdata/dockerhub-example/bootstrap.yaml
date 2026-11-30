@@ -20,11 +20,10 @@ connections:
   flags: {type: file, path: ./store}
 
 flagSets:
+  pollInterval: 10s
   sources:
     - {connection: flags, prefix: flagsets/}
 
-controlPlane:
-  direct: {pollInterval: 10s}
 
 # Optional admin keys (plain strings or {fromEnv: NAME} / {fromFile: PATH}):
 # auth:

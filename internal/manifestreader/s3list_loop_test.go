@@ -19,8 +19,7 @@ type fixedProvider struct{ client *s3.Client }
 
 func (f fixedProvider) S3(context.Context, string) (*s3.Client, error) { return f.client, nil }
 
-// A listing that answers empty pages with the same continuation token for ever ends with a failure of the store, not
-// with the timeout of the round.
+// A listing that answers with the token it was given ends with a failure of the store, not with the timeout of the pass.
 func TestS3Store_List_RepeatedToken(t *testing.T) {
 	t.Parallel()
 
@@ -43,7 +42,11 @@ func TestS3Store_List_RepeatedToken(t *testing.T) {
 
 	store := manifestreader.NewS3Store(fixedProvider{client: client}, "src", "bucket")
 
-	_, err := store.List(t.Context(), manifestreader.ListRequest{Limit: 10})
+	first, err := store.List(t.Context(), manifestreader.ListRequest{Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, "same", first.Next)
+
+	_, err = store.List(t.Context(), manifestreader.ListRequest{Limit: 10, Token: first.Next})
 	require.ErrorIs(t, err, manifestreader.ErrListLoop)
 
 	fetch := &manifestreader.FetchError{}

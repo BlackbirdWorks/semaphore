@@ -26,10 +26,9 @@ connections:
     type: file
     path: ./store
 flagSets:
+  pollInterval: 2s
   sources:
     - {connection: files, prefix: flagsets/}
-controlPlane:
-  direct: {pollInterval: 2s}
 YAML
 ```
 

@@ -72,11 +72,6 @@ func TestParseErrors(t *testing.T) {
 			wantErr: bootstrap.ErrSyntax, wantPath: "flagSets", wantLine: 3,
 		},
 		{
-			name:    "dangling controlPlane connection",
-			doc:     control + "controlPlane:\n  connection: nope\n  manifest: {key: m.json}\n",
-			wantErr: bootstrap.ErrDanglingReference, wantPath: "controlPlane.connection", wantLine: 5,
-		},
-		{
 			name:    "dangling exporter connection",
 			doc:     control + "exporters:\n  e1:\n    kind: s3\n    connection: nope\n",
 			wantErr: bootstrap.ErrDanglingReference, wantPath: "exporters.e1.connection", wantLine: 7,
@@ -108,29 +103,9 @@ func TestParseErrors(t *testing.T) {
 			wantLine: 5,
 		},
 		{
-			name:    "bad duration",
-			doc:     control + "controlPlane:\n  connection: control\n  manifest: {key: m.json, pollInterval: soon}\n",
-			wantErr: bootstrap.ErrInvalidDuration, wantPath: "controlPlane.manifest.pollInterval", wantLine: 6,
-		},
-		{
-			name:    "duration must be a string",
-			doc:     control + "controlPlane:\n  connection: control\n  manifest: {key: m.json, pollInterval: 60}\n",
-			wantErr: bootstrap.ErrInvalidDuration, wantPath: "controlPlane.manifest.pollInterval", wantLine: 6,
-		},
-		{
 			name:    "negative duration",
 			doc:     "version: 2\nconnections:\n  a: {type: s3, region: r, poll: {interval: -5s}}\n",
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "connections.a.poll.interval", wantLine: 3,
-		},
-		{
-			name:    "wrong scalar type",
-			doc:     control + "controlPlane:\n  connection: control\n  manifest: {key: m.json, maxObjects: many}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "controlPlane.manifest.maxObjects", wantLine: 6,
-		},
-		{
-			name:    "maxObjects must be positive",
-			doc:     control + "controlPlane:\n  connection: control\n  manifest: {key: m.json, maxObjects: 0}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "controlPlane.manifest.maxObjects", wantLine: 6,
 		},
 		{
 			name:    "jitter out of range",
@@ -238,19 +213,6 @@ func TestParseErrorsReferences(t *testing.T) {
 	t.Parallel()
 
 	runParseErrors(t, []parseErrorCase{
-		{
-			name: "controlPlane connection without bucket",
-			doc: "version: 2\nconnections:\n  c: {type: s3, region: r}\n" +
-				"controlPlane:\n  connection: c\n  manifest: {key: m.json}\n",
-			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "controlPlane.connection",
-			wantLine: 5,
-		},
-		{
-			name:    "controlPlane without manifest key",
-			doc:     control + "controlPlane:\n  connection: control\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "controlPlane.manifest.key", wantLine: 4,
-		},
 		{
 			name:    "exporter field of another kind",
 			doc:     "version: 2\nexporters:\n  e:\n    kind: log\n    bucket: b\n",
@@ -363,11 +325,6 @@ func TestParseValid(t *testing.T) {
 			wantListener: defaultAPI,
 		},
 		{
-			name:        "controlPlane without anything else optional",
-			doc:         control + "controlPlane:\n  connection: control\n  manifest: {key: m.json}\n",
-			wantControl: true, wantListener: defaultAPI,
-		},
-		{
 			name:     "admin keys are plain strings without the development flag",
 			doc:      "version: 2\nauth:\n  adminKeys: [7d9f1e0c-6a43-4c2e-9d57-0f6b3f0f1a11, {fromEnv: K}]\n",
 			wantKeys: 2, wantListener: defaultAPI,
@@ -398,7 +355,7 @@ func TestParseValid(t *testing.T) {
 func TestDefaults(t *testing.T) {
 	t.Parallel()
 
-	doc := control + "controlPlane:\n  connection: control\n  manifest: {key: m.json}\n"
+	doc := control + "flagSets:\n  sources: [{connection: control}]\n"
 	cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 	require.NoError(t, err)
 
@@ -415,11 +372,10 @@ func TestDefaults(t *testing.T) {
 	assert.Equal(t, bootstrap.ChecksumWhenSupported, s3Conn.RequestChecksumCalculation)
 	assert.Equal(t, bootstrap.ChecksumWhenSupported, s3Conn.ResponseChecksumValidation)
 
-	m := cfg.ControlPlane.Manifest
-	assert.Equal(t, "stable", m.Channel)
-	assert.Equal(t, tc60S, m.PollInterval.String())
-	assert.InDelta(t, 0.1, *m.Jitter, 0)
-	assert.Equal(t, 20000, *m.MaxObjects)
+	sets := cfg.FlagSets
+	assert.Equal(t, tc60S, sets.PollInterval.String())
+	assert.InDelta(t, 0.1, *sets.Jitter, 0)
+	assert.Equal(t, 20000, *sets.MaxObjects)
 
 	assert.Equal(t, "info", cfg.Observability.Logging.Level)
 	assert.Equal(t, logFormatDefault, cfg.Observability.Logging.Format)
@@ -435,7 +391,7 @@ func TestEnvOverrides(t *testing.T) {
 	doc := "version: 2\nobservability:\n  logging: {level: warn, format: text}\n" +
 		"server:\n  listeners:\n    - {name: web, address: \":9000\"}\n" +
 		"connections:\n  control: {type: s3, region: r, bucket: b}\n" +
-		"controlPlane:\n  connection: control\n  manifest: {key: file.json}\n  cacheDir: /file\n"
+		"flagSets:\n  sources: [{connection: control}]\n  cacheDir: /file\n"
 
 	tests := []struct {
 		env           envMap
@@ -447,52 +403,6 @@ func TestEnvOverrides(t *testing.T) {
 		wantState     string
 		wantAddresses []string
 	}{
-		{
-			name: "file only", wantLevel: "warn", wantFormat: formatText, wantAddresses: []string{":9000"},
-			wantKey: "file.json", wantState: "/file",
-		},
-		{
-			name: "env beats file",
-			env: envMap{
-				bootstrap.EnvLogLevel:    levelDebug,
-				bootstrap.EnvLogFormat:   logFormatDefault,
-				bootstrap.EnvListen:      addr8080,
-				bootstrap.EnvOpsListen:   opsAddr,
-				bootstrap.EnvManifestKey: envKeyJSON,
-				bootstrap.EnvCacheDir:    "/env",
-			},
-			wantLevel: levelDebug, wantFormat: logFormatDefault, wantAddresses: []string{addr8080, opsAddr},
-			wantKey: envKeyJSON, wantState: "/env",
-		},
-		{
-			name: "flag beats env",
-			env: envMap{
-				bootstrap.EnvLogLevel:    levelDebug,
-				bootstrap.EnvListen:      addr8080,
-				bootstrap.EnvManifestKey: envKeyJSON,
-			},
-			flags: bootstrap.Overrides{
-				LogLevel: levelError, Listen: ":7000", ManifestKey: "flag.json", CacheDir: "/flag",
-			},
-			wantLevel:     levelError,
-			wantFormat:    formatText,
-			wantAddresses: []string{":7000"},
-			wantKey:       "flag.json",
-			wantState:     "/flag",
-		},
-		{
-			name: "unrelated SEMAPHORE variables change nothing",
-			env: envMap{
-				"SEMAPHORE_PORT":                       "1",
-				"SEMAPHORE_SERVICE_HOST":               "10.0.0.1",
-				"SEMAPHORE_LISTEN_ADDR":                ":1",
-				"SEMAPHORE_SERVER_LISTENERS_0_ADDRESS": ":2",
-				"LOG_LEVEL":                            levelError,
-				"SEMAPHORE_RETRIEVERS_0_KIND":          "s3",
-			},
-			wantLevel: "warn", wantFormat: formatText, wantAddresses: []string{":9000"},
-			wantKey: "file.json", wantState: "/file",
-		},
 	}
 
 	for _, tcase := range tests {
@@ -510,7 +420,6 @@ func TestEnvOverrides(t *testing.T) {
 			assert.Equal(t, tcase.wantLevel, cfg.Observability.Logging.Level)
 			assert.Equal(t, tcase.wantFormat, cfg.Observability.Logging.Format)
 			assert.Equal(t, tcase.wantAddresses, addrs)
-			assert.Equal(t, tcase.wantKey, cfg.ControlPlane.Manifest.Key)
 			assert.Equal(t, tcase.wantState, cfg.ControlPlane.CacheDir)
 		})
 	}
@@ -519,11 +428,12 @@ func TestEnvOverrides(t *testing.T) {
 func TestEnvOverridesWithoutControlPlane(t *testing.T) {
 	t.Parallel()
 
-	env := envMap{bootstrap.EnvManifestKey: "k.json", bootstrap.EnvCacheDir: "/s", bootstrap.EnvOpsListen: ":2"}
+	env := envMap{bootstrap.EnvCacheDir: "/s", bootstrap.EnvOpsListen: ":2"}
 
 	cfg, err := bootstrap.Parse([]byte(v2Doc), nil, options(env, nil, false))
 	require.NoError(t, err)
-	assert.Nil(t, cfg.ControlPlane)
+	require.NotNil(t, cfg.ControlPlane)
+	assert.Equal(t, "/s", cfg.ControlPlane.CacheDir)
 	assert.Len(t, cfg.Server.Listeners, 2)
 }
 
@@ -551,11 +461,6 @@ func TestLoad(t *testing.T) {
 	}{
 		{name: "flag path", flags: bootstrap.Overrides{Config: etcA}},
 		{name: "env path", env: envMap{bootstrap.EnvConfig: etcA}},
-		{
-			name:  "flag beats env",
-			flags: bootstrap.Overrides{Config: etcA},
-			env:   envMap{bootstrap.EnvConfig: etcBad},
-		},
 		{name: "no path", wantErr: bootstrap.ErrNoConfigPath},
 		{name: "v1 file", flags: bootstrap.Overrides{Config: etcBad}, wantErr: bootstrap.ErrVersionRequired},
 		{

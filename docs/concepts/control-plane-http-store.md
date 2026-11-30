@@ -22,9 +22,9 @@ connections:
       minVersion: "1.3"
     timeouts: {connect: 10s, responseHeader: 20s, request: 30s}
     maxRedirects: 3
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml, channel: stable}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 ```
 
 | Setting | Default | Meaning |

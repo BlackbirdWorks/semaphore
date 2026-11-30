@@ -8,9 +8,10 @@ observability:
   logging: {level: info, format: json}
 connections:
   control: {type: file, path: ./openfeature/provider_tests/store}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml, channel: stable, pollInterval: 1s}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+  pollInterval: 1s
 evaluation:
   # Upstream providers compare the response metadata strictly: only send the legacy gofeatureflag_cacheable key.
   disableSemaphoreMetadata: true

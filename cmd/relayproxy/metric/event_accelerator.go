@@ -35,7 +35,7 @@ func NewEventAccelerator(
 	reg prom.Registerer, connectionName string, status func() eventaccel.Status,
 ) (*EventAccelerator, error) {
 	constLabels := prom.Labels{labelConnection: connectionName}
-	name := func(suffix string) string { return prom.BuildFQName(SubSystem, "manifest_events", suffix) }
+	name := func(suffix string) string { return prom.BuildFQName(SubSystem, "flagsource_events", suffix) }
 
 	collector := &EventAccelerator{
 		status: status,

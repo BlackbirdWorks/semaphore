@@ -31,7 +31,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
@@ -39,9 +38,6 @@ const (
 	// waitBound bounds every wait of the tests: it is a failure bound, never a pause.
 	waitBound     = 30 * time.Second
 	connName      = "control"
-	manifestKey   = "manifests/stable.yaml"
-	channelName   = "stable"
-	setsName      = "sets"
 	flagsObject   = "flags-a"
 	tenantSet     = "tenant"
 	tenantKey     = "11111111-1111-4111-8111-111111111111"
@@ -63,13 +59,15 @@ type tickScheduler struct {
 	release chan struct{}
 }
 
-func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration) error {
+func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
 	s.entered <- struct{}{}
 
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("tick scheduler: %w", ctx.Err())
 	case <-s.release:
+		return nil
+	case <-wake:
 		return nil
 	}
 }
@@ -109,8 +107,7 @@ func (s *store) put(key string, data []byte) {
 	require.NoError(s.t, os.WriteFile(path, data, 0o600))
 }
 
-// publish writes the flag set of tenantKey over one flags object that holds the flag f valued value, then the
-// manifest of the next generation.
+// publish writes the flag set of tenantKey over one flags object that holds the flag f valued value.
 func (s *store) publish(value int) {
 	s.t.Helper()
 
@@ -127,84 +124,73 @@ func flagYAMLOf(key string, value int) string {
 	return fmt.Sprintf("%s:\n  variations:\n    v: %d\n  defaultRule:\n    variation: v\n", key, value)
 }
 
-// publishDocs writes the flag sets and the flags objects (by name), then the manifest of the next generation.
+// publishDocs writes the flag set files and the flag files (by name) over what the store held: a flag set or flag
+// file that is not in the call is removed. The relay finds the change on its next pass.
 func (s *store) publishDocs(sets []controlplane.FlagSet, flags map[string]string) {
 	s.t.Helper()
 
 	s.gen++
 
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: channelName,
-		Generation: s.gen,
+	for _, dir := range []string{"flagsets", "flags"} {
+		require.NoError(s.t, os.RemoveAll(filepath.Join(s.dir, dir)))
 	}
-
-	add := func(name, kind string, data []byte) {
-		sum := controlplane.ChecksumOf(data)
-		key, err := controlplane.ObjectKey(sum, controlplane.FormatYAML)
-		require.NoError(s.t, err)
-		s.put(key, data)
-
-		manifest.Objects = append(manifest.Objects, controlplane.ManifestObject{
-			Name: name, Kind: kind, Connection: connName, Key: key, Format: controlplane.FormatYAML,
-			Checksum: sum, Size: int64(len(data)),
-		})
-	}
-
-	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: sets})
-	require.NoError(s.t, err)
-
-	add(setsName, controlplane.KindFlagSets, doc)
 
 	for _, name := range slices.Sorted(maps.Keys(flags)) {
-		add(name, controlplane.KindFlags, []byte(flags[name]))
+		s.put("flags/"+name+".yaml", []byte(flags[name]))
 	}
 
-	data, err := controlplane.MarshalManifest(manifest)
-	require.NoError(s.t, err)
-	s.put(manifestKey, data)
+	for i := range sets {
+		set := &sets[i]
+
+		var doc strings.Builder
+
+		doc.WriteString("name: " + set.Name + "\n")
+
+		if len(set.APIKeys) > 0 {
+			doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+		}
+
+		doc.WriteString("flags:\n")
+
+		for _, source := range set.Sources {
+			doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
+		}
+
+		s.put("flagsets/"+set.Name+".yaml", []byte(doc.String()))
+	}
 }
 
-// bootstrapDoc is a bootstrap file on the file store of dir.
-func bootstrapDoc(dir, extra string) string { return bootstrapDocWithKey(dir, manifestKey, extra) }
-
-func bootstrapDocWithKey(dir, key, extra string) string {
+// bootstrapDoc is a bootstrap file on the file store of dir: the relay finds the flag set files below flagsets/.
+func bootstrapDoc(dir, extra string) string {
 	return "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" +
-		"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + key + ", channel: " +
-		channelName + ", jitter: 0}\n" + extra
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + extra
 }
 
-// directDoc is a bootstrap file whose relay finds the flag set files below flagsets/ of the file store of dir.
-func directDoc(dir, extra string) string {
-	return "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" +
-		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" +
-		"controlPlane:\n  direct: {jitter: 0}\n" + extra
-}
-
-// relayRig is a relay started by run on a file store, with its listener open from the start.
 type relayRig struct {
-	ctx         context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
-	drainErr    error
-	stderr      *syncBuffer
-	stdout      *bytes.Buffer
-	rounds      chan flagruntime.RoundResult
-	reload      chan struct{}
-	done        chan int
-	finished    chan struct{}
-	sched       *tickScheduler
-	draining    chan struct{}
-	timeoutEnd  chan context.CancelFunc
-	timeoutFor  chan time.Duration
-	hardStop    chan context.CancelFunc
-	store       *store
-	cancel      context.CancelFunc
-	label       string
-	url         string
-	cfgPath     string
-	manifestKey string
-	drainBody   string
+	ctx        context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
+	drainErr   error
+	stderr     *syncBuffer
+	stdout     *bytes.Buffer
+	rounds     chan flagruntime.RoundResult
+	reload     chan struct{}
+	done       chan int
+	finished   chan struct{}
+	sched      *tickScheduler
+	draining   chan struct{}
+	timeoutEnd chan context.CancelFunc
+	timeoutFor chan time.Duration
+	hardStop   chan context.CancelFunc
+	store      *store
+	cancel     context.CancelFunc
+	label      string
+	url        string
+	cfgPath    string
+	drainBody  string
+	storeDown  bool
+	// baseGen is the number of generations of the store that this relay did not see: it started after them.
+	baseGen     uint64
 	drainStatus int
 	snapshot    uint64
-	direct      bool
 }
 
 type rigOptions struct {
@@ -216,15 +202,17 @@ type rigOptions struct {
 	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
 	// store is not filled again.
 	shareStore *store
-	// direct fills the store with flag set files and flag files, and makes the relay read them itself: no manifest.
+	// direct fills the store with flag set files and flag files before the relay starts.
 	direct func(s *store)
+	// storeDown points the file connection at a directory that is not there: every listing fails, as for a store
+	// that is down.
+	storeDown bool
 	// readFile replaces the reading of the bootstrap file (a gate of the test).
 	readFile func(string) ([]byte, error)
 	// lookupEnv is the environment of the relay, empty when nil.
-	lookupEnv   func(string) (string, bool)
-	extra       string
-	manifestKey string
-	flags       []string
+	lookupEnv func(string) (string, bool)
+	extra     string
+	flags     []string
 	// serverOptions are added to the options of the API server, listenFails makes it fail to bind its address.
 	// broadcast sees every change the core hands to the streams.
 	broadcast     func(flagruntime.Change)
@@ -257,15 +245,15 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	switch {
 	case ropts.shareStore != nil:
 		rig.store = ropts.shareStore
+		rig.baseGen = ropts.shareStore.gen - 1
 	case ropts.direct != nil:
-		rig.direct = true
 		rig.store.gen = 1
 		ropts.direct(rig.store)
 	default:
 		rig.store.publish(1)
 	}
 
-	rig.manifestKey = ropts.manifestKey
+	rig.storeDown = ropts.storeDown
 	rig.writeConfig(ropts.extra)
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -311,10 +299,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 			Broadcast: ropts.broadcast,
 			Scheduler: rig.sched,
 			StateFS:   ropts.stateFS,
-			TuneReader: func(cfg *manifestreader.Config) {
-				cfg.DisableFetchSpread = true
-			},
-			Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) { rig.rounds <- res }},
+			Hooks:     flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) { rig.rounds <- res }},
 		},
 		ServerOptions: serverOpts,
 		ShutdownContext: func(parent context.Context) (context.Context, context.CancelFunc) {
@@ -389,15 +374,12 @@ func (r *relayRig) onDraining(ctx context.Context) {
 func (r *relayRig) writeConfig(extra string) {
 	r.store.t.Helper()
 
-	key := manifestKey
-	if r.manifestKey != "" {
-		key = r.manifestKey
+	dir := r.store.dir
+	if r.storeDown {
+		dir = filepath.Join(dir, "gone")
 	}
 
-	doc := bootstrapDocWithKey(r.store.dir, key, extra)
-	if r.direct {
-		doc = directDoc(r.store.dir, extra)
-	}
+	doc := bootstrapDoc(dir, extra)
 
 	require.NoError(r.store.t, os.WriteFile(r.cfgPath, []byte(doc), 0o600))
 }
@@ -425,7 +407,8 @@ func (r *relayRig) awaitRound(ok func(flagruntime.RoundResult) bool) {
 // awaitGeneration waits for the engine to apply the generation.
 func (r *relayRig) awaitGeneration(gen uint64) {
 	r.store.t.Helper()
-	r.awaitRound(func(res flagruntime.RoundResult) bool { return res.Generation == gen })
+	// the generation is the count of changes this relay saw: a relay that joins a store later has fewer
+	r.awaitRound(func(res flagruntime.RoundResult) bool { return res.Generation == gen-r.baseGen })
 }
 
 // poll lets the reader poll once and waits for the generation that was last published to be live.
@@ -619,7 +602,7 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 		},
 		{name: "version 1 declared", doc: "version: 1\n", wantCode: 1, wantErr: "version 2 required"},
 		{name: "an unknown key", doc: bootstrapDoc(dir, "studio: {}\n"), wantCode: 1, wantErr: "studio"},
-		{name: "no control plane", doc: "version: 2\n", wantCode: 1, wantErr: "controlPlane"},
+		{name: "no flag sets", doc: "version: 2\n", wantCode: 1, wantErr: "flagSets"},
 		{
 			name: "a unix socket and an api listener",
 			doc: bootstrapDoc(dir,
@@ -842,46 +825,6 @@ func TestRunBindsTheConfiguredAddress(t *testing.T) {
 	}
 }
 
-// The flags override the file at the start: the manifest key of the file names no manifest, the flag does.
-func TestRunAppliesTheOverridesOfTheFlags(t *testing.T) {
-	t.Parallel()
-
-	rig := startRelay(
-		t,
-		&rigOptions{manifestKey: missingManifest, flags: []string{"--manifest-key=" + manifestKey}},
-	)
-	rig.awaitGeneration(1)
-
-	status, value := rig.evaluate(tenantKey)
-	assert.Equal(t, http.StatusOK, status)
-	assert.InDelta(t, 1, value, 0)
-}
-
-// A reload reads the file again with the flags of the command line: the manifest key of the flag stays, so the
-// manifest does not differ from the start and no restart is waited for because of it.
-func TestRun_ReloadKeepsTheOverridesOfTheFlags(t *testing.T) {
-	t.Parallel()
-
-	rig := startRelay(
-		t,
-		&rigOptions{manifestKey: missingManifest, flags: []string{"--manifest-key=" + manifestKey}},
-	)
-	rig.awaitGeneration(1)
-
-	rig.reload <- struct{}{}
-
-	select {
-	case res := <-rig.rounds:
-		assert.Equal(t, flagruntime.OutcomeIgnored, res.Outcome)
-	case <-time.After(waitBound):
-		require.FailNow(t, "the reload was not seen", rig.stderr.String())
-	}
-
-	status, body := get(t, rig.url+infoPath, http.Header{headerAccept: {mimeJSON}})
-	require.Equal(t, http.StatusOK, status)
-	assert.NotContains(t, body, `"controlPlane.manifest"`, "the manifest key of the flag is not a change")
-}
-
 // A reload whose admin key reference does not resolve is rejected as a whole: the keys of the running set stay.
 func TestReloadWithAnUnresolvedAdminKeyKeepsTheKeys(t *testing.T) {
 	t.Parallel()
@@ -1084,7 +1027,7 @@ func TestRunHelpAndUsage(t *testing.T) {
 
 			for _, env := range []string{
 				bootstrap.EnvConfig, bootstrap.EnvLogLevel, bootstrap.EnvLogFormat, bootstrap.EnvListen,
-				bootstrap.EnvOpsListen, bootstrap.EnvManifestKey, bootstrap.EnvCacheDir,
+				bootstrap.EnvOpsListen, bootstrap.EnvCacheDir,
 			} {
 				assert.Contains(t, out, env)
 			}

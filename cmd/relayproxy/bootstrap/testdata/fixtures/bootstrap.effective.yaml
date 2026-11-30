@@ -240,14 +240,15 @@ notifiers:
     webhookUrl:
       fromEnv: SLACK_WEBHOOK_URL
 controlPlane:
-  manifest:
-    pollInterval: 60s
-    jitter: 0.1
-    maxObjects: 20000
-    key: manifests/prod-us-east-1/stable.json
-    channel: stable
-  connection: control
   cacheDir: /var/lib/semaphore
+flagSets:
+  sources:
+    - connection: control
+      prefix: flagsets/prod-us-east-1/
+  pollInterval: 60s
+  jitter: 0.1
+  maxObjects: 20000
+  claimGrace: 600s
 segments:
   waitForStores: true
   resolver:

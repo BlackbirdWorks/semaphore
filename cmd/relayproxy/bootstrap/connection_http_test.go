@@ -151,24 +151,6 @@ func TestHTTPConnection_Validation(t *testing.T) {
 			wantPath: "connections.h.tls.insecureSkipVerify",
 		},
 		{
-			name: "a control plane on it",
-			doc:  httpDocHead + httpURLLine + "controlPlane: {connection: h, manifest: {key: manifests/stable.yaml}}\n",
-		},
-		{
-			name:    "a manifest key that leaves the url",
-			doc:     httpDocHead + httpURLLine + "controlPlane: {connection: h, manifest: {key: ../stable.yaml}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
-		},
-		{
-			name: "a manifest key that is too long",
-			doc: httpDocHead + httpURLLine + "controlPlane: {connection: h, manifest: {key: " + fmt.Sprintf(
-				"%01025d",
-				0,
-			) + "}}\n",
-			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: pathManifestKey,
-		},
-		{
 			name:    "an s3 exporter on it",
 			doc:     httpDocHead + httpURLLine + "exporters: {e: {kind: s3, connection: h}}\n",
 			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathExporterConn,

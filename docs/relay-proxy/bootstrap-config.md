@@ -9,7 +9,7 @@ control plane location, listeners, observability and admin keys. It is strict: a
 ## Run, reload and stop
 
 - Start: `semaphore --config bootstrap.yaml` (or `SEMAPHORE_CONFIG`). The flags `--log-level`, `--log-format`, `--listen`,
-  `--ops-listen`, `--manifest-key` and `--cache-dir` (given empty it means no cache directory, whatever the variable and the file say) override the variables, which override the file, at the start and on
+  `--ops-listen` and `--cache-dir` (given empty it means no cache directory, whatever the variable and the file say) override the variables, which override the file, at the start and on
   every reload. Boolean flags (`--help`, `--version`) take `true`, `1`, `yes`, `false`, `0` or `no` in any case, only with `=` and the long name (`--help=no`; `-h=false` is a usage error). `--help` prints the flags and their variables and exits 0 (it wins over `--version`, and `--help=false` or `--version=false` request nothing); an unknown flag prints the usage on stderr and exits 2, with `--version` too (the command line is parsed strictly before the version is printed). Every reference of `auth.adminKeys` must resolve at the start: if one does not, the relay exits with a
   path-addressed error that holds no secret. An invalid file or one in the old format exits with a non-zero
   status and starts nothing. After the start the process never exits because the store is unreachable: `/readyz` shows
@@ -145,7 +145,6 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `SEMAPHORE_LOG_FORMAT` | `observability.logging.format` |
 | `SEMAPHORE_LISTEN` | Address of the `api` listener, for example `:8080` (created when missing) |
 | `SEMAPHORE_OPS_LISTEN` | Address of the `ops` listener (created when missing) |
-| `SEMAPHORE_MANIFEST_KEY` | `controlPlane.manifest.key` |
 | `SEMAPHORE_CACHE_DIR` | `controlPlane.cacheDir` |
 | `SEMAPHORE_SHUTDOWN_DRAIN_DELAY` | `server.shutdown.drainDelay` |
 | `SEMAPHORE_SHUTDOWN_TIMEOUT` | `server.shutdown.timeout` |
@@ -153,7 +152,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - Every other `SEMAPHORE_*` variable is ignored.
 - A value from a flag or variable that fails validation is reported with its source (`set by flag --listen`,
   `set by environment variable SEMAPHORE_LISTEN`) and no file line. The two shutdown variables have no flag. The flags are `--config`, `--log-level`,
-  `--log-format`, `--listen`, `--ops-listen`, `--manifest-key` and `--cache-dir`.
+  `--log-format`, `--listen`, `--ops-listen` and `--cache-dir`.
 - `SEMAPHORE_OPS_LISTEN` sets the address of the first `ops` listener. When there is none it adds a listener named
   `ops` (or `ops-2`, ... when that name is taken).
 - The JSON Schema describes the file before overrides, so `controlPlane.manifest.key` and `listeners[].address` are
@@ -921,14 +920,9 @@ auth:
   adminKeys:
     - 7d9f1e0c-6a43-4c2e-9d57-0f6b3f0f1a11
     - {fromEnv: SEMAPHORE_ADMIN_KEY}
-controlPlane:
-  connection: control
-  manifest:
-    key: manifests/prod-us-east-1/stable.json
-    channel: stable
-    pollInterval: 60s
-    jitter: 0.1
-    maxObjects: 20000
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
   cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
@@ -954,9 +948,10 @@ auth:
   adminKeys:
     - {fromEnv: SEMAPHORE_ADMIN_KEY}
 flagSets:
+  pollInterval: 30s
+  jitter: 0.1
+  maxObjects: 20000
   sources:
     - {connection: team-a, prefix: flagsets/}
     - {connection: team-b}
-controlPlane:
-  direct: {pollInterval: 30s, jitter: 0.1, maxObjects: 20000}
 ```

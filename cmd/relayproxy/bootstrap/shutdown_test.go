@@ -15,8 +15,7 @@ import (
 func TestShutdownSettings(t *testing.T) {
 	t.Parallel()
 
-	const base = "version: 2\nconnections:\n  c: {type: file, path: /x}\ncontrolPlane:\n  connection: c\n" +
-		"  manifest: {key: m.yaml}\n"
+	const base = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n"
 
 	tests := []struct {
 		env             envMap
@@ -80,7 +79,7 @@ func TestShutdownSettings(t *testing.T) {
 		},
 		{
 			name: "a drain delay above the bound", doc: base + "server:\n  shutdown: {drainDelay: 11m}\n",
-			wantErr: "server.shutdown.drainDelay (line 8): invalid value: expected at most 10m0s",
+			wantErr: "server.shutdown.drainDelay (line 7): invalid value: expected at most 10m0s",
 		},
 		{
 			name: "a timeout above the bound from a variable", doc: base,

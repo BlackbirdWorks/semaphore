@@ -19,9 +19,9 @@ flagSets:
 
 ```yaml
 # published
-controlPlane:
-  connection: flags
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: flags, prefix: flagsets/}
 ```
 
 Setting both is a start error.

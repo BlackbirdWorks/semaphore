@@ -15,9 +15,9 @@ connections:
   control:
     type: file
     path: /etc/semaphore/control
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml, channel: stable, pollInterval: 10s}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 ```
 
 Keys are relative slash paths under `path`. The manifest key and every object `key` are read as `<path>/<key>`:

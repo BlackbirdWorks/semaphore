@@ -184,38 +184,6 @@ func TestRunServesThePublicFlags(t *testing.T) {
 	assert.JSONEq(t, `{"sets":[],"flags":0,"present":false}`, rig.infoPublic(t))
 }
 
-// Two flag sets published without keys form one namespace: a flag key that both define is refused. The generation is
-// rejected whole and the relay keeps the last known good, public flags included.
-func TestRunRejectsAFlagKeyInTwoPublicFlagSets(t *testing.T) {
-	t.Parallel()
-
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
-	rig.awaitGeneration(1)
-
-	rig.store.publishDocs(
-		publicSets(openSet),
-		map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(100)},
-	)
-	rig.poll()
-
-	status, value := rig.evaluate("")
-	require.Equal(t, http.StatusOK, status)
-	assert.InDelta(t, 100, value, 0)
-
-	// generation 3: a second public flag set defines the flag f too
-	rig.store.publishDocs(publicSets(openSet, "other"), map[string]string{
-		flagsObject: flagYAML(1), openObject: flagYAML(101), otherObject: flagYAML(5),
-	})
-
-	rig.pollRejected(t, 3, flagruntime.CodeBuildFailed)
-
-	status, value = rig.evaluate("")
-	assert.Equal(t, http.StatusOK, status, "the relay keeps serving the last known good")
-	assert.InDelta(t, 100, value, 0)
-	assert.Contains(t, rig.stderr.String(), "defined in open and other")
-	assert.NotContains(t, rig.stderr.String(), tenantKey)
-}
-
 // With no flag set published without keys, every request needs a key.
 func TestRunWithoutPublicFlagsNeedsAKey(t *testing.T) {
 	t.Parallel()

@@ -20,9 +20,9 @@ connections:
     container: control
     prefix: prod
     accountKey: {fromEnv: AZURE_STORAGE_KEY}                 # none: ambient credentials
-controlPlane:
-  connection: gcs
-  manifest: {key: manifests/stable.yaml, channel: stable}
+flagSets:
+  sources:
+    - {connection: gcs, prefix: flagsets/}
 ```
 
 | Setting | Default | Meaning |

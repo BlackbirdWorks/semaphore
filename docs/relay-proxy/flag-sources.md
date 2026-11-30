@@ -18,11 +18,10 @@ connections:
   team-a: {type: s3, bucket: acme-team-a, region: us-east-1}
   team-b: {type: s3, bucket: acme-team-b, region: us-east-1}
 flagSets:
+  pollInterval: 30s
   sources:
     - {connection: team-a, prefix: flagsets/}
     - {connection: team-b}
-controlPlane:
-  direct: {pollInterval: 30s}
 ```
 
 A flag set file `flagsets/checkout.yaml` in `team-a`:

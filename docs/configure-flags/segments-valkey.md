@@ -33,9 +33,9 @@ connections:
     addresses: ["valkey.internal:6379"]
     username: semaphore
     password: {fromEnv: VALKEY_PASSWORD}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 ```
 
 ## Load members and make the relay read again

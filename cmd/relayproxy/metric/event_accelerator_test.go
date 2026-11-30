@@ -44,24 +44,24 @@ func TestNewEventAccelerator(t *testing.T) {
 				Polls:    map[string]uint64{"requested": 2, "unneeded": 1},
 			},
 			want: `
-# HELP semaphore_manifest_events_messages_total ` + acceleratorMessagesHelp + `
-# TYPE semaphore_manifest_events_messages_total counter
-semaphore_manifest_events_messages_total{connection="control",result="malformed"} 1
-semaphore_manifest_events_messages_total{connection="control",result="matched"} 3
-semaphore_manifest_events_messages_total{connection="control",result="skipped"} 7
-# HELP semaphore_manifest_events_polls_total ` + acceleratorPollsHelp + `
-# TYPE semaphore_manifest_events_polls_total counter
-semaphore_manifest_events_polls_total{connection="control",result="requested"} 2
-semaphore_manifest_events_polls_total{connection="control",result="unneeded"} 1
-# HELP semaphore_manifest_events_receive_errors_total ` + acceleratorErrorsHelp + `
-# TYPE semaphore_manifest_events_receive_errors_total counter
-semaphore_manifest_events_receive_errors_total{connection="control"} 0
-# HELP semaphore_manifest_events_delete_errors_total ` + acceleratorDeletesHelp + `
-# TYPE semaphore_manifest_events_delete_errors_total counter
-semaphore_manifest_events_delete_errors_total{connection="control"} 0
-# HELP semaphore_manifest_events_up ` + acceleratorUpHelp + `
-# TYPE semaphore_manifest_events_up gauge
-semaphore_manifest_events_up{connection="control"} 1
+# HELP semaphore_flagsource_events_messages_total ` + acceleratorMessagesHelp + `
+# TYPE semaphore_flagsource_events_messages_total counter
+semaphore_flagsource_events_messages_total{connection="control",result="malformed"} 1
+semaphore_flagsource_events_messages_total{connection="control",result="matched"} 3
+semaphore_flagsource_events_messages_total{connection="control",result="skipped"} 7
+# HELP semaphore_flagsource_events_polls_total ` + acceleratorPollsHelp + `
+# TYPE semaphore_flagsource_events_polls_total counter
+semaphore_flagsource_events_polls_total{connection="control",result="requested"} 2
+semaphore_flagsource_events_polls_total{connection="control",result="unneeded"} 1
+# HELP semaphore_flagsource_events_receive_errors_total ` + acceleratorErrorsHelp + `
+# TYPE semaphore_flagsource_events_receive_errors_total counter
+semaphore_flagsource_events_receive_errors_total{connection="control"} 0
+# HELP semaphore_flagsource_events_delete_errors_total ` + acceleratorDeletesHelp + `
+# TYPE semaphore_flagsource_events_delete_errors_total counter
+semaphore_flagsource_events_delete_errors_total{connection="control"} 0
+# HELP semaphore_flagsource_events_up ` + acceleratorUpHelp + `
+# TYPE semaphore_flagsource_events_up gauge
+semaphore_flagsource_events_up{connection="control"} 1
 `,
 		},
 		{
@@ -70,24 +70,24 @@ semaphore_manifest_events_up{connection="control"} 1
 				State: eventaccel.StateUnreachable, ReceiveErrors: 4, MinInterval: 10 * time.Second,
 			},
 			want: `
-# HELP semaphore_manifest_events_messages_total ` + acceleratorMessagesHelp + `
-# TYPE semaphore_manifest_events_messages_total counter
-semaphore_manifest_events_messages_total{connection="control",result="malformed"} 0
-semaphore_manifest_events_messages_total{connection="control",result="matched"} 0
-semaphore_manifest_events_messages_total{connection="control",result="skipped"} 0
-# HELP semaphore_manifest_events_polls_total ` + acceleratorPollsHelp + `
-# TYPE semaphore_manifest_events_polls_total counter
-semaphore_manifest_events_polls_total{connection="control",result="requested"} 0
-semaphore_manifest_events_polls_total{connection="control",result="unneeded"} 0
-# HELP semaphore_manifest_events_receive_errors_total ` + acceleratorErrorsHelp + `
-# TYPE semaphore_manifest_events_receive_errors_total counter
-semaphore_manifest_events_receive_errors_total{connection="control"} 4
-# HELP semaphore_manifest_events_delete_errors_total ` + acceleratorDeletesHelp + `
-# TYPE semaphore_manifest_events_delete_errors_total counter
-semaphore_manifest_events_delete_errors_total{connection="control"} 0
-# HELP semaphore_manifest_events_up ` + acceleratorUpHelp + `
-# TYPE semaphore_manifest_events_up gauge
-semaphore_manifest_events_up{connection="control"} 0
+# HELP semaphore_flagsource_events_messages_total ` + acceleratorMessagesHelp + `
+# TYPE semaphore_flagsource_events_messages_total counter
+semaphore_flagsource_events_messages_total{connection="control",result="malformed"} 0
+semaphore_flagsource_events_messages_total{connection="control",result="matched"} 0
+semaphore_flagsource_events_messages_total{connection="control",result="skipped"} 0
+# HELP semaphore_flagsource_events_polls_total ` + acceleratorPollsHelp + `
+# TYPE semaphore_flagsource_events_polls_total counter
+semaphore_flagsource_events_polls_total{connection="control",result="requested"} 0
+semaphore_flagsource_events_polls_total{connection="control",result="unneeded"} 0
+# HELP semaphore_flagsource_events_receive_errors_total ` + acceleratorErrorsHelp + `
+# TYPE semaphore_flagsource_events_receive_errors_total counter
+semaphore_flagsource_events_receive_errors_total{connection="control"} 4
+# HELP semaphore_flagsource_events_delete_errors_total ` + acceleratorDeletesHelp + `
+# TYPE semaphore_flagsource_events_delete_errors_total counter
+semaphore_flagsource_events_delete_errors_total{connection="control"} 0
+# HELP semaphore_flagsource_events_up ` + acceleratorUpHelp + `
+# TYPE semaphore_flagsource_events_up gauge
+semaphore_flagsource_events_up{connection="control"} 0
 `,
 		},
 		{
@@ -96,24 +96,24 @@ semaphore_manifest_events_up{connection="control"} 0
 				State: eventaccel.StateDegraded, DeleteErrors: 5, MinInterval: 10 * time.Second,
 			},
 			want: `
-# HELP semaphore_manifest_events_messages_total ` + acceleratorMessagesHelp + `
-# TYPE semaphore_manifest_events_messages_total counter
-semaphore_manifest_events_messages_total{connection="control",result="malformed"} 0
-semaphore_manifest_events_messages_total{connection="control",result="matched"} 0
-semaphore_manifest_events_messages_total{connection="control",result="skipped"} 0
-# HELP semaphore_manifest_events_polls_total ` + acceleratorPollsHelp + `
-# TYPE semaphore_manifest_events_polls_total counter
-semaphore_manifest_events_polls_total{connection="control",result="requested"} 0
-semaphore_manifest_events_polls_total{connection="control",result="unneeded"} 0
-# HELP semaphore_manifest_events_receive_errors_total ` + acceleratorErrorsHelp + `
-# TYPE semaphore_manifest_events_receive_errors_total counter
-semaphore_manifest_events_receive_errors_total{connection="control"} 0
-# HELP semaphore_manifest_events_delete_errors_total ` + acceleratorDeletesHelp + `
-# TYPE semaphore_manifest_events_delete_errors_total counter
-semaphore_manifest_events_delete_errors_total{connection="control"} 5
-# HELP semaphore_manifest_events_up ` + acceleratorUpHelp + `
-# TYPE semaphore_manifest_events_up gauge
-semaphore_manifest_events_up{connection="control"} 1
+# HELP semaphore_flagsource_events_messages_total ` + acceleratorMessagesHelp + `
+# TYPE semaphore_flagsource_events_messages_total counter
+semaphore_flagsource_events_messages_total{connection="control",result="malformed"} 0
+semaphore_flagsource_events_messages_total{connection="control",result="matched"} 0
+semaphore_flagsource_events_messages_total{connection="control",result="skipped"} 0
+# HELP semaphore_flagsource_events_polls_total ` + acceleratorPollsHelp + `
+# TYPE semaphore_flagsource_events_polls_total counter
+semaphore_flagsource_events_polls_total{connection="control",result="requested"} 0
+semaphore_flagsource_events_polls_total{connection="control",result="unneeded"} 0
+# HELP semaphore_flagsource_events_receive_errors_total ` + acceleratorErrorsHelp + `
+# TYPE semaphore_flagsource_events_receive_errors_total counter
+semaphore_flagsource_events_receive_errors_total{connection="control"} 0
+# HELP semaphore_flagsource_events_delete_errors_total ` + acceleratorDeletesHelp + `
+# TYPE semaphore_flagsource_events_delete_errors_total counter
+semaphore_flagsource_events_delete_errors_total{connection="control"} 5
+# HELP semaphore_flagsource_events_up ` + acceleratorUpHelp + `
+# TYPE semaphore_flagsource_events_up gauge
+semaphore_flagsource_events_up{connection="control"} 1
 `,
 		},
 	}

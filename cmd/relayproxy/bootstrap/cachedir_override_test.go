@@ -16,8 +16,8 @@ const fromEnvDir = "/from-env"
 func TestCacheDirFlagGivenEmpty(t *testing.T) {
 	t.Parallel()
 
-	const fileDoc = "version: 2\nconnections:\n  c: {type: file, path: /x}\ncontrolPlane:\n  connection: c\n" +
-		"  manifest: {key: m.yaml}\n  cacheDir: /from-file\n"
+	const fileDoc = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n" +
+		"controlPlane:\n  cacheDir: /from-file\n"
 
 	tests := []struct {
 		env       envMap
@@ -57,10 +57,10 @@ func TestCacheDirFlagGivenEmpty(t *testing.T) {
 func TestStateDirIsAnUnknownKey(t *testing.T) {
 	t.Parallel()
 
-	const doc = "version: 2\nconnections:\n  c: {type: file, path: /x}\ncontrolPlane:\n  connection: c\n" +
-		"  manifest: {key: m.yaml}\n  stateDir: /old\n"
+	const doc = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n" +
+		"  stateDir: /old\n"
 
 	_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 	require.ErrorIs(t, err, bootstrap.ErrUnknownKey)
-	assert.Contains(t, err.Error(), "controlPlane.stateDir")
+	assert.Contains(t, err.Error(), "flagSets.stateDir")
 }

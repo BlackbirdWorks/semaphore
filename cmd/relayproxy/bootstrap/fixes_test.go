@@ -128,11 +128,6 @@ func TestParseErrorsValidationGaps(t *testing.T) {
 			wantLine: 4,
 		},
 		{
-			name:    "blank channel",
-			doc:     control + "controlPlane:\n  connection: control\n  manifest: {key: m.json, channel: \"  \"}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "controlPlane.manifest.channel", wantLine: 6,
-		},
-		{
 			name:    "zero value of a key of another kind",
 			doc:     "version: 2\nexporters:\n  e:\n    kind: log\n    autoMigrate: false\n",
 			wantErr: bootstrap.ErrNotAllowed, wantPath: "exporters.e.autoMigrate", wantLine: 5,
@@ -245,7 +240,7 @@ func TestOverrideErrorsNameTheirSource(t *testing.T) {
 
 	doc := "version: 2\nobservability:\n  logging: {level: warn}\nconnections:\n" +
 		"  control: {type: s3, region: r, bucket: b}\n" +
-		"controlPlane:\n  connection: control\n  manifest: {key: file.json}\n"
+		"flagSets:\n  sources: [{connection: control}]\n"
 
 	tests := []struct {
 		env      envMap
@@ -320,7 +315,7 @@ func TestUnrelatedVariablesAreNeverRead(t *testing.T) {
 
 	want := []string{
 		bootstrap.EnvLogLevel, bootstrap.EnvLogFormat, bootstrap.EnvListen, bootstrap.EnvOpsListen,
-		bootstrap.EnvShutdownDrainDelay, bootstrap.EnvShutdownTimeout,
+		bootstrap.EnvShutdownDrainDelay, bootstrap.EnvShutdownTimeout, bootstrap.EnvCacheDir,
 	}
 	assert.Equal(t, want, read)
 }
