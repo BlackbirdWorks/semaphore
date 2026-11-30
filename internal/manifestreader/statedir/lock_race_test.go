@@ -274,24 +274,3 @@ func (r *hookedRoot) Lock() (func() error, bool, error) {
 	}, created, nil
 }
 
-// The optional methods of the root that the store asks for are the ones of the root underneath.
-func (r *hookedRoot) UnlinkWhileLocked() bool {
-	held, ok := r.Root.(interface{ UnlinkWhileLocked() bool })
-
-	return ok && held.UnlinkWhileLocked()
-}
-
-func (r *hookedRoot) Exclusive() bool {
-	held, ok := r.Root.(interface{ Exclusive() bool })
-
-	return ok && held.Exclusive()
-}
-
-func (r *hookedRoot) ParentSync() string {
-	held, ok := r.Root.(interface{ ParentSync() string })
-	if !ok {
-		return ""
-	}
-
-	return held.ParentSync()
-}

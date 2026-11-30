@@ -72,18 +72,20 @@ type Root interface {
 	SyncDir(name string) error
 	// Close releases the lock and the directory.
 	Close() error
+	// Exclusive tells whether the lock is really held, so the store has the directory to itself. A root that cannot say
+	// returns false: it is not trusted with it.
+	Exclusive() bool
+	// UnlinkWhileLocked tells how a lock file is removed: while the lock is still held (Unix: the standard way, with the
+	// check of the opener that the file it locked is still at the path), or after it was released and closed (Windows,
+	// which cannot remove an open file, and has no lock to protect).
+	UnlinkWhileLocked() bool
+	// ParentSync tells how the flush of the parents of a created directory went: [manifestreader.ParentSyncSkipped]
+	// when it was skipped, empty otherwise.
+	ParentSync() string
 }
 
-// exclusiveRoot is implemented by a root that can tell whether the lock is really held.
-type exclusiveRoot interface{ Exclusive() bool }
-
-// isExclusive tells whether this store has the directory to itself: its lock is held. A root that cannot say is not
-// trusted with it.
-func isExclusive(root Root) bool {
-	reporter, ok := root.(exclusiveRoot)
-
-	return ok && reporter.Exclusive()
-}
+// isExclusive tells whether this store has the directory to itself: its lock is held.
+func isExclusive(root Root) bool { return root != nil && root.Exclusive() }
 
 // File is a file being written.
 type File interface {

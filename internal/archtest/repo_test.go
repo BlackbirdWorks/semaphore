@@ -136,10 +136,6 @@ const nextAssertions = `
 	cmd/relayproxy/handler/semaphore/retriever_refresh.go|ForceFlagsRefresh.Handle|service.RefreshUnsupported
 	cmd/relayproxy/handler/semaphore/sse_flag_change.go|SSEFlagChange.state|service.ConfigVersioned
 	cmd/relayproxy/segmentstore/connections.go|lazyBinding.Health|segment.HealthReporter
-	internal/manifestreader/statedir/fs.go|isExclusive|statedir.exclusiveRoot
-	internal/manifestreader/statedir/store.go|refuseLocked|statedir.unlinkHeldRoot
-	internal/manifestreader/statedir/store.go|Store.noteParentSync|statedir.parentSyncReporter
-	internal/manifestreader/storetest/cases.go|waitBound|interface{waitBound() time.Duration}
 	modules/core/flagdef/segment_eval.go|queryContext.answersWhenEnded|segment.EndedContextProvider
 	modules/core/flagdef/segment_eval.go|queryContext.callProvider|segment.StaleReporter
 	modules/core/segment/lifecycle.go|HasAtomicExistence|segment.AtomicExistencer

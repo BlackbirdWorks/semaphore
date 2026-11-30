@@ -152,9 +152,7 @@ func TestOSFS_APermissionErrorOnTheFlushSkipsIt(t *testing.T) {
 
 	assert.Equal(t, []string{base, filepath.Join(base, "a")}, synced)
 
-	reporter, ok := root.(interface{ ParentSync() string })
-	require.True(t, ok)
-	assert.Equal(t, "skipped", reporter.ParentSync())
+	assert.Equal(t, "skipped", root.ParentSync())
 }
 
 // TestNew_RetriesAFailedParentFlushWithItsOwnOpener: the memory of a failed flush is the opener's, so New retries once
