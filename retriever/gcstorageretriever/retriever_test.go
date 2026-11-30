@@ -2,7 +2,10 @@ package gcstorageretriever_test
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,9 +45,13 @@ func TestRetriever_Retrieve(t *testing.T) {
 		storage         storageConfig
 		want            string
 		wantWhenUpdated string
+		download        string
+		wantErrContains string
 		wantFromCache   bool
 		wantUpdated     bool
 		wantErr         bool
+		setOptions      bool
+		badCredentials  bool
 	}{
 		{
 			name: "first bootstrap of cloud storage retriever",
@@ -100,6 +107,24 @@ func TestRetriever_Retrieve(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "options set after construction", setOptions: true,
+			storage: storageConfig{bucket: bucketName, files: bucketFiles},
+			fields:  fields{Bucket: bucketName, Object: fixtures.FlagConfigFile},
+			want:    fixtures.FlagConfigYAMLPath,
+		},
+		{
+			name: "a client that cannot be created", badCredentials: true,
+			storage: storageConfig{bucket: bucketName, files: bucketFiles},
+			fields:  fields{Bucket: bucketName, Object: fixtures.FlagConfigFile},
+			wantErr: true, wantErrContains: "create GCS client",
+		},
+		{
+			name: "a download that is refused", download: "refuse",
+			storage: storageConfig{bucket: bucketName, files: bucketFiles},
+			fields:  fields{Bucket: bucketName, Object: fixtures.FlagConfigFile},
+			wantErr: true, wantErrContains: "open GCS object reader",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,13 +133,23 @@ func TestRetriever_Retrieve(t *testing.T) {
 			mockedStorage := testhelpers.NewMockedGCS(t)
 			mockedStorage.WithFiles(t, tt.storage.bucket, tt.storage.files)
 
-			retriever := &gcstorageretriever.Retriever{
-				Bucket: tt.fields.Bucket,
-				Object: tt.fields.Object,
-				Options: []option.ClientOption{
-					option.WithoutAuthentication(),
-					option.WithHTTPClient(mockedStorage.Server.HTTPClient()),
-				},
+			options := []option.ClientOption{
+				option.WithoutAuthentication(),
+				option.WithHTTPClient(&http.Client{Transport: downloadFault{
+					base: mockedStorage.Server.HTTPClient().Transport, mode: tt.download,
+				}}),
+			}
+			if tt.badCredentials {
+				options = []option.ClientOption{
+					option.WithAuthCredentialsFile(option.ServiceAccount, "/does/not/exist.json"),
+				}
+			}
+
+			retriever := &gcstorageretriever.Retriever{Bucket: tt.fields.Bucket, Object: tt.fields.Object}
+			if tt.setOptions {
+				retriever.SetOptions(options)
+			} else {
+				retriever.Options = options
 			}
 
 			assertRetrieve := func(want string) {
@@ -127,6 +162,10 @@ func TestRetriever_Retrieve(t *testing.T) {
 					err,
 					tt.wantErr,
 				)
+
+				if tt.wantErrContains != "" {
+					require.ErrorContains(t, err, tt.wantErrContains)
+				}
 
 				if err == nil {
 					wantContent, readFileErr := os.ReadFile(want)
@@ -155,4 +194,23 @@ func TestRetriever_Retrieve(t *testing.T) {
 			}
 		})
 	}
+}
+
+// downloadFault leaves the requests for the attributes of an object alone, and refuses ("refuse") the download of
+// its content.
+type downloadFault struct {
+	base http.RoundTripper
+	mode string
+}
+
+func (d downloadFault) RoundTrip(req *http.Request) (*http.Response, error) {
+	isDownload := req.URL.Query().Get("alt") == "media" || !strings.Contains(req.URL.Path, "/storage/v1/")
+	if isDownload && d.mode == "refuse" {
+		return &http.Response{
+			StatusCode: http.StatusForbidden, Status: "403 Forbidden", Header: http.Header{},
+			Body: io.NopCloser(strings.NewReader("forbidden")), Request: req,
+		}, nil
+	}
+
+	return d.base.RoundTrip(req)
 }
