@@ -14,8 +14,6 @@ type anchorSlots struct {
 	start, step, name, num, vmap, seq string
 }
 
-func ptr(s anchorSlots) *anchorSlots { return &s }
-
 func plainSlots() anchorSlots {
 	return anchorSlots{
 		start: `"2030-01-01T00:00:00Z"`,
@@ -62,7 +60,8 @@ func TestBuilder_Build_ReusedFlagsAnchors(t *testing.T) {
 		return anchorText(&s)
 	}
 
-	plain := anchorText(ptr(plainSlots()))
+	base := plainSlots()
+	plain := anchorText(&base)
 	anchoredStart := with(func(s *anchorSlots) { s.start = `&when "2030-01-01T00:00:00Z"` })
 	anchoredStep := with(func(s *anchorSlots) { s.step = `&when "2031-01-01T00:00:00Z"` })
 
