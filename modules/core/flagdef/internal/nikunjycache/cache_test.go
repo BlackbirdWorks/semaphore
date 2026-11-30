@@ -859,29 +859,30 @@ func TestKnown_ListThatIsNotIndexed(t *testing.T) {
 	valid := load(t, cache, strings.Clone(query))
 
 	// the marker is held by a list that is collected first: only the invalid list keeps it
-	holder := load(t, cache, strings.Clone(marker))
-	markerHash, markerText := (*holder)[0].hash, *(*holder)[0].query
+	lists := []*[]testRule{
+		load(t, cache, strings.Clone(marker)),                                     // the holder
+		{{query: new(strings.Clone(query))}, {query: new(strings.Clone(marker))}}, // the invalid list
+	}
+	markerHash, markerText := (*lists[0])[0].hash, *(*lists[0])[0].query
 
-	invalid := &[]testRule{{query: new(strings.Clone(query))}, {query: new(strings.Clone(marker))}}
-	known := nikunjycache.Known(cache, access(), invalid)
+	known := nikunjycache.Known(cache, access(), lists[1])
 	require.NotNil(t, known[0].Evaluator)
 	require.NotNil(t, known[1].Evaluator)
 
-	holder = nil
+	lists[0] = nil
 
 	runtime.GC()
 
 	require.NotNil(t, cache.Lookup(markerHash, markerText), "the invalid list keeps the key of the marker")
 
-	invalid = nil
+	lists[1] = nil
 
 	eventually(t, func() bool { return cache.Lookup(markerHash, markerText) == nil },
 		"the invalid list releases its references when it is collected")
 
 	assert.NotNil(t, lookup(cache, valid, 0), "the query is still found by the valid list")
 	runtime.KeepAlive(valid)
-	runtime.KeepAlive(holder)
-	runtime.KeepAlive(invalid)
+	runtime.KeepAlive(lists)
 }
 
 func TestCache_Reset(t *testing.T) {
