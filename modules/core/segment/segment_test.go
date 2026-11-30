@@ -267,7 +267,7 @@ func TestMemoryProviderCancelledContext(t *testing.T) {
 }
 
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestMemoryProviderDoesNotAllocate(t *testing.T) {
+func TestMemoryProviderDoesNotAllocate_AllocationsBudget(t *testing.T) {
 	provider := segment.NewMemoryProvider(map[string][]string{"a": {"x"}})
 	lookups := []segment.Lookup{{Segment: "a", ID: "x"}, {Segment: "a", ID: "y"}}
 	ctx := context.Background()
@@ -503,7 +503,7 @@ func TestCatalogOwnsAndReturnsCopiesOfTheVersionSpec(t *testing.T) {
 }
 
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestTheEvaluationLookupsOfAVersionedSegmentAllocateNothing(t *testing.T) {
+func TestTheEvaluationLookupsOfAVersionedSegmentAllocateNothing_AllocationsBudget(t *testing.T) {
 	spec := &segment.VersionSpec{Key: "seg:version"}
 
 	catalog, err := segment.NewCatalog(segment.Definition{

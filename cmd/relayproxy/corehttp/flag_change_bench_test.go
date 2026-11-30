@@ -50,7 +50,7 @@ func BenchmarkFlagChange(b *testing.B) {
 
 // The flag change handler allocates the same for 10 and for 1000 flags: it encodes no flag and copies no table. It is
 // not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
-func TestFlagChange_AllocationsDoNotDependOnTheFlagCount(t *testing.T) {
+func TestFlagChange_AllocationsDoNotDependOnTheFlagCount_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	measure := func(flags int) float64 {

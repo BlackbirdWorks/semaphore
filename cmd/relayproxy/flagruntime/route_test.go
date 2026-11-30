@@ -358,7 +358,7 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 // on purpose: AllocsPerRun counts the allocations of the parallel tests too.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestRoute_DoesNotAllocate(t *testing.T) {
+func TestRoute_DoesNotAllocate_AllocationsBudget(t *testing.T) {
 	run := runtimeWith(t, objs{
 		flagsName: flagsObj(1, "f"),
 		setsName:  setsObj(t, fset("live", src(flagsName), keyA)),

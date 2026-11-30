@@ -102,7 +102,10 @@ func BenchmarkScenarios(b *testing.B) {
 					b.ReportAllocs()
 
 					for i := range b.N {
-						require.NoError(b, evalOne(client, key, typ, benchContext(i)))
+						err := evalOne(client, key, typ, benchContext(i))
+						if err != nil {
+							require.NoError(b, err)
+						}
 					}
 				})
 			}
@@ -137,9 +140,9 @@ func BenchmarkScenariosParallel(b *testing.B) {
 	}
 }
 
-// BenchmarkAllFlagsState measures AllFlagsState for 10, 100 and 1000 flags.
+// BenchmarkAllFlagsState measures AllFlagsState for 1, 10, 100 and 1000 flags.
 func BenchmarkAllFlagsState(b *testing.B) {
-	for _, numFlags := range []int{10, 100, 1000} {
+	for _, numFlags := range []int{1, 10, 100, 1000} {
 		client := newBenchClient(b, loadtest.ManyFlagsYAML(numFlags), false)
 		b.Run(fmt.Sprintf("flags=%d", numFlags), func(b *testing.B) {
 			b.ReportAllocs()
@@ -177,7 +180,10 @@ func BenchmarkScenariosPrebuiltContext(b *testing.B) {
 				b.ReportAllocs()
 
 				for range b.N {
-					require.NoError(b, evalOne(client, key, fixtures.BoolType, ctx))
+					err := evalOne(client, key, fixtures.BoolType, ctx)
+					if err != nil {
+						require.NoError(b, err)
+					}
 				}
 			})
 			b.Run(name+"/parallel", func(b *testing.B) {
@@ -194,5 +200,59 @@ func BenchmarkScenariosPrebuiltContext(b *testing.B) {
 				})
 			})
 		}
+	}
+}
+
+// BenchmarkVariationFlagSetSize measures one evaluation of a flag with no rule, of a flag with a query and of a flag
+// with a percentage rollout, in a flag set of 1, 100 and 1000 flags, serial and from all the cores: the cost of one
+// evaluation must not depend on the number of flags in the set. The context is built once.
+func BenchmarkVariationFlagSetSize(b *testing.B) {
+	ctx := benchContext(5)
+
+	for _, numFlags := range []int{1, 100, 1000} {
+		client := newBenchClient(b, loadtest.ManyFlagsYAML(numFlags), false)
+
+		for _, flag := range []struct {
+			name string
+			key  string
+			// minFlags is the number of flags that the set needs for the flag to exist
+			minFlags int
+		}{
+			{name: "static", key: "flag-0", minFlags: 1},
+			{name: "query", key: "flag-1", minFlags: 2},
+			{name: "percentage", key: "flag-2", minFlags: 3},
+		} {
+			if numFlags < flag.minFlags {
+				continue
+			}
+
+			name := fmt.Sprintf("flags=%d/%s", numFlags, flag.name)
+
+			b.Run(name+"/serial", func(b *testing.B) {
+				b.ReportAllocs()
+
+				for b.Loop() {
+					err := evalOne(client, flag.key, fixtures.BoolType, ctx)
+					if err != nil {
+						require.NoError(b, err)
+					}
+				}
+			})
+			b.Run(name+"/parallel", func(b *testing.B) {
+				b.ReportAllocs()
+				b.RunParallel(func(pb *testing.PB) {
+					for pb.Next() {
+						err := evalOne(client, flag.key, fixtures.BoolType, ctx)
+						if err != nil {
+							assert.NoError(b, err)
+
+							return
+						}
+					}
+				})
+			})
+		}
+
+		client.Close()
 	}
 }

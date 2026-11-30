@@ -270,6 +270,18 @@ tasks:
           run_cmd
         fi
 
+  test-alloc-guard:
+    desc: Run the allocation guards (every test named Test...AllocationsBudget) without the race detector, where their figures are exact
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
+    cmds:
+      - python3 -B .github/ci-scripts/alloc_guard.py check
+      - |
+        set -eo pipefail
+        pkgs=$(python3 -B .github/ci-scripts/alloc_guard.py pkgs)
+        [ -n "$pkgs" ] || { echo "no allocation guard found"; exit 1; }
+        CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -count=1 -run 'AllocationsBudget$' $pkgs
+
   test-integration:
     desc: Run the testcontainers integration tests (needs docker)
     env:

@@ -45,13 +45,13 @@ func evalAllocs(t *testing.T, def *segment.Definition) (float64, string) {
 	return cheapest, variant
 }
 
-// TestAVersionedSegmentAllocatesNothingExtraInAnEvaluation runs the real evaluation call (flag.Value): a definition
-// with a version spec costs the same allocations as one without. Today the compiler removes the copy of Catalog.Lookup,
-// so a switch back to it changes nothing; the test fails the day that copy really escapes, which is the only case that
-// costs anything.
+// TestAVersionedSegmentAllocatesNothingExtraInAnEvaluation_AllocationsBudget runs the real evaluation call
+// (flag.Value): a definition with a version spec costs the same allocations as one without. Today the compiler removes
+// the copy of Catalog.Lookup, so a switch back to it changes nothing; the test fails the day that copy really escapes,
+// which is the only case that costs anything.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestAVersionedSegmentAllocatesNothingExtraInAnEvaluation(t *testing.T) {
+func TestAVersionedSegmentAllocatesNothingExtraInAnEvaluation_AllocationsBudget(t *testing.T) {
 	plain := segment.Definition{Name: ctxBeta, Type: segment.TypeRedis, OnError: segment.OnErrorMember}
 	versioned := plain
 	versioned.Version = &segment.VersionSpec{Key: "seg:beta:version"}

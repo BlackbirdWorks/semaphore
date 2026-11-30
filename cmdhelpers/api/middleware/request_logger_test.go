@@ -320,11 +320,11 @@ func TestLogRequest(t *testing.T) {
 	}
 }
 
-// TestLogRequestDisabledLevel checks that a disabled level costs nothing: no record, no allocation.
+// TestLogRequestDisabledLevel_AllocationsBudget checks that a disabled level costs nothing: no record, no allocation.
 // It is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestLogRequestDisabledLevel(t *testing.T) {
+func TestLogRequestDisabledLevel_AllocationsBudget(t *testing.T) {
 	obs, logs := slogutil.NewObserver(slog.LevelError)
 	rec := middleware.RequestRecord{Status: http.StatusOK, Method: http.MethodGet, URI: "/v1/eval?apiKey=x"}
 	ctx := context.Background()

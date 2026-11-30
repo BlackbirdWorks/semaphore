@@ -41,8 +41,8 @@ func flagWithMetadata(metadata map[string]any) *flagdef.InternalFlag {
 
 func mapID(m map[string]uint32) uintptr { return reflect.ValueOf(m).Pointer() }
 
-// Each flag is encoded once, by the first call, and every later call answers from the memo: the same map, no
-// allocation (measured in TestFlagSet_ViewAllocations). Many goroutines asking at once all get one answer.
+// Each flag is encoded once, by the first call, and every later call answers from the memo: the same map, no allocation
+// (measured in TestFlagSet_ViewAllocations_AllocationsBudget). Many goroutines asking at once all get one answer.
 func TestChange_EncodesEachFlagOnce(t *testing.T) {
 	t.Parallel()
 

@@ -421,11 +421,11 @@ func TestNew_RequiresStreams(t *testing.T) {
 	require.ErrorIs(t, err, corehttp.ErrNoStreams)
 }
 
-// TestAdapter_FlagChangeIsComputedOnce: the hashes of a flag set are computed by its first call, the next calls
-// return the same table and do not allocate (no flag is encoded again).
+// TestAdapter_FlagChangeIsComputedOnce_AllocationsBudget: the hashes of a flag set are computed by its first call, the
+// next calls return the same table and do not allocate (no flag is encoded again).
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestAdapter_FlagChangeIsComputedOnce(t *testing.T) {
+func TestAdapter_FlagChangeIsComputedOnce_AllocationsBudget(t *testing.T) {
 	rig := newV2(t)
 
 	flagSet, err := corehttp.NewAdapter(rig.core).FlagSet(tenantKey)

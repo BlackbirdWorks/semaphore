@@ -50,7 +50,9 @@ func BenchmarkSnapshotSegment(b *testing.B) {
 
 			for b.Loop() {
 				_, err := eval.BoolVariationDetails(b.Context(), set, audienceFlag, evalCtx, false)
-				require.NoError(b, err)
+				if err != nil {
+					require.NoError(b, err)
+				}
 			}
 		})
 	}

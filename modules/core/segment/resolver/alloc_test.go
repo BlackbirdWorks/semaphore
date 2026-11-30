@@ -25,12 +25,12 @@ func cheapestAllocs(f func()) float64 {
 	return cheapest
 }
 
-// TestCacheHitAllocatesNothing pins the hit path: every lookup answered by the cache, with or without an observer.
-// The results are kept in a sink, so the compiler cannot drop the call, and a control row that must allocate proves
-// that the measurement sees allocations.
+// TestCacheHitAllocatesNothing_AllocationsBudget pins the hit path: every lookup answered by the cache, with or without
+// an observer. The results are kept in a sink, so the compiler cannot drop the call, and a control row that must
+// allocate proves that the measurement sees allocations.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestCacheHitAllocatesNothing(t *testing.T) {
+func TestCacheHitAllocatesNothing_AllocationsBudget(t *testing.T) {
 	tests := []struct {
 		opts       *resolver.Options
 		name       string

@@ -49,7 +49,9 @@ func BenchmarkMembershipOnlyReload(b *testing.B) {
 					b.Context(),
 					content(uint64(i+2), base.with(objs{segObject: segObj(docs[i%2])})),
 				)
-				require.NoError(b, err)
+				if err != nil {
+					require.NoError(b, err)
+				}
 
 				builder.Commit(built)
 			}

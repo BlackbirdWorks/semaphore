@@ -72,18 +72,18 @@ type refusalEndpoint struct {
 func refusalEndpoints() []refusalEndpoint {
 	return []refusalEndpoint{
 		{name: "ofrep-single", method: http.MethodPost, path: badKeySingle, body: benchEvalBody},
-		{name: "ofrep-bulk", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: benchEvalBody},
-		{name: "eval", method: http.MethodPost, path: evalPath,
+		{name: routeBulk, method: http.MethodPost, path: pathBulk, body: benchEvalBody},
+		{name: routeEval, method: http.MethodPost, path: evalPath,
 			body: `{"evaluationContext":{"key":"user-1"},"defaultValue":false}`},
 		{
 			name:   "allflags",
 			method: http.MethodPost,
-			path:   "/v1/allflags",
+			path:   pathAllFlags,
 			body:   `{"evaluationContext":{"key":"user-1"}}`,
 		},
 		{name: "collector", method: http.MethodPost, path: "/v1/data/collector", body: benchCollector},
 		{name: "configuration", method: http.MethodPost, path: "/v1/flag/configuration", body: `{}`},
-		{name: "flag-change", method: http.MethodGet, path: "/v1/flag/change"},
+		{name: routeChange, method: http.MethodGet, path: pathChange},
 		{name: manifestName, method: http.MethodGet, path: "/openfeature/v0/manifest"},
 		{name: "sse", method: http.MethodGet, path: "/stream/v1/sse/flag/change", keyInQuery: true, noValid: true},
 		{name: "ws", method: http.MethodGet, path: "/stream/v1/ws/flag/change", keyInQuery: true, noValid: true},

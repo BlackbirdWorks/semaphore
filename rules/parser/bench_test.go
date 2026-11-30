@@ -87,8 +87,11 @@ func benchNewAndProcess(b *testing.B, rule string) {
 
 	for range b.N {
 		ev := newBenchEvaluator(b, rule)
+
 		_, err := ev.Process(benchInput)
-		require.NoError(b, err)
+		if err != nil {
+			require.NoError(b, err)
+		}
 	}
 }
 
@@ -108,7 +111,10 @@ func BenchmarkLogicalExpressionBigTreeCached(b *testing.B) {
 
 	for range b.N {
 		_, err := eval.Process(benchInput)
-		require.NoError(b, err)
+		if err != nil {
+			require.NoError(b, err)
+		}
+
 		eval.Reset()
 	}
 }
@@ -157,7 +163,9 @@ func BenchmarkProcess(b *testing.B) {
 
 			for range b.N {
 				_, procErr := eval.Process(benchInput)
-				require.NoError(b, procErr)
+				if procErr != nil {
+					require.NoError(b, procErr)
+				}
 			}
 		})
 	}
@@ -243,8 +251,11 @@ func BenchmarkNewEvaluatorFirstProcess(b *testing.B) {
 
 	for range b.N {
 		ev := newBenchEvaluator(b, rule)
+
 		_, err := ev.Process(benchInput)
-		require.NoError(b, err)
+		if err != nil {
+			require.NoError(b, err)
+		}
 	}
 }
 

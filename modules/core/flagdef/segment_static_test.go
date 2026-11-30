@@ -129,7 +129,7 @@ func TestDynamicSegmentWithoutProviderIsNotConfigured(t *testing.T) {
 // A static segment costs no more allocations than the same rule over an `in [...]` list.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestStaticSegmentAllocatesNoMoreThanAnInList(t *testing.T) {
+func TestStaticSegmentAllocatesNoMoreThanAnInList_AllocationsBudget(t *testing.T) {
 	cheapest := func(query string, catalog *segment.Catalog) float64 {
 		flag := onOffFlag(queryRule("r", query))
 		svc := flagdef.NewService()

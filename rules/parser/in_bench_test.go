@@ -73,7 +73,9 @@ func BenchmarkIn(b *testing.B) {
 
 						for range b.N {
 							_, procErr := eval.Process(input)
-							require.NoError(b, procErr)
+							if procErr != nil {
+								require.NoError(b, procErr)
+							}
 						}
 					})
 				}
@@ -99,7 +101,9 @@ func BenchmarkInCompile(b *testing.B) {
 
 				for range b.N {
 					_, err := newBenchEvaluator(b, rule).Process(input)
-					require.NoError(b, err)
+					if err != nil {
+						require.NoError(b, err)
+					}
 				}
 			})
 		}

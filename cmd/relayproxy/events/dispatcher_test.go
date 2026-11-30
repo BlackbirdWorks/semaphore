@@ -379,7 +379,7 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 }
 
 //nolint:paralleltest // testing.AllocsPerRun panics in a parallel test
-func TestDispatcher_NoExporterCostsNothing(t *testing.T) {
+func TestDispatcher_NoExporterCostsNothing_AllocationsBudget(t *testing.T) {
 	disp := startDispatcher(t, newFactory(), &events.DispatcherConfig{})
 	event := ev(1)
 
@@ -391,7 +391,7 @@ func TestDispatcher_NoExporterCostsNothing(t *testing.T) {
 }
 
 //nolint:paralleltest // testing.AllocsPerRun panics in a parallel test
-func TestDispatcher_CollectAllocatesNothing(t *testing.T) {
+func TestDispatcher_CollectAllocatesNothing_AllocationsBudget(t *testing.T) {
 	fac := newFactory()
 	fac.gate = newGate(t)
 

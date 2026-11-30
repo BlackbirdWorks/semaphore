@@ -64,7 +64,9 @@ func BenchmarkEvaluationTracking(b *testing.B) {
 
 			for b.Loop() {
 				_, err = flagSet.RawVariation(b.Context(), flag, evalCtx, nil)
-				require.NoError(b, err)
+				if err != nil {
+					require.NoError(b, err)
+				}
 			}
 		})
 	}

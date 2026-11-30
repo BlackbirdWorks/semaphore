@@ -15,7 +15,7 @@ import (
 // the configuration view allocates its map and nothing per flag.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestFlagSet_ViewAllocations(t *testing.T) {
+func TestFlagSet_ViewAllocations_AllocationsBudget(t *testing.T) {
 	set := runtimeOf(t, []byte(loadtest.ManyFlagsYAML(100)), "yaml")
 
 	first, err := set.Change()

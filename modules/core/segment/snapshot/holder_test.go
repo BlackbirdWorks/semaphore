@@ -95,7 +95,7 @@ func TestContainsAnswersItsOwnSegmentOnly(t *testing.T) {
 }
 
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestMembershipCheckAllocatesNothing(t *testing.T) {
+func TestMembershipCheckAllocatesNothing_AllocationsBudget(t *testing.T) {
 	holder, _ := loaded(t, "a", "b", "c")
 	lookups := []segment.Lookup{{Segment: segAlpha, ID: "a"}, {Segment: segAlpha, ID: "z"}}
 	ctx := context.Background()

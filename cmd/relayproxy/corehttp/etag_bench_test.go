@@ -29,11 +29,11 @@ type etagRoute struct {
 
 func etagRoutes() []etagRoute {
 	return []etagRoute{
-		{name: "flag-change", method: http.MethodGet, path: pathChange},
+		{name: routeChange, method: http.MethodGet, path: pathChange},
 		{name: "flag-configuration", method: http.MethodPost, path: pathConfig, body: `{}`},
 		{name: "flag-configuration-list", method: http.MethodPost, path: pathConfig,
 			body: `{"flags":["flag-1","flag-2","flag-3"]}`},
-		{name: "ofrep-bulk", method: http.MethodPost, path: pathBulk, body: etagBenchBody},
+		{name: routeBulk, method: http.MethodPost, path: pathBulk, body: etagBenchBody},
 	}
 }
 
@@ -74,14 +74,14 @@ func BenchmarkETagRoutes(b *testing.B) {
 				{name: "304", ifNoneMatch: tag, want: http.StatusNotModified},
 			} {
 				b.Run(route.name+"/flags="+strconv.Itoa(flags)+"/"+tt.name, func(b *testing.B) {
+					lean := newLeanRequest(b, route.method, route.path, route.body, tt.ifNoneMatch)
+
 					b.ReportAllocs()
 
 					var code int
 
 					for b.Loop() {
-						rec := httptest.NewRecorder()
-						rig.handler.ServeHTTP(rec, route.request(b, tt.ifNoneMatch))
-						code = rec.Code
+						code = lean.serve(rig.handler)
 					}
 
 					require.Equal(b, tt.want, code)
@@ -96,7 +96,7 @@ func BenchmarkETagRoutes(b *testing.B) {
 // full answer of the same endpoint allocates for 1000 flags, which is the control row (it must allocate, at least once
 // per flag). It is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too, and a test
 // that changes the working directory (which is process wide) cannot be parallel.
-func TestETagRoutes_Allocations(t *testing.T) {
+func TestETagRoutes_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	small := newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(10)})

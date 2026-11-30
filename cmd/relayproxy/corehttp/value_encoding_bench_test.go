@@ -3,7 +3,6 @@ package corehttp_test
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -82,16 +81,6 @@ func newValueRoutes(tb testing.TB, flags int, value string) *valueRoutes {
 	}
 }
 
-func valueRequest(tb testing.TB, path, body string) *http.Request {
-	tb.Helper()
-
-	req := httptest.NewRequestWithContext(tb.Context(), http.MethodPost, path, strings.NewReader(body))
-	req.Header.Set(contentType, "application/json")
-	req.Header.Set(xAPIKey, tenantKey)
-
-	return req
-}
-
 // BenchmarkValueEncoding measures what a variation value costs on the evaluation endpoints, by kind of value: OFREP
 // single and bulk (10, 100 and 1000 flags), and the version 1 single and all flags answers, through the handlers.
 func BenchmarkValueEncoding(b *testing.B) {
@@ -99,23 +88,23 @@ func BenchmarkValueEncoding(b *testing.B) {
 
 	const evalBody = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}},"defaultValue":false}`
 
-	const allBody = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}}}`
-
 	kinds := valueKinds()
 
 	for _, kind := range []string{"boolean", "string", "integer", "float", "object-small", "object-2KiB", "array"} {
 		b.Run("ofrep-single/"+kind, func(b *testing.B) {
 			single := newValueRoutes(b, 10, kinds[kind])
+			lean := newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags/flag-0", flagBody, "")
+			lean.req.SetPathValue("flagKey", "flag-0")
 
 			b.ReportAllocs()
 
 			for b.Loop() {
-				req := valueRequest(b, "/ofrep/v1/evaluate/flags/flag-0", flagBody)
-				req.SetPathValue("flagKey", "flag-0")
+				var err error
 
-				rec := httptest.NewRecorder()
-				require.NoError(b, single.ofrep.Evaluate(rec, req))
-				single.status = rec.Code
+				single.status, err = lean.call(single.ofrep.Evaluate)
+				if err != nil {
+					require.NoError(b, err)
+				}
 			}
 
 			require.Equal(b, http.StatusOK, single.status)
@@ -123,74 +112,98 @@ func BenchmarkValueEncoding(b *testing.B) {
 
 		b.Run("v1-single/"+kind, func(b *testing.B) {
 			single := newValueRoutes(b, 10, kinds[kind])
+			lean := newLeanRequest(b, http.MethodPost, "/v1/feature/flag-0/eval", evalBody, "")
+			lean.req.SetPathValue("flagKey", "flag-0")
 
 			b.ReportAllocs()
 
 			for b.Loop() {
-				req := valueRequest(b, "/v1/feature/flag-0/eval", evalBody)
-				req.SetPathValue("flagKey", "flag-0")
+				var err error
 
-				rec := httptest.NewRecorder()
-				require.NoError(b, single.eval.Handler(rec, req))
-				single.status = rec.Code
+				single.status, err = lean.call(single.eval.Handler)
+				if err != nil {
+					require.NoError(b, err)
+				}
 			}
 
 			require.Equal(b, http.StatusOK, single.status)
 		})
 
 		for _, flags := range []int{10, 100, 1000} {
-			name := kind + "/flags=" + strconv.Itoa(flags)
-
-			b.Run("ofrep-bulk/"+name, func(b *testing.B) {
-				bulk := newValueRoutes(b, flags, kinds[kind])
-
-				b.ReportAllocs()
-
-				for b.Loop() {
-					rec := httptest.NewRecorder()
-					require.NoError(
-						b,
-						bulk.ofrep.BulkEvaluate(rec, valueRequest(b, "/ofrep/v1/evaluate/flags", flagBody)),
-					)
-					bulk.status = rec.Code
-				}
-
-				require.Equal(b, http.StatusOK, bulk.status)
-			})
-
-			b.Run("ofrep-bulk-parallel/"+name, func(b *testing.B) {
-				bulk := newValueRoutes(b, flags, kinds[kind])
-
-				var failures atomic.Int64
-
-				b.ReportAllocs()
-				b.ResetTimer()
-				b.RunParallel(func(pb *testing.PB) {
-					for pb.Next() {
-						rec := httptest.NewRecorder()
-
-						err := bulk.ofrep.BulkEvaluate(rec, valueRequest(b, "/ofrep/v1/evaluate/flags", flagBody))
-						if err != nil || rec.Code != http.StatusOK {
-							failures.Add(1)
-						}
-					}
-				})
-				require.Zero(b, failures.Load(), "the failed bulk evaluations")
-			})
-
-			b.Run("v1-allflags/"+name, func(b *testing.B) {
-				bulk := newValueRoutes(b, flags, kinds[kind])
-
-				b.ReportAllocs()
-
-				for b.Loop() {
-					rec := httptest.NewRecorder()
-					require.NoError(b, bulk.all.Handler(rec, valueRequest(b, "/v1/allflags", allBody)))
-					bulk.status = rec.Code
-				}
-
-				require.Equal(b, http.StatusOK, bulk.status)
-			})
+			benchValueBulk(b, kind, kinds[kind], flags)
 		}
 	}
+}
+
+// benchValueBulk measures the bulk answers (OFREP bulk serial and parallel, version 1 all flags) for a flag set of the
+// given size whose flags have one kind of value.
+func benchValueBulk(b *testing.B, kind, value string, flags int) {
+	b.Helper()
+
+	const (
+		flagBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
+		allBody  = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}}}`
+	)
+
+	name := kind + "/flags=" + strconv.Itoa(flags)
+
+	b.Run("ofrep-bulk/"+name, func(b *testing.B) {
+		bulk := newValueRoutes(b, flags, value)
+		lean := newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags", flagBody, "")
+
+		b.ReportAllocs()
+
+		for b.Loop() {
+			var err error
+
+			bulk.status, err = lean.call(bulk.ofrep.BulkEvaluate)
+			if err != nil {
+				require.NoError(b, err)
+			}
+		}
+
+		require.Equal(b, http.StatusOK, bulk.status)
+	})
+
+	b.Run("ofrep-bulk-parallel/"+name, func(b *testing.B) {
+		bulk := newValueRoutes(b, flags, value)
+
+		source := requestSource(func() *leanRequest {
+			return newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags", flagBody, "")
+		})
+
+		var failures atomic.Int64
+
+		b.ReportAllocs()
+		b.ResetTimer()
+		b.RunParallel(func(pb *testing.PB) {
+			lean := source()
+
+			for pb.Next() {
+				err := bulk.ofrep.BulkEvaluate(lean.prepare())
+				if err != nil || lean.sink.status != http.StatusOK {
+					failures.Add(1)
+				}
+			}
+		})
+		require.Zero(b, failures.Load(), "the failed bulk evaluations")
+	})
+
+	b.Run("v1-allflags/"+name, func(b *testing.B) {
+		bulk := newValueRoutes(b, flags, value)
+		lean := newLeanRequest(b, http.MethodPost, "/v1/allflags", allBody, "")
+
+		b.ReportAllocs()
+
+		for b.Loop() {
+			var err error
+
+			bulk.status, err = lean.call(bulk.all.Handler)
+			if err != nil {
+				require.NoError(b, err)
+			}
+		}
+
+		require.Equal(b, http.StatusOK, bulk.status)
+	})
 }

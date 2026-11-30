@@ -82,16 +82,17 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 			{name: "matching-etag", ifNoneMatch: route.tag, want: http.StatusNotModified},
 		} {
 			b.Run("flags="+strconv.Itoa(flags)+"/"+tt.name, func(b *testing.B) {
+				lean := newLeanRequest(b, http.MethodPost, pathBulk, benchBulkBody, tt.ifNoneMatch)
+
 				b.ReportAllocs()
 
-				for b.Loop() {
-					rec := httptest.NewRecorder()
-					route.handler.ServeHTTP(rec, route.request(b, tt.ifNoneMatch))
+				var status int
 
-					if rec.Code != tt.want {
-						require.Equal(b, tt.want, rec.Code)
-					}
+				for b.Loop() {
+					status = lean.serve(route.handler)
 				}
+
+				require.Equal(b, tt.want, status)
 			})
 		}
 	}
@@ -101,7 +102,7 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 // same for 10 and for 100 flags, and a fraction of what the evaluation of the 100 flags allocates, which is the control
 // row (it must allocate, at least once per flag). It is not parallel on purpose: AllocsPerRun counts the allocations of
 // the parallel tests too, and a test that changes the working directory (which is process wide) cannot be parallel.
-func TestBulkEvaluate_Allocations(t *testing.T) {
+func TestBulkEvaluate_AllocationsBudget(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	small := newBulkRoute(t, 10)

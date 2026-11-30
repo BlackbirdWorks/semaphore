@@ -79,7 +79,7 @@ func TestCatalogWithSetsRejectsMembersOfAnUndefinedSegment(t *testing.T) {
 // The lookup of a static segment allocates nothing.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestCatalogMemberAllocatesNothing(t *testing.T) {
+func TestCatalogMemberAllocatesNothing_AllocationsBudget(t *testing.T) {
 	catalog, err := segment.NewCatalogWithSets(
 		map[string]*segment.MemberSet{segBeta: segment.NewMemberSet([]string{memberAlice})},
 		segment.Definition{Name: segBeta, Type: segment.TypeFile},

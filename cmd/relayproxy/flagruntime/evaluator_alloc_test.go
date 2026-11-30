@@ -30,7 +30,7 @@ import (
 // It is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestEvaluator_AllocationsEqualTheEngine(t *testing.T) {
+func TestEvaluator_AllocationsEqualTheEngine_AllocationsBudget(t *testing.T) {
 	svc := newService(t)
 	set := shapesSet(t)
 	eval := flagruntime.NewEvaluator(svc, nil)
@@ -113,7 +113,7 @@ func TestEvaluator_AllocationsEqualTheEngine(t *testing.T) {
 // flag is the engine's own, so there the typed call costs what RawVariation costs.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestEvaluator_TypedJSONCopiesOnce(t *testing.T) {
+func TestEvaluator_TypedJSONCopiesOnce_AllocationsBudget(t *testing.T) {
 	svc := newService(t)
 	set := shapesSet(t)
 	eval := flagruntime.NewEvaluator(svc, nil)
@@ -215,7 +215,7 @@ func TestEvaluator_TypedJSONCopiesOnce(t *testing.T) {
 // states): the evaluator adds nothing, and the all-flags state does not copy the values.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestEvaluator_AllFlagsAllocationsEqualTheEngine(t *testing.T) {
+func TestEvaluator_AllFlagsAllocationsEqualTheEngine_AllocationsBudget(t *testing.T) {
 	svc := newService(t)
 	data := staticFlagsYAML(100)
 	set := runtimeOf(t, data, "yaml")
@@ -250,7 +250,7 @@ func TestEvaluator_AllFlagsAllocationsEqualTheEngine(t *testing.T) {
 // a snapshot). The event is built by the exporter package with the same inputs.
 //
 //nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestEvaluator_TrackedAllocations(t *testing.T) {
+func TestEvaluator_TrackedAllocations_AllocationsBudget(t *testing.T) {
 	svc := newService(t)
 	set := shapesSet(t)
 	ctx := ownedContext()

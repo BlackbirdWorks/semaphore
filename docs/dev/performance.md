@@ -1,6 +1,6 @@
-# Performance: the soak harness
+# Performance: the soak harness, the benchmarks and the allocation guard
 
-For developers. The user page is [Performance](../performance.md). The numbers below come from the harness.
+For developers. The user page is [Performance](../performance.md). The numbers of the first paragraph come from the harness, the table of figures from the benchmarks.
 
 On a commodity 4-core machine, one relay proxy answers about 60,000 single-flag evaluations per second over HTTP/1.1
 with a median latency around 0.1 ms. A bulk request that returns 48 flags answers about 20,000 times per second, which
@@ -30,3 +30,126 @@ Object and array variation values are encoded once, when the flags are loaded, s
 A request that holds the tag of the flag change or configuration answer is answered `304` without building the body, so
 the cost does not depend on the number of flags. A bulk request that holds a tag the relay remembers is answered without
 an evaluation, see [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation).
+
+## Benchmarks of the hot paths
+
+The benchmarks measure one thing each, without a network. Run them on a quiet machine, with test binaries built once and
+pinned to CPUs, as in [the rules of the repository](../../AGENTS.md#performance):
+
+```shell
+# the base: a worktree of the revision to compare with (it must have the benchmark); both are built with -pgo=off
+git worktree add /tmp/semaphore-base <revision>
+(cd /tmp/semaphore-base && go test -pgo=off -c -o /tmp/corehttp-base.test ./cmd/relayproxy/corehttp)
+go test -pgo=off -c -o /tmp/corehttp.test ./cmd/relayproxy/corehttp
+cd cmd/relayproxy/corehttp
+# ten rounds, one measurement of each binary per round, so a change of the machine hits both alike
+: > base.txt; : > new.txt
+for round in $(seq 10); do
+  taskset -c 2,3 /tmp/corehttp-base.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
+    -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 1 >> base.txt
+  taskset -c 2,3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^serial$' \
+    -test.benchmem -test.benchtime 0.3s -test.cpu 1 -test.count 1 >> new.txt   # one core at a time
+done
+taskset -c 0-3 /tmp/corehttp.test -test.run '^$' -test.bench 'BenchmarkHotPaths/.*/.*/.*/^parallel$' \
+  -test.benchmem -test.cpu 4 -test.count 10 > new-parallel.txt                  # the production shape
+benchstat base.txt new.txt
+```
+
+- Always pass `-test.cpu`: without it the number of threads follows the machine and the figures do not compare.
+- Check `uptime` first (load under 1), and run one thing at a time. Alternate the base and the new binary, one
+  measurement each per round, as the loop does.
+- A comparison needs the same benchmark code on both sides. Before the harness of this pull request, the benchmarks
+  built the request and the recorder inside the timed loop, so a base from before it measures a different operation.
+  Build both binaries from the benchmark files of the new revision (copy them into the base worktree), or do not
+  compare across that change.
+- A sub-benchmark name is split at every `/` and each part is a regular expression that matches anywhere:
+  `flags=100` also selects `flags=1000`. Anchor it, `^flags=100$`.
+- `-tags=bench` builds the benchmarks of the root package and of the stream service.
+
+What the benchmarks of the relay do:
+
+- `BenchmarkHotPaths` (`cmd/relayproxy/corehttp`) sends one request again and again through the whole handler chain
+  (authentication, routing, middleware, handler, encoding) with a writer that keeps the status only. Every endpoint of the
+  evaluation path has a row for 1, 100 and 1,000 flags, serial and from all the cores; the conditional ones also have a
+  `304` row.
+- `BenchmarkCollector`, `BenchmarkReload`, `BenchmarkRefusal` and `BenchmarkRefusalParallel` measure the event
+  collector, a swap of a generation and the refusal of a bad key.
+- The engine, the rule engine, the stream fan-out and the load of flags have their own benchmarks in their packages.
+
+Rules for a benchmark: build the inputs before the timer, call `b.ReportAllocs()`, keep the result, and never call
+`require` in the loop (`require.NoError(b, nil)` costs 150 ns because it calls `b.Helper`, `require.Equal` 350 ns): check
+with a plain `if` and call `require` only on failure. Goroutines of `RunParallel` build nothing and call no `require`.
+
+## Allocation guard
+
+Every main path has a test, `Test..._AllocationsBudget`, with the exact number of allocations of one operation:
+
+| Package | Paths |
+|---|---|
+| `cmd/relayproxy/corehttp` | OFREP single and bulk, version 1 single and all flags, flag change, configuration, collector, a refused key, through the whole chain |
+| root | one evaluation (no rule, query, percentage) and the state of all flags |
+| `rules/parser` | `Process` on ten kinds of rule |
+| `cmd/relayproxy/service/stream` | a broadcast to 1 and 100 clients |
+| `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags |
+
+- A figure that rose fails the row: remove the allocation, or, if it is needed, say why in the pull request and set the
+  new figure in the row. A figure that fell fails it too: an optimisation worked, set the new figure so the gain is kept.
+- The failure message of a row names the path, the budget and the measured figure, and says whether it ROSE or FELL.
+  To find the new allocation of a path that rose, run the test in the package directory with a memory profile that
+  records every allocation, and list the top functions:
+
+  ```shell
+  go test -pgo=off -run '^TestXxx_AllocationsBudget$' -memprofile mem.out -memprofilerate=1
+  go tool pprof -sample_index=alloc_objects -top mem.out
+  ```
+
+- One naming rule: every test that counts allocations with `testing.AllocsPerRun` (directly or through a helper) is
+  named `Test..._AllocationsBudget`. `task test-alloc-guard` selects the packages and the tests by that name, and first
+  runs `.github/ci-scripts/alloc_guard.py check`, which fails and lists a test that counts allocations under another
+  name.
+- To read the figures of every row, run the test with `-v`: it logs them. Under `-race` the rows have their own figures
+  (`wantRaceAllocs`).
+- The figure is the least of 100 single runs (15 for the build row) with the garbage collector off, after one
+  collection. A minimum is the right measure because the noise is only ever added: `testing.AllocsPerRun` counts the
+  mallocs of the whole process, and the Go runtime refreshes its type-assertion and type-switch caches at random, about
+  1 call in 1024 (`runtime/iface.go`), and each refresh allocates. A run can therefore measure one or two more than
+  the real figure, never fewer, and the least sample is the real one. The collection
+  empties the `sync.Pool`s once, before the runs, and no collection runs during them. The race detector drops one item in
+  four from a pool at random, so a row that evaluates a query uses a flag set without one, and the build row is a floor
+  under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, at their exact figures.
+- What the least of 100 can hide: the minimum is a best case. It hides any allocation that a request does not make in
+  every run, however often it makes it: one request in 1,000, one in 10, even one in two. A single run without it sets
+  the figure. The guard counts only what every request allocates, and it measures the request that finds everything in
+  place (a warm cache, a full pool).
+- The bulk and all-flags rows use flags without a query (see above), so a query that allocates once per flag (33 per
+  request of 100 flags, `pkgs/evalcore/serializer.go`) is not guarded by them. The rows for a single evaluation with a
+  query are.
+
+## Figures
+
+One core, 100 flags in the flag set unless said otherwise, whole handler chain, no network, built with `-pgo=off` (the
+relay binary with its committed profile allocates one less per request, see [PGO](pgo.md#measured-gain)). Each figure
+is the median of five runs. A 304 does not depend on the number of flags except for the configuration (derived from the flags it lists).
+
+| Path | ns/op | B/op | allocs/op | four cores, ns/op |
+|---|---|---|---|---|
+| OFREP single, static | 10,050 | 3,182 | 43 | 2,630 |
+| OFREP single, query | 11,200 | 3,208 | 45 | 2,930 |
+| OFREP bulk, 100 flags | 108,500 | 14,130 | 170 | 26,200 |
+| OFREP bulk, 1,000 flags | 983,000 | 115,474 | 1,370 | 241,000 |
+| OFREP bulk, 304 | 6,400 | 2,299 | 29 | 1,720 |
+| Version 1 single | 9,280 | 2,974 | 37 | 2,400 |
+| Version 1 all flags | 160,600 | 52,622 | 280 | 39,100 |
+| Flag change, 200 (1,000 flags) | 212,900 | 5,995 | 1,031 | 54,900 |
+| Flag change, 304 | 4,840 | 1,968 | 29 | 1,320 |
+| Configuration, 200 (1,000 flags) | 2,149,000 | 279,816 | 7,381 | 541,000 |
+| Configuration, 304 (1,000 flags) | 39,000 | 2,433 | 36 | 9,860 |
+| Refused key | 3,050 | 979 | 16 | |
+| Collector, 100 events | 1,905,000 | 868,323 | 13,238 | 507,000 |
+| Reload, 1,000 flags | 50,200,000 | 14,662,582 | 250,201 | |
+| Engine, static / query / percentage | 177 / 781 / 342 | 24 / 40 / 24 | 1 / 2 / 1 | |
+| `Process` of one rule (rule engine) | 37 to 111 | 0 | 0 | |
+| Stream broadcast, 100 clients | 132,800 | 53,050 | 903 | |
+| Load of 1,000 flags with distinct queries | 21,200,000 | 10,028,302 | 165,121 | |
+
+The engine, the rule engine and the single evaluation do not depend on the size of the flag set.
