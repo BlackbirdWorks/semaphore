@@ -2,8 +2,8 @@
 
 This guide runs a relay proxy on your machine, against an S3-compatible bucket, and changes flags while it runs. You
 write a [bootstrap file](bootstrap-config.md) that names the bucket, put a flag and a flag set file in it, start the
-relay, evaluate a flag, change the flag, add a second flag set, and remove it. Nothing restarts and nothing is
-published: the relay finds the files itself.
+relay, evaluate a flag, change the flag, add a second flag set, and remove it. Nothing restarts: the relay finds the
+files itself.
 
 Every command and file on this page is run by a test of the repository (`internal/docstest`), in the order shown. Run
 each block in the same shell and the same directory.
@@ -210,6 +210,5 @@ docker rm -f semaphore-s3
 - Connect an application using a standard OpenFeature SDK with [OFREP](../openfeature/ofrep.md).
 - Read the [bootstrap file reference](bootstrap-config.md) and the [schema reference](../reference/schema.md).
 - Run the relay on a directory instead of S3: [getting started with a directory](getting-started-file-store.md).
-- Prefer a reviewed, versioned release of your flags (publish, history, rollback)? See
-  [two ways to run](direct-or-published.md).
+- Roll a flag back: put the old file back in the bucket (turn on S3 versioning to keep the old versions).
 - Migrating from the GO Feature Flag relay proxy: see [the migration note](../migration/from-go-feature-flag.md).

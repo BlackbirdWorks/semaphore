@@ -1,11 +1,11 @@
 # Connections
 
 A **connection** is a named backend of the [bootstrap file](../relay-proxy/bootstrap-config.md): one S3 bucket, one
-directory, one HTTP endpoint. The control plane and the exporters refer to it by name.
+directory, one HTTP endpoint. The flag set sources and the exporters refer to it by name.
 
 ## Example
 
-Two S3 connections, one on AWS and one on an S3 compatible store, and the control plane that reads from the first:
+Two S3 connections, one on AWS and one on an S3 compatible store, and a flag set source that reads from the first:
 
 ```yaml
 version: 2
@@ -45,7 +45,7 @@ Every key, its default and its allowed values are in the [schema reference](../r
 | `caBundleFile` | PEM file of extra certificate authorities, for a private store |
 | `timeouts`, `retry` | Connect and request timeouts, retry attempts and backoff |
 
-The `file`, `http` and cloud kinds are described with their [stores](control-plane-polling.md).
+A `file` connection is described in [directory as flag source](control-plane-file-store.md). Flag set sources use `s3` or `file` connections.
 
 ## Credentials
 

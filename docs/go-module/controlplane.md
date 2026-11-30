@@ -1,11 +1,14 @@
-# Control plane document format (`controlplane`)
+# Document format (`controlplane`)
 
-The package `github.com/blackbirdworks/semaphore/controlplane` is the format of the documents a publisher writes to a
-store (for example S3) and that the relay proxy reads: the manifest, the flag-set documents and the flag objects.
+> **Note.** This page is for Go programs that use the `controlplane` package. The relay proxy does not read these
+> documents: it reads [flag set files](../relay-proxy/flag-sources.md) and computes what it serves itself.
+
+The package `github.com/blackbirdworks/semaphore/controlplane` is the format of the documents a Go program can write to a
+store (for example S3): the manifest, the flag-set documents and the flag objects.
 
 - Import one package, fill exported structs, call a `Marshal` function, write the bytes.
-- The relay is built to decode and validate with the same package, so "valid for the publisher" is "accepted by the
-  relay". The relay reader and the `semaphore-cli publish` command use the same package.
+- The relay is built to decode and validate with the same package, so "valid for the writer" is "accepted by the
+  relay code". The relay uses the same package for flag files and segments files.
 - It is the public, stability-guaranteed Go package of the module: its API follows semantic versioning.
 
 ## Documents
@@ -65,7 +68,7 @@ objects:
 | `objects[].format` | `yaml`, `json` (and `toml` for `flags`) |
 | `objects[].version` | optional integer; 1 (the default) is the headerless flag format; a newer one is an entry problem |
 | `objects[].checksum` | `sha256` and 64 lower-case hex characters |
-| `objects[].size` | bytes. Size 0 is valid for the format, but the relay reader marks that entry `invalid-size` and skips it (the other entries still load), and `s3publish` refuses to write an empty object. A negative size makes the whole manifest invalid |
+| `objects[].size` | bytes. Size 0 is valid for the format, but the relay reader marks that entry `invalid-size` and skips it (the other entries still load), and a writer must not write an empty object. A negative size makes the whole manifest invalid |
 | `objects[].versionId` | optional version id of the store |
 
 ### Flag-set document
@@ -91,14 +94,14 @@ flagSets:
 - `segmentSources`: names of manifest objects of kind `segments`, each listed once. The segments that the rules of the
   flag set use are defined there.
 - `apiKeys`: plain inline strings (UUIDs), unique across all flag sets. They are secrets: neither the validator nor a
-  decoder prints them. Protect the bucket (read-only for the relay, write for the publisher) and encrypt it at rest.
+  decoder prints them. Protect the bucket (read-only for the relay, write for the people who change flags) and encrypt it at rest.
 
 ### Segments document
 
 An object of kind `segments` in the manifest. A flag set lists it in `segmentSources`.
 
 - A segment has no `type`.
-- With a `connection` it is a dynamic segment: its members are in a store, and the store kind is the one of the connection in the relay bootstrap file, which a publisher cannot see (only the shape of the name is checked).
+- With a `connection` it is a dynamic segment: its members are in a store, and the store kind is the one of the connection in the relay bootstrap file, which a writer of the file cannot see (only the shape of the name is checked).
 - Without one it is a static segment with its `members` inline.
 - Give exactly one of the two.
 
@@ -147,11 +150,10 @@ segments:
   - It decodes and validates each one, keeps its last good content when a later version is invalid, shows it in `/info`, and resolves the `segmentSources` of the flag sets that list it.
   - A segment source that is unresolved (removed, or never good) degrades the flag sets that list it: they keep their last good flags, or are not served when they never had any.
   - The definitions of a good segments object are used for evaluation: the relay hands them to the engine as the segment catalog of the flag sets that list it.
-- `semaphore-cli publish` and `publish verify` also run the engine checks of the `flagcheck` package. These are errors:
+- The `flagcheck` package runs the engine checks on the documents. These are errors:
   - a segment definition that the engine rejects
   - a `segment("name")` of a rule of a flag that the flag set serves that no segment source of the flag set defines (the later source wins on a duplicate flag key, as in the relay)
   - a name that two segment sources of one flag set define
-- `verify` skips the objects of other connections: the names that such a segment source could define are unknown, so nothing is reported as undefined while one is not read, and the report lists the skipped objects.
 
 ### Flag object
 
@@ -361,12 +363,12 @@ A reader that wants a last-known-good per entry uses the `FieldError` fields, no
 - A reader downloads an object, runs `VerifyChecksum` and compares the size; a mismatch rejects the object.
 - The reader limits what it downloads: an object of 16 MiB at most (`DefaultMaxObjectBytes`), 1 GiB for the distinct
   objects of a manifest (`DefaultMaxTotalBytes`), a manifest of 16 MiB at most (`DefaultMaxManifestBytes`) and
-  `DefaultMaxObjects` entries. A publisher must stay inside them ([`s3publish`](s3publish.md) does).
-- The `key` of an object is the absolute key in the bucket of its connection. A prefix is the business of the publisher;
+  `DefaultMaxObjects` entries. A writer must stay inside them.
+- The `key` of an object is the absolute key in the bucket of its connection. A prefix is the business of the writer;
   the reader never adds one.
 
 ## Versions and forward compatibility
 
-See [document versions and compatibility](document-versioning.md): within `semaphore/v1` only additive optional fields
+Within `semaphore/v1` only additive optional fields
 are added, readers ignore unknown fields, and a document of another `kind` or an unsupported `apiVersion` is rejected
 whole.

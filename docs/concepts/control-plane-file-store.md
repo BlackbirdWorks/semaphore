@@ -1,9 +1,9 @@
-# Control-plane file store
+# Directory as flag source
 
-The file store serves the manifest and its objects from a directory of the machine instead of S3. Use it when the
-connection of the control plane has `type: file`.
+The relay can read its flag set files and flag files from a directory of the machine instead of S3. Use it when the
+connection of a source has `type: file`.
 
-- Development and tests: a directory with a manifest and its objects, no emulator needed.
+- Development and tests: a directory with the files, no emulator needed.
 - A mounted volume that another process fills: a Kubernetes ConfigMap or Secret mount, an NFS or CSI volume.
 - Not for production fleets that already have a bucket: S3 is built to spread the load.
 
@@ -20,16 +20,16 @@ flagSets:
     - {connection: control, prefix: flagsets/}
 ```
 
-Keys are relative slash paths under `path`. The manifest key and every object `key` are read as `<path>/<key>`:
+Keys are relative slash paths under `path`. The prefix of a source and every `key` of a flag set file are read as
+`<path>/<key>`:
 
 ```text
 /etc/semaphore/control/
-  manifests/stable.yaml
-  objects/sha256/ab/ab12....json
+  flagsets/web.yaml
+  flags/checkout.yaml
 ```
 
-`semaphore-cli publish` can write a file store, see [publish](../tooling/publish.md#file-store). A publisher of your own
-writes each file atomically: a temporary file in the same directory, then a rename over the final name.
+Write each file atomically: a temporary file in the same directory, then a rename over the final name.
 
 ## Keys and links
 
@@ -43,23 +43,20 @@ writes each file atomically: a temporary file in the same directory, then a rena
 - A file that does not exist is missing, like an S3 `404`. A permission error is `denied`. Any other I/O error, and a
   root directory that is gone (an unmounted volume), is retryable: the relay recovers when the volume is back, without a
   restart.
-- An object `a` and an object `a/b` cannot exist together. Keys written by the publisher never clash.
-- A manifest that lists a `versionId` for a file connection is not served: a file has no versions.
+- A file `a` and a file `a/b` cannot exist together.
 
 ## Change detection
 
 - The relay polls: a change is seen at the next poll, never earlier (there is no file watch).
 - A rewrite in place that keeps size, modification time and inode is still seen.
-- A quiet poll reads only the manifest file, not the objects.
 
 ## Partial writes
 
 A writer that is not atomic can be caught in the middle by a poll.
 
-- A half-written object is refused (`size-mismatch` or `checksum-mismatch`), the last good content stays, and the next
-  poll reads it again.
-- A half-written manifest that does not decode is rejected and the previous one stays.
-- A manifest cut at a place where it still decodes cannot be told from a complete one: write the manifest atomically.
+- A file that changes while the relay reads it is read again at the next poll.
+- A half-written flag set file that does not parse keeps the last good version of the flag set.
+- A file cut at a place where it still parses cannot be told from a complete one: write files atomically.
 
 ## ConfigMap and Secret mounts
 
@@ -78,4 +75,4 @@ Kubernetes mounts a ConfigMap as a tree of relative links, swapped atomically on
 - A process that runs as root reads a file whatever its mode.
 - A network file system that hangs inside a read hangs that poll until the call returns.
 
-See [control-plane polling](control-plane-polling.md) for limits, failures and the cache directory.
+See [how the relay picks up changes](control-plane-polling.md) for limits, failures and the cache directory.

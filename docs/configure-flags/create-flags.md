@@ -2,7 +2,7 @@
 
 ## Overview
 
-In Semaphore, flags are defined as key/value entries in `YAML`, `JSON`, or `TOML` files and published to the relay with [`semaphore-cli publish`](../tooling/publish.md). The Go module loads them with a [**retriever**](../concepts/retriever.md).
+In Semaphore, flags are defined as key/value entries in `YAML`, `JSON`, or `TOML` files and put in a bucket or a directory that the relay reads, see [flag sets from your buckets](../relay-proxy/flag-sources.md). The Go module loads them with a [**retriever**](../concepts/retriever.md).
 
 > [!NOTE]
 > **OpenFeature definition**
@@ -23,7 +23,7 @@ display-banner:
     variation: disabled
 ```
 
-4. Publish the file to the control plane store with [`semaphore-cli publish`](../tooling/publish.md). In the Go module, store it where a [retriever](../integrations/retrievers/README.md) reads it.
+4. Save the file in the bucket or directory that a flag set file names (see [flag sets from your buckets](../relay-proxy/flag-sources.md)). In the Go module, store it where a [retriever](../integrations/retrievers/README.md) reads it.
 
 ### Supported types
 

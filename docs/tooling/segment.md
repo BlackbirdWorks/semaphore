@@ -3,18 +3,12 @@
 `semaphore-cli segment` loads and edits the members of a [dynamic segment](../configure-flags/segments-dynamic.md) in its
 Valkey or Redis store. The relay only reads membership; this is the write side.
 
-- The segment is named by its published definition (`--segments` and `--segment`): the key, the layout, the connection
+- The segment is named by its definition (`--segments` and `--segment`): the key, the layout, the connection
   and the version key come from it. Nothing that the definition says is typed again.
 - The connection comes from the [bootstrap file](../relay-proxy/bootstrap-config.md) (`--config`, or `SEMAPHORE_CONFIG`),
   with its secrets resolved from `fromEnv` and `fromFile`. The key prefix, the `normalize` setting and the longest id
   (`segments.resolver`) are read from it too, so the tool writes what the relay looks up.
-- `--segments` is a file (YAML or JSON) of kind `Segments`.
-  - Without it, the command reads the segments objects that the manifest of the `controlPlane` of the bootstrap file
-    lists, through the same object stores as the relay: the manifest, then each segments object, whose size and
-    checksum must be the listed ones.
-  - A segment name that two objects define is an error, and so is a manifest with no segments object.
-  - Errors name the manifest key and the object
-    (`manifest "m.json": objects[1] (people): key "...": checksum mismatch`).
+- `--segments` is a file (YAML or JSON) of kind `Segments`. It is the same file that a flag set file names in its `segments` list. The command needs it.
 
 ```yaml
 version: 2
@@ -79,7 +73,7 @@ semaphore-cli segment import --config relay.yaml --segment vip --from s3://ids-b
 - The formats, the normalisation, the limits and the counts are the ones of a file.
 
 - The S3 client is the one of the `s3` connection of the bootstrap file. `--source-connection <name>` names it; with
-  exactly one `s3` connection that is the default (the control-plane connection counts). The bucket of the URL must be
+  exactly one `s3` connection that is the default. The bucket of the URL must be
   the `bucket` of the connection.
 - The role needs `s3:GetObject` on the objects and `s3:ListBucket` on the bucket, limited to the prefix.
 - An object is streamed, never held whole in memory. A gzip object (`Content-Encoding: gzip`, or a name ending in `.gz`)
@@ -137,18 +131,18 @@ spec:
 
 ## A new key instead of a swap
 
-The other way to replace a segment: build the new list under a new key, then publish the definition with that key.
+The other way to replace a segment: build the new list under a new key, then save the definition file with that key in the bucket.
 
 ```shell
 semaphore-cli segment import --config relay.yaml --segments segments-v2.yaml --segment vip --from vip-ids.txt   # key: audience:vip-v2
-semaphore-cli publish ./control --config relay.yaml                                                              # ./control/segments/ now says key: audience:vip-v2
+aws s3 cp segments-v2.yaml s3://acme-flags/segments/segments.yaml                                               # the file now says key: audience:vip-v2
 ```
 
-The relay reloads the definition and reads the new key: no version bump and no version key is needed.
+The relay picks up the definition and reads the new key: no version bump and no version key is needed.
 
 - A snapshot segment pulls the new set at once on the reload, not after an interval.
 - A lookup segment does not serve the answers that it cached for the old key.
-- The old list stays where it was until you remove it, so going back is publishing the old key again.
+- The old list stays where it was until you remove it, so going back is saving the old definition again.
 
 Choose the in-place import when the key must not change and a short mixed read (see above) is fine. Choose the new key when readers must see the old list or the new one with no mix, or when you want to keep the old list for a rollback.
 

@@ -1,8 +1,8 @@
 # Retrievers
 
 A **retriever** loads flag configuration into the Go module (`ffclient`) from a file, URL, bucket, Git repository,
-Kubernetes ConfigMap or database. The relay proxy does not run retrievers: it reads a
-[control plane store](control-plane-polling.md) through a [connection](connections.md). The other retriever kinds
+Kubernetes ConfigMap or database. The relay proxy does not run retrievers: it reads
+[flag set files](../relay-proxy/flag-sources.md) from a bucket or directory through a [connection](connections.md). The other retriever kinds
 return to the relay with issue #57.
 
 ## Example

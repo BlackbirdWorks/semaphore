@@ -4,7 +4,7 @@
 
 Semaphore loads your `YAML`, `JSON`, or `TOML` flag files from wherever you already store config using **retrievers**.
 
-The pages below are about the retrievers of the **Go module**. The relay proxy does not run retrievers: it reads its flags from a control plane store (a directory or an S3 bucket) through a [connection](../../concepts/connections.md). The other retriever kinds return to the relay with issue #57.
+The pages below are about the retrievers of the **Go module**. The relay proxy does not run retrievers: it reads flag set files from a directory or an S3 bucket through a [connection](../../concepts/connections.md). The other retriever kinds return to the relay with issue #57.
 
 ## Available retrievers
 

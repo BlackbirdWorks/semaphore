@@ -31,7 +31,7 @@ A result is not cacheable when:
 
 A disabled flag is cacheable: the answer has the reason `DISABLED`, no `value` and the variant `SdkDefault`, and carries the
 marker (unless the flag is also `scheduled` or has an `experimentation` window). The client uses its own default value.
-Enabling the flag is a published change, so the change event ends the entry. A flag whose `experimentation` window is over
+Enabling the flag is a change in a flag file, so the change event ends the entry. A flag whose `experimentation` window is over
 also answers `DISABLED`, but it has no marker.
 
 A flag with percentage splits and query rules only stays cacheable: for the same context and the same flag the answer is
@@ -76,11 +76,11 @@ An `ETag` is strong and in double quotes: treat it as opaque. A request that car
 | `POST /v1/flag/configuration` | yes | what the answer is made of: the definitions of the flags of the request (the client evaluates in process), the segments their rules use, and the enrichment the answer shows (not the environment name); it does not change with `Last-Modified` or with a flag the request does not list |
 | `POST /v1/feature/{flag_key}/eval`, `POST /v1/allflags` | no | not applicable |
 
-The tag of the bulk evaluation follows what the client receives, not what the store holds. A published change that does
+The tag of the bulk evaluation follows what the client receives, not what the store holds. A change in a flag file that does
 not alter the answer for this context (another flag, a rule that matches another user) keeps the tag, so the client gets
 `304` and keeps its cache. The details are in [ETag on the bulk evaluation](ofrep.md#etag-on-the-bulk-evaluation). Because
 the tag is of the body, a flag that changes with time (a progressive rollout, a scheduled step) gives a new tag on the
-first request after its value changed for this context, with no publish and no notification.
+first request after its value changed for this context, with no file change and no notification.
 
 The flag change and configuration endpoints answer `304` without building their body. The configuration tag is the same on every replica that serves the same flags, and after a restart.
 
@@ -122,7 +122,7 @@ event: message
 `etag` and `lastModified` (unix seconds) name the configuration that the change leads to; either can be absent. `etag` is
 not the `ETag` header of an answer: it is the identity of the flag configuration, and the client hands it back as
 `flagConfigEtag` (with `flagConfigLastModified`) on the refetch. A relay that has not loaded that configuration yet then
-checks its control plane, bounded, before it answers, so a client that is told of a change is not answered from the old
+looks at the bucket, bounded, before it answers, so a client that is told of a change is not answered from the old
 state (see [configuration parameters](ofrep.md#configuration-parameters)). A client must ignore an event whose `type` it
 does not know. A comment line (`: heartbeat`) is sent every 30 seconds to keep an idle connection open through proxies.
 
@@ -195,7 +195,7 @@ GO Feature Flag providers detect a change (see below).
 
 A result without the marker can differ at the next evaluation with no change of the flag file: the time moved (a
 scheduled step, an experimentation window, a progressive ramp) or a store changed (a dynamic segment). No event of the
-stream announces such a change, because nothing was published. Choose one of two ways, and choose per flag:
+stream announces such a change, because no file changed. Choose one of two ways, and choose per flag:
 
 - **Re-evaluate on each use.** It is correct by construction. Choose it when the value gates something that must be
   right (a kill switch, access to a feature), or when the evaluation is rare.
@@ -223,7 +223,7 @@ Evaluate in bulk (a client-side provider) or evaluate on demand (a server-side p
 answer: a server-side provider that evaluates one flag per call makes one bulk request (any context, `{"context":{}}`
 is valid) to learn it, or is configured with the URL.
 
-A change published between the bulk request and the moment the stream is connected is lost: a new connection without
+A change saved between the bulk request and the moment the stream is connected is lost: a new connection without
 `Last-Event-ID` gets no event for what happened before it. Once the stream is connected, a client MUST send one
 conditional request (the same as in step 2) before it trusts the cache: a `304` confirms it, a `200` is the change it
 missed. A server-side provider marks its cached entries stale at
@@ -268,11 +268,11 @@ Etag: "293-5f7da2a4ee57439457bd9c365c048511fd4c8872"
 Run one refetch at a time for a flag set. An event that arrives while a refetch is in flight can name a configuration
 that the answer being received does not have: when that refetch ends, run another one (with the values of the newest
 event) instead of taking the answer as current. The refetch carries `flagConfigEtag`, so the relay never answers it from
-an older configuration than the event named; a change that is published after the answer is announced by its own event.
+an older configuration than the event named; a change that is saved after the answer is announced by its own event.
 
 ### 3. A change
 
-An operator publishes a new generation. The stream sends the event shown above. Refetch with the previous tag and the
+An operator saves a changed flag file. The stream sends the event shown above. Refetch with the previous tag and the
 two values of the event:
 
 ```http

@@ -1,8 +1,8 @@
 # File
 
 > [!NOTE]
-> The relay proxy does not run retrievers: it reads its control plane from a store connection, see the
-> [bootstrap file](../../relay-proxy/bootstrap-config.md). This page is about the retriever of the Go module.
+> The relay proxy does not run retrievers: it reads flag set files from a bucket or directory, see
+> [flag sets from your buckets](../../relay-proxy/flag-sources.md). This page is about the retriever of the Go module.
 
 ## Overview
 
@@ -52,7 +52,7 @@ protects the current flags:
 
 To remove every flag on purpose, write `{}` (a comment-only file in TOML), not an empty file.
 
-To publish a new version, write it to a temporary file in the same directory and rename it into place.
+To save a new version, write it to a temporary file in the same directory and rename it into place.
 
 - On POSIX systems a rename within one file system is atomic, so a reader sees the old file or the new one, never a mix.
 - Where the rename is not atomic (some non-Unix platforms and network file systems), the checks above still apply to a read that overlaps the replacement.

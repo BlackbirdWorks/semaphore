@@ -5,9 +5,9 @@
 | Key | Where it lives | What it allows |
 |---|---|---|
 | Admin key | `auth.adminKeys` in the bootstrap file. A plain string, `{fromEnv: NAME}` or `{fromFile: PATH}`. | The admin endpoints (`X-API-Key` header, see [advanced usage](advanced-usage.md)). It does not evaluate flags: a flag handler refuses it. |
-| API key of a flag set | `apiKeys` in the flag-set document, a list of plain strings. | Evaluation of the flags of that one flag set. It never opens an admin endpoint. |
+| API key of a flag set | `apiKeys` in the flag set file, a list of plain strings. | Evaluation of the flags of that one flag set. It never opens an admin endpoint. |
 
-- The bootstrap file is never published. Admin keys never appear in the manifest or in a document.
+- The bootstrap file is never published. Admin keys never appear in a flag set file.
 - A key that is both an admin key and the API key of a flag set grants nothing while the clash exists. See the
   [probes page](probes.md#admin-key-equal-to-a-flag-set-key).
 - A request with an unknown key, an empty key or the key of a removed flag set gets `401`, with no hint of the reason.
@@ -39,15 +39,15 @@ What belongs in front of the relay (load balancer, ingress, WAF):
 Public flags: a request without a key is served by the public flags when the generation has them; a request with a
 wrong key is still refused with `401`, it never falls back to them.
 
-## Plain keys in published documents
+## Plain keys in flag set files
 
-The flag-set document holds the API keys as plain strings, as the old relay configuration file did. Whoever can read
+The flag set file holds the API keys as plain strings, as the old relay configuration file did. Whoever can read
 the object can use the keys. The protection is the store:
 
-- Give the relay read access to the control-plane bucket and nothing more. Give write access to the publisher only.
+- Give the relay read access to the flag bucket and nothing more. Give write access to the people who change flags only.
 - Turn on encryption at rest on the bucket.
 - Restrict who can list and read the bucket, as for any secret.
-- Rotate a key by publishing a new document, see the [runbook](runbook.md#rotate-an-api-key).
+- Rotate a key by changing the flag set file, see the [runbook](runbook.md#rotate-an-api-key).
 
 API keys of an SDK client are not secrets of the same weight as an admin key: they identify a flag set and can be read
 by a client of that flag set. Treat the admin keys as secrets.
@@ -66,7 +66,7 @@ by a client of that flag set. Treat the admin keys as secrets.
 
 ## Cache directory
 
-`controlPlane.cacheDir` holds a copy of what the relay serves, including the flag-set documents with their plain API
+`controlPlane.cacheDir` holds a copy of what the relay serves, including the flag set files with their plain API
 keys. Treat it as sensitive.
 
 - The relay creates the directory with mode `0700` and its files with mode `0600`. An existing directory keeps its mode.
@@ -95,4 +95,4 @@ keys. Treat it as sensitive.
 - Connections to Redis and Valkey have TLS off until `tls.enable` is true; the keys `tls.serverName` and
   `tls.caBundleFile` set the name and the authorities.
 - Credentials of a connection come from the default credential chain, a role, or secrets (`fromEnv`, `fromFile`). Give
-  the role the least access: read on the control-plane bucket.
+  the role the least access: read on the flag bucket.

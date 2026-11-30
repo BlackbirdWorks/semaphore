@@ -1,8 +1,8 @@
 # AWS S3
 
 > [!NOTE]
-> The relay proxy does not run retrievers: it reads its control plane from a store connection, see the
-> [bootstrap file](../../relay-proxy/bootstrap-config.md). This page is about the retriever of the Go module.
+> The relay proxy does not run retrievers: it reads flag set files from a bucket or directory, see
+> [flag sets from your buckets](../../relay-proxy/flag-sources.md). This page is about the retriever of the Go module.
 
 ## Overview
 

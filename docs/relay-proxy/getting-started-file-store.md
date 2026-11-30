@@ -3,7 +3,7 @@
 This guide is [getting started](getting-started.md) without Docker and without an S3 emulator. The relay reads flag
 files and flag set files from a directory on your machine, the same way it reads them from an S3 bucket. You write a
 [bootstrap file](bootstrap-config.md), a flag, and a flag set file, start the relay, evaluate a flag, change the flag,
-add a second flag set, and remove it. Nothing restarts and nothing is published.
+add a second flag set, and remove it. Nothing restarts.
 
 Every command and file on this page is run by a test of the repository (`internal/docstest`), in the order shown. Run
 each block in the same shell and the same directory.
@@ -179,4 +179,4 @@ kill "$(cat relay.pid)"
   buckets](flag-sources.md).
 - Connect an application using a standard OpenFeature SDK with [OFREP](../openfeature/ofrep.md).
 - Read the [bootstrap file reference](bootstrap-config.md).
-- Prefer a reviewed, versioned release of your flags? See [two ways to run](direct-or-published.md).
+- Keep the files in git and copy them to the directory or the bucket from your CI: the relay only reads.
