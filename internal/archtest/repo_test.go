@@ -158,7 +158,6 @@ const nextAssertions = `
 	modules/core/segment/resolver/resolver.go|Resolver.Shutdown|segment.Shutdowner
 	modules/core/segment/resolver/resolver.go|Resolver.confirmNotLoaded|segment.Existencer
 	modules/core/segment/segmenttest/segmenttest.go|prepare|segment.Shutdowner
-	notifier/describe.go|internal|notifier.Wrapper
 `
 
 const (
