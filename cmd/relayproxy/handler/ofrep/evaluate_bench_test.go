@@ -1,10 +1,12 @@
 package ofrep_test
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,8 +17,68 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/protocol"
 )
 
+// sinkWriter is a response writer that keeps the status only: the benchmark measures the handler, not a recorder.
+type sinkWriter struct {
+	header http.Header
+	status int
+}
+
+func (w *sinkWriter) Header() http.Header { return w.header }
+
+func (w *sinkWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+
+	return len(p), nil
+}
+
+func (w *sinkWriter) WriteHeader(status int) { w.status = status }
+
+// rewind is a request body that is read again and again.
+type rewind struct{ reader bytes.Reader }
+
+func (r *rewind) Read(p []byte) (int, error) { return r.reader.Read(p) }
+func (*rewind) Close() error                 { return nil }
+
+// benchRequest is one request that a benchmark sends over and over: building a request and a recorder per iteration
+// would be most of what the benchmark measures.
+type benchRequest struct {
+	req  *http.Request
+	body *rewind
+	data []byte
+	sink sinkWriter
+}
+
+func newBenchRequest(tb testing.TB, target string, data []byte, pathValue string) *benchRequest {
+	tb.Helper()
+
+	lean := &benchRequest{data: data, body: &rewind{}, sink: sinkWriter{header: http.Header{}}}
+	lean.req = httptest.NewRequestWithContext(tb.Context(), http.MethodPost, target, io.NopCloser(http.NoBody))
+	lean.req.Body = lean.body
+	lean.req.ContentLength = int64(len(data))
+	lean.req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+	if pathValue != "" {
+		lean.req.SetPathValue("flagKey", pathValue)
+	}
+
+	return lean
+}
+
+// prepare rewinds the request and clears the writer, for the next call of the handler.
+func (l *benchRequest) prepare() (http.ResponseWriter, *http.Request) {
+	clear(l.sink.header)
+
+	l.sink.status = 0
+	l.body.reader.Reset(l.data)
+
+	return &l.sink, l.req
+}
+
 // BenchmarkEvaluate measures one OFREP single-flag evaluation through the handler, request binding and response
-// writing included. It guards the evaluation hot path: allocations per operation must not increase.
+// writing included, serial and from all the cores. It guards the evaluation hot path: allocations per operation must
+// not increase.
 func BenchmarkEvaluate(b *testing.B) {
 	cfg := mock.FileConfig(configFlagsLocation)
 	flagsetManager := mock.NewDefault(b, &cfg)
@@ -25,24 +87,40 @@ func BenchmarkEvaluate(b *testing.B) {
 	require.NoError(b, err)
 
 	ctrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
-	payload := string(body)
 
-	b.ReportAllocs()
+	b.Run("serial", func(b *testing.B) {
+		lean := newBenchRequest(b, ofrepEvaluatePrefix+numberFlag, body, numberFlag)
 
-	for b.Loop() {
-		req := httptest.NewRequestWithContext(b.Context(), http.MethodPost, ofrepEvaluatePrefix+numberFlag,
-			strings.NewReader(payload))
-		req.SetPathValue("flagKey", numberFlag)
-		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+		b.ReportAllocs()
 
-		rec := httptest.NewRecorder()
-		require.NoError(b, ctrl.Evaluate(rec, req))
-		require.Equal(b, http.StatusOK, rec.Code)
-	}
+		for b.Loop() {
+			require.NoError(b, ctrl.Evaluate(lean.prepare()))
+		}
+
+		require.Equal(b, http.StatusOK, lean.sink.status)
+	})
+
+	b.Run("parallel", func(b *testing.B) {
+		var failures atomic.Int64
+
+		b.ReportAllocs()
+		b.ResetTimer()
+		b.RunParallel(func(pb *testing.PB) {
+			lean := newBenchRequest(b, ofrepEvaluatePrefix+numberFlag, body, numberFlag)
+
+			for pb.Next() {
+				if ctrl.Evaluate(lean.prepare()) != nil || lean.sink.status != http.StatusOK {
+					failures.Add(1)
+				}
+			}
+		})
+		require.Zero(b, failures.Load(), "the failed evaluations")
+	})
 }
 
-// BenchmarkBulkEvaluate measures one OFREP bulk evaluation through the handler. It guards the hot path of the bulk
-// operation: allocations per operation must not increase, with or without a query string.
+// BenchmarkBulkEvaluate measures one OFREP bulk evaluation through the handler, serial and from all the cores. It
+// guards the hot path of the bulk operation: allocations per operation must not increase, with or without a query
+// string.
 func BenchmarkBulkEvaluate(b *testing.B) {
 	cfg := mock.FileConfig(configFlagsLocation)
 	flagsetManager := mock.NewDefault(b, &cfg)
@@ -51,21 +129,35 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 	require.NoError(b, err)
 
 	ctrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
-	payload := string(body)
 
 	for _, query := range []string{"", "?other=1"} {
-		b.Run("query"+query, func(b *testing.B) {
+		b.Run("query"+query+"/serial", func(b *testing.B) {
+			lean := newBenchRequest(b, "/ofrep/v1/evaluate/flags"+query, body, "")
+
 			b.ReportAllocs()
 
 			for b.Loop() {
-				req := httptest.NewRequestWithContext(b.Context(), http.MethodPost,
-					"/ofrep/v1/evaluate/flags"+query, strings.NewReader(payload))
-				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-
-				rec := httptest.NewRecorder()
-				require.NoError(b, ctrl.BulkEvaluate(rec, req))
-				require.Equal(b, http.StatusOK, rec.Code)
+				require.NoError(b, ctrl.BulkEvaluate(lean.prepare()))
 			}
+
+			require.Equal(b, http.StatusOK, lean.sink.status)
+		})
+
+		b.Run("query"+query+"/parallel", func(b *testing.B) {
+			var failures atomic.Int64
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				lean := newBenchRequest(b, "/ofrep/v1/evaluate/flags"+query, body, "")
+
+				for pb.Next() {
+					if ctrl.BulkEvaluate(lean.prepare()) != nil || lean.sink.status != http.StatusOK {
+						failures.Add(1)
+					}
+				}
+			})
+			require.Zero(b, failures.Load(), "the failed evaluations")
 		})
 	}
 }

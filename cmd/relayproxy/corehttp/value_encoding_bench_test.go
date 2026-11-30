@@ -106,16 +106,14 @@ func BenchmarkValueEncoding(b *testing.B) {
 	for _, kind := range []string{"boolean", "string", "integer", "float", "object-small", "object-2KiB", "array"} {
 		b.Run("ofrep-single/"+kind, func(b *testing.B) {
 			single := newValueRoutes(b, 10, kinds[kind])
+			lean := newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags/flag-0", flagBody, "")
+			lean.req.SetPathValue("flagKey", "flag-0")
 
 			b.ReportAllocs()
 
 			for b.Loop() {
-				req := valueRequest(b, "/ofrep/v1/evaluate/flags/flag-0", flagBody)
-				req.SetPathValue("flagKey", "flag-0")
-
-				rec := httptest.NewRecorder()
-				require.NoError(b, single.ofrep.Evaluate(rec, req))
-				single.status = rec.Code
+				require.NoError(b, single.ofrep.Evaluate(lean.prepare()))
+				single.status = lean.sink.status
 			}
 
 			require.Equal(b, http.StatusOK, single.status)
@@ -123,16 +121,14 @@ func BenchmarkValueEncoding(b *testing.B) {
 
 		b.Run("v1-single/"+kind, func(b *testing.B) {
 			single := newValueRoutes(b, 10, kinds[kind])
+			lean := newLeanRequest(b, http.MethodPost, "/v1/feature/flag-0/eval", evalBody, "")
+			lean.req.SetPathValue("flagKey", "flag-0")
 
 			b.ReportAllocs()
 
 			for b.Loop() {
-				req := valueRequest(b, "/v1/feature/flag-0/eval", evalBody)
-				req.SetPathValue("flagKey", "flag-0")
-
-				rec := httptest.NewRecorder()
-				require.NoError(b, single.eval.Handler(rec, req))
-				single.status = rec.Code
+				require.NoError(b, single.eval.Handler(lean.prepare()))
+				single.status = lean.sink.status
 			}
 
 			require.Equal(b, http.StatusOK, single.status)
@@ -143,16 +139,13 @@ func BenchmarkValueEncoding(b *testing.B) {
 
 			b.Run("ofrep-bulk/"+name, func(b *testing.B) {
 				bulk := newValueRoutes(b, flags, kinds[kind])
+				lean := newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags", flagBody, "")
 
 				b.ReportAllocs()
 
 				for b.Loop() {
-					rec := httptest.NewRecorder()
-					require.NoError(
-						b,
-						bulk.ofrep.BulkEvaluate(rec, valueRequest(b, "/ofrep/v1/evaluate/flags", flagBody)),
-					)
-					bulk.status = rec.Code
+					require.NoError(b, bulk.ofrep.BulkEvaluate(lean.prepare()))
+					bulk.status = lean.sink.status
 				}
 
 				require.Equal(b, http.StatusOK, bulk.status)
@@ -166,11 +159,11 @@ func BenchmarkValueEncoding(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
 				b.RunParallel(func(pb *testing.PB) {
-					for pb.Next() {
-						rec := httptest.NewRecorder()
+					lean := newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags", flagBody, "")
 
-						err := bulk.ofrep.BulkEvaluate(rec, valueRequest(b, "/ofrep/v1/evaluate/flags", flagBody))
-						if err != nil || rec.Code != http.StatusOK {
+					for pb.Next() {
+						err := bulk.ofrep.BulkEvaluate(lean.prepare())
+						if err != nil || lean.sink.status != http.StatusOK {
 							failures.Add(1)
 						}
 					}
@@ -180,13 +173,13 @@ func BenchmarkValueEncoding(b *testing.B) {
 
 			b.Run("v1-allflags/"+name, func(b *testing.B) {
 				bulk := newValueRoutes(b, flags, kinds[kind])
+				lean := newLeanRequest(b, http.MethodPost, "/v1/allflags", allBody, "")
 
 				b.ReportAllocs()
 
 				for b.Loop() {
-					rec := httptest.NewRecorder()
-					require.NoError(b, bulk.all.Handler(rec, valueRequest(b, "/v1/allflags", allBody)))
-					bulk.status = rec.Code
+					require.NoError(b, bulk.all.Handler(lean.prepare()))
+					bulk.status = lean.sink.status
 				}
 
 				require.Equal(b, http.StatusOK, bulk.status)

@@ -74,14 +74,14 @@ func BenchmarkETagRoutes(b *testing.B) {
 				{name: "304", ifNoneMatch: tag, want: http.StatusNotModified},
 			} {
 				b.Run(route.name+"/flags="+strconv.Itoa(flags)+"/"+tt.name, func(b *testing.B) {
+					lean := newLeanRequest(b, route.method, route.path, route.body, tt.ifNoneMatch)
+
 					b.ReportAllocs()
 
 					var code int
 
 					for b.Loop() {
-						rec := httptest.NewRecorder()
-						rig.handler.ServeHTTP(rec, route.request(b, tt.ifNoneMatch))
-						code = rec.Code
+						code = lean.serve(rig.handler)
 					}
 
 					require.Equal(b, tt.want, code)
