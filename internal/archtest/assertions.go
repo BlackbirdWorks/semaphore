@@ -122,16 +122,17 @@ type site struct {
 
 // scanner collects the findings of the packages.
 type scanner struct {
-	fset       *token.FileSet
-	sites      map[string]site
-	seen       map[string]bool
-	root       string
-	modulePath string
-	allow      []Allowed
+	fset *token.FileSet
+	// sites are the assertions that the rule flags, by position.
+	sites map[string]site
+	seen  map[string]bool
 	// pkgDirs are the files of each package of the module by import path, over all builds, for the syntactic scan.
 	pkgDirs map[string]*listedPackage
 	// ifaces caches, by import path, the interface types a package declares and its package name.
-	ifaces map[string]*declared
+	ifaces     map[string]*declared
+	root       string
+	modulePath string
+	allow      []Allowed
 }
 
 // CheckAssertions type-checks the non-test, non-generated Go files of the module in dir and reports every type
@@ -240,7 +241,7 @@ func list(ctx context.Context, dir string, build Build, patterns, extra []string
 	}
 }
 
-// judgeFunc judges one assertion: the file, the function, the operand (nil in a type switch without one) and the target.
+// judgeFunc judges one assertion: the file, the function, the operand (nil in a switch without one), the target.
 type judgeFunc func(file, function string, operand, target ast.Expr)
 
 // decl looks at the assertions of one top-level declaration.

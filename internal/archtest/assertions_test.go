@@ -22,6 +22,9 @@ const (
 	nameTwice     = "twice"
 	fileAny       = "any.go"
 	fileTwice     = "twice.go"
+	fileCommon    = "common.go"
+	fileWindows   = "win_windows.go"
+	goosWindows   = "windows"
 )
 
 const portSource = `package fixture
@@ -301,27 +304,27 @@ func TestCheckAssertions(t *testing.T) {
 		{
 			name: "a file of another operating system is scanned, and a site that two builds see is reported once",
 			files: map[string]string{
-				"common.go":      inlineIn("c"),
-				"win_windows.go": inlineIn("w"),
+				fileCommon:  inlineIn("c"),
+				fileWindows: inlineIn("w"),
 			},
-			builds: []archtest.Build{{}, {GOOS: "windows"}, {Tags: []string{"x"}}},
+			builds: []archtest.Build{{}, {GOOS: goosWindows}, {Tags: []string{"x"}}},
 			wantFindings: []want{
-				{File: "common.go", Line: 4, Func: "c", Type: typeClose},
-				{File: "win_windows.go", Line: 4, Func: "w", Type: typeClose},
+				{File: fileCommon, Line: 4, Func: "c", Type: typeClose},
+				{File: fileWindows, Line: 4, Func: "w", Type: typeClose},
 			},
 			wantMessages: []string{"c: " + inlineNotice, "w: " + inlineNotice},
 		},
 		{
-			name: "a file of another build is scanned by syntax: a module interface is found, a concrete type and a library interface are not",
+			name: "another build is read by syntax: a module interface is found, a concrete type and a library one are not",
 			files: map[string]string{
-				"common.go": "package fixture\n\ntype Port interface{ Get() string }\n\ntype impl struct{}\n",
-				"win_windows.go": "package fixture\n\nimport \"io\"\n\n" +
+				fileCommon: "package fixture\n\ntype Port interface{ Get() string }\n\ntype impl struct{}\n",
+				fileWindows: "package fixture\n\nimport \"io\"\n\n" +
 					"func port(v any) bool {\n\t_, ok := v.(Port)\n\treturn ok\n}\n\n" +
 					"func concrete(v any) bool {\n\t_, ok := v.(*impl)\n\treturn ok\n}\n\n" +
 					"func library(v any) bool {\n\t_, ok := v.(io.Closer)\n\treturn ok\n}\n",
 			},
-			builds:       []archtest.Build{{}, {GOOS: "windows"}},
-			wantFindings: []want{{File: "win_windows.go", Line: 6, Func: "port", Type: "fixture.Port"}},
+			builds:       []archtest.Build{{}, {GOOS: goosWindows}},
+			wantFindings: []want{{File: fileWindows, Line: 6, Func: "port", Type: "fixture.Port"}},
 			wantMessages: []string{"port: fixture.Port is an interface of the module"},
 		},
 		{

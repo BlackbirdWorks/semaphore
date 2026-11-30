@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,8 +17,8 @@ import (
 
 // declared is what the syntactic scan knows of a package of the module: its name and the interface types it declares.
 type declared struct {
-	name   string
 	ifaces map[string]bool
+	name   string
 }
 
 // remember keeps the module packages of a listing, so that the syntactic scan can read their declarations.
@@ -125,34 +126,51 @@ func (s *scanner) declarations(importPath string) *declared {
 	s.ifaces[importPath] = out
 
 	for _, name := range slices.Compact(slices.Sorted(slices.Values(pkg.GoFiles))) {
-		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(pkg.Dir, name), nil, parser.SkipObjectResolution)
+		path := filepath.Join(pkg.Dir, name)
+
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			continue
 		}
 
-		for _, decl := range file.Decls {
-			gen, ok := decl.(*ast.GenDecl)
-			if !ok || gen.Tok != token.TYPE {
-				continue
-			}
-
-			for _, spec := range gen.Specs {
-				if ts, isType := spec.(*ast.TypeSpec); isType {
-					if _, isIface := ts.Type.(*ast.InterfaceType); isIface {
-						out.ifaces[ts.Name.Name] = true
-					}
-				}
-			}
-		}
+		maps.Copy(out.ifaces, interfaceNames(file))
 	}
 
 	return out
 }
 
+// interfaceNames are the names of the interface types that a file declares at the top level.
+func interfaceNames(file *ast.File) map[string]bool {
+	names := map[string]bool{}
+
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+
+		for _, spec := range gen.Specs {
+			ts, isType := spec.(*ast.TypeSpec)
+			if !isType {
+				continue
+			}
+
+			if _, isIface := ts.Type.(*ast.InterfaceType); isIface {
+				names[ts.Name.Name] = true
+			}
+		}
+	}
+
+	return names
+}
+
 // syntacticAssertion flags one assertion target of a file that was not type-checked.
 func (s *scanner) syntacticAssertion(file, function, importPath string, imports map[string]string, target ast.Expr) {
 	target = ast.Unparen(target)
-	var typ, msg string
+	var (
+		typ string
+		msg string
+	)
 
 	switch node := target.(type) {
 	case *ast.InterfaceType:

@@ -162,6 +162,7 @@ const nextAssertions = `
 const (
 	tagDocker = "docker"
 	tagBench  = "bench"
+	goosWin   = "windows"
 )
 
 // repositoryBuilds are the builds that the scan covers. The first is type-checked in full; each other build is only
@@ -170,7 +171,7 @@ const (
 func repositoryBuilds() []archtest.Build {
 	return []archtest.Build{
 		{Tags: []string{tagDocker, tagBench}},
-		{GOOS: "windows", Tags: []string{tagDocker, tagBench}},
+		{GOOS: goosWin, Tags: []string{tagDocker, tagBench}},
 		{GOOS: "js", GOARCH: "wasm"},
 		{},
 		{Tags: []string{"race"}},

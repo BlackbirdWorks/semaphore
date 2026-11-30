@@ -15,9 +15,9 @@ import (
 type checked struct {
 	pkg   *types.Package
 	info  *types.Info
-	files []*ast.File
 	err   error
 	done  chan struct{}
+	files []*ast.File
 }
 
 // build type-checks the packages of one listing from source and looks at the assertions of the packages of the module.
@@ -31,46 +31,7 @@ func (s *scanner) build(pkgs []listedPackage) error {
 		}
 	}
 
-	results := make(map[string]*checked, len(pkgs))
-	for i := range pkgs {
-		results[pkgs[i].ImportPath] = &checked{done: make(chan struct{})}
-	}
-
-	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
-
-	var wg sync.WaitGroup
-
-	for i := range pkgs {
-		wg.Add(1)
-
-		go func(pkg *listedPackage) {
-			defer wg.Done()
-
-			res := results[pkg.ImportPath]
-			defer close(res.done)
-
-			if pkg.ImportPath == "unsafe" {
-				res.pkg = types.Unsafe
-
-				return
-			}
-
-			// wait for the imports before taking a slot, so that a waiting package never holds one
-			for _, path := range pkg.imports() {
-				if dep := results[pkg.resolve(path)]; dep != nil {
-					<-dep.done
-				}
-			}
-
-			slots <- struct{}{}
-
-			defer func() { <-slots }()
-
-			s.check(pkg, res, results)
-		}(&pkgs[i])
-	}
-
-	wg.Wait()
+	results := s.checkAll(pkgs)
 
 	for i := range pkgs {
 		if pkgs[i].DepOnly {
@@ -82,10 +43,8 @@ func (s *scanner) build(pkgs []listedPackage) error {
 			return res.err
 		}
 
-		pkg := &pkgs[i]
-
-		for _, name := range pkg.GoFiles {
-			s.seen[filepath.Join(pkg.Dir, name)] = true
+		for _, name := range pkgs[i].GoFiles {
+			s.seen[filepath.Join(pkgs[i].Dir, name)] = true
 		}
 
 		for _, file := range res.files {
@@ -104,12 +63,49 @@ func (s *scanner) build(pkgs []listedPackage) error {
 	return nil
 }
 
-// imports are the import paths of a package, as its files write them.
-func (p *listedPackage) imports() []string {
-	paths := make([]string, 0, len(p.Imports))
-	paths = append(paths, p.Imports...)
+// checkAll type-checks every package of a listing, each once its imports are done, on as many goroutines as there are
+// processors.
+func (s *scanner) checkAll(pkgs []listedPackage) map[string]*checked {
+	results := make(map[string]*checked, len(pkgs))
+	for i := range pkgs {
+		results[pkgs[i].ImportPath] = &checked{done: make(chan struct{})}
+	}
 
-	return paths
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
+
+	var wg sync.WaitGroup
+
+	for i := range pkgs {
+		pkg := &pkgs[i]
+
+		wg.Go(func() {
+			res := results[pkg.ImportPath]
+			defer close(res.done)
+
+			if pkg.ImportPath == "unsafe" {
+				res.pkg = types.Unsafe
+
+				return
+			}
+
+			// wait for the imports before taking a slot, so that a waiting package never holds one
+			for _, path := range pkg.Imports {
+				if dep := results[pkg.resolve(path)]; dep != nil {
+					<-dep.done
+				}
+			}
+
+			slots <- struct{}{}
+
+			defer func() { <-slots }()
+
+			s.check(pkg, res, results)
+		})
+	}
+
+	wg.Wait()
+
+	return results
 }
 
 // resolve maps an import path of a file to the path of the listed package (a vendored package has another one).
