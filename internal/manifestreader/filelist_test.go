@@ -14,6 +14,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
+const (
+	listPrefix = "sets/"
+	listFile   = "a.yaml"
+	listA      = "sets/a.yaml"
+)
+
 func TestFileStore_List(t *testing.T) {
 	t.Parallel()
 
@@ -29,28 +35,28 @@ func TestFileStore_List(t *testing.T) {
 		wantErr  error
 	}{
 		{
-			name: "every file below the directory of the prefix", prefix: "sets/", limit: 10,
+			name: "every file below the directory of the prefix", prefix: listPrefix, limit: 10,
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				writeTree(t, dir, map[string]string{"sets/a.yaml": "a", "sets/deep/b.yaml": "b", "other/c.yaml": "c"})
+				writeTree(t, dir, map[string]string{listA: "a", "sets/deep/b.yaml": "b", "other/c.yaml": "c"})
 			},
-			wantKeys: []string{"sets/a.yaml", "sets/deep/b.yaml"},
+			wantKeys: []string{listA, "sets/deep/b.yaml"},
 		},
 		{
 			name: "a prefix that is not a directory name", prefix: "sets/a", limit: 10,
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				writeTree(t, dir, map[string]string{"sets/a.yaml": "a", "sets/b.yaml": "b"})
+				writeTree(t, dir, map[string]string{listA: "a", "sets/b.yaml": "b"})
 			},
-			wantKeys: []string{"sets/a.yaml"},
+			wantKeys: []string{listA},
 		},
 		{
 			name: "the whole root", prefix: "", limit: 10,
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				writeTree(t, dir, map[string]string{"a.yaml": "a", "d/b.yaml": "b"})
+				writeTree(t, dir, map[string]string{listFile: "a", "d/b.yaml": "b"})
 			},
-			wantKeys: []string{"a.yaml", "d/b.yaml"},
+			wantKeys: []string{listFile, "d/b.yaml"},
 		},
 		{
 			name: "a missing directory is an empty listing", prefix: "nothing/", limit: 10,
@@ -60,7 +66,7 @@ func TestFileStore_List(t *testing.T) {
 			name: "too many files", prefix: "", limit: 1, wantErr: manifestreader.ErrTooManyKeys,
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				writeTree(t, dir, map[string]string{"a.yaml": "a", "b.yaml": "b"})
+				writeTree(t, dir, map[string]string{listFile: "a", "b.yaml": "b"})
 			},
 		},
 		{
@@ -119,7 +125,7 @@ func TestFileStore_List_Markers(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"a.yaml": "one"})
+	writeTree(t, dir, map[string]string{listFile: "one"})
 
 	store := newFileStoreAt(t, dir)
 	req := manifestreader.ListRequest{Limit: 10}
@@ -131,7 +137,7 @@ func TestFileStore_List_Markers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, before, again)
 
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("longer content"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, listFile), []byte("longer content"), 0o600))
 
 	after, err := store.List(t.Context(), req)
 	require.NoError(t, err)

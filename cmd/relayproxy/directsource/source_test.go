@@ -463,7 +463,7 @@ func TestSource_Get_Hostile(t *testing.T) {
 			name: "objects that are not YAML",
 			files: map[string]string{
 				"flagsets/image.png": "\x89PNG",
-				"flagsets/ok.yaml":   setA,
+				okKey:                setA,
 				fileA:                flagFile(1),
 			},
 			wantFlagSets: 1,
@@ -472,7 +472,7 @@ func TestSource_Get_Hostile(t *testing.T) {
 			name: "a binary object with a YAML name",
 			files: map[string]string{
 				"flagsets/blob.yaml": "\x00\x01\x02\xff",
-				"flagsets/ok.yaml":   setA,
+				okKey:                setA,
 				fileA:                flagFile(1),
 			},
 			wantFlagSets: 1,
@@ -480,7 +480,7 @@ func TestSource_Get_Hostile(t *testing.T) {
 		},
 		{
 			name: "a flag file with more flags than it should be trusted with is still checked", wantFlagSets: 0,
-			files:       map[string]string{"flagsets/ok.yaml": setA, fileA: "f:\n  variations: {}\n"},
+			files:       map[string]string{okKey: setA, fileA: "f:\n  variations: {}\n"},
 			wantInvalid: 1,
 		},
 	}

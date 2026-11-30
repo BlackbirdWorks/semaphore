@@ -97,7 +97,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 
 	c.collectIdlers(stores)
 
-	err = c.assembleReader(cfg, deps, stores, listers)
+	err = c.assembleReader(ctx, cfg, deps, stores, listers)
 	if err != nil {
 		return err
 	}
@@ -207,22 +207,9 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 			return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the events collector: %w", err)}
 		}
 
-		// the reader of the manifest: its polls and the writes of the state directory, with the connection as the one label
-		metricsConn := cfg.ControlPlane.Connection
-		if c.direct != nil {
-			metricsConn = directMetricsConnection
-		}
-
-		c.readerMetrics, err = metric.NewManifestReader(c.registry, metricsConn, c.readerStatus)
+		err = c.registerReaderMetrics(cfg)
 		if err != nil {
-			return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the reader metrics: %w", err)}
-		}
-
-		if c.direct != nil {
-			_, err = metric.NewDirect(c.registry, c.direct.Status)
-			if err != nil {
-				return &BuildError{Path: "observability.metrics", Err: err}
-			}
+			return err
 		}
 
 		err = c.registerAcceleratorMetrics(cfg)
@@ -344,7 +331,7 @@ func (c *Core) collectIdlers(stores map[string]manifestreader.ObjectStore) {
 
 // assembleReader builds the manifest reader and the state directory behind it, for the published way or the direct way.
 func (c *Core) assembleReader(
-	cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
+	ctx context.Context, cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
 	listers map[string]manifestreader.Lister,
 ) error {
 	plane := cfg.ControlPlane
@@ -364,7 +351,6 @@ func (c *Core) assembleReader(
 		}
 	}
 
-	//nolint:contextcheck // the state directory opens without a context
 	state, hooks, reason := openStateDir(plane, rcfg, deps, c.log)
 	c.state, c.stateDisabled = state, reason
 
@@ -386,6 +372,31 @@ func (c *Core) assembleReader(
 	c.reader, err = manifestreader.New(readerStores[rcfg.Connection], rcfg, opts...)
 	if err != nil {
 		return &BuildError{Path: "controlPlane.manifest", Err: err}
+	}
+
+	return nil
+}
+
+// registerReaderMetrics registers the series of the manifest reader and, in the direct way, of the direct source.
+func (c *Core) registerReaderMetrics(cfg *bootstrap.Config) error {
+	// the reader of the manifest: its polls and the writes of the state directory, with the connection as the one label
+	metricsConn := cfg.ControlPlane.Connection
+	if c.direct != nil {
+		metricsConn = directMetricsConnection
+	}
+
+	var err error
+
+	c.readerMetrics, err = metric.NewManifestReader(c.registry, metricsConn, c.readerStatus)
+	if err != nil {
+		return &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the reader metrics: %w", err)}
+	}
+
+	if c.direct != nil {
+		_, err = metric.NewDirect(c.registry, c.direct.Status)
+		if err != nil {
+			return &BuildError{Path: pathMetrics, Err: err}
+		}
 	}
 
 	return nil

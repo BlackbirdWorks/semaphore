@@ -182,6 +182,8 @@ func directDoc(dir, extra string) string {
 
 // relayRig is a relay started by run on a file store, with its listener open from the start.
 type relayRig struct {
+	ctx         context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
+	drainErr    error
 	stderr      *syncBuffer
 	stdout      *bytes.Buffer
 	rounds      chan flagruntime.RoundResult
@@ -193,18 +195,16 @@ type relayRig struct {
 	timeoutEnd  chan context.CancelFunc
 	timeoutFor  chan time.Duration
 	hardStop    chan context.CancelFunc
-	label       string
 	store       *store
 	cancel      context.CancelFunc
-	ctx         context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
-	drainErr    error
+	label       string
 	url         string
 	cfgPath     string
 	manifestKey string
-	direct      bool
 	drainBody   string
 	drainStatus int
 	snapshot    uint64
+	direct      bool
 }
 
 type rigOptions struct {
@@ -253,6 +253,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		timeoutEnd: make(chan context.CancelFunc, 1), timeoutFor: make(chan time.Duration, 1),
 		hardStop: make(chan context.CancelFunc, 1), label: t.Name(),
 	}
+
 	switch {
 	case ropts.shareStore != nil:
 		rig.store = ropts.shareStore

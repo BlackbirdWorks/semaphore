@@ -132,6 +132,7 @@ func flagFile(value int) string {
 const (
 	connSrc    = "src"
 	setsPrefix = "flagsets/"
+	okKey      = "flagsets/ok.yaml"
 	setOneKey  = "flagsets/one.yaml"
 	fileA      = "flags/a.yaml"
 	fileB      = "flags/b.yaml"

@@ -40,37 +40,55 @@ func (s *FileStore) List(ctx context.Context, req ListRequest) ([]ListEntry, err
 		return nil, &FetchError{Err: ErrKeyRefused, Reason: ReasonDenied}
 	}
 
-	var entries []ListEntry
+	walk := &listWalk{root: root, req: req}
 
 	walkErr := fs.WalkDir(root.FS(), start, func(key string, entry fs.DirEntry, err error) error {
-		if ctxErr := ctx.Err(); ctxErr != nil {
+		ctxErr := ctx.Err()
+		if ctxErr != nil {
 			return fmt.Errorf("list: %w", ctxErr)
 		}
 
-		if err != nil || entry.IsDir() || !strings.HasPrefix(key, req.Prefix) {
-			return err
-		}
-
-		if len(entries) >= req.Limit {
-			return ErrTooManyKeys
-		}
-
-		item, keep, itemErr := listItem(root, key, entry)
-		if itemErr == nil && keep {
-			entries = append(entries, item)
-		}
-
-		return itemErr
+		return walk.visit(key, entry, err)
 	})
 
 	switch {
 	case walkErr == nil, errors.Is(walkErr, fs.ErrNotExist):
-		return entries, nil
+		return walk.entries, nil
 	case errors.Is(walkErr, ErrTooManyKeys):
 		return nil, ErrTooManyKeys
 	}
 
 	return nil, fileFailure(ctx, walkErr)
+}
+
+// listWalk is the state of one listing: the entries found so far.
+type listWalk struct {
+	root    *os.Root
+	entries []ListEntry
+	req     ListRequest
+}
+
+// visit is the function of fs.WalkDir.
+func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {
+	switch {
+	case err != nil:
+		return err
+	case entry.IsDir() || !strings.HasPrefix(key, w.req.Prefix):
+		return nil
+	case len(w.entries) >= w.req.Limit:
+		return ErrTooManyKeys
+	}
+
+	item, keep, itemErr := listItem(w.root, key, entry)
+	if itemErr != nil {
+		return itemErr
+	}
+
+	if keep {
+		w.entries = append(w.entries, item)
+	}
+
+	return nil
 }
 
 // listItem describes one file of a listing. A link is described by what it points to; a link to a directory is left
@@ -83,9 +101,10 @@ func listItem(root *os.Root, key string, entry fs.DirEntry) (ListEntry, bool, er
 
 	if info.Mode()&fs.ModeSymlink != 0 {
 		resolved, statErr := root.Stat(key)
+		unresolved := statErr != nil
 
 		switch {
-		case statErr != nil:
+		case unresolved:
 			return ListEntry{Key: key, Marker: "unresolved-link"}, true, nil
 		case resolved.IsDir():
 			return ListEntry{}, false, nil

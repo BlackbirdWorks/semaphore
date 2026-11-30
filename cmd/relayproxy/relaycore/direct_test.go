@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -228,12 +229,13 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 	put := filePut(t, dir)
 	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
 	sources := func(prefixes ...string) string {
-		var list string
+		var list strings.Builder
+
 		for _, prefix := range prefixes {
-			list += "    - {connection: src, prefix: " + prefix + "}\n"
+			list.WriteString("    - {connection: src, prefix: " + prefix + "}\n")
 		}
 
-		return conns + directTail(list, "")
+		return conns + directTail(list.String(), "")
 	}
 
 	hookURL, _ := hookServer(t)

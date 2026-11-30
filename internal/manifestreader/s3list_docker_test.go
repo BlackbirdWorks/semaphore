@@ -41,7 +41,7 @@ func TestS3Store_List(t *testing.T) {
 
 	store := manifestreader.NewS3Store(fac, connControl, bucket)
 
-	entries, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: "sets/", Limit: 5000})
+	entries, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: listPrefix, Limit: 5000})
 	require.NoError(t, err)
 	require.Len(t, entries, keys)
 	assert.Equal(t, "sets/00000.yaml", entries[0].Key)
@@ -49,7 +49,7 @@ func TestS3Store_List(t *testing.T) {
 	assert.EqualValues(t, 1, entries[0].Size)
 	assert.NotEmpty(t, entries[0].Marker)
 
-	_, err = store.List(t.Context(), manifestreader.ListRequest{Prefix: "sets/", Limit: 1000})
+	_, err = store.List(t.Context(), manifestreader.ListRequest{Prefix: listPrefix, Limit: 1000})
 	require.ErrorIs(t, err, manifestreader.ErrTooManyKeys)
 
 	none, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: "nothing/", Limit: 10})

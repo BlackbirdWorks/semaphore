@@ -65,10 +65,16 @@ func (d *Direct) Collect(metrics chan<- prom.Metric) {
 		last = float64(status.LastRound.Unix())
 	}
 
-	metrics <- prom.MustNewConstMetric(d.desc[0], prom.CounterValue, float64(status.Rounds))
-	metrics <- prom.MustNewConstMetric(d.desc[1], prom.CounterValue, float64(status.Failures))
-	metrics <- prom.MustNewConstMetric(d.desc[2], prom.GaugeValue, float64(len(status.Invalid)))
-	metrics <- prom.MustNewConstMetric(d.desc[3], prom.GaugeValue, float64(status.FlagSets))
-	metrics <- prom.MustNewConstMetric(d.desc[4], prom.GaugeValue, float64(status.Flags))
-	metrics <- prom.MustNewConstMetric(d.desc[5], prom.GaugeValue, last)
+	values := []struct {
+		kind  prom.ValueType
+		value float64
+	}{
+		{prom.CounterValue, float64(status.Rounds)}, {prom.CounterValue, float64(status.Failures)},
+		{prom.GaugeValue, float64(len(status.Invalid))}, {prom.GaugeValue, float64(status.FlagSets)},
+		{prom.GaugeValue, float64(status.Flags)}, {prom.GaugeValue, last},
+	}
+
+	for i, val := range values {
+		metrics <- prom.MustNewConstMetric(d.desc[i], val.kind, val.value)
+	}
 }

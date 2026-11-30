@@ -10,6 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 )
 
+const pathSourceConn = "flagSets.sources[0].connection"
+
 const directDoc = control + "flagSets:\n  sources:\n    - {connection: control, prefix: flagsets/}\n"
 
 func TestFlagSets_Errors(t *testing.T) {
@@ -34,19 +36,19 @@ func TestFlagSets_Errors(t *testing.T) {
 		{
 			name:    "a source names a connection that is not there",
 			doc:     control + "flagSets:\n  sources:\n    - {connection: nope}\n",
-			wantErr: bootstrap.ErrDanglingReference, wantPath: "flagSets.sources[0].connection", wantLine: 6,
+			wantErr: bootstrap.ErrDanglingReference, wantPath: pathSourceConn, wantLine: 6,
 		},
 		{
 			name: "a source on a connection of a kind that cannot list",
 			doc: control + "  web: {type: http, url: 'https://example.com'}\n" +
 				"flagSets:\n  sources:\n    - {connection: web}\n",
-			wantErr: bootstrap.ErrWrongConnectionType, wantPath: "flagSets.sources[0].connection", wantLine: 7,
+			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathSourceConn, wantLine: 7,
 		},
 		{
 			name:     "a source on a connection with no bucket",
 			doc:      "version: 2\nconnections:\n  control: {type: s3, region: us-east-1}\nflagSets:\n  sources:\n    - {connection: control}\n",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "flagSets.sources[0].connection",
+			wantPath: pathSourceConn,
 			wantLine: 6,
 		},
 		{

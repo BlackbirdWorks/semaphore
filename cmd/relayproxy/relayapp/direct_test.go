@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	ofrepBody     = `{"context":{"targetingKey":"u"}}`
 	directSetFile = "apiKeys: [" + tenantKey + "]\nflags:\n  - {key: flags/a.yaml}\n"
 )
 
@@ -39,9 +40,9 @@ func TestDirectServesTheBytesOfThePublishedWay(t *testing.T) {
 		{name: "all the flags", method: http.MethodPost, path: "/v1/allflags", body: contextBody, header: keyed},
 		{name: "the evaluation", method: http.MethodPost, path: "/v1/feature/f/eval", body: evalBody, header: keyed},
 		{name: "the OFREP evaluation", method: http.MethodPost, path: evalPath, header: keyed,
-			body: `{"context":{"targetingKey":"u"}}`},
+			body: ofrepBody},
 		{name: "the OFREP bulk evaluation", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", header: keyed,
-			body: `{"context":{"targetingKey":"u"}}`},
+			body: ofrepBody},
 		{name: "the manifest", method: http.MethodGet, path: "/openfeature/v0/manifest", header: keyed},
 		{name: "a wrong key", method: http.MethodPost, path: evalPath, body: `{"context":{}}`,
 			header: http.Header{headerAPIKey: {"nope"}, headerContentType: {mimeJSON}}},
@@ -70,6 +71,6 @@ func TestDirectServesTheBytesOfThePublishedWay(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 
-		assert.NotEmpty(t, resp.Header.Get("Etag"))
+		assert.NotEmpty(t, resp.Header.Get("ETag"))
 	}
 }
