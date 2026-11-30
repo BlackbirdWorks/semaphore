@@ -195,13 +195,13 @@ func (r *heldRig) hold(t *testing.T, names ...string) {
 	}
 }
 
-// cutLogs is the number of requests in flight that each server logged when it closed hard.
-// A server with none is left out.
+// cutLogs is the number of requests in flight that each server logged, at error level, when it closed hard. A server
+// that cut nothing has no entry.
 func (r *heldRig) cutLogs() map[string]int64 {
 	perServer := map[string]int64{}
 
 	for _, entry := range r.logs.All() {
-		if entry.Message != "Error shutting down the server, cut" {
+		if entry.Message != "Error shutting down the server, cut" || entry.Level != slog.LevelError {
 			continue
 		}
 
@@ -209,16 +209,34 @@ func (r *heldRig) cutLogs() map[string]int64 {
 		name, _ := fields["server"].(string)
 		count, _ := fields["inFlightRequests"].(int64)
 
-		// A server whose connection was still closing (a probe the test sent before) is cut with no request in
-		// flight: that line says nothing about requests, so it is not counted.
-		if count == 0 {
-			continue
-		}
-
 		perServer[name] = count
 	}
 
 	return perServer
+}
+
+// idleConnection opens a connection to the named listener that holds no request, and returns once the server has
+// accepted it: a request on a second connection of the same listener is answered, and the listener accepts in order.
+// The server cannot close such a connection as idle for a few seconds, so a stop with an ended context finds it open.
+func (r *heldRig) idleConnection(t *testing.T, name string) {
+	t.Helper()
+
+	var dialer net.Dialer
+
+	conn, err := dialer.DialContext(t.Context(), "tcp", strings.TrimPrefix(r.urls[name], "http://"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.urls[name]+r.paths[name], http.NoBody)
+	require.NoError(t, err)
+
+	req.Header.Set("X-Api-Key", "any-key")
+
+	req.Close = true
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
 }
 
 // A graceful shutdown with nothing in flight ends without an error. A shutdown whose context is over cuts the
@@ -233,11 +251,20 @@ func TestServer_Shutdown(t *testing.T) {
 		name         string
 		wantCutError string
 		held         []string
+		// idle opens a connection with no request before the stop
+		idle bool
+		// cutErrorOptional says that the stop may also return nil: with nothing in flight the server can finish
+		// on its own before the context is seen
+		cutErrorOptional bool
 	}{
 		{name: "nothing in flight", wantLogs: map[string]int64{}},
 		{
 			name: "one request", held: []string{nameAPI},
 			wantCutError: "1 request(s) in flight", wantLogs: map[string]int64{nameAPI: 1},
+		},
+		{
+			name: "only a connection with no request: nothing is cut, and no error line", idle: true,
+			wantCutError: "0 request(s) in flight", cutErrorOptional: true, wantLogs: map[string]int64{},
 		},
 		{
 			name: "one request on each listener", held: []string{nameAPI, nameOps},
@@ -250,11 +277,17 @@ func TestServer_Shutdown(t *testing.T) {
 			t.Parallel()
 
 			rig := newHeldRig(t)
+
+			// before the gate holds the requests: the request that proves the accept is answered
+			if tt.idle {
+				rig.idleConnection(t, nameAPI)
+			}
+
 			rig.hold(t, tt.held...)
 
 			ctx := t.Context()
 
-			if len(tt.held) > 0 {
+			if len(tt.held) > 0 || tt.idle {
 				// the context is over: the servers close hard
 				over, end := context.WithCancel(t.Context())
 				end()
@@ -264,9 +297,11 @@ func TestServer_Shutdown(t *testing.T) {
 
 			err := rig.srv.Shutdown(ctx)
 
-			if tt.wantCutError == "" {
+			switch {
+			case tt.wantCutError == "":
 				require.NoError(t, err)
-			} else {
+			case tt.cutErrorOptional && err == nil:
+			default:
 				require.ErrorIs(t, err, api.ErrCut)
 				require.ErrorContains(t, err, tt.wantCutError)
 			}

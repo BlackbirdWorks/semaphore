@@ -408,6 +408,17 @@ func (s *Server) serve(
 			_ = srv.Close()
 
 			s.shutdown.addCut(cut)
+
+			// Only a request that was cut is an error. A connection that has no request (a keep-alive one that is
+			// not idle yet) is closed at the hard stop and loses nothing.
+			if cut == 0 {
+				s.logger.LogAttrs(context.WithoutCancel(gCtx), slog.LevelDebug,
+					"Server closed at the hard stop, no request in flight",
+					slog.String("server", serverName), cmdlog.Err(err))
+
+				return
+			}
+
 			s.logger.LogAttrs(context.WithoutCancel(gCtx), slog.LevelError, "Error shutting down the server, cut",
 				slog.String("server", serverName), slog.Int("inFlightRequests", cut), cmdlog.Err(err))
 		}
