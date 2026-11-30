@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -26,6 +28,7 @@ const (
 	sendMessage = "AmazonSQS.SendMessage"
 	keyA        = "AKIDA"
 	regionEU    = "eu-west-1"
+	envProfile  = "AWS_PROFILE"
 )
 
 // unencodableEvent is an event whose JSON encoding fails.
@@ -151,6 +154,7 @@ func TestExporter_Export(t *testing.T) {
 		events   []exporter.ExportableEvent
 		wantSent []sentMessage
 		status   int
+		calls    int
 	}{
 		{
 			name: "no queue URL", region: regionEU, keyID: keyA, status: http.StatusOK,
@@ -189,6 +193,13 @@ func TestExporter_Export(t *testing.T) {
 			}},
 		},
 		{
+			name: "twenty goroutines export at the same time", queueURL: queueX, region: regionEU, keyID: keyA,
+			status: http.StatusOK, events: []exporter.ExportableEvent{first}, calls: 20,
+			wantSent: slices.Repeat([]sentMessage{{
+				Target: sendMessage, KeyID: keyA, Region: regionEU, QueueURL: queueX, Emitter: emitter,
+			}}, 20),
+		},
+		{
 			name: "an event that cannot be encoded", queueURL: queueX, region: regionEU, keyID: keyA,
 			status: http.StatusOK, events: []exporter.ExportableEvent{&unencodableEvent{}},
 			wantErr: "marshal SQS event",
@@ -201,11 +212,22 @@ func TestExporter_Export(t *testing.T) {
 			fake := newFakeSQS(t, tt.status)
 			exp := &sqsexporter.Exporter{QueueURL: tt.queueURL, AwsConfig: config(fake, tt.region, tt.keyID)}
 
-			err := exp.Export(t.Context(), nil, tt.events)
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-			} else {
-				require.NoError(t, err)
+			errs := make([]error, max(tt.calls, 1))
+
+			var wg sync.WaitGroup
+
+			for i := range errs {
+				wg.Go(func() { errs[i] = exp.Export(t.Context(), nil, tt.events) })
+			}
+
+			wg.Wait()
+
+			for _, err := range errs {
+				if tt.wantErr != "" {
+					require.ErrorContains(t, err, tt.wantErr)
+				} else {
+					require.NoError(t, err)
+				}
 			}
 
 			got := fake.messages()
@@ -213,7 +235,7 @@ func TestExporter_Export(t *testing.T) {
 
 			for i := range tt.wantSent {
 				// the body of a message is the JSON of its event
-				tt.wantSent[i].Body = body(t, tt.events[i])
+				tt.wantSent[i].Body = body(t, tt.events[i%len(tt.events)])
 			}
 
 			assert.Equal(t, tt.wantSent, got)
@@ -221,69 +243,79 @@ func TestExporter_Export(t *testing.T) {
 	}
 }
 
-// Several goroutines that export at the same time send every message.
-func TestExporter_Export_concurrent(t *testing.T) {
-	t.Parallel()
+// environment is a row of TestExporter_Export_Environment: the environment before the call and the one before a
+// second call. "{url}" stands for the address of the fake endpoint.
+type environment struct {
+	env      map[string]string
+	thenEnv  map[string]string
+	name     string
+	wantErr  string
+	wantSent []sentMessage
+	noConfig bool
+}
 
-	const goroutines = 20
+// Export reads the AWS_* variables of the process when it has no configuration (a library user). Not parallel: the
+// rows set environment variables.
+func TestExporter_Export_Environment(t *testing.T) {
+	chain := sentMessage{
+		Target: sendMessage, KeyID: "AKIDCHAIN", Region: "from-the-chain", QueueURL: queueX, Emitter: emitter,
+	}
+	given := sentMessage{Target: sendMessage, KeyID: keyA, Region: regionEU, QueueURL: queueX, Emitter: emitter}
 
-	fake := newFakeSQS(t, http.StatusOK)
-	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+	tests := []environment{
+		{
+			name: "the chain is loaded again at the next call after a failure", noConfig: true,
+			env: map[string]string{
+				"AWS_REGION": "from-the-chain", "AWS_ACCESS_KEY_ID": "AKIDCHAIN", "AWS_SECRET_ACCESS_KEY": "secret",
+				"AWS_ENDPOINT_URL": "{url}", envProfile: "profile-that-does-not-exist",
+			},
+			thenEnv: map[string]string{envProfile: ""}, wantErr: "impossible to init SQS exporter",
+			wantSent: []sentMessage{chain, chain},
+		},
+		{
+			name:     "a given configuration skips the chain, so a broken chain does not matter",
+			env:      map[string]string{envProfile: "profile-that-does-not-exist"},
+			wantSent: []sentMessage{given},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newFakeSQS(t, http.StatusOK)
 
-	var wg sync.WaitGroup
-	for range goroutines {
-		wg.Go(func() {
-			assert.NoError(t, exp.Export(t.Context(), nil, []exporter.ExportableEvent{event("u")}))
+			for key, value := range tt.env {
+				t.Setenv(key, strings.ReplaceAll(value, "{url}", fake.url))
+			}
+
+			exp := &sqsexporter.Exporter{QueueURL: queueX}
+			if !tt.noConfig {
+				exp.AwsConfig = config(fake, regionEU, keyA)
+			}
+
+			events := []exporter.ExportableEvent{event("u")}
+			err := exp.Export(t.Context(), nil, events)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Empty(t, fake.messages(), "nothing is sent when the chain cannot be loaded")
+			} else {
+				require.NoError(t, err)
+			}
+
+			if tt.thenEnv != nil {
+				for key, value := range tt.thenEnv {
+					t.Setenv(key, value)
+				}
+
+				require.NoError(t, exp.Export(t.Context(), nil, events))
+				require.NoError(t, exp.Export(t.Context(), nil, events))
+			}
+
+			want := slices.Clone(tt.wantSent)
+			for i := range want {
+				want[i].Body = body(t, events[0])
+			}
+
+			assert.Equal(t, want, fake.messages())
 		})
 	}
-
-	wg.Wait()
-	assert.Len(t, fake.messages(), goroutines)
-}
-
-// Without a configuration the exporter loads the default AWS chain (a library user), and tries again at the next call
-// when that failed. Not parallel: the chain reads the AWS_* variables of the process.
-func TestExporter_Export_defaultChain(t *testing.T) {
-	fake := newFakeSQS(t, http.StatusOK)
-
-	t.Setenv("AWS_REGION", "from-the-chain")
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIDCHAIN")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("AWS_ENDPOINT_URL", fake.url)
-	t.Setenv("AWS_PROFILE", "profile-that-does-not-exist")
-
-	exp := &sqsexporter.Exporter{QueueURL: queueX}
-	events := []exporter.ExportableEvent{event("u")}
-
-	// the chain cannot be loaded: reported, nothing sent
-	require.ErrorContains(t, exp.Export(t.Context(), nil, events), "impossible to init SQS exporter")
-	assert.Empty(t, fake.messages())
-
-	// the chain works now: the next call initialises again and sends
-	t.Setenv("AWS_PROFILE", "")
-	require.NoError(t, exp.Export(t.Context(), nil, events))
-	require.NoError(t, exp.Export(t.Context(), nil, events))
-
-	assert.Equal(t, []sentMessage{
-		{
-			Target: sendMessage, KeyID: "AKIDCHAIN", Region: "from-the-chain", QueueURL: queueX,
-			Body: body(t, events[0]), Emitter: emitter,
-		},
-		{
-			Target: sendMessage, KeyID: "AKIDCHAIN", Region: "from-the-chain", QueueURL: queueX,
-			Body: body(t, events[0]), Emitter: emitter,
-		},
-	}, fake.messages())
-}
-
-// A configuration that is given is used as it is: the default chain is never loaded, so a broken chain does not matter.
-func TestExporter_Export_givenConfigurationSkipsTheChain(t *testing.T) {
-	fake := newFakeSQS(t, http.StatusOK)
-
-	t.Setenv("AWS_PROFILE", "profile-that-does-not-exist")
-
-	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
-
-	require.NoError(t, exp.Export(t.Context(), nil, []exporter.ExportableEvent{event("u")}))
-	assert.Len(t, fake.messages(), 1)
 }
