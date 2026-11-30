@@ -84,7 +84,7 @@ tasks:
       - CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o out/bin/semaphore-cli ./cmd/cli/
 
   pgo-profile:
-    desc: Run the fleet workload against the relay and write cmd/relayproxy/default.pgo (PGO_REQUESTS, PGO_SIZE, PGO_OUT)
+    desc: Run every fleet test group (no -race) with a CPU profile, merge the relay's samples into cmd/relayproxy/default.pgo (PGO_REQUESTS, PGO_SIZE, PGO_OUT, PGO_PROFILE_DIR)
     cmds:
       - '{{.PGO_SCRIPT}} profile "{{.PGO_OUT}}"'
 

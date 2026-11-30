@@ -13,9 +13,16 @@ Weekly refresh of \`cmd/relayproxy/default.pgo\` (the PGO workflow, docs/dev/pgo
 
 - Date: ${date}
 - Commit profiled: ${commit}
-- Workload: the fleet workload, full size, fixed number of requests, steady state only, samples of the relay's HTTP server only.
+- Workload: the fleet tests at full size, without \`-race\`, each group with its own CPU profile, merged into one file. Only the relay's samples are kept (the generator, the checks, the fake servers and the emulator clients of the tests are dropped).
+- Profile sources:
+  - \`TestFleet_Profile\`: the weighted mix (9 of 20 OFREP single, 7 of 20 OFREP bulk, 4 of 20 \`/v1\`), file store, 2,000,000 requests;
+  - the stores: \`TestFleet_FileStore\`, \`TestFleet_HTTPStore\`, \`TestFleet_GCSStore\`, \`TestFleet_AzureStore\`;
+  - the exporters: \`TestE2E_FleetEvents_\` File, Webhook, Log, Kafka, PubSub;
+  - the failing exporter: \`TestE2E_FleetEvents_FailingExporter\`;
+  - the S3 emulator: \`TestE2E_FleetS3Store\`, \`TestE2E_FleetEvents_\` S3, SQS, Kinesis.
+  The profile of every group is in the artifact \`pgo\` of the run (\`groups/\`).
 
-The refresh is not gated by a benchmark: the profile is always updated, after the full-size fleet test (\`fleet-full\`, about
+The refresh is not gated by a benchmark: the profile is always updated, after the full-size fleet test (\`fleet-full\`, with \`-race\`, about
 50 minutes) passed. To measure the profile by hand: \`task pgo-bench PGO_NEW=<the profile of this branch>\`.
 
 ## Merging

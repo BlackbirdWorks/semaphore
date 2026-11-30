@@ -94,5 +94,5 @@ Measured with the race detector on a commodity 4-core Linux machine, on the full
 
 A full-size run of an event test sends 120000 events (two contexts of each flag set, two passes).
 
-The workflow `.github/workflows/pgo.yml` runs the full size every Monday and produces the PGO profile from the same
-fleet, see [PGO](pgo.md).
+The workflow `.github/workflows/pgo.yml` runs the full size with `-race` every Monday, then runs the same tests again
+without `-race` to produce the PGO profile (one CPU profile per test group, merged), see [PGO](pgo.md).
