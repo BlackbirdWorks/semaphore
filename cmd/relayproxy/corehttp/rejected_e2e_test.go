@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -309,9 +310,19 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 	assert.Equal(t, uint64(1), rig.core.Status().Source.Runtime.Generation, "no generation was rejected")
 }
 
-type fixedSource struct{ status relaycore.Status }
+type fixedSource struct {
+	work      relaycore.WorkStats
+	status    relaycore.Status
+	workCalls atomic.Int64
+}
 
 func (f *fixedSource) Status() relaycore.Status { return f.status }
+
+func (f *fixedSource) WorkStats() relaycore.WorkStats {
+	f.workCalls.Add(1)
+
+	return f.work
+}
 
 // TestConfigCollector_Collect: the age of the oldest object that is not ok, the objects by state and the rejected
 // flags come from the status that was built with the runtime.

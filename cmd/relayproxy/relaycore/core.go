@@ -77,6 +77,11 @@ type Status struct {
 	// Bootstrapped is true once the first round that carried the bootstrap file ended, whatever its outcome. It is a
 	// fact of the engine, not inferred from the snapshot: a file equal to the empty runtime swaps nothing.
 	Bootstrapped bool `json:"bootstrapped"`
+}
+
+// WorkStats is the work the relay does besides serving, read at scrape time by the metrics and by nothing on the path
+// of a probe: it takes locks and walks caches that [Core.Status] does not.
+type WorkStats struct {
 	// StateWriter is the work of the writer of the state directory; zero when there is no state directory.
 	StateWriter StateWriterStats `json:"stateWriter"`
 	// Evaluation is the view of the caches of the evaluation service that every flag set shares: the queries it
@@ -195,19 +200,23 @@ func (c *Core) Status() Status {
 		source.Reader.State = c.state.Hooks().StateStatus()
 	}
 
+	return Status{
+		Accelerator:      c.acceleratorStatus(),
+		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
+		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),
+		Bootstrapped: c.engine.Bootstrapped(), Segments: c.segmentsStatus(),
+	}
+}
+
+// WorkStats reads the work the relay does besides serving, see [WorkStats]. Call it once for a scrape, not for a
+// probe.
+func (c *Core) WorkStats() WorkStats {
 	var written StateWriterStats
 	if c.writer != nil {
 		written = c.writer.Stats()
 	}
 
-	return Status{
-		StateWriter:      written,
-		Accelerator:      c.acceleratorStatus(),
-		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
-		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),
-		Bootstrapped: c.engine.Bootstrapped(), Segments: c.segmentsStatus(),
-		Evaluation: c.svc.Stats(), RefreshWaiting: c.reader.RefreshWaiting(),
-	}
+	return WorkStats{StateWriter: written, Evaluation: c.svc.Stats(), RefreshWaiting: c.reader.RefreshWaiting()}
 }
 
 // readerStatus is the status of the reader with the state of the state directory as it is now.

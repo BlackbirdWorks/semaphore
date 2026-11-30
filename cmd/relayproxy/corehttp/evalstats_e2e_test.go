@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"net/http"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -114,13 +115,13 @@ func TestConfigCollector_EvaluationStats(t *testing.T) {
 	require.Eventually(t, func() bool {
 		runtime.GC()
 
-		stats := rig.core.Status().Evaluation
+		stats := rig.core.WorkStats().Evaluation
 
 		return stats.ParsedQueries == 3 && stats.ValidatedQueries == 3
 	}, waitBound, time.Millisecond)
 	assertSeries(0, 0, 3, 3, 0, 5, 5)
 
-	assert.Zero(t, rig.core.Status().RefreshWaiting)
+	assert.Zero(t, rig.core.WorkStats().RefreshWaiting)
 }
 
 // TestConfigCollector_Evaluation: each figure of the evaluation service is its own series, the gauges and the counters
@@ -129,14 +130,14 @@ func TestConfigCollector_Evaluation(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		want   string
-		status relaycore.Status
+		name string
+		want string
+		work relaycore.WorkStats
 	}{
 		{name: "nothing yet", want: "0 0 0 0 0 0 0"},
 		{
 			name: "every figure",
-			status: relaycore.Status{
+			work: relaycore.WorkStats{
 				RefreshWaiting: 3,
 				Evaluation: flagdef.Stats{
 					QueriesCompiled: 11, QueriesParsed: 12, CompiledQueries: 4, ValidatedQueries: 5, ParsedQueries: 6,
@@ -151,7 +152,7 @@ func TestConfigCollector_Evaluation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			col := corehttp.NewConfigCollector(&fixedSource{status: tt.status})
+			col := corehttp.NewConfigCollector(&fixedSource{work: tt.work})
 			values := strings.Fields(tt.want)
 
 			require.Len(t, values, len(evaluationSeries()))
@@ -207,4 +208,39 @@ func registryOf(t *testing.T, col prometheus.Collector) *prometheus.Registry {
 	require.NoError(t, registry.Register(col))
 
 	return registry
+}
+
+// A scrape reads the work statistics once, however many series it exports from them.
+func TestConfigCollector_WorkStatsReadOnce(t *testing.T) {
+	t.Parallel()
+
+	src := &fixedSource{work: relaycore.WorkStats{RefreshWaiting: 1}}
+	col := corehttp.NewConfigCollector(src)
+
+	_, err := registryOf(t, col).Gather()
+	require.NoError(t, err)
+
+	assert.EqualValues(t, 1, src.workCalls.Load())
+}
+
+// The status that the probes read does not carry the work statistics: they come from Core.WorkStats, once per
+// scrape, so that a probe never waits for the state writer or walks the caches of the evaluation service.
+func TestStatus_HasNoWorkStatistics(t *testing.T) {
+	t.Parallel()
+
+	status := reflect.TypeFor[relaycore.Status]()
+
+	for _, name := range []string{"StateWriter", "Evaluation", "RefreshWaiting"} {
+		_, found := status.FieldByName(name)
+
+		assert.False(t, found, "Status has the field %s", name)
+	}
+
+	work := reflect.TypeFor[relaycore.WorkStats]()
+
+	for _, name := range []string{"StateWriter", "Evaluation", "RefreshWaiting"} {
+		_, found := work.FieldByName(name)
+
+		assert.True(t, found, "WorkStats has the field %s", name)
+	}
 }

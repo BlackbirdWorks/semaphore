@@ -217,7 +217,7 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 	gauge(c.encodedBytes, float64(sum.encodedBytes))
 	counter(c.summaries, float64(c.sums.computed.Load()))
 
-	c.collectWork(out, &status)
+	c.collectWork(out)
 
 	c.collectRejected(out, &status.Reloads, sum)
 	c.collectReaderAndUnknown(out, &status, sum)
@@ -247,17 +247,23 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 
 // collectWork exports the work the relay does besides serving: the state writer, the refresh calls that wait and the
 // caches of the evaluation service. They are read at scrape time and take no part in an evaluation.
-func (c *ConfigCollector) collectWork(out chan<- prom.Metric, status *relaycore.Status) {
-	eval := &status.Evaluation
+func (c *ConfigCollector) collectWork(out chan<- prom.Metric) {
+	var work relaycore.WorkStats
+
+	if source, ok := c.src.(WorkSource); ok {
+		work = source.WorkStats()
+	}
+
+	eval := &work.Evaluation
 
 	for _, item := range []struct {
 		desc  *prom.Desc
 		kind  prom.ValueType
 		value float64
 	}{
-		{c.stateWaiting, prom.GaugeValue, float64(status.StateWriter.Waiting)},
-		{c.stateIndexed, prom.CounterValue, float64(status.StateWriter.Indexed)},
-		{c.refreshWaiting, prom.GaugeValue, float64(status.RefreshWaiting)},
+		{c.stateWaiting, prom.GaugeValue, float64(work.StateWriter.Waiting)},
+		{c.stateIndexed, prom.CounterValue, float64(work.StateWriter.Indexed)},
+		{c.refreshWaiting, prom.GaugeValue, float64(work.RefreshWaiting)},
 		{c.compiledQueries, prom.GaugeValue, float64(eval.CompiledQueries)},
 		{c.parsedQueries, prom.GaugeValue, float64(eval.ParsedQueries)},
 		{c.validatedQueries, prom.GaugeValue, float64(eval.ValidatedQueries)},

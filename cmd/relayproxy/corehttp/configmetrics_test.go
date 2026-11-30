@@ -193,7 +193,7 @@ func TestConfigCollector_StateWriter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			col := corehttp.NewConfigCollector(&fixedSource{status: relaycore.Status{StateWriter: tt.writer}})
+			col := corehttp.NewConfigCollector(&fixedSource{work: relaycore.WorkStats{StateWriter: tt.writer}})
 
 			expected := "# HELP semaphore_config_state_objects_indexed_total Objects visited to find the content the " +
 				"runtime holds, when the state directory is written: about one per object of the manifest and write.\n" +
@@ -217,7 +217,12 @@ func TestConfigCollector_StateWriterOfACore(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{stateDir: filepath.Join(t.TempDir(), "state")})
 
-	require.Eventually(t, func() bool { return rig.core.Status().StateWriter.Indexed > 0 }, waitBound, time.Millisecond)
+	require.Eventually(
+		t,
+		func() bool { return rig.core.WorkStats().StateWriter.Indexed > 0 },
+		waitBound,
+		time.Millisecond,
+	)
 
-	assert.Equal(t, relaycore.StateWriterStats{Waiting: 0, Indexed: 2}, rig.core.Status().StateWriter)
+	assert.Equal(t, relaycore.StateWriterStats{Waiting: 0, Indexed: 2}, rig.core.WorkStats().StateWriter)
 }
