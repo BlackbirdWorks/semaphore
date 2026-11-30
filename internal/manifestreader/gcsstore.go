@@ -50,6 +50,8 @@ type GCSStoreConfig struct {
 // An object stored with Content-Encoding gzip is sent compressed and decoded on the way (the answer says nothing of
 // its length), so the bytes the reader sees are the ones that were uploaded before they were compressed.
 type GCSStore struct {
+	NoLifecycle
+
 	client    *storage.Client
 	transport *http.Transport
 	bucket    *storage.BucketHandle
@@ -234,7 +236,7 @@ func loopbackHost(host string) bool {
 // Format implements [fmt.Formatter]: every verb prints the bucket and nothing of the setting.
 func (s *GCSStore) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("GCSStore{" + s.name + "}")) }
 
-// Close releases the client. A Get after it fails.
+// Close releases the client and closes the idle connections of its transport.
 func (s *GCSStore) Close() error {
 	s.transport.CloseIdleConnections()
 

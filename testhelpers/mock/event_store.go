@@ -61,3 +61,35 @@ func (e *implMockEventStore[T]) GetTotalEventCount() int64 {
 func (*implMockEventStore[T]) Stop() {
 	// nothing to do
 }
+
+// SetConsumerLimit does nothing: the store has no limit.
+func (*implMockEventStore[T]) SetConsumerLimit(string, int64) {}
+
+// SetSizer does nothing: the store does not measure its events.
+func (*implMockEventStore[T]) SetSizer(func(T) int) {}
+
+// PendingBytes is 0: the store does not measure its events.
+func (*implMockEventStore[T]) PendingBytes(string) int64 { return 0 }
+
+// ProcessPendingBatches passes all the pending events at once.
+func (e *implMockEventStore[T]) ProcessPendingBatches(
+	consumerID string, _ int64, processFunc func(context.Context, []T) error,
+) error {
+	return e.ProcessPendingEvents(consumerID, processFunc)
+}
+
+// AddAll adds the events one by one.
+func (e *implMockEventStore[T]) AddAll(data []T) { e.store = append(e.store, data...) }
+
+// AddWhileRoom adds every event: the store has no limit.
+func (e *implMockEventStore[T]) AddWhileRoom(data []T) int {
+	e.store = append(e.store, data...)
+
+	return len(data)
+}
+
+// DroppedEvents is 0: the store drops nothing.
+func (*implMockEventStore[T]) DroppedEvents() int64 { return 0 }
+
+// CleanQueue does nothing.
+func (*implMockEventStore[T]) CleanQueue() {}

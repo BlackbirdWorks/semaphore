@@ -38,12 +38,11 @@ type DataExporter[T ExportableEvent] interface {
 	GetConsumerID() string
 	// GetMaxEventInMemory return the maximum number of event you keep in the cache before calling Flush()
 	GetMaxEventInMemory() int64
+	// FlushQueue is Flush that returns the error of the flush (the manager uses it to back off).
+	FlushQueue() error
 }
 
-// batchStore is implemented by the event stores that can hand the pending events over in batches of a given size.
-type batchStore[T ExportableEvent] interface {
-	ProcessPendingBatches(consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error) error
-}
+var _ DataExporter[*FeatureEvent] = (*dataExporterImpl[*FeatureEvent])(nil)
 
 // Config is the configuration of an exporter.
 type Config struct {
@@ -186,17 +185,17 @@ func (d *dataExporterImpl[T]) Stop() {
 
 // Flush is sending the data to the exporter.
 func (d *dataExporterImpl[T]) Flush() {
-	_ = d.flushQueue()
+	_ = d.FlushQueue()
 }
 
-// flush is Flush, it also returns the error of the flush (the manager uses it to back off).
-func (d *dataExporterImpl[T]) flushQueue() error {
+// FlushQueue is Flush, it also returns the error of the flush (the manager uses it to back off).
+func (d *dataExporterImpl[T]) FlushQueue() error {
 	store := d.eventStore
 
 	var err error
 
-	if batches, ok := store.(batchStore[T]); ok && d.exporter.MaxBytes > 0 {
-		err = batches.ProcessPendingBatches(d.consumerID, d.exporter.MaxBytes, d.sendEvents)
+	if d.exporter.MaxBytes > 0 {
+		err = store.ProcessPendingBatches(d.consumerID, d.exporter.MaxBytes, d.sendEvents)
 	} else {
 		err = store.ProcessPendingEvents(d.consumerID, d.sendEvents)
 	}
@@ -209,9 +208,7 @@ func (d *dataExporterImpl[T]) flushQueue() error {
 		return fmt.Errorf("process pending events: %w", err)
 	}
 	// release the events everybody has consumed instead of waiting for the periodic cleaning
-	if c, ok := store.(interface{ CleanQueue() }); ok {
-		c.CleanQueue()
-	}
+	store.CleanQueue()
 
 	return nil
 }

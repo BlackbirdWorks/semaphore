@@ -36,6 +36,8 @@ func (m *mockConn) WriteJSON(val any) error {
 	return nil
 }
 
+func (*mockConn) Close() error { return nil }
+
 func sensitiveDiffCache() notifier.DiffCache {
 	beforeQuery := `user.email eq "before@example.com"`
 	afterQuery := `user.email eq "after@example.com"`

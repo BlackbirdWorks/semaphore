@@ -27,6 +27,8 @@ type S3Provider interface {
 // S3Store is an [ObjectStore] on the S3 client of a connection. It issues GetObject and nothing else: no
 // HeadObject and no ListObjects.
 type S3Store struct {
+	NoLifecycle
+
 	provider   S3Provider
 	connection string
 	bucket     string

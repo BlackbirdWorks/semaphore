@@ -83,6 +83,10 @@ type Config struct {
 
 // Source computes the manifest. It is safe for concurrent use; the rounds are serialised.
 type Source struct {
+	// NoLifecycle: the source holds nothing to release. The stores of its backends belong to the relay core, which
+	// releases them once (see [manifestreader.ReleaseStores]); the source must not close them a second time.
+	manifestreader.NoLifecycle
+
 	log      *slog.Logger
 	backends map[string]Backend
 	cache    map[string]*entry
@@ -311,11 +315,21 @@ func (s *Source) Wrap(name string, inner manifestreader.ObjectStore) *Cached {
 }
 
 // Cached is the store of a connection for the reader, see [Source.Wrap].
+//
+// It embeds [manifestreader.NoLifecycle] on purpose: it wraps a store that the relay core owns and releases through
+// [manifestreader.ReleaseStores], so forwarding Close or CloseIdleConnections would close the store a second time.
 type Cached struct {
+	manifestreader.NoLifecycle
+
 	src   *Source
 	inner manifestreader.ObjectStore
 	name  string
 }
+
+var (
+	_ manifestreader.ObjectStore = (*Source)(nil)
+	_ manifestreader.ObjectStore = (*Cached)(nil)
+)
 
 // Get implements [manifestreader.ObjectStore].
 func (w *Cached) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {

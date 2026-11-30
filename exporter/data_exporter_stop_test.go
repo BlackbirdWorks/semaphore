@@ -24,11 +24,23 @@ type stopStore struct {
 	once    sync.Once
 }
 
-func (*stopStore) AddConsumer(string)                         {}
-func (*stopStore) Add(*exporter.FeatureEvent)                 {}
-func (*stopStore) GetPendingEventCount(string) (int64, error) { return 0, nil }
-func (*stopStore) GetTotalEventCount() int64                  { return 0 }
-func (*stopStore) Stop()                                      {}
+func (*stopStore) AddConsumer(string)                             {}
+func (*stopStore) Add(*exporter.FeatureEvent)                     {}
+func (*stopStore) GetPendingEventCount(string) (int64, error)     { return 0, nil }
+func (*stopStore) GetTotalEventCount() int64                      { return 0 }
+func (*stopStore) Stop()                                          {}
+func (*stopStore) SetConsumerLimit(string, int64)                 {}
+func (*stopStore) SetSizer(func(*exporter.FeatureEvent) int)      {}
+func (*stopStore) PendingBytes(string) int64                      { return 0 }
+func (*stopStore) AddAll([]*exporter.FeatureEvent)                {}
+func (*stopStore) AddWhileRoom(data []*exporter.FeatureEvent) int { return len(data) }
+func (*stopStore) DroppedEvents() int64                           { return 0 }
+
+func (s *stopStore) ProcessPendingBatches(
+	consumerID string, _ int64, process func(context.Context, []*exporter.FeatureEvent) error,
+) error {
+	return s.ProcessPendingEvents(consumerID, process)
+}
 
 func (s *stopStore) ProcessPendingEvents(string, func(context.Context, []*exporter.FeatureEvent) error) error {
 	s.record("process")

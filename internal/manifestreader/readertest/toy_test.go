@@ -52,6 +52,8 @@ type toyObject struct {
 // toyStore is an in-memory store whose ETags are generation numbers (not content addressed), with one defect that a
 // test can switch on. A conforming toy has to pass the suite, a defective one has to fail it.
 type toyStore struct {
+	manifestreader.NoLifecycle
+
 	objects map[string]toyObject
 	seen    map[string]bool
 	defect  string

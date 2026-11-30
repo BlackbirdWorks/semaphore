@@ -28,6 +28,8 @@ import (
 // capability but key validation: the suite runs against it as a store of its own, and the suite has to fail for
 // each defect. A suite that passes a broken store proves nothing about a good one.
 type toyStore struct {
+	manifestreader.NoLifecycle
+
 	versions         map[string][]toyVersion
 	faults           map[string]storetest.Fault
 	hangs            map[string]*storetest.Hang

@@ -166,6 +166,8 @@ type HTTPStoreConfig struct {
 // VersionID is not supported: a request for one is answered with [ErrNotFound]. The store holds no state besides
 // its connection pool and is safe for concurrent use.
 type HTTPStore struct {
+	NoLifecycle
+
 	client   *http.Client
 	headers  map[string]string
 	base     string
