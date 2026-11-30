@@ -134,7 +134,7 @@ func decodeNode(root *yaml.Node, out any) (DecodeInfo, error) {
 
 	walk := walker{}
 
-	err := walk.walk("", root, reflect.TypeOf(out).Elem(), 0)
+	err := walk.walk(nil, root, reflect.TypeOf(out).Elem(), 0)
 	if err != nil {
 		return DecodeInfo{}, err
 	}
@@ -214,7 +214,7 @@ func headerOf(root *yaml.Node) (string, string, bool) {
 	// The entries include the ones that a merge key brings in.
 	walk := walker{}
 
-	list, err := walk.entries("", node)
+	list, err := walk.entries(nil, node)
 	if err != nil {
 		return "", "", false
 	}
@@ -269,18 +269,57 @@ const (
 // of the readers, and it collects the unknown fields.
 type walker struct {
 	unknown []string
+	// fields holds the field tables of the struct types met so far, see fieldsOf.
+	fields map[reflect.Type]map[string]reflect.Type
+	// stack holds the path elements of the nodes being visited, one for each level, so that visiting a node
+	// allocates nothing for its path.
+	stack   []pathElem
 	steps   int
 	merging int
 }
 
-func (*walker) fail(path string, node *yaml.Node, reason string) error {
-	return &DecodeError{Path: path, Reason: reason, Line: node.Line}
+// enter puts the position of a child on the stack. The pointer stays valid until the matching leave: when the stack
+// grows, the elements above it are copies of what the old array held, and nothing writes to a level below the top.
+func (w *walker) enter(parent *pathElem, key string, index int, indexed bool) *pathElem {
+	w.stack = append(w.stack, pathElem{parent: parent, key: key, index: index, indexed: indexed})
+
+	return &w.stack[len(w.stack)-1]
 }
 
-func (w *walker) walk(path string, node *yaml.Node, typ reflect.Type, depth int) error {
+// fieldsOf returns the yaml names of the fields of a struct and their types. The walker reads a type once: a file holds
+// many mappings of the same few types.
+func (w *walker) fieldsOf(typ reflect.Type) map[string]reflect.Type {
+	if fields, known := w.fields[typ]; known {
+		return fields
+	}
+
+	fields := make(map[string]reflect.Type, typ.NumField())
+
+	for field := range typ.Fields() {
+		if name, _, _ := strings.Cut(field.Tag.Get("yaml"), ","); name != "" && name != "-" {
+			fields[name] = field.Type
+		}
+	}
+
+	if w.fields == nil {
+		w.fields = map[reflect.Type]map[string]reflect.Type{}
+	}
+
+	w.fields[typ] = fields
+
+	return fields
+}
+
+func (w *walker) leave() { w.stack = w.stack[:len(w.stack)-1] }
+
+func (*walker) fail(path *pathElem, node *yaml.Node, reason string) error {
+	return &DecodeError{Path: path.String(), Reason: reason, Line: node.Line}
+}
+
+func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {
 	w.steps++
 	if w.steps > maxSteps || depth > maxDepth {
-		return &DecodeError{Path: path, Reason: reasonTooDeep}
+		return &DecodeError{Path: path.String(), Reason: reasonTooDeep}
 	}
 
 	node = resolve(node)
@@ -308,7 +347,7 @@ func (w *walker) walk(path string, node *yaml.Node, typ reflect.Type, depth int)
 	}
 }
 
-func (w *walker) walkTime(path string, node *yaml.Node) error {
+func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {
 	if node.Kind != yaml.ScalarNode {
 		return w.fail(path, node, "expected a timestamp")
 	}
@@ -331,7 +370,7 @@ func (w *walker) walkTime(path string, node *yaml.Node) error {
 	return nil
 }
 
-func (w *walker) walkSlice(path string, node *yaml.Node, typ reflect.Type, depth int) error {
+func (w *walker) walkSlice(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {
 	if node.Kind != yaml.SequenceNode {
 		return w.fail(path, node, "expected a list")
 	}
@@ -339,16 +378,19 @@ func (w *walker) walkSlice(path string, node *yaml.Node, typ reflect.Type, depth
 	strict := typ == reflect.TypeFor[MemberList]()
 
 	for i, item := range node.Content {
-		itemPath := path + "[" + strconv.Itoa(i) + "]"
+		itemPath := w.enter(path, "", i, true)
 
+		var err error
 		if strict {
-			err := w.strictString(itemPath, item)
-			if err != nil {
-				return err
-			}
+			err = w.strictString(itemPath, item)
 		}
 
-		err := w.walk(itemPath, item, typ.Elem(), depth+1)
+		if err == nil {
+			err = w.walk(itemPath, item, typ.Elem(), depth+1)
+		}
+
+		w.leave()
+
 		if err != nil {
 			return err
 		}
@@ -359,7 +401,7 @@ func (w *walker) walkSlice(path string, node *yaml.Node, typ reflect.Type, depth
 
 // strictString rejects an item of a member list that is null or is not a string: the generic decoder would drop the
 // first and turn the other into text.
-func (w *walker) strictString(path string, original *yaml.Node) error {
+func (w *walker) strictString(path *pathElem, original *yaml.Node) error {
 	item := resolve(original)
 
 	switch {
@@ -380,10 +422,10 @@ type mapEntry struct {
 }
 
 // entries lists the entries of a mapping, rejecting non-string and duplicate keys.
-func (w *walker) entries(path string, node *yaml.Node) ([]mapEntry, error) {
-	var list []mapEntry
+func (w *walker) entries(path *pathElem, node *yaml.Node) ([]mapEntry, error) {
+	list := make([]mapEntry, 0, len(node.Content)/2)
 
-	explicit := map[string]struct{}{}
+	var explicit keySet
 
 	var merged []mapEntry
 
@@ -405,17 +447,15 @@ func (w *walker) entries(path string, node *yaml.Node) ([]mapEntry, error) {
 			continue
 		}
 
-		if _, dup := explicit[key.Value]; dup {
-			return nil, w.fail(joinPath(path, key.Value), key, "duplicate key")
+		if !explicit.add(key.Value) {
+			return nil, w.fail(childPath(path, key.Value), key, "duplicate key")
 		}
 
-		explicit[key.Value] = struct{}{}
 		list = append(list, mapEntry{key: key.Value, value: node.Content[i+1], line: key.Line})
 	}
 
 	for _, entry := range merged {
-		if _, overridden := explicit[entry.key]; !overridden {
-			explicit[entry.key] = struct{}{}
+		if explicit.add(entry.key) {
 			list = append(list, entry)
 		}
 	}
@@ -425,8 +465,54 @@ func (w *walker) entries(path string, node *yaml.Node) ([]mapEntry, error) {
 	return list, nil
 }
 
+// keySetSmall is how many keys a keySet holds in a list before it builds a map: most mappings are small, and a scan of
+// a few strings is cheaper than a map.
+const keySetSmall = 8
+
+// keySet is a set of keys that costs nothing to make and no allocation for a small mapping.
+type keySet struct {
+	small [keySetSmall]string
+	big   map[string]struct{}
+	count int
+}
+
+// add puts a key in the set and tells whether it was not in it yet.
+func (k *keySet) add(key string) bool {
+	if k.big != nil {
+		if _, dup := k.big[key]; dup {
+			return false
+		}
+
+		k.big[key] = struct{}{}
+
+		return true
+	}
+
+	for _, held := range k.small[:k.count] {
+		if held == key {
+			return false
+		}
+	}
+
+	if k.count < keySetSmall {
+		k.small[k.count] = key
+		k.count++
+
+		return true
+	}
+
+	k.big = make(map[string]struct{}, 2*keySetSmall)
+	for _, held := range k.small {
+		k.big[held] = struct{}{}
+	}
+
+	k.big[key] = struct{}{}
+
+	return true
+}
+
 // mergeEntries expands the value of a "<<" merge key: a mapping or a list of mappings.
-func (w *walker) mergeEntries(path string, value *yaml.Node) ([]mapEntry, error) {
+func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, error) {
 	target := resolve(value)
 	if target == nil {
 		return nil, nil
@@ -436,7 +522,7 @@ func (w *walker) mergeEntries(path string, value *yaml.Node) ([]mapEntry, error)
 	defer func() { w.merging-- }()
 
 	if w.merging > maxDepth || w.steps > maxSteps {
-		return nil, &DecodeError{Path: path, Reason: reasonTooDeep, Line: target.Line}
+		return nil, &DecodeError{Path: path.String(), Reason: reasonTooDeep, Line: target.Line}
 	}
 
 	switch target.Kind { //nolint:exhaustive // only mappings and lists of mappings can be merged
@@ -462,7 +548,7 @@ func (w *walker) mergeEntries(path string, value *yaml.Node) ([]mapEntry, error)
 	}
 }
 
-func (w *walker) walkMapping(path string, node *yaml.Node, typ reflect.Type, depth int) error {
+func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {
 	if node.Kind != yaml.MappingNode {
 		return w.fail(path, node, "expected a mapping")
 	}
@@ -475,25 +561,21 @@ func (w *walker) walkMapping(path string, node *yaml.Node, typ reflect.Type, dep
 	var fields map[string]reflect.Type
 
 	if typ.Kind() == reflect.Struct {
-		fields = make(map[string]reflect.Type, typ.NumField())
-
-		for field := range typ.Fields() {
-			if name, _, _ := strings.Cut(field.Tag.Get("yaml"), ","); name != "" && name != "-" {
-				fields[name] = field.Type
-			}
-		}
+		fields = w.fieldsOf(typ)
 	}
 
 	for _, item := range list {
-		child := joinPath(path, item.key)
+		child := w.enter(path, item.key, 0, false)
 
 		if typ.Kind() == reflect.Map {
 			err = w.walk(child, item.value, typ.Elem(), depth+1)
 		} else if fieldType, known := fields[item.key]; known {
 			err = w.walk(child, item.value, fieldType, depth+1)
 		} else {
-			w.unknown = append(w.unknown, child)
+			w.unknown = append(w.unknown, child.String())
 		}
+
+		w.leave()
 
 		if err != nil {
 			return err
@@ -503,7 +585,7 @@ func (w *walker) walkMapping(path string, node *yaml.Node, typ reflect.Type, dep
 	return nil
 }
 
-func (w *walker) walkScalar(path string, node *yaml.Node, typ reflect.Type) error {
+func (w *walker) walkScalar(path *pathElem, node *yaml.Node, typ reflect.Type) error {
 	if node.Kind != yaml.ScalarNode {
 		return w.fail(path, node, "expected a scalar value")
 	}
@@ -533,7 +615,7 @@ func (w *walker) walkScalar(path string, node *yaml.Node, typ reflect.Type) erro
 }
 
 // walkInteger checks a scalar against an integer type: no fraction, no overflow.
-func (w *walker) walkInteger(path string, node *yaml.Node, typ reflect.Type, signed bool) error {
+func (w *walker) walkInteger(path *pathElem, node *yaml.Node, typ reflect.Type, signed bool) error {
 	if node.Tag == tagFloat && isDigits(node.Value) {
 		return w.fail(path, node, "integer out of range") // yaml reads an integer above 64 bits as a float
 	}
@@ -563,7 +645,7 @@ func (w *walker) walkInteger(path string, node *yaml.Node, typ reflect.Type, sig
 }
 
 // checkNumber rejects NaN, infinity and an integer too large for any integer type.
-func (w *walker) checkNumber(path string, node *yaml.Node) error {
+func (w *walker) checkNumber(path *pathElem, node *yaml.Node) error {
 	if node.Tag != tagFloat {
 		return nil
 	}
@@ -586,7 +668,7 @@ func isDigits(text string) bool {
 }
 
 // walkAny checks a value of a free-form position (variation values, metadata): any scalar, list or mapping.
-func (w *walker) walkAny(path string, node *yaml.Node, depth int) error {
+func (w *walker) walkAny(path *pathElem, node *yaml.Node, depth int) error {
 	switch node.Kind { //nolint:exhaustive // documents and aliases are resolved before
 	case yaml.ScalarNode:
 		switch node.Tag {
@@ -599,7 +681,9 @@ func (w *walker) walkAny(path string, node *yaml.Node, depth int) error {
 		}
 	case yaml.SequenceNode:
 		for i, item := range node.Content {
-			err := w.walk(path+"["+strconv.Itoa(i)+"]", item, reflect.TypeFor[any](), depth+1)
+			err := w.walk(w.enter(path, "", i, true), item, reflect.TypeFor[any](), depth+1)
+			w.leave()
+
 			if err != nil {
 				return err
 			}
@@ -613,7 +697,9 @@ func (w *walker) walkAny(path string, node *yaml.Node, depth int) error {
 		}
 
 		for _, item := range list {
-			err = w.walk(joinPath(path, item.key), item.value, reflect.TypeFor[any](), depth+1)
+			err = w.walk(w.enter(path, item.key, 0, false), item.value, reflect.TypeFor[any](), depth+1)
+			w.leave()
+
 			if err != nil {
 				return err
 			}
@@ -625,12 +711,53 @@ func (w *walker) walkAny(path string, node *yaml.Node, depth int) error {
 	}
 }
 
+// pathElem is the position of a node in the document, as a chain from the node to the root. It is built on the stack for
+// every node the walker visits and turned into text only for an error or an unknown field.
+type pathElem struct {
+	parent  *pathElem
+	key     string
+	index   int
+	indexed bool
+}
+
+func childPath(path *pathElem, key string) *pathElem {
+	return &pathElem{parent: path, key: key}
+}
+
 func joinPath(path, key string) string {
 	if path == "" {
 		return key
 	}
 
 	return path + "." + key
+}
+
+// String is the path as it is shown: keys joined by dots, list positions in brackets ("flags.a.rules[2].name"). The text
+// is built by copying, so that the result holds nothing of the chain: a chain on the stack stays there.
+func (p *pathElem) String() string {
+	return string(p.appendTo(nil))
+}
+
+func (p *pathElem) appendTo(buf []byte) []byte {
+	if p == nil {
+		return buf
+	}
+
+	buf = p.parent.appendTo(buf)
+
+	switch {
+	case p.indexed:
+		buf = append(buf, '[')
+		buf = strconv.AppendInt(buf, int64(p.index), 10)
+
+		return append(buf, ']')
+	case len(buf) == 0:
+		return append(buf, p.key...)
+	default:
+		buf = append(buf, '.')
+
+		return append(buf, p.key...)
+	}
 }
 
 // jsonTree reads valid JSON into a node tree, so that JSON and YAML share the walker and the decoder. Strings

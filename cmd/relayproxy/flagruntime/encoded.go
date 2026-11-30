@@ -45,6 +45,11 @@ func encodeFlag(flag *flagdef.InternalFlag, budget, count *int) map[string]flags
 		return nil
 	}
 
+	// most flags hold scalars only: they are found before the names are collected and sorted
+	if !holdsContainer(*flag.Variations) {
+		return nil
+	}
+
 	var out map[string]flagstate.EncodedValue
 
 	for _, name := range slices.Sorted(maps.Keys(*flag.Variations)) {
@@ -69,6 +74,17 @@ func encodeFlag(flag *flagdef.InternalFlag, budget, count *int) map[string]flags
 	}
 
 	return out
+}
+
+// holdsContainer tells whether a variation of a flag is an object or an array.
+func holdsContainer(variations map[string]*any) bool {
+	for _, value := range variations {
+		if value != nil && isContainer(*value) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // isContainer tells whether a value is an object or an array, the two kinds of value of a flag that are encoded

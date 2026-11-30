@@ -1,0 +1,228 @@
+package controlplane
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"io"
+	"reflect"
+	"slices"
+
+	"gopkg.in/yaml.v3"
+)
+
+// FlagsTree is a YAML flag file that was read once into a node tree. The relay reads a flag file for two jobs, the
+// flags themselves and the report of the unknown fields; the tree lets both use one parse, and lets a reader that
+// holds the previous generation decode only the flags whose text changed (see [FlagsTree.Entries]).
+//
+// A tree is not safe for concurrent use: the check of an entry rewrites time nodes of that entry.
+type FlagsTree struct {
+	doc *yaml.Node
+	// second is why a second document could not be skipped: the unknown fields of such a file are not reported.
+	second error
+	// fields is what the checks of the flags learned of the flag type, shared by them.
+	fields map[reflect.Type]map[string]reflect.Type
+	// stack is the path stack of the checks, kept between them.
+	stack []pathElem
+}
+
+// FlagEntry is one flag of a flag file whose top level is a plain mapping.
+type FlagEntry struct {
+	key   *yaml.Node
+	value *yaml.Node
+	// Name is the key of the flag.
+	Name string
+	// Digest is the SHA-256 of the value node tree: kind, style, tag and text of every node, in order. Two flags with
+	// the same digest decode to the same value, whatever line they sit on and whatever the text around them is.
+	Digest [sha256.Size]byte
+}
+
+// FlagCheck is what the format check of one flag found.
+type FlagCheck struct {
+	// Unknown lists the unknown fields of the flag, as "flag.field" paths.
+	Unknown []string
+	// Steps is the work of the check, counted as the whole file check counts it.
+	Steps int
+}
+
+// ParseFlagsTree reads the first YAML document of a flag file, as the engine parser does, and notes whether a second
+// document follows. The caller has checked that the text is not JSON (that is read by another path). The error is the
+// one of the YAML library, unchanged. An empty file gives an empty tree.
+func ParseFlagsTree(data []byte) (*FlagsTree, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+
+	var doc yaml.Node
+
+	err := dec.Decode(&doc)
+	if errors.Is(err, io.EOF) {
+		return &FlagsTree{}, nil
+	}
+
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller reports the library error as the engine parser does
+	}
+
+	tree := &FlagsTree{doc: &doc}
+
+	var extra yaml.Node
+
+	err = dec.Decode(&extra)
+	if !errors.Is(err, io.EOF) {
+		tree.second = &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
+	}
+
+	return tree, nil
+}
+
+// Single tells whether the file holds one document. A file with a second one reports no unknown fields.
+func (t *FlagsTree) Single() bool { return t.second == nil }
+
+// Decode decodes the whole file into out, as the engine parser does. An empty file leaves out as it is.
+func (t *FlagsTree) Decode(out any) error {
+	if t.doc == nil {
+		return nil
+	}
+
+	return t.doc.Decode(out) //nolint:wrapcheck // the caller reports the library error as the engine parser does
+}
+
+// UnknownFields checks the whole file against the flag format and lists the unknown fields, as [UnmarshalFlags]
+// does. Call it after every [FlagsTree.Decode]: the check rewrites time nodes.
+func (t *FlagsTree) UnknownFields() (DecodeInfo, error) {
+	if t.second != nil {
+		return DecodeInfo{}, t.second
+	}
+
+	flags := Flags{}
+
+	return decodeNode(t.doc, &flags)
+}
+
+// Entries lists the flags of a file whose top level is a plain mapping of string keys that are all different, with no
+// merge key and no alias anywhere, sorted by name. ok is false for any other file: it is read as a whole.
+func (t *FlagsTree) Entries() ([]FlagEntry, bool) {
+	if t.doc == nil || t.doc.Kind != yaml.DocumentNode || len(t.doc.Content) != 1 {
+		return nil, false
+	}
+
+	top := t.doc.Content[0]
+	if top.Kind != yaml.MappingNode || top.Tag != "!!map" {
+		return nil, false
+	}
+
+	entries := make([]FlagEntry, 0, len(top.Content)/2)
+	seen := make(map[string]struct{}, len(top.Content)/2)
+
+	var scratch []byte
+
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		key, value := top.Content[i], top.Content[i+1]
+		if key.Kind != yaml.ScalarNode || key.Tag != tagStr {
+			return nil, false
+		}
+
+		if _, dup := seen[key.Value]; dup {
+			return nil, false
+		}
+
+		seen[key.Value] = struct{}{}
+
+		var plain bool
+
+		scratch, plain = appendNode(scratch[:0], value)
+		if !plain {
+			return nil, false
+		}
+
+		entries = append(entries, FlagEntry{
+			Name:   key.Value,
+			Digest: sha256.Sum256(scratch),
+			key:    key,
+			value:  value,
+		})
+	}
+
+	slices.SortFunc(entries, func(a, b FlagEntry) int {
+		switch {
+		case a.Name < b.Name:
+			return -1
+		case a.Name > b.Name:
+			return 1
+		default:
+			return 0
+		}
+	})
+
+	return entries, true
+}
+
+// appendNode writes the form of a node tree that its digest is taken over. Every field has a length or a kind in
+// front of it, so two different trees never give the same bytes. ok is false when the tree holds an alias.
+func appendNode(buf []byte, node *yaml.Node) ([]byte, bool) {
+	if node.Kind == yaml.AliasNode {
+		return buf, false
+	}
+
+	buf = append(buf, byte(node.Kind))
+	buf = binary.AppendUvarint(buf, uint64(node.Style))
+	buf = binary.AppendUvarint(buf, uint64(len(node.Tag)))
+	buf = append(buf, node.Tag...)
+	buf = binary.AppendUvarint(buf, uint64(len(node.Value)))
+	buf = append(buf, node.Value...)
+	buf = binary.AppendUvarint(buf, uint64(len(node.Content)))
+
+	for _, child := range node.Content {
+		var plain bool
+
+		buf, plain = appendNode(buf, child)
+		if !plain {
+			return buf, false
+		}
+	}
+
+	return buf, true
+}
+
+// DecodeEntries decodes the given entries, and only them, into out, a pointer to a map from flag name to the value
+// type. It reports what [FlagsTree.Decode] reports for the same flags, except that the position of an error is not
+// meant to be shown: a caller that needs the message of the whole file decodes the whole file.
+func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
+	content := make([]*yaml.Node, 0, 2*len(entries))
+	for i := range entries {
+		content = append(content, entries[i].key, entries[i].value)
+	}
+
+	subset := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: content}
+
+	return subset.Decode(out) //nolint:wrapcheck // the caller reports the library error as the engine parser does
+}
+
+// CheckEntry checks one flag of the file against the flag format, as [FlagsTree.UnknownFields] checks it as a part
+// of the file. A flag that fails the check makes the check of the whole file fail. Call it after the decode of the
+// entry: the check rewrites time nodes.
+func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
+	walk := walker{fields: t.fields, stack: t.stack[:0]}
+	defer func() { t.fields, t.stack = walk.fields, walk.stack[:0] }()
+
+	err := walk.walk(childPath(nil, entry.Name), entry.value, reflect.TypeFor[Flags]().Elem(), 1)
+	if err != nil {
+		return FlagCheck{}, err
+	}
+
+	var flag Flag
+
+	err = entry.value.Decode(&flag)
+	if err != nil {
+		// The text of the library error can hold a value; keep only that decoding failed.
+		return FlagCheck{}, &DecodeError{Reason: "the document does not match the format", Line: entry.value.Line}
+	}
+
+	return FlagCheck{Unknown: walk.unknown, Steps: walk.steps}, nil
+}
+
+// StepsExceeded tells whether the checks of a file whose entries took steps in all are more than the check of a whole
+// file allows (one step is taken by the top level itself): such a file reports no unknown fields.
+func StepsExceeded(steps int) bool {
+	return steps+1 > maxSteps
+}

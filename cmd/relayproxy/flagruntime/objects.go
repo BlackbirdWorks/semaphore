@@ -17,7 +17,7 @@ func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState 
 	}
 
 	key := obj.Format + "\x00" + sum
-	parsed, fresh := st.parsedFlags(name, obj, sum, key)
+	parsed, fresh := st.parsedFlags(name, obj, prev, sum, key)
 	next, encoded := flagNext(name, obj, prev, parsed, parseKey{sum: sum, key: key, fresh: fresh})
 	st.built.Stats.Encoded += encoded
 
@@ -58,11 +58,12 @@ func (st *stage) staleFlagObject(name string, obj *Object, prev *objState) *objS
 }
 
 // parsedFlags returns the parse result of an object, from the cache or by parsing it once.
-func (st *stage) parsedFlags(name string, obj *Object, sum, key string) (*parsedFlags, bool) {
+func (st *stage) parsedFlags(name string, obj *Object, prev *objState, sum, key string) (*parsedFlags, bool) {
 	parsed, cached := st.lookupFlags(key)
 	if !cached {
-		parsed = parseFlags(st.b.svc, obj)
+		parsed = parseFlags(st.b.svc, obj, prev)
 		st.built.flagSet[key] = parsed
+		st.built.Stats.FlagsReused += parsed.reused
 
 		st.emit(name, KindFlags, sum)
 	}
@@ -112,6 +113,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 		enc:           table.enc,
 		refs:          table.refs,
 		rejected:      table.rejected,
+		sources:       parsed.sources,
 		unknownFields: parsed.unknownFields,
 		unknownCount:  parsed.unknownCount,
 		content:       tableHash(table.hashes),
@@ -137,6 +139,7 @@ func keepFrom(name string, prev *objState) *objState {
 		next.rejected, next.hashes, next.content, next.loaded = prev.rejected, prev.hashes, prev.content, true
 		next.enc = prev.enc
 		next.refs = prev.refs
+		next.sources = prev.sources
 		next.unknownFields, next.unknownCount = prev.unknownFields, prev.unknownCount
 	}
 

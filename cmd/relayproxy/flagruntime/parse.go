@@ -1,11 +1,13 @@
 package flagruntime
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/cache"
@@ -24,9 +26,28 @@ type parsedFlags struct {
 	valid         map[string]*flagdef.InternalFlag
 	hashes        map[string]uint64
 	refs          map[string][]string // the names of the segments that a flag uses, only for the flags that use some
+	// sources is what a later build needs to take a flag over unread: by flag name, only for a file that was read as a
+	// tree (see [parseTree]); nil for the other formats.
+	sources       map[string]flagSource
 	rejected      []rejection
 	unknownFields []string
 	unknownCount  int
+	// reused is the number of flags taken over from the previous generation without being decoded or validated.
+	reused int
+}
+
+// flagSource ties a flag to the text it was read from, so that the next build can tell that the text did not change.
+// It is held by the generation and never changed.
+type flagSource struct {
+	// unknown and steps are the result of the format check of the flag, when checked.
+	unknown []string
+	steps   int
+	// digest is the digest of the flag's node tree.
+	digest [sha256.Size]byte
+	// valid says the flag was accepted and its hash is the one of its content: the definition, hash and segment
+	// references the generation holds for the name are the ones of this text.
+	valid   bool
+	checked bool
 }
 
 type rejection struct {
@@ -43,7 +64,14 @@ type parsedDoc struct {
 }
 
 // parseFlags decodes a flags object with the engine parser and validates every flag with the shared service.
-func parseFlags(svc *flagdef.Service, obj *Object) *parsedFlags {
+//
+// prev is the state of the same object in the running generation, or nil. A YAML file is read once into a tree; a flag
+// whose text equals the one of the same name in prev is taken from prev as it is (see [parseTree]).
+func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
+	if yamlFormat(obj.Format) && !json.Valid(obj.Bytes) {
+		return parseTree(svc, obj, prev)
+	}
+
 	sum := obj.checksum()
 
 	// the parser of the engine, as the version 1 relay calls it: nothing is decoded or rewritten here
@@ -85,7 +113,7 @@ func parseFlags(svc *flagdef.Service, obj *Object) *parsedFlags {
 		}
 
 		out.valid[name] = &converted
-		out.hashes[name] = contentHash(&converted, sum, name)
+		out.hashes[name], _ = contentHash(&converted, sum, name)
 
 		if used := converted.SegmentNames(svc); len(used) > 0 {
 			out.refs[name] = used
@@ -113,13 +141,23 @@ func parseDoc(obj *Object) *parsedDoc {
 // sorted. It does not depend on the bytes the flag was read from (format, comments, key order). A flag that has
 // no JSON encoding (for example a NaN in its metadata) gets a hash of the checksum of its object and of its key:
 // it may report a change that is not one, and never misses a change.
-func contentHash(fl *flagdef.InternalFlag, checksum, key string) uint64 {
+func contentHash(fl *flagdef.InternalFlag, checksum, key string) (uint64, bool) {
 	data, err := json.Marshal(fl)
 	if err != nil {
-		return mixString(mixString(fnvOffset, checksum), key)
+		return mixString(mixString(fnvOffset, checksum), key), false
 	}
 
-	return hashBytes(data)
+	return hashBytes(data), true
+}
+
+// yamlFormat tells whether a flags object is read as YAML by both readers of the flag file.
+func yamlFormat(format string) bool {
+	switch strings.ToLower(format) {
+	case "", controlplane.FormatYAML, "yml":
+		return true
+	default:
+		return false
+	}
 }
 
 // tables is the effective flag table of a source object.

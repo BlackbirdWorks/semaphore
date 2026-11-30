@@ -34,6 +34,9 @@ type Stats struct {
 	// Encoded is the number of object and array variation values that were encoded: the ones of the flags that are new
 	// or changed (a flag that did not change keeps the encodings it has).
 	Encoded int
+	// FlagsReused is the number of flags that a build took over from the running generation without decoding,
+	// converting or validating them again, because their text did not change.
+	FlagsReused int
 }
 
 // Built is the candidate of one [Builder.Build]. Nothing of the builder changes until [Builder.Commit].
