@@ -88,7 +88,7 @@ class OpenPR(Fixture):
         script = f"""#!/usr/bin/env bash
 echo "$*" >> {log}
 case "$*" in
-  "pr list"*) {'echo 7' if open_pr else 'true'} ;;
+  "pr list"*) {'echo 7' if open_pr else 'grep -q "^pr create" ' + log + ' && echo 9 || true'} ;;
   "api repos/o/r/git/ref/heads/"*) {'echo ' + 'a' * 40 if branch_exists else 'exit 1'} ;;
   "api graphql"*) while [[ "$1" != --input ]]; do shift; done; cp "$2" {graphql}; echo {'b' * 40} ;;
 esac
@@ -99,11 +99,13 @@ esac
         os.chmod(os.path.join(path, "gh"), 0o755)
         return path, log, graphql
 
-    def open_pr(self, branch_exists, open_pr):
+    def open_pr(self, branch_exists, open_pr, kind=None):
         bindir, log, graphql = self.fake_gh(branch_exists, open_pr)
         body = self.write("body.md", "body\n")
         env = {"PATH": bindir + os.pathsep + os.environ["PATH"], "GH_TOKEN": "x", "REPO": "o/r",
                "BASE_SHA": "c" * 40, "PGO_BRANCH": "automation/pgo-refresh"}
+        if kind:
+            env["PGO_TOKEN_KIND"] = kind
         res = run([OPEN_PR, PROFILE, body], env=env)
         with open(log, encoding="utf-8") as handle:
             calls = handle.read() if os.path.exists(log) else ""
@@ -120,6 +122,28 @@ esac
         self.assertEqual(sent["expectedHeadOid"], "c" * 40)
         self.assertEqual(sent["fileChanges"]["additions"][0]["path"], "cmd/relayproxy/default.pgo")
         self.assertIn("pr create", calls)
+
+    def test_new_pull_request_gets_ci_and_auto_merge(self):
+        res, calls, _ = self.open_pr(False, False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("workflow run ci.yml --repo o/r --ref automation/pgo-refresh", calls)
+        self.assertIn("pr merge 9 --repo o/r --auto --squash", calls)
+        self.assertNotIn("--admin", calls)
+        # the pull request exists before CI is started and auto-merge is enabled
+        self.assertLess(calls.index("pr create"), calls.index("workflow run"))
+        self.assertLess(calls.index("workflow run"), calls.index("pr merge"))
+
+    def test_updated_pull_request_gets_ci_and_auto_merge_again(self):
+        res, calls, _ = self.open_pr(True, True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("workflow run ci.yml", calls)
+        self.assertIn("pr merge 7 --repo o/r --auto --squash", calls)
+
+    def test_custom_token_starts_ci_itself(self):
+        res, calls, _ = self.open_pr(False, False, kind="custom")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("workflow run", calls)
+        self.assertIn("pr merge 9 --repo o/r --auto --squash", calls)
 
     def test_open_pull_request_keeps_the_branch_and_is_updated(self):
         res, calls, graphql = self.open_pr(True, True)
@@ -160,11 +184,11 @@ class Body(Fixture):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertLess(len(res.stdout), 4000)
         for text in ("Date: 2026-11-30", "Commit profiled: " + "c" * 40, "fleet workload, full size",
-                     "0.5s evaluate", "share 0.93", "information only", "about 50 minutes"):
+                     "0.5s evaluate", "share 0.93", "information only", "50 minutes"):
             self.assertIn(text, res.stdout)
         self.assertNotIn("benchstat", res.stdout.replace("`task pgo-bench", ""))
-        self.assertIn("close\nand reopen it to start the required `ci-ok` check", res.stdout)
-        self.assertIn("never merges, approves or enables\nauto-merge", res.stdout)
+        self.assertIn("dispatching `ci.yml`", res.stdout)
+        self.assertIn("enables auto-merge", res.stdout)
         self.assertTrue(res.stdout.rstrip().endswith("Part of #84"))
 
     def test_body_needs_the_commit(self):

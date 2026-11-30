@@ -1,15 +1,16 @@
 name: PGO and fleet run
 
-# Weekly run of the fleet workload (docs/dev/pgo.md, docs/dev/fleet-test.md). The two first jobs run side by side:
+# Weekly run (docs/dev/pgo.md, docs/dev/fleet-test.md): the tests, then the profile, then the pull request.
 #
-#   fleet-full  the fleet end-to-end test at the full size (the store kinds, the event accounting, memory, S3 emulator): a failure fails the run.
-#               It takes about 50 minutes and is not part of the profile: the profile pull request does not wait for it.
-#   profile     the fleet workload against the relay: a new CPU profile (about 5 minutes), checked to be a real profile with
-#               samples, and its overlap with the committed cmd/relayproxy/default.pgo (information only).
-#   open-pr     always, unless the new file is byte-identical to the committed one: a pull request with the refreshed profile.
-#               It is the only job that can write to the repository.
+#   fleet-full  the fleet end-to-end test at the full size (the store kinds, the event accounting, memory, S3 emulator), about 50 minutes.
+#               A failure fails the run: no profile and no pull request.
+#   profile     needs fleet-full. The fleet workload against the relay: a new CPU profile (about 5 minutes), checked to be a
+#               real profile with samples, and its overlap with the committed cmd/relayproxy/default.pgo (information only).
+#   open-pr     needs profile. Always, unless the new file is byte-identical to the committed one: the pull request with the
+#               refreshed profile, CI dispatched on its branch, auto-merge enabled. It is the only job that can write.
 #
-# There is no benchmark gate: the profile is refreshed blindly (task pgo-bench is a manual tool). Only GITHUB_TOKEN is used.
+# There is no benchmark gate: the profile is refreshed blindly (task pgo-bench is a manual tool).
+# Only GITHUB_TOKEN is used, unless the optional secret PGO_PR_TOKEN is set (docs/dev/pgo.md).
 
 on:
   schedule:
@@ -65,6 +66,8 @@ jobs:
 
   profile:
     name: profile
+    # the order the owner chose: all the tests pass first, then the profile is produced
+    needs: [fleet-full]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -117,7 +120,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write # the branch and its commit
-      pull-requests: write # the pull request
+      pull-requests: write # the pull request and its auto-merge
+      actions: write # dispatch of ci.yml on the branch: a pull request opened with GITHUB_TOKEN starts no workflow
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,9 +138,11 @@ jobs:
         with:
           name: pgo
           path: out
-      - name: Commit the profile on the branch and open or update the pull request
+      - name: Commit the profile, open or update the pull request, start CI, enable auto-merge
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # PGO_PR_TOKEN is optional (a GitHub App or fine-grained token): without it GITHUB_TOKEN is used
+          GH_TOKEN: ${{ secrets.PGO_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          PGO_TOKEN_KIND: ${{ secrets.PGO_PR_TOKEN != '' && 'custom' || 'github' }}
           REPO: ${{ github.repository }}
           BASE_SHA: ${{ github.sha }}
         run: .github/ci-scripts/pgo-open-pr.sh out/pgo/new.pgo out/pgo/pr-body.md
