@@ -1,0 +1,208 @@
+=== change
+status: 200
+Content-Type: application/json
+Etag: "21820-0b3b9380492736634bcbaab6c36b09e5330617d4"
+Vary: Origin
+body-bytes: 21820
+
+sha256: 96efa2dee3c66445f77a437e4729c7330a51ae7e0373e96168821d6d49fcf830
+
+=== change-current
+status: 304
+Etag: "21820-0b3b9380492736634bcbaab6c36b09e5330617d4"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-weak-current
+status: 304
+Etag: "21820-0b3b9380492736634bcbaab6c36b09e5330617d4"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-stale
+status: 200
+Content-Type: application/json
+Etag: "21820-0b3b9380492736634bcbaab6c36b09e5330617d4"
+Vary: Origin
+body-bytes: 21820
+
+sha256: 96efa2dee3c66445f77a437e4729c7330a51ae7e0373e96168821d6d49fcf830
+
+=== change-malformed
+status: 200
+Content-Type: application/json
+Etag: "21820-0b3b9380492736634bcbaab6c36b09e5330617d4"
+Vary: Origin
+body-bytes: 21820
+
+sha256: 96efa2dee3c66445f77a437e4729c7330a51ae7e0373e96168821d6d49fcf830
+
+=== change-star
+status: 304
+Etag: "21820-0b3b9380492736634bcbaab6c36b09e5330617d4"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-list-of-tags
+status: 304
+Etag: "21820-0b3b9380492736634bcbaab6c36b09e5330617d4"
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration
+status: 200
+Content-Type: application/json
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 123841
+
+sha256: 253eb4db866bf4bfce5f6be1e9d671c624d709aa512c8628c1eb3c285bb14d4d
+
+=== configuration-current
+status: 304
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-weak-current
+status: 304
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 123841
+
+sha256: 253eb4db866bf4bfce5f6be1e9d671c624d709aa512c8628c1eb3c285bb14d4d
+
+=== configuration-malformed
+status: 200
+Content-Type: application/json
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 123841
+
+sha256: 253eb4db866bf4bfce5f6be1e9d671c624d709aa512c8628c1eb3c285bb14d4d
+
+=== configuration-star
+status: 304
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-list-current
+status: 304
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-messy-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-62a153017d07c5b0"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 266
+body-bytes: 266
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false},"flag-1":{"variations":{"A":true,"B":false},"targeting":[{"query":"key eq \"user-1\"","variation":"A"}],"defaultRule":{"variation":"B"},"trackEvents":false}}}
+
+=== configuration-messy-list-current
+status: 304
+Etag: "cfg-62a153017d07c5b0"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-empty-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 123841
+
+sha256: 253eb4db866bf4bfce5f6be1e9d671c624d709aa512c8628c1eb3c285bb14d4d
+
+=== configuration-unknown-only
+status: 200
+Content-Type: application/json
+Etag: "cfg-24f616237e121b2b"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 13
+body-bytes: 13
+
+{"flags":{}}
+
+=== configuration-null-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 123841
+
+sha256: 253eb4db866bf4bfce5f6be1e9d671c624d709aa512c8628c1eb3c285bb14d4d
+
+=== configuration-no-body-fields
+status: 200
+Content-Type: application/json
+Etag: "cfg-a295a21c231fa04f"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 123841
+
+sha256: 253eb4db866bf4bfce5f6be1e9d671c624d709aa512c8628c1eb3c285bb14d4d
+
+=== configuration-invalid
+status: 400
+Content-Type: application/json
+Vary: Origin
+Content-Length: 146
+body-bytes: 146
+
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=unexpected end of JSON input"}
+

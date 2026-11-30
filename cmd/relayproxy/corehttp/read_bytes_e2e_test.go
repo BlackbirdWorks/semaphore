@@ -1,0 +1,261 @@
+package corehttp_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"path"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
+)
+
+const (
+	// digestFrom is the size of a body from which a fixture keeps its length and SHA-256 instead of the bytes.
+	digestFrom = 4096
+	// staleTag is a tag of the form of the flag change endpoint that no answer has.
+	staleTag = `"1-0000000000000000000000000000000000000000"`
+	// staleConfigTag is a tag of the form of the configuration endpoint that no answer has.
+	staleConfigTag = `"cfg-0000000000000000"`
+	// oddKeysYAML is flags whose keys the JSON encoding escapes or writes as they are.
+	oddKeysYAML = "\"odd<&>flag\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
+		"\"caf\u00e9-\\u2028-flag\":\n  variations: {on: \"a<b&c\"}\n  defaultRule: {variation: on}\n" +
+		"plain:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n  trackEvents: true\n"
+	enrichmentExtra = "evaluation:\n  environment: prod\n" +
+		"  contextEnrichment: {env: from-file, region: eu, \"a<b\": \"x&y\", nested: {n: [1, 2]}}\n"
+	enrichmentOnlyEnv = "evaluation:\n  environment: prod\n"
+)
+
+// readScenario is a relay with flags, and the headers of the client that reads them.
+type readScenario struct {
+	build   func(t *testing.T) *v2
+	headers http.Header
+	name    string
+	// first, second and unknown are the names of flags of the flag set (and one it does not hold) for the lists.
+	first, second, unknown string
+}
+
+func readScenarios() []readScenario {
+	many := func(count int) func(t *testing.T) *v2 {
+		return func(t *testing.T) *v2 {
+			t.Helper()
+
+			return newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(count)})
+		}
+	}
+
+	manyNames := func(name string, count int) readScenario {
+		return readScenario{
+			name: name, build: many(count), headers: keyHeader(tenantKey),
+			first: "flag-0", second: fmt.Sprintf("flag-%d", min(count-1, 1)), unknown: "flag-absent",
+		}
+	}
+
+	return []readScenario{
+		{
+			name: "default-flags", build: func(t *testing.T) *v2 { return newV2(t) }, headers: keyHeader(tenantKey),
+			first: "bool-flag", second: "string-flag", unknown: "no-such-flag",
+		},
+		manyNames("flags-1", 1),
+		manyNames("flags-100", 100),
+		manyNames("flags-1000", 1000),
+		{
+			name: "other-flag-set", headers: keyHeader(otherKey),
+			first: "added-flag", second: "bool-flag", unknown: "no-such-flag",
+			build: func(t *testing.T) *v2 {
+				t.Helper()
+
+				rig := newV2(t)
+				rig.flags[otherSetName] = []byte(addedFlagYAML + flagsYAML)
+				rig.sets = append(rig.sets, controlplane.FlagSet{
+					Name: otherSetName, Sources: []string{otherSetName}, APIKeys: []string{otherKey},
+				})
+				rig.publish(t)
+				rig.poll(t)
+
+				return rig
+			},
+		},
+		{
+			name: "public-flag-set", headers: withJSON(http.Header{}),
+			first: "open-a", second: "open-b", unknown: "no-such-flag",
+			build: func(t *testing.T) *v2 {
+				t.Helper()
+
+				rig := newV2(t)
+				rig.flags[changeOpenObject] = []byte(changeOpenYAML)
+				rig.sets = append(rig.sets, controlplane.FlagSet{Name: changeOpenSet, Sources: []string{changeOpenObject}})
+				rig.publish(t)
+				rig.poll(t)
+
+				return rig
+			},
+		},
+		{
+			name: "odd-keys", headers: keyHeader(tenantKey),
+			first: "odd<&>flag", second: "plain", unknown: "no-such-flag",
+			build: func(t *testing.T) *v2 { return newV2With(t, &v2Options{flags: oddKeysYAML}) },
+		},
+		{
+			name: "enrichment", headers: keyHeader(tenantKey),
+			first: "bool-flag", second: "string-flag", unknown: "no-such-flag",
+			build: func(t *testing.T) *v2 { return newV2With(t, &v2Options{extra: enrichmentExtra}) },
+		},
+		{
+			name: "environment-only", headers: keyHeader(tenantKey),
+			first: "bool-flag", second: "string-flag", unknown: "no-such-flag",
+			build: func(t *testing.T) *v2 { return newV2With(t, &v2Options{extra: enrichmentOnlyEnv}) },
+		},
+		{
+			name: "segments", headers: keyHeader(tenantKey),
+			first: "beta-flag", second: "bool-flag", unknown: "no-such-flag",
+			build: func(t *testing.T) *v2 {
+				t.Helper()
+
+				rig := newV2With(t, &v2Options{connections: deadConnection(t)})
+				rig.flags[segFlagsObject] = []byte(segFlagsYAML)
+				rig.segments = map[string][]byte{segObjectName: []byte(segDocOne)}
+				rig.sets = []controlplane.FlagSet{{
+					Name: setName, Sources: []string{flagsObject, segFlagsObject}, SegmentSources: []string{segObjectName},
+					APIKeys: []string{tenantKey},
+				}}
+				rig.publish(t)
+				rig.poll(t)
+
+				return rig
+			},
+		},
+	}
+}
+
+// renderRead is the fixture form of an answer of the read endpoints: the status, the contract headers, the length the
+// body has, and the body (for a large one its SHA-256).
+func renderRead(status int, header http.Header, body []byte) string {
+	var out strings.Builder
+
+	fmt.Fprintf(&out, "status: %d\n", status)
+
+	for _, name := range append(contractHeaders(), "Content-Length", "Content-Encoding") {
+		for _, value := range header.Values(name) {
+			fmt.Fprintf(&out, "%s: %s\n", name, value)
+		}
+	}
+
+	fmt.Fprintf(&out, "body-bytes: %d\n\n", len(body))
+
+	if len(body) >= digestFrom {
+		sum := sha256.Sum256(body)
+
+		fmt.Fprintf(&out, "sha256: %s\n", hex.EncodeToString(sum[:]))
+
+		return out.String()
+	}
+
+	out.Write(body)
+
+	return out.String()
+}
+
+// readRequest is one request of a scenario: the endpoint, the body, and which tag the request holds.
+type readRequest struct {
+	name   string
+	method string
+	path   string
+	body   string
+	// holds is "" for no If-None-Match, "current" for the tag that the same request got, or the value itself.
+	holds string
+}
+
+func readRequests(sc *readScenario) []readRequest {
+	list := fmt.Sprintf(`{"flags":[%q]}`, sc.first)
+	messy := fmt.Sprintf(`{"flags":[%q,%q,%q,%q]}`, sc.unknown, sc.second, sc.first, sc.first)
+	json := func(name, body, holds string) readRequest {
+		return readRequest{name: name, method: http.MethodPost, path: pathConfig, body: body, holds: holds}
+	}
+
+	return []readRequest{
+		{name: "change", method: http.MethodGet, path: pathChange},
+		{name: "change-current", method: http.MethodGet, path: pathChange, holds: "current"},
+		{name: "change-weak-current", method: http.MethodGet, path: pathChange, holds: "weak"},
+		{name: "change-stale", method: http.MethodGet, path: pathChange, holds: staleTag},
+		{name: "change-malformed", method: http.MethodGet, path: pathChange, holds: "not a tag"},
+		{name: "change-star", method: http.MethodGet, path: pathChange, holds: "*"},
+		{name: "change-list-of-tags", method: http.MethodGet, path: pathChange, holds: "list"},
+		json("configuration", `{}`, ""),
+		json("configuration-current", `{}`, "current"),
+		json("configuration-weak-current", `{}`, "weak"),
+		json("configuration-stale", `{}`, staleConfigTag),
+		json("configuration-malformed", `{}`, "not a tag"),
+		json("configuration-star", `{}`, "*"),
+		json("configuration-list", list, ""),
+		json("configuration-list-current", list, "current"),
+		json("configuration-list-stale", list, staleConfigTag),
+		json("configuration-messy-list", messy, ""),
+		json("configuration-messy-list-current", messy, "current"),
+		json("configuration-empty-list", `{"flags":[]}`, ""),
+		json("configuration-unknown-only", fmt.Sprintf(`{"flags":[%q]}`, sc.unknown), ""),
+		json("configuration-null-list", `{"flags":null}`, ""),
+		json("configuration-no-body-fields", `{"other":1}`, ""),
+		json("configuration-invalid", `{`, ""),
+	}
+}
+
+// The flag change and flag configuration answers are the same bytes, with the same headers, as the ones the relay gave
+// before they were served from stored encodings: the fixtures under testdata/fixtures/reads were captured from the
+// relay that built them for each request. A scenario is one relay; the requests of a scenario run in order, and a
+// request that holds a tag holds the tag that the same request got without one.
+func TestE2E_ReadAnswersAreByteIdentical(t *testing.T) {
+	t.Parallel()
+
+	for _, sc := range readScenarios() {
+		t.Run(sc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := sc.build(t)
+
+			var doc strings.Builder
+
+			tags := map[string]string{}
+
+			for _, req := range readRequests(&sc) {
+				headers := sc.headers.Clone()
+
+				switch req.holds {
+				case "":
+				case "current", "weak", "list":
+					base := strings.TrimSuffix(strings.TrimSuffix(req.name, "-current"), "-weak")
+					base = strings.TrimSuffix(base, "-list-of-tags")
+					tag := tags[base]
+					require.NotEmpty(t, tag, "the tag of %s", base)
+
+					switch req.holds {
+					case "weak":
+						tag = "W/" + tag
+					case "list":
+						tag = `"x", ` + tag + `, "y"`
+					}
+
+					headers.Set("If-None-Match", tag)
+				default:
+					headers.Set("If-None-Match", req.holds)
+				}
+
+				status, header, body := do(t, req.method, rig.url+req.path, req.body, headers)
+
+				if req.holds == "" {
+					tags[req.name] = header.Get("ETag")
+				}
+
+				fmt.Fprintf(&doc, "=== %s\n%s\n", req.name, renderRead(status, header, body))
+			}
+
+			fixture.Assert(t, fixturesFS, path.Join("reads", sc.name+".txt"), doc.String())
+		})
+	}
+}

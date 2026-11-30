@@ -1,0 +1,217 @@
+=== change
+status: 200
+Content-Type: application/json
+Etag: "69-f9c84ba65fa0eb0125818bce76430e4897985d43"
+Vary: Origin
+Content-Length: 69
+body-bytes: 69
+
+{"flags":{"open-a":259266653,"open-b":1445557101},"hash":3847078934}
+
+=== change-current
+status: 304
+Etag: "69-f9c84ba65fa0eb0125818bce76430e4897985d43"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-weak-current
+status: 304
+Etag: "69-f9c84ba65fa0eb0125818bce76430e4897985d43"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-stale
+status: 200
+Content-Type: application/json
+Etag: "69-f9c84ba65fa0eb0125818bce76430e4897985d43"
+Vary: Origin
+Content-Length: 69
+body-bytes: 69
+
+{"flags":{"open-a":259266653,"open-b":1445557101},"hash":3847078934}
+
+=== change-malformed
+status: 200
+Content-Type: application/json
+Etag: "69-f9c84ba65fa0eb0125818bce76430e4897985d43"
+Vary: Origin
+Content-Length: 69
+body-bytes: 69
+
+{"flags":{"open-a":259266653,"open-b":1445557101},"hash":3847078934}
+
+=== change-star
+status: 304
+Etag: "69-f9c84ba65fa0eb0125818bce76430e4897985d43"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-list-of-tags
+status: 304
+Etag: "69-f9c84ba65fa0eb0125818bce76430e4897985d43"
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration
+status: 200
+Content-Type: application/json
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 235
+body-bytes: 235
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"open-b":{"variations":{"x":1,"y":2},"defaultRule":{"name":"default","variation":"x"},"trackEvents":true}}}
+
+=== configuration-current
+status: 304
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-weak-current
+status: 304
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 235
+body-bytes: 235
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"open-b":{"variations":{"x":1,"y":2},"defaultRule":{"name":"default","variation":"x"},"trackEvents":true}}}
+
+=== configuration-malformed
+status: 200
+Content-Type: application/json
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 235
+body-bytes: 235
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"open-b":{"variations":{"x":1,"y":2},"defaultRule":{"name":"default","variation":"x"},"trackEvents":true}}}
+
+=== configuration-star
+status: 304
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-d7e0289f5a8e7f6e"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 129
+body-bytes: 129
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true}}}
+
+=== configuration-list-current
+status: 304
+Etag: "cfg-d7e0289f5a8e7f6e"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-d7e0289f5a8e7f6e"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 129
+body-bytes: 129
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true}}}
+
+=== configuration-messy-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-a3fafc890b3bc1ca"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 235
+body-bytes: 235
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"open-b":{"variations":{"x":1,"y":2},"defaultRule":{"name":"default","variation":"x"},"trackEvents":true}}}
+
+=== configuration-messy-list-current
+status: 304
+Etag: "cfg-a3fafc890b3bc1ca"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-empty-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 235
+body-bytes: 235
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"open-b":{"variations":{"x":1,"y":2},"defaultRule":{"name":"default","variation":"x"},"trackEvents":true}}}
+
+=== configuration-unknown-only
+status: 200
+Content-Type: application/json
+Etag: "cfg-24f616237e121b2b"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 13
+body-bytes: 13
+
+{"flags":{}}
+
+=== configuration-null-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 235
+body-bytes: 235
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"open-b":{"variations":{"x":1,"y":2},"defaultRule":{"name":"default","variation":"x"},"trackEvents":true}}}
+
+=== configuration-no-body-fields
+status: 200
+Content-Type: application/json
+Etag: "cfg-fe6a705af84ec8d7"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 235
+body-bytes: 235
+
+{"flags":{"open-a":{"variations":{"off":false,"on":true},"defaultRule":{"name":"default","variation":"on"},"trackEvents":true},"open-b":{"variations":{"x":1,"y":2},"defaultRule":{"name":"default","variation":"x"},"trackEvents":true}}}
+
+=== configuration-invalid
+status: 400
+Content-Type: application/json
+Vary: Origin
+Content-Length: 146
+body-bytes: 146
+
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=unexpected end of JSON input"}
+

@@ -1,0 +1,208 @@
+=== change
+status: 200
+Content-Type: application/json
+Etag: "2108-27af029656ffab815ce9568ef9ac779b669ee4d8"
+Vary: Origin
+body-bytes: 2108
+
+{"flags":{"flag-0":1485213593,"flag-1":2051214909,"flag-10":1278717743,"flag-11":2477611210,"flag-12":1485213593,"flag-13":157191242,"flag-14":2477611210,"flag-15":1485213593,"flag-16":700749969,"flag-17":2477611210,"flag-18":1485213593,"flag-19":966912956,"flag-2":2477611210,"flag-20":2477611210,"flag-21":1485213593,"flag-22":4210816130,"flag-23":2477611210,"flag-24":1485213593,"flag-25":168132771,"flag-26":2477611210,"flag-27":1485213593,"flag-28":3328268516,"flag-29":2477611210,"flag-3":1485213593,"flag-30":1485213593,"flag-31":497312594,"flag-32":2477611210,"flag-33":1485213593,"flag-34":1484455897,"flag-35":2477611210,"flag-36":1485213593,"flag-37":3336143816,"flag-38":2477611210,"flag-39":1485213593,"flag-4":2648066702,"flag-40":2822362546,"flag-41":2477611210,"flag-42":1485213593,"flag-43":2605339511,"flag-44":2477611210,"flag-45":1485213593,"flag-46":3482680488,"flag-47":2477611210,"flag-48":1485213593,"flag-49":3086468437,"flag-5":2477611210,"flag-50":2477611210,"flag-51":1485213593,"flag-52":4033811529,"flag-53":2477611210,"flag-54":1485213593,"flag-55":369327100,"flag-56":2477611210,"flag-57":1485213593,"flag-58":2619819371,"flag-59":2477611210,"flag-6":1485213593,"flag-60":1485213593,"flag-61":894495483,"flag-62":2477611210,"flag-63":1485213593,"flag-64":4276935540,"flag-65":2477611210,"flag-66":1485213593,"flag-67":334721461,"flag-68":2477611210,"flag-69":1485213593,"flag-7":2878897411,"flag-70":343838769,"flag-71":2477611210,"flag-72":1485213593,"flag-73":1852807616,"flag-74":2477611210,"flag-75":1485213593,"flag-76":648182095,"flag-77":2477611210,"flag-78":1485213593,"flag-79":2682407822,"flag-8":2477611210,"flag-80":2477611210,"flag-81":1485213593,"flag-82":3207952560,"flag-83":2477611210,"flag-84":1485213593,"flag-85":515288565,"flag-86":2477611210,"flag-87":1485213593,"flag-88":569298366,"flag-89":2477611210,"flag-9":1485213593,"flag-90":1485213593,"flag-91":2829142556,"flag-92":2477611210,"flag-93":1485213593,"flag-94":3975210563,"flag-95":2477611210,"flag-96":1485213593,"flag-97":3453302990,"flag-98":2477611210,"flag-99":1485213593},"hash":2240184715}
+
+=== change-current
+status: 304
+Etag: "2108-27af029656ffab815ce9568ef9ac779b669ee4d8"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-weak-current
+status: 304
+Etag: "2108-27af029656ffab815ce9568ef9ac779b669ee4d8"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-stale
+status: 200
+Content-Type: application/json
+Etag: "2108-27af029656ffab815ce9568ef9ac779b669ee4d8"
+Vary: Origin
+body-bytes: 2108
+
+{"flags":{"flag-0":1485213593,"flag-1":2051214909,"flag-10":1278717743,"flag-11":2477611210,"flag-12":1485213593,"flag-13":157191242,"flag-14":2477611210,"flag-15":1485213593,"flag-16":700749969,"flag-17":2477611210,"flag-18":1485213593,"flag-19":966912956,"flag-2":2477611210,"flag-20":2477611210,"flag-21":1485213593,"flag-22":4210816130,"flag-23":2477611210,"flag-24":1485213593,"flag-25":168132771,"flag-26":2477611210,"flag-27":1485213593,"flag-28":3328268516,"flag-29":2477611210,"flag-3":1485213593,"flag-30":1485213593,"flag-31":497312594,"flag-32":2477611210,"flag-33":1485213593,"flag-34":1484455897,"flag-35":2477611210,"flag-36":1485213593,"flag-37":3336143816,"flag-38":2477611210,"flag-39":1485213593,"flag-4":2648066702,"flag-40":2822362546,"flag-41":2477611210,"flag-42":1485213593,"flag-43":2605339511,"flag-44":2477611210,"flag-45":1485213593,"flag-46":3482680488,"flag-47":2477611210,"flag-48":1485213593,"flag-49":3086468437,"flag-5":2477611210,"flag-50":2477611210,"flag-51":1485213593,"flag-52":4033811529,"flag-53":2477611210,"flag-54":1485213593,"flag-55":369327100,"flag-56":2477611210,"flag-57":1485213593,"flag-58":2619819371,"flag-59":2477611210,"flag-6":1485213593,"flag-60":1485213593,"flag-61":894495483,"flag-62":2477611210,"flag-63":1485213593,"flag-64":4276935540,"flag-65":2477611210,"flag-66":1485213593,"flag-67":334721461,"flag-68":2477611210,"flag-69":1485213593,"flag-7":2878897411,"flag-70":343838769,"flag-71":2477611210,"flag-72":1485213593,"flag-73":1852807616,"flag-74":2477611210,"flag-75":1485213593,"flag-76":648182095,"flag-77":2477611210,"flag-78":1485213593,"flag-79":2682407822,"flag-8":2477611210,"flag-80":2477611210,"flag-81":1485213593,"flag-82":3207952560,"flag-83":2477611210,"flag-84":1485213593,"flag-85":515288565,"flag-86":2477611210,"flag-87":1485213593,"flag-88":569298366,"flag-89":2477611210,"flag-9":1485213593,"flag-90":1485213593,"flag-91":2829142556,"flag-92":2477611210,"flag-93":1485213593,"flag-94":3975210563,"flag-95":2477611210,"flag-96":1485213593,"flag-97":3453302990,"flag-98":2477611210,"flag-99":1485213593},"hash":2240184715}
+
+=== change-malformed
+status: 200
+Content-Type: application/json
+Etag: "2108-27af029656ffab815ce9568ef9ac779b669ee4d8"
+Vary: Origin
+body-bytes: 2108
+
+{"flags":{"flag-0":1485213593,"flag-1":2051214909,"flag-10":1278717743,"flag-11":2477611210,"flag-12":1485213593,"flag-13":157191242,"flag-14":2477611210,"flag-15":1485213593,"flag-16":700749969,"flag-17":2477611210,"flag-18":1485213593,"flag-19":966912956,"flag-2":2477611210,"flag-20":2477611210,"flag-21":1485213593,"flag-22":4210816130,"flag-23":2477611210,"flag-24":1485213593,"flag-25":168132771,"flag-26":2477611210,"flag-27":1485213593,"flag-28":3328268516,"flag-29":2477611210,"flag-3":1485213593,"flag-30":1485213593,"flag-31":497312594,"flag-32":2477611210,"flag-33":1485213593,"flag-34":1484455897,"flag-35":2477611210,"flag-36":1485213593,"flag-37":3336143816,"flag-38":2477611210,"flag-39":1485213593,"flag-4":2648066702,"flag-40":2822362546,"flag-41":2477611210,"flag-42":1485213593,"flag-43":2605339511,"flag-44":2477611210,"flag-45":1485213593,"flag-46":3482680488,"flag-47":2477611210,"flag-48":1485213593,"flag-49":3086468437,"flag-5":2477611210,"flag-50":2477611210,"flag-51":1485213593,"flag-52":4033811529,"flag-53":2477611210,"flag-54":1485213593,"flag-55":369327100,"flag-56":2477611210,"flag-57":1485213593,"flag-58":2619819371,"flag-59":2477611210,"flag-6":1485213593,"flag-60":1485213593,"flag-61":894495483,"flag-62":2477611210,"flag-63":1485213593,"flag-64":4276935540,"flag-65":2477611210,"flag-66":1485213593,"flag-67":334721461,"flag-68":2477611210,"flag-69":1485213593,"flag-7":2878897411,"flag-70":343838769,"flag-71":2477611210,"flag-72":1485213593,"flag-73":1852807616,"flag-74":2477611210,"flag-75":1485213593,"flag-76":648182095,"flag-77":2477611210,"flag-78":1485213593,"flag-79":2682407822,"flag-8":2477611210,"flag-80":2477611210,"flag-81":1485213593,"flag-82":3207952560,"flag-83":2477611210,"flag-84":1485213593,"flag-85":515288565,"flag-86":2477611210,"flag-87":1485213593,"flag-88":569298366,"flag-89":2477611210,"flag-9":1485213593,"flag-90":1485213593,"flag-91":2829142556,"flag-92":2477611210,"flag-93":1485213593,"flag-94":3975210563,"flag-95":2477611210,"flag-96":1485213593,"flag-97":3453302990,"flag-98":2477611210,"flag-99":1485213593},"hash":2240184715}
+
+=== change-star
+status: 304
+Etag: "2108-27af029656ffab815ce9568ef9ac779b669ee4d8"
+Vary: Origin
+body-bytes: 0
+
+
+=== change-list-of-tags
+status: 304
+Etag: "2108-27af029656ffab815ce9568ef9ac779b669ee4d8"
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration
+status: 200
+Content-Type: application/json
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 12241
+
+sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
+
+=== configuration-current
+status: 304
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-weak-current
+status: 304
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 12241
+
+sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
+
+=== configuration-malformed
+status: 200
+Content-Type: application/json
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 12241
+
+sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
+
+=== configuration-star
+status: 304
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-list-current
+status: 304
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-list-stale
+status: 200
+Content-Type: application/json
+Etag: "cfg-bf160136f5214a3d"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 109
+body-bytes: 109
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false}}}
+
+=== configuration-messy-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-62a153017d07c5b0"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 266
+body-bytes: 266
+
+{"flags":{"flag-0":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"},"trackEvents":false},"flag-1":{"variations":{"A":true,"B":false},"targeting":[{"query":"key eq \"user-1\"","variation":"A"}],"defaultRule":{"variation":"B"},"trackEvents":false}}}
+
+=== configuration-messy-list-current
+status: 304
+Etag: "cfg-62a153017d07c5b0"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 0
+
+
+=== configuration-empty-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 12241
+
+sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
+
+=== configuration-unknown-only
+status: 200
+Content-Type: application/json
+Etag: "cfg-24f616237e121b2b"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+Content-Length: 13
+body-bytes: 13
+
+{"flags":{}}
+
+=== configuration-null-list
+status: 200
+Content-Type: application/json
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 12241
+
+sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
+
+=== configuration-no-body-fields
+status: 200
+Content-Type: application/json
+Etag: "cfg-eed739cd1bfc2c3a"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Vary: Origin
+body-bytes: 12241
+
+sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
+
+=== configuration-invalid
+status: 400
+Content-Type: application/json
+Vary: Origin
+Content-Length: 146
+body-bytes: 146
+
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=unexpected end of JSON input"}
+
