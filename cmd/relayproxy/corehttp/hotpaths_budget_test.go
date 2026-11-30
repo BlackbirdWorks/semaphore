@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
+	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/testhelpers/allocguard"
@@ -25,6 +27,8 @@ type hotBudget struct {
 	method  string
 	path    string
 	body    string
+	// key is the API key of the request; empty is the key of the default flag set.
+	key string
 	// newKey sends a new targeting key with every request (the keys are made before the measure), as the traffic of many
 	// users does; without it the same request is sent again, so the row is the cost of a user that comes back.
 	newKey bool
@@ -77,9 +81,12 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 	small := newV2With(t, &v2Options{flags: poolFreeFlagsYAML(100)})
 	large := newV2With(t, &v2Options{flags: poolFreeFlagsYAML(1000)})
 	querying := newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(3)})
-	tiered := newV2With(t, &v2Options{flags: tierFlagsYAML(3)})
 	querying100 := newV2With(t, &v2Options{flags: loadtest.ManyFlagsYAML(100)})
-	tiered100 := newV2With(t, &v2Options{flags: tierFlagsYAML(100)})
+	// the flags on the tier are a second flag set of the same relays, for another key: a relay of its own would add its
+	// background work to the process, which the measure counts
+	addTierSet(t, querying, 3)
+	addTierSet(t, querying100, 100)
+
 	collecting := buildV2(t, &v2Options{flags: loadtest.ManyFlagsYAML(10)},
 		func(string, exporter.Config, *slog.Logger) events.EventManager { return sinkManager{} })
 	chain, _ := small.chain(t)
@@ -93,11 +100,12 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			path: "/ofrep/v1/evaluate/flags/flag-0", body: hotContextBody, wantAllocs: 41, wantRaceAllocs: 41},
 		{name: "OFREP single, query", handler: querying.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: pathSingleQuery, body: hotContextBody, wantAllocs: 42, wantRaceAllocs: 42},
-		{name: "OFREP single, query on the tier, same key again", handler: tiered.handler, method: http.MethodPost,
-			wantStatus: http.StatusOK, path: pathSingleQuery, body: hotContextBody, wantAllocs: 42, wantRaceAllocs: 42},
-		{name: "OFREP single, query on the tier, new key", handler: tiered.handler, method: http.MethodPost,
-			wantStatus: http.StatusOK, path: pathSingleQuery, body: hotContextBody, newKey: true,
-			wantAllocs: 44, wantRaceAllocs: 44},
+		{name: "OFREP single, query on the tier, same key again", handler: querying.handler, key: otherKey,
+			method: http.MethodPost, wantStatus: http.StatusOK, path: pathSingleQuery, body: hotContextBody,
+			wantAllocs: 42, wantRaceAllocs: 42},
+		{name: "OFREP single, query on the tier, new key", handler: querying.handler, key: otherKey,
+			method: http.MethodPost, wantStatus: http.StatusOK, path: pathSingleQuery, body: hotContextBody,
+			newKey: true, wantAllocs: 44, wantRaceAllocs: 44},
 		{
 			name:           "OFREP single, percentage",
 			handler:        querying.handler,
@@ -125,21 +133,21 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 		},
 		{name: "OFREP bulk, 100 flags, a third with a query", handler: querying100.handler, method: http.MethodPost,
 			path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 137, noRace: true},
-		{name: "OFREP bulk, 100 flags, a third with a query on the tier, same key again", handler: tiered100.handler,
-			method: http.MethodPost, path: pathBulk, body: hotContextBody, wantStatus: http.StatusOK, wantAllocs: 169,
-			noRace: true},
-		{name: "OFREP bulk, 100 flags, a third with a query on the tier, new key", handler: tiered100.handler,
-			method: http.MethodPost, path: pathBulk, body: hotContextBody, newKey: true, wantStatus: http.StatusOK,
-			wantAllocs: 170, noRace: true},
+		{name: "OFREP bulk, 100 flags, a third with a query on the tier, same key again",
+			handler: querying100.handler, key: otherKey, method: http.MethodPost, path: pathBulk, body: hotContextBody,
+			wantStatus: http.StatusOK, wantAllocs: 169, noRace: true},
+		{name: "OFREP bulk, 100 flags, a third with a query on the tier, new key",
+			handler: querying100.handler, key: otherKey, method: http.MethodPost, path: pathBulk, body: hotContextBody,
+			newKey: true, wantStatus: http.StatusOK, wantAllocs: 170, noRace: true},
 		{name: "version 1 all flags, 100 flags, a third with a query", handler: querying100.handler,
 			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, wantStatus: http.StatusOK, wantAllocs: 247,
 			noRace: true},
 		{name: "version 1 all flags, 100 flags, a third with a query on the tier, same key again",
-			handler: tiered100.handler, method: http.MethodPost, path: pathAllFlags, body: hotAllBody,
+			handler: querying100.handler, key: otherKey, method: http.MethodPost, path: pathAllFlags, body: hotAllBody,
 			wantStatus: http.StatusOK, wantAllocs: 279, noRace: true},
-		{name: "version 1 all flags, 100 flags, a third with a query on the tier, new key", handler: tiered100.handler,
-			method: http.MethodPost, path: pathAllFlags, body: hotAllBody, newKey: true, wantStatus: http.StatusOK,
-			wantAllocs: 280, noRace: true},
+		{name: "version 1 all flags, 100 flags, a third with a query on the tier, new key",
+			handler: querying100.handler, key: otherKey, method: http.MethodPost, path: pathAllFlags, body: hotAllBody,
+			newKey: true, wantStatus: http.StatusOK, wantAllocs: 280, noRace: true},
 		{name: "version 1 single", handler: small.handler, method: http.MethodPost, wantStatus: http.StatusOK,
 			path: "/v1/feature/flag-0/eval", body: hotEvalBody, wantAllocs: 35, wantRaceAllocs: 35},
 		{name: "version 1 all flags, 100 flags", handler: small.handler, method: http.MethodPost,
@@ -179,6 +187,10 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			lean.req.Header.Set(xAPIKey, "wrong-key-0000")
 		}
 
+		if tt.key != "" {
+			lean.req.Header.Set(xAPIKey, tt.key)
+		}
+
 		var status int
 
 		run := func() { status = lean.serve(tt.handler) }
@@ -187,9 +199,15 @@ func TestHotPaths_AllocationsBudget(t *testing.T) {
 			run = lean.withNewKeys(&status, tt.handler, tt.body)
 		}
 
+		// one processor, as AllocsPerRun measures it, so that the warm-up request fills the pools of the processor the
+		// samples run on
+		procs := runtime.GOMAXPROCS(1)
+
 		run()
 
 		got := steadyAllocs(run)
+
+		runtime.GOMAXPROCS(procs)
 
 		assert.Equal(t, tt.wantStatus, status, "%s: the answer of the path that is measured", tt.name)
 		t.Logf("%-34s %v allocations per request", tt.name, got)
@@ -239,6 +257,9 @@ func poolFreeFlagsYAML(count int) string {
 // that two requests in a row never carry the same key.
 const distinctKeys = 512
 
+// tierObject is the flags object and the flag set of the flags on the tier.
+const tierObject = "tier-flags"
+
 // pathSingleQuery is the single evaluation of the flag of the query rows.
 const pathSingleQuery = "/ofrep/v1/evaluate/flags/flag-1"
 
@@ -284,4 +305,17 @@ func tierFlagsYAML(count int) string {
 	}
 
 	return out.String()
+}
+
+// addTierSet adds a flag set of count flags on the tier (see [tierFlagsYAML]) to a relay, for the API key otherKey.
+func addTierSet(tb testing.TB, rig *v2, count int) {
+	tb.Helper()
+
+	rig.flags[tierObject] = []byte(tierFlagsYAML(count))
+	rig.sets = append(
+		rig.sets,
+		controlplane.FlagSet{Name: tierObject, Sources: []string{tierObject}, APIKeys: []string{otherKey}},
+	)
+	rig.publish(tb)
+	rig.poll(tb)
 }
