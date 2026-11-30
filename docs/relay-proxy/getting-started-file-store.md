@@ -1,7 +1,7 @@
 # Getting started with a file store
 
 This guide is [getting started](getting-started.md) without Docker and without an S3 emulator. The control plane store
-is a directory on your machine: you write a version 2 [bootstrap file](bootstrap-config.md), check it, publish flags to
+is a directory on your machine: you write a [bootstrap file](bootstrap-config.md), check it, publish flags to
 the directory, start the relay, evaluate a flag, change the flag, publish again, and see the new value without a
 restart.
 

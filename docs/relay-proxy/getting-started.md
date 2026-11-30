@@ -1,6 +1,6 @@
 # Getting started
 
-This guide runs a relay proxy on your machine and changes a flag while it runs. You write a version 2
+This guide runs a relay proxy on your machine and changes a flag while it runs. You write a
 [bootstrap file](bootstrap-config.md), check it, publish flags to an S3 bucket, start the relay, evaluate a flag, change
 the flag, publish again, and see the new value without a restart.
 

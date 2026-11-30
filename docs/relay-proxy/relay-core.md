@@ -1,6 +1,6 @@
 # Relay core
 
-The core of the relay turns a [bootstrap file, version 2](bootstrap-config.md) into a running flag runtime. This page
+The core of the relay turns a [bootstrap file](bootstrap-config.md) into a running flag runtime. This page
 says what runs, what a reload changes, and how the relay stops.
 
 ## What runs

@@ -92,7 +92,7 @@ benchstat base.txt new.txt                           # alternate base and new ru
 
 The names below are client contracts. The Semaphore name is canonical, the legacy GO Feature Flag name is an alias
 that keeps working (one warning per owner (client, CLI command) and kind when it is used, `modules/core/legacy`). Do not remove an alias
-without a coordinated migration, see `docs/migration/rename-to-semaphore.md` for the full table. The relay reads one version 2
+without a coordinated migration, see `docs/migration/rename-to-semaphore.md` for the full table. The relay reads one
 bootstrap file: its configuration file, folder and environment aliases are gone.
 
 - Evaluation-context key `semaphore` (and its sub-keys), legacy `gofeatureflag`; OFREP metadata `semaphore_cacheable` and `gofeatureflag_cacheable`; headers `X-SEMAPHORE-VERSION` and `X-GOFEATUREFLAG-VERSION`.
