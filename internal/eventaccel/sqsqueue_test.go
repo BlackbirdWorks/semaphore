@@ -18,6 +18,7 @@ const queueURL = "http://queue.example/000000000000/manifest-events"
 // fakeSQS answers a receive with its messages and records the calls.
 type fakeSQS struct {
 	err      error
+	failed   []types.BatchResultErrorEntry
 	received []*sqs.ReceiveMessageInput
 	deleted  []*sqs.DeleteMessageBatchInput
 	messages []types.Message
@@ -36,7 +37,7 @@ func (f *fakeSQS) DeleteMessageBatch(
 ) (*sqs.DeleteMessageBatchOutput, error) {
 	f.deleted = append(f.deleted, in)
 
-	return &sqs.DeleteMessageBatchOutput{}, f.err
+	return &sqs.DeleteMessageBatchOutput{Failed: f.failed}, f.err
 }
 
 func TestSQSQueue_Receive(t *testing.T) {
@@ -98,6 +99,12 @@ func TestSQSQueue_Delete(t *testing.T) {
 			client:      &fakeSQS{err: errQueueDown},
 			wantHandles: []string{"1", "2"},
 			wantErr:     errQueueDown,
+		},
+		{
+			name:        "a batch that the queue answered but did not delete is an error",
+			client:      &fakeSQS{failed: []types.BatchResultErrorEntry{{Id: aws.String("1")}}},
+			wantHandles: []string{"1", "2"},
+			wantErr:     eventaccel.ErrDeleteFailed,
 		},
 	}
 

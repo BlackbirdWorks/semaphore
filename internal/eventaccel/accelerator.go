@@ -23,6 +23,9 @@ const (
 	StateListening = "listening"
 	// StateUnreachable is the state while the queue does not answer: the polling goes on as it is.
 	StateUnreachable = "unreachable"
+	// StateDegraded is the state while the queue answers but the messages that were read can not be deleted: they come
+	// back after the visibility timeout, and the reader turns them down. The polling goes on as it is.
+	StateDegraded = "degraded"
 	// StateStopped is the state after [Accelerator.Run] returned, or after a failure inside the accelerator that
 	// stopped it.
 	StateStopped = "stopped"
@@ -42,7 +45,8 @@ const (
 const (
 	// PollRequested is a poll that the reader was asked for.
 	PollRequested = "requested"
-	// PollUnneeded is a request that the reader turned down: it had read that manifest already, or it was not polling.
+	// PollUnneeded is a request that the reader turned down: it had read that manifest already, it was waiting after
+	// failed polls, or it was not polling.
 	PollUnneeded = "unneeded"
 )
 
@@ -67,7 +71,7 @@ const (
 // Poller is the manifest reader as the accelerator sees it: the one way to ask for a poll.
 type Poller interface {
 	// Nudge asks for a poll now. etag is the ETag the notification names, "" when it names none; the reader answers
-	// false when it has read that ETag already or when it is not polling.
+	// false when it has read that ETag already, when it is waiting after failed polls, or when it is not polling.
 	Nudge(etag string) bool
 }
 
@@ -110,12 +114,16 @@ type Config struct {
 
 // Status is what the accelerator reports: its state and counts. It holds no queue address, no key and no secret.
 type Status struct {
-	LastMessage   time.Time         `json:"lastMessage,omitzero"`
-	Messages      map[string]uint64 `json:"messages"`
-	Polls         map[string]uint64 `json:"polls"`
-	State         string            `json:"state"`
-	ReceiveErrors uint64            `json:"receiveErrors"`
-	MinInterval   time.Duration     `json:"minInterval"`
+	LastMessage time.Time `json:"lastMessage,omitzero"`
+	// LastDeleteError is the time of the last failed delete of messages, zero for none.
+	LastDeleteError time.Time         `json:"lastDeleteError,omitzero"`
+	Messages        map[string]uint64 `json:"messages"`
+	Polls           map[string]uint64 `json:"polls"`
+	State           string            `json:"state"`
+	ReceiveErrors   uint64            `json:"receiveErrors"`
+	// DeleteErrors is the number of deletes of messages that failed.
+	DeleteErrors uint64        `json:"deleteErrors"`
+	MinInterval  time.Duration `json:"minInterval"`
 }
 
 // Accelerator turns the notifications of a queue into requests of a poll. Build it with [New], run it once with
@@ -129,7 +137,9 @@ type Accelerator struct {
 	polls         [2]atomic.Uint64
 	window        int
 	receiveErrors atomic.Uint64
+	deleteErrors  atomic.Uint64
 	lastMessage   atomic.Int64
+	lastDelete    atomic.Int64
 	mu            sync.Mutex
 	started       atomic.Bool
 	mixed         bool
@@ -210,6 +220,7 @@ func (a *Accelerator) Status() Status {
 
 	status := Status{
 		State: state, MinInterval: a.cfg.MinInterval, ReceiveErrors: a.receiveErrors.Load(),
+		DeleteErrors: a.deleteErrors.Load(),
 		Messages: map[string]uint64{
 			ResultMatched: a.messages[outcomeMatched].Load(), ResultSkipped: a.messages[outcomeSkipped].Load(),
 			ResultMalformed: a.messages[outcomeMalformed].Load(),
@@ -219,6 +230,10 @@ func (a *Accelerator) Status() Status {
 
 	if last := a.lastMessage.Load(); last != 0 {
 		status.LastMessage = time.Unix(0, last).UTC()
+	}
+
+	if last := a.lastDelete.Load(); last != 0 {
+		status.LastDeleteError = time.Unix(0, last).UTC()
 	}
 
 	return status
@@ -270,7 +285,10 @@ func (a *Accelerator) consume(ctx context.Context) {
 
 		delay = initialBackoff
 
-		a.setState(ctx, StateListening, nil)
+		// a queue whose deletes fail stays degraded until a delete works: a receive alone proves nothing about them
+		if state, _ := a.state.Load().(string); state != StateDegraded {
+			a.setState(ctx, StateListening, nil)
+		}
 
 		for i := range messages {
 			a.handle(&messages[i])
@@ -278,15 +296,16 @@ func (a *Accelerator) consume(ctx context.Context) {
 
 		if len(messages) > 0 {
 			err = a.cfg.Queue.Delete(ctx, messages)
-			if err != nil && ctx.Err() == nil {
+
+			switch {
+			case err == nil:
+				a.setState(ctx, StateListening, nil)
+			case ctx.Err() == nil:
 				// the queue delivers them again after its visibility timeout: the same notifications, which the
-				// reader turns down when it has read the manifest
-				a.cfg.Logger.LogAttrs(
-					ctx,
-					slog.LevelWarn,
-					"event accelerator: the messages were not deleted from the queue",
-					slog.String("error", err.Error()),
-				)
+				// reader turns down when it has read the manifest. One line when the state changes, not one per batch.
+				a.deleteErrors.Add(1)
+				a.lastDelete.Store(clock.Now().UnixNano())
+				a.setState(ctx, StateDegraded, err)
 			}
 		}
 	}

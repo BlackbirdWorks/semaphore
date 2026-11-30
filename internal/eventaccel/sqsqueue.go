@@ -2,6 +2,7 @@ package eventaccel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -17,6 +18,9 @@ const (
 	// batchSize is the most messages of a receive, and of a delete (the limit of both calls).
 	batchSize = 10
 )
+
+// ErrDeleteFailed is the error of a delete that the queue answered but did not do for some of the messages.
+var ErrDeleteFailed = errors.New("eventaccel: the queue did not delete some messages")
 
 // SQS is the part of the SQS client that the queue uses; the client of the SDK is one.
 type SQS interface {
@@ -69,12 +73,16 @@ func (q *SQSQueue) Delete(ctx context.Context, messages []Message) error {
 		})
 	}
 
-	_, err := q.client.DeleteMessageBatch(
+	out, err := q.client.DeleteMessageBatch(
 		ctx,
 		&sqs.DeleteMessageBatchInput{QueueUrl: aws.String(q.url), Entries: entries},
 	)
 	if err != nil {
 		return fmt.Errorf("delete from the queue: %w", err)
+	}
+
+	if out != nil && len(out.Failed) > 0 {
+		return fmt.Errorf("%w: %d of %d messages", ErrDeleteFailed, len(out.Failed), len(messages))
 	}
 
 	return nil

@@ -1,6 +1,8 @@
 package eventaccel_test
 
 import (
+	"bytes"
+	"log/slog"
 	"context"
 	"errors"
 	"strings"
@@ -66,6 +68,9 @@ type step struct {
 // was answered and its messages deleted.
 type scriptedQueue struct {
 	deleteErr error
+	// deleteFails is how many deletes fail: zero for all of them when deleteErr is set.
+	deleteFails int64
+	failed      atomic.Int64
 	drained   chan struct{}
 	begun     chan struct{}
 	steps     []step
@@ -119,7 +124,11 @@ func (q *scriptedQueue) Delete(_ context.Context, messages []eventaccel.Message)
 		close(q.drained)
 	}
 
-	return q.deleteErr
+	if q.deleteErr != nil && (q.deleteFails == 0 || q.failed.Add(1) <= q.deleteFails) {
+		return q.deleteErr
+	}
+
+	return nil
 }
 
 // recordingPoller records the nudges, and answers them.
@@ -142,6 +151,11 @@ func (p *recordingPoller) Nudge(etag string) bool {
 // runCase is one run of the accelerator on a scripted queue.
 type runCase struct {
 	deleteErr    error
+	// deleteFails limits the failed deletes to the first ones, zero for all.
+	deleteFails int64
+	// wantDeleteErrors is the count of failed deletes; wantDegradedLogs the lines about the degraded state.
+	wantDeleteErrors uint64
+	wantDegradedLogs int
 	wantPolls    map[string]uint64
 	wantMessages map[string]uint64
 	name         string
@@ -285,15 +299,38 @@ func runCases() []runCase {
 			wantPolls:    pollCounts(1, 0),
 		},
 		{
-			name:         "a delete that fails changes nothing",
+			name:         "a delete that fails is counted and the state is degraded, the poll is asked as before",
 			steps:        []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}},
 			deleteErr:    errQueueDown,
 			pollerAnswer: true,
 			wantNudges:   []string{etagABC},
 			wantState:    eventaccel.StateStopped,
-			wantMidState: eventaccel.StateListening,
+			wantMidState: eventaccel.StateDegraded,
 			wantMessages: messageCounts(1, 0, 0),
 			wantPolls:    pollCounts(1, 0),
+
+			wantDeleteErrors: 1, wantDegradedLogs: 1,
+		},
+		{
+			name: "deletes that keep failing are all counted and the state change is logged once",
+			steps: []step{
+				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+			},
+			deleteErr: errQueueDown, pollerAnswer: true, wantState: eventaccel.StateStopped,
+			wantMidState: eventaccel.StateDegraded, wantMessages: messageCounts(0, 3, 0), wantPolls: pollCounts(0, 0),
+			wantDeleteErrors: 3, wantDegradedLogs: 1,
+		},
+		{
+			name: "a delete that works again ends the degraded state",
+			steps: []step{
+				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+			},
+			deleteErr: errQueueDown, deleteFails: 1, pollerAnswer: true, wantState: eventaccel.StateStopped,
+			wantMidState: eventaccel.StateListening, wantMessages: messageCounts(0, 2, 0), wantPolls: pollCounts(0, 0),
+			wantDeleteErrors: 1, wantDegradedLogs: 1,
 		},
 		{
 			name:  "a poller that panics stops the accelerator and nothing else",
@@ -319,8 +356,9 @@ func TestAccelerator_Run(t *testing.T) {
 			t.Parallel()
 
 			queue := &scriptedQueue{
-				steps:     tt.steps,
-				deleteErr: tt.deleteErr,
+				steps:       tt.steps,
+				deleteErr:   tt.deleteErr,
+				deleteFails: tt.deleteFails,
 				drained:   make(chan struct{}),
 				begun:     make(chan struct{}),
 			}
@@ -348,9 +386,12 @@ func TestAccelerator_Run(t *testing.T) {
 				}
 			}
 
+			var logs lockedBuffer
+
 			acc, err := eventaccel.New(&eventaccel.Config{
 				Queue:  queue,
 				Poller: poller,
+				Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
 				Bucket: bucket,
 				Key:    key,
 				Wait:   wait,
@@ -393,6 +434,9 @@ func TestAccelerator_Run(t *testing.T) {
 			assert.Equal(t, tt.wantState, status.State)
 			assert.Equal(t, tt.wantMessages, status.Messages)
 			assert.Equal(t, tt.wantErrors, status.ReceiveErrors)
+			assert.Equal(t, tt.wantDeleteErrors, status.DeleteErrors)
+			assert.Equal(t, tt.wantDeleteErrors == 0, status.LastDeleteError.IsZero())
+			assert.Equal(t, tt.wantDegradedLogs, strings.Count(logs.String(), `"state":"degraded"`))
 			assert.Equal(t, int64(tt.wantBackoffs), backoffs.Load())
 
 			if !tt.pollerPanics {
@@ -473,4 +517,24 @@ func TestNew(t *testing.T) {
 			assert.Equal(t, eventaccel.StateStarting, acc.Status().State)
 		})
 	}
+}
+
+// lockedBuffer is a log destination that the accelerator and the test use from two goroutines.
+type lockedBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
 }

@@ -18,10 +18,14 @@ const (
 	acceleratorMessagesHelp = "Messages of the event accelerator queue by result (matched: the manifest was " +
 		"written, skipped: nothing to poll for, malformed: not an S3 event notification)."
 	acceleratorPollsHelp = "Requests of a poll made by the event accelerator, by result (requested: the reader " +
-		"was asked, unneeded: the reader had read that manifest already)."
+		"was asked, unneeded: the reader turned it down: it had read that manifest already, or it was waiting after " +
+		"failed polls)."
 	acceleratorErrorsHelp = "Receives from the event accelerator queue that failed; the polling of the manifest " +
 		"is not affected."
-	acceleratorUpHelp = "1 while the event accelerator queue answers, 0 otherwise; the relay is ready either way."
+	acceleratorDeletesHelp = "Deletes of messages from the event accelerator queue that failed; the messages come " +
+		"back after the visibility timeout and the polling of the manifest is not affected."
+	acceleratorUpHelp = "1 while the event accelerator queue answers (listening or degraded), 0 otherwise; the " +
+		"relay is ready either way."
 )
 
 func TestNewEventAccelerator(t *testing.T) {
@@ -52,6 +56,9 @@ semaphore_manifest_events_polls_total{connection="control",result="unneeded"} 1
 # HELP semaphore_manifest_events_receive_errors_total ` + acceleratorErrorsHelp + `
 # TYPE semaphore_manifest_events_receive_errors_total counter
 semaphore_manifest_events_receive_errors_total{connection="control"} 0
+# HELP semaphore_manifest_events_delete_errors_total ` + acceleratorDeletesHelp + `
+# TYPE semaphore_manifest_events_delete_errors_total counter
+semaphore_manifest_events_delete_errors_total{connection="control"} 0
 # HELP semaphore_manifest_events_up ` + acceleratorUpHelp + `
 # TYPE semaphore_manifest_events_up gauge
 semaphore_manifest_events_up{connection="control"} 1
@@ -75,9 +82,38 @@ semaphore_manifest_events_polls_total{connection="control",result="unneeded"} 0
 # HELP semaphore_manifest_events_receive_errors_total ` + acceleratorErrorsHelp + `
 # TYPE semaphore_manifest_events_receive_errors_total counter
 semaphore_manifest_events_receive_errors_total{connection="control"} 4
+# HELP semaphore_manifest_events_delete_errors_total ` + acceleratorDeletesHelp + `
+# TYPE semaphore_manifest_events_delete_errors_total counter
+semaphore_manifest_events_delete_errors_total{connection="control"} 0
 # HELP semaphore_manifest_events_up ` + acceleratorUpHelp + `
 # TYPE semaphore_manifest_events_up gauge
 semaphore_manifest_events_up{connection="control"} 0
+`,
+		},
+		{
+			name: "a queue that answers but does not delete",
+			status: eventaccel.Status{
+				State: eventaccel.StateDegraded, DeleteErrors: 5, MinInterval: 10 * time.Second,
+			},
+			want: `
+# HELP semaphore_manifest_events_messages_total ` + acceleratorMessagesHelp + `
+# TYPE semaphore_manifest_events_messages_total counter
+semaphore_manifest_events_messages_total{connection="control",result="malformed"} 0
+semaphore_manifest_events_messages_total{connection="control",result="matched"} 0
+semaphore_manifest_events_messages_total{connection="control",result="skipped"} 0
+# HELP semaphore_manifest_events_polls_total ` + acceleratorPollsHelp + `
+# TYPE semaphore_manifest_events_polls_total counter
+semaphore_manifest_events_polls_total{connection="control",result="requested"} 0
+semaphore_manifest_events_polls_total{connection="control",result="unneeded"} 0
+# HELP semaphore_manifest_events_receive_errors_total ` + acceleratorErrorsHelp + `
+# TYPE semaphore_manifest_events_receive_errors_total counter
+semaphore_manifest_events_receive_errors_total{connection="control"} 0
+# HELP semaphore_manifest_events_delete_errors_total ` + acceleratorDeletesHelp + `
+# TYPE semaphore_manifest_events_delete_errors_total counter
+semaphore_manifest_events_delete_errors_total{connection="control"} 5
+# HELP semaphore_manifest_events_up ` + acceleratorUpHelp + `
+# TYPE semaphore_manifest_events_up gauge
+semaphore_manifest_events_up{connection="control"} 1
 `,
 		},
 	}

@@ -37,7 +37,8 @@ func TestConfigInfo(t *testing.T) {
 
 	status := relaycore.Status{
 		Accelerator: &eventaccel.Status{
-			State: eventaccel.StateUnreachable, LastMessage: synced, ReceiveErrors: 3, MinInterval: 10 * time.Second,
+			State: eventaccel.StateDegraded, LastMessage: synced, ReceiveErrors: 3, MinInterval: 10 * time.Second,
+			DeleteErrors: 2, LastDeleteError: synced,
 			Messages: map[string]uint64{"matched": 2, "skipped": 5, "malformed": 1},
 			Polls:    map[string]uint64{"requested": 2, "unneeded": 0},
 		},
@@ -74,7 +75,8 @@ func TestConfigInfo(t *testing.T) {
 
 	want := model.ConfigInfo{
 		EventAccelerator: &model.EventAcceleratorInfo{
-			State: "unreachable", LastMessage: &synced, ReceiveErrors: 3, MinIntervalSeconds: 10,
+			State: "degraded", LastMessage: &synced, ReceiveErrors: 3, MinIntervalSeconds: 10,
+			DeleteErrors: 2, LastDeleteError: &synced,
 			Messages: map[string]uint64{"matched": 2, "skipped": 5, "malformed": 1},
 			Polls:    map[string]uint64{"requested": 2, "unneeded": 0},
 		},

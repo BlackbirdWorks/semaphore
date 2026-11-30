@@ -23,6 +23,7 @@ type EventAccelerator struct {
 	messages *prom.Desc
 	polls    *prom.Desc
 	errors   *prom.Desc
+	deletes  *prom.Desc
 	up       *prom.Desc
 }
 
@@ -47,13 +48,16 @@ func NewEventAccelerator(
 		),
 		polls: prom.NewDesc(name("polls_total"),
 			"Requests of a poll made by the event accelerator, by result (requested: the reader was asked, unneeded: "+
-				"the reader had read that manifest already).", []string{labelResult}, constLabels),
+				"the reader turned it down: it had read that manifest already, or it was waiting after failed polls).", []string{labelResult}, constLabels),
 		errors: prom.NewDesc(name("receive_errors_total"),
 			"Receives from the event accelerator queue that failed; the polling of the manifest is not affected.",
 			nil, constLabels),
+		deletes: prom.NewDesc(name("delete_errors_total"),
+			"Deletes of messages from the event accelerator queue that failed; the messages come back after the "+
+				"visibility timeout and the polling of the manifest is not affected.", nil, constLabels),
 		up: prom.NewDesc(
 			name("up"),
-			"1 while the event accelerator queue answers, 0 otherwise; the relay is ready either way.",
+			"1 while the event accelerator queue answers (listening or degraded), 0 otherwise; the relay is ready either way.",
 			nil,
 			constLabels,
 		),
@@ -75,6 +79,8 @@ func (e *EventAccelerator) Describe(descs chan<- *prom.Desc) {
 
 	descs <- e.errors
 
+	descs <- e.deletes
+
 	descs <- e.up
 }
 
@@ -92,8 +98,10 @@ func (e *EventAccelerator) Collect(metrics chan<- prom.Metric) {
 
 	metrics <- prom.MustNewConstMetric(e.errors, prom.CounterValue, float64(status.ReceiveErrors))
 
+	metrics <- prom.MustNewConstMetric(e.deletes, prom.CounterValue, float64(status.DeleteErrors))
+
 	up := 0.0
-	if status.State == eventaccel.StateListening {
+	if status.State == eventaccel.StateListening || status.State == eventaccel.StateDegraded {
 		up = 1
 	}
 

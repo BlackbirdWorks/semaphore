@@ -369,6 +369,15 @@
       "EventAcceleratorInfo": {
         "additionalProperties": false,
         "properties": {
+          "deleteErrors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lastDeleteError": {
+            "format": "date-time",
+            "type": "string"
+          },
           "lastMessage": {
             "format": "date-time",
             "type": "string"
@@ -407,6 +416,7 @@
           "polls",
           "state",
           "receiveErrors",
+          "deleteErrors",
           "minIntervalSeconds"
         ],
         "type": "object"

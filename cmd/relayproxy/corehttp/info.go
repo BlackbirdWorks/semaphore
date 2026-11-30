@@ -149,12 +149,18 @@ func acceleratorInfo(status *eventaccel.Status) *model.EventAcceleratorInfo {
 
 	out := &model.EventAcceleratorInfo{
 		State: status.State, Messages: status.Messages, Polls: status.Polls, ReceiveErrors: status.ReceiveErrors,
+		DeleteErrors: status.DeleteErrors,
 		MinIntervalSeconds: status.MinInterval.Seconds(),
 	}
 
 	if !status.LastMessage.IsZero() {
 		last := status.LastMessage
 		out.LastMessage = &last
+	}
+
+	if !status.LastDeleteError.IsZero() {
+		last := status.LastDeleteError
+		out.LastDeleteError = &last
 	}
 
 	return out
