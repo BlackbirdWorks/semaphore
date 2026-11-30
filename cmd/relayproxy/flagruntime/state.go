@@ -10,15 +10,16 @@ type objState struct {
 	flags         map[string]*flagdef.InternalFlag
 	status        *ObjectStatus
 	name          string
+	origin        string // where the object was read from, see Object.Origin
 	format        string
 	checksum      string // checksum of the content held in flags
 	attempted     string // cache key (format and checksum) of the last bytes that could not be decoded
 	reason        string
 	refKey        string // key of the parse cache entry this object holds
 	state         ObjectState
-	hashes        map[string]uint64   // content hash of every flag of flags
-	enc           encodings           // the encoded variation values of the flags of flags
-	refs          map[string][]string // the segments that the flags use, for the flags that use some
+	hashes        map[string]uint64     // content hash of every flag of flags
+	enc           encodings             // the encoded variation values of the flags of flags
+	refs          map[string][]string   // the segments that the flags use, for the flags that use some
 	sources       map[string]flagSource // what a later parse needs to take a flag over, see parseTree
 	rejected      []FlagRejection
 	unknownFields []string

@@ -17,7 +17,12 @@ func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState 
 	}
 
 	key := obj.Format + "\x00" + sum
-	parsed, fresh := st.parsedFlags(name, obj, prev, sum, key)
+	donor := prev
+	if donor == nil {
+		donor = st.donorOf(obj)
+	}
+
+	parsed, fresh := st.parsedFlags(name, obj, donor, sum, key)
 	next, encoded := flagNext(name, obj, prev, parsed, parseKey{sum: sum, key: key, fresh: fresh})
 	st.built.Stats.Encoded += encoded
 
@@ -104,6 +109,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 
 	return &objState{
 		name:          name,
+		origin:        obj.Origin,
 		format:        obj.Format,
 		checksum:      attempt.sum,
 		state:         ObjectOK,
@@ -315,4 +321,26 @@ func docStatus(held *docState) *ObjectStatus {
 		Name: held.name, Kind: KindFlagSets, State: held.state, Checksum: held.checksum, Reason: held.reason,
 		UnknownFields: unknownCount, UnknownFieldPaths: unknownFields, Flags: flagSets,
 	}
+}
+
+// donorOf returns the running object that was read from the place of obj under another name, or nil. A source that
+// names its objects by their content gives a changed file a new name: the flags of that file that did not change are
+// taken over from the object it replaces, which is only read to take flags over and is not the previous state of
+// the new name.
+func (st *stage) donorOf(obj *Object) *objState {
+	if obj.Origin == "" {
+		return nil
+	}
+
+	if st.byOrigin == nil {
+		st.byOrigin = make(map[string]*objState)
+
+		for _, old := range st.prev.objects {
+			if old.origin != "" && old.loaded {
+				st.byOrigin[old.origin] = old
+			}
+		}
+	}
+
+	return st.byOrigin[obj.Origin]
 }

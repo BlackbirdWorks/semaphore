@@ -287,3 +287,61 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 	close(done)
 	readers.Wait()
 }
+
+// TestBuilder_Build_ReusedFlagsRenamedObject reads a flags object that appears under a new name, as a source does that
+// names its objects by their content: the flags of the object that was read from the same place are taken over, and
+// nothing is taken over from an object read from another place or from an unknown one.
+func TestBuilder_Build_ReusedFlagsRenamedObject(t *testing.T) {
+	t.Parallel()
+
+	const place = "conn\x00flags/a.yaml"
+
+	three := treeFlag("a", 1, "") + treeFlag("b", 2, "") + treeFlag("c", 3, "")
+	changed := treeFlag("a", 1, "") + treeFlag("b", 2, "") + treeFlag("c", 4, "")
+
+	tests := []struct {
+		name       string
+		origin     string
+		nextOrigin string
+		wantReused int
+	}{
+		{name: "the same place", origin: place, nextOrigin: place, wantReused: 2},
+		{name: "another place", origin: place, nextOrigin: "conn\x00flags/b.yaml", wantReused: 0},
+		{name: "no origin before", origin: "", nextOrigin: place, wantReused: 0},
+		{name: "no origin after", origin: place, nextOrigin: "", wantReused: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
+			sets := setsObj(t, fset(treeSetName, src("f-1", "f-2"), keyA))
+
+			object := func(text, origin string) flagruntime.Object {
+				o := obj(flagruntime.KindFlags, []byte(text))
+				o.Origin = origin
+
+				return o
+			}
+
+			first, err := builder.Build(context.Background(),
+				content(1, objs{"f-1": object(three, tt.origin), setsName: sets}))
+			require.NoError(t, err)
+			builder.Commit(first)
+
+			// the second name replaces the first
+			sets = setsObj(t, fset(treeSetName, src("f-2"), keyA))
+			next := content(2, objs{"f-2": object(changed, tt.nextOrigin), setsName: sets})
+
+			got, err := builder.Build(context.Background(), next)
+			require.NoError(t, err)
+
+			want, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).Build(context.Background(), next)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantReused, got.Stats.FlagsReused, "flags taken over")
+			assert.Equal(t, marshalSets(t, want), marshalSets(t, got), "the flags of a build with no earlier generation")
+		})
+	}
+}

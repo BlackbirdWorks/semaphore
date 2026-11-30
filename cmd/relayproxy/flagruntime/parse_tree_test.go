@@ -140,9 +140,9 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 			wantReused: 2,
 		},
 		{
-			name: "an unknown field of a flag that did not change is still reported",
-			before: treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 2, ""),
-			after:  treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 5, ""),
+			name:        "an unknown field of a flag that did not change is still reported",
+			before:      treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 2, ""),
+			after:       treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 5, ""),
 			wantUnknown: []string{"a.bogus"},
 			wantFlags:   []string{"a", "b"},
 			wantReused:  1,
@@ -155,8 +155,8 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 			wantReused:  0,
 		},
 		{
-			name: "an unknown field that is removed is not reported any more",
-			before: treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 2, ""),
+			name:       "an unknown field that is removed is not reported any more",
+			before:     treeFlag("a", 1, "  bogus: 1\n") + treeFlag("b", 2, ""),
 			after:      treeFlag("a", 1, "") + treeFlag("b", 2, ""),
 			wantFlags:  []string{"a", "b"},
 			wantReused: 1,

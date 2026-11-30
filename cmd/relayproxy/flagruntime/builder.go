@@ -125,17 +125,19 @@ type stage struct {
 	objects map[string]*objState
 	docs    map[string]*docState
 	segs    map[string]*segState
-	built   *Built
-	manif   *controlplane.Manifest
-	changed []string // names of objects (any kind) whose state changed or that were removed
-	chFlags []string // names of flags objects that changed or were removed
-	chSegs  []string // names of segments objects that changed or were removed
-	gen     uint64
-	cloneO  bool
-	cloneD  bool
-	cloneS  bool
-	segGood bool // a segments object became resolvable or stopped being so
-	docsChg bool
+	// byOrigin indexes the running flags objects by their origin, made when a new name first needs it.
+	byOrigin map[string]*objState
+	built    *Built
+	manif    *controlplane.Manifest
+	changed  []string // names of objects (any kind) whose state changed or that were removed
+	chFlags  []string // names of flags objects that changed or were removed
+	chSegs   []string // names of segments objects that changed or were removed
+	gen      uint64
+	cloneO   bool
+	cloneD   bool
+	cloneS   bool
+	segGood  bool // a segments object became resolvable or stopped being so
+	docsChg  bool
 }
 
 func (st *stage) putObj(name string, held *objState) {

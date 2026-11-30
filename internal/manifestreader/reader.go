@@ -1226,10 +1226,22 @@ func (n *nameState) objectState() ObjectState {
 	}
 
 	// a stale object carries the kind, format and checksum of the content it carries
-	return ObjectState{
+	out := ObjectState{
 		Kind: n.good.kind, Format: n.good.format, Checksum: n.good.sum, State: n.state, Reason: n.reason,
 		Bytes: n.good.bytes,
 	}
+
+	if n.state == StateOK {
+		out.Origin = OriginOf(n.entry)
+	}
+
+	return out
+}
+
+// OriginOf is the place an object is read from, the connection and the key of its manifest entry, joined by a zero
+// byte: the value of [ObjectState.Origin].
+func OriginOf(entry *controlplane.ManifestObject) string {
+	return entry.Connection + "\x00" + entry.Key
 }
 
 // storeStatus makes the state of the reader visible. It does not call a hook.

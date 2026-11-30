@@ -22,10 +22,10 @@ func capUnknownFields(paths []string) []string {
 
 // parsedFlags is the result of parsing one flags object. It is cached by checksum and never changed.
 type parsedFlags struct {
-	err           error
-	valid         map[string]*flagdef.InternalFlag
-	hashes        map[string]uint64
-	refs          map[string][]string // the names of the segments that a flag uses, only for the flags that use some
+	err    error
+	valid  map[string]*flagdef.InternalFlag
+	hashes map[string]uint64
+	refs   map[string][]string // the names of the segments that a flag uses, only for the flags that use some
 	// sources is what a later build needs to take a flag over unread: by flag name, only for a file that was read as a
 	// tree (see [parseTree]); nil for the other formats.
 	sources       map[string]flagSource

@@ -126,6 +126,7 @@ func Content(snap *manifestreader.Snapshot) *flagruntime.Content {
 			Checksum: obj.Checksum.Value,
 			State:    objectState(obj.State),
 			Reason:   obj.Reason,
+			Origin:   obj.Origin,
 			Bytes:    obj.Bytes,
 		}
 	}

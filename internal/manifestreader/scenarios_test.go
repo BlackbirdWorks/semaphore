@@ -18,6 +18,7 @@ func okState(tb testing.TB, o obj) manifestreader.ObjectState {
 	return manifestreader.ObjectState{
 		Kind: controlplane.KindFlags, Format: controlplane.FormatJSON,
 		Checksum: controlplane.ChecksumOf([]byte(o.content)), State: manifestreader.StateOK, Bytes: []byte(o.content),
+		Origin: originOf(tb, o),
 	}
 }
 
@@ -725,4 +726,13 @@ func TestReader_ManifestErrorThenRecovery(t *testing.T) {
 	require.NotNil(t, rdr.snapshot())
 	assert.Equal(t, manifestreader.PollUpdated, rdr.reader.Status().Poll.Result)
 	assert.Empty(t, rdr.reader.Status().Poll.Reason)
+}
+
+// originOf is the origin the reader gives the object that o is published as.
+func originOf(tb testing.TB, o obj) string {
+	tb.Helper()
+
+	entry := entryOf(tb, o)
+
+	return manifestreader.OriginOf(&entry)
 }

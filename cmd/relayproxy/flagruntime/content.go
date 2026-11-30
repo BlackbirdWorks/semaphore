@@ -64,6 +64,10 @@ type Object struct {
 	State ObjectState
 	// Reason says why the state is not ok; it is shown in the status.
 	Reason string
+	// Origin is where the object is read from, when the source knows. A flags object that appears under a new name
+	// and has the origin of one that ran takes the unchanged flags of that one over (see [Builder.Build]); empty
+	// means unknown, and nothing is taken over.
+	Origin string
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte
 }
