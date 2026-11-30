@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
@@ -33,6 +34,8 @@ type StreamsConfig struct {
 	SSE       stream.SSEService
 	// Labels is the context whose profiler labels the workers keep; nil means none.
 	Labels context.Context //nolint:containedctx // only its profiler labels are read
+	// Limiter caps and drains the open streams; nil makes a limiter without a cap.
+	Limiter *stream.Limiter
 	// Label is the value of the pprof label of the workers; it tells the goroutines of one Streams apart.
 	Label string
 	// MaxPending bounds the flag sets that wait for a service; 0 means [DefaultMaxPending].
@@ -49,6 +52,8 @@ type Streams struct {
 	lane [2]*lane
 	// reaper closes the websocket connections that Revalidate took out of the list, away from the swap.
 	reaper *reaper
+	// limiter caps the open streams of the replica; the server asks it for a slot, the shutdown drains it.
+	limiter *stream.Limiter
 	// publicClosed is set by [Streams.Revalidate] while the runtime has no public flags: the changes of the public flag
 	// set that are still queued then are not sent, so that no client without a key gets one after its access ended.
 	publicClosed atomic.Bool
@@ -60,6 +65,7 @@ func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
 	return NewStreamsWith(&StreamsConfig{
 		Labels:    labels,
 		Websocket: stream.NewWebsocketService(opts...), SSE: stream.NewSSEService(opts...),
+		Limiter: stream.NewLimiter(opts...),
 	})
 }
 
@@ -70,7 +76,11 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		limit = DefaultMaxPending
 	}
 
-	out := &Streams{ws: cfg.Websocket, sse: cfg.SSE}
+	out := &Streams{ws: cfg.Websocket, sse: cfg.SSE, limiter: cfg.Limiter}
+	if out.limiter == nil {
+		out.limiter = stream.NewLimiter()
+	}
+
 	out.reaper = startReaper(cfg.Labels, cfg.Label+"/reaper")
 	out.lane[0] = startLane(cfg.Labels, cfg.Label+"/websocket", limit, func(change *flagruntime.Change) {
 		// a merged change that undid itself has nothing to tell: the diff is the websocket message
@@ -92,6 +102,25 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 	}, out.sse.Close)
 
 	return out
+}
+
+// Limiter is the cap of the open streams: the server takes a slot from it for every stream.
+func (s *Streams) Limiter() *stream.Limiter { return s.limiter }
+
+// Drain makes the replica refuse new streams and ends the open ones one by one over the window, so that their clients
+// reconnect elsewhere at different moments. wait is the wait of the shutdown; the waits add up to the window. See
+// [stream.Limiter.Drain].
+func (s *Streams) Drain(
+	ctx context.Context,
+	window time.Duration,
+	wait func(context.Context, time.Duration) error,
+) error {
+	err := s.limiter.Drain(ctx, window, wait)
+	if err != nil {
+		return fmt.Errorf("draining the change streams: %w", err)
+	}
+
+	return nil
 }
 
 // Revalidate gives an open stream the rights of a new request. It closes the streams of the clients without a key

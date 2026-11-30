@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -40,12 +41,18 @@ var (
 type mockFlagsetManagerSSE struct {
 	err         error
 	flagsetName string
-	isDefault   bool
+	// wantKey, when set, is the only key that resolves: any other key is refused.
+	wantKey   string
+	isDefault bool
 }
 
-func (m *mockFlagsetManagerSSE) FlagSetName(_ string) (string, error) {
+func (m *mockFlagsetManagerSSE) FlagSetName(key string) (string, error) {
 	if m.err != nil {
 		return "", m.err
+	}
+
+	if m.wantKey != "" && key != m.wantKey {
+		return "", errNoFlagSetAssociated
 	}
 
 	return m.flagsetName, nil
@@ -182,69 +189,90 @@ func Test_SSE_FlagChange(t *testing.T) {
 func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 	t.Parallel()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	sseService := stream.NewSSEService()
-	defer sseService.Close()
-
-	subscribed := make(chan struct{}, 1)
-
-	sseService.SetOnSubscribe(func(_ string) {
-		select {
-		case subscribed <- struct{}{}:
-		default:
-		}
-	})
-
-	flagsetMgr := &mockFlagsetManagerSSE{
-		flagsetName: fixtures.FlagsetCamel,
-		isDefault:   false,
+	tests := []struct {
+		header http.Header
+		name   string
+		query  string
+	}{
+		{name: "the key in the query", query: "?apiKey=key-a"},
+		{name: "the key in X-API-Key: it is in no URL", header: http.Header{headerAPIKey: {"key-a"}}},
+		{
+			name:   "the key as a bearer token: it is in no URL",
+			header: http.Header{headerAuthorization: {"Bearer key-a"}},
+		},
 	}
 
-	ctrl := controller.NewSSEFlagChange(sseService, flagsetMgr)
-	e := http.NewServeMux()
-	e.Handle(getStreamV1Route, helper.Handle(ctrl.Handler, false))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	srv := httptest.NewServer(e)
-	defer srv.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		srv.URL+"/stream/v1/sse/flag/change?apiKey=key-a", http.NoBody)
-	require.NoError(t, err)
+			sseService := stream.NewSSEService()
+			defer sseService.Close()
 
-	resp, err := (&http.Client{}).Do(req)
-	require.NoError(t, err)
+			subscribed := make(chan struct{}, 1)
 
-	defer resp.Body.Close()
+			sseService.SetOnSubscribe(func(_ string) {
+				select {
+				case subscribed <- struct{}{}:
+				default:
+				}
+			})
 
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+			flagsetMgr := &mockFlagsetManagerSSE{
+				flagsetName: fixtures.FlagsetCamel,
+				isDefault:   false,
+			}
 
-	select {
-	case <-subscribed:
-	case <-ctx.Done():
-		require.Fail(t, "timed out waiting for SSE client to subscribe")
+			ctrl := controller.NewSSEFlagChange(sseService, flagsetMgr)
+			e := http.NewServeMux()
+			e.Handle(getStreamV1Route, helper.Handle(ctrl.Handler, false))
+
+			srv := httptest.NewServer(e)
+			defer srv.Close()
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+				srv.URL+"/stream/v1/sse/flag/change"+tt.query, http.NoBody)
+			require.NoError(t, err)
+
+			maps.Copy(req.Header, tt.header)
+
+			resp, err := (&http.Client{}).Do(req)
+			require.NoError(t, err)
+
+			defer resp.Body.Close()
+
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+			select {
+			case <-subscribed:
+			case <-ctx.Done():
+				require.Fail(t, "timed out waiting for SSE client to subscribe")
+			}
+
+			// Broadcast to flagsetB -- the client on flagsetA should NOT receive it.
+			require.NoError(t, sseService.BroadcastFlagChanges("flagsetB", notifier.DiffCache{
+				Added: map[string]flagdef.Flag{wrongFlag: &flagdef.InternalFlag{}},
+			}))
+
+			// Broadcast to flagsetA -- the client should receive this one.
+			// The event id is a timestamp, so it tells us which broadcast was received.
+			afterWrongBroadcast := clock.Now().UnixNano()
+
+			require.NoError(t, sseService.BroadcastFlagChanges(fixtures.FlagsetCamel, notifier.DiffCache{
+				Added: map[string]flagdef.Flag{rightFlag: &flagdef.InternalFlag{}},
+			}))
+
+			event := readSSEEvent(t, resp)
+			id, err := strconv.ParseInt(event["id"], 10, 64)
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, id, afterWrongBroadcast,
+				"client should only receive the event of its own flagset")
+			assert.Contains(t, event[dataKey], model.OFREPSSEEventTypeRefetchEvaluation)
+		})
 	}
-
-	// Broadcast to flagsetB -- the client on flagsetA should NOT receive it.
-	require.NoError(t, sseService.BroadcastFlagChanges("flagsetB", notifier.DiffCache{
-		Added: map[string]flagdef.Flag{wrongFlag: &flagdef.InternalFlag{}},
-	}))
-
-	// Broadcast to flagsetA -- the client should receive this one.
-	// The event id is a timestamp, so it tells us which broadcast was received.
-	afterWrongBroadcast := clock.Now().UnixNano()
-
-	require.NoError(t, sseService.BroadcastFlagChanges(fixtures.FlagsetCamel, notifier.DiffCache{
-		Added: map[string]flagdef.Flag{rightFlag: &flagdef.InternalFlag{}},
-	}))
-
-	event := readSSEEvent(t, resp)
-	id, err := strconv.ParseInt(event["id"], 10, 64)
-	require.NoError(t, err)
-	assert.GreaterOrEqual(t, id, afterWrongBroadcast,
-		"client should only receive the event of its own flagset")
-	assert.Contains(t, event[dataKey], model.OFREPSSEEventTypeRefetchEvaluation)
 }
 
 // readSSEEvent reads the next SSE event of the response and returns its fields.

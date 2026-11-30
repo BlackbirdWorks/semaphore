@@ -2,6 +2,7 @@ package stream_test
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -228,27 +229,36 @@ func (c *stuckConn) Close() error {
 
 var errClosedStuck = errors.New("the stuck connection was closed")
 
+// awaitSignal waits for the signal; the guard ends the wait only when the test has failed.
+func awaitSignal[T any](guard context.Context, t *testing.T, signal <-chan T, failure string) {
+	t.Helper()
+
+	select {
+	case <-signal:
+	case <-guard.Done():
+		require.FailNow(t, failure)
+	}
+}
+
 // A client that never reads must not hold anything of the service: the next broadcast ends within the write timeout,
 // the stuck client is closed and removed, the others get the change, and a disconnect or a registration never waits
 // for the write.
 func TestWebsocketStuckClientHoldsNothing(t *testing.T) {
 	t.Parallel()
 
-	const writeTimeout = 20 * time.Millisecond
-
 	tests := []struct {
 		name            string
-		timeout         time.Duration
+		expire          bool
 		wantBroadcast   bool
 		wantStuckClosed bool
 		wantGoodWrites  int
 	}{
 		{
-			name: "the write timeout ends the broadcast", timeout: writeTimeout, wantBroadcast: true,
+			name: "the write timeout ends the broadcast", expire: true, wantBroadcast: true,
 			wantStuckClosed: true, wantGoodWrites: 1,
 		},
 		{
-			name: "the service stays usable while the write waits", timeout: time.Hour, wantBroadcast: false,
+			name: "the service stays usable while the write waits", expire: false, wantBroadcast: false,
 			wantStuckClosed: false, wantGoodWrites: 1,
 		},
 	}
@@ -257,8 +267,22 @@ func TestWebsocketStuckClientHoldsNothing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService(stream.WithWriteTimeout(tt.timeout))
+			// a failure guard only: the test ends by what it does, not when this ends
+			guard, stopGuard := context.WithTimeout(t.Context(), anonBound)
+			defer stopGuard()
+
 			stuck, good, anon := newStuckConn(), &closableConn{}, &closableConn{}
+
+			// the write to the stuck client is late when the test says so; the others are never late
+			late := make(chan time.Time)
+			svc := stream.NewWebsocketService(stream.WithWriteTimer(
+				func(conn stream.WebsocketConnector, _ time.Duration) (<-chan time.Time, func()) {
+					if conn == stream.WebsocketConnector(stuck) {
+						return late, func() {}
+					}
+
+					return nil, func() {}
+				}))
 
 			svc.Register(stuck, setA)
 			svc.Register(good, setA)
@@ -273,11 +297,7 @@ func TestWebsocketStuckClientHoldsNothing(t *testing.T) {
 				close(broadcast)
 			}()
 
-			select {
-			case <-stuck.entered:
-			case <-time.After(anonBound):
-				require.FailNow(t, "the broadcast did not reach the stuck client")
-			}
+			awaitSignal(guard, t, stuck.entered, "the broadcast did not reach the stuck client")
 
 			// while the write is pending: a disconnect and a registration return, and the revoked client is closed
 			done := make(chan struct{})
@@ -288,21 +308,17 @@ func TestWebsocketStuckClientHoldsNothing(t *testing.T) {
 				close(done)
 			}()
 
-			select {
-			case <-done:
-			case <-time.After(anonBound):
-				require.FailNow(t, "the service waited for a client that does not read")
-			}
+			awaitSignal(guard, t, done, "the service waited for a client that does not read")
 
 			_, anonClosed := anon.counts()
 			assert.Equal(t, 1, anonClosed, "the revoked client is closed at once")
 
+			if tt.expire {
+				close(late)
+			}
+
 			if tt.wantBroadcast {
-				select {
-				case <-broadcast:
-				case <-time.After(anonBound):
-					require.FailNow(t, "the broadcast did not end within the write timeout")
-				}
+				awaitSignal(guard, t, broadcast, "the broadcast did not end within the write timeout")
 			}
 
 			select {

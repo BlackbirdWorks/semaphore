@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 )
 
 // routeSet is the router of one listener and the huma API that describes and serves its operations.
@@ -258,18 +259,21 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 		"/stream/v1/ws/flag/change",
 		helper.Handle(cWsFlagChange.Handler, debug),
 		authorize,
+		middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
 	)
 	routes.raw(
 		optionalKey(userAuth, operationSSE(api)),
 		"/stream/v1/sse/flag/change",
 		helper.Handle(cSSEFlagChange.Handler, debug),
 		authorize,
+		middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportSSE),
 	)
 	routes.raw(
 		optionalKey(userAuth, operationWebsocket(api, true)),
 		"/ws/v1/flag/change",
 		helper.Handle(cWsFlagChange.LegacyHandler, debug),
 		authorize,
+		middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
 		middleware.DeprecatedAlias("/stream/v1/ws/flag/change"),
 	)
 

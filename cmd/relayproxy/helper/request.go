@@ -39,6 +39,25 @@ func APIKeyFromHeaders(header func(string) string) string {
 	return apiKey
 }
 
+// StreamAPIKey is the API key of a request to a change stream. A client that can set headers sends it in X-API-Key or
+// as a bearer token, so that it is in no URL and no access log. A browser EventSource cannot set headers: its key
+// stays in the apiKey query parameter (the URL the bulk evaluation advertises). The header wins when both are sent; an
+// Authorization header that is not a bearer token (a proxy may add one) is ignored.
+func StreamAPIKey(r *http.Request) string {
+	if xAPIKey := r.Header.Get(XAPIKeyHeader); xAPIKey != "" {
+		return xAPIKey
+	}
+
+	if auth := r.Header.Get(protocol.HeaderAuthorization); len(auth) >= len(protocol.BearerPrefix) &&
+		strings.EqualFold(auth[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
+		if token := strings.TrimSpace(auth[len(protocol.BearerPrefix):]); token != "" {
+			return token
+		}
+	}
+
+	return QueryValue(r.URL.RawQuery, "apiKey")
+}
+
 // FlagSet retrieves the flagset for the given API key from the resolver
 // This layer ensure that the resolver is initialized and that the API key is valid.
 //

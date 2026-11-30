@@ -60,8 +60,10 @@ type Reader struct {
 	pollCounts   map[string]uint64
 	rejectCounts map[string]uint64
 	cache        map[string][]byte
-	// seen is the ETag sent as If-None-Match: the one of the last manifest read, accepted or not.
+	// seen is the ETag sent as If-None-Match: the one of the last manifest read, accepted or not. seenETag is the same
+	// value for the other goroutines (see [Reader.Nudge]).
 	seen     string
+	seenETag atomic.Pointer[string]
 	lastPoll string
 	// restoredStale are the names to serve stale while the restored manifest is accepted.
 	restoredStale []StaleObject
@@ -87,6 +89,9 @@ type Reader struct {
 	// spread is set by accept when the manifest replaces a held one: the object fetches of that generation
 	// wait a random delay.
 	spread bool
+	// strayNudge is set when a nudge arrived while the fetches of a generation waited to spread: the next round runs
+	// at once, no later than the end of this one.
+	strayNudge bool
 	// requested is set when the round that runs was asked for by [Reader.Refresh]: its fetches are not spread.
 	requested bool
 	// dirty is set when the state of a name changed since the last snapshot.
@@ -248,19 +253,36 @@ func (r *Reader) Run(ctx context.Context) error {
 
 		result := r.roundResult(before)
 		if r.refresh.complete(&result) {
-			// calls arrived while the round ran: the next round starts at once, with no spread
-			r.requested = true
+			// calls arrived while the round ran: the next round starts at once, with no spread, and it reads the store
+			// after any nudge that came before it, so the nudge is served
+			r.requested, r.strayNudge = true, false
 
 			continue
 		}
 
-		woken, err := r.sleepOrRefresh(ctx, r.wait)
+		if r.strayNudge {
+			// a nudge came while the fetches waited: it asks for a round, with its fetches spread
+			r.strayNudge, r.requested = false, false
+
+			continue
+		}
+
+		// after failed polls the wait is the backoff, or the time that the store asked for: a refresh cuts it short, a
+		// nudge does not (it is dropped), so a notification never makes the reader poll a store that is failing
+		backingOff := r.pollFails > 0
+		r.refresh.setQuiet(backingOff)
+
+		woken, err := r.sleepOrRefresh(ctx, r.wait, !backingOff)
+
+		r.refresh.setQuiet(false)
+
 		if err != nil {
 			return nil
 		}
 
-		// a poll that someone asked for does not wait to spread the fetches: the caller waits for its result
-		r.requested = woken
+		// a poll that a caller asked for does not wait to spread the fetches: the caller waits for its result; a nudge
+		// has no caller, its fetches are spread
+		r.requested = woken && r.refresh.hasPending()
 	}
 }
 
@@ -377,7 +399,7 @@ func (r *Reader) afterRestore(accepted bool) {
 			// the saved ETag is not covered by the signature: whoever can write the state directory could pair an
 			// older, validly signed manifest with the ETag of the current one and get a 304 that keeps the old
 			// generation. The first poll reads the manifest.
-			r.seen = ""
+			r.setSeen("")
 		}
 
 		return
@@ -385,7 +407,7 @@ func (r *Reader) afterRestore(accepted bool) {
 
 	// the saved ETag names bytes that were not accepted: the first poll must read the manifest, and the saved
 	// objects belong to no manifest
-	r.seen = ""
+	r.setSeen("")
 
 	clear(r.cache)
 
@@ -625,7 +647,7 @@ func RejectionReason(outcome, reason string) string {
 // accept decodes, validates and applies the manifest of a 200 answer. It reports whether the manifest was
 // accepted.
 func (r *Reader) accept(ctx context.Context, obj Object, restoring bool) bool {
-	r.seen = obj.ETag
+	r.setSeen(obj.ETag)
 	r.unsigned = nil
 
 	// the bytes are authenticated before they are decoded; a restored manifest was accepted by an earlier run

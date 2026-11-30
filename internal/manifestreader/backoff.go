@@ -178,10 +178,28 @@ func (r *Reader) spreadWait(ctx context.Context) bool {
 		return true
 	}
 
-	// a refresh that arrives during the delay cuts it short: the caller waits for the generation
-	_, err := r.sleepOrRefresh(ctx, delay)
+	// a refresh that arrives during the delay cuts it short: the caller waits for the generation. A nudge has no
+	// caller: it does not cut the delay (the fleet that is nudged together would fetch together), the next round
+	// takes it up.
+	for {
+		started := r.now()
 
-	return err == nil
+		woken, err := r.sleepOrRefresh(ctx, delay, true)
+		if err != nil {
+			return false
+		}
+
+		if !woken || r.refresh.hasPending() {
+			return true
+		}
+
+		r.strayNudge = true
+
+		delay -= min(max(r.now().Sub(started), 0), delay)
+		if delay <= 0 {
+			return true
+		}
+	}
 }
 
 // pollResults is the sorted list of the poll counts.

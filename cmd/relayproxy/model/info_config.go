@@ -7,6 +7,9 @@ import "time"
 type ConfigInfo struct {
 	// Reader is the outcome of the last manifest read by the manifest reader; absent before any read.
 	Reader *ReaderInfo `json:"reader,omitempty"`
+	// EventAccelerator is the state of the event accelerator of the manifest reader (S3 notifications through SQS); absent
+	// when the file does not configure it. A queue that is down shows here and never makes the relay not ready.
+	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitempty"`
 	// LastRejected is the most recent rejected round, kept until a later applied round supersedes it; absent then.
 	LastRejected *ReloadInfo `json:"lastRejected,omitempty"`
 	// Reloads counts the rounds by outcome: applied, rejected, ignored.

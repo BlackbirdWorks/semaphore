@@ -28,6 +28,9 @@ func (m *namedManager) FlagSetName(apiKey string) (string, error) {
 	return "", errNotFound
 }
 
+// queryValidKey is the query of a request that carries the valid key.
+const queryValidKey = "?apiKey=valid-api-key"
+
 func TestStreamAuthorizer(t *testing.T) {
 	t.Parallel()
 
@@ -36,15 +39,17 @@ func TestStreamAuthorizer(t *testing.T) {
 	}
 
 	tests := []struct {
-		manager     service.FlagSetResolver
-		name        string
-		query       string
-		wantBody    string
-		conf        mock.Keys
-		wantStatus  int
-		exposeError bool
+		manager       service.FlagSetResolver
+		name          string
+		query         string
+		xAPIKey       string
+		authorization string
+		wantBody      string
+		conf          mock.Keys
+		wantStatus    int
+		exposeError   bool
 	}{
-		{name: "valid apiKey", conf: authenticated(), query: "?apiKey=valid-api-key", wantStatus: http.StatusOK},
+		{name: "valid apiKey", conf: authenticated(), query: queryValidKey, wantStatus: http.StatusOK},
 		{name: "UUID shaped apiKey", conf: authenticated(), query: "?apiKey=" + uuidKey, wantStatus: http.StatusOK},
 		{
 			name: "apiKey after other parameters", conf: authenticated(), query: "?a=1&b=%zz&apiKey=valid-api-key",
@@ -70,6 +75,32 @@ func TestStreamAuthorizer(t *testing.T) {
 			name: "invalid apiKey, debug", conf: authenticated(), query: "?apiKey=nope", exposeError: true,
 			wantStatus: http.StatusUnauthorized, wantBody: `{"message":"Unauthorized","error":"Unauthorized"}` + "\n",
 		},
+		{
+			name:       "X-API-Key header, no key in the URL",
+			conf:       authenticated(),
+			xAPIKey:    "valid-api-key",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "bearer token, no key in the URL", conf: authenticated(), authorization: "Bearer valid-api-key",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "plain string key in the header", conf: mock.Keys{Evaluation: []string{"plain-string-key"}},
+			xAPIKey: "plain-string-key", wantStatus: http.StatusOK,
+		},
+		{
+			name: "the header wins over a valid key in the query", conf: authenticated(), xAPIKey: "nope",
+			query: queryValidKey, wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+		},
+		{
+			name: "an Authorization header that is not a bearer token is ignored", conf: authenticated(),
+			authorization: "Basic dXNlcjpwYXNz", query: queryValidKey, wantStatus: http.StatusOK,
+		},
+		{
+			name: "invalid header key", conf: authenticated(), xAPIKey: "nope", wantStatus: http.StatusUnauthorized,
+			wantBody: messageUnauthorized + "\n",
+		},
 		{name: "authentication disabled", conf: mock.Keys{}, wantStatus: http.StatusOK},
 		{
 			name:  "flag set key",
@@ -91,8 +122,24 @@ func TestStreamAuthorizer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := middleware.StreamAuthorizer(service.NewAPIKeysFrom(tt.conf), tt.manager, tt.exposeError)(newOK())
-			rec := serve(h, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream"+tt.query, nil))
+			authorize := middleware.StreamAuthorizer(
+				service.NewAPIKeysFrom(tt.conf),
+				tt.manager,
+				tt.exposeError,
+			)(
+				newOK(),
+			)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream"+tt.query, nil)
+
+			if tt.xAPIKey != "" {
+				req.Header.Set("X-Api-Key", tt.xAPIKey)
+			}
+
+			if tt.authorization != "" {
+				req.Header.Set("Authorization", tt.authorization)
+			}
+
+			rec := serve(authorize, req)
 			assert.Equal(t, tt.wantStatus, rec.Code)
 
 			if tt.wantBody != "" {

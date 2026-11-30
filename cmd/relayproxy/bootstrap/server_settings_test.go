@@ -13,6 +13,9 @@ import (
 const settingsBase = "version: 2\nconnections:\n  c: {type: file, path: /x}\ncontrolPlane:\n  connection: c\n" +
 	"  manifest: {key: m.yaml}\n"
 
+// defaultWindow is the reconnect window of a file that sets none.
+const defaultWindow = "1s-15s"
+
 const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
 	"    - {name: ops, address: \":1032\", role: ops}\n"
 
@@ -26,6 +29,8 @@ func TestServerSettings(t *testing.T) {
 		doc           string
 		wantErr       string
 		wantStreamURL string
+		wantWindow    string
+		wantMax       int
 		wantDelay     int
 		wantJSON      int64
 		wantYAML      int64
@@ -36,6 +41,41 @@ func TestServerSettings(t *testing.T) {
 	}{
 		{
 			name: "defaults stay unset: the endpoint applies 1MiB, 64KiB and 64KiB", doc: settingsBase,
+			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name: "the change streams: a cap and a reconnect window", wantMax: 500, wantWindow: "2s-30s",
+			doc: settingsBase + "server:\n  streams: {maxConnections: 500, reconnectMin: 2s, reconnectMax: 30s}\n",
+		},
+		{
+			name: "a cap of zero turns the cap off", wantMax: 0, wantWindow: defaultWindow,
+			doc: settingsBase + "server:\n  streams: {maxConnections: 0}\n",
+		},
+		{
+			name:       "a window of zero turns the reconnect hint off",
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: "1s-0s",
+			doc:        settingsBase + "server:\n  streams: {reconnectMax: 0s}\n",
+		},
+		{
+			name:    "a negative cap",
+			doc:     settingsBase + "server:\n  streams: {maxConnections: -1}\n",
+			wantErr: "server.streams.maxConnections (line 8): invalid value: expected zero (no cap) or more",
+		},
+		{
+			name:    "a reconnect window above ten minutes",
+			doc:     settingsBase + "server:\n  streams: {reconnectMax: 11m}\n",
+			wantErr: "server.streams.reconnectMax (line 8): invalid value: expected at most 10m0s",
+		},
+		{
+			name:    "a lower end above the upper end",
+			doc:     settingsBase + "server:\n  streams: {reconnectMin: 20s, reconnectMax: 5s}\n",
+			wantErr: "server.streams.reconnectMin (line 8): invalid value: expected at most server.streams.reconnectMax",
+		},
+		{
+			name:    "an unknown key under streams",
+			doc:     settingsBase + "server:\n  streams: {maxConnection: 5}\n",
+			wantErr: bootstrap.ErrUnknownKey.Error(),
 		},
 		{
 			name: "everything set", wantPprof: true, wantHide: true,
@@ -44,16 +84,18 @@ func TestServerSettings(t *testing.T) {
 				"  ofrepEventStream: {baseUrl: \"https://flags.example.com/base\", inactivityDelaySec: 30}\n" +
 				"  validateFlags: {maxJsonBodySize: 2MiB, maxYamlBodySize: 100KiB, maxTomlBodySize: 1500B}\n",
 			wantStreamURL: "https://flags.example.com/base", wantDelay: 30,
+			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 			wantJSON: 2 << 20, wantYAML: 100 << 10, wantTOML: 1500,
 		},
 		{
 			name:          "the collector body limit is read",
 			doc:           settingsBase + "server:\n  collector: {maxBodySize: 32MiB}\n",
 			wantCollector: 32 << 20,
+			wantMax:       bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
 			name: "a collector body limit of zero is the default of the endpoint", doc: settingsBase +
-				"server:\n  collector: {maxBodySize: 0B}\n",
+				"server:\n  collector: {maxBodySize: 0B}\n", wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
 			name:    "a collector body limit that is a bare number",
@@ -63,6 +105,7 @@ func TestServerSettings(t *testing.T) {
 		{
 			name: "a size of zero is the default of the endpoint", doc: settingsBase +
 				"server:\n  validateFlags: {maxJsonBodySize: 0B}\n",
+			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
 			name: "pprof needs an ops listener",
@@ -133,6 +176,12 @@ func TestServerSettings(t *testing.T) {
 
 			assert.Equal(t, tt.wantPprof, cfg.Server.Ops.Pprof.Enabled)
 			assert.Equal(t, tt.wantHide, cfg.Server.HideBanner)
+			assert.Equal(t, tt.wantMax, *cfg.Server.Streams.MaxConnections)
+			assert.Equal(
+				t,
+				tt.wantWindow,
+				cfg.Server.Streams.ReconnectMin.String()+"-"+cfg.Server.Streams.ReconnectMax.String(),
+			)
 			assert.Equal(t, tt.wantStreamURL, cfg.Server.OFREPEventStream.BaseURL)
 			assert.Equal(t, tt.wantDelay, cfg.Server.OFREPEventStream.InactivityDelaySec)
 			assert.Equal(t, tt.wantJSON, sizeOf(cfg.Server.ValidateFlags.MaxJSONBodySize))

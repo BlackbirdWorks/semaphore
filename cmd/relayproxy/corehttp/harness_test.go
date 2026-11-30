@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
@@ -265,7 +266,9 @@ type v2Options struct {
 	// extra is more top-level sections of the bootstrap file.
 	extra string
 	// flags is the content of the flags object of the first generation; empty keeps flagsYAML.
-	flags       string
+	flags string
+	// streamOpts are the options of the change streams (a cap, a reconnect window, a jitter source).
+	streamOpts  []stream.Option
 	cold        bool
 	noAdminKeys bool
 }
@@ -292,7 +295,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		sched:   &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
 		rounds:  make(chan flagruntime.RoundResult, 256),
 		events:  &recorder{got: make(chan *exporter.FeatureEvent, 256)},
-		streams: corehttp.NewStreams(context.Background()),
+		streams: corehttp.NewStreams(context.Background(), opts.streamOpts...),
 		dir:     dir,
 		flags:   map[string][]byte{flagsObject: []byte(flagsYAML)},
 		sets:    []controlplane.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},

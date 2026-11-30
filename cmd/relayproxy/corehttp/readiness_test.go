@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
@@ -117,6 +118,16 @@ func TestReadiness(t *testing.T) {
 				wantStartBod: bodyStarted},
 			{name: "no runtime reads again", status: &relaycore.Status{}, wantReadyz: 200,
 				wantReadyBod: bodyEmpty, wantStartz: 200, wantStartBod: bodyStarted},
+		}},
+		{"an event accelerator that is down never makes the relay not ready", []step{
+			{name: "the queue is unreachable", status: &relaycore.Status{
+				Bootstrapped: true, Source: runtimeStatus(2, 1, serving(), okObject).Source,
+				Accelerator: &eventaccel.Status{State: eventaccel.StateUnreachable, ReceiveErrors: 9},
+			}, wantReadyz: 200, wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
+			{name: "the accelerator stopped", status: &relaycore.Status{
+				Bootstrapped: true, Source: runtimeStatus(2, 1, serving(), okObject).Source,
+				Accelerator: &eventaccel.Status{State: eventaccel.StateStopped},
+			}, wantReadyz: 200, wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 		}},
 		{"shutdown is first", []step{
 			{name: "ready", status: runtimeStatus(2, 1, serving(), okObject), wantReadyz: 200,

@@ -3,6 +3,8 @@ package manifestreader_test
 import (
 	"context"
 	"fmt"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -263,4 +265,258 @@ func TestReader_RefreshDuringTheSpreadDelayIsServedByTheNextRound(t *testing.T) 
 	result, err := rdr.reader.Refresh(ctx)
 	require.NoError(t, err, "the refresh is served without waiting for a poll interval")
 	assert.Equal(t, uint64(2), result.Generation)
+}
+
+// A nudge polls at once with no tick of the scheduler, through the loop that polls on schedule: one conditional GET of
+// the manifest, and the fetches of a new generation wait their spreading delay (a refresh does not wait). It does
+// nothing when the reader has read that ETag already, and when the reader is not polling.
+// heldPlain makes a row of TestReader_Nudge name the ETag the reader holds, as the store gave it.
+const heldPlain = "plain"
+
+func TestReader_Nudge(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		failWith       error
+		name           string
+		etag           string
+		useHeldETag    string
+		publishGen     uint64
+		wantGeneration uint64
+		wantDropped    uint64
+		wantSpread     time.Duration
+		wantWait       time.Duration
+		wantCalls      int
+		nudges         int
+		notStarted     bool
+		stopped        bool
+		changeObject   bool
+		wantNudged     bool
+		// refreshInSpread nudges twice and then refreshes while the fetches of a new generation wait, and fails the
+		// poll of the round after.
+		refreshInSpread bool
+	}{
+		{
+			name: "a new generation is polled at once: one conditional GET of the manifest", publishGen: 2,
+			wantNudged: true, wantGeneration: 2, wantCalls: 1,
+		},
+		{
+			name: "a nudge that names the new ETag polls", publishGen: 2, etag: "not-the-held-one", wantNudged: true,
+			wantGeneration: 2, wantCalls: 1,
+		},
+		{
+			name: "a nudge that names the ETag the reader read is turned down", useHeldETag: heldPlain,
+			wantNudged: false, wantGeneration: 1, wantCalls: 0,
+		},
+		{
+			name: "quotes and a weak prefix are not part of the tag", useHeldETag: "weak", wantNudged: false,
+			wantGeneration: 1, wantCalls: 0,
+		},
+		{
+			name: "the fetches of the new generation wait the spreading delay of a scheduled poll", publishGen: 2,
+			changeObject: true, wantNudged: true, wantGeneration: 2, wantCalls: 2, wantSpread: 2500 * time.Millisecond,
+		},
+		{
+			name:     "a nudge during the backoff after a failed poll does not poll: the backoff runs to its deadline",
+			failWith: asked(0), wantWait: sec(60), wantNudged: false, wantDropped: 1, wantGeneration: 1, wantCalls: 1,
+		},
+		{
+			name: "a nudge during a Retry-After wait does not poll", failWith: asked(sec(120)), wantWait: sec(120),
+			wantNudged: false, wantDropped: 1, wantGeneration: 1, wantCalls: 1,
+		},
+		{
+			name: "a burst of nudges is one poll", nudges: 3, wantNudged: true, wantGeneration: 1, wantCalls: 5,
+		},
+		{
+			name:     "a refresh that takes over from a nudge round: a failed poll after it backs off",
+			failWith: asked(0), publishGen: 2, changeObject: true, refreshInSpread: true, wantWait: sec(60),
+			wantDropped: 1, wantSpread: 2500 * time.Millisecond, wantNudged: true, wantGeneration: 2,
+		},
+		{name: "a reader that does not run is not nudged", notStarted: true, wantNudged: false},
+		{name: "a reader that stopped is not nudged", stopped: true, wantNudged: false, wantGeneration: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newFakeStore()
+			publish(t, store, 1, threeObjects()...)
+
+			if tt.notStarted {
+				idle, err := manifestreader.New(store, &manifestreader.Config{
+					ManifestKey: manifestKey, Connection: connControl, Channel: testChannel,
+				})
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantNudged, idle.Nudge(""))
+
+				return
+			}
+
+			if tt.nudges > 0 {
+				burstOfNudges(t, store, tt.nudges, tt.wantCalls)
+
+				return
+			}
+
+			opts := []manifestreader.Option{}
+			if tt.wantSpread > 0 {
+				opts = append(opts, manifestreader.WithJitter(func() float64 { return 0.5 }))
+			}
+
+			rdr := startRig(t, store, &manifestreader.Config{FetchSpread: 5 * time.Second}, opts...)
+			held := etagAt(store, manifestKey)
+			store.takeCalls()
+
+			if tt.refreshInSpread {
+				objs := threeObjects()
+				objs[0].content = `{"alpha":99}`
+
+				publish(t, store, tt.publishGen, objs...)
+
+				// the first nudge starts the round, the second one comes while its fetches wait: a stray nudge
+				require.Equal(t, tt.wantNudged, rdr.reader.Nudge(""))
+				rdr.settle()
+				require.Equal(t, tt.wantNudged, rdr.reader.Nudge(""))
+				rdr.settle()
+
+				store.failNext(manifestKey, tt.failWith)
+
+				refreshed := make(chan error, 1)
+
+				go func() {
+					_, err := rdr.reader.Refresh(t.Context())
+					refreshed <- err
+				}()
+
+				// the refresh ends the wait and takes the round; the next poll fails, and its wait is the backoff
+				require.NoError(t, <-refreshed)
+				rdr.settle()
+
+				waits := rdr.sched.waited()
+				assert.Equal(t, tt.wantWait, waits[len(waits)-1], "the wait after the failed poll")
+				assert.Equal(t, tt.wantGeneration, rdr.reader.Status().Manifest.Generation)
+
+				// the reader is in its backoff: a stray nudge did not start another poll, and a new one is dropped
+				assert.False(t, rdr.reader.Nudge(""))
+				assert.Equal(t, tt.wantDropped, rdr.reader.NudgesDropped())
+
+				return
+			}
+
+			if tt.failWith != nil {
+				// the next poll fails: the reader waits after it, and a nudge in that wait is dropped
+				store.failNext(manifestKey, tt.failWith)
+				rdr.round()
+
+				waits := rdr.sched.waited()
+				assert.Equal(t, tt.wantWait, waits[len(waits)-1], "the wait after the failed poll")
+
+				require.Equal(t, tt.wantNudged, rdr.reader.Nudge(""))
+				assert.Equal(t, tt.wantDropped, rdr.reader.NudgesDropped())
+
+				// the backoff ends at its own deadline: one poll, then the regular wait
+				calls := rdr.round()
+				assert.Len(t, calls, tt.wantCalls)
+				assert.Len(t, rdr.sched.waited(), len(waits)+1, "no wait was cut short")
+				assert.Equal(t, tt.wantGeneration, rdr.reader.Status().Manifest.Generation)
+
+				return
+			}
+
+			etag := nudgeETag(tt.etag, tt.useHeldETag, held)
+
+			if tt.stopped {
+				rdr.stop()
+			}
+
+			if tt.publishGen != 0 {
+				objs := threeObjects()
+				if tt.changeObject {
+					objs[0].content = `{"alpha":99}`
+				}
+
+				publish(t, store, tt.publishGen, objs...)
+			}
+
+			require.Equal(t, tt.wantNudged, rdr.reader.Nudge(etag))
+
+			if tt.wantNudged {
+				if tt.wantSpread > 0 {
+					rdr.settle()
+					assert.Equal(t, tt.wantSpread, rdr.sched.waited()[len(rdr.sched.waited())-1], "the spreading delay")
+
+					rdr.sched.release <- struct{}{}
+				}
+
+				rdr.settle()
+			}
+
+			assert.Len(t, store.takeCalls(), tt.wantCalls)
+
+			if !tt.stopped {
+				assert.Equal(t, tt.wantGeneration, rdr.reader.Status().Manifest.Generation)
+			}
+		})
+	}
+}
+
+// gatedStore holds the first Get of the manifest until the test lets it go.
+type gatedStore struct {
+	*fakeStore
+
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (g *gatedStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+	if req.Key == manifestKey {
+		g.once.Do(func() {
+			g.entered <- struct{}{}
+
+			<-g.release
+		})
+	}
+
+	return g.fakeStore.Get(ctx, req)
+}
+
+// burstOfNudges nudges a reader whose round is running: the nudges are one request, so the reader polls once more.
+func burstOfNudges(t *testing.T, store *fakeStore, nudges, wantCalls int) {
+	t.Helper()
+
+	gated := &gatedStore{fakeStore: store, entered: make(chan struct{}), release: make(chan struct{})}
+	rdr := launchRig(t, gated, &manifestreader.Config{FetchSpread: 5 * time.Second, DisableJitter: true})
+
+	select {
+	case <-gated.entered:
+	case <-t.Context().Done():
+		require.FailNow(t, "the first round did not start")
+	}
+
+	for range nudges {
+		require.True(t, rdr.reader.Nudge(""), "the reader is polling")
+	}
+
+	close(gated.release)
+
+	// the wait after the first round is cut by the request that the nudges made, and the second round waits again
+	rdr.settle()
+	rdr.settle()
+
+	assert.Len(t, store.takeCalls(), wantCalls)
+	assert.Equal(t, uint64(1), rdr.reader.Status().Manifest.Generation)
+}
+
+// nudgeETag is the ETag a row of TestReader_Nudge names: its own, or the one the reader holds (plain or weak).
+func nudgeETag(own, useHeld, held string) string {
+	switch useHeld {
+	case heldPlain:
+		return held
+	case "weak":
+		return `W/"` + strings.Trim(held, `"`) + `"`
+	}
+
+	return own
 }

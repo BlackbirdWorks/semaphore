@@ -137,7 +137,7 @@ func (f *WSFlagChange) LegacyHandler(w http.ResponseWriter, r *http.Request) err
 // Handler is the entry point for the websocket endpoint to get notified when a flag has been edited.
 func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// The flagset is resolved before the upgrade, so a failure is a plain HTTP error.
-	apiKey := r.URL.Query().Get("apiKey")
+	apiKey := helper.StreamAPIKey(r)
 
 	flagsetName, err := helper.RequestFlagSetName(r.Context(), f.flagsetManager, apiKey)
 	if err != nil {
@@ -193,6 +193,10 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// Create context for cancellation
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+
+	// the end of the request (the drain of the shutdown, a revocation) ends the read below
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 
 	// Start the ping pong loop
 	go f.pingPongLoop(ctx, safeConn)

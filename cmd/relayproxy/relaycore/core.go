@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -49,6 +50,9 @@ type Deps struct {
 	Hooks flagruntime.Hooks
 	// Secrets reads the secrets of the file (environment and files).
 	Secrets bootstrap.LoadOptions
+	// TuneAccelerator changes the configuration of the event accelerator after it was made from the bootstrap file (a
+	// test replaces its timer and its jitter source).
+	TuneAccelerator func(*eventaccel.Config)
 	// Connection options for the factory (an HTTP client or round tripper, an observer).
 	Connection []connection.Option
 }
@@ -60,6 +64,8 @@ type Status struct {
 	Segments SegmentsStatus `json:"segments"`
 	// StateDirDisabled is the reason there is no state directory although one was asked for; empty otherwise.
 	StateDirDisabled string `json:"stateDirDisabled,omitempty"`
+	// Accelerator is the status of the event accelerator of the manifest reader; nil when it is not configured.
+	Accelerator *eventaccel.Status `json:"eventAccelerator,omitempty"`
 	// Events is the status of the exporters and notifiers.
 	Events events.Status `json:"events"`
 	// Reloads counts the rounds of the engine by outcome since the core was built.
@@ -223,9 +229,11 @@ type Core struct {
 	engine  *flagruntime.Engine
 	eval    *flagruntime.Evaluator
 	reader  *manifestreader.Reader
-	source  *controlsource.Source
-	events  *events.Runtime
-	state   *statedir.Store
+	// accel is the event accelerator of the reader, nil when the file does not ask for it.
+	accel  *eventaccel.Accelerator
+	source *controlsource.Source
+	events *events.Runtime
+	state  *statedir.Store
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
 	// segObs counts what the resolvers of the dynamic segments do, for each connection.
@@ -238,6 +246,7 @@ type Core struct {
 	segJitter func(time.Duration) time.Duration
 	// readerMetrics is the collector of the reader of the manifest, registered when there is a registry.
 	readerMetrics *metric.ManifestReader
+	accelMetrics  *metric.EventAccelerator
 	collector     prometheus.Collector
 	registry      prometheus.Registerer
 	cancel        context.CancelFunc
@@ -288,6 +297,7 @@ func (c *Core) Status() Status {
 	}
 
 	return Status{
+		Accelerator:      c.acceleratorStatus(),
 		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.snapshot(), ShuttingDown: c.shutdownStarted.Load(),
 		Bootstrapped: c.engine.Bootstrapped(), Segments: c.segmentsStatus(),

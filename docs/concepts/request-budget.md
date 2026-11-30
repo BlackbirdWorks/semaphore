@@ -8,6 +8,8 @@ buckets.
 
 - Each replica sends one conditional `GET` of the manifest per poll interval for each manifest (`C`, normally 1). The
   store answers `304 Not Modified` when nothing changed. Nothing else is sent: no `LIST`, no `HEAD`, no object `GET`.
+- With the optional [event accelerator](../relay-proxy/event-accelerator.md), a notification of the manifest adds at most one
+  conditional `GET` of the manifest per `minInterval`. The polling above stays as it is.
 - A new generation costs the manifest `GET` plus one `GET` for each source object whose checksum changed (`K`).
 - A start with no saved state costs the manifest `GET` plus one `GET` for each listed object (`N`), 4 at a
   time by default (16 at most). A start with a current [state directory](../relay-proxy/bootstrap-config.md#controlplane) costs the
