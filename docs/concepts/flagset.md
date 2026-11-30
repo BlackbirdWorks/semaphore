@@ -77,8 +77,9 @@ A flag set lists all its keys in `apiKeys`, so a rotation does not fail a reques
 1. Publish the flag set with the old and the new key.
 2. Wait until every serving relay replica has loaded that generation: `config.generation` of `/info` on each replica is
    at least the published one. A replica that has not loaded it yet answers `401` to the new key.
-   - A replica that polls without a failure has it within `controlPlane.manifest.pollInterval` plus `jitter` plus the
-     fetch delay: about 71 s at the defaults, see [pickup latency](control-plane-polling.md#pickup-latency).
+   - A replica that polls without a failure starts the download within `controlPlane.manifest.pollInterval` plus
+     `jitter` plus the fetch delay (about 71 s at the defaults, see
+     [pickup latency](control-plane-polling.md#pickup-latency)). The download and the apply come after that.
    - A failed poll or a retry makes it longer, so check the generation instead of waiting a fixed time.
 3. Move the clients to the new key.
 4. Publish the flag set with the new key only, once no client uses the old key.
