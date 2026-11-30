@@ -79,29 +79,23 @@ type Data map[string][]string
 
 // Fixture is a provider under test and the handle behind it.
 type Fixture struct {
-	// Provider is the provider under test, holding the members of the Data.
-	Provider segment.Provider
-	// Backend arranges faults in the store behind the provider. A provider that has no store to fail (an in-memory
-	// one) leaves it nil: the suite then wraps the provider in a decorator of its own that fails and hangs on
-	// request, so the cases that need a fault still run. That is a limit: the fault comes from the decorator, so
-	// those cases check the answers of the provider when it is healthy and the expectations of the suite, not the
-	// error paths of the provider itself.
-	Backend Backend
-	// Unsupported lists the faults that the backend cannot arrange, with a reason for each: only CapPartial and
-	// CapHang can be waived, and only with a Backend. The run must declare the same waivers (see [Run]).
+	Provider    segment.Provider
+	Backend     Backend
+	Racer       Racer
 	Unsupported Waivers
-	// Racer (optional) arranges that a segment is created while a lookup runs. The case of
-	// [segment.AtomicExistencer] runs only for a fixture that has one, whose Missing is segment.MissingUnknown and
-	// whose provider reports [segment.HasAtomicExistence]; a provider that does not report it keeps the non-atomic
-	// behaviour that it documents, and the case is skipped for it.
-	Racer Racer
-	// Close (optional) releases the provider after the case.
-	Close func()
-	// Missing is what the provider answers for a segment that does not exist: the default (empty) is
-	// segment.MissingNotMember, and segment.MissingUnknown is the explicit opt-in.
-	Missing segment.MissingKey
-	// Bound is how long a case waits for a call that is known to fail by never answering. Zero means ten seconds.
-	Bound time.Duration
+	Close       func()
+	After       func(time.Duration) <-chan time.Time
+	Missing     segment.MissingKey
+	Bound       time.Duration
+}
+
+// after is the timer of the fixture.
+func (f *Fixture) after(d time.Duration) <-chan time.Time {
+	if f.After != nil {
+		return f.After(d)
+	}
+
+	return time.After(d)
 }
 
 // Factory builds a fixture for a case. It is called once for each case, with the data the suite needs.
@@ -244,7 +238,7 @@ func (sc *scene) call(ctx context.Context, lookups []segment.Lookup) error {
 	select {
 	case err := <-result:
 		return err
-	case <-time.After(sc.bound()):
+	case <-sc.fx.after(sc.bound()):
 		mu.Lock()
 		abandoned = true
 		mu.Unlock()
@@ -526,7 +520,7 @@ func runCase(tcase testCase, prep *prepared) []string {
 
 	select {
 	case <-done:
-	case <-time.After(caseDeadline(tcase, prep.bound())):
+	case <-prep.fixture.after(caseDeadline(tcase, prep.bound())):
 		// a case that does not end: report it, release what hangs, and give it a bound to finish
 		rep.Errorf("%s: the case did not finish", msgStuck)
 
@@ -536,7 +530,7 @@ func runCase(tcase testCase, prep *prepared) []string {
 
 		select {
 		case <-done:
-		case <-time.After(prep.bound()):
+		case <-prep.fixture.after(prep.bound()):
 		}
 	}
 
@@ -549,7 +543,7 @@ func runCase(tcase testCase, prep *prepared) []string {
 
 	// a goroutine that is winding down needs the scheduler, not the bound of a call that never answers: on a loaded
 	// machine a short bound made a goroutine that was about to end a failure
-	if leaked := waitForLeaks(label, max(prep.bound(), leakFloor)); leaked > 0 {
+	if leaked := waitForLeaks(&prep.fixture, label, max(prep.bound(), leakFloor)); leaked > 0 {
 		rep.Errorf("goroutine leak: %d goroutines started by the case are still running", leaked)
 	}
 
@@ -566,8 +560,8 @@ func (p *prepared) bound() time.Duration {
 
 // waitForLeaks waits, for a bounded time and without sleeping, until no goroutine carries the label of the case. It
 // returns the number that are left.
-func waitForLeaks(name string, bound time.Duration) int {
-	deadline := time.After(bound)
+func waitForLeaks(fixture *Fixture, name string, bound time.Duration) int {
+	deadline := fixture.after(bound)
 
 	for {
 		left := goroutinelabels.Live(labelKey, name)
@@ -974,7 +968,7 @@ func caseCtxCancelDuring(cas *scene) {
 		cas.assert.Equal(segment.Member, lookups[0].State, "an answer given before the store was reached must be right")
 
 		return
-	case <-time.After(cas.bound()):
+	case <-cas.fx.after(cas.bound()):
 		cas.fx.Backend.Release()
 		cas.require.Fail(msgStuck)
 
@@ -987,7 +981,7 @@ func caseCtxCancelDuring(cas *scene) {
 
 	select {
 	case err = <-result:
-	case <-time.After(cas.bound()):
+	case <-cas.fx.after(cas.bound()):
 		cas.fx.Backend.Release()
 		cas.assert.Fail("the call did not return when its context ended")
 
