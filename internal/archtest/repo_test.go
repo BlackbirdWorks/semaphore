@@ -136,8 +136,6 @@ const nextAssertions = `
 	cmd/relayproxy/handler/semaphore/retriever_refresh.go|ForceFlagsRefresh.Handle|service.RefreshUnsupported
 	cmd/relayproxy/handler/semaphore/sse_flag_change.go|SSEFlagChange.state|service.ConfigVersioned
 	cmd/relayproxy/segmentstore/connections.go|lazyBinding.Health|segment.HealthReporter
-	internal/connection/factory.go|Factory.prepare|connection.awsBacked
-	internal/connection/factory.go|Factory.config|connection.awsBacked
 	internal/loadtest/cmd/soak/soakapp/soak.go|soakTarget.FlagsPerCall|loadtest.Weighted
 	internal/loadtest/soak.go|flagsPerCall|loadtest.Weighted
 	internal/manifestreader/statedir/fs.go|isExclusive|statedir.exclusiveRoot
