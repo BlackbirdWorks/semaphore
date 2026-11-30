@@ -167,9 +167,9 @@ const (
 	fileB      = "flags/b.yaml"
 	setA       = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
 	setB       = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
-	// evilProd takes the name and the API key of setProd for another flag file
+	// evilProd takes the name and the API key of setProd for another flag file.
 	evilProd = "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
-	// heldProd is the start of the reason of a name that setProd released
+	// heldProd is the start of the reason of a name that setProd released.
 	heldProd = "held for src/flagsets/prod.yaml until"
 	setProd  = "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n"
 )
