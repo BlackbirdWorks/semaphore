@@ -31,7 +31,7 @@ func JSONSchema() ([]byte, error) {
 		maps.Copy(root.Definitions, member.Definitions)
 	}
 
-	root.Title = "Semaphore relay proxy bootstrap file, version 2"
+	root.Title = "Semaphore relay proxy bootstrap file"
 
 	restrictNamedMaps(root)
 	setDurationDefaults(root)

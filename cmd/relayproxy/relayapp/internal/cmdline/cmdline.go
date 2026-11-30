@@ -106,7 +106,7 @@ func printHelp(_ kong.HelpOptions, ctx *kong.Context) error {
 func helpVars() kong.Vars {
 	return kong.Vars{
 		"helpStateDir":    "controlPlane.stateDir, empty for no state directory (or " + bootstrap.EnvStateDir + ")",
-		"helpConfig":      "Location of the version 2 bootstrap file (or " + bootstrap.EnvConfig + ")",
+		"helpConfig":      "Location of the bootstrap file (or " + bootstrap.EnvConfig + ")",
 		"helpLogLevel":    "observability.logging.level (or " + bootstrap.EnvLogLevel + ")",
 		"helpLogFormat":   "observability.logging.format (or " + bootstrap.EnvLogFormat + ")",
 		"helpListen":      "Address of the api listener (or " + bootstrap.EnvListen + ")",
@@ -129,7 +129,7 @@ type CommandLine struct {
 func newParser(command *cli, out io.Writer) (*kong.Kong, error) {
 	parser, err := kong.New(command,
 		kong.Name("semaphore"),
-		kong.Description("Semaphore relay proxy: serves feature flags over OFREP from a version 2 bootstrap file."),
+		kong.Description("Semaphore relay proxy: serves feature flags over OFREP from a bootstrap file."),
 		kong.NoDefaultHelp(),
 		kong.Writers(out, out),
 		kong.Exit(func(int) {}),

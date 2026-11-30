@@ -168,7 +168,7 @@ func TestUsage(t *testing.T) {
 		},
 		{
 			name: "the config file",
-			want: "--config=FILE  Location of the version 2 bootstrap file (or " + bootstrap.EnvConfig + ")",
+			want: "--config=FILE  Location of the bootstrap file (or " + bootstrap.EnvConfig + ")",
 		},
 		{
 			name: "the log level",

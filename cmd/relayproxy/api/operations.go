@@ -391,8 +391,8 @@ func operationWebsocket(api huma.API, deprecated bool) *huma.Operation {
 		OperationID: "wsFlagChange", Method: http.MethodGet, Path: "/stream/v1/ws/flag/change",
 		Summary: "Websocket endpoint to be notified about flag changes", Tags: []string{tagStream},
 		Description: "This endpoint is a websocket endpoint to be notified about flag changes;\n" +
-			"every change pushes a notifier.DiffCache message to the client.\n" +
-			"When disableFlagDetailsInStream is true, values are empty objects.",
+			"every change pushes a notifier.DiffCache message to the client: the flags that were added,\n" +
+			"updated and deleted, with their definitions.",
 		Security: securityQuery(),
 		Responses: map[string]*huma.Response{
 			statusKey(http.StatusOK):                  jsonResponse[notifier.DiffCache](api, "Success"),
@@ -408,8 +408,8 @@ func operationWebsocket(api huma.API, deprecated bool) *huma.Operation {
 		operation.Deprecated = true
 		operation.Description = "Deprecated: use /stream/v1/ws/flag/change instead. This endpoint\n" +
 			"is a websocket endpoint to be notified about flag changes; every\n" +
-			"change pushes a notifier.DiffCache message to the client.\n" +
-			"When disableFlagDetailsInStream is true, values are empty objects."
+			"change pushes a notifier.DiffCache message to the client: the flags that were added,\n" +
+			"updated and deleted, with their definitions."
 	}
 
 	return operation
@@ -449,7 +449,7 @@ func probeOperation(id, path, summary, description, reasons string) *huma.Operat
 func operationLivez() *huma.Operation {
 	op := probeOperation("livez", "/livez", "Liveness",
 		"200 `{\"live\": true}` while the process serves. It never depends on the control plane or any flag set. "+
-			"Served by the config v2 runtime. No API key.", "")
+			"Served by the relay runtime. No API key.", "")
 	delete(op.Responses, statusKey(http.StatusServiceUnavailable))
 
 	return op
@@ -458,14 +458,14 @@ func operationLivez() *huma.Operation {
 func operationReadyz() *huma.Operation {
 	return probeOperation("readyz", "/readyz", "Readiness",
 		"200 `{\"ready\": true, \"state\": \"empty|serving|degraded\"}` when the relay is able to serve, else 503 "+
-			"with a reason. Once ready the relay stays ready until shutdown. Served by the config v2 runtime. No API key.",
+			"with a reason. Once ready the relay stays ready until shutdown. Served by the relay runtime. No API key.",
 		"starting|waiting-for-manifest|waiting-for-segment-stores|shutting-down")
 }
 
 func operationStartupz() *huma.Operation {
 	return probeOperation("startupz", "/startupz", "Startup",
 		"200 once the first bootstrap round has ended, else 503 `{\"ready\": false, \"reason\": \"starting\"}`. "+
-			"Served by the config v2 runtime. No API key.", "starting")
+			"Served by the relay runtime. No API key.", "starting")
 }
 
 func operationPprof() *huma.Operation {

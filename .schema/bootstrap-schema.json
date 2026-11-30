@@ -2799,5 +2799,5 @@
             "type": "object"
         }
     },
-    "title": "Semaphore relay proxy bootstrap file, version 2"
+    "title": "Semaphore relay proxy bootstrap file"
 }

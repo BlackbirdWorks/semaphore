@@ -1,6 +1,6 @@
 Usage: semaphore-cli config <command> [flags]
 
-Validate and print the version 2 bootstrap file of the relay proxy
+Validate and print the bootstrap file of the relay proxy
 
 Flags:
   -h, --help             Show context-sensitive help.

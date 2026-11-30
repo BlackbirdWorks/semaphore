@@ -117,7 +117,7 @@ func Run(args []string, streams *helper.Streams, deps Deps) error {
 
 	parser, err := kong.New(&runner,
 		kong.Name("config"),
-		kong.Description("Validate and print the version 2 bootstrap file of the relay proxy"),
+		kong.Description("Validate and print the bootstrap file of the relay proxy"),
 		kong.NoDefaultHelp(),
 		kong.KindMapper(reflect.String, kong.MapperFunc(helper.DecodeString)),
 		kong.Writers(streams.Stdout, streams.Stderr),

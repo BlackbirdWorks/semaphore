@@ -29,9 +29,10 @@ const (
 	// never a pause.
 	readDeadline = 30 * time.Minute
 	callTimeout  = 30 * time.Second
-	// queueVisibility is the visibility timeout of the queue in seconds: a message that a receive handed out stays
-	// invisible for the whole read, so it is received once; it is deleted after.
-	queueVisibility = "3600"
+	// queueVisibility is the visibility timeout of the queue in seconds. A message that a receive handed out is
+	// deleted at once. When the answer of a receive is lost (the SDK sends the request again after a connection error,
+	// under load) its messages are invisible until the timeout, and they come back to a later receive: so it is short.
+	queueVisibility = "2"
 	// receiveBatch is the most messages one receive takes, and getRecordsLimit the most records one read takes.
 	receiveBatch    = 10
 	getRecordsLimit = 1000
@@ -104,7 +105,9 @@ const (
 type inbox struct {
 	bodies map[string]string
 	errs   []error
-	mu     sync.Mutex
+	// received counts the messages that the receives returned, repeats of an identifier included.
+	received int
+	mu       sync.Mutex
 }
 
 // add keeps the messages and says how many distinct ones the inbox holds.
@@ -114,6 +117,7 @@ func (in *inbox) add(messages []sqstypes.Message) int {
 
 	for _, msg := range messages {
 		in.bodies[aws.ToString(msg.MessageId)] = aws.ToString(msg.Body)
+		in.received++
 	}
 
 	return len(in.bodies)
@@ -220,6 +224,7 @@ func readSQS(t *testing.T, client *sqs.Client, queueURL string, want int) []stri
 
 	wg.Wait()
 	require.Empty(t, box.errs, "receive failed")
+	t.Logf("sqs: %d messages received, %d distinct identifiers", box.received, len(box.bodies))
 
 	out := make([]string, 0, len(box.bodies))
 	for _, body := range box.bodies {
