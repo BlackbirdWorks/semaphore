@@ -61,6 +61,10 @@ type Cache struct {
 	// epoch counts the resets. The cleanups of the rule lists that were retained before a reset must not
 	// release anything from what was rebuilt after it, so each one remembers the epoch it was registered in.
 	epoch atomic.Uint64
+	// held is the number of evaluators in entries and parsed the number of queries parsed since the start. Both move
+	// only when a query is parsed, stored or released, never when one is read.
+	held   atomic.Int64
+	parsed atomic.Uint64
 	// keysMinQueryLen is the length from which a query is given a key. A short query is hashed and
 	// compared by get faster than a key is saved, released and looked up: giving it a key would only
 	// make loading slower and keep its evaluator in memory. See WithKeysMinQueryLen.
@@ -204,11 +208,16 @@ func (c *Cache) Get(query string) (*parser.Evaluator, error) {
 	}
 
 	eval, err := c.parse(query)
+	c.parsed.Add(1)
+
 	if err != nil {
 		return nil, fmt.Errorf("parsing the query: %w", err)
 	}
 
-	actual, _ := c.entries.LoadOrStore(query, eval)
+	actual, loaded := c.entries.LoadOrStore(query, eval)
+	if !loaded {
+		c.held.Add(1)
+	}
 
 	return ptrOr(actual, eval), nil
 }
@@ -459,6 +468,7 @@ func (c *Cache) Reset() {
 	c.keysMu.Unlock()
 	c.refsMu.Unlock()
 	c.entries.Clear()
+	c.held.Store(0)
 	c.byKey.Clear()
 	c.refsMu.Lock()
 	clear(c.refs)
@@ -467,6 +477,13 @@ func (c *Cache) Reset() {
 	clear(c.keyRefs)
 	c.keysMu.Unlock()
 }
+
+// Len is the number of parsed queries that the cache holds.
+func (c *Cache) Len() int { return int(max(c.held.Load(), 0)) }
+
+// Parsed is the number of queries that the cache parsed since it was created: a query that is read from the cache is
+// not parsed again.
+func (c *Cache) Parsed() uint64 { return c.parsed.Load() }
 
 // loadPtr loads the value of key from m if it is a *T.
 func loadPtr[T any](m *sync.Map, key any) (*T, bool) {
@@ -606,7 +623,10 @@ func (c *Cache) releaseAt(epoch uint64, queries []string) {
 		c.refs[q]--
 		if c.refs[q] <= 0 {
 			delete(c.refs, q)
-			c.entries.Delete(q)
+
+			if _, loaded := c.entries.LoadAndDelete(q); loaded {
+				c.held.Add(-1)
+			}
 		}
 	}
 }

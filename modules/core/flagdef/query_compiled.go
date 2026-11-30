@@ -35,7 +35,12 @@ func (s *Service) compiledQuery(raw string) *compiledQuery {
 
 	compiled := newCompiledQuery(raw)
 
-	actual, _ := s.compiled.LoadOrStore(raw, compiled)
+	s.compilations.Add(1)
+
+	actual, loaded := s.compiled.LoadOrStore(raw, compiled)
+	if !loaded {
+		s.compiledHeld.Add(1)
+	}
 
 	return ptrOr(actual, compiled)
 }

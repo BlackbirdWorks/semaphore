@@ -18,6 +18,8 @@ import (
 // evaluated. S is the type of a step and F the type of the flag that is built. The zero Memo is ready to use.
 type Memo[S, F any] struct {
 	entries sync.Map // weak.Pointer[[]S] -> *entry[F]
+	// held is the number of flags in entries. It moves only when a flag is stored or removed.
+	held atomic.Int64
 }
 
 type entry[F any] struct {
@@ -38,7 +40,13 @@ func (m *Memo[S, F]) Get(steps *[]S, due int, build func() (*F, error)) (*F, err
 
 		rawEntry, loaded = m.entries.LoadOrStore(key, fresh)
 		if !loaded {
-			runtime.AddCleanup(steps, func(k weak.Pointer[[]S]) { m.entries.Delete(k) }, key)
+			m.held.Add(1)
+
+			runtime.AddCleanup(steps, func(k weak.Pointer[[]S]) {
+				if _, found := m.entries.LoadAndDelete(k); found {
+					m.held.Add(-1)
+				}
+			}, key)
 		}
 	}
 
@@ -64,4 +72,8 @@ func (m *Memo[S, F]) Get(steps *[]S, due int, build func() (*F, error)) (*F, err
 // Clear forgets every memoized flag.
 func (m *Memo[S, F]) Clear() {
 	m.entries.Clear()
+	m.held.Store(0)
 }
+
+// Len is the number of flags that the memo holds an entry for.
+func (m *Memo[S, F]) Len() int { return int(max(m.held.Load(), 0)) }

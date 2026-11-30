@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -165,6 +166,80 @@ func TestInternalFlag_Value_RulesOfBothQueryFormats(t *testing.T) {
 
 			assert.Equal(t, tt.want, value)
 			assert.Equal(t, tt.want, details.Variant)
+		})
+	}
+}
+
+// countingContext counts how often the evaluation reads the attributes of the context, which is what converting the
+// context for the query engines does (once, for every query rule of the evaluation).
+type countingContext struct {
+	ffcontext.Context
+
+	reads atomic.Int64
+}
+
+func (c *countingContext) GetCustom() map[string]any {
+	c.reads.Add(1)
+
+	return c.Context.GetCustom()
+}
+
+func TestInternalFlag_Value_ContextConversions(t *testing.T) {
+	t.Parallel()
+
+	noQuery := flagdef.Rule{Name: new("plain"), VariationResult: new(variantOn)}
+
+	tests := []struct {
+		name      string
+		rules     []flagdef.Rule
+		wantReads int64
+	}{
+		{name: "a flag without rules does not convert the context", wantReads: 0},
+		{name: "a rule without a query does not convert it", rules: []flagdef.Rule{noQuery}, wantReads: 0},
+		{
+			name:      "a query that is not reached does not convert it",
+			rules:     []flagdef.Rule{noQuery, queryRule("b", jsonlogicPlanPro)},
+			wantReads: 0,
+		},
+		{
+			name:      "one query converts it once",
+			rules:     []flagdef.Rule{queryRule("a", nikunjyPlanFree)},
+			wantReads: 1,
+		},
+		{
+			name: "two queries of one format share the conversion",
+			rules: []flagdef.Rule{
+				queryRule("a", nikunjyPlanFree), queryRule("b", nikunjyPlanPro),
+			},
+			wantReads: 1,
+		},
+		{
+			name: "queries of both formats share the conversion",
+			rules: []flagdef.Rule{
+				queryRule("a", nikunjyPlanFree), queryRule("b", jsonlogicPlanPro),
+			},
+			wantReads: 1,
+		},
+		{
+			name:      "a rule without a query after a query rule does not convert it again",
+			rules:     []flagdef.Rule{queryRule("a", jsonlogicPlanPro), noQuery},
+			wantReads: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := flagdef.NewService()
+			flag := onOffFlag(tt.rules...)
+			dated := ffcontext.NewEvaluationContext(statsKey)
+			dated.AddCustomAttribute("plan", teamPlan)
+			ctx := &countingContext{Context: atFixedNow(dated)}
+
+			flag.Value(statsKey, ctx, flagdef.Context{Service: svc})
+
+			assert.Equal(t, tt.wantReads, ctx.reads.Load())
 		})
 	}
 }

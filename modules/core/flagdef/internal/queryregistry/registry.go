@@ -110,3 +110,11 @@ func (r *Registry[V]) Reset() {
 	clear(r.refs)
 	r.entries.Clear()
 }
+
+// Len is the number of query texts that the registry holds.
+func (r *Registry[V]) Len() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return len(r.refs)
+}

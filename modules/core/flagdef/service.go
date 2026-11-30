@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -25,22 +26,16 @@ import (
 // neither contend on each other nor evict each other's entries. A Service is safe for concurrent
 // use. Its caches are released when it is garbage collected; Close releases them earlier.
 type Service struct {
-	// queryMaps recycles the maps of the queryContexts: a map is only read by the query engines
-	// during an evaluation and never retained, so it is cleared and reused by the next evaluation.
-	queryMaps sync.Pool
-	nikunjy   *nikunjycache.Cache
-	// logger receives the errors of the evaluation (a query that does not parse or panics, ...).
-	logger *slog.Logger
-	// segments defines the segments that the rules can use, nil when none is configured.
-	segments *segment.Catalog
-	// legacy reports, once, the use of a legacy name that the evaluation reads (the legacy
-	// evaluation context attribute).
-	legacy    *legacy.Warner
-	scheduled scheduledmemo.Memo[ScheduledStep, InternalFlag]
-	// compiled memoizes the compiled form of the queries, see compiledQuery.
-	compiled sync.Map // map[string]*compiledQuery
-	// segmentQueries holds the compiled segment queries of the validated rules, see retainSegmentQueries.
+	queryMaps      sync.Pool
+	nikunjy        *nikunjycache.Cache
+	logger         *slog.Logger
+	segments       *segment.Catalog
+	legacy         *legacy.Warner
+	compiled       sync.Map
+	scheduled      scheduledmemo.Memo[ScheduledStep, InternalFlag]
 	segmentQueries queryregistry.Registry[compiledQuery]
+	compilations   atomic.Uint64
+	compiledHeld   atomic.Int64
 }
 
 // ServiceOption customizes the Service that NewService creates.
@@ -101,6 +96,7 @@ func (s *Service) Close() {
 	s.nikunjy.Reset()
 	s.scheduled.Clear()
 	s.compiled.Clear()
+	s.compiledHeld.Store(0)
 	s.segmentQueries.Reset()
 }
 
