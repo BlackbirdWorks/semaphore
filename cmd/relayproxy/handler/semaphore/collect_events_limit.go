@@ -43,13 +43,13 @@ func (b *boundedEvents) UnmarshalJSON(data []byte) error {
 
 	if count == 0 && !isArray(data) {
 		// null, or not an array: the generic decoder answers as it always did
-		return b.decodeOther(data)
+		return decodeOther(data)
 	}
 
 	items, ok := scanEvents(bytes.TrimSpace(data), count)
 	if !ok {
 		// an element is not an object, or a number is out of range: the generic decoder says what it said
-		return b.decodeOther(data)
+		return decodeOther(data)
 	}
 
 	b.items, b.present = items, true
@@ -59,7 +59,7 @@ func (b *boundedEvents) UnmarshalJSON(data []byte) error {
 
 // decodeOther decodes the value as the generic decoder does, to get its refusal of a value that is not an array of
 // objects. A value that it takes is null, which is no events.
-func (b *boundedEvents) decodeOther(data []byte) error {
+func decodeOther(data []byte) error {
 	var generic []map[string]any
 
 	err := json.Unmarshal(data, &generic)

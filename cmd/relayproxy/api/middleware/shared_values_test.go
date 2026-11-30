@@ -2,6 +2,7 @@ package middleware_test
 
 import (
 	"bufio"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -13,6 +14,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
+)
+
+const (
+	// originValue is the value of Vary that the CORS middleware sets.
+	originValue = "Origin"
+	// subsystem is the subsystem of the metrics of the tests.
+	subsystem = "sub"
 )
 
 // The middleware that set the same header on every response keep one slice of the value and give it to every
@@ -58,15 +66,20 @@ func TestVersionHeader_ResponsesDoNotShareValues(t *testing.T) {
 			t.Parallel()
 
 			changing := true
-			handler := middleware.VersionHeader("v1", false)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				if changing {
-					tt.change(w.Header())
-				}
-			}))
+			handler := middleware.VersionHeader(
+				"v1",
+				false,
+			)(
+				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					if changing {
+						tt.change(w.Header())
+					}
+				}),
+			)
 
-			first := serve(handler, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+			first := serve(handler, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
 			changing = false
-			second := serve(handler, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+			second := serve(handler, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
 
 			assert.Equal(t, tt.wantChanged, first.Header().Values(middleware.VersionHeaderName))
 			assert.Equal(t, []string{"v1"}, second.Header().Values(middleware.VersionHeaderName))
@@ -84,9 +97,9 @@ func TestCORS_VaryOfEachResponse(t *testing.T) {
 		after    string
 		wantVary []string
 	}{
-		{name: "no other value", wantVary: []string{"Origin"}},
-		{name: "a value of an earlier middleware", before: "Accept", wantVary: []string{"Accept", "Origin"}},
-		{name: "a value of the handler", after: "Accept-Encoding", wantVary: []string{"Origin", "Accept-Encoding"}},
+		{name: "no other value", wantVary: []string{originValue}},
+		{name: "a value of an earlier middleware", before: "Accept", wantVary: []string{"Accept", originValue}},
+		{name: "a value of the handler", after: "Accept-Encoding", wantVary: []string{originValue, "Accept-Encoding"}},
 	}
 
 	for _, tt := range tests {
@@ -107,12 +120,12 @@ func TestCORS_VaryOfEachResponse(t *testing.T) {
 				handler.ServeHTTP(w, r)
 			})
 
-			first := serve(before, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+			first := serve(before, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
 			changing = false
-			second := serve(before, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+			second := serve(before, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
 
 			assert.Equal(t, tt.wantVary, first.Header().Values("Vary"))
-			assert.Equal(t, []string{"Origin"}, second.Header().Values("Vary"))
+			assert.Equal(t, []string{originValue}, second.Header().Values("Vary"))
 		})
 	}
 }
@@ -131,19 +144,19 @@ func requestsOf(t *testing.T, reg *prometheus.Registry) map[string]int {
 			continue
 		}
 
-		for _, m := range family.GetMetric() {
+		for _, series := range family.GetMetric() {
 			var code, route string
 
-			for _, l := range m.GetLabel() {
-				switch l.GetName() {
+			for _, label := range series.GetLabel() {
+				switch label.GetName() {
 				case "code":
-					code = l.GetValue()
+					code = label.GetValue()
 				case "url":
-					route = l.GetValue()
+					route = label.GetValue()
 				}
 			}
 
-			out[code+" "+route] += int(m.GetCounter().GetValue())
+			out[code+" "+route] += int(series.GetCounter().GetValue())
 		}
 	}
 
@@ -159,14 +172,17 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 
 	reg := prometheus.NewRegistry()
 
-	prom, err := middleware.Prometheus(middleware.PrometheusConfig{Registerer: reg, Subsystem: "sub"})
+	prom, err := middleware.Prometheus(middleware.PrometheusConfig{Registerer: reg, Subsystem: subsystem})
 	require.NoError(t, err)
 
 	const chunks = 3
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /plain", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("plain")) })
-	mux.HandleFunc("GET /unchanged", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotModified) })
+	mux.HandleFunc(
+		"GET /unchanged",
+		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotModified) },
+	)
 	mux.HandleFunc("GET /refused", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte("no"))
@@ -180,15 +196,15 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 		}
 	})
 	mux.HandleFunc("GET /hijack", func(w http.ResponseWriter, _ *http.Request) {
-		conn, rw, hijackErr := http.NewResponseController(w).Hijack()
+		conn, buffered, hijackErr := http.NewResponseController(w).Hijack()
 		if hijackErr != nil {
 			return
 		}
 
 		defer conn.Close()
 
-		_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nraw!")
-		_ = rw.Flush()
+		_, _ = buffered.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nraw!")
+		_ = buffered.Flush()
 	})
 
 	server := httptest.NewServer(prom(mux))
@@ -207,25 +223,28 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 
 	var wg sync.WaitGroup
 
+	// each worker keeps the first error it met in its own slot: the test goroutine reads them once all are done
+	failures := make([]error, workers)
+
 	for worker := range workers {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 			defer client.CloseIdleConnections()
 
 			for round := range perRoute {
 				path := paths[(worker+round)%len(paths)]
 
-				req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, nil)
-				if !assert.NoError(t, reqErr) {
+				req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, http.NoBody)
+				if reqErr != nil {
+					failures[worker] = reqErr
+
 					return
 				}
 
 				resp, doErr := client.Do(req)
-				if !assert.NoError(t, doErr, path) {
+				if doErr != nil {
+					failures[worker] = doErr
+
 					return
 				}
 
@@ -234,10 +253,12 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 				_, _ = bufio.NewReader(resp.Body).WriteTo(discard{})
 				_ = resp.Body.Close()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
+
+	require.NoError(t, errors.Join(failures...))
 
 	// each route was asked for the same number of times by the same rule of the loop above
 	counts := map[string]int{}
@@ -252,8 +273,7 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 	assert.Equal(t, counts, requestsOf(t, reg))
 }
 
-// discard is an io.Writer that takes everything.
+// discard is an [io.Writer] that takes everything.
 type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
-

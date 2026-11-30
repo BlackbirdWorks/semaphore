@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -35,6 +36,9 @@ type collectedEvent struct {
 	isTracking bool
 }
 
+// sourceProviderCache is the source of an event that has none.
+const sourceProviderCache = "PROVIDER_CACHE"
+
 // Indexes of the fields of a feature event, in the order of the struct.
 const (
 	featKind = iota
@@ -63,12 +67,20 @@ const (
 	trackFields
 )
 
-// featureNames are the names of the fields of a feature event, which the generic decoder matched exactly first and
-// without case after that. trackingNames are the JSON names of the tracking event.
-var (
-	featureNames  = [featFields]string{"Kind", "ContextKind", "UserKey", "CreationDate", "Key", "Variation", "Value", "Default", "Version", "Source", "Metadata"} //nolint:gochecknoglobals // constant table
-	trackingNames = [trackFields]string{"kind", "contextKind", "userKey", "creationDate", "key", "evaluationContext", "trackingEventDetails"}                       //nolint:gochecknoglobals // constant table
-)
+// featureFieldNames are the names of the fields of a feature event, which the generic decoder matched exactly first and
+// without case after that. trackingFieldNames are the JSON names of the tracking event.
+func featureFieldNames() [featFields]string {
+	return [featFields]string{
+		"Kind", "ContextKind", "UserKey", "CreationDate", "Key", "Variation", "Value", "Default", "Version", "Source",
+		"Metadata",
+	}
+}
+
+func trackingFieldNames() [trackFields]string {
+	return [trackFields]string{
+		"kind", "contextKind", "userKey", "creationDate", "key", "evaluationContext", "trackingEventDetails",
+	}
+}
 
 // span is the part [start, end) of the array.
 type span struct{ start, end int }
@@ -86,18 +98,27 @@ type member struct {
 
 // eventScanner reads the events of one array.
 type eventScanner struct {
-	data    []byte
-	members []member
+	// the names of the fields of the two kinds of event
+	featureNames  [featFields]string
+	trackingNames [trackFields]string
+	lastText      string
+	data          []byte
+	members       []member
 	// the last string that was decoded, so a key read twice is decoded once
 	lastSpan span
-	lastText string
 	// bad is set when the generic decoder would have refused the array
 	bad bool
 }
 
+// initialMembers is the room for the members of an element that name a field, which no event of the providers exceeds.
+const initialMembers = 16
+
 // scanEvents decodes the array into events. It returns false when the generic decoder would have refused the array.
 func scanEvents(data []byte, capacity int) ([]collectedEvent, bool) {
-	scanner := &eventScanner{data: data, members: make([]member, 0, 16), lastSpan: span{-1, -1}}
+	scanner := &eventScanner{
+		data: data, members: make([]member, 0, initialMembers), lastSpan: span{-1, -1},
+		featureNames: featureFieldNames(), trackingNames: trackingFieldNames(),
+	}
 	events := make([]collectedEvent, 0, capacity)
 
 	pos := scanner.skipSpace(bytes.IndexByte(data, '[') + 1)
@@ -215,8 +236,8 @@ func (s *eventScanner) classify(key, value span, kindSpan, keySpan *span) {
 		*keySpan = value
 	}
 
-	feature, exactFeature := matchName(name, plain, featureNames[:])
-	tracking, exactTracking := matchName(name, plain, trackingNames[:])
+	feature, exactFeature := matchName(name, plain, s.featureNames[:])
+	tracking, exactTracking := matchName(name, plain, s.trackingNames[:])
 
 	if feature < 0 && tracking < 0 {
 		return
@@ -257,7 +278,7 @@ func matchName(key []byte, ascii bool, names []string) (int8, bool) {
 	return found, false
 }
 
-// equalFold is strings.EqualFold of a key and a name, with no allocation for an ASCII key.
+// equalFold is [strings.EqualFold] of a key and a name, with no allocation for an ASCII key.
 func equalFold(key []byte, ascii bool, name string) bool {
 	if !ascii {
 		return strings.EqualFold(string(key), name)
@@ -375,7 +396,8 @@ func (s *eventScanner) numberEnd(pos int) int {
 
 	// a number without an exponent and of fewer than 300 digits is far below the largest float64
 	if exponent || pos-start > maxPlainNumberLength {
-		if _, err := strconv.ParseFloat(string(s.data[start:pos]), 64); err != nil && isRange(err) {
+		_, err := strconv.ParseFloat(string(s.data[start:pos]), float64Bits)
+		if err != nil && isRange(err) {
 			s.bad = true
 		}
 	}
@@ -386,6 +408,13 @@ func (s *eventScanner) numberEnd(pos int) int {
 // maxPlainNumberLength is the length of the longest number, without an exponent, that is always in the range of a
 // float64.
 const maxPlainNumberLength = 300
+
+const (
+	// float64Bits is the size of the numbers of JSON.
+	float64Bits = 64
+	// exponentFormatFrom is the size from which the standard encoder writes a float64 with an exponent.
+	exponentFormatFrom = 1e21
+)
 
 func isNumberChar(char byte) bool {
 	return char >= '0' && char <= '9' || char == '-' || char == '+' || char == '.' || char == 'e' || char == 'E'
@@ -414,12 +443,12 @@ func (s *eventScanner) isString(value span, text string) bool {
 }
 
 // text returns the string at the span (with its quotes), decoded as the JSON decoder decodes it.
-func (s *eventScanner) text(at span) string {
-	if at == s.lastSpan {
+func (s *eventScanner) text(where span) string {
+	if where == s.lastSpan {
 		return s.lastText
 	}
 
-	raw := s.data[at.start+1 : at.end-1]
+	raw := s.data[where.start+1 : where.end-1]
 
 	var text string
 
@@ -430,10 +459,10 @@ func (s *eventScanner) text(at span) string {
 		text = string(raw)
 	default:
 		// an escape, or bytes that are not UTF-8: the decoder of the standard library gives the text
-		_ = json.Unmarshal(s.data[at.start:at.end], &text)
+		_ = json.Unmarshal(s.data[where.start:where.end], &text)
 	}
 
-	s.lastSpan, s.lastText = at, text
+	s.lastSpan, s.lastText = where, text
 
 	return text
 }
@@ -451,8 +480,8 @@ func internText(raw []byte) string {
 		return "anonymousUser"
 	case "SERVER":
 		return "SERVER"
-	case "PROVIDER_CACHE":
-		return "PROVIDER_CACHE"
+	case sourceProviderCache:
+		return sourceProviderCache
 	default:
 		return string(raw)
 	}
@@ -460,10 +489,10 @@ func internText(raw []byte) string {
 
 // value decodes the JSON value at the span into the types of the standard decoder: float64, string, bool, nil, a slice
 // of values and a map of them.
-func (s *eventScanner) value(at span) any {
-	switch char := s.data[at.start]; char {
+func (s *eventScanner) value(where span) any {
+	switch char := s.data[where.start]; char {
 	case '"':
-		return s.text(at)
+		return s.text(where)
 	case 't':
 		return true
 	case 'f':
@@ -471,22 +500,22 @@ func (s *eventScanner) value(at span) any {
 	case 'n':
 		return nil
 	case '[':
-		return s.decodeArray(at)
+		return s.decodeArray(where)
 	case '{':
-		return s.decodeObject(at)
+		return s.decodeObject(where)
 	default:
-		number, _ := strconv.ParseFloat(string(s.data[at.start:at.end]), 64)
+		number, _ := strconv.ParseFloat(string(s.data[where.start:where.end]), float64Bits)
 
 		return number
 	}
 }
 
 // decodeArray decodes the array at the span.
-func (s *eventScanner) decodeArray(at span) []any {
+func (s *eventScanner) decodeArray(where span) []any {
 	items := []any{}
-	pos := s.skipSpace(at.start + 1)
+	pos := s.skipSpace(where.start + 1)
 
-	for pos < at.end && s.data[pos] != ']' {
+	for pos < where.end && s.data[pos] != ']' {
 		end := s.valueEnd(pos)
 		items = append(items, s.value(span{pos, end}))
 		pos = s.skipSpace(end)
@@ -500,11 +529,11 @@ func (s *eventScanner) decodeArray(at span) []any {
 }
 
 // decodeObject decodes the object at the span into a map; a key that is repeated keeps its last value.
-func (s *eventScanner) decodeObject(at span) map[string]any {
+func (s *eventScanner) decodeObject(where span) map[string]any {
 	out := map[string]any{}
-	pos := s.skipSpace(at.start + 1)
+	pos := s.skipSpace(where.start + 1)
 
-	for pos < at.end && s.data[pos] != '}' {
+	for pos < where.end && s.data[pos] != '}' {
 		keyEnd := s.stringEnd(pos)
 		key := s.text(span{pos, keyEnd})
 		pos = s.skipSpace(s.skipSpace(keyEnd) + 1)
@@ -532,15 +561,15 @@ func (s *eventScanner) convertFeature(event *collectedEvent) {
 		chosen[i] = span{-1, -1}
 	}
 
-	for _, m := range s.members {
-		if m.feature < 0 {
+	for _, mem := range s.members {
+		if mem.feature < 0 {
 			continue
 		}
 
-		idx := m.feature
-		if m.exactFeature || !exact[idx] {
-			chosen[idx] = m.value
-			exact[idx] = exact[idx] || m.exactFeature
+		idx := mem.feature
+		if mem.exactFeature || !exact[idx] {
+			chosen[idx] = mem.value
+			exact[idx] = exact[idx] || mem.exactFeature
 		}
 	}
 
@@ -551,7 +580,7 @@ func (s *eventScanner) convertFeature(event *collectedEvent) {
 	}
 
 	if feature.Source == "" {
-		feature.Source = "PROVIDER_CACHE"
+		feature.Source = sourceProviderCache
 	}
 
 	feature.CreationDate, event.millis = formatCreationDate(feature.CreationDate)
@@ -571,33 +600,56 @@ func (s *eventScanner) featureFields(feature *exporter.FeatureEvent, chosen *[fe
 		return false
 	}
 
-	if at := chosen[featCreationDate]; at.start >= 0 && !s.isNull(at) {
-		if s.data[at.start] == '"' || !isNumber(s.data[at.start]) {
-			return false
-		}
-
-		feature.CreationDate = truncatedInt(s.number(at))
+	if where := chosen[featValue]; where.start >= 0 {
+		feature.Value = s.value(where)
 	}
 
-	if at := chosen[featDefault]; at.start >= 0 && !s.isNull(at) {
-		if s.data[at.start] != 't' && s.data[at.start] != 'f' {
-			return false
-		}
+	return s.featureCreationDate(feature, chosen[featCreationDate]) &&
+		s.featureDefault(feature, chosen[featDefault]) &&
+		s.featureMetadata(feature, chosen[featMetadata])
+}
 
-		feature.Default = s.data[at.start] == 't'
+// featureCreationDate sets the date from a number, as the generic decoder did: the fraction of a number is cut off.
+func (s *eventScanner) featureCreationDate(feature *exporter.FeatureEvent, where span) bool {
+	if where.start < 0 || s.isNull(where) {
+		return true
 	}
 
-	if at := chosen[featValue]; at.start >= 0 {
-		feature.Value = s.value(at)
+	if !isNumber(s.data[where.start]) {
+		return false
 	}
 
-	if at := chosen[featMetadata]; at.start >= 0 && !s.isNull(at) {
-		if s.data[at.start] != '{' {
-			return false
-		}
+	feature.CreationDate = truncatedInt(s.number(where))
 
-		feature.Metadata = s.decodeObject(at)
+	return true
+}
+
+// featureDefault sets the flag from true or false.
+func (s *eventScanner) featureDefault(feature *exporter.FeatureEvent, where span) bool {
+	if where.start < 0 || s.isNull(where) {
+		return true
 	}
+
+	if s.data[where.start] != 't' && s.data[where.start] != 'f' {
+		return false
+	}
+
+	feature.Default = s.data[where.start] == 't'
+
+	return true
+}
+
+// featureMetadata sets the metadata from an object.
+func (s *eventScanner) featureMetadata(feature *exporter.FeatureEvent, where span) bool {
+	if where.start < 0 || s.isNull(where) {
+		return true
+	}
+
+	if s.data[where.start] != '{' {
+		return false
+	}
+
+	feature.Metadata = s.decodeObject(where)
 
 	return true
 }
@@ -611,28 +663,28 @@ func isNumber(char byte) bool {
 	return char == '-' || char >= '0' && char <= '9'
 }
 
-func (s *eventScanner) isNull(at span) bool {
-	return s.data[at.start] == 'n'
+func (s *eventScanner) isNull(where span) bool {
+	return s.data[where.start] == 'n'
 }
 
 // number returns the float64 of the number at the span.
-func (s *eventScanner) number(at span) float64 {
-	number, _ := strconv.ParseFloat(string(s.data[at.start:at.end]), 64)
+func (s *eventScanner) number(where span) float64 {
+	number, _ := strconv.ParseFloat(string(s.data[where.start:where.end]), float64Bits)
 
 	return number
 }
 
 // setString sets out to the string at the span; no value and null leave it, a value that is not a string is refused.
-func (s *eventScanner) setString(out *string, at span) bool {
-	if at.start < 0 || s.isNull(at) {
+func (s *eventScanner) setString(out *string, where span) bool {
+	if where.start < 0 || s.isNull(where) {
 		return true
 	}
 
-	if s.data[at.start] != '"' {
+	if s.data[where.start] != '"' {
 		return false
 	}
 
-	*out = s.text(at)
+	*out = s.text(where)
 
 	return true
 }
@@ -645,12 +697,12 @@ func (s *eventScanner) convertTracking(event *collectedEvent) {
 
 	var tracking exporter.TrackingEvent
 
-	for _, m := range applied {
-		if m.tracking < 0 {
+	for _, mem := range applied {
+		if mem.tracking < 0 {
 			continue
 		}
 
-		if !s.applyTracking(&tracking, m) {
+		if !s.applyTracking(&tracking, mem) {
 			return
 		}
 	}
@@ -671,57 +723,65 @@ func (s *eventScanner) sortedMembers() []member {
 
 	out := members[:0]
 
-	for i, m := range members {
-		if i+1 < len(members) && s.keyText(members[i+1]) == s.keyText(m) {
+	for i, mem := range members {
+		if i+1 < len(members) && s.keyText(members[i+1]) == s.keyText(mem) {
 			continue
 		}
 
-		out = append(out, m)
+		out = append(out, mem)
 	}
 
 	return out
 }
 
-func (s *eventScanner) keyText(m member) string {
-	if m.decodedKey != "" {
-		return m.decodedKey
+func (s *eventScanner) keyText(mem member) string {
+	if mem.decodedKey != "" {
+		return mem.decodedKey
 	}
 
-	return string(s.data[m.key.start+1 : m.key.end-1])
+	return string(s.data[mem.key.start+1 : mem.key.end-1])
 }
 
 // applyTracking sets the field that the member names and reports whether its value has the type of the field.
-func (s *eventScanner) applyTracking(tracking *exporter.TrackingEvent, m member) bool {
-	switch m.tracking {
+func (s *eventScanner) applyTracking(tracking *exporter.TrackingEvent, mem member) bool {
+	switch mem.tracking {
 	case trackKind:
-		return s.setString(&tracking.Kind, m.value)
+		return s.setString(&tracking.Kind, mem.value)
 	case trackContextKind:
-		return s.setString(&tracking.ContextKind, m.value)
+		return s.setString(&tracking.ContextKind, mem.value)
 	case trackUserKey:
-		return s.setString(&tracking.UserKey, m.value)
+		return s.setString(&tracking.UserKey, mem.value)
 	case trackKey:
-		return s.setString(&tracking.Key, m.value)
+		return s.setString(&tracking.Key, mem.value)
 	case trackCreationDate:
-		return s.setCreationDate(&tracking.CreationDate, m.value)
+		return s.setCreationDate(&tracking.CreationDate, mem.value)
 	case trackEvaluationContext:
-		return s.mergeMap(&tracking.EvaluationContext, m.value)
+		var ok bool
+
+		tracking.EvaluationContext, ok = s.mergeMap(tracking.EvaluationContext, mem.value)
+
+		return ok
 	default:
-		return s.mergeMap(&tracking.TrackingDetails, m.value)
+		var ok bool
+
+		tracking.TrackingDetails, ok = s.mergeMap(tracking.TrackingDetails, mem.value)
+
+		return ok
 	}
 }
 
 // setCreationDate sets the date from a number that is a whole number once it was written the way the standard encoder
 // writes a float64, null leaves it.
-func (s *eventScanner) setCreationDate(out *int64, at span) bool {
-	if s.isNull(at) {
+func (s *eventScanner) setCreationDate(out *int64, where span) bool {
+	if s.isNull(where) {
 		return true
 	}
 
-	if !isNumber(s.data[at.start]) {
+	if !isNumber(s.data[where.start]) {
 		return false
 	}
 
-	literal := s.data[at.start:at.end]
+	literal := s.data[where.start:where.end]
 	if len(literal) <= maxExactDigits && isDigits(literal) {
 		parsed, err := strconv.ParseInt(string(literal), 10, 64)
 		if err != nil {
@@ -733,16 +793,16 @@ func (s *eventScanner) setCreationDate(out *int64, at span) bool {
 		return true
 	}
 
-	number := s.number(at)
+	number := s.number(where)
 	if math.IsInf(number, 0) {
 		return false
 	}
 
 	var buf [32]byte
 
-	text := strconv.AppendFloat(buf[:0], number, 'f', -1, 64)
-	if math.Abs(number) >= 1e21 {
-		text = strconv.AppendFloat(buf[:0], number, 'e', -1, 64)
+	text := strconv.AppendFloat(buf[:0], number, 'f', -1, float64Bits)
+	if math.Abs(number) >= exponentFormatFrom {
+		text = strconv.AppendFloat(buf[:0], number, 'e', -1, float64Bits)
 	}
 
 	parsed, err := strconv.ParseInt(string(text), 10, 64)
@@ -776,27 +836,22 @@ func isDigits(literal []byte) bool {
 	return true
 }
 
-// mergeMap sets the map from an object, adding its members to those the map has already; null empties the map.
-func (s *eventScanner) mergeMap(out *map[string]any, at span) bool {
-	switch s.data[at.start] {
+// mergeMap returns the map once the object is added to the members it has already, and false when the value is not an
+// object; null empties the map.
+func (s *eventScanner) mergeMap(current map[string]any, where span) (map[string]any, bool) {
+	switch s.data[where.start] {
 	case 'n':
-		*out = nil
-
-		return true
+		return nil, true
 	case '{':
-		decoded := s.decodeObject(at)
-		if *out == nil {
-			*out = decoded
-
-			return true
+		decoded := s.decodeObject(where)
+		if current == nil {
+			return decoded, true
 		}
 
-		for key, value := range decoded {
-			(*out)[key] = value
-		}
+		maps.Copy(current, decoded)
 
-		return true
+		return current, true
 	default:
-		return false
+		return current, false
 	}
 }

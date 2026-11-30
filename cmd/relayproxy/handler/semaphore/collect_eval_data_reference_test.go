@@ -1,15 +1,15 @@
 package semaphore_test
 
 import (
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/go-viper/mapstructure/v2"
-
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -19,6 +19,12 @@ import (
 // array becomes one map per event, and mapstructure (feature events) or a round trip through JSON (tracking events)
 // makes the typed event. The fuzz target below holds the collector to it for any body: same answer, same events,
 // same types of the values. It is a copy for the test only, nothing in production calls it.
+
+// keyField and defaultField are the names of two fields of an event that the generator and the filter name.
+const (
+	keyField     = "key"
+	defaultField = "default"
+)
 
 // CollectEvalDataRequest has the name of the request of the handler: the decoder puts it in the text of an error.
 type CollectEvalDataRequest struct {
@@ -65,21 +71,19 @@ func (e *referenceElementError) Error() string {
 
 func (e *referenceElementError) Unwrap() error { return e.err }
 
-// referenceCreationDate returns the date in seconds, and 1 when the input was in milliseconds.
-func referenceCreationDate(input int64) (int64, int) {
+// referenceCreationDate returns the date in seconds.
+func referenceCreationDate(input int64) int64 {
 	const maxSeconds = 9999999999
 
 	if input > maxSeconds {
-		text := fmt.Sprint(input)
-
 		var converted int64
 
-		_, _ = fmt.Sscan(text[:10], &converted)
+		_, _ = fmt.Sscan(strconv.FormatInt(input, 10)[:10], &converted)
 
-		return converted, 1
+		return converted
 	}
 
-	return input, 0
+	return input
 }
 
 func referenceFeature(event map[string]any, meta exporter.FeatureEventMetadata) (*exporter.FeatureEvent, error) {
@@ -98,7 +102,7 @@ func referenceFeature(event map[string]any, meta exporter.FeatureEventMetadata) 
 		featureEv.Metadata = meta
 	}
 
-	featureEv.CreationDate, _ = referenceCreationDate(featureEv.CreationDate)
+	featureEv.CreationDate = referenceCreationDate(featureEv.CreationDate)
 
 	return &featureEv, nil
 }
@@ -116,7 +120,7 @@ func referenceTracking(event map[string]any) (*exporter.TrackingEvent, error) {
 		return nil, fmt.Errorf("unmarshal tracking event: %w", err)
 	}
 
-	trackingEv.CreationDate, _ = referenceCreationDate(trackingEv.CreationDate)
+	trackingEv.CreationDate = referenceCreationDate(trackingEv.CreationDate)
 
 	return &trackingEv, nil
 }
@@ -170,7 +174,7 @@ func referenceOne(body []byte, told bool) string {
 			continue
 		}
 
-		key, _ := event["key"].(string)
+		key, _ := event[keyField].(string)
 		if told && key != publicKey {
 			dropped++
 			notIngested++
@@ -217,7 +221,7 @@ func boolInt(b bool) int {
 func generatedEvent(rng *rand.Rand) string {
 	kinds := []string{`"feature"`, `"tracking"`, `"feature"`, `"other"`, `5`, `null`}
 	fields := []string{
-		"kind", "contextKind", "userKey", "creationDate", "key", "variation", "value", "default", "version",
+		"kind", "contextKind", "userKey", "creationDate", keyField, "variation", "value", defaultField, "version",
 		"source", "metadata", "evaluationContext", "trackingEventDetails", "unknown", "other",
 	}
 	values := []string{
@@ -247,7 +251,7 @@ func generatedEvent(rng *rand.Rand) string {
 			value = kinds[rng.IntN(len(kinds))]
 		}
 
-		if field == "key" && rng.IntN(2) == 0 {
+		if field == keyField && rng.IntN(2) == 0 {
 			value = `"` + publicKey + `"`
 		}
 
@@ -304,4 +308,3 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 		assert.Equal(t, want, got)
 	})
 }
-

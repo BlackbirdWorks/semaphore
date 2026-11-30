@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -74,7 +74,7 @@ func (r *recordingSet) CollectTrackingEventData(event *exporter.TrackingEvent) {
 
 func (r *recordingSet) IsPublic() bool { return r.told }
 
-func (r *recordingSet) HasFlag(key string) bool { return key == publicKey }
+func (*recordingSet) HasFlag(key string) bool { return key == publicKey }
 
 func (r *recordingSet) DropNotPublic(count int) { r.dropped += count }
 
@@ -119,7 +119,7 @@ func describeCollect(tb testing.TB, body []byte) string {
 		)
 
 		if told {
-			s := &toldSet{recordingSet: recordingSet{told: true}}
+			s := &toldSet{recordingSet{told: true}}
 			set, features, tracking, dropped = s, func() []*exporter.FeatureEvent { return s.features },
 				func() []*exporter.TrackingEvent { return s.tracking }, func() int { return s.dropped }
 		} else {
@@ -136,9 +136,7 @@ func describeCollect(tb testing.TB, body []byte) string {
 		fmt.Fprintf(&out, "told=%t: ", told)
 
 		if err != nil {
-			var httpErr *helper.HTTPError
-
-			if errors.As(err, &httpErr) {
+			if httpErr, ok := errors.AsType[*helper.HTTPError](err); ok {
 				fmt.Fprintf(&out, "%d %q\n", httpErr.Code, httpErr.Message)
 			} else {
 				fmt.Fprintf(&out, "error %q\n", err.Error())
@@ -170,106 +168,108 @@ type plainSet struct {
 	dropped  int
 }
 
-func (p *plainSet) CollectEventData(event *exporter.FeatureEvent) { p.features = append(p.features, event) }
+func (p *plainSet) CollectEventData(event *exporter.FeatureEvent) {
+	p.features = append(p.features, event)
+}
 
 func (p *plainSet) CollectTrackingEventData(event *exporter.TrackingEvent) {
 	p.tracking = append(p.tracking, event)
 }
 
-func dumpFeatureEvent(ev *exporter.FeatureEvent) string {
-	var sb strings.Builder
+func dumpFeatureEvent(event *exporter.FeatureEvent) string {
+	var out strings.Builder
 
-	fmt.Fprintf(&sb, "feature{kind=%q contextKind=%q userKey=%q creationDate=%d key=%q variation=%q value=",
-		ev.Kind, ev.ContextKind, ev.UserKey, ev.CreationDate, ev.Key, ev.Variation)
-	dumpValue(&sb, ev.Value)
-	fmt.Fprintf(&sb, " default=%t version=%q source=%q metadata=", ev.Default, ev.Version, ev.Source)
-	dumpMap(&sb, ev.Metadata)
-	sb.WriteString("}")
+	fmt.Fprintf(&out, "feature{kind=%q contextKind=%q userKey=%q creationDate=%d key=%q variation=%q value=",
+		event.Kind, event.ContextKind, event.UserKey, event.CreationDate, event.Key, event.Variation)
+	dumpValue(&out, event.Value)
+	fmt.Fprintf(&out, " default=%t version=%q source=%q metadata=", event.Default, event.Version, event.Source)
+	dumpMap(&out, event.Metadata)
+	out.WriteString("}")
 
-	return sb.String()
+	return out.String()
 }
 
-func dumpTrackingEvent(ev *exporter.TrackingEvent) string {
-	var sb strings.Builder
+func dumpTrackingEvent(event *exporter.TrackingEvent) string {
+	var out strings.Builder
 
-	fmt.Fprintf(&sb, "tracking{kind=%q contextKind=%q userKey=%q creationDate=%d key=%q context=",
-		ev.Kind, ev.ContextKind, ev.UserKey, ev.CreationDate, ev.Key)
-	dumpMap(&sb, ev.EvaluationContext)
-	sb.WriteString(" details=")
-	dumpMap(&sb, ev.TrackingDetails)
-	sb.WriteString("}")
+	fmt.Fprintf(&out, "tracking{kind=%q contextKind=%q userKey=%q creationDate=%d key=%q context=",
+		event.Kind, event.ContextKind, event.UserKey, event.CreationDate, event.Key)
+	dumpMap(&out, event.EvaluationContext)
+	out.WriteString(" details=")
+	dumpMap(&out, event.TrackingDetails)
+	out.WriteString("}")
 
-	return sb.String()
+	return out.String()
 }
 
 // dumpMap writes a map with its keys in order, nil apart from empty.
-func dumpMap(sb *strings.Builder, m map[string]any) {
-	if m == nil {
-		sb.WriteString("nilmap")
+func dumpMap(out *strings.Builder, entries map[string]any) {
+	if entries == nil {
+		out.WriteString("nilmap")
 
 		return
 	}
 
-	keys := make([]string, 0, len(m))
-	for key := range m {
+	keys := make([]string, 0, len(entries))
+	for key := range entries {
 		keys = append(keys, key)
 	}
 
-	sort.Strings(keys)
+	slices.Sort(keys)
 
-	sb.WriteString("map{")
+	out.WriteString("map{")
 
 	for i, key := range keys {
 		if i > 0 {
-			sb.WriteString(" ")
+			out.WriteString(" ")
 		}
 
-		fmt.Fprintf(sb, "%q:", key)
-		dumpValue(sb, m[key])
+		fmt.Fprintf(out, "%q:", key)
+		dumpValue(out, entries[key])
 	}
 
-	sb.WriteString("}")
+	out.WriteString("}")
 }
 
 // dumpValue writes a decoded JSON value with its Go type.
-func dumpValue(sb *strings.Builder, value any) {
+func dumpValue(out *strings.Builder, value any) {
 	switch typed := value.(type) {
 	case nil:
-		sb.WriteString("nil")
+		out.WriteString("nil")
 	case string:
-		fmt.Fprintf(sb, "string(%q)", typed)
+		fmt.Fprintf(out, "string(%q)", typed)
 	case float64:
-		sb.WriteString("float64(" + strconv.FormatFloat(typed, 'g', -1, 64) + ")")
+		out.WriteString("float64(" + strconv.FormatFloat(typed, 'g', -1, 64) + ")")
 
 		if math.Signbit(typed) && typed == 0 {
-			sb.WriteString("negzero")
+			out.WriteString("negzero")
 		}
 	case bool:
-		fmt.Fprintf(sb, "bool(%t)", typed)
+		fmt.Fprintf(out, "bool(%t)", typed)
 	case map[string]any:
-		dumpMap(sb, typed)
+		dumpMap(out, typed)
 	case []any:
-		sb.WriteString("slice[")
+		out.WriteString("slice[")
 
 		for i, item := range typed {
 			if i > 0 {
-				sb.WriteString(" ")
+				out.WriteString(" ")
 			}
 
-			dumpValue(sb, item)
+			dumpValue(out, item)
 		}
 
-		sb.WriteString("]")
+		out.WriteString("]")
 	default:
-		fmt.Fprintf(sb, "%T(%v)", typed, typed)
+		fmt.Fprintf(out, "%T(%v)", typed, typed)
 	}
 }
 
 // collectRecorded are the rows of the recorded bodies: the answer of the collector for each, from the outputs file.
 type collectRecorded struct {
 	name       string
-	body       []byte
 	wantResult string
+	body       []byte
 }
 
 // recordedCollectRows reads the bodies and the answers recorded from the version that decoded events with a generic
