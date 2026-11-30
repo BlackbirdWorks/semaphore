@@ -29,15 +29,17 @@
       "responseChecksumValidation": "whenSupported"
     }
   },
-  "controlPlane": {
-    "manifest": {
-      "pollInterval": "60s",
-      "jitter": 0.1,
-      "maxObjects": 20000,
-      "key": "manifests/stable.yaml",
-      "channel": "stable"
-    },
-    "connection": "control"
+  "flagSets": {
+    "sources": [
+      {
+        "connection": "control",
+        "prefix": "flagsets/"
+      }
+    ],
+    "pollInterval": "60s",
+    "jitter": 0.1,
+    "maxObjects": 20000,
+    "claimGrace": "600s"
   },
   "server": {
     "listeners": [

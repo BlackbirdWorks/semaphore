@@ -15,7 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const repoRoot = "../.."
@@ -127,7 +126,7 @@ func metricNames(t *testing.T) map[string]bool {
 
 	reg := &namesOnly{names: map[string]bool{}}
 
-	_, err := metric.NewManifestReader(reg, "docs", func() manifestreader.Status { return manifestreader.Status{} })
+	_, err := metric.NewFlagSource(reg, func() metric.FlagSourceStatus { return metric.FlagSourceStatus{} })
 	require.NoError(t, err)
 
 	_, err = metric.NewS3Requests(reg)

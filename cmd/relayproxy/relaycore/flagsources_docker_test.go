@@ -3,6 +3,7 @@
 package relaycore_test
 
 import (
+	"errors"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -79,6 +80,21 @@ func TestE2E_DirectS3(t *testing.T) {
 	}
 
 	runFlags(t, store)
+}
+
+var errStoreDown = errors.New("the store is down")
+
+// outage is a round tripper that can make the emulator unreachable.
+type outage struct {
+	down atomic.Bool
+}
+
+func (o *outage) RoundTrip(req *http.Request) (*http.Response, error) {
+	if o.down.Load() {
+		return nil, errStoreDown
+	}
+
+	return http.DefaultTransport.RoundTrip(req)
 }
 
 // A restart with the bucket unreachable serves the state of the last run, and the generation goes on from it.

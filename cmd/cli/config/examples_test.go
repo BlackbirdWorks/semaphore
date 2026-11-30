@@ -73,7 +73,6 @@ func TestShippedStoresAreConsistent(t *testing.T) {
 		name string
 		dir  string
 	}{
-		{name: "provider tests", dir: "openfeature/provider_tests/store"},
 	}
 
 	for _, tt := range tests {

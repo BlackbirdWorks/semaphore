@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"maps"
@@ -20,8 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 )
@@ -243,37 +240,4 @@ func TestRun_s3OverHTTP(t *testing.T) {
 			assert.Equal(t, tt.wantMembers, store.Members(liveKey))
 		})
 	}
-}
-
-// TestRun_planeOverS3 reads the manifest and its segments object from S3, and resolves the segment from them.
-func TestRun_planeOverS3(t *testing.T) {
-	t.Parallel()
-
-	srv := newS3Server(t)
-	srv.put("ids/a.txt", []byte("a\nb\n"))
-
-	doc := []byte(segmentsDoc)
-	manifest := controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: "Manifest", Channel: "stable", Generation: 1,
-		Objects: []controlplane.ManifestObject{{
-			Name: "segs", Kind: controlplane.KindSegments, Connection: "src", Key: "segs.yaml", Format: "yaml",
-			Checksum: controlplane.ChecksumOf(doc), Size: int64(len(doc)),
-		}},
-	}
-
-	raw, err := json.Marshal(&manifest)
-	require.NoError(t, err)
-
-	srv.put("manifest.json", raw)
-	srv.put("segs.yaml", doc)
-
-	store := admintest.New()
-	all := map[string]string{fileS3: srv.bootstrap(true)}
-	args := []string{cmdImport, flagFrom, "s3://bkt/ids/a.txt", flagConfig, fileS3, flagSegment, segVIP}
-
-	got := runS3Real(t, store, all, args...)
-
-	require.NoError(t, got.err)
-	assert.Equal(t, []string{"a", "b"}, store.Members(liveKey))
-	assert.Equal(t, helper.ExitFailure, helper.ExitCodeOf(runS3Real(t, store, all, args[:len(args)-1]...).err))
 }

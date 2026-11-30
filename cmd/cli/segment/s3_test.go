@@ -2,7 +2,6 @@ package segment_test
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -27,7 +26,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 )
@@ -443,88 +441,6 @@ controlPlane:
   connection: plane
   manifest: {key: manifest.json}
 `
-}
-
-// TestRun_segmentsFromTheControlPlane resolves the segment from the published manifest, without --segments.
-func TestRun_segmentsFromTheControlPlane(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		wantErr   error
-		corrupt   func(dir string)
-		name      string
-		doc       string
-		objConn   string
-		bootstrap string
-		wantKey   string
-		objects   int
-	}{
-		{name: "a segment of the manifest", objects: 1, doc: segmentsDoc, wantKey: liveKey},
-		{name: "a name that two objects define", objects: 2, doc: segmentsDoc, wantErr: segment.ErrAmbiguous},
-		{
-			name:    "an object that is not the listed one",
-			objects: 1,
-			doc:     segmentsDoc,
-			wantErr: controlplane.ErrChecksumMismatch,
-			corrupt: func(dir string) {
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "sega.yaml"),
-					[]byte(strings.Replace(segmentsDoc, "vip", "vap", 1)), 0o600))
-			},
-		},
-		{name: "a manifest that is gone", objects: 1, doc: segmentsDoc, wantErr: manifestreader.ErrNotFound,
-			corrupt: func(dir string) { require.NoError(t, os.Remove(filepath.Join(dir, "manifest.json"))) }},
-		{name: "a manifest without a segments object", objects: 0, wantErr: segment.ErrNoSegmentsObject},
-		{name: "a bootstrap file without a control plane", bootstrap: bareDoc, wantErr: segment.ErrNoControlPlane},
-		{
-			name:    "an object on a connection that holds none",
-			objects: 1,
-			doc:     segmentsDoc,
-			objConn: "ghost",
-			wantErr: segment.ErrNoStore,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			bootstrapDoc := tt.bootstrap
-
-			if bootstrapDoc == "" {
-				dir, doc := writePlane(t, tt.objects, tt.doc, cmp.Or(tt.objConn, "plane"))
-				bootstrapDoc = doc
-
-				if tt.corrupt != nil {
-					tt.corrupt(dir)
-				}
-			}
-
-			store := admintest.New()
-			args := []string{cmdImport, flagFrom, "-", flagConfig, "c.yaml", flagSegment, segVIP}
-
-			var out, errOut bytes.Buffer
-
-			deps := segment.Deps{
-				LookupEnv: func(string) (string, bool) { return "", false },
-				ReadFile:  func(string) ([]byte, error) { return []byte(bootstrapDoc), nil },
-				Stdin:     strings.NewReader("a\nb\n"),
-				Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error) {
-					return store, nil
-				},
-			}
-
-			err := segment.Run(t.Context(), args, &helper.Streams{Stdout: &out, Stderr: &errOut}, &deps)
-
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr, "%v", err)
-
-				return
-			}
-
-			require.NoError(t, err)
-			assert.Equal(t, []string{"a", "b"}, store.Members(tt.wantKey))
-		})
-	}
 }
 
 // TestRun_noMemberIdInOutputFromS3 is the canary test of the commands that read objects.
