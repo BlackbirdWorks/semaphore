@@ -15,7 +15,11 @@ import (
 var errEvalFailed = errors.New("eval failed")
 
 // failEvery is a target whose every n-th request fails.
-type failEvery struct{ n int }
+type failEvery struct {
+	loadtest.OneFlagPerCall
+
+	n int
+}
 
 func (f failEvery) Eval(_, i int) error {
 	if f.n > 0 && i%f.n == 0 {

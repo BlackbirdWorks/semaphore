@@ -22,6 +22,8 @@ const (
 
 // LibraryTarget evaluates a bool flag through the embedded library with event tracking.
 type LibraryTarget struct {
+	OneFlagPerCall
+
 	client   *ffclient.GoFeatureFlag
 	exporter *Exporter
 	flagKey  string
