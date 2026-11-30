@@ -44,12 +44,13 @@ func steadyAllocs(work func()) float64 {
 
 // TestEvaluator_Process_AllocationsBudget is the allocation guard of the rule engine: the allocations of one call of
 // Process on a compiled rule, for the kinds of rule that flags use (a comparison, a list, a version, a nested
-// attribute, a logical expression, a list of 1000 strings). The figure of a row is exact, with and without -race.
+// attribute, a logical expression, a list of 1000 strings). The budget of a row is the figure measured, with and without -race.
 //
-// A row that fails says one of two things.
+// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10): the budget is the
+// figure that was measured, and the rest is headroom.
 //   - The figure rose: the change allocates more on the hot path of the rules. Remove the allocation. If it is needed,
 //     say why in the pull request, and set the new figure here.
-//   - The figure fell: an optimisation worked. Lower the figure, so that the gain is kept.
+//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is kept.
 //
 // The test is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
 //

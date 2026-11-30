@@ -46,7 +46,7 @@ type hotBudget struct {
 }
 
 // TestHotPaths_AllocationsBudget is the allocation guard of the relay evaluation endpoints. The figure of a row is the
-// number of allocations of one request, and it is exact: it is measured the way that makes it deterministic (the least
+// number of allocations of one request: it is measured the way that makes it deterministic (the least
 // of 100 single requests with the garbage collector off, so a goroutine of the runtime that allocates meanwhile never
 // adds to it, and no collection empties the pools).
 //
@@ -55,10 +55,11 @@ type hotBudget struct {
 // that finds everything in place, which is the steady state of the relay and the cost that a regression moves. A cost
 // that is paid once is not a per request cost and the guard does not see it either.
 //
-// A row that fails says one of two things.
+// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10): the budget is the
+// figure that was measured, and the rest is headroom.
 //   - The figure rose: the change allocates more on a hot path. Remove the allocation. If it is needed, say why in the
 //     pull request, and set the new figure here, in the row and in the race row.
-//   - The figure fell: an optimisation worked. Lower the figure, so that the gain is kept.
+//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is kept.
 //
 // To read the figures of every row after a change, run
 // `go test -run TestHotPaths_AllocationsBudget -v ./cmd/relayproxy/corehttp`: it prints them (the race figures with

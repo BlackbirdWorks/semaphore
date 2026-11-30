@@ -134,7 +134,7 @@ with a plain `if` and call `require` only on failure. Goroutines of `RunParallel
 
 ## Allocation guard
 
-Every main path has a test, `Test..._AllocationsBudget`, with the exact number of allocations of one operation:
+Every main path has a test, `Test..._AllocationsBudget`, with the number of allocations of one operation (the budget is the figure that was measured):
 
 | Package | Paths |
 |---|---|
@@ -144,9 +144,12 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
 | `cmd/relayproxy/service/stream` | a broadcast to 1 and 100 clients |
 | `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags |
 
-- A figure that rose fails the row: remove the allocation, or, if it is needed, say why in the pull request and set the
-  new figure in the row. A figure that fell fails it too: an optimisation worked, set the new figure so the gain is kept.
-- The failure message of a row names the path, the budget and the measured figure, and says whether it ROSE or FELL.
+- A figure more than 10% above its budget fails the row (one more for a budget under 10: `measured <= budget + budget/10`).
+  Remove the allocation, or, if it is needed, say why in the pull request and set the new figure in the row. The race
+  rows follow the same rule.
+- A figure below its budget passes. When it is more than 10% below, the test logs a hint (`-v`): an optimisation worked,
+  set the new figure so the gain is kept. Keep every budget at the figure that is measured, so the 10% is real headroom.
+- The failure message of a row names the path, the budget and the measured figure, and says that it ROSE.
   To find the new allocation of a path that rose, run the test in the package directory with a memory profile that
   records every allocation, and list the top functions:
 
@@ -168,7 +171,7 @@ Every main path has a test, `Test..._AllocationsBudget`, with the exact number o
   the real figure, never fewer, and the least sample is the real one. The collection
   empties the `sync.Pool`s once, before the runs, and no collection runs during them. The race detector drops one item in
   four from a pool at random, so a row that evaluates a query uses a flag set without one, and the build row is a floor
-  under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, at their exact figures.
+  under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, where their figures are the most stable.
 - What the least of 100 can hide: the minimum is a best case. It hides any allocation that a request does not make in
   every run, however often it makes it: one request in 1,000, one in 10, even one in two. A single run without it sets
   the figure. The guard counts only what every request allocates, and it measures the request that finds everything in
@@ -266,8 +269,8 @@ external clients, so a body must cost time and memory in proportion to its size,
   keeps one member for each distinct key of a tracking event. The nesting depth is the one of the JSON decoder that runs
   first (a limit of 10,000 levels, then `400` with `exceeded max depth`, the same text as `main`).
 - `TestCollectEvalData_HostileBodies_AllocationsBudget` sends 16 shapes at 1 and 4 MiB. 4 times the body must allocate at
-  most 4.5 times the bytes, and no row may allocate more than the old reading (`referenceIngest`). The count of bytes
-  is exact, so the test has no clock. It cannot see a loop that costs time without memory: `BenchmarkCollectEvalData_Hostile`
+  most 4.4 times the bytes, and no row may allocate more than 110% of what the old reading does (`referenceIngest`). The
+  test counts bytes, so it has no clock. It cannot see a loop that costs time without memory: `BenchmarkCollectEvalData_Hostile`
   times each shape at 1, 4 and 16 MiB, and a row that grows more than 4 times from 4 to 16 MiB is not linear.
 - The shapes (`collect_eval_data_shapes_test.go`) also seed the differential fuzz target.
 

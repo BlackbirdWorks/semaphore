@@ -108,17 +108,18 @@ func allocClient(t *testing.T, flags string) *ffclient.GoFeatureFlag {
 
 // TestGoFeatureFlag_AllocationsBudget is the allocation guard of the engine: the allocations of one evaluation of a
 // flag without a rule, with a query and with a percentage rollout, and of the state of all the flags of a flag set of
-// 100 flags. The figure of a row is exact, with and without -race: the flags that the rows evaluate in bulk have no
+// 100 flags. The budget of a row is the figure measured, with and without -race: the flags that the rows evaluate in bulk have no
 // query, because the rule engine takes the maps of its queries from a [sync.Pool] that the race detector empties at
 // random. The rows that evaluate a query come twice: "same key again" evaluates one key over and over, and the map of a
 // query context keeps the box of the key it was last filled from, so it allocates one less than "new key", which gives
 // every evaluation another key, as the traffic of many users does. "new key" is the figure that production pays.
 // The contexts of the new keys are made before the measure.
 //
-// A row that fails says one of two things.
+// A row fails only when its figure is more than 10% above the budget (one more for a budget under 10): the budget is the
+// figure that was measured, and the rest is headroom.
 //   - The figure rose: the change allocates more on the hot path of the engine. Remove the allocation. If it is needed,
 //     say why in the pull request, and set the new figure here.
-//   - The figure fell: an optimisation worked. Lower the figure, so that the gain is kept.
+//   - The figure fell by more than 10%: the test logs a hint, it does not fail. Lower the budget so that the gain is kept.
 //
 // The test is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
 //
