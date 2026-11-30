@@ -224,10 +224,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.topic` | string | for `pubsub` |  | restart |  | Only for `pubsub`. |
 | `exporters.<name>.tracerName` | string |  |  | restart |  | Only for `opentelemetry`. |
 | `exporters.<name>.workgroupName` | string |  |  | restart |  | Only for `redshift`. |
-| `flagSets` | object |  |  | unknown |  |  |
-| `flagSets.sources` | list of object | yes |  | unknown |  |  |
-| `flagSets.sources[].connection` | string | yes |  | unknown |  |  |
-| `flagSets.sources[].prefix` | string |  |  | unknown |  |  |
+| `flagSets` | object |  |  | live |  |  |
+| `flagSets.sources` | list of object | yes |  | live |  |  |
+| `flagSets.sources[].connection` | string | yes |  | live |  |  |
+| `flagSets.sources[].prefix` | string |  |  | live |  |  |
 | `notifiers` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
 | `notifiers.<name>.endpointUrl` | secret | for `webhook` |  | restart |  | Only for `webhook`. |
 | `notifiers.<name>.headers` | map of secret |  |  | restart |  | Only for `webhook`. |
