@@ -42,12 +42,15 @@ the client of every store, each once, in the given order.
 
 ## The check
 
-`internal/archtest` type-checks the non-test, non-generated Go files of the module and runs as a Go test
-(`go test ./internal/archtest`, part of `go test ./...`). It fails for:
+`internal/archtest` type-checks the non-test, non-generated Go files of the module (several builds, see the limits
+below) and runs as a Go test (`go test ./internal/archtest`, part of `go test ./...`). It fails for:
 
 - An inline interface assertion or type switch case: `x.(interface{ Close() error })`.
 - An assertion or type switch case to an interface on a value whose static type is an interface of this module (a
   port): `store.(io.Closer)`.
+  - Also through a conversion to `any` or `interface{}`, with or without parentheses: `any(store).(io.Closer)`.
+  - Also through a type parameter that a port constrains (`func f[P Port](p P) { any(p).(io.Closer) }`), and an
+    assertion of a port to a type parameter (`any(store).(T)`).
 
 The allow-list is data in `internal/archtest/repo_test.go`: file, function, asserted type, group, reason.
 
@@ -57,6 +60,23 @@ The allow-list is data in `internal/archtest/repo_test.go`: file, function, asse
   shrinks: an entry that matches no assertion fails the test, so remove the entry with the assertion.
 - An assertion that is not listed fails with the file, the line and what to do. Do not add an entry to hide a
   capability of a port: add the method to the port.
+- An entry allows `Count` assertions of its type in its function (default 1; the list in the test writes `|2` after the
+  type). The count is exact, in both directions:
+  - More sites than the count: the extra site fails, so a function cannot gain a second assertion unnoticed.
+  - Fewer sites than the count: the entry fails ("too high"), so lower the count or remove the entry.
 
 Assertions to a concrete type (`err.(*FetchError)`), and from `any` or from a standard-library interface to a
 standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not flagged.
+
+### Limits of the check
+
+- A port handed to a helper that takes `any` and asserts there is not found: `func helper(v any) bool { _, ok :=
+  v.(io.Closer); ... }` called as `helper(port)`. The helper alone is an assertion from `any` to a standard-library
+  interface, which the rule leaves out. Review rejects it.
+- Only the files that the scan builds are checked. The scan type-checks the default build with the tags `docker` and
+  `bench`, and then only the packages that have a file the earlier scans did not see:
+  - `GOOS=windows` with `docker,bench`, and `GOOS=js GOARCH=wasm` (the `!unix` and `!windows` fallbacks).
+  - No tags (the `!docker` and `!bench` files), `race` and `race,docker,bench` (the `race` and `!race` pairs), and `pgo`.
+  - A file for another operating system or tag, or a combination of tags that none of these builds, is not checked.
+- A site that several scans see is reported once, by its position.
+- Type switches and assertions in test files are not checked: tests may use them.

@@ -2,6 +2,7 @@ package archtest_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -91,7 +92,8 @@ const (
 const exporterGenerations = "the exporter contract has three generations behind the union type CommonExporter: a " +
 	"dispatch on the version, not an optional capability"
 
-// nextAssertions is "file|function|type" of each assertion of groupNext, one per line.
+// nextAssertions is "file|function|type" of each assertion of groupNext, one per line, with "|count" when the function
+// asserts the type more than once.
 const nextAssertions = `
 	cmd/cli/evaluate/evaluate_cmd.go|tryInitializeStandard|retriever.InitializableRetriever
 	cmd/cli/evaluate/evaluate_cmd.go|tryInitializeWithFlagset|retriever.InitializableRetrieverWithFlagset
@@ -154,8 +156,23 @@ const nextAssertions = `
 	retriever/manager.go|retrieve|retriever.CommonInitializableRetriever
 	retriever/manager.go|getOutputFormat|retriever.FormatHinter
 	variation.go|GoFeatureFlag.queueEvents|exporter.AsyncManager[*exporter.FeatureEvent]
-	variation.go|GoFeatureFlag.DroppedEvents|exporter.DroppedEventsCounter
+	variation.go|GoFeatureFlag.DroppedEvents|exporter.DroppedEventsCounter|2
 `
+
+// repositoryBuilds are the builds that the scan covers. The first is scanned in full; each other build only
+// type-checks the packages that have a file the earlier ones did not see: the files of another operating system, and
+// those behind a tag or its negation.
+func repositoryBuilds() []archtest.Build {
+	return []archtest.Build{
+		{Tags: []string{"docker", "bench"}},
+		{GOOS: "windows", Tags: []string{"docker", "bench"}},
+		{GOOS: "js", GOARCH: "wasm"},
+		{},
+		{Tags: []string{"race"}},
+		{Tags: []string{"race", "docker", "bench"}},
+		{Tags: []string{"pgo"}},
+	}
+}
 
 // allowedAssertions is the data of the check: the assertions to an interface that non-test code keeps, each with its
 // reason.
@@ -166,10 +183,20 @@ func allowedAssertions(t *testing.T) []archtest.Allowed {
 
 	for line := range strings.SplitSeq(strings.TrimSpace(nextAssertions), "\n") {
 		parts := strings.Split(strings.TrimSpace(line), "|")
-		require.Len(t, parts, 3, line)
+		require.GreaterOrEqual(t, len(parts), 3, line)
+		require.LessOrEqual(t, len(parts), 4, line)
+
+		count := 0
+
+		if len(parts) == 4 {
+			var err error
+
+			count, err = strconv.Atoi(parts[3])
+			require.NoError(t, err, line)
+		}
 
 		allowed = append(allowed, archtest.Allowed{
-			File: parts[0], Func: parts[1], Type: parts[2], Group: groupNext, Reason: reasonNext,
+			File: parts[0], Func: parts[1], Type: parts[2], Group: groupNext, Reason: reasonNext, Count: count,
 		})
 	}
 
@@ -184,7 +211,7 @@ func TestCheckAssertions_Repository(t *testing.T) {
 	findings, err := archtest.CheckAssertions(
 		context.Background(),
 		"../..",
-		[]string{"docker", "bench"},
+		repositoryBuilds(),
 		allowedAssertions(t),
 	)
 	require.NoError(t, err)

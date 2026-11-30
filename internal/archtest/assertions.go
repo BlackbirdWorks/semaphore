@@ -2,6 +2,7 @@ package archtest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,8 +20,9 @@ import (
 	"strings"
 )
 
-// Allowed is one assertion to an interface that non-test code may keep. An entry matches every assertion of Type in
-// the function Func of the file File, and the check fails when an entry matches none (a stale entry hides nothing).
+// Allowed is one place that non-test code may assert to an interface. An entry matches the assertions of Type in the
+// function Func of the file File, as many as Count says. The check fails when there are more (a new assertion slipped
+// in: the extra sites are reported) and when there are fewer (lower the count, or remove the entry when it is 0).
 type Allowed struct {
 	// File is the path of the file, relative to the root of the module, with forward slashes.
 	File string
@@ -32,6 +34,27 @@ type Allowed struct {
 	Group string
 	// Reason is the one-line reason of the entry.
 	Reason string
+	// Count is the number of assertions of Type in Func that the entry allows; 0 means 1.
+	Count int
+}
+
+// want is the number of sites that the entry allows.
+func (a Allowed) want() int {
+	if a.Count <= 0 {
+		return 1
+	}
+
+	return a.Count
+}
+
+// Build is one way of building the module: the operating system and the build tags of a scan.
+type Build struct {
+	// GOOS is the target operating system; empty is the one of the machine.
+	GOOS string
+	// GOARCH is the target architecture; empty is the one of the machine.
+	GOARCH string
+	// Tags are the build tags.
+	Tags []string
 }
 
 // GroupKept is the group of an assertion that a standard-library or third-party contract requires.
@@ -86,50 +109,48 @@ type listedPackage struct {
 	DepOnly    bool     `json:"depOnly"`
 }
 
-// CheckAssertions type-checks the non-test, non-generated Go files of the module in dir (built with the build tags)
-// and reports every type assertion and type switch case to an interface that is either inline
-// (`x.(interface{ Close() error })`) or applied to a value whose static type is an interface declared in the module
-// (a port), unless an entry of allow lists it. An entry that matches no assertion is reported too.
-func CheckAssertions(ctx context.Context, dir string, tags []string, allow []Allowed) ([]Finding, error) {
-	pkgs, err := list(ctx, dir, tags)
-	if err != nil {
-		return nil, err
-	}
-
-	exports := map[string]string{}
-	modulePath := ""
-
-	for i := range pkgs {
-		exports[pkgs[i].ImportPath] = pkgs[i].Export
-
-		if !pkgs[i].DepOnly && pkgs[i].Module != nil && modulePath == "" {
-			modulePath = pkgs[i].Module.Path
-		}
-	}
-
+// CheckAssertions type-checks the non-test, non-generated Go files of the module in dir and reports every type
+// assertion and type switch case to an interface that is either inline (`x.(interface{ Close() error })`) or applied
+// to a value whose static type is an interface declared in the module (a port; also through a conversion to `any`, or
+// through a type parameter that a port constrains), unless an entry of allow lists it.
+//
+// The first build is scanned in full. Each later build only type-checks the packages that have a file that no earlier
+// build saw, so a file behind a build tag or an operating system is covered once. A site that several builds see is
+// reported once.
+func CheckAssertions(ctx context.Context, dir string, builds []Build, allow []Allowed) ([]Finding, error) {
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrLoad, err)
 	}
 
-	fset := token.NewFileSet()
-	imp := importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
-		file := exports[path]
-		if file == "" {
-			return nil, fmt.Errorf("%w: no export data for %s", ErrLoad, path)
+	scan := &scanner{
+		fset:  token.NewFileSet(),
+		root:  root,
+		allow: allow,
+		sites: map[string]site{},
+		seen:  map[string]bool{},
+	}
+
+	for i, build := range builds {
+		patterns := []string{"./..."}
+
+		if i > 0 {
+			patterns, err = scan.unseen(ctx, dir, build)
+			if err != nil {
+				return nil, err
+			}
+
+			if len(patterns) == 0 {
+				continue
+			}
 		}
 
-		return os.Open(file)
-	})
-
-	scan := &scanner{fset: fset, root: root, modulePath: modulePath, used: make([]int, len(allow)), allow: allow}
-
-	for i := range pkgs {
-		if pkgs[i].DepOnly {
-			continue
+		pkgs, err := list(ctx, dir, build, patterns, []string{"-deps", "-export"})
+		if err != nil {
+			return nil, err
 		}
 
-		err = scan.pkg(&pkgs[i], imp)
+		err = scan.build(pkgs)
 		if err != nil {
 			return nil, err
 		}
@@ -138,14 +159,68 @@ func CheckAssertions(ctx context.Context, dir string, tags []string, allow []All
 	return scan.report(), nil
 }
 
-// list runs `go list` for every package of the module and for the export data of everything they import.
-func list(ctx context.Context, dir string, tags []string) ([]listedPackage, error) {
-	args := []string{"list", "-deps", "-export", "-json"}
-	if len(tags) > 0 {
-		args = append(args, "-tags="+strings.Join(tags, ","))
+// unseen lists the import paths of the packages that have a Go file of the build that no earlier build saw.
+func (s *scanner) unseen(ctx context.Context, dir string, build Build) ([]string, error) {
+	pkgs, err := list(ctx, dir, build, []string{"./..."}, nil)
+	if err != nil {
+		return nil, err
 	}
 
-	args = append(args, "./...")
+	var paths []string
+
+	for i := range pkgs {
+		if slices.ContainsFunc(pkgs[i].GoFiles, func(name string) bool { return !s.seen[filepath.Join(pkgs[i].Dir, name)] }) {
+			paths = append(paths, pkgs[i].ImportPath)
+		}
+	}
+
+	return paths, nil
+}
+
+// build type-checks the packages of one listing and looks at their assertions.
+func (s *scanner) build(pkgs []listedPackage) error {
+	exports := map[string]string{}
+
+	for i := range pkgs {
+		exports[pkgs[i].ImportPath] = pkgs[i].Export
+
+		if !pkgs[i].DepOnly && pkgs[i].Module != nil && s.modulePath == "" {
+			s.modulePath = pkgs[i].Module.Path
+		}
+	}
+
+	imp := importer.ForCompiler(s.fset, "gc", func(path string) (io.ReadCloser, error) {
+		file := exports[path]
+		if file == "" {
+			return nil, fmt.Errorf("%w: no export data for %s", ErrLoad, path)
+		}
+
+		return os.Open(file)
+	})
+
+	for i := range pkgs {
+		if pkgs[i].DepOnly {
+			continue
+		}
+
+		err := s.pkg(&pkgs[i], imp)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// list runs `go list` for the patterns; with the extra flags `-deps -export` it also lists the export data of
+// everything they import. A listing without them does not build anything.
+func list(ctx context.Context, dir string, build Build, patterns, extra []string) ([]listedPackage, error) {
+	args := append([]string{"list", "-json"}, extra...)
+	if len(build.Tags) > 0 {
+		args = append(args, "-tags="+strings.Join(build.Tags, ","))
+	}
+
+	args = append(args, patterns...)
 
 	var stderr bytes.Buffer
 
@@ -153,6 +228,14 @@ func list(ctx context.Context, dir string, tags []string) ([]listedPackage, erro
 	cmd.Dir = dir
 	// one module, as in CI: a go.work file of the machine does not change what is checked
 	cmd.Env = append(os.Environ(), "GOWORK=off")
+	if build.GOOS != "" {
+		cmd.Env = append(cmd.Env, "GOOS="+build.GOOS)
+	}
+
+	if build.GOARCH != "" {
+		cmd.Env = append(cmd.Env, "GOARCH="+build.GOARCH)
+	}
+
 	cmd.Stderr = &stderr
 
 	out, err := cmd.Output()
@@ -180,14 +263,24 @@ func list(ctx context.Context, dir string, tags []string) ([]listedPackage, erro
 	}
 }
 
+// site is one assertion that the rule flags, before the allow-list judges it.
+type site struct {
+	file     string
+	function string
+	typ      string
+	message  string
+	line     int
+	col      int
+}
+
 // scanner collects the findings of the packages.
 type scanner struct {
 	fset       *token.FileSet
 	root       string
 	modulePath string
 	allow      []Allowed
-	used       []int
-	findings   []Finding
+	sites      map[string]site
+	seen       map[string]bool
 }
 
 // pkg type-checks one package from its source and looks at its assertions.
@@ -206,6 +299,10 @@ func (s *scanner) pkg(pkg *listedPackage, imp types.Importer) error {
 		}
 
 		files = append(files, file)
+	}
+
+	for _, name := range pkg.GoFiles {
+		s.seen[filepath.Join(pkg.Dir, name)] = true
 	}
 
 	var typeErrs []error
@@ -315,16 +412,18 @@ func funcName(decl *ast.FuncDecl) string {
 // assertion judges one assertion of target on the value operand.
 func (s *scanner) assertion(file, function string, operand, target ast.Expr, info *types.Info) {
 	known, ok := info.Types[target]
-	if !ok || !known.IsType() || !isInterface(known.Type) {
+	if !ok || !known.IsType() {
+		return
+	}
+
+	// a type parameter may stand for an interface: it is judged by the operand alone
+	param := isTypeParam(known.Type)
+	if !param && !isInterface(known.Type) {
 		return
 	}
 
 	_, inline := target.(*ast.InterfaceType)
-
-	port := ""
-	if operand != nil {
-		port = s.portName(info.Types[operand].Type)
-	}
+	port := s.operandPort(operand, info)
 
 	if !inline && port == "" {
 		return
@@ -333,25 +432,84 @@ func (s *scanner) assertion(file, function string, operand, target ast.Expr, inf
 	typ := types.TypeString(known.Type, packageName)
 	pos := s.fset.Position(target.Pos())
 
-	idx := slices.IndexFunc(s.allow, func(entry Allowed) bool {
-		return entry.File == file && entry.Func == function && entry.Type == typ
-	})
-	if idx >= 0 {
-		s.used[idx]++
-
-		return
-	}
-
 	msg := fmt.Sprintf("%s: %s", function, adviceInline)
 	if !inline {
 		msg = fmt.Sprintf("%s: %s is asserted to %s: %s", function, port, typ, advicePort)
 	}
 
-	s.findings = append(s.findings, Finding{File: file, Line: pos.Line, Func: function, Type: typ, Message: msg})
+	s.sites[fmt.Sprintf("%s:%d:%d", pos.Filename, pos.Line, pos.Column)] = site{
+		file: file, function: function, typ: typ, message: msg, line: pos.Line, col: pos.Column,
+	}
+}
+
+// operandPort is the name of the port that the operand of an assertion holds, or "". It looks through parentheses and
+// through a conversion to the empty interface (`any(port).(io.Closer)`), and takes the constraint of a type parameter.
+func (s *scanner) operandPort(operand ast.Expr, info *types.Info) string {
+	if operand == nil {
+		return ""
+	}
+
+	expr := ast.Unparen(operand)
+
+	for {
+		call, ok := expr.(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			break
+		}
+
+		fun, known := info.Types[call.Fun]
+		if !known || !fun.IsType() || !isEmptyInterface(fun.Type) {
+			break
+		}
+
+		expr = ast.Unparen(call.Args[0])
+	}
+
+	typ := info.Types[expr].Type
+	if param, ok := types.Unalias(typ).(*types.TypeParam); ok {
+		typ = param.Constraint()
+	}
+
+	if name := s.portName(typ); name != "" {
+		return name
+	}
+
+	// an unnamed constraint may embed a port: interface{ Port }
+	if iface, ok := typ.(*types.Interface); ok {
+		for i := range iface.NumEmbeddeds() {
+			if name := s.portName(iface.EmbeddedType(i)); name != "" {
+				return name
+			}
+		}
+	}
+
+	return ""
+}
+
+// isTypeParam says whether t is a type parameter.
+func isTypeParam(t types.Type) bool {
+	_, ok := types.Unalias(t).(*types.TypeParam)
+
+	return ok
+}
+
+// isEmptyInterface says whether t is `any` or `interface{}` (or a name for one).
+func isEmptyInterface(t types.Type) bool {
+	if !isInterface(t) {
+		return false
+	}
+
+	iface, ok := t.Underlying().(*types.Interface)
+
+	return ok && iface.NumMethods() == 0
 }
 
 // portName is the name of the interface type t when it is declared in the module, or "".
 func (s *scanner) portName(t types.Type) string {
+	if t == nil {
+		return ""
+	}
+
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok || !isInterface(named) || named.Obj().Pkg() == nil {
 		return ""
@@ -388,20 +546,47 @@ func isInterface(t types.Type) bool {
 // packageName qualifies a type with the name of its package.
 func packageName(pkg *types.Package) string { return pkg.Name() }
 
-// report is the findings in the order of the files, then the stale entries of the allow-list.
+// report judges the sites against the allow-list: the findings are the sites that no entry covers (in the order of
+// the files), then the entries whose count is not the number of sites they match.
 func (s *scanner) report() []Finding {
-	out := slices.Clone(s.findings)
+	sites := make([]site, 0, len(s.sites))
+	for _, st := range s.sites {
+		sites = append(sites, st)
+	}
 
-	slices.SortFunc(out, func(a, b Finding) int {
-		if c := strings.Compare(a.File, b.File); c != 0 {
-			return c
-		}
-
-		return a.Line - b.Line
+	slices.SortFunc(sites, func(a, b site) int {
+		return cmp.Or(strings.Compare(a.file, b.file), a.line-b.line, a.col-b.col)
 	})
 
+	used := make([]int, len(s.allow))
+
+	var out []Finding
+
+	for _, st := range sites {
+		idx := slices.IndexFunc(s.allow, func(entry Allowed) bool {
+			return entry.File == st.file && entry.Func == st.function && entry.Type == st.typ
+		})
+		if idx >= 0 && used[idx] < s.allow[idx].want() {
+			used[idx]++
+
+			continue
+		}
+
+		msg := st.message
+		if idx >= 0 {
+			msg = fmt.Sprintf(
+				"%s (the allow-list allows %d assertion(s) of %s in %s of %s, and this is one more. Do not raise the count: "+
+					"add the method to the port)",
+				st.message, s.allow[idx].want(), st.typ, st.function, st.file,
+			)
+		}
+
+		out = append(out, Finding{File: st.file, Line: st.line, Func: st.function, Type: st.typ, Message: msg})
+	}
+
 	for i, entry := range s.allow {
-		if s.used[i] == 0 {
+		switch {
+		case used[i] == 0:
 			out = append(out, Finding{
 				Func: entry.Func,
 				Type: entry.Type,
@@ -410,6 +595,19 @@ func (s *scanner) report() []Finding {
 					entry.Type,
 					entry.Func,
 					entry.File,
+				),
+			})
+		case used[i] < entry.want():
+			out = append(out, Finding{
+				Func: entry.Func,
+				Type: entry.Type,
+				Message: fmt.Sprintf(
+					"allow-list entry too high: %s in %s of %s matches %d assertion(s), the entry says %d. Lower the count",
+					entry.Type,
+					entry.Func,
+					entry.File,
+					used[i],
+					entry.want(),
 				),
 			})
 		}

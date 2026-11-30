@@ -76,6 +76,94 @@ type impl struct{}
 func (*impl) Get() string { return "" }
 `
 
+const anySource = `package fixture
+
+import "io"
+
+type Port interface{ Get() string }
+
+type Both interface {
+	Port
+}
+
+func convert(p Port) bool {
+	_, ok := any(p).(io.Closer)
+	return ok
+}
+
+func parens(p Port) bool {
+	_, ok := (any((p))).(io.Closer)
+	return ok
+}
+
+func emptyLiteral(p Port) bool {
+	_, ok := interface{}(p).(io.Closer)
+	return ok
+}
+
+func viaSwitch(p Port) bool {
+	switch any(p).(type) {
+	case io.Closer:
+		return true
+	}
+
+	return false
+}
+
+func constrained[P Port](p P) bool {
+	_, ok := any(p).(io.Closer)
+	return ok
+}
+
+func embedded[P interface{ Port }](p P) bool {
+	_, ok := any(p).(io.Closer)
+	return ok
+}
+
+func target[T any](p Port) bool {
+	_, ok := any(p).(T)
+	return ok
+}
+
+func notAPort(v io.Reader) bool {
+	_, ok := any(v).(io.Closer)
+	return ok
+}
+
+func plain[T any](v T) bool {
+	_, ok := any(v).(io.Closer)
+	return ok
+}
+`
+
+// helperSource is the case the check cannot see: the port is handed to a helper that takes any and asserts there.
+const helperSource = `package fixture
+
+import "io"
+
+type Port interface{ Get() string }
+
+func helper(v any) bool {
+	_, ok := v.(io.Closer)
+	return ok
+}
+
+func use(p Port) bool { return helper(p) }
+`
+
+const twiceSource = `package fixture
+
+import "io"
+
+type Port interface{ Get() string }
+
+func twice(p Port) bool {
+	_, first := p.(io.Closer)
+	_, second := p.(io.Closer)
+	return first && second
+}
+`
+
 func TestCheckAssertions(t *testing.T) {
 	t.Parallel()
 
@@ -88,6 +176,7 @@ func TestCheckAssertions(t *testing.T) {
 
 	tests := []struct {
 		files        map[string]string
+		builds       []archtest.Build
 		name         string
 		allow        []archtest.Allowed
 		wantFindings []want
@@ -144,6 +233,74 @@ func TestCheckAssertions(t *testing.T) {
 			wantMessages: []string{"f: " + inlineNotice},
 		},
 		{
+			name:  "an assertion through a conversion to any is found, in each spelling",
+			files: map[string]string{"any.go": anySource},
+			wantFindings: []want{
+				{File: "any.go", Line: 12, Func: "convert", Type: typeCloser},
+				{File: "any.go", Line: 17, Func: "parens", Type: typeCloser},
+				{File: "any.go", Line: 22, Func: "emptyLiteral", Type: typeCloser},
+				{File: "any.go", Line: 28, Func: "viaSwitch", Type: typeCloser},
+				{File: "any.go", Line: 36, Func: "constrained", Type: typeCloser},
+				{File: "any.go", Line: 41, Func: "embedded", Type: typeCloser},
+				{File: "any.go", Line: 46, Func: "target", Type: "T"},
+			},
+			wantMessages: []string{
+				"convert: fixture.Port is asserted to io.Closer: " + portNotice,
+				"parens: fixture.Port is asserted to io.Closer: " + portNotice,
+				"emptyLiteral: fixture.Port is asserted to io.Closer: " + portNotice,
+				"viaSwitch: fixture.Port is asserted to io.Closer: " + portNotice,
+				"constrained: fixture.Port is asserted to io.Closer: " + portNotice,
+				"embedded: fixture.Port is asserted to io.Closer: " + portNotice,
+				"target: fixture.Port is asserted to T: " + portNotice,
+			},
+		},
+		{
+			name:         "a port handed to a helper that takes any is out of reach (left to review)",
+			files:        map[string]string{"helper.go": helperSource},
+			wantFindings: nil,
+		},
+		{
+			name:  "a second assertion of a listed type in a function is reported",
+			files: map[string]string{"twice.go": twiceSource},
+			allow: []archtest.Allowed{
+				{File: "twice.go", Func: "twice", Type: typeCloser, Group: archtest.GroupKept, Reason: "r"},
+			},
+			wantFindings: []want{{File: "twice.go", Line: 9, Func: "twice", Type: typeCloser}},
+			wantMessages: []string{"twice: fixture.Port is asserted to io.Closer: " + portNotice},
+		},
+		{
+			name:  "an entry with the right count silences every site it counts",
+			files: map[string]string{"twice.go": twiceSource},
+			allow: []archtest.Allowed{
+				{File: "twice.go", Func: "twice", Type: typeCloser, Group: archtest.GroupKept, Reason: "r", Count: 2},
+			},
+			wantFindings: nil,
+		},
+		{
+			name:  "an entry whose count is above the number of sites is reported",
+			files: map[string]string{"twice.go": twiceSource},
+			allow: []archtest.Allowed{
+				{File: "twice.go", Func: "twice", Type: typeCloser, Group: archtest.GroupKept, Reason: "r", Count: 3},
+			},
+			wantFindings: []want{{Func: "twice", Type: typeCloser}},
+			wantMessages: []string{
+				"allow-list entry too high: io.Closer in twice of twice.go matches 2 assertion(s), the entry says 3",
+			},
+		},
+		{
+			name: "a file of another operating system is scanned, and a site that two builds see is reported once",
+			files: map[string]string{
+				"common.go":      "package fixture\n\nfunc c(v any) bool {\n\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n",
+				"win_windows.go": "package fixture\n\nfunc w(v any) bool {\n\t_, ok := v.(interface{ Close() error })\n\treturn ok\n}\n",
+			},
+			builds: []archtest.Build{{}, {GOOS: "windows"}, {Tags: []string{"x"}}},
+			wantFindings: []want{
+				{File: "common.go", Line: 4, Func: "c", Type: typeClose},
+				{File: "win_windows.go", Line: 4, Func: "w", Type: typeClose},
+			},
+			wantMessages: []string{"c: " + inlineNotice, "w: " + inlineNotice},
+		},
+		{
 			name:    "a package that does not type-check is an error",
 			files:   map[string]string{"bad.go": "package fixture\n\nvar x int = \"s\"\n"},
 			wantErr: true,
@@ -161,7 +318,12 @@ func TestCheckAssertions(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
 			}
 
-			findings, err := archtest.CheckAssertions(t.Context(), dir, nil, tt.allow)
+			builds := tt.builds
+			if builds == nil {
+				builds = []archtest.Build{{}}
+			}
+
+			findings, err := archtest.CheckAssertions(t.Context(), dir, builds, tt.allow)
 			if tt.wantErr {
 				require.ErrorIs(t, err, archtest.ErrLoad)
 
