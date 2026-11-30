@@ -214,14 +214,14 @@ type Persist struct {
 	Signature []byte
 }
 
-// Hooks are the seams the state directory (package statedir) plugs into. Every field is optional. A hook runs on the
+// Hooks are the seams the cache directory (package statedir) plugs into. Every field is optional. A hook runs on the
 // polling goroutine and must not block. A panic in a hook is recovered, logged once per hook, counted in
 // [Status.HookPanics], and polling goes on. The arguments of Save and OnRound are read-only: do not change them
 // and do not keep them without copying.
 type Hooks struct {
 	// Restore is called once when [Reader.Run] starts. It returns [ErrNothingRestored] when nothing was saved.
 	Restore func() (*Restored, error)
-	// Save is called after every published snapshot. It must return quickly: a state directory queues the write.
+	// Save is called after every published snapshot. It must return quickly: a cache directory queues the write.
 	Save func(Persist)
 	// StateStatus is called every time the status is made (a restore and each live round) and returns the state
 	// of the persistence behind Save and Restore, for [Status.State]. It must not block.

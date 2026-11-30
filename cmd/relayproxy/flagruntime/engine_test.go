@@ -383,7 +383,7 @@ connections:
   main: {type: s3, bucket: b}
 controlPlane:
   connection: main
-  stateDir: /var/a
+  cacheDir: /var/a
   manifest: {key: m.yaml}
 `
 
@@ -426,14 +426,14 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			wantPending: []string{flagruntime.SettingServerShutdown},
 		},
 		{
-			name: "a changed unix socket, state dir and control plane connection are reported",
+			name: "a changed unix socket, cache dir and control plane connection are reported",
 			edits: [][2]string{
 				{"/run/a.sock", "/run/b.sock"}, {"/var/a", "/var/b"}, {"connection: main", "connection: other"},
 			},
 			wantAdmin: []string{adminOne},
 			wantPending: []string{
-				flagruntime.SettingControlPlaneConn,
 				flagruntime.SettingControlPlaneState,
+				flagruntime.SettingControlPlaneConn,
 				flagruntime.SettingServerUnixSocket,
 			},
 		},
@@ -462,7 +462,7 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 		{
 			name: "a removed control plane is reported",
 			edits: [][2]string{
-				{"controlPlane:\n  connection: main\n  stateDir: /var/a\n  manifest: {key: m.yaml}\n", ""},
+				{"controlPlane:\n  connection: main\n  cacheDir: /var/a\n  manifest: {key: m.yaml}\n", ""},
 			},
 			wantAdmin:   []string{adminOne},
 			wantPending: []string{flagruntime.SettingControlPlane},

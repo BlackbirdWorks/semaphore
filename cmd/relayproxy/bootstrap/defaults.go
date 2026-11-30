@@ -12,6 +12,7 @@ const (
 	DefaultServiceName    = "semaphore"
 	DefaultSampler        = "parentbased_always_off"
 	DefaultPollInterval   = 60 * time.Second
+	DefaultClaimGrace     = 10 * time.Minute
 	DefaultJitter         = 0.1
 	DefaultConnectTimeout = 10 * time.Second
 	DefaultRequestTimeout = 30 * time.Second
@@ -86,6 +87,7 @@ func (c *Config) applyDefaults() {
 			direct.PollInterval = orDefault(direct.PollInterval, Duration(DefaultPollInterval))
 			direct.Jitter = orDefault(direct.Jitter, DefaultJitter)
 			direct.MaxObjects = orDefault(direct.MaxObjects, DefaultMaxObjects)
+			direct.ClaimGrace = orDefault(direct.ClaimGrace, Duration(DefaultClaimGrace))
 		}
 
 		manifest := &c.ControlPlane.Manifest

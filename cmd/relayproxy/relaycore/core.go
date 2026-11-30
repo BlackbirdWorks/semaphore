@@ -3,6 +3,8 @@ package relaycore
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -40,10 +43,12 @@ type Deps struct {
 	Jitter func() float64
 	// TuneReader changes the configuration of the reader after it was made from the bootstrap file.
 	TuneReader func(*manifestreader.Config)
-	// StateFS is the file system of the state directory; nil is the real one.
+	// StateFS is the file system of the cache directory; nil is the real one.
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
 	NewManager events.NewManagerFunc
+	// Now is the clock of the request limits of the connections; nil is [clock.Now].
+	Now func() time.Time
 	// Broadcast is called with every change of a flag set, see [events.RuntimeConfig.Broadcast].
 	Broadcast func(flagruntime.Change)
 	// Hooks are the hooks of the reconcile engine.
@@ -58,12 +63,12 @@ type Deps struct {
 }
 
 // Status is the status of a core: the joined status of the reader, the source and the engine, the one of the
-// exporters and notifiers, and the state directory. It holds no API key and no secret.
+// exporters and notifiers, and the cache directory. It holds no API key and no secret.
 type Status struct {
 	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
 	Segments SegmentsStatus `json:"segments"`
-	// StateDirDisabled is the reason there is no state directory although one was asked for; empty otherwise.
-	StateDirDisabled string `json:"stateDirDisabled,omitempty"`
+	// CacheDirDisabled is the reason there is no cache directory although one was asked for; empty otherwise.
+	CacheDirDisabled string `json:"cacheDirDisabled,omitempty"`
 	// Accelerator is the status of the event accelerator of the manifest reader; nil when it is not configured.
 	Accelerator *eventaccel.Status `json:"eventAccelerator,omitempty"`
 	// Events is the status of the exporters and notifiers.
@@ -72,6 +77,8 @@ type Status struct {
 	Reloads ReloadStats `json:"reloads"`
 	// Direct is the status of the source that computes the manifest; nil in the published way.
 	Direct *directsource.Status `json:"direct,omitempty"`
+	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
+	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
 	// Source is the status of the reader, the engine and the running runtime.
 	Source controlsource.Status `json:"source"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
@@ -81,10 +88,20 @@ type Status struct {
 	Bootstrapped bool `json:"bootstrapped"`
 }
 
+// RequestLimitStatus is the request limit of one connection and what it refused.
+type RequestLimitStatus struct {
+	// Connection is the name of the connection.
+	Connection string `json:"connection"`
+	// MaxPerSecond is the limit of maxRequestsPerSecond.
+	MaxPerSecond int `json:"maxPerSecond"`
+	// Refused counts the requests that were not made because the limit was reached.
+	Refused uint64 `json:"refused"`
+}
+
 // WorkStats is the work the relay does besides serving, read at scrape time by the metrics and by nothing on the path
 // of a probe: it takes locks and walks caches that [Core.Status] does not.
 type WorkStats struct {
-	// StateWriter is the work of the writer of the state directory; zero when there is no state directory.
+	// StateWriter is the work of the writer of the cache directory; zero when there is no cache directory.
 	StateWriter StateWriterStats `json:"stateWriter"`
 	// Evaluation is the view of the caches of the evaluation service that every flag set shares: the queries it
 	// compiled and parsed, and what it keeps. Reading it takes no part in an evaluation.
@@ -97,7 +114,7 @@ type WorkStats struct {
 // the file) by outcome, and keeps the last ones.
 type ReloadStats = reloadstats.Stats
 
-// StateWriterStats is the work of the writer of the state directory: the snapshots that wait for the engine and the
+// StateWriterStats is the work of the writer of the cache directory: the snapshots that wait for the engine and the
 // objects visited to find the content the runtime holds.
 type StateWriterStats = statewriter.Stats
 
@@ -140,7 +157,9 @@ type Core struct {
 	source *controlsource.Source
 	events *events.Runtime
 	state  *statedir.Store
-	// writer hands the state directory what the runtime serves; nil without a state directory.
+	// limits are the request limits of the connections that have one, by connection name.
+	limits map[string]*ratelimit.Store
+	// writer hands the cache directory what the runtime serves; nil without a cache directory.
 	writer *statewriter.Writer
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
@@ -156,7 +175,7 @@ type Core struct {
 	readerMetrics *metric.ManifestReader
 	accelMetrics  *metric.EventAccelerator
 	cancel        context.CancelFunc
-	// runDone is closed when the loops of Run ended and the state directory was flushed.
+	// runDone is closed when the loops of Run ended and the cache directory was flushed.
 	runDone chan struct{}
 	// finished is closed when the first Shutdown did its work, with its error in shutdownErr (written before the
 	// close).
@@ -213,8 +232,9 @@ func (c *Core) Status() Status {
 
 	return Status{
 		Direct:           direct,
+		RequestLimits:    c.requestLimits(),
 		Accelerator:      c.acceleratorStatus(),
-		StateDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
+		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),
 		Bootstrapped: c.engine.Bootstrapped(), Segments: c.segmentsStatus(),
 	}
@@ -231,7 +251,21 @@ func (c *Core) WorkStats() WorkStats {
 	return WorkStats{StateWriter: written, Evaluation: c.svc.Stats(), RefreshWaiting: c.reader.RefreshWaiting()}
 }
 
-// readerStatus is the status of the reader with the state of the state directory as it is now.
+// requestLimits reads the limits of the connections, in name order.
+func (c *Core) requestLimits() []RequestLimitStatus {
+	out := make([]RequestLimitStatus, 0, len(c.limits))
+
+	for _, name := range slices.Sorted(maps.Keys(c.limits)) {
+		limit := c.limits[name]
+		out = append(out, RequestLimitStatus{
+			Connection: name, MaxPerSecond: limit.PerSecond(), Refused: limit.Refused(),
+		})
+	}
+
+	return out
+}
+
+// readerStatus is the status of the reader with the state of the cache directory as it is now.
 func (c *Core) readerStatus() manifestreader.Status {
 	status := c.reader.Status()
 	if c.state != nil {

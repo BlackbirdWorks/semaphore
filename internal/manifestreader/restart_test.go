@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
-// stateRun is a state directory with its writer running.
+// stateRun is a cache directory with its writer running.
 type stateRun struct {
 	t      testing.TB
 	store  *statedir.Store
@@ -68,7 +68,7 @@ func (s *stateRun) close() {
 	})
 }
 
-// startWithState starts a reader with the state directory behind its hooks, with the jitter off.
+// startWithState starts a reader with the cache directory behind its hooks, with the jitter off.
 func startWithState(tb testing.TB, store *fakeStore, dir string, fsys statedir.FS) (*rig, *stateRun) {
 	tb.Helper()
 
@@ -84,7 +84,7 @@ func startWithState(tb testing.TB, store *fakeStore, dir string, fsys statedir.F
 	return rdr, state
 }
 
-// fileOf is the object file of content in a state directory.
+// fileOf is the object file of content in a cache directory.
 func fileOf(dir, content string) string {
 	return filepath.Join(dir, "objects", controlplane.ChecksumOf([]byte(content)).Value)
 }
@@ -179,7 +179,7 @@ func TestRestart_CorruptedFilesCostExactlyWhatTheyShould(t *testing.T) {
 	objs := threeObjects()
 	alpha := objs[0]
 
-	// damage is what happens to the state directory between the two runs
+	// damage is what happens to the cache directory between the two runs
 	tests := []struct {
 		damage    func(t *testing.T, dir string)
 		fsys      func() statedir.FS

@@ -172,14 +172,14 @@ const (
 	RestoreEmpty = "empty"
 	// RestoreFailed: the saved state could not be read at all (an unreadable directory).
 	RestoreFailed = "failed"
-	// RestoreDisabled: the state directory is not used (it was refused: see [StateStatus.DisabledReason]).
+	// RestoreDisabled: the cache directory is not used (it was refused: see [StateStatus.DisabledReason]).
 	RestoreDisabled = "disabled"
 )
 
-// States of the flush of the parent directories of a state directory that was created, in
+// States of the flush of the parent directories of a cache directory that was created, in
 // [StateStatus.ParentSync]. The set is closed; the empty value is "nothing to report".
 const (
-	// ParentSyncSkipped: a parent could not be opened for the flush for lack of permission. The state directory is
+	// ParentSyncSkipped: a parent could not be opened for the flush for lack of permission. The cache directory is
 	// used all the same (it is a cache); after a power loss the directory entry itself may be missing, and the relay
 	// then starts as on a first run.
 	ParentSyncSkipped = "skipped"
@@ -197,7 +197,7 @@ type StateStatus struct {
 	LastSaveError string `json:"lastSaveError"`
 	// ParentSync is a ParentSync* constant, or empty.
 	ParentSync string `json:"parentSync"`
-	// DisabledReason is the closed code of the refusal of the state directory (with [RestoreDisabled]).
+	// DisabledReason is the closed code of the refusal of the cache directory (with [RestoreDisabled]).
 	DisabledReason string `json:"disabledReason"`
 	// Saves and SaveErrors count the writes that ended, and the ones that failed.
 	Saves      uint64 `json:"saves"`

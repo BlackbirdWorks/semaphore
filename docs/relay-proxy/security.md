@@ -64,9 +64,9 @@ by a client of that flag set. Treat the admin keys as secrets.
 - A validation error of a flag-set document never prints a key; a duplicate names the path of the first use.
 - A URL that is printed must not carry credentials; the file is refused when it does.
 
-## State directory
+## Cache directory
 
-`controlPlane.stateDir` holds a copy of what the relay serves, including the flag-set documents with their plain API
+`controlPlane.cacheDir` holds a copy of what the relay serves, including the flag-set documents with their plain API
 keys. Treat it as sensitive.
 
 - The relay creates the directory with mode `0700` and its files with mode `0600`. An existing directory keeps its mode.

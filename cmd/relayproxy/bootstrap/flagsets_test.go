@@ -25,7 +25,7 @@ func TestFlagSets_Errors(t *testing.T) {
 		},
 		{
 			name:    "neither way is set",
-			doc:     control + "controlPlane:\n  stateDir: /var/lib/semaphore\n",
+			doc:     control + "controlPlane:\n  cacheDir: /var/lib/semaphore\n",
 			wantErr: bootstrap.ErrMissingValue, wantPath: "controlPlane", wantLine: 4,
 		},
 		{
@@ -92,10 +92,10 @@ func TestFlagSets_Valid(t *testing.T) {
 	}{
 		{name: "the defaults", doc: directDoc, wantInterval: time.Minute, wantSources: 1},
 		{
-			name:         "a state directory and a poll interval",
+			name:         "a cache directory and a poll interval",
 			wantInterval: 30 * time.Second,
 			wantState:    "/var/lib/semaphore",
-			doc:          directDoc + "controlPlane:\n  stateDir: /var/lib/semaphore\n  direct: {pollInterval: 30s}\n",
+			doc:          directDoc + "controlPlane:\n  cacheDir: /var/lib/semaphore\n  direct: {pollInterval: 30s}\n",
 			wantSources:  1,
 		},
 		{
@@ -118,7 +118,7 @@ func TestFlagSets_Valid(t *testing.T) {
 
 			assert.Len(t, cfg.FlagSets.Sources, tt.wantSources)
 			assert.Equal(t, tt.wantInterval, time.Duration(*cfg.ControlPlane.Direct.PollInterval))
-			assert.Equal(t, tt.wantState, cfg.ControlPlane.StateDir)
+			assert.Equal(t, tt.wantState, cfg.ControlPlane.CacheDir)
 			assert.Empty(t, cfg.ControlPlane.Connection)
 		})
 	}

@@ -8,7 +8,7 @@ says what runs, what a reload changes, and how the relay stops.
 - **Connections**: one client per AWS connection, with secrets resolved from the environment or files.
 - **Control plane store**: S3, a directory or another store by the type of `controlPlane.connection`. A manifest can
   list objects of any connection of the file.
-- **State directory**: opened if `controlPlane.stateDir` is set. A directory that cannot be used (a file, a
+- **Cache directory**: opened if `controlPlane.cacheDir` is set. A directory that cannot be used (a file, a
   world-writable directory, locked by another process) never stops the relay: it runs without one and the status says
   why.
 - **Manifest reader**: polls the manifest with conditional requests and fetches only the objects that changed.
@@ -34,7 +34,7 @@ example `connections.control.path`, and never holds a credential.
 
 ## Shut down
 
-On `SIGTERM` the relay stops in order: the reader and the engine stop, the state directory writes the last snapshot, and
+On `SIGTERM` the relay stops in order: the reader and the engine stop, the cache directory writes the last snapshot, and
 the exporters and notifiers drain until the shutdown deadline. See
 [Shutdown in Kubernetes](probes.md#shutdown-in-kubernetes).
 

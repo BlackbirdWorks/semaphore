@@ -32,7 +32,7 @@ const (
 	helpFlag    = "--help"
 
 	testVersion   = "v1.2.3"
-	stateDirValue = "/var/s"
+	cacheDirValue = "/var/s"
 	helpName      = "help"
 
 	// unknownFlagText is what the parser says of an unknown flag.

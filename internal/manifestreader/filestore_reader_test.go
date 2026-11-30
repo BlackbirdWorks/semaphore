@@ -447,7 +447,7 @@ func TestFileReader_RestartWithStateDirectoryCostsOneConditionalRead(t *testing.
 	state2 := openState(t, dir, nil)
 	second := startFileRig(t, root, manifestreader.WithHooks(state2.store.Hooks()))
 
-	assert.Equal(t, snapOf(1, allOK(t, objs...)), second.snapshot(), "served from the state directory before any read")
+	assert.Equal(t, snapOf(1, allOK(t, objs...)), second.snapshot(), "served from the cache directory before any read")
 	assert.Equal(
 		t,
 		[]call{manifestCall(manifestETagOnDisk(t, root))},

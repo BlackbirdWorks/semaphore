@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
-// objectsOnDisk is the set of the object files of a state directory, by content (the contents given).
+// objectsOnDisk is the set of the object files of a cache directory, by content (the contents given).
 func objectsOnDisk(tb testing.TB, dir string, contents ...string) []string {
 	tb.Helper()
 

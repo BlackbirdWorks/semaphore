@@ -179,20 +179,20 @@ func filePut(t *testing.T, dir string) func(string, []byte) {
 }
 
 // fileDoc is a bootstrap file whose control plane is a directory.
-func fileDoc(dir, stateDir string) string {
+func fileDoc(dir, cacheDir string) string {
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + controlDoc(
 		connName,
-		stateDir,
+		cacheDir,
 	)
 
 	return doc
 }
 
-func controlDoc(conn, stateDir string) string {
+func controlDoc(conn, cacheDir string) string {
 	doc := "controlPlane:\n  connection: " + conn + "\n  manifest: {key: " + manifestKey + ", channel: " +
 		channelName + ", jitter: 0}\n"
-	if stateDir != "" {
-		doc += "  stateDir: " + stateDir + "\n"
+	if cacheDir != "" {
+		doc += "  cacheDir: " + cacheDir + "\n"
 	}
 
 	return doc + "exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " +

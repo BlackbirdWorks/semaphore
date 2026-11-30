@@ -45,7 +45,7 @@ func scaleListing() *listing {
 }
 
 // TestScaleColdStart: a cold start of the whole fleet costs one fetch per object when the relay has no state
-// directory, and no object fetch at all (one conditional poll of the manifest) when it has the state directory of
+// directory, and no object fetch at all (one conditional poll of the manifest) when it has the cache directory of
 // an earlier run.
 func TestScaleColdStart(t *testing.T) {
 	t.Parallel()
@@ -60,7 +60,7 @@ func TestScaleColdStart(t *testing.T) {
 		seed        bool
 	}{
 		{
-			name:     "without the state directory",
+			name:     "without the cache directory",
 			wantPoll: manifestreader.PollUpdated,
 			wantFetched: func(keys map[string]string, _ string) []storeCall {
 				calls := make([]storeCall, 0, len(keys)+1)
@@ -74,7 +74,7 @@ func TestScaleColdStart(t *testing.T) {
 			},
 		},
 		{
-			name:     "with the state directory",
+			name:     "with the cache directory",
 			seed:     true,
 			wantPoll: manifestreader.PollNotModified,
 			wantFetched: func(_ map[string]string, manifestETag string) []storeCall {

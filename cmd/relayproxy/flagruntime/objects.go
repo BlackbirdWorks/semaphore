@@ -34,7 +34,7 @@ func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState 
 }
 
 // adoptsStale tells that a stale object is read: it carries bytes (the last good content of the manifest reader,
-// for example restored from its state directory) and this runtime has no content of the name yet. Without it a
+// for example restored from its cache directory) and this runtime has no content of the name yet. Without it a
 // restart would lose the last-known-good content that the reader kept for it.
 func adoptsStale(obj *Object, held bool) bool {
 	return !held && len(obj.Bytes) > 0

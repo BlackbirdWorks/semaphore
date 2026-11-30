@@ -17,14 +17,21 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/controlplane/flagcheck"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
+
+// errCannotList is why a connection could not be listed: its kind has no listing.
+var errCannotList = errors.New("the connection cannot list")
 
 // Defaults of [Config].
 const (
@@ -45,6 +52,17 @@ const (
 	maxLoggedIgnored = 5
 	// listFactor bounds the keys a prefix may hold, in multiples of the largest number of objects.
 	listFactor = 2
+	// maxPrefixEntries is the number of prefix entries one flag set file may have: each costs one list request per round.
+	maxPrefixEntries = 16
+	// maxHeld is the number of released names and API keys the source holds for their owners at one time.
+	maxHeld = 5000
+	// maxShown is the length of a text of a flag set file that an error repeats.
+	maxShown = 40
+	// maxMissSkip is the largest number of rounds a missing flag file is not asked for again; the first wait is
+	// firstMissSkip, and each one is missGrowth times the one before.
+	maxMissSkip   = 8
+	firstMissSkip = 2
+	missGrowth    = 2
 )
 
 // Backend is what a round needs from one connection of the bootstrap file. The connection layer builds it from the
@@ -67,6 +85,8 @@ type Config struct {
 	Backends map[string]Backend
 	// Logger receives one line per distinct failure; nil discards.
 	Logger *slog.Logger
+	// Now reads the time; nil is clock.Now.
+	Now func() time.Time
 	// Spec says what to read.
 	Spec Spec
 	// MaxObjects is the largest number of objects of a manifest (default controlplane.DefaultMaxObjects).
@@ -79,6 +99,9 @@ type Config struct {
 	MaxSetFileBytes int64
 	// Concurrency is the number of objects read at the same time (default [DefaultConcurrency]).
 	Concurrency int
+	// ClaimGrace is how long a flag set name or API key that its flag set file released (the file is gone, or no
+	// longer claims it) stays reserved for that file before another file may take it. Zero turns it off.
+	ClaimGrace time.Duration
 }
 
 // Source computes the manifest. It is safe for concurrent use; the rounds are serialised.
@@ -90,13 +113,18 @@ type Source struct {
 	log      *slog.Logger
 	backends map[string]Backend
 	cache    map[string]*entry
+	// lastGood is the last good version of each flag set file, by the name of its object.
 	lastGood map[string]*variant
-	// owner, keyOwner and pubOwner say which flag set file (by the name of its object) held a flag set name, an API key
-	// and a flag key of the public flag sets in the generation that is served; a name, key or flag key that two files
-	// claim stays with its owner, and with nobody when there is none.
-	owner    map[string]string
-	keyOwner map[string]string
+	// misses remembers the flag files that were missing, by cache key.
+	misses map[string]miss
+	// owner and keyOwner say which flag set file held a flag set name and an API key (by its hash) in the generation
+	// that is served, or held it until a time when the file released it; pubOwner says which one held a flag key of
+	// the public flag sets. A name, key or flag key that two files claim stays with its owner, and with nobody when
+	// there is none.
+	owner    map[string]holder
+	keyOwner map[string]holder
 	pubOwner map[string]string
+	now      func() time.Time
 
 	manifest   *controlplane.Manifest
 	served     map[string]servedObject
@@ -109,8 +137,9 @@ type Source struct {
 	spec       Spec
 	cfg        Config
 
-	stats Status
-	gen   uint64
+	stats   Status
+	gen     uint64
+	roundNo uint64
 
 	// roundMu serialises the rounds and guards cache and lastGood.
 	roundMu sync.Mutex
@@ -135,6 +164,9 @@ type entry struct {
 	flagKeys   []string
 	flags      int
 	transient  bool
+	// missing tells that the object does not exist; skipped, that this was known without asking for it.
+	missing bool
+	skipped bool
 }
 
 // want is one object a round has to know. size is the size the listing gave, zero when it is not known; limit is the
@@ -146,6 +178,10 @@ type want struct {
 	ref    FileRef
 	size   int64
 	limit  int64
+	// absent tells that a listing of this round says the object does not exist; skipMiss, that it was missing in an
+	// earlier round and is not asked for again yet.
+	absent   bool
+	skipMiss bool
 }
 
 // located is an object a flag set file names: where it is, and what the listing said of it when it came from one.
@@ -153,7 +189,13 @@ type located struct {
 	ref    FileRef
 	marker string
 	size   int64
+	// explicit tells that a flag set file named the key itself; absent, that a listing of the round does not have it.
+	explicit bool
+	absent   bool
 }
+
+// known tells that the object is known to be missing without asking for it.
+func (w *want) known() bool { return w.absent || w.skipMiss }
 
 func (w *want) cacheKey() string { return w.kind + "\x00" + w.ref.Connection + "\x00" + w.ref.Key }
 
@@ -191,11 +233,16 @@ func New(cfg *Config) (*Source, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
+	nowFn := conf.Now
+	if nowFn == nil {
+		nowFn = clock.Now
+	}
+
 	return &Source{
 		cfg: conf, log: logger, backends: conf.Backends, spec: spec,
-		cache: map[string]*entry{}, lastGood: map[string]*variant{}, owner: map[string]string{},
-		keyOwner: map[string]string{}, pubOwner: map[string]string{},
-		served: map[string]servedObject{},
+		cache: map[string]*entry{}, lastGood: map[string]*variant{}, owner: map[string]holder{},
+		keyOwner: map[string]holder{}, pubOwner: map[string]string{}, misses: map[string]miss{},
+		served: map[string]servedObject{}, now: nowFn,
 	}, nil
 }
 
@@ -225,8 +272,8 @@ type Restored struct {
 }
 
 // Seed tells the source what a restored state holds: the generation and content checksum, so that unchanged content
-// keeps the generation and changed content goes above it, and who held each flag set name, API key and public flag key,
-// so that a restart does not hand a name or a key to another file than the one that held it.
+// keeps the generation and changed content goes above it, and the last good version of each flag set file. It does not
+// restore who owns a flag set name, API key or public flag key.
 func (s *Source) Seed(restored *Restored) {
 	manifest, _, err := controlplane.UnmarshalManifest(restored.Manifest)
 	if err != nil || manifest.Channel != Channel {
@@ -249,35 +296,32 @@ func (s *Source) Seed(restored *Restored) {
 	s.sum = strings.Trim(restored.ETag, `"`)
 	s.mu.Unlock()
 
-	s.owner, s.keyOwner, s.pubOwner = ownersOf(manifest, restored.Objects)
+	// Only the content comes back. Who owns a name or a key is never read from disk: no rule of correctness or
+	// security depends on what is stored there, so the first round decides the claims as a start without a cache does.
+	s.lastGood = restoredVariants(manifest, restored.Objects)
 }
 
-// ownersOf reads who held each flag set name, API key and public flag key in a restored manifest: the object of the
-// flag set document names the flag set file it came from.
-func ownersOf(
-	manifest *controlplane.Manifest,
-	objects [][]byte,
-) (map[string]string, map[string]string, map[string]string) {
+// restoredVariants rebuilds the last good version of each flag set file from a restored manifest, by the name of the
+// object of its flag set document: a flag set file that is not usable in the first round after a restart keeps what
+// it served before it.
+func restoredVariants(manifest *controlplane.Manifest, objects [][]byte) map[string]*variant {
 	byChecksum := make(map[string][]byte, len(objects))
 	for _, body := range objects {
 		byChecksum[controlplane.ChecksumOf(body).Value] = body
 	}
 
-	flagKeys := map[string][]string{}
+	byName := map[string]*builtObj{}
 
 	for i := range manifest.Objects {
-		obj := &manifest.Objects[i]
-		if obj.Kind != controlplane.KindFlags {
-			continue
-		}
+		obj := manifest.Objects[i]
 
-		flags, _, err := controlplane.UnmarshalFlags(byChecksum[obj.Checksum.Value], obj.Format)
-		if err == nil {
-			flagKeys[obj.Name] = slices.Sorted(maps.Keys(flags))
+		body, ok := byChecksum[obj.Checksum.Value]
+		if ok && obj.Kind != controlplane.KindFlagSets {
+			byName[obj.Name] = restoredObject(&obj, body)
 		}
 	}
 
-	owner, keyOwner, pubOwner := map[string]string{}, map[string]string{}, map[string]string{}
+	out := map[string]*variant{}
 
 	for i := range manifest.Objects {
 		obj := &manifest.Objects[i]
@@ -285,17 +329,59 @@ func ownersOf(
 			continue
 		}
 
-		doc, _, err := controlplane.UnmarshalFlagSet(byChecksum[obj.Checksum.Value])
-		if err != nil {
-			continue
-		}
-
-		for j := range doc.FlagSets {
-			noteOwner(&doc.FlagSets[j], obj.Name, flagKeys, owner, keyOwner, pubOwner)
+		vari := restoredVariant(obj, byChecksum[obj.Checksum.Value], byName)
+		if vari != nil {
+			out[obj.Name] = vari
 		}
 	}
 
-	return owner, keyOwner, pubOwner
+	return out
+}
+
+// restoredObject is a flag or segments object of a restored manifest with its bytes.
+func restoredObject(obj *controlplane.ManifestObject, body []byte) *builtObj {
+	built := &builtObj{obj: *obj, body: body, etag: `"` + obj.Checksum.Value + `"`}
+
+	if obj.Kind == controlplane.KindFlags {
+		flags, _, err := controlplane.UnmarshalFlags(body, obj.Format)
+		if err == nil {
+			built.flags = len(flags)
+			built.flagKeys = slices.Sorted(maps.Keys(flags))
+		}
+	}
+
+	return built
+}
+
+// restoredVariant is the version a restored flag set document stands for; nil when the document or an object it names
+// is not there.
+func restoredVariant(obj *controlplane.ManifestObject, body []byte, byName map[string]*builtObj) *variant {
+	doc, _, err := controlplane.UnmarshalFlagSet(body)
+	if err != nil || len(doc.FlagSets) != 1 || body == nil {
+		return nil
+	}
+
+	set := &doc.FlagSets[0]
+	vari := &variant{doc: doc, name: set.Name, keys: slices.Clone(set.APIKeys), restored: true}
+
+	for _, name := range slices.Concat(set.Sources, set.SegmentSources) {
+		built, ok := byName[name]
+		if !ok {
+			return nil
+		}
+
+		vari.objs = append(vari.objs, *built)
+	}
+
+	if len(vari.keys) == 0 {
+		for j := range vari.objs {
+			vari.flagKeys = append(vari.flagKeys, vari.objs[j].flagKeys...)
+		}
+	}
+
+	vari.objs = append(vari.objs, builtObj{obj: *obj, body: body, etag: `"` + obj.Checksum.Value + `"`})
+
+	return vari
 }
 
 // Get implements [manifestreader.ObjectStore] for the virtual connection: the manifest key runs a round, and any
@@ -525,6 +611,9 @@ type variant struct {
 	keys     []string
 	flagKeys []string
 	objs     []builtObj
+	// restored tells that the version came back from the cache directory: it stands in for a file that cannot be
+	// read, and is never what a file falls back to when it loses a claim.
+	restored bool
 }
 
 // setUnit is one flag set file of a round.
@@ -533,6 +622,8 @@ type setUnit struct {
 	file   *setFile
 	cur    *variant
 	origin string
+	// marker is the marker of the flag set file in its listing.
+	marker string
 	name   string
 	src    FileRef
 	flags  []located
@@ -562,7 +653,9 @@ func (s *Source) compute(ctx context.Context) (*result, error) {
 	spec := s.spec
 	s.mu.Unlock()
 
-	lists := map[string][]manifestreader.ListEntry{}
+	s.roundNo++
+
+	lists := &listCache{memo: map[string]*listed{}}
 
 	setWants, ignored, err := s.discover(ctx, &spec, lists)
 	if err != nil {
@@ -586,13 +679,15 @@ func (s *Source) compute(ctx context.Context) (*result, error) {
 		return nil, err
 	}
 
+	s.noteMisses(units, fileEntries)
+
 	for _, unt := range units {
 		if unt.err == nil {
 			unt.cur, unt.err = variantOf(unt, fileEntries)
 		}
 	}
 
-	res, err := s.choose(units, ignored)
+	res, err := s.choose(units, ignored, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -613,49 +708,81 @@ func (s *Source) compute(ctx context.Context) (*result, error) {
 	return res, nil
 }
 
-// list lists one prefix once per round.
+// listed is the answer of one listing, kept for the round: the entries, the set of their keys, or the error.
+type listed struct {
+	err        error
+	keys       map[string]struct{}
+	connection string
+	prefix     string
+	entries    []manifestreader.ListEntry
+}
+
+// listCache is the listings of one round, by connection, prefix and limit.
+type listCache struct {
+	memo map[string]*listed
+}
+
+// has tells whether a listing of this round covers the key, and if so whether the key is in it.
+func (lc *listCache) has(connection, key string) (bool, bool) {
+	covered := false
+
+	for _, got := range lc.memo {
+		if got.err == nil && got.connection == connection && strings.HasPrefix(key, got.prefix) {
+			if _, ok := got.keys[key]; ok {
+				return true, true
+			}
+
+			covered = true
+		}
+	}
+
+	return covered, false
+}
+
+// list lists one prefix once per round, with the limit. A failure is in the answer, so that the caller can tell a
+// problem of the prefix from a failed store.
 func (s *Source) list(
-	ctx context.Context, lists map[string][]manifestreader.ListEntry, connection, prefix string,
-) ([]manifestreader.ListEntry, error) {
-	memo := connection + "\x00" + prefix
-	if found, ok := lists[memo]; ok {
-		return found, nil
+	ctx context.Context, lists *listCache, connection, prefix string, limit int,
+) *listed {
+	memo := connection + "\x00" + prefix + "\x00" + strconv.Itoa(limit)
+	if found, ok := lists.memo[memo]; ok {
+		return found
 	}
 
 	backend, ok := s.backends[connection]
 	if !ok || backend.Lister == nil {
-		return nil, fmt.Errorf("%w: connection %q cannot list", ErrRound, connection)
+		return &listed{err: fmt.Errorf("%w: %q", errCannotList, connection)}
 	}
 
-	entries, err := backend.Lister.List(
-		ctx,
-		manifestreader.ListRequest{Prefix: prefix, Limit: listFactor * s.cfg.MaxObjects},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("%w: list %s/%s: %s", ErrRound, connection, prefix, describe(err))
+	got := &listed{connection: connection, prefix: prefix}
+	got.entries, got.err = backend.Lister.List(ctx, manifestreader.ListRequest{Prefix: prefix, Limit: limit})
+
+	if got.err == nil {
+		got.keys = make(map[string]struct{}, len(got.entries))
+		for _, item := range got.entries {
+			got.keys[item.Key] = struct{}{}
+		}
 	}
 
-	lists[memo] = entries
+	lists.memo[memo] = got
 
-	return entries, nil
+	return got
 }
 
-// discover lists the sources and picks the flag set files.
-func (s *Source) discover(
-	ctx context.Context, spec *Spec, lists map[string][]manifestreader.ListEntry,
-) ([]want, []string, error) {
+// discover lists the sources and picks the flag set files. Only the listing of a source fails the round.
+func (s *Source) discover(ctx context.Context, spec *Spec, lists *listCache) ([]want, []string, error) {
 	var (
 		wants   []want
 		ignored []string
 	)
 
 	for _, src := range spec.Sources {
-		entries, err := s.list(ctx, lists, src.Connection, src.Prefix)
-		if err != nil {
-			return nil, nil, err
+		got := s.list(ctx, lists, src.Connection, src.Prefix, listFactor*s.cfg.MaxObjects)
+		if got.err != nil {
+			return nil, nil, fmt.Errorf("%w: list %s/%s: %s", ErrRound, src.Connection, src.Prefix, describe(got.err))
 		}
 
-		for _, item := range entries {
+		for _, item := range got.entries {
 			format, ok := formatOf(item.Key, kindSetFile)
 			if !ok || strings.HasSuffix(item.Key, "/") || strings.HasPrefix(path.Base(item.Key), ".") {
 				ignored = append(ignored, item.Key)
@@ -678,9 +805,9 @@ func (s *Source) discover(
 }
 
 // units turns the flag set files into units and resolves their locations. A failure of a file is the failure of its
-// setUnit; only a failed list is the failure of the round.
+// setUnit; only a failed listing of a source or of a store that is down is the failure of the round.
 func (s *Source) units(
-	ctx context.Context, wants []want, entries map[string]*entry, lists map[string][]manifestreader.ListEntry,
+	ctx context.Context, wants []want, entries map[string]*entry, lists *listCache,
 ) ([]*setUnit, error) {
 	var units []*setUnit
 
@@ -694,7 +821,9 @@ func (s *Source) units(
 
 		seen[key] = struct{}{}
 
-		unt := &setUnit{origin: wants[i].ref.Connection + "/" + wants[i].ref.Key, src: wants[i].ref}
+		unt := &setUnit{
+			origin: wants[i].ref.Connection + "/" + wants[i].ref.Key, src: wants[i].ref, marker: wants[i].marker,
+		}
 		units = append(units, unt)
 
 		ent := entries[key]
@@ -708,13 +837,19 @@ func (s *Source) units(
 		unt.name = cmp.Or(ent.set.Name, strings.TrimSuffix(path.Base(unt.src.Key), path.Ext(unt.src.Key)))
 
 		if !nameRE.MatchString(unt.name) {
-			unt.failf("the flag set name %q does not match ^[a-z][a-z0-9-]{0,62}$", unt.name)
+			unt.failf("the flag set name %s does not match ^[a-z][a-z0-9-]{0,62}$", shown(unt.name))
 
 			continue
 		}
 
 		if len(unt.file.Flags)+len(unt.file.Segments) > maxEntries {
 			unt.failf("the file lists more than %d flag files and segments files", maxEntries)
+
+			continue
+		}
+
+		if prefixEntries(unt.file) > maxPrefixEntries {
+			unt.failf("the file has more than %d prefix entries", maxPrefixEntries)
 
 			continue
 		}
@@ -735,9 +870,40 @@ func (s *Source) units(
 	return units, nil
 }
 
+// prefixEntries counts the entries of a flag set file that name a prefix.
+func prefixEntries(file *setFile) int {
+	count := 0
+
+	for _, loc := range slices.Concat(file.Flags, file.Segments) {
+		if loc.Prefix != "" {
+			count++
+		}
+	}
+
+	return count
+}
+
+// shown is a text of a flag set file as an error may repeat it: control characters gone, cut short, quoted.
+func shown(text string) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || !unicode.IsPrint(r) {
+			return -1
+		}
+
+		return r
+	}, text)
+
+	runes := []rune(clean)
+	if len(runes) > maxShown {
+		return strconv.Quote(string(runes[:maxShown])) + "..."
+	}
+
+	return strconv.Quote(clean)
+}
+
 // resolve turns the entries of a flags or segments list into the objects they name. A prefix costs one list.
 func (s *Source) resolve(
-	ctx context.Context, unt *setUnit, locs []fileLoc, kind string, lists map[string][]manifestreader.ListEntry,
+	ctx context.Context, unt *setUnit, locs []fileLoc, kind string, lists *listCache,
 ) ([]located, error) {
 	var refs []located
 
@@ -778,29 +944,36 @@ func keyProblem(text string) string {
 	return ""
 }
 
-// resolveLoc resolves one entry. A problem of the entry is recorded on the unit; only a failed list is an error.
+// resolveLoc resolves one entry. A problem of the entry is recorded on the unit; only a failed store is an error.
 func (s *Source) resolveLoc(
-	ctx context.Context, unt *setUnit, loc *fileLoc, kind string, lists map[string][]manifestreader.ListEntry,
+	ctx context.Context, unt *setUnit, loc *fileLoc, kind string, lists *listCache,
 ) ([]located, error) {
 	connection := cmp.Or(loc.Connection, unt.src.Connection)
 
-	_, known := s.backends[connection]
+	backend, known := s.backends[connection]
 
 	switch {
 	case !known:
-		unt.failf("%s: the connection %q is not one of the connections of the bootstrap file", kind, connection)
+		unt.failf("%s: the connection %s is not one of the connections of the bootstrap file", kind, shown(connection))
 	case (loc.Key == "") == (loc.Prefix == ""):
 		unt.failf("%s: each entry sets exactly one of key and prefix", kind)
 	case keyProblem(loc.Key+loc.Prefix) != "":
 		unt.failf("%s: %s", kind, keyProblem(loc.Key+loc.Prefix))
 	case loc.Key != "":
 		if _, ok := formatOf(loc.Key, kind); !ok {
-			unt.failf("%s: %s/%s: the extension is not .yaml, .yml, .json (.toml for flags)", kind, connection, loc.Key)
+			unt.failf("%s: the extension of the key %s is not .yaml, .yml, .json (.toml for flags)", kind,
+				shown(loc.Key))
 
 			return nil, nil
 		}
 
-		return []located{{ref: FileRef{Connection: connection, Key: loc.Key}}}, nil
+		found, present := lists.has(connection, loc.Key)
+
+		return []located{{
+			ref: FileRef{Connection: connection, Key: loc.Key}, explicit: true, absent: found && !present,
+		}}, nil
+	case backend.Lister == nil:
+		unt.failf("%s: the connection %s cannot list a prefix", kind, shown(connection))
 	default:
 		return s.resolvePrefix(ctx, unt, connection, loc.Prefix, kind, lists)
 	}
@@ -808,24 +981,53 @@ func (s *Source) resolveLoc(
 	return nil, nil
 }
 
+// failPrefix makes the failure of the listing of a prefix a problem of the flag set file that names it. Only a failure
+// that is no answer of the store (a cancelled context, say) is returned, and fails the round.
+func failPrefix(unt *setUnit, kind string, err error, where string) error {
+	fetch, isFetch := errors.AsType[*manifestreader.FetchError](err)
+
+	switch {
+	case errors.Is(err, ratelimit.ErrRateLimited):
+		unt.failf("%s: %s", kind, err.Error())
+	case errors.Is(err, manifestreader.ErrTooManyKeys):
+		unt.failf("%s: a prefix holds more than %d keys", kind, maxEntries)
+	case isFetch && !fetch.Retryable:
+		unt.failf("%s: the store refuses to list a prefix (%s)", kind, fetch.Reason)
+	case isFetch:
+		unt.failf("%s: the store cannot list a prefix now (%s)", kind, fetch.Reason)
+	default:
+		return fmt.Errorf("%w: list %s: %s", ErrRound, where, describe(err))
+	}
+
+	return nil
+}
+
 // resolvePrefix lists the flag files below a prefix of a flag set file. The prefix is a directory: a slash ends it, as
 // for the prefix of a source. The markers and sizes of the listing go with the files, so an unchanged file costs no
-// read.
+// read. A prefix that holds too many keys or that the store refuses to list is a problem of this flag set file only.
 func (s *Source) resolvePrefix(
-	ctx context.Context, unt *setUnit, connection, prefix, kind string, lists map[string][]manifestreader.ListEntry,
+	ctx context.Context, unt *setUnit, connection, prefix, kind string, lists *listCache,
 ) ([]located, error) {
 	if !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
 	}
 
-	found, err := s.list(ctx, lists, connection, prefix)
-	if err != nil {
-		return nil, err
+	got := s.list(ctx, lists, connection, prefix, maxEntries+1)
+
+	if got.err != nil {
+		return nil, failPrefix(unt, kind, got.err, connection+"/"+prefix)
+	}
+
+	// the cap counts the keys of the listing, not only the ones that are flag files
+	if len(got.entries) > maxEntries {
+		unt.failf("%s: a prefix holds more than %d keys", kind, maxEntries)
+
+		return nil, nil
 	}
 
 	var refs []located
 
-	for _, item := range found {
+	for _, item := range got.entries {
 		if _, ok := formatOf(item.Key, kind); !ok || strings.HasPrefix(path.Base(item.Key), ".") {
 			continue
 		}
@@ -844,6 +1046,14 @@ func (s *Source) resolvePrefix(
 	return refs, nil
 }
 
+// miss is a flag file that was not there: it is not asked for again until round retryAt, if the flag set file that
+// names it (by its marker) has not changed. The wait doubles each time, up to maxMissSkip rounds.
+type miss struct {
+	marker   string
+	retryAt  uint64
+	interval uint64
+}
+
 func (s *Source) fileWants(units []*setUnit) []want {
 	var wants []want
 
@@ -858,15 +1068,64 @@ func (s *Source) fileWants(units []*setUnit) []want {
 		} {
 			for _, loc := range group.refs {
 				format, _ := formatOf(loc.ref.Key, group.kind)
-				wants = append(wants, want{
+				wnt := want{
 					kind: group.kind, format: format, ref: loc.ref, marker: loc.marker, size: loc.size,
-					limit: s.cfg.MaxObjectBytes,
-				})
+					limit: s.cfg.MaxObjectBytes, absent: loc.absent,
+				}
+
+				if prev, ok := s.misses[wnt.cacheKey()]; ok && loc.explicit && unt.marker != "" &&
+					prev.marker == unt.marker && s.roundNo < prev.retryAt {
+					wnt.skipMiss = true
+				}
+
+				wants = append(wants, wnt)
 			}
 		}
 	}
 
 	return wants
+}
+
+// noteMisses remembers the flag files this round found missing, and forgets the ones that are there now or are no
+// longer named.
+func (s *Source) noteMisses(units []*setUnit, entries map[string]*entry) {
+	next := map[string]miss{}
+
+	for _, unt := range units {
+		for _, group := range []refGroup{
+			{kind: controlplane.KindFlags, refs: unt.flags},
+			{kind: controlplane.KindSegments, refs: unt.segs},
+		} {
+			for _, loc := range group.refs {
+				wnt := want{kind: group.kind, ref: loc.ref}
+				key := wnt.cacheKey()
+
+				if loc.explicit && unt.marker != "" && entries[key] != nil {
+					s.noteMiss(next, key, unt.marker, entries[key])
+				}
+			}
+		}
+	}
+
+	s.misses = next
+}
+
+// noteMiss carries or renews the record of one flag file that a flag set file with this marker names.
+func (s *Source) noteMiss(next map[string]miss, key, marker string, ent *entry) {
+	prev, had := s.misses[key]
+
+	switch {
+	case !ent.missing:
+	case ent.skipped && had:
+		next[key] = prev
+	case !ent.skipped:
+		interval := uint64(firstMissSkip)
+		if had && prev.marker == marker {
+			interval = min(prev.interval*missGrowth, maxMissSkip)
+		}
+
+		next[key] = miss{marker: marker, retryAt: s.roundNo + interval, interval: interval}
+	}
 }
 
 // describe says what failed without repeating anything the store put in its error: the reason and the cause kind.
@@ -878,6 +1137,8 @@ func describe(err error) string {
 		return "too large"
 	case errors.Is(err, manifestreader.ErrTooManyKeys):
 		return "too many keys under the prefix"
+	case errors.Is(err, ratelimit.ErrRateLimited):
+		return "request rate limit reached"
 	}
 
 	if fetch, ok := errors.AsType[*manifestreader.FetchError](err); ok {
@@ -953,6 +1214,21 @@ func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun,
 	}
 }
 
+// pickWants chooses the one want that is read for each object: a read that is due wins over one that waits for a
+// missing object, so a flag set file whose marker changed is not held back by another that names the same object.
+func pickWants(wants []want) map[string]int {
+	pick := map[string]int{}
+
+	for i := range wants {
+		key := wants[i].cacheKey()
+		if prev, ok := pick[key]; !ok || (wants[prev].known() && !wants[i].known()) {
+			pick[key] = i
+		}
+	}
+
+	return pick
+}
+
 // loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
 // round, also when the round fails: the next round does not read it again. The result is by cache key; a content
 // problem of an object is in its entry, a failure of the store or a passed limit is the error.
@@ -966,16 +1242,13 @@ func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[st
 		wg.Go(func() { s.readLoop(ctx, queue, run, bud) })
 	}
 
-	seen := map[string]struct{}{}
+	pick := pickWants(wants)
 
 feed:
 	for i := range wants {
-		key := wants[i].cacheKey()
-		if _, dup := seen[key]; dup {
+		if pick[wants[i].cacheKey()] != i {
 			continue
 		}
-
-		seen[key] = struct{}{}
 
 		select {
 		case queue <- &wants[i]:
@@ -1005,6 +1278,10 @@ feed:
 // load reads one object when its marker moved and validates it. A missing, empty, refused, over-sized or unstable
 // object is a content problem of the object (an entry that is not cached); a failure of the store itself is the error.
 func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) {
+	if w.known() {
+		return &entry{err: unusable("the object does not exist"), transient: true, missing: true, skipped: true}, nil
+	}
+
 	if old != nil && w.marker != "" && old.listMarker == w.marker {
 		return old, nil
 	}
@@ -1035,13 +1312,9 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	}
 
 	if backend.ReadTwice {
-		again, readErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
-		if readErr != nil {
-			return unreadable(readErr, w.limit)
-		}
-
-		if !bytes.Equal(again.Bytes, obj.Bytes) {
-			return &entry{err: unusable("the object changed while it was read"), transient: true}, nil
+		stable, unstable, readErr := s.changedWhileRead(ctx, backend, w, obj.Bytes)
+		if !stable {
+			return unstable, readErr
 		}
 	}
 
@@ -1053,15 +1326,36 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	return ent, nil
 }
 
+// changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes
+// between the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
+func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
+	again, getErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
+	if getErr != nil {
+		ent, readErr := unreadable(getErr, w.limit)
+
+		return false, ent, readErr
+	}
+
+	if !bytes.Equal(again.Bytes, first) {
+		return false, &entry{err: unusable("the object changed while it was read"), transient: true}, nil
+	}
+
+	return true, nil, nil
+}
+
 // unreadable maps the failure of a read. What a read fails for because of the object that one flag set file named (it
 // is missing, too large, or the store refuses the key or the access) is a problem of that file; a failure that a retry
 // can fix (the network, a 5xx, throttling) is the failure of the round.
 func unreadable(err error, limit int64) (*entry, error) {
 	switch {
 	case errors.Is(err, manifestreader.ErrNotFound):
-		return &entry{err: unusable("the object does not exist"), transient: true}, nil
+		return &entry{err: unusable("the object does not exist"), transient: true, missing: true}, nil
 	case errors.Is(err, manifestreader.ErrTooLarge):
 		return &entry{err: unusable("the object is over %d bytes", limit), transient: true}, nil
+	}
+
+	if errors.Is(err, ratelimit.ErrRateLimited) {
+		return &entry{err: unusable("%s", err.Error()), transient: true}, nil
 	}
 
 	fetch, ok := errors.AsType[*manifestreader.FetchError](err)
@@ -1267,6 +1561,8 @@ type claimant struct {
 	reason string
 	cands  []*variant
 	idx    int
+	// demoted tells that the file lost a claim in the pass that runs.
+	demoted bool
 }
 
 func (c *claimant) chosen() *variant {
@@ -1279,27 +1575,85 @@ func (c *claimant) chosen() *variant {
 
 // demote moves the file to its next version, or to none, and keeps the first reason.
 func (c *claimant) demote(reason string) {
-	c.idx++
+	c.demoted = true
 	c.reason = cmp.Or(c.reason, reason)
+}
+
+// step moves a file that lost a claim in this pass to its next version, once however many claims it lost: a version
+// that lost two claims at once does not take the last good version with it.
+func (c *claimant) step() bool {
+	if !c.demoted {
+		return false
+	}
+
+	c.demoted = false
+	c.idx++
+
+	return true
+}
+
+// holder says which flag set file holds a name or an API key: id is the name of its object, origin its connection and
+// key (empty after a restart, which only knows the object), until the end of the time it is held for the file after
+// the file released it (zero while the file claims it).
+type holder struct {
+	until  time.Time
+	id     string
+	origin string
+}
+
+// who is how a message calls the holder.
+func (h holder) who() string { return cmp.Or(h.origin, "the flag set file "+h.id) }
+
+// keyHash is what the source remembers of an API key: never the key.
+func keyHash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+
+	return hex.EncodeToString(sum[:16])
+}
+
+// noteClaims records that the holder serves the name, the API keys and, for a public flag set, the flag keys of vari.
+func noteClaims(vari *variant, hold holder, owner, keyOwner map[string]holder, pubOwner map[string]string) {
+	owner[vari.name] = hold
+
+	for _, key := range vari.keys {
+		keyOwner[keyHash(key)] = hold
+	}
+
+	if len(vari.keys) == 0 {
+		for _, flag := range vari.flagKeys {
+			pubOwner[flag] = hold.id
+		}
+	}
+}
+
+// versions are the versions of a flag set file that can be served, the best first: the current one, then the last good
+// one. A version that came back from the cache directory stands in for a file that cannot be read, and is never what
+// a readable file falls back to when it loses a claim.
+func (s *Source) versions(unt *setUnit) []*variant {
+	var out []*variant
+
+	if unt.cur != nil {
+		out = append(out, unt.cur)
+	}
+
+	last := s.lastGood[setObjectName(unt.origin)]
+	if last != nil && last != unt.cur && (unt.cur == nil || !last.restored) {
+		out = append(out, last)
+	}
+
+	return out
 }
 
 // choose picks, for each flag set file, the version to serve: the current one, or the last good one when the current
 // one is not usable or loses a name, an API key or a public flag key that another file claims. A claim between files is
-// decided by the record of who held it in the generation that is served; with no record, nobody gets it (never by the
-// order of the keys of the objects, which whoever can write a file can choose). It builds the manifest.
-func (s *Source) choose(units []*setUnit, ignored []string) (*result, error) {
+// decided by the record of who held it in the generation that is served, or released it less than the grace period
+// ago; with no record, nobody gets a contested claim (never by the order of the keys of the objects, which whoever can
+// write a file can choose). It builds the manifest.
+func (s *Source) choose(units []*setUnit, ignored []string, now time.Time) (*result, error) {
 	claimants := make([]*claimant, 0, len(units))
 
 	for _, unt := range units {
-		claim := &claimant{unt: unt}
-
-		if unt.cur != nil {
-			claim.cands = append(claim.cands, unt.cur)
-		}
-
-		if last := s.lastGood[unt.origin]; last != nil && last != unt.cur {
-			claim.cands = append(claim.cands, last)
-		}
+		claim := &claimant{unt: unt, cands: s.versions(unt)}
 
 		if unt.err != nil {
 			claim.reason = unt.err.Error()
@@ -1310,7 +1664,7 @@ func (s *Source) choose(units []*setUnit, ignored []string) (*result, error) {
 
 	// each pass demotes at least one file or ends: a file has at most two versions
 	for range versionsPerFile*len(claimants) + 1 {
-		if !s.settleClaims(claimants) {
+		if !s.settleClaims(claimants, now) {
 			break
 		}
 	}
@@ -1327,7 +1681,7 @@ func (s *Source) choose(units []*setUnit, ignored []string) (*result, error) {
 		if chosen != nil {
 			selected = append(selected, chosen)
 			origins = append(origins, claim.unt.origin)
-			next[claim.unt.origin] = chosen
+			next[setObjectName(claim.unt.origin)] = chosen
 		}
 
 		if chosen == nil || chosen != claim.unt.cur {
@@ -1347,34 +1701,84 @@ func (s *Source) choose(units []*setUnit, ignored []string) (*result, error) {
 
 	res.ignored, res.invalid = ignored, invalid[:min(len(invalid), maxProblems)]
 	s.lastGood = next
-	s.record(selected, origins)
+	s.record(selected, origins, now)
 
 	return res, nil
 }
 
-// record remembers who holds what in the generation that is now computed.
-func (s *Source) record(selected []*variant, origins []string) {
-	s.owner, s.keyOwner, s.pubOwner = map[string]string{}, map[string]string{}, map[string]string{}
+// record remembers who holds what in the generation that is now computed, and keeps a name or an API key that its
+// file released for the file until the grace period is over.
+func (s *Source) record(selected []*variant, origins []string, now time.Time) {
+	owner, keyOwner, pubOwner := map[string]holder{}, map[string]holder{}, map[string]string{}
 
 	for i, vari := range selected {
-		id := setObjectName(origins[i])
-		s.owner[vari.name] = id
+		noteClaims(vari, holder{id: setObjectName(origins[i]), origin: origins[i]}, owner, keyOwner, pubOwner)
+	}
 
-		for _, key := range vari.keys {
-			s.keyOwner[key] = id
+	s.owner = s.carry(owner, s.owner, now)
+	s.keyOwner = s.carry(keyOwner, s.keyOwner, now)
+	s.pubOwner = pubOwner
+}
+
+// carry adds to the claims of the round the ones that their file released, as long as they are held. At most maxHeld
+// are held: the ones that end first are dropped first.
+func (s *Source) carry(live, old map[string]holder, now time.Time) map[string]holder {
+	if s.cfg.ClaimGrace <= 0 {
+		return live
+	}
+
+	type heldClaim struct {
+		what string
+		hold holder
+	}
+
+	var held []heldClaim
+
+	for what, hold := range old {
+		if _, taken := live[what]; taken {
+			continue
 		}
 
-		if len(vari.keys) == 0 {
-			for _, flag := range vari.flagKeys {
-				s.pubOwner[flag] = id
-			}
+		hold.until = s.heldUntil(hold, now)
+		if now.Before(hold.until) {
+			held = append(held, heldClaim{what: what, hold: hold})
 		}
+	}
+
+	slices.SortFunc(held, func(a, b heldClaim) int {
+		return cmp.Or(b.hold.until.Compare(a.hold.until), strings.Compare(a.what, b.what))
+	})
+
+	for _, claim := range held[:min(len(held), maxHeld)] {
+		live[claim.what] = claim.hold
+	}
+
+	return live
+}
+
+// heldUntil is the end of the time that a name or an API key is held for its file: zero in the record while the file
+// claims it, so it starts when the file is found to have released it.
+func (s *Source) heldUntil(hold holder, now time.Time) time.Time {
+	if hold.until.IsZero() {
+		return now.Add(s.cfg.ClaimGrace)
+	}
+
+	return hold.until
+}
+
+// holderOf is the lookup of the holder of a name or an API key in a record.
+func (*Source) holderOf(record map[string]holder) func(string) (holder, bool) {
+	return func(what string) (holder, bool) {
+		hold, ok := record[what]
+
+		return hold, ok
 	}
 }
 
-// settleClaims finds the names, API keys and public flag keys that several chosen versions claim, lets the recorded
-// owner keep each, and demotes the others. It reports whether it demoted anything.
-func (s *Source) settleClaims(claimants []*claimant) bool {
+// settleClaims finds the names, API keys and public flag keys that several chosen versions claim, or that a file
+// claims while another holds it, lets the holder keep each, and demotes the others. It reports whether it demoted
+// anything.
+func (s *Source) settleClaims(claimants []*claimant, now time.Time) bool {
 	names := map[string][]*claimant{}
 	keys := map[string][]*claimant{}
 	pubs := map[string][]*claimant{}
@@ -1388,7 +1792,7 @@ func (s *Source) settleClaims(claimants []*claimant) bool {
 		names[vari.name] = append(names[vari.name], claim)
 
 		for _, key := range vari.keys {
-			keys[key] = append(keys[key], claim)
+			keys[keyHash(key)] = append(keys[keyHash(key)], claim)
 		}
 
 		if len(vari.keys) == 0 {
@@ -1402,48 +1806,99 @@ func (s *Source) settleClaims(claimants []*claimant) bool {
 
 	for _, group := range []struct {
 		claims map[string][]*claimant
-		owners map[string]string
-		what   string
+		owners func(string) (holder, bool)
+		label  func(string) string
+		grace  time.Duration
 	}{
-		{names, s.owner, "the flag set name"},
-		{keys, s.keyOwner, "an API key"},
-		{pubs, s.pubOwner, "a flag key of the public flag sets"},
+		{names, s.holderOf(s.owner),
+			func(what string) string { return "the flag set name " + strconv.Quote(what) }, s.cfg.ClaimGrace},
+		{keys, s.holderOf(s.keyOwner),
+			func(what string) string { return "the API key " + cmdlog.RedactedValue + " (sha256 " + what[:8] + ")" },
+			s.cfg.ClaimGrace},
+		{pubs, func(what string) (holder, bool) {
+			id, ok := s.pubOwner[what]
+
+			return holder{id: id}, ok
+		},
+			func(string) string { return "a flag key of the public flag sets" }, 0},
 	} {
 		for what, contest := range group.claims {
-			demoted = settle(contest, group.owners[what], group.what) || demoted
+			hold, has := group.owners(what)
+			demoted = settle(contest, hold, has, group.label(what), group.grace, now) || demoted
 		}
+	}
+
+	for _, claim := range claimants {
+		claim.step()
 	}
 
 	return demoted
 }
 
-// settle decides one claim between files: the owner keeps it, the others lose it.
-func settle(contest []*claimant, owner, what string) bool {
-	if len(contest) < versionsPerFile {
-		return false
+// contestReason names the files that claim one name or key, and says that none held it before.
+func contestReason(contest []*claimant, label string) string {
+	origins := make([]string, len(contest))
+	for i, claim := range contest {
+		origins[i] = claim.unt.origin
 	}
 
+	slices.Sort(origins)
+
+	return label + " is claimed by " + strings.Join(origins, " and ") + ", and none of them held it before"
+}
+
+// holderAmong is the claimant that is the file which holds the claim, nil when there is none.
+func holderAmong(contest []*claimant, hold holder, has bool) *claimant {
 	var winner *claimant
 
 	for _, claim := range contest {
-		if owner != "" && setObjectName(claim.unt.origin) == owner {
+		if has && setObjectName(claim.unt.origin) == hold.id {
 			winner = claim
 		}
 	}
 
-	for _, claim := range contest {
-		if claim == winner {
-			continue
-		}
+	return winner
+}
 
-		if winner != nil {
-			claim.demote(what + " is already used by " + winner.unt.origin)
-		} else {
-			claim.demote(what + " is claimed by several flag set files and none of them held it before")
-		}
+// settle decides one claim between files: the holder keeps it and the others lose it; when its file does not claim
+// it, nobody gets it while it is held for that file, and when nobody held it, nobody gets it if several files claim it.
+func settle(contest []*claimant, hold holder, has bool, label string, grace time.Duration, now time.Time) bool {
+	// a reservation that is over holds nothing, whether or not a round pruned its record
+	has = has && (hold.until.IsZero() || now.Before(hold.until))
+	winner := holderAmong(contest, hold, has)
+
+	until := hold.until
+	if until.IsZero() {
+		until = now.Add(grace)
 	}
 
-	return true
+	switch {
+	case winner != nil:
+		for _, claim := range contest {
+			if claim != winner {
+				claim.demote(label + " is already used by " + winner.unt.origin)
+			}
+		}
+
+		return len(contest) > 1
+	case has && now.Before(until):
+		for _, claim := range contest {
+			claim.demote(label + " is held for " + hold.who() + " until " + until.UTC().Format(time.RFC3339) +
+				" because that file released it; the same file gets it back at once")
+		}
+
+		return true
+	case len(contest) > 1:
+		reason := contestReason(contest, label)
+
+		for _, claim := range contest {
+			claim.demote(reason)
+		}
+
+		return true
+	}
+
+	return false
 }
 
 // assemble builds the manifest of the chosen versions and validates it as a whole.
@@ -1526,29 +1981,4 @@ func (s *Source) assemble(selected []*variant, origins []string) (*result, error
 		flagSets: len(docs),
 		flags:    flags,
 	}, nil
-}
-
-// noteOwner records that the flag set file with the object name id held the name, the API keys and, for a public flag
-// set, the flag keys of one flag set.
-func noteOwner(
-	set *controlplane.FlagSet,
-	id string,
-	flagKeys map[string][]string,
-	owner, keyOwner, pubOwner map[string]string,
-) {
-	owner[set.Name] = id
-
-	for _, key := range set.APIKeys {
-		keyOwner[key] = id
-	}
-
-	if len(set.APIKeys) > 0 {
-		return
-	}
-
-	for _, source := range set.Sources {
-		for _, flag := range flagKeys[source] {
-			pubOwner[flag] = id
-		}
-	}
 }

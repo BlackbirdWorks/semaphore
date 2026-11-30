@@ -45,6 +45,9 @@
         },
         "AzureBlobStorageConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
@@ -224,7 +227,7 @@
                 "connection": {
                     "type": "string"
                 },
-                "stateDir": {
+                "cacheDir": {
                     "type": "string"
                 }
             },
@@ -394,6 +397,9 @@
                     "type": "integer",
                     "minimum": 1,
                     "default": 20000
+                },
+                "claimGrace": {
+                    "$ref": "#/$defs/Duration"
                 }
             },
             "additionalProperties": false,
@@ -1336,6 +1342,9 @@
         },
         "FileConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -1386,6 +1395,9 @@
         },
         "GoogleStorageConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
@@ -1418,6 +1430,9 @@
         },
         "HTTPConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "tls": {
                     "$ref": "#/$defs/HTTPTLS"
                 },
@@ -2340,6 +2355,9 @@
                 },
                 "caBundleFile": {
                     "type": "string"
+                },
+                "maxRequestsPerSecond": {
+                    "type": "integer"
                 },
                 "poll": {
                     "$ref": "#/$defs/Poll"

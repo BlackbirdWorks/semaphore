@@ -142,11 +142,11 @@ func TestProbes_CoreShutdownMakesReadyzUnready(t *testing.T) {
 	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, `{"ready":false,"reason":"shutting-down"}`)
 }
 
-func TestProbes_StateDirRestoreWithStoreDownIsReady(t *testing.T) {
+func TestProbes_CacheDirRestoreWithStoreDownIsReady(t *testing.T) {
 	t.Parallel()
 
-	stateDir := filepath.Join(t.TempDir(), "state")
-	first := newV2With(t, &v2Options{stateDir: stateDir})
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := newV2With(t, &v2Options{cacheDir: cacheDir})
 	first.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
 
 	// Shutdown writes the last snapshot before it returns
@@ -156,7 +156,7 @@ func TestProbes_StateDirRestoreWithStoreDownIsReady(t *testing.T) {
 	require.NoError(t, first.core.Shutdown(ctx))
 
 	// the store is empty (down) for the second start
-	second := newV2With(t, &v2Options{stateDir: stateDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
+	second := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
 	second.awaitGeneration(t, 1)
 	second.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
 	assert.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.Reader.State.Restore)

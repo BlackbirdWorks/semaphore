@@ -121,7 +121,7 @@ controlPlane:
     pollInterval: 60s
     jitter: 0.1
     maxObjects: 20000
-  stateDir: /var/lib/semaphore
+  cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
   resolver:

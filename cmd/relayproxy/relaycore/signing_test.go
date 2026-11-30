@@ -297,7 +297,7 @@ func TestE2E_SignedStateRestore(t *testing.T) {
 			require.NoError(t, harness.core.Shutdown(t.Context()))
 			harness.awaitRun(t)
 
-			// the store is gone: only the state directory is left
+			// the store is gone: only the cache directory is left
 			require.NoError(t, os.RemoveAll(filepath.Join(dir, "manifests")))
 
 			deps, harness = newDeps(t, opts)
@@ -330,10 +330,10 @@ func rejectionCount(counts []manifestreader.RejectionCount, reason string) uint6
 	return 0
 }
 
-// TestE2E_SignedKeyRotationWithStateDirectory follows the rotation procedure of the docs literally: trust the first
-// key and publish with it; trust both and publish with the second; trust only the second and restart with the state
+// TestE2E_SignedKeyRotationWithCacheDirectory follows the rotation procedure of the docs literally: trust the first
+// key and publish with it; trust both and publish with the second; trust only the second and restart with the cache
 // directory (the store is gone): the generation signed by the second key is served.
-func TestE2E_SignedKeyRotationWithStateDirectory(t *testing.T) {
+func TestE2E_SignedKeyRotationWithCacheDirectory(t *testing.T) {
 	t.Parallel()
 
 	first, firstPub := signingKey(t, idFirstKey, 1)
@@ -366,7 +366,7 @@ func TestE2E_SignedKeyRotationWithStateDirectory(t *testing.T) {
 
 	run(2, firstTrust, secondTrust)
 
-	// the first key is retired and the store is gone: only the state directory is left
+	// the first key is retired and the store is gone: only the cache directory is left
 	require.NoError(t, os.RemoveAll(filepath.Join(dir, "manifests")))
 
 	run(2, secondTrust)

@@ -24,7 +24,7 @@
 //     back is verified.
 //   - A directory that is not ours is never touched: a symbolic link, a world-writable directory, foreign files
 //     and no VERSION ([ErrUnsafe]), another layout version ([ErrForeignVersion]). [OpenOrDisable] turns those
-//     refusals into hooks that only report them, so the relay runs without a state directory and never fails to
+//     refusals into hooks that only report them, so the relay runs without a cache directory and never fails to
 //     start.
 //   - A restart publishes the restored snapshot first: names that were stale when the state was saved come back
 //     stale with their old bytes.

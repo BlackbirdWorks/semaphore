@@ -107,4 +107,4 @@ Errors name no address, key or token.
   these stores yet. Publish to a local directory with the signing options, then upload it: the objects, then the
   `.sig` object, then the manifest. Otherwise leave `signatures.required` off for a relay that reads these stores.
 
-See [control-plane polling](control-plane-polling.md) for limits, failures and the state directory.
+See [control-plane polling](control-plane-polling.md) for limits, failures and the cache directory.
