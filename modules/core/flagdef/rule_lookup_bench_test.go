@@ -261,13 +261,19 @@ func smallQueries(n int) []string {
 	return queries
 }
 
-// benchLoad measures IsValid of count flags that each carry a distinct short query, the shape of a
-// typical configuration file. The flags are built outside the measure.
-func benchLoad(b *testing.B, count int) {
+// benchLoad measures the first load of count flags that each carry a distinct short query, the shape of a typical
+// configuration file, into a Service that has compiled nothing. (It used one Service for every iteration, so only the
+// first iteration compiled and the figure fell with the number of iterations: 22 ms became 4 ms for 1000 flags.)
+func benchLoad(b *testing.B, count int) { benchColdLoad(b, count, count) }
+
+// benchColdLoad measures the first load of count flags into a Service that has compiled nothing: every query is
+// compiled, as at the start of a relay or for a flag set of new queries. The flags carry one of texts distinct queries
+// (texts == count is the typical file, texts below it flags that share their query), so that the rows with fewer texts
+// show what compiling a text once per load is worth. The service and the flags are built outside the measure.
+func benchColdLoad(b *testing.B, count, texts int) {
 	b.Helper()
 
-	svc := flagdef.NewService()
-	queries := smallQueries(count)
+	queries := smallQueries(texts)
 
 	var keep []*flagdef.InternalFlag
 
@@ -276,21 +282,33 @@ func benchLoad(b *testing.B, count int) {
 	for range b.N {
 		b.StopTimer()
 
+		svc := flagdef.NewService()
 		flags := make([]*flagdef.InternalFlag, count)
+
 		for j := range flags {
-			flags[j] = newSmallFlag(j, strings.Clone(queries[j]))
+			flags[j] = newSmallFlag(j, strings.Clone(queries[j%texts]))
 		}
 
 		b.StartTimer()
 
 		for _, flg := range flags {
-			require.NoError(b, flg.IsValid(svc))
+			if err := flg.IsValid(svc); err != nil {
+				require.NoError(b, err)
+			}
 		}
 
 		keep = flags
 	}
 
 	_ = keep
+}
+
+func BenchmarkInternalFlagIsValid_ColdLoad(b *testing.B) {
+	for _, count := range []int{1000, 10000} {
+		for _, texts := range []int{count, 100, 10} {
+			b.Run(fmt.Sprintf("flags=%d/texts=%d", count, texts), func(b *testing.B) { benchColdLoad(b, count, texts) })
+		}
+	}
 }
 
 func BenchmarkInternalFlagIsValid_Load1000SmallFlags(b *testing.B)  { benchLoad(b, 1000) }
