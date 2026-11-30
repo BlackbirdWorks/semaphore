@@ -37,8 +37,3 @@ Applications use standard [OpenFeature](https://openfeature.dev) SDKs with an [O
 - **[Control plane](control-plane-polling.md)**: the store the relay polls for flag sets. In the Go module, [retrievers](retriever.md) fetch flag definitions from files, object storage, Git, Kubernetes, or databases.
 - **[Notifiers](notifier.md)**: alert external systems (Slack, Discord, Microsoft Teams, webhooks) when flag definitions change.
 - **[Exporters](exporter.md)**: send flag evaluation and tracking events to analytics or monitoring sinks.
-
-## Stack
-
-- Written in Go.
-- Notifiers and exporters use official client libraries for each backend.

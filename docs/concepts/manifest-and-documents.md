@@ -55,7 +55,6 @@ a server setting or an admin key. The bootstrap file holds those.
   (`checksum-mismatch`, `size-mismatch`).
 - An object key is not empty and has no leading slash (`invalid-key` otherwise). The format recommends the content
   addressed form `objects/sha256/<2 hex>/<hex>.<ext>`.
-- An object whose checksum the relay already holds is not downloaded or built again.
 
 ## Order of writing
 

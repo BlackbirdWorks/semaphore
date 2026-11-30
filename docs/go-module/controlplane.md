@@ -6,7 +6,6 @@ store (for example S3) and that the relay proxy reads: the manifest, the flag-se
 - Import one package, fill exported structs, call a `Marshal` function, write the bytes.
 - The relay is built to decode and validate with the same package, so "valid for the publisher" is "accepted by the
   relay". The relay reader and the `semaphore-cli publish` command use the same package.
-- The production files import only the standard library and `gopkg.in/yaml.v3`.
 - It is the public, stability-guaranteed Go package of the module: its API follows semantic versioning.
 
 ## Documents
@@ -182,7 +181,6 @@ The structs mirror the engine's types exactly, so what the engine tells apart st
   `*string`: absent is nil, an explicit empty string is a pointer to `""`.
 - Maps and lists are written when they are not nil: `percentage: {}` or `variations: {}` is set but empty, and is
   kept. Nil is left out.
-- A test keeps the structs equivalent to the engine's loader (`dto.DTO`) and fails when the engine gains a field.
 - A nested `scheduledRollout` inside a scheduled step is not part of the format.
 
 ## Writing the documents
@@ -354,15 +352,6 @@ A reader that wants a last-known-good per entry uses the `FieldError` fields, no
   An integer above the int64 range is refused: write it as a float or a string. Queries are compiled by the engine, not
   here.
 
-## Wire rules
-
-- Output is deterministic (struct field order, sorted map keys), so the same input gives the same bytes and checksums are
-  reproducible.
-- YAML and JSON describe the same document. Duplicate keys, non-string keys, NaN and infinity, a second YAML document
-  and data after a JSON value are errors. A Marshal function returns `ErrUnsupportedValue` instead of dropping data.
-- Numbers keep their type: a float is written with a fraction (`2.0`), an integer stays exact.
-- Strings that a YAML reader could read as another type (`yes`, `on`, `null`, `007`, `2026-01-01`) are double quoted.
-
 ## Checksum and object key
 
 - The checksum is the sha256 of the exact stored bytes, as 64 lower-case hex characters. Compute it over the bytes you
@@ -378,17 +367,6 @@ A reader that wants a last-known-good per entry uses the `FieldError` fields, no
 
 ## Versions and forward compatibility
 
-- Manifest and flag-set documents start with `apiVersion: semaphore/v1` and a `kind`. Flag objects have no header; their
-  version and format are in the manifest entry.
-- A document of another `kind` or an unsupported `apiVersion` is rejected whole. Handing a flag-set document to
-  `UnmarshalManifest` fails on the first decode.
-- Within a version only additive optional fields are allowed. Removing, renaming or re-typing a field, or changing the
-  meaning of a value, is a breaking change and gets a new version (`semaphore/v2`) with new types side by side.
-- Readers ignore unknown fields: `Unmarshal...` returns them in `DecodeInfo.UnknownFields` (for example
-  `objects[2].tier`) and decoding succeeds. An older relay therefore reads the documents of a newer publisher.
-- Upgrade relays before publishers write new fields that change behaviour. Additive fields are safe in any order.
-- A test pins every exported field and its `json` and `yaml` tags, so a change of the wire format fails the build.
-
-## Conformance vectors
-
-`controlplane/testdata/v1/` holds documents any implementation can run against, see its `README.md`.
+See [document versions and compatibility](document-versioning.md): within `semaphore/v1` only additive optional fields
+are added, readers ignore unknown fields, and a document of another `kind` or an unsupported `apiVersion` is rejected
+whole.

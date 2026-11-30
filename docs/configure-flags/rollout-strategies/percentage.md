@@ -14,62 +14,6 @@ Configure `percentage` in `defaultRule` or any `targeting` rule as a map of **va
 >
 > *Example: `variation1: 10` and `variation2: 50` splits traffic as `10/60` and `50/60`.*
 
-## How percentage rollout works
-
-Semaphore uses deterministic hashing so the same user consistently gets the same variation across servers and relay proxy restarts.
-
-### Hash computation
-
-For each evaluation, Semaphore hashes the **targeting key** (or custom `bucketingKey`) and the **flag name**:
-
-```
-hash = hash(targetingKey + flagName) % maxPercentage
-```
-
-This produces a value between `0` and `maxPercentage` (the sum of all percentage weights).
-
-### Bucket assignment
-
-Variations in `percentage` are sorted in **reverse alphabetical order** to build contiguous buckets.
-
-For example:
-
-```yaml
-percentage:
-  varC: 20
-  varB: 30
-  varA: 50
-```
-
-After sorting in reverse alphabetical order, buckets are assigned as:
-
-- **0 to 20:** `varC`
-- **20 to 50:** `varB`
-- **50 to 100:** `varA`
-
-### Impact of changing percentages
-
-- **Two variations:** Adjusting weights cleanly shifts traffic from one variation to the other.
-- **More than two variations:** Changing weights recalculates all bucket boundaries, which can reassign some users to different variations.
-
-For example, changing the weights above to:
-
-```yaml
-percentage:
-  varC: 30
-  varB: 30
-  varA: 40
-```
-
-Shifts the bucket boundaries to:
-
-- **0 to 30:** `varC`
-- **30 to 60:** `varB`
-- **60 to 100:** `varA`
-
-> [!NOTE]
-> Deterministic hashing guarantees consistent assignment for a fixed configuration, but editing percentages shifts bucket boundaries and may reassign some users.
-
 ## Examples
 
 ### In `defaultRule`
@@ -104,3 +48,12 @@ percentage-flag-1:
   defaultRule:
     variation: disabled
 ```
+
+## Limits
+
+- The same user (same `targetingKey`, or `bucketingKey`) gets the same variation across servers and relay restarts,
+  for a fixed configuration.
+- Editing percentages can reassign users:
+  - With two variations, a change of weights cleanly moves traffic from one variation to the other.
+  - With more than two variations, a change of weights moves all the bucket boundaries, so some users get another
+    variation.

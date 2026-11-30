@@ -1,5 +1,7 @@
 # Profile-guided optimisation (PGO)
 
+For developers who build the relay: how the profile is produced, reviewed and used.
+
 The relay proxy is built with a CPU profile of a realistic workload, `cmd/relayproxy/default.pgo`. The Go compiler uses it
 to inline and devirtualise the hot calls. It is part of [issue #84](https://github.com/BlackbirdWorks/semaphore/issues/84);
 the workload is the generator of the [fleet test](fleet-test.md).

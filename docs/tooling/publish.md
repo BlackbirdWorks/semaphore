@@ -300,8 +300,7 @@ controlPlane: {connection: control}
 semaphore-cli publish ./flags-repo --config bootstrap.yaml
 ```
 
-- Objects are written first and the manifest last. Every file is written aside, flushed and renamed over the final name,
-  so a reader sees the old file or the new one, never a partial file. A killed publish leaves at most a `.tmp-*` file,
+- Objects are written first and the manifest last. A reader sees the old file or the new one, never a partial file. A killed publish leaves at most a `.tmp-*` file,
   which is safe to delete.
 - A key that is empty, absolute, has a `..` element or leaves the directory through a symbolic link is refused (exit
   code 2). So are the names `.semaphore-publish.lock` and `.tmp-*`, Windows device names (`CON`, `NUL`, `COM1`, ...),

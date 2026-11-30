@@ -2,7 +2,7 @@
 
 ## Overview
 
-In Semaphore, flags are defined as key/value entries in `YAML`, `JSON`, or `TOML` files and loaded by a [**retriever**](../concepts/retriever.md).
+In Semaphore, flags are defined as key/value entries in `YAML`, `JSON`, or `TOML` files and published to the relay with [`semaphore-cli publish`](../tooling/publish.md). The Go module loads them with a [**retriever**](../concepts/retriever.md).
 
 > [!NOTE]
 > **OpenFeature definition**
@@ -23,7 +23,7 @@ display-banner:
     variation: disabled
 ```
 
-4. Store the file in any supported [retriever](../integrations/retrievers/README.md) and point Semaphore at it.
+4. Publish the file to the control plane store with [`semaphore-cli publish`](../tooling/publish.md). In the Go module, store it where a [retriever](../integrations/retrievers/README.md) reads it.
 
 ### Supported types
 
@@ -69,7 +69,7 @@ scream-level-feature:
 
 > [!NOTE]
 > **Deterministic bucketing**
-> Semaphore hashes the flag name with the `targetingKey` (or `bucketingKey`), so the same user consistently gets the same variation.
+> The same `targetingKey` (or `bucketingKey`) always gets the same variation of a flag.
 
 ## Format reference
 
@@ -79,7 +79,7 @@ scream-level-feature:
 | `variations` | Yes | — | Map of variation names to typed values (`bool`, `string`, `int`, `float`, `array`, or `object`). |
 | `defaultRule` | Yes | — | Rule applied when no `targeting` rule matches. See [Targeting rules](target-with-flags.md). |
 | `targeting` | No | `[]` | Ordered list of targeting rules. See [Targeting rules](target-with-flags.md). |
-| `bucketingKey` | No | `targetingKey` | Evaluation context attribute hashed instead of `targetingKey`. If missing from the context, evaluation returns `TARGETING_KEY_MISSING` (HTTP 400 over OFREP; caller's default value in SDKs). |
+| `bucketingKey` | No | `targetingKey` | Evaluation context attribute used instead of `targetingKey` to bucket users. If missing from the context, evaluation returns `TARGETING_KEY_MISSING` (HTTP 400 over OFREP; caller's default value in SDKs). |
 | `trackEvents` | No | `true` | Set to `false` to skip exporting evaluation events for this flag. |
 | `disable` | No | `false` | Set to `true` to disable the flag and return the caller's default value. |
 | `version` | No | `""` | Optional flag version included in notifications and exported events. |

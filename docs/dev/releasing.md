@@ -1,5 +1,7 @@
 # Releasing Semaphore
 
+For maintainers who cut a release.
+
 A release is cut from the GitHub UI: run the `Release` workflow (`.github/workflows/release.yml`) on `main` and choose the bump (`minor` or `major`).
 
 - The workflow finds the latest stable tag, computes the next version, creates and pushes the annotated tag, then builds and publishes that tag in the same run.

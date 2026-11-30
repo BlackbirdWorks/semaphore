@@ -2,23 +2,9 @@
 
 ## Overview
 
-By default, Semaphore hashes `targetingKey` (usually a user ID) to keep each user in the same variation bucket.
+By default, a user stays in the same variation bucket because Semaphore buckets by `targetingKey` (usually a user ID).
 
-Set `bucketingKey` to hash a different context attribute instead—such as `teamId`, `companyId`, or `orgId`—so everyone sharing that attribute receives the same variation when they reach the same percentage rule (users matching different `targeting` rules can still receive different variations).
-
-## How it works
-
-When evaluating a flag, Semaphore hashes `targetingKey` plus the flag name to assign the user to a variation bucket. If `bucketingKey` is set on the flag, Semaphore hashes that attribute instead of `targetingKey`.
-
-```mermaid
-stateDiagram-v2
-    direction LR
-    Evaluation&nbsp;Context --> Build&nbsp;Hash<br/><sub>(bucketing&nbsp;key&nbsp;+&nbsp;flag&nbsp;name)</sub>
-    Build&nbsp;Hash<br/><sub>(bucketing&nbsp;key&nbsp;+&nbsp;flag&nbsp;name)</sub> --> Affect&nbsp;bucket
-    Affect&nbsp;bucket --> variation&nbsp;1: 10%
-    Affect&nbsp;bucket --> variation&nbsp;2: 40%
-    Affect&nbsp;bucket --> variation&nbsp;3: 50%
-```
+Set `bucketingKey` to bucket by a different context attribute instead—such as `teamId`, `companyId`, or `orgId`—so everyone sharing that attribute receives the same variation when they reach the same percentage rule (users matching different `targeting` rules can still receive different variations).
 
 Because multiple users share the same attribute value, they all land in the same variation bucket.
 

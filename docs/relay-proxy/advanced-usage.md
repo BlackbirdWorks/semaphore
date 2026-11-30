@@ -18,7 +18,7 @@ Send the flag file as the request body and set `Content-Type` to select the form
 - `application/yaml`, `application/x-yaml`, or `text/yaml` (default max body: 64 KiB)
 - `application/toml` (default max body: 64 KiB)
 
-The body limits are fixed: the bootstrap file does not set them. Raising YAML or TOML limits makes parsing more expensive because cost grows quadratically with body size. An empty body, `null`, or `{}` returns `200` with `valid: true` and no flags (an empty JSON body is a syntax error and returns `400`).
+The body limits are fixed: the bootstrap file does not set them. An empty body, `null`, or `{}` returns `200` with `valid: true` and no flags (an empty JSON body is a syntax error and returns `400`).
 
 ```shell
 curl -X 'POST' \

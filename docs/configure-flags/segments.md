@@ -30,11 +30,9 @@ beta-feature:
 ```
 
 > [!NOTE]
-> This page describes what the engine does today: the segment definition model, the `segment()` syntax, its validation and the evaluation rules.
->
-> - On the relay proxy, the static segments of a published `Segments` document are evaluated (see [Segments - static](segments-static.md#in-the-relay-proxy)).
-> - Looking members up in a store from the relay proxy is not available yet: the relay wiring is tracked in issue 16.
-> - Go applications can use the dynamic providers today (see [Segments - dynamic](segments-dynamic.md)) and the static ones (see [Use segments in the Go module](#use-segments-in-the-go-module)).
+> On the relay proxy, static segments come from a published `Segments` document (see [Segments - static](segments-static.md))
+> and dynamic segments from a Redis or Valkey connection (see [Segments - dynamic](segments-dynamic.md)). Go applications
+> can use both (see [Use segments in the Go module](#use-segments-in-the-go-module)).
 
 ## Syntax
 
@@ -82,12 +80,7 @@ plan eq "pro" or user.id in segment("employees")
   - An integer of any kind is written in decimal.
   - A float or a JSON number that holds a whole number is written in decimal too (`42`, never `4.2e+01` or `42.0`; a JSON document decodes its numbers as floats).
   - A float is exact only up to 2^53: above that the identifier is the number that the float holds, which can differ from the number that was written, so use strings for large ids.
-- An attribute inside an object that the Go client passes as a typed value (`map[string]string`, a struct with JSON tags, a pointer) is read from the JSON form of that object.
-  - Its names, its embedded fields, its omitted fields and its ties are exactly what `encoding/json` does.
-  - Its numbers keep the digits that JSON prints for them (an integer of any size is exact; `1.0` and `1e3` are `1` and `1000`, `1.5` is not an identifier).
-  - A `float32` holds what JSON prints for it (`float32(100000008)` is `100000010`): use integers, strings or `float64` for identifiers.
-  - A value that cannot be encoded inside that object makes the attribute unreadable: it has no identifier and is not looked up. That is: a cycle, a NaN, a channel, a `MarshalJSON` that panics, a nil pointer embedded in a struct whose type has a `MarshalJSON` method.
-  - Only that object is converted, once for the evaluation, so an unencodable value in another attribute of the context does not matter.
+- An attribute inside a typed Go value (`map[string]string`, a struct with JSON tags, a pointer) is read from the JSON form of that object, as `encoding/json` writes it. A value that cannot be encoded makes the attribute unreadable: it is not a member of any segment.
 - An attribute that is missing, empty, or not one of these (a boolean, a number with a fraction, `NaN`, infinity, a list, an object) is not a member of any segment, and no lookup is done for it.
 
 ## Load-time validation
@@ -168,23 +161,16 @@ When the result of a rule is unknown, **the rule is skipped**: it does not match
 
 `onError` of a rule is `skip` (the default) or `match`. It only matters for rules with a segment whose definition opted in with `onError: unknown`: with the default policy no term is unknown, so there is nothing for the rule to decide.
 
-### What is looked up
+### Order of the terms
 
-A rule is evaluated left to right, like a rule without segments, with the short circuit of `and` and `or`, until it reaches a segment term.
+A rule is evaluated left to right, with the short circuit of `and` and `or`. A rule that reaches a segment term looks
+up all its segment terms in one call to the store. So put the cheap conditions first: `plan eq "free" and k in segment("x")`
+looks nothing up when `plan` is not `free`, and `k in segment("x") or plan eq "pro"` always looks up.
 
-- If it does not reach one, the rule is decided: the provider is not called, the evaluation has no segment status and the value stays cacheable. An operand that fails before that is an error of the rule, as in a rule without segments.
-- If it reaches one, every term of the rule is looked up in one call to the provider (a term whose attribute is missing or is not an identifier is not a member and is not sent). The rule is then evaluated again, whole, with the answers.
-
-So the order of the operands matters. Put the cheap conditions first: `plan eq "free" and k in segment("x")` looks nothing up when `plan` is not `free`, and `plan eq "pro" or k in segment("x")` looks nothing up when `plan` is `pro`; `k in segment("x") or plan eq "pro"` always looks up, because the segment comes first.
-
-With the answers, an unknown term (a segment that opted in) does not stop the evaluation.
-
-- `unknown or x` and `unknown and x` evaluate `x`, as the three-valued logic needs.
-- An operand that the answers make unnecessary is not evaluated: `k in segment("a") or user.id eq "staff"` does not read `user.id` for a member of `a`, as the list form of the rule does not.
-- An operand that is reached and fails makes the rule fail, as in a rule without segments, whatever `onError` says: `onError` is for a result that is unknown, not for an error.
-- A rule makes at most one call to the provider.
-- A disabled rule is not evaluated, so it looks nothing up.
-- The provider is not called either when the request context has ended (see below). The lookups are then not a member (unknown for a segment that opted in).
+- A rule that does not reach a segment term makes no lookup and its value stays cacheable.
+- A disabled rule makes no lookup.
+- No lookup is made when the request has already ended: the lookups are then not a member (unknown for a segment that
+  opted in).
 
 ### Failure policy of a segment
 
@@ -222,7 +208,6 @@ An evaluation that looked no segment up has no status.
 - The relay proxy returns it as the `semaphore_segmentStatus` metadata key of the evaluation responses of the four endpoints (OFREP single, OFREP bulk, `/v1/feature/{flagKey}/eval` and `/v1/allflags`) when the evaluation used a segment and the status is not `HEALTHY`.
 - A healthy evaluation and a flag without a segment have no such key, so their responses are unchanged.
 - OFREP does not send it when the Semaphore metadata is disabled.
-- A provider that can serve older data reports it by implementing `segment.StaleReporter` (`Stale() bool`). Nothing in the engine produces `STALE` by itself.
 
 ## Use segments in the Go module
 
@@ -243,34 +228,10 @@ client, err := ffclient.New(&ffclient.Config{
 ```
 
 - `segment.Definition` has a `Name`, a `Type` (`file` for a static segment, `redis` or `valkey` for a dynamic segment) and an `OnError`. It never holds members.
-- A `segment.Provider` answers `Contains(ctx, []segment.Lookup) error`.
-  - All the lookups of a rule are sent in one call, so a store can answer them in one round trip.
-  - A lookup the provider cannot answer is not a member (unknown for a segment that opted in).
-  - When it returns an error, the lookups that it answered before keep their answers and the others are not answered, whether the error comes from the store or from the end of the request context during the call.
-  - A provider that panics is not trusted: all lookups are unanswered, then the failure policy of the segment applies.
-- A provider can fail in four ways, and all are the same to the engine:
-  - it returns an error
-  - it panics (only the type of the panic value is logged)
-  - it leaves a lookup untouched
-  - it sets a state that is not one of the three constants
-- The lookups that were not answered with a member or a non member are then not a member by default (all of them after a panic), and the evaluation reports `STORE_ERROR`.
-- The rule is evaluated with the answers it has, so an answer that decides the rule still decides it.
-- A request context that has ended before the call is the same, without a call.
-- One that ends during the call is an error of the provider like another, and the answers given before keep their value.
-- `segment.NewMemoryProvider` holds the members in memory as hash sets. It serves the `file` type and tests.
-- `segment.ReadMemberSet` reads a member file straight into a set, bounded by `segment.Limits` (rows and bytes, with defaults).
-  - One value per line.
-  - A UTF-8 byte order mark, blanks, carriage returns and blank lines are ignored.
-  - Duplicates are one member.
-- `segment.NewMemoryProviderFromSets` builds a provider from the sets.
-- The segment package does not depend on the rules engine, so a provider package does not pull the parser in.
-
-### For the relay proxy
-
-- `flagdef.Context.RequestContext` is the context of the request: the lookups honour its end. The variation functions of the Go client do not carry a request context, so they use `context.Background()`; the relay proxy will set it for each request.
-- `InternalFlag.SegmentTerms(svc)` returns the distinct (segment, attribute path) terms of a flag, scheduled rules included, so the relay can prefetch the lookups of a request. `SegmentNames` and `UsesSegments` are built on it. They parse the queries: call them when a flag is loaded.
-
-## What is not available yet
-
-- Loading `file` segments from an S3 object (the engine only reads a member file from a reader; fetching it needs the configuration layer and will come with the relay wiring and the membership tooling).
-- Tools to import and swap members.
+- A `segment.Provider` answers `Contains(ctx, []segment.Lookup) error`. All the lookups of a rule are sent in one call.
+  A lookup it cannot answer is not a member (unknown for a segment that opted in), and the evaluation reports
+  `STORE_ERROR`. A provider that panics is not trusted: all its lookups are unanswered.
+- A provider that can serve older data reports it by implementing `segment.StaleReporter` (`Stale() bool`); the
+  evaluation then reports `STALE`.
+- `segment.NewMemoryProvider` serves the `file` type and tests. `segment.ReadMemberSet` reads a member file.
+- The dynamic providers are in [Segment stores in the Go module](../go-module/segment-stores.md).
