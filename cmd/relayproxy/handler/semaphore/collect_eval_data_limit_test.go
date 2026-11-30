@@ -67,6 +67,10 @@ func TestCollectEvalData_Handle(t *testing.T) {
 		public       bool
 		// wantExact says that wantMessage is the whole message, not its start.
 		wantExact bool
+		// recorded is the body of a recorded row: wantResult is what the collector answered and handed to the flag
+		// sets, whatever the flag set (see describeCollect).
+		recorded   bool
+		wantResult string
 	}{
 		{
 			name: "exactly the limit is ingested", maxEvents: 3, body: requestOf(limitEvents(3)...),
@@ -202,9 +206,32 @@ func TestCollectEvalData_Handle(t *testing.T) {
 		},
 	}
 
+	for _, row := range recordedCollectRows(t) {
+		tests = append(tests, struct {
+			name         string
+			body         string
+			wantMessage  string
+			wantCode     int
+			maxEvents    int
+			wantIngested int
+			wantAccepted int
+			wantDropped  int
+			public       bool
+			wantExact    bool
+			recorded     bool
+			wantResult   string
+		}{name: "recorded: " + row.name, body: string(row.body), recorded: true, wantResult: row.wantResult})
+	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			if tt.recorded {
+				assert.Equal(t, tt.wantResult, describeCollect(t, []byte(tt.body)))
+
+				return
+			}
 
 			set := &publicFlagSet{flags: map[string]struct{}{publicKey: {}}, public: tt.public}
 			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, tt.maxEvents)
