@@ -366,3 +366,7 @@ segments files only.
   `foreign-version`) and runs without the cache. A directory upgraded in place keeps the old `VERSION` but has no
   `manifest.json` any more: the old code starts empty without an error. Either way it reads from the stores and does
   not fail to start.
+
+## OpenTelemetry export
+
+Export is always asynchronous and non-blocking: spans go through the batch span processor (a full queue drops spans) and metrics through a periodic reader. A slow or dead collector costs dropped telemetry, never request latency, and shutdown waits at most the stop bound (3 seconds) for a final flush. `internal/archtest` fails for non-test code that references `sdktrace.WithSyncer`, `sdktrace.NewSimpleSpanProcessor` or `sdktrace.WithBlocking`; there is no allow-list.

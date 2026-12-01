@@ -35,13 +35,15 @@ func New(settings *Settings,
 ) Server {
 	stopCtx, stop := context.WithCancel(context.Background())
 
+	otelService := opentelemetry.NewOtelService()
+
 	srv := Server{
 		settings:    *settings,
 		keys:        keys,
 		services:    *services,
 		logger:      logger,
 		exit:        func() {},
-		otelService: opentelemetry.NewOtelService(),
+		otelService: &otelService,
 		stopCtx:     stopCtx,
 		stop:        stop,
 		stopped:     make(chan struct{}),
@@ -143,9 +145,10 @@ func WithFlagSetResolver(resolver service.FlagSetResolver) Option {
 
 // Server is the struct that represents the API server.
 type Server struct {
-	resolver           service.FlagSetResolver
-	services           service.Services
-	otelService        opentelemetry.OtelService
+	resolver service.FlagSetResolver
+	services service.Services
+	// otelService is shared by every copy of the server (New returns it by value): the routes read its state after Init.
+	otelService        *opentelemetry.OtelService
 	tracerProvider     trace.TracerProvider
 	meterProvider      metric.MeterProvider
 	listen             ListenFunc

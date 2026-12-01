@@ -64,10 +64,6 @@
     },
     "metrics": {
       "enabled": true
-    },
-    "tracing": {
-      "serviceName": "semaphore",
-      "sampler": "parentbased_always_off"
     }
   },
   "auth": {

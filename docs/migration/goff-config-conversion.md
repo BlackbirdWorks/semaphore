@@ -231,7 +231,7 @@ list entries.
 | `openTelemetryOtlpEndpoint` | `observability.tracing.otlpEndpoint` | `host:port` or an `http` or `https` URL, with no credentials | renamed |
 | `otel.exporter.otlp.endpoint` | `observability.tracing.otlpEndpoint` | Use it when `openTelemetryOtlpEndpoint` is not set. The variable `OTEL_EXPORTER_OTLP_ENDPOINT` also starts tracing | renamed |
 | `otel.service.name` | `observability.tracing.serviceName` | Default `semaphore` | renamed |
-| `otel.traces.sampler` | `observability.tracing.sampler` | The default differs: old `""` (always sample), new `parentbased_always_off`. If the old file sets an endpoint and no sampler, write `sampler: always_on`. A ratio sampler reads `OTEL_TRACES_SAMPLER_ARG` | renamed |
+| `otel.traces.sampler` | `observability.tracing.sampler` | The default differs: old `""` (always sample), new `parentbased_always_on` (a request whose parent is not sampled is not sampled). To sample those too, write `sampler: always_on`. A ratio sampler reads `OTEL_TRACES_SAMPLER_ARG` | renamed |
 | `otel.exporter.otlp.protocol` | | Set the variable `OTEL_EXPORTER_OTLP_PROTOCOL` on the process | not supported |
 | `otel.sdk.disabled` | | No key. Remove the endpoint to turn tracing off | not supported |
 | `otel.resource.attributes` | | No key. Report it | not supported |
