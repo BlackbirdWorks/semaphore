@@ -297,12 +297,16 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 	assert.Equal(t, flagruntime.RouteUnknown, route)
 	assert.Empty(t, harness.core.Status().Source.Runtime.PendingRestart)
 
-	// a file that leaves the places as they are asks for no pass: the refresh that follows is the only one
+	// a file that leaves the places as they are asks for no pass: the refresh that follows is the only one. A refresh
+	// first, so that the pass that the last change of the places asked for is over when the count is read.
+	_, err := harness.core.Refresh(t.Context())
+	require.NoError(t, err)
+
 	passes := harness.core.Status().FlagSources.Source.Passes
 
 	require.NoError(t, harness.core.Reload(parse(t, sources("two/"), opts)))
 
-	_, err := harness.core.Refresh(t.Context())
+	_, err = harness.core.Refresh(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, passes+1, harness.core.Status().FlagSources.Source.Passes)
 }
