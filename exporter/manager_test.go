@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"runtime/pprof"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,8 +25,10 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
@@ -32,9 +36,7 @@ const (
 	leakcheck     = "leakcheck"
 )
 
-var (
-	errRandom = errors.New("random err")
-)
+var errRandom = errors.New("random err")
 
 func TestDataExporterManager_flushWithTime(t *testing.T) {
 	t.Parallel()
@@ -700,6 +702,499 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 				return goroutinesLabeled(leakcheck, label) == tt.wantRunning
 			}, 10*time.Second, 20*time.Millisecond,
 				"Stop() leaked goroutines of the %d managers of the test", tt.nbManagers)
+		})
+	}
+}
+
+type batchAdder interface {
+	AddAll([]testhelpers.ExportableMockEvent)
+}
+
+func Test_EventStore_AddAll(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		batches     []int
+		limit       int64
+		wantStored  int64
+		wantDropped int64
+	}{
+		{name: "unlimited", limit: 0, batches: []int{3, 4}, wantStored: 7},
+		{
+			name:        "batch crossing the limit keeps the first events",
+			limit:       5,
+			batches:     []int{3, 4},
+			wantStored:  5,
+			wantDropped: 2,
+		},
+		{name: "empty batch", limit: 5, batches: []int{0}, wantStored: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := exporter.NewEventStoreWithLimit[testhelpers.ExportableMockEvent](time.Hour, tt.limit, nil)
+			defer store.Stop()
+
+			store.AddConsumer("c")
+
+			for _, n := range tt.batches {
+				batch := make([]testhelpers.ExportableMockEvent, n)
+				for i := range batch {
+					batch[i] = testhelpers.NewExportableMockEvent("e")
+				}
+
+				ba, ok := store.(batchAdder)
+				require.True(t, ok)
+				ba.AddAll(batch)
+			}
+
+			assert.Equal(t, tt.wantStored, store.GetTotalEventCount())
+			dc, ok := store.(droppedCounter)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantDropped, dc.DroppedEvents())
+
+			pending, err := store.GetPendingEventCount("c")
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantStored, pending, "offsets are contiguous: dropped events use none")
+		})
+	}
+}
+
+type countingExporter struct {
+	events atomic.Int64
+	calls  atomic.Int64
+	bulk   bool
+	fail   bool
+}
+
+func (c *countingExporter) IsBulk() bool { return c.bulk }
+func (c *countingExporter) Export(_ context.Context, _ *slog.Logger, evts []exporter.ExportableEvent) error {
+	c.calls.Add(1)
+
+	if c.fail {
+		return assert.AnError
+	}
+
+	c.events.Add(int64(len(evts)))
+
+	return nil
+}
+
+// QueueEvents never flushes in the caller, flushes in the background when a threshold is
+// reached, and Stop waits for the background flushes.
+func Test_Manager_QueueEvents(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		exp        *countingExporter
+		name       string
+		maxMem     int64
+		maxQueued  int64
+		batches    int
+		batchSize  int
+		maxCalls   int64
+		wantAll    bool
+		wantDroped bool
+	}{
+		{
+			name:      "bulk exporter, threshold reached",
+			exp:       &countingExporter{bulk: true},
+			maxMem:    50,
+			batches:   20,
+			batchSize: 25,
+			wantAll:   true,
+		},
+		{
+			name:      "non bulk exporter",
+			exp:       &countingExporter{bulk: false},
+			maxMem:    50,
+			batches:   20,
+			batchSize: 3,
+			wantAll:   true,
+		},
+		{
+			name:       "failing exporter is retried with a backoff and bounded",
+			exp:        &countingExporter{bulk: true, fail: true},
+			maxMem:     10,
+			maxQueued:  100,
+			batches:    200,
+			batchSize:  5,
+			maxCalls:   5,
+			wantDroped: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
+				Exporter: tt.exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQueued,
+			}}, time.Hour, nil)
+			asyncMgr := mgr
+
+			total := 0
+
+			for range tt.batches {
+				batch := make([]*exporter.FeatureEvent, tt.batchSize)
+				asyncMgr.QueueEvents(batch)
+
+				total += tt.batchSize
+			}
+
+			mgr.Stop()
+
+			if tt.wantAll {
+				assert.Equal(t, int64(total), tt.exp.events.Load())
+			}
+
+			if tt.maxCalls > 0 {
+				assert.LessOrEqual(t, tt.exp.calls.Load(), tt.maxCalls)
+			}
+
+			if tt.wantDroped {
+				dc := mgr
+				assert.Positive(t, dc.DroppedEvents())
+			}
+			// events queued after Stop are only stored: no goroutine is started
+			asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, 3))
+		})
+	}
+}
+
+// firstFailsExporter blocks its first Export until release is closed, then fails it; the following
+// calls succeed. It records, on the clock of the test, when each call starts and when the first one ended.
+type firstFailsExporter struct {
+	clock    *stepClock
+	firstEnd time.Time
+	release  chan struct{}
+	started  chan struct{}
+	starts   []time.Time
+	mu       sync.Mutex
+}
+
+func (*firstFailsExporter) IsBulk() bool { return true }
+func (e *firstFailsExporter) Export(_ context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+	e.mu.Lock()
+	e.starts = append(e.starts, e.clock.now())
+	n := len(e.starts)
+	e.mu.Unlock()
+
+	if n == 1 {
+		close(e.started)
+		<-e.release
+		e.mu.Lock()
+		e.firstEnd = e.clock.now()
+		e.mu.Unlock()
+
+		return assert.AnError
+	}
+
+	return nil
+}
+
+// A batch that arrives while an export is running must not make the worker retry a failed export
+// right away: the retry of the event-count trigger waits for flushRetryBackoff (1s). The clock is the one of the
+// test, which moves it a step at each poll, so the wait is measured without any real delay.
+func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		firstBatch int
+		queued     int
+		wantMinGap time.Duration
+	}{
+		{
+			name:       "a second batch arrives during the failing export",
+			firstBatch: 10,
+			queued:     20,
+			wantMinGap: time.Second,
+		},
+		{
+			name:       "a small second batch arrives during the failing export",
+			firstBatch: 10,
+			queued:     1,
+			wantMinGap: time.Second,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clk := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+			exp := &firstFailsExporter{clock: clk, release: make(chan struct{}), started: make(chan struct{})}
+			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
+				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: 1000, Now: clk.now,
+			}}, time.Hour, nil)
+			asyncMgr := mgr
+
+			asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, tt.firstBatch))
+
+			<-exp.started
+			// the export is blocked: the next batch asks for another flush
+			asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, tt.queued))
+			close(exp.release)
+
+			// keep feeding events until the exporter is called a second time.
+			var second time.Time
+
+			require.Eventually(t, func() bool {
+				asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, 10))
+				clk.advance(100 * time.Millisecond)
+				exp.mu.Lock()
+				defer exp.mu.Unlock()
+
+				if len(exp.starts) >= 2 {
+					second = exp.starts[1]
+
+					return true
+				}
+
+				return false
+			}, time.Minute, time.Millisecond)
+
+			exp.mu.Lock()
+			gap := second.Sub(exp.firstEnd)
+			exp.mu.Unlock()
+			assert.GreaterOrEqual(t, gap, tt.wantMinGap,
+				"the retry of a failed export must wait for the backoff")
+			mgr.Stop()
+		})
+	}
+}
+
+type addRecorder struct {
+	exporter.NoDrops
+
+	got []*exporter.FeatureEvent
+}
+
+func (r *addRecorder) AddEvent(event *exporter.FeatureEvent) { r.got = append(r.got, event) }
+
+func TestAddEach(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		events []*exporter.FeatureEvent
+	}{
+		{name: "none"},
+		{name: "in order", events: []*exporter.FeatureEvent{{Key: "a"}, {Key: "b"}, {Key: "c"}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := &addRecorder{}
+			exporter.AddEach(rec, tt.events)
+
+			assert.Equal(t, tt.events, rec.got)
+			assert.Zero(t, rec.DroppedEvents())
+		})
+	}
+}
+
+// Adding events must never wait for the log sink: the warning about the dropped events is written
+// by a goroutine of the manager.
+func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		async        bool
+		wantDropping bool
+	}{
+		{name: "AddEvent", wantDropping: true},
+		{name: "QueueEvents", async: true, wantDropping: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := slogutil.NewGatedHandler(slog.DiscardHandler, "dropped")
+			defer sink.Release()
+
+			logger := slog.New(sink)
+			// the exporter is down: the store fills up and the events are dropped.
+			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
+				Exporter: &outageExporter{}, FlushInterval: time.Hour, MaxEventInMemory: 5, MaxQueuedEvents: 5,
+			}}, time.Hour, logger)
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+
+				for range 100 {
+					if tt.async {
+						mgr.QueueEvents(make([]*exporter.FeatureEvent, 2))
+					} else {
+						mgr.AddEvent(&exporter.FeatureEvent{})
+					}
+				}
+			}()
+
+			select {
+			case <-done:
+			case <-time.After(time.Minute):
+				require.Fail(t, "adding events is blocked by the log sink")
+			}
+
+			assert.Equal(t, tt.wantDropping, mgr.DroppedEvents() > 0)
+			// the warning is still written, by another goroutine
+			select {
+			case <-sink.Entered():
+			case <-time.After(time.Minute):
+				require.Fail(t, "the drop warning was not written")
+			}
+
+			sink.Release()
+			mgr.Stop()
+		})
+	}
+}
+
+// stepClock is a clock that the test moves.
+type stepClock struct {
+	at time.Time
+	mu sync.Mutex
+}
+
+func (c *stepClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.at
+}
+
+func (c *stepClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.at = c.at.Add(d)
+}
+
+// downThenUp fails until recovered is set; it counts its calls.
+type downThenUp struct {
+	recovered atomic.Bool
+	calls     atomic.Int64
+}
+
+func (*downThenUp) IsBulk() bool { return true }
+
+func (e *downThenUp) Export(_ context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+	e.calls.Add(1)
+
+	if !e.recovered.Load() {
+		return assert.AnError
+	}
+
+	return nil
+}
+
+// TestManager_FlushPauseGrowsWhileFailing: an event every second for 60 simulated seconds against a dead exporter. The
+// pause between the flushes the event count triggers is one second without MaxFlushBackoff (the default), and grows
+// by doubling up to MaxFlushBackoff with it; the first success resets it.
+func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		maxBackoff        time.Duration
+		wantAttempts      int64
+		wantAfterRecovery int64
+	}{
+		{name: "default: fixed pause of one second", maxBackoff: 0, wantAttempts: 60, wantAfterRecovery: 61},
+		{
+			name: "a huge cap does not overflow", maxBackoff: math.MaxInt64, wantAttempts: 6, wantAfterRecovery: 7,
+		},
+		{name: "growing up to 30 seconds", maxBackoff: 30 * time.Second, wantAttempts: 6, wantAfterRecovery: 7},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clk := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+			sink := &downThenUp{}
+			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
+				Exporter: sink, FlushInterval: time.Hour, MaxEventInMemory: 1,
+				MaxFlushBackoff: tt.maxBackoff, Now: clk.now,
+			}}, time.Hour, nil)
+			t.Cleanup(mgr.Stop)
+
+			for range 60 {
+				mgr.AddEvent(&exporter.FeatureEvent{})
+				clk.advance(time.Second)
+			}
+
+			assert.Equal(t, tt.wantAttempts, sink.calls.Load())
+
+			// the exporter recovers: the next flush that is due succeeds and the pause is back to one second
+			sink.recovered.Store(true)
+			clk.advance(time.Minute)
+			mgr.AddEvent(&exporter.FeatureEvent{})
+			assert.Equal(t, tt.wantAfterRecovery, sink.calls.Load())
+		})
+	}
+}
+
+// A handoff larger than what the store can hold must not lose events when an idle exporter can
+// take them: reaching the flush threshold in the middle of the handoff lets the exporter make room.
+func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		handoffs  []int
+		limit     int64
+		threshold int64
+		exporters int
+	}{
+		{name: "handoff twice the limit", limit: 10, threshold: 10, handoffs: []int{20}, exporters: 1},
+		{name: "handoff not a multiple of the limit", limit: 10, threshold: 10, handoffs: []int{25, 3}, exporters: 1},
+		{name: "threshold under the limit", limit: 20, threshold: 5, handoffs: []int{100}, exporters: 1},
+		{name: "two idle exporters", limit: 10, threshold: 10, handoffs: []int{35}, exporters: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			exps := make([]*countingExporter, tt.exporters)
+			cfgs := make([]exporter.Config, tt.exporters)
+
+			for i := range exps {
+				exps[i] = &countingExporter{bulk: true}
+				cfgs[i] = exporter.Config{
+					Exporter: exps[i], FlushInterval: time.Hour,
+					MaxEventInMemory: tt.threshold, MaxQueuedEvents: tt.limit,
+				}
+			}
+
+			mgr := exporter.NewManager[*exporter.FeatureEvent](
+				cfgs, time.Hour, nil,
+				// the wait for room ends with the flush: a long budget keeps the test independent of the machine load
+				exporter.WithFlushWaitBudget(time.Hour),
+			)
+
+			asyncMgr := mgr
+
+			total := 0
+
+			for _, n := range tt.handoffs {
+				asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, n))
+				total += n
+			}
+
+			mgr.Stop()
+			dc := mgr
+			assert.Zero(t, dc.DroppedEvents())
+
+			for _, e := range exps {
+				assert.Equal(t, int64(total), e.events.Load())
+			}
 		})
 	}
 }
