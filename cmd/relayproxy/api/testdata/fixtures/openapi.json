@@ -828,6 +828,9 @@
               "array",
               "null"
             ]
+          },
+          "openTelemetry": {
+            "$ref": "#/components/schemas/OpenTelemetryInfo"
           }
         },
         "type": "object"
@@ -1204,6 +1207,64 @@
           "flags",
           "rejected",
           "kept"
+        ],
+        "type": "object"
+      },
+      "OpenTelemetryInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/OpenTelemetrySignal"
+          },
+          "propagators": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "traces": {
+            "$ref": "#/components/schemas/OpenTelemetrySignal"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "OpenTelemetrySignal": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "exporter": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "sampler": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "exporter",
+          "source"
         ],
         "type": "object"
       },

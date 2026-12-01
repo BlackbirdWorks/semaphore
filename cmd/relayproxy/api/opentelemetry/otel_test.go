@@ -159,7 +159,12 @@ func TestOtelService_Init(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(otelExporterOtlpEndpoint, httpsExampleCom4318)
+			endpoint := httpsExampleCom4318
+			if tt.wantNoop {
+				endpoint = "" // an endpoint in the environment turns OpenTelemetry on
+			}
+
+			t.Setenv(otelExporterOtlpEndpoint, endpoint)
 			restoreGlobals(t)
 
 			exporter := &recordingExporter{}
@@ -368,14 +373,19 @@ func TestOtelService_Install(t *testing.T) {
 		{
 			name:       "enabled",
 			settings:   opentelemetry.Settings{OTLPEndpoint: httpsExampleCom4318},
-			wantFields: []string{"traceparent", "tracestate", "baggage"},
+			wantFields: []string{fieldTraceparent, fieldTracestate, baggageField},
 			wantLogs:   []string{"OTel error"},
 		},
 		{name: "disabled", wantNoop: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(otelExporterOtlpEndpoint, httpsExampleCom4318)
+			endpoint := httpsExampleCom4318
+			if tt.wantNoop {
+				endpoint = "" // an endpoint in the environment turns OpenTelemetry on
+			}
+
+			t.Setenv(otelExporterOtlpEndpoint, endpoint)
 			restoreGlobals(t)
 
 			// the fields of the propagator are those of the one that was installed before, when nothing is installed
@@ -641,7 +651,7 @@ func TestEnabled(t *testing.T) {
 func initEnvironment() map[string]string {
 	return map[string]string{
 		"OTEL_SDK_DISABLED":                     "false",
-		"OTEL_TRACES_EXPORTER":                  "otlp",
+		"OTEL_TRACES_EXPORTER":                  exporterOTLP,
 		"OTEL_TRACES_SAMPLER":                   "",
 		"OTEL_TRACES_SAMPLER_ARG":               "",
 		"OTEL_EXPORTER_OTLP_ENDPOINT":           httpsExampleCom4318,

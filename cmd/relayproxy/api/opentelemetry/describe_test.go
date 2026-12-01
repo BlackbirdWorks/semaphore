@@ -1,0 +1,207 @@
+package opentelemetry_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
+)
+
+const (
+	keyExporter      = "exporter"
+	keyEndpoint      = "endpoint"
+	keySource        = "source"
+	keySampler       = "sampler"
+	keyProtocol      = "protocol"
+	protoHTTP        = "http/protobuf"
+	fieldTraceparent = "traceparent"
+	fieldTracestate  = "tracestate"
+	exporterOTLP     = "otlp"
+	protoGRPC        = "grpc"
+	srcEnvironment   = "environment"
+)
+
+// started runs the start of the service as the startup wiring does, and returns what the start line holds.
+func started(t *testing.T, settings *opentelemetry.Settings) (map[string]any, string) {
+	t.Helper()
+
+	opentelemetry.ExportEnvironment(settings)
+
+	svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
+
+	require.NoError(t, svc.Init(t.Context(), settings))
+	require.NoError(t, svc.InitMetrics(t.Context(), settings))
+
+	t.Cleanup(func() { _ = svc.Stop(t.Context()) })
+
+	described := svc.Describe(settings)
+
+	var out bytes.Buffer
+
+	logger := slog.New(slog.NewJSONHandler(&out, nil))
+	logger.LogAttrs(t.Context(), slog.LevelInfo, "OpenTelemetry", opentelemetry.LogAttrs(&described)...)
+
+	var line map[string]any
+
+	require.NoError(t, json.Unmarshal(out.Bytes(), &line))
+
+	infoJSON, err := json.Marshal(described)
+	require.NoError(t, err)
+
+	return line, string(infoJSON)
+}
+
+// The start line says whether OpenTelemetry is on and how, and /info says the same: the host and port of the endpoint,
+// never a path, a query, a header or a credential.
+func TestOtelService_Describe(t *testing.T) {
+	tests := []struct {
+		wantMetrics any
+		wantTraces  map[string]any
+		env         map[string]string
+		name        string
+		wantReason  string
+		settings    opentelemetry.Settings
+		wantEnabled bool
+	}{
+		{name: "off", wantReason: "no endpoint or exporter configured"},
+		{
+			name: "off by OTEL_SDK_DISABLED", env: map[string]string{envDisabled: "true", envEndpoint: unreachable},
+			wantReason: "OTEL_SDK_DISABLED=true",
+		},
+		{
+			name:        "on by the bootstrap file",
+			settings:    opentelemetry.Settings{OTLPEndpoint: "https://collector.example:4318/v1/traces?token=secret"},
+			wantEnabled: true,
+			wantTraces: map[string]any{
+				keyExporter: exporterOTLP,
+				keyProtocol: protoHTTP,
+				keyEndpoint: "collector.example:4318",
+				keySource:   "bootstrap",
+				keySampler:  "parentbased_always_on",
+			},
+			wantMetrics: map[string]any{
+				keyExporter: exporterOTLP,
+				keyProtocol: protoHTTP,
+				keyEndpoint: "collector.example:4318",
+				keySource:   "bootstrap",
+			},
+		},
+		{
+			name: "on by the environment", env: map[string]string{
+				envEndpoint: "http://user:pass@env-collector:4317/path?q=secret", envProtocol: protoGRPC,
+				envSampler: "traceidratio", envSamplerArg: "0.5", envService: fromEnv,
+			},
+			wantEnabled: true,
+			wantTraces: map[string]any{
+				keyExporter: exporterOTLP,
+				keyProtocol: protoGRPC,
+				keyEndpoint: "env-collector:4317",
+				keySource:   srcEnvironment,
+				keySampler:  "traceidratio(0.5)",
+			},
+			wantMetrics: map[string]any{
+				keyExporter: exporterOTLP,
+				keyProtocol: protoGRPC,
+				keyEndpoint: "env-collector:4317",
+				keySource:   srcEnvironment,
+			},
+		},
+		{
+			name:        "traces on, metrics none",
+			env:         map[string]string{envEndpoint: "http://collector:4318", envMetrics: noneValue},
+			wantEnabled: true,
+			wantTraces: map[string]any{
+				keyExporter: exporterOTLP,
+				keyProtocol: protoHTTP,
+				keyEndpoint: "collector:4318",
+				keySource:   srcEnvironment,
+				keySampler:  "parentbased_always_on",
+			},
+			wantMetrics: "off",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for name, value := range environment(tt.env) {
+				t.Setenv(name, value)
+			}
+
+			line, info := started(t, &tt.settings)
+
+			assert.Equal(t, "OpenTelemetry", line["msg"])
+			assert.Equal(t, tt.wantEnabled, line["enabled"])
+
+			for _, secret := range []string{"secret", "pass", "user", "/v1/traces", "/path"} {
+				assert.NotContains(t, info, secret)
+				assert.NotContains(t, line, secret)
+			}
+
+			if !tt.wantEnabled {
+				assert.Equal(t, tt.wantReason, line["reason"])
+				assert.JSONEq(t, `{"enabled":false,"reason":"`+tt.wantReason+`"}`, info)
+
+				return
+			}
+
+			assert.Equal(t, tt.wantTraces, line["traces"])
+			assert.Equal(t, tt.wantMetrics, line["metrics"])
+			assert.Equal(t, []any{baggageField, fieldTraceparent, fieldTracestate}, line["propagators"])
+			assert.Contains(t, info, `"enabled":true`)
+		})
+	}
+}
+
+// The SDK logs through logr: with the logger of the relay at the debug level its messages are shown, at the info
+// level nothing of it is.
+func TestOtelService_Install_SDKLogger(t *testing.T) {
+	tests := []struct {
+		name      string
+		level     slog.Level
+		wantShown bool
+	}{
+		{name: "debug shows the messages of the SDK", level: slog.LevelDebug, wantShown: true},
+		{name: "info shows none", level: slog.LevelInfo},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for name, value := range environment(map[string]string{envEndpoint: unreachable}) {
+				t.Setenv(name, value)
+			}
+
+			restoreGlobals(t)
+
+			var out bytes.Buffer
+
+			logger := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: tt.level}))
+			svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
+
+			require.NoError(t, svc.Init(t.Context(), &opentelemetry.Settings{}))
+			svc.Install(t.Context(), logger)
+
+			// a tracer provider that is created after the install says so, at the info level of the SDK (debug for the relay)
+			second := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
+
+			require.NoError(t, second.Init(t.Context(), &opentelemetry.Settings{}))
+			require.NoError(t, second.Stop(t.Context()))
+
+			assert.Equal(t, tt.wantShown, bytes.Contains(out.Bytes(), []byte("TracerProvider created")))
+			assert.Empty(t, bytes.Count(out.Bytes(), []byte(`"level":"INFO"`))*boolInt(!tt.wantShown))
+			require.NoError(t, svc.Stop(t.Context()))
+		})
+	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}

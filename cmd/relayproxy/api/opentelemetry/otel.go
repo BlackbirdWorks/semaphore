@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
+	"github.com/go-logr/logr"
 	"go.opentelemetry.io/contrib/exporters/autoexport"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
+	"go.opentelemetry.io/contrib/propagators/autoprop"
 	"go.opentelemetry.io/contrib/samplers/jaegerremote"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -64,25 +67,53 @@ func NewOtelService(opts ...Option) OtelService {
 // was not called.
 func (s *OtelService) MeterProvider() *sdkmetric.MeterProvider { return s.meterProvider }
 
-// Enabled reports whether the configuration enables OpenTelemetry tracing: without an OTLP endpoint there is no
-// exporter, and nothing is traced.
-func Enabled(cfg *Settings) bool { return !isDisabled(cfg) }
+// TracerProvider returns the tracer provider of the service, nil when tracing is off.
+func (s *OtelService) TracerProvider() *sdktrace.TracerProvider { return s.otelTraceProvider }
 
-// isDisabled is true when OpenTelemetry has no endpoint to send to, or is disabled.
-// The endpoint is set either by the openTelemetryOtlpEndpoint config element or otel.exporter.otlp.endpoint.
-func isDisabled(cfg *Settings) bool {
-	return (cfg.OTLPEndpoint == "" && cfg.ExporterOTLPEndpoint == "") || cfg.SDKDisabled
+// Environment variables that turn a signal on or off. The SDK and the contrib packages read the values; the relay only
+// decides whether to start at all, because its default is off (the SDK default would export to localhost).
+const (
+	envSDKDisabled     = "OTEL_SDK_DISABLED"
+	envEndpoint        = "OTEL_EXPORTER_OTLP_ENDPOINT"
+	envTracesEndpoint  = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+	envMetricsEndpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
+	envTracesExporter  = "OTEL_TRACES_EXPORTER"
+	envMetricsExporter = "OTEL_METRICS_EXPORTER"
+	exporterNone       = "none"
+)
+
+// Enabled reports whether tracing is on: an endpoint of the bootstrap file or of the standard variables (the general
+// one or the one of the traces), or an exporter chosen with OTEL_TRACES_EXPORTER, and neither OTEL_SDK_DISABLED=true
+// nor OTEL_TRACES_EXPORTER=none. With none of these OpenTelemetry stays off: the relay does not export to localhost by
+// default.
+func Enabled(cfg *Settings) bool { return signalOn(cfg, envTracesEndpoint, envTracesExporter) }
+
+// metricsEnabled is [Enabled] for the metrics.
+func metricsEnabled(cfg *Settings) bool { return signalOn(cfg, envMetricsEndpoint, envMetricsExporter) }
+
+func signalOn(cfg *Settings, signalEndpoint, signalExporter string) bool {
+	if cfg.SDKDisabled || strings.EqualFold(os.Getenv(envSDKDisabled), "true") {
+		return false
+	}
+
+	exporter := os.Getenv(signalExporter)
+	if exporter == exporterNone {
+		return false
+	}
+
+	return cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" || os.Getenv(envEndpoint) != "" ||
+		os.Getenv(signalEndpoint) != "" || exporter != ""
 }
 
 // ExportEnvironment gives the OTLP endpoint and the sampler of the configuration to the OpenTelemetry SDK, which
 // reads them from OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_TRACES_SAMPLER (a variable that is set wins). It changes
 // the environment of the process, so it belongs to the startup wiring (main): call it once, before Init.
 func ExportEnvironment(cfg *Settings) {
-	if isDisabled(cfg) {
+	if !Enabled(cfg) {
 		return
 	}
 	// the sampler of the configuration is the one the SDK reads from the environment (jaeger_remote is built here)
-	if cfg.Sampler != "" && cfg.Sampler != "jaeger_remote" && os.Getenv("OTEL_TRACES_SAMPLER") == "" {
+	if cfg.Sampler != "" && cfg.Sampler != samplerJaegerRemote && os.Getenv("OTEL_TRACES_SAMPLER") == "" {
 		_ = os.Setenv("OTEL_TRACES_SAMPLER", cfg.Sampler)
 	}
 	// support the openTelemetryOtlpEndpoint config element
@@ -96,7 +127,8 @@ func ExportEnvironment(cfg *Settings) {
 // Init creates the OpenTelemetry tracer provider of the service. It does not change any process-wide
 // state: Install does, and is called by the startup wiring only.
 func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
-	if isDisabled(cfg) {
+	// the startup wiring initialises the service before the clients are built, and the server calls Init again
+	if !Enabled(cfg) || s.otelTraceProvider != nil {
 		return nil
 	}
 
@@ -152,7 +184,7 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 // selects the exporter (none disables the export). The export interval is the one of the SDK.
 // It changes no process-wide state: the meter provider is given where it is used (MeterProvider).
 func (s *OtelService) InitMetrics(ctx context.Context, cfg *Settings) error {
-	if isDisabled(cfg) {
+	if !metricsEnabled(cfg) || s.meterProvider != nil {
 		return nil
 	}
 
@@ -201,6 +233,8 @@ func (s *OtelService) Install(ctx context.Context, logger *slog.Logger) {
 
 	otel.SetTracerProvider(s.otelTraceProvider)
 	otel.SetErrorHandler(newErrorHandler(ctx, logger))
+	// the SDK logs through logr: its messages go to the logger of the relay (the debug level shows them)
+	otel.SetLogger(logr.FromSlogHandler(logger.Handler()))
 	otel.SetTextMapPropagator(newPropagator())
 }
 
@@ -219,14 +253,10 @@ type textMapPropagator struct {
 	propagation.TextMapPropagator
 }
 
-// newPropagator is the propagator of the relay proxy: W3C trace context and baggage.
+// newPropagator is the propagator of the relay proxy: the one OTEL_PROPAGATORS names (the official autoprop package
+// reads it), W3C trace context and baggage by default.
 func newPropagator() textMapPropagator {
-	return textMapPropagator{
-		TextMapPropagator: propagation.NewCompositeTextMapPropagator(
-			propagation.TraceContext{},
-			propagation.Baggage{},
-		),
-	}
+	return textMapPropagator{TextMapPropagator: autoprop.NewTextMapPropagator()}
 }
 
 func initResource(ctx context.Context, serviceName, version string,
@@ -253,6 +283,8 @@ func initResource(ctx context.Context, serviceName, version string,
 			semconv.ServiceNameKey.String(serviceName),
 			semconv.ServiceVersionKey.String(version),
 		),
+		// last: OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win over the settings of the file
+		resource.WithFromEnv(),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create OpenTelemetry resource: %w", err)
@@ -266,20 +298,22 @@ type traceSampler struct {
 	sampler sdktrace.Sampler
 }
 
-// initSampler determines which sampling strategy to use. If OTEL_TRACES_SAMPLER
-// is unset, we'll always sample.
+// initSampler determines which sampling strategy to use. If neither OTEL_TRACES_SAMPLER nor the setting of the file is
+// set, no sampler is passed and the SDK uses its default, parentbased_always_on.
 // If it's set to jaeger_remote, we'll use the Jaeger sampling server (supports
 // JAEGER_SAMPLER_MANAGER_HOST_PORT, JAEGER_SAMPLER_REFRESH_INTERVAL, and
 // JAEGER_SAMPLER_MAX_OPERATIONS).
 // If it's set to any other value, we return an empty traceSampler and sdktrace.NewTracerProvider
 // will set up the sampler from the environment.
 func initSampler(serviceName string, conf *Settings) (traceSampler, error) {
-	sampler := conf.Sampler
+	// the variable of the operator wins over the setting of the file; with neither, no sampler is passed and the SDK
+	// takes its default (parentbased_always_on) and reads OTEL_TRACES_SAMPLER_ARG
+	sampler := os.Getenv("OTEL_TRACES_SAMPLER")
 	if sampler == "" {
-		return traceSampler{sampler: sdktrace.AlwaysSample()}, nil
+		sampler = conf.Sampler
 	}
 
-	if sampler != "jaeger_remote" {
+	if sampler != samplerJaegerRemote {
 		return traceSampler{}, nil
 	}
 
@@ -346,13 +380,16 @@ func jaegerRemoteSamplerOpts(conf *Settings) (jaegerSamplerOptions, error) {
 // the errors are joined.
 func (s *OtelService) Stop(ctx context.Context) error {
 	var errs []error
+
+	// the provider first: it flushes the spans that are waiting to the exporter, and shuts it down
+	if s.otelTraceProvider != nil {
+		errs = append(errs, s.otelTraceProvider.Shutdown(ctx))
+	}
+
 	if s.otelExporter != nil {
 		errs = append(errs, s.otelExporter.Shutdown(ctx))
 	}
 
-	if s.otelTraceProvider != nil {
-		errs = append(errs, s.otelTraceProvider.Shutdown(ctx))
-	}
 	// Shutdown flushes the metrics that were not exported yet.
 	if s.meterProvider != nil {
 		err := s.meterProvider.Shutdown(ctx)

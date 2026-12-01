@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/tlscert"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
@@ -56,6 +57,10 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	if err == nil && s.installGlobalTelemetry {
 		s.otelService.Install(ctx, s.logger)
 	}
+
+	// one line at the start, always: whether OpenTelemetry is on, and how
+	described := s.otelService.Describe(&s.settings.Telemetry)
+	s.logger.LogAttrs(ctx, slog.LevelInfo, "OpenTelemetry", opentelemetry.LogAttrs(&described)...)
 
 	if s.startupStep != nil {
 		s.startupStep(ctx)
