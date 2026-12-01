@@ -75,9 +75,9 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 		stream  string
 		query   string
 		lastID  string
-		wantIDs []string
 		// failed is the key whose lookup fails: the handler must have tried it
-		failed string
+		failed  string
+		wantIDs []string
 	}{
 		{
 			name: "keyed, behind", manager: resolver(versioned(), nil),
