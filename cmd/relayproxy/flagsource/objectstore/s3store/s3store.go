@@ -3,6 +3,7 @@ package s3store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
@@ -26,7 +27,8 @@ type S3Provider interface {
 	S3(ctx context.Context, name string) (*s3.Client, error)
 }
 
-// Store is an [objectstore.ObjectStore] on the S3 client of a connection. It issues GetObject for reads, ListObjectsV2 for
+// Store is an [objectstore.ObjectStore] on the S3 client of a connection. It issues GetObject for reads, ListObjectsV2
+// for
 // listings and HeadObject for the description of one key.
 type Store struct {
 	objectstore.NoLifecycle
@@ -54,7 +56,11 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
 		// the connection is unknown or not S3: a configuration problem, not a transient one
-		return objectstore.Object{}, &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:       err,
+			Reason:    objectstore.ReasonDenied,
+			Retryable: false,
+		}
 	}
 
 	input := &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(req.Key)}
@@ -77,13 +83,14 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	buf, err := storekit.ReadBody(out.Body, out.ContentLength, limit)
 	if err != nil {
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("%w", err)
 	}
 
 	return objectstore.Object{Bytes: buf, ETag: aws.ToString(out.ETag), Modified: aws.ToTime(out.LastModified)}, nil
 }
 
-// classifyS3 maps an SDK error to the results of [objectstore.ObjectStore]. The 304 comes first: the SDK reports it as an
+// classifyS3 maps an SDK error to the results of [objectstore.ObjectStore]. The 304 comes first: the SDK reports it as
+// an
 // error and it is not one.
 func classifyS3(err error, withVersion bool) error {
 	if connection.IsNotModified(err) {
@@ -148,12 +155,17 @@ func isNotFound(err error, status int, withVersion bool) bool {
 
 var _ objectstore.Lister = (*Store)(nil)
 
-// List implements [objectstore.Lister] with one ListObjectsV2 request on the bucket of the store: the page has up to Limit keys
+// List implements [objectstore.Lister] with one ListObjectsV2 request on the bucket of the store: the page has up to
+// Limit keys
 // (at most 1000) and its token is the continuation token of S3. The marker of an entry is its ETag and size together.
 func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
-		return objectstore.ListPage{}, &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
+		return objectstore.ListPage{}, &objectstore.FetchError{
+			Err:       err,
+			Reason:    objectstore.ReasonDenied,
+			Retryable: false,
+		}
 	}
 
 	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), MaxKeys: aws.Int32(maxKeys(req.Limit))}
@@ -191,7 +203,11 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 		page.Next = aws.ToString(out.NextContinuationToken)
 		if page.Next == "" || page.Next == req.Token {
 			// a listing that repeats a token never ends: it is a failure of the store, not a long listing
-			return objectstore.ListPage{}, &objectstore.FetchError{Err: ErrListLoop, Reason: objectstore.ReasonError, Retryable: true}
+			return objectstore.ListPage{}, &objectstore.FetchError{
+				Err:       ErrListLoop,
+				Reason:    objectstore.ReasonError,
+				Retryable: true,
+			}
 		}
 	}
 
@@ -201,12 +217,17 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 // CanHead implements [objectstore.Lister]: S3 has HeadObject.
 func (*Store) CanHead() bool { return true }
 
-// Head implements [objectstore.Lister] with one HeadObject request: the entry has the marker, size and modification time that
+// Head implements [objectstore.Lister] with one HeadObject request: the entry has the marker, size and modification
+// time that
 // ListObjectsV2 gives for the same object.
 func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
-		return objectstore.ListEntry{}, &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
+		return objectstore.ListEntry{}, &objectstore.FetchError{
+			Err:       err,
+			Reason:    objectstore.ReasonDenied,
+			Retryable: false,
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)

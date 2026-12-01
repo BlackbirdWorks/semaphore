@@ -82,7 +82,10 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatYAML, StartWithRetrieverError: tt.startAnyway}
+			conf := retrievermanager.ManagerConfig{
+				FileFormat:              protocol.FormatYAML,
+				StartWithRetrieverError: tt.startAnyway,
+			}
 			if tt.withFile {
 				conf.PersistentFlagConfigurationFile = filepath.Join(t.TempDir(), "persist.yaml")
 				if tt.persisted != nil {

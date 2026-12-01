@@ -140,7 +140,8 @@ func CheckCloudSetting(name, prefix, endpoint string, timeout time.Duration) err
 	return nil
 }
 
-// StatusResult maps the status of a failed answer to the results of [objectstore.ObjectStore]. throttled marks a 5xx that the
+// StatusResult maps the status of a failed answer to the results of [objectstore.ObjectStore]. throttled marks a 5xx
+// that the
 // service uses to ask for a slower rate.
 func StatusResult(status int, wait time.Duration, throttled bool) error {
 	switch {
@@ -150,11 +151,15 @@ func StatusResult(status int, wait time.Duration, throttled bool) error {
 		return &objectstore.FetchError{Err: ErrCloudAuth, Reason: objectstore.ReasonDenied}
 	case status == http.StatusTooManyRequests:
 		return &objectstore.FetchError{
-			Err: CloudStatus(status), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+			Err: CloudStatus(
+				status,
+			), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
 		}
 	case status >= http.StatusInternalServerError, status == http.StatusRequestTimeout:
 		return &objectstore.FetchError{
-			Err: CloudStatus(status), Reason: objectstore.ReasonError, Retryable: true, Throttled: throttled, RetryAfter: wait,
+			Err: CloudStatus(
+				status,
+			), Reason: objectstore.ReasonError, Retryable: true, Throttled: throttled, RetryAfter: wait,
 		}
 	case status >= http.StatusBadRequest:
 		return &objectstore.FetchError{Err: CloudStatus(status), Reason: objectstore.ReasonDenied}
@@ -169,4 +174,5 @@ func EndedFailure(ctx context.Context) error {
 	return &objectstore.FetchError{Err: ctx.Err(), Reason: objectstore.ReasonError, Retryable: true}
 }
 
+// CloudStatus is the cause of an answer with a status that the store does not map to a result of its own.
 func CloudStatus(status int) error { return fmt.Errorf("%w: %d", ErrCloudStatus, status) }

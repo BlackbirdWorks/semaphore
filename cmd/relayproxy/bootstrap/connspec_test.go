@@ -9,11 +9,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 )
 
-const (
-	controlConnPath = "controlPlane" + ".connection"
-	accessID        = "access-id"
-)
-
 func TestFileConnectionAndControlPlane(t *testing.T) {
 	t.Parallel()
 

@@ -18,7 +18,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
-// Causes carried by the [*objectstore.FetchError] of a [Store]. They are for [errors.Is]; the reader reports only the reason.
+// Causes carried by the [*objectstore.FetchError] of a [Store]. They are for [errors.Is]; the reader reports only the
+// reason.
 var (
 	// ErrKeyRefused is the cause of a key that is not a clean relative slash path: empty, absolute, with a ".",
 	// ".." or empty element, a trailing slash, a backslash or a NUL byte.
@@ -53,11 +54,13 @@ const (
 // refused without being read ([ErrNotRegular]), and opening never blocks.
 //
 // The ETag is the quoted sha256 of the bytes. A conditional Get reads the file to decide: an unchanged file is
-// answered with [objectstore.ErrNotModified] after one streaming pass that allocates a fixed buffer and returns no body, a
+// answered with [objectstore.ErrNotModified] after one streaming pass that allocates a fixed buffer and returns no
+// body, a
 // changed one costs a second pass. The answer never relies on the size or the modification time of the file, so
 // a rewrite that keeps both is still seen. See docs/concepts/directory-flag-source.md.
 //
-// VersionID is not supported: a file has no versions, so a request for one is answered with [objectstore.ErrNotFound]. The
+// VersionID is not supported: a file has no versions, so a request for one is answered with [objectstore.ErrNotFound].
+// The
 // store holds no state and is safe for concurrent use; the root is opened on each call, so a root that is
 // replaced (a swapped mount) is followed.
 type Store struct {
@@ -156,7 +159,7 @@ func New(root string, opts ...Option) (*Store, error) {
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	err := ctx.Err()
 	if err != nil {
-		return objectstore.Object{}, storekit.Interrupted(err)
+		return objectstore.Object{}, fmt.Errorf("%w", storekit.Interrupted(err))
 	}
 
 	if !storekit.ValidKey(req.Key) {
@@ -301,7 +304,8 @@ func hashFile(ctx context.Context, file io.Reader, limit int64) ([sha256.Size]by
 }
 
 // readBounded reads the whole of r into one buffer: of the size the file had, and never more than limit+1
-// bytes are requested from r. A body longer than limit is [objectstore.ErrTooLarge]. ctx is looked at between the reads.
+// bytes are requested from r. A body longer than limit is [objectstore.ErrTooLarge]. ctx is looked at between the
+// reads.
 func readBounded(ctx context.Context, src io.Reader, size, limit int64) ([]byte, error) {
 	buf := make([]byte, 0, min(size+1, maxPrealloc))
 
@@ -347,14 +351,15 @@ func fileFailure(ctx context.Context, err error) error {
 	case errors.Is(err, objectstore.ErrTooLarge):
 		return err
 	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
-		return storekit.Interrupted(err)
+		return fmt.Errorf("%w", storekit.Interrupted(err))
 	}
 
 	return classifyFileError(err)
 }
 
 // classifyFileError maps an error of the operating system. A missing file (or a missing directory on its path)
-// is [objectstore.ErrNotFound]; what a retry cannot fix without a change of the setup (permissions, a path that leaves the
+// is [objectstore.ErrNotFound]; what a retry cannot fix without a change of the setup (permissions, a path that leaves
+// the
 // root, a name that is too long, a symbolic link loop, a file that is not regular) is denied; everything else
 // (I/O errors, exhausted descriptors, a stale handle) is a retryable error. An error of the root directory goes
 // through [classifyRoot]: it is never "not found", because the object is not what is missing.

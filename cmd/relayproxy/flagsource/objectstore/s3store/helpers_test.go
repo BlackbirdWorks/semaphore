@@ -1,7 +1,6 @@
 package s3store_test
 
 import (
-	"errors"
 	"net/url"
 )
 
@@ -17,5 +16,3 @@ func getQuery(extra ...string) url.Values {
 
 	return query
 }
-
-var errCause = errors.New("the cause")

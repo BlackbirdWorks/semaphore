@@ -40,7 +40,8 @@ type Config struct {
 	RequestTimeout time.Duration
 }
 
-// Store is an [objectstore.ObjectStore] on a Google Cloud Storage bucket. The ETag is the generation of the object, and a
+// Store is an [objectstore.ObjectStore] on a Google Cloud Storage bucket. The ETag is the generation of the object, and
+// a
 // conditional read is an ifGenerationNotMatch precondition: an unchanged object costs one request with no body. A
 // version is a generation too. It issues the media download of the object and nothing else: no listing and no
 // metadata request.
@@ -98,7 +99,7 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 func New(ctx context.Context, cfg *Config) (*Store, error) {
 	err := storekit.CheckCloudSetting(cfg.Bucket, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	err = checkGoogleEnvironment(cfg.Endpoint)
@@ -121,7 +122,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 	// the address of the endpoint is not in the options of the transport: it takes the credentials only
 	base := storekit.NewCloudTransport(cfg.Endpoint)
 
-	var trip http.RoundTripper = storekit.WholeObjectsOnly(base)
+	trip := storekit.WholeObjectsOnly(base)
 
 	if len(auth) > 0 || cfg.Endpoint == "" {
 		// the ambient credentials of the environment, or the key file; none with an endpoint and no key
@@ -141,7 +142,9 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 	// no client metrics: GCP_STORAGE_GO_ENABLE_OTEL_METRICS would start an exporter to Cloud Monitoring that sends
 	// with the ambient credentials and the default transport, outside the rules of the store
 	opts := []option.ClientOption{
-		storage.WithJSONReads(), storage.WithDisabledClientMetrics(), option.WithHTTPClient(storekit.NewCloudClient(trip)),
+		storage.WithJSONReads(),
+		storage.WithDisabledClientMetrics(),
+		option.WithHTTPClient(storekit.NewCloudClient(trip)),
 	}
 
 	if cfg.Endpoint != "" {
@@ -254,7 +257,10 @@ func (s *Store) Close() error {
 // Get implements [objectstore.ObjectStore]. See [Store] for the rules.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if !storekit.ValidCloudName(s.prefix, req.Key) {
-		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.ErrCloudKeyRefused, Reason: objectstore.ReasonDenied}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:    storekit.ErrCloudKeyRefused,
+			Reason: objectstore.ReasonDenied,
+		}
 	}
 
 	handle, held, err := s.handle(req)
@@ -278,7 +284,11 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	switch {
 	case gen <= 0:
-		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.ErrCloudNoValidator, Reason: objectstore.ReasonError, Retryable: true}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:       storekit.ErrCloudNoValidator,
+			Reason:    objectstore.ReasonError,
+			Retryable: true,
+		}
 	case conditional && gen == held:
 		// a server that ignores the precondition: the body is not read
 		return objectstore.Object{}, objectstore.ErrNotModified
@@ -292,10 +302,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	body, err := storekit.ReadBody(reader, length, max(req.Limit, 0))
 	if err != nil {
 		if ctx.Err() != nil {
-			return objectstore.Object{}, storekit.EndedFailure(ctx)
+			return objectstore.Object{}, fmt.Errorf("%w", storekit.EndedFailure(ctx))
 		}
 
-		return objectstore.Object{}, storekit.WithoutAddress(err)
+		return objectstore.Object{}, fmt.Errorf("%w", storekit.WithoutAddress(err))
 	}
 
 	return objectstore.Object{Bytes: body, ETag: strconv.FormatInt(gen, 10), Modified: reader.Attrs.LastModified}, nil
@@ -349,12 +359,12 @@ func missingBucket(apiErr *googleapi.Error) bool {
 // classifyGCS maps the error of a read to the results of [objectstore.ObjectStore].
 func classifyGCS(ctx context.Context, err error, conditional bool) error {
 	if ctx.Err() != nil {
-		return storekit.EndedFailure(ctx)
+		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
 	}
 
 	apiErr, isAPI := errors.AsType[*googleapi.Error](err)
 	if !isAPI {
-		return storekit.TransportFailure(err)
+		return fmt.Errorf("%w", storekit.TransportFailure(err))
 	}
 
 	if apiErr.Code == http.StatusNotModified {
@@ -371,5 +381,5 @@ func classifyGCS(ctx context.Context, err error, conditional bool) error {
 
 	wait := storekit.RetryAfter(apiErr.Header.Get("Retry-After"), storekit.MaxCloudRetryAfter)
 
-	return storekit.StatusResult(apiErr.Code, wait, false)
+	return fmt.Errorf("%w", storekit.StatusResult(apiErr.Code, wait, false))
 }

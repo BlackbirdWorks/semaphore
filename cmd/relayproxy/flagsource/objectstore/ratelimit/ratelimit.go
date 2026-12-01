@@ -1,5 +1,5 @@
 // Package ratelimit caps the requests the relay makes through one connection. The cap is one counter per connection,
-// shared by everything that uses it (the listings and reads of the direct way, and the reader of the published way): a
+// shared by everything that uses it (the listings and reads of the polling source): a
 // request over the cap is not made, it fails with [ErrRateLimited] and the caller retries at its next poll.
 package ratelimit
 

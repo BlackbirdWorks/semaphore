@@ -25,7 +25,8 @@ import (
 // Causes carried by the [*objectstore.FetchError] of an [Store], and by the errors of [New]. They are for
 // [errors.Is]; the reader reports only the reason.
 var (
-	// ErrHTTPKeyRefused is the cause of a key that is not a clean relative slash path (see [storekit.ValidKey]) or that is
+	// ErrHTTPKeyRefused is the cause of a key that is not a clean relative slash path (see [storekit.ValidKey]) or that
+	// is
 	// longer than [MaxHTTPKeyBytes].
 	ErrHTTPKeyRefused = errors.New("manifestreader: http key refused")
 	// ErrHTTPAuth is the cause of a 401 or 403 answer.
@@ -100,7 +101,8 @@ type Config struct {
 	BaseURL string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
-	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means [storekit.DefaultHTTPConnectTimeout]. The
+	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
+	// [storekit.DefaultHTTPConnectTimeout]. The
 	// timeouts are at most [storekit.MaxHTTPTimeout] and not negative.
 	ConnectTimeout time.Duration
 	// HeaderTimeout bounds the wait for the response headers. Zero means [storekit.DefaultHTTPHeaderTimeout].
@@ -118,7 +120,8 @@ type Config struct {
 	AllowCleartext bool
 }
 
-// Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an internal
+// Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
+// internal
 // service): a Get of a key is a GET of <BaseURL>/<key>. See docs/concepts/control-plane-http-store.md.
 //
 // The ETag the reader holds is a tag that remembers the validator it came from: the ETag of the server
@@ -128,11 +131,13 @@ type Config struct {
 // or a 200 with the same ETag from another address is no proof (the object is read again, without a condition). A
 // conditional Get sends If-None-Match for the first, If-Modified-Since for the second and nothing for the third. A
 // 304 costs no body. A 200 whose validator equals the one held (a server that ignores conditional requests) is
-// answered with [objectstore.ErrNotModified] too. A 304 counts only for a request that was conditional, and a Last-Modified date
+// answered with [objectstore.ErrNotModified] too. A 304 counts only for a request that was conditional, and a
+// Last-Modified date
 // less than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a
 // second write within the same second is seen.
 //
-// VersionID is not supported: a request for one is answered with [objectstore.ErrNotFound]. The store holds no state besides
+// VersionID is not supported: a request for one is answered with [objectstore.ErrNotFound]. The store holds no state
+// besides
 // its connection pool and is safe for concurrent use.
 type Store struct {
 	objectstore.NoLifecycle
@@ -151,7 +156,7 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 func New(cfg *Config) (*Store, error) {
 	base, err := storekit.ParseBaseURL(cfg.BaseURL, cfg.AllowCleartext)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	headers, err := checkHeaders(cfg.Headers)
@@ -235,7 +240,11 @@ func checkTimeouts(cfg *Config) error {
 		cfg.ConnectTimeout, cfg.HeaderTimeout, cfg.RequestTimeout, cfg.MaxRetryAfter,
 	} {
 		if limit < 0 || limit > storekit.MaxHTTPTimeout {
-			return fmt.Errorf("%w: a timeout is at most %s and not negative", objectstore.ErrInvalidConfig, storekit.MaxHTTPTimeout)
+			return fmt.Errorf(
+				"%w: a timeout is at most %s and not negative",
+				objectstore.ErrInvalidConfig,
+				storekit.MaxHTTPTimeout,
+			)
 		}
 	}
 
@@ -264,7 +273,7 @@ func checkHeaders(in HTTPHeaders) (map[string]string, error) {
 	for name, value := range in {
 		err := storekit.CheckHTTPHeaderName(name)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w", err)
 		}
 
 		err = storekit.CheckHTTPHeaderValue(value)
@@ -290,7 +299,7 @@ func ValidHTTPKey(key string) bool { return len(key) <= MaxHTTPKeyBytes && store
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	err := ctx.Err()
 	if err != nil {
-		return objectstore.Object{}, storekit.Interrupted(err)
+		return objectstore.Object{}, fmt.Errorf("%w", storekit.Interrupted(err))
 	}
 
 	if !ValidHTTPKey(req.Key) {
@@ -333,7 +342,7 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 
 	resp, err := s.client.Do(httpReq)
 	if err != nil {
-		return objectstore.Object{}, storekit.TransportFailure(err)
+		return objectstore.Object{}, fmt.Errorf("%w", storekit.TransportFailure(err))
 	}
 
 	defer func() { _ = resp.Body.Close() }()
@@ -414,7 +423,10 @@ func (s *Store) answer(
 		// only for a request that asked for it: a 304 to an unconditional request proves nothing, and a 304 that
 		// names another ETag than the one sent says that the held object is not the current one
 		if contradicts(resp.Header.Get("ETag"), held) {
-			return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError}
+			return objectstore.Object{}, &objectstore.FetchError{
+				Err:    statusError(status),
+				Reason: objectstore.ReasonError,
+			}
 		}
 
 		// the validator was recorded for another address: the 304 says nothing about the object of this one
@@ -429,10 +441,17 @@ func (s *Store) answer(
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
 	case status == http.StatusTooManyRequests:
 		return objectstore.Object{}, &objectstore.FetchError{
-			Err: statusError(status), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+			Err: statusError(
+				status,
+			), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
 		}
 	case status >= http.StatusInternalServerError, status == http.StatusRequestTimeout:
-		return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError, Retryable: true, RetryAfter: wait}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:        statusError(status),
+			Reason:     objectstore.ReasonError,
+			Retryable:  true,
+			RetryAfter: wait,
+		}
 	case status >= http.StatusBadRequest:
 		// the other client errors do not pass by themselves
 		return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonDenied}
@@ -485,7 +504,10 @@ func readOK(resp *http.Response, mark, held string, limit int64) (objectstore.Ob
 	}
 
 	if unbounded(resp) {
-		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPUnboundedBody, Reason: objectstore.ReasonDenied}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:    ErrHTTPUnboundedBody,
+			Reason: objectstore.ReasonDenied,
+		}
 	}
 
 	var length *int64
@@ -495,7 +517,7 @@ func readOK(resp *http.Response, mark, held string, limit int64) (objectstore.Ob
 
 	body, err := storekit.ReadBody(resp.Body, length, limit)
 	if err != nil {
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("%w", err)
 	}
 
 	if serverTag != "" {

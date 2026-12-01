@@ -2,6 +2,7 @@ package fileretriever
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 
 	"github.com/blackbirdworks/semaphore/retriever/shared"
@@ -25,5 +26,10 @@ type Retriever struct {
 // open file before and after the read, and returns ErrUnstable when they differ or when the number of bytes
 // read is not the size of a regular file: a writer was rewriting the file in place.
 func (r *Retriever) Retrieve(_ context.Context) ([]byte, error) {
-	return shared.ReadFile(r.FS, r.Path)
+	content, err := shared.ReadFile(r.FS, r.Path)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return content, nil
 }

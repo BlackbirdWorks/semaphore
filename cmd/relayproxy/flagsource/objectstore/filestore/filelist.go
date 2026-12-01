@@ -14,7 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
-// List implements [objectstore.Lister]: the regular files and symbolic links below the directory part of req.Prefix whose key
+// List implements [objectstore.Lister]: the regular files and symbolic links below the directory part of req.Prefix
+// whose key
 // starts with req.Prefix. The marker of an entry is its size and modification time, so a listing reads no file.
 // A symbolic link to a directory is not followed (a link loop cannot make the listing run for ever); a link to a
 // file is listed, and a Get refuses it when it leaves the root, as for any key. A missing directory is an empty
@@ -23,7 +24,7 @@ import (
 func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	err := ctx.Err()
 	if err != nil {
-		return objectstore.ListPage{}, storekit.Interrupted(err)
+		return objectstore.ListPage{}, fmt.Errorf("%w", storekit.Interrupted(err))
 	}
 
 	root, err := OpenFileRoot(s.root)
@@ -144,12 +145,13 @@ var _ objectstore.Lister = (*Store)(nil)
 // CanHead implements [objectstore.Lister]: a local file has a stat.
 func (*Store) CanHead() bool { return true }
 
-// Head implements [objectstore.Lister] with one stat: the entry is the one that List gives for the key. A directory, and a link to
+// Head implements [objectstore.Lister] with one stat: the entry is the one that List gives for the key. A directory,
+// and a link to
 // one, is not a key ([objectstore.ErrNotFound]).
 func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
 	err := ctx.Err()
 	if err != nil {
-		return objectstore.ListEntry{}, storekit.Interrupted(err)
+		return objectstore.ListEntry{}, fmt.Errorf("%w", storekit.Interrupted(err))
 	}
 
 	if !storekit.ValidKey(key) {

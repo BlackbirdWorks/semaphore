@@ -53,8 +53,8 @@ func (f fileMap) read(name string) ([]byte, error) {
 	return nil, errNoFile
 }
 
-func options(env envMap, files fileMap, inline bool) bootstrap.LoadOptions {
-	return bootstrap.LoadOptions{LookupEnv: env.lookup, ReadFile: files.read, AllowInlineSecrets: inline}
+func options(env envMap, files fileMap) bootstrap.LoadOptions {
+	return bootstrap.LoadOptions{LookupEnv: env.lookup, ReadFile: files.read}
 }
 
 // TestHTTPConnection_StoreConfig: the secrets are read where the file says, the CA bundle through the injected file
@@ -72,7 +72,6 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 	opts := options(
 		envMap{envToken: "Bearer " + canaryToken},
 		fileMap{"/run/team": "blue\n", caPath: pemText},
-		false,
 	)
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
@@ -105,19 +104,19 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 		wantContain string
 	}{
 		{
-			name: "a variable that is not set", opts: options(envMap{}, fileMap{caPath: pemText}, false),
+			name: "a variable that is not set", opts: options(envMap{}, fileMap{caPath: pemText}),
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "headers.Authorization",
 		},
 		{
-			name: "a bundle that cannot be read", opts: options(envMap{envToken: canaryToken}, fileMap{}, false),
+			name: "a bundle that cannot be read", opts: options(envMap{envToken: canaryToken}, fileMap{}),
 			wantContain: caBundleKey,
 		},
 		{
-			name: "an empty bundle", opts: options(envMap{envToken: "x"}, fileMap{caPath: ""}, false),
+			name: "an empty bundle", opts: options(envMap{envToken: "x"}, fileMap{caPath: ""}),
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "a bundle of blanks", opts: options(envMap{envToken: "x"}, fileMap{caPath: " \n"}, false),
+			name: "a bundle of blanks", opts: options(envMap{envToken: "x"}, fileMap{caPath: " \n"}),
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
@@ -133,7 +132,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 			cfg, err := bootstrap.Parse(
 				[]byte(doc),
 				nil,
-				options(envMap{envToken: "x"}, fileMap{caPath: pemText}, false),
+				options(envMap{envToken: "x"}, fileMap{caPath: pemText}),
 			)
 			require.NoError(t, err)
 
@@ -153,7 +152,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 	t.Run("a bundle with no certificate is refused when the store is built", func(t *testing.T) {
 		t.Parallel()
 
-		opts := options(envMap{envToken: "x"}, fileMap{caPath: "not pem"}, false)
+		opts := options(envMap{envToken: "x"}, fileMap{caPath: "not pem"})
 
 		cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 		require.NoError(t, err)
@@ -171,24 +170,24 @@ func TestCloudConnection_Stores(t *testing.T) {
 
 	good := azKeyBase64
 	gcsLoad := func(env envMap, files fileMap) (any, error) {
-		opts := options(env, files, false)
+		opts := options(env, files)
 
 		cfg, err := bootstrap.Parse(
 			[]byte(gcsDocHead+"    endpoint: http://127.0.0.1:1/\n    credentialsJson: {fromEnv: TOKEN}\n"),
 			nil,
-			options(envMap{envToken: "x"}, nil, false),
+			options(envMap{envToken: "x"}, nil),
 		)
 		require.NoError(t, err)
 
 		return storebuild.GCS(t.Context(), cfg.Connections["g"].Cloud.Google, opts)
 	}
 	azLoad := func(env envMap, files fileMap) (any, error) {
-		opts := options(env, files, false)
+		opts := options(env, files)
 
 		cfg, err := bootstrap.Parse(
 			[]byte(azDocHead+"    endpoint: http://127.0.0.1:1/acct\n    accountKey: {fromEnv: TOKEN}\n"),
 			nil,
-			options(envMap{envToken: "x"}, nil, false),
+			options(envMap{envToken: "x"}, nil),
 		)
 		require.NoError(t, err)
 

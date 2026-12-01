@@ -155,10 +155,10 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 
 	onErrorRetriever := make([]retriever.Retriever, 0)
 
-	for _, retriever := range m.managed {
-		err := retriever.Shutdown(ctx)
+	for _, managed := range m.managed {
+		err := managed.Shutdown(ctx)
 		if err != nil {
-			onErrorRetriever = append(onErrorRetriever, retriever.Source)
+			onErrorRetriever = append(onErrorRetriever, managed.Source)
 		}
 	}
 
@@ -237,9 +237,9 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 // A retriever that fails to initialize is appended to the onErrorRetriever slice.
 func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriever.Managed) error {
 	m.onErrorRetriever = make([]retriever.Retriever, 0)
-	for _, retriever := range retrieversToInit {
-		if retriever.Init(ctx, m.logger, m.config.Name) != nil {
-			m.onErrorRetriever = append(m.onErrorRetriever, retriever.Source)
+	for _, managed := range retrieversToInit {
+		if managed.Init(ctx, m.logger, m.config.Name) != nil {
+			m.onErrorRetriever = append(m.onErrorRetriever, managed.Source)
 		}
 	}
 
@@ -349,7 +349,12 @@ type persistentFile struct{ path string }
 
 // Retrieve implements [retriever.Retriever].
 func (p persistentFile) Retrieve(context.Context) ([]byte, error) {
-	return shared.ReadFile(nil, p.path)
+	content, err := shared.ReadFile(nil, p.path)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return content, nil
 }
 
 // retrieve is a function that will retrieve the flags from all the retrievers in parallel.

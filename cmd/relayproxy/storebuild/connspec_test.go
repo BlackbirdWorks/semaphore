@@ -38,7 +38,7 @@ connections:
   disk: {type: file, path: /srv}
 `
 
-	opts := options(envMap{"AK": accessID, "SK": "secret-key"}, nil, false)
+	opts := options(envMap{"AK": accessID, "SK": "secret-key"}, nil)
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
 
@@ -120,11 +120,11 @@ connections:
 			t.Parallel()
 
 			parts := splitType(tcase.body)
-			opts := options(envMap{"AK": accessID, "SK": "topsecret"}, nil, false)
+			opts := options(envMap{"AK": accessID, "SK": "topsecret"}, nil)
 
 			cfg, err := bootstrap.Parse([]byte(fmt.Sprintf(doc, parts[0], parts[1])), nil, options(envMap{
 				"AK": accessID, "SK": "topsecret", "MISSING": "x",
-			}, nil, false))
+			}, nil))
 			require.NoError(t, err)
 
 			_, err = storebuild.ConnectionSpec(cfg.Connections["c"], opts)

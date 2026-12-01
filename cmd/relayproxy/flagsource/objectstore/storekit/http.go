@@ -74,7 +74,8 @@ func LoopbackOnly(_, address string, _ syscall.RawConn) error {
 	return ErrHTTPCleartextRefused
 }
 
-// ValidHTTPBaseURL reports why the base URL is not accepted, or nil. It is the check of the constructor of the HTTP store, for the
+// ValidHTTPBaseURL reports why the base URL is not accepted, or nil. It is the check of the constructor of the HTTP
+// store, for the
 // validation of a configuration file.
 func ValidHTTPBaseURL(raw string, allowCleartext bool) error {
 	_, err := ParseBaseURL(raw, allowCleartext)
@@ -82,6 +83,7 @@ func ValidHTTPBaseURL(raw string, allowCleartext bool) error {
 	return err
 }
 
+// ParseBaseURL parses the base URL of an HTTP store and applies the rules of [ValidHTTPBaseURL]; it returns the URL.
 func ParseBaseURL(raw string, allowCleartext bool) (*url.URL, error) {
 	base, err := url.Parse(raw)
 	if err != nil || base.Hostname() == "" || base.Opaque != "" {
@@ -114,7 +116,9 @@ func checkScheme(base *url.URL, allowCleartext bool) error {
 		}
 
 		return fmt.Errorf(
-			"%w: cleartext http is allowed for a loopback host only: use https or set allowCleartext", objectstore.ErrInvalidConfig)
+			"%w: cleartext http is allowed for a loopback host only: use https or set allowCleartext",
+			objectstore.ErrInvalidConfig,
+		)
 	}
 
 	return fmt.Errorf("%w: expected an absolute http or https URL", objectstore.ErrInvalidConfig)

@@ -57,7 +57,7 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 func New(cfg *Config) (*Store, error) {
 	err := storekit.CheckCloudSetting(cfg.Container, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	if strings.TrimSpace(cfg.AccountName) == "" {
@@ -140,7 +140,10 @@ func (s *Store) CloseIdleConnections() { s.transport.CloseIdleConnections() }
 // Get implements [objectstore.ObjectStore]. See [Store] for the rules.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if !storekit.ValidCloudName(s.prefix, req.Key) {
-		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.ErrCloudKeyRefused, Reason: objectstore.ReasonDenied}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:    storekit.ErrCloudKeyRefused,
+			Reason: objectstore.ReasonDenied,
+		}
 	}
 
 	client, err := s.blobClient(req)
@@ -172,13 +175,20 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 			return objectstore.Object{}, objectstore.ErrNotModified
 		}
 
-		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.CloudStatus(http.StatusNotModified), Reason: objectstore.ReasonError}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:    storekit.CloudStatus(http.StatusNotModified),
+			Reason: objectstore.ReasonError,
+		}
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.ETag == nil || *resp.ETag == "" {
-		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.ErrCloudNoValidator, Reason: objectstore.ReasonError, Retryable: true}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:       storekit.ErrCloudNoValidator,
+			Reason:    objectstore.ReasonError,
+			Retryable: true,
+		}
 	}
 
 	tag := string(*resp.ETag)
@@ -191,10 +201,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	body, err := storekit.ReadBody(resp.Body, resp.ContentLength, max(req.Limit, 0))
 	if err != nil {
 		if ctx.Err() != nil {
-			return objectstore.Object{}, storekit.EndedFailure(ctx)
+			return objectstore.Object{}, fmt.Errorf("%w", storekit.EndedFailure(ctx))
 		}
 
-		return objectstore.Object{}, storekit.WithoutAddress(err)
+		return objectstore.Object{}, fmt.Errorf("%w", storekit.WithoutAddress(err))
 	}
 
 	return objectstore.Object{Bytes: body, ETag: tag, Modified: valueOrZero(resp.LastModified)}, nil
@@ -285,14 +295,14 @@ func (t *azureTransport) Do(req *http.Request) (*http.Response, error) {
 // classifyAzure maps the error of a read to the results of [objectstore.ObjectStore].
 func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *azureExchange) error {
 	if ctx.Err() != nil {
-		return storekit.EndedFailure(ctx)
+		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
 	}
 
 	answer := exchange.seen()
 	status, code, header := answer.status, answer.code, answer.wait
 
 	if status == 0 {
-		return storekit.TransportFailure(err) // no answer: the network, a timeout, the credentials
+		return fmt.Errorf("%w", storekit.TransportFailure(err)) // no answer: the network, a timeout, the credentials
 	}
 
 	switch {
@@ -304,7 +314,10 @@ func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *a
 
 	throttled := bloberror.Code(code) == bloberror.ServerBusy || bloberror.Code(code) == bloberror.OperationTimedOut
 
-	return storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled)
+	return fmt.Errorf(
+		"%w",
+		storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled),
+	)
 }
 
 // valueOrZero is the time a pointer holds, zero for none.
