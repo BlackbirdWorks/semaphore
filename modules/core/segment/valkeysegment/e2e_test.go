@@ -5,11 +5,13 @@ package valkeysegment_test
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -453,4 +455,209 @@ func TestE2ECluster(t *testing.T) {
 	assert.Equal(t, []segment.State{
 		segment.Member, segment.Member, segment.Member, segment.Unknown, segment.Unknown,
 	}, got)
+}
+
+// writeGate holds the writes of the connections of a client while it is armed: the command of a call stays in the
+// client until the test opens the gate or the connection closes. It is a gate that the test controls, not a delay.
+type writeGate struct {
+	open    chan struct{}
+	entered chan struct{}
+	mu      sync.Mutex
+}
+
+// arm makes the next writes wait, and returns the channel that tells that one is waiting.
+func (g *writeGate) arm() <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.open, g.entered = make(chan struct{}), make(chan struct{}, 64)
+
+	return g.entered
+}
+
+func (g *writeGate) release() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.open != nil {
+		close(g.open)
+
+		g.open = nil
+	}
+}
+
+func (g *writeGate) state() (chan struct{}, chan struct{}) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return g.open, g.entered
+}
+
+type gatedConn struct {
+	net.Conn
+
+	gate   *writeGate
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *gatedConn) Write(buf []byte) (int, error) {
+	open, entered := c.gate.state()
+	if open != nil {
+		entered <- struct{}{}
+
+		select {
+		case <-open:
+		case <-c.closed:
+			return 0, net.ErrClosed
+		}
+	}
+
+	return c.Conn.Write(buf)
+}
+
+func (c *gatedConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+
+	return c.Conn.Close()
+}
+
+// TestE2ECallEndings is the table of TestCallEndings against a real store: the command of the call is held in the
+// client by a gate, and the test ends the call.
+func TestE2ECallEndings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		call         func(t *testing.T, prov *valkeysegment.Provider, gate *writeGate) error
+		name         string
+		timeout      time.Duration
+		wantClass    valkeysegment.Class
+		wantHealth   string
+		wantTimeouts uint64
+		wantCanceled uint64
+	}{
+		{
+			name: "the deadline of the call passed", timeout: time.Nanosecond,
+			call: func(t *testing.T, prov *valkeysegment.Provider, _ *writeGate) error {
+				t.Helper()
+
+				return prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+			},
+			wantClass: valkeysegment.ClassTimeout, wantHealth: "timeout", wantTimeouts: 1,
+		},
+		{
+			name: "the caller cancelled before the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *valkeysegment.Provider, _ *writeGate) error {
+				t.Helper()
+
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+
+				return prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+			},
+			wantClass: valkeysegment.ClassCanceled, wantCanceled: 1,
+		},
+		{
+			name: "the caller cancelled during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *valkeysegment.Provider, gate *writeGate) error {
+				t.Helper()
+
+				ctx, cancel := context.WithCancel(context.Background())
+
+				return gatedCall(t, prov, gate, ctx, cancel)
+			},
+			wantClass: valkeysegment.ClassCanceled, wantCanceled: 1,
+		},
+		{
+			name: "the deadline of the caller passed during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *valkeysegment.Provider, gate *writeGate) error {
+				t.Helper()
+
+				ctx, expire := newExpiring()
+
+				return gatedCall(t, prov, gate, ctx, expire)
+			},
+			wantClass: valkeysegment.ClassTimeout, wantHealth: "timeout", wantTimeouts: 1,
+		},
+		{
+			name: "the provider was shut down during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *valkeysegment.Provider, gate *writeGate) error {
+				t.Helper()
+
+				return gatedCall(t, prov, gate, context.Background(), func() {
+					expired, cancel := context.WithCancel(context.Background())
+					cancel()
+
+					require.ErrorIs(t, prov.Shutdown(expired), context.Canceled)
+				})
+			},
+			wantClass: valkeysegment.ClassCanceled, wantCanceled: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := startServerImage(t, valkeyImage)
+			gate := &writeGate{}
+			opt := srv.option(func(ctx context.Context, addr string, dialer *net.Dialer) (net.Conn, error) {
+				conn, err := plainDial(ctx, addr, dialer)
+				if err != nil {
+					return nil, err
+				}
+
+				return &gatedConn{Conn: conn, gate: gate, closed: make(chan struct{})}, nil
+			})
+			load(t, seed(t, opt), keyBeta, idAlice)
+
+			counters := &valkeysegment.Counters{}
+			prov := e2eProvider(t, opt, &valkeysegment.Options{
+				MissingKey: valkeysegment.MissingUnknown, Observer: counters, Timeout: tt.timeout,
+				Pipelining: valkeysegment.PipeliningAlways,
+			})
+
+			t.Cleanup(gate.release) // runs before the Shutdown of the provider
+
+			err := tt.call(t, prov, gate)
+
+			var lookupErr *valkeysegment.LookupError
+
+			require.ErrorAs(t, err, &lookupErr)
+			assert.Equal(t, tt.wantClass, lookupErr.Class)
+			assert.Equal(t, tt.wantClass == valkeysegment.ClassCanceled, errors.Is(err, context.Canceled))
+			assert.Equal(t, tt.wantClass == valkeysegment.ClassTimeout, errors.Is(err, context.DeadlineExceeded))
+			assert.Equal(t, tt.wantHealth, prov.Health().Failure)
+
+			stats := counters.Snapshot()
+
+			assert.Equal(t, tt.wantTimeouts, stats.Failures["timeout"])
+			assert.Equal(t, tt.wantCanceled, stats.Canceled)
+			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+		})
+	}
+}
+
+// gatedCall runs a call whose command the gate holds, runs after once the gate has it, and returns the error.
+func gatedCall(
+	t *testing.T, prov *valkeysegment.Provider, gate *writeGate, ctx context.Context, after func(),
+) error {
+	t.Helper()
+
+	entered := gate.arm()
+	errs := make(chan error, 1)
+
+	go func() { errs <- prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) }()
+
+	select {
+	case <-entered:
+	case err := <-errs:
+		require.Fail(t, "the call ended before the gate held it", "%v", err)
+	case <-time.After(time.Minute):
+		require.Fail(t, "the call did not reach the gate")
+	}
+
+	after()
+
+	return <-errs
 }
