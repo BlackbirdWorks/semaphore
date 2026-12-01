@@ -314,3 +314,8 @@ func TestBenchmarkRules(t *testing.T) {
 		})
 	}
 }
+
+const (
+	zEqAsdada      = `z eq "asdada"`
+	jhGtOneTwoZero = `jh gt 1.2.0`
+)

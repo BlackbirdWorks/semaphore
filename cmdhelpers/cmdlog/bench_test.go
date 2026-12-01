@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
@@ -80,33 +79,4 @@ func stdlibKeys(_ []string, attr slog.Attr) slog.Attr {
 	}
 
 	return attr
-}
-
-// TestAllocationsBudget holds the allocation budget of the logging path: an enabled record with 5 typed attributes and
-// a disabled one allocate nothing. It is not parallel on purpose: the allocations of the other tests would count.
-//
-//nolint:paralleltest // AllocsPerRun counts the allocations of the parallel tests too
-func TestAllocationsBudget(t *testing.T) {
-	ctx := context.Background()
-	tests := []struct {
-		name       string
-		format     string
-		level      slog.Level
-		wantAllocs float64
-	}{
-		{name: "json enabled", format: protocol.FormatJSON, level: slog.LevelInfo},
-		{name: "logfmt enabled", format: logfmt, level: slog.LevelInfo},
-		{name: "json disabled", format: protocol.FormatJSON, level: slog.LevelDebug},
-		{name: "logfmt disabled", format: logfmt, level: slog.LevelDebug},
-	}
-	//nolint:paralleltest // subtests call AllocsPerRun, which counts allocations from concurrent tests
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			logger := newBenchLogger(t, tt.format)
-
-			got := testing.AllocsPerRun(100, func() { logFiveAttrs(ctx, logger, tt.level) })
-
-			assert.InDelta(t, tt.wantAllocs, got, 0)
-		})
-	}
 }

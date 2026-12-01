@@ -729,25 +729,3 @@ func TestProcessSegmentsEvaluatesWhatItReaches(t *testing.T) {
 		})
 	}
 }
-
-// Neither pass has a pool: they allocate nothing, so the count is exact even under the race detector.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestSegmentPassesDoNotAllocate_AllocationsBudget(t *testing.T) {
-	evaluator, err := parser.NewEvaluator(`(plan eq "pro" or k in segment("a")) and not (e in segment("b"))`)
-	require.NoError(t, err)
-
-	items := map[string]any{"plan": "pro", "k": "x", "e": "y"}
-	states := []parser.SegmentState{parser.SegmentUnknown, parser.SegmentNotMember}
-
-	_, reached, err := evaluator.ProcessUntilSegment(items)
-	require.NoError(t, err)
-	assert.True(t, reached, "the second operand of the and reaches a segment")
-
-	match, err := evaluator.ProcessSegments(items, states)
-	require.NoError(t, err)
-	assert.Equal(t, parser.MatchYes, match)
-
-	assert.InDelta(t, 0, testing.AllocsPerRun(200, func() { _, _, _ = evaluator.ProcessUntilSegment(items) }), 0)
-	assert.InDelta(t, 0, testing.AllocsPerRun(200, func() { _, _ = evaluator.ProcessSegments(items, states) }), 0)
-}

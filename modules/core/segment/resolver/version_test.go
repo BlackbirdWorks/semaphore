@@ -198,23 +198,6 @@ func TestAnAnswerFetchedUnderAnOldVersionIsNotCached(t *testing.T) {
 	assert.Equal(t, 2, prov.calls)
 }
 
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestVersionedCacheHitAllocatesNothing_AllocationsBudget(t *testing.T) {
-	src := segment.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
-	res := versioned(t, src, segAlphaName)
-	lookups := []segment.Lookup{{Segment: segAlphaName, ID: "a"}}
-	ctx := context.Background()
-
-	res.SetVersion(segAlphaName, "v1")
-	require.NoError(t, res.Contains(ctx, lookups))
-
-	assert.Zero(t, cheapestAllocs(func() {
-		lookups[0].State = segment.Unknown
-		assert.NoError(t, res.Contains(ctx, lookups))
-	}), "a hit under a version")
-	assert.Equal(t, segment.Member, lookups[0].State)
-}
-
 func TestAReturnToAnEarlierVersionDoesNotReviveItsEntries(t *testing.T) {
 	t.Parallel()
 

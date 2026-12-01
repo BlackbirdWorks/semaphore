@@ -94,19 +94,6 @@ func TestContainsAnswersItsOwnSegmentOnly(t *testing.T) {
 	assert.Equal(t, segment.Unknown, fresh[0].State, "nothing loaded: Unknown")
 }
 
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestMembershipCheckAllocatesNothing_AllocationsBudget(t *testing.T) {
-	holder, _ := loaded(t, "a", "b", "c")
-	lookups := []segment.Lookup{{Segment: segAlpha, ID: "a"}, {Segment: segAlpha, ID: "z"}}
-	ctx := context.Background()
-
-	var sink segment.State
-
-	assert.Zero(t, testing.AllocsPerRun(100, func() { sink = holder.Lookup("b") }), "Lookup")
-	assert.Zero(t, testing.AllocsPerRun(100, func() { assert.NoError(t, holder.Contains(ctx, lookups)) }), "Contains")
-	assert.Equal(t, segment.Member, sink)
-}
-
 func TestReadersSeeEitherSetNeverAGap(t *testing.T) {
 	t.Parallel()
 

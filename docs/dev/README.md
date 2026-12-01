@@ -8,7 +8,7 @@ For people who work on Semaphore itself. Users of the relay or of the Go module 
 - [PGO](pgo.md) (profile-guided optimisation of the relay: how the profile is produced, reviewed and used)
 - [Fleet test](fleet-test.md) (a seeded fleet of flag sets evaluated in parallel through one relay, with a change in the middle)
 - [Scale test](scale.md) (thousands of flag sets reloaded in place: how to run the full size)
-- [Performance](performance.md) (the soak harness, the benchmarks of the hot paths and how to run them, the allocation guard, the figures, object and array value encoding)
+- [Performance](performance.md) (the soak harness, the benchmarks of the hot paths and how to run them, the figures, object and array value encoding)
 - [Segment stores: internals](segment-stores.md) (cache, coalescing, breaker, lifecycle, library retries, cluster notes)
 - [Segments: engine internals](segments-engine.md) (how a rule is evaluated against a provider, the provider contract, static segments in the relay)
 - [Documents and engine statistics](documents-and-engine.md) (wire rules of the `controlplane` document package, conformance vectors, query cache statistics)

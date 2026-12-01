@@ -397,3 +397,6 @@ func (sinkManager) AddEvent(events.Event)      {}
 func (sinkManager) QueueEvents([]events.Event) {}
 func (sinkManager) Start()                     {}
 func (sinkManager) Stop()                      {}
+
+// pathSingleQuery is the single evaluation of the flag of the query rows.
+const pathSingleQuery = "/ofrep/v1/evaluate/flags/flag-1"

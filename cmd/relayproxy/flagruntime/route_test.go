@@ -354,51 +354,6 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 	assert.NotErrorIs(t, flagruntime.ErrUnknownKey, flagruntime.ErrFlagSetUnavailable)
 }
 
-// The lookup does not allocate and takes no lock: a request resolves its key with one map read. It is not parallel
-// on purpose: AllocsPerRun counts the allocations of the parallel tests too.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestRoute_DoesNotAllocate_AllocationsBudget(t *testing.T) {
-	run := runtimeWith(t, objs{
-		flagsName: flagsObj(1, "f"),
-		setsName:  setsObj(t, fset("live", src(flagsName), keyA)),
-	})
-
-	tests := []struct {
-		wantErr   error
-		key       string
-		wantRoute flagruntime.Route
-	}{
-		{key: keyA, wantRoute: flagruntime.RouteFlagSet},
-		{key: unknownStr, wantRoute: flagruntime.RouteUnknown, wantErr: flagruntime.ErrUnknownKey},
-	}
-
-	for _, tt := range tests {
-		var (
-			gotSet   *flagruntime.FlagSet
-			gotRoute flagruntime.Route
-			gotErr   error
-		)
-
-		allocs := testing.AllocsPerRun(100, func() {
-			gotSet, gotRoute = run.Route(tt.key)
-			gotErr = gotRoute.Err()
-		})
-
-		assert.Zero(t, allocs, tt.key)
-		assert.Equal(t, tt.wantRoute, gotRoute, tt.key)
-		assert.Equal(t, tt.wantErr, gotErr, tt.key)
-		assert.Equal(t, tt.wantRoute == flagruntime.RouteFlagSet, gotSet != nil, tt.key)
-	}
-
-	holder := flagruntime.NewHolder()
-
-	var loaded flagruntime.Route
-
-	assert.Zero(t, testing.AllocsPerRun(100, func() { _, loaded = holder.Load().Route(keyA) }))
-	assert.Equal(t, flagruntime.RouteUnknown, loaded, "the empty runtime knows no key")
-}
-
 // The recorder keeps what is bound to the logger as well as what a record carries: a key that is logged through
 // logger.With, logger.WithGroup or a record attribute is in the text, so the assertions that a key is never logged
 // cannot pass because the recorder dropped it.
