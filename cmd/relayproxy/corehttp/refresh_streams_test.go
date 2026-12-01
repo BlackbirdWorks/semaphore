@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -163,8 +164,8 @@ func TestStreams_Revalidate(t *testing.T) {
 // noopConn is a websocket connection that takes everything.
 type noopConn struct{ _ byte }
 
-func (*noopConn) WriteJSON(any) error { return nil }
-func (*noopConn) Close() error        { return nil }
+func (*noopConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error { return nil }
+func (*noopConn) Close() error                                                  { return nil }
 
 // gatedWebsocket is a websocket service whose delivery waits for the test: it records the flag sets it was asked to
 // broadcast, the way a service does when its clients do not read.
@@ -191,6 +192,8 @@ func (*gatedWebsocket) DisconnectAnonymous(string) {}
 
 func (*gatedWebsocket) DisconnectRevoked(stream.KeyRoutes) []func() { return nil }
 func (*gatedWebsocket) Close()                                      {}
+
+func (*gatedWebsocket) WaitIdle(context.Context) error { return nil }
 
 func (g *gatedWebsocket) delivered() []string {
 	g.mu.Lock()
