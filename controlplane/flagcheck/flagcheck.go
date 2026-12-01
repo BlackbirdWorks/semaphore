@@ -22,7 +22,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
 
@@ -82,6 +84,32 @@ func Check(body []byte, format string) error {
 		return fmt.Errorf("%w: %w", ErrInvalid, &decodeError{err: err, format: strings.ToLower(format)})
 	}
 
+	return problemsOf(flags)
+}
+
+// Decoded is a flag file decoded with the loader of the relay, from a tree that was read once, and not yet checked.
+type Decoded struct{ flags map[string]dto.DTO }
+
+// DecodeTree decodes the flags of a tree, as [Check] decodes the file, a chunk of flags at a time (see
+// [controlplane.FlagsTree.DecodeEntries]): the time grows with the number of flags. entries are the ones that
+// [controlplane.FlagsTree.Entries] listed. The error is not meant to be shown: a caller that needs the text of the
+// refusal calls [Check]. Call it before any other read of the tree that rewrites its nodes.
+func DecodeTree(tree *controlplane.FlagsTree, entries []controlplane.FlagEntry) (*Decoded, error) {
+	flags := make(map[string]dto.DTO, len(entries))
+
+	err := tree.DecodeEntries(entries, &flags)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+
+	return &Decoded{flags: flags}, nil
+}
+
+// Check validates every flag as [Check] does after its decode: nil, or an *Error.
+func (d *Decoded) Check() error { return problemsOf(d.flags) }
+
+// problemsOf validates every flag with the engine and gathers what it rejects.
+func problemsOf(flags map[string]dto.DTO) error {
 	flagErrors := configfile.ValidateFlags(flags)
 	if len(flagErrors) == 0 {
 		return nil

@@ -81,18 +81,20 @@ type unit struct {
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
 type Consumer struct {
-	created        time.Time
-	started        time.Time
-	lastPass       *flagsource.Event
-	applier        Applier
-	log            *slog.Logger
-	incomplete     []IncompleteSource
-	units          map[flagsource.Ref]*unit
-	lastGood       map[string]*variant
-	passCh         chan struct{}
-	now            func() time.Time
-	used           map[string]struct{}
-	checks         map[string]*checked
+	created    time.Time
+	started    time.Time
+	lastPass   *flagsource.Event
+	applier    Applier
+	log        *slog.Logger
+	incomplete []IncompleteSource
+	units      map[flagsource.Ref]*unit
+	lastGood   map[string]*variant
+	passCh     chan struct{}
+	now        func() time.Time
+	used       map[string]struct{}
+	checks     map[string]*checked
+	// passed holds, for each flag file, the flags that passed the checks at its last good read.
+	passed         map[string]map[flagID]int
 	ready          chan struct{}
 	lastIgnore     string
 	lastLogged     string
@@ -135,6 +137,7 @@ func New(cfg *Config) *Consumer {
 		units:    map[flagsource.Ref]*unit{},
 		lastGood: map[string]*variant{},
 		checks:   map[string]*checked{},
+		passed:   map[string]map[flagID]int{},
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
 		passCh:   make(chan struct{}),
@@ -287,6 +290,37 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 	return unt
 }
 
+// prunePassed drops what is kept of the flag files that no flag set serves any more, neither in its current version
+// nor in its last good one: the memory of the checks goes with the files.
+func (c *Consumer) prunePassed() {
+	live := map[string]struct{}{}
+
+	keep := func(vari *variant) {
+		if vari == nil {
+			return
+		}
+
+		for i := range vari.objs {
+			obj := &vari.objs[i].obj
+			live[passedKey(flagsource.FileKind(obj.Kind), flagsource.Ref{Connection: obj.Connection, Key: obj.Key})] = struct{}{}
+		}
+	}
+
+	for _, unt := range c.units {
+		keep(unt.cur)
+	}
+
+	for _, vari := range c.lastGood {
+		keep(vari)
+	}
+
+	for where := range c.passed {
+		if _, ok := live[where]; !ok {
+			delete(c.passed, where)
+		}
+	}
+}
+
 func (c *Consumer) onSet(event *flagsource.Event) {
 	unt := c.touch(event.Set)
 	unt.rank = rankOf(event)
@@ -377,6 +411,8 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired 
 			delete(c.checks, key)
 		}
 	}
+
+	c.prunePassed()
 
 	c.used = map[string]struct{}{}
 

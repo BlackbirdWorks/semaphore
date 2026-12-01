@@ -393,7 +393,7 @@ func TestEvaluator_TrackedAllocations_AllocationsBudget(t *testing.T) {
 func engineAllFlags(
 	flags map[string]*flagdef.InternalFlag, ctx ffcontext.Context, flagCtx flagdef.Context,
 ) flagstate.AllFlags {
-	states := flagstate.NewAllFlags()
+	states := flagstate.NewAllFlagsSized(len(flags))
 
 	for key, flag := range flags {
 		state := flagstate.FromFlagEvaluation(key, ctx, flagCtx, flag)

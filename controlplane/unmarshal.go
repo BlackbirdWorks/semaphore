@@ -142,7 +142,7 @@ func decodeNode(root *yaml.Node, out any) (DecodeInfo, error) {
 	err = root.Decode(out)
 	if err != nil {
 		// The text of the library error can hold a value; keep only that decoding failed.
-		return DecodeInfo{}, &DecodeError{Reason: "the document does not match the format", Line: root.Line}
+		return DecodeInfo{}, &DecodeError{Reason: reasonNoMatch, Line: root.Line}
 	}
 
 	info.UnknownFields = walk.unknown
@@ -260,6 +260,7 @@ func resolve(node *yaml.Node) *yaml.Node {
 const (
 	reasonInvalidJSON = "invalid JSON"
 	reasonTooDeep     = "the document is too deep or too large"
+	reasonNoMatch     = "the document does not match the format"
 
 	maxDepth = 200
 	maxSteps = 1_000_000

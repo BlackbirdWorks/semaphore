@@ -545,7 +545,12 @@ func (e *Evaluator) GetFlagStates(
 	// one batch for the dynamic segments of all the flags of the request
 	prefetch := set.prefetchFlags(ctx, evalCtx, flagCtx.EvaluationContextEnrichment, flagsToEvaluate)
 
-	states := flagstate.NewAllFlags()
+	size := len(flagsToEvaluate)
+	if size == 0 && set != nil {
+		size = len(set.Flags)
+	}
+
+	states := flagstate.NewAllFlagsSized(size)
 
 	if len(flagsToEvaluate) != 0 {
 		for _, key := range flagsToEvaluate {

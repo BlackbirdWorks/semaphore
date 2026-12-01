@@ -85,6 +85,11 @@ A pass in which no place could be listed sends no event; objects that it did rea
 read them again. A place that could not be listed is named in the `Pass` event and left as it was. An unchanged object
 is not sent again.
 
+The consumer validates a flag file once for its content (the SHA-256 of the bytes): an object whose bytes did not change
+is not validated again, and a changed YAML flag file is read once into a tree, with the flags that did not change kept
+from the last good read. What is refused, and the text of the refusal, are the same as when each check read the file. See
+[Performance](performance.md#the-validation-before-the-build).
+
 ### Swap the source
 
 A source that is told about changes (a queue, a notification service) implements the same four methods and sends the

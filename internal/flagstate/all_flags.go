@@ -23,10 +23,14 @@ type AllFlags struct {
 
 // NewAllFlags will create a new AllFlags for a specific user.
 // It sets valid to true, because until we have an error everything is valid.
-func NewAllFlags() AllFlags {
+func NewAllFlags() AllFlags { return NewAllFlagsSized(0) }
+
+// NewAllFlagsSized is [NewAllFlags] for a caller that knows how many flags it adds: the table is made once, at that
+// size, and does not grow flag by flag.
+func NewAllFlagsSized(size int) AllFlags {
 	return AllFlags{
 		valid: true,
-		flags: map[string]FlagState{},
+		flags: make(map[string]FlagState, size),
 	}
 }
 
