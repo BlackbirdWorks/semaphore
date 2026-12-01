@@ -108,7 +108,7 @@ type Relay struct {
 	BaseURL string
 	// OpsURL is the loopback URL of its ops listener (only if Options.Listen): health, probes, info, metrics, admin.
 	OpsURL string
-	store   *StoreOptions
+	store  *StoreOptions
 	// log is the logger of StartDocumentWithLogger.
 	log *slog.Logger
 	// lookupEnv resolves the secrets of a bootstrap file that the caller wrote (StartDocument).

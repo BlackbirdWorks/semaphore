@@ -38,7 +38,7 @@ const (
 
 // newDocsServer builds a server with the Swagger UI enabled and returns the handlers of its main and ops listeners
 // (the ops one is nil without an ops port).
-func newDocsServer(t *testing.T, monitoringPort int) (mainHandler, opsHandler http.Handler) {
+func newDocsServer(t *testing.T, monitoringPort int) (http.Handler, http.Handler) {
 	t.Helper()
 	conf := testConfig(t)
 	conf.settings.Version = versionNineNineNine

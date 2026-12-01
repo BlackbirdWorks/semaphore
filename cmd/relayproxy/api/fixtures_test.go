@@ -891,6 +891,7 @@ func startWrappedServer(
 	opsListener, opsPort := testhelpers.ListenLocal(t)
 	conf.settings.MonitoringPort = opsPort
 	conf.opsURL = fmt.Sprintf(httpLocalhostD, opsPort)
+
 	opts = append([]api.Option{api.WithMonitoringListener(opsListener)}, opts...)
 	log := newTestLogger(t)
 

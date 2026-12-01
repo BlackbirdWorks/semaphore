@@ -134,7 +134,12 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			rig.awaitGeneration(1)
 
 			if !tt.wantTLS {
-				plain, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rig.url+"/v1/flag/change", http.NoBody)
+				plain, err := http.NewRequestWithContext(
+					t.Context(),
+					http.MethodGet,
+					rig.url+"/v1/flag/change",
+					http.NoBody,
+				)
 				require.NoError(t, err)
 
 				resp, err := http.DefaultClient.Do(plain)

@@ -130,7 +130,13 @@ func TestRunServesThePublicFlags(t *testing.T) {
 	status, _ = doRequest(t, http.MethodPost, rig.opsURL+adminValidatePath, "{}", http.Header{})
 	assert.Equal(t, http.StatusUnauthorized, status, "a request without a key never reaches the admin endpoints")
 
-	status, _ = doRequest(t, http.MethodPost, rig.opsURL+adminValidatePath, "{}", http.Header{headerAPIKey: {tenantKey}})
+	status, _ = doRequest(
+		t,
+		http.MethodPost,
+		rig.opsURL+adminValidatePath,
+		"{}",
+		http.Header{headerAPIKey: {tenantKey}},
+	)
 	assert.Equal(t, http.StatusUnauthorized, status, "the key of a flag set is no admin key")
 
 	assert.JSONEq(t, `{"sets":["open"],"flags":1,"present":true}`, rig.infoPublic(t))

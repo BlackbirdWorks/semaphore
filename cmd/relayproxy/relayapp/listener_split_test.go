@@ -1,3 +1,5 @@
+//go:build docker
+
 package relayapp_test
 
 import (
@@ -25,8 +27,15 @@ func TestE2E_ListenerSplit(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name: "an OFREP evaluation on the main port", method: http.MethodPost, base: rig.url, path: evalPath,
-			headers: http.Header{headerAPIKey: {tenantKey}, "Content-Type": {"application/json"}}, body: `{"context":{"targetingKey":"u"}}`,
+			name:   "an OFREP evaluation on the main port",
+			method: http.MethodPost,
+			base:   rig.url,
+			path:   evalPath,
+			headers: http.Header{
+				headerAPIKey:      {tenantKey},
+				headerContentType: {mimeJSON},
+			},
+			body:       bulkBody,
 			wantStatus: http.StatusOK,
 		},
 		{
@@ -54,8 +63,15 @@ func TestE2E_ListenerSplit(t *testing.T) {
 			headers: http.Header{headerAPIKey: {adminKey}}, wantStatus: http.StatusNotFound,
 		},
 		{
-			name: "an evaluation is not on the ops port", method: http.MethodPost, base: rig.opsURL, path: evalPath,
-			headers: http.Header{headerAPIKey: {tenantKey}, "Content-Type": {"application/json"}}, body: `{"context":{"targetingKey":"u"}}`,
+			name:   "an evaluation is not on the ops port",
+			method: http.MethodPost,
+			base:   rig.opsURL,
+			path:   evalPath,
+			headers: http.Header{
+				headerAPIKey:      {tenantKey},
+				headerContentType: {mimeJSON},
+			},
+			body:       bulkBody,
 			wantStatus: http.StatusNotFound,
 		},
 	}

@@ -370,14 +370,14 @@ func (r *relayRig) addOpsListener(t *testing.T, ropts *rigOptions, serverOpts *[
 		return nil
 	}
 
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = ln.Close() }) // the relay closes it when it serves; a failed bind never does
+	t.Cleanup(func() { _ = opsListener.Close() }) // the relay closes it when it serves; a failed bind never does
 
-	r.opsURL = "http://" + ln.Addr().String()
-	*serverOpts = append(*serverOpts, api.WithMonitoringListener(ln))
+	r.opsURL = "http://" + opsListener.Addr().String()
+	*serverOpts = append(*serverOpts, api.WithMonitoringListener(opsListener))
 
-	return []string{"--ops-listen=" + ln.Addr().String()}
+	return []string{"--ops-listen=" + opsListener.Addr().String()}
 }
 
 // onDraining records what /readyz answers while the listener is still open.
@@ -503,7 +503,7 @@ func (r *relayRig) evaluate(key string) (int, any) {
 	r.store.t.Helper()
 
 	status, body := doRequest(r.store.t, http.MethodPost, r.url+evalPath, `{"context":{"targetingKey":"u"}}`,
-		http.Header{"X-Api-Key": {key}, "Content-Type": {"application/json"}})
+		http.Header{"X-Api-Key": {key}, headerContentType: {mimeJSON}})
 
 	var out struct {
 		Value any `json:"value"`

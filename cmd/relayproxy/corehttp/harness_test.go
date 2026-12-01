@@ -110,15 +110,6 @@ func isOpsPath(path string) bool {
 	return false
 }
 
-// serverFor is the base URL of the listener that serves the path.
-func (rig *v2) serverFor(path string) string {
-	if isOpsPath(path) {
-		return rig.opsURL
-	}
-
-	return rig.url
-}
-
 // opsPort makes the server build the ops listener; the tests serve its handler themselves, nothing binds this port.
 const opsPort = 1
 
@@ -213,6 +204,15 @@ type v2 struct {
 	// awaited is the last generation that a wait saw the engine apply.
 	awaited uint64
 	gen     uint64
+}
+
+// serverFor is the base URL of the listener that serves the path.
+func (rig *v2) serverFor(path string) string {
+	if isOpsPath(path) {
+		return rig.opsURL
+	}
+
+	return rig.url
 }
 
 // publish writes the flag files and the flag set files: the relay finds them on its next pass.

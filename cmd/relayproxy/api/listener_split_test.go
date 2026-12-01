@@ -27,6 +27,11 @@ import (
 )
 
 const (
+	requestIDHeader  = "X-Request-ID"
+	livezPath        = "/livez"
+	readyzPath       = "/readyz"
+	startupzPath     = "/startupz"
+	routeFlagChange  = "GET /v1/flag/change"
 	notServedMessage = "The ops listener is not configured: the main listener serves the client APIs only, the ops " +
 		"endpoints are not served (define a listener with the role ops to serve them)"
 	settingNeedsOps   = "A setting needs the ops listener and none is configured, so it has no effect"
@@ -38,7 +43,7 @@ func clientRoutes() []string {
 	return []string{
 		"GET /stream/v1/sse/flag/change",
 		"GET /stream/v1/ws/flag/change",
-		"GET /v1/flag/change",
+		routeFlagChange,
 		"GET /ws/v1/flag/change",
 		"POST /ofrep/v1/evaluate/flags",
 		"POST /ofrep/v1/evaluate/flags/{key}",
@@ -68,8 +73,18 @@ func opsRoutes() []string {
 // opsPaths are the paths that only the ops listener serves, one request each.
 func opsPaths() []string {
 	return []string{
-		"/admin/v1/retriever/refresh", "/admin/v1/flags/validate", "/health", "/info", "/metrics", "/livez", "/readyz",
-		"/startupz", "/debug/pprof/", "/debug/pprof/heap", "/swagger/index.html", "/swagger/openapi.json",
+		"/admin/v1/retriever/refresh",
+		"/admin/v1/flags/validate",
+		healthPath,
+		info,
+		metricsPath,
+		livezPath,
+		readyzPath,
+		startupzPath,
+		"/debug/pprof/",
+		"/debug/pprof/heap",
+		"/swagger/index.html",
+		"/swagger/openapi.json",
 		"/openfeature/v0/manifest",
 	}
 }
@@ -90,9 +105,11 @@ func listenerServer(t *testing.T, opsPort int, logger *slog.Logger) api.Server {
 	conf.flags = newDefaultFlags(t, nil)
 
 	return newTestServer(t, conf, &service.Services{
-		Metrics:           metrics,
-		WebsocketService:  stream.NewWebsocketService(),
-		MonitoringService: &probeService{mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}}},
+		Metrics:          metrics,
+		WebsocketService: stream.NewWebsocketService(),
+		MonitoringService: &probeService{
+			mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+		},
 	}, logger)
 }
 
@@ -116,7 +133,7 @@ func ask(t *testing.T, handler http.Handler, method, target string) answer {
 	require.NoError(t, err)
 
 	headers := rec.Header().Clone()
-	headers.Del("X-Request-Id")
+	headers.Del(requestIDHeader)
 
 	return answer{status: rec.Code, body: string(body), headers: headers}
 }
@@ -262,15 +279,15 @@ func TestServer_OpsListener(t *testing.T) {
 		// onOps says that the ops listener serves the path.
 		onOps bool
 	}{
-		{name: "health", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK, onOps: true},
+		{name: "health", method: http.MethodGet, path: healthPath, wantStatus: http.StatusOK, onOps: true},
 		{name: "info", method: http.MethodGet, path: "/info", wantStatus: http.StatusOK, onOps: true},
 		{name: "metrics", method: http.MethodGet, path: "/metrics", wantStatus: http.StatusOK, onOps: true},
-		{name: "livez", method: http.MethodGet, path: "/livez", wantStatus: http.StatusOK, onOps: true},
+		{name: "livez", method: http.MethodGet, path: livezPath, wantStatus: http.StatusOK, onOps: true},
 		{
-			name: "readyz", method: http.MethodGet, path: "/readyz", wantStatus: http.StatusServiceUnavailable,
+			name: "readyz", method: http.MethodGet, path: readyzPath, wantStatus: http.StatusServiceUnavailable,
 			onOps: true,
 		},
-		{name: "startupz", method: http.MethodGet, path: "/startupz", wantStatus: http.StatusOK, onOps: true},
+		{name: "startupz", method: http.MethodGet, path: startupzPath, wantStatus: http.StatusOK, onOps: true},
 		{name: "pprof", method: http.MethodGet, path: "/debug/pprof/heap", wantStatus: http.StatusOK, onOps: true},
 		{name: "swagger", method: http.MethodGet, path: swaggerOpenapiJSON, wantStatus: http.StatusOK, onOps: true},
 		{
@@ -303,7 +320,12 @@ func TestServer_OpsListener(t *testing.T) {
 		{name: "collector", method: http.MethodPost, path: v1DataCollector, wantStatus: http.StatusUnauthorized},
 		{name: "sse", method: http.MethodGet, path: streamV1Sse, wantStatus: http.StatusUnauthorized},
 		{name: "websocket", method: http.MethodGet, path: streamV1Ws, wantStatus: http.StatusUnauthorized},
-		{name: "legacy websocket", method: http.MethodGet, path: "/ws/v1/flag/change", wantStatus: http.StatusUnauthorized},
+		{
+			name:       "legacy websocket",
+			method:     http.MethodGet,
+			path:       "/ws/v1/flag/change",
+			wantStatus: http.StatusUnauthorized,
+		},
 	}
 
 	for _, tt := range tests {
@@ -333,9 +355,9 @@ func TestServer_StartLog(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		opsPort      bool
-		wantNotice   int
 		wantWarnings []string
+		wantNotice   int
+		opsPort      bool
 	}{
 		{
 			name: "no ops listener", wantNotice: 1,
@@ -349,14 +371,14 @@ func TestServer_StartLog(t *testing.T) {
 			t.Parallel()
 
 			logger, logs := slogutil.NewObserver(slog.LevelInfo)
-			ln, port := testhelpers.ListenLocal(t)
+			listener, port := testhelpers.ListenLocal(t)
 			conf := testConfig(t)
 			conf.settings.Port = port
 			conf.settings.Pprof = true
 			conf.settings.Swagger = true
 			conf.flags = newDefaultFlags(t, nil)
 
-			opts := []api.Option{api.WithListener(ln)}
+			opts := []api.Option{api.WithListener(listener)}
 
 			if tt.opsPort {
 				opsOption, _ := withOps(t, conf)
@@ -379,12 +401,12 @@ func TestServer_StartLog(t *testing.T) {
 				entry := notices.All()[0]
 				assert.Equal(t, slog.LevelInfo, entry.Level)
 
-				for _, endpoint := range []string{"/admin/v1/*", "/health", "/info", "/metrics", "/readyz", "/swagger/*"} {
+				for _, endpoint := range []string{"/admin/v1/*", healthPath, "/info", "/metrics", readyzPath, "/swagger/*"} {
 					assert.Contains(t, entry.ContextMap()["notServed"], endpoint)
 				}
 			}
 
-			var warned []string
+			warned := make([]string, 0, len(tt.wantWarnings))
 
 			for _, entry := range logs.FilterMessage(settingNeedsOps).All() {
 				assert.Equal(t, slog.LevelWarn, entry.Level)

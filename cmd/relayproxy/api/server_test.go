@@ -67,11 +67,11 @@ func newTestLogger(t *testing.T) *cmdlog.Logger {
 type testConf struct {
 	flags *mock.FlagSets
 	// live, when set, is the source of the API keys instead of keys: the test replaces them while the server runs.
-	live     *mock.LiveKeys
-	keys     mock.Keys
-	settings api.Settings
+	live *mock.LiveKeys
+	keys mock.Keys
 	// opsURL is the base URL of the ops listener, set by the servers that start one.
-	opsURL string
+	opsURL   string
+	settings api.Settings
 }
 
 // withOps gives conf an ops listener, bound and kept open, and returns the option that serves it and its base URL.
@@ -88,7 +88,7 @@ func withOps(t *testing.T, conf *testConf) (api.Option, string) {
 // opsPrefixes are the paths that only the ops listener serves.
 func opsPrefixes() []string {
 	return []string{
-		"/admin/", "/health", "/info", "/metrics", "/livez", "/readyz", "/startupz", "/debug/pprof", "/swagger",
+		"/admin/", healthPath, info, metricsPath, livezPath, readyzPath, startupzPath, "/debug/pprof", "/swagger",
 		"/openfeature/",
 	}
 }
@@ -1016,6 +1016,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 				settings: api.Settings{Mode: api.ServerModeUnixSocket, UnixSocketPath: socketPath},
 			}
 			opsOption, opsURL := withOps(t, proxyConf)
+
 			if tt.configAPIKeys != nil {
 				proxyConf.keys = *tt.configAPIKeys
 			}
@@ -1172,7 +1173,12 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 			// Create a Unix socket HTTP client
 			client := newUnixSocketHTTPClient(socketPath)
 
-			req19, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix"+v1FlagChange, http.NoBody)
+			req19, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"http://unix"+v1FlagChange,
+				http.NoBody,
+			)
 			require.NoError(t, err)
 			response, err := client.Do(req19)
 			require.NoError(t, err)

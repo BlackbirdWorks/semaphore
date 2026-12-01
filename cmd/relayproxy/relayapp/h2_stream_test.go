@@ -58,7 +58,7 @@ func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 	}{
 		{
 			name: "ofrep single", method: http.MethodPost, path: evalPath,
-			body: `{"context":{"targetingKey":"u"}}`, wantBody: `"value":1`,
+			body: bulkBody, wantBody: `"value":1`,
 		},
 		{
 			name: "ofrep bulk", method: http.MethodPost, path: ofrepBulkPath,
