@@ -65,7 +65,7 @@ func TestWebsocketSlowClientDoesNotDelayTheOthers(t *testing.T) {
 
 	const fast = 20
 
-	svc := stream.NewWebsocketService(stream.WithWebsocketWriters(4))
+	svc := stream.NewWebsocketService(stream.WithWebsocketWriters(8))
 	t.Cleanup(svc.Close)
 
 	stalled := newStalledConn()
@@ -159,11 +159,15 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 			stats := svc.Stats()
 			assert.Equal(t, tt.wantQueueFull, stats.QueueFull)
 
-			select {
-			case <-stalled.closed:
-				assert.True(t, tt.wantClosed, "the client was closed")
-			default:
-				assert.False(t, tt.wantClosed, "the client must have been closed")
+			if tt.wantClosed {
+				// a writer closes the connection, the broadcast does not
+				awaitSignal(t, stalled.closed, "the client that does not keep up was not closed")
+			} else {
+				select {
+				case <-stalled.closed:
+					assert.Fail(t, "the client must not have been closed")
+				default:
+				}
 			}
 
 			wantConnections := 2
@@ -255,17 +259,25 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 				svc.Close()
 			})
 
+			// one flag set for each writer: the pool is the limit, not the share of a flag set
+			sets := make([]string, min(tt.writers, tt.clients))
+			for i := range sets {
+				sets[i] = fmt.Sprintf("set-%d", i)
+			}
+
 			entered := make(chan struct{}, tt.clients)
 			conns := make([]*gatedConn, tt.clients)
 
 			for i := range conns {
 				conns[i] = &gatedConn{gate: gate, inFlight: &inFlight, peak: &peak, entered: entered}
-				svc.Register(conns[i], setA)
+				svc.Register(conns[i], sets[i%len(sets)])
 			}
 
 			require.Zero(t, svc.Stats().Writers, "no writer runs before there is work")
 
-			svc.BroadcastFlagChanges(setA, notifier.DiffCache{})
+			for _, set := range sets {
+				svc.BroadcastFlagChanges(set, notifier.DiffCache{})
+			}
 
 			// as many writes as writers are in flight, and no more
 			held := min(tt.writers, tt.clients)

@@ -72,11 +72,12 @@ func (s *Streams) Collect(metrics chan<- prom.Metric) {
 // that does not keep up is closed (it reconnects), and these series tell how often. The only label is the closed set
 // of the reasons of a close.
 type WebsocketBroadcast struct {
-	stats   func() stream.WebsocketStats
-	writes  *prom.Desc
-	closed  *prom.Desc
-	pending *prom.Desc
-	writers *prom.Desc
+	stats    func() stream.WebsocketStats
+	deferred *prom.Desc
+	writes   *prom.Desc
+	closed   *prom.Desc
+	pending  *prom.Desc
+	writers  *prom.Desc
 }
 
 var _ prom.Collector = (*WebsocketBroadcast)(nil)
@@ -92,6 +93,9 @@ func NewWebsocketBroadcast(reg prom.Registerer, stats func() stream.WebsocketSta
 			"Websocket clients closed by the broadcast, by reason (write_timeout: the client did not take a message "+
 				"within the write timeout, write_error: a write failed, queue_full: the client had the maximum of "+
 				"messages waiting). The client reconnects.", []string{"reason"}, nil),
+		deferred: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_writes_deferred_total"),
+			"Websocket clients that waited for a writer because their flag set already held its share of the pool.",
+			nil, nil),
 		pending: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_pending_messages"),
 			"Flag change messages queued for websocket clients or being written.", nil, nil),
 		writers: prom.NewDesc(
@@ -116,6 +120,8 @@ func (s *WebsocketBroadcast) Describe(descs chan<- *prom.Desc) {
 
 	descs <- s.closed
 
+	descs <- s.deferred
+
 	descs <- s.pending
 
 	descs <- s.writers
@@ -126,6 +132,8 @@ func (s *WebsocketBroadcast) Collect(metrics chan<- prom.Metric) {
 	stats := s.stats()
 
 	metrics <- prom.MustNewConstMetric(s.writes, prom.CounterValue, float64(stats.Writes))
+
+	metrics <- prom.MustNewConstMetric(s.deferred, prom.CounterValue, float64(stats.CapDeferred))
 
 	metrics <- prom.MustNewConstMetric(s.pending, prom.GaugeValue, float64(stats.Pending))
 
