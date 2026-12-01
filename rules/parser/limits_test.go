@@ -36,6 +36,16 @@ func intListRule(n int) string {
 	return "a in [" + strings.Repeat("1,", n-1) + "1]"
 }
 
+// listsRule joins lists of ints, one list for each count, with "or".
+func listsRule(counts ...int) string {
+	terms := make([]string, len(counts))
+	for i, n := range counts {
+		terms[i] = intListRule(n)
+	}
+
+	return strings.Join(terms, " or ")
+}
+
 func pathRule(segments int) string {
 	return strings.Repeat("a.", segments-1) + "a eq 1"
 }
@@ -91,6 +101,28 @@ func TestNewEvaluator_Limits(t *testing.T) {
 		{
 			name: "terms over the limit", rule: termsRule(termsAtTokenLimit + 1),
 			wantLimit: parser.LimitTokens, wantValue: parser.MaxTokens + 1, wantMax: parser.MaxTokens,
+		},
+		{name: "list at the limit", rule: intListRule(parser.MaxListElements)},
+		{
+			name: "two lists add up to the limit", rule: listsRule(parser.MaxListElements/2, parser.MaxListElements/2),
+		},
+		{
+			name: "two lists over the limit by one", rule: listsRule(parser.MaxListElements/2+1, parser.MaxListElements/2),
+			wantLimit: parser.LimitElements, wantValue: parser.MaxListElements + 1, wantMax: parser.MaxListElements,
+		},
+		{
+			name: "two lists of odd sizes over the limit by one", rule: listsRule(250_001, 250_000),
+			wantLimit: parser.LimitElements, wantValue: parser.MaxListElements + 1, wantMax: parser.MaxListElements,
+		},
+		{name: "three lists at the limit", rule: listsRule(200_000, 200_000, 100_000)},
+		{
+			name: "three lists over the limit by one", rule: listsRule(200_000, 200_000, 100_001),
+			wantLimit: parser.LimitElements, wantValue: parser.MaxListElements + 1, wantMax: parser.MaxListElements,
+		},
+		{
+			name:      "malformed list of junk tokens is bounded",
+			rule:      "a in [" + strings.Repeat("eq ", 500_000),
+			wantLimit: parser.LimitElements, wantValue: parser.MaxListElements + 1, wantMax: parser.MaxListElements,
 		},
 		{
 			name: "list over the limit", rule: intListRule(parser.MaxListElements + 1),

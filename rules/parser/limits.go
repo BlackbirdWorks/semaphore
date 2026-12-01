@@ -87,9 +87,6 @@ func checkLength(rule string) error {
 }
 
 const (
-	// tokensPerElement is the tokens of an element of a list and the comma after it.
-	tokensPerElement = 2
-
 	// The generated lexer names the tokens that the grammar writes as literals T__0, T__1 and so on (JsonQuery.tokens
 	// lists them).
 	tokOpenParen    = JsonQueryLexerT__0 // '('
@@ -109,7 +106,9 @@ type limitScan struct {
 	pathNames        int // attribute names in the path that ends at the last token
 	afterDot         bool
 	afterName        bool
-	listTokens       int // tokens inside brackets
+	elements         int // element tokens (ints, doubles, strings) inside brackets, over all the lists
+	commas           int // commas inside brackets, over all the lists
+	listOther        int // other tokens inside brackets: whatever a well-formed list does not hold
 	tokens           int // tokens outside brackets
 }
 
@@ -163,19 +162,39 @@ func (l *limitScan) count(kind int) error {
 	}
 
 	if l.brackets > 0 && kind != tokOpenBracket {
-		l.listTokens++
-
-		if elements := (l.listTokens + 1) / tokensPerElement; elements > MaxListElements {
-			return &LimitError{Limit: LimitElements, Value: elements, Max: MaxListElements}
-		}
-
-		return nil
+		return l.countListToken(kind)
 	}
 
 	l.tokens++
 
 	if l.tokens > MaxTokens {
 		return &LimitError{Limit: LimitTokens, Value: l.tokens, Max: MaxTokens}
+	}
+
+	return nil
+}
+
+// countListToken counts a token inside brackets. The elements are counted exactly, from the element tokens, over all
+// the lists of the query: the commas separate them and are not elements. The limit also holds for the commas (a list
+// of n elements has n-1) and for any other token inside brackets (a well-formed list has none), each counted on its
+// own, so a list of commas, of blanks or of junk is bounded at the same number of tokens. The value of the error is the
+// first count over the limit.
+func (l *limitScan) countListToken(kind int) error {
+	var n *int
+
+	switch kind {
+	case JsonQueryLexerINT, JsonQueryLexerDOUBLE, JsonQueryLexerSTRING:
+		n = &l.elements
+	case JsonQueryLexerCOMMA:
+		n = &l.commas
+	default:
+		n = &l.listOther
+	}
+
+	*n++
+
+	if *n > MaxListElements {
+		return &LimitError{Limit: LimitElements, Value: *n, Max: MaxListElements}
 	}
 
 	return nil
