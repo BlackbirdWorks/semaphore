@@ -36,6 +36,12 @@ type listCache struct {
 	refused map[string]struct{}
 	// collect, when set, gathers the keys that no listing covers instead of asking for them.
 	collect wanted
+	// named, set with collect, holds the folders (connection and folder) that some flag set file of the pass names a
+	// key in, whether the key is asked for or waits in the backoff of a missing file.
+	named map[string]struct{}
+	// alive holds the connections that answered a request of this pass; dead, those whose confirming list failed.
+	alive map[string]struct{}
+	dead  map[string]struct{}
 }
 
 // partialList is a listing that a request limit stopped: the pages it got and where the next one starts. The next
@@ -69,6 +75,10 @@ func (lc *listCache) lookup(connection, key string) (bool, *manifestreader.ListE
 // yet seen are asked for one by one.
 const maxGroupPages = 2
 
+// perKeyRetryPasses is the number of passes a folder that needed a request for each key stays that way before one
+// list tries it again: a folder that shrank goes back to one list.
+const perKeyRetryPasses = 10
+
 // wanted collects the keys that no listing of the pass covers, while the units are resolved for the first time.
 type wanted map[string]map[string]struct{}
 
@@ -90,12 +100,13 @@ func folderOf(key string) string { return key[:strings.LastIndex(key, "/")+1] }
 func (s *Source) prefetch(ctx context.Context, lists *listCache, keys wanted) {
 	groups := uncoveredByFolder(lists, keys)
 
-	// a folder that no flag file is wanted in this pass (they are all missing and waiting, or covered) is not forgotten
-	next := map[string]struct{}{}
+	// a folder stays per key only while some flag set file still names a key in it (a file waiting in the backoff of a
+	// missing file counts), and not for longer than perKeyRetryPasses passes: then the folder is listed again
+	next := map[string]uint64{}
 
-	for group := range s.perKeyFolders {
-		if _, wantedNow := groups[group]; !wantedNow {
-			next[group] = struct{}{}
+	for group, since := range s.perKeyFolders {
+		if _, named := lists.named[group]; named {
+			next[group] = since
 		}
 	}
 
@@ -104,21 +115,23 @@ func (s *Source) prefetch(ctx context.Context, lists *listCache, keys wanted) {
 		members := groups[group]
 		slices.Sort(members)
 
-		_, perKey := s.perKeyFolders[group]
+		since, perKey := next[group]
+		if perKey && s.roundNo-since >= perKeyRetryPasses {
+			perKey = false
+
+			delete(next, group)
+		}
+
 		if len(members) == 1 || perKey {
 			for _, key := range members {
 				s.probe(ctx, lists, connection, key)
-			}
-
-			if perKey {
-				next[group] = struct{}{}
 			}
 
 			continue
 		}
 
 		if s.listFolder(ctx, lists, connection, folder, members) {
-			next[group] = struct{}{}
+			next[group] = s.roundNo
 		}
 	}
 
@@ -157,6 +170,10 @@ func (s *Source) listFolder(
 	found, complete, failed := scanFolder(ctx, backend.Lister, folder, members)
 	fellBack := false
 
+	if !failed {
+		lists.alive[connection] = struct{}{}
+	}
+
 	for _, key := range members {
 		memo := connection + "\x00" + key
 
@@ -188,7 +205,7 @@ func scanFolder(
 	var token string
 
 	for range maxGroupPages {
-		page, err := lister.List(ctx, manifestreader.ListRequest{Prefix: folder, Token: token})
+		page, err := lister.List(ctx, manifestreader.ListRequest{Prefix: folder, Delimiter: "/", Token: token})
 		if err != nil {
 			return found, false, true
 		}
@@ -233,14 +250,21 @@ func (s *Source) probe(ctx context.Context, lists *listCache, connection, key st
 		return
 	}
 
+	if _, down := lists.dead[connection]; down {
+		lists.refused[memo] = struct{}{}
+
+		return
+	}
+
 	if backend.Lister.CanHead() {
 		item, err := backend.Lister.Head(ctx, key)
 
 		switch {
 		case err == nil:
+			lists.alive[connection] = struct{}{}
 			lists.singles[memo] = &item
 		case errors.Is(err, manifestreader.ErrNotFound):
-			lists.singles[memo] = nil
+			s.confirmAbsent(ctx, lists, connection, memo, key)
 		default:
 			lists.refused[memo] = struct{}{}
 		}
@@ -256,9 +280,43 @@ func (s *Source) probe(ctx context.Context, lists *listCache, connection, key st
 		return
 	}
 
+	lists.alive[connection] = struct{}{}
+
 	var found *manifestreader.ListEntry
 
 	if len(page.Entries) > 0 && page.Entries[0].Key == key {
+		found = &page.Entries[0]
+	}
+
+	lists.singles[memo] = found
+}
+
+// confirmAbsent settles a HEAD that said the key is missing. A HEAD cannot tell a missing bucket from a missing key (no
+// error body), so when no request of this pass succeeded on the connection yet, one list of the key asks again: it
+// names a missing bucket, and then the key is refused (read instead, and the read reports the store error) and the
+// rest of the connection costs nothing for the pass. Once a request of the connection succeeded, a 404 is a missing
+// key.
+func (s *Source) confirmAbsent(ctx context.Context, lists *listCache, connection, memo, key string) {
+	if _, ok := lists.alive[connection]; ok {
+		lists.singles[memo] = nil
+
+		return
+	}
+
+	page, err := s.backends[connection].Lister.List(ctx, manifestreader.ListRequest{Prefix: key, Limit: 1})
+	if err != nil {
+		lists.dead[connection] = struct{}{}
+		lists.refused[memo] = struct{}{}
+
+		return
+	}
+
+	lists.alive[connection] = struct{}{}
+
+	var found *manifestreader.ListEntry
+
+	if len(page.Entries) > 0 && page.Entries[0].Key == key {
+		// the list sees it after all: its entry is as good as a HEAD
 		found = &page.Entries[0]
 	}
 
@@ -327,6 +385,8 @@ func (s *Source) list(ctx context.Context, lists *listCache, connection, prefix 
 	if got.err != nil {
 		got.entries = nil
 	} else {
+		lists.alive[connection] = struct{}{}
+
 		got.keys = make(map[string]manifestreader.ListEntry, len(got.entries))
 		for _, item := range got.entries {
 			got.keys[item.Key] = item

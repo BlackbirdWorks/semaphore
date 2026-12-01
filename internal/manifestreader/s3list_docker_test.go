@@ -89,7 +89,7 @@ func TestS3Store_Head(t *testing.T) {
 	store := manifestreader.NewS3Store(fac, connControl, bucket)
 	assert.True(t, store.CanHead())
 
-	page, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: "flags/"})
+	page, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: flagsFolder})
 	require.NoError(t, err)
 	require.Len(t, page.Entries, 1)
 
@@ -99,4 +99,87 @@ func TestS3Store_Head(t *testing.T) {
 
 	_, err = store.Head(t.Context(), "flags/missing.yaml")
 	require.ErrorIs(t, err, manifestreader.ErrNotFound)
+}
+
+// With the delimiter the listing has the keys of the folder only, and the sub-folders are not listed or entered.
+func TestS3Store_List_Delimiter(t *testing.T) {
+	t.Parallel()
+
+	srv := gopherstack.Connect(t)
+	bucket := srv.CreateBucket(t, "delimiter")
+
+	for _, key := range []string{flagsTop, flagsA, flagsB, flagsC, flagsD} {
+		srv.PutObject(t, bucket, key, []byte("x"))
+	}
+
+	fac := connection.New()
+	require.NoError(t, fac.Set(connControl, &connection.S3Spec{
+		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
+		Credentials: connection.Credentials{
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+		},
+	}))
+
+	store := manifestreader.NewS3Store(fac, connControl, bucket)
+
+	tests := []struct {
+		name      string
+		prefix    string
+		delimiter string
+		wantKeys  []string
+	}{
+		{name: "a folder", prefix: flagsFolder, delimiter: "/", wantKeys: []string{flagsA, flagsB}},
+		{name: "the bucket root", delimiter: "/", wantKeys: []string{flagsTop}},
+		{
+			name: "no delimiter is recursive", prefix: flagsFolder,
+			wantKeys: []string{flagsA, flagsB, flagsC, flagsD},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			page, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: tt.prefix, Delimiter: tt.delimiter})
+			require.NoError(t, err)
+
+			keys := make([]string, 0, len(page.Entries))
+			for _, item := range page.Entries {
+				keys = append(keys, item.Key)
+			}
+
+			assert.Equal(t, tt.wantKeys, keys)
+		})
+	}
+}
+
+// A missing bucket: a HEAD can only say not found (it has no body), a list names the bucket and is a store error.
+func TestS3Store_MissingBucket(t *testing.T) {
+	t.Parallel()
+
+	srv := gopherstack.Connect(t)
+
+	fac := connection.New()
+	require.NoError(t, fac.Set(connControl, &connection.S3Spec{
+		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: "no-such-bucket", PathStyle: true,
+		Credentials: connection.Credentials{
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+		},
+	}))
+
+	store := manifestreader.NewS3Store(fac, connControl, "no-such-bucket")
+
+	_, err := store.Head(t.Context(), "flags/a.yaml")
+	require.ErrorIs(t, err, manifestreader.ErrNotFound)
+
+	_, err = store.List(t.Context(), manifestreader.ListRequest{Prefix: "flags/a.yaml", Limit: 1})
+	require.Error(t, err)
+	require.NotErrorIs(t, err, manifestreader.ErrNotFound)
+
+	var fetch *manifestreader.FetchError
+
+	require.ErrorAs(t, err, &fetch)
+	assert.Equal(t, manifestreader.ReasonDenied, fetch.Reason)
 }

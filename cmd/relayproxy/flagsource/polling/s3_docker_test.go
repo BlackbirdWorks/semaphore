@@ -167,3 +167,37 @@ func TestSource_Poll_S3FlagFilesOutsideTheSource_RequestsPerPass(t *testing.T) {
 	assert.EqualValues(t, 2, store.lists.Load(), "the source, and the folder of the ten files")
 	assert.EqualValues(t, 1, store.heads.Load(), "and one HeadObject for the file alone in its folder")
 }
+
+// A flag file in a bucket that does not exist: the HEAD says only "not found", the confirming list names the bucket,
+// so the flag set file is unreadable with a store error, not told that the file is missing.
+func TestSource_Poll_S3MissingBucketIsAStoreError(t *testing.T) {
+	t.Parallel()
+
+	srv := gopherstack.Connect(t)
+	bucket := srv.CreateBucket(t, "ctl-missing")
+
+	srv.PutObject(t, bucket, setsPrefix+"a.yaml", []byte("flags:\n  - {connection: "+connObjs+", key: "+fileA+"}\n"))
+
+	fac := connection.New()
+	require.NoError(t, fac.Replace(map[string]connection.Spec{
+		connCtl: s3Spec(srv.Endpoint, bucket), connObjs: s3Spec(srv.Endpoint, "no-such-bucket"),
+	}))
+
+	ctl := manifestreader.NewS3Store(fac, connCtl, bucket)
+	objs := &countingLister{S3Store: manifestreader.NewS3Store(fac, connObjs, "no-such-bucket")}
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{
+			connCtl: {Store: ctl, Lister: ctl}, connObjs: {Store: objs, Lister: objs},
+		},
+		Sources: []polling.SourceSpec{{Connection: connCtl, Prefix: setsPrefix}},
+	})
+	require.NoError(t, err)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
+	assert.NotEqual(t, flagsource.ReasonNotFound, events[0].Reason)
+	assert.EqualValues(t, 1, objs.heads.Load())
+	assert.EqualValues(t, 1, objs.lists.Load(), "the confirming list")
+}

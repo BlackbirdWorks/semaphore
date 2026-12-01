@@ -304,3 +304,59 @@ func TestNoHead(t *testing.T) {
 	_, err := none.Head(t.Context(), "k")
 	require.ErrorIs(t, err, manifestreader.ErrHeadUnsupported)
 }
+
+// flagsFolder is the folder of the delimiter tests.
+const (
+	flagsFolder = "flags/"
+	flagsTop    = "top.yaml"
+	flagsA      = "flags/a.yaml"
+	flagsB      = "flags/b.yaml"
+	flagsC      = "flags/sub/c.yaml"
+	flagsD      = "flags/sub/deep/d.yaml"
+)
+
+// With the delimiter a listing keeps to the keys of the folder: the sub-folders are not entered.
+func TestFileStore_List_Delimiter(t *testing.T) {
+	t.Parallel()
+
+	tree := map[string]string{
+		flagsTop: "t", flagsA: "a", flagsB: "b", flagsC: "c", flagsD: "d",
+		"flagsx/e.yaml": "e",
+	}
+
+	tests := []struct {
+		name      string
+		prefix    string
+		delimiter string
+		wantKeys  []string
+	}{
+		{name: "a folder", prefix: flagsFolder, delimiter: "/", wantKeys: []string{flagsA, flagsB}},
+		{name: "the bucket root", prefix: "", delimiter: "/", wantKeys: []string{flagsTop}},
+		{name: "a name prefix", prefix: "flags/a", delimiter: "/", wantKeys: []string{flagsA}},
+		{
+			name: "no delimiter is recursive", prefix: flagsFolder,
+			wantKeys: []string{flagsA, flagsB, flagsC, flagsD},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeTree(t, dir, tree)
+
+			page, err := newFileStoreAt(t, dir).List(
+				t.Context(), manifestreader.ListRequest{Prefix: tt.prefix, Delimiter: tt.delimiter},
+			)
+			require.NoError(t, err)
+
+			keys := make([]string, 0, len(page.Entries))
+			for _, item := range page.Entries {
+				keys = append(keys, item.Key)
+			}
+
+			assert.Equal(t, tt.wantKeys, keys)
+		})
+	}
+}

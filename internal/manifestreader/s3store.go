@@ -173,6 +173,11 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 		input.Prefix = aws.String(req.Prefix)
 	}
 
+	if req.Delimiter != "" {
+		// the sub-folders (common prefixes) are not keys: they are ignored, the file kind does not descend either
+		input.Delimiter = aws.String(req.Delimiter)
+	}
+
 	if req.Token != "" {
 		input.ContinuationToken = aws.String(req.Token)
 	}

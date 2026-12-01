@@ -39,7 +39,7 @@ func (s *FileStore) List(ctx context.Context, req ListRequest) (ListPage, error)
 		return ListPage{}, &FetchError{Err: ErrKeyRefused, Reason: ReasonDenied}
 	}
 
-	walk := &listWalk{root: root, req: req, limit: pageSize(req.Limit)}
+	walk := &listWalk{root: root, start: start, req: req, limit: pageSize(req.Limit)}
 
 	walkErr := fs.WalkDir(root.FS(), start, func(key string, entry fs.DirEntry, err error) error {
 		ctxErr := ctx.Err()
@@ -64,6 +64,7 @@ func (s *FileStore) List(ctx context.Context, req ListRequest) (ListPage, error)
 type listWalk struct {
 	root    *os.Root
 	entries []ListEntry
+	start   string
 	req     ListRequest
 	limit   int
 }
@@ -76,6 +77,9 @@ func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {
 	switch {
 	case err != nil:
 		return err
+	case entry.IsDir() && w.req.Delimiter == "/" && key != w.start && strings.HasPrefix(key+"/", w.req.Prefix):
+		// a folder below the one listed: its keys have a slash after the prefix
+		return fs.SkipDir
 	case entry.IsDir() || !strings.HasPrefix(key, w.req.Prefix) || key <= w.req.Token:
 		return nil
 	}

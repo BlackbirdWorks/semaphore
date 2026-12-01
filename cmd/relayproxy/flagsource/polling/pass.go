@@ -71,7 +71,8 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 	s.misCount()
 
 	lists := &listCache{memo: map[string]*listed{}, singles: map[string]*manifestreader.ListEntry{},
-		refused: map[string]struct{}{}}
+		refused: map[string]struct{}{}, named: map[string]struct{}{}, alive: map[string]struct{}{},
+		dead: map[string]struct{}{}}
 
 	found, err := s.discover(ctx, sources, lists)
 	if err != nil {
@@ -707,6 +708,10 @@ func (s *Source) locate(
 	ctx context.Context, lists *listCache, unt *unit, connection, key, kind string,
 ) located {
 	loc := located{ref: flagsource.Ref{Connection: connection, Key: key}, explicit: true}
+
+	if lists.collect != nil {
+		lists.named[connection+"\x00"+folderOf(key)] = struct{}{}
+	}
 
 	covered, item := lists.lookup(connection, key)
 	if !covered {

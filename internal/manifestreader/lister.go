@@ -12,6 +12,11 @@ type ListRequest struct {
 	// Prefix is the key prefix whose keys are listed, below the root of the connection, with every key below it
 	// (a slash is only a character). Empty lists the whole connection.
 	Prefix string
+	// Delimiter, when "/", keeps the listing to the keys of the folder that Prefix names: a key with a slash after the
+	// prefix is below a sub-folder and is left out, and the sub-folders themselves are not listed. It is how a folder
+	// of flag files is listed without paging through the keys of its sub-folders. Empty lists every key below the prefix
+	// (a source prefix, found recursively). No other value is defined.
+	Delimiter string
 	// Token is where the page starts: empty for the first page, otherwise the Next of the page before it. A caller
 	// that lost a page (a request limit refused it) asks again with the token of the last page it got.
 	Token string
