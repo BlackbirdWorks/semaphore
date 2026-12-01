@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
@@ -42,6 +43,9 @@ import (
 // The middleware that copy the request (tracing, request logger, cleanpath) give the pattern back to the request they
 // received, so the ones that read the route after the request was served (the span name, the access log) see it. The
 // metrics label reads it as well and sits next to the mux.
+//
+// The health and probe endpoints of the main listener are not traced and their body is not dumped; the access log and
+// the HTTP metrics see them like any request (the access log skips /health unless the debug level is on).
 //
 // The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced)
 // and without the body dump. The authentication and the ETag are per route: they are middleware of the operations.
@@ -91,8 +95,16 @@ func (s *Server) tracingEnabled() bool {
 	return s.tracerProvider != nil || opentelemetry.Enabled(&s.settings.Telemetry)
 }
 
-func (s *Server) tracing() middleware.Func {
-	return func(next http.Handler) http.Handler { return tracing.Handler(next, s.tracingOptions()...) }
+func (s *Server) tracing(extra ...tracing.Option) middleware.Func {
+	return func(next http.Handler) http.Handler {
+		return tracing.Handler(next, append(s.tracingOptions(), extra...)...)
+	}
+}
+
+// isHealthPath reports whether the path of a request is one of the health and probe endpoints, once cleaned like the
+// listener does before the router.
+func isHealthPath(requestPath string) bool {
+	return slices.Contains(healthPaths(), path.Clean("/"+requestPath))
 }
 
 // adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
@@ -118,7 +130,10 @@ func (s *Server) adminTracing() middleware.Func {
 func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
 	var chain []middleware.Func
 	if s.tracingEnabled() {
-		chain = append(chain, s.tracing())
+		// the probes are polled all day: a span each is noise.
+		chain = append(chain, s.tracing(tracing.WithRequestFilter(func(r *http.Request) bool {
+			return !isHealthPath(r.URL.Path)
+		})))
 	}
 
 	chain = append(chain,

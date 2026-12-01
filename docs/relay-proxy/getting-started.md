@@ -91,7 +91,7 @@ curl -sf -X PUT --data-binary @checkout.yaml http://127.0.0.1:9100/getting-start
 
 ## 4. Start the relay
 
-The relay runs in the background here, and writes its log to `relay.log`. The client APIs are on port 1031, the probes are on the `ops` listener, port 1032: it is ready when `/readyz` answers 200.
+The relay runs in the background here, and writes its log to `relay.log`. The client APIs are on port 1031, the probes are on both, `/readyz` too: it is ready when `/readyz` answers 200.
 
 <!-- docs-test: run -->
 ```shell

@@ -573,8 +573,7 @@ func (s *Server) monitoringHost() string {
 }
 
 // opsOnlyEndpoints are what only the ops listener serves.
-const opsOnlyEndpoints = "/admin/v1/*, /health, /info, /metrics, /livez, /readyz, /startupz, /debug/pprof/*, " +
-	"/swagger/* and /openfeature/v0/manifest"
+const opsOnlyEndpoints = "/admin/v1/*, /info, /metrics, /debug/pprof/*, /swagger/* and /openfeature/v0/manifest"
 
 // logOpsListener says at the start which endpoints are not served when there is no ops listener, and warns about a
 // setting that asks for an ops feature without one.
@@ -583,10 +582,13 @@ func (s *Server) logOpsListener(ctx context.Context) {
 		return
 	}
 
-	s.logger.LogAttrs(ctx, slog.LevelInfo,
-		"The ops listener is not configured: the main listener serves the client APIs only, the ops endpoints are not "+
-			"served (define a listener with the role ops to serve them)",
-		slog.String("notServed", opsOnlyEndpoints))
+	s.logger.LogAttrs(
+		ctx,
+		slog.LevelInfo,
+		"The ops listener is not configured: the main listener serves the client APIs, the health and the probes only, "+
+			"the other ops endpoints are not served (define a listener with the role ops to serve them)",
+		slog.String("notServed", opsOnlyEndpoints),
+	)
 
 	for _, ask := range []struct {
 		name string

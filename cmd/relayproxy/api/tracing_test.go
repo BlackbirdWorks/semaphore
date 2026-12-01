@@ -280,3 +280,75 @@ func Test_TracingOps(t *testing.T) {
 		})
 	}
 }
+
+// Test_TracingMainHealth checks that the main listener traces a client request and none of the health and probe
+// endpoints, an unclean path included.
+func Test_TracingMainHealth(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		method    string
+		path      string
+		wantSpans int
+	}{
+		{name: "client request", method: http.MethodPost, path: v1Allflags, wantSpans: 1},
+		{name: "ready probe", method: http.MethodGet, path: readyzPath},
+		{name: "live probe", method: http.MethodGet, path: livezPath},
+		{name: "startupz", method: http.MethodGet, path: startupzPath},
+		{name: "health check", method: http.MethodGet, path: healthPath},
+		{name: "unclean readyz", method: http.MethodGet, path: "//readyz"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+			t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+
+			srv := listenerServerTraced(t, provider)
+
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody)
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Len(t, recorder.Ended(), tt.wantSpans)
+		})
+	}
+}
+
+// Test_BodyDumpHealth checks that the debug dump of the request body skips the health and probe endpoints.
+func Test_BodyDumpHealth(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		method   string
+		path     string
+		wantDump int
+	}{
+		{name: "client request", method: http.MethodPost, path: v1Allflags, wantDump: 1},
+		{name: "readyz", method: http.MethodGet, path: readyzPath},
+		{name: "health", method: http.MethodGet, path: healthPath},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			srv := listenerServer(t, 0, logger)
+
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(`{"secret":"x"}`))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Equal(t, tt.wantDump, logs.FilterMessage("Request info").Len())
+		})
+	}
+}

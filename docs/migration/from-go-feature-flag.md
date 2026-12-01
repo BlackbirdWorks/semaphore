@@ -127,7 +127,7 @@ ADMIN_KEY=admin-key semaphore --config bootstrap.yaml
 | `exporters`, `exporter` | `exporters`, a map of named exporters; the endpoint and credentials are in a named [connection](../concepts/connections.md); some keys change form, see [Exporter and notifier keys](#exporter-and-notifier-keys) |
 | `notifiers`, `notifier` | `notifiers`, a map of named notifiers; use `webhookUrl` (not `slackWebhookUrl`) |
 | `server.port`, `server.host` | `server.listeners` (default: one `api` listener on `:1031`) |
-| `server.monitoringPort`, `monitoringPort` | A listener with the role `ops`. It serves `/health`, `/info`, `/metrics`, the probes and the admin API. Without one none of them is served (the old relay served some on the main port): they answer `404` |
+| `server.monitoringPort`, `monitoringPort` | A listener with the role `ops`. It serves `/info`, `/metrics` and the admin API (and the health and the probes, which the main port serves as well). Without one the first three are not served (the old relay served some on the main port): they answer `404`; `/health` and the probes stay on the main port |
 | `server.unixSocketPath` | `server.unixSocketPath`, the same key (and `server.unixSocketMode`); it replaces `server.mode: unixsocket` |
 | `authorizedKeys.admin` | `auth.adminKeys` |
 | `authorizedKeys.evaluation` | `apiKeys` of the flag set file |

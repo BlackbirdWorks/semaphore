@@ -234,7 +234,9 @@ type rigOptions struct {
 	// that is down.
 	storeDown   bool
 	listenFails bool
-	watchDrain  bool
+	// noOps starts the relay without an ops listener (the rig opens one otherwise).
+	noOps      bool
+	watchDrain bool
 }
 
 func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
@@ -379,7 +381,7 @@ func (r *relayRig) addOpsListener(t *testing.T, ropts *rigOptions, serverOpts *[
 
 	own := strings.Contains(ropts.extra, "role: ops") ||
 		slices.ContainsFunc(ropts.flags, func(flag string) bool { return strings.HasPrefix(flag, "--ops-listen") })
-	if own {
+	if own || ropts.noOps {
 		return nil
 	}
 
