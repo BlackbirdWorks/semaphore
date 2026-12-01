@@ -2,7 +2,6 @@ package cache
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"sync"
@@ -92,17 +91,6 @@ func New(
 	mgr.inMemoryCache.Store(NewInMemoryCache(mgr.service, logger))
 
 	return mgr
-}
-
-// ConvertToFlagStruct decodes a flag file into its DTOs: see [dto.ConvertToFlagStruct], which owns the format. It stays
-// for controlplane/flagcheck, which another pull request changes; it goes with that change.
-func ConvertToFlagStruct(loadedFlags []byte, fileFormat string) (map[string]dto.DTO, error) {
-	flags, err := dto.ConvertToFlagStruct(loadedFlags, fileFormat)
-	if err != nil {
-		return flags, fmt.Errorf("%w", err) // the text is the one of the decoder
-	}
-
-	return flags, nil
 }
 
 // UpdateCache replaces the cached flags with the flags of the new configuration.

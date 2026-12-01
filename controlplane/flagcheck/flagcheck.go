@@ -23,7 +23,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
@@ -79,7 +78,7 @@ func (*Error) Is(target error) bool { return target == ErrInvalid }
 // validates every flag. It returns nil, an error that matches ErrInvalid and wraps the decoding failure, or an
 // *Error.
 func Check(body []byte, format string) error {
-	flags, err := cache.ConvertToFlagStruct(body, format)
+	flags, err := dto.ConvertToFlagStruct(body, format)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, &decodeError{err: err, format: strings.ToLower(format)})
 	}

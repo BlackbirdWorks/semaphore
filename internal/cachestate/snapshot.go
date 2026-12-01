@@ -11,7 +11,7 @@ import (
 type State string
 
 const (
-	// StateOK means the bytes are the verified content of the checksum the manifest of this generation lists.
+	// StateOK means the bytes are the verified content of the checksum the listing of this generation names.
 	StateOK State = "ok"
 	// StateStale means the fetch or the verification of the listed content failed, and an earlier verified
 	// content of the same name exists: the snapshot carries those bytes and their own checksum.
@@ -44,17 +44,17 @@ type ObjectState struct {
 	Origin uint64
 }
 
-// Snapshot is the immutable result of one generation of the manifest. A later snapshot of the same
+// Snapshot is the immutable result of one generation of the listing. A later snapshot of the same
 // generation carries a state change of an object (a retried object that succeeded or failed again).
 type Snapshot struct {
-	// CreatedAt is the createdAt of the manifest, the same on every replica that reads it; zero when the manifest has
+	// CreatedAt is the createdAt of the listing, the same on every replica that reads it; zero when the listing has
 	// none.
 	CreatedAt time.Time
-	// Objects maps the name of every object of the manifest to its state. Never change it.
+	// Objects maps the name of every object of the listing to its state. Never change it.
 	Objects map[string]ObjectState
-	// Channel is the channel of the manifest.
+	// Channel is the channel of the listing.
 	Channel string
-	// Generation is the generation of the manifest.
+	// Generation is the generation of the listing.
 	Generation uint64
 	// Revision is the sequence number of the snapshot: the reader numbers every snapshot it emits, from 1, so a second
 	// snapshot at the same generation (an object that recovered) has a revision of its own.
