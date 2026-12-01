@@ -493,9 +493,14 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 
 			// a lookup is held by the store only when the relay has taken the store for reachable
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
-				stores := infoOf(t, rig).SegmentStores
-				if assert.Len(collect, stores, 1) {
-					assert.Equal(collect, "connected", stores[0].State)
+				info, code, err := tryInfo(t.Context(), rig)
+				if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, code) ||
+					!assert.NotNil(collect, info) {
+					return
+				}
+
+				if assert.Len(collect, info.SegmentStores, 1) {
+					assert.Equal(collect, "connected", info.SegmentStores[0].State)
 				}
 			}, waitBound, time.Millisecond)
 
@@ -518,7 +523,15 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 				failed <- doErr
 			}()
 
-			<-store.held // the lookup is in the store, which holds it
+			// the lookup is in the store, which holds it; a request that ends before it reaches the store is a failure
+			select {
+			case <-store.held:
+			case doErr := <-failed:
+				require.FailNow(t, "the request ended before the store lookup", "%v", doErr)
+			case <-t.Context().Done():
+				require.FailNow(t, "the test ended before the store lookup")
+			}
+
 			cancel()
 
 			require.ErrorIs(t, <-failed, context.Canceled)
@@ -604,20 +617,60 @@ func evalGOFF(t *testing.T, rig *v2, flag, key string) (bool, map[string]any) {
 func infoOf(t *testing.T, rig *v2) *model.ConfigInfo {
 	t.Helper()
 
-	code, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
+	info, code, err := tryInfo(t.Context(), rig)
+	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, code)
+	require.NotNil(t, info)
+
+	return info
+}
+
+// tryInfo reads /info and returns its status code and config (nil when the body has none) and the error of the read,
+// instead of failing a test: it is safe in a function that is polled.
+func tryInfo(ctx context.Context, rig *v2) (*model.ConfigInfo, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rig.opsURL+"/info", http.NoBody)
+	if err != nil {
+		return nil, 0, fmt.Errorf("request: %w", err)
+	}
+
+	resp, err := rig.client.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("info: %w", err)
+	}
+
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("read: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, resp.StatusCode, nil
+	}
 
 	var info model.InfoResponse
 
-	require.NoError(t, json.Unmarshal(body, &info))
-	require.NotNil(t, info.Config)
+	err = json.Unmarshal(body, &info)
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("decode: %w", err)
+	}
 
-	return info.Config
+	return info.Config, resp.StatusCode, nil
 }
 
 func segmentsInfo(t *testing.T, cfg *model.ConfigInfo) (*model.SegmentCountsInfo, string) {
 	t.Helper()
 
+	counts, state := findSegments(cfg)
+	require.NotNil(t, counts)
+
+	return counts, state
+}
+
+// findSegments reads the segment counts of the flag set of the tests and the state of the segments object; counts is
+// nil when the flag set has none.
+func findSegments(cfg *model.ConfigInfo) (*model.SegmentCountsInfo, string) {
 	var (
 		counts *model.SegmentCountsInfo
 		state  string
@@ -634,8 +687,6 @@ func segmentsInfo(t *testing.T, cfg *model.ConfigInfo) (*model.SegmentCountsInfo
 			state = cfg.Objects[i].State
 		}
 	}
-
-	require.NotNil(t, counts)
 
 	return counts, state
 }

@@ -1012,8 +1012,14 @@ func TestServer_BodyDump(t *testing.T) {
 	}
 }
 
+// discardWriter drops what is written. [slog.DiscardHandler] is enabled for no level: the body dump would be off.
+type discardWriter struct{}
+
+func (discardWriter) Write(p []byte) (int, error) { return len(p), nil }
+
 func BenchmarkServer_BodyDump(b *testing.B) {
-	logger, _ := slogutil.NewObserver(slog.LevelDebug)
+	// a handler that discards each record: the debug level keeps the body dump on without retaining a history.
+	logger := slog.New(slog.NewTextHandler(discardWriter{}, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	flags := newDefaultFlags(b, nil)
 
 	b.Cleanup(flags.Close)

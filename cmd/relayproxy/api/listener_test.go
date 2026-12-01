@@ -1133,20 +1133,20 @@ func TestServer_UnixSocket(t *testing.T) {
 
 			client := newUnixSocketHTTPClient(path)
 
+			req, reqErr := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"http://unix"+v1FlagChange,
+				http.NoBody,
+			)
+			require.NoError(t, reqErr)
+
 			require.Eventually(t, func() bool {
 				if tt.noClient {
 					info, statErr := os.Lstat(path)
 
 					return statErr == nil && info.Mode().Type() == fs.ModeSocket
 				}
-
-				req, err := http.NewRequestWithContext(
-					t.Context(),
-					http.MethodGet,
-					"http://unix"+v1FlagChange,
-					http.NoBody,
-				)
-				require.NoError(t, err)
 
 				resp, err := client.Do(req)
 				if err != nil {
@@ -1204,7 +1204,12 @@ func TestServer_UnixSocketNotASocket(t *testing.T) {
 		srv.StartWithContext(t.Context())
 	}()
 
-	<-exited
+	select {
+	case <-exited:
+	case <-done:
+		require.FailNow(t, "the start returned without calling the exit callback")
+	}
+
 	<-done
 
 	assert.Contains(t, logs.String(), api.ErrNotASocket.Error())
