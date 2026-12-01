@@ -8,11 +8,11 @@ import (
 const (
 	// RestoreNone: the restore did not run, or no state hook is installed.
 	RestoreNone = ""
-	// RestoreRestored: a manifest and all its objects were restored.
+	// RestoreRestored: a snapshot and all its objects were restored.
 	RestoreRestored = "restored"
-	// RestorePartial: the manifest was restored, some objects were discarded (missing or corrupt).
+	// RestorePartial: the snapshot was restored, some objects were discarded (missing or corrupt).
 	RestorePartial = "partial"
-	// RestoreEmpty: there was no usable saved state (empty, other layout version, corrupt manifest).
+	// RestoreEmpty: there was no usable saved state (empty, other layout version, corrupt state file).
 	RestoreEmpty = "empty"
 	// RestoreFailed: the saved state could not be read at all (an unreadable directory).
 	RestoreFailed = "failed"

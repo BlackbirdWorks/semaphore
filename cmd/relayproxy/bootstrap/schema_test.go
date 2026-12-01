@@ -287,8 +287,8 @@ func TestSchemaDefaults(t *testing.T) {
 		property string
 	}{
 		{def: "FlagSets", property: "jitter", want: 0.1},
-		{def: defMaxManifest, property: "maxObjects", want: float64(20000)},
-		{def: defMaxManifest, property: "pollInterval", want: tc60S},
+		{def: defFlagSets, property: "maxObjects", want: float64(20000)},
+		{def: defFlagSets, property: "pollInterval", want: tc60S},
 		{def: "Retry", property: "maxAttempts", want: float64(3)},
 		{def: "Timeouts", property: "connect", want: "10s"},
 		{def: "Logging", property: "level", want: "info"},

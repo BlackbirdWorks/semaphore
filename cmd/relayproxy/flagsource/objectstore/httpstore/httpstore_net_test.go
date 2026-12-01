@@ -758,7 +758,7 @@ func TestHTTPStore_RequestShape(t *testing.T) {
 	seen := log.all()[0]
 
 	assert.Equal(t, http.MethodGet, seen.method)
-	assert.Equal(t, "semaphore-manifestreader", seen.header.Get("User-Agent"))
+	assert.Equal(t, "semaphore-relay", seen.header.Get("User-Agent"))
 	assert.Equal(t, []string{encodingIdentity}, seen.header.Values("Accept-Encoding"))
 	assert.Empty(t, seen.header.Get("Authorization"), "no header that was not configured")
 }

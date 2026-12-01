@@ -31,34 +31,34 @@ func TestStore_CostIsProportionalToTheChange(t *testing.T) {
 	fault := &faults{}
 	run := openStore(t, &memFS{disk: newMemDisk(), faults: fault}, statedirConfig())
 
-	run.saveAndFlush(persistOf(etagOne, manifestOne, contents...))
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contents...))
 
-	// the first save writes every object once, the manifest and the layout version
+	// the first save writes every object once, the snapshot and the layout version
 	assert.Equal(t, count+2, fault.count(opCreate))
 	assert.Equal(t, count+2, fault.count("write"))
 
-	// one object changes: one object file and the manifest are written, nothing else
+	// one object changes: one object file and the snapshot are written, nothing else
 	changed := append([]string(nil), contents...)
 	changed[count/2] = `{"flag-changed":{}}`
 
 	fault.reset()
-	run.saveAndFlush(persistOf(`"e2"`, "manifest-2", changed...))
+	run.saveAndFlush(persistOf(`"e2"`, "snapshot-2", changed...))
 
-	assert.Equal(t, 2, fault.count(opCreate), "one object and the manifest")
+	assert.Equal(t, 2, fault.count(opCreate), "one object and the snapshot")
 	assert.Equal(t, 2, fault.count("write"))
 	assert.Equal(t, 2, fault.count("rename"))
 	assert.Equal(t, 1, fault.count("remove objects/"+sumOf(contents[count/2])), "the old object is collected")
 
 	// an unchanged snapshot costs no write
 	fault.reset()
-	run.saveAndFlush(persistOf(`"e2"`, "manifest-2", changed...))
+	run.saveAndFlush(persistOf(`"e2"`, "snapshot-2", changed...))
 	assert.Zero(t, fault.count(opCreate))
 
-	// a new ETag with the same objects rewrites the manifest and no object
+	// a new ETag with the same objects rewrites the snapshot and no object
 	fault.reset()
-	run.saveAndFlush(persistOf(`"e3"`, "manifest-2", changed...))
+	run.saveAndFlush(persistOf(`"e3"`, "snapshot-2", changed...))
 	assert.Equal(t, 1, fault.count(opCreate))
-	assert.Equal(t, 1, fault.count("rename manifest.json"))
+	assert.Equal(t, 1, fault.count("rename snapshot.json"))
 }
 
 func TestStore_GarbageCollection(t *testing.T) {
@@ -70,18 +70,18 @@ func TestStore_GarbageCollection(t *testing.T) {
 		wantObject []string
 	}{
 		{
-			name:       "an object that left the manifest is removed",
-			second:     persistOf(`"e2"`, "manifest-2", contentBeta, "delta"),
+			name:       "an object that left the snapshot is removed",
+			second:     persistOf(`"e2"`, "snapshot-2", contentBeta, "delta"),
 			wantObject: []string{contentBeta, "delta"},
 		},
 		{
 			name:       "stale content is kept while a name still carries it",
-			second:     withStale(persistOf(`"e2"`, "manifest-2", contentBeta), contentAlpha),
+			second:     withStale(persistOf(`"e2"`, "snapshot-2", contentBeta), contentAlpha),
 			wantObject: []string{contentAlpha, contentBeta},
 		},
 		{
 			name:       "nothing left to keep",
-			second:     persistOf(`"e2"`, "manifest-2"),
+			second:     persistOf(`"e2"`, "snapshot-2"),
 			wantObject: nil,
 		},
 	}
@@ -93,7 +93,7 @@ func TestStore_GarbageCollection(t *testing.T) {
 			disk := newMemDisk()
 			run := openStore(t, &memFS{disk: disk, faults: &faults{}}, statedirConfig())
 
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha, contentBeta, "gamma"))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta, "gamma"))
 
 			// leftovers of a crashed process, and a file that is not ours
 			disk.write(tmpLeftover, []byte("half"))
@@ -103,7 +103,7 @@ func TestStore_GarbageCollection(t *testing.T) {
 			run.saveAndFlush(tt.second)
 			run.close()
 
-			want := []string{versionName, manifestName, "objects/README"}
+			want := []string{versionName, snapshotName, "objects/README"}
 			for _, content := range tt.wantObject {
 				want = append(want, objectFile(content))
 			}
@@ -166,7 +166,7 @@ func TestStore_ByteBudget(t *testing.T) {
 
 			restored, _, err := restoreOf(t, fsys)
 			require.NoError(t, err)
-			assertRestored(t, wantRestored{etag: etagOne, manifest: "m", objects: tt.wantObjects}, restored)
+			assertRestored(t, wantRestored{etag: etagOne, snapshot: "m", objects: tt.wantObjects}, restored)
 		})
 	}
 }
@@ -202,7 +202,7 @@ func TestStore_SaveNeverWaitsForTheDisk(t *testing.T) {
 	run := openStore(t, &memFS{disk: disk, faults: fault}, statedirConfig())
 	hooks := run.store.Hooks()
 
-	hooks.Save(persistOf(etagOne, manifestOne, "one"))
+	hooks.Save(persistOf(etagOne, snapshotOne, "one"))
 
 	select {
 	case <-blocked:
@@ -214,8 +214,8 @@ func TestStore_SaveNeverWaitsForTheDisk(t *testing.T) {
 	returned := make(chan struct{})
 
 	go func() {
-		hooks.Save(persistOf(`"e2"`, "manifest-2", "two"))
-		hooks.Save(persistOf(`"e3"`, "manifest-3", "three"))
+		hooks.Save(persistOf(`"e2"`, "snapshot-2", "two"))
+		hooks.Save(persistOf(`"e3"`, "snapshot-3", "three"))
 		close(returned)
 	}()
 
@@ -234,7 +234,7 @@ func TestStore_SaveNeverWaitsForTheDisk(t *testing.T) {
 	assert.Equal(
 		t,
 		2,
-		fault.count("rename manifest.json"),
+		fault.count("rename snapshot.json"),
 		"the snapshot in flight and the latest, never the one between",
 	)
 
@@ -242,7 +242,7 @@ func TestStore_SaveNeverWaitsForTheDisk(t *testing.T) {
 
 	restored, _, err := restoreOf(t, &memFS{disk: disk, faults: &faults{}})
 	require.NoError(t, err)
-	assertRestored(t, wantRestored{etag: `"e3"`, manifest: "manifest-3", objects: []string{"three"}}, restored)
+	assertRestored(t, wantRestored{etag: `"e3"`, snapshot: "snapshot-3", objects: []string{"three"}}, restored)
 }
 
 func TestStore_FlushIsBoundedByItsContext(t *testing.T) {
@@ -252,7 +252,7 @@ func TestStore_FlushIsBoundedByItsContext(t *testing.T) {
 	store, err := statedir.New(statedir.Config{FS: &memFS{disk: newMemDisk(), faults: &faults{}}, Dir: stateDirName})
 	require.NoError(t, err)
 
-	store.Hooks().Save(persistOf(etagOne, manifestOne))
+	store.Hooks().Save(persistOf(etagOne, snapshotOne))
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -307,28 +307,28 @@ func TestStore_WithoutALockTheLastWriterWins(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for i := range rounds {
-		// only the states of THIS round are acceptable: a manifest left over from an earlier round fails
+		// only the states of THIS round are acceptable: a snapshot left over from an earlier round fails
 		states := map[string]wantRestored{}
 
 		// the two writers save different states at the same time
 		leftState := persistOf(
 			fmt.Sprintf(`"l%d"`, i),
-			fmt.Sprintf("manifest-l%d", i),
+			fmt.Sprintf("snapshot-l%d", i),
 			fmt.Sprintf("l-%d", i),
 			contentShared,
 		)
 		rightState := persistOf(
 			fmt.Sprintf(`"r%d"`, i),
-			fmt.Sprintf("manifest-r%d", i),
+			fmt.Sprintf("snapshot-r%d", i),
 			fmt.Sprintf("r-%d", i),
 			contentShared,
 		)
 		states[fmt.Sprintf(`"l%d"`, i)] = wantRestored{
-			etag: fmt.Sprintf(`"l%d"`, i), manifest: fmt.Sprintf("manifest-l%d", i),
+			etag: fmt.Sprintf(`"l%d"`, i), snapshot: fmt.Sprintf("snapshot-l%d", i),
 			objects: []string{fmt.Sprintf("l-%d", i), contentShared},
 		}
 		states[fmt.Sprintf(`"r%d"`, i)] = wantRestored{
-			etag: fmt.Sprintf(`"r%d"`, i), manifest: fmt.Sprintf("manifest-r%d", i),
+			etag: fmt.Sprintf(`"r%d"`, i), snapshot: fmt.Sprintf("snapshot-r%d", i),
 			objects: []string{fmt.Sprintf("r-%d", i), contentShared},
 		}
 
@@ -355,11 +355,11 @@ func TestStore_WithoutALockTheLastWriterWins(t *testing.T) {
 		restored, status, err := restoreOf(t, &memFS{disk: disk, faults: &faults{}, noLock: true})
 		require.NoError(t, err)
 
-		// the manifest and its ETag belong together, whoever wrote them; every object returned verified,
+		// the snapshot and its ETag belong together, whoever wrote them; every object returned verified,
 		// belongs to that state, and an object that the other writer collected is simply absent
 		want, known := states[restored.ETag]
 		require.True(t, known, "an ETag that is not of this round: %s", restored.ETag)
-		assert.Equal(t, want.manifest, string(restored.Manifest))
+		assert.Equal(t, want.snapshot, string(restored.Snapshot))
 
 		for _, content := range restored.Objects {
 			assert.Contains(t, want.objects, string(content))

@@ -24,12 +24,12 @@ func TestFetchError_Message(t *testing.T) {
 		{
 			name: "with a cause",
 			err:  &objectstore.FetchError{Err: cause, Reason: objectstore.ReasonError},
-			want: "manifestreader: fetch failed: error: the cause",
+			want: "objectstore: fetch failed: error: the cause",
 		},
 		{
 			name: "without a cause",
 			err:  &objectstore.FetchError{Reason: objectstore.ReasonDenied},
-			want: "manifestreader: fetch failed: denied",
+			want: "objectstore: fetch failed: denied",
 		},
 	}
 

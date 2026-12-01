@@ -19,17 +19,17 @@ import (
 // secret.
 var (
 	// ErrCloudKeyRefused is the cause of a key that is not a clean relative slash path of at most [MaxCloudKeyBytes].
-	ErrCloudKeyRefused = errors.New("manifestreader: object key refused")
+	ErrCloudKeyRefused = errors.New("objectstore: object key refused")
 	// ErrCloudAuth is the cause of a 401 or 403 answer.
-	ErrCloudAuth = errors.New("manifestreader: object store access refused")
+	ErrCloudAuth = errors.New("objectstore: object store access refused")
 	// ErrCloudStatus is the cause of an answer with a status the store does not map to a result of its own.
-	ErrCloudStatus = errors.New("manifestreader: unexpected object store status")
+	ErrCloudStatus = errors.New("objectstore: unexpected object store status")
 	// ErrCloudNoContainer is the cause of an answer that says the bucket or the container does not exist: the
 	// configuration is wrong, not the object.
-	ErrCloudNoContainer = errors.New("manifestreader: the bucket or container does not exist")
+	ErrCloudNoContainer = errors.New("objectstore: the bucket or container does not exist")
 	// ErrCloudNoValidator is the cause of an answer without the generation or ETag of the object: the reader could
 	// not tell a later change.
-	ErrCloudNoValidator = errors.New("manifestreader: the answer holds no generation or ETag")
+	ErrCloudNoValidator = errors.New("objectstore: the answer holds no generation or ETag")
 )
 
 const (

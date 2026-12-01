@@ -80,14 +80,14 @@ func contentKey(kind, sum string) string { return kind + "\x00" + sum }
 
 // Offer keeps a snapshot until the engine stored its content. It runs on the polling goroutine of the reader.
 func (p *Writer) Offer(persist cachestate.Persist) {
-	if persist.Snapshot == nil {
+	if persist.State == nil {
 		return
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.pending[persist.Snapshot.Revision] = persist
+	p.pending[persist.State.Revision] = persist
 
 	p.flush()
 
@@ -95,7 +95,7 @@ func (p *Writer) Offer(persist cachestate.Persist) {
 	p.forgetBelow(p.taken())
 
 	for len(p.pending) > maxPending {
-		oldest := persist.Snapshot.Revision
+		oldest := persist.State.Revision
 		for revision := range p.pending {
 			oldest = min(oldest, revision)
 		}
@@ -146,7 +146,7 @@ func (p *Writer) flush() {
 	// the snapshot leaves the waiting ones first: its own content is indexed once, as the snapshot being written
 	delete(p.pending, p.applied.revision)
 
-	persist.Snapshot = p.served(persist.Snapshot, p.applied.objects)
+	persist.State = p.served(persist.State, p.applied.objects)
 
 	p.applied = nil
 
@@ -242,7 +242,7 @@ func (f *finder) find(kind, sum string) (content, bool) {
 		f.others = map[string]content{}
 
 		for _, other := range f.p.pending {
-			maps.Copy(f.others, f.p.index(other.Snapshot))
+			maps.Copy(f.others, f.p.index(other.State))
 		}
 	}
 

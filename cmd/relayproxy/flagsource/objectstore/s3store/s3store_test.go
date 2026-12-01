@@ -119,7 +119,7 @@ func okAnswer(body string) httpStep {
 func TestS3Store_Get(t *testing.T) {
 	t.Parallel()
 
-	wantPath := "/" + s3Bucket + "/" + s3Prefix + "manifest.yaml" // the key is fetched verbatim
+	wantPath := "/" + s3Bucket + "/" + s3Prefix + "flagset.yaml" // the key is fetched verbatim
 
 	tests := []struct {
 		wantErrIs    error
@@ -264,7 +264,7 @@ func TestS3Store_Get(t *testing.T) {
 
 			got, err := store.Get(
 				t.Context(),
-				objectstore.GetRequest{Key: s3Prefix + "manifest.yaml", ETag: tt.etag, Limit: tt.limit},
+				objectstore.GetRequest{Key: s3Prefix + "flagset.yaml", ETag: tt.etag, Limit: tt.limit},
 			)
 
 			switch {

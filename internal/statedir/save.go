@@ -20,10 +20,10 @@ type object struct {
 	data []byte
 }
 
-// job is one snapshot to write. It owns a copy of the manifest and shares the object bytes, which are immutable.
+// job is one snapshot to write. It owns a copy of the snapshot and shares the object bytes, which are immutable.
 type job struct {
 	etag     string
-	manifest []byte
+	snapshot []byte
 	current  []object
 	stale    []object
 	// staleNames are the names that were served stale, with the content they are served from.
@@ -32,17 +32,17 @@ type job struct {
 }
 
 // save is the Save hook: it queues the snapshot and returns at once. A snapshot that was not written yet is
-// replaced (latest wins). The work on the poller is the copy of the manifest and one pass over the objects.
+// replaced (latest wins). The work on the poller is the copy of the snapshot and one pass over the objects.
 func (s *Store) save(persist cachestate.Persist) {
-	if persist.Snapshot == nil {
+	if persist.State == nil {
 		return
 	}
 
-	job := &job{etag: persist.ETag, manifest: bytes.Clone(persist.Manifest)}
+	job := &job{etag: persist.ETag, snapshot: bytes.Clone(persist.Snapshot)}
 	seen := map[string]struct{}{}
 
-	for name := range persist.Snapshot.Objects {
-		state := persist.Snapshot.Objects[name]
+	for name := range persist.State.Objects {
+		state := persist.State.Objects[name]
 		if state.State == cachestate.StateOK && state.Bytes != nil {
 			if _, dup := seen[state.Checksum.Value]; !dup {
 				seen[state.Checksum.Value] = struct{}{}
@@ -52,8 +52,8 @@ func (s *Store) save(persist cachestate.Persist) {
 		}
 	}
 
-	for name := range persist.Snapshot.Objects {
-		state := persist.Snapshot.Objects[name]
+	for name := range persist.State.Objects {
+		state := persist.State.Objects[name]
 		if state.State != cachestate.StateStale || state.Bytes == nil {
 			continue
 		}
@@ -95,7 +95,7 @@ type outcome struct {
 
 // write saves a job. The order is the safety argument, and it never changes: the lock is held (taken when the
 // directory was opened, and again by every reopen); the VERSION file is valid; the destinations are checked; the
-// budget is applied; the objects are written; the manifest is written; what the manifest does not reference is
+// budget is applied; the objects are written; the snapshot is written; what the snapshot does not reference is
 // removed. Nothing is probed, removed or written in a directory whose VERSION is foreign or unreadable. Nothing is
 // written when the state on disk is already this one.
 func (s *Store) write(ctx context.Context, job *job) outcome {
@@ -138,7 +138,7 @@ func (s *Store) write(ctx context.Context, job *job) outcome {
 		refs[i] = objectRef{Sum: keep[i].sum, Size: int64(len(keep[i].data))}
 	}
 
-	digest := digestOf(job.etag, job.manifest, refs, staleKept)
+	digest := digestOf(job.etag, job.snapshot, refs, staleKept)
 
 	if s.upToDate(digest, refs) {
 		return outcome{partial: partial}
@@ -175,7 +175,7 @@ func (s *Store) forget() {
 }
 
 // reconcile checks what the store believes about the disk against the directory: an object that is not there any
-// more, a manifest copy that is gone, a layout that vanished are forgotten, so the next write puts them back. It
+// more, a state file that is gone, a layout that vanished are forgotten, so the next write puts them back. It
 // costs a listing of objects/ per write.
 func (s *Store) reconcile() {
 	s.present = map[string]struct{}{}
@@ -215,7 +215,7 @@ func (s *Store) reconcile() {
 		}
 	}
 
-	if !slices.Contains(rootNames, manifestFile) || !s.isRegular(manifestFile) {
+	if !slices.Contains(rootNames, snapshotFile) || !s.isRegular(snapshotFile) {
 		s.disk.digest = ""
 	}
 }
@@ -407,7 +407,7 @@ func (s *Store) upToDate(digest string, refs []objectRef) bool {
 
 // persist is the save sequence. Every step that can fail returns at once; what was written until then is either
 // an object file that is complete and named by its checksum, or a temporary file nobody reads. The order is the
-// crash-safety argument: object files, fsync of objects/, the manifest, fsync of the directory, and only then the
+// crash-safety argument: object files, fsync of objects/, the snapshot, fsync of the directory, and only then the
 // garbage collection.
 func (s *Store) persist(job *job, keep []object, refs []objectRef, stale []staleRef, digest string) error {
 	err := s.ensureLayout()
@@ -431,7 +431,7 @@ func (s *Store) persist(job *job, keep []object, refs []objectRef, stale []stale
 	}
 
 	if len(written) > 0 {
-		// the object files are durable before the manifest names them
+		// the object files are durable before the snapshot names them
 		err = s.root.SyncDir(objectsDir)
 		if err != nil {
 			return fmt.Errorf("statedir: %w", err)
@@ -442,18 +442,18 @@ func (s *Store) persist(job *job, keep []object, refs []objectRef, stale []stale
 		s.disk.objects[sum] = struct{}{}
 	}
 
-	if s.destinationBlocked(manifestFile) {
-		return fmt.Errorf("%w: %s is a directory that is not empty", ErrUnsafe, manifestFile)
+	if s.destinationBlocked(snapshotFile) {
+		return fmt.Errorf("%w: %s is a directory that is not empty", ErrUnsafe, snapshotFile)
 	}
 
 	content, err := json.Marshal(&envelope{
-		Version: layoutVersion, ETag: job.etag, Digest: digest, Objects: refs, Stale: stale, Manifest: job.manifest,
+		Version: layoutVersion, ETag: job.etag, Digest: digest, Objects: refs, Stale: stale, Snapshot: job.snapshot,
 	})
 	if err != nil {
-		return fmt.Errorf("statedir: encode manifest: %w", err)
+		return fmt.Errorf("statedir: encode snapshot: %w", err)
 	}
 
-	err = s.writeAtomic(manifestFile, content)
+	err = s.writeAtomic(snapshotFile, content)
 	if err != nil {
 		return err
 	}
@@ -463,11 +463,27 @@ func (s *Store) persist(job *job, keep []object, refs []objectRef, stale []stale
 		return fmt.Errorf("statedir: %w", err)
 	}
 
-	// the new manifest is durable: what it does not name can go
+	s.removeLegacy()
+
+	// the new snapshot is durable: what it does not name can go
 	s.disk.digest = digest
 	s.collect(keep)
 
 	return nil
+}
+
+// removeLegacy removes the state file of earlier versions once snapshot.json is durable. A failure is not an error:
+// the file is ignored whenever snapshot.json exists.
+func (s *Store) removeLegacy() {
+	if !s.legacy {
+		return
+	}
+
+	s.legacy = false
+
+	if s.root.Remove(legacyStateFile) == nil {
+		_ = s.root.SyncDir(".")
+	}
 }
 
 // writeAtomic writes content to a temporary file next to name, flushes it, and renames it over name. A failure
@@ -572,9 +588,9 @@ func (s *Store) ensureLayout() error {
 	return nil
 }
 
-// collect removes the object files that the manifest on disk does not name, and the leftovers of a crashed
+// collect removes the object files that the snapshot on disk does not name, and the leftovers of a crashed
 // write. Only names this package writes are removed (a checksum in hex, ".tmp-" and a number), and only under
-// a VERSION that is ours. It runs after the manifest rename: a failure here costs disk space until the next
+// a VERSION that is ours. It runs after the snapshot rename: a failure here costs disk space until the next
 // save, never consistency, so it is not reported as a failed save.
 func (s *Store) collect(keep []object) {
 	wanted := make(map[string]struct{}, len(keep))
@@ -595,7 +611,7 @@ func (s *Store) collect(keep []object) {
 	}
 }
 
-// collectObjects removes the files of objects/ that the manifest does not name: checksums, and (under the lock)
+// collectObjects removes the files of objects/ that the snapshot does not name: checksums, and (under the lock)
 // temporary files. It reports whether it removed one.
 func (s *Store) collectObjects(wanted map[string]struct{}) bool {
 	names, err := s.root.ReadDir(objectsDir)

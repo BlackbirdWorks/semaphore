@@ -38,8 +38,8 @@ func staleOf(kind, content string) *cachestate.ObjectState {
 
 func snapshotWith(revision uint64, flags, sets *cachestate.ObjectState) cachestate.Persist {
 	return cachestate.Persist{
-		ETag: "etag", Manifest: []byte("manifest"),
-		Snapshot: &cachestate.Snapshot{
+		ETag: "etag", Snapshot: []byte("snapshot"),
+		State: &cachestate.Snapshot{
 			Revision: revision, Generation: revision,
 			Objects: map[string]cachestate.ObjectState{objFlags: *flags, objSets: *sets},
 		},
@@ -75,11 +75,11 @@ type step struct {
 	objects map[string]*flagruntime.ObjectStatus
 }
 
-// written is what one write handed to the store: the revision, the manifest and, per object, the state and the
+// written is what one write handed to the store: the revision, the snapshot and, per object, the state and the
 // content.
 type written struct {
 	flags, sets   string
-	manifest      string
+	snapshot      string
 	flagsChecksum string
 	flagsState    cachestate.State
 	revision      uint64
@@ -87,42 +87,42 @@ type written struct {
 
 func writtenOf(persist *cachestate.Persist) written {
 	return written{
-		revision: persist.Snapshot.Revision, flags: string(persist.Snapshot.Objects[objFlags].Bytes),
-		sets: string(persist.Snapshot.Objects[objSets].Bytes), flagsState: persist.Snapshot.Objects[objFlags].State,
-		manifest: string(persist.Manifest), flagsChecksum: persist.Snapshot.Objects[objFlags].Checksum.Value,
+		revision: persist.State.Revision, flags: string(persist.State.Objects[objFlags].Bytes),
+		sets: string(persist.State.Objects[objSets].Bytes), flagsState: persist.State.Objects[objFlags].State,
+		snapshot: string(persist.Snapshot), flagsChecksum: persist.State.Objects[objFlags].Checksum.Value,
 	}
 }
 
 // servedOK is the write of a revision whose flags the runtime holds as listed.
 func servedOK(revision uint64, flags string) written {
 	return written{
-		revision: revision, flags: flags, sets: "s1", manifest: "manifest", flagsChecksum: flags,
+		revision: revision, flags: flags, sets: "s1", snapshot: "snapshot", flagsChecksum: flags,
 		flagsState: cachestate.StateOK,
 	}
 }
 
 // servedStale is the write of a revision whose flags the runtime holds from earlier content.
-func servedStale(revision uint64, manifest, flags, sets string) written {
+func servedStale(revision uint64, snapshot, flags, sets string) written {
 	return written{
-		revision: revision, flags: flags, sets: sets, manifest: manifest, flagsChecksum: flags,
+		revision: revision, flags: flags, sets: sets, snapshot: snapshot, flagsChecksum: flags,
 		flagsState: cachestate.StateStale,
 	}
 }
 
 func flagsBytesOf(persist *cachestate.Persist) string {
-	return string(persist.Snapshot.Objects[objFlags].Bytes)
+	return string(persist.State.Objects[objFlags].Bytes)
 }
 
 // The cache directory is handed what the runtime serves, once the engine stored the content, whichever of the offer
 // of the snapshot and the decision of the round comes first. What is written names the checksum the runtime holds, with
-// the manifest of the generation it runs, and the snapshot of the reader is not changed.
+// the snapshot of the generation it runs, and the snapshot of the reader is not changed.
 func TestWriter_Decided(t *testing.T) {
 	t.Parallel()
 
 	one, two, three := snapshotOf(1, "f1", "s1"), snapshotOf(2, "f2", "s1"), snapshotOf(3, "f3", "s1")
 	// the generation 3 could not download its flags object: the reader serves the bytes of the rejected generation 2
 	downloadFailed := snapshotWith(3, staleOf(controlplane.KindFlags, "f2"), objectOf(controlplane.KindFlagSets, "s1"))
-	downloadFailed.Manifest = []byte("manifest 3")
+	downloadFailed.Snapshot = []byte("snapshot 3")
 	okState, stale, invalid := flagruntime.ObjectOK, flagruntime.ObjectStale, flagruntime.ObjectInvalid
 
 	tests := []struct {
@@ -220,7 +220,7 @@ func TestWriter_Decided(t *testing.T) {
 				{offer: &downloadFailed},
 				{result: round(3, flagruntime.OutcomeApplied, true), objects: held("f1", "s1", stale)},
 			},
-			wantWritten: []written{servedOK(1, "f1"), servedStale(3, "manifest 3", "f1", "s1")},
+			wantWritten: []written{servedOK(1, "f1"), servedStale(3, "snapshot 3", "f1", "s1")},
 		},
 		{
 			name: "an object the engine could not decode is written with the content the runtime holds",
@@ -230,7 +230,7 @@ func TestWriter_Decided(t *testing.T) {
 				{offer: &two},
 				{result: round(2, flagruntime.OutcomeApplied, true), objects: held("f1", "s1", invalid)},
 			},
-			wantWritten: []written{servedOK(1, "f1"), servedStale(2, "manifest", "f1", "s1")},
+			wantWritten: []written{servedOK(1, "f1"), servedStale(2, "snapshot", "f1", "s1")},
 		},
 		{
 			name: "an object the runtime never held is written as missing",
@@ -238,7 +238,7 @@ func TestWriter_Decided(t *testing.T) {
 				{offer: &one}, {result: round(1, flagruntime.OutcomeApplied, true), objects: held("", "s1", invalid)},
 			},
 			wantWritten: []written{{
-				revision: 1, flags: "", sets: "s1", manifest: "manifest", flagsChecksum: "f1",
+				revision: 1, flags: "", sets: "s1", snapshot: "snapshot", flagsChecksum: "f1",
 				flagsState: cachestate.StateMissing,
 			}},
 		},
@@ -322,7 +322,7 @@ func TestWriter_Offer(t *testing.T) {
 			var saved []uint64
 
 			writer := statewriter.New(
-				func(p cachestate.Persist) { saved = append(saved, p.Snapshot.Revision) },
+				func(p cachestate.Persist) { saved = append(saved, p.State.Revision) },
 				func() uint64 { return tt.taken },
 			)
 
@@ -353,7 +353,7 @@ func seq(from, to uint64) []uint64 {
 	return out
 }
 
-// The work of a write grows with the objects of the manifest, not with their square: every object is a lookup in an
+// The work of a write grows with the objects of the snapshot, not with their square: every object is a lookup in an
 // index made once. The checksums that the runtime holds can be in the snapshots that wait: they are indexed once per
 // write (one pass over each waiting snapshot, on the first miss), however many objects look into them, and only when
 // the snapshot being written and the last written content do not have them.
@@ -424,18 +424,18 @@ func TestWriter_Stats(t *testing.T) {
 
 				revision := uint64(index + 10)
 				writer.Offer(
-					cachestate.Persist{Snapshot: &cachestate.Snapshot{Revision: revision, Objects: other}},
+					cachestate.Persist{State: &cachestate.Snapshot{Revision: revision, Objects: other}},
 				)
 			}
 
-			writer.Offer(cachestate.Persist{Snapshot: &cachestate.Snapshot{Revision: 1, Objects: objects}})
+			writer.Offer(cachestate.Persist{State: &cachestate.Snapshot{Revision: 1, Objects: objects}})
 			writer.Decided(round(1, flagruntime.OutcomeApplied, true), status)
 
 			require.Len(t, saved, 1)
 
 			stale := 0
 
-			for _, state := range saved[0].Snapshot.Objects {
+			for _, state := range saved[0].State.Objects {
 				if state.State == cachestate.StateStale && len(state.Bytes) > 0 {
 					stale++
 				}

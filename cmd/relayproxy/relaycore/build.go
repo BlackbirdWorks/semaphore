@@ -137,7 +137,7 @@ func openCacheDir(
 		Logger:           logger,
 		Dir:              cfg.ControlPlane.CacheDir,
 		MaxObjects:       maxObjects,
-		MaxManifestBytes: cachestate.DefaultMaxManifestBytes,
+		MaxSnapshotBytes: cachestate.DefaultMaxSnapshotBytes,
 		MaxObjectBytes:   cachestate.DefaultMaxObjectBytes,
 		MaxBytes:         cachestate.DefaultMaxTotalBytes,
 	})

@@ -10,7 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// Stats counts the rounds of the engine (the bootstrap round, every manifest generation and every reload of
+// Stats counts the rounds of the engine (the bootstrap round, every generation and every reload of
 // the file) by outcome, and keeps the last ones.
 type Stats struct {
 	// LastRound is the most recent round of any outcome; nil before the first one.

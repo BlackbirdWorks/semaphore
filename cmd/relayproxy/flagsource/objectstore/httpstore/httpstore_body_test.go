@@ -48,7 +48,7 @@ func rawServer(t *testing.T, reply string) string {
 }
 
 // TestHTTPStore_BodyEnd: a body is complete only when the protocol says so. One that only the close of the connection
-// delimits cannot be told from a cut one, and the manifest has no checksum of its own, so it is refused.
+// delimits cannot be told from a cut one, and the flag set file has no checksum of its own, so it is refused.
 func TestHTTPStore_BodyEnd(t *testing.T) {
 	t.Parallel()
 

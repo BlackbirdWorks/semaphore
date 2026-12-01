@@ -52,9 +52,9 @@ func refusalCauses() []refusalCause {
 				require.NoError(t, os.Mkdir(path, 0o700))
 				require.NoError(
 					t,
-					os.WriteFile(filepath.Join(path, versionName), []byte("semaphore-manifest-state 2\n"), 0o600),
+					os.WriteFile(filepath.Join(path, versionName), []byte("semaphore-snapshot-state 2\n"), 0o600),
 				)
-				require.NoError(t, os.WriteFile(filepath.Join(path, manifestName), []byte("future"), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(path, snapshotName), []byte("future"), 0o600))
 
 				return []string{path}
 			},
@@ -156,12 +156,12 @@ func refusalModes() []refusalMode {
 
 			// a valid store whose first save is rejected, so that the next write opens the path again
 			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: path})
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 			require.NoError(
 				t,
-				os.WriteFile(filepath.Join(path, versionName), []byte("semaphore-manifest-state 2\n"), 0o600),
+				os.WriteFile(filepath.Join(path, versionName), []byte("semaphore-snapshot-state 2\n"), 0o600),
 			)
-			run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha))
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha))
 			require.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
 
 			// the path is now the cause, which has no lock file
@@ -170,7 +170,7 @@ func refusalModes() []refusalMode {
 			watch := cause.prepare(t, path)
 			before := imagesOf(t, watch)
 
-			run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha))
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha))
 
 			assert.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
 

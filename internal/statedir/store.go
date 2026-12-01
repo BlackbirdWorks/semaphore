@@ -16,17 +16,22 @@ import (
 
 // Names of the files of the layout (version 1).
 const (
-	versionFile   = "VERSION"
-	lockFile      = "LOCK"
-	manifestFile  = "manifest.json"
-	objectsDir    = "objects"
-	tmpPrefix     = ".tmp-"
-	layoutVersion = 1
+	versionFile  = "VERSION"
+	lockFile     = "LOCK"
+	snapshotFile = "snapshot.json"
+	// legacyStateFile is the name the state file had in earlier versions. It is read when snapshotFile is missing, and
+	// removed after the first save.
+	legacyStateFile = "manifest.json"
+	objectsDir      = "objects"
+	tmpPrefix       = ".tmp-"
+	layoutVersion   = 1
 	// versionContent is the content of the VERSION file. A directory with another VERSION is not ours.
-	versionContent = "semaphore-manifest-state 1\n"
+	versionContent = "semaphore-snapshot-state 1\n"
+	// legacyVersionContent is the VERSION of earlier versions: still ours, and left as it is.
+	legacyVersionContent = "semaphore-manifest-state 1\n"
 	// versionLimit bounds the read of the VERSION file.
 	versionLimit = 64
-	// envelopeSlack and envelopeEntry bound the manifest copy beyond the base64 of the manifest: the JSON frame, and
+	// envelopeSlack and envelopeEntry bound the state file beyond the base64 of the snapshot: the JSON frame, and
 	// per object (or per stale name) its checksum, size and names.
 	envelopeSlack = 64 << 10
 	envelopeEntry = 1 << 10
@@ -68,16 +73,16 @@ type Config struct {
 	// Dir is the cache directory. Required. A directory that does not exist is created with mode 0700. See
 	// [OSFS] for the rules of an existing one.
 	Dir string
-	// MaxBytes bounds the bytes of objects on disk (the manifest copy comes on top). Zero is
+	// MaxBytes bounds the bytes of objects on disk (the state file comes on top). Zero is
 	// [cachestate.DefaultMaxTotalBytes], the cap on the current objects of the reader. When the current
 	// objects do not fit, the stale ones are dropped first and then the current ones are kept in this order:
 	// the contents already on disk are kept first and the rest of the budget goes to the new ones, smallest first;
 	// such a save is a partial save, not an error.
 	MaxBytes int64
-	// MaxManifestBytes, MaxObjectBytes and MaxObjects bound what is read back (use the limits of the reader).
-	// Zero selects [cachestate.DefaultMaxManifestBytes], [cachestate.DefaultMaxObjectBytes] and
+	// MaxSnapshotBytes, MaxObjectBytes and MaxObjects bound what is read back (use the limits of the reader).
+	// Zero selects [cachestate.DefaultMaxSnapshotBytes], [cachestate.DefaultMaxObjectBytes] and
 	// [controlplane.DefaultMaxObjects]. A file above its bound is discarded without being read.
-	MaxManifestBytes int64
+	MaxSnapshotBytes int64
 	MaxObjectBytes   int64
 	MaxObjects       int
 }
@@ -98,7 +103,7 @@ type Store struct {
 	dir     string
 	st      cachestate.StateStatus
 	max     int64
-	maxMan  int64
+	maxSnap int64
 	maxObj  int64
 	maxObjs int
 	seq     uint64
@@ -107,7 +112,9 @@ type Store struct {
 	ioMu    sync.Mutex
 	writing bool
 	layout  bool
-	closed  bool
+	// legacy is set by a load that read the state file of earlier versions: the first save removes it.
+	legacy bool
+	closed bool
 	// needReopen is set by a failed write: the next write opens the directory again and validates it.
 	needReopen bool
 	// parentLogged tells that the skipped flush of a parent was logged.
@@ -152,7 +159,7 @@ func New(cfg Config) (*Store, error) {
 	store := &Store{
 		fsys: fsys, root: root, dir: cfg.Dir, log: logger, wake: make(chan struct{}, 1), changed: make(chan struct{}),
 		max:     orDefault(cfg.MaxBytes, cachestate.DefaultMaxTotalBytes),
-		maxMan:  orDefault(cfg.MaxManifestBytes, cachestate.DefaultMaxManifestBytes),
+		maxSnap: orDefault(cfg.MaxSnapshotBytes, cachestate.DefaultMaxSnapshotBytes),
 		maxObj:  orDefault(cfg.MaxObjectBytes, cachestate.DefaultMaxObjectBytes),
 		maxObjs: int(orDefault(int64(cfg.MaxObjects), controlplane.DefaultMaxObjects)),
 		disk:    diskState{objects: map[string]struct{}{}}, st: cachestate.StateStatus{Enabled: true},
@@ -185,7 +192,7 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 		return nil, wrapPermission(fmt.Errorf("statedir: %w", err))
 	}
 
-	for _, name := range []string{versionFile, lockFile, manifestFile, objectsDir} {
+	for _, name := range []string{versionFile, lockFile, snapshotFile, legacyStateFile, objectsDir} {
 		info, statErr := root.Lstat(name)
 		if statErr == nil && info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
 			_ = root.Close()
@@ -274,7 +281,7 @@ func inspect(root Root) (bool, error) {
 		version, err := root.ReadFile(versionFile, versionLimit)
 
 		switch {
-		case err == nil && string(version) == versionContent:
+		case err == nil && (string(version) == versionContent || string(version) == legacyVersionContent):
 			return true, nil
 		case err == nil:
 			return false, ErrForeignVersion

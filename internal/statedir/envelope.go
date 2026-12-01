@@ -9,15 +9,19 @@ import (
 	"strings"
 )
 
-// envelope is the content of manifest.json: the accepted manifest with its ETag, the objects saved with it (checksum
-// and size), the names that were served stale (and the content each of them is served from), and a digest of all
-// of that. A flipped or missing byte anywhere makes the digest fail and the file is ignored.
+// envelope is the content of snapshot.json: the accepted snapshot with its ETag, the objects saved with it
+// (checksum and size), the names that were served stale (and the content each of them is served from), and a digest
+// of all of that. A flipped or missing byte anywhere makes the digest fail and the file is ignored.
+//
+// The state file of earlier versions was named legacyStateFile and held the snapshot under the key "manifest"
+// (Legacy). It is read when snapshot.json is not there, and never written.
 type envelope struct {
 	ETag     string      `json:"etag"`
 	Digest   string      `json:"digest"`
 	Objects  []objectRef `json:"objects"`
 	Stale    []staleRef  `json:"stale,omitempty"`
-	Manifest []byte      `json:"manifest"`
+	Snapshot []byte      `json:"snapshot,omitempty"`
+	Legacy   []byte      `json:"manifest,omitempty"`
 	Version  int         `json:"version"`
 }
 
@@ -37,7 +41,7 @@ type staleRef struct {
 }
 
 // digestOf is the sha256 over the length-prefixed parts, so no part can shift into another.
-func digestOf(etag string, manifest []byte, objects []objectRef, stale []staleRef) string {
+func digestOf(etag string, snapshot []byte, objects []objectRef, stale []staleRef) string {
 	hash := sha256.New()
 
 	write := func(part string) {
@@ -47,7 +51,7 @@ func digestOf(etag string, manifest []byte, objects []objectRef, stale []staleRe
 	}
 
 	write(etag)
-	write(string(manifest))
+	write(string(snapshot))
 
 	for _, ref := range objects {
 		write(ref.Sum + ":" + strconv.FormatInt(ref.Size, 10))

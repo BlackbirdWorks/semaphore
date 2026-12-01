@@ -18,7 +18,7 @@ import (
 // ErrCloudRangeRefused is the cause of a request that a cloud client was about to send to resume a read that broke: one
 // with a Range header, or a second one in a call. The stores ask for whole objects, so it would be a request behind the
 // back of the reader and its budget.
-var ErrCloudRangeRefused = errors.New("manifestreader: a cloud store does not resume a broken read")
+var ErrCloudRangeRefused = errors.New("objectstore: a cloud store does not resume a broken read")
 
 // cloudCleartext reports whether the endpoint is a cleartext one (a loopback emulator).
 func cloudCleartext(endpoint string) bool {

@@ -73,7 +73,7 @@ type listWalk struct {
 }
 
 // errPageFull stops the walk: the page has its keys and there is one more.
-var errPageFull = errors.New("manifestreader: the page is full")
+var errPageFull = errors.New("objectstore: the page is full")
 
 // visit is the function of [fs.WalkDir].
 func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {

@@ -23,13 +23,13 @@ import (
 var (
 	// ErrKeyRefused is the cause of a key that is not a clean relative slash path: empty, absolute, with a ".",
 	// ".." or empty element, a trailing slash, a backslash or a NUL byte.
-	ErrKeyRefused = errors.New("manifestreader: file key refused")
+	ErrKeyRefused = errors.New("objectstore: file key refused")
 	// ErrOutsideRoot is the cause of a path that leaves the root directory through a symbolic link.
-	ErrOutsideRoot = errors.New("manifestreader: path leaves the root directory")
+	ErrOutsideRoot = errors.New("objectstore: path leaves the root directory")
 	// ErrNotRegular is the cause of a key that names a directory, a device, a socket or a FIFO.
-	ErrNotRegular = errors.New("manifestreader: not a regular file")
+	ErrNotRegular = errors.New("objectstore: not a regular file")
 	// ErrRootUnavailable is the cause of a root directory that cannot be opened.
-	ErrRootUnavailable = errors.New("manifestreader: root directory unavailable")
+	ErrRootUnavailable = errors.New("objectstore: root directory unavailable")
 )
 
 const (

@@ -9,16 +9,16 @@ import (
 // Sentinel results of an [ObjectStore] call. Every other failure is a [*FetchError].
 var (
 	// ErrNotModified is returned by a conditional Get whose ETag is still current. It is not a failure.
-	ErrNotModified = errors.New("manifestreader: not modified")
+	ErrNotModified = errors.New("objectstore: not modified")
 	// ErrNotFound is returned when the object does not exist.
-	ErrNotFound = errors.New("manifestreader: object not found")
+	ErrNotFound = errors.New("objectstore: object not found")
 	// ErrTooLarge is returned when the object is larger than the limit of the call. The store never buffers
 	// more than limit bytes.
-	ErrTooLarge = errors.New("manifestreader: object too large")
+	ErrTooLarge = errors.New("objectstore: object too large")
 )
 
 // ErrInvalidConfig is matched by the error of a store that is built from a configuration it cannot use.
-var ErrInvalidConfig = errors.New("manifestreader: invalid config")
+var ErrInvalidConfig = errors.New("objectstore: invalid config")
 
 // Object is the content of one Get.
 type Object struct {
@@ -113,10 +113,10 @@ type FetchError struct {
 // Error implements error.
 func (e *FetchError) Error() string {
 	if e.Err == nil {
-		return "manifestreader: fetch failed: " + e.Reason
+		return "objectstore: fetch failed: " + e.Reason
 	}
 
-	return "manifestreader: fetch failed: " + e.Reason + ": " + e.Err.Error()
+	return "objectstore: fetch failed: " + e.Reason + ": " + e.Err.Error()
 }
 
 // Unwrap returns the cause.

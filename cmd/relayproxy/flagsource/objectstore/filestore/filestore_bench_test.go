@@ -14,11 +14,11 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
 )
 
-const benchFile = "manifest.yaml"
+const benchFile = "flagset.yaml"
 
-// BenchmarkFileStore_Poll measures what one poll of the manifest costs: an unchanged file (the conditional read
+// BenchmarkFileStore_Poll measures what one poll of the flag set file costs: an unchanged file (the conditional read
 // answered with "not modified"), a changed one (hashed, then read), an unconditional read, and as the floor of any
-// validator the stat of the file. Sizes: a small manifest, a typical one, one of 20000 entries, the default cap.
+// validator the stat of the file. Sizes: a small flag set file, a typical one, one of 20000 entries, the default cap.
 func BenchmarkFileStore_Poll(b *testing.B) {
 	for _, size := range []int{1 << 10, 100 << 10, 4 << 20, 16 << 20} {
 		dir := b.TempDir()
