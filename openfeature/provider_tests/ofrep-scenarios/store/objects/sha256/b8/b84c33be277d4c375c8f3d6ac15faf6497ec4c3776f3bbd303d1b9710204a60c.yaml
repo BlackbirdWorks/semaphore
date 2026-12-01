@@ -1,9 +1,0 @@
-# Test fixture of the OFREP scenarios: authorized_token is a public test value, not a secret.
-apiVersion: semaphore/v1
-kind: FlagSet
-flagSets:
-  - name: integration
-    sources:
-      - integration-flags
-    apiKeys:
-      - authorized_token

@@ -79,7 +79,6 @@ func TestSchemaShape(t *testing.T) {
 		wantOneOf    int
 	}{
 		{name: "root has the version key", def: "Config", wantProperty: "version", wantRequired: []string{"version"}},
-		{name: "control plane", def: defMaxManifest, wantProperty: "maxObjects"},
 		{name: "connection is a union", def: "Connection", wantOneOf: 10},
 		{
 			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: keyCredsJSON,
@@ -162,18 +161,13 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 		},
 		{
 			name: "jitter above one",
-			doc:  "version: 2\nconnections: {a: {type: s3, region: r, poll: {jitter: 2}}}\n",
-			want: ".jitter: above the maximum",
+			doc:  oneConn + "flagSets: {jitter: 2, sources: [{connection: a}]}\n",
+			want: ".jitter: at or above the exclusive maximum",
 		},
 		{
 			name: "attempts",
 			doc:  "version: 2\nconnections: {a: {type: s3, region: r, retry: {maxAttempts: 0}}}\n",
 			want: ".maxAttempts: below the minimum",
-		},
-		{
-			name: "max objects",
-			doc:  "version: 2\ncontrolPlane: {connection: a, manifest: {maxObjects: 0}}\n",
-			want: ".maxObjects: below the minimum",
 		},
 		{
 			name: "checksum",
@@ -224,11 +218,6 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 			want: ".path: does not match the pattern",
 		},
 		{
-			name: "manifest jitter of one",
-			doc:  "version: 2\ncontrolPlane: {connection: a, manifest: {key: k, jitter: 1}}\n",
-			want: ".jitter: at or above the exclusive maximum",
-		},
-		{
 			name: "static credentials",
 			doc:  "version: 2\nconnections: {a: {type: s3, region: r, credentials: {type: static}}}\n",
 			want: "missing accessKeyId",
@@ -261,8 +250,9 @@ func TestSchemaAcceptsFilesThatRelyOnOverrides(t *testing.T) {
 	checker, root, err := newSchemaChecker(raw)
 	require.NoError(t, err)
 
-	// the manifest key comes from SEMAPHORE_MANIFEST_KEY and the listener address from SEMAPHORE_LISTEN
-	file := "version: 2\nconnections: {control: {type: s3, region: r, bucket: b}}\ncontrolPlane: {connection: control}\n" +
+	// the listener address from SEMAPHORE_LISTEN
+	file := "version: 2\nconnections: {control: {type: s3, region: r, bucket: b}}\n" +
+		"flagSets: {sources: [{connection: control}]}\n" +
 		"server: {listeners: [{name: api}]}\n"
 
 	var value any
@@ -270,7 +260,7 @@ func TestSchemaAcceptsFilesThatRelyOnOverrides(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal([]byte(file), &value))
 	assert.Empty(t, checker.check("", root, value))
 
-	env := envMap{bootstrap.EnvManifestKey: "m.json", bootstrap.EnvListen: ":8080"}
+	env := envMap{bootstrap.EnvListen: ":8080"}
 	_, err = bootstrap.Parse([]byte(file), nil, options(env, nil, false))
 	require.NoError(t, err)
 }
@@ -296,8 +286,7 @@ func TestSchemaDefaults(t *testing.T) {
 		def      string
 		property string
 	}{
-		{def: "Poll", property: "interval", want: tc60S},
-		{def: "Poll", property: "jitter", want: 0.1},
+		{def: "FlagSets", property: "jitter", want: 0.1},
 		{def: defMaxManifest, property: "maxObjects", want: float64(20000)},
 		{def: defMaxManifest, property: "pollInterval", want: tc60S},
 		{def: "Retry", property: "maxAttempts", want: float64(3)},
@@ -354,11 +343,11 @@ func TestSchemaDurationPattern(t *testing.T) {
 
 			inSchema := rest.MatchString(tcase.value) && nonZero.MatchString(tcase.value)
 
-			doc := "version: 2\nconnections:\n  a: {type: s3, region: r, poll: {interval: \"" + tcase.value + "\"}}\n"
-			_, parseErr := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			doc := oneConn + "flagSets:\n  sources: [{connection: a}]\n  pollInterval: \"" + tcase.value + "\"\n"
+			_, parseErr := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{SkipRelayChecks: true})
 
 			assert.Equal(t, tcase.wantAccept, inSchema, "the schema pattern")
-			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader")
+			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader (the minimum of the relay is not checked)")
 		})
 	}
 }
@@ -416,7 +405,7 @@ func TestSchemaByteSizePattern(t *testing.T) {
 			_, parseErr := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 
 			assert.Equal(t, tcase.wantAccept, pattern.MatchString(tcase.value), "the schema pattern")
-			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader")
+			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader (the minimum of the relay is not checked)")
 		})
 	}
 }

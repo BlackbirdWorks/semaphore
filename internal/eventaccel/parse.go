@@ -58,17 +58,23 @@ type record struct {
 	} `json:"s3"`
 }
 
-// classify reads a message body. For a match it returns the ETag the notification names ("" when it names none).
-func classify(body, bucket, key string) (outcome, string) {
+// Watch is a place a notification may be about: the objects whose key starts with Prefix in the bucket.
+type Watch struct {
+	Bucket string
+	Prefix string
+}
+
+// classify reads a message body and tells whether it is a write of an object in one of the watched places.
+func classify(body string, watches []Watch) outcome {
 	if len(body) > maxBody {
-		return outcomeMalformed, ""
+		return outcomeMalformed
 	}
 
 	var env envelope
 
 	err := json.Unmarshal([]byte(body), &env)
 	if err != nil {
-		return outcomeMalformed, ""
+		return outcomeMalformed
 	}
 
 	// SNS wraps the S3 notification as a string; one level only, an envelope in an envelope is not a notification
@@ -77,7 +83,7 @@ func classify(body, bucket, key string) (outcome, string) {
 
 		err = json.Unmarshal([]byte(env.Message), &inner)
 		if err != nil || inner.Type != "" {
-			return outcomeMalformed, ""
+			return outcomeMalformed
 		}
 
 		env = inner
@@ -86,30 +92,38 @@ func classify(body, bucket, key string) (outcome, string) {
 	if env.Records == nil {
 		if env.Event != "" {
 			// the test event that S3 sends when the notification is set up
-			return outcomeSkipped, ""
+			return outcomeSkipped
 		}
 
-		return outcomeMalformed, ""
+		return outcomeMalformed
 	}
 
 	for i := range min(len(env.Records), maxRecords) {
 		rec := &env.Records[i]
-		if rec.matches(bucket, key) {
-			return outcomeMatched, rec.S3.Object.ETag
+		if rec.matches(watches) {
+			return outcomeMatched
 		}
 	}
 
-	return outcomeSkipped, ""
+	return outcomeSkipped
 }
 
-// matches reports whether the record is a write of the object key of the bucket. The key of an event is URL encoded.
-func (r *record) matches(bucket, key string) bool {
-	if r.EventSource != "aws:s3" || !strings.HasPrefix(strings.TrimPrefix(r.EventName, eventPrefix), objectCreated) ||
-		r.S3.Bucket.Name != bucket {
+// matches reports whether the record is a write of an object in a watched place. The key of an event is URL encoded.
+func (r *record) matches(watches []Watch) bool {
+	if r.EventSource != "aws:s3" || !strings.HasPrefix(strings.TrimPrefix(r.EventName, eventPrefix), objectCreated) {
 		return false
 	}
 
 	decoded, err := url.QueryUnescape(r.S3.Object.Key)
+	if err != nil {
+		return false
+	}
 
-	return err == nil && decoded == key
+	for _, watch := range watches {
+		if watch.Bucket == r.S3.Bucket.Name && strings.HasPrefix(decoded, watch.Prefix) {
+			return true
+		}
+	}
+
+	return false
 }

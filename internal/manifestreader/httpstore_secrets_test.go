@@ -270,35 +270,3 @@ func TestHTTPStore_RefusedHeaderHoldsNoValue(t *testing.T) {
 		})
 	}
 }
-
-// TestReader_ErrorsOfAnHTTPStoreHoldNoSecret: the reader, which logs and reports the failure of a poll, shows neither
-// the header value nor the path of the request in its log or in its status.
-func TestReader_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
-	t.Parallel()
-
-	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "down", http.StatusServiceUnavailable)
-	}))
-	store := storeOn(t, srv.URL+"/"+markerPath, func(cfg *manifestreader.HTTPStoreConfig) {
-		cfg.Headers = map[string]string{headerAuth: "Bearer " + markerValue}
-	})
-
-	var logged bytes.Buffer
-
-	logger := slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	rdr := launchRig(t, store, &manifestreader.Config{DisableJitter: true}, manifestreader.WithLogger(logger))
-	rdr.settle()
-	rdr.stop()
-
-	status, err := json.Marshal(rdr.reader.Status())
-	require.NoError(t, err)
-
-	assert.NotEmpty(t, logged.String(), "the failed poll is logged")
-
-	for name, out := range map[string]string{
-		"log": logged.String(), "status": string(status), verbPlus: fmt.Sprintf("%+v", rdr.reader.Status()),
-	} {
-		assert.NotContains(t, out, markerValue, name)
-		assert.NotContains(t, out, markerPath, name)
-	}
-}

@@ -5,7 +5,6 @@
 // sequences.json are listed in ../README.md. A runner of another language mirrors this file.
 
 const { spawn } = require('node:child_process');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
@@ -58,58 +57,54 @@ function freePort() {
   });
 }
 
-const objectEntry = (name, kind, key, sum, size) =>
-  `  - name: ${name}\n    kind: ${kind}\n    connection: control\n    key: ${key}\n    format: yaml\n` +
-  `    checksum:\n      algorithm: sha256\n      value: "${sum}"\n    size: ${size}\n`;
-
-// LiveStore is a file store that publishes generations: flag sets, each serving one named flag document.
+// LiveStore is a file store that publishes generations: flag sets, each serving one named flag document. A flag set is a
+// flag file and a flag set file; the relay finds them at its next pass.
 class LiveStore {
   constructor(documents) {
     this.documents = documents;
     this.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofrep-store-'));
     this.generation = 0;
+    this.publishedMs = 0;
   }
 
-  object(content) {
-    const sum = crypto.createHash('sha256').update(content).digest('hex');
-    const rel = `objects/sha256/${sum.slice(0, 2)}/${sum}.yaml`;
-    const full = path.join(this.dir, rel);
+  // put writes a file of the store aside and renames it, so a relay never reads half of it.
+  put(key, content) {
+    const full = path.join(this.dir, key);
     fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, content);
-    return [rel, sum, Buffer.byteLength(content)];
+    fs.writeFileSync(`${full}.tmp`, content);
+    fs.renameSync(`${full}.tmp`, full);
+    // the date of a configuration is the modification time of its files: one later second for each publish
+    if (this.publishedMs > 0) {
+      fs.utimesSync(full, this.publishedMs / 1000, this.publishedMs / 1000);
+    }
   }
 
-  // publish writes the next generation; the manifest is replaced last and atomically.
+  // publish writes the next generation: the flag files first, the flag set files after them.
   publish(sets) {
     this.generation += 1;
-    let flagSets = 'apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n';
-    let documents = '';
+    this.publishedMs = Math.max(Math.floor(Date.now() / 1000) * 1000, this.publishedMs + 1000);
+    fs.rmSync(path.join(this.dir, 'flagsets'), { recursive: true, force: true });
     for (const set of sets) {
-      flagSets += `  - name: ${set.name}\n    sources:\n      - flags-${set.name}\n`;
-      if (set.keys.length > 0) {
-        flagSets += `    apiKeys:\n${set.keys.map((key) => `      - ${key}\n`).join('')}`;
-      }
       const content = this.documents[set.document];
       if (content === undefined) {
         throw new Error(`unknown flag document ${set.document}`);
       }
-      const [key, sum, size] = this.object(content);
-      documents += objectEntry(`flags-${set.name}`, 'flags', key, sum, size);
+      this.put(`flags/${set.name}.yaml`, content);
     }
-    const [key, sum, size] = this.object(flagSets);
-    const created = new Date(this.createdAtMs()).toISOString().replace('.000Z', 'Z');
-    const manifest =
-      `apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: ${this.generation}\n` +
-      `createdAt: ${created}\nobjects:\n${objectEntry('flagsets', 'flagSets', key, sum, size)}${documents}`;
-    const target = path.join(this.dir, 'manifests', 'stable.yaml');
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(`${target}.tmp`, manifest);
-    fs.renameSync(`${target}.tmp`, target);
+    for (const set of sets) {
+      let file = `name: ${set.name}\n`;
+      if (set.keys.length > 0) {
+        file += `apiKeys: [${set.keys.join(', ')}]\n`;
+      }
+      file += `flags:\n  - {key: flags/${set.name}.yaml}\n`;
+      this.put(`flagsets/${set.name}.yaml`, file);
+    }
   }
 
-  // createdAtMs is the date of the configuration of the current generation.
+  // createdAtMs is the time of the last publish, in whole seconds: the relay dates the configuration it makes of it at
+  // or after that.
   createdAtMs() {
-    return Date.UTC(2026, 0, 1, 0, this.generation);
+    return this.publishedMs;
   }
 
   close() {

@@ -107,11 +107,6 @@ func TestParse_Overrides(t *testing.T) {
 			want: bootstrap.Overrides{OpsListen: "127.0.0.1:9"},
 		},
 		{
-			name: "manifest key",
-			args: []string{"--manifest-key=m/a.yaml"},
-			want: bootstrap.Overrides{ManifestKey: "m/a.yaml"},
-		},
-		{
 			name: "cache dir",
 			args: []string{"--cache-dir=/var/s"},
 			want: bootstrap.Overrides{CacheDir: cacheDirValue, CacheDirGiven: true},
@@ -185,10 +180,6 @@ func TestUsage(t *testing.T) {
 		{
 			name: "the ops address",
 			want: "--ops-listen=ADDR  Address of the ops listener (or " + bootstrap.EnvOpsListen + ")",
-		},
-		{
-			name: "the manifest key",
-			want: "--manifest-key=KEY  controlPlane.manifest.key (or " + bootstrap.EnvManifestKey + ")",
 		},
 		{name: "version", want: "-v, --version  Print the version and exit"},
 		{name: helpName, want: "-h, --help  Print this help and exit (wins over --version)"},

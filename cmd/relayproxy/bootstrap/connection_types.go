@@ -1,19 +1,10 @@
 package bootstrap
 
-// Poll is the polling budget of a connection.
-type Poll struct {
-	// Interval defaults to 60s.
-	Interval *Duration `json:"interval,omitempty" yaml:"interval,omitempty"`
-	// Jitter is a fraction between 0 and 1. Default 0.1.
-	Jitter *float64 `json:"jitter,omitempty" jsonschema:"minimum=0,maximum=1,default=0.1" yaml:"jitter,omitempty"`
-}
-
 // S3Connection is a connection of type s3: one bucket, one endpoint, one credentials identity.
 type S3Connection struct {
 	AWS          `yaml:",inline"`
 	RequestLimit `yaml:",inline"`
 
-	Poll   *Poll  `json:"poll,omitempty"   yaml:"poll,omitempty"`
 	Type   string `json:"type"             jsonschema:"enum=s3"    yaml:"type"`
 	Bucket string `json:"bucket,omitempty" yaml:"bucket,omitempty"`
 	// RequestChecksumCalculation is whenSupported (default) or whenRequired.

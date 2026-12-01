@@ -12,7 +12,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/config"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
-	"github.com/blackbirdworks/semaphore/cmd/cli/publish"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
 )
 
@@ -45,16 +44,12 @@ func Main(
 }
 
 // deps are the dependencies of the commands, with the environment and the file reader of the process.
-func (opts *runOptions) deps() (config.Deps, publish.Deps, segment.Deps) {
-	pubDeps := publish.DefaultDeps()
-	pubDeps.LookupEnv = opts.LookupEnv
-	pubDeps.ReadFile = opts.ReadFile
-
+func (opts *runOptions) deps() (config.Deps, segment.Deps) {
 	segDeps := segment.DefaultDeps()
 	segDeps.LookupEnv = opts.LookupEnv
 	segDeps.ReadFile = opts.ReadFile
 
-	return config.Deps{LookupEnv: opts.LookupEnv, ReadFile: opts.ReadFile}, pubDeps, segDeps
+	return config.Deps{LookupEnv: opts.LookupEnv, ReadFile: opts.ReadFile}, segDeps
 }
 
 func run(ctx context.Context, opts *runOptions) int {
@@ -90,30 +85,7 @@ func execute(ctx context.Context, opts *runOptions) (int, error) {
 		return 0, nil
 	}
 
-	parseArgs := opts.Args
-	for idx, arg := range opts.Args {
-		if arg == "--" {
-			break
-		}
-
-		if strings.HasPrefix(arg, "-") {
-			continue
-		}
-
-		if arg == publishCmdKey {
-			if rewritten, ok := publish.RewriteDashVerify(opts.Args[idx+1:]); ok {
-				parseArgs = make([]string, 0, len(opts.Args))
-				parseArgs = append(parseArgs, opts.Args[:idx+1]...)
-				parseArgs = append(parseArgs, rewritten...)
-
-				command.Publish.SetDashVerifyDir(true)
-			}
-		}
-
-		break
-	}
-
-	kctx, exited, err := helper.Parse(parser, parseArgs)
+	kctx, exited, err := helper.Parse(parser, opts.Args)
 	if exited {
 		return 0, nil
 	}
@@ -123,11 +95,11 @@ func execute(ctx context.Context, opts *runOptions) (int, error) {
 	}
 
 	streams := helper.Streams{Stdout: opts.Stdout, Stderr: opts.Stderr}
-	cfgDeps, pubDeps, segDeps := opts.deps()
+	cfgDeps, segDeps := opts.deps()
 
 	kctx.BindTo(ctx, (*context.Context)(nil))
 
-	err = kctx.Run(&command.Config, &command.Publish, &command.Segment, &streams, &cfgDeps, &pubDeps, &segDeps)
+	err = kctx.Run(&command.Config, &command.Segment, &streams, &cfgDeps, &segDeps)
 	if err != nil {
 		return helper.ExitCodeOf(err), err
 	}
@@ -186,7 +158,7 @@ func jsonErrorGroup(kctx *kong.Context) string {
 			continue
 		}
 
-		if item.Command.Name == configCmdKey || item.Command.Name == publishCmdKey {
+		if item.Command.Name == configCmdKey {
 			return item.Command.Name
 		}
 	}

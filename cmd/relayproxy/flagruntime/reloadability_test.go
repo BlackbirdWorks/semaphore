@@ -22,23 +22,18 @@ func TestReloadOf(t *testing.T) {
 	}{
 		{name: "admin key", path: "auth.adminKeys[].fromEnv", wantFound: true, wantLive: true},
 		{
-			name:      "manifest key",
-			path:      "controlPlane.manifest.key",
+			name:      "poll interval",
+			path:      "flagSets.pollInterval",
 			wantFound: true,
-			wantName:  flagruntime.SettingControlPlaneMan,
+			wantName:  flagruntime.SettingFlagSetsPolling,
 		},
 		{
-			name:      "signature switch",
-			path:      "controlPlane.manifest.signatures.required",
+			name:      "event accelerator",
+			path:      "flagSets.eventAccelerator.connection",
 			wantFound: true,
-			wantName:  flagruntime.SettingControlPlaneMan,
+			wantName:  flagruntime.SettingFlagSetsAccel,
 		},
-		{
-			name:      "trusted signature key",
-			path:      "controlPlane.manifest.signatures.keys[].publicKeyFile",
-			wantFound: true,
-			wantName:  flagruntime.SettingControlPlaneMan,
-		},
+		{name: "sources", path: "flagSets.sources[].prefix", wantFound: true, wantLive: true},
 		{
 			name:      "cache dir",
 			path:      "controlPlane.cacheDir",

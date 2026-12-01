@@ -25,8 +25,8 @@ const (
 	NormalizeTrimLower = "trimLower"
 )
 
-// Segments configures the process-level settings of the segment stores. The segment definitions are published
-// content: they come from the control plane, not from this file.
+// Segments configures the process-level settings of the segment stores. The segment definitions are in segments
+// files that the flag set files name, not in this file.
 type Segments struct {
 	// WaitForStores makes /readyz wait for the first dial outcome (connected or failed) of every segment store that the
 	// served generation needs. Default true. False makes the relay ready as soon as a generation is applied.

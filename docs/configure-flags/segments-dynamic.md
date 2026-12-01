@@ -66,7 +66,7 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
   not by deleting it and adding the members again.
 - **The `keys` layout is lookup-only.** A definition with the `keys` layout and the `snapshot` mode (the default) is
   invalid. The default member key is `<prefix><name>:<id>`.
-- **Version.** A version is an opaque string: `version.value` (bumped by the publisher), a key in the store that the
+- **Version.** A version is an opaque string: `version.value` (bumped by whoever writes the definition), a key in the store that the
   writer bumps (`version.key`, polled every `version.interval`, 100ms to 24h), or none (time-to-live only). A version
   key that does not exist in the store is the token `absent`, so the writer must set the key whenever it changes or
   deletes the set.
@@ -75,10 +75,10 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
 - Membership changes do not change the ETag of a flag file or the change streams. A flag whose rules use a dynamic
   segment is never cacheable (see below).
 
-## Published form
+## In a flag set file
 
-In a flag set published through the control plane, a dynamic segment is a definition with a `connection` (a connection
-of the relay bootstrap file) in a document of kind `Segments`; the flag set lists the document in `segmentSources`.
+A dynamic segment is a definition with a `connection` (a connection of the relay bootstrap file) in a segments file of
+kind `Segments`; the flag set file lists the file in `segments`.
 See [the document format](../go-module/controlplane.md#segments-document).
 
 A `snapshot` segment (the default mode) with a version key that the writer of the members bumps:
@@ -128,8 +128,8 @@ Two ways. After either, a snapshot segment pulls the set again and a `lookup` se
    valkey-cli -h valkey.internal SET semaphore:segment:churned:version "$(date +%s)"
    ```
 
-2. Swap to a new key: build the new set under another key, then publish the definition with that key. The relay reads
-   the new key on the next generation, with no version bump:
+2. Swap to a new key: build the new set under another key, then save the definition with that key. The relay reads
+   the new key at the next look, with no version bump:
 
    ```yaml
    apiVersion: semaphore/v1
@@ -140,12 +140,12 @@ Two ways. After either, a snapshot segment pulls the set again and a `lookup` se
        key: semaphore:segment:{churned-v2}
    ```
 
-   Going back is publishing the old key again. With `version.value` instead of a key, change the value in the
-   published definition.
+   Going back is saving the old key again. With `version.value` instead of a key, change the value in the
+   definition.
 
-## Checks when a generation is built
+## Checks when the flag data is built
 
-The relay checks a segments document when it reads it. The connections are settings of the process (the bootstrap file), the definitions are published content that several relays share: a relay that lacks a connection must not stop serving its flag sets. So there are two levels.
+The relay checks a segments document when it reads it. The connections are settings of the process (the bootstrap file), the definitions are files in the bucket that several relays share: a relay that lacks a connection must not stop serving its flag sets. So there are two levels.
 
 The document is checked as a whole. It is valid only when all of these hold:
 
@@ -177,10 +177,10 @@ work, the other dynamic ones too), and the flag set is served, on the first load
   says.
   - A rejected segment answers a known "not a member", so a negated clause (`not (... in segment(...))`) matches.
   - `onError: match` does not apply.
-- A rejection is logged once, when its generation is built (`dynamic segment definitions rejected: ...`, with the object, the checksum and the path-addressed reasons), not for each evaluation and not for each poll that finds the same content.
+- A rejection is logged once, when its file is read (`dynamic segment definitions rejected: ...`, with the object, the checksum and the path-addressed reasons), not for each evaluation and not for each poll that finds the same content.
 - `/info` shows, for each flag set, the dynamic segments by state: `valid` and `rejected` (in `segments.dynamicStates`). The same counts are the series `semaphore_resource_count{kind="dynamicSegment", state="valid"|"rejected"}`. The reasons are in the log only.
-- Fixing the document and publishing it applies on the next poll, without a restart. Fixing a connection is a change of the bootstrap file, which needs a restart (a changed `connections` section is listed in `pendingRestart`): the relay keeps checking against the connections it started with.
-- `semaphore-cli config validate` and `publish` do not know the bootstrap file of a relay, so they do not check the connections: a document can be valid for the CLI and have definitions that a relay rejects.
+- Fixing the file and saving it applies on the next poll, without a restart. Fixing a connection is a change of the bootstrap file, which needs a restart (a changed `connections` section is listed in `pendingRestart`): the relay keeps checking against the connections it started with.
+- `semaphore-cli config validate` checks the bootstrap file but not the segments files: a file can be valid and have definitions that a relay rejects.
 
 ## Cacheable and flag configuration
 
@@ -221,7 +221,7 @@ The stores are `redis` and `valkey` [connections](../relay-proxy/bootstrap-confi
 
 - The relay checks the connections and the section at the start, and `semaphore-cli config validate` checks them too.
 - The password is a `fromEnv` or `fromFile` reference. It is never printed.
-- The segment definitions are published with the flags, like any other flag content; the bootstrap file has no `segments.definitions`.
+- The segment definitions are in segments files next to the flags, like any other flag content; the bootstrap file has no `segments.definitions`.
 
 ## What happens when the store is down
 
@@ -263,9 +263,9 @@ connections:
     tls: {enable: true, caBundleFile: /etc/ssl/valkey-ca.pem}
     pipelining: auto
     lookupTimeout: 100ms
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 segments:
   resolver:
     callTimeout: 2s
@@ -325,15 +325,13 @@ segments:
   - A segment name is not secret, but it is a label: keep the names of a tenant out of a shared metrics store if that
     matters.
 - **A flag set sees its own segments only.**
-  - A flag set resolves a segment name only in the segments objects it lists in `segmentSources`.
+  - A flag set resolves a segment name only in the segments files it lists in `segments`.
   - A flag that names a segment of an object it does not list stays unresolved: the lookup answers "not a member" and
     the members of another set never reach it (`TestE2E_FlagSetSeesOnlyItsOwnSegments`).
-  - There is no allow list beyond `segmentSources`, and the relay says so:
+  - There is no allow list beyond `segments`, and the relay says so:
     - `/info` lists, for each flag set, `segments.unresolved` and the first names (`unresolvedNames`, sorted, at most
       5).
     - `semaphore_resource_count{kind="unresolvedSegment",state="unresolved"}` counts them.
     - Each applied generation that has some writes one WARN line with the flag sets and names (never ids).
-  - `semaphore-cli publish` and `verify` refuse a flag that uses a name that no segments object of its flag set
-    defines.
   - On the eval endpoints such a flag is cacheable (the answer is a fixed "not a member"). `POST /v1/flag/configuration`
     lists the name in `segments` and sets `requiresServerEvaluation: true`.

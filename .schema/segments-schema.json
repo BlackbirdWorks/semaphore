@@ -122,5 +122,5 @@
             "description": "SegmentsDocument is the document of kind Segments: named segment definitions."
         }
     },
-    "title": "Semaphore segments document"
+    "title": "Semaphore segments file"
 }

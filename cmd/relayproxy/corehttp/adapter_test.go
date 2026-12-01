@@ -190,19 +190,15 @@ func TestServer_FlagSetLifecycle(t *testing.T) {
 
 	rig := newV2(t)
 
-	// a flag set whose source is not published: its key routes to it, it serves no flag
+	// a flag set file that names a flag file that does not exist: the flag set is not served (the file is named in
+	// /info), its key is unknown, the others keep serving. The pass makes no new generation.
 	rig.sets = append(rig.sets, controlplane.FlagSet{Name: pendingName, Sources: []string{"not-published"},
 		APIKeys: []string{pendingKey}})
-	rig.publish(t)
-	rig.poll(t)
+	rig.refreshWithoutChange(t)
 
 	status, _, body := do(t, http.MethodPost, rig.url+pathOFREPOne+"bool-flag", userCtx, keyHeader(pendingKey))
-	assert.Equal(t, http.StatusNotFound, status, "an unavailable flag set: flag not found")
-	assert.Contains(t, string(body), "FLAG_NOT_FOUND")
-
-	status, _, body = do(t, http.MethodPost, rig.url+pathOFREPBulk, userCtx, keyHeader(pendingKey))
-	assert.Equal(t, http.StatusOK, status, "an unavailable flag set: the bulk answers empty")
-	assert.JSONEq(t, `{"flags":[]}`, string(body))
+	assert.Equal(t, http.StatusUnauthorized, status, "a flag set that is not served: its key is unknown")
+	assert.JSONEq(t, `{"message":"Unauthorized"}`, string(body))
 
 	status, _, _ = do(t, http.MethodPost, rig.url+pathOFREPOne+"bool-flag", userCtx, keyHeader(tenantKey))
 	assert.Equal(t, http.StatusOK, status)
@@ -220,7 +216,7 @@ func TestServer_FlagSetLifecycle(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, status)
 
 	status, _, _ = do(t, http.MethodPost, rig.url+pathOFREPOne+"bool-flag", userCtx, keyHeader(pendingKey))
-	assert.Equal(t, http.StatusNotFound, status)
+	assert.Equal(t, http.StatusUnauthorized, status)
 }
 
 // TestServer_HandlersDoNotChangeResults: the results of the evaluations are shared, the handlers only read them.
@@ -321,5 +317,7 @@ func TestE2E_ChangeAfterOnePoll(t *testing.T) {
 	}
 
 	assert.Contains(t, data, "refetchEvaluation")
+	// the bytes of the event are the same on every replica: the etag and the store time of the configuration
+	assert.Regexp(t, `^ ?\{"type":"refetchEvaluation","etag":"[^"]+","lastModified":\d+\}$`, data)
 	cancel()
 }

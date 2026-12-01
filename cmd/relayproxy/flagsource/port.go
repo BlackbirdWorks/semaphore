@@ -1,0 +1,39 @@
+package flagsource
+
+import (
+	"context"
+	"time"
+)
+
+// Source is the port of a change source. Its whole capability set is here: a caller never looks for more with a type
+// assertion.
+type Source interface {
+	// Run delivers events on out, in order for each object, until ctx is done. It blocks while out is full and never
+	// drops an event. It returns nil when ctx ended, and an error only for a failure it cannot go on from. It does not
+	// close out.
+	Run(ctx context.Context, out chan<- Event) error
+	// Refresh looks for changes now, and returns when the pass that it caused has ended: nil when it succeeded, the
+	// failure of the pass otherwise. Calls that arrive together may share a pass, and a pass that was already running
+	// when the call arrived does not count. A source that is told about changes has nothing to run: it returns nil
+	// when it has delivered what it knows.
+	Refresh(ctx context.Context) error
+	// Nudge asks the source to look for changes now instead of at its next time. It never blocks. It reports whether
+	// the request was taken: false when the source is waiting after failed passes (a notification never makes it
+	// ask a store that is failing). A source that is told about changes may treat it as a hint.
+	Nudge() bool
+	// Stats is what the source did, without blocking it.
+	Stats() Stats
+}
+
+// Stats is the work of a source. It holds no API key and no content.
+type Stats struct {
+	// LastPass is the end of the last finished pass; zero when there was none.
+	LastPass time.Time `json:"lastPass,omitzero"`
+	// LastErrorAt is the time of LastError; zero when the last pass succeeded.
+	LastErrorAt time.Time `json:"lastErrorAt,omitzero"`
+	// LastError is why the last pass failed; empty when it succeeded. It names objects, never values.
+	LastError string `json:"lastError,omitempty"`
+	// Passes counts the passes that finished, Failures the ones that did not.
+	Passes   uint64 `json:"passes"`
+	Failures uint64 `json:"failures"`
+}

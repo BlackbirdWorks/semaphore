@@ -2,15 +2,12 @@ package integrationtests_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -44,37 +41,20 @@ func ofrepRelayBinary(t *testing.T) string {
 	return bin
 }
 
-// writeOFREPStore writes a file store with one generation: the flag document served to the key ofrepAPIKey.
+// writeOFREPStore writes a file store: the flag file, and the flag set file that serves it to the key ofrepAPIKey.
 func writeOFREPStore(t *testing.T, flagsYAML string) string {
 	t.Helper()
 
 	dir := t.TempDir()
 
-	object := func(content string) (string, string, int) {
-		sum := sha256.Sum256([]byte(content))
-		hexSum := hex.EncodeToString(sum[:])
-		rel := filepath.Join("objects", "sha256", hexSum[:2], hexSum+".yaml")
-		require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(rel)), ofrepDirMode))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, rel), []byte(content), ofrepFileMode))
-
-		return filepath.ToSlash(rel), hexSum, len(content)
+	put := func(key, content string) {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(key)), ofrepDirMode))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, key), []byte(content), ofrepFileMode))
 	}
 
-	entry := func(name, kind, content string) string {
-		key, sum, size := object(content)
-
-		return "  - name: " + name + "\n    kind: " + kind + "\n    connection: control\n    key: " + key +
-			"\n    format: yaml\n    checksum:\n      algorithm: sha256\n      value: " + strconv.Quote(sum) +
-			"\n    size: " + strconv.Itoa(size) + "\n"
-	}
-
-	flagSets := "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: integration\n" +
-		"    sources:\n      - integration-flags\n    apiKeys:\n      - " + ofrepAPIKey + "\n"
-	manifest := "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: 1\nobjects:\n" +
-		entry("flagsets", "flagSets", flagSets) + entry("integration-flags", "flags", flagsYAML)
-
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "manifests"), ofrepDirMode))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "manifests", "stable.yaml"), []byte(manifest), ofrepFileMode))
+	put("flags/integration.yaml", flagsYAML)
+	put("flagsets/integration.yaml",
+		"name: integration\napiKeys: ["+ofrepAPIKey+"]\nflags:\n  - {key: flags/integration.yaml}\n")
 
 	return dir
 }

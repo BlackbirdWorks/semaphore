@@ -1,7 +1,7 @@
 # Segment stores in the Go module
 
 This page is for embedding the engine in your own Go program. A relay user does not write this code: the relay reads the
-segment definition from the published YAML and the connection from the bootstrap file, see
+segment definition from the segments file and the connection from the bootstrap file, see
 [Segments - dynamic](../configure-flags/segments-dynamic.md).
 
 Three packages serve [dynamic segments](../configure-flags/segments-dynamic.md) from Redis or Valkey (Redis 6.2 or

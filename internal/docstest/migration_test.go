@@ -7,13 +7,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
 const migrationPage = docsRoot + "/migration/from-go-feature-flag.md"
 
-// The flag file and the flag-set document of the migration page are what `semaphore-cli publish` reads: the flag file
-// is valid, and the flag set names the key of the old `authorizedKeys.evaluation` list.
+// The flag file and the flag set file of the migration page are what the relay reads from the bucket: the flag file is
+// valid, and the flag set file (read by the loader of the relay) names the key of the old `authorizedKeys.evaluation`
+// list and the flag file.
 func TestMigrationPageDocuments(t *testing.T) {
 	t.Parallel()
 
@@ -28,15 +30,14 @@ func TestMigrationPageDocuments(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, controlplane.ValidateFlags(flags))
 
-		case block.lang == langYAML && strings.Contains(block.body, "kind: FlagSet"):
+		case block.lang == langYAML && strings.HasPrefix(block.body, "apiKeys:"):
 			flagSets++
 
-			set, _, err := controlplane.UnmarshalFlagSet([]byte(block.body))
+			set, err := flagsource.DecodeSetFile([]byte(block.body))
 			require.NoError(t, err)
-			require.Len(t, set.FlagSets, 1)
-			assert.Equal(t, "web", set.FlagSets[0].Name)
-			assert.Equal(t, []string{"flags"}, set.FlagSets[0].Sources)
-			assert.Equal(t, []string{"web-key"}, set.FlagSets[0].APIKeys)
+			assert.Equal(t, []string{"web-key"}, set.APIKeys)
+			require.Len(t, set.Flags, 1)
+			assert.Equal(t, "flags/flags.yaml", set.Flags[0].Key)
 		}
 	}
 

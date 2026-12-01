@@ -206,8 +206,19 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 	}
 
 	fset := &FlagSet{
-		Flags: flags, Name: spec.name, State: phase, Hash: hash, APIKeys: len(spec.keys), Rejected: sum.rejected,
-		ModifiedAt: st.now, Segments: segments, flagSigs: sigs, uses: flagUses(refs, segments), enc: merged.enc,
+		Flags:    flags,
+		Name:     spec.name,
+		State:    phase,
+		Hash:     hash,
+		APIKeys:  len(spec.keys),
+		Rejected: sum.rejected,
+		ModifiedAt: st.dateOf(
+			spec,
+		),
+		Segments: segments,
+		flagSigs: sigs,
+		uses:     flagUses(refs, segments),
+		enc:      merged.enc,
 	}
 	fset.dynTerms = dynamicTerms(st.b.svc, flags, fset.uses, segments)
 
@@ -260,7 +271,7 @@ func frozenSet(old *setState, spec *setSpec, notes []Problem, now time.Time) *se
 // placeholderSet routes the keys of an invalid entry that never had a valid definition to a flag set that is
 // pending and has no flags, so a valid key reaches the "not available" answer.
 func (st *stage) placeholderSet(spec *setSpec, notes []Problem) *setState {
-	now := st.now
+	now := st.dateOf(spec)
 	segInputs := make([]*segState, len(spec.segSources))
 
 	for idx, source := range spec.segSources {

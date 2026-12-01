@@ -271,7 +271,7 @@ func (st *stage) setFor(cand *candidate) *setState {
 
 	switch cand.mode {
 	case modeFrozen:
-		set = frozenSet(old, cand.spec, cand.notes, st.now)
+		set = frozenSet(old, cand.spec, cand.notes, st.dateOf(cand.spec))
 	case modePlaceholder:
 		set = st.placeholderSet(cand.spec, cand.notes)
 	case modeBuild:
@@ -330,6 +330,7 @@ func (st *stage) collect(col *collector, held *docState, idx int) {
 	col.claimed[entry.Name] = struct{}{}
 
 	spec, repeats := newSpec(entry)
+	spec.doc = held.name
 	col.cands = append(col.cands, &candidate{
 		spec: spec, object: held.name, index: idx, notes: col.repeatedKeys(spec, repeats, held.name, idx),
 	})
@@ -359,7 +360,7 @@ func (st *stage) collectInvalid(
 
 		spec := &setSpec{
 			name: old.spec.name, sources: old.spec.sources, segSources: old.spec.segSources,
-			declKeys: old.spec.declKeys, keys: old.spec.declKeys, declHash: old.spec.declHash,
+			declKeys: old.spec.declKeys, keys: old.spec.declKeys, declHash: old.spec.declHash, doc: object,
 		}
 
 		notes = append([]Problem{{
@@ -377,6 +378,7 @@ func (st *stage) collectInvalid(
 		col.claimed[entry.Name] = struct{}{}
 
 		spec, repeats := newSpec(entry)
+		spec.doc = object
 		notes = append(notes, col.repeatedKeys(spec, repeats, object, idx)...)
 		col.cands = append(
 			col.cands,

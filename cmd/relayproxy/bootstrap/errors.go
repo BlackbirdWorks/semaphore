@@ -34,6 +34,8 @@ var (
 	ErrInvalidByteSize = errors.New("invalid size")
 	// ErrMissingValue is returned when a required key is not set.
 	ErrMissingValue = errors.New("required value missing")
+	// ErrNoFlagSets is the cause of a file with neither flagSets.sources nor flags.sources: it has nothing to serve.
+	ErrNoFlagSets = errors.New("the bootstrap file has neither flagSets.sources nor flags.sources")
 	// ErrNotAllowed is returned for a key that is not allowed for the type or kind of its parent.
 	ErrNotAllowed = errors.New("key not allowed here")
 	// ErrUnknownType is returned for a connection type or an exporter or notifier kind that does not exist.

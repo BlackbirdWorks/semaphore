@@ -26,7 +26,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 		"  cp: {type: file, path: /x}\n" +
 		"  audiences: {type: valkey, addresses: [\"v:6379\"], username: relay, password: " + canaryStorePassword + "}\n" +
 		"  cache: {type: redis, addresses: [\"r:6379\"], password: " + canaryStorePassword + "}\n" +
-		"controlPlane:\n  connection: cp\n  manifest: {key: m.yaml}\n"
+		"flagSets:\n  sources: [{connection: cp}]\n"
 
 	_, strictErr := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 	require.ErrorIs(t, strictErr, bootstrap.ErrInlineSecret)
@@ -50,7 +50,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	// the references of the file resolve to a value that is a secret too
 	refDoc := "version: 2\nconnections:\n  cp: {type: file, path: /x}\n" +
 		"  audiences: {type: valkey, addresses: [\"v:6379\"], password: {fromEnv: STORE_PASSWORD}}\n" +
-		"controlPlane:\n  connection: cp\n  manifest: {key: m.yaml}\n"
+		"flagSets:\n  sources: [{connection: cp}]\n"
 
 	refCfg, err := bootstrap.Parse(
 		[]byte(refDoc),

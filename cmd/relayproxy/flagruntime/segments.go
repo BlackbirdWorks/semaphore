@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"cmp"
 	"maps"
 	"strings"
 
@@ -30,17 +31,18 @@ type segState struct {
 	unknownFields []string
 	segments      int
 	unknownCount  int
+	origin        uint64 // where the object was read from, see Object.Origin
 	loaded        bool
 }
 
 // segObject computes the state of one segments object; it returns prev itself when nothing changed.
-func (st *stage) segObject(name string, obj *Object, prev *segState) *segState {
+func (st *stage) segObject(name string, obj *Object, prev, donor *segState) *segState {
 	state := obj.state()
 	if state == ObjectStale && adoptsStale(obj, prev != nil && prev.loaded) {
 		fresh := *obj
 		fresh.State, fresh.Reason = ObjectOK, ""
 
-		next := st.segObject(name, &fresh, prev)
+		next := st.segObject(name, &fresh, prev, donor)
 		if next.state != ObjectOK {
 			return next
 		}
@@ -86,8 +88,11 @@ func (st *stage) segObject(name string, obj *Object, prev *segState) *segState {
 		name: name, checksum: sum, state: ObjectOK, loaded: true, segments: len(doc.Segments),
 		unknownFields: capUnknownFields(info.UnknownFields), unknownCount: len(info.UnknownFields),
 		doc: doc, sets: memberSets(doc), hashes: definitionHashes(doc), rejected: nameSet(check.names),
+		origin: obj.Origin,
 	}
-	next.binds = newBindCache(st.b.opts.Segments, doc, next.rejected, prevBinds(prev))
+	// the bindings of the object that this one replaces (a source that names its objects by content gives a changed
+	// file a new name): what an unchanged definition built is taken over, so its held set stays
+	next.binds = newBindCache(st.b.opts.Segments, doc, next.rejected, prevBinds(cmp.Or(prev, donor)))
 	next.status = segStatus(next)
 
 	return next
@@ -189,4 +194,24 @@ func prevBinds(prev *segState) *bindCache {
 	}
 
 	return prev.binds
+}
+
+// segDonorOf returns the running segments object that was read from the place of obj under another name, nil when prev
+// is there (the same name is the previous state) or the source does not tell the place.
+func (st *stage) segDonorOf(obj *Object, prev *segState) *segState {
+	if prev != nil || obj.Origin == 0 {
+		return nil
+	}
+
+	if st.segByOrigin == nil {
+		st.segByOrigin = make(map[uint64]*segState)
+
+		for _, old := range st.prev.segs {
+			if old.origin != 0 && old.loaded {
+				st.segByOrigin[old.origin] = old
+			}
+		}
+	}
+
+	return st.segByOrigin[obj.Origin]
 }

@@ -110,18 +110,18 @@ func (s *Store) Get(ctx context.Context, req manifestreader.GetRequest) (manifes
 }
 
 // List implements [manifestreader.Lister].
-func (l *Lister) List(ctx context.Context, req manifestreader.ListRequest) ([]manifestreader.ListEntry, error) {
+func (l *Lister) List(ctx context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
 	err := l.lim.take()
 	if err != nil {
-		return nil, err
+		return manifestreader.ListPage{}, err
 	}
 
-	entries, err := l.inner.List(ctx, req)
+	page, err := l.inner.List(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("list: %w", err)
+		return manifestreader.ListPage{}, fmt.Errorf("list: %w", err)
 	}
 
-	return entries, nil
+	return page, nil
 }
 
 // CloseIdleConnections passes the call on to the store behind the limit.

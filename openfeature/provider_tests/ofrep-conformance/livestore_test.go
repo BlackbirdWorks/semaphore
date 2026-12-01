@@ -1,11 +1,8 @@
 package ofrepconformance_test
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 const (
@@ -30,9 +28,14 @@ type flagSetSpec struct {
 
 // liveStore is a file store that tests publish new generations to, while relays follow it.
 type liveStore struct {
-	documents  map[string]string
-	dir        string
-	generation int
+	documents map[string]string
+	// published is the time of the last publish, on the clock of the relay: a configuration that the relay makes
+	// after it is dated after it.
+	published time.Time
+	// lastPublished is the time of the publish before: the next one is at least a second later.
+	lastPublished time.Time
+	dir           string
+	generation    int
 }
 
 func newLiveStore(t *testing.T, documents map[string]string) *liveStore {
@@ -41,82 +44,61 @@ func newLiveStore(t *testing.T, documents map[string]string) *liveStore {
 	return &liveStore{dir: t.TempDir(), documents: documents}
 }
 
-// object writes content addressed content and returns its key, hash and size.
-func (s *liveStore) object(t *testing.T, content string) (string, string, int) {
+// put writes a file of the store aside and renames it, so a relay never reads half of it.
+func (s *liveStore) put(t *testing.T, key, content string) {
 	t.Helper()
 
-	sum := sha256.Sum256([]byte(content))
-	hexSum := hex.EncodeToString(sum[:])
-	rel := filepath.Join("objects", "sha256", hexSum[:2], hexSum+".yaml")
-	full := filepath.Join(s.dir, rel)
-
+	full := filepath.Join(s.dir, key)
 	require.NoError(t, os.MkdirAll(filepath.Dir(full), storeDirMode))
-	require.NoError(t, os.WriteFile(full, []byte(content), storeFileMode))
 
-	return filepath.ToSlash(rel), hexSum, len(content)
+	tmp := full + ".tmp"
+	require.NoError(t, os.WriteFile(tmp, []byte(content), storeFileMode))
+	require.NoError(t, os.Rename(tmp, full))
+
+	// the date of a configuration is the modification time of its files: one later second for each publish, so that
+	// two generations are told apart by their dates, as the files of a bucket are
+	if !s.published.IsZero() {
+		require.NoError(t, os.Chtimes(full, s.published, s.published))
+	}
 }
 
-// publish writes the next generation: the flag sets and the documents they serve. The manifest is replaced last and
-// atomically, so a relay never reads a half written generation.
+// publish writes the next generation: the flag set files and the flag files they serve. The relay finds them on its
+// next
+// pass, the flag set files last.
 func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 	t.Helper()
 
 	s.generation++
+	s.published = clock.Now().Truncate(time.Second)
 
-	var (
-		flagSets  strings.Builder
-		manifest  strings.Builder
-		documents strings.Builder
-	)
+	if prev := s.lastPublished; !prev.IsZero() && !s.published.After(prev) {
+		s.published = prev.Add(time.Second)
+	}
 
-	flagSets.WriteString("apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n")
+	s.lastPublished = s.published
+
+	require.NoError(t, os.RemoveAll(filepath.Join(s.dir, "flagsets")))
 
 	for _, set := range sets {
-		flagSets.WriteString("  - name: " + set.Name + "\n    sources:\n      - flags-" + set.Name + "\n")
-
-		if len(set.Keys) > 0 {
-			flagSets.WriteString("    apiKeys:\n")
-
-			for _, key := range set.Keys {
-				flagSets.WriteString("      - " + key + "\n")
-			}
-		}
-
 		content, known := s.documents[set.Document]
 		require.True(t, known, "unknown flag document %q", set.Document)
 
-		key, sum, size := s.object(t, content)
-		documents.WriteString(objectEntry("flags-"+set.Name, "flags", key, sum, size))
+		s.put(t, "flags/"+set.Name+".yaml", content)
 	}
 
-	key, sum, size := s.object(t, flagSets.String())
+	for _, set := range sets {
+		var doc strings.Builder
 
-	// createdAt is the date of the configuration: the same for every relay that reads the generation, and later for
-	// a later generation
-	created := s.createdAt().Format(time.RFC3339)
+		doc.WriteString("name: " + set.Name + "\n")
 
-	manifest.WriteString("apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: " +
-		strconv.Itoa(s.generation) + "\ncreatedAt: " + created + "\nobjects:\n")
-	manifest.WriteString(objectEntry("flagsets", "flagSets", key, sum, size))
-	manifest.WriteString(documents.String())
+		if len(set.Keys) > 0 {
+			doc.WriteString("apiKeys: [" + strings.Join(set.Keys, ", ") + "]\n")
+		}
 
-	manifestPath := filepath.Join(s.dir, "manifests", "stable.yaml")
-	require.NoError(t, os.MkdirAll(filepath.Dir(manifestPath), storeDirMode))
+		doc.WriteString("flags:\n  - {key: flags/" + set.Name + ".yaml}\n")
 
-	tmp := manifestPath + ".tmp"
-	require.NoError(t, os.WriteFile(tmp, []byte(manifest.String()), storeFileMode))
-	require.NoError(t, os.Rename(tmp, manifestPath))
-}
-
-// createdAt is the createdAt of the generation the store is at: a minute per generation.
-func (s *liveStore) createdAt() time.Time {
-	return time.Date(2026, 1, 1, 0, s.generation, 0, 0, time.UTC)
-}
-
-func objectEntry(name, kind, key, sum string, size int) string {
-	return "  - name: " + name + "\n    kind: " + kind + "\n    connection: control\n    key: " + key +
-		"\n    format: yaml\n    checksum:\n      algorithm: sha256\n      value: " + strconv.Quote(sum) +
-		"\n    size: " + strconv.Itoa(size) + "\n"
+		s.put(t, "flagsets/"+set.Name+".yaml", doc.String())
+	}
 }
 
 // relayOptions are the settings of a relay that follows a live store.
@@ -159,7 +141,10 @@ func startLiveRelay(t *testing.T, store *liveStore, opts relayOptions) string {
 	}
 
 	interval := bootstrap.Duration(poll)
-	cfg.ControlPlane.Manifest.PollInterval = &interval
+	cfg.FlagSets.PollInterval = &interval
 
 	return startRelayFromConfig(t, cfg, load, opts.Stream, store.generation)
 }
+
+// createdAt is the time of the last publish: the configuration that the relay makes of it is dated after it.
+func (s *liveStore) createdAt() time.Time { return s.published }

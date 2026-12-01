@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"hash/fnv"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
@@ -37,13 +38,13 @@ const (
 	KindSegments = controlplane.KindSegments
 )
 
-// Content is one verified snapshot of published content. The manifest reader builds it; this package never
+// Content is one verified snapshot of the content. The manifest reader builds it; this package never
 // reads a manifest. Objects of another kind than [KindFlags], [KindFlagSets] and [KindSegments] are ignored.
 type Content struct {
 	// Objects are the objects by manifest object name.
 	Objects map[string]Object
-	// CreatedAt is the createdAt of the manifest: the date of the configuration, the same on every replica. Zero when
-	// the manifest has none.
+	// CreatedAt is the createdAt of a manifest that an embedder hands over; the relay leaves it zero: the date of a flag
+	// set is the newest modification time of its objects ([Object.Modified]).
 	CreatedAt time.Time
 	// Generation is the manifest generation of the content, at least 1.
 	Generation uint64
@@ -54,6 +55,10 @@ type Content struct {
 
 // Object is one object of a [Content].
 type Object struct {
+	// Modified is the modification time that the store reports for the object (for the flag set document of a flag
+	// set, the newest of the objects it is made of); zero when the store does not say. It is the same on every replica
+	// that reads the same content, so the date of a flag set derived from it is too.
+	Modified time.Time
 	// Kind is [KindFlags], [KindFlagSets] or [KindSegments].
 	Kind string
 	// Format is "yaml", "json" or (flags only) "toml".
@@ -86,4 +91,16 @@ func (o *Object) checksum() string {
 	}
 
 	return controlplane.ChecksumOf(o.Bytes).Value
+}
+
+// OriginOf is the place an object is read from: a hash of its connection and its key, the value of [Object.Origin]. It
+// is never zero.
+func OriginOf(connection, key string) uint64 {
+	sum := fnv.New64a()
+
+	_, _ = sum.Write([]byte(connection))
+	_, _ = sum.Write([]byte{0})
+	_, _ = sum.Write([]byte(key))
+
+	return max(sum.Sum64(), 1)
 }

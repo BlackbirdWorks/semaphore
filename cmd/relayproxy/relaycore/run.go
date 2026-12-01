@@ -42,6 +42,9 @@ func (c *Core) Run(ctx context.Context) error {
 
 	defer close(c.runDone)
 
+	// the cache directory brings back the last generation before the first pass
+	c.restore(ctx)
+
 	// the exporters and notifiers outlive the loops: only Shutdown ends them, with its own deadline
 	err := c.events.Start(context.WithoutCancel(ctx), c.engine.Changes())
 	if err != nil {
@@ -51,7 +54,7 @@ func (c *Core) Run(ctx context.Context) error {
 	var loops sync.WaitGroup
 
 	loops.Go(func() { c.engine.Run(runCtx) })
-	loops.Go(func() { c.source.Run(runCtx) })
+	loops.Go(func() { _ = c.data.Run(runCtx, c.feed) })
 	loops.Go(func() { c.segs.Run(runCtx) })
 	loops.Go(func() {
 		flagruntime.RunSegmentVersions(runCtx, c.holder, &flagruntime.SegmentPoll{
@@ -59,9 +62,9 @@ func (c *Core) Run(ctx context.Context) error {
 		})
 	})
 	loops.Go(func() {
-		readErr := c.reader.Run(runCtx)
-		if readErr != nil {
-			c.log.LogAttrs(runCtx, slog.LevelError, "the manifest reader stopped", slog.Any("error", readErr))
+		srcErr := c.src.Run(runCtx, c.feed)
+		if srcErr != nil {
+			c.log.LogAttrs(runCtx, slog.LevelError, "the change source stopped", slog.Any("error", srcErr))
 		}
 	})
 
@@ -70,7 +73,7 @@ func (c *Core) Run(ctx context.Context) error {
 		loops.Go(func() { _ = c.accel.Run(runCtx) })
 	}
 
-	// the writer of the cache directory outlives the reader: it writes the last snapshot before it returns
+	// the writer of the cache directory outlives the change source: it writes the last generation before it returns
 	stateStop := c.runStateWriter(ctx)
 
 	<-runCtx.Done()
@@ -109,8 +112,8 @@ func (c *Core) Reload(cfg *bootstrap.Config) error {
 		return ErrNilConfig
 	}
 
-	if cfg.ControlPlane == nil {
-		return &BuildError{Path: "controlPlane", Err: ErrNoControlPlane}
+	if !cfg.HasFlagSources() {
+		return &BuildError{Path: "flagSets", Err: ErrNoFlagSets}
 	}
 
 	c.mu.Lock()
@@ -121,13 +124,9 @@ func (c *Core) Reload(cfg *bootstrap.Config) error {
 		return ErrClosed
 	}
 
-	if c.direct != nil {
-		err := c.reloadDirect(cfg)
-		if err != nil {
-			return err
-		}
-	} else if cfg.FlagSets != nil {
-		return &BuildError{Path: "flagSets", Err: ErrModeChange}
+	err := c.reloadSources(cfg)
+	if err != nil {
+		return err
 	}
 
 	c.engine.Reload(cfg)
@@ -232,8 +231,8 @@ func (c *Core) releaseAll(ctx context.Context) {
 		c.registry.Unregister(c.segObs)
 	}
 
-	if c.readerMetrics != nil {
-		c.registry.Unregister(c.readerMetrics)
+	if c.flagMetrics != nil {
+		c.registry.Unregister(c.flagMetrics)
 	}
 
 	if c.accelMetrics != nil {

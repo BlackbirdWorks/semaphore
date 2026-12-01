@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/readertest"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
@@ -351,18 +350,6 @@ func TestConformance_HTTPStore(t *testing.T) {
 			assert.Contains(t, report.Ran, caseBodyCancelName, "a stalled body is cancelled")
 			assert.Contains(t, report.Ran, "denied-is-not-retryable")
 			assert.Contains(t, report.Ran, "throttled-is-retryable-and-throttled")
-		})
-	}
-}
-
-func TestReaderConformance_HTTPStore(t *testing.T) {
-	t.Parallel()
-
-	for _, variant := range httpVariants() {
-		t.Run(variant.name, func(t *testing.T) {
-			t.Parallel()
-
-			readertest.Run(t, variant.name, httpFixtureOf(variant.kind))
 		})
 	}
 }

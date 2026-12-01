@@ -3,6 +3,9 @@ package relay_test
 import (
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -10,38 +13,31 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
-	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/controlplane/filepublish"
-	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// publishDocument publishes the objects of generation gen of a one-flag fleet to a directory and returns the
-// manifest generation written.
-func publishDocument(t *testing.T, pub *s3publish.Publisher, flt *fleet.Fleet, gen int) uint64 {
+// writeGeneration writes the files of generation gen of a one-flag fleet to a directory: the flag files first, the flag
+// set files last.
+func writeGeneration(t *testing.T, dir string, flt *fleet.Fleet, gen int) {
 	t.Helper()
 
-	objects, err := flt.Objects(gen)
+	files, err := flt.Files(gen)
 	require.NoError(t, err)
 
-	req := s3publish.Request{Objects: make([]s3publish.Object, len(objects))}
-	for i := range objects {
-		req.Objects[i] = s3publish.Object{
-			Name: objects[i].Name, Kind: objects[i].Kind, Format: controlplane.FormatYAML, Body: objects[i].Body,
+	for _, prefix := range []string{fleet.FlagsPrefix, fleet.FlagSetsPrefix} {
+		for _, file := range files {
+			if !strings.HasPrefix(file.Key, prefix) {
+				continue
+			}
+
+			full := filepath.Join(dir, filepath.FromSlash(file.Key))
+			require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+			require.NoError(t, os.WriteFile(full, file.Body, 0o600))
 		}
 	}
-
-	res, err := pub.Publish(t.Context(), req)
-	require.NoError(t, err)
-
-	return res.Generation
-}
-
-func newPublisher(store s3publish.API) (*s3publish.Publisher, error) {
-	return s3publish.New(store, &s3publish.Config{Bucket: "b", Channel: "stable", Connection: "control"})
 }
 
 func TestStartDocument(t *testing.T) {
@@ -49,20 +45,18 @@ func TestStartDocument(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		doc         func(connection, manifest string) string
+		doc         func(connection string) string
 		wantErr     string
 		wantHealthy bool
 	}{
 		{
-			name: "a valid document",
-			doc: func(connection, manifest string) string {
-				return fleet.Bootstrap(connection, manifest, "stable")
-			},
+			name:        "a valid document",
+			doc:         fleet.Bootstrap,
 			wantHealthy: true,
 		},
 		{
 			name:    "a document that does not parse",
-			doc:     func(string, string) string { return "version: [" },
+			doc:     func(string) string { return "version: [" },
 			wantErr: "parse the relay bootstrap file",
 		},
 	}
@@ -72,24 +66,16 @@ func TestStartDocument(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			store, err := filepublish.New(dir)
-			require.NoError(t, err)
 
 			flt, err := fleet.New(
 				&fleet.Config{Now: clock.Now(), Size: fleet.Size{FlagSets: 1, FlagsPerSet: 1, Contexts: 1}, Seed: 1},
 			)
 			require.NoError(t, err)
 
-			pub, err := newPublisher(store)
-			require.NoError(t, err)
-
-			require.EqualValues(t, 1, publishDocument(t, pub, flt, fleet.First))
+			writeGeneration(t, dir, flt, fleet.First)
 
 			rel, err := relay.StartDocument(
-				tt.doc(
-					fmt.Sprintf("{type: file, path: %q}", dir),
-					pub.ManifestKey(),
-				),
+				tt.doc(fmt.Sprintf("{type: file, path: %q}", dir)),
 				nil,
 				&relay.Options{Listen: true, ReadySeconds: 60},
 			)
@@ -108,26 +94,21 @@ func TestStartDocument(t *testing.T) {
 	}
 }
 
-func TestStartDocument_LaterGeneration(t *testing.T) {
+func TestStartDocument_LatestFiles(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	store, err := filepublish.New(dir)
-	require.NoError(t, err)
 
 	flt, err := fleet.New(
 		&fleet.Config{Now: clock.Now(), Size: fleet.Size{FlagSets: 1, FlagsPerSet: 1, Contexts: 1}, Seed: 1},
 	)
 	require.NoError(t, err)
 
-	pub, err := newPublisher(store)
-	require.NoError(t, err)
-
-	require.EqualValues(t, 1, publishDocument(t, pub, flt, fleet.First))
-	require.EqualValues(t, 2, publishDocument(t, pub, flt, fleet.Reload))
+	writeGeneration(t, dir, flt, fleet.First)
+	writeGeneration(t, dir, flt, fleet.Reload)
 
 	rel, err := relay.StartDocument(
-		fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir), pub.ManifestKey(), "stable"),
+		fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir)),
 		nil,
 		&relay.Options{ReadySeconds: 60},
 	)
@@ -136,28 +117,23 @@ func TestStartDocument_LaterGeneration(t *testing.T) {
 
 	served, err := rel.Refresh(t.Context())
 	require.NoError(t, err)
-	assert.EqualValues(t, 2, served)
+	assert.EqualValues(t, 1, served, "the relay starts on the newest files: its first generation")
 }
 
 func TestRelay_Refresh(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	store, err := filepublish.New(dir)
-	require.NoError(t, err)
 
 	flt, err := fleet.New(
 		&fleet.Config{Now: clock.Now(), Size: fleet.Size{FlagSets: 1, FlagsPerSet: 3, Contexts: 1}, Seed: 1},
 	)
 	require.NoError(t, err)
 
-	pub, err := newPublisher(store)
-	require.NoError(t, err)
-
-	require.EqualValues(t, 1, publishDocument(t, pub, flt, fleet.First))
+	writeGeneration(t, dir, flt, fleet.First)
 
 	rel, err := relay.StartDocument(
-		fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir), pub.ManifestKey(), "stable"), nil, &relay.Options{},
+		fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir)), nil, &relay.Options{},
 	)
 	require.NoError(t, err)
 	t.Cleanup(rel.Close)
@@ -167,7 +143,7 @@ func TestRelay_Refresh(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, served)
 
-	require.EqualValues(t, 2, publishDocument(t, pub, flt, fleet.Reload))
+	writeGeneration(t, dir, flt, fleet.Reload)
 
 	served, err = rel.Refresh(t.Context())
 	require.NoError(t, err)
@@ -194,18 +170,13 @@ func TestStartDocumentWithManager(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			store, err := filepublish.New(dir)
-			require.NoError(t, err)
 
 			flt, err := fleet.New(
 				&fleet.Config{Now: clock.Now(), Size: fleet.Size{FlagSets: 1, FlagsPerSet: 1, Contexts: 1}, Seed: 1},
 			)
 			require.NoError(t, err)
 
-			pub, err := newPublisher(store)
-			require.NoError(t, err)
-
-			require.EqualValues(t, 1, publishDocument(t, pub, flt, fleet.First))
+			writeGeneration(t, dir, flt, fleet.First)
 
 			var (
 				mu    sync.Mutex
@@ -213,7 +184,7 @@ func TestStartDocumentWithManager(t *testing.T) {
 			)
 
 			rel, err := relay.StartDocumentWithManager(
-				fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir), pub.ManifestKey(), "stable")+tt.exporters,
+				fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir))+tt.exporters,
 				nil, &relay.Options{Listen: true, ReadySeconds: 60}, nil,
 				func(name string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
 					mu.Lock()

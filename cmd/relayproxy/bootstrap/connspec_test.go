@@ -17,12 +17,6 @@ const (
 	accessID        = "access-id"
 )
 
-const fileControlDoc = `version: 2
-connections:
-  disk: {type: file, path: /srv/control}
-controlPlane: {connection: disk, manifest: {key: m.json}}
-`
-
 func TestFileConnectionAndControlPlane(t *testing.T) {
 	t.Parallel()
 
@@ -32,7 +26,6 @@ func TestFileConnectionAndControlPlane(t *testing.T) {
 		wantErr  error
 		wantPath string
 	}{
-		{name: "file control plane", doc: fileControlDoc},
 		{
 			name:    "file without a path",
 			doc:     "version: 2\nconnections:\n  disk: {type: file}\n",
@@ -42,12 +35,6 @@ func TestFileConnectionAndControlPlane(t *testing.T) {
 			name:    "file with an s3 key",
 			doc:     "version: 2\nconnections:\n  disk: {type: file, path: /x, bucket: b}\n",
 			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.disk.bucket",
-		},
-		{
-			name: "control plane on a kinesis connection",
-			doc: "version: 2\nconnections:\n  k: {type: kinesis, region: r}\n" +
-				"controlPlane: {connection: k, manifest: {key: m.json}}\n",
-			wantErr: bootstrap.ErrWrongConnectionType, wantPath: controlConnPath,
 		},
 	}
 

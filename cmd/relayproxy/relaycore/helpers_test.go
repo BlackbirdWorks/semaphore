@@ -20,25 +20,21 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/controlplane/manifestsig"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
 	// waitBound bounds every wait of the tests; it is a failure bound, never a pause.
-	waitBound   = 30 * time.Second
-	connName    = "control"
-	channelName = "stable"
-	manifestKey = "manifests/stable.yaml"
-	flagName    = "f"
-	objA        = "flags-a"
-	objB        = "flags-b"
-	hookEnv     = "HOOK_URL"
-	setsName    = "sets"
+	waitBound = 30 * time.Second
+	connName  = "control"
+	flagName  = "f"
+	objA      = "flags-a"
+	objB      = "flags-b"
+	hookEnv   = "HOOK_URL"
 )
 
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
@@ -51,10 +47,12 @@ func newTickScheduler() *tickScheduler {
 	return &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})}
 }
 
-func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration) error {
+func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
 	s.entered <- struct{}{}
 
 	select {
+	case <-wake:
+		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("tick scheduler: %w", ctx.Err())
 	case <-s.release:
@@ -82,89 +80,59 @@ func (r *recorder) AddEvent(event events.Event) {
 func (*recorder) Start() {}
 func (*recorder) Stop()  {}
 
-// publication is what a publisher writes: flags objects by name, the document of flag sets, and the manifest.
+// publication is what a test writes into the store: flag files by name, segments files by name, and one flag set file
+// for each flag set.
 type publication struct {
 	t     *testing.T
 	put   func(key string, data []byte)
 	flags map[string][]byte
-	// segments are the objects of kind segments, by name; none by default.
+	// segments are the segments files, by name; none by default.
 	segments map[string][]byte
-	// signer signs every manifest: the signature document is written before the manifest and keeps the last
-	// signatures. A nil signer, or skipSign, writes none.
-	signer   *manifestsig.Signer
-	sigs     []manifestsig.Signature
 	sets     []controlplane.FlagSet
 	gen      uint64
-	skipSign bool
 }
 
-func (p *publication) entry(name, kind string, data []byte) (controlplane.ManifestObject, []byte) {
-	p.t.Helper()
-
-	sum := controlplane.ChecksumOf(data)
-	key, err := controlplane.ObjectKey(sum, controlplane.FormatYAML)
-	require.NoError(p.t, err)
-
-	return controlplane.ManifestObject{
-		Name: name, Kind: kind, Connection: connName, Key: key, Format: controlplane.FormatYAML,
-		Checksum: sum, Size: int64(len(data)),
-	}, data
-}
-
-// publish writes every object, then the manifest of the next generation.
+// publish writes every file, then the flag set files. The relay finds them on its next pass.
 func (p *publication) publish() {
 	p.t.Helper()
 
 	p.gen++
 
-	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: p.sets})
-	require.NoError(p.t, err)
-
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: channelName,
-		Generation: p.gen,
-	}
-
-	add := func(name, kind string, data []byte) {
-		entry, body := p.entry(name, kind, data)
-		p.put(entry.Key, body)
-
-		manifest.Objects = append(manifest.Objects, entry)
-	}
-
-	add(setsName, controlplane.KindFlagSets, doc)
-
 	for name, data := range p.flags {
-		add(name, controlplane.KindFlags, data)
+		p.put("flags/"+name+".yaml", data)
 	}
 
 	for name, data := range p.segments {
-		add(name, controlplane.KindSegments, data)
+		p.put("segments/"+name+".yaml", data)
 	}
 
-	data, err := controlplane.MarshalManifest(manifest)
-	require.NoError(p.t, err)
+	for i := range p.sets {
+		set := &p.sets[i]
 
-	p.sign(data)
-	p.put(manifestKey, data)
-}
+		var doc strings.Builder
 
-// sign writes the signature document of the manifest bytes, as the publisher does before the manifest.
-func (p *publication) sign(manifest []byte) {
-	p.t.Helper()
+		doc.WriteString("name: " + set.Name + "\n")
 
-	if p.signer == nil || p.skipSign {
-		return
+		if len(set.APIKeys) > 0 {
+			doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+		}
+
+		doc.WriteString("flags:\n")
+
+		for _, source := range set.Sources {
+			doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
+		}
+
+		if len(set.SegmentSources) > 0 {
+			doc.WriteString("segments:\n")
+
+			for _, source := range set.SegmentSources {
+				doc.WriteString("  - {key: segments/" + source + ".yaml}\n")
+			}
+		}
+
+		p.put("flagsets/"+set.Name+".yaml", []byte(doc.String()))
 	}
-
-	doc := &manifestsig.Document{Signatures: p.sigs}
-	doc.Add(p.signer.Sign(manifest))
-	p.sigs = doc.Signatures
-
-	out, err := doc.Marshal()
-	require.NoError(p.t, err)
-
-	p.put(manifestsig.KeyFor(manifestKey), out)
 }
 
 // flagsYAML is a flags object with the flag f, valued v, that tracks its evaluations.
@@ -194,10 +162,9 @@ func fileDoc(dir, cacheDir string) string {
 }
 
 func controlDoc(conn, cacheDir string) string {
-	doc := "controlPlane:\n  connection: " + conn + "\n  manifest: {key: " + manifestKey + ", channel: " +
-		channelName + ", jitter: 0}\n"
+	doc := "flagSets:\n  sources:\n    - {connection: " + conn + ", prefix: flagsets/}\n  jitter: 0\n"
 	if cacheDir != "" {
-		doc += "  cacheDir: " + cacheDir + "\n"
+		doc += "controlPlane:\n  cacheDir: " + cacheDir + "\n"
 	}
 
 	return doc + "exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " +
@@ -250,11 +217,8 @@ func newDeps(t *testing.T, opts bootstrap.LoadOptions) (*relaycore.Deps, *rig) {
 		NewManager: func(string, exporter.Config, *slog.Logger) events.EventManager {
 			return harness.exports
 		},
-		Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) { harness.rounds <- res }},
-		TuneReader: func(cfg *manifestreader.Config) {
-			cfg.FetchConcurrency = 1
-			cfg.DisableFetchSpread = true
-		},
+		Hooks:       flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) { harness.rounds <- res }},
+		TunePolling: func(cfg *polling.Config) { cfg.Concurrency = 1 },
 	}, harness
 }
 
@@ -307,10 +271,17 @@ func (r *rig) poll(t *testing.T) {
 	select {
 	case r.sched.release <- struct{}{}:
 	case <-time.After(waitBound):
-		require.FailNow(t, "the reader is not waiting for a tick")
+		require.FailNow(t, "the change source is not waiting for a tick")
 	}
 
 	r.settle(t)
+
+	// the end of the pass is handled by the flag data on its own goroutine
+	require.Eventually(t, func() bool {
+		status := r.core.Status().FlagSources
+
+		return status.Data.PassesSeen >= status.Source.Passes
+	}, waitBound, time.Millisecond)
 }
 
 // awaitGeneration waits for the engine to apply the generation.

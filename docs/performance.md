@@ -31,5 +31,5 @@ capacity promise: client and server ran on the same machine.
 - A value larger than 64 KiB is not stored, and once the stored values of one flags object reach 16 MiB the others are
   not stored. They are encoded by the request instead. A flag with `scheduledRollout` is never stored.
 - The relay needs the default JSON implementation of Go 1.27. Building with `GOEXPERIMENT=nojsonv2` is not supported.
-- A cold start with a [cache directory](concepts/control-plane-polling.md) fetches no object. Without it, the relay
+- A cold start with a [cache directory](relay-proxy/flag-sources.md#cache-directory) fetches no object. Without it, the relay
   fetches every object once.

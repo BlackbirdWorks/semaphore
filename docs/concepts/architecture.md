@@ -11,8 +11,8 @@ Both share the exact same evaluation engine.
 
 ```mermaid
 flowchart LR
-    publisher["semaphore-cli publish"] --> store["Control plane store\n(S3 bucket or directory)"]
-    store -->|"manifest poll"| proxy["Semaphore Relay Proxy\n(In-Memory Cache + Rules Engine)"]
+    you["You\n(flag files and flag set files)"] --> store["Flag source\n(S3 bucket or directory)"]
+    store -->|"poll"| proxy["Semaphore Relay Proxy\n(In-Memory Cache + Rules Engine)"]
     apps["Applications\n(OpenFeature SDK + OFREP)"] <-->|"HTTP / OFREP"| proxy
     proxy --> exporters["Exporters\n(Feature + Tracking Events)"]
     exporters --> sinks["Analytics & Storage\n(S3, Kafka, OTel, Webhook)"]
@@ -29,11 +29,11 @@ Applications use standard [OpenFeature](https://openfeature.dev) SDKs with an [O
 ### Relay Proxy
 
 - Single stateless Go binary with no database dependency.
-- Polls a manifest in a control plane store (an S3 bucket or a directory), loads the flag sets it lists into memory, and swaps them in place when a new generation appears.
+- Polls flag set files in an S3 bucket or a directory, loads the flag sets into memory, and swaps them in place when a file changes.
 - See the [Relay Proxy docs](../relay-proxy/README.md) to get started.
 
 ### Core pipelines
 
-- **[Control plane](control-plane-polling.md)**: the store the relay polls for flag sets. In the Go module, [retrievers](retriever.md) fetch flag definitions from files, object storage, Git, Kubernetes, or databases.
+- **[Flag sources](picking-up-changes.md)**: the buckets the relay polls for flag set files. In the Go module, [retrievers](retriever.md) fetch flag definitions from files, object storage, Git, Kubernetes, or databases.
 - **[Notifiers](notifier.md)**: alert external systems (Slack, Discord, Microsoft Teams, webhooks) when flag definitions change.
 - **[Exporters](exporter.md)**: send flag evaluation and tracking events to analytics or monitoring sinks.

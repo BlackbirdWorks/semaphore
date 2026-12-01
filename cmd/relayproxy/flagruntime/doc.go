@@ -1,6 +1,6 @@
 // Package flagruntime holds the immutable runtime of the relay proxy and the reconcile engine that replaces it.
 //
-// A [Runtime] is built once from one verified snapshot of the published content ([Content]) and is never
+// A [Runtime] is built once from one verified snapshot of the content ([Content]) and is never
 // changed afterwards: nothing may mutate a Runtime, a [FlagSet], a [Status] or the flags they hold. A reader
 // calls [Holder.Load] once and uses the result for the whole request; it never sees a mix of two generations.
 //

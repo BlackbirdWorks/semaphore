@@ -5,12 +5,15 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -114,7 +117,7 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func TestFleet_Objects(t *testing.T) {
+func TestFleet_Files(t *testing.T) {
 	t.Parallel()
 
 	base := newFleet(t, 7, fleet.SizeSmall())
@@ -158,10 +161,10 @@ func TestFleet_Objects(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := tt.first.Objects(tt.genA)
+			got, err := tt.first.Files(tt.genA)
 			require.NoError(t, err)
 
-			again, err := tt.second.Objects(tt.genB)
+			again, err := tt.second.Files(tt.genB)
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantEqual, assert.ObjectsAreEqual(got, again))
@@ -169,49 +172,51 @@ func TestFleet_Objects(t *testing.T) {
 	}
 }
 
-func TestFleet_Objects_Documents(t *testing.T) {
+func TestFleet_Files_Documents(t *testing.T) {
 	t.Parallel()
 
 	flt := newFleet(t, 7, fleet.SizeSmall())
 
 	for _, gen := range []int{fleet.First, fleet.Reload} {
-		objects, err := flt.Objects(gen)
+		files, err := flt.Files(gen)
 		require.NoError(t, err)
-		require.Len(t, objects, 1+len(flt.Sets))
-
-		sets, _, err := controlplane.UnmarshalFlagSet(objects[0].Body)
-		require.NoError(t, err)
-		require.Len(t, sets.FlagSets, len(flt.Sets))
+		require.Len(t, files, 2*len(flt.Sets))
 
 		for i, set := range flt.Sets {
-			assert.Equal(t, set.Name, sets.FlagSets[i].Name)
-			assert.Equal(t, []string{set.APIKey}, sets.FlagSets[i].APIKeys)
-			assert.Equal(t, []string{fleet.FlagsObject(set.Name)}, sets.FlagSets[i].Sources)
-			assert.Equal(t, fleet.FlagsObject(set.Name), objects[1+i].Name)
+			flagsFile, setFile := files[2*i], files[2*i+1]
 
-			flags, _, flagsErr := controlplane.UnmarshalFlags(objects[1+i].Body, controlplane.FormatYAML)
+			assert.Equal(t, fleet.FlagsKey(set.Name), flagsFile.Key)
+			assert.Equal(t, fleet.FlagSetKey(set.Name), setFile.Key)
+
+			doc, decodeErr := flagsource.DecodeSetFile(setFile.Body)
+			require.NoError(t, decodeErr)
+			assert.Equal(t, set.Name, doc.Name)
+			assert.Equal(t, []string{set.APIKey}, doc.APIKeys)
+			assert.Equal(t, []flagsource.Entry{{Key: fleet.FlagsKey(set.Name)}}, doc.Flags)
+
+			flags, _, flagsErr := controlplane.UnmarshalFlags(flagsFile.Body, controlplane.FormatYAML)
 			require.NoError(t, flagsErr)
 			assert.Len(t, flags, len(set.Flags))
 		}
 	}
 }
 
-func TestFleet_Objects_Reload(t *testing.T) {
+func TestFleet_Files_Reload(t *testing.T) {
 	t.Parallel()
 
 	flt := newFleet(t, 7, fleet.SizeSmall())
-	first, err := flt.Objects(fleet.First)
+	first, err := flt.Files(fleet.First)
 	require.NoError(t, err)
 
-	second, err := flt.Objects(fleet.Reload)
+	second, err := flt.Files(fleet.Reload)
 	require.NoError(t, err)
-
-	assert.Equal(t, first[0], second[0], "the flag sets do not change")
 
 	changedSets := 0
 
 	for i, set := range flt.Sets {
-		differs := !bytes.Equal(first[1+i].Body, second[1+i].Body)
+		assert.Equal(t, first[2*i+1], second[2*i+1], "the flag set file does not change")
+
+		differs := !bytes.Equal(first[2*i].Body, second[2*i].Body)
 		assert.Equal(t, len(set.Changed()) > 0, differs, set.Name)
 
 		if differs {
@@ -240,67 +245,21 @@ func TestSet_Keys(t *testing.T) {
 	}
 }
 
-func TestFleet_Manifest(t *testing.T) {
-	t.Parallel()
-
-	flt := newFleet(t, 7, fleet.SizeSmall())
-	created := clock.Now()
-
-	tests := []struct {
-		name       string
-		prefix     string
-		gen        int
-		wantNumber uint64
-	}{
-		{name: "first", gen: fleet.First, wantNumber: 1},
-		{name: "reload with a prefix", gen: fleet.Reload, prefix: "tenant/", wantNumber: 2},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			data, err := flt.Manifest(tt.gen, "stable", "control", tt.prefix, tt.wantNumber, &created)
-			require.NoError(t, err)
-
-			manifest, _, err := controlplane.UnmarshalManifest(data)
-			require.NoError(t, err)
-			require.NoError(t, controlplane.ValidateManifest(manifest))
-
-			objects, err := flt.Objects(tt.gen)
-			require.NoError(t, err)
-			require.Len(t, manifest.Objects, len(objects))
-
-			assert.Equal(t, tt.wantNumber, manifest.Generation)
-			assert.Equal(t, "stable", manifest.Channel)
-
-			for _, entry := range manifest.Objects {
-				var body []byte
-
-				for i := range objects {
-					if objects[i].Name == entry.Name {
-						body = objects[i].Body
-					}
-				}
-
-				assert.Equal(t, controlplane.ChecksumOf(body), entry.Checksum, entry.Name)
-				assert.Equal(t, int64(len(body)), entry.Size, entry.Name)
-				assert.Equal(t, "control", entry.Connection)
-				assert.Contains(t, entry.Key, tt.prefix)
-			}
-		})
-	}
-}
-
 func TestBootstrap(t *testing.T) {
 	t.Parallel()
 
-	got := fleet.Bootstrap(`{type: file, path: "/x"}`, "manifests/stable.yaml", "stable")
+	got := fleet.Bootstrap(`{type: file, path: "/x"}`)
 
-	want := "version: 2\nconnections:\n  control: {type: file, path: \"/x\"}\ncontrolPlane:\n  connection: control\n" +
-		"  manifest: {key: \"manifests/stable.yaml\", channel: stable, jitter: 0}\n"
+	want := "version: 2\nconnections:\n  control: {type: file, path: \"/x\"}\nflagSets:\n  jitter: 0\n  sources:\n" +
+		"    - {connection: control, prefix: flagsets/}\n"
 
 	assert.Equal(t, want, got)
+
+	// the loader of the relay reads it
+	cfg, err := bootstrap.Parse([]byte(strings.Replace(got, "/x", t.TempDir(), 1)), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+	require.Len(t, cfg.FlagSets.Sources, 1)
+	assert.Equal(t, fleet.FlagSetsPrefix, cfg.FlagSets.Sources[0].Prefix)
 }
 
 func TestFlag_Expect(t *testing.T) {
@@ -698,13 +657,13 @@ func TestFlag_Dates(t *testing.T) {
 	}
 }
 
-// TestObjects_TrackEvents pins that the documents are the same with and without TrackEvents, except that the flags turn
+// TestFiles_TrackEvents pins that the documents are the same with and without TrackEvents, except that the flags turn
 // event collection on.
-func TestObjects_TrackEvents(t *testing.T) {
+func TestFiles_TrackEvents(t *testing.T) {
 	t.Parallel()
 
 	for _, gen := range []int{fleet.First, fleet.Reload} {
-		off, err := newFleet(t, seed, fleet.SizeSmall()).Objects(gen)
+		off, err := newFleet(t, seed, fleet.SizeSmall()).Files(gen)
 		require.NoError(t, err)
 
 		onFleet, err := fleet.New(
@@ -712,27 +671,26 @@ func TestObjects_TrackEvents(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		tracked, err := onFleet.Objects(gen)
+		tracked, err := onFleet.Files(gen)
 		require.NoError(t, err)
 		require.Len(t, tracked, len(off))
 
 		flagFiles := 0
 
 		for i := range off {
-			assert.Equal(t, off[i].Name, tracked[i].Name)
-			assert.Equal(t, off[i].Kind, tracked[i].Kind)
+			assert.Equal(t, off[i].Key, tracked[i].Key)
 
-			if off[i].Kind != controlplane.KindFlags {
-				assert.Equal(t, off[i].Body, tracked[i].Body, "%s is not a flag file", off[i].Name)
+			if !strings.HasPrefix(off[i].Key, fleet.FlagsPrefix) {
+				assert.Equal(t, off[i].Body, tracked[i].Body, "%s is not a flag file", off[i].Key)
 
 				continue
 			}
 
 			flagFiles++
 
-			assert.NotContains(t, string(off[i].Body), "trackEvents: true", off[i].Name)
-			assert.Contains(t, string(off[i].Body), "trackEvents: false", off[i].Name)
-			assert.NotContains(t, string(tracked[i].Body), "trackEvents: false", tracked[i].Name)
+			assert.NotContains(t, string(off[i].Body), "trackEvents: true", off[i].Key)
+			assert.Contains(t, string(off[i].Body), "trackEvents: false", off[i].Key)
+			assert.NotContains(t, string(tracked[i].Body), "trackEvents: false", tracked[i].Key)
 			assert.Equal(
 				t,
 				bytes.ReplaceAll(
@@ -741,7 +699,7 @@ func TestObjects_TrackEvents(t *testing.T) {
 					[]byte("trackEvents: true"),
 				),
 				tracked[i].Body,
-				tracked[i].Name,
+				tracked[i].Key,
 			)
 		}
 

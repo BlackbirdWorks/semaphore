@@ -22,24 +22,12 @@ func keptAssertions() []archtest.Allowed {
 
 	kept := []archtest.Allowed{
 		{
-			File: "cmd/cli/publish/publish.go", Func: "leaves", Type: typeUnwrapAll,
-			Group: archtest.GroupKept, Reason: unwrap,
-		},
-		{
-			File: "cmd/cli/publish/publish.go", Func: "leaves", Type: "interface{Unwrap() error}",
-			Group: archtest.GroupKept, Reason: unwrapOne,
-		},
-		{
 			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
 		},
 		{
 			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: "interface{Unwrap() error}",
 			Group: archtest.GroupKept, Reason: unwrapOne,
-		},
-		{
-			File: "controlplane/s3publish/verify.go", Func: "flatten", Type: typeUnwrapAll,
-			Group: archtest.GroupKept, Reason: unwrap,
 		},
 		{
 			File: "internal/connection/credentials.go", Func: "newRedacted", Type: "interface{Invalidate()}",

@@ -16,7 +16,7 @@ const (
 	levelLoud            = "loud"
 	opsAddr              = ":9090"
 	pathListener1Address = "server.listeners[1].address"
-	defMaxManifest       = "Manifest"
+	defMaxManifest       = "FlagSets"
 	endpointURLKey       = "endpointUrl"
 	typeKey              = "type"
 	webhookURLKey        = "webhookUrl"
@@ -148,6 +148,6 @@ const (
 func isOverrideName(name string) bool {
 	return slices.Contains([]string{
 		bootstrap.EnvConfig, bootstrap.EnvLogLevel, bootstrap.EnvLogFormat, bootstrap.EnvListen, bootstrap.EnvOpsListen,
-		bootstrap.EnvManifestKey, bootstrap.EnvCacheDir, bootstrap.EnvShutdownDrainDelay, bootstrap.EnvShutdownTimeout,
+		bootstrap.EnvCacheDir, bootstrap.EnvShutdownDrainDelay, bootstrap.EnvShutdownTimeout,
 	}, name)
 }

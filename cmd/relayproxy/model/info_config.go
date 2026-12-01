@@ -5,21 +5,19 @@ import "time"
 // ConfigInfo is what /info says about the config v2 runtime. It never holds an API key, an admin key, a secret or the
 // bytes of an object.
 type ConfigInfo struct {
-	// Reader is the outcome of the last manifest read by the manifest reader; absent before any read.
-	Reader *ReaderInfo `json:"reader,omitempty"`
-	// Direct is the state of the source that computes the manifest from flag set files; absent in the published way.
-	Direct *DirectInfo `json:"direct,omitempty"`
+	// FlagSources is the state of the change source and of the flag data it feeds: the flag set files the relay found.
+	FlagSources *FlagSourceInfo `json:"flagSources,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, with the requests each one refused because
 	// the limit was reached; left out when no connection has a limit.
 	RequestLimits []RequestLimitInfo `json:"requestLimits,omitempty"`
-	// EventAccelerator is the state of the event accelerator of the manifest reader (S3 notifications through SQS); absent
+	// EventAccelerator is the state of the event accelerator (S3 notifications through SQS); absent
 	// when the file does not configure it. A queue that is down shows here and never makes the relay not ready.
 	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitempty"`
 	// LastRejected is the most recent rejected round, kept until a later applied round supersedes it; absent then.
 	LastRejected *ReloadInfo `json:"lastRejected,omitempty"`
 	// Reloads counts the rounds by outcome: applied, rejected, ignored.
 	Reloads map[string]uint64 `json:"reloads"`
-	// Staleness says how long ago the held configuration was last confirmed by the control plane.
+	// Staleness says how long ago the held configuration was last confirmed by the sources.
 	Staleness StalenessInfo `json:"staleness"`
 	// LastReload is the most recent round of any outcome.
 	LastReload ReloadInfo `json:"lastReload"`
@@ -34,19 +32,19 @@ type ConfigInfo struct {
 	SegmentStores []SegmentStoreInfo `json:"segmentStores,omitempty"`
 	// SegmentBindings is what the flag sets share of the dynamic segments; left out when none is served.
 	SegmentBindings *SegmentBindingsInfo `json:"segmentBindings,omitempty"`
-	// UnknownFields reports unknown fields noticed in control-plane documents, by kind; absent when zero.
+	// UnknownFields reports unknown fields noticed in flag files and segments files, by kind; absent when zero.
 	UnknownFields []UnknownFieldsInfo `json:"unknownFields,omitempty"`
-	// Withdrawn lists the flag sets removed by the publisher.
+	// Withdrawn lists the flag sets that the sources do not hold any more.
 	Withdrawn []WithdrawnInfo `json:"withdrawn"`
 	// PendingRestart names the settings that changed and need a restart.
 	PendingRestart []string `json:"pendingRestart"`
-	// Public says which flag sets serve the requests without an API key: the flag sets published without a key.
+	// Public says which flag sets serve the requests without an API key: the flag sets defined without a key.
 	Public PublicInfo `json:"public"`
 	// State says how the cache directory is doing.
 	State StateInfo `json:"state"`
-	// DisabledAdminKeys counts the admin keys that are not accepted because a flag set publishes the same key.
+	// DisabledAdminKeys counts the admin keys that are not accepted because a flag set defines the same key.
 	DisabledAdminKeys int `json:"disabledAdminKeys"`
-	// Generation is the applied manifest generation, Snapshot the local swap counter.
+	// Generation is the applied generation, Snapshot the local swap counter.
 	Generation uint64 `json:"generation"`
 	Snapshot   uint64 `json:"snapshot"`
 }
@@ -65,7 +63,7 @@ type ReloadInfo struct {
 
 // StalenessInfo is the age of the configuration.
 type StalenessInfo struct {
-	// LastConfirmed is the last poll that confirmed the held manifest, absent when there was none.
+	// LastConfirmed is the last pass that confirmed the held flag data, absent when there was none.
 	LastConfirmed *time.Time `json:"lastConfirmed,omitempty"`
 	// LastSuccessfulReload is the last applied round, absent when there was none.
 	LastSuccessfulReload *time.Time `json:"lastSuccessfulReload,omitempty"`
@@ -73,13 +71,13 @@ type StalenessInfo struct {
 	AgeSeconds float64 `json:"ageSeconds"`
 }
 
-// WithdrawnInfo is a flag set removed by the publisher.
+// WithdrawnInfo is a flag set whose file was removed.
 type WithdrawnInfo struct {
 	Name       string `json:"name"`
 	Generation uint64 `json:"generation"`
 }
 
-// PublicInfo is the status of the public namespace: the flag sets published without an API key, merged. Present
+// PublicInfo is the status of the public namespace: the flag sets defined without an API key, merged. Present
 // says that a request without a key is served.
 type PublicInfo struct {
 	// Sets are the names of the flag sets, sorted.

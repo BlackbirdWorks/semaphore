@@ -151,6 +151,9 @@
                 "controlPlane": {
                     "$ref": "#/$defs/ControlPlane"
                 },
+                "flags": {
+                    "$ref": "#/$defs/DefaultFlagSet"
+                },
                 "flagSets": {
                     "$ref": "#/$defs/FlagSets"
                 },
@@ -218,24 +221,12 @@
         },
         "ControlPlane": {
             "properties": {
-                "manifest": {
-                    "$ref": "#/$defs/Manifest"
-                },
-                "direct": {
-                    "$ref": "#/$defs/Direct"
-                },
-                "connection": {
-                    "type": "string"
-                },
                 "cacheDir": {
                     "type": "string"
                 }
             },
             "additionalProperties": false,
-            "type": "object",
-            "required": [
-                "connection"
-            ]
+            "type": "object"
         },
         "Credentials": {
             "allOf": [
@@ -377,33 +368,37 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "DefaultFlagSet": {
+            "properties": {
+                "sources": {
+                    "items": {
+                        "$ref": "#/$defs/FlagEntry"
+                    },
+                    "type": "array"
+                },
+                "segments": {
+                    "items": {
+                        "$ref": "#/$defs/FlagEntry"
+                    },
+                    "type": "array"
+                },
+                "apiKeys": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "sources"
+            ]
+        },
         "Delay": {
             "type": "string",
             "pattern": "^\\+?(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$",
             "description": "Duration string, for example 10s or 1m30s. Zero (0s) means no delay; negative durations are rejected."
-        },
-        "Direct": {
-            "properties": {
-                "pollInterval": {
-                    "$ref": "#/$defs/Duration"
-                },
-                "jitter": {
-                    "type": "number",
-                    "exclusiveMaximum": 1,
-                    "minimum": 0,
-                    "default": 0.1
-                },
-                "maxObjects": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "default": 20000
-                },
-                "claimGrace": {
-                    "$ref": "#/$defs/Duration"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
         },
         "Duration": {
             "type": "string",
@@ -1363,6 +1358,24 @@
                 "path"
             ]
         },
+        "FlagEntry": {
+            "properties": {
+                "connection": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "connection"
+            ]
+        },
         "FlagSetSource": {
             "properties": {
                 "connection": {
@@ -1380,6 +1393,28 @@
         },
         "FlagSets": {
             "properties": {
+                "pollInterval": {
+                    "$ref": "#/$defs/Duration",
+                    "description": "The loader also requires at least 1s; the schema cannot express that on a duration string.",
+                    "default": "60s"
+                },
+                "jitter": {
+                    "type": "number",
+                    "exclusiveMaximum": 1,
+                    "minimum": 0,
+                    "default": 0.1
+                },
+                "maxObjects": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 20000
+                },
+                "startTimeout": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "eventAccelerator": {
+                    "$ref": "#/$defs/EventAccelerator"
+                },
                 "sources": {
                     "items": {
                         "$ref": "#/$defs/FlagSetSource"
@@ -1921,41 +1956,6 @@
             "additionalProperties": false,
             "type": "object"
         },
-        "Manifest": {
-            "properties": {
-                "pollInterval": {
-                    "$ref": "#/$defs/Duration",
-                    "description": "The loader also requires at least 1s; the schema cannot express that on a duration string.",
-                    "default": "60s"
-                },
-                "jitter": {
-                    "type": "number",
-                    "exclusiveMaximum": 1,
-                    "minimum": 0,
-                    "default": 0.1
-                },
-                "maxObjects": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "default": 20000
-                },
-                "signatures": {
-                    "$ref": "#/$defs/Signatures"
-                },
-                "eventAccelerator": {
-                    "$ref": "#/$defs/EventAccelerator"
-                },
-                "key": {
-                    "type": "string"
-                },
-                "channel": {
-                    "type": "string",
-                    "default": "stable"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
-        },
         "Metrics": {
             "properties": {
                 "enabled": {
@@ -2137,22 +2137,6 @@
             "properties": {
                 "pprof": {
                     "$ref": "#/$defs/Pprof"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
-        },
-        "Poll": {
-            "properties": {
-                "interval": {
-                    "$ref": "#/$defs/Duration",
-                    "default": "60s"
-                },
-                "jitter": {
-                    "type": "number",
-                    "maximum": 1,
-                    "minimum": 0,
-                    "default": 0.1
                 }
             },
             "additionalProperties": false,
@@ -2358,9 +2342,6 @@
                 },
                 "maxRequestsPerSecond": {
                     "type": "integer"
-                },
-                "poll": {
-                    "$ref": "#/$defs/Poll"
                 },
                 "type": {
                     "type": "string",
@@ -2598,21 +2579,6 @@
             "additionalProperties": false,
             "type": "object"
         },
-        "Signatures": {
-            "properties": {
-                "keys": {
-                    "items": {
-                        "$ref": "#/$defs/TrustedKey"
-                    },
-                    "type": "array"
-                },
-                "required": {
-                    "type": "boolean"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
-        },
         "StoreTLS": {
             "allOf": [
                 {
@@ -2742,24 +2708,6 @@
             },
             "additionalProperties": false,
             "type": "object"
-        },
-        "TrustedKey": {
-            "properties": {
-                "id": {
-                    "type": "string"
-                },
-                "publicKey": {
-                    "type": "string"
-                },
-                "publicKeyFile": {
-                    "type": "string"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "required": [
-                "id"
-            ]
         },
         "ValidateFlags": {
             "properties": {

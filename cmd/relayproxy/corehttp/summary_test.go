@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -83,7 +82,7 @@ func TestNewConfigCollectorSharing_Concurrent(t *testing.T) {
 			t.Parallel()
 
 			src := &gatedStatus{
-				status: relaycore.Status{Source: controlsource.Status{Runtime: &flagruntime.Status{
+				status: relaycore.Status{Source: relaycore.SourceStatus{Runtime: &flagruntime.Status{
 					Snapshot: 1, Generation: 1,
 					FlagSets: manySets(),
 				}}},

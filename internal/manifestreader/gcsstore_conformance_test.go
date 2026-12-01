@@ -5,7 +5,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/readertest"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
 )
 
@@ -31,10 +30,4 @@ func TestConformance_GCSStore(t *testing.T) {
 			assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
 		})
 	}
-}
-
-func TestReaderConformance_GCSStore(t *testing.T) {
-	t.Parallel()
-
-	readertest.Run(t, nameGCS, gcsFixtureOf(""))
 }

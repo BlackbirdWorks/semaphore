@@ -11,17 +11,16 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Installation](relay-proxy/install.md)
 - [Getting started](relay-proxy/getting-started.md) and [with a directory](relay-proxy/getting-started-file-store.md) (no emulator)
 - [Bootstrap file](relay-proxy/bootstrap-config.md) (the configuration of the relay: connections, flag sets, API keys, exporters)
-- [Flag sets from your buckets](relay-proxy/flag-sources.md) (the direct way: the relay finds flag set files in S3 and serves them, no publish step)
-- [Two ways to run](relay-proxy/direct-or-published.md) (direct flag sources or a published manifest)
-- [Schema reference](reference/schema.md) (generated: bootstrap file, manifest, flag-set and segments documents)
+- [Flag sets from your buckets](relay-proxy/flag-sources.md) (the relay finds flag set files in S3 or a directory and serves them; several buckets, rate limit, rollback)
+- [Schema reference](reference/schema.md) (generated: bootstrap file and segments documents)
 - [Relay core](relay-proxy/relay-core.md) (how the relay starts, reloads in place and shuts down)
-- [Runbook](relay-proxy/runbook.md) (store outage, bad object, rejected generation, `pendingRestart`, key rotation, rollback)
+- [Runbook](relay-proxy/runbook.md) (store outage, invalid flag set file, rejected change, `pendingRestart`, key rotation, rollback)
 - [Security](relay-proxy/security.md) (admin keys, API keys, what is never logged, cache directory, TLS)
 - [Probes and observability](relay-proxy/probes.md) (`/livez`, `/readyz`, `/startupz`, the `/info` config section and the metrics)
 - [Observability](relay-proxy/observability.md) and [profiling](relay-proxy/profiling.md)
 - [API endpoints](relay-proxy/endpoints.md)
 - [Change stream limits](relay-proxy/stream-limits.md) (cap of open streams, reconnect jitter, key in a header)
-- [Event accelerator](relay-proxy/event-accelerator.md) (poll the manifest as soon as S3 says it changed)
+- [Event accelerator](relay-proxy/event-accelerator.md) (look at the bucket as soon as S3 says something changed)
 - [Client compatibility](relay-proxy/client-compatibility.md) (OpenFeature and OFREP provider test coverage)
 - [Performance](performance.md) (what to expect: throughput, latency and thousands of flag sets, and the limits)
 - [Advanced usage](relay-proxy/advanced-usage.md) (manual refresh, flag validation, FIPS)
@@ -32,14 +31,10 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Evaluation context](concepts/evaluation-context.md)
 - [Flag sets](concepts/flagset.md) (definition, API keys and what a key gets)
 - [Live reload](concepts/live-reload.md) (what a reload keeps, flag-set states, what needs a restart)
-- [Manifest and document model](concepts/manifest-and-documents.md)
 - [Connections](concepts/connections.md)
 - [Events and notifiers](concepts/events-and-notifiers.md)
-- [Control-plane polling](concepts/control-plane-polling.md) (poll settings, request budget, failures, cache directory)
-- [Control-plane file store](concepts/control-plane-file-store.md)
-- [Control-plane HTTP store](concepts/control-plane-http-store.md)
-- [Control-plane Google Cloud Storage and Azure Blob Storage stores](concepts/control-plane-cloud-stores.md)
-- [Manifest signing](relay-proxy/manifest-signing.md) (ed25519 signature of the manifest, verified by the relay)
+- [How the relay picks up changes](concepts/picking-up-changes.md) (poll settings, failures, cache directory, metrics)
+- [Directory as flag source](concepts/directory-flag-source.md)
 - [Retrievers](concepts/retriever.md), [exporters](concepts/exporter.md), [notifiers](concepts/notifier.md)
 
 ## Configure flags
@@ -63,10 +58,8 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Getting started](go-module/getting-started.md)
 - [Configuration](go-module/configuration.md)
 - [Store flags](go-module/store_file.md), [target a user](go-module/target_user.md), [collect data](go-module/data_collection.md), [notifiers](go-module/notifier.md)
-- [Control plane document format](go-module/controlplane.md) (manifest, flag-set documents and flag objects for publishers)
+- [Flag and segments files (Go package `controlplane`)](go-module/controlplane.md) (the flag file and segments file types and checks of the Go package)
 - [Segment stores](go-module/segment-stores.md) (Redis and Valkey segment providers, for embedding the engine)
-- [Document versions and compatibility](go-module/document-versioning.md)
-- [Publish to S3 (`s3publish`)](go-module/s3publish.md) (upload protocol: objects first, manifest last, conditional writes)
 
 ## Migration
 - [Migrate from GO Feature Flag](migration/from-go-feature-flag.md)
@@ -78,7 +71,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [JsonLogic behaviour changes (`jsonlogic` v3.11.0)](migration/jsonlogic-3-11.md)
 
 ## Tooling
-- [Command line](tooling/cli.md): [evaluate](tooling/evaluate.md), [lint](tooling/linter.md), [generate](tooling/generate.md), [publish](tooling/publish.md), [config](tooling/config.md), [segment](tooling/segment.md)
+- [Command line](tooling/cli.md): [evaluate](tooling/evaluate.md), [lint](tooling/linter.md), [generate](tooling/generate.md), [config](tooling/config.md), [segment](tooling/segment.md)
 - [Auto-complete (JSON schema)](tooling/autocomplete.md)
 
 ## Contributing

@@ -11,9 +11,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.time.Duration;
-import java.util.HexFormat;
 import java.util.concurrent.TimeUnit;
 
 /** The relay under test: the real binary, a file store with flags.yaml served to the key Scenarios.API_KEY. */
@@ -123,31 +121,17 @@ final class Relay implements AutoCloseable {
         }
     }
 
-    private static String entry(String name, String kind, String key, String sum, int size) {
-        return "  - name: " + name + "\n    kind: " + kind + "\n    connection: control\n    key: " + key
-                + "\n    format: yaml\n    checksum:\n      algorithm: sha256\n      value: \"" + sum + "\"\n    size: "
-                + size + "\n";
-    }
-
-    private static String object(Path store, String name, String kind, String content) throws Exception {
-        byte[] data = content.getBytes(StandardCharsets.UTF_8);
-        String sum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
-        String rel = "objects/sha256/" + sum.substring(0, 2) + "/" + sum + ".yaml";
-        Path target = store.resolve(rel);
+    private static void put(Path store, String key, String content) throws Exception {
+        Path target = store.resolve(key);
         Files.createDirectories(target.getParent());
-        Files.write(target, data);
-        return entry(name, kind, rel, sum, data.length);
+        Files.writeString(target, content);
     }
 
+    /** The flag file first, the flag set file after it: the relay finds the flag set file and the file it names. */
     private static void writeStore(Path store, String flagsYaml) throws Exception {
-        String flagSets = "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: integration\n"
-                + "    sources:\n      - integration-flags\n    apiKeys:\n      - " + Scenarios.API_KEY + "\n";
-        String manifest = "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: 1\nobjects:\n"
-                + object(store, "flagsets", "flagSets", flagSets)
-                + object(store, "integration-flags", "flags", flagsYaml);
-        Path target = store.resolve("manifests/stable.yaml");
-        Files.createDirectories(target.getParent());
-        Files.writeString(target, manifest);
+        put(store, "flags/integration.yaml", flagsYaml);
+        put(store, "flagsets/integration.yaml", "name: integration\napiKeys: [" + Scenarios.API_KEY + "]\n"
+                + "flags:\n  - {key: flags/integration.yaml}\n");
     }
 
     private void cleanup() throws IOException {

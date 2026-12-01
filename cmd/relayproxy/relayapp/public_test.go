@@ -10,8 +10,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 )
 
 const (
@@ -199,33 +197,4 @@ func TestRunKeylessCollectorDropsTheEventsOfPrivateFlags(t *testing.T) {
 	status, _ = doRequest(t, http.MethodPost, rig.url+collectorPath, collectorBody(privateFlag), keyed)
 	assert.Equal(t, http.StatusOK, status)
 	assert.Equal(t, notPublicLine(2), droppedNotPublic(t, rig))
-}
-
-// A generation in which two public flag sets define one flag key is rejected with its code, the refresh says so and
-// says which generation the relay runs.
-func TestRunRefreshReportsARejectedPublicConflict(t *testing.T) {
-	t.Parallel()
-
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
-	rig.awaitGeneration(1)
-
-	headers := http.Header{headerAPIKey: {adminKey}}
-
-	rig.store.publishDocs(publicSets(openSet), map[string]string{
-		flagsObject: flagYAML(1), openObject: flagYAMLOf(publicFlag, 7),
-	})
-
-	status, body := doRequest(t, http.MethodPost, rig.url+refreshPath, "", headers)
-	require.Equal(t, http.StatusOK, status, body)
-	assert.JSONEq(t, `{"result":"updated","generation":2,"refreshed":true,"changed":true,"applied":true,`+
-		`"appliedGeneration":2}`, body)
-
-	rig.store.publishDocs(publicSets(openSet, "other"), map[string]string{
-		flagsObject: flagYAML(1), openObject: flagYAMLOf(publicFlag, 7), otherObject: flagYAMLOf(publicFlag, 8),
-	})
-
-	status, body = doRequest(t, http.MethodPost, rig.url+refreshPath, "", headers)
-	require.Equal(t, http.StatusOK, status, body)
-	assert.JSONEq(t, `{"result":"updated","generation":3,"refreshed":true,"changed":true,"applied":false,`+
-		`"appliedGeneration":2,"rejection":"`+flagruntime.CodeBuildFailed+`"}`, body)
 }

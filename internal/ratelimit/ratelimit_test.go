@@ -26,10 +26,10 @@ func (s *store) Get(context.Context, manifestreader.GetRequest) (manifestreader.
 	return manifestreader.Object{Bytes: []byte("x")}, nil
 }
 
-func (s *store) List(context.Context, manifestreader.ListRequest) ([]manifestreader.ListEntry, error) {
+func (s *store) List(context.Context, manifestreader.ListRequest) (manifestreader.ListPage, error) {
 	s.lists.Add(1)
 
-	return nil, nil
+	return manifestreader.ListPage{}, nil
 }
 
 func TestWrap(t *testing.T) {

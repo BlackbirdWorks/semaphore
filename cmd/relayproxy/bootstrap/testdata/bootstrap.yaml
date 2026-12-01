@@ -25,7 +25,6 @@ connections:
     type: s3
     region: us-east-1
     bucket: acme-control
-    poll: {interval: 60s, jitter: 0.1}
   flags-eu:
     type: s3
     region: eu-west-1
@@ -113,14 +112,16 @@ auth:
   adminKeys:
     - 7d9f1e0c-6a43-4c2e-9d57-0f6b3f0f1a11
     - {fromEnv: SEMAPHORE_ADMIN_KEY}
+flags:
+  sources:
+    - {connection: control, key: shared/flags.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/prod-us-east-1/}
+  pollInterval: 60s
+  jitter: 0.1
+  maxObjects: 20000
 controlPlane:
-  connection: control
-  manifest:
-    key: manifests/prod-us-east-1/stable.json
-    channel: stable
-    pollInterval: 60s
-    jitter: 0.1
-    maxObjects: 20000
   cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true

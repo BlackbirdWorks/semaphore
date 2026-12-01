@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -13,64 +12,53 @@ const (
 	directSetFile = "apiKeys: [" + tenantKey + "]\nflags:\n  - {key: flags/a.yaml}\n"
 )
 
-// The relay that reads the flag set files itself serves what the relay that reads a published manifest serves for the
-// same flags and keys: the same status and the same bytes, on every endpoint a client uses.
-func TestDirectServesTheBytesOfThePublishedWay(t *testing.T) {
+// The plain form of the bootstrap file: the `flags` section names the flag files, and there is no flag set file
+// anywhere. With no API key the flag set is public; a changed flag file and a new one below the prefix are served
+// after one pass.
+func TestRunServesTheFlagsSectionWithNoFlagSetFile(t *testing.T) {
 	t.Parallel()
 
-	published := startRelay(t, &rigOptions{})
-	published.awaitGeneration(1)
+	rig := startRelay(t, &rigOptions{
+		plain:  "flags:\n  sources:\n    - {connection: " + connName + ", prefix: flags/}\n",
+		direct: func(s *store) { s.put("flags/a.yaml", []byte(flagYAML(1))) },
+	})
+	rig.awaitGeneration(1)
 
-	direct := startRelay(t, &rigOptions{direct: func(s *store) {
-		s.put("flags/a.yaml", []byte(flagYAML(1)))
-		s.put("flagsets/"+tenantSet+".yaml", []byte(directSetFile))
-	}})
-	direct.awaitGeneration(1)
+	status, value := rig.evaluate("")
+	assert.Equal(t, http.StatusOK, status, "a request with no key is served by the public flag set")
+	assert.InDelta(t, 1, value, 0)
 
-	keyed := http.Header{headerAPIKey: {tenantKey}, headerContentType: {mimeJSON}}
-	tests := []struct {
-		header http.Header
-		name   string
-		method string
-		path   string
-		body   string
-	}{
-		{name: "the configuration", method: http.MethodPost, path: "/v1/flag/configuration", body: "{}", header: keyed},
-		{name: "the flag change", method: http.MethodGet, path: "/v1/flag/change", header: keyed},
-		{name: "all the flags", method: http.MethodPost, path: "/v1/allflags", body: contextBody, header: keyed},
-		{name: "the evaluation", method: http.MethodPost, path: "/v1/feature/f/eval", body: evalBody, header: keyed},
-		{name: "the OFREP evaluation", method: http.MethodPost, path: evalPath, header: keyed,
-			body: ofrepBody},
-		{name: "the OFREP bulk evaluation", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", header: keyed,
-			body: ofrepBody},
-		{name: "the manifest", method: http.MethodGet, path: "/openfeature/v0/manifest", header: keyed},
-		{name: "a wrong key", method: http.MethodPost, path: evalPath, body: `{"context":{}}`,
-			header: http.Header{headerAPIKey: {"nope"}, headerContentType: {mimeJSON}}},
-	}
+	// a changed flag file and a new one below the prefix: both are served after one pass
+	rig.store.put("flags/a.yaml", []byte(flagYAML(2)))
+	rig.store.put("flags/b.yaml", []byte(flagYAMLOf("g", 7)))
+	rig.store.gen++
+	rig.poll()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	_, value = rig.evaluate("")
+	assert.InDelta(t, 2, value, 0)
 
-			wantStatus, want := doRequest(t, tt.method, published.url+tt.path, tt.body, tt.header)
-			gotStatus, got := doRequest(t, tt.method, direct.url+tt.path, tt.body, tt.header)
+	status, body := doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody, http.Header{
+		headerContentType: {mimeJSON},
+	})
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, body, `"value":7`)
+}
 
-			assert.Equal(t, wantStatus, gotStatus)
-			assert.Equal(t, want, got)
-		})
-	}
+// With apiKeys in the section the flag set is private: a request with no key is refused, the key is served.
+func TestRunServesTheFlagsSectionWithKeys(t *testing.T) {
+	t.Parallel()
 
-	// the flag change endpoint also tells that a client can ask conditionally: the ETag of the content is the same
-	for _, rig := range []*relayRig{published, direct} {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rig.url+"/v1/flag/change", http.NoBody)
-		require.NoError(t, err)
+	rig := startRelay(t, &rigOptions{
+		plain: "flags:\n  sources:\n    - {connection: " + connName + ", key: flags/a.yaml}\n" +
+			"  apiKeys: [" + tenantKey + "]\n",
+		direct: func(s *store) { s.put("flags/a.yaml", []byte(flagYAML(1))) },
+	})
+	rig.awaitGeneration(1)
 
-		req.Header.Set(headerAPIKey, tenantKey)
+	status, _ := rig.evaluate("")
+	assert.Equal(t, http.StatusUnauthorized, status)
 
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		require.NoError(t, resp.Body.Close())
-
-		assert.NotEmpty(t, resp.Header.Get("ETag"))
-	}
+	status, value := rig.evaluate(tenantKey)
+	assert.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 1, value, 0)
 }

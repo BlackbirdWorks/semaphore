@@ -310,9 +310,11 @@ func TestValueEncoding_SameBytes(t *testing.T) {
 		name     string
 		yaml     string
 		wantHeld []string
+		// raw feeds the flags to the engine without the checks of the flag data, for the flags that they refuse
+		raw bool
 	}{
 		{name: "values of every kind and the flags that change them", yaml: richFlagsYAML,
-			wantHeld: strings.Fields(richHeld)},
+			wantHeld: strings.Fields(richHeld), raw: true},
 		{name: "generated values", yaml: genYAML, wantHeld: genHeld},
 		{name: "other generated values", yaml: otherGenYAML, wantHeld: otherGenHeld},
 		{
@@ -322,7 +324,7 @@ func TestValueEncoding_SameBytes(t *testing.T) {
 		},
 		{name: "object with keys that are not strings has no encoding",
 			yaml:     "odd-flag:\n  variations: {A: {1: one, 2: two}, B: {x: 1}}\n  defaultRule: {variation: A}\n",
-			wantHeld: []string{"odd-flag/B"}},
+			wantHeld: []string{"odd-flag/B"}, raw: true},
 	}
 
 	contexts := []evalContext{{key: "u1", tier: tierVIP}, {key: "u2"}, {key: "u3", tier: "basic"}, {}}
@@ -331,8 +333,8 @@ func TestValueEncoding_SameBytes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newV2With(t, &v2Options{flags: tt.yaml})
-			adapter := corehttp.NewAdapter(rig.core)
+			rig := newV2With(t, &v2Options{flags: tt.yaml, raw: tt.raw})
+			adapter := corehttp.NewAdapter(rig.source)
 			flags := flagNames(tt.yaml)
 			want := slices.Clone(tt.wantHeld)
 			slices.Sort(want)
@@ -382,7 +384,7 @@ func TestValueEncoding_TagsOfARollingUpgrade(t *testing.T) {
 		},
 	}
 
-	rig := newV2With(t, &v2Options{flags: richFlagsYAML})
+	rig := newV2With(t, &v2Options{flags: richFlagsYAML, raw: true})
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -417,7 +419,7 @@ func TestValueEncoding_ReloadWhileEvaluating(t *testing.T) {
 	const swaps = 12
 
 	rig := newV2With(t, &v2Options{flags: genFlagsYAML(1)})
-	adapter := corehttp.NewAdapter(rig.core)
+	adapter := corehttp.NewAdapter(rig.source)
 	endpoints := newEndpoints(adapter)
 
 	retired, err := adapter.FlagSet(tenantKey)
@@ -544,7 +546,7 @@ func TestValueEncoding_FlagSetsOfObjects(t *testing.T) {
 	t.Parallel()
 
 	rig := newV2With(t, &v2Options{flags: "seed:\n  variations: {A: {s: 1}}\n  defaultRule: {variation: A}\n"})
-	adapter := corehttp.NewAdapter(rig.core)
+	adapter := corehttp.NewAdapter(rig.source)
 
 	const (
 		objA = "shared:\n  variations: {A: {from: a, list: [1]}}\n  defaultRule: {variation: A}\n" +
@@ -594,11 +596,11 @@ func TestValueEncoding_FlagSetsOfObjects(t *testing.T) {
 	rig.flags[flagsObject] = []byte(
 		objA + "added:\n  variations: {A: {added: 2}, B: 1}\n  defaultRule: {variation: A}\n",
 	)
-	rig.publish(t)
-	rig.poll(t)
+	rig.refreshWithoutChange(t)
 
-	// the flag is invalid on its own (variations of two types), the object still decodes: the new value {"added":2}
-	// would show if the flag were taken
+	// the flag is invalid on its own (variations of two types): the flag check refuses the flag file as a whole and
+	// the flag set keeps the last good file, so no new generation comes and the new value {"added":2} would show if
+	// the flag were taken
 	assert.Equal(
 		t,
 		`{"added":1}`,
@@ -630,7 +632,7 @@ func TestValueEncoding_Budget(t *testing.T) {
 	}
 
 	rig := newV2With(t, &v2Options{flags: builder.String()})
-	adapter := corehttp.NewAdapter(rig.core)
+	adapter := corehttp.NewAdapter(rig.source)
 
 	var held []string
 

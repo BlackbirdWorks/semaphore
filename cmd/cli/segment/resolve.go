@@ -40,11 +40,11 @@ type namedDoc struct {
 	label string
 }
 
-// resolve reads the bootstrap file and the segments document (a file, or the segments objects that the manifest of the
-// control plane lists) and returns the target: key, layout and version key come from the definition, the key prefix
+// resolve reads the bootstrap file and the segments file and returns the target: key, layout and version key come
+// from the definition, the key prefix
 // from the connection, the normalization and the longest id from the resolver settings of the bootstrap file, as the
 // relay reads them.
-func resolve(ctx context.Context, com *Common, deps *Deps) (*resolved, error) {
+func resolve(_ context.Context, com *Common, deps *Deps) (*resolved, error) {
 	secrets := bootstrap.LoadOptions{LookupEnv: deps.LookupEnv, ReadFile: deps.ReadFile, SkipRelayChecks: true}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: com.Config}, secrets)
@@ -52,7 +52,7 @@ func resolve(ctx context.Context, com *Common, deps *Deps) (*resolved, error) {
 		return nil, fmt.Errorf("bootstrap file: %w", err)
 	}
 
-	docs, err := loadDocuments(ctx, com, cfg, secrets, deps)
+	docs, err := loadDocuments(com, deps)
 	if err != nil {
 		return nil, err
 	}
@@ -82,12 +82,10 @@ func resolve(ctx context.Context, com *Common, deps *Deps) (*resolved, error) {
 	return &resolved{cfg: cfg, conn: &conn, target: target, connName: def.Connection, secrets: secrets}, nil
 }
 
-// loadDocuments reads the file that --segments names, or, without it, the segments documents of the control plane.
-func loadDocuments(
-	ctx context.Context, com *Common, cfg *bootstrap.Config, secrets bootstrap.LoadOptions, deps *Deps,
-) ([]namedDoc, error) {
+// loadDocuments reads the file that --segments names.
+func loadDocuments(com *Common, deps *Deps) ([]namedDoc, error) {
 	if com.Segments == "" {
-		return planeDocuments(ctx, cfg, secrets, deps)
+		return nil, ErrNoSegmentsFile
 	}
 
 	data, err := deps.ReadFile(com.Segments)

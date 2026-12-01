@@ -78,7 +78,7 @@ func (c *Config) validate(pos positions, sources map[string]string, opts LoadOpt
 		check.notifier("notifiers."+name, &notifier)
 	}
 
-	check.controlPlane()
+	check.flagSetsSection()
 	check.segments()
 
 	return errors.Join(check.errs...)
@@ -505,17 +505,10 @@ func (v *validator) connection(path string, conn Connection) {
 
 	if s := conn.S3; s != nil {
 		v.require(path+".region", strings.TrimSpace(s.Region) != "", "")
-		v.jitter(path+".poll.jitter", *s.Poll.Jitter)
 		v.oneOf(path+".requestChecksumCalculation", s.RequestChecksumCalculation, ChecksumWhenSupported,
 			ChecksumWhenRequired)
 		v.oneOf(path+".responseChecksumValidation", s.ResponseChecksumValidation, ChecksumWhenSupported,
 			ChecksumWhenRequired)
-	}
-}
-
-func (v *validator) jitter(path string, j float64) {
-	if !(j >= 0 && j <= 1) {
-		v.failf(path, ErrInvalidValue, "expected a number between 0 and 1")
 	}
 }
 

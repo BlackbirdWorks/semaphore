@@ -1,6 +1,8 @@
 package flagruntime
 
 import (
+	"time"
+
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -45,6 +47,8 @@ type docState struct {
 
 // setSpec is the definition of a flag set in force.
 type setSpec struct {
+	// doc is the name of the flag set document that defines the entry: its modification time dates the flag set.
+	doc     string
 	name    string
 	sources []string
 	// segSources are the names of the segments objects whose segments the rules of the flag set can use.
@@ -81,6 +85,8 @@ type state struct {
 	objects   map[string]*objState
 	setStatus map[string]*FlagSetStatus
 	public    *publicView
+	// stamps are the modification times of the content that was built, by object name.
+	stamps    map[string]time.Time
 	entries   []EntryProblem
 	withdrawn []WithdrawnSet
 	namesVer  uint64

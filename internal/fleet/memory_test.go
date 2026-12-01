@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -112,18 +111,12 @@ func TestFleet_Memory(t *testing.T) {
 	require.NoError(t, err)
 
 	store := openFile(t)
-	pub, err := s3publish.New(
-		store.api,
-		&s3publish.Config{Bucket: store.bucket, Channel: channel, Connection: connection},
-	)
-	require.NoError(t, err)
 
-	_, err = publish(t.Context(), pub, flt, fleet.First)
-	require.NoError(t, err)
+	require.NoError(t, writeGeneration(t.Context(), store, flt, fleet.First))
 
 	before := heapNow() // the generator and the documents of the test are in it: they are not the relay
 
-	rel, err := relay.StartDocument(fleet.Bootstrap(store.connection, pub.ManifestKey(), channel), nil,
+	rel, err := relay.StartDocument(fleet.Bootstrap(store.connection), nil,
 		&relay.Options{Listen: true, ReadySeconds: readySeconds})
 	require.NoError(t, err)
 
@@ -150,8 +143,7 @@ func TestFleet_Memory(t *testing.T) {
 			gen = fleet.Reload
 		}
 
-		_, pubErr := publish(t.Context(), pub, flt, gen)
-		require.NoError(t, pubErr)
+		require.NoError(t, writeGeneration(t.Context(), store, flt, gen))
 
 		_, refErr := rel.Refresh(t.Context())
 		require.NoError(t, refErr)

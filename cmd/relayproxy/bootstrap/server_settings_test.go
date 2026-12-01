@@ -10,8 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 )
 
-const settingsBase = "version: 2\nconnections:\n  c: {type: file, path: /x}\ncontrolPlane:\n  connection: c\n" +
-	"  manifest: {key: m.yaml}\n"
+const settingsBase = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n"
 
 // defaultWindow is the reconnect window of a file that sets none.
 const defaultWindow = "1s-15s"
@@ -61,17 +60,17 @@ func TestServerSettings(t *testing.T) {
 		{
 			name:    "a negative cap",
 			doc:     settingsBase + "server:\n  streams: {maxConnections: -1}\n",
-			wantErr: "server.streams.maxConnections (line 8): invalid value: expected zero (no cap) or more",
+			wantErr: "server.streams.maxConnections (line 7): invalid value: expected zero (no cap) or more",
 		},
 		{
 			name:    "a reconnect window above ten minutes",
 			doc:     settingsBase + "server:\n  streams: {reconnectMax: 11m}\n",
-			wantErr: "server.streams.reconnectMax (line 8): invalid value: expected at most 10m0s",
+			wantErr: "server.streams.reconnectMax (line 7): invalid value: expected at most 10m0s",
 		},
 		{
 			name:    "a lower end above the upper end",
 			doc:     settingsBase + "server:\n  streams: {reconnectMin: 20s, reconnectMax: 5s}\n",
-			wantErr: "server.streams.reconnectMin (line 8): invalid value: expected at most server.streams.reconnectMax",
+			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
 		},
 		{
 			name:    "an unknown key under streams",
@@ -113,7 +112,7 @@ func TestServerSettings(t *testing.T) {
 		{
 			name:    "a negative collector event limit",
 			doc:     settingsBase + "server:\n  collector: {maxEvents: -1}\n",
-			wantErr: "server.collector.maxEvents (line 8): invalid value: expected zero (the default) or more",
+			wantErr: "server.collector.maxEvents (line 7): invalid value: expected zero (the default) or more",
 		},
 		{
 			name:    "a collector event limit that is not a number",
@@ -137,7 +136,7 @@ func TestServerSettings(t *testing.T) {
 		{
 			name: "pprof needs an ops listener",
 			doc:  settingsBase + "server:\n  ops: {pprof: {enabled: true}}\n",
-			wantErr: "server.ops.pprof.enabled (line 8): invalid value: needs a listener with role ops, " +
+			wantErr: "server.ops.pprof.enabled (line 7): invalid value: needs a listener with role ops, " +
 				"pprof is never served on the api listener",
 		},
 		{
@@ -148,7 +147,7 @@ func TestServerSettings(t *testing.T) {
 		{
 			name:    "a stream URL that is not http",
 			doc:     settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"ftp://flags.example.com\"}\n",
-			wantErr: "server.ofrepEventStream.baseUrl (line 8): invalid value: expected an http or https URL",
+			wantErr: "server.ofrepEventStream.baseUrl (line 7): invalid value: expected an http or https URL",
 		},
 		{
 			name:    "a stream URL with credentials",
@@ -163,7 +162,7 @@ func TestServerSettings(t *testing.T) {
 		{
 			name:    "a negative inactivity delay",
 			doc:     settingsBase + "server:\n  ofrepEventStream: {inactivityDelaySec: -1}\n",
-			wantErr: "server.ofrepEventStream.inactivityDelaySec (line 8): invalid value: expected zero or more seconds",
+			wantErr: "server.ofrepEventStream.inactivityDelaySec (line 7): invalid value: expected zero or more seconds",
 		},
 		{
 			name:    "a size that is a bare number",

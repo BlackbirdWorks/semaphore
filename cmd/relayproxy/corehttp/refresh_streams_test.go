@@ -19,7 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
@@ -65,31 +64,27 @@ func TestAdapter_Refresh(t *testing.T) {
 		{
 			name: "applied",
 			source: refreshSource{result: relaycore.RefreshResult{
-				Poll: manifestreader.RefreshResult{
-					Poll: manifestreader.PollStatus{Result: manifestreader.PollUpdated}, Generation: 4, Changed: true,
-				},
+				Poll:   relaycore.PollResult{Result: service.PollUpdated, Generation: 4, Changed: true},
 				Engine: applied, Running: 4,
 			}},
 			want: service.RefreshOutcome{
-				Result: manifestreader.PollUpdated, Generation: 4, Changed: true, Applied: true, AppliedGeneration: 4,
+				Result: service.PollUpdated, Generation: 4, Changed: true, Applied: true, AppliedGeneration: 4,
 			},
 		},
 		{
 			name: "rejected by the engine",
 			source: refreshSource{result: relaycore.RefreshResult{
-				Poll: manifestreader.RefreshResult{
-					Poll: manifestreader.PollStatus{Result: manifestreader.PollUpdated}, Generation: 5, Changed: true,
-				},
+				Poll:   relaycore.PollResult{Result: service.PollUpdated, Generation: 5, Changed: true},
 				Engine: rejected, Running: 4,
 			}},
 			want: service.RefreshOutcome{
-				Result: manifestreader.PollUpdated, Generation: 5, Changed: true, Applied: false, AppliedGeneration: 4,
+				Result: service.PollUpdated, Generation: 5, Changed: true, Applied: false, AppliedGeneration: 4,
 				Rejection: flagruntime.CodeBuildFailed,
 			},
 		},
 		{
 			name:    "the reader does not poll",
-			source:  refreshSource{err: manifestreader.ErrNotPolling},
+			source:  refreshSource{err: service.ErrNotPolling},
 			wantErr: service.ErrNotPolling,
 		},
 		{name: "another failure", source: refreshSource{err: errRefreshBoom}, wantErr: errRefreshBoom},

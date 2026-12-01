@@ -13,8 +13,7 @@ import (
 func TestMetricsSegmentLabels(t *testing.T) {
 	t.Parallel()
 
-	const base = "version: 2\nconnections:\n  c: {type: file, path: /x}\ncontrolPlane:\n  connection: c\n" +
-		"  manifest: {key: m.yaml}\n"
+	const base = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n"
 
 	tests := []struct {
 		name           string
@@ -33,11 +32,11 @@ func TestMetricsSegmentLabels(t *testing.T) {
 		{
 			name:    "a cap without the series",
 			doc:     base + "observability:\n  metrics: {maxSegmentLabels: 20}\n",
-			wantErr: "maxSegmentLabels (line 8): invalid value: needs observability.metrics.perSegmentLabels: true",
+			wantErr: "maxSegmentLabels (line 7): invalid value: needs observability.metrics.perSegmentLabels: true",
 		},
 		{
 			name: "a negative cap", doc: base + "observability:\n  metrics: {maxSegmentLabels: -1}\n",
-			wantErr: "observability.metrics.maxSegmentLabels (line 8): invalid value: expected at least 1",
+			wantErr: "observability.metrics.maxSegmentLabels (line 7): invalid value: expected at least 1",
 		},
 	}
 

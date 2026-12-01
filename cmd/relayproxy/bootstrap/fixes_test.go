@@ -50,8 +50,11 @@ func TestParseErrorsDocumentsAndScalars(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidSecret, wantPath: tcAuthAdminkeys0, wantLine: 3,
 		},
 		{
-			name: "NaN jitter", doc: s3Pre + "    poll: {jitter: .nan}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.a.poll.jitter", wantLine: 6,
+			name:     "NaN jitter",
+			doc:      oneConn + "flagSets:\n  sources: [{connection: a}]\n  jitter: .nan\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathFlagSetsJitter,
+			wantLine: 5,
 		},
 		{
 			name:     "merge key under a connection",
@@ -126,11 +129,6 @@ func TestParseErrorsValidationGaps(t *testing.T) {
 			wantErr:  bootstrap.ErrDuplicateName,
 			wantPath: "server.listeners[0].protocols[1]",
 			wantLine: 4,
-		},
-		{
-			name:    "blank channel",
-			doc:     control + "controlPlane:\n  connection: control\n  manifest: {key: m.json, channel: \"  \"}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "controlPlane.manifest.channel", wantLine: 6,
 		},
 		{
 			name:    "zero value of a key of another kind",
@@ -245,7 +243,7 @@ func TestOverrideErrorsNameTheirSource(t *testing.T) {
 
 	doc := "version: 2\nobservability:\n  logging: {level: warn}\nconnections:\n" +
 		"  control: {type: s3, region: r, bucket: b}\n" +
-		"controlPlane:\n  connection: control\n  manifest: {key: file.json}\n"
+		"flagSets:\n  sources: [{connection: control}]\n"
 
 	tests := []struct {
 		env      envMap
@@ -315,12 +313,14 @@ func TestUnrelatedVariablesAreNeverRead(t *testing.T) {
 		return "", false
 	}}
 
+	opts.SkipRelayChecks = true
+
 	_, err := bootstrap.Parse([]byte("version: 2\n"), nil, opts)
 	require.NoError(t, err)
 
 	want := []string{
 		bootstrap.EnvLogLevel, bootstrap.EnvLogFormat, bootstrap.EnvListen, bootstrap.EnvOpsListen,
-		bootstrap.EnvShutdownDrainDelay, bootstrap.EnvShutdownTimeout,
+		bootstrap.EnvShutdownDrainDelay, bootstrap.EnvShutdownTimeout, bootstrap.EnvCacheDir,
 	}
 	assert.Equal(t, want, read)
 }

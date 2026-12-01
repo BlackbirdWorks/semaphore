@@ -12,10 +12,11 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/reloadstats"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
@@ -35,14 +36,14 @@ type Deps struct {
 	Logger *slog.Logger
 	// Registerer receives the collector of the events; nil registers nothing.
 	Registerer prometheus.Registerer
-	// Scheduler replaces the timer of the polling loop of the reader (tests drive the rounds with it).
-	Scheduler manifestreader.Scheduler
+	// Scheduler replaces the timer of the polling loop of the change source (tests drive the passes with it).
+	Scheduler polling.Scheduler
 	// SegmentWait replaces the timer of the watcher of the version keys of the dynamic segments; nil is a timer.
 	SegmentWait flagruntime.Wait
-	// Jitter replaces the random source of the reader: it returns a value in [0, 1).
+	// Jitter replaces the random source of the change source: it returns a value in [0, 1).
 	Jitter func() float64
-	// TuneReader changes the configuration of the reader after it was made from the bootstrap file.
-	TuneReader func(*manifestreader.Config)
+	// TunePolling changes the configuration of the change source after it was made from the bootstrap file.
+	TunePolling func(*polling.Config)
 	// StateFS is the file system of the cache directory; nil is the real one.
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
@@ -62,25 +63,25 @@ type Deps struct {
 	Connection []connection.Option
 }
 
-// Status is the status of a core: the joined status of the reader, the source and the engine, the one of the
+// Status is the status of a core: the joined status of the change source, the flag data and the engine, the one of the
 // exporters and notifiers, and the cache directory. It holds no API key and no secret.
 type Status struct {
-	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
-	Segments SegmentsStatus `json:"segments"`
+	// Accelerator is the status of the event accelerator; nil when it is not configured.
+	Accelerator *eventaccel.Status `json:"eventAccelerator,omitempty"`
 	// CacheDirDisabled is the reason there is no cache directory although one was asked for; empty otherwise.
 	CacheDirDisabled string `json:"cacheDirDisabled,omitempty"`
-	// Accelerator is the status of the event accelerator of the manifest reader; nil when it is not configured.
-	Accelerator *eventaccel.Status `json:"eventAccelerator,omitempty"`
-	// Events is the status of the exporters and notifiers.
-	Events events.Status `json:"events"`
-	// Reloads counts the rounds of the engine by outcome since the core was built.
-	Reloads ReloadStats `json:"reloads"`
-	// Direct is the status of the source that computes the manifest; nil in the published way.
-	Direct *directsource.Status `json:"direct,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
 	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
-	// Source is the status of the reader, the engine and the running runtime.
-	Source controlsource.Status `json:"source"`
+	// Reloads counts the rounds of the engine by outcome since the core was built.
+	Reloads ReloadStats `json:"reloads"`
+	// Source is the status of the engine and the running runtime.
+	Source SourceStatus `json:"source"`
+	// FlagSources is the status of the change source and of the flag data it feeds.
+	FlagSources FlagSourcesStatus `json:"flagSources"`
+	// Events is the status of the exporters and notifiers.
+	Events events.Status `json:"events"`
+	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
+	Segments SegmentsStatus `json:"segments"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
 	ShuttingDown bool `json:"shuttingDown"`
 	// Bootstrapped is true once the first round that carried the bootstrap file ended, whatever its outcome. It is a
@@ -88,26 +89,16 @@ type Status struct {
 	Bootstrapped bool `json:"bootstrapped"`
 }
 
-// RequestLimitStatus is the request limit of one connection and what it refused.
-type RequestLimitStatus struct {
-	// Connection is the name of the connection.
-	Connection string `json:"connection"`
-	// MaxPerSecond is the limit of maxRequestsPerSecond.
-	MaxPerSecond int `json:"maxPerSecond"`
-	// Refused counts the requests that were not made because the limit was reached.
-	Refused uint64 `json:"refused"`
-}
-
-// WorkStats is the work the relay does besides serving, read at scrape time by the metrics and by nothing on the path
-// of a probe: it takes locks and walks caches that [Core.Status] does not.
-type WorkStats struct {
-	// StateWriter is the work of the writer of the cache directory; zero when there is no cache directory.
-	StateWriter StateWriterStats `json:"stateWriter"`
-	// Evaluation is the view of the caches of the evaluation service that every flag set shares: the queries it
-	// compiled and parsed, and what it keeps. Reading it takes no part in an evaluation.
-	Evaluation flagdef.Stats `json:"evaluation"`
-	// RefreshWaiting is the number of refresh calls that wait for the next round of the manifest reader.
-	RefreshWaiting int `json:"refreshWaiting"`
+// SourceStatus is the status of the engine and of the runtime that serves now.
+type SourceStatus struct {
+	// Round is the result of the last round of the engine, applied, ignored or rejected.
+	Round flagruntime.RoundResult `json:"round"`
+	// Runtime is the status tree of the runtime that serves now.
+	Runtime *flagruntime.Status `json:"runtime"`
+	// State is the state of the cache directory.
+	State manifestreader.StateStatus `json:"state"`
+	// LastGeneration is the generation of the last content that was handed to the engine.
+	LastGeneration uint64 `json:"lastGeneration"`
 }
 
 // ReloadStats counts the rounds of the engine (the bootstrap round, every manifest generation and every reload of
@@ -139,59 +130,62 @@ const (
 
 // Core is the assembled relay core.
 type Core struct {
-	collector   prometheus.Collector
+	hooks manifestreader.Hooks
+	// src is the change source; poll is the same source as the polling implementation, for what only it can do
+	// (set its sources on a reload).
+	src         flagsource.Source
 	registry    prometheus.Registerer
 	shutdownErr error
-	log         *slog.Logger
-	factory     *connection.Factory
-	// stores are the object stores of the connections, in the order of their names: when the core is released their
-	// idle connections are closed, then their clients (a store without either does nothing).
-	stores []manifestreader.ObjectStore
-	svc    *flagdef.Service
+	collector   prometheus.Collector
+	// writer hands the cache directory what the runtime serves; nil without a cache directory.
+	writer *statewriter.Writer
+	// segObs counts what the resolvers of the dynamic segments do, for each connection.
+	segObs *segmentobs.Observers
 	holder *flagruntime.Holder
 	engine *flagruntime.Engine
 	eval   *flagruntime.Evaluator
-	reader *manifestreader.Reader
-	// accel is the event accelerator of the reader, nil when the file does not ask for it.
+	// released is closed when the cleanup ran, exactly once, after the loops ended.
+	released chan struct{}
+	poll     *polling.Source
+	// data is the flag data, fed by the events of the source on the channel between them.
+	data    *flagdata.Consumer
+	feed    chan flagsource.Event
+	factory *connection.Factory
+	// finished is closed when the first Shutdown did its work, with its error in shutdownErr (written before the
+	// close).
+	finished chan struct{}
+	// accel is the event accelerator of the change source, nil when the file does not ask for it.
 	accel  *eventaccel.Accelerator
-	source *controlsource.Source
 	events *events.Runtime
 	state  *statedir.Store
 	// limits are the request limits of the connections that have one, by connection name.
 	limits map[string]*ratelimit.Store
-	// writer hands the cache directory what the runtime serves; nil without a cache directory.
-	writer *statewriter.Writer
+	log    *slog.Logger
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
-	// segObs counts what the resolvers of the dynamic segments do, for each connection.
-	segObs *segmentobs.Observers
+	svc  *flagdef.Service
 	// segWait is the timer of the watcher of the version keys.
 	segWait flagruntime.Wait
 	// jitter is the serialized source of Deps.Jitter, nil when there is none.
 	jitter func() float64
 	// segJitter spreads the first poll of each binding of the dynamic segments.
 	segJitter func(time.Duration) time.Duration
-	// readerMetrics is the collector of the reader of the manifest, registered when there is a registry.
-	readerMetrics *metric.ManifestReader
-	accelMetrics  *metric.EventAccelerator
-	cancel        context.CancelFunc
+	// flagMetrics is the collector of the flag sources, registered when there is a registry.
+	flagMetrics  *metric.FlagSource
+	accelMetrics *metric.EventAccelerator
+	cancel       context.CancelFunc
 	// runDone is closed when the loops of Run ended and the cache directory was flushed.
-	runDone chan struct{}
-	// finished is closed when the first Shutdown did its work, with its error in shutdownErr (written before the
-	// close).
-	finished chan struct{}
-	// released is closed when the cleanup ran, exactly once, after the loops ended.
-	released chan struct{}
-	// direct is the source that computes the manifest; nil in the published way.
-	direct *directsource.Source
-
+	runDone       chan struct{}
 	unknownFields unknownTracker
-
 	stateDisabled string
-	reloads       reloadstats.Counter
+	// stores are the object stores of the connections, in the order of their names: when the core is released their
+	// idle connections are closed, then their clients (a store without either does nothing).
+	stores  []manifestreader.ObjectStore
+	reloads reloadstats.Counter
+	// refreshing counts the refresh calls that wait.
+	refreshing atomic.Int64
 	// releaseOnce runs the cleanup once.
 	releaseOnce sync.Once
-
 	// mu guards phase and cancel: the one place the lifecycle is decided.
 	mu sync.Mutex
 	// shutdownStarted lets the first Shutdown do the work.
@@ -217,21 +211,15 @@ func (c *Core) DropNotPublic(count int) { c.events.DropNotPublic(count) }
 
 // Status returns a snapshot of the status. It reads atomics and immutable values and never blocks.
 func (c *Core) Status() Status {
-	source := c.source.Status()
-	if c.state != nil {
-		// the writes end between the rounds of the reader: the state of the directory is read now
-		source.Reader.State = c.state.Hooks().StateStatus()
+	source := SourceStatus{
+		Runtime: c.holder.Load().Status, Round: c.engine.Result(), LastGeneration: c.data.Status().Generation,
 	}
-
-	var direct *directsource.Status
-
-	if c.direct != nil {
-		status := c.direct.Status()
-		direct = &status
+	if c.hooks.StateStatus != nil {
+		source.State = c.hooks.StateStatus()
 	}
 
 	return Status{
-		Direct:           direct,
+		FlagSources:      FlagSourcesStatus{Source: c.src.Stats(), Data: c.data.Status()},
 		RequestLimits:    c.requestLimits(),
 		Accelerator:      c.acceleratorStatus(),
 		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
@@ -248,7 +236,7 @@ func (c *Core) WorkStats() WorkStats {
 		written = c.writer.Stats()
 	}
 
-	return WorkStats{StateWriter: written, Evaluation: c.svc.Stats(), RefreshWaiting: c.reader.RefreshWaiting()}
+	return WorkStats{StateWriter: written, Evaluation: c.svc.Stats(), RefreshWaiting: c.refreshWaiting()}
 }
 
 // requestLimits reads the limits of the connections, in name order.
@@ -263,14 +251,4 @@ func (c *Core) requestLimits() []RequestLimitStatus {
 	}
 
 	return out
-}
-
-// readerStatus is the status of the reader with the state of the cache directory as it is now.
-func (c *Core) readerStatus() manifestreader.Status {
-	status := c.reader.Status()
-	if c.state != nil {
-		status.State = c.state.Hooks().StateStatus()
-	}
-
-	return status
 }

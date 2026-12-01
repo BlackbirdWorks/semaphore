@@ -12,13 +12,11 @@ const (
 	DefaultServiceName    = "semaphore"
 	DefaultSampler        = "parentbased_always_off"
 	DefaultPollInterval   = 60 * time.Second
-	DefaultClaimGrace     = 10 * time.Minute
 	DefaultJitter         = 0.1
 	DefaultConnectTimeout = 10 * time.Second
 	DefaultRequestTimeout = 30 * time.Second
 	DefaultMaxAttempts    = 3
 	DefaultMaxBackoff     = 20 * time.Second
-	DefaultChannel        = "stable"
 	DefaultMaxObjects     = 20000
 	DefaultFlushInterval  = 60 * time.Second
 	DefaultMaxEvents      = 100000
@@ -81,27 +79,20 @@ func (c *Config) applyDefaults() {
 		c.Segments.applyDefaults()
 	}
 
-	if c.ControlPlane != nil {
-		if c.FlagSets != nil {
-			direct := &c.ControlPlane.Direct
-			direct.PollInterval = orDefault(direct.PollInterval, Duration(DefaultPollInterval))
-			direct.Jitter = orDefault(direct.Jitter, DefaultJitter)
-			direct.MaxObjects = orDefault(direct.MaxObjects, DefaultMaxObjects)
-			direct.ClaimGrace = orDefault(direct.ClaimGrace, Duration(DefaultClaimGrace))
-		}
+	if c.FlagSets == nil && c.Flags != nil {
+		// the settings of the polling are the ones of flagSets; with no flag set files there are no sources there
+		c.FlagSets = &FlagSets{}
+	}
 
-		manifest := &c.ControlPlane.Manifest
-		if manifest.Channel == "" {
-			manifest.Channel = DefaultChannel
-		}
+	if c.FlagSets != nil {
+		sets := c.FlagSets
+		sets.PollInterval = orDefault(sets.PollInterval, Duration(DefaultPollInterval))
+		sets.Jitter = orDefault(sets.Jitter, DefaultJitter)
+		sets.MaxObjects = orDefault(sets.MaxObjects, DefaultMaxObjects)
 
-		manifest.PollInterval = orDefault(manifest.PollInterval, Duration(DefaultPollInterval))
-		manifest.Jitter = orDefault(manifest.Jitter, DefaultJitter)
-		manifest.MaxObjects = orDefault(manifest.MaxObjects, DefaultMaxObjects)
-
-		if manifest.Accelerator != nil {
-			manifest.Accelerator.MinInterval = orDefault(
-				manifest.Accelerator.MinInterval,
+		if sets.EventAccelerator != nil {
+			sets.EventAccelerator.MinInterval = orDefault(
+				sets.EventAccelerator.MinInterval,
 				Duration(DefaultAcceleratorInterval),
 			)
 		}
@@ -206,13 +197,6 @@ func (c Connection) applyDefaults() {
 	}
 
 	if s3Conn := c.S3; s3Conn != nil {
-		if s3Conn.Poll == nil {
-			s3Conn.Poll = &Poll{}
-		}
-
-		s3Conn.Poll.Interval = orDefault(s3Conn.Poll.Interval, Duration(DefaultPollInterval))
-		s3Conn.Poll.Jitter = orDefault(s3Conn.Poll.Jitter, DefaultJitter)
-
 		if s3Conn.RequestChecksumCalculation == "" {
 			s3Conn.RequestChecksumCalculation = ChecksumWhenSupported
 		}
@@ -253,3 +237,11 @@ func (e *Exporter) applyDefaults() {
 		}
 	}
 }
+
+// The bounds of the polling of the flag set sources.
+const (
+	// MinPollInterval is the shortest accepted poll interval.
+	MinPollInterval = time.Second
+	// MaxJitterFraction is the exclusive upper bound of the jitter fraction.
+	MaxJitterFraction = 1.0
+)

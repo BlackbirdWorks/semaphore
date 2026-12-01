@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
@@ -42,22 +41,6 @@ func (b *lockedBuffer) Write(data []byte) (int, error) {
 	}
 
 	return n, nil
-}
-
-// reloadLines returns the lines of the reload log, in order.
-func (b *lockedBuffer) reloadLines() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	var out []string
-
-	for line := range strings.SplitSeq(b.buf.String(), "\n") {
-		if strings.Contains(line, `msg="runtime reload"`) {
-			out = append(out, line)
-		}
-	}
-
-	return out
 }
 
 func (b *lockedBuffer) all() string {
@@ -91,94 +74,65 @@ const (
 	flagsC      = "flags-c"
 )
 
-// TestNewConfigCollector_RejectedFlags: an invalid flag is counted once, when the version of its object arrives, as
-// dropped (nothing to fall back on) or kept (the last valid definition serves); the same content in a later
-// generation counts nothing; the objects by state are exported; the log has one applied line per generation and
-// no key.
-func TestNewConfigCollector_RejectedFlags(t *testing.T) {
+// TestFlagSources_InvalidFlagFile: a flag file with an invalid flag is refused as a whole (a flag set that has no
+// earlier
+// version of it is not served), a flag set keeps serving the last good version of the file, /info names the file and
+// says whether a previous version serves, and neither the log nor /info holds a key or a value of the file.
+func TestFlagSources_InvalidFlagFile(t *testing.T) {
 	t.Parallel()
 
 	logs := &lockedBuffer{}
 	rig := newV2With(t, &v2Options{cold: true, logger: newTestLogger(logs)})
 
-	step := func(flags map[string]string) {
-		t.Helper()
-
-		for name, data := range flags {
-			rig.flags[name] = []byte(data)
-		}
-
-		rig.sets = []controlplane.FlagSet{
-			{Name: setName, Sources: []string{flagsObject, flagsB}, APIKeys: []string{tenantKey}},
-		}
-		rig.publish(t)
-		rig.tick(t)
-		rig.awaitGeneration(t, rig.gen)
+	rig.sets = []controlplane.FlagSet{
+		{Name: setName, Sources: []string{flagsB}, APIKeys: []string{tenantKey}},
 	}
 
-	wantMetrics := func(kept, dropped, presentKept, presentDropped, ok, invalid int) {
-		t.Helper()
+	status := func() int {
+		code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"good", `{"context":{}}`, keyHeader(tenantKey))
 
-		want := fmt.Sprintf(`
-%s
-# TYPE semaphore_flag_rejected_total counter
-semaphore_flag_rejected_total{reason="dropped"} %d
-semaphore_flag_rejected_total{reason="kept"} %d
-%s
-# TYPE semaphore_flags_rejected gauge
-semaphore_flags_rejected{reason="dropped"} %d
-semaphore_flags_rejected{reason="kept"} %d
-%s
-# TYPE semaphore_object_oldest_unapplied_age_seconds gauge
-semaphore_object_oldest_unapplied_age_seconds 0
-# HELP semaphore_object_status Source objects by state: ok, stale, missing, pending, invalid.
-# TYPE semaphore_object_status gauge
-semaphore_object_status{state="invalid"} %d
-semaphore_object_status{state="missing"} 0
-semaphore_object_status{state="ok"} %d
-semaphore_object_status{state="pending"} 0
-semaphore_object_status{state="stale"} 0
-`, helpRejected, dropped, kept, helpPresent, presentDropped, presentKept, helpObjectAge, invalid, ok)
-
-		require.NoError(t, testutil.GatherAndCompare(
-			rig.metrics.Registry,
-			strings.NewReader(want),
-			"semaphore_flag_rejected_total",
-			"semaphore_object_status",
-			"semaphore_object_oldest_unapplied_age_seconds",
-		))
+		return code
 	}
 
-	// generation 1: the invalid flag has nothing to fall back on
-	step(map[string]string{flagsB: flagsWithBad})
-	wantMetrics(0, 1, 0, 1, 3, 0)
+	invalid := func() []model.FlagSourceInvalidInfo {
+		_, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
 
-	// generation 2: the same objects again, the rejection is still there and counts nothing more
-	step(nil)
-	wantMetrics(0, 1, 0, 1, 3, 0)
+		var info model.InfoResponse
+		require.NoError(t, json.Unmarshal(body, &info))
+		require.NotNil(t, info.Config.FlagSources)
 
-	// generation 3: a new version of the object, in which the flag that was valid is kept and the other dropped
-	// again, and an object that does not decode
-	step(map[string]string{flagsB: flagsAllBad, flagsC: "not: [valid"})
-	wantMetrics(1, 2, 1, 1, 3, 1)
-
-	lines := logs.reloadLines()
-	line := func(generation int) string {
-		for _, l := range lines {
-			if strings.Contains(l, fmt.Sprintf("generation=%d ", generation)) {
-				return l
-			}
-		}
-
-		return ""
+		return info.Config.FlagSources.Invalid
 	}
 
-	assert.Contains(t, line(1), "rejected=1")
-	assert.Contains(t, line(1), "objects.ok=3")
-	assert.Contains(t, line(2), "flags.created=0 flags.updated=0 flags.deleted=0")
-	assert.Contains(t, line(2), "rejected=1")
-	assert.Contains(t, line(3), "objects.invalid=1")
-	assert.Contains(t, line(3), "rejected=2")
+	// no earlier version: the flag set is not served
+	rig.flags[flagsB] = []byte(flagsWithBad)
+	rig.refreshWithoutChange(t)
+
+	assert.Equal(t, http.StatusUnauthorized, status())
+
+	list := invalid()
+	require.Len(t, list, 1)
+	assert.False(t, list[0].KeptPrevious)
+	assert.NotEmpty(t, list[0].Reason)
+
+	// a good version is served
+	rig.flags[flagsB] = []byte("good:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n")
+	rig.publish(t)
+	rig.tick(t)
+	rig.awaitGeneration(t, rig.gen)
+
+	assert.Equal(t, http.StatusOK, status())
+	assert.Empty(t, invalid())
+
+	// a bad version again: the last good version keeps serving, and the file is named
+	rig.flags[flagsB] = []byte(flagsAllBad)
+	rig.refreshWithoutChange(t)
+
+	assert.Equal(t, http.StatusOK, status())
+
+	list = invalid()
+	require.Len(t, list, 1)
+	assert.True(t, list[0].KeptPrevious)
 
 	for _, secret := range []string{tenantKey, adminKey} {
 		assert.NotContains(t, logs.all(), secret)
@@ -201,7 +155,7 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 	}
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 1)
+	rig.awaitGeneration(t, rig.gen)
 	rig.setAdmin(t, adminKey+", "+second)
 
 	evaluate := func(key string) int {
@@ -307,7 +261,7 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 
 	assert.Equal(t, 2, warnings, "once for each time the collision is new")
 	assert.Equal(t, strings.Count(logs.all(), "admin-key-collision"), strings.Count(logs.all(), adminKey))
-	assert.Equal(t, uint64(1), rig.core.Status().Source.Runtime.Generation, "no generation was rejected")
+	assert.Equal(t, rig.gen, rig.core.Status().Source.Runtime.Generation, "no generation was rejected")
 }
 
 type fixedSource struct {
@@ -402,7 +356,7 @@ func TestConfigCollector_Collect(t *testing.T) {
 			}
 
 			col := corehttp.NewConfigCollector(&fixedSource{status: relaycore.Status{
-				Source:  controlsource.Status{Runtime: runtimeStatus},
+				Source:  relaycore.SourceStatus{Runtime: runtimeStatus},
 				Reloads: relaycore.ReloadStats{FlagsRejected: tt.rejected},
 			}})
 

@@ -74,7 +74,8 @@ func documents(t *testing.T) []document {
 	return out
 }
 
-// Every manifest, flag-set and segments document of the pages decodes strictly (no unknown field) and passes the
+// Every segments document of the pages (and a manifest or flag-set document, when one is shown) decodes strictly
+// (no unknown field) and passes the
 // validation of the control-plane package.
 func TestDocumentedControlPlaneDocumentsAreValid(t *testing.T) {
 	t.Parallel()
@@ -116,9 +117,8 @@ func TestDocumentedControlPlaneDocumentsAreValid(t *testing.T) {
 		})
 	}
 
-	for _, kind := range []string{kindManifest, kindFlagSet, kindSegments} {
-		assert.Positive(t, found[kind], "the pages show a %s document", kind)
-	}
+	// the relay reads flag set files, flag files and segments files: no page teaches a manifest any more
+	assert.Positive(t, found[kindSegments], "the pages show a %s document", kindSegments)
 }
 
 // The detection finds a document by its top-level kind, in yaml and in json, and nothing else.

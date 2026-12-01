@@ -24,8 +24,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
-	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -236,20 +234,14 @@ func logSink() *eventSink {
 	}
 }
 
-// publicObjects is the flag set without API keys: the caller without a key is served by it.
-func publicObjects(t *testing.T) []fleet.Object {
-	t.Helper()
-
-	sets, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{
-		FlagSets: []controlplane.FlagSet{{Name: publicSet, Sources: []string{publicSet + "-flags"}}},
-	})
-	require.NoError(t, err)
-
+// publicFiles is the flag set without API keys: the caller without a key is served by it.
+func publicFiles() []fleet.File {
 	flags := "" + publicFlag + ": {variations: {on: true, off: false}, defaultRule: {variation: \"on\"}}\n"
+	setFile := "name: " + publicSet + "\nflags:\n  - {key: " + fleet.FlagsKey(publicSet) + "}\n"
 
-	return []fleet.Object{
-		{Name: publicSet + "-sets", Kind: controlplane.KindFlagSets, Body: sets},
-		{Name: publicSet + "-flags", Kind: controlplane.KindFlags, Body: []byte(flags)},
+	return []fleet.File{
+		{Key: fleet.FlagsKey(publicSet), Body: []byte(flags)},
+		{Key: fleet.FlagSetKey(publicSet), Body: []byte(setFile)},
 	}
 }
 
@@ -498,19 +490,13 @@ func runEvents(t *testing.T, sink *eventSink) {
 	require.NoError(t, err)
 
 	store := openFile(t)
-	pub, err := s3publish.New(
-		store.api,
-		&s3publish.Config{Bucket: store.bucket, Channel: channel, Connection: connection},
-	)
-	require.NoError(t, err)
+	extra := publicFiles()
 
-	extra := publicObjects(t)
-	_, err = publish(t.Context(), pub, flt, fleet.First, extra...)
-	require.NoError(t, err)
+	require.NoError(t, writeGeneration(t.Context(), store, flt, fleet.First, extra...))
 
 	trackDir := t.TempDir()
-	doc := fleet.Bootstrap(store.connection, pub.ManifestKey(), channel)
-	doc = strings.Replace(doc, "controlPlane:", sink.connections+"controlPlane:", 1) +
+	doc := fleet.Bootstrap(store.connection)
+	doc = strings.Replace(doc, "flagSets:", sink.connections+"flagSets:", 1) +
 		"exporters:\n  " + featureExporter + ": " + sink.section + "\n  " + trackingExporter +
 		": {kind: file, eventType: tracking, outputDir: " + fmt.Sprintf("%q", trackDir) +
 		", format: json, flushInterval: 1h, maxEventInMemory: 64}\n"
@@ -591,8 +577,7 @@ func runEvents(t *testing.T, sink *eventSink) {
 	// the workers keep sending while the reload is published and served: the counts bracket the swap
 	sentBefore := drv.sent.Load()
 
-	_, err = publish(t.Context(), pub, flt, fleet.Reload, extra...)
-	require.NoError(t, err)
+	require.NoError(t, writeGeneration(t.Context(), store, flt, fleet.Reload, extra...))
 
 	served, err := rel.Refresh(t.Context())
 	require.NoError(t, err)

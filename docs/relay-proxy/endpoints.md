@@ -18,7 +18,7 @@ Check the [**OpenAPI specification**](https://github.com/BlackbirdWorks/semaphor
 | `POST /v1/flag/configuration`           | Current flag configuration.                                            |
 | `GET /openfeature/v0/manifest`          | OpenFeature flag manifest.                                             |
 | `POST /admin/v1/flags/validate`         | Validate a flag file.                                                  |
-| `POST /admin/v1/retriever/refresh`      | Poll the control plane now (admin key); answers the result, the generation and whether it changed. |
+| `POST /admin/v1/retriever/refresh`      | Look at the flag set files now (admin key); answers the result, the generation and whether it changed. |
 | `GET /health`, `GET /info`, `GET /metrics` | Monitoring (on the `ops` listener when there is one; `/metrics` requires `observability.metrics.enabled`). |
 | `GET /livez`, `GET /readyz`, `GET /startupz` | Probes, see [probes](probes.md). |
 | `GET /debug/pprof/` | Profiler, on the `ops` listener only and only when `server.ops.pprof.enabled` is set, see [profiling](profiling.md). |

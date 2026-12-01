@@ -1,0 +1,81 @@
+obj-flag:
+  variations:
+    A: {name: on, items: [1, 2.5, "x"], nested: {deep: true, none: null}, zeta: 1, alpha: 2}
+    B: {}
+  defaultRule: {variation: A}
+arr-flag:
+  variations:
+    A: [1, "two", [3], {four: 4}, null]
+    B: []
+  defaultRule: {variation: A}
+html-flag:
+  variations:
+    A: {s: "<script>alert(1)</script> & \u2028 \u2029 \u00e9 \t \" \\ ", "<k&>": 1}
+    B: {"<>&": "\u2028"}
+  defaultRule: {variation: A}
+numbers-flag:
+  variations:
+    A: {int: 42, big: 9007199254740993, float: 3.14, exp: 1e21, small: 1e-7, negzero: -0.0, neg: -5, zero: 0.0,
+        hundred: 100.0, huge: 1.7976931348623157e308}
+    B: {floats: [0.1, 1e6, 1e-6, 123456789.125, 5e-324]}
+  defaultRule: {variation: B}
+unicode-flag:
+  variations:
+    A: {"h\u00e9llo": "w\u00f6rld", "\u65e5\u672c": "\u8a9e", "\U0001F600": "\U0001F389", "": "empty key"}
+    B: {"\u65e5\u672c\u8a9e": ["\u65e5\u672c\u8a9e"]}
+  defaultRule: {variation: A}
+scalar-flag:
+  variations: {A: "plain", B: "a <string> & more"}
+  defaultRule: {variation: B}
+number-flag:
+  variations: {A: 42, B: 1.5e300}
+  defaultRule: {variation: B}
+empty-flag:
+  variations: {A: {}, B: {a: {}}}
+  defaultRule: {variation: A}
+empty-array-flag:
+  variations: {A: [], B: [[]]}
+  defaultRule: {variation: B}
+rule-flag:
+  variations: {A: {tier: vip, list: [1, 2]}, B: {tier: other}}
+  targeting:
+    - {name: vip, query: 'tier eq "vip"', variation: A}
+  defaultRule: {variation: B}
+bucket-flag:
+  variations: {A: {bucket: a}, B: {bucket: b}}
+  defaultRule:
+    percentage: {A: 50, B: 50}
+disabled-flag:
+  disable: true
+  variations: {A: {x: 1}, B: {y: 2}}
+  defaultRule: {variation: A}
+scheduled-over-flag:
+  variations: {A: {v: 1, list: [1]}, B: {v: 2, list: [2]}}
+  defaultRule: {variation: A}
+  scheduledRollout:
+    - date: 2022-01-01T00:00:00Z
+      defaultRule: {variation: B}
+scheduled-future-flag:
+  variations: {A: {v: 1}, B: {v: 2}}
+  defaultRule: {variation: A}
+  scheduledRollout:
+    - date: 2030-01-01T00:00:00Z
+      defaultRule: {variation: B}
+scheduled-values-flag:
+  variations: {A: {v: 1}, B: {v: 2}}
+  defaultRule: {variation: A}
+  scheduledRollout:
+    - date: 2022-01-01T00:00:00Z
+      variations: {A: {v: "changed"}, B: {v: 3}}
+experiment-flag:
+  variations: {A: {on: true}, B: {on: false}}
+  defaultRule: {variation: A}
+  experimentation:
+    start: 2025-06-10T00:00:00Z
+    end: 2025-06-20T00:00:00Z
+ramp-flag:
+  variations: {A: {on: true}, B: {on: false}}
+  defaultRule:
+    progressiveRollout:
+      initial: {variation: B, percentage: 0, date: 2025-06-01T00:00:00Z}
+      end: {variation: A, percentage: 100, date: 2025-07-01T00:00:00Z}

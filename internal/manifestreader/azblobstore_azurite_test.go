@@ -15,7 +15,6 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/azure/azurite"
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/readertest"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
 )
 
@@ -154,11 +153,5 @@ func TestAzurite(t *testing.T) {
 			"cancel-while-reading-the-body":        "hang-body: " + noArrange,
 		}, report.Unsupported)
 		assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
-	})
-
-	t.Run("reader", func(t *testing.T) {
-		t.Parallel()
-
-		readertest.Run(t, "azurite", fixture)
 	})
 }

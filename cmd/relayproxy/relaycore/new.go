@@ -11,10 +11,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
@@ -40,15 +38,8 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		return nil, ErrNilConfig
 	}
 
-	plane := cfg.ControlPlane
-	if plane == nil {
-		return nil, &BuildError{Path: "controlPlane", Err: ErrNoControlPlane}
-	}
-
-	if cfg.FlagSets == nil {
-		if _, ok := cfg.Connections[plane.Connection]; !ok {
-			return nil, &BuildError{Path: "controlPlane.connection", Err: ErrUnknownConnection}
-		}
+	if !cfg.HasFlagSources() {
+		return nil, &BuildError{Path: "flagSets", Err: ErrNoFlagSets}
 	}
 
 	// the file asked for these admin keys: the relay never serves with fewer than that
@@ -105,19 +96,14 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 
 	c.limits = limitRequests(cfg, stores, listers, now)
 
-	rcfg, readerStores, err := c.prepareReader(cfg, deps, stores, listers)
+	err = c.assembleFlagData(cfg, deps, stores, listers)
 	if err != nil {
 		return err
 	}
 
 	//nolint:contextcheck // the cache directory opens without a context
-	state, hooks, reason := openCacheDir(cfg.ControlPlane, rcfg, deps, c.log)
-	c.state, c.stateDisabled = state, reason
-
-	err = c.assembleReader(cfg.ControlPlane, rcfg, hooks, deps, readerStores)
-	if err != nil {
-		return err
-	}
+	state, hooks, reason := openCacheDir(cfg, deps, c.log)
+	c.state, c.stateDisabled, c.hooks = state, reason, hooks
 
 	err = c.assembleAccelerator(ctx, cfg, deps)
 	if err != nil {
@@ -141,7 +127,13 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	}
 
 	c.engine = c.newEngine(ctx, cfg, deps, engineHooks)
-	c.source = controlsource.New(c.reader, c.engine, c.holder, c.log)
+
+	// the cache directory holds what the engine applied: the flag data offers its generations, the engine decides
+	if c.hooks.Save != nil {
+		c.writer = statewriter.New(c.hooks.Save, func() uint64 { return c.engine.Taken() })
+	}
+
+	c.assembleData(cfg)
 
 	return c.assembleEvents(ctx, cfg, deps)
 }
@@ -224,12 +216,7 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 			return &BuildError{Path: "observability.metrics", Err: fmt.Errorf("register the events collector: %w", err)}
 		}
 
-		err = c.registerReaderMetrics(cfg)
-		if err != nil {
-			return err
-		}
-
-		err = c.registerAcceleratorMetrics(cfg)
+		err = c.registerFlagSourceMetrics()
 		if err != nil {
 			return err
 		}
@@ -338,82 +325,4 @@ func (c *Core) collectStores(stores map[string]manifestreader.ObjectStore) {
 	for _, name := range slices.Sorted(maps.Keys(stores)) {
 		c.stores = append(c.stores, stores[name])
 	}
-}
-
-// prepareReader makes the configuration of the manifest reader and the stores it reads from, for the published way or
-// the direct way.
-func (c *Core) prepareReader(
-	cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
-	listers map[string]manifestreader.Lister,
-) (*manifestreader.Config, map[string]manifestreader.ObjectStore, error) {
-	rcfg := tunedReaderConfig(cfg, deps)
-
-	err := checkPolling(rcfg)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if cfg.FlagSets == nil {
-		return rcfg, stores, nil
-	}
-
-	readerStores, err := c.newDirect(cfg, rcfg, stores, listers)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return rcfg, readerStores, nil
-}
-
-// assembleReader builds the manifest reader on the hooks of the cache directory.
-func (c *Core) assembleReader(
-	plane *bootstrap.ControlPlane, rcfg *manifestreader.Config, hooks manifestreader.Hooks, deps *Deps,
-	stores map[string]manifestreader.ObjectStore,
-) error {
-	// the cache directory holds what the engine applied: the reader offers its snapshots, the engine decides
-	if hooks.Save != nil {
-		c.writer = statewriter.New(hooks.Save, func() uint64 { return c.engine.Taken() })
-		hooks.Save = c.writer.Offer
-	}
-
-	if c.direct != nil {
-		hooks.Restore = seedingRestore(hooks.Restore, c.direct)
-	}
-
-	opts, err := c.readerOptions(plane, stores, hooks, deps)
-	if err != nil {
-		return err
-	}
-
-	c.reader, err = manifestreader.New(stores[rcfg.Connection], rcfg, opts...)
-	if err != nil {
-		return &BuildError{Path: "controlPlane.manifest", Err: err}
-	}
-
-	return nil
-}
-
-// registerReaderMetrics registers the series of the manifest reader and, in the direct way, of the direct source.
-func (c *Core) registerReaderMetrics(cfg *bootstrap.Config) error {
-	// the reader of the manifest: its polls and the writes of the cache directory, with the connection as the one label
-	metricsConn := cfg.ControlPlane.Connection
-	if c.direct != nil {
-		metricsConn = directMetricsConnection
-	}
-
-	var err error
-
-	c.readerMetrics, err = metric.NewManifestReader(c.registry, metricsConn, c.readerStatus)
-	if err != nil {
-		return &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the reader metrics: %w", err)}
-	}
-
-	if c.direct != nil {
-		_, err = metric.NewDirect(c.registry, c.direct.Status)
-		if err != nil {
-			return &BuildError{Path: pathMetrics, Err: err}
-		}
-	}
-
-	return nil
 }

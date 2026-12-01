@@ -58,22 +58,6 @@ func TestHelpOutput(t *testing.T) {
 			args:        []string{cmdConfig, cmdPrint, helpFlag},
 			wantFixture: "help_config_print.txt",
 		},
-		{name: "publish", args: []string{cmdPublish, helpFlag}, wantFixture: "help_publish.txt"},
-		{
-			name:        "publish verify",
-			args:        []string{cmdPublish, cmdVerify, helpFlag},
-			wantFixture: "help_publish_verify.txt",
-		},
-		{
-			name:        "publish rollback",
-			args:        []string{cmdPublish, "rollback", helpFlag},
-			wantFixture: "help_publish_rollback.txt",
-		},
-		{
-			name:        "publish promote",
-			args:        []string{cmdPublish, "promote", helpFlag},
-			wantFixture: "help_publish_promote.txt",
-		},
 	}
 
 	for _, tt := range tests {
@@ -200,18 +184,6 @@ func TestUsageErrors(t *testing.T) {
 			wantExit:   1,
 		},
 		{
-			name:        "unknown flag on publish",
-			args:        []string{cmdPublish, unknownFlag},
-			wantFixture: "err_unknown_flag_publish.txt",
-			wantExit:    1,
-		},
-		{
-			name:       "unknown flag on publish verify",
-			args:       []string{cmdPublish, cmdVerify, unknownFlag},
-			wantStderr: errUnknownFlagStderr,
-			wantExit:   1,
-		},
-		{
 			name:        "missing file arg on config validate",
 			args:        []string{cmdConfig, cmdValidate},
 			wantFixture: "err_missing_arg_config_validate.txt",
@@ -228,12 +200,6 @@ func TestUsageErrors(t *testing.T) {
 			args:       []string{cmdConfig, cmdPrint, "somefile.yaml"},
 			wantStderr: "  ERROR   error executing command: usage: --effective is required\n",
 			wantExit:   1,
-		},
-		{
-			name:        "missing dir arg on publish",
-			args:        []string{cmdPublish},
-			wantFixture: "err_missing_arg_publish.txt",
-			wantExit:    1,
 		},
 		{
 			name:        "missing required flag on generate manifest",

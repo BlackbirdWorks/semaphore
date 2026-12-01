@@ -54,14 +54,9 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		want []byte
 	}{
 		{
-			name: "manifest",
-			path: schemaPath(schemadoc.ManifestSchemaFile),
-			want: controlPlane[schemadoc.ManifestSchemaFile],
-		},
-		{
-			name: "flag set",
-			path: schemaPath(schemadoc.FlagSetSchemaFile),
-			want: controlPlane[schemadoc.FlagSetSchemaFile],
+			name: "flag set file",
+			path: schemaPath(schemadoc.FlagSetFileSchemaFile),
+			want: controlPlane[schemadoc.FlagSetFileSchemaFile],
 		},
 		{
 			name: "segments",

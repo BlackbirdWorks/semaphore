@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/config"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
@@ -63,8 +64,8 @@ func TestShippedExamplesValidate(t *testing.T) {
 	}
 }
 
-// TestShippedStoresAreConsistent checks that the manifest of every shipped file store is valid and that every object it
-// lists is there with the size and the checksum it says.
+// TestShippedStoresAreConsistent checks that every shipped file store holds flag set files that the relay reads,
+// and that every flag file they name is there and valid.
 func TestShippedStoresAreConsistent(t *testing.T) {
 	t.Parallel()
 
@@ -74,6 +75,7 @@ func TestShippedStoresAreConsistent(t *testing.T) {
 		dir  string
 	}{
 		{name: "provider tests", dir: "openfeature/provider_tests/store"},
+		{name: "scenarios of the OFREP providers", dir: "openfeature/provider_tests/ofrep-scenarios/store"},
 	}
 
 	for _, tt := range tests {
@@ -82,21 +84,28 @@ func TestShippedStoresAreConsistent(t *testing.T) {
 
 			dir := filepath.Join(root, tt.dir)
 
-			raw, err := os.ReadFile(filepath.Join(dir, "manifests", "stable.yaml"))
+			files, err := filepath.Glob(filepath.Join(dir, "flagsets", "*.yaml"))
 			require.NoError(t, err)
+			require.NotEmpty(t, files)
 
-			manifest, _, err := controlplane.UnmarshalManifest(raw)
-			require.NoError(t, err)
-			require.NoError(t, controlplane.ValidateManifest(manifest))
-			assert.Len(t, manifest.Objects, 2)
-
-			for i := range manifest.Objects {
-				entry := &manifest.Objects[i]
-
-				data, readErr := os.ReadFile(filepath.Join(dir, filepath.FromSlash(entry.Key)))
+			for _, file := range files {
+				raw, readErr := os.ReadFile(file)
 				require.NoError(t, readErr)
-				assert.Equal(t, entry.Checksum, controlplane.ChecksumOf(data), entry.Name)
-				assert.Equal(t, entry.Size, int64(len(data)), entry.Name)
+
+				set, decodeErr := flagsource.DecodeSetFile(raw)
+				require.NoError(t, decodeErr, file)
+				require.NotEmpty(t, set.Flags, file)
+
+				for _, entry := range set.Flags {
+					require.NotEmpty(t, entry.Key, "the flag set files of the stores name their flag files by key")
+
+					data, flagsErr := os.ReadFile(filepath.Join(dir, filepath.FromSlash(entry.Key)))
+					require.NoError(t, flagsErr, entry.Key)
+
+					flags, _, unmarshalErr := controlplane.UnmarshalFlags(data, controlplane.FormatYAML)
+					require.NoError(t, unmarshalErr, entry.Key)
+					require.NoError(t, controlplane.ValidateFlags(flags), entry.Key)
+				}
 			}
 		})
 	}

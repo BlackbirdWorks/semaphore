@@ -1,20 +1,15 @@
-// Package manifestreader polls the control-plane manifest and delivers verified objects.
+// Package manifestreader holds the object stores of the connections of the relay and the types that the cache directory
+// keeps.
 //
-// A [Reader] sends one conditional GET of the manifest per poll interval (If-None-Match with the ETag it
-// holds). While no object is failing, a 304 answer costs nothing else: no object request, no parsing, no snapshot.
-// While an object is failing, a round costs the manifest GET plus one GET for each failing object (and, only when
-// that fails, one more for each other entry that lists the same checksum). A new manifest is
-// decoded and validated with the controlplane package, the generation rules are applied, and only the objects
-// whose checksum is not already held are fetched, with a bounded number of concurrent requests. Every object
-// is verified with its sha256 checksum before it is served. The reader never lists a bucket and never asks
-// for the metadata of an object.
+// A store reads one object through the small [ObjectStore] interface (a conditional read by ETag, a size limit, the
+// errors of a missing, refused, throttled or oversized object), and a store that can list its keys also implements
+// [Lister], which returns the keys below a prefix a page at a time with a marker for each, so that a caller can tell
+// that an object changed without reading it. [S3Store] is the implementation on the S3 client of a named connection of
+// the connection factory, and [FileStore] the one on a local directory (a volume mount, a ConfigMap). The HTTP, Google
+// Cloud Storage and Azure Blob stores are kept and pass the same conformance suite; no connection kind wires them to a
+// flag source yet. The storetest package holds the conformance suite of a store; every store passes it.
 //
-// The result of a generation is one immutable [Snapshot], sent on the channel of [Reader.Snapshots] with
-// latest-wins delivery: the poller never blocks on a slow consumer. The state of the reader is readable at any
-// time, without blocking the poller, from [Reader.Status].
-//
-// The reader talks to a backend through the small [ObjectStore] interface; [S3Store] is the implementation on
-// the S3 client of a named connection of the connection factory, and [FileStore] the one on a local
-// directory (a volume mount, a ConfigMap). The storetest package holds the conformance suite of a store, and the
-// readertest package the one of a reader running on it; every connection type passes both.
+// The package no longer polls anything: the change source of the relay is the package flagsource/polling, which uses
+// these stores. What is left of the old reader is the [Snapshot], [Persist] and [Restored] types and the status of the
+// cache directory (see the statedir package).
 package manifestreader

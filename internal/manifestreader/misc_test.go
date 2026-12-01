@@ -53,25 +53,3 @@ func TestFetchError_Message(t *testing.T) {
 		})
 	}
 }
-
-func TestReader_WrongKindIsRejectedWhole(t *testing.T) {
-	t.Parallel()
-
-	runSteps(t, []step{{
-		name: "a flag-set document where the manifest is expected",
-		act: func(t *testing.T, store *fakeStore) {
-			t.Helper()
-
-			data := mustMarshal(t, manifestOf(t, 2, threeObjects()...))
-			store.put(manifestKey, replaceOnce(data, "kind: Manifest", "kind: FlagSet"))
-		},
-		wantCalls: condGet,
-		check: func(t *testing.T, status manifestreader.Status) {
-			t.Helper()
-
-			assert.Equal(t, manifestreader.OutcomeInvalid, status.Manifest.Outcome)
-			assert.Equal(t, "wrong-kind", status.Manifest.Reason)
-			assert.Equal(t, uint64(1), status.Manifest.Generation)
-		},
-	}})
-}

@@ -53,32 +53,6 @@ func (r *relayRig) pollNext(gen uint64) {
 	r.awaitGeneration(gen)
 }
 
-// pollRejected lets the reader poll once more and waits for the round in which the engine rejects the generation.
-func (r *relayRig) pollRejected(t *testing.T, gen uint64, wantCode string) {
-	t.Helper()
-
-	select {
-	case r.sched.release <- struct{}{}:
-	case <-time.After(waitBound):
-		require.FailNow(t, "the reader is not waiting for a tick")
-	}
-
-	timeout := time.After(waitBound)
-
-	for {
-		select {
-		case res := <-r.rounds:
-			if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
-				assert.Equal(t, wantCode, res.Code)
-
-				return
-			}
-		case <-timeout:
-			require.FailNow(t, "the engine did not reject the generation", r.stderr.String())
-		}
-	}
-}
-
 // infoPublic is the public status of /info.
 func (r *relayRig) infoPublic(t *testing.T) string {
 	t.Helper()
@@ -182,38 +156,6 @@ func TestRunServesThePublicFlags(t *testing.T) {
 	status, _ = rig.evaluate("")
 	assert.Equal(t, http.StatusUnauthorized, status, "the flags are not public any more")
 	assert.JSONEq(t, `{"sets":[],"flags":0,"present":false}`, rig.infoPublic(t))
-}
-
-// Two flag sets published without keys form one namespace: a flag key that both define is refused. The generation is
-// rejected whole and the relay keeps the last known good, public flags included.
-func TestRunRejectsAFlagKeyInTwoPublicFlagSets(t *testing.T) {
-	t.Parallel()
-
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
-	rig.awaitGeneration(1)
-
-	rig.store.publishDocs(
-		publicSets(openSet),
-		map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(100)},
-	)
-	rig.poll()
-
-	status, value := rig.evaluate("")
-	require.Equal(t, http.StatusOK, status)
-	assert.InDelta(t, 100, value, 0)
-
-	// generation 3: a second public flag set defines the flag f too
-	rig.store.publishDocs(publicSets(openSet, "other"), map[string]string{
-		flagsObject: flagYAML(1), openObject: flagYAML(101), otherObject: flagYAML(5),
-	})
-
-	rig.pollRejected(t, 3, flagruntime.CodeBuildFailed)
-
-	status, value = rig.evaluate("")
-	assert.Equal(t, http.StatusOK, status, "the relay keeps serving the last known good")
-	assert.InDelta(t, 100, value, 0)
-	assert.Contains(t, rig.stderr.String(), "defined in open and other")
-	assert.NotContains(t, rig.stderr.String(), tenantKey)
 }
 
 // With no flag set published without keys, every request needs a key.
@@ -681,4 +623,42 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	assert.Equal(t, int64(1), otherWS.received.Load(), "the other flag set did not change after its first change")
 	assert.Equal(t, int64(1), otherSSE.received.Load())
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 0}, "the streams that are open")
+}
+
+// A flag key that two public flag sets define is never served from the second one: the file that held it keeps it, the
+// other flag set file is invalid, /info names it, and the relay goes on with the last good content.
+func TestRunKeepsTheFirstPublicFlagSetWhenAnotherDefinesTheSameFlag(t *testing.T) {
+	t.Parallel()
+
+	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+	rig.awaitGeneration(1)
+
+	rig.store.publishDocs(
+		publicSets(openSet),
+		map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(100)},
+	)
+	rig.poll()
+
+	status, value := rig.evaluate("")
+	require.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 100, value, 0)
+
+	// a second public flag set defines the flag f too: it is invalid, and a refresh makes no new generation
+	rig.store.publishDocs(publicSets(openSet, "other"), map[string]string{
+		flagsObject: flagYAML(1), openObject: flagYAML(100), otherObject: flagYAML(5),
+	})
+
+	status, body := doRequest(t, http.MethodPost, rig.url+"/admin/v1/retriever/refresh", "",
+		http.Header{headerAPIKey: {adminKey}})
+	require.Equal(t, http.StatusOK, status, body)
+	assert.Contains(t, body, `"result":"not_modified"`)
+
+	status, value = rig.evaluate("")
+	assert.Equal(t, http.StatusOK, status, "the relay keeps serving")
+	assert.InDelta(t, 100, value, 0)
+
+	status, info := get(t, rig.url+infoPath, http.Header{headerAccept: {mimeJSON}})
+	require.Equal(t, http.StatusOK, status)
+	assert.Contains(t, info, "a flag key of the public flag sets")
+	assert.NotContains(t, rig.stderr.String(), tenantKey)
 }

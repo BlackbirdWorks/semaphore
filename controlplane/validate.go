@@ -13,7 +13,7 @@ import (
 const DefaultMaxObjects = 20000
 
 // The limits the relay reader applies to what it downloads. A publisher must stay inside them, or the reader
-// rejects what was published; the s3publish package uses these values as its defaults.
+// rejects what was published.
 const (
 	// DefaultMaxObjectBytes is the largest size of one object (16 MiB).
 	DefaultMaxObjectBytes int64 = 16 << 20

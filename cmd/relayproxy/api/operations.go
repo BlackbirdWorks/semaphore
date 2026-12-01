@@ -37,7 +37,7 @@ const (
 )
 
 // keylessNote is added to the description of the operations that accept a request without a key.
-const keylessNote = "\n\nThe key is optional when a flag set is published without API keys (the public flags): " +
+const keylessNote = "\n\nThe key is optional when a flag set file has no API keys (the public flags): " +
 	"a request without a key is then served by those flags. Without such a flag set every request needs a key. " +
 	"A wrong key is always refused."
 
@@ -459,7 +459,7 @@ func operationReadyz() *huma.Operation {
 	return probeOperation("readyz", "/readyz", "Readiness",
 		"200 `{\"ready\": true, \"state\": \"empty|serving|degraded\"}` when the relay is able to serve, else 503 "+
 			"with a reason. Once ready the relay stays ready until shutdown. Served by the relay runtime. No API key.",
-		"starting|waiting-for-manifest|waiting-for-segment-stores|shutting-down")
+		"starting|waiting-for-flag-sets|waiting-for-segment-stores|shutting-down")
 }
 
 func operationStartupz() *huma.Operation {
@@ -521,7 +521,7 @@ func operationRefresh() *huma.Operation {
 		Summary: "This endpoint is used to force the refresh of the flags in the cache.", Tags: []string{tagAdmin},
 		Security: securityAuthorization(),
 		Description: "This endpoint is used to force the refresh of the flags in the cache.\n" +
-			"The relay polls the control plane at once, through the poll of its schedule: calls that arrive together\n" +
+			"The relay looks at the flag set files at once, through the pass of its schedule: calls that arrive together\n" +
 			"share one poll. The answer tells what the poll found: its result, the generation the relay holds and\n" +
 			"whether the poll changed it. A failed poll is an answer with its reason, not an error of the request.\n" +
 			"Only an admin key may call it.",

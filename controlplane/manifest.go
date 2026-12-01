@@ -39,6 +39,9 @@ type ManifestObject struct { //nolint:govet // fieldalignment: the field order i
 	Size int64 `json:"size" yaml:"size"`
 	// VersionID is an optional object version id of the store.
 	VersionID string `json:"versionId,omitempty" yaml:"versionId,omitempty"`
+	// Modified is the modification time that the store reported for the object; zero when it did not say. The relay
+	// keeps it so that the date of a flag set is the same on every replica, and survives a restart.
+	Modified *time.Time `json:"modified,omitempty" yaml:"modified,omitempty"`
 }
 
 // Checksum is a content checksum: an algorithm and a lower-case hex value.

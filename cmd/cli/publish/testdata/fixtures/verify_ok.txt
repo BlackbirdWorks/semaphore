@@ -1,4 +1,0 @@
-manifest manifests/stable.yaml, channel stable, generation 1, etag "c9d96062ed3a80e427c1bbc0f8b70f18"
-checked 2 objects, skipped 0 (other connections)
-requests: 3 get
-ok: every checked object matches its size and checksum

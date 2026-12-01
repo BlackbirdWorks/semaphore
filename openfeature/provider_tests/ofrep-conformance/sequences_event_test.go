@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 // A notification of the configuration the relay started with, delivered to a client that subscribed after it was
@@ -18,6 +20,7 @@ func TestSequenceEventSkipsTheNotificationOfAnOlderConfiguration(t *testing.T) {
 
 	store := newLiveStore(t, nil)
 	store.generation = 2
+	store.published = clock.Now()
 
 	stale := store.createdAt().Add(-time.Minute).Unix()
 	fresh := store.createdAt().Unix()

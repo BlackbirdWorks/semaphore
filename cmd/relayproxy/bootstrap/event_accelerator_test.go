@@ -15,11 +15,11 @@ const (
 		"  s3c: {type: s3, region: r, bucket: b}\n" +
 		"  events: {type: sqs, region: r, queueUrl: \"https://sqs.r.amazonaws.com/1/manifest-events\"}\n" +
 		"  noqueue: {type: sqs, region: r}\n  disk: {type: file, path: /srv/control}\n"
-	acceleratorPath = "controlPlane.manifest.eventAccelerator"
+	acceleratorPath = "flagSets.eventAccelerator"
 )
 
 func accelDoc(conn, accelerator string) string {
-	return accelPlane + "controlPlane:\n  connection: " + conn + "\n  manifest: {key: m.yaml" + accelerator + "}\n"
+	return accelPlane + "flagSets:\n  sources:\n    - {connection: " + conn + "}\n" + accelerator
 }
 
 func TestParse_EventAccelerator(t *testing.T) {
@@ -39,59 +39,59 @@ func TestParse_EventAccelerator(t *testing.T) {
 			wantOn: true,
 			doc: accelDoc(
 				"s3c",
-				", eventAccelerator: {connection: events}",
+				"  eventAccelerator: {connection: events}\n",
 			),
 			wantInterval: bootstrap.DefaultAcceleratorInterval,
 		},
 		{
 			name: "an interval", wantOn: true, wantInterval: 30 * time.Second,
-			doc: accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 30s}"),
+			doc: accelDoc("s3c", "  eventAccelerator: {connection: events, minInterval: 30s}\n"),
 		},
 		{
 			name: "the shortest interval", wantOn: true, wantInterval: time.Second,
-			doc: accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 1s}"),
+			doc: accelDoc("s3c", "  eventAccelerator: {connection: events, minInterval: 1s}\n"),
 		},
 		{
 			name:     "an interval below one second",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: acceleratorPath + ".minInterval",
-			doc:      accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 500ms}"),
+			doc:      accelDoc("s3c", "  eventAccelerator: {connection: events, minInterval: 500ms}\n"),
 		},
 		{
 			name:     "an interval above one hour",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: acceleratorPath + ".minInterval",
-			doc:      accelDoc("s3c", ", eventAccelerator: {connection: events, minInterval: 2h}"),
+			doc:      accelDoc("s3c", "  eventAccelerator: {connection: events, minInterval: 2h}\n"),
 		},
 		{
 			name: "no connection", wantErr: bootstrap.ErrMissingValue, wantPath: acceleratorPath + ".connection",
-			doc: accelDoc("s3c", ", eventAccelerator: {minInterval: 5s}"),
+			doc: accelDoc("s3c", "  eventAccelerator: {minInterval: 5s}\n"),
 		},
 		{
 			name:     "a connection that is not defined",
 			wantErr:  bootstrap.ErrDanglingReference,
 			wantPath: acceleratorPath + ".connection",
-			doc:      accelDoc("s3c", ", eventAccelerator: {connection: nowhere}"),
+			doc:      accelDoc("s3c", "  eventAccelerator: {connection: nowhere}\n"),
 		},
 		{
 			name: "a connection that is not a queue", wantErr: bootstrap.ErrWrongConnectionType,
-			wantPath: acceleratorPath + ".connection", doc: accelDoc("s3c", ", eventAccelerator: {connection: s3c}"),
+			wantPath: acceleratorPath + ".connection", doc: accelDoc("s3c", "  eventAccelerator: {connection: s3c}\n"),
 		},
 		{
 			name:     "a queue connection without a queue URL",
 			wantErr:  bootstrap.ErrMissingValue,
 			wantPath: acceleratorPath + ".connection",
-			doc:      accelDoc("s3c", ", eventAccelerator: {connection: noqueue}"),
+			doc:      accelDoc("s3c", "  eventAccelerator: {connection: noqueue}\n"),
 		},
 		{
-			name:     "a control plane that is not an s3 bucket",
+			name:     "a source that is not an s3 bucket",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: acceleratorPath,
-			doc:      accelDoc("disk", ", eventAccelerator: {connection: events}"),
+			doc:      accelDoc("disk", "  eventAccelerator: {connection: events}\n"),
 		},
 		{
 			name: "an unknown key", wantErr: bootstrap.ErrUnknownKey,
-			doc: accelDoc("s3c", ", eventAccelerator: {connection: events, queueUrl: x}"),
+			doc: accelDoc("s3c", "  eventAccelerator: {connection: events, queueUrl: x}\n"),
 		},
 	}
 
@@ -109,7 +109,7 @@ func TestParse_EventAccelerator(t *testing.T) {
 
 			require.NoError(t, err)
 
-			accelerator := cfg.ControlPlane.Manifest.Accelerator
+			accelerator := cfg.FlagSets.EventAccelerator
 			assert.Equal(t, tt.wantOn, accelerator != nil)
 
 			if tt.wantOn {

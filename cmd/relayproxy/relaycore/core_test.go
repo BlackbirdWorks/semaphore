@@ -26,8 +26,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
@@ -63,251 +61,6 @@ func twoSets(t *testing.T, put func(string, []byte)) *publication {
 			{Name: "two", Sources: []string{objB}, APIKeys: []string{"key-two"}},
 		},
 	}
-}
-
-func TestNewErrors(t *testing.T) {
-	t.Parallel()
-
-	const awsDoc = "version: 2\nconnections:\n  s3c:\n    type: s3\n    region: us-east-1\n    bucket: b\n" +
-		"    credentials:\n" +
-		"      type: static\n      accessKeyId: {fromEnv: AK}\n      secretAccessKey: {fromEnv: SK}\n"
-
-	env := map[string]string{"AK": canaryKey, "SK": canarySecret}
-	hook := map[string]string{hookEnv: deadURL}
-	dir := t.TempDir()
-
-	tests := []struct {
-		build    func(t *testing.T) *bootstrap.Config
-		wantErr  error
-		env      map[string]string
-		name     string
-		wantPath string
-	}{
-		{
-			name:    "no configuration",
-			build:   func(*testing.T) *bootstrap.Config { return nil },
-			wantErr: relaycore.ErrNilConfig,
-		},
-		{
-			name: "no control plane",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				return parse(t, "version: 2\n", secretOptions(nil))
-			},
-			wantErr:  relaycore.ErrNoControlPlane,
-			wantPath: "controlPlane",
-		},
-		{
-			name: "control plane names a connection that is not there",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				cfg := parse(t, fileDoc(dir, ""), secretOptions(nil))
-				cfg.ControlPlane.Connection = "elsewhere"
-
-				return cfg
-			},
-			wantErr:  relaycore.ErrUnknownConnection,
-			wantPath: "controlPlane.connection",
-		},
-		{
-			name: "file connection whose directory is missing",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				return parse(t, fileDoc(filepath.Join(dir, "missing"), ""), secretOptions(nil))
-			},
-			env:      hook,
-			wantErr:  manifestreader.ErrInvalidConfig,
-			wantPath: "connections." + connName + ".path",
-		},
-		{
-			name: "event accelerator that names a connection that is not there",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				cfg := parse(t, awsDoc+controlDoc("s3c", ""), secretOptions(env))
-				cfg.ControlPlane.Manifest.Accelerator = &bootstrap.EventAccelerator{Connection: "elsewhere"}
-
-				return cfg
-			},
-			env:      env,
-			wantErr:  relaycore.ErrUnknownConnection,
-			wantPath: "controlPlane.manifest.eventAccelerator.connection",
-		},
-		{
-			name: "event accelerator on a control plane that is not an s3 bucket",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				cfg := parse(t, awsDoc+"  queue: {type: sqs, region: us-east-1, queueUrl: \"http://q.example/1/q\"}\n"+
-					controlDoc("s3c", ""), secretOptions(env))
-				cfg.ControlPlane.Manifest.Accelerator = &bootstrap.EventAccelerator{Connection: "queue"}
-				cfg.ControlPlane.Connection = "files"
-				cfg.Connections["files"] = bootstrap.Connection{
-					File: &bootstrap.FileConnection{Type: "file", Path: dir},
-				}
-
-				return cfg
-			},
-			env:      env,
-			wantErr:  relaycore.ErrAcceleratorNeedsS3,
-			wantPath: "controlPlane.manifest.eventAccelerator",
-		},
-		{
-			name: "connection whose spec is invalid carries no credential",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				cfg := parse(t, awsDoc+controlDoc("s3c", ""), secretOptions(env))
-				cfg.Connections["s3c"].S3.Region = ""
-
-				return cfg
-			},
-			env:      env,
-			wantErr:  connection.ErrInvalidSpec,
-			wantPath: "connections.s3c",
-		},
-		{
-			name: "secret that does not resolve",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				return parse(t, awsDoc+controlDoc("s3c", ""), secretOptions(env))
-			},
-			env:      nil,
-			wantErr:  bootstrap.ErrSecretUnresolved,
-			wantPath: "connections.s3c",
-		},
-		{
-			name: "http connection whose header secret does not resolve",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				return parse(
-					t,
-					httpAuthDoc("https://files.example.com/c"),
-					secretOptions(map[string]string{tokenEnvVar: "x"}),
-				)
-			},
-			env:      hook,
-			wantErr:  bootstrap.ErrSecretUnresolved,
-			wantPath: "connections." + connName,
-		},
-		{
-			name: "http connection whose bundle cannot be read: no file reader",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				doc := "version: 2\nconnections:\n  " + connName +
-					": {type: http, url: \"https://files.example.com/c\", tls: {caBundleFile: /missing/ca.pem}}\n"
-
-				return parse(t, doc+controlDoc(connName, ""), secretOptions(nil))
-			},
-			env:      hook,
-			wantErr:  bootstrap.ErrNoReader,
-			wantPath: "connections." + connName,
-		},
-		{
-			name: "an admin key reference that does not resolve",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				return parse(t, fileDoc(dir, "")+"auth:\n  adminKeys: ["+canaryKey+", {fromEnv: ADMIN_MISSING}]\n",
-					secretOptions(hook))
-			},
-			env:      hook,
-			wantErr:  flagruntime.ErrInvalidBootstrap,
-			wantPath: "auth.adminKeys",
-		},
-		{
-			name: "poll interval the reader refuses",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				cfg := parse(t, fileDoc(dir, ""), secretOptions(nil))
-				poll := bootstrap.Duration(time.Millisecond)
-				cfg.ControlPlane.Manifest.PollInterval = &poll
-
-				return cfg
-			},
-			env:      hook,
-			wantErr:  manifestreader.ErrInvalidConfig,
-			wantPath: "controlPlane.manifest.pollInterval",
-		},
-		{
-			name: "jitter the reader refuses",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				cfg := parse(t, fileDoc(dir, ""), secretOptions(nil))
-				one := manifestreader.MaxJitterFraction
-				cfg.ControlPlane.Manifest.Jitter = &one
-
-				return cfg
-			},
-			env:      hook,
-			wantErr:  manifestreader.ErrInvalidConfig,
-			wantPath: "controlPlane.manifest.jitter",
-		},
-		{
-			name: "exporters that do not build",
-			build: func(t *testing.T) *bootstrap.Config {
-				t.Helper()
-
-				return parse(t, fileDoc(dir, ""), secretOptions(nil))
-			},
-			env:      nil,
-			wantErr:  bootstrap.ErrSecretUnresolved,
-			wantPath: "exporters, notifiers",
-		},
-	}
-
-	for _, tcase := range tests {
-		t.Run(tcase.name, func(t *testing.T) {
-			t.Parallel()
-
-			core, err := relaycore.New(t.Context(), tcase.build(t), &relaycore.Deps{Secrets: secretOptions(tcase.env)})
-			require.Error(t, err)
-			assert.Nil(t, core)
-
-			if tcase.wantErr != nil {
-				require.ErrorIs(t, err, tcase.wantErr)
-			}
-
-			if tcase.wantPath != "" {
-				var built *relaycore.BuildError
-
-				require.ErrorAs(t, err, &built)
-				assert.Equal(t, tcase.wantPath, built.Path)
-			}
-
-			assert.NotContains(t, err.Error(), canaryKey)
-			assert.NotContains(t, err.Error(), canarySecret)
-		})
-	}
-}
-
-// A build that fails after the cache directory was opened releases it: the same directory opens again.
-func TestFailedBuildReleasesTheCacheDirectory(t *testing.T) {
-	t.Parallel()
-
-	dir, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-
-	bad := parse(t, fileDoc(dir, state), opts)
-	poll := bootstrap.Duration(time.Millisecond)
-	bad.ControlPlane.Manifest.PollInterval = &poll
-
-	_, err := relaycore.New(t.Context(), bad, &relaycore.Deps{Secrets: opts})
-	require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
-
-	core, err := relaycore.New(t.Context(), parse(t, fileDoc(dir, state), opts), &relaycore.Deps{Secrets: opts})
-	require.NoError(t, err)
-
-	assert.Empty(t, core.Status().CacheDirDisabled, "the failed build did not keep the lock")
-	require.NoError(t, core.Shutdown(t.Context()))
 }
 
 // The collector of the events is registered once and removed at shutdown.
@@ -575,7 +328,7 @@ func TestReload(t *testing.T) {
 	harness.awaitGeneration(t, 1)
 
 	require.ErrorIs(t, harness.core.Reload(nil), relaycore.ErrNilConfig)
-	require.ErrorIs(t, harness.core.Reload(parse(t, "version: 2\n", opts)), relaycore.ErrNoControlPlane)
+	require.ErrorIs(t, harness.core.Reload(parse(t, "version: 2\n", opts)), relaycore.ErrNoFlagSets)
 
 	// an admin key applies live; a change of the exporters waits for a restart and is named in the status
 	next := parse(t, fileDoc(dir, "")+"auth:\n  adminKeys: [admin-key-1]\n", secretOptionsInline(opts))
@@ -669,37 +422,6 @@ func exporterNames(status *events.Status) []string {
 	}
 
 	return names
-}
-
-// Every control plane setting that bootstrap accepts builds: the boundaries of the interval and of the jitter, and
-// the shapes of the manifest key.
-func TestNewBuildsEveryAcceptedBoundary(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		manifest string
-	}{
-		{name: "interval of one second", manifest: "key: m.json, pollInterval: 1s"},
-		{name: "jitter zero", manifest: "key: m.json, jitter: 0"},
-		{name: "jitter just below one", manifest: "key: m.json, jitter: 0.99"},
-		{name: "nested key", manifest: "key: manifests/prod/stable.yaml"},
-		{name: "defaults", manifest: "key: m.json"},
-	}
-
-	for _, tcase := range tests {
-		t.Run(tcase.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" +
-				"controlPlane: {connection: " + connName + ", manifest: {" + tcase.manifest + "}}\n"
-
-			core, err := relaycore.New(t.Context(), parse(t, doc, secretOptions(nil)), &relaycore.Deps{})
-			require.NoError(t, err)
-			require.NoError(t, core.Shutdown(t.Context()))
-		})
-	}
 }
 
 // The evaluation settings of the file reach the evaluator: the enrichment of every flag set.
@@ -877,7 +599,7 @@ func TestCore_ReaderSeries(t *testing.T) {
 			var stateSeries []string
 
 			for _, family := range families {
-				if strings.HasPrefix(family.GetName(), "semaphore_manifest_state_") {
+				if strings.HasPrefix(family.GetName(), "semaphore_flagsource_state_") {
 					stateSeries = append(stateSeries, family.GetName())
 				}
 			}

@@ -1,0 +1,376 @@
+package polling
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
+
+// Source is the polling change source. It implements [flagsource.Source].
+type Source struct {
+	lastErr  error
+	log      *slog.Logger
+	backends map[string]Backend
+	now      func() time.Time
+	nudge    chan struct{}
+	endCh    chan struct{}
+	cache    map[string]*entry
+	misses   map[string]miss
+	partial  map[string]*partialList
+	sent     map[flagsource.Ref]string
+	// claimed holds the flag set files whose claims the consumer knows: their own bytes were sent.
+	claimed    map[flagsource.Ref]struct{}
+	lastLogged string
+	sources    []SourceSpec
+	stats      flagsource.Stats
+	// def is the flag set of the bootstrap file, nil when the file has none.
+	def     *flagsource.SetFile
+	cfg     Config
+	roundNo uint64
+	// defRev counts the changes of def: the marker of its flag set file.
+	defRev  uint64
+	started uint64
+	ended   uint64
+	passMu  sync.Mutex
+	mu      sync.Mutex
+	backing atomic.Bool
+	// running tells that a [Source.Run] runs.
+	running atomic.Bool
+}
+
+// New returns a source. It makes no request.
+func New(cfg *Config) (*Source, error) {
+	conf := *cfg
+	conf.withDefaults()
+
+	sources, err := normalize(conf.Sources, conf.Backends)
+	if err != nil {
+		return nil, err
+	}
+
+	logger := conf.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+
+	nowFn := conf.Now
+	if nowFn == nil {
+		nowFn = clock.Now
+	}
+
+	return &Source{
+		log:      logger,
+		backends: conf.Backends,
+		cfg:      conf,
+		now:      nowFn,
+		def:      conf.Default,
+		sources:  sources,
+		nudge: make(
+			chan struct{},
+			1,
+		),
+		endCh:   make(chan struct{}),
+		cache:   map[string]*entry{},
+		misses:  map[string]miss{},
+		partial: map[string]*partialList{},
+		sent:    map[flagsource.Ref]string{},
+		claimed: map[flagsource.Ref]struct{}{},
+	}, nil
+}
+
+// SetSources replaces the places to look. The next pass uses them. Sources that name a connection the source does not
+// have, or a connection that cannot list, are refused and nothing changes. It tells whether the places are not the ones
+// it had: a caller that asks for a pass because of a change asks only then.
+func (s *Source) SetSources(sources []SourceSpec) (bool, error) {
+	next, err := normalize(sources, s.backends)
+	if err != nil {
+		return false, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	changed := !slices.Equal(s.sources, next)
+	s.sources = next
+
+	return changed, nil
+}
+
+// SetDefault replaces the flag set of the `flags` section of the bootstrap file (nil removes it). It tells whether it
+// differs from the one the source had.
+func (s *Source) SetDefault(def *flagsource.SetFile) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	changed := !reflect.DeepEqual(s.def, def)
+	if changed {
+		s.defRev++
+	}
+
+	s.def = def
+
+	return changed
+}
+
+// Nudge implements [flagsource.Source]: it asks for a pass now.
+func (s *Source) Nudge() bool {
+	if s.backing.Load() {
+		return false
+	}
+
+	s.wake()
+
+	return true
+}
+
+// Refresh implements [flagsource.Source]: it runs a pass that starts after the call, and returns when it ended.
+func (s *Source) Refresh(ctx context.Context) error {
+	s.mu.Lock()
+	need := s.started + 1
+	s.mu.Unlock()
+
+	s.wake()
+
+	for {
+		s.mu.Lock()
+		if s.ended >= need {
+			err := s.lastErr
+			s.mu.Unlock()
+
+			return err
+		}
+
+		ended := s.endCh
+		s.mu.Unlock()
+
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
+		}
+	}
+}
+
+// Stats implements [flagsource.Source].
+func (s *Source) Stats() flagsource.Stats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.stats
+}
+
+// Run implements [flagsource.Source]: it runs a pass, waits, and runs the next, until ctx is done, and returns
+// nil then.
+// A second Run while one runs returns [ErrRunning].
+func (s *Source) Run(ctx context.Context, out chan<- flagsource.Event) error {
+	if !s.running.CompareAndSwap(false, true) {
+		return ErrRunning
+	}
+
+	defer s.running.Store(false)
+
+	if !s.startPhase(ctx) {
+		return nil
+	}
+
+	fails := 0
+
+	for ctx.Err() == nil {
+		err := s.Poll(ctx, out)
+
+		var wait time.Duration
+
+		if err != nil {
+			fails++
+			wait = s.backoff(fails)
+		} else {
+			fails = 0
+			wait = s.next()
+		}
+
+		s.backing.Store(err != nil)
+
+		if !s.pause(ctx, wait, s.nudge) {
+			break
+		}
+	}
+
+	return nil
+}
+
+// Poll runs one pass and sends its events on out. It is what Run calls, exposed so that a caller can run a pass when
+// it wants one. A failed pass sends nothing and returns an error that wraps [ErrPass].
+func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
+	s.passMu.Lock()
+	defer s.passMu.Unlock()
+
+	s.mu.Lock()
+	s.started++
+	s.mu.Unlock()
+
+	err := s.pass(ctx, out)
+
+	s.mu.Lock()
+	s.ended = s.started
+	s.lastErr = err
+	close(s.endCh)
+	s.endCh = make(chan struct{})
+	s.mu.Unlock()
+
+	return err
+}
+
+// startPhase waits for the start phase that spreads the replicas; it tells whether to go on.
+func (s *Source) startPhase(ctx context.Context) bool {
+	if s.cfg.JitterFraction <= 0 || s.cfg.DisableJitter {
+		return true
+	}
+
+	phase := time.Duration(s.jitterValue() * float64(min(s.cfg.PollInterval, maxStartPhase)))
+
+	return phase <= 0 || s.pause(ctx, phase, nil)
+}
+
+// pause waits with the scheduler, and tells whether it ended by itself or by a nudge: false when ctx is done.
+func (s *Source) pause(ctx context.Context, wait time.Duration, wake <-chan struct{}) bool {
+	return s.cfg.Scheduler.Wait(ctx, wait, wake) == nil
+}
+
+func (s *Source) wake() {
+	select {
+	case s.nudge <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Source) jitterValue() float64 {
+	if s.cfg.Jitter == nil {
+		return 0
+	}
+
+	value := s.cfg.Jitter()
+
+	switch {
+	case math.IsNaN(value) || value < 0:
+		return 0
+	case value >= 1:
+		return math.Nextafter(1, 0)
+	}
+
+	return value
+}
+
+// next is the wait before the next pass: the interval spread by the jitter, within its bounds.
+func (s *Source) next() time.Duration {
+	interval := float64(s.cfg.PollInterval)
+	wait := interval
+
+	if s.cfg.JitterFraction > 0 && !s.cfg.DisableJitter {
+		wait = interval * (1 + s.cfg.JitterFraction*(2*s.jitterValue()-1))
+	}
+
+	upper := time.Duration(interval * (1 + s.cfg.JitterFraction))
+
+	return min(max(time.Duration(wait), MinPollInterval), max(upper, MinPollInterval))
+}
+
+// backoff is the wait after the given number of failed passes in a row: the interval doubles, up to the cap, and the
+// jitter takes up to half of it.
+func (s *Source) backoff(fails int) time.Duration {
+	exp := min(max(fails, 0), maxBackoffExp)
+	ceiling := min(float64(s.cfg.PollInterval)*math.Pow(backoffFactor, float64(exp)), float64(s.cfg.BackoffMax))
+
+	return max(time.Duration(ceiling*(1-s.jitterValue()/2)), MinPollInterval)
+}
+
+func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
+	res, err := s.compute(ctx)
+	if err != nil {
+		s.failed(ctx, err, false)
+
+		return err
+	}
+
+	for i := range res.events {
+		select {
+		case out <- res.events[i]:
+		case <-ctx.Done():
+			return fmt.Errorf("polling: %w", ctx.Err())
+		}
+	}
+
+	s.mu.Lock()
+	s.stats.Passes++
+	s.stats.LastPass = s.now()
+	s.mu.Unlock()
+
+	if len(res.trouble) > 0 {
+		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded
+		err = fmt.Errorf("%w: %s", ErrPass, strings.Join(res.trouble, "; "))
+		s.failed(ctx, err, true)
+
+		return err
+	}
+
+	s.mu.Lock()
+	s.stats.LastError, s.stats.LastErrorAt = "", time.Time{}
+	recovered := s.lastLogged != ""
+	s.lastLogged = ""
+	s.mu.Unlock()
+
+	if recovered {
+		s.log.LogAttrs(ctx, slog.LevelInfo, "flag source recovered")
+	}
+
+	return nil
+}
+
+// failed records a failed pass, or a pass that failed in part, and logs a failure once until it changes.
+func (s *Source) failed(ctx context.Context, err error, partial bool) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	msg := err.Error()
+
+	s.mu.Lock()
+	s.stats.Failures++
+	s.stats.LastError, s.stats.LastErrorAt = msg, s.now()
+	first := msg != s.lastLogged
+	s.lastLogged = msg
+	s.mu.Unlock()
+
+	switch {
+	case !first:
+	case partial:
+		s.log.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"flag source: part of the pass failed, what could not be read stays as it was",
+			slog.String("error", msg),
+		)
+	default:
+		s.log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
+			slog.String("error", msg))
+	}
+}
+
+// signature of the state a flag set file was sent in.
+func signature(parts ...string) string { return strings.Join(parts, "\x00") }
+
+// sortedRefs returns the refs in key order.
+func sortedRefs(refs []flagsource.Ref) []flagsource.Ref {
+	slices.SortFunc(refs, func(a, b flagsource.Ref) int { return strings.Compare(a.String(), b.String()) })
+
+	return refs
+}

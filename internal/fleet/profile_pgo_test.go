@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -19,8 +18,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane/filepublish"
-	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -194,19 +191,12 @@ func TestFleet_Profile(t *testing.T) {
 	flt, err := fleet.New(&fleet.Config{Now: clock.Now(), Size: sizeFromEnv(t), Seed: seed})
 	require.NoError(t, err)
 
-	dir := t.TempDir()
+	store := openFile(t)
 
-	store, err := filepublish.New(dir)
-	require.NoError(t, err)
-
-	pub, err := s3publish.New(store, &s3publish.Config{Bucket: storeBucket, Channel: channel, Connection: connection})
-	require.NoError(t, err)
-
-	_, err = publish(t.Context(), pub, flt, fleet.First)
-	require.NoError(t, err)
+	require.NoError(t, writeGeneration(t.Context(), store, flt, fleet.First))
 
 	rel, err := relay.StartDocument(
-		fleet.Bootstrap(fmt.Sprintf("{type: file, path: %q}", dir), pub.ManifestKey(), channel),
+		fleet.Bootstrap(store.connection),
 		func(string) (string, bool) { return "", false },
 		&relay.Options{Listen: true, ReadySeconds: readySeconds},
 	)
@@ -246,8 +236,7 @@ func TestFleet_Profile(t *testing.T) {
 	case <-ctx.Done():
 	}
 
-	_, err = publish(ctx, pub, flt, fleet.Reload)
-	require.NoError(t, err)
+	require.NoError(t, writeGeneration(ctx, store, flt, fleet.Reload))
 
 	served, err := rel.Refresh(ctx)
 	require.NoError(t, err)

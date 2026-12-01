@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,6 @@ func TestFileStore_List(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "secret.yaml"), []byte("x"), 0o600))
 
 	tests := []struct {
-		wantErr  error
 		setup    func(t *testing.T, dir string)
 		name     string
 		prefix   string
@@ -63,11 +63,12 @@ func TestFileStore_List(t *testing.T) {
 			setup: func(t *testing.T, _ string) { t.Helper() },
 		},
 		{
-			name: "too many files", prefix: "", limit: 1, wantErr: manifestreader.ErrTooManyKeys,
+			name: "more files than a page holds: the pages together are all of them", prefix: "", limit: 1,
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				writeTree(t, dir, map[string]string{listFile: "a", "b.yaml": "b"})
+				writeTree(t, dir, map[string]string{listFile: "a", "b.yaml": "b", "c.yaml": "c"})
 			},
+			wantKeys: []string{listFile, "b.yaml", "c.yaml"},
 		},
 		{
 			name:   "a link to a file inside is listed, a link to a directory and a loop are not followed",
@@ -101,23 +102,43 @@ func TestFileStore_List(t *testing.T) {
 
 			store := newFileStoreAt(t, dir)
 
-			entries, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: tt.prefix, Limit: tt.limit})
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-
-				return
-			}
-
-			require.NoError(t, err)
-
-			keys := make([]string, 0, len(entries))
-			for _, entry := range entries {
-				keys = append(keys, entry.Key)
-			}
+			keys := listAll(t, store, tt.prefix, tt.limit)
 
 			assert.ElementsMatch(t, tt.wantKeys, keys)
 		})
 	}
+}
+
+// listAll lists every page of a prefix, and checks that no page is longer than the limit and that the keys come sorted.
+func listAll(t *testing.T, store manifestreader.Lister, prefix string, limit int) []string {
+	t.Helper()
+
+	var (
+		keys  []string
+		token string
+	)
+
+	for range 100 {
+		page, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: prefix, Token: token, Limit: limit})
+		require.NoError(t, err)
+		assert.LessOrEqual(t, len(page.Entries), limit)
+
+		for _, entry := range page.Entries {
+			keys = append(keys, entry.Key)
+		}
+
+		if page.Next == "" {
+			require.True(t, slices.IsSorted(keys), "the keys of the pages are sorted")
+
+			return keys
+		}
+
+		token = page.Next
+	}
+
+	require.FailNow(t, "the listing does not end")
+
+	return nil
 }
 
 // The marker moves when a file changes, and the read of a link that leaves the root is refused.
@@ -130,18 +151,20 @@ func TestFileStore_List_Markers(t *testing.T) {
 	store := newFileStoreAt(t, dir)
 	req := manifestreader.ListRequest{Limit: 10}
 
-	before, err := store.List(t.Context(), req)
+	page, err := store.List(t.Context(), req)
 	require.NoError(t, err)
 
-	again, err := store.List(t.Context(), req)
+	before := page.Entries
+
+	page, err = store.List(t.Context(), req)
 	require.NoError(t, err)
-	assert.Equal(t, before, again)
+	assert.Equal(t, before, page.Entries)
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, listFile), []byte("longer content"), 0o600))
 
-	after, err := store.List(t.Context(), req)
+	page, err = store.List(t.Context(), req)
 	require.NoError(t, err)
-	assert.NotEqual(t, before[0].Marker, after[0].Marker)
+	assert.NotEqual(t, before[0].Marker, page.Entries[0].Marker)
 
 	outside := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "x.yaml"), []byte("x"), 0o600))

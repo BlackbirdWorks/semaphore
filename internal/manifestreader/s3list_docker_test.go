@@ -14,8 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
-// The listing of an S3 prefix pages through the whole bucket, sorted, and refuses a prefix that holds more keys than
-// the limit.
+// connControl is the name of the connection of the S3 tests.
+// The listing of an S3 prefix pages through the whole bucket, sorted, with the token of each page.
+const connControl = "control"
+
 func TestS3Store_List(t *testing.T) {
 	t.Parallel()
 
@@ -41,18 +43,27 @@ func TestS3Store_List(t *testing.T) {
 
 	store := manifestreader.NewS3Store(fac, connControl, bucket)
 
-	entries, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: listPrefix, Limit: 5000})
+	// the default page is the largest page of S3: the listing continues with the token of the page before
+	first, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)
-	require.Len(t, entries, keys)
-	assert.Equal(t, "sets/00000.yaml", entries[0].Key)
-	assert.Equal(t, "sets/01099.yaml", entries[keys-1].Key)
-	assert.EqualValues(t, 1, entries[0].Size)
-	assert.NotEmpty(t, entries[0].Marker)
+	require.Len(t, first.Entries, manifestreader.MaxPage)
+	assert.Equal(t, "sets/00000.yaml", first.Entries[0].Key)
+	assert.EqualValues(t, 1, first.Entries[0].Size)
+	assert.NotEmpty(t, first.Entries[0].Marker)
+	assert.NotEmpty(t, first.Next)
 
-	_, err = store.List(t.Context(), manifestreader.ListRequest{Prefix: listPrefix, Limit: 1000})
-	require.ErrorIs(t, err, manifestreader.ErrTooManyKeys)
+	second, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: listPrefix, Token: first.Next})
+	require.NoError(t, err)
+	require.Len(t, second.Entries, keys-manifestreader.MaxPage)
+	assert.Equal(t, "sets/01099.yaml", second.Entries[len(second.Entries)-1].Key)
+	assert.Empty(t, second.Next)
+
+	// a smaller page, and every key once
+	all := listAll(t, store, listPrefix, 300)
+	require.Len(t, all, keys)
 
 	none, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: "nothing/", Limit: 10})
 	require.NoError(t, err)
-	assert.Empty(t, none)
+	assert.Empty(t, none.Entries)
+	assert.Empty(t, none.Next)
 }

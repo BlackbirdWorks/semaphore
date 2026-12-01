@@ -10,7 +10,7 @@ import (
 )
 
 // The listener layouts the relay can not serve are refused by the validation that `config validate` and the relay
-// share, and accepted when a tool only reads the file (SkipRelayChecks, the publish command).
+// share, and accepted when a tool only reads the file (SkipRelayChecks, a tool of the command line).
 func TestListenerLayoutsTheRelayCanNotServe(t *testing.T) {
 	t.Parallel()
 

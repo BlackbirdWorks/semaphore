@@ -3,7 +3,6 @@ package bootstrap_test
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +23,7 @@ const (
 	pathTime     = "connections.g.timeouts.request"
 	keyCredsJSON = "credentialsJson"
 	kindYAML     = "yaml"
-	plane        = "controlPlane: {connection: g, manifest: {key: manifests/stable.yaml}}\n"
+	plane        = "flagSets: {sources: [{connection: g}]}\n"
 )
 
 func TestCloudConnection_Validation(t *testing.T) {
@@ -154,35 +153,6 @@ func TestCloudConnection_Validation(t *testing.T) {
 		{
 			name: "gcs, an s3 key", doc: gcsDocHead + "    region: us-east-1\n",
 			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.g.region",
-		},
-		{name: "gcs, a control plane on it", doc: gcsDocHead + plane, wantType: bootstrap.TypeGoogleStorage},
-		{name: "azure, a control plane on it", doc: azDocHead + plane, wantType: bootstrap.TypeAzureBlobStorage},
-		{
-			name:     "gcs, a manifest key that leaves the prefix",
-			doc:      gcsDocHead + "controlPlane: {connection: g, manifest: {key: ../s.yaml}}\n",
-			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: pathManifestKey,
-		},
-		{
-			name:    "azure, a manifest key that is too long",
-			doc:     azDocHead + "controlPlane: {connection: g, manifest: {key: " + fmt.Sprintf("%01025d", 0) + "}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
-		},
-		{
-			name: "gcs, a manifest key that fits only without the prefix",
-			doc: gcsDocHead + "    prefix: " + strings.Repeat("p", 1000) +
-				"\ncontrolPlane: {connection: g, manifest: {key: " + strings.Repeat("k", 30) + "}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
-		},
-		{
-			name:    "azure, a manifest key with a line feed",
-			doc:     azDocHead + "controlPlane: {connection: g, manifest: {key: \"a\\nb.yaml\"}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
-		},
-		{
-			name:    "gcs, a manifest key that ends with a dot",
-			doc:     gcsDocHead + "controlPlane: {connection: g, manifest: {key: manifest.}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathManifestKey,
 		},
 		{
 			name: "azure, a negative timeout", doc: azDocHead + "    timeouts: {request: -5s}\n",

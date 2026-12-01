@@ -106,8 +106,8 @@ type SegmentUser interface {
 type ConfigVersioned interface {
 	// ConfigETag is the identity of the configuration of the flag set, the one the change notification carries.
 	ConfigETag() string
-	// ConfigModified is the date of the configuration of the flag set (the createdAt of its manifest, the same on every
-	// replica), zero when it has none.
+	// ConfigModified is the date of the configuration of the flag set (the newest modification time that the store
+	// reported among its files, the same on every replica), zero when it has none.
 	ConfigModified() time.Time
 }
 
@@ -224,6 +224,16 @@ type RefreshOutcome struct {
 	Changed           bool
 	Applied           bool
 }
+
+// The results of the poll that a refresh reports.
+const (
+	// PollUpdated: the poll found changes.
+	PollUpdated = "updated"
+	// PollNotModified: the poll found nothing new.
+	PollNotModified = "not_modified"
+	// PollError: the poll failed; the previous generation stays.
+	PollError = "error"
+)
 
 // Refresher is a [FlagSetResolver] that polls its control plane on request, through the poll of the schedule: calls
 // that arrive together share one poll, and ctx bounds the wait for it.

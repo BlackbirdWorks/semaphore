@@ -82,7 +82,7 @@ func WithSegments(env *SegmentEnv) Option {
 // The engine does not copy it, and the caller must not change it afterwards (nor the maps and byte slices it
 // reaches). The same holds for everything a Runtime reaches.
 //
-// Withdrawn flag sets: a flag set that the publisher removes leaves FlagSets and ByKey in that generation. Its
+// Withdrawn flag sets: a flag set whose file is removed leaves FlagSets and ByKey in that generation. Its
 // keys are unknown from then on (the relay answers as for any unknown key) and are free for another flag set at
 // once. The Status lists the most recently withdrawn names with the generation, up to a cap (default
 // [DefaultWithdrawnCap]); the engine keeps no other state for a withdrawn flag set.
@@ -664,7 +664,8 @@ func withChecksums(content *Content) *Content {
 		Objects:    make(map[string]Object, len(content.Objects)),
 	}
 
-	for name, obj := range content.Objects {
+	for name := range content.Objects {
+		obj := content.Objects[name]
 		if obj.state() == ObjectOK {
 			obj.Checksum = obj.checksum()
 		}
@@ -677,6 +678,7 @@ func withChecksums(content *Content) *Content {
 
 // runningObject is what the engine remembers of an object of the content that runs.
 type runningObject struct {
+	modified time.Time
 	kind     string
 	checksum string // only for an object that carries content (state ok)
 	reason   string
@@ -688,7 +690,7 @@ func describe(content *Content) map[string]runningObject {
 
 	for name := range content.Objects {
 		obj := content.Objects[name]
-		held := runningObject{kind: obj.Kind, state: obj.state(), reason: obj.Reason}
+		held := runningObject{kind: obj.Kind, state: obj.state(), reason: obj.Reason, modified: obj.Modified}
 
 		if held.state == ObjectOK {
 			held.checksum = obj.Checksum
@@ -707,7 +709,8 @@ const (
 	// sameContent: the same objects in the same states.
 	sameContent contentVerdict = iota
 	// stateChange: the same objects, and only the state of some of them differs (for example pending or stale to ok),
-	// or the kind of an object whose content was not current on one side (stale bytes of another kind).
+	// or the modification time (the same bytes written again), or the kind of an object whose content was not current
+	// on one side (stale bytes of another kind).
 	stateChange
 	// conflictingContent: another set of names, or another checksum for a name where both sides carry content.
 	conflictingContent
@@ -758,7 +761,7 @@ func compareObject(held *runningObject, obj *Object) contentVerdict {
 		return conflictingContent
 	}
 
-	if held.state != obj.state() || held.reason != obj.Reason {
+	if held.state != obj.state() || held.reason != obj.Reason || !held.modified.Equal(obj.Modified) {
 		return stateChange
 	}
 
@@ -810,7 +813,7 @@ func (e *Engine) enqueue(built *Built, next *Runtime) (int, reloadStats) {
 		change := Change{
 			FlagSet: item.Name, Diff: diffFlagSets(item.Old, item.New), Removed: item.New.State == StateWithdrawn,
 			Generation: next.Generation, Snapshot: next.Snapshot,
-			Config: &ConfigIdentity{ModifiedAt: next.ConfigDate, ETag: item.New.ConfigETag()},
+			Config: &ConfigIdentity{ModifiedAt: item.New.ModifiedAt, ETag: item.New.ConfigETag()},
 		}
 
 		stats.tally(item, &change.Diff)

@@ -19,16 +19,6 @@ func TestFlagSets_Errors(t *testing.T) {
 
 	runParseErrors(t, []parseErrorCase{
 		{
-			name:    "both ways are set",
-			doc:     directDoc + "controlPlane:\n  connection: control\n  manifest: {key: manifests/stable.yaml}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "flagSets", wantLine: 4,
-		},
-		{
-			name:    "neither way is set",
-			doc:     control + "controlPlane:\n  cacheDir: /var/lib/semaphore\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "controlPlane", wantLine: 4,
-		},
-		{
 			name:    "no source",
 			doc:     control + "flagSets:\n  sources: []\n",
 			wantErr: bootstrap.ErrMissingValue, wantPath: "flagSets.sources", wantLine: 5,
@@ -69,13 +59,13 @@ func TestFlagSets_Errors(t *testing.T) {
 		},
 		{
 			name:    "a poll interval that is too short",
-			doc:     directDoc + "controlPlane:\n  direct: {pollInterval: 10ms}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "controlPlane.direct.pollInterval", wantLine: 8,
+			doc:     control + "flagSets:\n  pollInterval: 10ms\n  sources: [{connection: control}]\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.pollInterval", wantLine: 5,
 		},
 		{
 			name:    "a jitter that is too large",
-			doc:     directDoc + "controlPlane:\n  direct: {jitter: 1}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "controlPlane.direct.jitter", wantLine: 8,
+			doc:     control + "flagSets:\n  jitter: 1\n  sources: [{connection: control}]\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathFlagSetsJitter, wantLine: 5,
 		},
 	})
 }
@@ -93,9 +83,9 @@ func TestFlagSets_Valid(t *testing.T) {
 		{name: "the defaults", doc: directDoc, wantInterval: time.Minute, wantSources: 1},
 		{
 			name:         "a cache directory and a poll interval",
-			wantInterval: 30 * time.Second,
+			wantInterval: time.Minute,
 			wantState:    "/var/lib/semaphore",
-			doc:          directDoc + "controlPlane:\n  cacheDir: /var/lib/semaphore\n  direct: {pollInterval: 30s}\n",
+			doc:          directDoc + "controlPlane:\n  cacheDir: /var/lib/semaphore\n",
 			wantSources:  1,
 		},
 		{
@@ -114,12 +104,14 @@ func TestFlagSets_Valid(t *testing.T) {
 			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, options(nil, nil, false))
 			require.NoError(t, err)
 			require.NotNil(t, cfg.FlagSets)
-			require.NotNil(t, cfg.ControlPlane)
 
 			assert.Len(t, cfg.FlagSets.Sources, tt.wantSources)
-			assert.Equal(t, tt.wantInterval, time.Duration(*cfg.ControlPlane.Direct.PollInterval))
-			assert.Equal(t, tt.wantState, cfg.ControlPlane.CacheDir)
-			assert.Empty(t, cfg.ControlPlane.Connection)
+			assert.Equal(t, tt.wantInterval, time.Duration(*cfg.FlagSets.PollInterval))
+
+			if tt.wantState != "" {
+				require.NotNil(t, cfg.ControlPlane)
+				assert.Equal(t, tt.wantState, cfg.ControlPlane.CacheDir)
+			}
 		})
 	}
 }

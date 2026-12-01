@@ -168,7 +168,7 @@ func ofrepRows(t *testing.T) []clientRow {
 			single,
 			fmt.Sprintf("bulk evaluation and `ETag`: all %d sequences, %d of %d steps (the others send a request "+
 				"this provider cannot send)", len(sequences.Sequences), steps-listed, steps),
-			"`ConfigurationChanged` after a published change, through the change stream",
+			"`ConfigurationChanged` after a change in a flag file, through the change stream",
 			noTracking,
 		},
 		{

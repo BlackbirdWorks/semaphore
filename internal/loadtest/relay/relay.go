@@ -27,10 +27,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -44,15 +42,12 @@ const (
 	APIKey = "loadtest-key"
 
 	connName    = "control"
-	channelName = "stable"
-	manifestKey = "manifests/stable.yaml"
-	flagsObject = "flags"
-	setsObject  = "sets"
+	flagsKey    = "flags/flags.yaml"
+	setKey      = "flagsets/loadtest.yaml"
+	segmentsKey = "segments/segments.yaml"
 	setName     = "loadtest"
 	storeDir    = "store"
 	sinkEnv     = "LOADTEST_SINK_URL"
-
-	segmentsObject = "segments"
 )
 
 var (
@@ -118,7 +113,7 @@ type Relay struct {
 	lookupEnv func(string) (string, bool)
 	dir       string
 	loops     sync.WaitGroup
-	// generation is the manifest generation last published.
+	// generation is the number of the flag file versions written.
 	generation atomic.Uint64
 	// SinkRequests counts the requests received by the webhook sink.
 	SinkRequests atomic.Int64
@@ -209,7 +204,7 @@ func StartDocumentWithManager(
 	return r, nil
 }
 
-// Republish publishes flagsYAML as the next manifest generation, polls the control plane now (what the admin refresh
+// Republish writes flagsYAML as the next version of the flag file, polls the flag set files now (what the admin refresh
 // does) and returns once the engine decided it. It fails when the engine did not apply the generation.
 func (r *Relay) Republish(ctx context.Context, flagsYAML string) error {
 	err := r.publish(flagsYAML)
@@ -303,9 +298,6 @@ func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.
 		NewManager: r.newManager,
 		Broadcast:  r.streams.Broadcast,
 		Secrets:    r.secrets(),
-		// the spread is a random wait before the fetch of a new generation (it protects a store from a fleet): the
-		// harness reloads on purpose and measures the swap, not that wait
-		TuneReader: func(cfg *manifestreader.Config) { cfg.DisableFetchSpread = true },
 		Hooks: flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) {
 			select {
 			case rounds <- res:
@@ -430,69 +422,33 @@ func (r *Relay) publish(flagsYAML string) error {
 		return nil
 	}
 
-	objects, err := r.objects(flagsYAML)
-	if err != nil {
-		return err
+	r.generation.Add(1)
+
+	files := map[string][]byte{flagsKey: []byte(flagsYAML)}
+
+	setFile := "name: " + setName + "\napiKeys: [" + APIKey + "]\nflags:\n  - {key: " + flagsKey + "}\n"
+
+	if r.store != nil && r.store.SegmentsDoc != "" {
+		files[segmentsKey] = []byte(r.store.SegmentsDoc)
+		setFile += "segments:\n  - {key: " + segmentsKey + "}\n"
 	}
 
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: channelName,
-		Generation: r.generation.Add(1),
-	}
+	files[setKey] = []byte(setFile)
 
-	for _, object := range objects {
-		sum := controlplane.ChecksumOf(object.data)
-
-		key, keyErr := controlplane.ObjectKey(sum, controlplane.FormatYAML)
-		if keyErr != nil {
-			return fmt.Errorf("name the store object: %w", keyErr)
+	// the flag set file goes last: a poll that runs meanwhile finds its files
+	for _, key := range []string{flagsKey, segmentsKey, setKey} {
+		data, ok := files[key]
+		if !ok {
+			continue
 		}
 
-		err = put(key, object.data)
+		err = put(key, data)
 		if err != nil {
 			return err
 		}
-
-		manifest.Objects = append(manifest.Objects, controlplane.ManifestObject{
-			Name: object.name, Kind: object.kind, Connection: connName, Key: key, Format: controlplane.FormatYAML,
-			Checksum: sum, Size: int64(len(object.data)),
-		})
 	}
 
-	data, err := controlplane.MarshalManifest(manifest)
-	if err != nil {
-		return fmt.Errorf("encode the manifest: %w", err)
-	}
-
-	return put(manifestKey, data)
-}
-
-type storedObject struct {
-	name, kind string
-	data       []byte
-}
-
-// objects are the documents of the flag set: the flag set itself, its flags and, with a store, its segments.
-func (r *Relay) objects(flagsYAML string) ([]storedObject, error) {
-	flagSet := controlplane.FlagSet{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{APIKey}}
-	if r.store != nil && r.store.SegmentsDoc != "" {
-		flagSet.SegmentSources = []string{segmentsObject}
-	}
-
-	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: []controlplane.FlagSet{flagSet}})
-	if err != nil {
-		return nil, fmt.Errorf("encode the flag sets: %w", err)
-	}
-
-	objects := []storedObject{
-		{setsObject, controlplane.KindFlagSets, doc},
-		{flagsObject, controlplane.KindFlags, []byte(flagsYAML)},
-	}
-	if r.store != nil && r.store.SegmentsDoc != "" {
-		objects = append(objects, storedObject{segmentsObject, controlplane.KindSegments, []byte(r.store.SegmentsDoc)})
-	}
-
-	return objects, nil
+	return nil
 }
 
 // logger is the logger of the relay (nil discards).
@@ -514,8 +470,7 @@ func (r *Relay) bootstrapConfig(opts *Options) (*bootstrap.Config, error) {
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + strconv.Quote(
 		filepath.Join(r.dir, storeDir),
 	) + "}\n" + r.storeConnections() +
-		"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + manifestKey + ", channel: " +
-		channelName + ", jitter: 0}\n"
+		"flagSets:\n  sources: [{connection: " + connName + ", prefix: flagsets/}]\n  jitter: 0\n"
 
 	if r.store != nil {
 		doc += r.store.Sections

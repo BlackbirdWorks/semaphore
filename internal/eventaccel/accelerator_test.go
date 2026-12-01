@@ -142,7 +142,9 @@ type recordingPoller struct {
 	answer bool
 }
 
-func (p *recordingPoller) Nudge(etag string) bool {
+func (p *recordingPoller) Nudge() bool {
+	etag := ""
+
 	if p.panics {
 		panic("the poller failed")
 	}
@@ -180,7 +182,7 @@ func runCases() []runCase {
 		{
 			name:  "a write of the manifest asks for one poll with its ETag",
 			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}}, pollerAnswer: true,
-			wantNudges: []string{etagABC}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(1, 0, 0),
 			wantPolls:    pollCounts(1, 0),
 		},
@@ -190,7 +192,7 @@ func runCases() []runCase {
 				s3Event("ObjectCreated:Put", key, etagABC), s3Event("ObjectCreated:Put", key, etagABC),
 				s3Event("ObjectCreated:Post", key, etagABC), s3Event("ObjectCreated:Put", key, etagABC),
 			}}, {messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}}, pollerAnswer: true,
-			wantNudges: []string{etagABC}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(5, 0, 0),
 			wantPolls:    pollCounts(1, 0),
 		},
@@ -216,7 +218,7 @@ func runCases() []runCase {
 				{messages: []string{snsWrap(s3Event("ObjectCreated:Put", key, etagABC))}},
 			},
 			pollerAnswer: true,
-			wantNudges:   []string{etagABC},
+			wantNudges:   []string{""},
 			wantState:    eventaccel.StateStopped,
 			wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(1, 0, 0),
@@ -228,7 +230,7 @@ func runCases() []runCase {
 				{messages: []string{s3Event("s3:ObjectCreated:CompleteMultipartUpload", key, etagABC)}},
 			},
 			pollerAnswer: true,
-			wantNudges:   []string{etagABC},
+			wantNudges:   []string{""},
 			wantState:    eventaccel.StateStopped,
 			wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(1, 0, 0),
@@ -239,14 +241,14 @@ func runCases() []runCase {
 			steps: []step{{messages: []string{
 				s3Event("ObjectCreated:Put", "manifests%2Fstable.yaml", etagABC),
 			}}}, pollerAnswer: true,
-			wantNudges: []string{etagABC}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(1, 0, 0),
 			wantPolls:    pollCounts(1, 0),
 		},
 		{
 			name:  "a reader that has read the manifest already turns the request down",
 			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}}, pollerAnswer: false,
-			wantNudges: []string{etagABC}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
+			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(1, 0, 0),
 			wantPolls:    pollCounts(0, 1),
 		},
@@ -294,7 +296,7 @@ func runCases() []runCase {
 			name:         "a queue that comes back is read again",
 			steps:        []step{{err: errQueueDown}, {messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}},
 			pollerAnswer: true,
-			wantNudges:   []string{etagABC},
+			wantNudges:   []string{""},
 			wantState:    eventaccel.StateStopped,
 			wantMidState: eventaccel.StateListening,
 			wantErrors:   1,
@@ -307,7 +309,7 @@ func runCases() []runCase {
 			steps:        []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}},
 			deleteErr:    errQueueDown,
 			pollerAnswer: true,
-			wantNudges:   []string{etagABC},
+			wantNudges:   []string{""},
 			wantState:    eventaccel.StateStopped,
 			wantMidState: eventaccel.StateDegraded,
 			wantMessages: messageCounts(1, 0, 0),
@@ -404,13 +406,12 @@ func TestAccelerator_Run(t *testing.T) {
 			var logs lockedBuffer
 
 			acc, err := eventaccel.New(&eventaccel.Config{
-				Queue:  queue,
-				Poller: poller,
-				Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
-				Bucket: bucket,
-				Key:    key,
-				Wait:   wait,
-				Jitter: func() float64 { return 0.5 },
+				Queue:   queue,
+				Poller:  poller,
+				Logger:  slog.New(slog.NewJSONHandler(&logs, nil)),
+				Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
+				Wait:    wait,
+				Jitter:  func() float64 { return 0.5 },
 			})
 			require.NoError(t, err)
 
@@ -491,25 +492,36 @@ func TestNew(t *testing.T) {
 		wantMinimum time.Duration
 	}{
 		{
-			name: "defaults", cfg: eventaccel.Config{Queue: queue, Poller: poller, Bucket: bucket, Key: key},
+			name: "defaults",
+			cfg: eventaccel.Config{
+				Queue:   queue,
+				Poller:  poller,
+				Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
+			},
 			wantMinimum: eventaccel.DefaultMinInterval,
 		},
 		{
 			name: "an interval", cfg: eventaccel.Config{
-				Queue: queue, Poller: poller, Bucket: bucket, Key: key, MinInterval: 3 * time.Second,
+				Queue:       queue,
+				Poller:      poller,
+				Watches:     []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
+				MinInterval: 3 * time.Second,
 			}, wantMinimum: 3 * time.Second,
 		},
-		{name: "no queue", cfg: eventaccel.Config{Poller: poller, Bucket: bucket, Key: key}, wantErr: "no queue"},
-		{name: "no poller", cfg: eventaccel.Config{Queue: queue, Bucket: bucket, Key: key}, wantErr: "no poller"},
 		{
-			name:    "no bucket",
-			cfg:     eventaccel.Config{Queue: queue, Poller: poller, Key: key},
-			wantErr: "no manifest object",
+			name:    "no queue",
+			cfg:     eventaccel.Config{Poller: poller, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}},
+			wantErr: "no queue",
 		},
 		{
-			name:    "no key",
-			cfg:     eventaccel.Config{Queue: queue, Poller: poller, Bucket: bucket},
-			wantErr: "no manifest object",
+			name:    "no poller",
+			cfg:     eventaccel.Config{Queue: queue, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}},
+			wantErr: "no poller",
+		},
+		{
+			name:    "nothing to watch",
+			cfg:     eventaccel.Config{Queue: queue, Poller: poller},
+			wantErr: "nothing to watch",
 		},
 		{
 			name:    "an interval below one second",
@@ -517,14 +529,19 @@ func TestNew(t *testing.T) {
 			cfg: eventaccel.Config{
 				Queue:       queue,
 				Poller:      poller,
-				Bucket:      bucket,
-				Key:         key,
+				Watches:     []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
 				MinInterval: time.Millisecond,
 			},
 		},
 		{
-			name: "an interval above one hour", wantErr: "the interval is not between",
-			cfg: eventaccel.Config{Queue: queue, Poller: poller, Bucket: bucket, Key: key, MinInterval: 2 * time.Hour},
+			name:    "an interval above one hour",
+			wantErr: "the interval is not between",
+			cfg: eventaccel.Config{
+				Queue:       queue,
+				Poller:      poller,
+				Watches:     []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
+				MinInterval: 2 * time.Hour,
+			},
 		},
 	}
 

@@ -13,8 +13,7 @@ import (
 
 const docsPage = "../docs/go-module/controlplane.md"
 
-// docFlags, docFlagSet and docManifest are the documents of the examples of the documentation page. The
-// manifest describes the other two exactly (checksum, size, key), so the page shows a consistent set.
+// docFlags is the flag file of the example of the documentation page.
 func docFlags() controlplane.Flags {
 	return controlplane.Flags{"new-checkout": {
 		Variations: map[string]any{"on": true, "off": false},
@@ -23,34 +22,6 @@ func docFlags() controlplane.Flags {
 		},
 		DefaultRule: &controlplane.Rule{Variation: new(variationOff)},
 	}}
-}
-
-func docFlagSet() *controlplane.FlagSetDocument {
-	return &controlplane.FlagSetDocument{FlagSets: []controlplane.FlagSet{
-		{
-			Name: "checkout", Sources: []string{nameCheckoutFlags},
-			APIKeys: []string{apiKeyOne, "0b0f58a6-5e2c-45f0-a1b1-1d4a2f0c7e22"},
-		},
-		{Name: "no-keys-yet", Sources: []string{nameCheckoutFlags}},
-	}}
-}
-
-func docManifest(flagsBody, setBody []byte) *controlplane.Manifest {
-	flagsSum, setSum := controlplane.ChecksumOf(flagsBody), controlplane.ChecksumOf(setBody)
-
-	return &controlplane.Manifest{
-		Channel: channelStable, Generation: 7, CreatedAt: fixtureTime(2),
-		Objects: []controlplane.ManifestObject{
-			{
-				Name: nameCheckoutFlags, Kind: controlplane.KindFlags, Connection: connFlagsEU, Key: keyOf(flagsSum),
-				Format: controlplane.FormatYAML, Checksum: flagsSum, Size: int64(len(flagsBody)),
-			},
-			{
-				Name: "checkout-sets", Kind: controlplane.KindFlagSets, Connection: connControl, Key: keyOf(setSum),
-				Format: controlplane.FormatYAML, Version: 1, Checksum: setSum, Size: int64(len(setBody)),
-			},
-		},
-	}
 }
 
 // docBlock returns the code block that follows the marker comment <!-- controlplane-doc: name -->.
@@ -69,8 +40,8 @@ func docBlock(t *testing.T, page, name string) string {
 	return block
 }
 
-// TestDocsExamplesAreWhatTheCodeProduces: the YAML examples of the documentation page are exactly the output of
-// the Marshal functions and they validate.
+// TestDocsExamplesAreWhatTheCodeProduces: the YAML example of the flag file on the documentation page is exactly the
+// output of the Marshal function and it validates.
 func TestDocsExamplesAreWhatTheCodeProduces(t *testing.T) {
 	t.Parallel()
 
@@ -82,38 +53,11 @@ func TestDocsExamplesAreWhatTheCodeProduces(t *testing.T) {
 	flagsBody, err := controlplane.MarshalFlags(docFlags())
 	require.NoError(t, err)
 
-	setBody, err := controlplane.MarshalFlagSet(docFlagSet())
-	require.NoError(t, err)
-
-	manifestBody, err := controlplane.MarshalManifest(docManifest(flagsBody, setBody))
-	require.NoError(t, err)
-
-	assert.Equal(t, string(manifestBody), docBlock(t, page, "manifest"))
-	assert.Equal(t, string(setBody), docBlock(t, page, "flagset"))
 	assert.Equal(t, string(flagsBody), docBlock(t, page, "flags"))
-
-	manifest, info, err := controlplane.UnmarshalManifest([]byte(docBlock(t, page, "manifest")))
-	require.NoError(t, err)
-	assert.Empty(t, info.UnknownFields)
-	require.NoError(t, controlplane.ValidateManifest(manifest))
-
-	set, _, err := controlplane.UnmarshalFlagSet([]byte(docBlock(t, page, "flagset")))
-	require.NoError(t, err)
-	require.NoError(t, controlplane.ValidateFlagSet(set, manifest))
 
 	flags, _, err := controlplane.UnmarshalFlags([]byte(docBlock(t, page, "flags")), controlplane.FormatYAML)
 	require.NoError(t, err)
 	require.NoError(t, controlplane.ValidateFlags(flags))
-
-	for _, object := range manifest.Objects {
-		bodies := map[string]string{
-			nameCheckoutFlags: docBlock(t, page, "flags"),
-			"checkout-sets":   docBlock(t, page, "flagset"),
-		}
-		body := bodies[object.Name]
-		require.NoError(t, controlplane.VerifyChecksum([]byte(body), object.Checksum), object.Name)
-		assert.Equal(t, int64(len(body)), object.Size)
-	}
 }
 
 // TestSegmentsDocsExamples: the segments document of the format page is what MarshalSegments writes, and the YAML
@@ -171,13 +115,13 @@ func TestDocsExampleIsTheExampleTest(t *testing.T) {
 	source, err := os.ReadFile("example_test.go")
 	require.NoError(t, err)
 
-	_, after, found := strings.Cut(string(source), "// The whole publisher flow")
+	_, after, found := strings.Cut(string(source), "// A flag file written by a Go program")
 	require.True(t, found)
 
 	body, _, found := strings.Cut(after, "\n}\n")
 	require.True(t, found)
 
-	want := "// The whole publisher flow" + body + "\n}\n"
+	want := "// A flag file written by a Go program" + body + "\n}\n"
 
 	_, block, found := strings.Cut(string(raw), "<!-- controlplane-doc: example -->\n```go\n")
 	require.True(t, found, "the page marks the example block")

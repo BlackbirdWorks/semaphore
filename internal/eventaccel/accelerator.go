@@ -68,11 +68,10 @@ const (
 	backoffGrowth = 2
 )
 
-// Poller is the manifest reader as the accelerator sees it: the one way to ask for a poll.
+// Poller is the change source as the accelerator sees it: the one way to ask for a poll.
 type Poller interface {
-	// Nudge asks for a poll now. etag is the ETag the notification names, "" when it names none; the reader answers
-	// false when it has read that ETag already, when it is waiting after failed polls, or when it is not polling.
-	Nudge(etag string) bool
+	// Nudge asks for a poll now. It answers false when the source is waiting after failed polls.
+	Nudge() bool
 }
 
 // Message is one message of the queue.
@@ -95,7 +94,7 @@ type Queue interface {
 type Config struct {
 	// Queue delivers the notifications.
 	Queue Queue
-	// Poller is the manifest reader.
+	// Poller is the change source.
 	Poller Poller
 	// Logger receives the logs; nil discards them.
 	Logger *slog.Logger
@@ -104,9 +103,8 @@ type Config struct {
 	Wait func(ctx context.Context, d time.Duration) error
 	// Jitter returns a value in [0, 1) that spreads the wait after a failed receive; nil is a source of the runtime.
 	Jitter func() float64
-	// Bucket and Key name the manifest object: a notification about another object is skipped.
-	Bucket string
-	Key    string
+	// Watches name the places to look at: a notification about an object that no watch holds is skipped.
+	Watches []Watch
 	// MinInterval is the window of a burst and the shortest time between two requests of a poll; zero is
 	// [DefaultMinInterval].
 	MinInterval time.Duration
@@ -131,7 +129,6 @@ type Status struct {
 type Accelerator struct {
 	state         atomic.Value
 	signal        chan struct{}
-	etag          string
 	cfg           Config
 	messages      [3]atomic.Uint64
 	polls         [2]atomic.Uint64
@@ -142,7 +139,6 @@ type Accelerator struct {
 	lastDelete    atomic.Int64
 	mu            sync.Mutex
 	started       atomic.Bool
-	mixed         bool
 }
 
 // New builds an accelerator.
@@ -154,8 +150,8 @@ func New(cfg *Config) (*Accelerator, error) {
 		return nil, fmt.Errorf("%w: no queue", ErrInvalidConfig)
 	case own.Poller == nil:
 		return nil, fmt.Errorf("%w: no poller", ErrInvalidConfig)
-	case own.Bucket == "" || own.Key == "":
-		return nil, fmt.Errorf("%w: no manifest object", ErrInvalidConfig)
+	case len(own.Watches) == 0:
+		return nil, fmt.Errorf("%w: nothing to watch", ErrInvalidConfig)
 	case own.MinInterval != 0 && (own.MinInterval < MinMinInterval || own.MinInterval > MaxMinInterval):
 		return nil, fmt.Errorf(
 			"%w: the interval is not between %s and %s",
@@ -329,7 +325,7 @@ func (a *Accelerator) consume(ctx context.Context) {
 
 // handle counts a message, and tells the requester about it when it names the manifest.
 func (a *Accelerator) handle(message *Message) {
-	result, etag := classify(message.Body, a.cfg.Bucket, a.cfg.Key)
+	result := classify(message.Body, a.cfg.Watches)
 	a.messages[result].Add(1)
 
 	if result != outcomeMatched {
@@ -341,12 +337,6 @@ func (a *Accelerator) handle(message *Message) {
 	// the signal and the state change together: the requester takes both under the same lock
 	a.mu.Lock()
 	defer a.mu.Unlock()
-
-	if a.window == 0 {
-		a.etag = etag
-	} else if a.etag != etag {
-		a.mixed = true
-	}
 
 	a.window++
 
@@ -371,8 +361,7 @@ func (a *Accelerator) request(ctx context.Context) {
 		}
 
 		a.mu.Lock()
-		etag, mixed := a.etag, a.mixed
-		a.etag, a.window, a.mixed = "", 0, false
+		a.window = 0
 
 		// the notifications that came in the window are in this request: their signal is spent
 		select {
@@ -382,12 +371,7 @@ func (a *Accelerator) request(ctx context.Context) {
 
 		a.mu.Unlock()
 
-		// notifications that name several objects versions: the reader decides what to read, whatever the newest is
-		if mixed {
-			etag = ""
-		}
-
-		if a.cfg.Poller.Nudge(etag) {
+		if a.cfg.Poller.Nudge() {
 			a.polls[0].Add(1)
 		} else {
 			a.polls[1].Add(1)

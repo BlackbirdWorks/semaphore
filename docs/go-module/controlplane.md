@@ -1,104 +1,59 @@
-# Control plane document format (`controlplane`)
+# Flag files and segments files (`controlplane`)
 
-The package `github.com/blackbirdworks/semaphore/controlplane` is the format of the documents a publisher writes to a
-store (for example S3) and that the relay proxy reads: the manifest, the flag-set documents and the flag objects.
+> **Note.** This page is for Go programs that read or write flag files and segments files with the `controlplane`
+> package. The relay proxy reads [flag set files](../relay-proxy/flag-sources.md) and the files they name, and computes
+> what it serves itself: no program writes a manifest or an index for it.
 
-- Import one package, fill exported structs, call a `Marshal` function, write the bytes.
-- The relay is built to decode and validate with the same package, so "valid for the publisher" is "accepted by the
-  relay". The relay reader and the `semaphore-cli publish` command use the same package.
-- It is the public, stability-guaranteed Go package of the module: its API follows semantic versioning.
+The package `github.com/blackbirdworks/semaphore/controlplane` is the format of the files that the relay reads from a
+bucket.
+
+- Import one package, fill exported structs, call a `Marshal` function, write the bytes where a flag set file names them.
+- The relay decodes and validates with the same package, so "valid for the writer" is "accepted by the relay code".
 
 ## Documents
 
-| Document | Kind | Header | Content |
-| --- | --- | --- | --- |
-| Manifest | `Manifest` | `apiVersion: semaphore/v1` | the objects of one channel at one generation |
-| Flag-set document | `FlagSet` | `apiVersion: semaphore/v1` | flag sets: sources and API keys |
-| Segments document | `Segments` | `apiVersion: semaphore/v1` | named segment definitions: static (inline members) and dynamic (in a store) |
-| Flag object | none | none | a flag file: flag name to flag (flag format v1) |
+| Document | Header | Content |
+| --- | --- | --- |
+| Flag file | none | flag name to flag (the [flag format](../configure-flags/create-flags.md)) |
+| Segments file | `apiVersion: semaphore/v1`, `kind: Segments` | named segment definitions: static (inline members) and dynamic (in a store) |
+| Flag set file | none | the flag set name, API keys and the files it names: see [Flag sets from your buckets](../relay-proxy/flag-sources.md#the-flag-set-file) |
 
-The manifest is written last. It points to the other objects by connection, key, checksum and size. The three examples
-below belong together: the manifest lists the flag object and the flag-set document with their real checksum and
-size.
+## Flag file
 
-### Manifest
+A flag file is the format the engine loads today, without a header (a header key could collide with a flag
+name). `Flags` is a `map[string]Flag`; a flag has `variations`, `targeting` rules, `defaultRule`, `scheduledRollout`,
+`experimentation`, `metadata`, `trackEvents`, `disable`, `version`, `converter` and `bucketingKey`.
 
-<!-- controlplane-doc: manifest -->
+<!-- controlplane-doc: flags -->
 ```yaml
-apiVersion: semaphore/v1
-kind: Manifest
-channel: stable
-generation: 7
-createdAt: 2026-01-02T03:04:05Z
-objects:
-  - name: checkout-flags
-    kind: flags
-    connection: flags-eu
-    key: objects/sha256/fd/fd6823b78a365e492abfd50adb2f3b2ff1a2a912a3940a038a648e6e6a892993.yaml
-    format: yaml
-    checksum:
-      algorithm: sha256
-      value: fd6823b78a365e492abfd50adb2f3b2ff1a2a912a3940a038a648e6e6a892993
-    size: 209
-  - name: checkout-sets
-    kind: flagSets
-    connection: control
-    key: objects/sha256/aa/aa45ea648f6a66ea94b95670ba6f20ff12450b411edd3b7f976aa3b08d604a90.yaml
-    format: yaml
-    version: 1
-    checksum:
-      algorithm: sha256
-      value: aa45ea648f6a66ea94b95670ba6f20ff12450b411edd3b7f976aa3b08d604a90
-    size: 269
+new-checkout:
+  variations:
+    "off": false
+    "on": true
+  targeting:
+    - name: beta
+      query: beta eq true
+      percentage:
+        "off": 0.0
+        "on": 100.0
+  defaultRule:
+    variation: "off"
 ```
 
-| Field | Rule |
-| --- | --- |
-| `channel` | required |
-| `generation` | an integer, at least 1, increases with every publication of a channel |
-| `createdAt` | optional, informational |
-| `objects` | at most `DefaultMaxObjects` (20000) entries; the limit is an option, see below |
-| `objects[].name` | `^[a-z][a-z0-9-]{0,62}$`, unique; flag sets refer to objects by name |
-| `objects[].kind` | `flags`, `flagSets` or `segments` |
-| `objects[].connection` | name of a connection of the relay bootstrap file (it fixes bucket and credentials); never a secret |
-| `objects[].key` | key in the bucket of the connection |
-| `objects[].format` | `yaml`, `json` (and `toml` for `flags`) |
-| `objects[].version` | optional integer; 1 (the default) is the headerless flag format; a newer one is an entry problem |
-| `objects[].checksum` | `sha256` and 64 lower-case hex characters |
-| `objects[].size` | bytes. Size 0 is valid for the format, but the relay reader marks that entry `invalid-size` and skips it (the other entries still load), and `s3publish` refuses to write an empty object. A negative size makes the whole manifest invalid |
-| `objects[].versionId` | optional version id of the store |
+The structs mirror the engine's types exactly, so what the engine tells apart stays apart:
 
-### Flag-set document
+- Text fields the engine reads as optional (`name`, `query`, `variation`, `version`, `bucketingKey`, `converter`) are
+  `*string`: absent is nil, an explicit empty string is a pointer to `""`.
+- Maps and lists are written when they are not nil: `percentage: {}` or `variations: {}` is set but empty, and is
+  kept. Nil is left out.
+- A nested `scheduledRollout` inside a scheduled step is not part of the format.
 
-<!-- controlplane-doc: flagset -->
-```yaml
-apiVersion: semaphore/v1
-kind: FlagSet
-flagSets:
-  - name: checkout
-    sources:
-      - checkout-flags
-    apiKeys:
-      - "6f1f1b7e-6a0e-4d4c-9d8e-2f6f3f1a0b11"
-      - "0b0f58a6-5e2c-45f0-a1b1-1d4a2f0c7e22"
-  - name: no-keys-yet
-    sources:
-      - checkout-flags
-```
+## Segments file
 
-- `name`: same pattern as an object name, unique.
-- `sources`: at least one name of a manifest object of kind `flags`; a later source wins on a duplicate flag key.
-- `segmentSources`: names of manifest objects of kind `segments`, each listed once. The segments that the rules of the
-  flag set use are defined there.
-- `apiKeys`: plain inline strings (UUIDs), unique across all flag sets. They are secrets: neither the validator nor a
-  decoder prints them. Protect the bucket (read-only for the relay, write for the publisher) and encrypt it at rest.
-
-### Segments document
-
-An object of kind `segments` in the manifest. A flag set lists it in `segmentSources`.
+A segments file is named by a flag set file in its `segments` entries.
 
 - A segment has no `type`.
-- With a `connection` it is a dynamic segment: its members are in a store, and the store kind is the one of the connection in the relay bootstrap file, which a publisher cannot see (only the shape of the name is checked).
+- With a `connection` it is a dynamic segment: its members are in a store, and the store kind is the one of the connection in the relay bootstrap file, which a writer of the file cannot see (only the shape of the name is checked).
 - Without one it is a static segment with its `members` inline.
 - Give exactly one of the two.
 
@@ -147,52 +102,20 @@ segments:
   - It decodes and validates each one, keeps its last good content when a later version is invalid, shows it in `/info`, and resolves the `segmentSources` of the flag sets that list it.
   - A segment source that is unresolved (removed, or never good) degrades the flag sets that list it: they keep their last good flags, or are not served when they never had any.
   - The definitions of a good segments object are used for evaluation: the relay hands them to the engine as the segment catalog of the flag sets that list it.
-- `semaphore-cli publish` and `publish verify` also run the engine checks of the `flagcheck` package. These are errors:
+- The `flagcheck` package runs the engine checks on the documents. These are errors:
   - a segment definition that the engine rejects
   - a `segment("name")` of a rule of a flag that the flag set serves that no segment source of the flag set defines (the later source wins on a duplicate flag key, as in the relay)
   - a name that two segment sources of one flag set define
-- `verify` skips the objects of other connections: the names that such a segment source could define are unknown, so nothing is reported as undefined while one is not read, and the report lists the skipped objects.
 
-### Flag object
+## Writing a flag file
 
-A flag object is the flag file format the engine loads today, without a header (a header key could collide with a flag
-name). `Flags` is a `map[string]Flag`; a flag has `variations`, `targeting` rules, `defaultRule`, `scheduledRollout`,
-`experimentation`, `metadata`, `trackEvents`, `disable`, `version`, `converter` and `bucketingKey`.
-
-<!-- controlplane-doc: flags -->
-```yaml
-new-checkout:
-  variations:
-    "off": false
-    "on": true
-  targeting:
-    - name: beta
-      query: beta eq true
-      percentage:
-        "off": 0.0
-        "on": 100.0
-  defaultRule:
-    variation: "off"
-```
-
-The structs mirror the engine's types exactly, so what the engine tells apart stays apart:
-
-- Text fields the engine reads as optional (`name`, `query`, `variation`, `version`, `bucketingKey`, `converter`) are
-  `*string`: absent is nil, an explicit empty string is a pointer to `""`.
-- Maps and lists are written when they are not nil: `percentage: {}` or `variations: {}` is set but empty, and is
-  kept. Nil is left out.
-- A nested `scheduledRollout` inside a scheduled step is not part of the format.
-
-## Writing the documents
-
-The code below is the `Example` test of the package (`controlplane/example_test.go`), so it compiles and runs with
-the tests, and a test keeps this block equal to its source. It marshals the documents, validates them as the relay
-does, and shows the order of the upload: objects first, manifest last.
+The code below is the `Example` test of the package (`controlplane/example_test.go`), so it compiles and runs with the
+tests, and a test keeps this block equal to its source. It validates the flags as the relay does, marshals them and reads
+them back.
 
 <!-- controlplane-doc: example -->
 ```go
-// The whole publisher flow: marshal the flags, the flag-set document and the manifest, validate them as the
-// relay will, then upload the objects first and the manifest last.
+// A flag file written by a Go program: validate the flags as the relay does, marshal them, and read them back.
 func Example() {
 	flags := controlplane.Flags{"new-cart": {
 		Variations:  map[string]any{"enabled": true, "disabled": false},
@@ -216,110 +139,31 @@ func Example() {
 		return
 	}
 
-	sum := controlplane.ChecksumOf(body)
-
-	key, err := controlplane.ObjectKey(sum, "yaml")
+	// Write body to the flag file that a flag set file names, for example flags/cart.yaml.
+	back, _, err := controlplane.UnmarshalFlags(body, controlplane.FormatYAML)
 	if err != nil {
 		fmt.Println(err)
 
 		return
 	}
 
-	set := &controlplane.FlagSetDocument{FlagSets: []controlplane.FlagSet{{
-		Name: "cart", Sources: []string{"cart-flags"}, APIKeys: []string{"9b2c4f3a-7d1e-4e0b-8a55-3c6d2f1e9a07"},
-	}}}
-
-	setBody, err := controlplane.MarshalFlagSet(set)
-	if err != nil {
-		fmt.Println(err)
-
-		return
-	}
-
-	setSum := controlplane.ChecksumOf(setBody)
-
-	setKey, err := controlplane.ObjectKey(setSum, "yaml")
-	if err != nil {
-		fmt.Println(err)
-
-		return
-	}
-
-	manifest := &controlplane.Manifest{
-		Channel:    "prod",
-		Generation: 1,
-		Objects: []controlplane.ManifestObject{
-			{
-				Name:       "cart-flags",
-				Kind:       controlplane.KindFlags,
-				Connection: "cart-bucket",
-				Key:        key,
-				Checksum:   sum,
-				Size:       int64(len(body)),
-				Format:     controlplane.FormatYAML,
-			},
-			{
-				Name:       "cart-sets",
-				Kind:       controlplane.KindFlagSets,
-				Connection: "cart-control",
-				Key:        setKey,
-				Checksum:   setSum,
-				Size:       int64(len(setBody)),
-				Format:     controlplane.FormatYAML,
-			},
-		},
-	}
-
-	// The same checks the relay runs. An empty header means the current one.
-	err = controlplane.ValidateManifest(manifest)
-	if err != nil {
-		fmt.Println(err)
-
-		return
-	}
-
-	err = controlplane.ValidateFlagSet(set, manifest)
-	if err != nil {
-		fmt.Println(err)
-
-		return
-	}
-
-	manifestBody, err := controlplane.MarshalManifest(manifest)
-	if err != nil {
-		fmt.Println(err)
-
-		return
-	}
-
-	// Upload body and setBody first, manifestBody last.
-	fmt.Println(manifest.Objects[0].Key)
-	fmt.Print(string(manifestBody[:len("apiVersion: semaphore/v1\nkind: Manifest\n")]))
+	fmt.Println(len(back), "flag:", back["new-cart"].Variations["enabled"])
 	// Output:
-	// objects/sha256/51/51261bbe10356e8c36b7431ed8bf585372f8309d7e7dfa51b971a72fe7e031c3.yaml
-	// apiVersion: semaphore/v1
-	// kind: Manifest
+	// 1 flag: true
 }
 ```
-
-Upload the objects first and the manifest last, so a manifest never points at content that is not yet readable. The
-object keys are content addressed and immutable, so two writers never overwrite an object with other content.
 
 ## API
 
 | Function | Purpose |
 | --- | --- |
-| `MarshalManifest`, `MarshalFlagSet`, `MarshalFlags` | deterministic YAML (the default written format) |
-| `MarshalManifestJSON`, `MarshalFlagSetJSON`, `MarshalFlagsJSON` | the same documents as indented JSON |
-| `UnmarshalManifest`, `UnmarshalFlagSet`, `UnmarshalFlags(data, format)` | read YAML or JSON; return `DecodeInfo` |
-| `ValidateManifest(m, opts...)`, `ValidateFlagSet(d, m)`, `ValidateFlags(f)` | the checks the relay runs |
-| `ValidateFlagSetDocuments(docs, m)` | the flag-set documents of a manifest together: a name or an API key used in two documents is a problem (`documents[1].flagSets[0].apiKeys[0]`, never the key text) |
-| `ChecksumOf(data)`, `VerifyChecksum(data, sum)` | sha256 of the exact bytes |
-| `ObjectKey(sum, ext) (string, error)` | `objects/sha256/<2 hex>/<hex>.<ext>`; `ext` is `[a-z0-9]+`, the checksum a valid sha256 |
-| `WithMaxObjects(n)` | validation option; the manifest object limit (default `DefaultMaxObjects`, 20000) |
+| `MarshalFlags`, `MarshalSegments` | deterministic YAML (the default written format) |
+| `MarshalFlagsJSON`, `MarshalSegmentsJSON` | the same documents as indented JSON |
+| `UnmarshalFlags(data, format)`, `UnmarshalSegments(data)` | read YAML or JSON; return `DecodeInfo` |
+| `ValidateFlags(f)`, `ValidateSegments(d)` | the checks the relay runs |
 
-- `ChecksumOf` is not called `Checksum` because `Checksum` is the wire struct.
 - `UnmarshalFlags` reads `yaml` (or an empty format) and `json`; `toml` returns `ErrUnsupportedFormat`.
+- A flag file of the relay may also be TOML: the relay reads it, this package does not write it.
 
 ### Errors
 
@@ -334,39 +178,15 @@ object keys are content addressed and immutable, so two writers never overwrite 
   `ErrUnsupportedValue` (a Marshal function met NaN, infinity, a map with non-string keys, invalid UTF-8 or a type
   outside the format).
 
-### Keeping the good entries
 
-A reader that wants a last-known-good per entry uses the `FieldError` fields, not the text:
-
-- Codes: `unresolved-source`, `duplicate-key`, `duplicate-name`, `invalid-name`, `unsupported-version`,
-  `invalid-checksum`, `invalid-value`, `missing-value`, `too-many-objects`, `undeclared-variation`.
-- An entry with a problem is a `FieldError` of kind `object`, `flagSet` or `flag` with its `Index` or `Name`; the other
-  entries are good.
-- An object with a newer content `version` is an entry problem (`unsupported-version`). The relay keeps the manifest and
-  degrades only that entry.
-- Of two objects or flag sets with one name, the first in document order keeps the name. Of an API key held by two flag
-  sets, the first flag set keeps the key (`duplicate-key`); the key itself is never printed.
+- An invalid flag refuses its whole flag file in the relay: the flag sets that name it keep their last good version.
 - `ValidateFlags` uses the structural rules of the engine, so an accepted flag is not dropped when the relay loads it:
   variations present, none null, all of one type; a default rule; enabled targeting rules with a query and an outcome;
   declared variations; finite, non-negative percentages with a non-zero sum; valid progressive and scheduled rollouts.
   An integer above the int64 range is refused: write it as a float or a string. Queries are compiled by the engine, not
   here.
 
-## Checksum and object key
+## Compatibility
 
-- The checksum is the sha256 of the exact stored bytes, as 64 lower-case hex characters. Compute it over the bytes you
-  upload, after marshalling. `VerifyChecksum` reports upper-case or malformed hex as `ErrInvalidChecksum`, not as a
-  mismatch.
-- The key is `objects/sha256/<first two hex>/<hex>.<ext>`: the content decides the key.
-- A reader downloads an object, runs `VerifyChecksum` and compares the size; a mismatch rejects the object.
-- The reader limits what it downloads: an object of 16 MiB at most (`DefaultMaxObjectBytes`), 1 GiB for the distinct
-  objects of a manifest (`DefaultMaxTotalBytes`), a manifest of 16 MiB at most (`DefaultMaxManifestBytes`) and
-  `DefaultMaxObjects` entries. A publisher must stay inside them ([`s3publish`](s3publish.md) does).
-- The `key` of an object is the absolute key in the bucket of its connection. A prefix is the business of the publisher;
-  the reader never adds one.
-
-## Versions and forward compatibility
-
-See [document versions and compatibility](document-versioning.md): within `semaphore/v1` only additive optional fields
-are added, readers ignore unknown fields, and a document of another `kind` or an unsupported `apiVersion` is rejected
-whole.
+Within `semaphore/v1` only additive optional fields are added, readers ignore unknown fields, and a document of another
+`kind` or an unsupported `apiVersion` is rejected whole.

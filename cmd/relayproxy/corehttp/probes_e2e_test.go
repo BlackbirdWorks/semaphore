@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ import (
 
 const (
 	bodyServing = `{"ready":true,"state":"serving"}`
-	bodyWaiting = `{"ready":false,"reason":"waiting-for-manifest"}`
+	bodyWaiting = `{"ready":false,"reason":"waiting-for-flag-sets"}`
 )
 
 // probe asks an endpoint of the server and returns the status and the body.
@@ -57,39 +58,6 @@ func (rig *v2) wantProbe(tb testing.TB, path string, wantCode int, wantBody stri
 	code, body := rig.probe(tb, path)
 	assert.Equal(tb, wantCode, code, path)
 	assert.JSONEq(tb, wantBody, body, path)
-}
-
-func TestProbes_ColdStartThenManifest(t *testing.T) {
-	t.Parallel()
-
-	rig := newV2With(t, &v2Options{cold: true})
-
-	rig.wantProbe(t, "/livez", http.StatusOK, `{"live":true}`)
-	rig.wantProbe(t, "/startupz", http.StatusOK, `{"ready":true}`)
-	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, bodyWaiting)
-	rig.wantProbe(t, "/health", http.StatusOK, `{"initialized":true}`)
-
-	// the store is still empty: several rounds with backoff do not make it ready
-	rig.tick(t)
-	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, bodyWaiting)
-
-	rig.publish(t)
-	rig.tick(t)
-	rig.awaitGeneration(t, 1)
-
-	rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
-}
-
-// TestProbes_ColdStartWithoutAdminKeys: the bootstrap file equals the empty runtime, so its round swaps nothing; the
-// startup probe still passes and the readiness waits for the manifest.
-func TestProbes_ColdStartWithoutAdminKeys(t *testing.T) {
-	t.Parallel()
-
-	rig := newV2With(t, &v2Options{cold: true, noAdminKeys: true})
-
-	rig.wantProbe(t, "/startupz", http.StatusOK, `{"ready":true}`)
-	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, bodyWaiting)
-	assert.Equal(t, uint64(0), rig.core.Status().Source.Runtime.Snapshot)
 }
 
 func TestProbes_OutageAfterGoodLoadNeverUnready(t *testing.T) {
@@ -155,11 +123,18 @@ func TestProbes_CacheDirRestoreWithStoreDownIsReady(t *testing.T) {
 
 	require.NoError(t, first.core.Shutdown(ctx))
 
-	// the store is empty (down) for the second start
-	second := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("a store directory that can not be read needs a user without the right to read it")
+	}
+
+	// the store is down for the second start: its directory can not be read, so every pass fails (an empty store is not a
+	// store that is down: its first pass is an empty generation that replaces the restored one)
+	second := newV2With(t, &v2Options{
+		cacheDir: cacheDir, cold: true, down: true, dir: filepath.Join(t.TempDir(), "down"),
+	})
 	second.awaitGeneration(t, 1)
 	second.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
-	assert.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.Reader.State.Restore)
+	assert.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.State.Restore)
 	assert.Equal(t, uint64(1), second.core.Status().Source.Runtime.Generation)
 }
 
@@ -170,7 +145,7 @@ func TestInfo_CompatAndZeroFlagSets(t *testing.T) {
 	rig.sets, rig.flags = nil, map[string][]byte{}
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 2)
+	rig.awaitGeneration(t, rig.gen)
 
 	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"empty"}`)
 
@@ -193,7 +168,7 @@ func TestInfo_Degraded(t *testing.T) {
 	rig := newV2With(t, &v2Options{cold: true})
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 1)
+	rig.awaitGeneration(t, rig.gen)
 
 	rig.flags["flags-bad"] = []byte(flagsYAML)
 	rig.sets = []controlplane.FlagSet{
@@ -203,16 +178,17 @@ func TestInfo_Degraded(t *testing.T) {
 	}
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 2)
+	rig.awaitGeneration(t, rig.gen)
 
-	// generation 3: an object that no longer parses, and a flag set the publisher removed
+	// generation 3: an object that no longer parses, and a flag set whose file was removed
 	rig.flags["flags-bad"] = []byte("not: [valid")
 	rig.sets = rig.sets[:2]
 	rig.publish(t)
 	rig.tick(t)
-	rig.awaitGeneration(t, 3)
+	rig.awaitGeneration(t, rig.gen)
 
-	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"degraded"}`)
+	// the flag file that no longer parses keeps its last good version: the flag set serves, and /info names the file
+	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"serving"}`)
 
 	_, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
 
@@ -250,21 +226,20 @@ func TestMetricsAndInfo_AfterScriptedReloads(t *testing.T) {
 
 		return nil
 	}})
-	rig.publish(t)
-	rig.tick(t)
-	rig.awaitGeneration(t, 1)
-
+	// the first pass of a store without files is generation 1, empty: the bootstrap round and that one are applied
 	rig.publish(t)
 	rig.tick(t)
 	rig.awaitGeneration(t, 2)
 
+	// a generation moves only with content: the next one changes a flag, and the test vetoes it
+	rig.flags[flagsObject] = []byte(flagsYAML + addedFlagYAML)
 	rig.publish(t)
 	rig.tick(t)
 	rig.awaitRejected(t, 3)
 
 	now := float64(clock.Now().UnixNano()) / 1e9
 	want := fmt.Sprintf(`
-# HELP semaphore_config_age_seconds Seconds since the control plane last confirmed the manifest.
+# HELP semaphore_config_age_seconds Seconds since the last pass over the flag set files ended.
 # TYPE semaphore_config_age_seconds gauge
 semaphore_config_age_seconds 0
 # HELP semaphore_config_generation Config generation by layer: applied (served) and received (handed to the engine).

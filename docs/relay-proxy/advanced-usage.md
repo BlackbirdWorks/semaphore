@@ -2,11 +2,11 @@
 
 ## Refresh on request
 
-The relay polls the control plane manifest on a schedule and applies a change after one poll, see [the core](relay-core.md). To not wait for the next poll, call `POST /admin/v1/retriever/refresh` with an admin key.
+The relay looks at the flag set files on a schedule and applies a change after one poll, see [the core](relay-core.md). To not wait for the next poll, call `POST /admin/v1/retriever/refresh` with an admin key.
 
-- The relay polls at once and answers `{"result", "generation", "refreshed", "changed", "applied", "appliedGeneration"}` when it serves the generation the poll found (an evaluation after the answer uses it).
+- The relay looks at once and answers `{"result", "generation", "refreshed", "changed", "applied", "appliedGeneration"}` when it serves the generation the look found (an evaluation after the answer uses it).
 - A generation the engine rejects is answered with `"applied": false` and a `rejection` code, and the relay keeps the last known good.
-- Calls that arrive together share one poll.
+- Calls that arrive together share one look.
 
 ## Validate a flag file
 

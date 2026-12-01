@@ -1,7 +1,7 @@
 package bootstrap
 
 // FileConnection is a connection of type file: a directory that holds the objects of the control plane, for a
-// volume that is mounted into the relay (a local publish, a shared file system).
+// volume that is mounted into the relay (a local copy, a shared file system).
 type FileConnection struct {
 	RequestLimit `yaml:",inline"`
 

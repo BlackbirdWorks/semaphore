@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -41,7 +40,7 @@ func bigStatus(count, flagsPerSet int) *flagruntime.Status {
 
 func collector(current *flagruntime.Status) *corehttp.ConfigCollector {
 	return corehttp.NewConfigCollector(&fixedSource{status: relaycore.Status{
-		Source: controlsource.Status{Runtime: current},
+		Source: relaycore.SourceStatus{Runtime: current},
 	}})
 }
 
@@ -51,10 +50,10 @@ func TestConfigCollector_SeriesCount(t *testing.T) {
 	t.Parallel()
 
 	// 5 gauges + 3 reloads + 3 flag set counts + 5 object counts + 2 rejected + 2 present + 5 states + 1 age + 3
-	// dynamic segment counts + 1 summary counter + 4 unknown fields + 19 reader rejections + 1 encoded bytes + 2 state
-	// writer + 1 refresh waiting + 4 query gauges + 2 query counters = 63
+	// dynamic segment counts + 1 summary counter + 2 unknown fields + 1 encoded bytes + 2 state writer + 1 refresh
+	// waiting + 4 query gauges + 2 query counters = 42
 	const (
-		baseSeries = 63
+		baseSeries = 42
 		// namedCap is the cap on the series by name of one kind, as the help of semaphore_resource_status says.
 		namedCap = 100
 	)
@@ -196,10 +195,10 @@ func TestConfigCollector_StateWriter(t *testing.T) {
 			col := corehttp.NewConfigCollector(&fixedSource{work: relaycore.WorkStats{StateWriter: tt.writer}})
 
 			expected := "# HELP semaphore_config_state_objects_indexed_total Objects visited to find the content the " +
-				"runtime holds, when the cache directory is written: about one per object of the manifest and write.\n" +
+				"runtime holds, when the cache directory is written: about one per file and write.\n" +
 				"# TYPE semaphore_config_state_objects_indexed_total counter\n" +
 				"semaphore_config_state_objects_indexed_total " + tt.wantIndexed + "\n" +
-				"# HELP semaphore_config_state_snapshots_waiting Snapshots of the manifest that wait for the engine " +
+				"# HELP semaphore_config_state_snapshots_waiting Snapshots of the flag data that wait for the engine " +
 				"before the cache directory is written. A number that keeps growing means the engine stalls.\n" +
 				"# TYPE semaphore_config_state_snapshots_waiting gauge\n" +
 				"semaphore_config_state_snapshots_waiting " + tt.wantWaiting + "\n"

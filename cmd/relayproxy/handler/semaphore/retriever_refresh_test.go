@@ -13,7 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 func Test_retriever_refresh_Handler_no_goff(t *testing.T) {
@@ -74,42 +73,42 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 		{
 			name: "a new generation",
 			resolver: refresherResolver{outcome: service.RefreshOutcome{
-				Result: manifestreader.PollUpdated, Generation: 4, Changed: true, Applied: true, AppliedGeneration: 4,
+				Result: service.PollUpdated, Generation: 4, Changed: true, Applied: true, AppliedGeneration: 4,
 			}},
 			wantBody: controller.RetrieverRefreshResponse{
-				Result: manifestreader.PollUpdated, Generation: 4, Changed: true, Refreshed: true, Reason: "",
+				Result: service.PollUpdated, Generation: 4, Changed: true, Refreshed: true, Reason: "",
 				Applied: new(true), AppliedGeneration: 4,
 			},
 		},
 		{
 			name: "nothing new",
 			resolver: refresherResolver{outcome: service.RefreshOutcome{
-				Result: manifestreader.PollNotModified, Generation: 4, Applied: true, AppliedGeneration: 4,
+				Result: service.PollNotModified, Generation: 4, Applied: true, AppliedGeneration: 4,
 			}},
 			wantBody: controller.RetrieverRefreshResponse{
-				Result: manifestreader.PollNotModified, Generation: 4, Refreshed: true, Reason: "", Changed: false,
+				Result: service.PollNotModified, Generation: 4, Refreshed: true, Reason: "", Changed: false,
 				Applied: new(true), AppliedGeneration: 4,
 			},
 		},
 		{
 			name: "a poll that failed is an answer",
 			resolver: refresherResolver{outcome: service.RefreshOutcome{
-				Result: manifestreader.PollError, Reason: manifestreader.ReasonTimeout, Generation: 4, Applied: true,
+				Result: service.PollError, Reason: "timeout", Generation: 4, Applied: true,
 				AppliedGeneration: 3,
 			}},
 			wantBody: controller.RetrieverRefreshResponse{
-				Result: manifestreader.PollError, Reason: manifestreader.ReasonTimeout, Generation: 4,
+				Result: service.PollError, Reason: "timeout", Generation: 4,
 				Refreshed: false, Changed: false, Applied: new(true), AppliedGeneration: 3,
 			},
 		},
 		{
 			name: "a generation the engine rejected",
 			resolver: refresherResolver{outcome: service.RefreshOutcome{
-				Result: manifestreader.PollUpdated, Generation: 5, Changed: true, Applied: false, AppliedGeneration: 5,
+				Result: service.PollUpdated, Generation: 5, Changed: true, Applied: false, AppliedGeneration: 5,
 				Rejection: codeBuildFailed,
 			}},
 			wantBody: controller.RetrieverRefreshResponse{
-				Result: manifestreader.PollUpdated, Generation: 5, Changed: true, Refreshed: true, Reason: "",
+				Result: service.PollUpdated, Generation: 5, Changed: true, Refreshed: true, Reason: "",
 				Applied: new(false), AppliedGeneration: 5, Rejection: codeBuildFailed,
 			},
 		},
@@ -149,7 +148,7 @@ func Test_retriever_refresh_answer_field_names(t *testing.T) {
 	t.Parallel()
 
 	body := controller.RetrieverRefreshResponse{
-		Result: manifestreader.PollUpdated, Reason: "r", Generation: 3, Changed: true, Refreshed: true,
+		Result: service.PollUpdated, Reason: "r", Generation: 3, Changed: true, Refreshed: true,
 		Applied: new(false), AppliedGeneration: 2, Rejection: codeBuildFailed,
 	}
 

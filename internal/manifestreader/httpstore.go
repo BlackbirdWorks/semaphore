@@ -652,6 +652,16 @@ func contradicts(answered, held string) bool {
 	return strings.TrimPrefix(answered, "W/") != strings.TrimPrefix(held[len(tagETag):], "W/")
 }
 
+// lastModified is the Last-Modified header of a response, zero when it has none or does not parse.
+func lastModified(resp *http.Response) time.Time {
+	date, err := http.ParseTime(strings.TrimSpace(resp.Header.Get("Last-Modified")))
+	if err != nil {
+		return time.Time{}
+	}
+
+	return date
+}
+
 func statusError(status int) error { return fmt.Errorf("%w: %d", ErrHTTPStatus, status) }
 
 // readOK reads a 200.
@@ -687,7 +697,7 @@ func readOK(resp *http.Response, mark, held string, limit int64) (Object, error)
 	}
 
 	if serverTag != "" {
-		return Object{Bytes: body, ETag: serverTag}, nil
+		return Object{Bytes: body, ETag: serverTag, Modified: lastModified(resp)}, nil
 	}
 
 	sum := sha256.Sum256(body)
@@ -705,7 +715,7 @@ func readOK(resp *http.Response, mark, held string, limit int64) (Object, error)
 		return Object{}, ErrNotModified
 	}
 
-	return Object{Bytes: body, ETag: tag}, nil
+	return Object{Bytes: body, ETag: tag, Modified: lastModified(resp)}, nil
 }
 
 // unbounded reports an HTTP/1 answer whose body only the close of the connection delimits: a cut cannot be told from

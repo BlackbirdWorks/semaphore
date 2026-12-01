@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/directsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -70,11 +69,10 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 		PendingRestart: []string{},
 		Public:         model.PublicInfo{Sets: []string{}, Flags: 0, Present: false},
 		Staleness:      staleness(status, now),
-		State:          stateInfo(&status.Source.Reader.State),
+		State:          stateInfo(&status.Source.State),
 	}
 
-	info.Reader = readerInfo(&status.Source.Reader.Manifest)
-	info.Direct = directInfo(status.Direct)
+	info.FlagSources = flagSourceInfo(&status.FlagSources)
 	info.RequestLimits = requestLimitInfo(status.RequestLimits)
 	info.EventAccelerator = acceleratorInfo(status.Accelerator)
 	info.LastReload = roundInfo(status.Reloads.LastRound)
@@ -99,11 +97,6 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 		info.Public = model.PublicInfo{Present: public.Present, Flags: public.Flags, Sets: slices.Clone(public.Sets)}
 	}
 
-	failures := map[string]manifestreader.ObjectFailure{}
-	for _, failure := range status.Source.Reader.Failures {
-		failures[failure.Name] = failure
-	}
-
 	referenced := map[string]struct{}{}
 
 	for _, set := range current.FlagSets {
@@ -115,7 +108,7 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 	}
 
 	for _, obj := range current.Objects {
-		info.Objects = append(info.Objects, objectInfo(obj, failures))
+		info.Objects = append(info.Objects, objectInfo(obj))
 
 		// only the objects that a flag set serves from count: a restart loses nothing of the others
 		if _, used := referenced[obj.Name]; used {
@@ -131,23 +124,6 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 	slices.SortFunc(info.Objects, func(a, b model.ObjectInfo) int { return strings.Compare(a.Name, b.Name) })
 
 	return info
-}
-
-func readerInfo(manifest *manifestreader.ManifestStatus) *model.ReaderInfo {
-	if manifest.Outcome == "" || manifest.Outcome == manifestreader.OutcomeNone {
-		return nil
-	}
-
-	out := &model.ReaderInfo{
-		Outcome: manifest.Outcome,
-		Reason:  manifestreader.RejectionReason(manifest.Outcome, manifest.Reason),
-	}
-	if !manifest.At.IsZero() {
-		at := manifest.At
-		out.At = &at
-	}
-
-	return out
 }
 
 // acceleratorInfo is the state of the event accelerator for /info, nil when there is none.
@@ -178,20 +154,6 @@ func acceleratorInfo(status *eventaccel.Status) *model.EventAcceleratorInfo {
 // UnknownFieldsInfo summarises the unknown fields of the served documents by kind: the count and at most ten paths.
 func UnknownFieldsInfo(status *relaycore.Status) []model.UnknownFieldsInfo {
 	byKind := map[string]*model.UnknownFieldsInfo{}
-
-	manifest := status.Source.Reader.Manifest
-	if manifest.UnknownFields > 0 {
-		var fields []string
-
-		if len(manifest.UnknownFieldPaths) > 0 {
-			limit := min(len(manifest.UnknownFieldPaths), maxUnknownFieldPaths)
-			fields = slices.Clone(manifest.UnknownFieldPaths[:limit])
-		}
-
-		byKind[kindManifest] = &model.UnknownFieldsInfo{
-			Kind: kindManifest, Fields: fields, Count: manifest.UnknownFields,
-		}
-	}
 
 	if status.Source.Runtime != nil {
 		collectObjectUnknownFields(byKind, status.Source.Runtime.Objects)
@@ -335,7 +297,7 @@ func roundInfo(round *relaycore.RoundSummary) model.ReloadInfo {
 func staleness(status *relaycore.Status, now time.Time) model.StalenessInfo {
 	var out model.StalenessInfo
 
-	if sync := status.Source.Reader.LastSync; !sync.IsZero() {
+	if sync := status.FlagSources.Source.LastPass; !sync.IsZero() {
 		out.LastConfirmed = &sync
 		out.AgeSeconds = max(0, now.Sub(sync).Seconds())
 	}
@@ -379,58 +341,65 @@ func segmentCountsInfo(counts *flagruntime.SegmentCounts) *model.SegmentCountsIn
 	return out
 }
 
-func objectInfo(obj *flagruntime.ObjectStatus, failures map[string]manifestreader.ObjectFailure) model.ObjectInfo {
-	// the listed checksum is known for an object that failed to load, and equals the held one when it is ok; for
-	// the other states (invalid, pending) the status does not carry it
-	failure, failed := failures[obj.Name]
-	want, reason := failure.Checksum, failure.Reason
-
-	if !failed && obj.State == flagruntime.ObjectOK {
+func objectInfo(obj *flagruntime.ObjectStatus) model.ObjectInfo {
+	// the listed checksum equals the held one when the object is ok; for the other states (invalid, pending) the
+	// status does not carry it
+	want := ""
+	if obj.State == flagruntime.ObjectOK {
 		want = obj.Checksum
 	}
 
 	return model.ObjectInfo{
-		Name: obj.Name, Kind: obj.Kind, State: string(obj.State), Reason: reason,
+		Name: obj.Name, Kind: obj.Kind, State: string(obj.State), Reason: "",
 		ChecksumHeld: obj.Checksum, ChecksumListed: want, Flags: obj.Flags, Rejected: len(obj.Rejected),
 		Kept: keptFlags(obj),
 	}
 }
 
-// directInfo maps the status of the direct source: the computed manifest is printed here, without any content.
-func directInfo(status *directsource.Status) *model.DirectInfo {
-	if status == nil {
-		return nil
+// flagSourceInfo maps the status of the change source and of the flag data: the computed content is listed here,
+// without any content of the files.
+func flagSourceInfo(status *relaycore.FlagSourcesStatus) *model.FlagSourceInfo {
+	data, pass := &status.Data, &status.Source
+
+	out := &model.FlagSourceInfo{
+		ContentChecksum: data.ContentChecksum, LastError: pass.LastError, Generation: data.Generation,
+		Passes: pass.Passes, Failures: pass.Failures + data.Failures, FlagSets: data.FlagSets, Flags: data.Flags,
+		Objects: []model.FlagSourceObjectInfo{}, Invalid: []model.FlagSourceInvalidInfo{},
 	}
 
-	out := &model.DirectInfo{
-		ContentChecksum: status.ContentChecksum, LastError: status.LastError, Generation: status.Generation,
-		Rounds: status.Rounds, Failures: status.Failures, FlagSets: status.FlagSets, Flags: status.Flags,
-		Manifest: []model.DirectObjectInfo{}, Invalid: []model.DirectInvalidInfo{},
+	lastAt := pass.LastErrorAt
+
+	if out.LastError == "" {
+		out.LastError, lastAt = data.LastError, data.LastErrorAt
 	}
 
-	if !status.LastRound.IsZero() {
-		out.LastRound = &status.LastRound
+	if !pass.LastPass.IsZero() {
+		out.LastPass = &pass.LastPass
 	}
 
-	if !status.LastErrorAt.IsZero() {
-		out.LastErrorAt = &status.LastErrorAt
+	if !lastAt.IsZero() {
+		out.LastErrorAt = &lastAt
 	}
 
-	if status.Manifest != nil {
-		for i := range status.Manifest.Objects {
-			obj := &status.Manifest.Objects[i]
-			out.Manifest = append(out.Manifest, model.DirectObjectInfo{
-				Name: obj.Name, Kind: obj.Kind, Connection: obj.Connection, Key: obj.Key,
-				Checksum: obj.Checksum.Value, Size: obj.Size,
-			})
-		}
+	for i := range data.Objects {
+		obj := &data.Objects[i]
+		out.Objects = append(out.Objects, model.FlagSourceObjectInfo{
+			Name: obj.Name, Kind: obj.Kind, Connection: obj.Connection, Key: obj.Key,
+			Checksum: obj.Checksum.Value, Size: obj.Size,
+		})
 	}
 
-	for _, p := range status.Invalid {
+	for _, p := range data.Invalid {
 		out.Invalid = append(
 			out.Invalid,
-			model.DirectInvalidInfo{File: p.File, Reason: p.Reason, KeptPrevious: p.KeptPrevious},
+			model.FlagSourceInvalidInfo{File: p.File, Reason: p.Reason, KeptPrevious: p.KeptPrevious},
 		)
+	}
+
+	out.WaitingFor, out.StartTimedOut = data.Waiting, data.StartTimedOut
+
+	for _, inc := range data.Incomplete {
+		out.IncompleteSources = append(out.IncompleteSources, model.FlagSourceIncompleteInfo(inc))
 	}
 
 	return out

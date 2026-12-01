@@ -70,7 +70,7 @@ type BuilderOptions struct {
 	Segments *SegmentEnv
 	// OnParse is called once for every object that is parsed (not for an object served from the cache).
 	OnParse func(ParseEvent)
-	// Now returns the time stamped on the flag sets that a build creates ([FlagSet.ModifiedAt]). Nil means
+	// Now returns the time of a build: when an object left the state ok. Nil means
 	// [clock.Now], read once per build.
 	Now func() time.Time
 	// WithdrawnCap is the number of withdrawn flag-set names that the status keeps; the oldest are dropped.
@@ -119,7 +119,7 @@ func (b *Builder) Commit(built *Built) {
 
 // stage is the working state of one Build.
 type stage struct {
-	now     time.Time // the clock at the start of the build: the ModifiedAt of the flag sets it rebuilds
+	now     time.Time // the clock at the start of the build: when an object left the state ok
 	b       *Builder
 	prev    *state
 	objects map[string]*objState
@@ -127,17 +127,22 @@ type stage struct {
 	segs    map[string]*segState
 	// byOrigin indexes the running flags objects by their origin, made when a new name first needs it.
 	byOrigin map[uint64]*objState
-	built    *Built
-	manif    *controlplane.Manifest
-	changed  []string // names of objects (any kind) whose state changed or that were removed
-	chFlags  []string // names of flags objects that changed or were removed
-	chSegs   []string // names of segments objects that changed or were removed
-	gen      uint64
-	cloneO   bool
-	cloneD   bool
-	cloneS   bool
-	segGood  bool // a segments object became resolvable or stopped being so
-	docsChg  bool
+	// segByOrigin is the same for the running segments objects.
+	segByOrigin map[uint64]*segState
+	// stamps are the modification times that the store reported, by object name: the date of a flag set is the newest
+	// of the objects it is made of, so it is the same on every replica.
+	stamps  map[string]time.Time
+	built   *Built
+	manif   *controlplane.Manifest
+	changed []string // names of objects (any kind) whose state changed or that were removed
+	chFlags []string // names of flags objects that changed or were removed
+	chSegs  []string // names of segments objects that changed or were removed
+	gen     uint64
+	cloneO  bool
+	cloneD  bool
+	cloneS  bool
+	segGood bool // a segments object became resolvable or stopped being so
+	docsChg bool
 }
 
 func (st *stage) putObj(name string, held *objState) {
@@ -200,6 +205,8 @@ func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
 		built:   &Built{flagSet: map[string]*parsedFlags{}, docSet: map[string]*parsedDoc{}},
 	}
 
+	stg.stamps = stampsOf(content)
+
 	sums := stg.scan(content)
 
 	// The set of names changed when a name was added or removed, whatever its kind. Names are compared exactly:
@@ -238,6 +245,8 @@ func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	stg.redate(next)
 
 	err = stg.buildPublic(next)
 	if err != nil {
@@ -285,7 +294,7 @@ func (st *stage) scan(content *Content) scanSums {
 			prev := st.prev.segs[name]
 			sums.addedSegs = sums.addedSegs || prev == nil
 
-			next := st.segObject(name, &obj, prev)
+			next := st.segObject(name, &obj, prev, st.segDonorOf(&obj, prev))
 
 			if next != prev {
 				st.putSeg(name, next)
@@ -453,6 +462,7 @@ func (st *stage) stampSince(status, prev *ObjectStatus) *ObjectStatus {
 // finish completes the candidate: the state to commit, the runtime tables, the status and the counts.
 func (st *stage) finish(content *Content, next *state, namesVersion uint64) {
 	next.init = true
+	next.stamps = st.stamps
 	next.namesVer = namesVersion
 	st.built.next = next
 	st.built.Runtime = &Runtime{
@@ -502,4 +512,101 @@ func (b *Builder) now() time.Time {
 // namesChanged tells whether a flag-set document or a segments object was added or removed.
 func (st *stage) namesChanged(sums *scanSums) bool {
 	return sums.addedDocs || sums.nDocs != len(st.prev.docs) || sums.addedSegs || sums.nSegs != len(st.prev.segs)
+}
+
+// stampsOf are the modification times of the objects of a content that have one.
+func stampsOf(content *Content) map[string]time.Time {
+	stamps := map[string]time.Time{}
+
+	for name := range content.Objects {
+		if when := content.Objects[name].Modified; !when.IsZero() {
+			stamps[name] = when
+		}
+	}
+
+	return stamps
+}
+
+// dateOf is the date of a flag set: the newest modification time among its document and the objects it is made of.
+// It is zero when the store reported none, and never the clock of this process.
+func (st *stage) dateOf(spec *setSpec) time.Time {
+	date := st.stamps[spec.doc]
+
+	for _, name := range slices.Concat(spec.sources, spec.segSources) {
+		if when := st.stamps[name]; when.After(date) {
+			date = when
+		}
+	}
+
+	return date
+}
+
+// redate gives the flag sets that were not rebuilt the date that the content says now. The date of a flag set is a
+// function of the modification times of the objects it is made of, so a flag set whose objects were written again with
+// the same bytes (a new time, the same checksum) keeps its flags and gets the new date, with no change to announce: the
+// flags are the same pointers.
+func (st *stage) redate(next *state) {
+	if !st.prev.init || maps.EqualFunc(st.stamps, st.prev.stamps, time.Time.Equal) {
+		return
+	}
+
+	rebuilt := make(map[string]struct{}, len(st.built.Rebuilt))
+	for i := range st.built.Rebuilt {
+		rebuilt[st.built.Rebuilt[i].Name] = struct{}{}
+	}
+
+	cloned := false
+
+	for _, name := range slices.Sorted(maps.Keys(next.sets)) {
+		held := next.sets[name]
+		if _, done := rebuilt[name]; done || held.frozen || held.placeholder {
+			continue
+		}
+
+		date := st.dateOf(held.spec)
+		if date.Equal(held.fs.ModifiedAt) {
+			continue
+		}
+
+		if !cloned {
+			next.sets, next.flagSets, next.byKey = maps.Clone(
+				next.sets,
+			), maps.Clone(
+				next.flagSets,
+			), maps.Clone(
+				next.byKey,
+			)
+			cloned = true
+		}
+
+		moved := *held
+		moved.fs = withDate(held.fs, date)
+		next.sets[name] = &moved
+		next.flagSets[name] = moved.fs
+
+		for _, key := range held.spec.keys {
+			next.byKey[key] = moved.fs
+		}
+
+		st.built.Rebuilt = append(st.built.Rebuilt, Rebuilt{Name: name, Old: held.fs, New: moved.fs})
+	}
+}
+
+// withDate is a flag set with the same flags and another date. The fields are copied one by one: a FlagSet holds a memo
+// that must not be copied.
+func withDate(old *FlagSet, date time.Time) *FlagSet {
+	return &FlagSet{
+		Flags:      old.Flags,
+		Segments:   old.Segments,
+		flagSigs:   old.flagSigs,
+		enc:        old.enc,
+		uses:       old.uses,
+		dynTerms:   old.dynTerms,
+		Name:       old.Name,
+		State:      old.State,
+		Hash:       old.Hash,
+		APIKeys:    old.APIKeys,
+		Rejected:   old.Rejected,
+		ModifiedAt: date,
+	}
 }

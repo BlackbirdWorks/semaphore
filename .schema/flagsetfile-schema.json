@@ -1,0 +1,59 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/set-file",
+    "$ref": "#/$defs/SetFile",
+    "$defs": {
+        "Entry": {
+            "properties": {
+                "connection": {
+                    "type": "string",
+                    "description": "Connection is the name of a connection of the bootstrap file; empty means the connection of the flag set file."
+                },
+                "key": {
+                    "type": "string",
+                    "description": "Key is the key of one object (a file name below the root of the connection)."
+                },
+                "prefix": {
+                    "type": "string",
+                    "description": "Prefix names a directory: every object below it is used."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "description": "Entry is one line of the flags or segments list of a flag set file: one object (Key) or every object below a directory (Prefix)."
+        },
+        "SetFile": {
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Name is the name of the flag set; it defaults to the file name without its extension."
+                },
+                "apiKeys": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "APIKeys are the keys of the clients of the flag set; with none the flag set is public."
+                },
+                "flags": {
+                    "items": {
+                        "$ref": "#/$defs/Entry"
+                    },
+                    "type": "array",
+                    "description": "Flags are the flag files of the flag set; a later file wins on a duplicate flag key."
+                },
+                "segments": {
+                    "items": {
+                        "$ref": "#/$defs/Entry"
+                    },
+                    "type": "array",
+                    "description": "Segments are the segments files of the flag set."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "description": "SetFile is the document of a flag set file: one flag set, by the keys of the flag files and segments files it is made of."
+        }
+    },
+    "title": "Semaphore flag set file"
+}

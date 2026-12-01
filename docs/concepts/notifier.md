@@ -15,7 +15,7 @@ notifiers:
 Kinds on the relay proxy: `slack`, `microsoftteams`, `discord` and `webhook`. The Go module also has `Log`. Setup
 examples are in [Configure notifiers](../integrations/notifiers/README.md).
 
-- The relay calls every notifier when a new generation of the [control plane](control-plane-polling.md) changes flags.
+- The relay calls every notifier when a change in the [flag set files](picking-up-changes.md) changes flags.
   In the Go module, a [retriever](retriever.md) poll that detects a change does the same.
 - The key is `webhookUrl`; `slackWebhookUrl` is not accepted.
 - Each instance sends its own notification, so several relay instances notify several times. Webhook and chat messages

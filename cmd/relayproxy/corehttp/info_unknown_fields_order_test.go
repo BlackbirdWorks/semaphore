@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,7 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/controlsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
@@ -51,29 +51,22 @@ func configInfoOf(t *testing.T, base string) *model.InfoResponse {
 	return &info
 }
 
-// The fields of /info are sorted as strings, prefix included, and the limit of ten applies to that order: object
-// "a-b" sorts before object "a" ("-" is before "/"), although "a" is the shorter name.
+// The fields of /info are sorted as strings, prefix included, and the limit of ten applies to that order. The objects
+// are named by the relay (the name of a flag file is made of the hash of its place and of its content), so the test
+// reads the names from /info and sorts the paths itself. The order of names that are prefixes of each other ("a-b"
+// before "a") is pinned by the test of the allocations below, with names that the test chooses.
 func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		wantFields []string
-		countA     int
-		countAB    int
-		wantCount  int
+		name      string
+		countA    int
+		countAB   int
+		wantCount int
+		wantLen   int
 	}{
-		{
-			name: "one field each", countA: 1, countAB: 1, wantCount: 2,
-			wantFields: []string{"a-b/flag-ab.f00", "a/flag-a.f00"},
-		},
-		{
-			name: "the limit cuts the sorted list", countA: 8, countAB: 8, wantCount: 16,
-			wantFields: []string{
-				"a-b/flag-ab.f00", "a-b/flag-ab.f01", "a-b/flag-ab.f02", "a-b/flag-ab.f03", "a-b/flag-ab.f04",
-				"a-b/flag-ab.f05", "a-b/flag-ab.f06", "a-b/flag-ab.f07", "a/flag-a.f00", "a/flag-a.f01",
-			},
-		},
+		{name: "one field each", countA: 1, countAB: 1, wantCount: 2, wantLen: 2},
+		{name: "the limit cuts the sorted list", countA: 8, countAB: 8, wantCount: 16, wantLen: 10},
 	}
 
 	for _, tt := range tests {
@@ -92,43 +85,32 @@ func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 			rig.poll(t)
 
 			info := configInfoOf(t, rig.url)
+
+			names := map[string]string{}
+			for _, obj := range info.Config.FlagSources.Objects {
+				names[obj.Key] = obj.Name
+			}
+
+			require.Contains(t, names, "flags/a.yaml")
+			require.Contains(t, names, "flags/a-b.yaml")
+
+			var want []string
+
+			for i := range tt.countA {
+				want = append(want, fmt.Sprintf("%s/flag-a.f%02d", names["flags/a.yaml"], i))
+			}
+
+			for i := range tt.countAB {
+				want = append(want, fmt.Sprintf("%s/flag-ab.f%02d", names["flags/a-b.yaml"], i))
+			}
+
+			slices.Sort(want)
+
 			assert.Equal(t, []model.UnknownFieldsInfo{
-				{Kind: controlplane.KindFlags, Fields: tt.wantFields, Count: tt.wantCount},
+				{Kind: controlplane.KindFlags, Fields: want[:tt.wantLen], Count: tt.wantCount},
 			}, info.Config.UnknownFields)
 		})
 	}
-}
-
-// After a restart from the cache directory the relay serves the restored documents, and /info describes them: the
-// unknown fields of the manifest and of its objects are there before any poll of the store.
-func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
-	t.Parallel()
-
-	cacheDir := filepath.Join(t.TempDir(), "state")
-	first := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true})
-
-	first.flags[flagsObject] = unknownFlagFile("bool-flag", "future", 1)
-	raw := nextManifestBytes(t, first)
-	publishManifest(first, append(raw, []byte("extraManifest: 1\n")...))
-	first.poll(t)
-
-	want := []model.UnknownFieldsInfo{
-		{Kind: controlplane.KindFlags, Fields: []string{flagsObject + "/bool-flag.future00"}, Count: 1},
-		{Kind: strings.ToLower(controlplane.DocumentKindManifest), Fields: []string{"extraManifest"}, Count: 1},
-	}
-	require.Equal(t, want, configInfoOf(t, first.url).Config.UnknownFields)
-
-	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
-	defer cancel()
-
-	require.NoError(t, first.core.Shutdown(ctx))
-
-	// the store is empty for the second start: only the cache directory has the documents
-	second := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true, dir: filepath.Join(t.TempDir(), "empty")})
-	second.awaitGeneration(t, 1)
-
-	require.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.Reader.State.Restore)
-	assert.Equal(t, want, configInfoOf(t, second.url).Config.UnknownFields)
 }
 
 // objectsWithUnknownFields builds the status of count flag objects, each with unknown fields, with names that sort
@@ -152,7 +134,7 @@ func objectsWithUnknownFields(count int) map[string]*flagruntime.ObjectStatus {
 }
 
 func statusOf(objects map[string]*flagruntime.ObjectStatus) *relaycore.Status {
-	return &relaycore.Status{Source: controlsource.Status{Runtime: &flagruntime.Status{Objects: objects}}}
+	return &relaycore.Status{Source: relaycore.SourceStatus{Runtime: &flagruntime.Status{Objects: objects}}}
 }
 
 // The ten paths are the ten smallest of all of them, in order: the same as a sort of every path, with an
@@ -211,4 +193,41 @@ func TestUnknownFieldsInfoKeepsTheTenSmallestPaths_AllocationsBudget(t *testing.
 	}
 
 	assert.InDelta(t, allocs[0], allocs[1], 8, "allocations do not grow with the number of objects: %v", allocs)
+}
+
+// After a restart from the cache directory the relay serves the restored documents, and /info describes them: the
+// unknown fields of the flag files are there before any pass over the store.
+func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
+	t.Parallel()
+
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true})
+
+	first.flags[flagsObject] = unknownFlagFile("bool-flag", "future", 1)
+	first.publish(t)
+	first.tick(t)
+	first.awaitGeneration(t, 2) // generation 1 is the empty first pass of the cold start
+
+	want := configInfoOf(t, first.url).Config.UnknownFields
+	require.Len(t, want, 1)
+	assert.Equal(t, controlplane.KindFlags, want[0].Kind)
+	assert.Contains(t, want[0].Fields[0], "/bool-flag.future00")
+
+	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
+	defer cancel()
+
+	require.NoError(t, first.core.Shutdown(ctx))
+
+	if os.Geteuid() == 0 {
+		t.Skip("a store directory that can not be read needs a user without the right to read it")
+	}
+
+	// the store is down for the second start: only the cache directory has the documents
+	second := newV2With(t, &v2Options{
+		cacheDir: cacheDir, cold: true, down: true, dir: filepath.Join(t.TempDir(), "down"),
+	})
+	second.awaitGeneration(t, 2)
+
+	require.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.State.Restore)
+	assert.Equal(t, want, configInfoOf(t, second.url).Config.UnknownFields)
 }

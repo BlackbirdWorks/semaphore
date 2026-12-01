@@ -47,7 +47,7 @@ func TestExampleContent(t *testing.T) {
 	assert.Len(t, cfg.Connections, 9)
 	assert.Len(t, cfg.Exporters, 6)
 	assert.Len(t, cfg.Notifiers, 2)
-	assert.Equal(t, "control", cfg.ControlPlane.Connection)
+	assert.Equal(t, "control", cfg.FlagSets.Sources[0].Connection)
 	assert.Equal(t, bootstrap.TypeS3, cfg.Connections["dev-s3"].Type())
 	assert.Equal(t, bootstrap.CredentialsStatic, cfg.Connections["dev-s3"].S3.Credentials.Type)
 	assert.True(t, cfg.Connections["dev-s3"].S3.PathStyle)

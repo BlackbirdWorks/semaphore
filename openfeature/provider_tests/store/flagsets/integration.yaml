@@ -1,0 +1,4 @@
+name: integration
+apiKeys: [authorized_token]
+flags:
+  - {key: flags/integration.yaml}

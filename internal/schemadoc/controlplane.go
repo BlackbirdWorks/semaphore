@@ -12,21 +12,22 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
 const modulePath = "github.com/blackbirdworks/semaphore"
 
-// Control-plane schema files, in the order of the reference page.
+// Schema files of the files that a user writes in a bucket, in the order of the reference page.
 const (
-	ManifestSchemaFile = "manifest-schema.json"
-	FlagSetSchemaFile  = "flagset-schema.json"
-	SegmentsSchemaFile = "segments-schema.json"
+	FlagSetFileSchemaFile = "flagsetfile-schema.json"
+	SegmentsSchemaFile    = "segments-schema.json"
 )
 
-// ControlPlaneSchemas returns the JSON Schemas of the control-plane documents, by file name. They are generated from
-// the Go types of the controlplane package and the comments of their fields. root is the relative path from the
-// working directory to the root of the repository.
+// ControlPlaneSchemas returns the JSON Schemas of the files that a user writes besides the bootstrap file (the flag set
+// file and the segments file), by file name. They are generated from the Go types of the flagsource and controlplane
+// packages and the comments of their fields. root is the relative path from the working directory to the root of the
+// repository.
 func ControlPlaneSchemas(root string) (map[string][]byte, error) {
 	reflector := &jsonschema.Reflector{FieldNameTag: "json"}
 	// The comment map is keyed by the import path joined with the directory as given, so the base climbs as many
@@ -38,15 +39,19 @@ func ControlPlaneSchemas(root string) (map[string][]byte, error) {
 		return nil, fmt.Errorf("read the comments of the controlplane package: %w", err)
 	}
 
+	err = reflector.AddGoComments(base, filepath.Join(root, "cmd", "relayproxy", "flagsource"))
+	if err != nil {
+		return nil, fmt.Errorf("read the comments of the flagsource package: %w", err)
+	}
+
 	out := map[string][]byte{}
 
 	for file, spec := range map[string]struct {
 		value any
 		title string
 	}{
-		ManifestSchemaFile: {&controlplane.Manifest{}, "Semaphore manifest"},
-		FlagSetSchemaFile:  {&controlplane.FlagSetDocument{}, "Semaphore flag-set document"},
-		SegmentsSchemaFile: {&controlplane.SegmentsDocument{}, "Semaphore segments document"},
+		FlagSetFileSchemaFile: {&flagsource.SetFile{}, "Semaphore flag set file"},
+		SegmentsSchemaFile:    {&controlplane.SegmentsDocument{}, "Semaphore segments file"},
 	} {
 		schema := reflector.Reflect(spec.value)
 		schema.Title = spec.title
@@ -90,7 +95,7 @@ func reloadCell(path string) string {
 	}
 }
 
-// Documents returns the schemas of the reference page: the bootstrap file and the control-plane documents.
+// Documents returns the schemas of the reference page: the bootstrap file, the flag set file and the segments file.
 func Documents(bootstrapSchema []byte, controlPlane map[string][]byte) []Document {
 	return []Document{
 		{
@@ -102,19 +107,14 @@ func Documents(bootstrapSchema []byte, controlPlane map[string][]byte) []Documen
 			Reload: reloadCell,
 		},
 		{
-			Title: "Manifest",
-			Intro: "Document of kind `Manifest`, written last by `semaphore-cli publish`. " +
-				"File: `.schema/manifest-schema.json`.",
-			Schema: controlPlane[ManifestSchemaFile],
+			Title: "Flag set file",
+			Intro: "A flag set file, YAML or JSON, written in a source of `flagSets.sources`. " +
+				"File: `.schema/flagsetfile-schema.json`.",
+			Schema: controlPlane[FlagSetFileSchemaFile],
 		},
 		{
-			Title:  "Flag-set document",
-			Intro:  "Document of kind `FlagSet`. File: `.schema/flagset-schema.json`.",
-			Schema: controlPlane[FlagSetSchemaFile],
-		},
-		{
-			Title:  "Segments document",
-			Intro:  "Document of kind `Segments`. File: `.schema/segments-schema.json`.",
+			Title:  "Segments file",
+			Intro:  "A segments file, named by a flag set file. File: `.schema/segments-schema.json`.",
 			Schema: controlPlane[SegmentsSchemaFile],
 		},
 	}

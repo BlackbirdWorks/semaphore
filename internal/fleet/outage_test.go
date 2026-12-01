@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
-	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
@@ -295,18 +294,13 @@ func runOutage(t *testing.T, tt *outageRow) {
 	require.NoError(t, err)
 
 	store := openFile(t)
-	pub, err := s3publish.New(
-		store.api, &s3publish.Config{Bucket: store.bucket, Channel: channel, Connection: connection},
-	)
-	require.NoError(t, err)
 
-	_, err = publish(t.Context(), pub, flt, fleet.First)
-	require.NoError(t, err)
+	require.NoError(t, writeGeneration(t.Context(), store, flt, fleet.First))
 
 	flaky, steady := newFlakyEndpoint(t), newFlakyEndpoint(t)
 	steadyDir, trackDir := t.TempDir(), t.TempDir()
 
-	doc := fleet.Bootstrap(store.connection, pub.ManifestKey(), channel) +
+	doc := fleet.Bootstrap(store.connection) +
 		"exporters:\n" +
 		"  " + flakyExporter + ": {kind: webhook, endpointUrl: {fromEnv: FLEET_FLAKY}, flushInterval: 1h, " +
 		"maxEventInMemory: " + strconv.Itoa(batchSize) + ", retry: {maxAttempts: 1}}\n" +

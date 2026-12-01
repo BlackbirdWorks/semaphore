@@ -22,8 +22,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/controlplane/s3publish"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -36,12 +34,8 @@ const (
 	serialEnv = "SEMAPHORE_FLEET_SERIAL"
 	// seed selects the fleet of the tests.
 	seed = 84
-	// channel and connection are the channel of the manifest and the name of the connection of the bootstrap file.
-	channel    = "stable"
-	connection = "control"
-	// keyTargeting is the targeting key of an OFREP context, and storeBucket the bucket of the publisher.
+	// keyTargeting is the targeting key of an OFREP context.
 	keyTargeting = "targetingKey"
-	storeBucket  = "fleet"
 	// workers is the number of goroutines that evaluate the flag sets; a flag set is served by one worker.
 	workers = 8
 	// maxProblems bounds the problems that a worker keeps: the count is exact, the text is for the first ones.
@@ -68,27 +62,20 @@ const (
 	phaseAfter
 )
 
-// fleetStore is where the content of a run is published, and how the relay reaches it.
+// fleetStore is where the files of a run are written, and how the relay reaches them.
 type fleetStore struct {
-	// api is the publisher's view of the store.
-	api s3publish.API
+	// put writes one file of the store.
+	put func(ctx context.Context, key string, data []byte) error
+	// remove deletes one file of the store.
+	remove func(ctx context.Context, key string) error
 	// env resolves the secrets of the connection.
 	env map[string]string
 	// release is called at the end of the run.
 	release func()
-	// sync copies what the publisher wrote to the store, after each publish (nil: the publisher writes to the store).
-	sync func() error
+	// written are the keys of the files the last write left, so that a file that a generation no longer has is removed.
+	written map[string]struct{}
 	// connection is the YAML mapping of the connection of the bootstrap file.
 	connection string
-	bucket     string
-}
-
-func (s *fleetStore) syncStore() error {
-	if s.sync == nil {
-		return nil
-	}
-
-	return s.sync()
 }
 
 // statusError is an answer with a status other than 200.
@@ -517,31 +504,55 @@ func settle(t *testing.T, baseline int) {
 	}
 }
 
-// publish writes generation gen of the fleet, and the extra objects, through the publisher, and returns the manifest
-// generation written.
-func publish(
-	ctx context.Context, pub *s3publish.Publisher, flt *fleet.Fleet, gen int, extra ...fleet.Object,
-) (uint64, error) {
-	objects, err := flt.Objects(gen)
+// writeGeneration writes generation gen of the fleet, and the extra files, to the store: the flag files first and the
+// flag set files last, so that a flag set file never names a flag file that is not there yet. A file that the
+// generation
+// no longer has is removed. The relay finds the change at its next pass.
+func writeGeneration(ctx context.Context, store *fleetStore, flt *fleet.Fleet, gen int, extra ...fleet.File) error {
+	files, err := flt.Files(gen)
 	if err != nil {
-		return 0, fmt.Errorf("generate: %w", err)
+		return fmt.Errorf("generate: %w", err)
 	}
 
-	objects = append(objects, extra...)
+	files = append(files, extra...)
 
-	req := s3publish.Request{Objects: make([]s3publish.Object, len(objects))}
-	for i := range objects {
-		req.Objects[i] = s3publish.Object{
-			Name: objects[i].Name, Kind: objects[i].Kind, Format: controlplane.FormatYAML, Body: objects[i].Body,
+	// the flag files, then the flag set files, each in key order
+	slices.SortStableFunc(files, func(a, b fleet.File) int {
+		first, second := strings.HasPrefix(a.Key, fleet.FlagSetsPrefix), strings.HasPrefix(b.Key, fleet.FlagSetsPrefix)
+
+		switch {
+		case first == second:
+			return strings.Compare(a.Key, b.Key)
+		case first:
+			return 1
+		default:
+			return -1
+		}
+	})
+
+	next := make(map[string]struct{}, len(files))
+
+	for _, file := range files {
+		err = store.put(ctx, file.Key, file.Body)
+		if err != nil {
+			return fmt.Errorf("put %s: %w", file.Key, err)
+		}
+
+		next[file.Key] = struct{}{}
+	}
+
+	for key := range store.written {
+		if _, kept := next[key]; !kept {
+			err = store.remove(ctx, key)
+			if err != nil {
+				return fmt.Errorf("remove %s: %w", key, err)
+			}
 		}
 	}
 
-	res, err := pub.Publish(ctx, req)
-	if err != nil {
-		return 0, fmt.Errorf("publish: %w", err)
-	}
+	store.written = next
 
-	return res.Generation, nil
+	return nil
 }
 
 // sizeFromEnv is the size that the environment asks for: small unless SEMAPHORE_FLEET_SIZE says full.
@@ -559,8 +570,8 @@ func sizeFromEnv(t *testing.T) fleet.Size {
 	return size
 }
 
-// runFleet is the fleet end-to-end test on a store: it publishes the first generation, starts a relay on it,
-// evaluates every flag set in parallel through the three endpoints, publishes the reload in the middle, and checks
+// runFleet is the fleet end-to-end test on a store: it writes the first generation, starts a relay on it,
+// evaluates every flag set in parallel through the three endpoints, writes the reload in the middle, and checks
 // every result against the generator.
 func runFleet(t *testing.T, store *fleetStore) {
 	t.Helper()
@@ -569,19 +580,10 @@ func runFleet(t *testing.T, store *fleetStore) {
 	flt, err := fleet.New(&fleet.Config{Now: clock.Now(), Size: sizeFromEnv(t), Seed: seed})
 	require.NoError(t, err)
 
-	pub, err := s3publish.New(
-		store.api,
-		&s3publish.Config{Bucket: store.bucket, Channel: channel, Connection: connection},
-	)
-	require.NoError(t, err)
-
-	gen, err := publish(t.Context(), pub, flt, fleet.First)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, gen)
-	require.NoError(t, store.syncStore())
+	require.NoError(t, writeGeneration(t.Context(), store, flt, fleet.First))
 
 	rel, err := relay.StartDocument(
-		fleet.Bootstrap(store.connection, pub.ManifestKey(), channel),
+		fleet.Bootstrap(store.connection),
 		func(name string) (string, bool) {
 			v, ok := store.env[name]
 
@@ -654,10 +656,7 @@ func runFleet(t *testing.T, store *fleetStore) {
 
 	run.phase.Store(phaseDuring)
 
-	gen, err = publish(ctx, pub, flt, fleet.Reload)
-	require.NoError(t, err)
-	require.EqualValues(t, 2, gen)
-	require.NoError(t, store.syncStore())
+	require.NoError(t, writeGeneration(ctx, store, flt, fleet.Reload))
 
 	served, err := rel.Refresh(ctx)
 	require.NoError(t, err)

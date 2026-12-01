@@ -64,7 +64,7 @@ func TestDocumentedFullExamplesLoad(t *testing.T) {
 
 			assert.Equal(t, tt.wantMaxStreams, *cfg.Server.Streams.MaxConnections)
 
-			accelerator := cfg.ControlPlane.Manifest.Accelerator
+			accelerator := cfg.FlagSets.EventAccelerator
 			if tt.wantAccelerator == "" {
 				assert.Nil(t, accelerator)
 			} else {

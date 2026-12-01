@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-// directDir is a directory of flag set files for the direct way, with a bootstrap file that reads it.
+// directDir is a directory of flag set files for the flag sources, with a bootstrap file that reads it.
 type directDir struct {
 	put      func(string, []byte)
 	opts     bootstrap.LoadOptions
@@ -39,7 +39,7 @@ func newDirectDir(t *testing.T, cacheDir string) *directDir {
 
 func (d *directDir) doc() string {
 	return "version: 2\nconnections:\n  src: {type: file, path: " + d.dir + "}\n" +
-		directTail("    - {connection: src, prefix: flagsets/}\n", d.cacheDir)
+		flagTail("    - {connection: src, prefix: flagsets/}\n", d.cacheDir)
 }
 
 // stop ends a core and waits for its cache directory to be written.
@@ -75,7 +75,7 @@ func (r *rig) awaitValue(t *testing.T, key string, want int) {
 	}
 }
 
-// Without a cache directory the direct way writes no file at all: not in the working directory, not in the temporary
+// Without a cache directory the flag sources writes no file at all: not in the working directory, not in the temporary
 // directory, however many rounds ran. It runs alone: the working directory and TMPDIR belong to the process.
 func TestE2E_DirectWithoutCacheDirCreatesNoFile(t *testing.T) {
 	data := newDirectDir(t, "")
@@ -84,7 +84,7 @@ func TestE2E_DirectWithoutCacheDirCreatesNoFile(t *testing.T) {
 	t.Chdir(work)
 	t.Setenv("TMPDIR", tmp)
 
-	harness := startDirect(t, data.doc(), data.opts, &directStore{})
+	harness := startFlags(t, data.doc(), data.opts, &flagStore{})
 	harness.awaitGeneration(t, 1)
 
 	data.put("flags/a.yaml", flagsYAML(4))
@@ -102,7 +102,7 @@ func TestE2E_DirectWithoutCacheDirCreatesNoFile(t *testing.T) {
 		assert.Empty(t, entries, dir)
 	}
 
-	assert.False(t, harness.core.Status().Source.Reader.State.Enabled)
+	assert.False(t, harness.core.Status().Source.State.Enabled)
 }
 
 // A cache directory that is wiped while the relay runs, one whose files are corrupt at the start, and one that cannot
@@ -185,7 +185,7 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 			cacheDir := filepath.Join(t.TempDir(), "cache")
 			data := newDirectDir(t, cacheDir)
 
-			first := startDirect(t, data.doc(), data.opts, &directStore{})
+			first := startFlags(t, data.doc(), data.opts, &flagStore{})
 			first.awaitGeneration(t, 1)
 
 			if tt.wipe != nil {
@@ -208,7 +208,7 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 			// the store is reachable: the second run serves its content, whatever the directory holds
 			data.put("flags/a.yaml", flagsYAML(5))
 
-			second := startDirect(t, data.doc(), data.opts, &directStore{})
+			second := startFlags(t, data.doc(), data.opts, &flagStore{})
 			second.awaitValue(t, "key-one", 5)
 
 			got, _ = second.value("key-one")
@@ -222,7 +222,7 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 
 			if tt.check != nil {
 				status := second.core.Status()
-				tt.check(t, &status.Source.Reader.State, status.CacheDirDisabled)
+				tt.check(t, &status.Source.State, status.CacheDirDisabled)
 			}
 		})
 	}

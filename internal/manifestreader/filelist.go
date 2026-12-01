@@ -17,16 +17,17 @@ var _ Lister = (*FileStore)(nil)
 // starts with req.Prefix. The marker of an entry is its size and modification time, so a listing reads no file.
 // A symbolic link to a directory is not followed (a link loop cannot make the listing run for ever); a link to a
 // file is listed, and a Get refuses it when it leaves the root, as for any key. A missing directory is an empty
-// listing.
-func (s *FileStore) List(ctx context.Context, req ListRequest) ([]ListEntry, error) {
+// listing. The entries are sorted by key; a page is the next Limit keys after the token (the last key of the page
+// before), and the walk stops once it found one key more than the page, so a large directory costs one page.
+func (s *FileStore) List(ctx context.Context, req ListRequest) (ListPage, error) {
 	err := ctx.Err()
 	if err != nil {
-		return nil, interrupted(err)
+		return ListPage{}, interrupted(err)
 	}
 
 	root, err := OpenFileRoot(s.root)
 	if err != nil {
-		return nil, classifyFileError(err)
+		return ListPage{}, classifyFileError(err)
 	}
 
 	defer func() { _ = root.Close() }()
@@ -37,10 +38,10 @@ func (s *FileStore) List(ctx context.Context, req ListRequest) ([]ListEntry, err
 	}
 
 	if !fs.ValidPath(start) {
-		return nil, &FetchError{Err: ErrKeyRefused, Reason: ReasonDenied}
+		return ListPage{}, &FetchError{Err: ErrKeyRefused, Reason: ReasonDenied}
 	}
 
-	walk := &listWalk{root: root, req: req}
+	walk := &listWalk{root: root, req: req, limit: pageSize(req.Limit)}
 
 	walkErr := fs.WalkDir(root.FS(), start, func(key string, entry fs.DirEntry, err error) error {
 		ctxErr := ctx.Err()
@@ -53,12 +54,12 @@ func (s *FileStore) List(ctx context.Context, req ListRequest) ([]ListEntry, err
 
 	switch {
 	case walkErr == nil, errors.Is(walkErr, fs.ErrNotExist):
-		return walk.entries, nil
-	case errors.Is(walkErr, ErrTooManyKeys):
-		return nil, ErrTooManyKeys
+		return ListPage{Entries: walk.entries}, nil
+	case errors.Is(walkErr, errPageFull):
+		return ListPage{Entries: walk.entries, Next: walk.entries[len(walk.entries)-1].Key}, nil
 	}
 
-	return nil, fileFailure(ctx, walkErr)
+	return ListPage{}, fileFailure(ctx, walkErr)
 }
 
 // listWalk is the state of one listing: the entries found so far.
@@ -66,17 +67,19 @@ type listWalk struct {
 	root    *os.Root
 	entries []ListEntry
 	req     ListRequest
+	limit   int
 }
+
+// errPageFull stops the walk: the page has its keys and there is one more.
+var errPageFull = errors.New("manifestreader: the page is full")
 
 // visit is the function of [fs.WalkDir].
 func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {
 	switch {
 	case err != nil:
 		return err
-	case entry.IsDir() || !strings.HasPrefix(key, w.req.Prefix):
+	case entry.IsDir() || !strings.HasPrefix(key, w.req.Prefix) || key <= w.req.Token:
 		return nil
-	case len(w.entries) >= w.req.Limit:
-		return ErrTooManyKeys
 	}
 
 	item, keep, itemErr := listItem(w.root, key, entry)
@@ -84,9 +87,15 @@ func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {
 		return itemErr
 	}
 
-	if keep {
-		w.entries = append(w.entries, item)
+	if !keep {
+		return nil
 	}
+
+	if len(w.entries) >= w.limit {
+		return errPageFull
+	}
+
+	w.entries = append(w.entries, item)
 
 	return nil
 }
@@ -114,7 +123,7 @@ func listItem(root *os.Root, key string, entry fs.DirEntry) (ListEntry, bool, er
 
 	marker := strconv.FormatInt(info.Size(), 10) + "/" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 
-	return ListEntry{Key: key, Size: info.Size(), Marker: marker}, true, nil
+	return ListEntry{Key: key, Size: info.Size(), Marker: marker, Modified: info.ModTime()}, true, nil
 }
 
 // statLink describes what the link at key points to inside the root, and whether it resolves.

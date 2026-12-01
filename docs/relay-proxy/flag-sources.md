@@ -1,12 +1,38 @@
 # Flag sets from your buckets
 
-The relay can read its flag sets straight from your S3 buckets (or directories). You name the buckets in the
+The relay reads its flag sets from your S3 buckets (or directories). You name the buckets in the
 [bootstrap file](bootstrap-config.md). Under each prefix the relay finds **flag set files**, polls them, works out what
-changed and serves it. You add, change and remove flag sets and flags by writing and deleting files: no restart and no
-publish step.
+changed and serves it.
 
-This is the direct way, and it is how GO Feature Flag runs. The other way, a manifest that `semaphore-cli publish`
-writes, is described in [two ways to run](direct-or-published.md). For a first run see [getting started](getting-started.md).
+- You add, change and remove flag sets and flags by writing and deleting files.
+- No restart, no extra step.
+- This is how GO Feature Flag runs too.
+
+For a first run see [getting started](getting-started.md).
+
+## The plain form: flags
+
+The simplest setup is one bucket of flag files and no flag set file. The `flags` section of the
+[bootstrap file](bootstrap-config.md#flags) names the flag files, and the relay serves them as one flag set named
+`default`. With no `apiKeys` the flag set is public, the way GO Feature Flag runs without `flagsets`.
+
+```yaml
+version: 2
+connections:
+  team-a: {type: s3, bucket: acme-team-a, region: us-east-1}
+flags:
+  sources:
+    - {connection: team-a, prefix: flags/}          # every .yaml, .yml, .json or .toml below it, in key order
+    - {connection: team-a, key: shared/flags.yaml}
+  segments:                                        # optional
+    - {connection: team-a, key: segments/eu.yaml}
+  apiKeys: [key-1]                                 # optional: none makes the flag set public
+```
+
+The relay lists and reads these files like the ones of a flag set file: a change, a new file and a removed file apply at
+the next look, and a later file wins on a duplicate flag key. The rest of this page is about **flag set files**, for
+several flag sets or an API key for each team. Both forms can run together: a flag set file may not be named `default`
+and may not claim a key of the `flags` section.
 
 ## Example
 
@@ -18,11 +44,10 @@ connections:
   team-a: {type: s3, bucket: acme-team-a, region: us-east-1}
   team-b: {type: s3, bucket: acme-team-b, region: us-east-1}
 flagSets:
+  pollInterval: 30s
   sources:
     - {connection: team-a, prefix: flagsets/}
     - {connection: team-b}
-controlPlane:
-  direct: {pollInterval: 30s}
 ```
 
 A flag set file `flagsets/checkout.yaml` in `team-a`:
@@ -36,23 +61,39 @@ flags:
   - prefix: flags/team-a/
 ```
 
+## Layouts
+
+Several buckets: one source for each, and one flag set file can use flag files of any bucket in the bootstrap file.
+
+Several flag sets in one bucket: one flag set file each, under the source prefix.
+
+```text
+acme-team-a/
+  flagsets/web.yaml        # flag set "web", its own API keys
+  flagsets/mobile.yaml     # flag set "mobile"
+  flags/checkout.yaml      # flag files: outside the source prefix
+  flags/search.yaml
+```
+
+- Keep flag files outside the prefix of the sources (`flags/`, not `flagsets/`), see [How the relay finds files](#how-the-relay-finds-files).
+- Several flag sets may list the same flag file.
+
 ## Bootstrap keys
 
 | Key | Default | Meaning |
 |---|---|---|
 | `flagSets.sources[].connection` | required | A connection of type `s3` or `file` |
 | `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added |
-| `controlPlane.direct.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
-| `controlPlane.direct.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
-| `controlPlane.direct.maxObjects` | `20000` | The most objects one look may find; more fails the look |
-| `controlPlane.direct.claimGrace` | `10m` | How long a flag set name or API key that its file released stays reserved for that file; `0` turns it off |
-| `controlPlane.cacheDir` | none | Optional. A directory where the relay keeps a copy of what it serves, for a restart while the bucket is down |
+| `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
+| `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
+| `flagSets.maxObjects` | `20000` | The budget of **each source** in a look: the most objects (flag set files and flag files) it may read; more leaves that source as it is, see [Limits](#limits) |
+| `flagSets.startTimeout` | none (waits for ever) | How long a new relay waits for every source to be listed once, see [A source that never completes](#a-source-that-never-completes) |
+| `flagSets.eventAccelerator` | off | Look at once when S3 says something changed, see [event accelerator](event-accelerator.md) |
 | `connections.<name>.maxRequestsPerSecond` | none | Optional cap on the requests through one connection, see [Request limit](#request-limit) |
+| `controlPlane.cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
 
-- `flagSets.sources` and `controlPlane.connection` with `controlPlane.manifest` are two ways of running. Set one of them:
-  the relay refuses to start with both, and with neither.
-- The `controlPlane` section is optional in the direct way.
-- The word `path` is never used for S3: a source is a connection and a `prefix`.
+- A source is a connection and a `prefix`. The word `path` is not used for S3.
+- A flag set file may only use the connections that the bootstrap file names.
 
 ## The flag set file
 
@@ -61,7 +102,7 @@ Every object under a prefix with the extension `.yaml`, `.yml` or `.json` is a f
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | the file name without its extension | The name of the flag set: 1 to 63 characters of `a-z`, `0-9` and `-`, starting with a letter |
-| `apiKeys` | none: a [public flag set](#public-flag-sets) | The API keys of the flag set, plain strings |
+| `apiKeys` | none: a [public flag set](#public-flag-sets) | The API keys of the flag set, plain strings. An empty list (`apiKeys: []`) is the same as none: the flag set is public |
 | `flags` | none | The flag files of the flag set, in order |
 | `segments` | none | The segment files of the flag set, same entry shape as `flags` |
 
@@ -76,14 +117,14 @@ Each entry of `flags` and `segments` is one of:
 - Each entry sets exactly one of `key` and `prefix`. Without a `connection` it uses the connection of the flag set file.
 - A `prefix` entry is a directory: `flags` means `flags/`, so it does not match `flags-team-b/`. A key or prefix has no `..` or empty element, no leading slash and at most 1024 bytes. A flag set file names at most 1000 flag files and segments files.
 - Unknown fields are an error, so a typo is found.
-- Several files that define the same flag key: the later one wins, as with the published way.
+- Several files that define the same flag key: the later one wins.
 - A flag set file can only use connections that the bootstrap file names. This is the security boundary: whoever writes
   a flag set file cannot make the relay read another bucket. A flag set that names an unknown connection is not served.
   > **Warning.** Any connection of the bootstrap file can be named by any flag set file. Whoever can write flag set
   > files under one source can serve every flag file that the relay can read in every configured bucket, to the
   > clients that hold the API keys the file names. Teams that must be kept apart need separate relays.
 - No flag set file, no flag set: a bucket that holds flag files alone serves nothing.
-- A flag file is the [flag format](../configure-flags/create-flags.md), the same one the published way uses.
+- A flag file is the [flag format](../configure-flags/create-flags.md).
 
 ## How the relay finds files
 
@@ -93,9 +134,8 @@ Each entry of `flags` and `segments` is one of:
 - **Keep flag files out of the flag set prefix.** A flag file under a source prefix is read as a flag set file and
   fails. Use two prefixes: `flagsets/` for the sources and `flags/` for the flag files.
 - A file removed from the bucket removes its flag set, and its keys, at the next look.
-- **The direct way keeps no state on disk.** After a restart the relay reads everything again from the buckets and is
-  ready after the first look that succeeds. With the bucket unreachable at the start it is not ready until it is
-  reachable. `controlPlane.cacheDir` is an optional cache, see [bootstrap keys](#bootstrap-keys).
+- **The relay keeps no state on disk.** After a restart it reads everything again from the buckets and is ready after
+  the first look that succeeds. With the bucket unreachable at the start it is not ready until it is reachable.
 - A `prefix` entry lists one directory of at most 1000 keys, and a flag set file may have at most 16 `prefix` entries.
   A file that goes over either, or names a prefix the store refuses to list, is invalid on its own: the others go on.
 
@@ -119,28 +159,147 @@ The relay keeps serving the last good state, and never serves half of a change.
 
 | Situation | Result |
 |---|---|
-| The listing of a source fails, the connection is down, a read is throttled or times out, or the objects of the look pass `controlPlane.direct.maxObjects` (default 20000) or 1 GiB | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. Objects already read are kept, so the next look does not read them again. |
-| One flag set file does not parse, is over 1 MiB, names an unknown connection, has an invalid name, names a key the store refuses (a `..` element, an empty element, a key over 1024 bytes, access denied to that object), lists more than 1000 flag files, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. The other flag sets go on. The file is listed in `invalid` part of `/info` with the reason. The reason holds the line and the kind of the problem, never text of the object. |
-| Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | The flag set file that held it in the state that is served keeps it. The other file is invalid. Nothing is merged. When no file held it (a start, a new replica), **neither file gets it**: both are listed as invalid, and the reason names the two objects and the name (an API key is shown as `[REDACTED]`). The order of the object keys never decides, and neither does a cache directory: it gives back the content of the files, never who held a name or a key. |
-| A flag set file is removed, renamed, or stops claiming a name or an API key | The name or key stays reserved for that file for `claimGrace` (default 10 minutes). Another file that claims it meanwhile is invalid, and the reason says when it becomes free. The same file that comes back in that time gets it back at once. Held names and keys are kept in memory only, and at most 5,000 are held at a time: past that, the ones that end first are let go. |
+| The listing of one source fails (the bucket is down or rate limited, access is denied), or a source holds more flag set files than `flagSets.maxObjects` | That source is **left exactly as it is**: its flag sets keep their last good version, no name or key is released, and nothing is removed. The other sources are looked at and updated as usual. The failure is logged once per distinct message, shown in `incompleteSources` of `/info` and counted in `semaphore_flagsource_incomplete_sources`. The relay tries again at the next interval. |
+| A flag file is on a connection that is down, or a read is throttled or times out | The flag set file that names it is unreadable for that look and keeps its last good version. The flag sets that do not need that connection are updated. |
+| One source passes its budget in a look: more than `flagSets.maxObjects` objects (default 20000), or 1 GiB | That source is left as it is for that look: its flag sets keep their last good version, and `incompleteSources` of `/info` names it with the reason `over-budget` (counted by `semaphore_flagsource_incomplete_sources`). **Every other source goes on and is updated in the same look.** |
+| No source could be listed at all | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. Objects already read are kept, so the next look does not read them again. |
+| One flag set file does not parse, is over 1 MiB, names an unknown connection, has an invalid name, names a key the store refuses (a `..` element, an empty element, a key over 1024 bytes, access denied to that object), lists more than 1000 flag files, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. It still holds its name and API keys when the relay read the file. The other flag sets go on. The file is listed in `config.flagSources.invalid` of `/info` (`file`, `reason`, `keptPrevious`). The reason holds the line and the kind of the problem, never text of the object. |
+| Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | Order decides, the same on every replica: the file of the earlier source, then the file with the smaller object key, has it. The other file is invalid and `/info` names the file that has it. See [Two files claim the same name or key](#two-files-claim-the-same-name-or-key). |
+| A flag set file cannot be read, and the relay never read it (a start, a new file) | Its claims are unknown, so its source is left as it is for that look and the relay is not ready at a start until it is read. See [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set). |
+| A flag set file is removed, renamed, or stops claiming a name, an API key or a public flag key | Whoever else claims it has it at once, and the same file that comes back has it again if it comes first. Nothing is reserved. |
 | A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
 | A flag set file is removed | The flag set and its keys are gone at the next look. |
 
+- One bad file never blocks the other flag sets or the readiness of the relay. See
+  [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set).
 - The last good version of one file is kept in memory. After a restart a broken file serves nothing, until it is fixed
   (with a cache directory, it serves what the cache held).
-- A name or key that two files contest at a start is resolved by you: **remove or fix one of the two files** (the
-  reason in `/info` names both). Give write access to a source prefix only to people you trust with those flag sets.
+- A name or key that two files of one source contest at a start is resolved by you: **remove or fix one of the two
+  files** (the reason in `/info` names both). Between two sources the order of `flagSets.sources` decides, see below.
 - The text of a flag set file that an error repeats (for example a `connection:` value) is quoted, cut to 40
   characters and free of control characters.
 - With no flag set file the relay is ready and serves no flag set: every key is `401`.
-- If the first look fails and there is no cache directory, the relay is not ready.
+- At a start the relay is ready after a look in which **every source was listed**, or at once when the cache directory
+  restored a state. A source that is down at the start keeps the relay not ready, so that a team whose bucket is down
+  never gets `401`; the other replicas go on serving. A flag set file that cannot be read at the start keeps its source
+  waiting the same way, until it is read. A flag set file whose flag file is missing or invalid never delays it. The
+  `/readyz` reason is `waiting-for-flag-sets`, and its body names the sources still waited for.
+- A flag set that never had a good version (its flag file is missing or invalid since the relay started) is not served:
+  a request with its API key gets `401`, and the file is listed in `/info` with the reason.
+- A source that stays down keeps a new relay from becoming ready, unless you set `flagSets.startTimeout`, see below.
+
+## A source that never completes
+
+A bucket that was deleted, a wrong region or a permission that is never granted keeps every new relay out of rotation
+for ever. Old replicas keep serving, so a rolling update stalls, and a replacement pod can not join.
+
+- `/readyz` answers `503` with the reason `waiting-for-flag-sets` and `waiting`, the sources it still waits for (a
+  connection and a prefix, at most ten). `/info` shows the same in `waitingFor` and `incompleteSources`.
+- `flagSets.startTimeout` (a duration, for example `2m`) ends the wait. It is not set by default. It needs a restart.
+
+```yaml
+flagSets:
+  startTimeout: 2m
+  sources:
+    - {connection: team-a, prefix: flagsets/}
+    - {connection: team-b, prefix: flagsets/}
+```
+
+The trade-off:
+
+- **No timeout (default), the relay waits for ever:** no wrong answer, a team whose bucket is down never gets `401`
+  from a new replica.
+- **No timeout:** a rollout can stall until the bucket is back, or until you remove the source.
+- **With `startTimeout`, the relay becomes ready with the sources that were listed:** the rollout goes on.
+- **With `startTimeout`:** the clients of the bucket that is down get `401` from the new replicas until it is back.
+  A `WARN` log names the sources once, and `startTimedOut` of `/info` is true meanwhile.
+
+Until a source is listed, its claims are not known: a file of a source listed after it can take a name or key of it.
+Put the sources in the order of trust, see [Two files claim the same name or key](#two-files-claim-the-same-name-or-key).
+
+## Two files claim the same name or key
+
+Two flag set files can claim one API key, one public flag key or one flag set name. API keys are unique across all
+flag sets, as in GO Feature Flag, and a tie is broken the same way on every replica.
+
+- **Order decides, and nothing else.** The file of the earlier source has the claim: the `flags` section of the
+  bootstrap file first, then `flagSets.sources` in the order you wrote them. Within one source the file with the
+  smaller object key has it.
+- **The file that loses is invalid, as a whole.** `/info` lists it with the claim and the file that has it, for example
+  `is claimed by team-a/flagsets/a.yaml in an earlier source`. An API key is shown as a hash, never the key. The
+  relay logs one `ERROR` line.
+- **A last good version never holds a claim against a file that claims it now.** Ownership comes from what the files
+  claim now. A file whose flag files broke serves its last good flags under its current name and keys; a file that lost
+  a claim is invalid, whatever its last good version says. Two replicas on the same store give every API key to the
+  same file. The one difference: a replica that ran before can still serve the old version of a file that does not
+  parse now (a typo) under its old keys, where nobody claims them, and a fresh replica serves nothing for it; and a
+  replica that ran before serves the last good flags of a file whose flag files are broken, where a fresh one serves
+  nothing for it.
+- **No memory.** Who served a key before, who was read first and what the clock says change nothing. A file with a
+  smaller key that starts to claim a key of the same bucket takes it at once, and a file that is gone or renamed
+  gives its claims to whoever claims them. Every replica that reads the same buckets gives the same answer.
+- **A source that cannot be listed** keeps what it held, so a later source takes nothing from it meanwhile.
+- **The order of `flagSets.sources` is a precedence.** A team's source can never take or block a claim of a source
+  listed before it, and a source listed earlier can take the claims of the ones after it. List the sources in the
+  order of trust, or give the teams distinct names and keys. A file found under two sources that overlap belongs to the
+  source listed first.
+
+- Why a name is a claim too: the relay keys a flag set by its name (the table of flag sets, the change streams,
+  `/info` and the metrics), and two flag sets of one name are refused. The name `default` is the one of the `flags`
+  section.
+- **Fix a loss:** change the key or the name in the file that lost, or move the sources in the order you want.
+
+## A problem in one flag set stays in that flag set
+
+A flag set file claims its name and API keys in its own text. So a problem with the files it names changes nothing for
+other flag sets.
+
+- A flag set file that the relay read holds its name and API keys, whatever happens to the flag files it names: a flag
+  file that is missing, unreadable, invalid or on a connection that is down.
+  - It serves the flags of its last good version under the name and API keys that the file claims now, or nothing if it
+    never had one (its API keys then answer `401`). A key it dropped is free at once.
+  - No other flag set file can take its name or API key. It is listed in `config.flagSources.invalid` with the reason.
+  - A public flag set claims its name. Its flag keys are claimed once its flag files are read: the relay does not know
+    them without those files.
+- A flag set file that the relay cannot read at all has no claims and blocks nothing.
+  - Not found, access denied on that object, over the size limit, empty or not a flag set file: it is listed as
+    invalid and holds nothing. Why: a file that the relay is not allowed to read cannot hold a claim.
+  - A typo in a flag set file does not take the flag set down: a relay that served an earlier version keeps serving it
+    with its old name and keys, but only the ones that no other file claims now. When another file claims one of them,
+    that file has it, on every replica, and the old version is not served.
+- A retry may fix a failure (timeout, 5xx, connection error, the request rate limit, a file that changes while it is
+  read). It affects the one flag set alone, when the relay read that file before: it keeps its last good version and
+  its claims, and every other flag set of the bucket updates in the same look.
+- The two exceptions:
+  - **A file that was never read in this process** (a start, a new file) and that fails like this has unknown claims.
+    Its source is left exactly as it is for that look, and a relay with no state is not ready until every source has
+    been read once: the same as a bucket that is down. It ends with the failure.
+    - Why the whole source waits and the file is not just skipped: the unknown file may claim a name or key that a
+      source listed after it holds, and the earlier source wins such a claim. Serving the later file meanwhile would
+      give the claim away, and take it back at the next look.
+  - **The limits of a source** (`flagSets.maxObjects` objects and 1 GiB for each source, a listing that fails) stop the
+    updates of that source alone. The last good version stays for all its flag sets, and no other source is touched.
+- A flag set file over its own limits (size, 1000 entries, 50 `prefix` entries) is a problem of that flag set alone.
+- Two files that claim one name or key still meet in a [conflict](#two-files-claim-the-same-name-or-key).
+
+## Limits
+
+- **The budget is per source.** `flagSets.maxObjects` (default 20000 objects) and 1 GiB of bytes cap what one source
+  reads in a look, flag set files and the flag files they name together. A source over its budget is left as it is (see
+  [What happens on an error](#what-happens-on-an-error)); a team that adds files can stop the updates of its own source
+  only. The flag set of the `flags` section has a budget of its own.
+- The relay holds the sum: the flag data of all the sources together may be up to twice the budgets added up.
+- With the `file` connection a change is seen by the size and the modification time of the file: a rewrite with
+  the same size inside one tick of the clock of the file system is seen at the next change.
+- The log and `/info` show 8 characters of the SHA-256 of an API key to name a claim, never the key.
+- `apiKeys: []` and no `apiKeys` both make a flag set public, as in GO Feature Flag.
 
 ## Request limit
 
 `connections.<name>.maxRequestsPerSecond` caps the requests the relay makes through one connection. Unset or `0`
 means no limit.
 
-- It counts every request on the connection: listings, flag set files, flag files and the published way. A listing
+- It counts every request on the connection: listings, flag set files and flag files. A listing
   counts as one request, although S3 answers a listing of more than 1,000 keys with one request for each 1,000 keys.
 - A request over the cap is not made and is not waited for. The flag set it belonged to keeps its last good version and
   is listed as invalid with `request rate limit reached: connection "<name>" allows <n> requests per second`; the
@@ -163,7 +322,7 @@ A flag set file **without `apiKeys`** is a public flag set: anyone who can reach
 key.
 
 > **Warning.** A flag set file that you forget to give `apiKeys`, or whose `apiKeys` you empty, becomes public at the
-> next look. Two public flag sets that define the same flag key conflict: the one that held the key keeps it.
+> next look. Two public flag sets that define the same flag key conflict: the file that comes first has it, see [Two files claim the same name or key](#two-files-claim-the-same-name-or-key).
 > Check the flags of such a file before
 > you save it. The rules of the public namespace are in [public flags](bootstrap-config.md#public-flags).
 
@@ -174,18 +333,49 @@ key.
 | Add, change or remove a flag set file or a flag file | No |
 | Change `flagSets.sources` and send `SIGHUP` | No, when every connection it names is already in the running relay |
 | A source that names a new connection | Yes: connections are read at the start. The reload is refused and logged. |
-| Change `connections` or `controlPlane.direct` | Yes |
+| Change `connections`, `controlPlane` or the polling keys of `flagSets` | Yes |
 
 ## See what the relay holds
 
-- `GET /info` on the ops listener: the `direct` part of `config` shows the generation, the content checksum,
-  the number of flag sets and flags, the time of the last look, the last error and the files that are invalid.
-- The same `direct` part lists the manifest the relay computed from the files: the flag files and flag sets it serves,
-  with their keys, sizes and checksums. It never holds an API key or the content of a file. See
-  [two ways to run](direct-or-published.md#moving-between-the-ways).
-- Metrics: `semaphore_direct_rounds_total`, `semaphore_direct_round_failures_total`, `semaphore_direct_invalid_files`,
-  `semaphore_direct_flag_sets`, `semaphore_direct_flags` and `semaphore_direct_last_round_timestamp_seconds`. The
-  requests to the bucket are in the existing request metric of the connection.
+- `GET /info` on the ops listener: the `flagSources` part of `config` shows the generation, the content checksum,
+  the number of flag sets and flags, the time of the last look (`lastPass`), the number of looks (`passes`), the last
+  error and the files that are invalid.
+- The same part lists the `objects` the relay serves from: flag set files and flag files, with their keys, sizes and
+  checksums. It never holds an API key or the content of a file.
+- `invalid` lists the files that lost a claim to another file, with the file that has it, and `incompleteSources` the
+  sources that the last look could not list.
+- The date of a flag set (`Last-Modified`, `lastModified` of the change stream) is the newest modification time of its
+  flag set file and the flag files and segments files it uses, as the bucket reports it. Every replica gives the same
+  date.
+  - A file written again with the same bytes moves it, with no new version of the flag set.
+  - Removing the newest file moves it back.
+- Metrics: `semaphore_flagsource_passes_total`, `semaphore_flagsource_pass_failures_total`,
+  `semaphore_flagsource_invalid_files`,
+  `semaphore_flagsource_incomplete_sources`, `semaphore_flagsource_flag_sets`, `semaphore_flagsource_flags` and
+  `semaphore_flagsource_last_pass_timestamp_seconds`. The requests to the bucket are in the request metric of the
+  connection.
+
+## Rename or move a file
+
+- Rename or move a flag set file, and it keeps its flag set name, API keys and public flags at once.
+- The relay sees the new file in the same look in which the old one is gone.
+- Two new files that claim the same name: the one that comes first (the earlier source, then the smaller object key)
+  has it, and the other is invalid.
+
+## Roll back
+
+Put the old file back in the bucket. With S3 versioning on, restore the previous version of the object. The relay
+picks it up at the next look.
+
+## Cache directory
+
+By default the relay keeps everything in memory and writes nothing to disk. This is the right choice on Kubernetes
+without a volume: each replica reads the buckets itself.
+
+- `controlPlane.cacheDir` is optional.
+- Set it only if a restarted relay must serve the last good flags while the bucket is down.
+- It is a cache: an empty, old or damaged directory never changes what is served while the bucket is reachable.
+- The directory holds API keys in clear: see [security](security.md#cache-directory).
 
 ## IAM permissions
 
@@ -218,15 +408,20 @@ The relay only reads. For a bucket `acme-team-a` and the prefix `flagsets/`:
 - **Every key answers `401`.** No flag set file was found, or the file has no `apiKeys` and you sent a key. Check
   `/info` for the flag set list, the prefix and the extension of the file.
 - **A flag set is missing.** Look in `/info` for the file in the invalid list: it gives the reason (parse error,
-  unknown connection, missing flag file, duplicate name or key). The log has a line `direct source: a flag set file is not usable` with the same reason.
+  unknown connection, missing flag file, duplicate name or key). The log has a line `flag data: a flag set file is not usable` with the same reason.
 - **Access denied in the log.** The role lacks `s3:ListBucket` on the prefix or `s3:GetObject` on a key.
 - **A flag file is listed as an invalid flag set.** It is under a source prefix: move it out.
 - **A change does not show.** The relay looks every `pollInterval`: wait for it, or check that the object was written
   to the prefix of a source.
-- **A flag set is invalid with `is held for ... until`.** Its name or API key was released by another file less than
-  `claimGrace` ago. Wait until the time in the reason, or put the other file back.
-- **Two files are invalid with `is claimed by A and B`.** Remove or fix one of them.
+- **A flag set is invalid with `is claimed by <object>`.** Another file comes first for that name or key: the earlier
+  source, or the smaller object key. Remove the claim from the file that lost, see
+  [Two files claim the same name or key](#two-files-claim-the-same-name-or-key).
+
+- **A flag set is invalid with `is claimed by`, and the other file serves nothing.** The other file has the name or key
+  and one of its flag files is missing or invalid: fix that flag file, see
+  [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set).
+- **`incompleteSources` is not empty.** The relay could not list that source: its flag sets stay as they were. Check the
+  bucket and the permissions.
 - **`request rate limit reached`**, or **`request rate limit reached: connection "<name>" allows <n> requests per second`.**
   The connection hit `maxRequestsPerSecond`. Raise it when one look uses it up; lengthen `pollInterval` only when the
   budget needs more time to refill between looks.
-- **The relay refuses to start.** Either `flagSets.sources` or `controlPlane.connection`, never both; the message names both.

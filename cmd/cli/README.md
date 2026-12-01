@@ -8,10 +8,10 @@ For now it supports the following commands:
 - `evaluate` to evaluate feature flags directly in your terminal
 - `lint` to validate a configuration file format.
 - `generate manifest` to create an OpenFeature flag manifest.
-- `publish` to publish flag files and flag-set documents to S3 behind a manifest (`publish verify` checks the bucket).
+- `segment` to load and edit the members of a dynamic segment.
 - `config validate` and `config print --effective` to check the bootstrap file of the relay.
 
-See [publish](../../docs/tooling/publish.md) and [config](../../docs/tooling/config.md).
+See [config](../../docs/tooling/config.md) and [segment](../../docs/tooling/segment.md).
 
 ## How to build the cli
 

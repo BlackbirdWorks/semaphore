@@ -6,10 +6,10 @@ A segment is a list of ids that a rule tests with `targetingKey in segment("name
 
 | | Static (inline `members`) | Dynamic `snapshot` | Dynamic `lookup` |
 |---|---|---|---|
-| Where the members live | in the published document | in a Valkey or Redis set; the relay holds a copy in memory | in the store; the relay keeps a bounded cache of answers |
+| Where the members live | in the segments file | in a Valkey or Redis set; the relay holds a copy in memory | in the store; the relay keeps a bounded cache of answers |
 | Size that fits | up to a few thousand ids | up to the memory guard (10,000,000 members); about 70 bytes of relay heap for each member | any size; the memory is the cache only |
 | Cost of an evaluation | a hash lookup | a hash lookup, no store call | a cache hit costs the same; a miss is one batched call to the store |
-| Change of a member | publish a new document | write to the store and bump the version key | write to the store (bump the version key to cut the cache short) |
+| Change of a member | save the new segments file | write to the store and bump the version key | write to the store (bump the version key to cut the cache short) |
 | When the store is down | not applicable | the last good set keeps answering, `STALE` | cached answers keep answering, the rest is `STORE_ERROR` |
 | Needs a store | no | yes | yes |
 
@@ -24,7 +24,7 @@ Rules of thumb:
 
 | Mode | A member is added or removed | Bounded by |
 |---|---|---|
-| Static | on the next poll of the control plane after the publish | the manifest poll interval |
+| Static | at the next look at the bucket after you save the file | `flagSets.pollInterval` |
 | `snapshot` | after the loop reads a new version key value and pulls the set, then swaps it in at once | `version.interval` (5s when not written), plus the time to pull the set |
 | `snapshot`, no version key | after the next refresh pulls the whole set | the refresh interval; costs a full read for each poll |
 | `lookup`, with `version.key` | a cached answer is a miss as soon as the watcher reads the new version; an id that is not cached is read at once | `version.interval` |
@@ -89,7 +89,7 @@ segments:
    ```
 
 4. Check the count: `valkey-cli -h valkey.internal SCARD semaphore:segment:{churned}` equals the number of lines of `ids.txt`.
-5. Publish the same segment as a dynamic one. The name stays, so no rule changes:
+5. Save the same segment as a dynamic one in the segments file. The name stays, so no rule changes:
 
 <!-- segments-doc -->
 ```yaml
@@ -104,7 +104,7 @@ segments:
       interval: 5s
 ```
 
-6. Wait for the set to load: `semaphore_segment_snapshot_sets{state="loaded"}` counts it, and `semaphore_segment_snapshot_members` shows the members held. Until then the segment answers `STORE_ERROR`; publish when the relays are ready for it, or add the connection first and the segment later.
+6. Wait for the set to load: `semaphore_segment_snapshot_sets{state="loaded"}` counts it, and `semaphore_segment_snapshot_members` shows the members held. Until then the segment answers `STORE_ERROR`; save the file when the relays are ready for it, or add the connection first and the segment later.
 7. From now on change the set with `SADD` and `SREM`, then bump the version key.
 
-To go back, publish the inline document again.
+To go back, save the inline segments file again.

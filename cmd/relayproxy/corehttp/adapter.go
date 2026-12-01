@@ -17,7 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 )
@@ -41,7 +40,7 @@ type Source interface {
 	Collect(event events.Event) bool
 	// DropNotPublic counts events refused for a flag that is not public.
 	DropNotPublic(count int)
-	// Refresh polls the control plane now.
+	// Refresh looks at the sources now.
 	Refresh(ctx context.Context) (relaycore.RefreshResult, error)
 }
 
@@ -152,11 +151,11 @@ func (a *Adapter) AdminKeyExists(apiKey string) bool {
 	return route == flagruntime.RouteAdmin
 }
 
-// Refresh polls the control plane now, through the poll of the schedule.
+// Refresh looks at the sources now, through the loop of the schedule.
 func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	result, err := a.refresh(ctx)
 	if err != nil {
-		if errors.Is(err, manifestreader.ErrNotPolling) {
+		if errors.Is(err, service.ErrNotPolling) {
 			return service.RefreshOutcome{}, fmt.Errorf("%w: %w", service.ErrNotPolling, err)
 		}
 
@@ -164,7 +163,7 @@ func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	}
 
 	return service.RefreshOutcome{
-		Result: result.Poll.Poll.Result, Reason: result.Poll.Poll.Reason, Generation: result.Poll.Generation,
+		Result: result.Poll.Result, Reason: result.Poll.Reason, Generation: result.Poll.Generation,
 		Changed: result.Poll.Changed, Applied: result.Engine.Outcome != flagruntime.OutcomeRejected,
 		AppliedGeneration: result.Running, Rejection: rejection(&result.Engine),
 	}, nil
@@ -202,20 +201,20 @@ func (a *Adapter) makeViews(prev *viewTable, current *flagruntime.Runtime) map[*
 	views := make(map[*flagruntime.FlagSet]*view, len(current.FlagSets))
 
 	for _, set := range current.FlagSets {
-		if old, reused := prev.viewOf(set); reused && old.date.Equal(current.ConfigDate) {
+		if old, reused := prev.viewOf(set); reused && old.date.Equal(set.ModifiedAt) {
 			views[set] = old
 
 			continue
 		}
 
-		views[set] = &view{adapter: a, set: set, date: current.ConfigDate}
+		views[set] = &view{adapter: a, set: set, date: set.ModifiedAt}
 	}
 
 	if public := current.Public; public != nil {
-		if old, reused := prev.viewOf(public); reused && old.date.Equal(current.ConfigDate) {
+		if old, reused := prev.viewOf(public); reused && old.date.Equal(public.ModifiedAt) {
 			views[public] = old
 		} else {
-			views[public] = &view{adapter: a, set: public, date: current.ConfigDate}
+			views[public] = &view{adapter: a, set: public, date: public.ModifiedAt}
 		}
 	}
 
@@ -343,8 +342,8 @@ func (v *view) GetCacheRefreshDate() time.Time { return v.set.ModifiedAt }
 // ConfigETag is the identity of the configuration of the flag set.
 func (v *view) ConfigETag() string { return v.set.ConfigETag() }
 
-// ConfigModified is the date of the configuration of the flag set: the createdAt of the manifest generation of the
-// runtime the view was made for, the same for every flag set and on every replica of that generation.
+// ConfigModified is the date of the configuration of the flag set: the newest modification time that the store
+// reported among its files, the same on every replica that serves them.
 func (v *view) ConfigModified() time.Time { return v.date }
 
 // GetEvaluationContextEnrichment returns a copy of the enrichment of the flag set.

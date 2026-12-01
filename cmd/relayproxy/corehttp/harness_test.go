@@ -23,12 +23,14 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 const (
@@ -38,7 +40,6 @@ const (
 	adminKey    = "admin-key"
 	connName    = "control"
 	channelName = "stable"
-	manifestKey = "manifests/stable.yaml"
 	flagsObject = "flags-a"
 	setsObject  = "sets"
 	setName     = "tenant"
@@ -110,13 +111,15 @@ type tickScheduler struct {
 	release chan struct{}
 }
 
-func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration) error {
+func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
 	s.entered <- struct{}{}
 
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("tick scheduler: %w", ctx.Err())
 	case <-s.release:
+		return nil
+	case <-wake:
 		return nil
 	}
 }
@@ -143,66 +146,126 @@ func (*recorder) Stop()  {}
 
 // v2 is a core on a file store, driven by the test, and the HTTP server on it.
 type v2 struct {
-	core    *relaycore.Core
-	sched   *tickScheduler
-	rounds  chan flagruntime.RoundResult
-	events  *recorder
+	// source is what the HTTP layer reads: the core, or the engine of a raw rig.
+	source corehttp.Source
+	// handler is the handler of the API server that url serves, for a test that sends requests without a socket.
+	handler http.Handler
 	streams *corehttp.Streams
+	rounds  chan flagruntime.RoundResult
+	core    *relaycore.Core
 	put     func(key string, data []byte)
 	flags   map[string][]byte
 	// segments are the segments objects that publish writes, by name.
 	segments map[string][]byte
-	url      string
-	// handler is the handler of the API server that url serves, for a test that sends requests without a socket.
-	handler http.Handler
+	ready    *corehttp.Readiness
+	metrics  *metric.Metrics
+	// written is what the last write left in the store, by key.
+	written map[string][]byte
+	events  *recorder
+	sched   *tickScheduler
 	dir     string
-	metrics *metric.Metrics
-	ready   *corehttp.Readiness
+	url     string
 	// base is the bootstrap file without its admin keys.
 	base string
 	sets []controlplane.FlagSet
-	gen  uint64
+	// awaited is the last generation that a wait saw the engine apply.
+	awaited uint64
+	gen     uint64
 }
 
-// publish writes the objects, then the manifest of the next generation.
+// publish writes the flag files and the flag set files: the relay finds them on its next pass.
 func (rig *v2) publish(tb testing.TB) {
 	tb.Helper()
 
-	rig.gen++
-
-	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: rig.sets})
-	require.NoError(tb, err)
-
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: channelName,
-		Generation: rig.gen,
+	if rig.write(tb) {
+		rig.gen++
 	}
+}
 
-	add := func(name, kind string, data []byte) {
-		sum := controlplane.ChecksumOf(data)
-		key, keyErr := controlplane.ObjectKey(sum, controlplane.FormatYAML)
-		require.NoError(tb, keyErr)
-		rig.put(key, data)
+// write puts the flag files and the flag set files in the store. It tells whether a file differs from what the last
+// write left: a generation moves only with content, so only then does the relay count a new one.
+func (rig *v2) write(tb testing.TB) bool {
+	tb.Helper()
 
-		manifest.Objects = append(manifest.Objects, controlplane.ManifestObject{
-			Name: name, Kind: kind, Connection: connName, Key: key, Format: controlplane.FormatYAML,
-			Checksum: sum, Size: int64(len(data)),
-		})
+	changed := false
+	kept := map[string]struct{}{}
+
+	put := func(key string, data []byte) {
+		kept[key] = struct{}{}
+
+		// a file is written when it differs: the same bytes written again would move the modification time, and with it
+		// the date of every flag set that the file belongs to
+		if !bytes.Equal(rig.written[key], data) {
+			changed = true
+			rig.written[key] = data
+
+			rig.put(key, data)
+		}
 	}
-
-	add(setsObject, controlplane.KindFlagSets, doc)
 
 	for name, data := range rig.flags {
-		add(name, controlplane.KindFlags, data)
+		put("flags/"+name+".yaml", data)
 	}
 
 	for name, data := range rig.segments {
-		add(name, controlplane.KindSegments, data)
+		put("segments/"+name+".yaml", data)
 	}
 
-	data, err := controlplane.MarshalManifest(manifest)
+	for i := range rig.sets {
+		set := &rig.sets[i]
+
+		var doc strings.Builder
+
+		doc.WriteString("name: " + set.Name + "\n")
+
+		if len(set.APIKeys) > 0 {
+			doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+		}
+
+		doc.WriteString("flags:\n")
+
+		for _, source := range set.Sources {
+			doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
+		}
+
+		if len(set.SegmentSources) > 0 {
+			doc.WriteString("segments:\n")
+
+			for _, source := range set.SegmentSources {
+				doc.WriteString("  - {key: segments/" + source + ".yaml}\n")
+			}
+		}
+
+		put("flagsets/"+set.Name+".yaml", []byte(doc.String()))
+	}
+
+	// a file that the rig no longer has is removed from the store
+	for key := range rig.written {
+		if _, ok := kept[key]; !ok {
+			require.NoError(tb, os.Remove(filepath.Join(rig.dir, key)))
+			delete(rig.written, key)
+
+			changed = true
+		}
+	}
+
+	return changed
+}
+
+// refreshWithoutChange writes the files and asks the relay for a pass, for content that the relay must not take as a
+// new generation (a flag file that fails the checks keeps the last good one): the pass and the decision of the engine
+// are over when it returns, whatever the content did.
+func (rig *v2) refreshWithoutChange(tb testing.TB) {
+	tb.Helper()
+
+	rig.write(tb)
+
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
+	res, err := rig.core.Refresh(ctx)
 	require.NoError(tb, err)
-	rig.put(manifestKey, data)
+	require.False(tb, res.Poll.Changed, "the pass leaves the generation as it was")
 }
 
 // poll ticks the reader once, waits for its round to end and for the engine to apply the generation.
@@ -216,7 +279,11 @@ func (rig *v2) poll(tb testing.TB) {
 	}
 
 	rig.settle(tb)
-	rig.awaitGeneration(tb, rig.gen)
+
+	// a pass that finds no new content makes no generation: there is nothing to wait for
+	if rig.gen > rig.awaited {
+		rig.awaitGeneration(tb, rig.gen)
+	}
 }
 
 // settle waits until the reader ended a round and waits for its next tick.
@@ -240,6 +307,8 @@ func (rig *v2) awaitGeneration(tb testing.TB, gen uint64) {
 		select {
 		case res := <-rig.rounds:
 			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen {
+				rig.awaited = max(rig.awaited, gen)
+
 				return
 			}
 		case <-timeout:
@@ -255,7 +324,7 @@ func newV2(tb testing.TB) *v2 {
 	return newV2With(tb, &v2Options{})
 }
 
-// v2Options shape a v2 rig: a cache directory, and a cold start (nothing is published, so the first poll finds no
+// v2Options shape a v2 rig: a cache directory, and a cold start (nothing is written, so the first poll finds no
 // manifest). dir is the store directory; empty makes a new one.
 type v2Options struct {
 	// beforeSwap vetoes a candidate runtime (a rejected round); nil lets every candidate through.
@@ -270,12 +339,20 @@ type v2Options struct {
 	connections string
 	// extra is more top-level sections of the bootstrap file.
 	extra string
+	// moreSources are more sources of flagSets, one line each, listed after the one of the rig.
+	moreSources string
 	// flags is the content of the flags object of the first generation; empty keeps flagsYAML.
 	flags string
 	// streamOpts are the options of the change streams (a cap, a reconnect window, a jitter source).
 	streamOpts  []stream.Option
 	cold        bool
 	noAdminKeys bool
+	// down makes the store directory unreadable: every pass fails, as a store that is down does.
+	down bool
+	// raw hands the flags to the engine as the content of a generation, without the checks that the flag data runs
+	// on a flag file. The value fixtures need it: they hold what the checks refuse (binary values, a duplicate key,
+	// values that the flag check rejects), and the answers for them are part of what the relay must not change.
+	raw bool
 }
 
 // newV2With is [newV2] with options.
@@ -296,10 +373,16 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	require.NoError(tb, os.MkdirAll(dir, 0o750))
 
+	var (
+		writes   = map[string]int{}
+		writesMu sync.Mutex
+	)
+
 	rig := &v2{
 		sched:   &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
 		rounds:  make(chan flagruntime.RoundResult, 256),
 		events:  &recorder{got: make(chan *exporter.FeatureEvent, 256)},
+		written: map[string][]byte{},
 		streams: corehttp.NewStreams(context.Background(), opts.streamOpts...),
 		dir:     dir,
 		flags:   map[string][]byte{flagsObject: []byte(flagsYAML)},
@@ -308,6 +391,15 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 			path := filepath.Join(dir, key)
 			require.NoError(tb, os.MkdirAll(filepath.Dir(path), 0o750))
 			require.NoError(tb, os.WriteFile(path, data, 0o600))
+
+			// a fixed modification time, one second later for each write of a key: the dates that the relay
+			// shows come from the store, so they are the same in every run
+			writesMu.Lock()
+			mtime := clocktest.Instant().Add(time.Duration(writes[key]) * time.Second)
+			writes[key]++
+			writesMu.Unlock()
+
+			require.NoError(tb, os.Chtimes(path, mtime, mtime))
 		},
 	}
 
@@ -322,18 +414,23 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		rig.flags[flagsObject] = []byte(opts.flags)
 	}
 
-	if !opts.cold {
+	if opts.down {
+		require.NoError(tb, os.Chmod(dir, 0o000))
+		tb.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
+	}
+
+	if !opts.cold && !opts.raw {
 		rig.publish(tb)
 	}
 
 	stateLine := ""
 	if opts.cacheDir != "" {
-		stateLine = "  cacheDir: " + opts.cacheDir + "\n"
+		stateLine = "controlPlane:\n  cacheDir: " + opts.cacheDir + "\n"
 	}
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + manifestKey + ", channel: " +
-		channelName + ", jitter: 0}\n" + stateLine + "exporters:\n  tracked: {kind: log}\n"
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
+		"  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n"
 
 	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
 	if opts.noAdminKeys {
@@ -341,8 +438,8 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	}
 
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"controlPlane:\n  connection: " + connName + "\n  manifest: {key: " + manifestKey + ", channel: " +
-		channelName + ", jitter: 0}\n" + stateLine + "exporters:\n  tracked: {kind: log}\n" +
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
+		"  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n" +
 		adminLine + opts.extra
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
@@ -368,10 +465,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 			AfterRound: func(res flagruntime.RoundResult) { rig.rounds <- res },
 			BeforeSwap: opts.beforeSwap,
 		},
-		TuneReader: func(rc *manifestreader.Config) {
-			rc.FetchConcurrency = 1
-			rc.DisableFetchSpread = true
-		},
+		TunePolling: func(pc *polling.Config) { pc.Concurrency = 1 },
 	}
 
 	ctx, cancel := context.WithCancel(tb.Context())
@@ -395,21 +489,17 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	rig.settle(tb)
 
-	switch {
-	case !opts.cold:
-		rig.awaitGeneration(tb, 1)
-	case opts.cacheDir == "":
-		// the bootstrap round (applied, or ignored when the file equals the empty runtime), before the first manifest
-		select {
-		case <-rig.rounds:
-		case <-time.After(waitBound):
-			require.FailNow(tb, "the engine did not run the bootstrap round")
-		}
+	rig.source = core
+
+	if opts.raw {
+		rig.source = rig.rawSource(ctx, tb, cfg)
 	}
+
+	rig.awaitStart(tb, opts)
 
 	rig.ready = corehttp.NewReadiness(core, corehttp.WaitForSegmentStores(cfg.EffectiveWaitForStores()))
 
-	srv, err := corehttp.New(core, &corehttp.Config{
+	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
 	})
 	require.NoError(tb, err)
@@ -503,4 +593,91 @@ func (b *logBuffer) String() string {
 	defer b.mu.Unlock()
 
 	return b.buf.String()
+}
+
+// awaitStart waits for what the start of the rig brings: nothing but the bootstrap round of a raw rig, generation 1 of
+// the files of a warm start, and for a cold start with no cache directory the first pass of a store without files.
+func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
+	tb.Helper()
+
+	switch {
+	case opts.raw:
+		select {
+		case <-rig.rounds:
+		case <-time.After(waitBound):
+			require.FailNow(tb, "the engine did not run the bootstrap round")
+		}
+	case !opts.cold:
+		rig.awaitGeneration(tb, 1)
+	case opts.cacheDir == "":
+		// a store without files is ready and empty: the first pass makes generation 1 of no flag set
+		rig.awaitGeneration(tb, 1)
+
+		rig.gen = 1
+	}
+}
+
+// rawSource is the core of the rig with the engine of its own: the engine is given the flags as the content of a
+// generation, the way the flag data hands it, but without the checks of the flag data.
+type rawSource struct {
+	*relaycore.Core
+
+	holder *flagruntime.Holder
+	eval   *flagruntime.Evaluator
+}
+
+func (s rawSource) Holder() *flagruntime.Holder { return s.holder }
+
+func (s rawSource) Evaluator() *flagruntime.Evaluator { return s.eval }
+
+// rawSource starts the engine of a raw rig and submits the flags of the rig to it as generation 1.
+func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Config) rawSource {
+	tb.Helper()
+
+	svc := flagdef.NewService()
+	tb.Cleanup(svc.Close)
+
+	holder := flagruntime.NewHolder()
+	eng := flagruntime.NewEngine(nil, svc, holder, flagruntime.WithInitialBootstrap(cfg))
+	eval := flagruntime.NewEvaluator(svc, &flagruntime.EvaluatorConfig{
+		TrackEvent: func(event *exporter.FeatureEvent) { rig.core.Collect(event) },
+	})
+
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		eng.Run(runCtx)
+	}()
+
+	tb.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	eng.Reload(cfg)
+
+	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: rig.sets})
+	require.NoError(tb, err)
+
+	objects := map[string]flagruntime.Object{
+		setsObject: {Kind: flagruntime.KindFlagSets, Format: controlplane.FormatYAML, Bytes: doc},
+	}
+
+	for name, data := range rig.flags {
+		objects[name] = flagruntime.Object{Kind: flagruntime.KindFlags, Format: controlplane.FormatYAML, Bytes: data}
+	}
+
+	eng.Submit(&flagruntime.Content{Objects: objects, Generation: 1, Revision: 1})
+
+	awaitCtx, awaitCancel := context.WithTimeout(ctx, waitBound)
+	defer awaitCancel()
+
+	reload, err := eng.Await(awaitCtx, 1)
+	require.NoError(tb, err)
+	require.Equal(tb, flagruntime.OutcomeApplied, reload.Outcome, "the engine applies the raw generation")
+
+	return rawSource{Core: rig.core, holder: holder, eval: eval}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 
@@ -75,7 +76,7 @@ func (s *S3Store) Get(ctx context.Context, req GetRequest) (Object, error) {
 		return Object{}, err
 	}
 
-	return Object{Bytes: buf, ETag: aws.ToString(out.ETag)}, nil
+	return Object{Bytes: buf, ETag: aws.ToString(out.ETag), Modified: aws.ToTime(out.LastModified)}, nil
 }
 
 // readBody reads the body within limit (see [bodyread.Read]). A transfer error, and a body that ends before its
@@ -158,57 +159,68 @@ func isNotFound(err error, status int, withVersion bool) bool {
 
 var _ Lister = (*S3Store)(nil)
 
-// List implements [Lister] with ListObjectsV2 on the bucket of the store, one request per page of up to 1000 keys.
-// The marker of an entry is its ETag and size together.
-func (s *S3Store) List(ctx context.Context, req ListRequest) ([]ListEntry, error) {
+// List implements [Lister] with one ListObjectsV2 request on the bucket of the store: the page has up to Limit keys
+// (at most 1000) and its token is the continuation token of S3. The marker of an entry is its ETag and size together.
+func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
-		return nil, &FetchError{Err: err, Reason: ReasonDenied, Retryable: false}
+		return ListPage{}, &FetchError{Err: err, Reason: ReasonDenied, Retryable: false}
 	}
 
-	var entries []ListEntry
-
-	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket)}
+	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), MaxKeys: aws.Int32(maxKeys(req.Limit))}
 	if req.Prefix != "" {
 		input.Prefix = aws.String(req.Prefix)
 	}
 
-	seen := map[string]struct{}{}
-
-	for {
-		out, listErr := listPage(ctx, client, input)
-		if listErr != nil {
-			return nil, listErr
-		}
-
-		for i := range out.Contents {
-			if len(entries) >= req.Limit {
-				return nil, ErrTooManyKeys
-			}
-
-			obj := &out.Contents[i]
-			size := aws.ToInt64(obj.Size)
-			etag := aws.ToString(obj.ETag)
-			entries = append(entries, ListEntry{
-				Key: aws.ToString(obj.Key), Marker: etag + "/" + strconv.FormatInt(size, 10), Size: size,
-			})
-		}
-
-		if !aws.ToBool(out.IsTruncated) || out.NextContinuationToken == nil {
-			break
-		}
-
-		// a listing that repeats a token never ends: it is a failure of the store, not a long listing
-		token := aws.ToString(out.NextContinuationToken)
-		if _, repeated := seen[token]; repeated {
-			return nil, &FetchError{Err: ErrListLoop, Reason: ReasonError, Retryable: true}
-		}
-
-		seen[token] = struct{}{}
-		input.ContinuationToken = out.NextContinuationToken
+	if req.Token != "" {
+		input.ContinuationToken = aws.String(req.Token)
 	}
 
-	return entries, nil
+	out, err := listPage(ctx, client, input)
+	if err != nil {
+		return ListPage{}, err
+	}
+
+	page := ListPage{Entries: make([]ListEntry, 0, len(out.Contents))}
+
+	for i := range out.Contents {
+		obj := &out.Contents[i]
+		size := aws.ToInt64(obj.Size)
+		etag := aws.ToString(obj.ETag)
+		page.Entries = append(page.Entries, ListEntry{
+			Key: aws.ToString(obj.Key), Marker: etag + "/" + strconv.FormatInt(size, 10), Size: size,
+			Modified: aws.ToTime(obj.LastModified),
+		})
+	}
+
+	if aws.ToBool(out.IsTruncated) {
+		page.Next = aws.ToString(out.NextContinuationToken)
+		if page.Next == "" || page.Next == req.Token {
+			// a listing that repeats a token never ends: it is a failure of the store, not a long listing
+			return ListPage{}, &FetchError{Err: ErrListLoop, Reason: ReasonError, Retryable: true}
+		}
+	}
+
+	return page, nil
+}
+
+// pageSize is the size of the page that a limit asks for.
+func pageSize(limit int) int {
+	if limit <= 0 || limit > MaxPage {
+		return MaxPage
+	}
+
+	return limit
+}
+
+// maxKeys is the number of keys of a page of S3, from the limit of the request.
+func maxKeys(limit int) int32 {
+	size := pageSize(limit)
+	if size > math.MaxInt32 || size < 0 {
+		return MaxPage
+	}
+
+	return int32(size)
 }
 
 // ErrListLoop is the cause of a listing whose continuation token repeats.

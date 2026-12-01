@@ -9,9 +9,9 @@ page are the same for both.
 
 ## Example
 
-The segment is defined in the published YAML and names a connection of the bootstrap file.
+The segment is defined in a segments file and names a connection of the bootstrap file.
 
-The definition (a `Segments` document that the flag set lists in `segmentSources`):
+The definition (a `Segments` file that the flag set file lists in `segments`):
 
 <!-- segments-doc -->
 ```yaml
@@ -37,9 +37,9 @@ connections:
     addresses: ["redis.internal:6379"]
     username: semaphore
     password: {fromEnv: REDIS_PASSWORD}
-controlPlane:
-  connection: control
-  manifest: {key: manifests/stable.yaml}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 ```
 
 - The password is a `fromEnv` or `fromFile` reference. It is never printed.
@@ -99,8 +99,8 @@ Two ways. After either, a snapshot segment pulls the set again and a `lookup` se
    redis-cli SET semaphore:segment:beta:version "$(date +%s)"
    ```
 
-2. For a set, swap to a new key: build the new set under another key, then publish the definition with that key
-   (`key: semaphore:segment:{beta-v2}`). The relay reads the new key on the next generation. Going back is publishing the
+2. For a set, swap to a new key: build the new set under another key, then save the definition with that key
+   (`key: semaphore:segment:{beta-v2}`). The relay reads the new key at the next look. Going back is saving the
    old key again.
 
 See [Make the relay pull a segment again](segments-dynamic.md#make-the-relay-pull-a-segment-again) for the YAML.

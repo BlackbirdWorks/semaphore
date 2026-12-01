@@ -1,7 +1,168 @@
 # Ports and capabilities
 
-How the code is split into ports and implementations, and how an optional behaviour of a port is stated. This page is
-the start of the architecture notes of the issue #226 and grows with its later steps.
+How the code is split into ports and implementations, and how an optional behaviour of a port is stated. The first
+part is the change source port of the relay (issue #263); the rest is the rule of the issue #226.
+
+## The change source and the flag data
+
+The relay has one way to learn what to serve: a **change source** finds changes in the stores, and the **flag data**
+reacts to them. Nothing is published to the relay.
+
+```text
+store (S3, directory) --> change source --events on a channel--> flag data --> engine
+  knows the store           polling             plain data         knows the meaning
+```
+
+- Package `cmd/relayproxy/flagsource` is the contract: the port `Source` and the event types.
+- Package `cmd/relayproxy/flagsource/polling` is the one source today. It knows the store.
+- Package `cmd/relayproxy/flagdata` is the consumer. It knows nothing about stores.
+
+### The port
+
+`flagsource.Source` has four methods, and every capability is one of them (no type assertion):
+
+- `Run(ctx, out)`: send events on the channel, in order for each object, until the context ends. It blocks when the
+  channel is full and never drops an event.
+- `Refresh(ctx)`: look for changes now and return when that pass has ended (the admin refresh call uses it).
+- `Nudge()`: ask for a look now, never blocking; false when the source is waiting after failed passes.
+- `Stats()`: what the source did, for `/info` and the metrics.
+
+### The events
+
+An event is plain data with four kinds:
+
+- `Set`: a flag set file as it is now, with the bytes of every flag file and segments file it names, a version
+  marker for each object and the modification time that the store reports for each (a plain time, zero when the store
+  says none).
+- `Gone`: the flag set file does not exist any more.
+- `Unreadable`: the file, or a file it names, cannot be read or resolved. It has a closed reason (`not-found`,
+  `too-large`, `empty`, `unstable`, `refused`, `unavailable`, `unresolved`) and bounded detail text.
+- `Pass`: the source has listed the places it looks at. `Present` lists every flag set file of the places that it
+  listed, `Incomplete` lists the places (a connection and a key prefix) that it could not list, each with a closed
+  reason and bounded detail.
+
+### The contract of a source
+
+What a source (polling or push) must do for the consumer to be right:
+
+- **Per object order.** Events of one flag set file arrive in order. Delivery is at least once and idempotent: a repeat
+  of a `Set` with the same marker changes nothing.
+- **Content in the event.** The bytes of every file the flag set file names are in the `Set`. The consumer never reads a
+  store. Text that comes from an object (a key, a connection name) is passed through `flagsource.Shown` or
+  `flagsource.Label` before it enters a detail, a log line or the status.
+- **What `Pass` means.** A pass ends when the source has a complete listing of every place it looks at. A polling source
+  sends one after each look. A push source sends `Set`, `Unreadable` and `Gone` as notifications arrive, and sends
+  `Pass` with the complete list after its first full listing and then again at an interval: only `Pass` makes the
+  consumer decide claims and build a generation. A source that never sends `Pass` applies nothing.
+- **`Present` is complete per place.** A flag set file in a place that was listed and is not in `Present` is gone, so a
+  source that lists a place must list all of it. A `Gone` event removes the file at once from the unit table, and the
+  claims are decided at the next `Pass`.
+- **`Incomplete` isolates a place.** A place that could not be listed (down, throttled, denied, too many keys) is named
+  in `Incomplete` and is not in `Present`. The consumer leaves every flag set file of that place exactly as it is: not
+  gone, no claim released, last good version kept. The other places are applied. A source sends nothing for a place it
+  did not look at in this pass, and a pass in which no place could be listed is not sent at all.
+- **No pass number.** The consumer counts the passes that it saw itself; an event has no pass number, because a source
+  that restarts would begin again.
+- **Readiness.** A start with no state restored from the cache directory applies nothing until a pass has an empty
+  `Incomplete`: a relay never starts answering `401` for a team whose source was down at the start.
+
+Rules of the contract:
+
+- An event never holds an API key in a message or the text of a file in its detail.
+- The consumer never reads a store: the bytes are in the event.
+
+### What is on each side
+
+| Polling source (adapter) | Flag data (consumer) |
+|---|---|
+| Listing with a continuation token, resume after a rate limit | Validates flag set files, flag files and segments files |
+| Version markers, conditional reads, read twice for a local file | Claim rules (order of source and object key) |
+| The caps: file size, entries, prefix entries, objects | Last good version of each flag set file |
+| The request limit of a connection, one client for each | Coalesces a pass into the next generation |
+| Backoff after a failed pass and for a missing flag file | Readiness after the first full pass, `Seed` from the cache directory |
+
+A pass in which no place could be listed sends no event; objects that it did read are kept, so the next pass does not
+read them again. A place that could not be listed is named in the `Pass` event and left as it was. An unchanged object
+is not sent again.
+
+### Swap the source
+
+A source that is told about changes (a queue, a notification service) implements the same four methods and sends the
+same events. The consumer, the claim rules and the engine do not change. The consumer tests run against a fake source
+with no store, and that fake is the proof.
+
+### The claim rules in brief
+
+One consumer goroutine owns the state, so there is no lock on the claims. A claim is a flag set name, an API key or a
+public flag key. This follows GO Feature Flag: API keys are unique across flag sets and a tie is broken by a fixed order.
+Nothing is stored on disk and no memory of the process decides a claim.
+
+- **Order alone decides.** The files are taken in order: by the `Rank` of their source (0 for the `flags` section, then
+  1, 2, ... in the order of `flagSets.sources`; a file found under two sources has the lowest), then by object key. Each
+  name, API key and public flag key goes to the first file that claims it, by what the file claims now (phase one). A
+  file that claims something that an earlier file has is invalid, whatever its last good version says, with the file
+  that has the claim in the reason. The rank comes from the trusted bootstrap file, never from a store.
+- **A last good version supplies content, never a claim against a current claimant.** A file that keeps its current
+  claims but whose content is bad serves its last good content under its current name and API keys, or is a stub. A
+  file whose flag set file is not readable now (no current claims) that has a last good version keeps serving it with
+  its old claims in phase two, only when nobody owns any of them after phase one; otherwise it is not served and the
+  reason names the owner. Public flag keys follow the same two phases.
+- **The file that has a claim is one that serves it,** or holds it with nothing to serve (a stub). A file that lost a
+  claim never blocks another through it, because the files are taken in order.
+- **Names are claims because the engine needs them unique:** it keys the flag sets by name (the runtime table, the change
+  streams, `/info`, the metric labels), and `controlplane.ValidateFlagSetDocuments` refuses two of one name.
+- **Replicas agree.** Two consumers that end with the same store state own the same claims, whatever the order of the
+  events, the start time or the history. The exception, exactly: a long-running replica differs from a fresh one only in
+  "serves its last good content" against "serves nothing" for the same owner, and, in phase two, in "the old owner
+  of a file that does not parse now still serves a key that nobody claims" against "nobody serves it". Every key that
+  a fresh replica gives to a file goes to the same file on every replica.
+- **Claims are read from the flag set file.** A file whose own bytes were read and decoded far enough to know its name,
+  API keys and whether it is public has known claims, whatever happens to the files it names. The source sends
+  `Unreadable` with the bytes of the flag set file for such a problem. The consumer then keeps a claim-only version (a
+  stub) that serves nothing, is never built into a generation, and takes part in the order above as a claimant. It
+  never delays readiness.
+- **Public flag keys of a stub.** The flag keys of a public flag set are in its flag files, so a stub claims its name
+  only.
+- **Transient failure of the flag set file itself.** Never read: unknown claims. The source sends no event for it and
+  puts its place in `Pass.Incomplete`; nothing of that source changes, and a start with no state is not ready until a
+  pass lists every source and reads every file once. Read before: `Unreadable` with a transient reason and no bytes,
+  the consumer keeps its claims and last good version, and the other flag sets are not touched.
+- **Definitive failure of the flag set file itself** (not found, refused, too large, empty, not a flag set file): no
+  claims, listed as invalid, blocks nothing.
+- **Classification** is in the polling source, from the typed store errors: `ErrNotFound` not-found, `ErrTooLarge`
+  too-large, `ratelimit.ErrRateLimited` and a retryable `FetchError` unavailable, a read that changes under a second
+  read unstable, a non-retryable `FetchError` refused. Unavailable and unstable are transient.
+- **Isolation.** One failed read marks a connection down for the rest of a pass only after three failures, so one bad
+  object does not stop the reads of other flag sets.
+
+What is guaranteed: a claim goes to the first file in the order, the same on every replica. What is not: a file that
+cannot be read for a definitive reason claims nothing; the public flag keys of a public flag set that cannot read its
+flag files are unprotected; a replica that has a last good version of a file serves its content where a fresh one has none (see Replicas agree).
+
+### Dates
+
+The date of a flag set (the `Last-Modified` header, the dates in `/info`, `lastModified` of the change stream) is a pure
+function of the store state that the relay serves: the newest modification time that the store reported among the flag
+set file and every flag file and segments file it currently uses. It never comes from the clock of the process, so every
+replica that reads the same store gives the same date, the same event bytes and the same `ETag`.
+
+- **Where the time comes from.** The listing of a pass gives the time of the objects it lists. A flag file that no
+  source prefix covers (named by `key`, or by a `prefix` entry elsewhere) is asked for alone with a listing of that one
+  key (marker, size, time), the same way as one inside a source, so it is noticed when it is written again with the
+  same bytes, and an unchanged one costs no read. A store that cannot list (http, Azure, Google) gives the time with
+  the read (`Last-Modified`, the properties of the blob), and its `ETag` moves with a rewrite.
+- **A rewrite with the same bytes** (`aws s3 sync`, a redeploy) is no new generation and no change event. The source
+  puts the times in the signature of its events, the consumer submits the same generation with the new dates, and the
+  builder gives the flag sets that it did not rebuild a copy with the new date and the same flags (same pointers). The
+  change diff of the engine is then empty, so no event is announced.
+- **The date is not monotonic.** Removing the newest file of a flag set (or restoring an older version of an object)
+  moves the date back. That is accepted: a date kept as the maximum of the past would depend on what one replica saw
+  and another did not, and equal answers on every replica matter more. `configsync.Behind` compares the
+  `ETag` first; the date decides only when no `ETag` is sent, and then a replica whose date is older than the date named
+  is waited for. The provider scenarios of `openfeature/provider_tests` send the `ETag` and the date as the stream gave
+  them, and none relies on a date that only grows.
+
+## Ports and capabilities
 
 ## The rule
 
@@ -45,10 +206,8 @@ func (w *loggingStore) Close() error { return w.inner.Close() }
 func (w *loggingStore) CloseIdleConnections() { w.inner.CloseIdleConnections() }
 ```
 
-One exception: a wrapper that does not own the store it wraps embeds `NoLifecycle` and says so in its comment.
-`directsource.Cached` wraps the store of a connection for the reader, and the relay core releases the original
-stores once (`ReleaseStores`); forwarding `Close` there would close a store twice. The virtual store
-`directsource.Source` holds nothing of its own, and so embeds `NoLifecycle` too.
+One exception: a wrapper that does not own the store it wraps embeds `NoLifecycle` and says so in its comment. A wrapper around the store of a connection that the relay core releases once
+(`ReleaseStores`) is the case: forwarding `Close` there would close a store twice.
 
 An owner that stops using several stores calls `manifestreader.ReleaseStores`: the idle connections of every store, then
 the client of every store, each once, in the given order.
@@ -104,3 +263,14 @@ standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not fl
   `CommonExporter` chooses between three generations of the exporter contract. It is not an optional capability, and
   has an allow-list entry with that reason.
 - Type switches and assertions in test files are not checked: tests may use them.
+
+### The `controlplane` package after publishing went away
+
+The relay builds a manifest of its own for each generation: the identity of the content and the format of the cache
+directory. No program writes one for the relay any more, and the user page of the package shows flag files and
+segments files only.
+
+- Decision: the exported API of `controlplane` stays as it is (the Go API is internal, nothing imports this module).
+  The functions that only publishing used (`ObjectKey`, the upload order, the signatures that were removed) are
+  not removed in this change: the cache directory and the tests still use the manifest types.
+- A later change may move the manifest types to the package that uses them.
