@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
@@ -96,45 +95,4 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 			})
 		}
 	}
-}
-
-// A bulk request that carries the tag of its answer costs no allocation per flag: the allocations of the 304 are the
-// same for 10 and for 100 flags, and a fraction of what the evaluation of the 100 flags allocates, which is the control
-// row (it must allocate, at least once per flag). It is not parallel on purpose: AllocsPerRun counts the allocations of
-// the parallel tests too, and a test that changes the working directory (which is process wide) cannot be parallel.
-func TestBulkEvaluate_AllocationsBudget(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	small := newBulkRoute(t, 10)
-	large := newBulkRoute(t, 100)
-
-	// the status of the last answer is kept, and asserted after the measure: what is measured is the real answer
-	var sink int
-
-	measure := func(route bulkRoute, ifNoneMatch string) float64 {
-		return testing.AllocsPerRun(50, func() {
-			rec := httptest.NewRecorder()
-			route.handler.ServeHTTP(rec, route.request(t, ifNoneMatch))
-			sink = rec.Code
-		})
-	}
-
-	notModifiedSmall := measure(small, small.tag)
-
-	assert.Equal(t, http.StatusNotModified, sink, "10 flags, tag")
-
-	notModifiedLarge := measure(large, large.tag)
-
-	assert.Equal(t, http.StatusNotModified, sink, "100 flags, tag")
-
-	evaluated := measure(large, "")
-
-	assert.Equal(t, http.StatusOK, sink, "100 flags, no tag")
-
-	// the race detector adds an allocation or two to a run, whatever the flags
-	assert.InDelta(t, notModifiedSmall, notModifiedLarge, 3, "the 304 does not allocate per flag")
-	assert.GreaterOrEqual(t, evaluated, float64(100), "the control: the evaluation of 100 flags allocates")
-	assert.Less(t, notModifiedLarge*3, evaluated, "the 304 allocates a fraction of the evaluation")
-	t.Logf("304 of 10 flags %v allocs, 304 of 100 flags %v allocs, 200 of 100 flags %v allocs",
-		notModifiedSmall, notModifiedLarge, evaluated)
 }

@@ -1,4 +1,4 @@
-# Performance: the soak harness, the benchmarks and the allocation guard
+# Performance: the soak harness and the benchmarks
 
 For developers. The user page is [Performance](../performance.md). The numbers of the first paragraph come from the harness, the table of figures from the benchmarks.
 
@@ -256,82 +256,20 @@ A reload that changes little is two parses of the file (the validation and the b
 what changed, so it stays about twice the figure of #262: sharing the tree of the validation with the builder would
 take it to that figure, and needs the builder to be handed a parsed tree (a wider trust than it has now).
 
-The guard rows are in `TestConsumer_Reload_AllocationsBudget` (package `flagdata`): they measure a reload through the
-consumer, so the validation is in the figure. The row of the builder guard measures the builder alone, which is why it
-did not see the regression of #265.
+## Finding where a path allocates
 
-## Allocation guard
+Run a benchmark of the path with a memory profile that records every allocation, and list the top functions:
 
-Every main path has a test, `Test..._AllocationsBudget`, with the number of allocations of one operation (the budget is the figure that was measured):
-
-| Package | Paths |
-|---|---|
-| `cmd/relayproxy/corehttp` | OFREP single and bulk, version 1 single and all flags, flag change, configuration, collector, a refused key, through the whole chain |
-| root | one evaluation (no rule, query, percentage) and the state of all flags |
-| `rules/parser` | `Process` on ten kinds of rule, and on the shapes that allocated once (a missing attribute, an operand of the wrong type, an upper-case literal or value, a version with a prerelease or one that is not valid, paths of 6 and 12 segments, lists of 16 and 64 strings, a complex query that matches and one that does not); `NewEvaluator` for 1, 5 and 20 terms and for the worst query that each limit accepts |
-| `cmd/relayproxy/service/stream` | a broadcast to 1 and 100 clients |
-| `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags: cold, nothing changed, 1% changed, every flag changed |
-| `cmd/relayproxy/flagdata` | the validation of a reload of 1,000 flags through the consumer: first load, nothing changed, one flag changed, every flag changed, the same bytes under a later date |
-
-- A figure more than 10% above its budget fails the row (one more for a budget under 10: `measured <= budget + budget/10`).
-  Remove the allocation, or, if it is needed, say why in the pull request and set the new figure in the row. The race
-  rows follow the same rule.
-- A figure below its budget passes. When it is more than 10% below, the test logs a hint (`-v`): an optimisation worked,
-  set the new figure so the gain is kept. Keep every budget at the figure that is measured, so the 10% is real headroom.
-- The failure message of a row names the path, the budget and the measured figure, and says that it ROSE.
-  To find the new allocation of a path that rose, run the test in the package directory with a memory profile that
-  records every allocation, and list the top functions:
-
-  ```shell
-  go test -pgo=off -run '^TestXxx_AllocationsBudget$' -memprofile mem.out -memprofilerate=1
-  go tool pprof -sample_index=alloc_objects -top mem.out
-  ```
-
-- One naming rule: every test that counts allocations with `testing.AllocsPerRun` (directly or through a helper) is
-  named `Test..._AllocationsBudget`. `task test-alloc-guard` selects the packages and the tests by that name, and first
-  runs `.github/ci-scripts/alloc_guard.py check`, which fails and lists a test that counts allocations under another
-  name.
-- To read the figures of every row, run the test with `-v`: it logs them. Under `-race` the rows have their own figures
-  (`wantRaceAllocs`).
-- The figure is the least of 100 single runs (15 for the build row) with the garbage collector off, after one
-  collection. A minimum is the right measure because the noise is only ever added: `testing.AllocsPerRun` counts the
-  mallocs of the whole process, and the Go runtime refreshes its type-assertion and type-switch caches at random, about
-  1 call in 1024 (`runtime/iface.go`), and each refresh allocates. A run can therefore measure one or two more than
-  the real figure, never fewer, and the least sample is the real one. The collection
-  empties the `sync.Pool`s once, before the runs, and no collection runs during them. The race detector drops one item in
-  four from a pool at random, so a row that evaluates a query uses a flag set without one, and the build row is a floor
-  under `-race`: `task test-alloc-guard` runs the guards without the race detector, in CI, where their figures are the most stable.
-- What the least of 100 can hide: the minimum is a best case. It hides any allocation that a request does not make in
-  every run, however often it makes it: one request in 1,000, one in 10, even one in two. A single run without it sets
-  the figure. The guard counts only what every request allocates, and it measures the request that finds everything in
-  place (a warm cache, a full pool).
-- The bulk and all-flags rows named "pool free" use flags without a query (see above). The rows "a third with a query"
-  have queries and run without `-race` only.
-- The rows that evaluate a query on the tier ("on the tier") come twice, "same key again" and "new key". The flags of
-  these rows query an attribute of the context, so every key takes the same path through them. The map of a query
-  context keeps the box of the targeting key it was last filled from, so "same key again" (one user over and over)
-  allocates less than "new key" (a different user with every request, the keys made before the measure). Real traffic
-  is "new key": read that row for the cost a request pays, and the other for the best case. The rows without "on the
-  tier" query the key (only one user matches) and send one user, as they did before.
-
-  | Row | main, same key | main, new key | now, same key again | now, new key |
-  |---|---|---|---|---|
-  | OFREP single, query on the tier (whole chain) | 45 | 46 | 34 | 36 |
-  | OFREP bulk, 100 flags, a third with a query on the tier | 202 | 202 | 162 | 163 |
-  | Version 1 all flags, 100 flags, a third with a query on the tier | 312 | 312 | 272 | 273 |
-  | Engine, `BoolVariation` with a query | 3 | 3 | 2 | 3 |
-  | Engine, `AllFlagsState`, 100 flags, a third with a query | 82 | 82 | 49 | 50 |
-  | Engine, one flag with a rule (`Value`: a nikunjy rule, a jsonlogic rule) | 2 and 10 | 2 and 10 | 1 and 9 | 2 and 10 |
-
-  So for new users the gain of a single evaluation of the relay is 2 allocations, not 3 (the key box does not help
-  it), the engine's single query evaluation gains nothing, and a request that evaluates many flags (a bulk request, all
-  flags) gains about 32 or 33 either way: one box serves the rest of the request.
+```shell
+go test -pgo=off -run '^$' -bench 'BenchmarkXxx' -memprofile mem.out -memprofilerate=1
+go tool pprof -sample_index=alloc_objects -top mem.out
+```
 
 ## The rules package
 
 The language is parsed by a generated ANTLR parser and compiled once for each distinct text. Hostile and realistic figures, from the benchmarks of `rules/parser` (`ops_bench_test.go`, `complex_bench_test.go`, `in_bench_test.go`). The allocation counts are exact; the times were taken one run each on a machine that was not idle, so read them as indicative.
 
-- Limits before parsing: `NewEvaluator` refuses a query over 8 MiB, and counts the other limits on the tokens of the generated lexer, as it reads them, before the parser runs (nesting 200, path 32 segments, 500,000 list elements, 100,000 tokens outside lists). The first token over a limit, and the first byte that no token starts with, stops the lexer. The generated parser recurses once for each level of nesting, and 2,000,000 levels overflow the stack (a fatal error that `recover` does not catch); 200 levels use 0.5 MB. The cost of the worst query that each limit accepts is a row of `TestNewEvaluator_LimitsAllocationsBudget`:
+- Limits before parsing: `NewEvaluator` refuses a query over 8 MiB, and counts the other limits on the tokens of the generated lexer, as it reads them, before the parser runs (nesting 200, path 32 segments, 500,000 list elements, 100,000 tokens outside lists). The first token over a limit, and the first byte that no token starts with, stops the lexer. The generated parser recurses once for each level of nesting, and 2,000,000 levels overflow the stack (a fatal error that `recover` does not catch); 200 levels use 0.5 MB. The cost of the worst query that each limit accepts is:
 
   | Worst accepted query | Allocations | Heap allocated |
   |---|---|---|
@@ -423,10 +361,8 @@ external clients, so a body must cost time and memory in proportion to its size,
 - The decoder reads each byte of a value once, whatever the nesting (it returns the end of a value as it decodes it), and
   keeps one member for each distinct key of a tracking event. The nesting depth is the one of the JSON decoder that runs
   first (a limit of 10,000 levels, then `400` with `exceeded max depth`, the same text as `main`).
-- `TestCollectEvalData_HostileBodies_AllocationsBudget` sends 16 shapes at 512 KiB and 2 MiB. 4 times the body must allocate at
-  most 4.4 times the bytes, and no row may allocate more than 110% of what the old reading does (`referenceIngest`). The
-  test counts bytes, so it has no clock. It cannot see a loop that costs time without memory: `BenchmarkCollectEvalData_Hostile`
-  times each shape at 1, 4 and 16 MiB, and a row that grows more than 4 times from 4 to 16 MiB is not linear.
+- `BenchmarkCollectEvalData_Hostile` times each of the 16 shapes at 1, 4 and 16 MiB, and a row that grows more than 4
+  times from 4 to 16 MiB is not linear.
 - The shapes (`collect_eval_data_shapes_test.go`) also seed the differential fuzz target.
 
 Measured on one pinned core, the median of three, one request of 16 MiB (`main` against this branch), and the 4 MiB

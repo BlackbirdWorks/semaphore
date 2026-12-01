@@ -390,7 +390,7 @@ The relay adds no span processor, sampler, propagator, exporter wrapper or attri
 ### Adding a client
 
 1. Build the client in the package of its seam, and pass `tracing.Providers` to the function that builds it (a field of its config, or an argument). Use the instrumentation that the library offers or recommends, with its own options. Do not write a middleware, a wrapper around the spans or a propagator.
-2. With `providers.Enabled()` false build the client exactly as before, so that the allocation guards do not move.
+2. With `providers.Enabled()` false build the client exactly as before.
 3. Start a span with `providers.Start` for work that no request starts, and give its context to the calls.
 4. Test it with the in-memory exporter (`tracetest.SpanRecorder`): the span, its kind, its parent, the error status of a failing call, the headers where the protocol has them, and that no attribute holds a credential. No test may change the global OpenTelemetry state.
 5. Remove the entry of the client from the allow-list of `internal/archtest/repo_clients_test.go`, or add the seam to the rules there.

@@ -142,7 +142,7 @@ committed profile, run interleaved on pinned CPUs, count 10, `benchstat`.
   on single evaluation (and on the 304 of a flag change), so the result is mixed, and the profile does not change which
   path is the cost.
 - Allocations change by one per request in `corehttp` (43 to 42 for a single evaluation, 29 to 28 for a 304), and the
-  bytes by about 1%. The guard of the allocations is therefore measured without the profile (`-pgo=off`).
+  bytes by about 1%.
 - The weekly refresh no longer checks this: it updates the profile without a benchmark.
 - To repeat it, use `task pgo-bench`, see [Measure it yourself](#measure-it-yourself).
 

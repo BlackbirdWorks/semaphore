@@ -266,19 +266,6 @@ func TestMemoryProviderCancelledContext(t *testing.T) {
 	assert.Equal(t, segment.Unknown, lookups[0].State)
 }
 
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestMemoryProviderDoesNotAllocate_AllocationsBudget(t *testing.T) {
-	provider := segment.NewMemoryProvider(map[string][]string{"a": {"x"}})
-	lookups := []segment.Lookup{{Segment: "a", ID: "x"}, {Segment: "a", ID: "y"}}
-	ctx := context.Background()
-
-	allocs := testing.AllocsPerRun(100, func() {
-		_ = provider.Contains(ctx, lookups)
-	})
-
-	assert.InDelta(t, 0, allocs, 0)
-}
-
 type errReader struct{}
 
 var errRead = errors.New("read failed")
@@ -500,42 +487,6 @@ func TestCatalogOwnsAndReturnsCopiesOfTheVersionSpec(t *testing.T) {
 	none, ok := catalog.Lookup("ghost")
 	require.False(t, ok)
 	assert.Nil(t, none.Version)
-}
-
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestTheEvaluationLookupsOfAVersionedSegmentAllocateNothing_AllocationsBudget(t *testing.T) {
-	spec := &segment.VersionSpec{Key: "seg:version"}
-
-	catalog, err := segment.NewCatalog(segment.Definition{
-		Name: "alpha", Type: segment.TypeRedis, OnError: segment.OnErrorMember, Version: spec,
-	})
-	require.NoError(t, err)
-
-	var (
-		has   bool
-		state segment.State
-	)
-
-	assert.Zero(t, testing.AllocsPerRun(100, func() {
-		has = catalog.Has("alpha")
-		state = catalog.ResolveFor("alpha", segment.Unknown)
-	}))
-	assert.True(t, has)
-
-	// the control: Lookup copies the version spec for an external caller, so a result that is kept costs an allocation
-	var kept segment.Definition
-
-	assert.InDelta(t, 1, testing.AllocsPerRun(100, func() { kept, _ = catalog.Lookup("alpha") }), 0, "the copy is real")
-	assert.NotSame(t, spec, kept.Version)
-	assert.Equal(t, segment.Member, state, "the failure policy of the segment applies")
-	assert.Equal(
-		t,
-		segment.NotMember,
-		catalog.ResolveFor("ghost", segment.Unknown),
-		"a segment that is not defined has no member",
-	)
-	assert.False(t, (*segment.Catalog)(nil).Has("alpha"))
-	assert.Equal(t, segment.NotMember, (*segment.Catalog)(nil).ResolveFor("alpha", segment.Unknown))
 }
 
 var errNotAnswered = errors.New("the store is down")

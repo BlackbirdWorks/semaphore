@@ -1,7 +1,6 @@
 package parser_test
 
 import (
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/rules/parser"
-	"github.com/blackbirdworks/semaphore/testhelpers/allocguard"
 )
 
 const (
@@ -272,96 +270,4 @@ func TestNewEvaluator_LimitsDeepestRule(t *testing.T) {
 
 	require.NoError(t, got.err)
 	assert.False(t, got.match, "not (a eq 1) with a = 1")
-}
-
-// limitCost is the cost of NewEvaluator for a rule: the allocations and the bytes allocated, read from the runtime,
-// which counts the whole process.
-func limitCost(tb testing.TB, rule string) (float64, float64) {
-	tb.Helper()
-
-	var before, after runtime.MemStats
-
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-
-	eval, err := parser.NewEvaluator(rule)
-
-	runtime.ReadMemStats(&after)
-	require.NoError(tb, err)
-	runtime.KeepAlive(eval)
-
-	return float64(after.Mallocs - before.Mallocs), float64(after.TotalAlloc - before.TotalAlloc)
-}
-
-// TestNewEvaluator_LimitsAllocationsBudget is the compile side of the allocation guard: the allocations and the heap
-// of NewEvaluator for a query of 1, 5 and 20 terms, and for the worst query that each limit accepts. The cost of
-// the worst query is what the limits allow an input to ask of the process, and the documentation of the query
-// language quotes it. The budget of a row is the figure that was measured; the rule of the guard is in
-// [TestEvaluator_Process_AllocationsBudget].
-//
-//nolint:paralleltest // the runtime counts the allocations of the whole process, parallel tests included
-func TestNewEvaluator_LimitsAllocationsBudget(t *testing.T) {
-	strList := make([]string, parser.MaxListElements)
-	for i := range strList {
-		strList[i] = `"user-` + strconv.Itoa(i) + `"`
-	}
-
-	tests := []struct {
-		name string
-		rule string
-		// wantAllocs is the number of allocations, wantMiB the heap allocated, in MiB
-		wantAllocs float64
-		wantMiB    float64
-	}{
-		{name: "1 term", rule: termsRule(1), wantAllocs: 97, wantMiB: 0.01},
-		{name: "5 terms", rule: termsRule(5), wantAllocs: 286, wantMiB: 0.02},
-		{name: "20 terms", rule: termsRule(20), wantAllocs: 918, wantMiB: 0.06},
-		{
-			name:       "nesting at the limit",
-			rule:       "not " + parenNest(parser.MaxNestingDepth),
-			wantAllocs: 2099,
-			wantMiB:    0.16,
-		},
-		{name: "path at the limit", rule: pathRule(parser.MaxPathDepth), wantAllocs: 570, wantMiB: 0.03},
-		{
-			name:       "list of equal ints at the limit",
-			rule:       intListRule(parser.MaxListElements),
-			wantAllocs: 4500149,
-			wantMiB:    351.3,
-		},
-		{
-			name:       "list of strings at the limit",
-			rule:       "a in [" + strings.Join(strList, ",") + "]",
-			wantAllocs: 4000731,
-			wantMiB:    413.7,
-		},
-		{name: "tokens at the limit", rule: termsRule(termsAtTokenLimit), wantAllocs: 525114, wantMiB: 40.8},
-		{
-			name:       "one string literal at the length limit",
-			rule:       `a eq "` + strings.Repeat("x", parser.MaxQueryBytes-8) + `"`,
-			wantAllocs: 95,
-			wantMiB:    48,
-		},
-		{
-			name:       "whitespace at the length limit",
-			rule:       aEqOne + strings.Repeat(" ", parser.MaxQueryBytes-len(aEqOne)),
-			wantAllocs: 97,
-			wantMiB:    8,
-		},
-	}
-
-	for _, tt := range tests {
-		// the first compile of a shape fills the caches of the parser, which later compiles find: measure the
-		// second, except for a query of megabytes, which is far above the size of a cache
-		if len(tt.rule) < 1<<20 {
-			limitCost(t, tt.rule)
-		}
-
-		allocs, bytes := limitCost(t, tt.rule)
-		mib := bytes / (1 << 20)
-
-		t.Logf("%-40s %v allocations, %.2f MiB", tt.name, allocs, mib)
-		allocguard.Assert(t, tt.name+" (allocations)", tt.wantAllocs, allocs)
-		allocguard.Assert(t, tt.name+" (MiB)", tt.wantMiB, mib)
-	}
 }

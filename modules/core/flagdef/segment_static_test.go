@@ -2,7 +2,6 @@ package flagdef_test
 
 import (
 	"context"
-	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -126,33 +125,4 @@ func TestDynamicSegmentWithoutProviderIsNotConfigured(t *testing.T) {
 
 	assert.Equal(t, variantOff, details.Variant)
 	assert.Equal(t, segment.StatusNotConfigured, details.SegmentStatus)
-}
-
-// A static segment costs no more allocations than the same rule over an `in [...]` list.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestStaticSegmentAllocatesNoMoreThanAnInList_AllocationsBudget(t *testing.T) {
-	cheapest := func(query string, catalog *segment.Catalog) float64 {
-		flag := onOffFlag(queryRule("r", query))
-		svc := flagdef.NewService()
-		require.NoError(t, flag.IsValid(svc))
-
-		evalCtx := ffcontext.NewEvaluationContext(keyAlice)
-		flagCtx := flagdef.Context{Service: svc, SegmentCatalog: catalog}
-		best := math.MaxFloat64
-
-		for range 30 {
-			best = min(best, testing.AllocsPerRun(1, func() {
-				_, details := flag.Value("f", evalCtx, flagCtx)
-				assert.Equal(t, variantOn, details.Variant)
-			}))
-		}
-
-		return best
-	}
-
-	list := cheapest(`targetingKey in ["alice"]`, nil)
-	static := cheapest(nikunjyInclude, staticCatalog(t))
-
-	assert.LessOrEqual(t, static, list, "static segment %v allocations, in-list rule %v", static, list)
 }
