@@ -11,6 +11,19 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+const (
+	gcsBucket      = cloudfake.GCSBucket
+	azAccount      = cloudfake.AzureAccount
+	azContainer    = cloudfake.AzureContainer
+	nameGCS        = "gcs"
+	nameAzure      = "azure"
+	keyYAML        = "m.yaml"
+	keyUnclean     = "a//b"
+	bodyABC        = "abc"
+	loopback       = "http://127.0.0.1:1/"
+	hdrContentType = "Content-Type"
+)
+
 // gcsFixtureOf serves a store with the prefix (empty: none) on the fake of the JSON API.
 func gcsFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 	return func(t *testing.T) storetest.Fixture {
@@ -32,3 +45,9 @@ func gcsFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 		return storetest.Fixture{Store: store, Backend: backend, Unsupported: storetest.CloudWaivers()}
 	}
 }
+
+// The keys the tests of the cloud stores use.
+const (
+	keyBackslash    = "a\\b"
+	keyParentInside = "a/../b"
+)
