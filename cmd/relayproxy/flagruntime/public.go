@@ -11,7 +11,8 @@ import (
 )
 
 // PublicName is the name of the public flag set: the merged view of the flag sets that are defined without an API
-// key. A real flag set can not have it (the name rule forbids the character), so it never meets a name that a file gives.
+// key. A real flag set can not have it (the name rule forbids the character), so it never meets a name that a
+// file gives.
 const PublicName = "@public"
 
 // ErrDuplicatePublicFlag is matched by the rejection of a generation in which two public flag sets define the same flag

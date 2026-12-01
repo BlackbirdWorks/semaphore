@@ -428,7 +428,7 @@ func TestConsumer_Handle_ContentIsTheSameOnEveryReplica(t *testing.T) {
 
 	assert.Equal(t, one[0].Objects, two[0].Objects, "every object, with its modification time")
 	assert.Equal(t, one[0].Generation, two[0].Generation)
-	assert.True(t, one[0].CreatedAt.IsZero(), "no date of this process is in the content")
+	assert.True(t, one[0].CreatedAt.IsZero(), "no clock of this process is in the content")
 	assert.True(t, two[0].CreatedAt.IsZero())
 
 	var latest time.Time

@@ -49,8 +49,7 @@ type Runtime struct {
 	Public *FlagSet
 	// Status is the status tree of this runtime.
 	Status *Status
-	// ConfigDate is the date of the configuration this runtime serves ([Content.CreatedAt]) that a change stream
-	// announces. Zero when the content has none.
+	// ConfigDate is [Content.CreatedAt] of the generation this runtime serves: zero for the relay.
 	ConfigDate time.Time
 	// Generation is the manifest generation of the content.
 	Generation uint64

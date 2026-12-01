@@ -317,7 +317,7 @@ func TestE2E_ChangeAfterOnePoll(t *testing.T) {
 	}
 
 	assert.Contains(t, data, "refetchEvaluation")
-	// the bytes of the event are the same on every replica and as they always were: the etag, and no date
-	assert.Regexp(t, `^ ?\{"type":"refetchEvaluation","etag":"[^"]+"\}$`, data)
+	// the bytes of the event are the same on every replica: the etag and the store time of the configuration
+	assert.Regexp(t, `^ ?\{"type":"refetchEvaluation","etag":"[^"]+","lastModified":\d+\}$`, data)
 	cancel()
 }

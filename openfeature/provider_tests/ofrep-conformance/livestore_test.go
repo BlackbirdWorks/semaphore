@@ -31,9 +31,11 @@ type liveStore struct {
 	documents map[string]string
 	// published is the time of the last publish, on the clock of the relay: a configuration that the relay makes
 	// after it is dated after it.
-	published  time.Time
-	dir        string
-	generation int
+	published time.Time
+	// lastPublished is the time of the publish before: the next one is at least a second later.
+	lastPublished time.Time
+	dir           string
+	generation    int
 }
 
 func newLiveStore(t *testing.T, documents map[string]string) *liveStore {
@@ -52,6 +54,12 @@ func (s *liveStore) put(t *testing.T, key, content string) {
 	tmp := full + ".tmp"
 	require.NoError(t, os.WriteFile(tmp, []byte(content), storeFileMode))
 	require.NoError(t, os.Rename(tmp, full))
+
+	// the date of a configuration is the modification time of its files: one later second for each publish, so that
+	// two generations are told apart by their dates, as the files of a bucket are
+	if !s.published.IsZero() {
+		require.NoError(t, os.Chtimes(full, s.published, s.published))
+	}
 }
 
 // publish writes the next generation: the flag set files and the flag files they serve. The relay finds them on its
@@ -61,7 +69,13 @@ func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 	t.Helper()
 
 	s.generation++
-	s.published = clock.Now()
+	s.published = clock.Now().Truncate(time.Second)
+
+	if prev := s.lastPublished; !prev.IsZero() && !s.published.After(prev) {
+		s.published = prev.Add(time.Second)
+	}
+
+	s.lastPublished = s.published
 
 	require.NoError(t, os.RemoveAll(filepath.Join(s.dir, "flagsets")))
 

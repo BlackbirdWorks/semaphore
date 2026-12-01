@@ -201,20 +201,20 @@ func (a *Adapter) makeViews(prev *viewTable, current *flagruntime.Runtime) map[*
 	views := make(map[*flagruntime.FlagSet]*view, len(current.FlagSets))
 
 	for _, set := range current.FlagSets {
-		if old, reused := prev.viewOf(set); reused && old.date.Equal(current.ConfigDate) {
+		if old, reused := prev.viewOf(set); reused && old.date.Equal(set.ModifiedAt) {
 			views[set] = old
 
 			continue
 		}
 
-		views[set] = &view{adapter: a, set: set, date: current.ConfigDate}
+		views[set] = &view{adapter: a, set: set, date: set.ModifiedAt}
 	}
 
 	if public := current.Public; public != nil {
-		if old, reused := prev.viewOf(public); reused && old.date.Equal(current.ConfigDate) {
+		if old, reused := prev.viewOf(public); reused && old.date.Equal(public.ModifiedAt) {
 			views[public] = old
 		} else {
-			views[public] = &view{adapter: a, set: public, date: current.ConfigDate}
+			views[public] = &view{adapter: a, set: public, date: public.ModifiedAt}
 		}
 	}
 
@@ -342,8 +342,8 @@ func (v *view) GetCacheRefreshDate() time.Time { return v.set.ModifiedAt }
 // ConfigETag is the identity of the configuration of the flag set.
 func (v *view) ConfigETag() string { return v.set.ConfigETag() }
 
-// ConfigModified is the date of the configuration of the flag set: the createdAt of the manifest generation of the
-// runtime the view was made for, the same for every flag set and on every replica of that generation.
+// ConfigModified is the date of the configuration of the flag set: the newest modification time that the store
+// reported among its files, the same on every replica that serves them.
 func (v *view) ConfigModified() time.Time { return v.date }
 
 // GetEvaluationContextEnrichment returns a copy of the enrichment of the flag set.

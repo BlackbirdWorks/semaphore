@@ -43,8 +43,8 @@ const (
 type Content struct {
 	// Objects are the objects by manifest object name.
 	Objects map[string]Object
-	// CreatedAt is the date of the configuration that a change stream announces as lastModified. Zero when the
-	// content has none: the event then holds the etag only.
+	// CreatedAt is the createdAt of a manifest that an embedder hands over; the relay leaves it zero: the date of a flag
+	// set is the newest modification time of its objects ([Object.Modified]).
 	CreatedAt time.Time
 	// Generation is the manifest generation of the content, at least 1.
 	Generation uint64

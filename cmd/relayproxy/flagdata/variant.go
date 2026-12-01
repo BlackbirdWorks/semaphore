@@ -121,7 +121,8 @@ func redact(err error) error {
 	return problemf("the object is not valid")
 }
 
-// variantOf builds what the content of a Set event would serve, and validates it as the relay always did. The error says
+// variantOf builds what the content of a Set event would serve, and validates it as the relay always did.
+// The error says
 // why the flag set file is not usable, never a value.
 func (c *Consumer) variantOf(event *flagsource.Event) (*variant, error) {
 	file, err := flagsource.DecodeSetFile(event.Bytes)

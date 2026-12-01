@@ -125,7 +125,7 @@ times can serve different files while a conflict lasts.
 The date of a flag set (the `Last-Modified` header, the dates in `/info`) is the newest modification time that the
 store reported among the flag set file and the files it names, kept in the manifest object of the generation and so in
 the cache directory. It never comes from the clock of the process, so every replica that reads the same content gives
-the same date, and the change stream sends no `lastModified`. The modification time is not part of the identity of
+the same date. The change stream sends that date of the flag set as `lastModified` (unix seconds), so every replica sends the same event bytes; a flag set file that is removed does not move it. The modification time is not part of the identity of
 the content: a file written again with the same bytes is no new generation.
 
 ## Ports and capabilities

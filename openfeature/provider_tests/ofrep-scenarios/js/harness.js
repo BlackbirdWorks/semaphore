@@ -73,12 +73,16 @@ class LiveStore {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(`${full}.tmp`, content);
     fs.renameSync(`${full}.tmp`, full);
+    // the date of a configuration is the modification time of its files: one later second for each publish
+    if (this.publishedMs > 0) {
+      fs.utimesSync(full, this.publishedMs / 1000, this.publishedMs / 1000);
+    }
   }
 
   // publish writes the next generation: the flag files first, the flag set files after them.
   publish(sets) {
     this.generation += 1;
-    this.publishedMs = Math.floor(Date.now() / 1000) * 1000;
+    this.publishedMs = Math.max(Math.floor(Date.now() / 1000) * 1000, this.publishedMs + 1000);
     fs.rmSync(path.join(this.dir, 'flagsets'), { recursive: true, force: true });
     for (const set of sets) {
       const content = this.documents[set.document];

@@ -811,7 +811,7 @@ func (e *Engine) enqueue(built *Built, next *Runtime) (int, reloadStats) {
 		change := Change{
 			FlagSet: item.Name, Diff: diffFlagSets(item.Old, item.New), Removed: item.New.State == StateWithdrawn,
 			Generation: next.Generation, Snapshot: next.Snapshot,
-			Config: &ConfigIdentity{ModifiedAt: next.ConfigDate, ETag: item.New.ConfigETag()},
+			Config: &ConfigIdentity{ModifiedAt: item.New.ModifiedAt, ETag: item.New.ConfigETag()},
 		}
 
 		stats.tally(item, &change.Diff)

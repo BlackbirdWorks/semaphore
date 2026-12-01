@@ -74,7 +74,8 @@ func documents(t *testing.T) []document {
 	return out
 }
 
-// Every segments document of the pages (and a manifest or flag-set document, when one is shown) decodes strictly (no unknown field) and passes the
+// Every segments document of the pages (and a manifest or flag-set document, when one is shown) decodes strictly
+// (no unknown field) and passes the
 // validation of the control-plane package.
 func TestDocumentedControlPlaneDocumentsAreValid(t *testing.T) {
 	t.Parallel()
