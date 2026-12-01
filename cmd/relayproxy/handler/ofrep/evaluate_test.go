@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -16,10 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
+	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -889,4 +893,383 @@ func Test_BulkEvaluate_AllFlagMetric(t *testing.T) {
 			assert.NoError(t, testutil.GatherAndCompare(metrics.Registry, strings.NewReader(tt.want), metricName))
 		})
 	}
+}
+
+const (
+	ofrepBulkPath         = "/ofrep/v1/evaluate/flags"
+	errInvalidContextCode = "INVALID_CONTEXT"
+	tooLargeText          = "too large"
+	setKey                = "set-key"
+)
+
+// unknownLengthReader hides the length of the body, like a chunked request does.
+type unknownLengthReader struct{ io.Reader }
+
+func TestEvaluate_BodyLimit(t *testing.T) {
+	t.Parallel()
+
+	big := `{"context":{"targetingKey":"u","padding":"` + strings.Repeat("a", ofrep.MaxBodyBytes) + `"}}`
+	small := `{"context":{"targetingKey":"u"}}`
+
+	tests := []struct {
+		body            io.Reader
+		name            string
+		path            string
+		wantErrorCode   string
+		wantErrContains string
+		contentLength   int64
+		wantStatus      int
+	}{
+		{name: "single, known length over the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
+			body: strings.NewReader(big), contentLength: int64(len(big)),
+			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
+		{name: "single, unknown length over the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
+			body: unknownLengthReader{strings.NewReader(big)}, contentLength: -1,
+			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
+		{name: "single, unknown length under the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
+			body: unknownLengthReader{strings.NewReader(small)}, contentLength: -1, wantStatus: http.StatusOK},
+		{name: "bulk, known length over the limit", path: ofrepBulkPath,
+			body: strings.NewReader(big), contentLength: int64(len(big)),
+			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
+		{name: "bulk, unknown length over the limit", path: ofrepBulkPath,
+			body: unknownLengthReader{strings.NewReader(big)}, contentLength: -1,
+			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := mock.FileConfig(configFlagsLocation)
+			flagsetManager := mock.NewDefault(t, &cfg)
+
+			defer flagsetManager.Close()
+
+			ctrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
+			mux := http.NewServeMux()
+			mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
+			mux.Handle("POST /ofrep/v1/evaluate/flags", helper.Handle(ctrl.BulkEvaluate, false))
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path, tt.body)
+			req.ContentLength = tt.contentLength
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+
+			if tt.wantErrorCode != "" {
+				assert.Contains(t, rec.Body.String(), tt.wantErrorCode)
+				assert.Contains(t, rec.Body.String(), tt.wantErrContains)
+			}
+		})
+	}
+}
+
+func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		path       string
+		apiKey     string
+		wantStatus int
+	}{
+		{name: "single, admin key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: "admin",
+			wantStatus: http.StatusForbidden},
+		{name: "bulk, admin key", path: ofrepBulkPath, apiKey: "admin", wantStatus: http.StatusForbidden},
+		{name: "single, unknown key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: "unknown",
+			wantStatus: http.StatusBadRequest},
+		{name: "bulk, unknown key", path: ofrepBulkPath, apiKey: "unknown", wantStatus: http.StatusBadRequest},
+		{name: "single, no key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: "",
+			wantStatus: http.StatusBadRequest},
+		{name: "single, flag set key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: setKey,
+			wantStatus: http.StatusOK},
+		{name: "bulk, flag set key", path: ofrepBulkPath, apiKey: setKey, wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			manager := mock.NewNamed(t, mock.Named{
+				Name: "set", APIKeys: []string{setKey}, Config: mock.FileConfig(configFlagsLocation),
+			}).WithAdminKeys("admin")
+
+			defer manager.Close()
+
+			ctrl := ofrep.NewOFREPEvaluate(manager, &metric.Metrics{}, ofrep.EventStream{})
+			mux := http.NewServeMux()
+			mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
+			mux.Handle("POST "+ofrepBulkPath, helper.Handle(ctrl.BulkEvaluate, false))
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path,
+				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			if tt.apiKey != "" {
+				req.Header.Set(helper.XAPIKeyHeader, tt.apiKey)
+			}
+
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+		})
+	}
+}
+
+const (
+	metaOwner             = "owner"
+	metaCacheable         = "semaphore_cacheable"
+	metaLegacyCacheable   = "gofeatureflag_cacheable"
+	metadataFlagsLocation = testdataDir + "/ofrep/metadata_flags.yaml"
+	raceWorkers           = 8
+	raceRounds            = 100
+)
+
+// A parsed OFREP success response, reduced to what the tests compare.
+type evaluateResponse struct {
+	Value    any            `json:"value"`
+	Metadata map[string]any `json:"metadata"`
+	Reason   string         `json:"reason"`
+}
+
+func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantValue    any
+		wantMetadata map[string]any
+		// wantCachedMetadata is the metadata of the flag as the configuration endpoint serves it, with no
+		// cacheable key: the evaluations must leave the cached flag as it was loaded.
+		wantCachedMetadata map[string]any
+		name               string
+		flagKey            string
+		wantReason         string
+	}{
+		{
+			name:       "disabled flag with metadata",
+			flagKey:    "disabled-with-metadata",
+			wantValue:  nil,
+			wantReason: "DISABLED",
+			// the document types the entries of the metadata as booleans, strings and numbers: the object is not sent
+			wantMetadata: map[string]any{
+				metaOwner:           "team-a",
+				metaCacheable:       true,
+				metaLegacyCacheable: true,
+			},
+			wantCachedMetadata: map[string]any{
+				metaOwner: "team-a",
+				"links":   map[string]any{"docs": "https://example.com/docs"},
+			},
+		},
+		{
+			name:       "enabled flag with metadata",
+			flagKey:    "enabled-with-metadata",
+			wantValue:  "on",
+			wantReason: "STATIC",
+			wantMetadata: map[string]any{
+				metaOwner:           "team-b",
+				metaCacheable:       true,
+				metaLegacyCacheable: true,
+			},
+			wantCachedMetadata: map[string]any{metaOwner: "team-b"},
+		},
+		{
+			name:    "flag without metadata",
+			flagKey: "object-flag",
+			wantValue: map[string]any{
+				"theme":  "light",
+				"limits": map[string]any{"max": float64(3)},
+				"tags":   []any{"a", "b"},
+			},
+			wantReason: "STATIC",
+			wantMetadata: map[string]any{
+				metaCacheable:       true,
+				metaLegacyCacheable: true,
+			},
+			wantCachedMetadata: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := mock.FileConfig(metadataFlagsLocation)
+			cfg.FileFormat = protocol.FormatYAML
+			flagsetManager := mock.NewDefault(t, &cfg)
+
+			evalCtrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
+			configCtrl := controller.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
+
+			body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
+			require.NoError(t, err)
+
+			evaluate := func() (*httptest.ResponseRecorder, error) {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, ofrepEvaluatePrefix+tt.flagKey,
+					strings.NewReader(string(body)))
+				req.SetPathValue("flagKey", tt.flagKey)
+				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+				rec := httptest.NewRecorder()
+
+				return rec, evalCtrl.Evaluate(rec, req)
+			}
+
+			// the evaluations and the configuration polls start together and overlap: with the flag's own map
+			// handed out, the race detector reports the write, or the runtime stops on the concurrent iteration.
+			start := make(chan struct{})
+			evalResults := make([][]int, raceWorkers)
+			evalErrs := make([][]error, raceWorkers)
+			pollErrs := make([][]error, raceWorkers)
+
+			var wg sync.WaitGroup
+
+			for worker := range raceWorkers {
+				wg.Go(func() {
+					<-start
+
+					for range raceRounds {
+						rec, evalErr := evaluate()
+						evalErrs[worker] = append(evalErrs[worker], evalErr)
+						evalResults[worker] = append(evalResults[worker], rec.Code)
+					}
+				})
+				wg.Go(func() {
+					<-start
+
+					for range raceRounds {
+						_, pollErr := configCtrl.Handle(t.Context(), &controller.FlagConfigurationInput{
+							Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+							RawBody: []byte(`{}`),
+						})
+						pollErrs[worker] = append(pollErrs[worker], pollErr)
+					}
+				})
+			}
+
+			close(start)
+			wg.Wait()
+
+			for worker := range raceWorkers {
+				require.Len(t, evalResults[worker], raceRounds)
+				require.Len(t, pollErrs[worker], raceRounds)
+
+				for round := range raceRounds {
+					require.NoError(t, evalErrs[worker][round])
+					require.NoError(t, pollErrs[worker][round])
+					require.Equal(t, http.StatusOK, evalResults[worker][round])
+				}
+			}
+
+			// the provider-facing response is unchanged: the cacheable keys are in the metadata.
+			rec, err := evaluate()
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var got evaluateResponse
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			assert.Equal(t, tt.wantValue, got.Value)
+			assert.Equal(t, tt.wantReason, got.Reason)
+			assert.Equal(t, tt.wantMetadata, got.Metadata)
+
+			// and the cached flag is as it was loaded: the configuration endpoint serves no cacheable key.
+			out, err := configCtrl.Handle(t.Context(), &controller.FlagConfigurationInput{
+				Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+				RawBody: []byte(`{}`),
+			})
+			require.NoError(t, err)
+			require.Contains(t, out.Body.Flags, tt.flagKey)
+			assert.Equal(t, tt.wantCachedMetadata, out.Body.Flags[tt.flagKey].GetMetadata())
+		})
+	}
+}
+
+const (
+	arrayFlag    = "array-flag"
+	arrayVariant = "Default"
+	splicedValue = `["spliced"]`
+	ofrepContext = `{"context":{"targetingKey":"u"}}`
+)
+
+// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
+// from the stored bytes (it is not what the flag holds).
+type encodedSet struct {
+	service.FlagSet
+
+	stored flagstate.EncodedValue
+}
+
+func (e encodedSet) EncodedValue(flagKey, variation string) flagstate.EncodedValue {
+	if flagKey == arrayFlag && variation == arrayVariant {
+		return e.stored
+	}
+
+	return flagstate.EncodedValue{}
+}
+
+func TestEncodedValues(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		flag       string
+		wantBody   string
+		wantAbsent string
+		bulk       bool
+	}{
+		{name: "single takes the stored bytes", flag: arrayFlag, wantBody: `"value":` + splicedValue},
+		{name: "single of a flag with none stored encodes the value", flag: numberFlag, wantBody: `"value":`,
+			wantAbsent: splicedValue},
+		{name: "bulk takes the stored bytes of the flag that has them", bulk: true,
+			wantBody: `{"key":"array-flag","value":` + splicedValue},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := mock.FileConfig(configFlagsLocation)
+			set, err := mock.NewDefault(t, &cfg).FlagSet("")
+			require.NoError(t, err)
+
+			stored, err := flagstate.EncodeValue([]any{"spliced"})
+			require.NoError(t, err)
+
+			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: encodedSet{FlagSet: set, stored: stored}},
+				&metric.Metrics{}, ofrep.EventStream{})
+
+			path := ofrepEvaluatePrefix + tt.flag
+			if tt.bulk {
+				path = "/ofrep/v1/evaluate/flags"
+			}
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(ofrepContext))
+			req.SetPathValue("flagKey", tt.flag)
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			rec := httptest.NewRecorder()
+
+			if tt.bulk {
+				require.NoError(t, ctrl.BulkEvaluate(rec, req))
+			} else {
+				require.NoError(t, ctrl.Evaluate(rec, req))
+			}
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Contains(t, rec.Body.String(), tt.wantBody)
+
+			if tt.wantAbsent != "" {
+				assert.NotContains(t, rec.Body.String(), tt.wantAbsent)
+			}
+		})
+	}
+}
+
+// Capabilities states what the stub has: nothing of the flag set it wraps.
+func (e encodedSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Values: e}
 }

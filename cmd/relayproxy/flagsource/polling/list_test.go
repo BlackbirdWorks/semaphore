@@ -644,3 +644,570 @@ func TestSource_Poll_FlagFilesOutsideTheSources_MissingBucket(t *testing.T) {
 	assert.Equal(t, counts{lists: 1, heads: 1, gets: 4}, second.counts(),
 		"one HEAD, one list that names the bucket, and a read of each key for the reason; no other HEAD or list")
 }
+
+const (
+	connOther = "other"
+	fileSetA  = "flagsets/a.yaml"
+	fileSetB  = "flagsets/b.yaml"
+	teamOne   = "teams/a/one.yaml"
+	teamTwo   = "teams/b/two.yaml"
+)
+
+// newTwoSources is a source on two connections (or two prefixes), in the given order.
+func newTwoSources(
+	t *testing.T, first, second *memStore, specs []polling.SourceSpec,
+) *polling.Source {
+	t.Helper()
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{
+			connSrc:   {Store: first, Lister: first},
+			connOther: {Store: second, Lister: second},
+		},
+		Sources:     specs,
+		Concurrency: 2,
+	})
+	require.NoError(t, err)
+
+	return src
+}
+
+func setEventsOf(events []flagsource.Event) map[flagsource.Ref]flagsource.Event {
+	out := map[flagsource.Ref]flagsource.Event{}
+
+	for i := range events {
+		if events[i].Kind == flagsource.KindSet {
+			out[events[i].Set] = events[i]
+		}
+	}
+
+	return out
+}
+
+// Every flag set file carries the precedence of its source: the position in the bootstrap file, from 1, and the
+// flag set of the bootstrap file is 0. A file that two sources contain belongs to the earlier one.
+func TestSource_Poll_Rank(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantRanks map[flagsource.Ref]int
+		name      string
+		specs     []polling.SourceSpec
+	}{
+		{
+			name: "two connections in the order written",
+			specs: []polling.SourceSpec{
+				{Connection: connSrc, Prefix: setsPrefix},
+				{Connection: connOther, Prefix: setsPrefix},
+			},
+			wantRanks: map[flagsource.Ref]int{
+				{Connection: connSrc, Key: fileSetA}:   1,
+				{Connection: connOther, Key: fileSetB}: 2,
+			},
+		},
+		{
+			name: "the other order",
+			specs: []polling.SourceSpec{
+				{Connection: connOther, Prefix: setsPrefix},
+				{Connection: connSrc, Prefix: setsPrefix},
+			},
+			wantRanks: map[flagsource.Ref]int{
+				{Connection: connSrc, Key: fileSetA}:   2,
+				{Connection: connOther, Key: fileSetB}: 1,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			first := newMemStore(map[string]string{fileSetA: setA, fileA: flagFile(1)})
+			second := newMemStore(map[string]string{fileSetB: setB, fileB: flagFile(2)})
+			src := newTwoSources(t, first, second, tt.specs)
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+
+			got := map[flagsource.Ref]int{}
+			for ref, event := range setEventsOf(events) {
+				got[ref] = event.Rank
+			}
+
+			assert.Equal(t, tt.wantRanks, got)
+		})
+	}
+}
+
+// A file that is under two overlapping sources belongs to the one listed first, whichever lists it.
+func TestSource_Poll_RankOfOverlappingSources(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{
+		teamOne: "apiKeys: [key-a]\n", teamTwo: "apiKeys: [key-b]\n",
+	})
+
+	tests := []struct {
+		want  map[string]int
+		name  string
+		specs []polling.SourceSpec
+	}{
+		{
+			name:  "the whole connection first",
+			specs: []polling.SourceSpec{{Connection: connSrc}, {Connection: connSrc, Prefix: "teams/a/"}},
+			want:  map[string]int{teamOne: 1, teamTwo: 1},
+		},
+		{
+			name:  "the inner prefix first",
+			specs: []polling.SourceSpec{{Connection: connSrc, Prefix: "teams/a/"}, {Connection: connSrc}},
+			want:  map[string]int{teamOne: 1, teamTwo: 2},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newTwoSources(t, store, newMemStore(nil), tt.specs)
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+
+			got := map[string]int{}
+
+			for ref, event := range setEventsOf(events) {
+				got[ref.Key] = event.Rank
+			}
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// The date of a flag file comes from its listing, also outside the prefix of every source, and a file that is written
+// again with the same bytes is sent again with the new date.
+func TestSource_Poll_DatesAreTheStoreDates(t *testing.T) {
+	t.Parallel()
+
+	first := time.Date(2025, 3, 1, 10, 0, 0, 0, time.UTC)
+	later := first.Add(time.Hour)
+
+	store := newMemStore(map[string]string{setsPrefix + "a.yaml": setA, fileA: flagFile(1)})
+	store.modified[setsPrefix+"a.yaml"], store.modified[fileA] = first, first
+
+	src := newSource(t, store, nil)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.Equal(t, first, events[0].Modified)
+	assert.Equal(t, first, events[0].Files[0].Modified, "the flag file is outside the prefix of the source")
+
+	// nothing changed: nothing is sent
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
+
+	// the flag file is written again with the same bytes
+	store.mu.Lock()
+	store.modified[fileA] = later
+	store.mu.Unlock()
+
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.Equal(t, later, events[0].Files[0].Modified)
+	assert.Equal(t, 3, store.headsOf(fileA), "a folder with one wanted flag file costs one request for it in each pass")
+	assert.Zero(t, store.listsOf(fileA), "no listing for one key: the store has a request for it")
+	assert.Equal(t, first, events[0].Modified)
+}
+
+// The budgets are the ones of a source: a source that reads more than its budget is incomplete for itself, and the
+// change // of another source is delivered in the same pass.
+func TestSource_Poll_BudgetIsPerSource(t *testing.T) {
+	t.Parallel()
+
+	big := flagFile(1) + "# " + string(make([]byte, 4000))
+	first := newMemStore(map[string]string{fileSetA: setA, fileA: flagFile(1)})
+	second := newMemStore(map[string]string{fileSetB: setB, fileB: strings.ReplaceAll(big, "\x00", "x")})
+
+	specs := []polling.SourceSpec{
+		{Connection: connSrc, Prefix: setsPrefix},
+		{Connection: connOther, Prefix: setsPrefix},
+	}
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{
+			connSrc:   {Store: first, Lister: first},
+			connOther: {Store: second, Lister: second},
+		},
+		Sources: specs, Concurrency: 1, MaxTotalBytes: 3000,
+	})
+	require.NoError(t, err)
+
+	events, err := pass(t, src)
+	require.Error(t, err, "a source that could not be read in full is a partial failure of the pass")
+
+	sets := setEventsOf(events)
+	assert.Contains(t, sets, flagsource.Ref{Connection: connSrc, Key: fileSetA}, "the other source is served")
+	assert.NotContains(t, sets, flagsource.Ref{Connection: connOther, Key: fileSetB})
+
+	end := events[len(events)-1]
+	require.Equal(t, flagsource.KindPass, end.Kind)
+	require.Len(t, end.Incomplete, 1)
+	assert.Equal(t, flagsource.Scope{Connection: connOther, Prefix: setsPrefix}, end.Incomplete[0].Scope)
+	assert.Equal(t, flagsource.ReasonOverBudget, end.Incomplete[0].Reason)
+
+	// the change of the source that is within its budget goes through while the other stays over
+	first.put(fileA, flagFile(5))
+
+	events, err = pass(t, src)
+	require.Error(t, err)
+
+	sets = setEventsOf(events)
+	require.Contains(t, sets, flagsource.Ref{Connection: connSrc, Key: fileSetA})
+	assert.Equal(
+		t,
+		flagFile(5),
+		string(sets[flagsource.Ref{Connection: connSrc, Key: fileSetA}].Files[0].Bytes),
+	)
+
+	// the count of objects is the budget of a source too: two sources of two files each pass a limit of two objects
+	// each, and neither stops the other
+	small := newMemStore(map[string]string{fileSetA: setA, fileA: flagFile(1)})
+	other := newMemStore(map[string]string{fileSetB: setB, fileB: flagFile(2)})
+
+	counted, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{
+			connSrc:   {Store: small, Lister: small},
+			connOther: {Store: other, Lister: other},
+		},
+		Sources: specs, Concurrency: 1, MaxObjects: 2,
+	})
+	require.NoError(t, err)
+
+	events, err = pass(t, counted)
+	require.NoError(t, err, "each source reads two objects: within its budget")
+	assert.Len(t, setEventsOf(events), 2)
+}
+
+// A flag file outside the prefix of every source is asked for alone once in a pass, however many flag set files name it
+// and whatever the answer is: a refused request is not made again for the next flag set file. A store without a request
+// for one key is asked with a listing of the one key.
+func TestSource_Poll_LoneKeyListIsAskedOncePerPass(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// failAfter makes every listing after this many fail; zero lets them all work
+		failAfter int
+		// noHead makes the store one without a request for one key; failHead makes that request fail
+		noHead, failHead bool
+		wantHeads        int
+		wantKeyLists     int
+	}{
+		{name: "the request works", wantHeads: 1},
+		{name: "the request fails", failHead: true, wantHeads: 1},
+		{name: "no request for one key: the listing works", noHead: true, wantKeyLists: 1},
+		{name: "no request for one key: the listing fails", noHead: true, failAfter: 1, wantKeyLists: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{
+				setsPrefix + "a.yaml": setA,
+				setsPrefix + "b.yaml": "apiKeys: [key-b]\nflags:\n  - {key: flags/a.yaml}\n",
+				setsPrefix + "c.yaml": "apiKeys: [key-c]\nflags:\n  - {key: flags/a.yaml}\n",
+				fileA:                 flagFile(1),
+			})
+			store.failListAfter = tt.failAfter
+			store.noHead, store.failHead = tt.noHead, tt.failHead
+			store.failErr = &objectstore.FetchError{
+				Err:       errDown,
+				Reason:    objectstore.ReasonError,
+				Retryable: true,
+			}
+
+			src := newSource(t, store, nil)
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+			require.Equal(t, []flagsource.Kind{
+				flagsource.KindSet, flagsource.KindSet, flagsource.KindSet, flagsource.KindPass,
+			}, kinds(events))
+			assert.Equal(t, tt.wantHeads, store.headsOf(fileA), "one request for the flag file in the pass")
+			assert.Equal(t, tt.wantKeyLists, store.listsOf(fileA), "one listing of the one key in the pass")
+			assert.Equal(t, 1, store.listsOf(setsPrefix))
+		})
+	}
+}
+
+const connB = "bucket-b"
+
+func twoBuckets(t *testing.T, storeA, storeB *memStore) *polling.Source {
+	t.Helper()
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{
+			connSrc: {Store: storeA, Lister: storeA},
+			connB:   {Store: storeB, Lister: storeB},
+		},
+		Sources: []polling.SourceSpec{
+			{Connection: connSrc, Prefix: setsPrefix}, {Connection: connB, Prefix: setsPrefix},
+		},
+		Concurrency: 2,
+	})
+	require.NoError(t, err)
+
+	return src
+}
+
+func passEvent(t *testing.T, events []flagsource.Event) flagsource.Event {
+	t.Helper()
+
+	require.NotEmpty(t, events)
+
+	last := events[len(events)-1]
+	require.Equal(t, flagsource.KindPass, last.Kind)
+
+	return last
+}
+
+func TestSource_Poll_OneBucketDownDoesNotStopTheOthers(t *testing.T) {
+	t.Parallel()
+
+	storeA := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	storeB := newMemStore(map[string]string{fileB: flagFile(2), setsPrefix + "b.yaml": setB})
+	src := twoBuckets(t, storeA, storeB)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.Empty(t, passEvent(t, events).Incomplete)
+
+	storeB.failList = true
+	storeB.failErr = &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonError, Retryable: true}
+
+	for i := range 3 {
+		storeA.put(fileA, flagFile(10+i))
+
+		events, err = pass(t, src)
+		require.ErrorIs(t, err, polling.ErrPass, "a pass that failed in part is reported")
+
+		assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events),
+			"the changes of A are delivered, B is neither gone nor sent again")
+		assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: setsPrefix + "a.yaml"}, events[0].Set)
+
+		end := passEvent(t, events)
+		assert.Equal(t, []flagsource.Ref{events[0].Set}, end.Present, "the flag sets of B are not in the present list")
+		require.Len(t, end.Incomplete, 1)
+		assert.Equal(t, flagsource.Scope{Connection: connB, Prefix: setsPrefix}, end.Incomplete[0].Scope)
+		assert.Equal(t, flagsource.ReasonUnavailable, end.Incomplete[0].Reason)
+	}
+
+	stats := src.Stats()
+	assert.Contains(t, stats.LastError, "cannot list")
+	assert.Equal(t, uint64(4), stats.Passes)
+
+	// B is back with a change
+	storeB.failList = false
+	storeB.put(fileB, flagFile(20))
+
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.Equal(t, flagsource.Ref{Connection: connB, Key: setsPrefix + "b.yaml"}, events[0].Set)
+	assert.Empty(t, passEvent(t, events).Incomplete)
+	assert.Len(t, passEvent(t, events).Present, 2)
+}
+
+func TestSource_Poll_FlagFileOnADownConnection(t *testing.T) {
+	t.Parallel()
+
+	// a flag set file of A names a flag file of B, and one of its own
+	storeA := newMemStore(map[string]string{
+		fileA:                 flagFile(1),
+		setsPrefix + "x.yaml": "apiKeys: [kx]\nflags:\n  - {key: flags/b.yaml, connection: " + connB + "}\n",
+		setsPrefix + "a.yaml": setA,
+	})
+	storeB := newMemStore(map[string]string{fileB: flagFile(2)})
+	src := twoBuckets(t, storeA, storeB)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindSet, flagsource.KindPass}, kinds(events))
+
+	storeB.failGet = true
+	storeB.put(fileB, flagFile(3))
+	storeA.put(fileA, flagFile(7))
+
+	events, err = pass(t, src)
+	require.ErrorIs(t, err, polling.ErrPass)
+
+	byKey := map[string]flagsource.Event{}
+
+	for _, event := range events {
+		byKey[event.Set.Key] = event
+	}
+
+	assert.Equal(t, flagsource.KindSet, byKey[setsPrefix+"a.yaml"].Kind, "a file on a good connection is applied")
+	assert.Equal(t, flagsource.KindUnreadable, byKey[setsPrefix+"x.yaml"].Kind, "the file that names B is unreadable")
+	assert.Equal(t, flagsource.ReasonUnavailable, byKey[setsPrefix+"x.yaml"].Reason)
+	assert.Empty(t, passEvent(t, events).Incomplete, "every source was listed")
+}
+
+func TestSource_Poll_EverySourceDownSendsNothing(t *testing.T) {
+	t.Parallel()
+
+	storeA := newMemStore(map[string]string{setsPrefix + "a.yaml": setA})
+	storeA.failList = true
+	storeA.failErr = &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonError, Retryable: true}
+
+	events, err := pass(t, newSource(t, storeA, nil))
+	require.ErrorIs(t, err, polling.ErrPass)
+	assert.Empty(t, events)
+}
+
+func TestSource_Poll_HostileKeysAreBounded(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		key  string
+	}{
+		{name: "a newline", key: "flags/a\nforged.yaml"},
+		{name: "an escape", key: "flags/\x1b[31mred.yaml"},
+		{name: "a long key", key: "flags/" + stringsRepeat("y", 900) + ".yaml"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{
+				setsPrefix + "a.yaml": "apiKeys: [ka]\nflags:\n  - {key: \"" + escapeYAML(tt.key) + "\"}\n",
+			})
+
+			events, err := pass(t, newSource(t, store, nil))
+			require.NoError(t, err)
+			require.GreaterOrEqual(t, len(events), 2)
+			assert.Equal(t, flagsource.KindUnreadable, events[0].Kind)
+			assert.NotContains(t, events[0].Detail, "\n")
+			assert.NotContains(t, events[0].Detail, "\x1b")
+			assert.LessOrEqual(t, len(events[0].Detail), 400)
+		})
+	}
+}
+
+func stringsRepeat(text string, count int) string {
+	out := make([]byte, 0, len(text)*count)
+	for range count {
+		out = append(out, text...)
+	}
+
+	return string(out)
+}
+
+// escapeYAML escapes what a double quoted YAML scalar needs.
+func escapeYAML(text string) string {
+	var out []byte
+
+	for _, r := range text {
+		switch r {
+		case '\n':
+			out = append(out, '\\', 'n')
+		case 0x1b:
+			out = append(out, '\\', 'e')
+		default:
+			out = append(out, string(r)...)
+		}
+	}
+
+	return string(out)
+}
+
+func TestSource_Poll_CarriesTheModificationTimeOfTheStore(t *testing.T) {
+	t.Parallel()
+
+	setTime := time.Date(2025, 4, 1, 10, 0, 0, 0, time.UTC)
+	fileTime := time.Date(2025, 4, 2, 10, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name string
+		set  string
+	}{
+		{name: "a flag file named by its key", set: setA},
+		{name: "flag files named by a prefix", set: "apiKeys: [key-a]\nflags:\n  - {prefix: flags/}\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": tt.set})
+			store.modified[setsPrefix+"a.yaml"] = setTime
+			store.modified[fileA] = fileTime
+
+			src := newSource(t, store, func(c *polling.Config) {
+				c.Sources = []polling.SourceSpec{{Connection: connSrc, Prefix: ""}}
+			})
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+
+			var set flagsource.Event
+
+			for _, event := range events {
+				if event.Kind == flagsource.KindSet && event.Set.Key == setsPrefix+"a.yaml" {
+					set = event
+				}
+			}
+
+			assert.Equal(t, setTime, set.Modified)
+			require.Len(t, set.Files, 1)
+			assert.Equal(t, fileTime, set.Files[0].Modified)
+		})
+	}
+}
+
+// Two flag set files name one missing flag file: when it exists and one of the files changed, it is read at once,
+// although the other file waits for the end of its backoff.
+func TestSource_Poll_DueReadBeatsDeferredRead(t *testing.T) {
+	t.Parallel()
+
+	const (
+		flagX = "flags/x.yaml"
+		twoOf = "apiKeys: [%s]\nflags:\n  - {key: " + flagX + "}\n"
+	)
+
+	store := newMemStore(map[string]string{
+		setsPrefix + "one.yaml": fmt.Sprintf(twoOf, "k"), setsPrefix + "two.yaml": fmt.Sprintf(twoOf, "k"),
+	})
+	src := newSource(t, store, nil)
+
+	// passes 1 to 3 ask in 1 and 3; the wait after 3 lasts until pass 7
+	for range 4 {
+		_, err := pass(t, src)
+		require.NoError(t, err)
+	}
+
+	store.put(flagX, flagFile(1))
+	store.put(setsPrefix+"two.yaml", fmt.Sprintf(twoOf, "k2"))
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+
+	sets := map[string]flagsource.Kind{}
+	for _, event := range events {
+		sets[event.Set.Key] = event.Kind
+	}
+
+	assert.Equal(
+		t,
+		flagsource.KindSet,
+		sets[setsPrefix+"two.yaml"],
+		"the file that changed reads the flag file at once",
+	)
+}

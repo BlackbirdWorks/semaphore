@@ -9,6 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// platformFailures are the errors that only this system has: none on a system with the POSIX errno values only.
+func platformFailures() []saveFailure { return nil }
+
 // TestModeNote: the note of a mode tells the permissions and the setuid, setgid and sticky bits apart.
 func TestModeNote(t *testing.T) {
 	t.Parallel()
@@ -33,4 +36,10 @@ func TestModeNote(t *testing.T) {
 			assert.Equal(t, tt.wantNote, modeNote(tt.mode))
 		})
 	}
+}
+
+// modeNote is how a tree image records the permissions of an entry: on systems that have permission bits the image
+// compares them, so a save that changes a file's mode without changing its bytes is seen.
+func modeNote(mode fs.FileMode) string {
+	return "[" + (mode & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)).String() + "]"
 }
