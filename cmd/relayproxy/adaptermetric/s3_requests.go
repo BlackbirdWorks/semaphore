@@ -1,10 +1,11 @@
-package metric
+package adaptermetric
 
 import (
 	"fmt"
 
 	prom "github.com/prometheus/client_golang/prometheus"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
 
@@ -30,7 +31,7 @@ var _ connection.RequestObserver = (*S3Requests)(nil)
 // NewS3Requests creates the counter and registers it on reg.
 func NewS3Requests(reg prom.Registerer) (*S3Requests, error) {
 	counter := prom.NewCounterVec(prom.CounterOpts{
-		Namespace: SubSystem,
+		Namespace: metric.SubSystem,
 		Name:      "s3_requests_total",
 		Help: "S3 requests by connection, operation (get, list, head, put, delete, other) and result (ok, " +
 			"not_modified, not_found, throttled, client_error, redirect, server_error, error); " +

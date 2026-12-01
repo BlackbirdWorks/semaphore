@@ -1,4 +1,4 @@
-package metric_test
+package adaptermetric_test
 
 import (
 	"strings"
@@ -9,7 +9,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
 
@@ -122,7 +122,7 @@ semaphore_flagsource_events_up{connection="control"} 1
 			t.Parallel()
 
 			reg := prom.NewRegistry()
-			_, err := metric.NewEventAccelerator(reg, "control", func() eventaccel.Status { return tt.status })
+			_, err := adaptermetric.NewEventAccelerator(reg, "control", func() eventaccel.Status { return tt.status })
 			require.NoError(t, err)
 
 			require.NoError(t, testutil.GatherAndCompare(reg, strings.NewReader(tt.want)))

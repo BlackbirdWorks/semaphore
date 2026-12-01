@@ -12,6 +12,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
@@ -297,7 +298,7 @@ func (c *Core) registerFlagSourceMetrics() error {
 		return nil
 	}
 
-	c.accelMetrics, err = metric.NewEventAccelerator(c.registry, "flagSets", c.accel.Status)
+	c.accelMetrics, err = adaptermetric.NewEventAccelerator(c.registry, "flagSets", c.accel.Status)
 	if err != nil {
 		return &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the accelerator metrics: %w", err)}
 	}

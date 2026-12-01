@@ -6,8 +6,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
 // storeConnection checks a redis or valkey connection.
@@ -80,9 +79,9 @@ func (v *validator) redisSettings(path string, r *RedisConnection) {
 			value *Duration
 			name  string
 		}{{tm.Connect, "connect"}, {tm.Read, "read"}, {tm.Write, "write"}} {
-			if timeout.value != nil && time.Duration(*timeout.value) < redissegment.MinSocketTimeout {
+			if timeout.value != nil && time.Duration(*timeout.value) < redisproto.MinSocketTimeout {
 				v.failf(path+".timeouts."+timeout.name, ErrInvalidValue, "expected a duration of at least %s",
-					redissegment.MinSocketTimeout)
+					redisproto.MinSocketTimeout)
 			}
 		}
 	}
@@ -100,7 +99,7 @@ func (v *validator) valkeySettings(path string, conn *ValkeyConnection) {
 	}
 
 	if tm := conn.Timeouts; tm != nil && tm.IO != nil {
-		if d := time.Duration(*tm.IO); d < valkeysegment.MinConnWriteTimeout || d > valkeysegment.MaxConnWriteTimeout {
+		if d := time.Duration(*tm.IO); d < redisproto.MinConnWriteTimeout || d > redisproto.MaxConnWriteTimeout {
 			v.failf(path+".timeouts.io", ErrInvalidValue, "expected a duration from 1s to 1m")
 		} else if look := lookupTimeoutOf(conn.LookupTimeout); d < look {
 			v.failf(path+".timeouts.io", ErrInvalidValue,

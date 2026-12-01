@@ -69,3 +69,21 @@ type SegmentOptions struct {
 	// error that names the command, not at the first pull.
 	Snapshot bool
 }
+
+// The bounds of the socket timeouts of the clients of the Redis-protocol providers. The bootstrap file checks its
+// settings against them, so they are here and not in a provider.
+const (
+	// MinSocketTimeout is the least positive read, write or dial timeout of a go-redis client that is accepted.
+	// go-redis runs the handshake that opens a connection (HELLO and the init pipeline) under the read and write
+	// timeouts, and the dial, TLS handshake included, under the dial timeout, and has no separate handshake
+	// timeout: the bound is one second so that a value that is accepted does not fail the connection on a link with
+	// ordinary latency (TLS, another region, a loaded host).
+	MinSocketTimeout = time.Second
+	// MinConnWriteTimeout is the least ConnWriteTimeout of a valkey-go client that is accepted. valkey-go applies the
+	// timeout to every command of a connection, the commands of its handshake (HELLO, CLIENT SETINFO) included, and
+	// has no separate handshake timeout: the bound is one second so that a value that is accepted does not fail the
+	// handshake on a link with ordinary latency (TLS, another region, a loaded host).
+	MinConnWriteTimeout = time.Second
+	// MaxConnWriteTimeout is the most ConnWriteTimeout that is accepted.
+	MaxConnWriteTimeout = time.Minute
+)

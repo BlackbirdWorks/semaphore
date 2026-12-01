@@ -1,10 +1,11 @@
-package metric
+package adaptermetric
 
 import (
 	"fmt"
 
 	prom "github.com/prometheus/client_golang/prometheus"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
 
@@ -35,7 +36,7 @@ func NewEventAccelerator(
 	reg prom.Registerer, connectionName string, status func() eventaccel.Status,
 ) (*EventAccelerator, error) {
 	constLabels := prom.Labels{labelConnection: connectionName}
-	name := func(suffix string) string { return prom.BuildFQName(SubSystem, "flagsource_events", suffix) }
+	name := func(suffix string) string { return prom.BuildFQName(metric.SubSystem, "flagsource_events", suffix) }
 
 	collector := &EventAccelerator{
 		status: status,

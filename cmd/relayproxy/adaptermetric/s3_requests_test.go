@@ -1,4 +1,4 @@
-package metric_test
+package adaptermetric_test
 
 import (
 	"strings"
@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
@@ -72,7 +73,7 @@ semaphore_s3_requests_total{connection="a",operation="other",result="other"} 1
 			t.Parallel()
 
 			reg := prom.NewRegistry()
-			requests, err := metric.NewS3Requests(reg)
+			requests, err := adaptermetric.NewS3Requests(reg)
 			require.NoError(t, err)
 
 			for _, o := range tt.obs {
@@ -88,10 +89,10 @@ func TestNewS3Requests_RegisteredTwiceFails(t *testing.T) {
 	t.Parallel()
 
 	reg := prom.NewRegistry()
-	_, err := metric.NewS3Requests(reg)
+	_, err := adaptermetric.NewS3Requests(reg)
 	require.NoError(t, err)
 
-	_, err = metric.NewS3Requests(reg)
+	_, err = adaptermetric.NewS3Requests(reg)
 	assert.Error(t, err)
 }
 

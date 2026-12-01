@@ -173,19 +173,7 @@ func repositoryRules() []archtest.LayerRule {
 // keptImports are the imports that go against the direction and are let through until the step of the issue #226 that
 // fixes them. Each reason says what removes the entry. The list only shrinks: a new violation is not added here.
 func keptImports() []archtest.AllowedImport {
-	const (
-		configNamesAdapters = "the bootstrap file holds the option types of the adapters it configures; the step 'one " +
-			"package per adapter' gives each adapter its own options package, and the bootstrap stops naming them"
-		metricsNameAdapters = "the metrics read the counters of the adapters; the adapters publish them through the " +
-			"port (stats) in the step 'one package per adapter', and the metrics stop naming the adapter"
-	)
-
 	return []archtest.AllowedImport{
-		{From: pkgBootstrap, To: "internal/connection", Reason: configNamesAdapters},
-		{From: pkgBootstrap, To: pkgRedis, Reason: configNamesAdapters},
-		{From: pkgBootstrap, To: pkgValkey, Reason: configNamesAdapters},
-		{From: pkgMetric, To: "internal/connection", Reason: metricsNameAdapters},
-		{From: pkgMetric, To: "internal/eventaccel", Reason: metricsNameAdapters},
 		{
 			From: "controlplane", To: pkgCache, Count: 2,
 			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +

@@ -43,13 +43,10 @@ const (
 
 // The bounds of Options.ConnWriteTimeout.
 const (
-	// MinConnWriteTimeout is the least ConnWriteTimeout that is accepted. valkey-go applies the timeout to every
-	// command of a connection, the commands of its handshake (HELLO, CLIENT SETINFO) included, and has no separate
-	// handshake timeout: the bound is one second so that a value that is accepted does not fail the handshake on a
-	// link with ordinary latency (TLS, another region, a loaded host).
-	MinConnWriteTimeout = time.Second
+	// MinConnWriteTimeout is the least ConnWriteTimeout that is accepted (see [redisproto.MinConnWriteTimeout]).
+	MinConnWriteTimeout = redisproto.MinConnWriteTimeout
 	// MaxConnWriteTimeout is the most ConnWriteTimeout that is accepted.
-	MaxConnWriteTimeout = time.Minute
+	MaxConnWriteTimeout = redisproto.MaxConnWriteTimeout
 	// minDefaultConnWriteTimeout is the floor of the default: ten times the call timeout, but not under a second.
 	minDefaultConnWriteTimeout = time.Second
 	// connWriteTimeoutFactor is how many call timeouts the default ConnWriteTimeout is.

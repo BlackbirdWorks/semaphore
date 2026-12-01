@@ -11,6 +11,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
@@ -173,7 +174,7 @@ type Core struct {
 	segJitter func(time.Duration) time.Duration
 	// flagMetrics is the collector of the flag sources, registered when there is a registry.
 	flagMetrics  *metric.FlagSource
-	accelMetrics *metric.EventAccelerator
+	accelMetrics *adaptermetric.EventAccelerator
 	cancel       context.CancelFunc
 	// runDone is closed when the loops of Run ended and the cache directory was flushed.
 	runDone       chan struct{}

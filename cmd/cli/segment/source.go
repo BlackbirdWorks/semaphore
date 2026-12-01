@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/storebuild"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
@@ -98,7 +99,7 @@ func objectSource(
 			ErrSourceConnection, name)
 	}
 
-	spec, err := bootstrap.S3Spec(conn, sess.res.secrets)
+	spec, err := storebuild.S3Spec(conn, sess.res.secrets)
 	if err != nil {
 		return nil, fmt.Errorf("connection %q: %w", name, err)
 	}
