@@ -14,7 +14,7 @@ curl -s http://localhost:1031/readyz
 | Endpoint | 200 | 503 |
 | --- | --- | --- |
 | `/livez` | `{"live": true}` while the process serves. Never depends on the bucket | never |
-| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets` with `"waiting": ["team-a/flagsets/"]`, `waiting-for-segment-stores`, `shutting-down`) |
+| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets`, `waiting-for-segment-stores`, `shutting-down`) |
 | `/startupz` | `{"ready": true}` once the first bootstrap round has ended | `{"ready": false, "reason": "starting"}` |
 | `/health` | `{"initialized": true}`, always | never |
 | `/info` | The status of the relay, with a `config` section | never |
@@ -27,7 +27,9 @@ curl -s http://localhost:1031/readyz
   that is down at the start keeps it waiting, so a team whose bucket is down never gets `401` from a new replica.
   A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting: one bad file blocks no
   other flag set and never delays readiness.
-- `waiting` in the body of `/readyz` names the sources still waited for (a connection and a prefix, at most ten). A
+- The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
+  unauthenticated caller learns no name. To see the sources still waited for (a connection and a prefix, at most ten),
+  read `waitingFor` in `/info` on the `ops` listener. A
   source that never completes (a deleted bucket, a wrong region, a permission that is not granted) has two outcomes,
   and `flagSets.startTimeout` chooses:
   - **Not set (default), the relay waits for ever:** no wrong answer.

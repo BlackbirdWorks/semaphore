@@ -116,12 +116,9 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 
 	switch {
 	case r.everReady.Load():
-		return http.StatusOK, model.ReadyResponse{Ready: true, State: r.state(&status), Reason: "", Waiting: nil}
+		return http.StatusOK, model.ReadyResponse{Ready: true, State: r.state(&status), Reason: ""}
 	case r.started.Load():
-		res := notReady(ReasonWaitingForFlagSets)
-		res.Waiting = status.FlagSources.Data.Waiting
-
-		return http.StatusServiceUnavailable, res
+		return http.StatusServiceUnavailable, notReady(ReasonWaitingForFlagSets)
 	}
 
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
@@ -135,7 +132,7 @@ func (r *Readiness) Started() (int, model.ReadyResponse) {
 	}
 
 	if r.started.Load() {
-		return http.StatusOK, model.ReadyResponse{Ready: true, State: "", Reason: "", Waiting: nil}
+		return http.StatusOK, model.ReadyResponse{Ready: true, State: "", Reason: ""}
 	}
 
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
@@ -167,5 +164,5 @@ func awaitingFirstDial(stores []segmentstore.ConnectionState) bool {
 }
 
 func notReady(reason string) model.ReadyResponse {
-	return model.ReadyResponse{Ready: false, State: "", Reason: reason, Waiting: nil}
+	return model.ReadyResponse{Ready: false, State: "", Reason: reason}
 }

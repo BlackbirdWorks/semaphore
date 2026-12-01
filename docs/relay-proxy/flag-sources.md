@@ -213,8 +213,8 @@ The relay keeps serving the last good state, and never serves half of a change.
 A bucket that was deleted, a wrong region or a permission that is never granted keeps every new relay out of rotation
 for ever. Old replicas keep serving, so a rolling update stalls, and a replacement pod can not join.
 
-- `/readyz` answers `503` with the reason `waiting-for-flag-sets` and `waiting`, the sources it still waits for (a
-  connection and a prefix, at most ten). `/info` shows the same in `waitingFor` and `incompleteSources`.
+- `/readyz` answers `503` with the reason `waiting-for-flag-sets` and no name. `/info` on the `ops` listener shows the
+  sources it still waits for (a connection and a prefix, at most ten) in `waitingFor`, and `incompleteSources`.
 - `flagSets.startTimeout` (a duration, for example `2m`) ends the wait. It is not set by default. It needs a restart.
 
 ```yaml
