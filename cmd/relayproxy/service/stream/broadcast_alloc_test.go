@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/debug"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
@@ -43,8 +46,12 @@ func steadyAllocs(work func()) float64 {
 }
 
 // TestWebsocketService_BroadcastFlagChanges_AllocationsBudget is the allocation guard of the change stream fan-out: the
-// allocations of one broadcast to 1 and to 100 connected clients of a flag set. The figure of a row is exact, with and
-// without -race, and it grows with the clients: the cost of a client is the difference of the two rows.
+// allocations of one broadcast to 1, 100 and 1,000 connected clients of a flag set, counted until every client took
+// the message. The message is encoded and framed once and every client is handed the same one, so the figure is a
+// constant that does not grow with the clients: the writers are a fixed pool and the queue of a client is a ring that
+// exists from the registration. (Before the pool, the figure was 11, 903 and 9,003: about 9 allocations per client,
+// two goroutines, a channel and a timer, and the message was encoded again for each client.) The figure is exact, with
+// and without -race.
 //
 // A row fails only when its figure is more than 10% above the budget (one more for a budget under 10). The budget
 // is the figure that was measured, and the rest is headroom.
@@ -63,27 +70,31 @@ func TestWebsocketService_BroadcastFlagChanges_AllocationsBudget(t *testing.T) {
 		wantAllocs     float64
 		wantRaceAllocs float64
 	}{
-		{name: "one client", clients: 1, wantAllocs: 11, wantRaceAllocs: 11},
-		{name: "100 clients", clients: 100, wantAllocs: 903, wantRaceAllocs: 903},
+		{name: "one client", clients: 1, wantAllocs: 13, wantRaceAllocs: 13},
+		{name: "100 clients", clients: 100, wantAllocs: 13, wantRaceAllocs: 13},
+		{name: "1000 clients", clients: 1000, wantAllocs: 13, wantRaceAllocs: 13},
 	}
 
 	for _, tt := range tests {
 		svc := stream.NewWebsocketService()
 
-		// every client counts the messages it is sent: the measure is of a broadcast that reaches them all
-		delivered := make([]atomic.Int64, tt.clients)
+		// every client counts the messages it is sent, and tells the broadcast that waits for them
+		var (
+			taken     sync.WaitGroup
+			delivered = make([]atomic.Int64, tt.clients)
+		)
 
 		for i := range tt.clients {
-			conn := &mockConn{writeJSONFunc: func(any) error {
-				delivered[i].Add(1)
-
-				return nil
-			}}
+			conn := &countingConn{taken: &taken, count: &delivered[i]}
 			registerActive(t, svc, conn, "set", fmt.Sprintf("key-%d", i))
 		}
 
 		diff := notifier.DiffCache{}
-		allocs := steadyAllocs(func() { svc.BroadcastFlagChanges("set", diff) })
+		allocs := steadyAllocs(func() {
+			taken.Add(tt.clients)
+			svc.BroadcastFlagChanges("set", diff)
+			taken.Wait()
+		})
 
 		for i := range delivered {
 			assert.Equal(
@@ -105,5 +116,22 @@ func TestWebsocketService_BroadcastFlagChanges_AllocationsBudget(t *testing.T) {
 
 		t.Logf("%-12s %v allocations per broadcast", tt.name, allocs)
 		allocguard.Assert(t, fmt.Sprintf("%s (race build: %t)", tt.name, raceBuild), want, allocs)
+
+		svc.Close()
 	}
 }
+
+// countingConn is a client that takes every message at once and counts it.
+type countingConn struct {
+	taken *sync.WaitGroup
+	count *atomic.Int64
+}
+
+func (c *countingConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
+	c.count.Add(1)
+	c.taken.Done()
+
+	return nil
+}
+
+func (*countingConn) Close() error { return nil }

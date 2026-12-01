@@ -5,6 +5,8 @@ package stream_test
 import (
 	"fmt"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
@@ -18,8 +20,13 @@ func BenchmarkWebsocketBroadcast(b *testing.B) {
 		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
 			svc := stream.NewWebsocketService()
 
+			var (
+				taken sync.WaitGroup
+				count atomic.Int64
+			)
+
 			for i := range clients {
-				registerActive(b, svc, &mockConn{}, "set", fmt.Sprintf("key-%d", i))
+				registerActive(b, svc, &countingConn{taken: &taken, count: &count}, "set", fmt.Sprintf("key-%d", i))
 			}
 
 			diff := notifier.DiffCache{}
@@ -27,8 +34,12 @@ func BenchmarkWebsocketBroadcast(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				taken.Add(clients)
 				svc.BroadcastFlagChanges("set", diff)
+				taken.Wait()
 			}
+
+			svc.Close()
 		})
 	}
 }

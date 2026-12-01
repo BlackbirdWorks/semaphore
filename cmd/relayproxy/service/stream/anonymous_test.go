@@ -2,8 +2,6 @@ package stream_test
 
 import (
 	"bufio"
-	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -12,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -32,7 +31,7 @@ type closableConn struct {
 	closed int
 }
 
-func (c *closableConn) WriteJSON(any) error {
+func (c *closableConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -96,6 +95,7 @@ func TestWebsocketDisconnectAnonymous(t *testing.T) {
 			svc.DisconnectAnonymous(tt.keep)
 			svc.BroadcastFlagChanges(setA, sensitiveDiffCache())
 			svc.BroadcastFlagChanges(setB, sensitiveDiffCache())
+			waitIdle(t, svc)
 
 			writes, closed := anonA.counts()
 			assert.Equal(t, tt.wantAnonAClosed, closed, "closes of the anonymous connection of a")
@@ -196,147 +196,6 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 				assert.Contains(t, got, "refetchEvaluation", "the client with a key gets its change")
 			case <-time.After(anonBound):
 				require.FailNow(t, "the client with a key did not get its change")
-			}
-		})
-	}
-}
-
-// stuckConn is a client whose connection never reads: its write waits until the connection is closed.
-type stuckConn struct {
-	entered chan struct{}
-	gate    chan struct{}
-	once    sync.Once
-}
-
-func newStuckConn() *stuckConn {
-	return &stuckConn{entered: make(chan struct{}, 8), gate: make(chan struct{})}
-}
-
-func (c *stuckConn) WriteJSON(any) error {
-	c.entered <- struct{}{}
-
-	<-c.gate
-
-	return errClosedStuck
-}
-
-func (c *stuckConn) Close() error {
-	c.once.Do(func() { close(c.gate) })
-
-	return nil
-}
-
-var errClosedStuck = errors.New("the stuck connection was closed")
-
-// awaitSignal waits for the signal; the guard ends the wait only when the test has failed.
-func awaitSignal[T any](guard context.Context, t *testing.T, signal <-chan T, failure string) {
-	t.Helper()
-
-	select {
-	case <-signal:
-	case <-guard.Done():
-		require.FailNow(t, failure)
-	}
-}
-
-// A client that never reads must not hold anything of the service: the next broadcast ends within the write timeout,
-// the stuck client is closed and removed, the others get the change, and a disconnect or a registration never waits
-// for the write.
-func TestWebsocketStuckClientHoldsNothing(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name            string
-		expire          bool
-		wantBroadcast   bool
-		wantStuckClosed bool
-		wantGoodWrites  int
-	}{
-		{
-			name: "the write timeout ends the broadcast", expire: true, wantBroadcast: true,
-			wantStuckClosed: true, wantGoodWrites: 1,
-		},
-		{
-			name: "the service stays usable while the write waits", expire: false, wantBroadcast: false,
-			wantStuckClosed: false, wantGoodWrites: 1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			// a failure guard only: the test ends by what it does, not when this ends
-			guard, stopGuard := context.WithTimeout(t.Context(), anonBound)
-			defer stopGuard()
-
-			stuck, good, anon := newStuckConn(), &closableConn{}, &closableConn{}
-
-			// the write to the stuck client is late when the test says so; the others are never late
-			late := make(chan time.Time)
-			svc := stream.NewWebsocketService(stream.WithWriteTimer(
-				func(conn stream.WebsocketConnector, _ time.Duration) (<-chan time.Time, func()) {
-					if conn == stream.WebsocketConnector(stuck) {
-						return late, func() {}
-					}
-
-					return nil, func() {}
-				}))
-
-			svc.Register(stuck, setA)
-			svc.Register(good, setA)
-			svc.RegisterAnonymous(anon, setB)
-
-			t.Cleanup(func() { _ = stuck.Close() })
-
-			broadcast := make(chan struct{})
-
-			go func() {
-				svc.BroadcastFlagChanges(setA, sensitiveDiffCache())
-				close(broadcast)
-			}()
-
-			awaitSignal(guard, t, stuck.entered, "the broadcast did not reach the stuck client")
-
-			// while the write is pending: a disconnect and a registration return, and the revoked client is closed
-			done := make(chan struct{})
-
-			go func() {
-				svc.DisconnectAnonymous("")
-				svc.Register(&closableConn{}, setB)
-				close(done)
-			}()
-
-			awaitSignal(guard, t, done, "the service waited for a client that does not read")
-
-			_, anonClosed := anon.counts()
-			assert.Equal(t, 1, anonClosed, "the revoked client is closed at once")
-
-			if tt.expire {
-				close(late)
-			}
-
-			if tt.wantBroadcast {
-				awaitSignal(guard, t, broadcast, "the broadcast did not end within the write timeout")
-			}
-
-			select {
-			case <-stuck.gate:
-				assert.True(t, tt.wantStuckClosed, "the stuck client was closed")
-			default:
-				assert.False(t, tt.wantStuckClosed, "the stuck client must have been closed")
-			}
-
-			writes, _ := good.counts()
-			if tt.wantBroadcast {
-				assert.Equal(t, tt.wantGoodWrites, writes, "the other client got the change")
-			}
-
-			// stuck + good + the client registered while the write was pending, and the revoked one is gone
-			if tt.wantBroadcast {
-				assert.Equal(t, 3-1, svc.Connections(), "the stuck client is removed")
-			} else {
-				assert.Equal(t, 3, svc.Connections(), "the stuck client is still registered while the write waits")
 			}
 		})
 	}

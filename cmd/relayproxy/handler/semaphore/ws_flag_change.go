@@ -33,23 +33,30 @@ var _ stream.WebsocketConnector = (*threadSafeConn)(nil)
 // writeConn is what the writers use of a websocket connection: *websocket.Conn implements it.
 type writeConn interface {
 	SetWriteDeadline(deadline time.Time) error
-	WriteJSON(message any) error
+	WritePreparedMessage(msg *websocket.PreparedMessage) error
 	WriteMessage(messageType int, data []byte) error
+	WriteControl(messageType int, data []byte, deadline time.Time) error
 	Close() error
 }
 
-// WriteJSON satisfies stream.WebsocketConnector (used by BroadcastFlagChanges).
-func (c *threadSafeConn) WriteJSON(message any) error {
-	err := c.write(func(conn writeConn) error { return conn.WriteJSON(message) })
+// WritePrepared satisfies stream.WebsocketConnector (used by BroadcastFlagChanges): it sends the message that the
+// broadcast framed once for all the clients, and fails when the client does not take it within timeout.
+func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout time.Duration) error {
+	err := c.write(timeout, func(conn writeConn) error { return conn.WritePreparedMessage(msg) })
 	if err != nil {
-		return fmt.Errorf("write websocket JSON: %w", err)
+		return fmt.Errorf("write websocket message: %w", err)
 	}
 
 	return nil
 }
 
-// Close closes the connection: the relay does it when the access of the client ends.
+// Close tells the client that the relay ends the connection (a close frame, best effort and short: a client that
+// does not read does not get it) and closes it: the relay does it when the access of the client ends, a write is
+// stuck, or the relay stops. A control frame can be written while a writer is busy.
 func (c *threadSafeConn) Close() error {
+	_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
+		time.Now().Add(closeFrameDeadline))
+
 	err := c.conn.Close()
 	if err != nil {
 		return fmt.Errorf("close websocket: %w", err)
@@ -60,7 +67,7 @@ func (c *threadSafeConn) Close() error {
 
 // ping sends a ping control message to the client.
 func (c *threadSafeConn) ping() error {
-	err := c.write(func(conn writeConn) error { return conn.WriteMessage(websocket.PingMessage, nil) })
+	err := c.write(writeDeadline, func(conn writeConn) error { return conn.WriteMessage(websocket.PingMessage, nil) })
 	if err != nil {
 		return fmt.Errorf("write websocket ping: %w", err)
 	}
@@ -71,20 +78,23 @@ func (c *threadSafeConn) ping() error {
 // write runs one write on the connection, alone, with a fresh deadline that is set right before it. A deadline stays
 // on the connection after the write, so every writer (messages and control frames) sets its own: none runs on the
 // one that an earlier write left behind.
-func (c *threadSafeConn) write(send func(writeConn) error) error {
+func (c *threadSafeConn) write(timeout time.Duration, send func(writeConn) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now (which a program
 	// may pin). The service closes a client that misses its own timeout, this deadline ends the write that the
 	// close would otherwise have to interrupt.
-	_ = c.conn.SetWriteDeadline(time.Now().Add(writeDeadline))
+	_ = c.conn.SetWriteDeadline(time.Now().Add(timeout))
 
 	return send(c.conn)
 }
 
-// writeDeadline is the time the network gets to take one message.
+// writeDeadline is the time the network gets to take a ping.
 const writeDeadline = 10 * time.Second
+
+// closeFrameDeadline is the time the network gets to take the close frame.
+const closeFrameDeadline = 500 * time.Millisecond
 
 // defaultPingInterval is how often a keep-alive ping is sent to the client.
 const defaultPingInterval = 1 * time.Second

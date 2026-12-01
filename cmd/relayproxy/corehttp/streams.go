@@ -185,6 +185,9 @@ func (s *Streams) Broadcast(change flagruntime.Change) {
 	}
 }
 
+// WebsocketStats returns the counters of the broadcast to the websocket clients: writes, timeouts, slow clients closed.
+func (s *Streams) WebsocketStats() stream.WebsocketStats { return s.ws.Stats() }
+
 // Dropped returns the number of flag set changes that were dropped because a service did not keep up.
 func (s *Streams) Dropped() DropCounts {
 	return DropCounts{Websocket: s.lane[0].dropped.Load(), SSE: s.lane[1].dropped.Load()}
