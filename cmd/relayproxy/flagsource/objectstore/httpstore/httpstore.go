@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Causes carried by the [*objectstore.FetchError] of an [Store], and by the errors of [New]. They are for
@@ -88,6 +89,11 @@ func (HTTPHeaders) MarshalYAML() (any, error) { return headersRedacted, nil }
 
 // Config is the setting of an [Store].
 type Config struct {
+	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
+	// carries the trace context and the baggage of the context of the call. The span is the stock one of the HTTP
+	// instrumentation: it records the URL as it is (the base URL has no credentials and no query, and the headers are
+	// not recorded). The zero value instruments nothing.
+	Tracing tracing.Providers
 	// DialContext opens the connections of the store. Nil means a [net.Dialer] bounded by ConnectTimeout, which also
 	// refuses a cleartext connection to an address that is not a loopback one (unless AllowCleartext is set). A
 	// function set here replaces that dialer and its checks: it is for a caller that owns the transport, such as a
@@ -137,11 +143,13 @@ type Config struct {
 type Store struct {
 	objectstore.NoLifecycle
 
-	client   *http.Client
-	headers  map[string]string
-	base     string
-	origin   string
-	maxRetry time.Duration
+	client *http.Client
+	// transport is the pool of the client: the instrumentation around it does not close it.
+	transport *http.Transport
+	headers   map[string]string
+	base      string
+	origin    string
+	maxRetry  time.Duration
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -217,8 +225,9 @@ func New(cfg *Config) (*Store, error) {
 	}
 
 	return &Store{
+		transport: transport,
 		client: &http.Client{
-			Transport:     transport,
+			Transport:     cfg.Tracing.Transport(transport),
 			Timeout:       positiveOr(cfg.RequestTimeout, storekit.DefaultHTTPRequestTimeout),
 			CheckRedirect: storekit.HTTPRedirectPolicy(redirects),
 		},
@@ -260,7 +269,10 @@ func (s *Store) Format(f fmt.State, _ rune) {
 }
 
 // CloseIdleConnections closes the idle connections of the pool.
-func (s *Store) CloseIdleConnections() { s.client.CloseIdleConnections() }
+func (s *Store) CloseIdleConnections() {
+	s.client.CloseIdleConnections()
+	s.transport.CloseIdleConnections()
+}
 
 func checkHeaders(in HTTPHeaders) (map[string]string, error) {
 	out := make(map[string]string, len(in))

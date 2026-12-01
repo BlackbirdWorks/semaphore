@@ -44,6 +44,17 @@ type listCache struct {
 	dead  map[string]struct{}
 }
 
+// total is the number of objects that the listings of the pass returned.
+func (lc *listCache) total() int {
+	total := 0
+
+	for _, one := range lc.memo {
+		total += len(one.entries)
+	}
+
+	return total
+}
+
 // partialList is a listing that a request limit stopped: the pages it got and where the next one starts. The next
 // pass resumes from there, so a listing that is longer than the limit allows still ends.
 type partialList struct {

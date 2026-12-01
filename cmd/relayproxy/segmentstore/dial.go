@@ -9,15 +9,16 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // dialerOf is the dialer of a connection by its kind; nil for a kind that cannot serve segments.
-func dialerOf(conn *bootstrap.Connection, secrets bootstrap.LoadOptions) Dialer {
+func dialerOf(conn *bootstrap.Connection, secrets bootstrap.LoadOptions, providers tracing.Providers) Dialer {
 	switch {
 	case conn.Redis != nil:
-		return redisDialer(conn.Redis, secrets)
+		return redisDialer(conn.Redis, secrets, providers)
 	case conn.Valkey != nil:
-		return valkeyDialer(conn.Valkey, secrets)
+		return valkeyDialer(conn.Valkey, secrets, providers)
 	}
 
 	return nil

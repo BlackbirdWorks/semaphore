@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/storebuild"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // The documents and values the tests of the stores of the connections use.
@@ -136,7 +137,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			store, err := storebuild.HTTP(cfg.Connections["h"].HTTP, tt.opts)
+			store, err := storebuild.HTTP(cfg.Connections["h"].HTTP, tt.opts, tracing.Providers{})
 
 			require.Error(t, err)
 			assert.Nil(t, store)
@@ -157,7 +158,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 		cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 		require.NoError(t, err)
 
-		_, err = storebuild.HTTP(cfg.Connections["h"].HTTP, opts)
+		_, err = storebuild.HTTP(cfg.Connections["h"].HTTP, opts, tracing.Providers{})
 
 		require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 	})

@@ -57,6 +57,8 @@ var errPortInUse = errors.New("address already in use")
 type tickScheduler struct {
 	entered chan struct{}
 	release chan struct{}
+	// onStop runs when the polling loop is told to stop, that is during the stop of the core.
+	onStop func()
 }
 
 func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
@@ -64,6 +66,10 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 
 	select {
 	case <-ctx.Done():
+		if s.onStop != nil {
+			s.onStop()
+		}
+
 		return fmt.Errorf("tick scheduler: %w", ctx.Err())
 	case <-s.release:
 		return nil
@@ -212,6 +218,8 @@ type rigOptions struct {
 	broadcast func(flagruntime.Change)
 	// readFile replaces the reading of the bootstrap file (a gate of the test).
 	readFile func(string) ([]byte, error)
+	// onCoreStop runs in the polling loop when the core is stopping.
+	onCoreStop func()
 	// lookupEnv is the environment of the relay, empty when nil.
 	lookupEnv func(string) (string, bool)
 	// plain is the `flags` section of the bootstrap file: the relay then has no flagSets sources, and the store holds
@@ -233,8 +241,10 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	dir := t.TempDir()
 
 	rig := &relayRig{
-		store:    &store{t: t, dir: dir},
-		sched:    &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
+		store: &store{t: t, dir: dir},
+		sched: &tickScheduler{
+			entered: make(chan struct{}, 64), release: make(chan struct{}), onStop: ropts.onCoreStop,
+		},
 		rounds:   make(chan flagruntime.RoundResult, 256),
 		reload:   make(chan struct{}, 1),
 		done:     make(chan int, 1),

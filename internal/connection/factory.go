@@ -23,8 +23,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go/tracing"
 
 	"github.com/blackbirdworks/semaphore/internal/connection/internal/lease"
+	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Option configures a [Factory].
@@ -73,8 +75,11 @@ type Factory struct {
 	httpClient   aws.HTTPClient
 	roundTripper http.RoundTripper
 	observer     RequestObserver
-	logger       *slog.Logger
-	readFile     func(string) ([]byte, error)
+	tracing      reltracing.Providers
+	// sdkTracer is the tracer provider of the clients of the AWS SDK, nil when tracing is off.
+	sdkTracer tracing.TracerProvider
+	logger    *slog.Logger
+	readFile  func(string) ([]byte, error)
 
 	entries map[string]*entry
 	builds  map[string]int
@@ -275,6 +280,11 @@ func (f *Factory) S3(ctx context.Context, name string) (*s3.Client, error) {
 		if spec, isS3 := ent.spec.(*S3Spec); isS3 && ent.s3 == nil {
 			ent.s3 = s3.NewFromConfig(*cfg, func(opts *s3.Options) {
 				opts.UsePathStyle = spec.PathStyle
+
+				if f.sdkTracer != nil {
+					opts.TracerProvider = f.sdkTracer
+				}
+
 				// the spec endpoint wins over any service endpoint the SDK would resolve by itself
 				if spec.Endpoint != "" {
 					opts.BaseEndpoint = aws.String(spec.Endpoint)
@@ -486,7 +496,7 @@ func (f *Factory) build(
 	cfg.Retryer = retryer(com.Retry)
 	cfg.RequestChecksumCalculation, cfg.ResponseChecksumValidation = checksums(spec)
 
-	assumeRole(&cfg, &com.Credentials)
+	assumeRole(&cfg, &com.Credentials, f.sdkTracer)
 
 	if f.observer != nil {
 		cfg.APIOptions = append(cfg.APIOptions, observerOption(name, f.observer))
@@ -565,10 +575,10 @@ func checksums(spec Spec) (aws.RequestChecksumCalculation, aws.ResponseChecksumV
 
 // assumeRole replaces the credentials of cfg for the assumeRole and webIdentity types. The STS client is
 // built before the observer is attached, so STS calls are not counted as requests of the connection.
-func assumeRole(cfg *aws.Config, creds *Credentials) {
+func assumeRole(cfg *aws.Config, creds *Credentials, provider tracing.TracerProvider) {
 	switch creds.Type {
 	case CredentialsAssumeRole:
-		client := sts.NewFromConfig(*cfg, stsEndpoint(creds))
+		client := sts.NewFromConfig(*cfg, stsEndpoint(creds), stsTracing(provider))
 		cfg.Credentials = newRedacted(aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(client, creds.RoleARN,
 			func(o *stscreds.AssumeRoleOptions) {
 				o.RoleSessionName = creds.SessionName
@@ -579,7 +589,7 @@ func assumeRole(cfg *aws.Config, creds *Credentials) {
 	case CredentialsWebIdentity:
 		anonymous := cfg.Copy()
 		anonymous.Credentials = aws.AnonymousCredentials{}
-		client := sts.NewFromConfig(anonymous, stsEndpoint(creds))
+		client := sts.NewFromConfig(anonymous, stsEndpoint(creds), stsTracing(provider))
 		cfg.Credentials = newRedacted(aws.NewCredentialsCache(stscreds.NewWebIdentityRoleProvider(client, creds.RoleARN,
 			stscreds.IdentityTokenFile(creds.TokenFile), func(o *stscreds.WebIdentityRoleOptions) {
 				o.RoleSessionName = creds.SessionName

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // DefaultRetryInterval is how often a connection that is needed and not connected is dialled again.
@@ -46,6 +47,9 @@ type Dialer func(ctx context.Context) (Handle, error)
 
 // Options configure [Connections].
 type Options struct {
+	// Tracing are the OpenTelemetry providers that the clients of the connections are built with: with them enabled
+	// every command of a Redis or Valkey client has a client span. The zero value builds the clients as they were.
+	Tracing *tracing.Providers
 	// Logger receives the connect and the failure of a connection. Nil discards.
 	Logger *slog.Logger
 	// Dialers replaces the dialer of a connection by name (a test, an embedder); a connection without one is
@@ -150,7 +154,7 @@ func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
 
 		dial := opts.Dialers[name]
 		if dial == nil {
-			dial = dialerOf(&conn, opts.Secrets)
+			dial = dialerOf(&conn, opts.Secrets, tracingOf(opts.Tracing))
 		}
 
 		if dial != nil {
@@ -608,4 +612,13 @@ func lookupBound(conn *bootstrap.Connection) time.Duration {
 	}
 
 	return bootstrap.DefaultLookupTimeout
+}
+
+// tracingOf returns the providers of the options, the zero value (tracing off) when there are none.
+func tracingOf(providers *tracing.Providers) tracing.Providers {
+	if providers == nil {
+		return tracing.Providers{}
+	}
+
+	return *providers
 }

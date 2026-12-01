@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // DefaultPullTimeout is the deadline of the refresh of one snapshot segment, much longer than the poll interval: a big
@@ -59,8 +60,10 @@ type SegmentBinder interface {
 type SegmentView struct {
 	segment.NoCapabilities
 
-	byName map[string]*viewGroup
-	groups []*viewGroup
+	// tracing are the providers of that span; not enabled means the global tracer provider of the process.
+	tracing tracing.Providers
+	byName  map[string]*viewGroup
+	groups  []*viewGroup
 	// traced is true when the relay exports traces: only then is the lookup step a span.
 	traced bool
 }
@@ -75,6 +78,9 @@ type viewGroup struct {
 // SegmentEnv is what a build needs to bind dynamic segments: the process-level binder, the resolver settings of the
 // bootstrap file and the observer of the resolvers. The zero value serves no dynamic segment.
 type SegmentEnv struct {
+	// Tracing are the providers of the span of the lookups, as values. Not enabled, the span comes from the global
+	// tracer provider (what Traced always did).
+	Tracing tracing.Providers
 	// Binder gives the providers. Nil means no dynamic segment is served.
 	Binder SegmentBinder
 	// Observer (optional) receives what the resolvers do; one value for the process.
@@ -83,11 +89,11 @@ type SegmentEnv struct {
 	ObserverFor func(connection string) resolver.Observer
 	// Resolver holds the settings of the resolvers. Nil means the defaults.
 	Resolver *bootstrap.SegmentResolver
-	// Traced is true when the relay exports traces; the lookups of a request are then a span. Off, they cost nothing.
-	Traced bool
 	// PullTimeout is the deadline of the refresh of one snapshot segment (the version read and the pull of the
 	// members). Zero means [DefaultPullTimeout].
 	PullTimeout time.Duration
+	// Traced is true when the relay exports traces; the lookups of a request are then a span. Off, they cost nothing.
+	Traced bool
 }
 
 func (e *SegmentEnv) enabled() bool { return e != nil && e.Binder != nil }

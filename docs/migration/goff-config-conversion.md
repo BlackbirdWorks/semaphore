@@ -233,7 +233,7 @@ list entries.
 | `otel.service.name` | `observability.tracing.serviceName` | Default `semaphore` | renamed |
 | `otel.traces.sampler` | `observability.tracing.sampler` | The default differs: old `""` (always sample), new `parentbased_always_on` (a request whose parent is not sampled is not sampled). To sample those too, write `sampler: always_on`. A ratio sampler reads `OTEL_TRACES_SAMPLER_ARG` | renamed |
 | `otel.exporter.otlp.protocol` | | Set the variable `OTEL_EXPORTER_OTLP_PROTOCOL` on the process | not supported |
-| `otel.sdk.disabled` | | No key. Remove the endpoint to turn tracing off | not supported |
+| `otel.sdk.disabled` | | No key. Remove the endpoint to turn tracing off, or set `OTEL_TRACES_EXPORTER=none` to turn it off explicitly (`OTEL_SDK_DISABLED=true` turns off every signal) | not supported |
 | `otel.resource.attributes` | | No key. Report it | not supported |
 | `jaeger.sampler.manager.host.port` | | The remote Jaeger sampler (`jaeger_remote`) does not exist. Pick a sampler of `observability.tracing` | not supported |
 | `jaeger.sampler.refresh.interval` | | Same | not supported |

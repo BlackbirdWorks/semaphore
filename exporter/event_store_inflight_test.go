@@ -213,3 +213,50 @@ func TestEventStore_LaggardEvictionSparesTheBatchInFlight(t *testing.T) {
 		})
 	}
 }
+
+// TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit: the events that arrived while a batch was out, and that
+// the limit spared because they sat behind it, are given up when the batch fails, not at the next event. The consumer
+// then holds its limit, and what it gave up is counted dropped once.
+func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) {
+	t.Parallel()
+
+	const limit = 4
+
+	store := exporter.NewEventStoreWithLimit[*exporter.FeatureEvent](time.Hour, 0, nil)
+	t.Cleanup(store.Stop)
+
+	configurable, ok := store.(interface {
+		SetConsumerLimit(consumerID string, limit int64)
+		ProcessPendingBatches(
+			consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+		) error
+	})
+	require.True(t, ok)
+
+	store.AddConsumer("c")
+	configurable.SetConsumerLimit("c", limit)
+
+	for i := range limit {
+		store.Add(bytesEvent(fmt.Sprintf("a%d", i)))
+	}
+
+	err := configurable.ProcessPendingBatches(
+		"c", 0, func(context.Context, []*exporter.FeatureEvent) error {
+			for i := range limit {
+				store.Add(bytesEvent(fmt.Sprintf("d%d", i)))
+			}
+
+			return errBoom
+		},
+	)
+	require.ErrorIs(t, err, errBoom)
+
+	counter, isCounter := store.(droppedCounter)
+	require.True(t, isCounter)
+
+	pending, pendingErr := store.GetPendingEventCount("c")
+	require.NoError(t, pendingErr)
+
+	assert.EqualValues(t, limit, pending, "the consumer holds its limit once the batch is no longer in flight")
+	assert.EqualValues(t, limit, counter.DroppedEvents(), "the events it gave up are counted once")
+}

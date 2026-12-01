@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 var errNoCertificate = errors.New("no certificate in the file")
@@ -63,7 +65,7 @@ func RedisOptions(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions
 	return opts, nil
 }
 
-func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) Dialer {
+func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers) Dialer {
 	return func(ctx context.Context) (Handle, error) {
 		opts, err := RedisOptions(conn, secrets)
 		if err != nil {
@@ -73,6 +75,15 @@ func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions)
 		// go-redis connects on the first command, so one probe tells a store that cannot be reached (the connection is
 		// an error and the loop dials again) from one that can: a store that nothing contacted must not read healthy.
 		client := redis.NewUniversalClient(opts)
+
+		if providers.Enabled() {
+			err = redisotel.InstrumentTracing(client, redisTracing(providers)...)
+			if err != nil {
+				_ = client.Close()
+
+				return nil, fmt.Errorf("instrument the redis client: %w", err)
+			}
+		}
 
 		err = client.Ping(ctx).Err()
 		if err != nil && !serverReplied(err) {
@@ -88,6 +99,17 @@ func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions)
 			script:  conn.Script,
 			timeout: lookupTimeout(conn.LookupTimeout),
 		}, nil
+	}
+}
+
+// redisTracing are the options of the tracing hook of go-redis: a client span for each command and pipeline, a child of
+// the span of the context of the call. The statement is not recorded (go-redis records the whole command, the values of
+// the members included), and neither is the source line of the caller.
+func redisTracing(providers tracing.Providers) []redisotel.TracingOption {
+	return []redisotel.TracingOption{
+		redisotel.WithTracerProvider(providers.TracerProvider),
+		redisotel.WithDBStatement(false),
+		redisotel.WithCallerEnabled(false),
 	}
 }
 
