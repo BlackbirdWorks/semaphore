@@ -163,10 +163,11 @@ This is the cost of a pass in which nothing changed, for the flag files of one f
 | Flag files under a `prefix` entry (`- prefix: flags/`) | 1 list for the entry |
 | Flag files named by `key`, all in one folder (`flags/a.yaml`, `flags/b.yaml`, ...) | 1 list for the folder, however many of your files: one page holds 1,000 keys of the folder, so a folder with more keys costs a second page; keys in its sub-folders are not listed |
 | Flag files named by `key`, a few in each of many folders | 1 list for each folder with two or more of them, 1 `HEAD` for each folder with one |
-| Flag files named by `key` in a folder with more than 2,000 other keys (sub-folders not counted) | At most 2 list pages (fewer when they show every wanted file, or end the folder). A wanted file they did not show costs 1 `HEAD`, and the relay then uses `HEAD` for that folder, while a flag set file names a file in it, and lists it again every 10th pass |
+| Flag files named by `key` in a folder with more than 2,000 other keys or sub-folders | At most 2 list pages (fewer when they show every wanted file, or end the folder). A wanted file they did not show costs 1 `HEAD`, and the relay then uses `HEAD` for that folder, while a flag set file names a file in it, and lists it again every 10th pass |
 
 - The listing of a source adds its own lists, as before.
 - A `HEAD` cannot tell a missing bucket from a missing file. When no request of the connection has worked yet in a pass, a `HEAD` that says "missing" is checked with 1 list, which names a missing bucket: the flag set file is then unreadable with that store error, not "file missing".
+- Each sub-folder counts as one entry on a page, like a file. A folder with thousands of sub-folders can use up the 2 pages before your files show, and the relay then asks for each file with a `HEAD`.
 - Put the flag files of a flag set in one folder, or name the folder with a `prefix` entry.
 
 ## What happens on an error
