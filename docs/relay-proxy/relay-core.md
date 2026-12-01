@@ -30,7 +30,7 @@ example `connections.control.path`, and never holds a credential.
 
 - While a reader still holds the old runtime, a swap needs about 1.5 times the live heap of one generation.
 - A reload that leaves the sources unchanged reads no object. The bootstrap reload makes no request. A refresh
-  (`POST /admin/v1/retriever/refresh`) and a scheduled poll list the sources and read only the objects that changed.
+  (`POST /admin/v1/retriever/refresh` on the `ops` listener) and a scheduled poll list the sources and read only the objects that changed.
 
 ## Shut down
 
@@ -40,9 +40,10 @@ the exporters and notifiers drain until the shutdown deadline. See
 
 ## HTTP API
 
-The relay serves OFREP single and bulk evaluation, the legacy `/v1/feature/{flag}/eval` and `/v1/allflags`, flag
-configuration and change, the OpenFeature manifest, the event collector, the SSE and websocket streams, `/health`, `/info`,
-`/livez`, `/readyz` and `/startupz`. See [endpoints](endpoints.md) and [probes](probes.md).
+The `api` listener serves OFREP single and bulk evaluation, the legacy `/v1/feature/{flag}/eval` and `/v1/allflags`, flag
+configuration and change, the event collector, and the SSE and websocket streams. The `ops` listener (off unless defined)
+serves the admin API, the OpenFeature manifest, `/health`, `/info`, `/metrics`, `/livez`, `/readyz` and `/startupz`.
+See [endpoints](endpoints.md) and [probes](probes.md).
 
 - Every request needs a key. A flag set key routes to its flag set.
 - An admin key answers `403` on the OFREP endpoints and `400` on the others.

@@ -80,6 +80,8 @@ func Test_AccessLog(t *testing.T) {
 			conf := testConfig(t)
 			// /health is not logged at the default level: the debug level logs everything.
 			conf.settings.Debug = true
+			// the health endpoint is served by the ops listener: the handler is built, nothing listens.
+			conf.settings.MonitoringPort = 1
 			srv := newTestServer(t, conf, &service.Services{MonitoringService: tt.monitoring}, logger)
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath, nil)
@@ -88,7 +90,7 @@ func Test_AccessLog(t *testing.T) {
 			req.Header.Set("X-Request-ID", "req-1")
 
 			rec := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(rec, req)
+			srv.OpsHandler().ServeHTTP(rec, req)
 			require.Equal(t, tt.wantStatus, rec.Code)
 
 			got := map[string]slog.Level{}

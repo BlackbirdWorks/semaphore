@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/cleanpath"
@@ -41,8 +43,8 @@ import (
 // received, so the ones that read the route after the request was served (the span name, the access log) see it. The
 // metrics label reads it as well and sits next to the mux.
 //
-// The dedicated monitoring listener has the same chain without the tracing, the body dump and the metrics, as
-// before. The authentication and the ETag are per route: they are middleware of the operations.
+// The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced)
+// and without the body dump. The authentication and the ETag are per route: they are middleware of the operations.
 
 func (s *Server) tracingOptions() []tracing.Option {
 	// the meter provider is the one of the service: the HTTP server metrics of the requests go where the runtime
@@ -93,8 +95,27 @@ func (s *Server) tracing() middleware.Func {
 	return func(next http.Handler) http.Handler { return tracing.Handler(next, s.tracingOptions()...) }
 }
 
+// adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
+// other ops endpoints are noise that would flood the traces. The span is the one of the main chain (same middleware,
+// outermost), so the calls that the handler makes are its children.
+func (s *Server) adminTracing() middleware.Func {
+	return func(next http.Handler) http.Handler {
+		traced := s.tracing()(next)
+
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(path.Clean("/"+r.URL.Path), "/admin/") {
+				traced.ServeHTTP(w, r)
+
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // apiChain wraps the mux of the API listener.
-func (s *Server) apiChain(mux http.Handler) http.Handler {
+func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
 	var chain []middleware.Func
 	if s.tracingEnabled() {
 		chain = append(chain, s.tracing())
@@ -107,26 +128,8 @@ func (s *Server) apiChain(mux http.Handler) http.Handler {
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		middleware.BodyDump(bodyDumpSkipper(s.logger), bodyDumpHandler()),
 	)
-	if s.services.Metrics.Enabled() {
-		prom, err := middleware.Prometheus(middleware.PrometheusConfig{
-			Subsystem:  metric.SubSystem,
-			Registerer: s.services.Metrics.Registry,
-			HistogramOptsFunc: func(opts prometheus.HistogramOpts) prometheus.HistogramOpts {
-				// Enable native histograms for all middleware histograms
-				// This provides higher-fidelity latency distributions while preserving
-				// classic histogram buckets for backward compatibility.
-				opts.NativeHistogramBucketFactor = 1.1
-				opts.NativeHistogramMaxBucketNumber = 160
-
-				return opts
-			},
-		})
-		if err != nil {
-			s.logger.LogAttrs(context.Background(), slog.LevelError, "impossible to register the HTTP metrics",
-				cmdlog.Err(err))
-		} else {
-			chain = append(chain, prom)
-		}
+	if httpMetrics != nil {
+		chain = append(chain, httpMetrics)
 	}
 
 	return middleware.Chain(
@@ -134,16 +137,55 @@ func (s *Server) apiChain(mux http.Handler) http.Handler {
 		append(chain, middleware.CORS(), s.recovery())...)
 }
 
-// monitoringChain wraps the mux of the dedicated monitoring listener.
-func (s *Server) monitoringChain(mux http.Handler) http.Handler {
-	return middleware.Chain(mux,
+// httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
+// when the metrics are off or the registration failed.
+func (s *Server) httpMetrics() middleware.Func {
+	if !s.services.Metrics.Enabled() {
+		return nil
+	}
+
+	prom, err := middleware.Prometheus(middleware.PrometheusConfig{
+		Subsystem:  metric.SubSystem,
+		Registerer: s.services.Metrics.Registry,
+		HistogramOptsFunc: func(opts prometheus.HistogramOpts) prometheus.HistogramOpts {
+			// Enable native histograms for all middleware histograms
+			// This provides higher-fidelity latency distributions while preserving
+			// classic histogram buckets for backward compatibility.
+			opts.NativeHistogramBucketFactor = 1.1
+			opts.NativeHistogramMaxBucketNumber = 160
+
+			return opts
+		},
+	})
+	if err != nil {
+		s.logger.LogAttrs(context.Background(), slog.LevelError, "impossible to register the HTTP metrics",
+			cmdlog.Err(err))
+
+		return nil
+	}
+
+	return prom
+}
+
+// monitoringChain wraps the mux of the ops listener: the request log, the access log, the HTTP metrics (the admin
+// API is measured there), the CORS rules and the recovery of a panic.
+func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
+	var chain []middleware.Func
+	if s.tracingEnabled() {
+		chain = append(chain, s.adminTracing())
+	}
+
+	chain = append(chain,
 		s.requestLogger(),
 		s.accessLog(),
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
-		middleware.CORS(),
-		s.recovery(),
 	)
+	if httpMetrics != nil {
+		chain = append(chain, httpMetrics)
+	}
+
+	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery())...)
 }
 
 // recovery turns a panic of a handler into a 500 with the error body of the relay proxy; the library logs it with

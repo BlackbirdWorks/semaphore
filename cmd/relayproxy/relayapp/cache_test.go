@@ -153,7 +153,7 @@ func TestRunServesWhenTheCacheDirectoryCannotBeWritten(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the relay serves")
 	assert.InDelta(t, 1, value, 0)
 
-	status, body := get(t, rig.url+infoPath, http.Header{headerAccept: {mimeJSON}})
+	status, body := get(t, rig.opsURL+infoPath, http.Header{headerAccept: {mimeJSON}})
 	require.Equal(t, http.StatusOK, status, body)
 
 	var info struct {
@@ -167,7 +167,7 @@ func TestRunServesWhenTheCacheDirectoryCannotBeWritten(t *testing.T) {
 	assert.Equal(t, statedir.ReasonIO, info.Config.State.LastSaveError)
 	assert.GreaterOrEqual(t, info.Config.State.SaveErrors, uint64(1))
 
-	_, metrics := get(t, rig.url+"/metrics", nil)
+	_, metrics := get(t, rig.opsURL+"/metrics", nil)
 	assert.Regexp(t, `semaphore_flagsource_state_saves_total\{result="error"\} [1-9]`, metrics)
 }
 

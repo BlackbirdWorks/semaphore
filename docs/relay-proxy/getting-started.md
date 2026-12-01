@@ -91,13 +91,13 @@ curl -sf -X PUT --data-binary @checkout.yaml http://127.0.0.1:9100/getting-start
 
 ## 4. Start the relay
 
-The relay runs in the background here, and writes its log to `relay.log`. It is ready when `/readyz` answers 200.
+The relay runs in the background here, and writes its log to `relay.log`. The client APIs are on port 1031, the probes are on the `ops` listener, port 1032: it is ready when `/readyz` answers 200.
 
 <!-- docs-test: run -->
 ```shell
-semaphore --config bootstrap.yaml --listen 127.0.0.1:1031 > relay.log 2>&1 &
+semaphore --config bootstrap.yaml --listen 127.0.0.1:1031 --ops-listen 127.0.0.1:1032 > relay.log 2>&1 &
 echo $! > relay.pid
-until curl -sf http://127.0.0.1:1031/readyz > /dev/null; do sleep 1; done
+until curl -sf http://127.0.0.1:1032/readyz > /dev/null; do sleep 1; done
 ```
 
 ## 5. Evaluate a flag

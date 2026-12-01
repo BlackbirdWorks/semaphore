@@ -168,11 +168,11 @@ func TestServer_Monitoring(t *testing.T) {
 
 	rig := newV2(t)
 
-	status, _, body := do(t, http.MethodGet, rig.url+"/health", "", nil)
+	status, _, body := do(t, http.MethodGet, rig.opsURL+"/health", "", nil)
 	assert.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `{"initialized":true}`, string(body))
 
-	status, _, body = do(t, http.MethodGet, rig.url+"/info", "", nil)
+	status, _, body = do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 	require.Equal(t, http.StatusOK, status)
 
 	var info struct {

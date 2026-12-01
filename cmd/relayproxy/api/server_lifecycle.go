@@ -116,7 +116,9 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 		return
 	}
 
-	// Start a http server for monitoring if monitoringport is configured
+	s.logOpsListener(ctx)
+
+	// Start the ops server if an ops port is configured
 	if s.isMonitoringPortConfigured() {
 		var wg sync.WaitGroup
 
@@ -173,6 +175,8 @@ func (s *Server) startAsHTTPServer(ctx context.Context) {
 
 		return
 	}
+
+	s.logOpsListener(ctx)
 
 	if s.isMonitoringPortConfigured() {
 		var wg sync.WaitGroup
@@ -566,6 +570,34 @@ func (s *Server) monitoringHost() string {
 	}
 
 	return s.settings.Host
+}
+
+// opsOnlyEndpoints are what only the ops listener serves.
+const opsOnlyEndpoints = "/admin/v1/*, /health, /info, /metrics, /livez, /readyz, /startupz, /debug/pprof/*, " +
+	"/swagger/* and /openfeature/v0/manifest"
+
+// logOpsListener says at the start which endpoints are not served when there is no ops listener, and warns about a
+// setting that asks for an ops feature without one.
+func (s *Server) logOpsListener(ctx context.Context) {
+	if s.isMonitoringPortConfigured() {
+		return
+	}
+
+	s.logger.LogAttrs(ctx, slog.LevelInfo,
+		"The ops listener is not configured: the main listener serves the client APIs only, the ops endpoints are not "+
+			"served (define a listener with the role ops to serve them)",
+		slog.String("notServed", opsOnlyEndpoints))
+
+	for _, ask := range []struct {
+		name string
+		set  bool
+	}{{"the profiler (server.ops.pprof.enabled)", s.settings.Pprof}, {"the API documents (swagger)", s.settings.Swagger}} {
+		if ask.set {
+			s.logger.LogAttrs(ctx, slog.LevelWarn,
+				"A setting needs the ops listener and none is configured, so it has no effect",
+				slog.String("setting", ask.name))
+		}
+	}
 }
 
 // isMonitoringPortConfigured checks if the monitoring port is configured.

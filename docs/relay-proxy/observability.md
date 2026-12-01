@@ -150,7 +150,7 @@ The client metrics are emitted by the libraries, with their own names and attrib
 ```
 
   Each `*_source` is `bootstrap`, `environment` or `default`. `sampler` is the sampler that runs: an unknown `OTEL_TRACES_SAMPLER` falls back to `parentbased_always_on` (the SDK default) and `traces.sampler_configured` then shows what was written. When it is off the line says `"enabled":false` and the `reason`. The endpoint is the host and port only, never a path, query, header or credential.
-- `GET /info` (on the `ops` listener when there is one) has the same facts in `openTelemetry`.
+- `GET /info` (on the `ops` listener) has the same facts in `openTelemetry`.
 - At the `debug` level the logs of the SDK itself (exporter created, spans exported, batch dropped) go to the log of the relay; at the other levels they are silent.
 - Export is always asynchronous and non-blocking (a batch processor and a periodic reader): a slow or dead collector costs dropped telemetry, never request latency.
 - At shutdown OpenTelemetry stops last, after the servers have drained and the core has stopped, so that the spans of the whole shutdown are sent. It has 3 seconds of its own, not taken from `server.shutdown.timeout`. A collector that does not answer costs one `warn` line, the spans and metrics not yet sent, and at most those 3 seconds more: the longest shutdown is the drain delay plus the timeout plus 3 seconds.
@@ -194,9 +194,9 @@ The metrics of the configuration (generations, reloads, rejected flags, objects 
 
 ---
 
-## Use a dedicated monitoring port
+## Define the ops listener
 
-Give the relay an `ops` listener to serve `/health`, `/info`, `/metrics` and the probes on a separate port from the main API:
+`/health`, `/info`, `/metrics` and the probes are served by the `ops` listener only. Give the relay one, on a separate port from the main API:
 
 ```yaml
 version: 2
@@ -207,4 +207,5 @@ server:
 ```
 
 > [!NOTE]
-> Without an `ops` listener, the monitoring endpoints are served on the `api` listener.
+> Without an `ops` listener the relay serves no monitoring endpoint at all: they answer `404` on the `api` listener, and
+> the start log says so.

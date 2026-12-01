@@ -360,7 +360,12 @@ func TestServer_UnixSocket(t *testing.T) {
 					return statErr == nil && info.Mode().Type() == fs.ModeSocket
 				}
 
-				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, httpUnixHealth, http.NoBody)
+				req, err := http.NewRequestWithContext(
+					t.Context(),
+					http.MethodGet,
+					"http://unix"+v1FlagChange,
+					http.NoBody,
+				)
 				require.NoError(t, err)
 
 				resp, err := client.Do(req)

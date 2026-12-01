@@ -84,7 +84,7 @@ func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 			rig.publish(t)
 			rig.poll(t)
 
-			info := configInfoOf(t, rig.url)
+			info := configInfoOf(t, rig.opsURL)
 
 			names := map[string]string{}
 			for _, obj := range info.Config.FlagSources.Objects {
@@ -208,7 +208,7 @@ func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
 	first.tick(t)
 	first.awaitGeneration(t, 2) // generation 1 is the empty first pass of the cold start
 
-	want := configInfoOf(t, first.url).Config.UnknownFields
+	want := configInfoOf(t, first.opsURL).Config.UnknownFields
 	require.Len(t, want, 1)
 	assert.Equal(t, controlplane.KindFlags, want[0].Kind)
 	assert.Contains(t, want[0].Fields[0], "/bool-flag.future00")
@@ -229,5 +229,5 @@ func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
 	second.awaitGeneration(t, 2)
 
 	require.Equal(t, cachestate.RestoreRestored, second.core.Status().Source.State.Restore)
-	assert.Equal(t, want, configInfoOf(t, second.url).Config.UnknownFields)
+	assert.Equal(t, want, configInfoOf(t, second.opsURL).Config.UnknownFields)
 }

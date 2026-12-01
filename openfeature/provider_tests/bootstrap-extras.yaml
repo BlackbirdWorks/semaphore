@@ -6,6 +6,7 @@ version: 2
 server:
   listeners:
     - {name: api, address: ":1033"}
+    - {name: ops, address: ":2033", role: ops}
 observability:
   logging: {level: info, format: json}
 connections:

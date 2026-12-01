@@ -39,6 +39,7 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		keys:     mock.Keys{Evaluation: []string{flagSetKey}, Admin: []string{adminKey}},
 	}
 
+	opsOption, opsURL := withOps(t, proxyConf)
 	log := newTestLogger(t)
 
 	wsService := stream.NewWebsocketService()
@@ -54,13 +55,14 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		WebsocketService: wsService,
 		SSEService:       sseService,
 		Metrics:          &metric.Metrics{},
-	}, log.Slog, api.WithListener(listener))
+	}, log.Slog, api.WithListener(listener), opsOption)
 	go srv.StartWithContext(context.Background())
 
 	t.Cleanup(func() { srv.Stop(context.Background()) })
 
 	baseURL := fmt.Sprintf(httpLocalhostD, port)
 	waitForServer(t, baseURL)
+	waitForServer(t, opsURL)
 
 	const evalBody = contextTargetingKeyUserOne
 
@@ -69,6 +71,8 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		method string
 		path   string
 		body   string
+		// ops is set for the endpoints that the ops listener serves.
+		ops bool
 		// keyInQuery is true for the streaming endpoints, which read the key from the apiKey query param.
 		keyInQuery bool
 		// wantAdmin is the status for an admin key when it is not 400: OFREP documents 403 for it.
@@ -93,7 +97,7 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		{name: "flag configuration", method: http.MethodPost, path: v1FlagConfiguration, body: `{}`},
 		{name: "flag change", method: http.MethodGet, path: v1FlagChange},
 		{name: "data collector", method: http.MethodPost, path: v1DataCollector, body: emptyEventsBody},
-		{name: "manifest", method: http.MethodGet, path: openfeatureV0Manifest},
+		{name: "manifest", method: http.MethodGet, path: openfeatureV0Manifest, ops: true},
 		{name: "websocket", method: http.MethodGet, path: streamV1Ws, keyInQuery: true},
 		{name: "sse", method: http.MethodGet, path: streamV1Sse, keyInQuery: true},
 	}
@@ -123,6 +127,10 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 				}
 
 				target := baseURL + endpoint.path
+				if endpoint.ops {
+					target = opsURL + endpoint.path
+				}
+
 				if endpoint.keyInQuery {
 					target += apiKeyQuery + url.QueryEscape(keyCase.key)
 				}

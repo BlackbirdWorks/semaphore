@@ -164,7 +164,7 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 	_, _, config := do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
 	bodies["flag configuration"] = string(config)
 
-	_, _, info := do(t, http.MethodGet, rig.url+"/info", "", nil)
+	_, _, info := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 	bodies["info"] = string(info)
 
 	families, err := rig.metrics.Registry.Gather()

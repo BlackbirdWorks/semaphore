@@ -57,7 +57,7 @@ func notPublicLine(count int) string {
 func droppedNotPublic(t *testing.T, rig *relayRig) string {
 	t.Helper()
 
-	_, metrics := get(t, rig.url+"/metrics", nil)
+	_, metrics := get(t, rig.opsURL+"/metrics", nil)
 
 	for line := range strings.SplitSeq(metrics, "\n") {
 		if strings.HasPrefix(line, `semaphore_events_dropped_total{reason="not_public"}`) {
@@ -93,6 +93,8 @@ func TestRunKeylessCallerSeesOnlyThePublicFlags(t *testing.T) {
 		wantAbsent   []string
 		wantKeys     []string
 		wantStatus   int
+		// onOps says that the ops listener serves the path.
+		onOps bool
 	}{
 		{
 			name: "the single evaluation of a private flag", method: http.MethodPost, path: "/v1/feature/f/eval",
@@ -115,8 +117,8 @@ func TestRunKeylessCallerSeesOnlyThePublicFlags(t *testing.T) {
 			body: `{"flags":["f","pub"]}`, wantStatus: http.StatusOK, wantKeys: []string{publicFlag},
 		},
 		{
-			name: "the manifest", method: http.MethodGet, path: "/openfeature/v0/manifest",
-			wantStatus: http.StatusOK, wantAbsent: []string{`"f"`},
+			name: "the manifest, served by the ops listener", method: http.MethodGet, path: "/openfeature/v0/manifest",
+			wantStatus: http.StatusOK, wantAbsent: []string{`"f"`}, onOps: true,
 		},
 		{
 			name: "the OFREP evaluation of a private flag", method: http.MethodPost, path: evalPath, body: bulkBody,
@@ -137,10 +139,15 @@ func TestRunKeylessCallerSeesOnlyThePublicFlags(t *testing.T) {
 				body   string
 			)
 
+			base := rig.url
+			if tt.onOps {
+				base = rig.opsURL
+			}
+
 			if tt.method == http.MethodGet {
-				status, body = get(t, rig.url+tt.path, http.Header{headerAccept: {mimeJSON}})
+				status, body = get(t, base+tt.path, http.Header{headerAccept: {mimeJSON}})
 			} else {
-				status, body = doRequest(t, tt.method, rig.url+tt.path, tt.body, jsonHeader())
+				status, body = doRequest(t, tt.method, base+tt.path, tt.body, jsonHeader())
 			}
 
 			assert.Equal(t, tt.wantStatus, status)

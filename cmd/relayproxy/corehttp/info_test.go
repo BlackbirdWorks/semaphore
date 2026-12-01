@@ -67,11 +67,11 @@ func infoConfig(t *testing.T, status *relaycore.Status) []byte {
 
 	srv, err := corehttp.New(
 		&statusSource{holder: flagruntime.NewHolder(), status: *status},
-		&corehttp.Config{Settings: &api.Settings{}, Streams: streams},
+		&corehttp.Config{Settings: &api.Settings{MonitoringPort: opsPort}, Streams: streams},
 	)
 	require.NoError(t, err)
 
-	code, _, body := do(t, http.MethodGet, serve(t, &srv)+"/info", "", nil)
+	code, _, body := do(t, http.MethodGet, serveOps(t, &srv)+"/info", "", nil)
 	require.Equal(t, http.StatusOK, code)
 
 	var info struct {

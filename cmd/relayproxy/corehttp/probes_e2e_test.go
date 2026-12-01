@@ -34,7 +34,7 @@ const (
 func (rig *v2) probe(tb testing.TB, path string) (int, string) {
 	tb.Helper()
 
-	code, _, body := do(tb, http.MethodGet, rig.url+path, "", nil)
+	code, _, body := do(tb, http.MethodGet, rig.opsURL+path, "", nil)
 
 	return code, strings.TrimSpace(string(body))
 }
@@ -74,7 +74,7 @@ func TestProbes_OutageAfterGoodLoadNeverUnready(t *testing.T) {
 		rig.wantProbe(t, "/livez", http.StatusOK, `{"live":true}`)
 	}
 
-	code, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+	code, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse
@@ -149,7 +149,7 @@ func TestInfo_CompatAndZeroFlagSets(t *testing.T) {
 
 	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"empty"}`)
 
-	code, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+	code, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 	require.Equal(t, http.StatusOK, code)
 
 	var raw map[string]json.RawMessage
@@ -190,7 +190,7 @@ func TestInfo_Degraded(t *testing.T) {
 	// the flag file that no longer parses keeps its last good version: the flag set serves, and /info names the file
 	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"serving"}`)
 
-	_, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+	_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 	for _, secret := range []string{tenantKey, "shaky-key", "gone-key", adminKey} {
 		assert.NotContains(t, string(body), secret)
@@ -281,7 +281,7 @@ semaphore_resource_count{kind="object",state="stale"} 0
 		"semaphore_config_reload_total", "semaphore_config_snapshot", "semaphore_resource_count",
 		"semaphore_resource_status"))
 
-	_, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+	_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 	var info model.InfoResponse
 	require.NoError(t, json.Unmarshal(body, &info))

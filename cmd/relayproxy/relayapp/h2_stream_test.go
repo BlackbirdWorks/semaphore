@@ -58,7 +58,7 @@ func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 	}{
 		{
 			name: "ofrep single", method: http.MethodPost, path: evalPath,
-			body: `{"context":{"targetingKey":"u"}}`, wantBody: `"value":1`,
+			body: bulkBody, wantBody: `"value":1`,
 		},
 		{
 			name: "ofrep bulk", method: http.MethodPost, path: ofrepBulkPath,
@@ -105,7 +105,7 @@ func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 		ended <- scanner.Err()
 	}()
 
-	awaitOpenStreams(t, client, rig.tlsURL(), corehttp.ClientCounts{SSE: 1}, "the stream client is registered")
+	awaitOpenStreams(t, client, rig.opsURL, corehttp.ClientCounts{SSE: 1}, "the stream client is registered")
 
 	rig.store.publish(2)
 	rig.poll()

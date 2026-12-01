@@ -112,7 +112,7 @@ func TestInfo_LostClaimIsListed(t *testing.T) {
 	_, err := rig.core.Refresh(ctx)
 	require.NoError(t, err)
 
-	info := configInfoOf(t, rig.url).Config.FlagSources
+	info := configInfoOf(t, rig.opsURL).Config.FlagSources
 	require.NotNil(t, info)
 	require.Len(t, info.Invalid, 1)
 	assert.Equal(t, connName+"/flagsets/two.yaml", info.Invalid[0].File)

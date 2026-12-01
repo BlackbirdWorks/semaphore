@@ -325,11 +325,11 @@ func (r *rig) eval(flag, key string) (answer, error) {
 	return got, err
 }
 
-// get returns the status code of a GET of the relay.
+// get returns the status code of a GET of the ops listener of the relay (probes and info).
 func (r *rig) get(tb testing.TB, path string) (int, []byte) {
 	tb.Helper()
 
-	req, err := http.NewRequestWithContext(tb.Context(), http.MethodGet, r.BaseURL+path, http.NoBody)
+	req, err := http.NewRequestWithContext(tb.Context(), http.MethodGet, r.OpsURL+path, http.NoBody)
 	require.NoError(tb, err)
 
 	resp, err := r.client.Do(req)

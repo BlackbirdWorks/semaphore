@@ -43,7 +43,7 @@ section() {
   echo "== ${label}: $((SECONDS - started)) s"
 }
 
-# wait_relay_proxy is a function waiting for the relay proxy to be started
+# wait_relay_proxy is a function waiting for the relay proxy to be started: the probes are on its ops port
 wait_relay_proxy () {
   PORT="$1"
   NB_ITERATION=10
@@ -86,9 +86,9 @@ sed "s#@DIR@#${PROVIDER_EXTRAS_DIR}#g" "${TESTS}/bootstrap-extras.yaml" >"${WORK
 RELAY_PIDS+=($!)
 
 # Waiting for the relay proxies to be ready
-wait_relay_proxy 1031
-wait_relay_proxy 1032
-wait_relay_proxy 1033
+wait_relay_proxy 2031
+wait_relay_proxy 2032
+wait_relay_proxy 2033
 
 # The suites below that start their own relay (the OFREP provider suites) use the binary built above, one relay per
 # suite or sequence, on free ports.

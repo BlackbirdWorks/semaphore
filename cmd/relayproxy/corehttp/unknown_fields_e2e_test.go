@@ -48,7 +48,7 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 	assert.Contains(t, string(evalBody), `"value":true`)
 
 	unknown := func() []model.UnknownFieldsInfo {
-		infoCode, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+		infoCode, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 		require.Equal(t, http.StatusOK, infoCode)
 		assert.NotContains(t, string(body), secretValue)
 
