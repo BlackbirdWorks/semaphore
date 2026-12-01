@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 // benchContext is a realistic context with a few attributes.
@@ -197,3 +199,86 @@ int-flag:
   defaultRule:
     percentage: {low: 50, high: 50}
 `
+
+// BenchmarkDynamicSegments is the cost of an evaluation that reaches a dynamic segment answered from the cache of
+// the resolver (one batch, no call to the store), against a flag of the same set that uses none.
+func BenchmarkDynamicSegments(b *testing.B) {
+	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	builder := viewBuilder(b, &memBinder{source: source})
+	built, buildErr := builder.Build(b.Context(), viewContent(b, lookupDoc))
+	require.NoError(b, buildErr)
+
+	builder.Commit(built)
+
+	set := built.Runtime.FlagSets["a"]
+	eval := flagruntime.NewEvaluator(newService(b), nil)
+	evalCtx := ffcontext.NewEvaluationContext(memberAlice)
+
+	for _, flag := range []string{"plain-flag", audienceFlag} {
+		b.Run(flag, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := eval.BoolVariationDetails(b.Context(), set, flag, evalCtx, false)
+				if err != nil {
+					require.NoError(b, err)
+				}
+			}
+		})
+	}
+
+	b.Run("all-flags", func(b *testing.B) {
+		b.ReportAllocs()
+
+		for b.Loop() {
+			_ = eval.AllFlagsState(b.Context(), set, evalCtx)
+		}
+	})
+}
+
+const staticAudienceDoc = segHeader + "  - name: audience\n    members: [alice, carol]\n"
+
+// loadedSnapshotSet is a flag set whose audience segment is a loaded snapshot of the same members.
+func loadedSnapshotSet(tb testing.TB) *flagruntime.FlagSet {
+	tb.Helper()
+
+	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice, carolKey}})
+	builder := viewBuilder(tb, &memBinder{source: source})
+	built, err := builder.Build(tb.Context(), viewContent(tb, audienceDoc(connAudiences, "")))
+	require.NoError(tb, err)
+
+	set := built.Runtime.FlagSets["a"]
+	require.NoError(tb, set.Segments.View.RefreshVersions(tb.Context(), time.Unix(1_000, 0)))
+
+	return set
+}
+
+func staticSet(tb testing.TB) *flagruntime.FlagSet {
+	tb.Helper()
+
+	built, err := viewBuilder(tb, &memBinder{}).Build(tb.Context(), viewContent(tb, staticAudienceDoc))
+	require.NoError(tb, err)
+
+	return built.Runtime.FlagSets["a"]
+}
+
+// BenchmarkSnapshotSegment is the evaluation of a flag that uses a loaded snapshot segment against the same flag over
+// a static segment with the same members. Allocations are the gate: a snapshot segment calls no store.
+func BenchmarkSnapshotSegment(b *testing.B) {
+	snap := loadedSnapshotSet(b)
+	eval := flagruntime.NewEvaluator(newService(b), nil)
+	evalCtx := ffcontext.NewEvaluationContext(memberAlice)
+
+	for name, set := range map[string]*flagruntime.FlagSet{"snapshot": snap, "static": staticSet(b)} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := eval.BoolVariationDetails(b.Context(), set, audienceFlag, evalCtx, false)
+				if err != nil {
+					require.NoError(b, err)
+				}
+			}
+		})
+	}
+}
