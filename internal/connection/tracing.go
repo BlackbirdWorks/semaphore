@@ -3,6 +3,8 @@ package connection
 import (
 	"context"
 
+	"github.com/aws/aws-sdk-go-v2/service/kinesis"
+	"github.com/aws/aws-sdk-go-v2/service/redshiftdata"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go/tracing"
@@ -27,6 +29,39 @@ func WithTracing(providers reltracing.Providers) Option {
 			f.sdkTracer = smithyoteltracing.Adapt(providers.TracerProvider)
 		}
 	}
+}
+
+// Tracing returns the providers the factory was given with [WithTracing]: the zero value when tracing is off.
+func (f *Factory) Tracing() reltracing.Providers { return f.tracing }
+
+// KinesisOptions are the options that make a Kinesis client built from a configuration of the factory record spans,
+// none when tracing is off, so that the client is built as it was.
+func (f *Factory) KinesisOptions() []func(*kinesis.Options) {
+	if f.sdkTracer == nil {
+		return nil
+	}
+
+	return []func(*kinesis.Options){func(opts *kinesis.Options) { opts.TracerProvider = f.sdkTracer }}
+}
+
+// SQSOptions are the options that make an SQS client built from a configuration of the factory record spans, none when
+// tracing is off.
+func (f *Factory) SQSOptions() []func(*sqs.Options) {
+	if f.sdkTracer == nil {
+		return nil
+	}
+
+	return []func(*sqs.Options){func(opts *sqs.Options) { opts.TracerProvider = f.sdkTracer }}
+}
+
+// RedshiftOptions are the options that make a Redshift Data API client built from a configuration of the factory record
+// spans, none when tracing is off.
+func (f *Factory) RedshiftOptions() []func(*redshiftdata.Options) {
+	if f.sdkTracer == nil {
+		return nil
+	}
+
+	return []func(*redshiftdata.Options){func(opts *redshiftdata.Options) { opts.TracerProvider = f.sdkTracer }}
 }
 
 // SQS returns an SQS client for the connection name, built from the configuration of the connection.
