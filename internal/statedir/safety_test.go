@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 // image is every file of the disk with its content: two images are equal when nothing was added, changed or removed.
@@ -184,12 +184,12 @@ func TestOpenOrDisable(t *testing.T) {
 		name            string
 		wantReason      string
 		wantLogContains []string
-		wantStatus      manifestreader.StateStatus
+		wantStatus      cachestate.StateStatus
 		wantStore       bool
 	}{
 		{
 			name: "a usable directory", wantReason: "", wantStore: true,
-			wantStatus: manifestreader.StateStatus{Enabled: true},
+			wantStatus: cachestate.StateStatus{Enabled: true},
 			prepare: func(*testing.T) statedir.Config {
 				return statedir.Config{FS: &memFS{disk: newMemDisk(), faults: &faults{}}, Dir: stateDirName}
 			},
@@ -197,8 +197,8 @@ func TestOpenOrDisable(t *testing.T) {
 		{
 			name:       "files of somebody else",
 			wantReason: statedir.DisabledUnsafe,
-			wantStatus: manifestreader.StateStatus{
-				Restore:        manifestreader.RestoreDisabled,
+			wantStatus: cachestate.StateStatus{
+				Restore:        cachestate.RestoreDisabled,
 				DisabledReason: statedir.DisabledUnsafe,
 			},
 			wantLogContains: []string{levelError, "reason=" + statedir.DisabledUnsafe},
@@ -212,8 +212,8 @@ func TestOpenOrDisable(t *testing.T) {
 		{
 			name:       "another layout version",
 			wantReason: statedir.DisabledForeignVersion,
-			wantStatus: manifestreader.StateStatus{
-				Restore:        manifestreader.RestoreDisabled,
+			wantStatus: cachestate.StateStatus{
+				Restore:        cachestate.RestoreDisabled,
 				DisabledReason: statedir.DisabledForeignVersion,
 			},
 			wantLogContains: []string{levelError, "reason=" + statedir.DisabledForeignVersion},
@@ -227,8 +227,8 @@ func TestOpenOrDisable(t *testing.T) {
 		{
 			name:       "another process holds it",
 			wantReason: statedir.DisabledLocked,
-			wantStatus: manifestreader.StateStatus{
-				Restore:        manifestreader.RestoreDisabled,
+			wantStatus: cachestate.StateStatus{
+				Restore:        cachestate.RestoreDisabled,
 				DisabledReason: statedir.DisabledLocked,
 			},
 			wantLogContains: []string{levelError, "reason=" + statedir.DisabledLocked},
@@ -246,8 +246,8 @@ func TestOpenOrDisable(t *testing.T) {
 		{
 			name:       "the system refuses access",
 			wantReason: statedir.DisabledUnsafe,
-			wantStatus: manifestreader.StateStatus{
-				Restore:        manifestreader.RestoreDisabled,
+			wantStatus: cachestate.StateStatus{
+				Restore:        cachestate.RestoreDisabled,
 				DisabledReason: statedir.DisabledUnsafe,
 			},
 			wantLogContains: []string{levelError, "reason=" + statedir.DisabledUnsafe},
@@ -258,8 +258,8 @@ func TestOpenOrDisable(t *testing.T) {
 		{
 			name:       "any other failure",
 			wantReason: statedir.DisabledError,
-			wantStatus: manifestreader.StateStatus{
-				Restore:        manifestreader.RestoreDisabled,
+			wantStatus: cachestate.StateStatus{
+				Restore:        cachestate.RestoreDisabled,
 				DisabledReason: statedir.DisabledError,
 			},
 			wantLogContains: []string{levelError, "reason=" + statedir.DisabledError},

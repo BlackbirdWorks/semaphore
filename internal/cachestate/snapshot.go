@@ -1,4 +1,4 @@
-package manifestreader
+package cachestate
 
 import (
 	"slices"
@@ -20,30 +20,9 @@ const (
 	StateMissing State = "missing"
 )
 
-// Reasons of a failed object, besides [ReasonError] and [ReasonDenied] of the store. The set is closed.
-const (
-	// ReasonMissing is a 404 answer: the manifest lists an object that is not there.
-	ReasonMissing = "missing"
-	// ReasonChecksumMismatch is a download whose sha256 is not the listed one.
-	ReasonChecksumMismatch = "checksum-mismatch"
-	// ReasonTooLarge is an entry whose listed size is above the object limit: it is not requested.
-	ReasonTooLarge = "too-large"
-	// ReasonNotRestored is an object that the restored state did not have: it is fetched after the first poll of
-	// the live manifest.
-	ReasonNotRestored = "not-restored"
-	// ReasonInvalidKey is an entry whose key is empty or starts with "/": keys are absolute bucket keys, and the
-	// entry is not requested.
-	ReasonInvalidKey = "invalid-key"
-	// ReasonInvalidSize is an entry whose listed size is below 1: it is not requested.
-	ReasonInvalidSize = "invalid-size"
-	// ReasonSizeMismatch is a download that is shorter or longer than the listed size.
-	ReasonSizeMismatch = "size-mismatch"
-	// ReasonUnknownConnection is an object of a connection the reader has no store for.
-	ReasonUnknownConnection = "unknown-connection"
-	// ReasonUnsupportedVersion is an object whose content version is newer than this reader supports: it is not
-	// requested, keeping its last good content as stale (or missing if none).
-	ReasonUnsupportedVersion = string(controlplane.CodeUnsupportedVersion)
-)
+// ReasonNotRestored is the reason of an object that the restored state did not have: it is fetched after the first
+// poll of the live source.
+const ReasonNotRestored = "not-restored"
 
 // ObjectState is what a snapshot says about one object name.
 type ObjectState struct {

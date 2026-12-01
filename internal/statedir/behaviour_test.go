@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 func TestStore_CostIsProportionalToTheChange(t *testing.T) {
@@ -66,7 +66,7 @@ func TestStore_GarbageCollection(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		second     manifestreader.Persist
+		second     cachestate.Persist
 		wantObject []string
 	}{
 		{
@@ -119,7 +119,7 @@ func TestStore_ByteBudget(t *testing.T) {
 	const budget = 8
 
 	tests := []struct {
-		persist     manifestreader.Persist
+		persist     cachestate.Persist
 		name        string
 		wantObjects []string
 		wantPartial bool
@@ -267,11 +267,11 @@ func TestStore_SavingANilSnapshotDoesNothing(t *testing.T) {
 	fault := &faults{}
 	run := openStore(t, &memFS{disk: newMemDisk(), faults: fault}, statedirConfig())
 
-	run.store.Hooks().Save(manifestreader.Persist{ETag: etagOne})
+	run.store.Hooks().Save(cachestate.Persist{ETag: etagOne})
 	run.flush()
 
 	assert.Zero(t, fault.steps)
-	assert.Equal(t, manifestreader.StateStatus{Enabled: true}, run.store.Hooks().StateStatus())
+	assert.Equal(t, cachestate.StateStatus{Enabled: true}, run.store.Hooks().StateStatus())
 }
 
 // TestStore_TheLockRefusesASecondOwner: the lock refuses the second owner, and the directory is free again once the
@@ -409,7 +409,7 @@ func TestStore_ASkippedParentFlushIsReportedLoggedOnceAndDoesNotDisable(t *testi
 	t.Parallel()
 
 	logs := &logBuffer{}
-	fsys := &memFS{disk: newMemDisk(), faults: &faults{}, parentSync: manifestreader.ParentSyncSkipped}
+	fsys := &memFS{disk: newMemDisk(), faults: &faults{}, parentSync: cachestate.ParentSyncSkipped}
 
 	store, hooks, reason := statedir.OpenOrDisable(statedir.Config{
 		FS: fsys, Dir: "cache/state", Logger: slog.New(slog.NewTextHandler(logs, nil)),
@@ -419,7 +419,7 @@ func TestStore_ASkippedParentFlushIsReportedLoggedOnceAndDoesNotDisable(t *testi
 
 	defer func() { require.NoError(t, store.Close()) }()
 
-	assert.Equal(t, manifestreader.ParentSyncSkipped, hooks.StateStatus().ParentSync)
+	assert.Equal(t, cachestate.ParentSyncSkipped, hooks.StateStatus().ParentSync)
 
 	lines := logs.lines()
 	require.Len(t, lines, 1, "logged once")

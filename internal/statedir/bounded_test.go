@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 // TestStore_RestoreDiscardsWhatIsNotWhatItWasSaved runs on the seam: a name that is not a regular file, a file above
@@ -25,54 +25,54 @@ func TestStore_RestoreDiscardsWhatIsNotWhatItWasSaved(t *testing.T) {
 		cfg          statedir.Config
 	}{
 		{
-			name: "an object that is not a regular file", wantRestore: manifestreader.RestorePartial,
+			name: "an object that is not a regular file", wantRestore: cachestate.RestorePartial,
 			damage:       func(d *memDisk) { d.irregular[objectFile(contentBeta)] = true },
 			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}},
 		},
 		{
-			name: "an object larger than its recorded size", wantRestore: manifestreader.RestorePartial,
+			name: "an object larger than its recorded size", wantRestore: cachestate.RestorePartial,
 			damage:       func(d *memDisk) { d.write(objectFile(contentBeta), []byte(strings.Repeat("b", 1<<20))) },
 			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}},
 		},
 		{
-			name: "an object smaller than its recorded size", wantRestore: manifestreader.RestorePartial,
+			name: "an object smaller than its recorded size", wantRestore: cachestate.RestorePartial,
 			damage:       func(d *memDisk) { d.write(objectFile(contentBeta), []byte("b")) },
 			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}},
 		},
 		{
 			name:         "a manifest copy that is not a regular file",
-			wantRestore:  manifestreader.RestoreEmpty,
-			wantErr:      manifestreader.ErrNothingRestored,
+			wantRestore:  cachestate.RestoreEmpty,
+			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
 			damage:       func(d *memDisk) { d.irregular[manifestName] = true },
 		},
 		{
 			name:         "a manifest copy above its limit",
-			wantRestore:  manifestreader.RestoreEmpty,
-			wantErr:      manifestreader.ErrNothingRestored,
+			wantRestore:  cachestate.RestoreEmpty,
+			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
 			cfg:          statedir.Config{MaxManifestBytes: 1 << 10, MaxObjects: 4},
 			damage:       func(d *memDisk) { d.write(manifestName, []byte(strings.Repeat("x", 1<<20))) },
 		},
 		{
 			name:         "more objects than the bound",
-			wantRestore:  manifestreader.RestoreEmpty,
-			wantErr:      manifestreader.ErrNothingRestored,
+			wantRestore:  cachestate.RestoreEmpty,
+			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
 			cfg:          statedir.Config{MaxObjects: 1},
 			damage:       func(*memDisk) {},
 		},
 		{
 			name:         "an object above the object bound",
-			wantRestore:  manifestreader.RestoreEmpty,
-			wantErr:      manifestreader.ErrNothingRestored,
+			wantRestore:  cachestate.RestoreEmpty,
+			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
 			cfg:          statedir.Config{MaxObjectBytes: 3},
 			damage:       func(*memDisk) {},
 		},
 		{
 			name:        "within every bound",
-			wantRestore: manifestreader.RestoreRestored,
+			wantRestore: cachestate.RestoreRestored,
 			cfg:         statedir.Config{MaxManifestBytes: 1 << 10, MaxObjectBytes: 64, MaxObjects: 2},
 			damage:      func(*memDisk) {},
 			wantRestored: wantRestored{

@@ -1,4 +1,4 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"context"
@@ -12,7 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 // wantGet is the outcome of one Get: a sentinel, or a FetchError with its fields, or an object.
@@ -26,24 +29,24 @@ type wantGet struct {
 	throttled  bool
 }
 
-func assertGet(t *testing.T, want *wantGet, obj manifestreader.Object, err error) {
+func assertGet(t *testing.T, want *wantGet, obj objectstore.Object, err error) {
 	t.Helper()
 
 	switch {
 	case want.sentinel != nil:
 		require.ErrorIs(t, err, want.sentinel)
-		assert.Equal(t, manifestreader.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, obj)
 	case want.reason != "":
-		fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
+		fetchErr, ok := errors.AsType[*objectstore.FetchError](err)
 		require.True(t, ok, "%v", err)
 		assert.Equal(t, want.reason, fetchErr.Reason)
 		assert.Equal(t, want.retryable, fetchErr.Retryable)
 		assert.Equal(t, want.throttled, fetchErr.Throttled)
 		assert.Equal(t, want.retryAfter, fetchErr.RetryAfter)
-		assert.Equal(t, manifestreader.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, obj)
 	default:
 		require.NoError(t, err)
-		assert.Equal(t, manifestreader.Object{ETag: want.etag, Bytes: []byte(want.body)}, obj)
+		assert.Equal(t, objectstore.Object{ETag: want.etag, Bytes: []byte(want.body)}, obj)
 	}
 }
 
@@ -63,13 +66,13 @@ func (a answer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(a.body))
 }
 
-func gcsStoreOn(t *testing.T, handler http.Handler) *manifestreader.GCSStore {
+func gcsStoreOn(t *testing.T, handler http.Handler) *gcsstore.Store {
 	t.Helper()
 
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+	store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 		Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/",
 	})
 	require.NoError(t, err)
@@ -78,15 +81,15 @@ func gcsStoreOn(t *testing.T, handler http.Handler) *manifestreader.GCSStore {
 	return store
 }
 
-func azStoreOn(t *testing.T, handler http.Handler) *manifestreader.AzureBlobStore {
+func azStoreOn(t *testing.T, handler http.Handler) *azurestore.Store {
 	t.Helper()
 
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
-	store, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+	store, err := azurestore.New(&azurestore.Config{
 		AccountName: azAccount, Container: azContainer, Endpoint: srv.URL + "/" + azAccount,
-		AccountKey: manifestreader.NewSecret(azKey()),
+		AccountKey: storekit.NewSecret(azKey()),
 	})
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
@@ -106,13 +109,13 @@ func TestGCSStore_Get(t *testing.T) {
 	t.Parallel()
 
 	generation := map[string]string{hdrGeneration: "7"}
-	cond := manifestreader.GetRequest{Key: keyYAML, ETag: "7", Limit: 100}
-	plain := manifestreader.GetRequest{Key: keyYAML, Limit: 100}
+	cond := objectstore.GetRequest{Key: keyYAML, ETag: "7", Limit: 100}
+	plain := objectstore.GetRequest{Key: keyYAML, Limit: 100}
 
 	tests := []struct {
 		name string
 		resp answer
-		req  manifestreader.GetRequest
+		req  objectstore.GetRequest
 		want wantGet
 	}{
 		{
@@ -125,16 +128,16 @@ func TestGCSStore_Get(t *testing.T) {
 			name: "304 for a condition",
 			resp: answer{status: 304},
 			req:  cond,
-			want: wantGet{sentinel: manifestreader.ErrNotModified},
+			want: wantGet{sentinel: objectstore.ErrNotModified},
 		},
 		{
 			name: "304 without a condition", resp: answer{status: 304}, req: plain,
-			want: wantGet{reason: manifestreader.ReasonError},
+			want: wantGet{reason: objectstore.ReasonError},
 		},
 		{
 			name: "an ETag that is no generation is no condition",
 			resp: answer{status: 200, body: bodyABC, headers: generation},
-			req: manifestreader.GetRequest{
+			req: objectstore.GetRequest{
 				Key:   keyYAML,
 				ETag:  "\"abc\"",
 				Limit: 100,
@@ -145,17 +148,17 @@ func TestGCSStore_Get(t *testing.T) {
 			name: "200 with the held generation",
 			resp: answer{status: 200, body: bodyABC, headers: generation},
 			req:  cond,
-			want: wantGet{sentinel: manifestreader.ErrNotModified},
+			want: wantGet{sentinel: objectstore.ErrNotModified},
 		},
 		{
 			name: "200 without a generation", resp: answer{status: 200, body: bodyABC}, req: plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
+			want: wantGet{reason: objectstore.ReasonError, retryable: true},
 		},
 		{
 			name: "404 for the object",
 			resp: answer{status: 404, body: `{"error":{"code":404,"message":"No such object: b/o"}}`},
 			req:  plain,
-			want: wantGet{sentinel: manifestreader.ErrNotFound},
+			want: wantGet{sentinel: objectstore.ErrNotFound},
 		},
 		{
 			name: "404 for the bucket",
@@ -165,17 +168,17 @@ func TestGCSStore_Get(t *testing.T) {
 				headers: map[string]string{hdrContentType: "application/json"},
 			},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonDenied},
+			want: wantGet{reason: objectstore.ReasonDenied},
 		},
-		{name: "403", resp: answer{status: 403}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
-		{name: "401", resp: answer{status: 401}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
-		{name: "400", resp: answer{status: 400}, req: plain, want: wantGet{reason: manifestreader.ReasonDenied}},
+		{name: "403", resp: answer{status: 403}, req: plain, want: wantGet{reason: objectstore.ReasonDenied}},
+		{name: "401", resp: answer{status: 401}, req: plain, want: wantGet{reason: objectstore.ReasonDenied}},
+		{name: "400", resp: answer{status: 400}, req: plain, want: wantGet{reason: objectstore.ReasonDenied}},
 		{
 			name: "429 with a wait",
 			resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "12"}},
 			req:  plain,
 			want: wantGet{
-				reason:     manifestreader.ReasonError,
+				reason:     objectstore.ReasonError,
 				retryable:  true,
 				throttled:  true,
 				retryAfter: 12 * time.Second,
@@ -186,47 +189,47 @@ func TestGCSStore_Get(t *testing.T) {
 			resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "99999"}},
 			req:  plain,
 			want: wantGet{
-				reason:     manifestreader.ReasonError,
+				reason:     objectstore.ReasonError,
 				retryable:  true,
 				throttled:  true,
-				retryAfter: manifestreader.MaxCloudRetryAfter,
+				retryAfter: storekit.MaxCloudRetryAfter,
 			},
 		},
 		{
 			name: "429 with no wait", resp: answer{status: 429}, req: plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true, throttled: true},
+			want: wantGet{reason: objectstore.ReasonError, retryable: true, throttled: true},
 		},
 		{
 			name: "503 with a wait",
 			resp: answer{status: 503, headers: map[string]string{hdrRetryAfter: "5"}},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true, retryAfter: 5 * time.Second},
+			want: wantGet{reason: objectstore.ReasonError, retryable: true, retryAfter: 5 * time.Second},
 		},
 		{
 			name: "500",
 			resp: answer{status: 500},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
+			want: wantGet{reason: objectstore.ReasonError, retryable: true},
 		},
 		{
 			name: "408",
 			resp: answer{status: 408},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
+			want: wantGet{reason: objectstore.ReasonError, retryable: true},
 		},
 		{
 			name: "body over the limit",
 			resp: answer{status: 200, body: strings.Repeat("x", 11), headers: generation},
-			req: manifestreader.GetRequest{
+			req: objectstore.GetRequest{
 				Key:   keyYAML,
 				Limit: 10,
 			},
-			want: wantGet{sentinel: manifestreader.ErrTooLarge},
+			want: wantGet{sentinel: objectstore.ErrTooLarge},
 		},
 		{
 			name: "body at the limit",
 			resp: answer{status: 200, body: strings.Repeat("x", 10), headers: generation},
-			req: manifestreader.GetRequest{
+			req: objectstore.GetRequest{
 				Key:   keyYAML,
 				Limit: 10,
 			},
@@ -235,21 +238,21 @@ func TestGCSStore_Get(t *testing.T) {
 		{
 			name: "a version that is no generation",
 			resp: answer{status: 200, headers: generation},
-			req: manifestreader.GetRequest{
+			req: objectstore.GetRequest{
 				Key:       keyYAML,
 				VersionID: bodyABC,
 				Limit:     10,
 			},
-			want: wantGet{sentinel: manifestreader.ErrNotFound},
+			want: wantGet{sentinel: objectstore.ErrNotFound},
 		},
 		{
 			name: "an unclean key",
 			resp: answer{status: 200, headers: generation},
-			req: manifestreader.GetRequest{
+			req: objectstore.GetRequest{
 				Key:   "../m.yaml",
 				Limit: 10,
 			},
-			want: wantGet{reason: manifestreader.ReasonDenied},
+			want: wantGet{reason: objectstore.ReasonDenied},
 		},
 	}
 
@@ -267,14 +270,14 @@ func TestAzureBlobStore_Get(t *testing.T) {
 	t.Parallel()
 
 	tag := map[string]string{"ETag": tagOne}
-	cond := manifestreader.GetRequest{Key: keyYAML, ETag: tagOne, Limit: 100}
-	plain := manifestreader.GetRequest{Key: keyYAML, Limit: 100}
+	cond := objectstore.GetRequest{Key: keyYAML, ETag: tagOne, Limit: 100}
+	plain := objectstore.GetRequest{Key: keyYAML, Limit: 100}
 	code := func(name string) map[string]string { return map[string]string{xmlCode: name} }
 
 	tests := []struct {
 		name string
 		resp answer
-		req  manifestreader.GetRequest
+		req  objectstore.GetRequest
 		want wantGet
 	}{
 		{
@@ -287,54 +290,54 @@ func TestAzureBlobStore_Get(t *testing.T) {
 			name: "304 for a condition",
 			resp: answer{status: 304},
 			req:  cond,
-			want: wantGet{sentinel: manifestreader.ErrNotModified},
+			want: wantGet{sentinel: objectstore.ErrNotModified},
 		},
 		{
 			name: "304 without a condition",
 			resp: answer{status: 304},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonError},
+			want: wantGet{reason: objectstore.ReasonError},
 		},
 		{
 			name: "200 with the held ETag",
 			resp: answer{status: 200, body: bodyABC, headers: tag},
 			req:  cond,
-			want: wantGet{sentinel: manifestreader.ErrNotModified},
+			want: wantGet{sentinel: objectstore.ErrNotModified},
 		},
 		{
 			name: "200 without an ETag", resp: answer{status: 200, body: bodyABC}, req: plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
+			want: wantGet{reason: objectstore.ReasonError, retryable: true},
 		},
 		{
 			name: "blob not found",
 			resp: answer{status: 404, headers: code("BlobNotFound")},
 			req:  plain,
-			want: wantGet{sentinel: manifestreader.ErrNotFound},
+			want: wantGet{sentinel: objectstore.ErrNotFound},
 		},
 		{
 			name: "container not found",
 			resp: answer{status: 404, headers: code("ContainerNotFound")},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonDenied},
+			want: wantGet{reason: objectstore.ReasonDenied},
 		},
 		{
 			name: "403",
 			resp: answer{status: 403, headers: code("AuthorizationFailure")},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonDenied},
+			want: wantGet{reason: objectstore.ReasonDenied},
 		},
 		{
 			name: "401",
 			resp: answer{status: 401, headers: code("AuthenticationFailed")},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonDenied},
+			want: wantGet{reason: objectstore.ReasonDenied},
 		},
 		{
 			name: "429 with a wait",
 			resp: answer{status: 429, headers: map[string]string{hdrRetryAfter: "12"}},
 			req:  plain,
 			want: wantGet{
-				reason:     manifestreader.ReasonError,
+				reason:     objectstore.ReasonError,
 				retryable:  true,
 				throttled:  true,
 				retryAfter: 12 * time.Second,
@@ -345,7 +348,7 @@ func TestAzureBlobStore_Get(t *testing.T) {
 			resp: answer{status: 503, headers: map[string]string{xmlCode: "ServerBusy", hdrRetryAfter: "30"}},
 			req:  plain,
 			want: wantGet{
-				reason:     manifestreader.ReasonError,
+				reason:     objectstore.ReasonError,
 				retryable:  true,
 				throttled:  true,
 				retryAfter: 30 * time.Second,
@@ -355,47 +358,47 @@ func TestAzureBlobStore_Get(t *testing.T) {
 			name: "503 without a code",
 			resp: answer{status: 503},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
+			want: wantGet{reason: objectstore.ReasonError, retryable: true},
 		},
 		{
 			name: "500",
 			resp: answer{status: 500},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonError, retryable: true},
+			want: wantGet{reason: objectstore.ReasonError, retryable: true},
 		},
 		{
 			name: "body over the limit",
 			resp: answer{status: 200, body: strings.Repeat("x", 11), headers: tag},
-			req: manifestreader.GetRequest{
+			req: objectstore.GetRequest{
 				Key:   keyYAML,
 				Limit: 10,
 			},
-			want: wantGet{sentinel: manifestreader.ErrTooLarge},
+			want: wantGet{sentinel: objectstore.ErrTooLarge},
 		},
 		{
 			name: "an unknown version",
 			resp: answer{status: 400, headers: code("InvalidQueryParameterValue")},
-			req: manifestreader.GetRequest{
+			req: objectstore.GetRequest{
 				Key:       keyYAML,
 				VersionID: "nope",
 				Limit:     10,
 			},
-			want: wantGet{sentinel: manifestreader.ErrNotFound},
+			want: wantGet{sentinel: objectstore.ErrNotFound},
 		},
 		{
 			name: "a 400 without a version",
 			resp: answer{status: 400},
 			req:  plain,
-			want: wantGet{reason: manifestreader.ReasonDenied},
+			want: wantGet{reason: objectstore.ReasonDenied},
 		},
 		{
 			name: "an unclean key",
 			resp: answer{status: 200, headers: tag},
-			req: manifestreader.GetRequest{
+			req: objectstore.GetRequest{
 				Key:   keyUnclean,
 				Limit: 10,
 			},
-			want: wantGet{reason: manifestreader.ReasonDenied},
+			want: wantGet{reason: objectstore.ReasonDenied},
 		},
 	}
 
@@ -431,14 +434,14 @@ func TestCloudStore_Requests(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		build func(t *testing.T, handler http.Handler) manifestreader.ObjectStore
-		req   manifestreader.GetRequest
+		build func(t *testing.T, handler http.Handler) objectstore.ObjectStore
+		req   objectstore.GetRequest
 		head  map[string]string
 		want  seen
 	}{
 		{
 			name: "gcs prefix, escaped key and generation", build: gcsStoreOnPrefix("tenant"),
-			req:  manifestreader.GetRequest{Key: "a b/c?d.yaml", ETag: "5", VersionID: "9", Limit: 10},
+			req:  objectstore.GetRequest{Key: "a b/c?d.yaml", ETag: "5", VersionID: "9", Limit: 10},
 			head: map[string]string{hdrGeneration: "9"},
 			want: seen{
 				path:  "/storage/v1/b/control/o/tenant%2Fa%20b%2Fc%3Fd.yaml",
@@ -447,7 +450,7 @@ func TestCloudStore_Requests(t *testing.T) {
 		},
 		{
 			name: "azure prefix, escaped key and version", build: azStoreOnPrefix("tenant"),
-			req:  manifestreader.GetRequest{Key: "a b/c?d.yaml", ETag: `"0x5"`, VersionID: "v9", Limit: 10},
+			req:  objectstore.GetRequest{Key: "a b/c?d.yaml", ETag: `"0x5"`, VersionID: "v9", Limit: 10},
 			head: map[string]string{"ETag": `"0x9"`},
 			want: seen{
 				path:        "/devaccount/control/tenant/a%20b/c%3Fd.yaml",
@@ -471,14 +474,14 @@ func TestCloudStore_Requests(t *testing.T) {
 	}
 }
 
-func gcsStoreOnPrefix(prefix string) func(*testing.T, http.Handler) manifestreader.ObjectStore {
-	return func(t *testing.T, handler http.Handler) manifestreader.ObjectStore {
+func gcsStoreOnPrefix(prefix string) func(*testing.T, http.Handler) objectstore.ObjectStore {
+	return func(t *testing.T, handler http.Handler) objectstore.ObjectStore {
 		t.Helper()
 
 		srv := httptest.NewServer(handler)
 		t.Cleanup(srv.Close)
 
-		store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+		store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 			Bucket: gcsBucket, Prefix: prefix, Endpoint: srv.URL + "/storage/v1/",
 		})
 		require.NoError(t, err)
@@ -488,16 +491,16 @@ func gcsStoreOnPrefix(prefix string) func(*testing.T, http.Handler) manifestread
 	}
 }
 
-func azStoreOnPrefix(prefix string) func(*testing.T, http.Handler) manifestreader.ObjectStore {
-	return func(t *testing.T, handler http.Handler) manifestreader.ObjectStore {
+func azStoreOnPrefix(prefix string) func(*testing.T, http.Handler) objectstore.ObjectStore {
+	return func(t *testing.T, handler http.Handler) objectstore.ObjectStore {
 		t.Helper()
 
 		srv := httptest.NewServer(handler)
 		t.Cleanup(srv.Close)
 
-		store, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+		store, err := azurestore.New(&azurestore.Config{
 			AccountName: azAccount, Container: azContainer, Prefix: prefix, Endpoint: srv.URL + "/" + azAccount,
-			AccountKey: manifestreader.NewSecret(azKey()),
+			AccountKey: storekit.NewSecret(azKey()),
 		})
 		require.NoError(t, err)
 		t.Cleanup(store.CloseIdleConnections)
@@ -524,7 +527,7 @@ func TestCloudStore_NoAnswer(t *testing.T) {
 	})
 
 	tests := []struct {
-		build func(t *testing.T, handler http.Handler) manifestreader.ObjectStore
+		build func(t *testing.T, handler http.Handler) objectstore.ObjectStore
 		name  string
 	}{{name: nameGCS, build: gcsStoreOnPrefix("")}, {name: nameAzure, build: azStoreOnPrefix("")}}
 
@@ -532,9 +535,9 @@ func TestCloudStore_NoAnswer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			obj, err := tt.build(t, cut).Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+			obj, err := tt.build(t, cut).Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 
-			assertGet(t, &wantGet{reason: manifestreader.ReasonError, retryable: true}, obj, err)
+			assertGet(t, &wantGet{reason: objectstore.ReasonError, retryable: true}, obj, err)
 			assert.NotContains(t, err.Error(), "127.0.0.1")
 		})
 	}

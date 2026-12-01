@@ -11,7 +11,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 // Errors of opening a cache directory.
@@ -91,7 +91,7 @@ type RootReport interface {
 	// check of the opener that the file it locked is still at the path), or after it was released and closed (Windows,
 	// which cannot remove an open file, and has no lock to protect).
 	UnlinkWhileLocked() bool
-	// ParentSync tells how the flush of the parents of a created directory went: [manifestreader.ParentSyncSkipped]
+	// ParentSync tells how the flush of the parents of a created directory went: [cachestate.ParentSyncSkipped]
 	// when it was skipped, empty otherwise.
 	ParentSync() string
 }
@@ -181,7 +181,7 @@ func NewOSFS() OSFS {
 // retried by the next Open of the same directory (an existing path does not mean its entry is durable), and Open
 // returns [ErrParentSync] until it succeeds. A parent that cannot be opened for the flush because of permissions is
 // skipped: the cache directory is a cache, so it is used, and the root reports
-// [manifestreader.ParentSyncSkipped] (after a power loss the directory entry itself may be missing, and the relay
+// [cachestate.ParentSyncSkipped] (after a power loss the directory entry itself may be missing, and the relay
 // then starts as on a first run).
 func (o OSFS) Open(dir string) (Root, error) { //nolint:ireturn // implements the FS seam, which returns an interface
 	clean := filepath.Clean(dir)
@@ -223,7 +223,7 @@ func (o OSFS) Open(dir string) (Root, error) { //nolint:ireturn // implements th
 
 	parentSync := ""
 	if skipped {
-		parentSync = manifestreader.ParentSyncSkipped
+		parentSync = cachestate.ParentSyncSkipped
 	}
 
 	flush := o.FlushDir
@@ -326,7 +326,7 @@ type osRoot struct {
 	parentSync string
 }
 
-// ParentSync reports [manifestreader.ParentSyncSkipped] when the flush of a created parent was skipped for lack of
+// ParentSync reports [cachestate.ParentSyncSkipped] when the flush of a created parent was skipped for lack of
 // permission.
 func (r *osRoot) ParentSync() string { return r.parentSync }
 

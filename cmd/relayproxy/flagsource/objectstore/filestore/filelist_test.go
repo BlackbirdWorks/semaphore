@@ -1,18 +1,19 @@
 //go:build unix
 
-package manifestreader_test
+package filestore_test
 
 import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
 const (
@@ -103,43 +104,11 @@ func TestFileStore_List(t *testing.T) {
 
 			store := newFileStoreAt(t, dir)
 
-			keys := listAll(t, store, tt.prefix, tt.limit)
+			keys := storetest.ListAll(t, store, tt.prefix, tt.limit)
 
 			assert.ElementsMatch(t, tt.wantKeys, keys)
 		})
 	}
-}
-
-// listAll lists every page of a prefix, and checks that no page is longer than the limit and that the keys come sorted.
-func listAll(t *testing.T, store manifestreader.Lister, prefix string, limit int) []string {
-	t.Helper()
-
-	var (
-		keys  []string
-		token string
-	)
-
-	for range 100 {
-		page, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: prefix, Token: token, Limit: limit})
-		require.NoError(t, err)
-		assert.LessOrEqual(t, len(page.Entries), limit)
-
-		for _, entry := range page.Entries {
-			keys = append(keys, entry.Key)
-		}
-
-		if page.Next == "" {
-			require.True(t, slices.IsSorted(keys), "the keys of the pages are sorted")
-
-			return keys
-		}
-
-		token = page.Next
-	}
-
-	require.FailNow(t, "the listing does not end")
-
-	return nil
 }
 
 // The marker moves when a file changes, and the read of a link that leaves the root is refused.
@@ -150,7 +119,7 @@ func TestFileStore_List_Markers(t *testing.T) {
 	writeTree(t, dir, map[string]string{listFile: "one"})
 
 	store := newFileStoreAt(t, dir)
-	req := manifestreader.ListRequest{Limit: 10}
+	req := objectstore.ListRequest{Limit: 10}
 
 	page, err := store.List(t.Context(), req)
 	require.NoError(t, err)
@@ -171,8 +140,8 @@ func TestFileStore_List_Markers(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "x.yaml"), []byte("x"), 0o600))
 	require.NoError(t, os.Symlink(filepath.Join(outside, "x.yaml"), filepath.Join(dir, "out.yaml")))
 
-	_, err = store.Get(t.Context(), manifestreader.GetRequest{Key: "out.yaml", Limit: 10})
-	require.ErrorIs(t, err, manifestreader.ErrOutsideRoot)
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "out.yaml", Limit: 10})
+	require.ErrorIs(t, err, filestore.ErrOutsideRoot)
 }
 
 func TestFileStore_List_Cancelled(t *testing.T) {
@@ -183,7 +152,7 @@ func TestFileStore_List_Cancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := store.List(ctx, manifestreader.ListRequest{Limit: 1})
+	_, err := store.List(ctx, objectstore.ListRequest{Limit: 1})
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -217,15 +186,15 @@ func TestFileStore_Head(t *testing.T) {
 			},
 		},
 		{
-			name: "a missing file", key: "nothing.yaml", wantErr: manifestreader.ErrNotFound,
+			name: "a missing file", key: "nothing.yaml", wantErr: objectstore.ErrNotFound,
 			setup: func(t *testing.T, _ string) { t.Helper() },
 		},
 		{
-			name: "a directory", key: "sets", wantErr: manifestreader.ErrNotFound,
+			name: "a directory", key: "sets", wantErr: objectstore.ErrNotFound,
 			setup: func(t *testing.T, dir string) { t.Helper(); writeTree(t, dir, map[string]string{listA: "a"}) },
 		},
 		{
-			name: "a link to a directory", key: "dirlink", wantErr: manifestreader.ErrNotFound,
+			name: "a link to a directory", key: "dirlink", wantErr: objectstore.ErrNotFound,
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
 				writeTree(t, dir, map[string]string{listA: "a"})
@@ -233,7 +202,7 @@ func TestFileStore_Head(t *testing.T) {
 			},
 		},
 		{
-			name: "a key that leaves the root", key: "../x.yaml", wantErr: manifestreader.ErrKeyRefused,
+			name: "a key that leaves the root", key: "../x.yaml", wantErr: filestore.ErrKeyRefused,
 			setup: func(t *testing.T, _ string) { t.Helper() },
 		},
 	}
@@ -258,7 +227,7 @@ func TestFileStore_Head(t *testing.T) {
 			require.NoError(t, err)
 
 			// the entry is the one of the listing
-			var want manifestreader.ListEntry
+			var want objectstore.ListEntry
 
 			for _, item := range listEntries(t, store) {
 				if item.Key == tt.key {
@@ -272,10 +241,10 @@ func TestFileStore_Head(t *testing.T) {
 	}
 }
 
-func listEntries(t *testing.T, store manifestreader.Lister) []manifestreader.ListEntry {
+func listEntries(t *testing.T, store objectstore.Lister) []objectstore.ListEntry {
 	t.Helper()
 
-	page, err := store.List(t.Context(), manifestreader.ListRequest{Limit: 100})
+	page, err := store.List(t.Context(), objectstore.ListRequest{Limit: 100})
 	require.NoError(t, err)
 
 	return page.Entries
@@ -297,12 +266,12 @@ func TestFileStore_Head_Cancelled(t *testing.T) {
 func TestNoHead(t *testing.T) {
 	t.Parallel()
 
-	var none manifestreader.NoHead
+	var none objectstore.NoHead
 
 	assert.False(t, none.CanHead())
 
 	_, err := none.Head(t.Context(), "k")
-	require.ErrorIs(t, err, manifestreader.ErrHeadUnsupported)
+	require.ErrorIs(t, err, objectstore.ErrHeadUnsupported)
 }
 
 // flagsFolder is the folder of the delimiter tests.
@@ -347,7 +316,7 @@ func TestFileStore_List_Delimiter(t *testing.T) {
 			writeTree(t, dir, tree)
 
 			page, err := newFileStoreAt(t, dir).List(
-				t.Context(), manifestreader.ListRequest{Prefix: tt.prefix, Delimiter: tt.delimiter},
+				t.Context(), objectstore.ListRequest{Prefix: tt.prefix, Delimiter: tt.delimiter},
 			)
 			require.NoError(t, err)
 

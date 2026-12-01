@@ -1,4 +1,4 @@
-package manifestreader_test
+package s3store_test
 
 import (
 	"cmp"
@@ -15,8 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -122,10 +123,10 @@ func TestS3Store_Get(t *testing.T) {
 
 	tests := []struct {
 		wantErrIs    error
-		wantFetchErr *manifestreader.FetchError
+		wantFetchErr *objectstore.FetchError
 		name         string
 		etag         string
-		wantObject   manifestreader.Object
+		wantObject   objectstore.Object
 		steps        []httpStep
 		wantRequests []seenRequest
 		limit        int64
@@ -134,12 +135,12 @@ func TestS3Store_Get(t *testing.T) {
 			name:         "200 returns the bytes and the ETag, unconditional without an ETag",
 			steps:        []httpStep{okAnswer("hello")},
 			limit:        100,
-			wantObject:   manifestreader.Object{Bytes: []byte("hello"), ETag: s3ETag},
+			wantObject:   objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag},
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
 			name: "200 exactly at the limit", steps: []httpStep{okAnswer("hello")}, limit: 5,
-			wantObject:   manifestreader.Object{Bytes: []byte("hello"), ETag: s3ETag},
+			wantObject:   objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag},
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
@@ -147,7 +148,7 @@ func TestS3Store_Get(t *testing.T) {
 			steps:     []httpStep{{status: http.StatusNotModified}},
 			etag:      s3ETag,
 			limit:     100,
-			wantErrIs: manifestreader.ErrNotModified,
+			wantErrIs: objectstore.ErrNotModified,
 			wantRequests: []seenRequest{
 				{Method: http.MethodGet, Path: wantPath, IfNoneMatch: s3ETag, Query: getQuery()},
 			},
@@ -156,25 +157,25 @@ func TestS3Store_Get(t *testing.T) {
 			name:         "404 NoSuchKey is not found and not retried",
 			steps:        []httpStep{{status: http.StatusNotFound, body: noSuchKeyXML}},
 			limit:        100,
-			wantErrIs:    manifestreader.ErrNotFound,
+			wantErrIs:    objectstore.ErrNotFound,
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
 			name: "404 without a body is not found", steps: []httpStep{{status: http.StatusNotFound}},
-			limit: 100, wantErrIs: manifestreader.ErrNotFound,
+			limit: 100, wantErrIs: objectstore.ErrNotFound,
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
 			name:  "404 NoSuchBucket is a configuration problem, not a missing object",
 			steps: []httpStep{{status: http.StatusNotFound, body: noSuchBucketXML}}, limit: 100,
-			wantFetchErr: &manifestreader.FetchError{Reason: manifestreader.ReasonDenied},
+			wantFetchErr: &objectstore.FetchError{Reason: objectstore.ReasonDenied},
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
 			name:         "403 is denied, not retryable, not retried",
 			steps:        []httpStep{{status: http.StatusForbidden, body: deniedXML}},
 			limit:        100,
-			wantFetchErr: &manifestreader.FetchError{Reason: manifestreader.ReasonDenied},
+			wantFetchErr: &objectstore.FetchError{Reason: objectstore.ReasonDenied},
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
@@ -184,7 +185,7 @@ func TestS3Store_Get(t *testing.T) {
 				okAnswer("hello"),
 			},
 			limit:      100,
-			wantObject: manifestreader.Object{Bytes: []byte("hello"), ETag: s3ETag},
+			wantObject: objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag},
 			wantRequests: []seenRequest{
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
@@ -200,7 +201,7 @@ func TestS3Store_Get(t *testing.T) {
 				{status: http.StatusInternalServerError, body: internalXML},
 				{status: http.StatusInternalServerError, body: internalXML},
 			}, limit: 100,
-			wantFetchErr: &manifestreader.FetchError{Reason: manifestreader.ReasonError, Retryable: true},
+			wantFetchErr: &objectstore.FetchError{Reason: objectstore.ReasonError, Retryable: true},
 			wantRequests: []seenRequest{
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
@@ -217,7 +218,7 @@ func TestS3Store_Get(t *testing.T) {
 				{status: http.StatusServiceUnavailable, body: slowDownXML},
 				{status: http.StatusServiceUnavailable, body: slowDownXML},
 			}, limit: 100,
-			wantFetchErr: &manifestreader.FetchError{Reason: manifestreader.ReasonError, Retryable: true},
+			wantFetchErr: &objectstore.FetchError{Reason: objectstore.ReasonError, Retryable: true},
 			wantRequests: []seenRequest{
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
@@ -230,7 +231,7 @@ func TestS3Store_Get(t *testing.T) {
 				{status: http.StatusBadRequest, body: slowDownXML}, {status: http.StatusBadRequest, body: slowDownXML},
 				{status: http.StatusBadRequest, body: slowDownXML},
 			}, limit: 100,
-			wantFetchErr: &manifestreader.FetchError{Reason: manifestreader.ReasonError, Retryable: true},
+			wantFetchErr: &objectstore.FetchError{Reason: objectstore.ReasonError, Retryable: true},
 			wantRequests: []seenRequest{
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
@@ -239,12 +240,12 @@ func TestS3Store_Get(t *testing.T) {
 		},
 		{
 			name: "a body over the limit is rejected", steps: []httpStep{okAnswer("hello world")}, limit: 5,
-			wantErrIs:    manifestreader.ErrTooLarge,
+			wantErrIs:    objectstore.ErrTooLarge,
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
 			name: "a zero limit accepts an empty body only", steps: []httpStep{okAnswer("")}, limit: 0,
-			wantObject:   manifestreader.Object{Bytes: []byte{}, ETag: s3ETag},
+			wantObject:   objectstore.Object{Bytes: []byte{}, ETag: s3ETag},
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 	}
@@ -259,25 +260,25 @@ func TestS3Store_Get(t *testing.T) {
 			fac := connection.New(connection.WithRoundTripper(transport))
 			require.NoError(t, fac.Set(s3Conn, s3Spec()))
 
-			store := manifestreader.NewS3Store(fac, s3Conn, s3Bucket)
+			store := s3store.New(fac, s3Conn, s3Bucket)
 
 			got, err := store.Get(
 				t.Context(),
-				manifestreader.GetRequest{Key: s3Prefix + "manifest.yaml", ETag: tt.etag, Limit: tt.limit},
+				objectstore.GetRequest{Key: s3Prefix + "manifest.yaml", ETag: tt.etag, Limit: tt.limit},
 			)
 
 			switch {
 			case tt.wantErrIs != nil:
 				require.ErrorIs(t, err, tt.wantErrIs)
-				assert.Equal(t, manifestreader.Object{}, got)
+				assert.Equal(t, objectstore.Object{}, got)
 			case tt.wantFetchErr != nil:
-				var fetchErr *manifestreader.FetchError
+				var fetchErr *objectstore.FetchError
 
 				require.ErrorAs(t, err, &fetchErr)
 				assert.Equal(t, tt.wantFetchErr.Reason, fetchErr.Reason)
 				assert.Equal(t, tt.wantFetchErr.Retryable, fetchErr.Retryable)
-				require.NotErrorIs(t, err, manifestreader.ErrNotFound)
-				require.NotErrorIs(t, err, manifestreader.ErrNotModified)
+				require.NotErrorIs(t, err, objectstore.ErrNotFound)
+				require.NotErrorIs(t, err, objectstore.ErrNotModified)
 			default:
 				require.NoError(t, err)
 				assert.Equal(t, tt.wantObject, got)
@@ -318,8 +319,8 @@ func TestS3Store_IfNoneMatchOnlyWithAnETag(t *testing.T) {
 			fac := connection.New(connection.WithRoundTripper(transport))
 			require.NoError(t, fac.Set(s3Conn, s3Spec()))
 
-			_, err := manifestreader.NewS3Store(fac, s3Conn, s3Bucket).
-				Get(t.Context(), manifestreader.GetRequest{Key: "k", ETag: tt.etag, Limit: 10})
+			_, err := s3store.New(fac, s3Conn, s3Bucket).
+				Get(t.Context(), objectstore.GetRequest{Key: "k", ETag: tt.etag, Limit: 10})
 			require.NoError(t, err)
 
 			assert.Equal(t, []seenRequest{{
@@ -338,13 +339,13 @@ func TestS3Store_TransportErrorIsRetryable(t *testing.T) {
 	fac := connection.New(connection.WithRoundTripper(transport))
 	require.NoError(t, fac.Set(s3Conn, s3Spec()))
 
-	_, err := manifestreader.NewS3Store(fac, s3Conn, s3Bucket).
-		Get(t.Context(), manifestreader.GetRequest{Key: "k", Limit: 10})
+	_, err := s3store.New(fac, s3Conn, s3Bucket).
+		Get(t.Context(), objectstore.GetRequest{Key: "k", Limit: 10})
 
-	var fetchErr *manifestreader.FetchError
+	var fetchErr *objectstore.FetchError
 
 	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, manifestreader.ReasonError, fetchErr.Reason)
+	assert.Equal(t, objectstore.ReasonError, fetchErr.Reason)
 	assert.True(t, fetchErr.Retryable)
 }
 
@@ -352,13 +353,13 @@ func TestS3Store_UnknownConnectionIsNotRetryable(t *testing.T) {
 	t.Parallel()
 
 	fac := connection.New()
-	_, err := manifestreader.NewS3Store(fac, "nope", s3Bucket).
-		Get(t.Context(), manifestreader.GetRequest{Key: "k", Limit: 10})
+	_, err := s3store.New(fac, "nope", s3Bucket).
+		Get(t.Context(), objectstore.GetRequest{Key: "k", Limit: 10})
 
-	var fetchErr *manifestreader.FetchError
+	var fetchErr *objectstore.FetchError
 
 	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, manifestreader.ReasonDenied, fetchErr.Reason)
+	assert.Equal(t, objectstore.ReasonDenied, fetchErr.Reason)
 	assert.False(t, fetchErr.Retryable)
 	assert.ErrorIs(t, err, connection.ErrUnknownConnection)
 }
@@ -372,8 +373,8 @@ func TestS3Store_CancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := manifestreader.NewS3Store(fac, s3Conn, s3Bucket).
-		Get(ctx, manifestreader.GetRequest{Key: "k", Limit: 10})
+	_, err := s3store.New(fac, s3Conn, s3Bucket).
+		Get(ctx, objectstore.GetRequest{Key: "k", Limit: 10})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.Canceled)
 }
@@ -397,13 +398,13 @@ func TestS3Store_VersionID(t *testing.T) {
 		{
 			name:  "404 NoSuchKey for a version is not found",
 			step:  httpStep{status: http.StatusNotFound, body: noSuchKeyXML},
-			want:  manifestreader.ErrNotFound,
+			want:  objectstore.ErrNotFound,
 			wantQ: getQuery("versionId", "v-1"),
 		},
 		{
 			name:  "400 InvalidArgument for a version is also not found",
 			step:  httpStep{status: http.StatusBadRequest, body: invalidArgumentXML},
-			want:  manifestreader.ErrNotFound,
+			want:  objectstore.ErrNotFound,
 			wantQ: getQuery("versionId", "v-1"),
 		},
 	}
@@ -416,8 +417,8 @@ func TestS3Store_VersionID(t *testing.T) {
 			fac := connection.New(connection.WithRoundTripper(transport))
 			require.NoError(t, fac.Set(s3Conn, s3Spec()))
 
-			_, err := manifestreader.NewS3Store(fac, s3Conn, s3Bucket).
-				Get(t.Context(), manifestreader.GetRequest{Key: "k", VersionID: "v-1", Limit: 10})
+			_, err := s3store.New(fac, s3Conn, s3Bucket).
+				Get(t.Context(), objectstore.GetRequest{Key: "k", VersionID: "v-1", Limit: 10})
 
 			if tt.want != nil {
 				require.ErrorIs(t, err, tt.want)
@@ -441,13 +442,13 @@ func TestS3Store_InvalidArgumentWithoutAVersionIsADenial(t *testing.T) {
 	fac := connection.New(connection.WithRoundTripper(transport))
 	require.NoError(t, fac.Set(s3Conn, s3Spec()))
 
-	_, err := manifestreader.NewS3Store(fac, s3Conn, s3Bucket).
-		Get(t.Context(), manifestreader.GetRequest{Key: "k", Limit: 10})
+	_, err := s3store.New(fac, s3Conn, s3Bucket).
+		Get(t.Context(), objectstore.GetRequest{Key: "k", Limit: 10})
 
-	var fetchErr *manifestreader.FetchError
+	var fetchErr *objectstore.FetchError
 
 	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, manifestreader.ReasonDenied, fetchErr.Reason)
+	assert.Equal(t, objectstore.ReasonDenied, fetchErr.Reason)
 }
 
 func TestS3Store_ContentLengthSizesTheBuffer(t *testing.T) {
@@ -465,7 +466,7 @@ func TestS3Store_ContentLengthSizesTheBuffer(t *testing.T) {
 			name:      "a Content-Length over the limit is refused before reading",
 			step:      okAnswer("hello world"),
 			limit:     5,
-			wantErrIs: manifestreader.ErrTooLarge,
+			wantErrIs: objectstore.ErrTooLarge,
 		},
 		{
 			name:      "a body shorter than its Content-Length is a broken transfer",
@@ -484,14 +485,14 @@ func TestS3Store_ContentLengthSizesTheBuffer(t *testing.T) {
 			fac := connection.New(connection.WithRoundTripper(transport))
 			require.NoError(t, fac.Set(s3Conn, s3Spec()))
 
-			got, err := manifestreader.NewS3Store(fac, s3Conn, s3Bucket).
-				Get(t.Context(), manifestreader.GetRequest{Key: "k", Limit: tt.limit})
+			got, err := s3store.New(fac, s3Conn, s3Bucket).
+				Get(t.Context(), objectstore.GetRequest{Key: "k", Limit: tt.limit})
 
 			switch {
 			case tt.wantErrIs != nil:
 				require.ErrorIs(t, err, tt.wantErrIs)
 			case tt.wantFetch:
-				var fetchErr *manifestreader.FetchError
+				var fetchErr *objectstore.FetchError
 
 				require.ErrorAs(t, err, &fetchErr)
 				assert.True(t, fetchErr.Retryable)

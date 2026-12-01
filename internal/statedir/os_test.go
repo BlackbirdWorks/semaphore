@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 func TestOS_TornFilesAreIgnored(t *testing.T) {
@@ -21,7 +21,7 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 		wantRestore string
 	}{
 		{
-			name: "manifest copy cut in half", wantRestore: manifestreader.RestoreEmpty,
+			name: "manifest copy cut in half", wantRestore: cachestate.RestoreEmpty,
 			damage: func(t *testing.T, dir string) {
 				t.Helper()
 
@@ -32,7 +32,7 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 			},
 		},
 		{
-			name: "object cut in half", wantRestore: manifestreader.RestorePartial,
+			name: "object cut in half", wantRestore: cachestate.RestorePartial,
 			damage: func(t *testing.T, dir string) {
 				t.Helper()
 
@@ -118,7 +118,7 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 		{
 			name: "a directory with content at the manifest copy", victim: manifestOf, fill: content,
 			wantVictim: untouchedVictim, wantSaveError: statedir.ReasonUnsafe,
-			wantRestoreErr: manifestreader.ErrNothingRestored,
+			wantRestoreErr: cachestate.ErrNothingRestored,
 			wantRestored:   nothingRestored(),
 		},
 	}

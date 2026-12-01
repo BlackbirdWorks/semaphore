@@ -1,6 +1,6 @@
 //go:build !unix
 
-package manifestreader
+package filestore
 
 import (
 	"errors"

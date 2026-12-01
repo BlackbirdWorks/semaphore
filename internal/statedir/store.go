@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -32,7 +32,7 @@ const (
 	envelopeEntry = 1 << 10
 )
 
-// Closed reasons of a failed save, in [manifestreader.StateStatus.LastSaveError] and the metrics.
+// Closed reasons of a failed save, in [cachestate.StateStatus.LastSaveError] and the metrics.
 const (
 	// ReasonNoSpace is a full disk or an exhausted quota.
 	ReasonNoSpace = "no-space"
@@ -44,7 +44,7 @@ const (
 	ReasonUnsafe = "unsafe"
 )
 
-// Closed reasons of a cache directory that is not used, in [manifestreader.StateStatus.DisabledReason].
+// Closed reasons of a cache directory that is not used, in [cachestate.StateStatus.DisabledReason].
 const (
 	// DisabledUnsafe is [ErrUnsafe]: a symbolic link, a file, a world-writable or unusable directory, or a
 	// directory that holds foreign files and no VERSION.
@@ -69,13 +69,13 @@ type Config struct {
 	// [OSFS] for the rules of an existing one.
 	Dir string
 	// MaxBytes bounds the bytes of objects on disk (the manifest copy comes on top). Zero is
-	// [manifestreader.DefaultMaxTotalBytes], the cap on the current objects of the reader. When the current
+	// [cachestate.DefaultMaxTotalBytes], the cap on the current objects of the reader. When the current
 	// objects do not fit, the stale ones are dropped first and then the current ones are kept in this order:
 	// the contents already on disk are kept first and the rest of the budget goes to the new ones, smallest first;
 	// such a save is a partial save, not an error.
 	MaxBytes int64
 	// MaxManifestBytes, MaxObjectBytes and MaxObjects bound what is read back (use the limits of the reader).
-	// Zero selects [manifestreader.DefaultMaxManifestBytes], [manifestreader.DefaultMaxObjectBytes] and
+	// Zero selects [cachestate.DefaultMaxManifestBytes], [cachestate.DefaultMaxObjectBytes] and
 	// [controlplane.DefaultMaxObjects]. A file above its bound is discarded without being read.
 	MaxManifestBytes int64
 	MaxObjectBytes   int64
@@ -96,7 +96,7 @@ type Store struct {
 	// drives the budget priority. disk is the narrower knowledge that lets a write be skipped.
 	present map[string]struct{}
 	dir     string
-	st      manifestreader.StateStatus
+	st      cachestate.StateStatus
 	max     int64
 	maxMan  int64
 	maxObj  int64
@@ -151,11 +151,11 @@ func New(cfg Config) (*Store, error) {
 
 	store := &Store{
 		fsys: fsys, root: root, dir: cfg.Dir, log: logger, wake: make(chan struct{}, 1), changed: make(chan struct{}),
-		max:     orDefault(cfg.MaxBytes, manifestreader.DefaultMaxTotalBytes),
-		maxMan:  orDefault(cfg.MaxManifestBytes, manifestreader.DefaultMaxManifestBytes),
-		maxObj:  orDefault(cfg.MaxObjectBytes, manifestreader.DefaultMaxObjectBytes),
+		max:     orDefault(cfg.MaxBytes, cachestate.DefaultMaxTotalBytes),
+		maxMan:  orDefault(cfg.MaxManifestBytes, cachestate.DefaultMaxManifestBytes),
+		maxObj:  orDefault(cfg.MaxObjectBytes, cachestate.DefaultMaxObjectBytes),
 		maxObjs: int(orDefault(int64(cfg.MaxObjects), controlplane.DefaultMaxObjects)),
-		disk:    diskState{objects: map[string]struct{}{}}, st: manifestreader.StateStatus{Enabled: true},
+		disk:    diskState{objects: map[string]struct{}{}}, st: cachestate.StateStatus{Enabled: true},
 	}
 
 	store.noteParentSync(context.Background(), root, nil)
@@ -306,9 +306,9 @@ func inspect(root Root) (bool, error) {
 // OpenOrDisable is [New] with the policy the relay uses: when the directory is refused ([ErrUnsafe], [ErrLocked],
 // [ErrForeignVersion], or any other failure) the relay runs without a cache directory and never fails to start.
 // It logs once at error level, and returns hooks that only report the refusal in the status
-// ([manifestreader.StateStatus.Restore] is [manifestreader.RestoreDisabled] and DisabledReason is one of the
+// ([cachestate.StateStatus.Restore] is [cachestate.RestoreDisabled] and DisabledReason is one of the
 // Disabled* codes), so the restore metric shows it. The store is nil then, and the reason is not empty.
-func OpenOrDisable(cfg Config) (*Store, manifestreader.Hooks, string) {
+func OpenOrDisable(cfg Config) (*Store, cachestate.Hooks, string) {
 	store, err := New(cfg)
 	if err == nil {
 		hooks := store.Hooks()
@@ -337,14 +337,14 @@ func OpenOrDisable(cfg Config) (*Store, manifestreader.Hooks, string) {
 	logger.LogAttrs(context.Background(), slog.LevelError,
 		"cache directory refused: the relay runs without one", slog.String("reason", reason))
 
-	status := manifestreader.StateStatus{Restore: manifestreader.RestoreDisabled, DisabledReason: reason}
+	status := cachestate.StateStatus{Restore: cachestate.RestoreDisabled, DisabledReason: reason}
 
-	return nil, manifestreader.Hooks{StateStatus: func() manifestreader.StateStatus { return status }}, reason
+	return nil, cachestate.Hooks{StateStatus: func() cachestate.StateStatus { return status }}, reason
 }
 
 // Hooks returns the hooks of the reader: Restore, Save and StateStatus.
-func (s *Store) Hooks() manifestreader.Hooks {
-	return manifestreader.Hooks{Restore: s.restore, Save: s.save, StateStatus: s.status}
+func (s *Store) Hooks() cachestate.Hooks {
+	return cachestate.Hooks{Restore: s.restore, Save: s.save, StateStatus: s.status}
 }
 
 // Close releases the directory and its lock. Call it after [Store.Run] returned. A second call does nothing.
@@ -385,7 +385,7 @@ func (s *Store) Run(ctx context.Context) {
 }
 
 // Flush returns when the writer is done with everything saved before the call: written, failed (the failure is in
-// [manifestreader.StateStatus]: Flush does not report it) or replaced by a newer snapshot. It needs [Store.Run]
+// [cachestate.StateStatus]: Flush does not report it) or replaced by a newer snapshot. It needs [Store.Run]
 // running; ctx bounds the wait.
 func (s *Store) Flush(ctx context.Context) error {
 	s.mu.Lock()
@@ -417,16 +417,16 @@ func (s *Store) noteParentSync(ctx context.Context, root Root, openErr error) {
 
 	switch {
 	case errors.Is(openErr, ErrParentSync):
-		s.st.ParentSync = manifestreader.ParentSyncPending
-	case s.st.ParentSync == manifestreader.ParentSyncPending && openErr == nil:
+		s.st.ParentSync = cachestate.ParentSyncPending
+	case s.st.ParentSync == cachestate.ParentSyncPending && openErr == nil:
 		s.st.ParentSync = ""
 	}
 
-	if root == nil || root.ParentSync() != manifestreader.ParentSyncSkipped {
+	if root == nil || root.ParentSync() != cachestate.ParentSyncSkipped {
 		return
 	}
 
-	s.st.ParentSync = manifestreader.ParentSyncSkipped
+	s.st.ParentSync = cachestate.ParentSyncSkipped
 
 	if !s.parentLogged {
 		s.parentLogged = true
@@ -440,7 +440,7 @@ func (s *Store) noteParentSync(ctx context.Context, root Root, openErr error) {
 	}
 }
 
-func (s *Store) status() manifestreader.StateStatus {
+func (s *Store) status() cachestate.StateStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

@@ -1,4 +1,4 @@
-package manifestreader
+package cachestate
 
 import (
 	"time"

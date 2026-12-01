@@ -10,8 +10,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // Run starts the loops (the reader, the source, the engine, the notification worker and the cache directory
@@ -268,7 +268,7 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 // closeStores releases the connections and the clients of the object stores.
 func (c *Core) closeStores(ctx context.Context) {
-	manifestreader.ReleaseStores(c.stores, func(err error) {
+	objectstore.ReleaseStores(c.stores, func(err error) {
 		c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
 	})
 }

@@ -1,4 +1,4 @@
-package manifestreader_test
+package httpstore_test
 
 import (
 	"bytes"
@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -35,7 +37,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 
 	tests := []struct {
 		// setup returns the base URL and adjusts the setting
-		setup   func(t *testing.T, cfg *manifestreader.HTTPStoreConfig) string
+		setup   func(t *testing.T, cfg *httpstore.Config) string
 		name    string
 		key     string
 		limit   int64
@@ -43,7 +45,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 	}{
 		{
 			name: "a name that does not resolve",
-			setup: func(_ *testing.T, cfg *manifestreader.HTTPStoreConfig) string {
+			setup: func(_ *testing.T, cfg *httpstore.Config) string {
 				cfg.AllowCleartext = true
 
 				return "http://no-such-host.invalid" + path
@@ -51,7 +53,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a refused connection",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, serveBody(bodyPayload))
@@ -62,7 +64,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a certificate the client does not trust",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				return startTLS(t, serveBody(bodyPayload), nil).URL + path
@@ -70,7 +72,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a handshake that never ends",
-			setup: func(t *testing.T, cfg *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, cfg *httpstore.Config) string {
 				t.Helper()
 
 				cfg.ConnectTimeout = shortWait
@@ -80,7 +82,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a redirect to another host",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, redirectTo("http://localhost:1"+path+"/x"))
@@ -90,7 +92,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a redirect that adds credentials",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +104,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a status the store does not map",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -114,7 +116,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a refusal by the server",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -126,7 +128,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a server error",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -139,7 +141,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a body above the limit",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, serveBody(strings.Repeat("x", 100)))
@@ -150,7 +152,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a body that is not delimited",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				return rawServer(t, "HTTP/1.0 200 OK\r\n\r\nabc") + path
@@ -158,7 +160,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a content encoding",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -171,7 +173,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		},
 		{
 			name: "a key that is refused",
-			setup: func(t *testing.T, _ *manifestreader.HTTPStoreConfig) string {
+			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
 				srv, _ := startHTTP(t, serveBody(bodyPayload))
@@ -186,10 +188,10 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := &manifestreader.HTTPStoreConfig{Headers: secret, MaxRedirects: -1}
+			cfg := &httpstore.Config{Headers: secret, MaxRedirects: -1}
 			cfg.BaseURL = tt.setup(t, cfg)
 
-			store, err := manifestreader.NewHTTPStore(cfg)
+			store, err := httpstore.New(cfg)
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)
 
@@ -203,7 +205,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 				limit = httpLimit
 			}
 
-			_, err = store.Get(t.Context(), manifestreader.GetRequest{Key: key, Limit: limit})
+			_, err = store.Get(t.Context(), objectstore.GetRequest{Key: key, Limit: limit})
 			require.Error(t, err)
 
 			var logged bytes.Buffer
@@ -258,11 +260,11 @@ func TestHTTPStore_RefusedHeaderHoldsNoValue(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := manifestreader.NewHTTPStore(&manifestreader.HTTPStoreConfig{
+			_, err := httpstore.New(&httpstore.Config{
 				BaseURL: "https://example.test/" + markerPath, Headers: headers,
 			})
 
-			require.ErrorIs(t, err, manifestreader.ErrHTTPHeader)
+			require.ErrorIs(t, err, storekit.ErrHTTPHeader)
 
 			for _, out := range []string{err.Error(), fmt.Sprintf(verbPlus, err), fmt.Sprintf(verbSharp, err)} {
 				assert.NotContains(t, out, markerValue)

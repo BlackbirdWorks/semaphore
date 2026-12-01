@@ -1,4 +1,4 @@
-package manifestreader_test
+package httpstore_test
 
 import (
 	"crypto/tls"
@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -63,14 +65,14 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := manifestreader.NewHTTPStore(&manifestreader.HTTPStoreConfig{
+			store, err := httpstore.New(&httpstore.Config{
 				BaseURL: tt.base, AllowCleartext: tt.allow, MaxRedirects: -1,
 			})
-			checkErr := manifestreader.ValidHTTPBaseURL(tt.base, tt.allow)
+			checkErr := storekit.ValidHTTPBaseURL(tt.base, tt.allow)
 
 			if tt.wantError {
-				require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
-				require.ErrorIs(t, checkErr, manifestreader.ErrInvalidConfig)
+				require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
+				require.ErrorIs(t, checkErr, objectstore.ErrInvalidConfig)
 				assert.Nil(t, store)
 				assert.NotContains(t, err.Error(), canaryURLSecret, "the message never repeats the URL")
 
@@ -138,7 +140,7 @@ func TestHTTPStore_HeaderRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := manifestreader.NewHTTPStore(&manifestreader.HTTPStoreConfig{
+			store, err := httpstore.New(&httpstore.Config{
 				BaseURL: "https://files.example.com/c", Headers: tt.headers, MaxRedirects: -1,
 			})
 
@@ -149,7 +151,7 @@ func TestHTTPStore_HeaderRules(t *testing.T) {
 				return
 			}
 
-			require.ErrorIs(t, err, manifestreader.ErrHTTPHeader)
+			require.ErrorIs(t, err, storekit.ErrHTTPHeader)
 			assert.Contains(t, err.Error(), tt.wantErr)
 			assert.NotContains(t, err.Error(), "header-CANARY", "the message never repeats a value")
 		})
@@ -160,55 +162,55 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		mod     func(*manifestreader.HTTPStoreConfig)
+		mod     func(*httpstore.Config)
 		name    string
 		wantErr string
 	}{
-		{name: "the default redirects", mod: func(*manifestreader.HTTPStoreConfig) {}},
+		{name: "the default redirects", mod: func(*httpstore.Config) {}},
 		{
-			name: "no redirects", mod: func(c *manifestreader.HTTPStoreConfig) { c.MaxRedirects = 0 },
+			name: "no redirects", mod: func(c *httpstore.Config) { c.MaxRedirects = 0 },
 		},
 		{
 			name: "the most redirects",
-			mod:  func(c *manifestreader.HTTPStoreConfig) { c.MaxRedirects = manifestreader.MaxHTTPRedirects },
+			mod:  func(c *httpstore.Config) { c.MaxRedirects = storekit.MaxHTTPRedirects },
 		},
 		{
 			name:    "more redirects than the bound",
-			mod:     func(c *manifestreader.HTTPStoreConfig) { c.MaxRedirects = manifestreader.MaxHTTPRedirects + 1 },
+			mod:     func(c *httpstore.Config) { c.MaxRedirects = storekit.MaxHTTPRedirects + 1 },
 			wantErr: "at most 10 redirects",
 		},
 		{
 			name: "the longest timeout",
-			mod:  func(c *manifestreader.HTTPStoreConfig) { c.RequestTimeout = manifestreader.MaxHTTPTimeout },
+			mod:  func(c *httpstore.Config) { c.RequestTimeout = storekit.MaxHTTPTimeout },
 		},
 		{
 			name:    "a timeout above the bound",
-			mod:     func(c *manifestreader.HTTPStoreConfig) { c.RequestTimeout = manifestreader.MaxHTTPTimeout + 1 },
+			mod:     func(c *httpstore.Config) { c.RequestTimeout = storekit.MaxHTTPTimeout + 1 },
 			wantErr: msgTimeoutBound,
 		},
 		{
 			name:    "a negative connect timeout",
-			mod:     func(c *manifestreader.HTTPStoreConfig) { c.ConnectTimeout = -time.Second },
+			mod:     func(c *httpstore.Config) { c.ConnectTimeout = -time.Second },
 			wantErr: "not negative",
 		},
 		{
 			name:    "a header timeout above the bound",
-			mod:     func(c *manifestreader.HTTPStoreConfig) { c.HeaderTimeout = 2 * manifestreader.MaxHTTPTimeout },
+			mod:     func(c *httpstore.Config) { c.HeaderTimeout = 2 * storekit.MaxHTTPTimeout },
 			wantErr: msgTimeoutBound,
 		},
 		{
 			name:    "a Retry-After bound above the bound",
-			mod:     func(c *manifestreader.HTTPStoreConfig) { c.MaxRetryAfter = 2 * manifestreader.MaxHTTPTimeout },
+			mod:     func(c *httpstore.Config) { c.MaxRetryAfter = 2 * storekit.MaxHTTPTimeout },
 			wantErr: msgTimeoutBound,
 		},
 		{
 			name:    "a CA bundle that holds no certificate",
-			mod:     func(c *manifestreader.HTTPStoreConfig) { c.CABundlePEM = []byte("not a certificate") },
+			mod:     func(c *httpstore.Config) { c.CABundlePEM = []byte("not a certificate") },
 			wantErr: "holds no certificate",
 		},
 		{
 			name: "a minimum below TLS 1.2 is raised to it",
-			mod:  func(c *manifestreader.HTTPStoreConfig) { c.MinTLSVersion = tls.VersionTLS10 },
+			mod:  func(c *httpstore.Config) { c.MinTLSVersion = tls.VersionTLS10 },
 		},
 	}
 
@@ -216,10 +218,10 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := &manifestreader.HTTPStoreConfig{BaseURL: "https://files.example.com/c", MaxRedirects: -1}
+			cfg := &httpstore.Config{BaseURL: "https://files.example.com/c", MaxRedirects: -1}
 			tt.mod(cfg)
 
-			store, err := manifestreader.NewHTTPStore(cfg)
+			store, err := httpstore.New(cfg)
 
 			if tt.wantErr == "" {
 				require.NoError(t, err)
@@ -228,7 +230,7 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 				return
 			}
 
-			require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
+			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.wantErr)
 		})
 	}
@@ -239,7 +241,7 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 func TestHTTPStore_NeverPrintsAHeaderOrACredential(t *testing.T) {
 	t.Parallel()
 
-	store := storeOn(t, "https://files.example.com/control/", func(c *manifestreader.HTTPStoreConfig) {
+	store := storeOn(t, "https://files.example.com/control/", func(c *httpstore.Config) {
 		c.Headers = map[string]string{"Authorization": canaryHeaderSecret}
 	})
 

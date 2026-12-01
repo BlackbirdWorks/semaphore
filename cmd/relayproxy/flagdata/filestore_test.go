@@ -11,7 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
 )
 
 const (
@@ -21,10 +22,10 @@ const (
 )
 
 // fileChain is a change source and a consumer on a directory, as the `file` connection reads it.
-func fileChain(t *testing.T, root string, store manifestreader.ObjectStore) *chain {
+func fileChain(t *testing.T, root string, store objectstore.ObjectStore) *chain {
 	t.Helper()
 
-	files, err := manifestreader.NewFileStore(root)
+	files, err := filestore.New(root)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = files.Close() })
@@ -132,20 +133,20 @@ func TestFileStore_RemovedFlagFileKeepsTheLastGoodVersion(t *testing.T) {
 
 // tearingStore changes the file between the two reads of a pass, as a writer that is still writing does.
 type tearingStore struct {
-	manifestreader.ObjectStore
+	objectstore.ObjectStore
 
 	root string
 	arm  atomic.Bool
 }
 
-func (s *tearingStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (s *tearingStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	obj, err := s.ObjectStore.Get(ctx, req)
 	if err == nil && req.Key == fsFlag && s.arm.CompareAndSwap(true, false) {
 		path := filepath.Join(s.root, filepath.FromSlash(fsFlag))
 
 		appendErr := appendTo(path, "# torn\n")
 		if appendErr != nil {
-			return manifestreader.Object{}, appendErr
+			return objectstore.Object{}, appendErr
 		}
 	}
 
@@ -181,7 +182,7 @@ func TestFileStore_TornReadIsUnreadableForThePass(t *testing.T) {
 	writeFile(t, root, fsFlag, flagFile(1))
 	writeFile(t, root, fsSet, setNoName)
 
-	files, err := manifestreader.NewFileStore(root)
+	files, err := filestore.New(root)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = files.Close() })

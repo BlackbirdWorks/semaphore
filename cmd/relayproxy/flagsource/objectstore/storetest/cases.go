@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
 const (
@@ -97,7 +97,7 @@ func allCases() []contractCase {
 		{name: "unknown-etag-returns-the-object", run: caseUnknownETag},
 		{name: "missing-is-not-found", run: caseMissing},
 		{name: "missing-version-is-not-found", run: caseMissingVersion, needs: []Capability{CapVersionCheck}},
-		{name: "version-id-reads-an-older-version", run: caseVersionID, needs: []Capability{CapVersions}},
+		{name: CaseVersionID, run: caseVersionID, needs: []Capability{CapVersions}},
 		{name: "denied-is-not-retryable", run: caseDenied, needs: []Capability{CapDeny}},
 		{name: "transient-is-retryable", run: caseTransient, needs: []Capability{CapTransient}},
 		{name: "throttled-is-retryable-and-throttled", run: caseThrottled, needs: []Capability{CapThrottle}},
@@ -113,7 +113,7 @@ func allCases() []contractCase {
 			needs: []Capability{CapReservedNameChars},
 		},
 		{name: "odd-keys-never-return-content", run: caseOddKeys},
-		{name: "unclean-keys-are-refused", run: caseKeyRefusal, needs: []Capability{CapKeyValidation}},
+		{name: CaseKeyRefusal, run: caseKeyRefusal, needs: []Capability{CapKeyValidation}},
 		{name: "object-and-child-keys-coexist", run: caseNestedKeys, needs: []Capability{CapNestedKeys}},
 		{name: "etag-is-stable-for-unchanged-content", run: caseETagStable},
 		{name: "etag-follows-content", run: caseETagFollowsContent},
@@ -127,7 +127,7 @@ func allCases() []contractCase {
 		{name: "ended-context-is-an-error", run: caseEndedContext},
 		{name: "cancel-while-reading", run: caseCancelWhileReading, needs: []Capability{CapHang}},
 		{name: "deadline-while-reading", run: caseDeadlineWhileReading, needs: []Capability{CapHang}},
-		{name: "cancel-while-reading-the-body", run: caseCancelWhileReadingBody, needs: []Capability{CapHangBody}},
+		{name: CaseBodyCancel, run: caseCancelWhileReadingBody, needs: []Capability{CapHangBody}},
 		{name: "cancel-leaves-nothing-behind", run: caseNoLeakAfterCancel, needs: []Capability{CapHang}},
 		{name: "gets-leave-no-goroutine-behind", run: caseGetsLeaveNothing},
 		{name: "concurrent-gets", run: caseConcurrentGets},
@@ -136,20 +136,20 @@ func allCases() []contractCase {
 }
 
 // get reads and, for every error, also checks that no object came with it: a failed read returns a zero Object.
-func get(ctx context.Context, t TB, fixture Fixture, key, etag string, limit int64) (manifestreader.Object, error) {
+func get(ctx context.Context, t TB, fixture Fixture, key, etag string, limit int64) (objectstore.Object, error) {
 	t.Helper()
 
-	return getRequest(ctx, t, fixture, manifestreader.GetRequest{Key: key, ETag: etag, Limit: limit})
+	return getRequest(ctx, t, fixture, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
 }
 
 func getRequest(
-	ctx context.Context, t TB, fixture Fixture, req manifestreader.GetRequest,
-) (manifestreader.Object, error) {
+	ctx context.Context, t TB, fixture Fixture, req objectstore.GetRequest,
+) (objectstore.Object, error) {
 	t.Helper()
 
 	obj, err := fixture.Store.Get(ctx, req)
 	if err != nil {
-		assert.Equal(t, manifestreader.Object{}, obj, "[failed-read-no-object] a failed read returns no object")
+		assert.Equal(t, objectstore.Object{}, obj, "[failed-read-no-object] a failed read returns no object")
 
 		return obj, fmt.Errorf("storetest: get %q: %w", req.Key, err)
 	}
@@ -160,7 +160,7 @@ func getRequest(
 // mustGet reads key and requires success.
 func mustGet(
 	t TB, fixture Fixture, key, etag string, limit int64, msgAndArgs ...any,
-) manifestreader.Object {
+) objectstore.Object {
 	t.Helper()
 
 	obj, err := get(t.Context(), t, fixture, key, etag, limit)
@@ -190,14 +190,14 @@ func sameBytes(t TB, want, got []byte, msgAndArgs ...any) {
 func wantFetchError(t TB, err error, reason string, retryable, throttled bool) {
 	t.Helper()
 
-	fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
+	fetchErr, ok := errors.AsType[*objectstore.FetchError](err)
 	require.True(t, ok, "want a *FetchError, got %T: %v", err, err)
 	assert.Equal(t, reason, fetchErr.Reason)
 	assert.Equal(t, retryable, fetchErr.Retryable, "[fault-retryable] Retryable")
 	assert.Equal(t, throttled, fetchErr.Throttled, "Throttled")
-	require.NotErrorIs(t, err, manifestreader.ErrNotFound)
-	require.NotErrorIs(t, err, manifestreader.ErrNotModified)
-	require.NotErrorIs(t, err, manifestreader.ErrTooLarge)
+	require.NotErrorIs(t, err, objectstore.ErrNotFound)
+	require.NotErrorIs(t, err, objectstore.ErrNotModified)
+	require.NotErrorIs(t, err, objectstore.ErrTooLarge)
 }
 
 func caseGetUnconditional(t TB, fixture Fixture) {
@@ -218,8 +218,8 @@ func caseConditionalUnchanged(t TB, fixture Fixture) {
 	first := mustGet(t, fixture, keyMain, "", bigLimit)
 
 	obj, err := get(t.Context(), t, fixture, keyMain, first.ETag, bigLimit)
-	require.ErrorIs(t, err, manifestreader.ErrNotModified)
-	assert.Equal(t, manifestreader.Object{}, obj, "a not-modified answer carries no body and no ETag")
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, objectstore.Object{}, obj, "a not-modified answer carries no body and no ETag")
 }
 
 func caseConditionalChanged(t TB, fixture Fixture) {
@@ -237,7 +237,7 @@ func caseConditionalChanged(t TB, fixture Fixture) {
 	assert.NotEqual(t, first.ETag, second.ETag)
 
 	_, err := get(t.Context(), t, fixture, keyMain, second.ETag, bigLimit)
-	require.ErrorIs(t, err, manifestreader.ErrNotModified, "the new ETag is current")
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the new ETag is current")
 }
 
 // staleETags writes the contents in turn to keyMain and returns the ETag of each, then writes content and returns
@@ -280,21 +280,21 @@ func caseMissing(t TB, fixture Fixture) {
 	t.Helper()
 
 	obj, err := get(t.Context(), t, fixture, keyMain, "", bigLimit)
-	require.ErrorIs(t, err, manifestreader.ErrNotFound, "[missing-never-written]")
-	assert.Equal(t, manifestreader.Object{}, obj)
+	require.ErrorIs(t, err, objectstore.ErrNotFound, "[missing-never-written]")
+	assert.Equal(t, objectstore.Object{}, obj)
 
 	mustPut(t, fixture, keyMain, []byte("x"))
 	etag := mustGet(t, fixture, keyMain, "", bigLimit).ETag
 	require.NoError(t, fixture.Backend.Delete(keyMain))
 
 	_, err = get(t.Context(), t, fixture, keyMain, "", bigLimit)
-	require.ErrorIs(t, err, manifestreader.ErrNotFound, "deleted")
+	require.ErrorIs(t, err, objectstore.ErrNotFound, "deleted")
 
 	_, err = get(t.Context(), t, fixture, keyMain, etag, bigLimit)
-	require.ErrorIs(t, err, manifestreader.ErrNotFound, "a deleted object is not a not-modified one")
+	require.ErrorIs(t, err, objectstore.ErrNotFound, "a deleted object is not a not-modified one")
 
 	_, err = get(t.Context(), t, fixture, "conformance/no/such/dir/object.json", "", bigLimit)
-	require.ErrorIs(t, err, manifestreader.ErrNotFound, "a missing directory on the path")
+	require.ErrorIs(t, err, objectstore.ErrNotFound, "a missing directory on the path")
 }
 
 func caseMissingVersion(t TB, fixture Fixture) {
@@ -302,10 +302,10 @@ func caseMissingVersion(t TB, fixture Fixture) {
 
 	mustPut(t, fixture, keyMain, []byte("x"))
 
-	_, err := getRequest(t.Context(), t, fixture, manifestreader.GetRequest{
+	_, err := getRequest(t.Context(), t, fixture, objectstore.GetRequest{
 		Key: keyMain, VersionID: "no-such-version", Limit: bigLimit,
 	})
-	require.ErrorIs(t, err, manifestreader.ErrNotFound, "[missing-version-not-found]")
+	require.ErrorIs(t, err, objectstore.ErrNotFound, "[missing-version-not-found]")
 }
 
 func caseVersionID(t TB, fixture Fixture) {
@@ -322,8 +322,8 @@ func caseVersionID(t TB, fixture Fixture) {
 	require.NotEmpty(t, id1)
 	require.NotEqual(t, id1, id2)
 
-	byVersion := func(id, etag string) (manifestreader.Object, error) {
-		return getRequest(t.Context(), t, fixture, manifestreader.GetRequest{
+	byVersion := func(id, etag string) (objectstore.Object, error) {
+		return getRequest(t.Context(), t, fixture, objectstore.GetRequest{
 			Key: keyMain, VersionID: id, ETag: etag, Limit: bigLimit,
 		})
 	}
@@ -340,7 +340,7 @@ func caseVersionID(t TB, fixture Fixture) {
 	sameBytes(t, second, mustGet(t, fixture, keyMain, "", bigLimit).Bytes, "no version id: the current one")
 
 	_, err = byVersion(id1, old.ETag)
-	require.ErrorIs(t, err, manifestreader.ErrNotModified, "an older version is unchanged for its own ETag")
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "an older version is unchanged for its own ETag")
 
 	again, err := byVersion(id1, current.ETag)
 	require.NoError(t, err)
@@ -375,25 +375,25 @@ func faultCase(t TB, fixture Fixture, fault Fault, reason string, retryable, thr
 	sameBytes(t, content, mustGet(t, fixture, keyMain, "", bigLimit).Bytes, "recovered")
 
 	_, err = get(t.Context(), t, fixture, keyMain, etag, bigLimit)
-	require.ErrorIs(t, err, manifestreader.ErrNotModified, "recovered, and the ETag is still the one of the content")
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "recovered, and the ETag is still the one of the content")
 }
 
 func caseDenied(t TB, fixture Fixture) {
 	t.Helper()
 
-	faultCase(t, fixture, FaultDenied, manifestreader.ReasonDenied, false, false)
+	faultCase(t, fixture, FaultDenied, objectstore.ReasonDenied, false, false)
 }
 
 func caseTransient(t TB, fixture Fixture) {
 	t.Helper()
 
-	faultCase(t, fixture, FaultTransient, manifestreader.ReasonError, true, false)
+	faultCase(t, fixture, FaultTransient, objectstore.ReasonError, true, false)
 }
 
 func caseThrottled(t TB, fixture Fixture) {
 	t.Helper()
 
-	faultCase(t, fixture, FaultThrottled, manifestreader.ReasonError, true, true)
+	faultCase(t, fixture, FaultThrottled, objectstore.ReasonError, true, true)
 }
 
 func caseLimitBoundary(t TB, fixture Fixture) {
@@ -423,7 +423,7 @@ func caseLimitBoundary(t TB, fixture Fixture) {
 			continue
 		}
 
-		require.ErrorIs(t, err, manifestreader.ErrTooLarge, "[limit-boundary-too-large] "+tt.name)
+		require.ErrorIs(t, err, objectstore.ErrTooLarge, "[limit-boundary-too-large] "+tt.name)
 	}
 }
 
@@ -439,14 +439,14 @@ func caseLimitZeroAndNegative(t TB, fixture Fixture) {
 
 	for _, limit := range limits {
 		_, err := get(t.Context(), t, fixture, keyMain, "", limit)
-		require.ErrorIs(t, err, manifestreader.ErrTooLarge, "[limit-nonpositive-too-large] limit %d, one byte", limit)
+		require.ErrorIs(t, err, objectstore.ErrTooLarge, "[limit-nonpositive-too-large] limit %d, one byte", limit)
 
 		empty := mustGet(t, fixture, keyOther, "", limit)
 		assert.Empty(t, empty.Bytes, "limit %d, empty object", limit)
 		assert.NotEmpty(t, empty.ETag, "limit %d, empty object", limit)
 
 		_, err = get(t.Context(), t, fixture, keyOther, empty.ETag, limit)
-		require.ErrorIs(t, err, manifestreader.ErrNotModified, "limit %d, empty object, current ETag", limit)
+		require.ErrorIs(t, err, objectstore.ErrNotModified, "limit %d, empty object, current ETag", limit)
 	}
 }
 
@@ -461,12 +461,12 @@ func caseConditionalOverLimit(t TB, fixture Fixture) {
 	obj, err := get(t.Context(), t, fixture, keyMain, etag, int64(len(content))-1)
 	require.Error(t, err)
 	assert.True(t,
-		errors.Is(err, manifestreader.ErrNotModified) || errors.Is(err, manifestreader.ErrTooLarge),
+		errors.Is(err, objectstore.ErrNotModified) || errors.Is(err, objectstore.ErrTooLarge),
 		"want not-modified or too-large, got %v", err)
-	assert.Equal(t, manifestreader.Object{}, obj, "never a body")
+	assert.Equal(t, objectstore.Object{}, obj, "never a body")
 
 	_, err = get(t.Context(), t, fixture, keyMain, stale[0], int64(len(content))-1)
-	require.ErrorIs(t, err, manifestreader.ErrTooLarge, "another ETag: the object is read and it is too large")
+	require.ErrorIs(t, err, objectstore.ErrTooLarge, "another ETag: the object is read and it is too large")
 }
 
 // caseLifecycle checks the lifecycle methods of the port: closing the idle connections is repeatable and a read
@@ -503,10 +503,10 @@ func caseEmptyObject(t TB, fixture Fixture) {
 	empty := mustGet(t, fixture, keyMain, "", bigLimit)
 
 	_, err := get(t.Context(), t, fixture, keyMain, empty.ETag, 0)
-	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	_, err = get(t.Context(), t, fixture, keyOther, "", 0)
-	require.ErrorIs(t, err, manifestreader.ErrTooLarge, "[empty-limit-zero-too-large] one byte over a limit of zero")
+	require.ErrorIs(t, err, objectstore.ErrTooLarge, "[empty-limit-zero-too-large] one byte over a limit of zero")
 
 	// the empty body and another body at the same key have different ETags
 	mustPut(t, fixture, keyMain, []byte("x"))
@@ -538,10 +538,10 @@ func caseLargeObject(t TB, fixture Fixture) {
 	sameBytes(t, content, obj.Bytes, "the 3 MiB body is returned whole at a limit equal to its size")
 
 	_, err := get(t.Context(), t, fixture, keyMain, "", size-1)
-	require.ErrorIs(t, err, manifestreader.ErrTooLarge)
+	require.ErrorIs(t, err, objectstore.ErrTooLarge)
 
 	_, err = get(t.Context(), t, fixture, keyMain, obj.ETag, size)
-	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
 }
 
 // caseKeyCharacters puts one object per key, with content of its own, and reads each back: the characters that
@@ -599,8 +599,8 @@ func caseOddKeys(t TB, fixture Fixture) {
 		_, err := get(t.Context(), t, fixture, key, "", bigLimit)
 		require.Error(t, err, "key %q", key)
 
-		_, isFetch := errors.AsType[*manifestreader.FetchError](err)
-		assert.True(t, isFetch || errors.Is(err, manifestreader.ErrNotFound), "key %q: %T %v", key, err, err)
+		_, isFetch := errors.AsType[*objectstore.FetchError](err)
+		assert.True(t, isFetch || errors.Is(err, objectstore.ErrNotFound), "key %q: %T %v", key, err, err)
 	}
 }
 
@@ -620,7 +620,7 @@ func caseKeyRefusal(t TB, fixture Fixture) {
 	for _, key := range refused {
 		_, err := get(t.Context(), t, fixture, key, "", bigLimit)
 		require.Error(t, err, "key %q", key)
-		wantFetchError(t, err, manifestreader.ReasonDenied, false, false)
+		wantFetchError(t, err, objectstore.ReasonDenied, false, false)
 	}
 }
 
@@ -649,7 +649,7 @@ func caseETagStable(t TB, fixture Fixture) {
 		sameBytes(t, first.Bytes, again.Bytes)
 
 		_, err := get(t.Context(), t, fixture, keyMain, first.ETag, bigLimit)
-		require.ErrorIs(t, err, manifestreader.ErrNotModified)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
 	}
 }
 
@@ -716,7 +716,7 @@ func caseETagFollowsContent(t TB, fixture Fixture) {
 		assert.NotEqual(t, first.ETag, second.ETag, "%d -> %d bytes", len(original), len(changed))
 
 		_, err = get(t.Context(), t, fixture, keyMain, second.ETag, bigLimit)
-		require.ErrorIs(t, err, manifestreader.ErrNotModified)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 		// and back: whatever the ETag of the original is now, it describes the original bytes
 		require.NoError(t, fixture.Backend.Overwrite(keyMain, original))
@@ -726,7 +726,7 @@ func caseETagFollowsContent(t TB, fixture Fixture) {
 		assert.NotEqual(t, second.ETag, back.ETag)
 
 		_, err = get(t.Context(), t, fixture, keyMain, back.ETag, bigLimit)
-		require.ErrorIs(t, err, manifestreader.ErrNotModified)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
 	}
 }
 
@@ -757,7 +757,7 @@ func caseETagDescribesBytes(t TB, fixture Fixture) {
 
 	contentA, contentB := []byte(`{"version":"A"}`), []byte(`{"version":"B-and-longer"}`)
 	// in turn, with no writer at work: the reads of a fixed sequence of contents
-	var seen []manifestreader.Object
+	var seen []objectstore.Object
 
 	// A read that starts after a write has returned sees that write: the contract of the store (S3 is strongly
 	// consistent since 2020, a file system and a database are too).
@@ -875,8 +875,8 @@ func caseEndedContext(t TB, fixture Fixture) {
 
 		_, err := get(tt.ctx, t, fixture, key, tt.etag, bigLimit)
 		require.ErrorIs(t, err, tt.want, "[ended-context-error] "+tt.name)
-		require.NotErrorIs(t, err, manifestreader.ErrNotFound, tt.name)
-		require.NotErrorIs(t, err, manifestreader.ErrNotModified, tt.name)
+		require.NotErrorIs(t, err, objectstore.ErrNotFound, tt.name)
+		require.NotErrorIs(t, err, objectstore.ErrNotModified, tt.name)
 	}
 }
 
@@ -919,7 +919,7 @@ func hungRead(ctx context.Context, t TB, fixture Fixture, hang *Hang) <-chan rea
 // readResult is what a read returned.
 type readResult struct {
 	err error
-	obj manifestreader.Object
+	obj objectstore.Object
 }
 
 // waitBoundKey is the key of the context value that carries a shorter wait bound.
@@ -990,7 +990,7 @@ func caseCancelWhileReading(t TB, fixture Fixture) {
 
 	err = awaitRead(t, done)
 	require.ErrorIs(t, err, context.Canceled)
-	require.NotErrorIs(t, err, manifestreader.ErrNotFound)
+	require.NotErrorIs(t, err, objectstore.ErrNotFound)
 	awaitIdle(t, hang, "the request is gone once the read has returned")
 }
 
@@ -1040,8 +1040,8 @@ func caseCancelWhileReadingBody(t TB, fixture Fixture) {
 
 	err = awaitRead(t, done)
 	require.ErrorIs(t, err, context.Canceled)
-	require.NotErrorIs(t, err, manifestreader.ErrNotFound)
-	require.NotErrorIs(t, err, manifestreader.ErrTooLarge)
+	require.NotErrorIs(t, err, objectstore.ErrNotFound)
+	require.NotErrorIs(t, err, objectstore.ErrTooLarge)
 	awaitIdle(t, hang, "the request is gone once the read has returned")
 
 	hang.Release()
@@ -1096,7 +1096,7 @@ func caseNoLeakAfterCancel(t TB, fixture Fixture) {
 	sameBytes(t, content, obj.Bytes)
 
 	_, err = get(t.Context(), t, fixture, keyMain, etag, bigLimit)
-	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
 }
 
 // caseGetsLeaveNothing makes reads of every outcome. That nothing is left running is checked, for this case as for
@@ -1125,7 +1125,7 @@ func caseConcurrentGets(t TB, fixture Fixture) {
 	t.Helper()
 
 	keys := []string{keyMain, keyOther, keyThird}
-	want := map[string]manifestreader.Object{}
+	want := map[string]objectstore.Object{}
 
 	for i, key := range keys {
 		mustPut(t, fixture, key, []byte("content of "+strconv.Itoa(i)))
@@ -1134,7 +1134,7 @@ func caseConcurrentGets(t TB, fixture Fixture) {
 
 	const workers, rounds = 16, 10
 
-	unchanged := manifestreader.ErrNotModified
+	unchanged := objectstore.ErrNotModified
 
 	var group sync.WaitGroup
 

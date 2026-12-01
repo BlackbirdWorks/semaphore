@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 // TestOS_RestoreDiscardsIrregularFilesWithoutBlocking puts a FIFO, a symbolic link, a directory and a sparse file
@@ -38,7 +38,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 		wantRestored wantRestored
 	}{
 		{
-			name: "a FIFO", victim: objectVictim, wantRestore: manifestreader.RestorePartial, wantRestored: onlyAlpha,
+			name: "a FIFO", victim: objectVictim, wantRestore: cachestate.RestorePartial, wantRestored: onlyAlpha,
 			replace: func(t *testing.T, name string) {
 				t.Helper()
 				require.NoError(t, syscall.Mkfifo(name, 0o600))
@@ -47,7 +47,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 		{
 			name:         "a symbolic link to a file that is fine",
 			victim:       objectVictim,
-			wantRestore:  manifestreader.RestorePartial,
+			wantRestore:  cachestate.RestorePartial,
 			wantRestored: onlyAlpha,
 			replace: func(t *testing.T, name string) {
 				t.Helper()
@@ -60,7 +60,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 		{
 			name:         "a directory",
 			victim:       objectVictim,
-			wantRestore:  manifestreader.RestorePartial,
+			wantRestore:  cachestate.RestorePartial,
 			wantRestored: onlyAlpha,
 			replace: func(t *testing.T, name string) {
 				t.Helper()
@@ -70,7 +70,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 		{
 			name:         "a sparse file of a terabyte",
 			victim:       objectVictim,
-			wantRestore:  manifestreader.RestorePartial,
+			wantRestore:  cachestate.RestorePartial,
 			wantRestored: onlyAlpha,
 			replace: func(t *testing.T, name string) {
 				t.Helper()
@@ -81,9 +81,9 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 		{
 			name:         "a FIFO as the manifest copy",
 			victim:       manifestVictim,
-			wantErr:      manifestreader.ErrNothingRestored,
+			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
-			wantRestore:  manifestreader.RestoreEmpty,
+			wantRestore:  cachestate.RestoreEmpty,
 			replace: func(t *testing.T, name string) {
 				t.Helper()
 				require.NoError(t, syscall.Mkfifo(name, 0o600))
@@ -92,9 +92,9 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 		{
 			name:         "a sparse file of a terabyte as the manifest copy",
 			victim:       manifestVictim,
-			wantErr:      manifestreader.ErrNothingRestored,
+			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
-			wantRestore:  manifestreader.RestoreEmpty,
+			wantRestore:  cachestate.RestoreEmpty,
 			replace: func(t *testing.T, name string) {
 				t.Helper()
 				require.NoError(t, os.WriteFile(name, nil, 0o600))
@@ -122,7 +122,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 
 			// no deferred Close: a restore that blocks on a FIFO holds the store, and the test must fail, not hang
 			type result struct {
-				restored *manifestreader.Restored
+				restored *cachestate.Restored
 				err      error
 			}
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/internal/bodyread"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit/internal/bodyread"
 )
 
 // BenchmarkReadBody measures the body read of the object stores for a small body and a large limit, with and without

@@ -1,4 +1,4 @@
-package manifestreader_test
+package filestore_test
 
 import (
 	"os"

@@ -1,4 +1,4 @@
-package manifestreader_test
+package objectstore_test
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
 const (
@@ -49,8 +49,8 @@ type loggedStore struct {
 	name     string
 }
 
-func (*loggedStore) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
-	return manifestreader.Object{}, manifestreader.ErrNotFound
+func (*loggedStore) Get(context.Context, objectstore.GetRequest) (objectstore.Object, error) {
+	return objectstore.Object{}, objectstore.ErrNotFound
 }
 
 func (s *loggedStore) Close() error {
@@ -63,48 +63,48 @@ func (s *loggedStore) CloseIdleConnections() { s.log.add("idle " + s.name) }
 
 // idleOnlyStore has nothing to release but the idle connections: it embeds the default for Close.
 type idleOnlyStore struct {
-	manifestreader.NoLifecycle
+	objectstore.NoLifecycle
 
 	log *lifecycleLog
 }
 
-func (*idleOnlyStore) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
-	return manifestreader.Object{}, manifestreader.ErrNotFound
+func (*idleOnlyStore) Get(context.Context, objectstore.GetRequest) (objectstore.Object, error) {
+	return objectstore.Object{}, objectstore.ErrNotFound
 }
 
 func (s *idleOnlyStore) CloseIdleConnections() { s.log.add("idle only") }
 
 // bareStore embeds the whole default.
-type bareStore struct{ manifestreader.NoLifecycle }
+type bareStore struct{ objectstore.NoLifecycle }
 
-func (bareStore) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
-	return manifestreader.Object{}, manifestreader.ErrNotFound
+func (bareStore) Get(context.Context, objectstore.GetRequest) (objectstore.Object, error) {
+	return objectstore.Object{}, objectstore.ErrNotFound
 }
 
 var (
-	_ manifestreader.ObjectStore = (*loggedStore)(nil)
-	_ manifestreader.ObjectStore = (*idleOnlyStore)(nil)
-	_ manifestreader.ObjectStore = bareStore{}
+	_ objectstore.ObjectStore = (*loggedStore)(nil)
+	_ objectstore.ObjectStore = (*idleOnlyStore)(nil)
+	_ objectstore.ObjectStore = bareStore{}
 )
 
 func TestReleaseStores(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		build      func(log *lifecycleLog) []manifestreader.ObjectStore
+		build      func(log *lifecycleLog) []objectstore.ObjectStore
 		name       string
 		wantCalls  []string
 		wantErrors []error
 	}{
 		{
 			name:      "no store: nothing happens",
-			build:     func(*lifecycleLog) []manifestreader.ObjectStore { return nil },
+			build:     func(*lifecycleLog) []objectstore.ObjectStore { return nil },
 			wantCalls: nil,
 		},
 		{
 			name: "every idle pool first, then every client, each once, in the given order",
-			build: func(log *lifecycleLog) []manifestreader.ObjectStore {
-				return []manifestreader.ObjectStore{
+			build: func(log *lifecycleLog) []objectstore.ObjectStore {
+				return []objectstore.ObjectStore{
 					&loggedStore{name: "a", log: log}, &loggedStore{name: "b", log: log},
 				}
 			},
@@ -112,15 +112,15 @@ func TestReleaseStores(t *testing.T) {
 		},
 		{
 			name: "a store with the default lifecycle does nothing and one with an idle pool only closes it",
-			build: func(log *lifecycleLog) []manifestreader.ObjectStore {
-				return []manifestreader.ObjectStore{bareStore{}, &idleOnlyStore{log: log}}
+			build: func(log *lifecycleLog) []objectstore.ObjectStore {
+				return []objectstore.ObjectStore{bareStore{}, &idleOnlyStore{log: log}}
 			},
 			wantCalls: []string{"idle only"},
 		},
 		{
 			name: "a failing Close is reported and does not stop the others",
-			build: func(log *lifecycleLog) []manifestreader.ObjectStore {
-				return []manifestreader.ObjectStore{
+			build: func(log *lifecycleLog) []objectstore.ObjectStore {
+				return []objectstore.ObjectStore{
 					&loggedStore{name: "a", log: log, closeErr: errCloseA},
 					&loggedStore{name: "b", log: log},
 					&loggedStore{name: "c", log: log, closeErr: errCloseC},
@@ -139,7 +139,7 @@ func TestReleaseStores(t *testing.T) {
 
 			var gotErrors []error
 
-			manifestreader.ReleaseStores(tt.build(log), func(err error) { gotErrors = append(gotErrors, err) })
+			objectstore.ReleaseStores(tt.build(log), func(err error) { gotErrors = append(gotErrors, err) })
 
 			assert.Equal(t, tt.wantCalls, log.take())
 			assert.Equal(t, tt.wantErrors, gotErrors)
@@ -151,16 +151,16 @@ func TestReleaseStores_NilReporter(t *testing.T) {
 	t.Parallel()
 
 	log := &lifecycleLog{}
-	stores := []manifestreader.ObjectStore{&loggedStore{name: "a", log: log, closeErr: errCloseA}}
+	stores := []objectstore.ObjectStore{&loggedStore{name: "a", log: log, closeErr: errCloseA}}
 
-	require.NotPanics(t, func() { manifestreader.ReleaseStores(stores, nil) })
+	require.NotPanics(t, func() { objectstore.ReleaseStores(stores, nil) })
 	assert.Equal(t, []string{idleA, closeA}, log.take())
 }
 
 func TestNoLifecycle(t *testing.T) {
 	t.Parallel()
 
-	var lifecycle manifestreader.NoLifecycle
+	var lifecycle objectstore.NoLifecycle
 
 	require.NoError(t, lifecycle.Close())
 	assert.NotPanics(t, lifecycle.CloseIdleConnections)

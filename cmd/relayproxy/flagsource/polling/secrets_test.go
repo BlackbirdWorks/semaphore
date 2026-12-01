@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // The failure of an HTTP store that the flag set names holds neither the value of its header nor the path of the
@@ -32,7 +32,7 @@ func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	store, err := manifestreader.NewHTTPStore(&manifestreader.HTTPStoreConfig{
+	store, err := httpstore.New(&httpstore.Config{
 		BaseURL: srv.URL + "/" + markerPath, Headers: map[string]string{"Authorization": "Bearer " + marker},
 	})
 	require.NoError(t, err)

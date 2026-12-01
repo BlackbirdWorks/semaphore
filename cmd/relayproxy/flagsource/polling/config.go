@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // Defaults and limits of a [Config].
@@ -70,9 +70,9 @@ var (
 // set, never found out by a type assertion.
 type Backend struct {
 	// Store reads one object.
-	Store manifestreader.ObjectStore
+	Store objectstore.ObjectStore
 	// Lister lists a prefix; nil when the kind cannot list.
-	Lister manifestreader.Lister
+	Lister objectstore.Lister
 	// ReadTwice makes a pass read an object that changed twice and compare the two reads: a writer that is still
 	// writing (a local file) changes the bytes between them. A remote store replaces an object atomically and does not
 	// need it.

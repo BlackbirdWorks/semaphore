@@ -1,6 +1,6 @@
 //go:build docker
 
-package manifestreader_test
+package filestore_test
 
 import (
 	"testing"

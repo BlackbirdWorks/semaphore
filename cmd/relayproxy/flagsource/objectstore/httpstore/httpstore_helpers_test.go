@@ -1,4 +1,4 @@
-package manifestreader_test
+package httpstore_test
 
 import (
 	"context"
@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 )
 
 const (
@@ -72,15 +73,15 @@ func startHTTP(t *testing.T, handler http.Handler) (*httptest.Server, *httpLog) 
 }
 
 // storeOn builds a store for the base URL; mod adjusts the setting. A negative MaxRedirects is the default.
-func storeOn(t *testing.T, base string, mod func(*manifestreader.HTTPStoreConfig)) *manifestreader.HTTPStore {
+func storeOn(t *testing.T, base string, mod func(*httpstore.Config)) *httpstore.Store {
 	t.Helper()
 
-	cfg := &manifestreader.HTTPStoreConfig{BaseURL: base, MaxRedirects: -1}
+	cfg := &httpstore.Config{BaseURL: base, MaxRedirects: -1}
 	if mod != nil {
 		mod(cfg)
 	}
 
-	store, err := manifestreader.NewHTTPStore(cfg)
+	store, err := httpstore.New(cfg)
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
@@ -88,20 +89,20 @@ func storeOn(t *testing.T, base string, mod func(*manifestreader.HTTPStoreConfig
 }
 
 func getHTTP(
-	ctx context.Context, store *manifestreader.HTTPStore, key, tag string,
-) (manifestreader.Object, error) {
-	return store.Get(ctx, manifestreader.GetRequest{Key: key, ETag: tag, Limit: httpLimit})
+	ctx context.Context, store *httpstore.Store, key, tag string,
+) (objectstore.Object, error) {
+	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: tag, Limit: httpLimit})
 }
 
 // httpWant is what a Get must give. Exactly one of the results is set.
 type httpWant struct {
 	// cause is an error that errors.Is must find in a failure.
 	cause error
-	// reason, retryable, throttled and retryAfter are the fields of the [*manifestreader.FetchError].
+	// reason, retryable, throttled and retryAfter are the fields of the [*objectstore.FetchError].
 	reason     string
 	body       string
 	retryAfter time.Duration
-	// fetchError says that the result is a [*manifestreader.FetchError].
+	// fetchError says that the result is a [*objectstore.FetchError].
 	fetchError  bool
 	retryable   bool
 	throttled   bool
@@ -110,27 +111,27 @@ type httpWant struct {
 	tooLarge    bool
 }
 
-func assertHTTP(t *testing.T, want *httpWant, obj manifestreader.Object, err error) {
+func assertHTTP(t *testing.T, want *httpWant, obj objectstore.Object, err error) {
 	t.Helper()
 
 	switch {
 	case want.notFound:
-		require.ErrorIs(t, err, manifestreader.ErrNotFound)
-		assert.Equal(t, manifestreader.Object{}, obj)
+		require.ErrorIs(t, err, objectstore.ErrNotFound)
+		assert.Equal(t, objectstore.Object{}, obj)
 	case want.notModified:
-		require.ErrorIs(t, err, manifestreader.ErrNotModified)
-		assert.Equal(t, manifestreader.Object{}, obj)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
+		assert.Equal(t, objectstore.Object{}, obj)
 	case want.tooLarge:
-		require.ErrorIs(t, err, manifestreader.ErrTooLarge)
-		assert.Equal(t, manifestreader.Object{}, obj)
+		require.ErrorIs(t, err, objectstore.ErrTooLarge)
+		assert.Equal(t, objectstore.Object{}, obj)
 	case want.fetchError:
-		fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
+		fetchErr, ok := errors.AsType[*objectstore.FetchError](err)
 		require.True(t, ok, "%T %v", err, err)
 		assert.Equal(t, want.reason, fetchErr.Reason)
 		assert.Equal(t, want.retryable, fetchErr.Retryable)
 		assert.Equal(t, want.throttled, fetchErr.Throttled)
 		assert.Equal(t, want.retryAfter, fetchErr.RetryAfter)
-		assert.Equal(t, manifestreader.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, obj)
 
 		if want.cause != nil {
 			require.ErrorIs(t, err, want.cause)

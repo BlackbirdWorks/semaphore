@@ -1,4 +1,4 @@
-package manifestreader
+package objectstore
 
 // NoLifecycle is the lifecycle of a store that holds nothing to release: embed it to give [ObjectStore] its
 // Close and CloseIdleConnections, and define the one that the store has (a method of the store wins over the

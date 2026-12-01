@@ -13,12 +13,12 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -322,7 +322,7 @@ func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime)
 const maxLoggedUnresolved = 10
 
 // collectStores remembers the stores in the order of their names, so that releasing the core closes them.
-func (c *Core) collectStores(stores map[string]manifestreader.ObjectStore) {
+func (c *Core) collectStores(stores map[string]objectstore.ObjectStore) {
 	for _, name := range slices.Sorted(maps.Keys(stores)) {
 		c.stores = append(c.stores, stores[name])
 	}

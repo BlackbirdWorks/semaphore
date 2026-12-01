@@ -1,6 +1,6 @@
 //go:build docker
 
-package manifestreader_test
+package storekit_test
 
 import (
 	"testing"

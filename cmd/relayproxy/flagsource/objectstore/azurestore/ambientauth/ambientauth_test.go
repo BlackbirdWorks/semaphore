@@ -17,7 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 // challenge is what a hostile or compromised store answers to an authenticated request: the library of Azure would
@@ -77,15 +79,15 @@ func TestAzureBlobStore_AnswerCannotSteerTheToken(t *testing.T) {
 	// a client id of its own: the credential caches its tokens by client id, across runs of the test in one process
 	t.Setenv("AZURE_CLIENT_ID", "client-"+rand.Text())
 
-	store, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+	store, err := azurestore.New(&azurestore.Config{
 		AccountName: "acct", Container: "c", Endpoint: blobs.URL + "/acct",
 	})
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
-	_, err = store.Get(t.Context(), manifestreader.GetRequest{Key: "m.yaml", Limit: 10})
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "m.yaml", Limit: 10})
 
-	require.ErrorIs(t, err, manifestreader.ErrCloudAuth)
+	require.ErrorIs(t, err, storekit.ErrCloudAuth)
 
 	mu.Lock()
 	defer mu.Unlock()

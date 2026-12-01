@@ -1,12 +1,15 @@
-package manifestreader_test
+package objectstore_test
 
 import (
 	"os"
 	"testing"
+
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-// TestMain pins the clock, and with the docker tag starts the shared emulator (see run_test.go and
-// run_docker_test.go).
+// TestMain pins the clock.
 func TestMain(m *testing.M) {
-	os.Exit(run(m))
+	clocktest.Freeze()
+
+	os.Exit(m.Run())
 }

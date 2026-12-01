@@ -1,6 +1,6 @@
 //go:build docker
 
-package manifestreader_test
+package s3store_test
 
 import (
 	"bytes"
@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -210,7 +210,7 @@ func s3Fixture(t *testing.T) storetest.Fixture {
 	require.NoError(t, err)
 
 	return storetest.Fixture{
-		Store:       manifestreader.NewS3Store(fac, connControl, bucket),
+		Store:       s3store.New(fac, connControl, bucket),
 		Backend:     &s3Backend{client: client, transport: transport, bucket: bucket, ctxTB: t},
 		Unsupported: s3Waivers(),
 	}
@@ -222,7 +222,7 @@ func TestConformance_S3Store(t *testing.T) {
 	report := storetest.Run(t, "s3", s3Waivers(), s3Fixture)
 
 	assert.Equal(t, map[string]string{
-		caseKeyRefusalName: "key-validation: S3 keys are opaque strings; the reader validates them",
+		storetest.CaseKeyRefusal: "key-validation: S3 keys are opaque strings; the reader validates them",
 	}, report.Unsupported)
-	assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
+	assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
 }

@@ -7,7 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 // maxPending is a guard against an engine that stalls: the snapshots that wait for a decision are forgotten from the
@@ -23,10 +23,10 @@ const maxPending = 64
 // the bytes of the checksum the runtime holds, never the latest bytes the reader has for the name. The offer and the
 // decision can come in either order: the write is made when both are there.
 type Writer struct {
-	save func(manifestreader.Persist)
+	save func(cachestate.Persist)
 	// taken tells the revision that the engine took last.
 	taken   func() uint64
-	pending map[uint64]manifestreader.Persist
+	pending map[uint64]cachestate.Persist
 	// held is the content of the objects of the state that was last written, by kind and checksum: the bytes of an
 	// object that the runtime keeps although the reader moved on.
 	held map[string]content
@@ -70,16 +70,16 @@ func (p *Writer) Stats() Stats {
 
 // New returns a writer that hands what the runtime serves to save, once the engine stored the content. taken tells the
 // revision the engine took last.
-func New(save func(manifestreader.Persist), taken func() uint64) *Writer {
+func New(save func(cachestate.Persist), taken func() uint64) *Writer {
 	return &Writer{
-		save: save, taken: taken, pending: map[uint64]manifestreader.Persist{}, held: map[string]content{},
+		save: save, taken: taken, pending: map[uint64]cachestate.Persist{}, held: map[string]content{},
 	}
 }
 
 func contentKey(kind, sum string) string { return kind + "\x00" + sum }
 
 // Offer keeps a snapshot until the engine stored its content. It runs on the polling goroutine of the reader.
-func (p *Writer) Offer(persist manifestreader.Persist) {
+func (p *Writer) Offer(persist cachestate.Persist) {
 	if persist.Snapshot == nil {
 		return
 	}
@@ -158,17 +158,17 @@ func (p *Writer) flush() {
 // those bytes; one it holds nothing of is missing. The cost is linear in the objects of the manifest: the snapshot is
 // indexed by kind and checksum once, and every object is a lookup.
 func (p *Writer) served(
-	snap *manifestreader.Snapshot, objects map[string]*flagruntime.ObjectStatus,
-) *manifestreader.Snapshot {
-	out := make(map[string]manifestreader.ObjectState, len(snap.Objects))
+	snap *cachestate.Snapshot, objects map[string]*flagruntime.ObjectStatus,
+) *cachestate.Snapshot {
+	out := make(map[string]cachestate.ObjectState, len(snap.Objects))
 	now := make(map[string]content, len(snap.Objects))
 	finder := &finder{p: p, own: p.index(snap)}
 
 	for name := range snap.Objects {
 		listed := snap.Objects[name]
-		state := manifestreader.ObjectState{
+		state := cachestate.ObjectState{
 			Kind: listed.Kind, Format: listed.Format, Checksum: listed.Checksum,
-			State: manifestreader.StateMissing, Reason: manifestreader.ReasonNotRestored,
+			State: cachestate.StateMissing, Reason: cachestate.ReasonNotRestored,
 		}
 
 		status := objects[name]
@@ -179,9 +179,9 @@ func (p *Writer) served(
 				state.Checksum = found.sum
 
 				if status.State == flagruntime.ObjectOK && status.Checksum == listed.Checksum.Value {
-					state.State, state.Reason = manifestreader.StateOK, ""
+					state.State, state.Reason = cachestate.StateOK, ""
 				} else {
-					state.State = manifestreader.StateStale
+					state.State = cachestate.StateStale
 				}
 
 				now[contentKey(listed.Kind, status.Checksum)] = found
@@ -200,14 +200,14 @@ func (p *Writer) served(
 }
 
 // index lists the bytes of a snapshot by kind and checksum.
-func (p *Writer) index(snap *manifestreader.Snapshot) map[string]content {
+func (p *Writer) index(snap *cachestate.Snapshot) map[string]content {
 	out := make(map[string]content, len(snap.Objects))
 
 	for name := range snap.Objects {
 		obj := snap.Objects[name]
 		p.indexed++
 
-		if obj.Bytes != nil && (obj.State == manifestreader.StateOK || obj.State == manifestreader.StateStale) {
+		if obj.Bytes != nil && (obj.State == cachestate.StateOK || obj.State == cachestate.StateStale) {
 			out[contentKey(obj.Kind, obj.Checksum.Value)] = content{
 				kind: obj.Kind, format: obj.Format, sum: obj.Checksum, bytes: obj.Bytes,
 			}

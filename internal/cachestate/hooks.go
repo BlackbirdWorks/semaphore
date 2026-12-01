@@ -1,16 +1,13 @@
-package manifestreader
+package cachestate
 
 import (
 	"errors"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
-// Defaults of the stores and of the cache directory.
+// Defaults of the cache directory.
 const (
-	// DefaultRequestTimeout bounds every request of a store.
-	DefaultRequestTimeout = 60 * time.Second
 	// DefaultMaxManifestBytes bounds the state of a cache directory: its manifest.
 	DefaultMaxManifestBytes = 16 << 20
 	// DefaultMaxObjectBytes bounds one object download.
@@ -21,9 +18,6 @@ const (
 
 // ErrNothingRestored is what [Hooks.Restore] returns when there is no saved state: not a failure.
 var ErrNothingRestored = errors.New("manifestreader: nothing to restore")
-
-// ErrInvalidConfig is matched by the error of a store that is built from a configuration it cannot use.
-var ErrInvalidConfig = errors.New("manifestreader: invalid config")
 
 // Restored is persisted state handed back at start (see [Hooks.Restore]).
 type Restored struct {

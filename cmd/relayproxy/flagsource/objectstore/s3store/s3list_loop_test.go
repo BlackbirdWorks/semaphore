@@ -1,4 +1,4 @@
-package manifestreader_test
+package s3store_test
 
 import (
 	"context"
@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
 )
 
 type fixedProvider struct{ client *s3.Client }
@@ -41,16 +42,16 @@ func TestS3Store_List_RepeatedToken(t *testing.T) {
 		RetryMaxAttempts: 1,
 	})
 
-	store := manifestreader.NewS3Store(fixedProvider{client: client}, "src", "bucket")
+	store := s3store.New(fixedProvider{client: client}, "src", "bucket")
 
-	first, err := store.List(t.Context(), manifestreader.ListRequest{Limit: 10})
+	first, err := store.List(t.Context(), objectstore.ListRequest{Limit: 10})
 	require.NoError(t, err)
 	require.Equal(t, "same", first.Next)
 
-	_, err = store.List(t.Context(), manifestreader.ListRequest{Limit: 10, Token: first.Next})
-	require.ErrorIs(t, err, manifestreader.ErrListLoop)
+	_, err = store.List(t.Context(), objectstore.ListRequest{Limit: 10, Token: first.Next})
+	require.ErrorIs(t, err, s3store.ErrListLoop)
 
-	fetch := &manifestreader.FetchError{}
+	fetch := &objectstore.FetchError{}
 	require.ErrorAs(t, err, &fetch)
 	assert.True(t, fetch.Retryable)
 	assert.LessOrEqual(t, requests, 3)

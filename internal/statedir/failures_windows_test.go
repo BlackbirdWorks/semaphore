@@ -5,7 +5,7 @@ package statedir_test
 import (
 	"syscall"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 // platformFailures are the errors of Windows that a save tells apart (the numbers of winerror.h).

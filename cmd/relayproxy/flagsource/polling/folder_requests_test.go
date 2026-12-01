@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 )
 
 // counts are the requests of a store.
@@ -481,7 +481,7 @@ func TestSource_Poll_FlagFilesOutsideTheSources_RateLimited(t *testing.T) {
 	}
 }
 
-var _ manifestreader.Lister = (*memStore)(nil)
+var _ objectstore.Lister = (*memStore)(nil)
 
 // A folder that needed a request for each key is listed again after ten passes: one that shrank goes back to one list.
 func TestSource_Poll_FlagFilesOutsideTheSources_FolderRecovers(t *testing.T) {

@@ -1,11 +1,12 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
 )
 
 // TestNewGCSStore_EmulatorHostVariable: the library would send every request to the host of the variable, with no
@@ -15,12 +16,12 @@ func TestNewGCSStore_EmulatorHostVariable(t *testing.T) {
 	t.Setenv("STORAGE_EMULATOR_HOST", "attacker.example:80")
 
 	for _, endpoint := range []string{"", loopback} {
-		_, err := manifestreader.NewGCSStore(
+		_, err := gcsstore.New(
 			t.Context(),
-			&manifestreader.GCSStoreConfig{Bucket: "b", Endpoint: endpoint},
+			&gcsstore.Config{Bucket: "b", Endpoint: endpoint},
 		)
 
-		require.ErrorIs(t, err, manifestreader.ErrCloudEmulatorEnv)
-		require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
+		require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)
+		require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 	}
 }

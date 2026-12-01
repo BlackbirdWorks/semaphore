@@ -1,4 +1,4 @@
-package manifestreader_test
+package storetest_test
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
 // wait is the bound of every wait of a test: a missing event fails the test instead of hanging it.
@@ -32,7 +32,7 @@ type call struct {
 // fakeStore is an in-memory ObjectStore that records every call. The ETag of an object is derived from its
 // content, so an unchanged object answers a conditional call with ErrNotModified.
 type fakeStore struct {
-	manifestreader.NoLifecycle
+	objectstore.NoLifecycle
 
 	objects     map[string][]byte
 	etags       map[string]string
@@ -58,7 +58,7 @@ func etagOf(content []byte) string {
 	return `"` + string(hexSum(content)) + `"`
 }
 
-func (f *fakeStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (f *fakeStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	key, etag, limit := req.Key, req.ETag, req.Limit
 
 	f.mu.Lock()
@@ -92,7 +92,7 @@ func (f *fakeStore) Get(ctx context.Context, req manifestreader.GetRequest) (man
 	}
 
 	if ctx.Err() != nil {
-		return manifestreader.Object{}, ctx.Err()
+		return objectstore.Object{}, ctx.Err()
 	}
 
 	f.mu.Lock()
@@ -101,23 +101,23 @@ func (f *fakeStore) Get(ctx context.Context, req manifestreader.GetRequest) (man
 	if queue := f.fails[key]; len(queue) > 0 {
 		f.fails[key] = queue[1:]
 
-		return manifestreader.Object{}, queue[0]
+		return objectstore.Object{}, queue[0]
 	}
 
 	content, ok := f.objects[key]
 	if !ok {
-		return manifestreader.Object{}, manifestreader.ErrNotFound
+		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
 	if int64(len(content)) > limit {
-		return manifestreader.Object{}, manifestreader.ErrTooLarge
+		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
 	if etag != "" && etag == f.etags[key] {
-		return manifestreader.Object{}, manifestreader.ErrNotModified
+		return objectstore.Object{}, objectstore.ErrNotModified
 	}
 
-	return manifestreader.Object{Bytes: content, ETag: f.etags[key]}, nil
+	return objectstore.Object{Bytes: content, ETag: f.etags[key]}, nil
 }
 
 func (f *fakeStore) put(key string, content []byte) {

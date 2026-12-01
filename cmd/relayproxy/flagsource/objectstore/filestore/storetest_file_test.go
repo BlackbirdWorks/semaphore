@@ -1,4 +1,4 @@
-package manifestreader_test
+package filestore_test
 
 import (
 	"errors"
@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
 // The reasons the file store gives for what it does not offer.
@@ -150,7 +150,7 @@ func fileFixture(t *testing.T) storetest.Fixture {
 	outside := filepath.Join(base, "outside.txt")
 	require.NoError(t, os.WriteFile(outside, []byte("outside the root"), 0o600))
 
-	store, err := manifestreader.NewFileStore(root)
+	store, err := filestore.New(root)
 	require.NoError(t, err)
 
 	return storetest.Fixture{
@@ -169,8 +169,8 @@ func TestConformance_FileStore(t *testing.T) {
 		"cancel-while-reading":                 "hang: " + reasonNoHang,
 		"deadline-while-reading":               "hang: " + reasonNoHang,
 		"cancel-leaves-nothing-behind":         "hang: " + reasonNoHang,
-		caseBodyCancelName:                     "hang-body: " + reasonNoHang,
-		caseVersionsName:                       "versions: " + reasonNoVersions,
+		storetest.CaseBodyCancel:               "hang-body: " + reasonNoHang,
+		storetest.CaseVersionID:                "versions: " + reasonNoVersions,
 		"object-and-child-keys-coexist":        "nested-keys: " + reasonNoNested,
 	}
 
@@ -179,8 +179,8 @@ func TestConformance_FileStore(t *testing.T) {
 	}
 
 	assert.Equal(t, wantUnsupported, report.Unsupported)
-	assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
+	assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
 	assert.Contains(t, report.Ran, "denied-is-not-retryable", "denied runs whoever the process is")
-	assert.Contains(t, report.Ran, caseKeyRefusalName)
+	assert.Contains(t, report.Ran, storetest.CaseKeyRefusal)
 	assert.Contains(t, report.Ran, "missing-version-is-not-found")
 }

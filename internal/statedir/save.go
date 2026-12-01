@@ -11,7 +11,7 @@ import (
 	"path"
 	"slices"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 // object is a verified object to keep.
@@ -33,7 +33,7 @@ type job struct {
 
 // save is the Save hook: it queues the snapshot and returns at once. A snapshot that was not written yet is
 // replaced (latest wins). The work on the poller is the copy of the manifest and one pass over the objects.
-func (s *Store) save(persist manifestreader.Persist) {
+func (s *Store) save(persist cachestate.Persist) {
 	if persist.Snapshot == nil {
 		return
 	}
@@ -43,7 +43,7 @@ func (s *Store) save(persist manifestreader.Persist) {
 
 	for name := range persist.Snapshot.Objects {
 		state := persist.Snapshot.Objects[name]
-		if state.State == manifestreader.StateOK && state.Bytes != nil {
+		if state.State == cachestate.StateOK && state.Bytes != nil {
 			if _, dup := seen[state.Checksum.Value]; !dup {
 				seen[state.Checksum.Value] = struct{}{}
 
@@ -54,7 +54,7 @@ func (s *Store) save(persist manifestreader.Persist) {
 
 	for name := range persist.Snapshot.Objects {
 		state := persist.Snapshot.Objects[name]
-		if state.State != manifestreader.StateStale || state.Bytes == nil {
+		if state.State != cachestate.StateStale || state.Bytes == nil {
 			continue
 		}
 

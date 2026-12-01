@@ -1,4 +1,4 @@
-package manifestreader_test
+package httpstore_test
 
 import (
 	"bytes"
@@ -13,7 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -70,8 +72,8 @@ func TestHTTPStore_KeyBecomesPath(t *testing.T) {
 		{
 			name:     "a key of the longest length",
 			basePath: "/c",
-			key:      strings.Repeat("k", manifestreader.MaxHTTPKeyBytes),
-			wantURI:  "/c/" + strings.Repeat("k", manifestreader.MaxHTTPKeyBytes),
+			key:      strings.Repeat("k", httpstore.MaxHTTPKeyBytes),
+			wantURI:  "/c/" + strings.Repeat("k", httpstore.MaxHTTPKeyBytes),
 		},
 	}
 
@@ -113,7 +115,7 @@ func TestHTTPStore_RefusedKeysNeverReachTheServer(t *testing.T) {
 		"trailing slash":           "a/",
 		"backslash":                keyBackslash,
 		"NUL":                      "a\x00b",
-		"too long":                 strings.Repeat("k", manifestreader.MaxHTTPKeyBytes+1),
+		"too long":                 strings.Repeat("k", httpstore.MaxHTTPKeyBytes+1),
 	}
 
 	for name, key := range keys {
@@ -126,10 +128,10 @@ func TestHTTPStore_RefusedKeysNeverReachTheServer(t *testing.T) {
 			obj, err := getHTTP(t.Context(), store, key, "")
 
 			assertHTTP(t, &httpWant{
-				fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPKeyRefused,
+				fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPKeyRefused,
 			}, obj, err)
 			assert.Zero(t, log.count(), "no request was sent")
-			assert.False(t, manifestreader.ValidHTTPKey(key))
+			assert.False(t, httpstore.ValidHTTPKey(key))
 		})
 	}
 }
@@ -140,7 +142,7 @@ func TestHTTPStore_VersionIDIsNotFound(t *testing.T) {
 	srv, log := startHTTP(t, serveBody("x"))
 	store := storeOn(t, srv.URL, nil)
 
-	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: "a", VersionID: "v1", Limit: httpLimit})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "a", VersionID: "v1", Limit: httpLimit})
 
 	assertHTTP(t, &httpWant{notFound: true}, obj, err)
 	assert.Zero(t, log.count(), "no request for a version: a file has none")
@@ -164,23 +166,23 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 		},
 		{
 			name: "304 to an unconditional request is an error", status: http.StatusNotModified,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonError, cause: httpstore.ErrHTTPStatus},
 		},
 		{name: "404 is missing", status: http.StatusNotFound, want: httpWant{notFound: true}},
 		{name: "410 is missing", status: http.StatusGone, want: httpWant{notFound: true}},
 		{
 			name: "401 is an auth error", status: http.StatusUnauthorized,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPAuth},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPAuth},
 		},
 		{
 			name: "403 is an auth error", status: http.StatusForbidden,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPAuth},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPAuth},
 		},
 		{
 			name: "429 is throttled and retryable", status: http.StatusTooManyRequests,
 			want: httpWant{
-				fetchError: true, reason: manifestreader.ReasonError, retryable: true, throttled: true,
-				cause: manifestreader.ErrHTTPStatus,
+				fetchError: true, reason: objectstore.ReasonError, retryable: true, throttled: true,
+				cause: httpstore.ErrHTTPStatus,
 			},
 		},
 		{
@@ -188,9 +190,9 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 			status: http.StatusRequestTimeout,
 			want: httpWant{
 				fetchError: true,
-				reason:     manifestreader.ReasonError,
+				reason:     objectstore.ReasonError,
 				retryable:  true,
-				cause:      manifestreader.ErrHTTPStatus,
+				cause:      httpstore.ErrHTTPStatus,
 			},
 		},
 		{
@@ -198,9 +200,9 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 			status: http.StatusInternalServerError,
 			want: httpWant{
 				fetchError: true,
-				reason:     manifestreader.ReasonError,
+				reason:     objectstore.ReasonError,
 				retryable:  true,
-				cause:      manifestreader.ErrHTTPStatus,
+				cause:      httpstore.ErrHTTPStatus,
 			},
 		},
 		{
@@ -208,9 +210,9 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 			status: http.StatusServiceUnavailable,
 			want: httpWant{
 				fetchError: true,
-				reason:     manifestreader.ReasonError,
+				reason:     objectstore.ReasonError,
 				retryable:  true,
-				cause:      manifestreader.ErrHTTPStatus,
+				cause:      httpstore.ErrHTTPStatus,
 			},
 		},
 		{
@@ -218,34 +220,34 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 			status: 599,
 			want: httpWant{
 				fetchError: true,
-				reason:     manifestreader.ReasonError,
+				reason:     objectstore.ReasonError,
 				retryable:  true,
-				cause:      manifestreader.ErrHTTPStatus,
+				cause:      httpstore.ErrHTTPStatus,
 			},
 		},
 		{
 			name: "400 is an error that does not pass", status: http.StatusBadRequest,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPStatus},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPStatus},
 		},
 		{
 			name: "405 is an error that does not pass", status: http.StatusMethodNotAllowed,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPStatus},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPStatus},
 		},
 		{
 			name: "416 is an error that does not pass", status: http.StatusRequestedRangeNotSatisfiable,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPStatus},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPStatus},
 		},
 		{
 			name: "204 is not the object", status: http.StatusNoContent,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonError, cause: httpstore.ErrHTTPStatus},
 		},
 		{
 			name: "206 is not the object", status: http.StatusPartialContent,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonError, cause: httpstore.ErrHTTPStatus},
 		},
 		{
 			name: "a redirect without a place to go", status: http.StatusFound,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonError, cause: httpstore.ErrHTTPStatus},
 		},
 		{
 			name: "a 404 with a Retry-After is only missing", status: http.StatusNotFound,
@@ -300,13 +302,13 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 			name:       "above the default bound",
 			status:     429,
 			value:      "86400",
-			wantWait:   manifestreader.MaxHTTPRetryAfter,
+			wantWait:   storekit.MaxHTTPRetryAfter,
 			wantThrott: true,
 		},
-		{name: "a huge number", status: 503, value: "9223372036854775807", wantWait: manifestreader.MaxHTTPRetryAfter},
+		{name: "a huge number", status: 503, value: "9223372036854775807", wantWait: storekit.MaxHTTPRetryAfter},
 		{
 			name: "a number that does not fit is the longest wait", status: 503, value: "99999999999999999999999",
-			wantWait: manifestreader.MaxHTTPRetryAfter,
+			wantWait: storekit.MaxHTTPRetryAfter,
 		},
 		{name: "a negative number that does not fit", status: 503, value: "-99999999999999999999999", wantWait: 0},
 		{
@@ -323,7 +325,7 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 			name:     "a date beyond the bound",
 			status:   503,
 			value:    date(48 * time.Hour),
-			wantWait: manifestreader.MaxHTTPRetryAfter,
+			wantWait: storekit.MaxHTTPRetryAfter,
 		},
 		{name: "text", status: 503, value: "soon", wantWait: 0},
 		{name: "none", status: 503, value: "", wantWait: 0},
@@ -340,13 +342,13 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 
 				w.WriteHeader(tt.status)
 			}))
-			store := storeOn(t, srv.URL, func(cfg *manifestreader.HTTPStoreConfig) { cfg.MaxRetryAfter = tt.bound })
+			store := storeOn(t, srv.URL, func(cfg *httpstore.Config) { cfg.MaxRetryAfter = tt.bound })
 
 			obj, err := getHTTP(t.Context(), store, "a", "")
 
 			assertHTTP(t, &httpWant{
-				fetchError: true, reason: manifestreader.ReasonError, retryable: true, throttled: tt.wantThrott,
-				retryAfter: tt.wantWait, cause: manifestreader.ErrHTTPStatus,
+				fetchError: true, reason: objectstore.ReasonError, retryable: true, throttled: tt.wantThrott,
+				retryAfter: tt.wantWait, cause: httpstore.ErrHTTPStatus,
 			}, obj, err)
 		})
 	}
@@ -412,7 +414,7 @@ func TestHTTPStore_Body(t *testing.T) {
 		{name: "a negative limit is zero", handler: serveBody("x"), limit: -5, want: httpWant{tooLarge: true}},
 		{
 			name: "a body shorter than its announced length", handler: short, limit: 100,
-			want: httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true},
+			want: httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true},
 		},
 	}
 
@@ -423,7 +425,7 @@ func TestHTTPStore_Body(t *testing.T) {
 			srv, _ := startHTTP(t, tt.handler)
 			store := storeOn(t, srv.URL, nil)
 
-			obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: "a", Limit: tt.limit})
+			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "a", Limit: tt.limit})
 
 			assertHTTP(t, &tt.want, obj, err)
 		})
@@ -503,7 +505,7 @@ func TestHTTPStore_Compression(t *testing.T) {
 
 			if tt.wantErr {
 				assertHTTP(t, &httpWant{
-					fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPEncoding,
+					fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPEncoding,
 				}, obj, err)
 
 				return
@@ -639,14 +641,14 @@ func TestHTTPStore_Validators(t *testing.T) {
 			name: "a 304 to a request that made no condition is no answer: a digest is held", held: digestOf("v1"),
 			reply: reply{status: 304},
 			want: httpWant{
-				fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus,
+				fetchError: true, reason: objectstore.ReasonError, cause: httpstore.ErrHTTPStatus,
 			},
 		},
 		{
 			name: "a 304 to a request that made no condition is no answer: the ETag cannot be sent",
 			held: "etag:\"a\r\nX-Evil: 1\"", reply: reply{status: 304},
 			want: httpWant{
-				fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus,
+				fetchError: true, reason: objectstore.ReasonError, cause: httpstore.ErrHTTPStatus,
 			},
 		},
 		{
@@ -755,7 +757,7 @@ func TestHTTPStore_ALastModifiedTagCannotSeeARewriteThatKeepsTheDate(t *testing.
 	body = "v2"
 
 	_, err = getHTTP(t.Context(), store, "a", first.ETag)
-	require.ErrorIs(t, err, manifestreader.ErrNotModified, "the rewrite that keeps the date is not seen")
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the rewrite that keeps the date is not seen")
 
 	// the same rewrite, seen by a full answer, is a change: a server with no validator is never wrong
 	obj, err := getHTTP(t.Context(), store, "a", "")
@@ -848,7 +850,7 @@ func TestHTTPStore_CostOfACheck(t *testing.T) {
 
 			for range checks {
 				_, err = getHTTP(t.Context(), store, "a", first.ETag)
-				require.ErrorIs(t, err, manifestreader.ErrNotModified)
+				require.ErrorIs(t, err, objectstore.ErrNotModified)
 			}
 
 			assert.Equal(t, 1+checks, log.count(), "one request per check")
@@ -887,7 +889,7 @@ func TestHTTPStore_ConditionalOutcomes(t *testing.T) {
 			held: tagETagABC, wantIfNoneMatch: etagABC,
 			reply: reply{status: 304, headers: map[string]string{headerETag: other}},
 			want: httpWant{
-				fetchError: true, reason: manifestreader.ReasonError, cause: manifestreader.ErrHTTPStatus,
+				fetchError: true, reason: objectstore.ReasonError, cause: httpstore.ErrHTTPStatus,
 			},
 		},
 		{
@@ -906,14 +908,14 @@ func TestHTTPStore_ConditionalOutcomes(t *testing.T) {
 			name: "an ETag held, a 412 is a refusal and never not modified",
 			held: tagETagABC, wantIfNoneMatch: etagABC, reply: reply{status: 412},
 			want: httpWant{
-				fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPStatus,
+				fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPStatus,
 			},
 		},
 		{
 			name: "a date held, a 412 is a refusal and never not modified",
 			held: lmTag(date, "v1"), wantIfModifiedSince: date, reply: reply{status: 412},
 			want: httpWant{
-				fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPStatus,
+				fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPStatus,
 			},
 		},
 		{

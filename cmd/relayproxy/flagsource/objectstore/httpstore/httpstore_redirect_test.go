@@ -1,4 +1,4 @@
-package manifestreader_test
+package httpstore_test
 
 import (
 	"net/http"
@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -177,7 +179,7 @@ func TestHTTPRedirectPolicy(t *testing.T) {
 			case -1:
 				limit = 0
 			case 0:
-				limit = manifestreader.MaxHTTPRedirects
+				limit = storekit.MaxHTTPRedirects
 			}
 
 			via := []*http.Request{requestTo(t, tt.from+pathBase)}
@@ -185,7 +187,7 @@ func TestHTTPRedirectPolicy(t *testing.T) {
 				via = append(via, requestTo(t, hop))
 			}
 
-			err := manifestreader.HTTPRedirectPolicy(limit)(requestTo(t, tt.to+pathTarget), via)
+			err := storekit.HTTPRedirectPolicy(limit)(requestTo(t, tt.to+pathTarget), via)
 
 			if tt.wantFollowed {
 				require.NoError(t, err)
@@ -193,7 +195,7 @@ func TestHTTPRedirectPolicy(t *testing.T) {
 				return
 			}
 
-			require.ErrorIs(t, err, manifestreader.ErrHTTPRedirectRefused)
+			require.ErrorIs(t, err, storekit.ErrHTTPRedirectRefused)
 		})
 	}
 }
@@ -279,7 +281,7 @@ func TestHTTPStore_RedirectOrigins(t *testing.T) {
 				base = "http://" + tt.baseHost + ":" + portOf(t, home) + "/c"
 			}
 
-			store := storeOn(t, base, func(cfg *manifestreader.HTTPStoreConfig) {
+			store := storeOn(t, base, func(cfg *httpstore.Config) {
 				cfg.Headers = map[string]string{redirectKeyHeader: redirectKeyValue}
 			})
 
@@ -289,7 +291,7 @@ func TestHTTPStore_RedirectOrigins(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, bodyPayload, string(obj.Bytes))
 			} else {
-				require.ErrorIs(t, err, manifestreader.ErrHTTPRedirectRefused)
+				require.ErrorIs(t, err, storekit.ErrHTTPRedirectRefused)
 				assert.NotContains(t, err.Error(), redirectKeyValue)
 			}
 
@@ -359,7 +361,7 @@ func TestHTTPStore_RedirectChains(t *testing.T) {
 			}))
 			self = home.URL
 
-			store := storeOn(t, home.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+			store := storeOn(t, home.URL+"/c", func(cfg *httpstore.Config) {
 				cfg.Headers = map[string]string{redirectKeyHeader: redirectKeyValue}
 			})
 
@@ -370,7 +372,7 @@ func TestHTTPStore_RedirectChains(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, bodyPayload, string(obj.Bytes))
 			} else {
-				require.ErrorIs(t, err, manifestreader.ErrHTTPRedirectRefused)
+				require.ErrorIs(t, err, storekit.ErrHTTPRedirectRefused)
 			}
 
 			assert.Equal(t, tt.wantRequests, keyed(homeLog), "requests with the header on the origin")
@@ -468,18 +470,18 @@ func TestHTTPStore_GetRedirectedValidators(t *testing.T) {
 			store := storeOn(t, srv.URL+"/ctl", nil)
 			ctx := t.Context()
 
-			first, err := store.Get(ctx, manifestreader.GetRequest{Key: redirectedKey, Limit: httpLimit})
+			first, err := store.Get(ctx, objectstore.GetRequest{Key: redirectedKey, Limit: httpLimit})
 			require.NoError(t, err)
 
 			target.Store(tt.then)
 
 			before := log.count()
-			got, err := store.Get(ctx, manifestreader.GetRequest{
+			got, err := store.Get(ctx, objectstore.GetRequest{
 				Key: redirectedKey, ETag: first.ETag, Limit: httpLimit,
 			})
 
 			if tt.wantNotModified {
-				require.ErrorIs(t, err, manifestreader.ErrNotModified)
+				require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 				return
 			}
@@ -493,8 +495,8 @@ func TestHTTPStore_GetRedirectedValidators(t *testing.T) {
 			assert.Empty(t, seen[len(seen)-1].header.Get("If-None-Match"))
 
 			// the new tag holds for the new address
-			_, err = store.Get(ctx, manifestreader.GetRequest{Key: redirectedKey, ETag: got.ETag, Limit: httpLimit})
-			require.ErrorIs(t, err, manifestreader.ErrNotModified)
+			_, err = store.Get(ctx, objectstore.GetRequest{Key: redirectedKey, ETag: got.ETag, Limit: httpLimit})
+			require.ErrorIs(t, err, objectstore.ErrNotModified)
 		})
 	}
 }

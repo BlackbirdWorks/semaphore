@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const connB = "bucket-b"
@@ -57,7 +57,7 @@ func TestSource_Poll_OneBucketDownDoesNotStopTheOthers(t *testing.T) {
 	assert.Empty(t, passEvent(t, events).Incomplete)
 
 	storeB.failList = true
-	storeB.failErr = &manifestreader.FetchError{Err: errDown, Reason: manifestreader.ReasonError, Retryable: true}
+	storeB.failErr = &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonError, Retryable: true}
 
 	for i := range 3 {
 		storeA.put(fileA, flagFile(10+i))
@@ -132,7 +132,7 @@ func TestSource_Poll_EverySourceDownSendsNothing(t *testing.T) {
 
 	storeA := newMemStore(map[string]string{setsPrefix + "a.yaml": setA})
 	storeA.failList = true
-	storeA.failErr = &manifestreader.FetchError{Err: errDown, Reason: manifestreader.ReasonError, Retryable: true}
+	storeA.failErr = &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonError, Retryable: true}
 
 	events, err := pass(t, newSource(t, storeA, nil))
 	require.ErrorIs(t, err, polling.ErrPass)

@@ -1,4 +1,4 @@
-package manifestreader_test
+package s3store_test
 
 import (
 	"errors"

@@ -20,7 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
@@ -134,7 +134,7 @@ func TestProbes_CacheDirRestoreWithStoreDownIsReady(t *testing.T) {
 	})
 	second.awaitGeneration(t, 1)
 	second.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
-	assert.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.State.Restore)
+	assert.Equal(t, cachestate.RestoreRestored, second.core.Status().Source.State.Restore)
 	assert.Equal(t, uint64(1), second.core.Status().Source.Runtime.Generation)
 }
 

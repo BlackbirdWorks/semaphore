@@ -1,11 +1,11 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
 func TestConformance_GCSStore(t *testing.T) {
@@ -27,7 +27,7 @@ func TestConformance_GCSStore(t *testing.T) {
 				map[string]string{caseContentAddressedName: "content-addressed-etag: " + reasonCloudETag},
 				report.Unsupported,
 			)
-			assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
+			assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
 		})
 	}
 }

@@ -1,21 +1,15 @@
-package manifestreader_test
+package objectstore_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
-func TestSnapshot_NamesAreSorted(t *testing.T) {
-	t.Parallel()
-
-	snap := &manifestreader.Snapshot{Objects: map[string]manifestreader.ObjectState{"b": {}, "c": {}, "a": {}}}
-
-	assert.Equal(t, []string{"a", "b", "c"}, snap.Names())
-	assert.Empty(t, (&manifestreader.Snapshot{}).Names())
-}
+var errCause = errors.New("the cause")
 
 func TestFetchError_Message(t *testing.T) {
 	t.Parallel()
@@ -24,17 +18,17 @@ func TestFetchError_Message(t *testing.T) {
 
 	tests := []struct {
 		name string
-		err  *manifestreader.FetchError
+		err  *objectstore.FetchError
 		want string
 	}{
 		{
 			name: "with a cause",
-			err:  &manifestreader.FetchError{Err: cause, Reason: manifestreader.ReasonError},
+			err:  &objectstore.FetchError{Err: cause, Reason: objectstore.ReasonError},
 			want: "manifestreader: fetch failed: error: the cause",
 		},
 		{
 			name: "without a cause",
-			err:  &manifestreader.FetchError{Reason: manifestreader.ReasonDenied},
+			err:  &objectstore.FetchError{Reason: objectstore.ReasonDenied},
 			want: "manifestreader: fetch failed: denied",
 		},
 	}

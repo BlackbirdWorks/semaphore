@@ -1,4 +1,4 @@
-package manifestreader
+package azurestore
 
 import (
 	"context"
@@ -12,10 +12,13 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
-// AzureBlobStoreConfig is the setting of an [AzureBlobStore].
-type AzureBlobStoreConfig struct {
+// Config is the setting of an [Store].
+type Config struct {
 	// AccountName is the storage account. It builds the default endpoint, and it is the account of the key.
 	AccountName string
 	// Container is the container of the blobs.
@@ -27,19 +30,19 @@ type AzureBlobStoreConfig struct {
 	Endpoint string
 	// AccountKey is the shared key of the account. Empty means the ambient credentials of the environment (the
 	// default Azure credential chain), which need https.
-	AccountKey Secret
+	AccountKey storekit.Secret
 	// RequestTimeout bounds one Get from the request to the last byte of the body. Zero means
-	// [DefaultCloudRequestTimeout].
+	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
 }
 
-// AzureBlobStore is an [ObjectStore] on an Azure Blob Storage container. The ETag is the ETag of the blob and a
+// Store is an [objectstore.ObjectStore] on an Azure Blob Storage container. The ETag is the ETag of the blob and a
 // conditional read sends If-None-Match: an unchanged blob costs one request with no body (304). A version is a blob
 // version id. It issues the Get Blob request and nothing else.
 //
 // The retries of the library are off: the reader owns the retries and their budget.
-type AzureBlobStore struct {
-	NoLifecycle
+type Store struct {
+	objectstore.NoLifecycle
 
 	container *container.Client
 	transport *http.Transport
@@ -48,17 +51,17 @@ type AzureBlobStore struct {
 	timeout   time.Duration
 }
 
-var _ ObjectStore = (*AzureBlobStore)(nil)
+var _ objectstore.ObjectStore = (*Store)(nil)
 
-// NewAzureBlobStore checks the setting and returns the store.
-func NewAzureBlobStore(cfg *AzureBlobStoreConfig) (*AzureBlobStore, error) {
-	err := checkCloudSetting(cfg.Container, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
+// New checks the setting and returns the store.
+func New(cfg *Config) (*Store, error) {
+	err := storekit.CheckCloudSetting(cfg.Container, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
 	if err != nil {
 		return nil, err
 	}
 
 	if strings.TrimSpace(cfg.AccountName) == "" {
-		return nil, fmt.Errorf("%w: the account name is required", ErrInvalidConfig)
+		return nil, fmt.Errorf("%w: the account name is required", objectstore.ErrInvalidConfig)
 	}
 
 	endpoint := cfg.Endpoint
@@ -66,13 +69,13 @@ func NewAzureBlobStore(cfg *AzureBlobStoreConfig) (*AzureBlobStore, error) {
 		endpoint = "https://" + cfg.AccountName + ".blob.core.windows.net"
 	}
 
-	transport := newCloudTransport(endpoint)
+	transport := storekit.NewCloudTransport(endpoint)
 
 	opts := &container.ClientOptions{}
-	opts.Transport = &azureTransport{client: newCloudClient(wholeObjectsOnly{next: transport})}
+	opts.Transport = &azureTransport{client: storekit.NewCloudClient(storekit.WholeObjectsOnly(transport))}
 	// a negative value is one try and no retry: the reader owns the retries
 	opts.Retry.MaxRetries = -1
-	opts.Telemetry.ApplicationID = httpUserAgent
+	opts.Telemetry.ApplicationID = storekit.UserAgent
 
 	url := strings.TrimSuffix(endpoint, "/") + "/" + cfg.Container
 
@@ -85,29 +88,29 @@ func NewAzureBlobStore(cfg *AzureBlobStoreConfig) (*AzureBlobStore, error) {
 
 	timeout := cfg.RequestTimeout
 	if timeout == 0 {
-		timeout = DefaultCloudRequestTimeout
+		timeout = storekit.DefaultCloudRequestTimeout
 	}
 
-	return &AzureBlobStore{
+	return &Store{
 		container: client, transport: transport, prefix: cfg.Prefix, name: cfg.Container, timeout: timeout,
 	}, nil
 }
 
 func newAzureContainer(
 	url string,
-	cfg *AzureBlobStoreConfig,
+	cfg *Config,
 	opts *container.ClientOptions,
 ) (*container.Client, error) {
 	if cfg.AccountKey.IsSet() {
 		cred, err := container.NewSharedKeyCredential(cfg.AccountName, cfg.AccountKey.Reveal())
 		if err != nil {
 			// the cause is dropped: it may quote the key
-			return nil, fmt.Errorf("%w: the account key is not valid", ErrInvalidConfig)
+			return nil, fmt.Errorf("%w: the account key is not valid", objectstore.ErrInvalidConfig)
 		}
 
 		client, err := container.NewClientWithSharedKeyCredential(url, cred, opts)
 		if err != nil {
-			return nil, fmt.Errorf("%w: the Azure container client cannot be built", ErrInvalidConfig)
+			return nil, fmt.Errorf("%w: the Azure container client cannot be built", objectstore.ErrInvalidConfig)
 		}
 
 		return client, nil
@@ -115,34 +118,34 @@ func newAzureContainer(
 
 	cred, err := azidentity.NewDefaultAzureCredential(nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: no ambient Azure credentials", ErrInvalidConfig)
+		return nil, fmt.Errorf("%w: no ambient Azure credentials", objectstore.ErrInvalidConfig)
 	}
 
 	client, err := container.NewClient(url, cred, opts)
 	if err != nil {
-		return nil, fmt.Errorf("%w: the Azure container client cannot be built", ErrInvalidConfig)
+		return nil, fmt.Errorf("%w: the Azure container client cannot be built", objectstore.ErrInvalidConfig)
 	}
 
 	return client, nil
 }
 
 // Format implements [fmt.Formatter]: every verb prints the container and nothing of the setting.
-func (s *AzureBlobStore) Format(f fmt.State, _ rune) {
+func (s *Store) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("AzureBlobStore{" + s.name + "}"))
 }
 
 // CloseIdleConnections closes the idle connections of the client.
-func (s *AzureBlobStore) CloseIdleConnections() { s.transport.CloseIdleConnections() }
+func (s *Store) CloseIdleConnections() { s.transport.CloseIdleConnections() }
 
-// Get implements [ObjectStore]. See [AzureBlobStore] for the rules.
-func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error) {
-	if !ValidCloudName(s.prefix, req.Key) {
-		return Object{}, &FetchError{Err: ErrCloudKeyRefused, Reason: ReasonDenied}
+// Get implements [objectstore.ObjectStore]. See [Store] for the rules.
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	if !storekit.ValidCloudName(s.prefix, req.Key) {
+		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.ErrCloudKeyRefused, Reason: objectstore.ReasonDenied}
 	}
 
 	client, err := s.blobClient(req)
 	if err != nil {
-		return Object{}, err
+		return objectstore.Object{}, err
 	}
 
 	opts := &blob.DownloadStreamOptions{}
@@ -153,53 +156,53 @@ func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error
 		opts.AccessConditions = &blob.AccessConditions{ModifiedAccessConditions: conds}
 	}
 
-	ctx, cancel := context.WithTimeout(withOneRequest(ctx), s.timeout)
+	ctx, cancel := context.WithTimeout(storekit.WithOneRequest(ctx), s.timeout)
 	defer cancel()
 
 	exchange := &azureExchange{}
 
 	resp, err := client.DownloadStream(context.WithValue(ctx, exchangeKey{}, exchange), opts)
 	if err != nil {
-		return Object{}, classifyAzure(ctx, err, req.VersionID != "", exchange)
+		return objectstore.Object{}, classifyAzure(ctx, err, req.VersionID != "", exchange)
 	}
 
 	// the library hands a 304 over as a success with no body and no ETag
 	if resp.Body == nil {
 		if req.ETag != "" {
-			return Object{}, ErrNotModified
+			return objectstore.Object{}, objectstore.ErrNotModified
 		}
 
-		return Object{}, &FetchError{Err: cloudStatus(http.StatusNotModified), Reason: ReasonError}
+		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.CloudStatus(http.StatusNotModified), Reason: objectstore.ReasonError}
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.ETag == nil || *resp.ETag == "" {
-		return Object{}, &FetchError{Err: ErrCloudNoValidator, Reason: ReasonError, Retryable: true}
+		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.ErrCloudNoValidator, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	tag := string(*resp.ETag)
 
 	// a service that ignores the condition: the body is not read
 	if req.ETag != "" && tag == req.ETag {
-		return Object{}, ErrNotModified
+		return objectstore.Object{}, objectstore.ErrNotModified
 	}
 
-	body, err := readBody(resp.Body, resp.ContentLength, max(req.Limit, 0))
+	body, err := storekit.ReadBody(resp.Body, resp.ContentLength, max(req.Limit, 0))
 	if err != nil {
 		if ctx.Err() != nil {
-			return Object{}, endedFailure(ctx)
+			return objectstore.Object{}, storekit.EndedFailure(ctx)
 		}
 
-		return Object{}, withoutAddress(err)
+		return objectstore.Object{}, storekit.WithoutAddress(err)
 	}
 
-	return Object{Bytes: body, ETag: tag, Modified: valueOrZero(resp.LastModified)}, nil
+	return objectstore.Object{Bytes: body, ETag: tag, Modified: valueOrZero(resp.LastModified)}, nil
 }
 
 // blobClient is the client of the blob of the request, at the version it names.
-func (s *AzureBlobStore) blobClient(req GetRequest) (*blob.Client, error) {
-	client := s.container.NewBlobClient(cloudName(s.prefix, req.Key))
+func (s *Store) blobClient(req objectstore.GetRequest) (*blob.Client, error) {
+	client := s.container.NewBlobClient(storekit.CloudName(s.prefix, req.Key))
 
 	if req.VersionID == "" {
 		return client, nil
@@ -207,7 +210,7 @@ func (s *AzureBlobStore) blobClient(req GetRequest) (*blob.Client, error) {
 
 	versioned, err := client.WithVersionID(req.VersionID)
 	if err != nil {
-		return nil, ErrNotFound
+		return nil, objectstore.ErrNotFound
 	}
 
 	return versioned, nil
@@ -279,29 +282,29 @@ func (t *azureTransport) Do(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// classifyAzure maps the error of a read to the results of [ObjectStore].
+// classifyAzure maps the error of a read to the results of [objectstore.ObjectStore].
 func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *azureExchange) error {
 	if ctx.Err() != nil {
-		return endedFailure(ctx)
+		return storekit.EndedFailure(ctx)
 	}
 
 	answer := exchange.seen()
 	status, code, header := answer.status, answer.code, answer.wait
 
 	if status == 0 {
-		return transportFailure(err) // no answer: the network, a timeout, the credentials
+		return storekit.TransportFailure(err) // no answer: the network, a timeout, the credentials
 	}
 
 	switch {
 	case bloberror.Code(code) == bloberror.ContainerNotFound:
-		return &FetchError{Err: ErrCloudNoContainer, Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: storekit.ErrCloudNoContainer, Reason: objectstore.ReasonDenied}
 	case withVersion && status == http.StatusBadRequest:
-		return ErrNotFound // a version id that does not exist is a 400 on the service
+		return objectstore.ErrNotFound // a version id that does not exist is a 400 on the service
 	}
 
 	throttled := bloberror.Code(code) == bloberror.ServerBusy || bloberror.Code(code) == bloberror.OperationTimedOut
 
-	return statusResult(status, retryAfter(header, MaxCloudRetryAfter), throttled)
+	return storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled)
 }
 
 // valueOrZero is the time a pointer holds, zero for none.

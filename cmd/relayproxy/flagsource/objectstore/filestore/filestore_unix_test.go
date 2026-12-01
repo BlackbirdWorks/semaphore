@@ -1,6 +1,6 @@
 //go:build unix
 
-package manifestreader_test
+package filestore_test
 
 import (
 	"errors"
@@ -14,17 +14,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
 )
 
 // getBounded runs Get and fails the test when it does not return: a refused file must never block.
-func getBounded(t *testing.T, store *manifestreader.FileStore, key string, unblock func()) error {
+func getBounded(t *testing.T, store *filestore.Store, key string, unblock func()) error {
 	t.Helper()
 
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := store.Get(t.Context(), manifestreader.GetRequest{Key: key, Limit: 10})
+		_, err := store.Get(t.Context(), objectstore.GetRequest{Key: key, Limit: 10})
 		done <- err
 	}()
 
@@ -55,7 +56,7 @@ func TestFileStore_FIFOIsRefusedWithoutBlocking(t *testing.T) {
 		}
 	})
 
-	wantDenied(t, err, manifestreader.ErrNotRegular)
+	wantDenied(t, err, filestore.ErrNotRegular)
 }
 
 func TestFileStore_SocketIsRefused(t *testing.T) {
@@ -76,7 +77,7 @@ func TestFileStore_SocketIsRefused(t *testing.T) {
 	defer func() { _ = listener.Close() }()
 
 	err = getBounded(t, newFileStoreAt(t, dir), "sock", func() {})
-	wantDenied(t, err, manifestreader.ErrNotRegular) // ENXIO on Linux, EOPNOTSUPP on macOS and the BSDs
+	wantDenied(t, err, filestore.ErrNotRegular) // ENXIO on Linux, EOPNOTSUPP on macOS and the BSDs
 }
 
 // TestFileStore_FIFOInPlaceOfTheRootDoesNotBlock: the directory the store was built on is swapped for a FIFO
@@ -100,12 +101,12 @@ func TestFileStore_FIFOInPlaceOfTheRootDoesNotBlock(t *testing.T) {
 		}
 	})
 
-	var fetchErr *manifestreader.FetchError
+	var fetchErr *objectstore.FetchError
 
 	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, manifestreader.ReasonError, fetchErr.Reason)
+	assert.Equal(t, objectstore.ReasonError, fetchErr.Reason)
 	assert.True(t, fetchErr.Retryable)
-	require.ErrorIs(t, err, manifestreader.ErrRootUnavailable)
+	require.ErrorIs(t, err, filestore.ErrRootUnavailable)
 
 	// the directory is back
 	require.NoError(t, os.Remove(root))
@@ -125,17 +126,20 @@ func TestFileStore_Get_SocketOpenErrors(t *testing.T) {
 
 			store := scriptedStore(
 				t,
-				func() (manifestreader.File, error) { return manifestreader.File{}, pathErr(errno) },
+				func() (filestore.File, error) { return filestore.File{}, pathErr(errno) },
 			)
 
-			_, got := store.Get(t.Context(), manifestreader.GetRequest{Key: "dir/object.json", Limit: 10})
+			_, got := store.Get(t.Context(), objectstore.GetRequest{Key: "dir/object.json", Limit: 10})
 
-			fetchErr, ok := errors.AsType[*manifestreader.FetchError](got)
+			fetchErr, ok := errors.AsType[*objectstore.FetchError](got)
 			require.True(t, ok, "%T", got)
-			assert.Equal(t, manifestreader.ReasonDenied, fetchErr.Reason)
+			assert.Equal(t, objectstore.ReasonDenied, fetchErr.Reason)
 			assert.False(t, fetchErr.Retryable)
-			require.ErrorIs(t, got, manifestreader.ErrNotRegular)
+			require.ErrorIs(t, got, filestore.ErrNotRegular)
 			assert.ErrorIs(t, got, errno)
 		})
 	}
 }
+
+// wait is the bound of every wait of a test: a missing event fails the test instead of hanging it.
+const wait = 10 * time.Second

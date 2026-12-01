@@ -11,7 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -225,7 +226,7 @@ func TestCloudConnection_Defaults(t *testing.T) {
 
 	assert.Equal(t, 30*time.Second, time.Duration(*gcsConn.Timeouts.Request))
 	assert.Equal(t, 30*time.Second, time.Duration(*azConn.Timeouts.Request))
-	assert.Equal(t, manifestreader.DefaultCloudRequestTimeout, time.Duration(*gcsConn.Timeouts.Request))
+	assert.Equal(t, storekit.DefaultCloudRequestTimeout, time.Duration(*gcsConn.Timeouts.Request))
 	assert.Empty(t, gcsConn.Prefix)
 	assert.Empty(t, gcsConn.Endpoint)
 	assert.False(t, gcsConn.CredentialsJSON.IsSet())
@@ -283,7 +284,7 @@ func TestCloudConnection_Stores(t *testing.T) {
 		},
 		{
 			name: "azure, a key that is not base64", load: azLoad, env: envMap{envToken: "CANARY!"},
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: "the account key is not valid",
+			wantErr: objectstore.ErrInvalidConfig, wantContain: "the account key is not valid",
 		},
 		{
 			name: "gcs, a variable that is not set", load: gcsLoad, env: envMap{},
@@ -295,7 +296,7 @@ func TestCloudConnection_Stores(t *testing.T) {
 		},
 		{
 			name: "gcs, a key file that is no key file", load: gcsLoad, env: envMap{envToken: "CANARY"},
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: "not a service account key file",
+			wantErr: objectstore.ErrInvalidConfig, wantContain: "not a service account key file",
 		},
 	}
 

@@ -1,4 +1,4 @@
-package manifestreader_test
+package filestore_test
 
 import (
 	"bytes"
@@ -15,7 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 // escapeText is the text of the error [os.Root] returns for a path that leaves the root. The store recognises an
@@ -32,14 +34,14 @@ const (
 
 // scriptedFS is a file system whose open returns what the test says.
 type scriptedFS struct {
-	open func() (manifestreader.File, error)
+	open func() (filestore.File, error)
 }
 
-func (s scriptedFS) OpenFile(string, string) (manifestreader.File, error) { return s.open() }
+func (s scriptedFS) OpenFile(string, string) (filestore.File, error) { return s.open() }
 
 // regularFile is the File of a scripted file: a regular file of the size it says.
-func regularFile(file *scriptedFile) manifestreader.File {
-	return manifestreader.File{ReadSeekCloser: file, Stater: file}
+func regularFile(file *scriptedFile) filestore.File {
+	return filestore.File{ReadSeekCloser: file, Stater: file}
 }
 
 // scriptedFile is a regular file that serves data in pieces of at most piece bytes and counts what it served,
@@ -100,10 +102,10 @@ func (regularInfo) ModTime() time.Time { return time.Time{} }
 func (regularInfo) IsDir() bool        { return false }
 func (regularInfo) Sys() any           { return nil }
 
-func scriptedStore(t *testing.T, open func() (manifestreader.File, error)) *manifestreader.FileStore {
+func scriptedStore(t *testing.T, open func() (filestore.File, error)) *filestore.Store {
 	t.Helper()
 
-	store, err := manifestreader.NewFileStore(t.TempDir(), manifestreader.WithFileSystem(scriptedFS{open: open}))
+	store, err := filestore.New(t.TempDir(), filestore.WithFileSystem(scriptedFS{open: open}))
 	require.NoError(t, err)
 
 	return store
@@ -140,14 +142,14 @@ func TestFileStore_Get_Bounds(t *testing.T) {
 		{name: "no size hint", limit: 100, piece: 7, wantBytes: true, wantServed: 100},
 		{
 			name: "one over: one byte past the limit is read, no more", limit: 99, size: 99, piece: 7,
-			wantErr: manifestreader.ErrTooLarge, wantServed: 100,
+			wantErr: objectstore.ErrTooLarge, wantServed: 100,
 		},
 		{
 			name: "far over: reads stop at limit plus one", limit: 10, size: 10, piece: 7,
-			wantErr: manifestreader.ErrTooLarge, wantServed: 11,
+			wantErr: objectstore.ErrTooLarge, wantServed: 11,
 		},
 		{
-			name: "limit zero", piece: 7, wantErr: manifestreader.ErrTooLarge, wantServed: 1,
+			name: "limit zero", piece: 7, wantErr: objectstore.ErrTooLarge, wantServed: 1,
 		},
 		{name: "no limit", limit: math.MaxInt64, size: 100, piece: 7, wantBytes: true, wantServed: 100},
 		{name: "a read error", limit: 100, size: 100, piece: 7, failAt: 28, wantErr: errDisk, wantServed: 28},
@@ -157,15 +159,15 @@ func TestFileStore_Get_Bounds(t *testing.T) {
 		},
 		{
 			name: "hash: at the limit", etag: match, limit: 100, size: 100, piece: 13,
-			wantErr: manifestreader.ErrNotModified, wantServed: 100,
+			wantErr: objectstore.ErrNotModified, wantServed: 100,
 		},
 		{
 			name: "hash: no limit", etag: match, limit: math.MaxInt64, size: 100, piece: 13,
-			wantErr: manifestreader.ErrNotModified, wantServed: 100,
+			wantErr: objectstore.ErrNotModified, wantServed: 100,
 		},
 		{
 			name: "hash: over the limit stops one byte past it", etag: match, limit: 40, size: 40, piece: 13,
-			wantErr: manifestreader.ErrTooLarge, wantServed: 41,
+			wantErr: objectstore.ErrTooLarge, wantServed: 41,
 		},
 		{
 			name: "hash: a read error", etag: match, limit: 100, size: 100, piece: 13, failAt: 26,
@@ -195,20 +197,20 @@ func TestFileStore_Get_Bounds(t *testing.T) {
 				file.after = cancel
 			}
 
-			store := scriptedStore(t, func() (manifestreader.File, error) { return regularFile(file), nil })
+			store := scriptedStore(t, func() (filestore.File, error) { return regularFile(file), nil })
 
 			etag := tt.etag
 			if etag == match {
 				etag = etagOfBytes(body)
 			}
 
-			obj, err := store.Get(ctx, manifestreader.GetRequest{Key: hookKey, ETag: etag, Limit: tt.limit})
+			obj, err := store.Get(ctx, objectstore.GetRequest{Key: hookKey, ETag: etag, Limit: tt.limit})
 
 			assert.Equal(t, tt.wantServed, file.served, "bytes served by the file")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.Equal(t, manifestreader.Object{}, obj)
+				assert.Equal(t, objectstore.Object{}, obj)
 
 				return
 			}
@@ -236,63 +238,63 @@ func TestFileStore_Get_OpenErrors(t *testing.T) {
 		endCtx        bool
 		wantRetryable bool
 	}{
-		{name: "does not exist", err: pathErr(syscall.ENOENT), wantIs: manifestreader.ErrNotFound},
-		{name: "a parent is a file", err: pathErr(syscall.ENOTDIR), wantIs: manifestreader.ErrNotFound},
-		{name: "permission", err: pathErr(syscall.EACCES), wantReason: manifestreader.ReasonDenied},
-		{name: "operation not permitted", err: pathErr(syscall.EPERM), wantReason: manifestreader.ReasonDenied},
-		{name: "symlink loop", err: pathErr(syscall.ELOOP), wantReason: manifestreader.ReasonDenied},
+		{name: "does not exist", err: pathErr(syscall.ENOENT), wantIs: objectstore.ErrNotFound},
+		{name: "a parent is a file", err: pathErr(syscall.ENOTDIR), wantIs: objectstore.ErrNotFound},
+		{name: "permission", err: pathErr(syscall.EACCES), wantReason: objectstore.ReasonDenied},
+		{name: "operation not permitted", err: pathErr(syscall.EPERM), wantReason: objectstore.ReasonDenied},
+		{name: "symlink loop", err: pathErr(syscall.ELOOP), wantReason: objectstore.ReasonDenied},
 		{
 			name: "a socket or a device without driver", err: pathErr(syscall.ENXIO),
-			wantReason: manifestreader.ReasonDenied, wantIs: manifestreader.ErrNotRegular,
+			wantReason: objectstore.ReasonDenied, wantIs: filestore.ErrNotRegular,
 		},
 		{
 			name: "no such device", err: pathErr(syscall.ENODEV),
-			wantReason: manifestreader.ReasonDenied, wantIs: manifestreader.ErrNotRegular,
+			wantReason: objectstore.ReasonDenied, wantIs: filestore.ErrNotRegular,
 		},
 		{
 			name: "name too long", err: pathErr(syscall.ENAMETOOLONG),
-			wantReason: manifestreader.ReasonDenied, wantIs: manifestreader.ErrKeyRefused,
+			wantReason: objectstore.ReasonDenied, wantIs: filestore.ErrKeyRefused,
 		},
-		{name: "not a regular file", err: manifestreader.ErrNotRegular, wantReason: manifestreader.ReasonDenied},
+		{name: "not a regular file", err: filestore.ErrNotRegular, wantReason: objectstore.ReasonDenied},
 		{
 			name: "I/O error", err: pathErr(syscall.EIO),
-			wantReason: manifestreader.ReasonError, wantRetryable: true,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
 		},
 		{
 			name: "too many open files", err: pathErr(syscall.EMFILE),
-			wantReason: manifestreader.ReasonError, wantRetryable: true,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
 		},
 		{
 			name: "too many open files, system", err: pathErr(syscall.ENFILE),
-			wantReason: manifestreader.ReasonError, wantRetryable: true,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
 		},
 		{
 			name: "stale handle", err: pathErr(syscall.ESTALE),
-			wantReason: manifestreader.ReasonError, wantRetryable: true,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
 		},
 		{
 			name: "out of memory", err: pathErr(syscall.ENOMEM),
-			wantReason: manifestreader.ReasonError, wantRetryable: true,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
 		},
-		{name: "anything else", err: errDisk, wantReason: manifestreader.ReasonError, wantRetryable: true},
+		{name: "anything else", err: errDisk, wantReason: objectstore.ReasonError, wantRetryable: true},
 		{
 			name:       "an I/O error on a file whose name is the escape message",
 			err:        &fs.PathError{Op: "open", Path: "dir/" + escapeText + ".json", Err: syscall.EIO},
-			wantReason: manifestreader.ReasonError, wantRetryable: true,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
 		},
 		{
 			name:       "the escape error of os.Root, as a path error",
 			err:        &fs.PathError{Op: "openat", Path: "link", Err: errEscaped},
-			wantReason: manifestreader.ReasonDenied, wantIs: manifestreader.ErrOutsideRoot,
+			wantReason: objectstore.ReasonDenied, wantIs: filestore.ErrOutsideRoot,
 		},
-		{name: "too large passes through", err: manifestreader.ErrTooLarge, wantIs: manifestreader.ErrTooLarge},
+		{name: "too large passes through", err: objectstore.ErrTooLarge, wantIs: objectstore.ErrTooLarge},
 		{
 			name: "the context ended", endCtx: true, err: context.Canceled,
-			wantReason: manifestreader.ReasonError, wantRetryable: true, wantIs: context.Canceled,
+			wantReason: objectstore.ReasonError, wantRetryable: true, wantIs: context.Canceled,
 		},
 		{
 			name: "an error after the context ended is classified as it is", endCtx: true,
-			err: pathErr(syscall.EACCES), wantReason: manifestreader.ReasonDenied,
+			err: pathErr(syscall.EACCES), wantReason: objectstore.ReasonDenied,
 		},
 	}
 
@@ -301,15 +303,15 @@ func TestFileStore_Get_OpenErrors(t *testing.T) {
 			t.Parallel()
 
 			ctx, cancel := context.WithCancel(t.Context())
-			store := scriptedStore(t, func() (manifestreader.File, error) {
+			store := scriptedStore(t, func() (filestore.File, error) {
 				if tt.endCtx {
 					cancel()
 				}
 
-				return manifestreader.File{}, tt.err
+				return filestore.File{}, tt.err
 			})
 
-			_, got := store.Get(ctx, manifestreader.GetRequest{Key: hookKey, Limit: 10})
+			_, got := store.Get(ctx, objectstore.GetRequest{Key: hookKey, Limit: 10})
 
 			if tt.wantReason == "" {
 				assert.Equal(t, tt.wantIs, got)
@@ -317,7 +319,7 @@ func TestFileStore_Get_OpenErrors(t *testing.T) {
 				return
 			}
 
-			fetchErr, ok := errors.AsType[*manifestreader.FetchError](got)
+			fetchErr, ok := errors.AsType[*objectstore.FetchError](got)
 			require.True(t, ok, "%T", got)
 			assert.Equal(t, tt.wantReason, fetchErr.Reason)
 			assert.Equal(t, tt.wantRetryable, fetchErr.Retryable)
@@ -341,33 +343,33 @@ func TestFileStore_Get_RootErrors(t *testing.T) {
 		errno         syscall.Errno
 		wantRetryable bool
 	}{
-		{errno: syscall.ENOENT, wantReason: manifestreader.ReasonError, wantRetryable: true},
-		{errno: syscall.ENOTDIR, wantReason: manifestreader.ReasonError, wantRetryable: true},
-		{errno: syscall.EMFILE, wantReason: manifestreader.ReasonError, wantRetryable: true},
-		{errno: syscall.ENFILE, wantReason: manifestreader.ReasonError, wantRetryable: true},
-		{errno: syscall.EIO, wantReason: manifestreader.ReasonError, wantRetryable: true},
-		{errno: syscall.ESTALE, wantReason: manifestreader.ReasonError, wantRetryable: true},
-		{errno: syscall.ENOMEM, wantReason: manifestreader.ReasonError, wantRetryable: true},
-		{errno: syscall.EACCES, wantReason: manifestreader.ReasonDenied},
-		{errno: syscall.EPERM, wantReason: manifestreader.ReasonDenied},
+		{errno: syscall.ENOENT, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{errno: syscall.ENOTDIR, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{errno: syscall.EMFILE, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{errno: syscall.ENFILE, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{errno: syscall.EIO, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{errno: syscall.ESTALE, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{errno: syscall.ENOMEM, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{errno: syscall.EACCES, wantReason: objectstore.ReasonDenied},
+		{errno: syscall.EPERM, wantReason: objectstore.ReasonDenied},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.errno.Error(), func(t *testing.T) {
 			t.Parallel()
 
-			cause := fmt.Errorf("%w: %w", manifestreader.ErrRootUnavailable, pathErr(tt.errno))
-			store := scriptedStore(t, func() (manifestreader.File, error) { return manifestreader.File{}, cause })
+			cause := fmt.Errorf("%w: %w", filestore.ErrRootUnavailable, pathErr(tt.errno))
+			store := scriptedStore(t, func() (filestore.File, error) { return filestore.File{}, cause })
 
-			_, got := store.Get(t.Context(), manifestreader.GetRequest{Key: hookKey, Limit: 10})
+			_, got := store.Get(t.Context(), objectstore.GetRequest{Key: hookKey, Limit: 10})
 
-			fetchErr, ok := errors.AsType[*manifestreader.FetchError](got)
+			fetchErr, ok := errors.AsType[*objectstore.FetchError](got)
 			require.True(t, ok, "%T: %v", got, got)
 			assert.Equal(t, tt.wantReason, fetchErr.Reason)
 			assert.Equal(t, tt.wantRetryable, fetchErr.Retryable)
 			assert.False(t, fetchErr.Throttled)
-			require.NotErrorIs(t, got, manifestreader.ErrNotFound)
-			require.ErrorIs(t, got, manifestreader.ErrRootUnavailable, "the root stays a cause")
+			require.NotErrorIs(t, got, objectstore.ErrNotFound)
+			require.ErrorIs(t, got, filestore.ErrRootUnavailable, "the root stays a cause")
 			require.ErrorIs(t, got, tt.errno)
 		})
 	}
@@ -402,7 +404,7 @@ func TestValidFileKey(t *testing.T) {
 		t.Run(fmt.Sprintf("%q", tt.key), func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, manifestreader.ValidFileKey(tt.key))
+			assert.Equal(t, tt.want, storekit.ValidKey(tt.key))
 		})
 	}
 }

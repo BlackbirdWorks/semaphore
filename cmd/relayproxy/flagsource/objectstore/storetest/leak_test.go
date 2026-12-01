@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
 // TestCheck_UnknownAndUnsupportedCase: a name that is not a case does not run, and says so; a case that needs a
@@ -177,7 +177,7 @@ func TestCheck_OtherGoroutinesAreNotLeaks(t *testing.T) {
 // bodyStore is a store over HTTP whose Get leaves the body of the answer open when leak is set, and reads and
 // closes it otherwise.
 type bodyStore struct {
-	manifestreader.NoLifecycle
+	objectstore.NoLifecycle
 
 	client  *http.Client
 	server  *httptest.Server
@@ -227,7 +227,7 @@ func newBodyStore(t *testing.T, leak bool) *bodyStore {
 	return store
 }
 
-func (s *bodyStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (s *bodyStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if s.leak {
 		// the request outlives the context of the case, as a store with a pool of its own does: a cancelled request
 		// would close the connection and end the reader
@@ -236,27 +236,27 @@ func (s *bodyStore) Get(ctx context.Context, req manifestreader.GetRequest) (man
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.server.URL+"/"+req.Key, http.NoBody)
 	if err != nil {
-		return manifestreader.Object{}, err
+		return objectstore.Object{}, err
 	}
 
 	resp, err := s.client.Do(httpReq)
 	if err != nil {
-		return manifestreader.Object{}, err
+		return objectstore.Object{}, err
 	}
 
 	if s.leak {
 		// the answer arrived and the store goes on without reading or closing its body
-		return manifestreader.Object{}, manifestreader.ErrNotFound
+		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return manifestreader.Object{}, err
+		return objectstore.Object{}, err
 	}
 
-	return manifestreader.Object{Bytes: data, ETag: toyETag(data)}, nil
+	return objectstore.Object{Bytes: data, ETag: toyETag(data)}, nil
 }
 
 func (s *bodyStore) Put(key string, content []byte) error {

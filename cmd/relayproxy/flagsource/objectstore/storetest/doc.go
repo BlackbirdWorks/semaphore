@@ -1,4 +1,4 @@
-// Package storetest is the conformance suite of [manifestreader.ObjectStore]: the contract of a store as
+// Package storetest is the conformance suite of [objectstore.ObjectStore]: the contract of a store as
 // executable cases. A store implementation passes when [Run] passes on it.
 //
 // An implementation gives [Run] a [Factory]. The factory returns the store under test together with a [Backend],

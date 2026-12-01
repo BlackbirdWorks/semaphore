@@ -15,11 +15,12 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // generationFactor is how many times the budget of every source the ceiling of a generation is: the objects that a
@@ -95,8 +96,8 @@ func pollingConfig(cfg *bootstrap.Config, deps *Deps, backends map[string]pollin
 // stores of
 // the connections; the flag data hands what it computes to the engine.
 func (c *Core) assembleFlagData(
-	cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
-	listers map[string]manifestreader.Lister,
+	cfg *bootstrap.Config, deps *Deps, stores map[string]objectstore.ObjectStore,
+	listers map[string]objectstore.Lister,
 ) error {
 	backends := make(map[string]polling.Backend, len(stores))
 
@@ -179,16 +180,16 @@ func pollingMaxObjects(sets *bootstrap.FlagSets) int {
 
 // offerGeneration hands a new generation to the writer of the cache directory.
 func (c *Core) offerGeneration(gen *flagdata.Generation) {
-	objects := make(map[string]manifestreader.ObjectState, len(gen.Objects))
+	objects := make(map[string]cachestate.ObjectState, len(gen.Objects))
 
 	for name, obj := range gen.Objects {
-		objects[name] = manifestreader.ObjectState{
-			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum, State: manifestreader.StateOK, Bytes: obj.Bytes,
+		objects[name] = cachestate.ObjectState{
+			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum, State: cachestate.StateOK, Bytes: obj.Bytes,
 		}
 	}
 
-	c.writer.Offer(manifestreader.Persist{
-		Snapshot: &manifestreader.Snapshot{
+	c.writer.Offer(cachestate.Persist{
+		Snapshot: &cachestate.Snapshot{
 			Objects: objects, Channel: flagdata.Channel, Generation: gen.Number, Revision: gen.Revision,
 		},
 		ETag: gen.ETag, Manifest: gen.Manifest,
@@ -204,7 +205,7 @@ func (c *Core) restore(ctx context.Context) {
 
 	restored, err := c.hooks.Restore()
 	if err != nil {
-		if !errors.Is(err, manifestreader.ErrNothingRestored) {
+		if !errors.Is(err, cachestate.ErrNothingRestored) {
 			c.log.LogAttrs(ctx, slog.LevelWarn, "the cache directory could not be read", slog.Any("error", err))
 		}
 

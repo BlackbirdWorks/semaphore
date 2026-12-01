@@ -1,4 +1,4 @@
-package manifestreader_test
+package filestore_test
 
 import (
 	"crypto/sha256"
@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
 )
 
 const (
@@ -25,10 +26,10 @@ const (
 )
 
 // newFileStoreAt returns the store of dir.
-func newFileStoreAt(t *testing.T, dir string) *manifestreader.FileStore {
+func newFileStoreAt(t *testing.T, dir string) *filestore.Store {
 	t.Helper()
 
-	store, err := manifestreader.NewFileStore(dir)
+	store, err := filestore.New(dir)
 	require.NoError(t, err)
 
 	return store
@@ -59,10 +60,10 @@ func symlinkOrSkip(t *testing.T, target, link string) {
 func wantDenied(t *testing.T, err, cause error) {
 	t.Helper()
 
-	var fetchErr *manifestreader.FetchError
+	var fetchErr *objectstore.FetchError
 
 	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, manifestreader.ReasonDenied, fetchErr.Reason)
+	assert.Equal(t, objectstore.ReasonDenied, fetchErr.Reason)
 	assert.False(t, fetchErr.Retryable)
 	assert.False(t, fetchErr.Throttled)
 	assert.ErrorIs(t, err, cause)
@@ -91,9 +92,9 @@ func TestNewFileStore(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := manifestreader.NewFileStore(tt.root)
+			store, err := filestore.New(tt.root)
 			if tt.wantErr {
-				require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
+				require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 				assert.Nil(t, store)
 
 				return
@@ -169,7 +170,7 @@ func TestFileStore_ContainmentAndSymlinks(t *testing.T) {
 			},
 		},
 		{
-			name: "a link to a file outside is refused", key: "escape.txt", wantErr: manifestreader.ErrOutsideRoot,
+			name: "a link to a file outside is refused", key: "escape.txt", wantErr: filestore.ErrOutsideRoot,
 			setup: func(t *testing.T, base, root string) {
 				t.Helper()
 
@@ -180,7 +181,7 @@ func TestFileStore_ContainmentAndSymlinks(t *testing.T) {
 		{
 			name:    "a link to a directory outside is refused",
 			key:     "outdir/secret.txt",
-			wantErr: manifestreader.ErrOutsideRoot,
+			wantErr: filestore.ErrOutsideRoot,
 			setup: func(t *testing.T, base, root string) {
 				t.Helper()
 
@@ -191,7 +192,7 @@ func TestFileStore_ContainmentAndSymlinks(t *testing.T) {
 		{
 			name:    "an absolute link is refused even to a file inside",
 			key:     "abs.txt",
-			wantErr: manifestreader.ErrOutsideRoot,
+			wantErr: filestore.ErrOutsideRoot,
 			setup: func(t *testing.T, _, root string) {
 				t.Helper()
 
@@ -202,7 +203,7 @@ func TestFileStore_ContainmentAndSymlinks(t *testing.T) {
 		{
 			name:    "a link that leaves and comes back is refused",
 			key:     "again.txt",
-			wantErr: manifestreader.ErrOutsideRoot,
+			wantErr: filestore.ErrOutsideRoot,
 			setup: func(t *testing.T, base, root string) {
 				t.Helper()
 
@@ -248,15 +249,15 @@ func TestFileStore_ContainmentAndSymlinks(t *testing.T) {
 			require.NoError(t, os.Mkdir(root, 0o750))
 			tt.setup(t, base, root)
 
-			obj, err := newFileStoreAt(t, root).Get(t.Context(), manifestreader.GetRequest{Key: tt.key, Limit: 1 << 10})
+			obj, err := newFileStoreAt(t, root).Get(t.Context(), objectstore.GetRequest{Key: tt.key, Limit: 1 << 10})
 
 			switch {
 			case tt.wantNF:
-				require.ErrorIs(t, err, manifestreader.ErrNotFound)
-				assert.Equal(t, manifestreader.Object{}, obj)
+				require.ErrorIs(t, err, objectstore.ErrNotFound)
+				assert.Equal(t, objectstore.Object{}, obj)
 			case tt.wantErr != nil:
 				wantDenied(t, err, tt.wantErr)
-				assert.Equal(t, manifestreader.Object{}, obj)
+				assert.Equal(t, objectstore.Object{}, obj)
 				assert.NotContains(t, string(obj.Bytes), "SECRET")
 			default:
 				require.NoError(t, err)
@@ -275,9 +276,9 @@ func TestFileStore_VersionIDIsNotSupported(t *testing.T) {
 	obj, err := newFileStoreAt(
 		t,
 		dir,
-	).Get(t.Context(), manifestreader.GetRequest{Key: fileA, VersionID: "v1", Limit: 10})
-	require.ErrorIs(t, err, manifestreader.ErrNotFound)
-	assert.Equal(t, manifestreader.Object{}, obj)
+	).Get(t.Context(), objectstore.GetRequest{Key: fileA, VersionID: "v1", Limit: 10})
+	require.ErrorIs(t, err, objectstore.ErrNotFound)
+	assert.Equal(t, objectstore.Object{}, obj)
 }
 
 func TestFileStore_DirectoryIsRefused(t *testing.T) {
@@ -286,8 +287,8 @@ func TestFileStore_DirectoryIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"sub/a.txt": "x"})
 
-	_, err := newFileStoreAt(t, dir).Get(t.Context(), manifestreader.GetRequest{Key: "sub", Limit: 10})
-	wantDenied(t, err, manifestreader.ErrNotRegular)
+	_, err := newFileStoreAt(t, dir).Get(t.Context(), objectstore.GetRequest{Key: "sub", Limit: 10})
+	wantDenied(t, err, filestore.ErrNotRegular)
 }
 
 // TestFileStore_RootThatIsNotThereIsRetryableAndRecovers: a volume that is mounted late is not a configuration
@@ -302,17 +303,17 @@ func TestFileStore_RootThatIsNotThereIsRetryableAndRecovers(t *testing.T) {
 	store := newFileStoreAt(t, dir)
 	require.NoError(t, os.Remove(dir))
 
-	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: fileA, Limit: 10})
-	assert.Equal(t, manifestreader.Object{}, obj)
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: fileA, Limit: 10})
+	assert.Equal(t, objectstore.Object{}, obj)
 
-	var fetchErr *manifestreader.FetchError
+	var fetchErr *objectstore.FetchError
 
 	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, manifestreader.ReasonError, fetchErr.Reason)
+	assert.Equal(t, objectstore.ReasonError, fetchErr.Reason)
 	assert.True(t, fetchErr.Retryable)
 	assert.False(t, fetchErr.Throttled)
-	require.ErrorIs(t, err, manifestreader.ErrRootUnavailable)
-	require.NotErrorIs(t, err, manifestreader.ErrNotFound)
+	require.ErrorIs(t, err, filestore.ErrRootUnavailable)
+	require.NotErrorIs(t, err, objectstore.ErrNotFound)
 
 	// the mount appears
 	writeTree(t, dir, map[string]string{fileA: "now it is there"})
@@ -337,10 +338,10 @@ func TestFileStore_RootThatIsReplacedIsFollowed(t *testing.T) {
 	assert.Equal(t, []byte("second"), mustGetFile(t, store, fileA, "").Bytes)
 }
 
-func mustGetFile(t *testing.T, store manifestreader.ObjectStore, key, etag string) manifestreader.Object {
+func mustGetFile(t *testing.T, store objectstore.ObjectStore, key, etag string) objectstore.Object {
 	t.Helper()
 
-	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: key, ETag: etag, Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: key, ETag: etag, Limit: 1 << 20})
 	require.NoError(t, err)
 
 	return obj
@@ -408,8 +409,8 @@ func TestFileStore_ConfigMapSwap(t *testing.T) {
 	assert.Equal(t, []byte("generation one"), first.Bytes)
 	assert.Equal(t, []byte("{}"), mustGetFile(t, store, "sub/obj.json", "").Bytes, "a link to a directory")
 
-	_, err := store.Get(t.Context(), manifestreader.GetRequest{Key: fileManifest, ETag: first.ETag, Limit: 100})
-	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: fileManifest, ETag: first.ETag, Limit: 100})
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	// the swap: a new directory, ..data_tmp pointing to it, renamed over ..data (atomic), the old directory removed
 	writeTree(
@@ -426,8 +427,8 @@ func TestFileStore_ConfigMapSwap(t *testing.T) {
 	assert.NotEqual(t, first.ETag, second.ETag)
 	assert.Equal(t, []byte("[]"), mustGetFile(t, store, "sub/obj.json", "").Bytes)
 
-	_, err = store.Get(t.Context(), manifestreader.GetRequest{Key: fileManifest, ETag: second.ETag, Limit: 100})
-	require.ErrorIs(t, err, manifestreader.ErrNotModified)
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: fileManifest, ETag: second.ETag, Limit: 100})
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	// the data directory itself is a plain key
 	assert.Equal(t, []byte("generation two"), mustGetFile(t, store, "..data/manifest.yaml", "").Bytes)
@@ -439,8 +440,8 @@ func TestFileStore_NameTooLongIsARefusedKey(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "dir"), 0o750))
 
-	_, err := newFileStoreAt(t, dir).Get(t.Context(), manifestreader.GetRequest{
+	_, err := newFileStoreAt(t, dir).Get(t.Context(), objectstore.GetRequest{
 		Key: "dir/" + strings.Repeat("n", 5000), Limit: 10,
 	})
-	wantDenied(t, err, manifestreader.ErrKeyRefused)
+	wantDenied(t, err, filestore.ErrKeyRefused)
 }

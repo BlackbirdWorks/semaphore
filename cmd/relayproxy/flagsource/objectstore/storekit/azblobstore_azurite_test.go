@@ -1,6 +1,6 @@
 //go:build docker
 
-package manifestreader_test
+package storekit_test
 
 import (
 	"crypto/rand"
@@ -14,8 +14,9 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/azure/azurite"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
 const azuriteImage = "mcr.microsoft.com/azure-storage/azurite:3.35.0"
@@ -110,9 +111,9 @@ func startAzurite(t *testing.T) func(*testing.T) storetest.Fixture {
 		_, createErr := client.CreateContainer(t.Context(), container, nil)
 		require.NoError(t, createErr)
 
-		store, newErr := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+		store, newErr := azurestore.New(&azurestore.Config{
 			AccountName: azurite.AccountName, Container: container, Endpoint: service,
-			AccountKey: manifestreader.NewSecret(azurite.AccountKey),
+			AccountKey: storekit.NewSecret(azurite.AccountKey),
 		})
 		require.NoError(t, newErr)
 		t.Cleanup(store.CloseIdleConnections)
@@ -152,6 +153,6 @@ func TestAzurite(t *testing.T) {
 			"cancel-leaves-nothing-behind":         "hang: " + noArrange,
 			"cancel-while-reading-the-body":        "hang-body: " + noArrange,
 		}, report.Unsupported)
-		assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
+		assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
 	})
 }

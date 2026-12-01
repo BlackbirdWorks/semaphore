@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 func flipByte(data []byte) []byte {
@@ -53,10 +53,10 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 	}{
 		{
 			name: "intact", mutate: func(*memDisk) {},
-			wantRestore: manifestreader.RestoreRestored, wantObjects: full,
+			wantRestore: cachestate.RestoreRestored, wantObjects: full,
 		},
 		{
-			name: "an object truncated", wantRestore: manifestreader.RestorePartial, wantDiscarded: 1,
+			name: "an object truncated", wantRestore: cachestate.RestorePartial, wantDiscarded: 1,
 			wantObjects: without(beta),
 			mutate: func(d *memDisk) {
 				data, _ := d.read(objectFile(beta))
@@ -64,12 +64,12 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 			},
 		},
 		{
-			name: "an object emptied", wantRestore: manifestreader.RestorePartial, wantDiscarded: 1,
+			name: "an object emptied", wantRestore: cachestate.RestorePartial, wantDiscarded: 1,
 			wantObjects: without(beta),
 			mutate:      func(d *memDisk) { d.write(objectFile(beta), nil) },
 		},
 		{
-			name: "an object with a flipped byte", wantRestore: manifestreader.RestorePartial, wantDiscarded: 1,
+			name: "an object with a flipped byte", wantRestore: cachestate.RestorePartial, wantDiscarded: 1,
 			wantObjects: without(gamma),
 			mutate: func(d *memDisk) {
 				data, _ := d.read(objectFile(gamma))
@@ -77,12 +77,12 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 			},
 		},
 		{
-			name: "an object missing", wantRestore: manifestreader.RestorePartial, wantDiscarded: 1,
+			name: "an object missing", wantRestore: cachestate.RestorePartial, wantDiscarded: 1,
 			wantObjects: without(alpha),
 			mutate:      func(d *memDisk) { d.remove(objectFile(alpha)) },
 		},
 		{
-			name: "the content of one object under the name of another", wantRestore: manifestreader.RestorePartial,
+			name: "the content of one object under the name of another", wantRestore: cachestate.RestorePartial,
 			wantDiscarded: 1, wantObjects: without(alpha),
 			mutate: func(d *memDisk) {
 				data, _ := d.read(objectFile(beta))
@@ -90,7 +90,7 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 			},
 		},
 		{
-			name: "all objects gone: the manifest alone is restored", wantRestore: manifestreader.RestorePartial,
+			name: "all objects gone: the manifest alone is restored", wantRestore: cachestate.RestorePartial,
 			wantDiscarded: 3, wantObjects: wantRestored{etag: etagOne, manifest: manifestOne},
 			mutate: func(d *memDisk) {
 				for _, obj := range full.objects {
@@ -99,7 +99,7 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 			},
 		},
 		{
-			name: "files nobody wrote are ignored", wantRestore: manifestreader.RestoreRestored, wantObjects: full,
+			name: "files nobody wrote are ignored", wantRestore: cachestate.RestoreRestored, wantObjects: full,
 			mutate: func(d *memDisk) {
 				d.write("objects/README", []byte("hello"))
 				d.write(objectFile("orphan"), []byte("orphan"))
@@ -108,8 +108,8 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 		},
 		{
 			name:        "manifest copy with a flipped byte",
-			wantRestore: manifestreader.RestoreEmpty,
-			wantErr:     manifestreader.ErrNothingRestored,
+			wantRestore: cachestate.RestoreEmpty,
+			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
 			mutate: func(d *memDisk) {
 				data, _ := d.read(manifestFile)
@@ -118,8 +118,8 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 		},
 		{
 			name:        "manifest copy truncated",
-			wantRestore: manifestreader.RestoreEmpty,
-			wantErr:     manifestreader.ErrNothingRestored,
+			wantRestore: cachestate.RestoreEmpty,
+			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
 			mutate: func(d *memDisk) {
 				data, _ := d.read(manifestFile)
@@ -128,15 +128,15 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 		},
 		{
 			name:        "manifest copy that is not json",
-			wantRestore: manifestreader.RestoreEmpty,
-			wantErr:     manifestreader.ErrNothingRestored,
+			wantRestore: cachestate.RestoreEmpty,
+			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
 			mutate:      func(d *memDisk) { d.write(manifestFile, []byte("not json")) },
 		},
 		{
 			name:        "manifest copy with another etag but the old digest",
-			wantRestore: manifestreader.RestoreEmpty,
-			wantErr:     manifestreader.ErrNothingRestored,
+			wantRestore: cachestate.RestoreEmpty,
+			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
 			mutate: func(d *memDisk) {
 				data, _ := d.read(manifestFile)
@@ -145,8 +145,8 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 		},
 		{
 			name:        "manifest copy missing",
-			wantRestore: manifestreader.RestoreEmpty,
-			wantErr:     manifestreader.ErrNothingRestored,
+			wantRestore: cachestate.RestoreEmpty,
+			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
 			mutate:      func(d *memDisk) { d.remove(manifestFile) },
 		},
@@ -189,12 +189,12 @@ func TestStore_RestoreOfAnUnreadableDirectory(t *testing.T) {
 	}{
 		{
 			name: "the manifest copy cannot be read", failRead: map[string]error{manifestName: fs.ErrPermission},
-			wantRestore: manifestreader.RestoreFailed, wantErr: fs.ErrPermission, wantRestored: nothingRestored(),
+			wantRestore: cachestate.RestoreFailed, wantErr: fs.ErrPermission, wantRestored: nothingRestored(),
 		},
 		{
 			name:         "one object cannot be read: it is fetched again",
 			failRead:     map[string]error{objectFile(alpha): syscall.EIO},
-			wantRestore:  manifestreader.RestorePartial,
+			wantRestore:  cachestate.RestorePartial,
 			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne},
 		},
 	}

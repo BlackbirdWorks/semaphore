@@ -1,6 +1,6 @@
 //go:build bench
 
-package manifestreader_test
+package filestore_test
 
 import (
 	"fmt"
@@ -10,7 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
 )
 
 const benchFile = "manifest.yaml"
@@ -24,10 +25,10 @@ func BenchmarkFileStore_Poll(b *testing.B) {
 		path := filepath.Join(dir, benchFile)
 		require.NoError(b, os.WriteFile(path, pseudoBytes(size), 0o600))
 
-		store, err := manifestreader.NewFileStore(dir)
+		store, err := filestore.New(dir)
 		require.NoError(b, err)
 
-		req := manifestreader.GetRequest{Key: benchFile, Limit: 16 << 20}
+		req := objectstore.GetRequest{Key: benchFile, Limit: 16 << 20}
 		first, err := store.Get(b.Context(), req)
 		require.NoError(b, err)
 
@@ -40,7 +41,7 @@ func BenchmarkFileStore_Poll(b *testing.B) {
 
 			for b.Loop() {
 				_, getErr := store.Get(b.Context(), cond)
-				require.ErrorIs(b, getErr, manifestreader.ErrNotModified)
+				require.ErrorIs(b, getErr, objectstore.ErrNotModified)
 			}
 		})
 

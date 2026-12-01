@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -28,7 +28,7 @@ import (
 // capability but key validation: the suite runs against it as a store of its own, and the suite has to fail for
 // each defect. A suite that passes a broken store proves nothing about a good one.
 type toyStore struct {
-	manifestreader.NoLifecycle
+	objectstore.NoLifecycle
 
 	versions         map[string][]toyVersion
 	faults           map[string]storetest.Fault
@@ -58,8 +58,8 @@ type toyVersion struct {
 }
 
 var (
-	_ manifestreader.ObjectStore = (*toyStore)(nil)
-	_ storetest.Backend          = (*toyStore)(nil)
+	_ objectstore.ObjectStore = (*toyStore)(nil)
+	_ storetest.Backend       = (*toyStore)(nil)
 )
 
 // The defects.
@@ -134,20 +134,20 @@ func toyFixture(defect string) (storetest.Fixture, *toyStore) {
 	return storetest.Fixture{Store: toy, Backend: toy, Unsupported: toyWaivers()}, toy
 }
 
-func (s *toyStore) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (s *toyStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if s.checksContext && ctx.Err() != nil {
-		return manifestreader.Object{}, fmt.Errorf("toy: %w", ctx.Err())
+		return objectstore.Object{}, fmt.Errorf("toy: %w", ctx.Err())
 	}
 
 	s.startWorkers(ctx)
 
 	if s.defect == defectLeaksAndFails {
-		return manifestreader.Object{}, &manifestreader.FetchError{Reason: manifestreader.ReasonError, Retryable: true}
+		return objectstore.Object{}, &objectstore.FetchError{Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	release, err := s.admitRead(ctx)
 	if err != nil {
-		return manifestreader.Object{}, err
+		return objectstore.Object{}, err
 	}
 
 	defer release()
@@ -247,9 +247,9 @@ func (s *toyStore) HangBody(key string) (*storetest.Hang, error) {
 }
 
 // lookup answers the read from the versions of the key.
-func (s *toyStore) lookup(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (s *toyStore) lookup(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if s.defect != defectIgnoresContext && ctx.Err() != nil {
-		return manifestreader.Object{}, ctx.Err()
+		return objectstore.Object{}, ctx.Err()
 	}
 
 	s.mu.Lock()
@@ -257,33 +257,33 @@ func (s *toyStore) lookup(ctx context.Context, req manifestreader.GetRequest) (m
 
 	failure := s.fault(req.Key)
 	if failure != nil {
-		return manifestreader.Object{}, failure
+		return objectstore.Object{}, failure
 	}
 
 	version, ok := s.find(req.Key, req.VersionID)
 	if !ok {
 		if s.defect == defectMissingIsEmpty {
-			return manifestreader.Object{}, nil
+			return objectstore.Object{}, nil
 		}
 
-		return manifestreader.Object{}, manifestreader.ErrNotFound
+		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
 	etag := s.etagOf(req.Key, req.VersionID, &version)
 
 	if s.notModifiedFirst && req.ETag != "" && req.ETag == etag {
-		return manifestreader.Object{}, manifestreader.ErrNotModified
+		return objectstore.Object{}, objectstore.ErrNotModified
 	}
 
 	if s.tooLarge(version.content, req.Limit) {
-		return manifestreader.Object{}, manifestreader.ErrTooLarge
+		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
 	return s.answer(version.content, etag, req.ETag)
 }
 
 // waitHangs holds the read in the hangs of the key. A toy with the partial defect returns the bytes it had.
-func (s *toyStore) waitHangs(ctx context.Context, key string) (manifestreader.Object, error) {
+func (s *toyStore) waitHangs(ctx context.Context, key string) (objectstore.Object, error) {
 	hang, body := s.hangsOf(key)
 
 	for _, held := range []*storetest.Hang{hang, body} {
@@ -293,15 +293,15 @@ func (s *toyStore) waitHangs(ctx context.Context, key string) (manifestreader.Ob
 
 		err := s.block(ctx, held)
 		if err != nil && s.defect == defectPartialOnCancel {
-			return manifestreader.Object{Bytes: []byte("part")}, err
+			return objectstore.Object{Bytes: []byte("part")}, err
 		}
 
 		if err != nil {
-			return manifestreader.Object{}, err
+			return objectstore.Object{}, err
 		}
 	}
 
-	return manifestreader.Object{}, nil
+	return objectstore.Object{}, nil
 }
 
 // admitRead takes the one slot of a toy that admits one read at a time; the queue ends with the context.
@@ -342,13 +342,13 @@ func (s *toyStore) hangsOf(key string) (*storetest.Hang, *storetest.Hang) {
 func (s *toyStore) fault(key string) error {
 	switch s.faults[key] {
 	case storetest.FaultDenied:
-		return &manifestreader.FetchError{
-			Reason: manifestreader.ReasonDenied, Retryable: s.defect == defectDeniedRetryable,
+		return &objectstore.FetchError{
+			Reason: objectstore.ReasonDenied, Retryable: s.defect == defectDeniedRetryable,
 		}
 	case storetest.FaultTransient:
-		return &manifestreader.FetchError{Reason: manifestreader.ReasonError, Retryable: true}
+		return &objectstore.FetchError{Reason: objectstore.ReasonError, Retryable: true}
 	case storetest.FaultThrottled:
-		return &manifestreader.FetchError{Reason: manifestreader.ReasonError, Retryable: true, Throttled: true}
+		return &objectstore.FetchError{Reason: objectstore.ReasonError, Retryable: true, Throttled: true}
 	case storetest.FaultNone:
 	}
 
@@ -427,14 +427,14 @@ func (s *toyStore) tooLarge(content []byte, limit int64) bool {
 }
 
 // answer is the conditional logic of the toy.
-func (s *toyStore) answer(content []byte, etag, held string) (manifestreader.Object, error) {
+func (s *toyStore) answer(content []byte, etag, held string) (objectstore.Object, error) {
 	switch {
 	case s.defect == defectNotModifiedAlways && held != "":
-		return manifestreader.Object{}, manifestreader.ErrNotModified
+		return objectstore.Object{}, objectstore.ErrNotModified
 	case held != "" && held == etag && s.defect == defectBodyWithNotMod:
-		return manifestreader.Object{Bytes: content, ETag: etag}, manifestreader.ErrNotModified
+		return objectstore.Object{Bytes: content, ETag: etag}, objectstore.ErrNotModified
 	case held != "" && held == etag:
-		return manifestreader.Object{}, manifestreader.ErrNotModified
+		return objectstore.Object{}, objectstore.ErrNotModified
 	}
 
 	if s.defect == defectTruncates && len(content) > 0 {
@@ -445,7 +445,7 @@ func (s *toyStore) answer(content []byte, etag, held string) (manifestreader.Obj
 		content = nil
 	}
 
-	return manifestreader.Object{Bytes: content, ETag: etag}, nil
+	return objectstore.Object{Bytes: content, ETag: etag}, nil
 }
 
 // block holds the read in the hang. The toy with the one-shot defect copies the first Deadline() of the context

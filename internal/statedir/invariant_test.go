@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 // objectsOnDisk is the set of the object files of a cache directory, by content (the contents given).
@@ -44,8 +44,8 @@ func TestStore_ASaveNeverRemovesAnObjectTheSnapshotStillNeeds(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		first       manifestreader.Persist
-		second      manifestreader.Persist
+		first       cachestate.Persist
+		second      cachestate.Persist
 		blocked     []string
 		wantOnDisk  []string
 		wantKept    []string
@@ -154,8 +154,8 @@ func TestStore_AFailedWriteDoesNotChangeWhatTheBudgetKeeps(t *testing.T) {
 	tests := []struct {
 		name       string
 		failOp     string
-		first      manifestreader.Persist
-		second     manifestreader.Persist
+		first      cachestate.Persist
+		second     cachestate.Persist
 		wantOnDisk []string
 		budget     int64
 	}{

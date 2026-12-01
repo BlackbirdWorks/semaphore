@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 func TestStore_RoundTrip(t *testing.T) {
@@ -17,14 +17,14 @@ func TestStore_RoundTrip(t *testing.T) {
 	tests := []struct {
 		name        string
 		wantRestore wantRestored
-		persist     manifestreader.Persist
-		wantStatus  manifestreader.StateStatus
+		persist     cachestate.Persist
+		wantStatus  cachestate.StateStatus
 	}{
 		{
 			name:        "no objects: only the manifest",
 			persist:     persistOf(`"e0"`, "manifest-0"),
 			wantRestore: wantRestored{etag: `"e0"`, manifest: "manifest-0"},
-			wantStatus:  manifestreader.StateStatus{Enabled: true, Restore: manifestreader.RestoreRestored},
+			wantStatus:  cachestate.StateStatus{Enabled: true, Restore: cachestate.RestoreRestored},
 		},
 		{
 			name:    "ok objects, two names with one content are one object",
@@ -34,8 +34,8 @@ func TestStore_RoundTrip(t *testing.T) {
 				manifest: manifestOne,
 				objects:  []string{contentAlpha, contentBeta},
 			},
-			wantStatus: manifestreader.StateStatus{
-				Enabled: true, Restore: manifestreader.RestoreRestored, RestoredObjects: 2,
+			wantStatus: cachestate.StateStatus{
+				Enabled: true, Restore: cachestate.RestoreRestored, RestoredObjects: 2,
 			},
 		},
 		{
@@ -46,16 +46,16 @@ func TestStore_RoundTrip(t *testing.T) {
 				manifest: manifestTwo,
 				objects:  []string{contentAlpha, "old-beta"},
 			},
-			wantStatus: manifestreader.StateStatus{
-				Enabled: true, Restore: manifestreader.RestoreRestored, RestoredObjects: 2,
+			wantStatus: cachestate.StateStatus{
+				Enabled: true, Restore: cachestate.RestoreRestored, RestoredObjects: 2,
 			},
 		},
 		{
 			name:        "a stale content that equals an ok one is saved once",
 			persist:     withStale(persistOf(`"e3"`, "manifest-3", contentAlpha), contentAlpha),
 			wantRestore: wantRestored{etag: `"e3"`, manifest: "manifest-3", objects: []string{contentAlpha}},
-			wantStatus: manifestreader.StateStatus{
-				Enabled: true, Restore: manifestreader.RestoreRestored, RestoredObjects: 1,
+			wantStatus: cachestate.StateStatus{
+				Enabled: true, Restore: cachestate.RestoreRestored, RestoredObjects: 1,
 			},
 		},
 	}
@@ -108,9 +108,9 @@ func TestStore_RestoreOfAnEmptyDirectory(t *testing.T) {
 	fsys := &memFS{disk: newMemDisk(), faults: &faults{}}
 
 	restored, status, err := restoreOf(t, fsys)
-	require.ErrorIs(t, err, manifestreader.ErrNothingRestored)
+	require.ErrorIs(t, err, cachestate.ErrNothingRestored)
 	assert.Nil(t, restored)
-	assert.Equal(t, manifestreader.StateStatus{Enabled: true, Restore: manifestreader.RestoreEmpty}, status)
+	assert.Equal(t, cachestate.StateStatus{Enabled: true, Restore: cachestate.RestoreEmpty}, status)
 }
 
 func TestStore_StaleNamesAreSavedWithTheEntryTheyAreServedFrom(t *testing.T) {
@@ -118,12 +118,12 @@ func TestStore_StaleNamesAreSavedWithTheEntryTheyAreServedFrom(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		wantStale []manifestreader.StaleObject
+		wantStale []cachestate.StaleObject
 		cfg       statedir.Config
 	}{
 		{
 			name: "the stale name and its content come back",
-			wantStale: []manifestreader.StaleObject{{
+			wantStale: []cachestate.StaleObject{{
 				Name: "stale-0", Kind: "flags", Format: "json", Checksum: controlplane.ChecksumOf([]byte("old-beta")),
 			}},
 		},

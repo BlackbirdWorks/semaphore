@@ -1,4 +1,4 @@
-package manifestreader_test
+package httpstore_test
 
 import (
 	"crypto/sha256"
@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
@@ -302,7 +302,7 @@ func httpFixtureOf(kind validators) func(*testing.T) storetest.Fixture {
 		backend := newHTTPBackend(kind)
 		srv := httptest.NewServer(backend)
 
-		store, err := manifestreader.NewHTTPStore(&manifestreader.HTTPStoreConfig{
+		store, err := httpstore.New(&httpstore.Config{
 			BaseURL: srv.URL + httpBasePath, MaxRedirects: -1,
 		})
 		require.NoError(t, err)
@@ -339,15 +339,15 @@ func TestConformance_HTTPStore(t *testing.T) {
 
 			report := storetest.Run(t, variant.name, httpWaivers(variant.kind), httpFixtureOf(variant.kind))
 
-			wantUnsupported := map[string]string{caseVersionsName: "versions: " + reasonHTTPNoVersions}
+			wantUnsupported := map[string]string{storetest.CaseVersionID: "versions: " + reasonHTTPNoVersions}
 			if variant.kind == validatorLastModified {
 				wantUnsupported["etag-is-content-addressed"] = "content-addressed-etag: " + reasonLastModified
 			}
 
 			assert.Equal(t, wantUnsupported, report.Unsupported)
-			assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
-			assert.Contains(t, report.Ran, caseKeyRefusalName)
-			assert.Contains(t, report.Ran, caseBodyCancelName, "a stalled body is cancelled")
+			assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
+			assert.Contains(t, report.Ran, storetest.CaseKeyRefusal)
+			assert.Contains(t, report.Ran, storetest.CaseBodyCancel, "a stalled body is cancelled")
 			assert.Contains(t, report.Ran, "denied-is-not-retryable")
 			assert.Contains(t, report.Ran, "throttled-is-retryable-and-throttled")
 		})

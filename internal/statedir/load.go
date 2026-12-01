@@ -9,25 +9,25 @@ import (
 	"log/slog"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 // restore is the Restore hook: it loads the saved manifest and the objects that verify, and nothing else.
-func (s *Store) restore() (*manifestreader.Restored, error) {
+func (s *Store) restore() (*cachestate.Restored, error) {
 	s.ioMu.Lock()
 	defer s.ioMu.Unlock()
 
 	restored, discarded, err := s.load()
 
-	result := manifestreader.RestoreRestored
+	result := cachestate.RestoreRestored
 
 	switch {
 	case err != nil:
-		result = manifestreader.RestoreFailed
+		result = cachestate.RestoreFailed
 	case restored == nil:
-		result = manifestreader.RestoreEmpty
+		result = cachestate.RestoreEmpty
 	case discarded > 0:
-		result = manifestreader.RestorePartial
+		result = cachestate.RestorePartial
 	}
 
 	s.mu.Lock()
@@ -45,7 +45,7 @@ func (s *Store) restore() (*manifestreader.Restored, error) {
 	}
 
 	if restored == nil {
-		return nil, manifestreader.ErrNothingRestored
+		return nil, cachestate.ErrNothingRestored
 	}
 
 	return restored, nil
@@ -60,7 +60,7 @@ func (s *Store) envelopeLimit() int64 {
 // load reads the directory. It returns nil without an error when there is no usable state (nothing saved, a
 // manifest copy that is not a regular file, is too large or fails its digest), and an error when the directory
 // cannot be read.
-func (s *Store) load() (*manifestreader.Restored, int, error) {
+func (s *Store) load() (*cachestate.Restored, int, error) {
 	ctx := context.Background()
 
 	raw, err := s.root.ReadFile(manifestFile, s.envelopeLimit())
@@ -88,7 +88,7 @@ func (s *Store) load() (*manifestreader.Restored, int, error) {
 		return nil, 0, nil
 	}
 
-	restored := &manifestreader.Restored{ETag: env.ETag, Manifest: env.Manifest}
+	restored := &cachestate.Restored{ETag: env.ETag, Manifest: env.Manifest}
 	objects := make(map[string]struct{}, len(env.Objects))
 	discarded := 0
 
@@ -106,7 +106,7 @@ func (s *Store) load() (*manifestreader.Restored, int, error) {
 
 	for _, ref := range env.Stale {
 		if _, ok := objects[ref.Sum]; ok {
-			restored.Stale = append(restored.Stale, manifestreader.StaleObject{
+			restored.Stale = append(restored.Stale, cachestate.StaleObject{
 				Name: ref.Name, Kind: ref.Kind, Format: ref.Format,
 				Checksum: controlplane.Checksum{Algorithm: ref.Algorithm, Value: ref.Sum},
 			})

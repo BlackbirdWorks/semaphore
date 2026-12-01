@@ -1,4 +1,4 @@
-package manifestreader_test
+package httpstore_test
 
 import (
 	"bytes"
@@ -15,7 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 )
 
 // rawServer answers every connection with the bytes of reply and closes it. The listener is open from the start.
@@ -60,20 +61,20 @@ func TestHTTPStore_BodyEnd(t *testing.T) {
 			name:  "delimited by the close of the connection (HTTP/1.1)",
 			reply: "HTTP/1.1 200 OK\r\nConnection: close\r\nETag: \"v1\"\r\n\r\n{\"generation\": 1, \"obj",
 			want: httpWant{
-				fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPUnboundedBody,
+				fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPUnboundedBody,
 			},
 		},
 		{
 			name:  "delimited by the close of the connection (HTTP/1.0)",
 			reply: "HTTP/1.0 200 OK\r\n\r\n{\"generation\": 1, \"obj",
 			want: httpWant{
-				fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPUnboundedBody,
+				fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPUnboundedBody,
 			},
 		},
 		{
 			name:  "chunked, cut before the last chunk",
 			reply: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n",
-			want:  httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true},
+			want:  httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true},
 		},
 		{
 			name:  "chunked, complete",
@@ -88,7 +89,7 @@ func TestHTTPStore_BodyEnd(t *testing.T) {
 		{
 			name:  "announced length, cut",
 			reply: "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhello",
-			want:  httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true},
+			want:  httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true},
 		},
 	}
 
@@ -137,7 +138,7 @@ func TestHTTPStore_ConcurrentUse(t *testing.T) {
 				}
 
 				_, err = getHTTP(t.Context(), store, key, obj.ETag)
-				assert.ErrorIs(t, err, manifestreader.ErrNotModified)
+				assert.ErrorIs(t, err, objectstore.ErrNotModified)
 			}
 		})
 	}
@@ -150,7 +151,7 @@ func TestHTTPStore_ConcurrentUse(t *testing.T) {
 func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 	t.Parallel()
 
-	cfg := &manifestreader.HTTPStoreConfig{
+	cfg := &httpstore.Config{
 		BaseURL: "https://example.test", Headers: map[string]string{headerAuth: secretAuth},
 	}
 

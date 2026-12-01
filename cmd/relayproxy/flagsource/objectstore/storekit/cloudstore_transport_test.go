@@ -1,4 +1,4 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"bytes"
@@ -17,15 +17,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
 // closeFailureBound is how long a failing run waits for a connection that Close left open; a passing run does not wait.
 const closeFailureBound = 30 * time.Second
 
-type cloudBuild = func(t *testing.T, handler http.Handler) manifestreader.ObjectStore
+type cloudBuild = func(t *testing.T, handler http.Handler) objectstore.ObjectStore
 
 func cloudBuilds() map[string]cloudBuild {
 	return map[string]cloudBuild{nameGCS: gcsStoreOnPrefix(""), nameAzure: azStoreOnPrefix("")}
@@ -62,9 +65,9 @@ func TestCloudStore_RedirectToAnotherHostIsRefused(t *testing.T) {
 				http.Redirect(w, r, other+"/elsewhere", http.StatusTemporaryRedirect)
 			}))
 
-			obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 100})
+			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 100})
 
-			assertGet(t, &wantGet{reason: manifestreader.ReasonDenied}, obj, err)
+			assertGet(t, &wantGet{reason: objectstore.ReasonDenied}, obj, err)
 			assert.Zero(t, hits.Load(), "the other host saw a request")
 			assert.NotContains(t, err.Error(), "127.0.0.1")
 		})
@@ -90,16 +93,16 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+	store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 		Bucket: "b", Endpoint: srv.URL + "/storage/v1/",
-		CredentialsJSON: manifestreader.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
+		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	_, err = store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 100})
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 100})
 
-	require.ErrorIs(t, err, manifestreader.ErrHTTPRedirectRefused)
+	require.ErrorIs(t, err, storekit.ErrHTTPRedirectRefused)
 	assert.Zero(t, hits.Load(), "the other host saw a request")
 }
 
@@ -160,9 +163,9 @@ func TestCloudStore_OneRequestPerGet(t *testing.T) {
 					handler.ServeHTTP(w, r)
 				}))
 
-				_, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 100})
+				_, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 100})
 
-				fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
+				fetchErr, ok := errors.AsType[*objectstore.FetchError](err)
 				require.True(t, ok, "%v", err)
 				assert.True(t, fetchErr.Retryable)
 				assert.EqualValues(t, 1, hits.Load())
@@ -198,16 +201,16 @@ func TestCloudStore_ObjectNamesRoundTrip(t *testing.T) {
 
 				fixt := fixture(t)
 
-				if !manifestreader.ValidCloudKey(key) {
-					_, err := fixt.Store.Get(t.Context(), manifestreader.GetRequest{Key: key, Limit: 10})
-					require.ErrorIs(t, err, manifestreader.ErrCloudKeyRefused)
+				if !storekit.ValidCloudKey(key) {
+					_, err := fixt.Store.Get(t.Context(), objectstore.GetRequest{Key: key, Limit: 10})
+					require.ErrorIs(t, err, storekit.ErrCloudKeyRefused)
 
 					return
 				}
 
 				require.NoError(t, fixt.Backend.Put(key, []byte(bodyABC)))
 
-				obj, err := fixt.Store.Get(t.Context(), manifestreader.GetRequest{Key: key, Limit: 10})
+				obj, err := fixt.Store.Get(t.Context(), objectstore.GetRequest{Key: key, Limit: 10})
 				require.NoError(t, err)
 				assert.Equal(t, bodyABC, string(obj.Bytes))
 			})
@@ -254,7 +257,7 @@ func TestCloudStore_KeyRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.valid, manifestreader.ValidCloudName(tt.prefix, tt.key))
+			assert.Equal(t, tt.valid, storekit.ValidCloudName(tt.prefix, tt.key))
 
 			for name, build := range map[string]func(string) cloudBuild{nameGCS: gcsStoreOnPrefix, nameAzure: azStoreOnPrefix} {
 				var hits atomic.Int32
@@ -264,10 +267,10 @@ func TestCloudStore_KeyRules(t *testing.T) {
 					w.WriteHeader(http.StatusNotFound)
 				}))
 
-				_, err := store.Get(t.Context(), manifestreader.GetRequest{Key: tt.key, Limit: 10})
+				_, err := store.Get(t.Context(), objectstore.GetRequest{Key: tt.key, Limit: 10})
 
 				if !tt.valid {
-					require.ErrorIs(t, err, manifestreader.ErrCloudKeyRefused, name)
+					require.ErrorIs(t, err, storekit.ErrCloudKeyRefused, name)
 					assert.Zero(t, hits.Load(), name)
 				}
 			}
@@ -307,7 +310,7 @@ func TestGCSStore_GzipObject(t *testing.T) {
 		obj, err := gcsStoreOn(
 			t,
 			serve(compress(plain)),
-		).Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10000})
+		).Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10000})
 
 		require.NoError(t, err)
 		assert.Equal(t, plain, string(obj.Bytes))
@@ -319,9 +322,9 @@ func TestGCSStore_GzipObject(t *testing.T) {
 		bomb := compress(strings.Repeat("0", 10<<20))
 		require.Less(t, len(bomb), 64<<10, "the stored object is small")
 
-		_, err := gcsStoreOn(t, serve(bomb)).Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 1 << 20})
+		_, err := gcsStoreOn(t, serve(bomb)).Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 1 << 20})
 
-		require.ErrorIs(t, err, manifestreader.ErrTooLarge)
+		require.ErrorIs(t, err, objectstore.ErrTooLarge)
 	})
 }
 
@@ -355,8 +358,8 @@ func TestAzureBlobStore_ParallelGets(t *testing.T) {
 				key = "busy"
 			}
 
-			obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: key, Limit: 10})
-			fetchErr, isFetch := errors.AsType[*manifestreader.FetchError](err)
+			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: key, Limit: 10})
+			fetchErr, isFetch := errors.AsType[*objectstore.FetchError](err)
 
 			good := key == "good" && err == nil && string(obj.Bytes) == "ok"
 			busy := key == "busy" && isFetch && fetchErr.Throttled && fetchErr.RetryAfter == 7*time.Second
@@ -399,10 +402,10 @@ func TestCloudStore_BucketCreatedLater(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			var store manifestreader.ObjectStore
+			var store objectstore.ObjectStore
 
 			if name == nameGCS {
-				gcs, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+				gcs, err := gcsstore.New(t.Context(), &gcsstore.Config{
 					Bucket: cloudfake.GCSBucket, Endpoint: srv.URL + "/storage/v1/",
 				})
 				require.NoError(t, err)
@@ -410,9 +413,9 @@ func TestCloudStore_BucketCreatedLater(t *testing.T) {
 
 				store = gcs
 			} else {
-				blobs, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+				blobs, err := azurestore.New(&azurestore.Config{
 					AccountName: azAccount, Container: azContainer, Endpoint: srv.URL + "/" + azAccount,
-					AccountKey: manifestreader.NewSecret(azKey()),
+					AccountKey: storekit.NewSecret(azKey()),
 				})
 				require.NoError(t, err)
 				t.Cleanup(blobs.CloseIdleConnections)
@@ -422,12 +425,12 @@ func TestCloudStore_BucketCreatedLater(t *testing.T) {
 
 			require.NoError(t, backend.Put(keyYAML, []byte(bodyABC)))
 
-			_, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
-			require.ErrorIs(t, err, manifestreader.ErrCloudNoContainer)
+			_, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
+			require.ErrorIs(t, err, storekit.ErrCloudNoContainer)
 
 			created.Store(true)
 
-			obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 			require.NoError(t, err)
 			assert.Equal(t, bodyABC, string(obj.Bytes))
 		})
@@ -451,12 +454,12 @@ func TestGCSStore_CloseClosesTheConnections(t *testing.T) {
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+	store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 		Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/",
 	})
 	require.NoError(t, err)
 
-	_, err = store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 
@@ -485,11 +488,11 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
-				Bucket: "b", Endpoint: loopback, CredentialsJSON: manifestreader.NewSecret(doc),
+			_, err := gcsstore.New(t.Context(), &gcsstore.Config{
+				Bucket: "b", Endpoint: loopback, CredentialsJSON: storekit.NewSecret(doc),
 			})
 
-			require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
+			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.NotContains(t, err.Error(), "CANARY")
 		})
 	}
@@ -528,9 +531,9 @@ func TestCloudStore_ErrorBodyIsCapped(t *testing.T) {
 				}
 			}))
 
-			_, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 100})
+			_, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 100})
 
-			fetchErr, ok := errors.AsType[*manifestreader.FetchError](err)
+			fetchErr, ok := errors.AsType[*objectstore.FetchError](err)
 			require.True(t, ok, "%v", err)
 			assert.True(t, fetchErr.Retryable)
 			assert.Less(t, written.Load(), int64(wantAtMost))

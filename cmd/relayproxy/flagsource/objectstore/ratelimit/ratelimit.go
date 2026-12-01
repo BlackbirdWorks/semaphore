@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
 // ErrRateLimited is the cause of a request that was not made because the limit of its connection was reached.
@@ -56,19 +56,19 @@ func (l *limiter) take() error {
 
 // Store is an object store whose requests, and the ones of its lister, go through one limit.
 type Store struct {
-	inner manifestreader.ObjectStore
+	inner objectstore.ObjectStore
 	lim   *limiter
 }
 
 // Lister is a lister that shares the limit of a [Store].
 type Lister struct {
-	inner manifestreader.Lister
+	inner objectstore.Lister
 	lim   *limiter
 }
 
 // Wrap puts the store, and the lister when there is one, behind a limit of perSecond requests per second on the
 // connection. The lister it returns is nil when lister is nil.
-func Wrap(connection string, perSecond int, store manifestreader.ObjectStore, lister manifestreader.Lister,
+func Wrap(connection string, perSecond int, store objectstore.ObjectStore, lister objectstore.Lister,
 	now func() time.Time,
 ) (*Store, *Lister) {
 	lim := &limiter{
@@ -94,55 +94,55 @@ func (s *Store) PerSecond() int { return s.lim.perSecond }
 // store was made.
 func (s *Store) Refused() uint64 { return s.lim.refused.Load() }
 
-// Get implements [manifestreader.ObjectStore].
-func (s *Store) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+// Get implements [objectstore.ObjectStore].
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	err := s.lim.take()
 	if err != nil {
-		return manifestreader.Object{}, err
+		return objectstore.Object{}, err
 	}
 
 	obj, err := s.inner.Get(ctx, req)
 	if err != nil {
-		return manifestreader.Object{}, fmt.Errorf("get: %w", err)
+		return objectstore.Object{}, fmt.Errorf("get: %w", err)
 	}
 
 	return obj, nil
 }
 
-// List implements [manifestreader.Lister].
-func (l *Lister) List(ctx context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
+// List implements [objectstore.Lister].
+func (l *Lister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	err := l.lim.take()
 	if err != nil {
-		return manifestreader.ListPage{}, err
+		return objectstore.ListPage{}, err
 	}
 
 	page, err := l.inner.List(ctx, req)
 	if err != nil {
-		return manifestreader.ListPage{}, fmt.Errorf("list: %w", err)
+		return objectstore.ListPage{}, fmt.Errorf("list: %w", err)
 	}
 
 	return page, nil
 }
 
-// CanHead implements [manifestreader.Lister]: whether the lister behind the limit can describe one key. It makes no
+// CanHead implements [objectstore.Lister]: whether the lister behind the limit can describe one key. It makes no
 // request.
 func (l *Lister) CanHead() bool { return l.inner.CanHead() }
 
-// Head implements [manifestreader.Lister]. A store that cannot answer is asked nothing and costs no request of the
+// Head implements [objectstore.Lister]. A store that cannot answer is asked nothing and costs no request of the
 // limit.
-func (l *Lister) Head(ctx context.Context, key string) (manifestreader.ListEntry, error) {
+func (l *Lister) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
 	if !l.inner.CanHead() {
-		return manifestreader.ListEntry{}, manifestreader.ErrHeadUnsupported
+		return objectstore.ListEntry{}, objectstore.ErrHeadUnsupported
 	}
 
 	err := l.lim.take()
 	if err != nil {
-		return manifestreader.ListEntry{}, err
+		return objectstore.ListEntry{}, err
 	}
 
 	item, err := l.inner.Head(ctx, key)
 	if err != nil {
-		return manifestreader.ListEntry{}, fmt.Errorf("head: %w", err)
+		return objectstore.ListEntry{}, fmt.Errorf("head: %w", err)
 	}
 
 	return item, nil
@@ -161,4 +161,4 @@ func (s *Store) Close() error {
 	return nil
 }
 
-var _ manifestreader.ObjectStore = (*Store)(nil)
+var _ objectstore.ObjectStore = (*Store)(nil)

@@ -1,4 +1,4 @@
-package manifestreader
+package storekit
 
 import (
 	"context"
@@ -10,9 +10,11 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
-// Causes carried by the [*FetchError] of a [GCSStore] or an [AzureBlobStore], and by the errors of their
+// Causes carried by the [*objectstore.FetchError] of a [GCSStore] or an [AzureBlobStore], and by the errors of their
 // constructors. They are for [errors.Is]; the reader reports only the reason. None of them holds a name, a URL or a
 // secret.
 var (
@@ -82,11 +84,11 @@ func (Secret) LogValue() slog.Value { return slog.StringValue(secretRedacted) }
 // maxCloudSegments is the number of path segments a blob name may have (Azure: 254).
 const maxCloudSegments = 254
 
-// ValidCloudKey reports whether key is a clean relative slash path (see [ValidFileKey]) of at most
+// ValidCloudKey reports whether key is a clean relative slash path (see [ValidKey]) of at most
 // [MaxCloudKeyBytes], with no control character (Google refuses a carriage return and a line feed in a name), no
 // trailing dot (Azure drops it from the address of a blob) and at most 254 segments (Azure).
 func ValidCloudKey(key string) bool {
-	return len(key) <= MaxCloudKeyBytes && ValidFileKey(key) && !strings.HasSuffix(key, ".") &&
+	return len(key) <= MaxCloudKeyBytes && ValidKey(key) && !strings.HasSuffix(key, ".") &&
 		strings.Count(key, "/") < maxCloudSegments &&
 		!strings.ContainsFunc(key, unicode.IsControl)
 }
@@ -94,7 +96,7 @@ func ValidCloudKey(key string) bool {
 // ValidCloudName reports whether key is a valid key whose object name below prefix still fits the limit of the
 // services: the limits (bytes and, for Azure, 254 path segments) hold for the whole name.
 func ValidCloudName(prefix, key string) bool {
-	return ValidCloudKey(key) && ValidCloudKey(cloudName(prefix, key))
+	return ValidCloudKey(key) && ValidCloudKey(CloudName(prefix, key))
 }
 
 // ValidCloudPrefix reports whether prefix is empty or a clean relative slash path; one trailing slash is allowed.
@@ -108,8 +110,8 @@ func ValidCloudPrefix(prefix string) bool {
 // (an emulator); no credentials, query or fragment. The service credentials may travel to it.
 func ValidCloudEndpoint(raw string) error { return ValidHTTPBaseURL(raw, false) }
 
-// cloudName is the object name of key below prefix.
-func cloudName(prefix, key string) string {
+// CloudName is the object name of key below prefix.
+func CloudName(prefix, key string) string {
 	if prefix == "" {
 		return key
 	}
@@ -117,15 +119,15 @@ func cloudName(prefix, key string) string {
 	return strings.TrimSuffix(prefix, "/") + "/" + key
 }
 
-// checkCloudSetting is the validation the two constructors share.
-func checkCloudSetting(name, prefix, endpoint string, timeout time.Duration) error {
+// CheckCloudSetting is the validation the two constructors share.
+func CheckCloudSetting(name, prefix, endpoint string, timeout time.Duration) error {
 	switch {
 	case strings.TrimSpace(name) == "":
-		return fmt.Errorf("%w: the bucket or container is required", ErrInvalidConfig)
+		return fmt.Errorf("%w: the bucket or container is required", objectstore.ErrInvalidConfig)
 	case !ValidCloudPrefix(prefix):
-		return fmt.Errorf("%w: the prefix is not a clean relative path", ErrInvalidConfig)
+		return fmt.Errorf("%w: the prefix is not a clean relative path", objectstore.ErrInvalidConfig)
 	case timeout < 0 || timeout > MaxCloudRequestTimeout:
-		return fmt.Errorf("%w: the request timeout is out of bounds", ErrInvalidConfig)
+		return fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
 	}
 
 	if endpoint != "" {
@@ -138,33 +140,33 @@ func checkCloudSetting(name, prefix, endpoint string, timeout time.Duration) err
 	return nil
 }
 
-// statusResult maps the status of a failed answer to the results of [ObjectStore]. throttled marks a 5xx that the
+// StatusResult maps the status of a failed answer to the results of [objectstore.ObjectStore]. throttled marks a 5xx that the
 // service uses to ask for a slower rate.
-func statusResult(status int, wait time.Duration, throttled bool) error {
+func StatusResult(status int, wait time.Duration, throttled bool) error {
 	switch {
 	case status == http.StatusNotFound, status == http.StatusGone:
-		return ErrNotFound
+		return objectstore.ErrNotFound
 	case status == http.StatusUnauthorized, status == http.StatusForbidden:
-		return &FetchError{Err: ErrCloudAuth, Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: ErrCloudAuth, Reason: objectstore.ReasonDenied}
 	case status == http.StatusTooManyRequests:
-		return &FetchError{
-			Err: cloudStatus(status), Reason: ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+		return &objectstore.FetchError{
+			Err: CloudStatus(status), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
 		}
 	case status >= http.StatusInternalServerError, status == http.StatusRequestTimeout:
-		return &FetchError{
-			Err: cloudStatus(status), Reason: ReasonError, Retryable: true, Throttled: throttled, RetryAfter: wait,
+		return &objectstore.FetchError{
+			Err: CloudStatus(status), Reason: objectstore.ReasonError, Retryable: true, Throttled: throttled, RetryAfter: wait,
 		}
 	case status >= http.StatusBadRequest:
-		return &FetchError{Err: cloudStatus(status), Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: CloudStatus(status), Reason: objectstore.ReasonDenied}
 	}
 
-	return &FetchError{Err: cloudStatus(status), Reason: ReasonError}
+	return &objectstore.FetchError{Err: CloudStatus(status), Reason: objectstore.ReasonError}
 }
 
-// endedFailure maps an error that arrived with a context that has ended: the error of the context is the cause, so
+// EndedFailure maps an error that arrived with a context that has ended: the error of the context is the cause, so
 // that the reader tells a cancellation and a deadline from a failure of the backend.
-func endedFailure(ctx context.Context) error {
-	return &FetchError{Err: ctx.Err(), Reason: ReasonError, Retryable: true}
+func EndedFailure(ctx context.Context) error {
+	return &objectstore.FetchError{Err: ctx.Err(), Reason: objectstore.ReasonError, Retryable: true}
 }
 
-func cloudStatus(status int) error { return fmt.Errorf("%w: %d", ErrCloudStatus, status) }
+func CloudStatus(status int) error { return fmt.Errorf("%w: %d", ErrCloudStatus, status) }

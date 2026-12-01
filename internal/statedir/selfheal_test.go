@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 func TestStore_RebuildsWhatVanishedWhileRunning(t *testing.T) {
@@ -140,7 +140,7 @@ func TestStore_ASaveThatAddsNoChecksumStillRebuildsWhatVanished(t *testing.T) {
 
 	tests := []struct {
 		vanish       func(*memDisk)
-		second       manifestreader.Persist
+		second       cachestate.Persist
 		name         string
 		wantRestored wantRestored
 	}{
@@ -260,7 +260,7 @@ func TestStore_AnyFailedWriteMakesTheNextWriteOpenTheDirectoryAgain(t *testing.T
 			opens := make([]int32, 0, 3)
 
 			// the failing write, the write after it, and a write after a good one
-			for _, persist := range []manifestreader.Persist{
+			for _, persist := range []cachestate.Persist{
 				persistOf(etagB, manifestB, contentBeta), persistOf(etagB, manifestB, contentBeta),
 				persistOf(etagTwo, manifestTwo, contentBeta),
 			} {

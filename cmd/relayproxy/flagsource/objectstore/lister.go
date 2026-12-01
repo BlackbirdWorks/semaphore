@@ -1,4 +1,4 @@
-package manifestreader
+package objectstore
 
 import (
 	"context"
@@ -26,6 +26,16 @@ type ListRequest struct {
 
 // MaxPage is the largest page of a listing.
 const MaxPage = 1000
+
+// PageSize is the number of entries of the page that a limit of a [ListRequest] asks for: [MaxPage] for a limit that is
+// zero, negative or above it.
+func PageSize(limit int) int {
+	if limit <= 0 || limit > MaxPage {
+		return MaxPage
+	}
+
+	return limit
+}
 
 // ListEntry is one key of a listing.
 type ListEntry struct {

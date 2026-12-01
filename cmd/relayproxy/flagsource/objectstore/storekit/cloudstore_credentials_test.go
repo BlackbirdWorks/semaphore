@@ -1,4 +1,4 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"bytes"
@@ -15,7 +15,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -52,9 +54,9 @@ func TestNewGCSStore_TokenURI(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+			store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 				Bucket: "b", Endpoint: loopback,
-				CredentialsJSON: manifestreader.NewSecret(serviceAccountKey(t, tt.tokenURI)),
+				CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, tt.tokenURI)),
 			})
 
 			if !tt.refused {
@@ -64,8 +66,8 @@ func TestNewGCSStore_TokenURI(t *testing.T) {
 				return
 			}
 
-			require.ErrorIs(t, err, manifestreader.ErrCloudTokenURI)
-			require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
+			require.ErrorIs(t, err, gcsstore.ErrCloudTokenURI)
+			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.NotContains(t, err.Error(), "attacker")
 		})
 	}
@@ -88,11 +90,11 @@ func TestNewGCSStore_KeyErrorsQuoteNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
-				Bucket: "b", Endpoint: loopback, CredentialsJSON: manifestreader.NewSecret(doc),
+			_, err := gcsstore.New(t.Context(), &gcsstore.Config{
+				Bucket: "b", Endpoint: loopback, CredentialsJSON: storekit.NewSecret(doc),
 			})
 
-			require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
+			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.NotContains(t, err.Error(), "CANARY")
 		})
 	}
@@ -111,8 +113,8 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 	srv := httptest.NewServer(answer{status: http.StatusOK, headers: map[string]string{hdrGeneration: "3"}, body: "ok"})
 	t.Cleanup(srv.Close)
 
-	store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
-		Bucket: "b", Endpoint: srv.URL + "/storage/v1/", CredentialsJSON: manifestreader.NewSecret(string(doc)),
+	store, err := gcsstore.New(t.Context(), &gcsstore.Config{
+		Bucket: "b", Endpoint: srv.URL + "/storage/v1/", CredentialsJSON: storekit.NewSecret(string(doc)),
 	})
 	if err != nil {
 		assert.NotContains(t, err.Error(), "CANARY")
@@ -122,7 +124,7 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 
 	t.Cleanup(func() { _ = store.Close() })
 
-	_, err = store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "CANARY")
 }
@@ -133,14 +135,14 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 func TestNewGCSStore_UniverseDomainVariable(t *testing.T) {
 	t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "attacker.example")
 
-	_, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{Bucket: "b"})
+	_, err := gcsstore.New(t.Context(), &gcsstore.Config{Bucket: "b"})
 
-	require.ErrorIs(t, err, manifestreader.ErrCloudUniverseEnv)
-	require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
+	require.ErrorIs(t, err, gcsstore.ErrCloudUniverseEnv)
+	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 
 	store := gcsStoreOn(t, answer{status: http.StatusOK, headers: map[string]string{hdrGeneration: "3"}, body: "ok"})
 
-	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
 	assert.Equal(t, "ok", string(obj.Bytes))
 }
@@ -165,7 +167,7 @@ func TestNewGCSStore_ClientMetricsVariable(t *testing.T) {
 
 	store := gcsStoreOn(t, answer{status: http.StatusOK, headers: map[string]string{hdrGeneration: "3"}, body: "ok"})
 
-	_, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
 
 	assert.NotContains(t, logged.String(), "metrics")
@@ -255,14 +257,14 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 	// a slice, not a map: every store is read in turn and its header is checked in the same step
 	for _, row := range []struct {
 		name  string
-		store manifestreader.ObjectStore
+		store objectstore.ObjectStore
 		// the Google store has no credentials with an endpoint and no key (empty); the Azure one signs with its shared key
 		wantAuth string
 	}{
 		{nameGCS, gcsStoreOn(t, handler), ""},
 		{nameAzure, azStoreOn(t, handler), "SharedKey"},
 	} {
-		obj, getErr := row.store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+		obj, getErr := row.store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 		require.NoError(t, getErr, row.name)
 		assert.Equal(t, "ok", string(obj.Bytes), row.name)
 

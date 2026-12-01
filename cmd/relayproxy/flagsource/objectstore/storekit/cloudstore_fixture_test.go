@@ -1,4 +1,4 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"net/http/httptest"
@@ -6,8 +6,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
@@ -41,7 +43,7 @@ func gcsFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 		backend := cloudfake.NewGCS(prefix)
 		srv := httptest.NewServer(backend)
 
-		store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+		store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 			Bucket: gcsBucket, Prefix: prefix, Endpoint: backend.Endpoint(srv.URL),
 		})
 		require.NoError(t, err)
@@ -63,9 +65,9 @@ func azFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 		backend := cloudfake.NewAzure(prefix)
 		srv := httptest.NewServer(backend)
 
-		store, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+		store, err := azurestore.New(&azurestore.Config{
 			AccountName: azAccount, Container: azContainer, Prefix: prefix, Endpoint: backend.Endpoint(srv.URL),
-			AccountKey: manifestreader.NewSecret(azKey()),
+			AccountKey: storekit.NewSecret(azKey()),
 		})
 		require.NoError(t, err)
 

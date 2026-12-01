@@ -1,4 +1,4 @@
-package manifestreader_test
+package httpstore_test
 
 import (
 	"context"
@@ -19,7 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -91,7 +93,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 				_, _ = w.Write([]byte(bodyPayload))
 			}))
-			store := storeOn(t, srv.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+			store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
 				cfg.Headers = map[string]string{headerAuth: secretAuth}
 			})
 
@@ -128,8 +130,8 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		{name: "none allowed, none needed", hops: 0, allowed: 0, wantOK: true},
 		{
 			name:    "the most that can be set",
-			hops:    manifestreader.MaxHTTPRedirects,
-			allowed: manifestreader.MaxHTTPRedirects,
+			hops:    storekit.MaxHTTPRedirects,
+			allowed: storekit.MaxHTTPRedirects,
 			wantOK:  true,
 		},
 	}
@@ -151,7 +153,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 			store := storeOn(
 				t,
 				srv.URL+"/c",
-				func(cfg *manifestreader.HTTPStoreConfig) { cfg.MaxRedirects = tt.allowed },
+				func(cfg *httpstore.Config) { cfg.MaxRedirects = tt.allowed },
 			)
 
 			obj, err := getHTTP(t.Context(), store, "hop0", "")
@@ -164,7 +166,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 			}
 
 			assertHTTP(t, &httpWant{
-				fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+				fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
 			}, obj, err)
 		})
 	}
@@ -178,9 +180,9 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		obj, err := getHTTP(t.Context(), store, "loop", "")
 
 		assertHTTP(t, &httpWant{
-			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
 		}, obj, err)
-		assert.Equal(t, manifestreader.DefaultHTTPMaxRedirects+1, log.count())
+		assert.Equal(t, storekit.DefaultHTTPMaxRedirects+1, log.count())
 	})
 
 	t.Run("a redirect to the same host on another port is refused and nothing is sent there", func(t *testing.T) {
@@ -188,14 +190,14 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		other, otherLog := startHTTP(t, serveBody(bodyPayload))
 		srv, _ := startHTTP(t, redirectTo("http://127.0.0.1:"+portOf(t, other)+"/c/x"))
-		store := storeOn(t, srv.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+		store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
 			cfg.Headers = map[string]string{headerAuth: secretAuth}
 		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
 		assertHTTP(t, &httpWant{
-			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
 		}, obj, err)
 		assert.Zero(t, otherLog.count(), "another port is another service: it receives no header")
 	})
@@ -206,14 +208,14 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		// "localhost" and "127.0.0.1" are two host names that reach the same machine
 		other, otherLog := startHTTP(t, serveBody(bodyPayload))
 		srv, _ := startHTTP(t, redirectTo("http://localhost:"+portOf(t, other)+"/c/x"))
-		store := storeOn(t, srv.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+		store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
 			cfg.Headers = map[string]string{headerAuth: secretAuth}
 		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
 		assertHTTP(t, &httpWant{
-			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
 		}, obj, err)
 		assert.Zero(t, otherLog.count(), "the other host received no request, so no header")
 		assert.NotContains(t, err.Error(), "CANARY")
@@ -230,7 +232,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
 		assertHTTP(t, &httpWant{
-			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
 		}, obj, err)
 		assert.Equal(t, 1, log.count())
 		assert.NotContains(t, err.Error(), "redirect-pass")
@@ -241,7 +243,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		plain, plainLog := startHTTP(t, serveBody(bodyPayload))
 		secure := startTLS(t, redirectTo(plain.URL+"/c/x"), nil)
-		store := storeOn(t, secure.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+		store := storeOn(t, secure.URL+"/c", func(cfg *httpstore.Config) {
 			cfg.CABundlePEM = pemOf(secure)
 			cfg.Headers = map[string]string{headerAuth: secretAuth}
 		})
@@ -249,7 +251,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
 		assertHTTP(t, &httpWant{
-			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
 		}, obj, err)
 		assert.Zero(t, plainLog.count(), "nothing was sent in cleartext")
 	})
@@ -259,7 +261,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		secure := startTLS(t, serveBody(bodyPayload), nil)
 		plain, _ := startHTTP(t, redirectTo("https://127.0.0.1:"+portOf(t, secure)+"/c/x"))
-		store := storeOn(t, plain.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+		store := storeOn(t, plain.URL+"/c", func(cfg *httpstore.Config) {
 			cfg.CABundlePEM = pemOf(secure)
 			cfg.Headers = map[string]string{headerAuth: secretAuth}
 		})
@@ -267,7 +269,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
 		assertHTTP(t, &httpWant{
-			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
 		}, obj, err)
 	})
 
@@ -276,7 +278,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		other := startTLS(t, serveBody(bodyPayload), nil)
 		secure := startTLS(t, redirectTo("https://127.0.0.1:"+portOf(t, other)+"/c/x"), nil)
-		store := storeOn(t, secure.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+		store := storeOn(t, secure.URL+"/c", func(cfg *httpstore.Config) {
 			cfg.CABundlePEM = append(pemOf(secure), pemOf(other)...)
 			cfg.Headers = map[string]string{headerAuth: secretAuth}
 		})
@@ -284,7 +286,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
 		assertHTTP(t, &httpWant{
-			fetchError: true, reason: manifestreader.ReasonDenied, cause: manifestreader.ErrHTTPRedirectRefused,
+			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
 		}, obj, err)
 	})
 }
@@ -298,7 +300,7 @@ func TestHTTPStore_TLS(t *testing.T) {
 		// serve tunes the TLS configuration of the server
 		serve func(*tls.Config)
 		// mod adjusts the store; the CA bundle of the server is set unless noCA
-		mod     func(*manifestreader.HTTPStoreConfig)
+		mod     func(*httpstore.Config)
 		name    string
 		host    string
 		wantErr string
@@ -310,12 +312,12 @@ func TestHTTPStore_TLS(t *testing.T) {
 		{
 			name:    "TLS 1.3 asked, a TLS 1.2 server",
 			serve:   func(c *tls.Config) { c.MaxVersion = tls.VersionTLS12 },
-			mod:     func(cfg *manifestreader.HTTPStoreConfig) { cfg.MinTLSVersion = tls.VersionTLS13 },
+			mod:     func(cfg *httpstore.Config) { cfg.MinTLSVersion = tls.VersionTLS13 },
 			wantErr: msgProtocolVersion,
 		},
 		{
 			name: "TLS 1.3 asked, a TLS 1.3 server", serve: func(c *tls.Config) { c.MinVersion = tls.VersionTLS13 },
-			mod: func(cfg *manifestreader.HTTPStoreConfig) { cfg.MinTLSVersion = tls.VersionTLS13 },
+			mod: func(cfg *httpstore.Config) { cfg.MinTLSVersion = tls.VersionTLS13 },
 		},
 		{
 			name: "the default accepts TLS 1.2", serve: func(c *tls.Config) { c.MaxVersion = tls.VersionTLS12 },
@@ -327,7 +329,7 @@ func TestHTTPStore_TLS(t *testing.T) {
 		{
 			name:    "a minimum below 1.2 does not lower it",
 			serve:   func(c *tls.Config) { c.MaxVersion = tls.VersionTLS11 },
-			mod:     func(cfg *manifestreader.HTTPStoreConfig) { cfg.MinTLSVersion = tls.VersionTLS10 },
+			mod:     func(cfg *httpstore.Config) { cfg.MinTLSVersion = tls.VersionTLS10 },
 			wantErr: msgProtocolVersion,
 		},
 	}
@@ -343,7 +345,7 @@ func TestHTTPStore_TLS(t *testing.T) {
 				base = "https://" + tt.host + ":" + portOf(t, srv) + "/c"
 			}
 
-			store := storeOn(t, base, func(cfg *manifestreader.HTTPStoreConfig) {
+			store := storeOn(t, base, func(cfg *httpstore.Config) {
 				if !tt.noCA {
 					cfg.CABundlePEM = pemOf(srv)
 				}
@@ -362,7 +364,7 @@ func TestHTTPStore_TLS(t *testing.T) {
 				return
 			}
 
-			assertHTTP(t, &httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true}, obj, err)
+			assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, obj, err)
 			assert.Contains(t, err.Error(), tt.wantErr)
 		})
 	}
@@ -521,7 +523,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 
 	tests := []struct {
 		handler func(http.ResponseWriter, *http.Request, *timeoutGates)
-		mod     func(*manifestreader.HTTPStoreConfig)
+		mod     func(*httpstore.Config)
 		name    string
 		// wantBody is the object of a read that must succeed; empty means the read must time out
 		wantBody string
@@ -535,22 +537,22 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 	}{
 		{
 			name: "no response headers in time", handler: stall, wantErr: errHeaderTimeout,
-			mod: func(cfg *manifestreader.HTTPStoreConfig) { cfg.HeaderTimeout = shortWait },
+			mod: func(cfg *httpstore.Config) { cfg.HeaderTimeout = shortWait },
 		},
 		{
 			name: "the whole request is bounded while the headers are awaited", handler: stall,
 			wantErr: errRequestTimeout,
-			mod:     func(cfg *manifestreader.HTTPStoreConfig) { cfg.RequestTimeout = shortWait },
+			mod:     func(cfg *httpstore.Config) { cfg.RequestTimeout = shortWait },
 		},
 		{
 			name: "the whole request is bounded while the body is read", handler: headersThenStall,
 			wantErr: errRequestTimeout, wantHeaders: true,
-			mod: func(cfg *manifestreader.HTTPStoreConfig) { cfg.RequestTimeout = shortWait },
+			mod: func(cfg *httpstore.Config) { cfg.RequestTimeout = shortWait },
 		},
 		{
 			name:    "the header timeout does not bound the body: it arrives after it",
 			handler: gatedBody,
-			mod: func(cfg *manifestreader.HTTPStoreConfig) {
+			mod: func(cfg *httpstore.Config) {
 				cfg.HeaderTimeout = shortWait
 				cfg.RequestTimeout = time.Minute
 			},
@@ -560,7 +562,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 		{
 			name:    "the request timeout ends a stalled body after the header timeout",
 			handler: headersThenStall,
-			mod: func(cfg *manifestreader.HTTPStoreConfig) {
+			mod: func(cfg *httpstore.Config) {
 				cfg.HeaderTimeout = shortWait
 				cfg.RequestTimeout = 3 * shortWait
 			},
@@ -577,7 +579,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 				pipe := startPipeServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					tt.handler(w, r, gates)
 				}))
-				store := storeOn(t, "http://pipe.test/c", func(cfg *manifestreader.HTTPStoreConfig) {
+				store := storeOn(t, "http://pipe.test/c", func(cfg *httpstore.Config) {
 					cfg.AllowCleartext = true
 					cfg.DialContext = pipe.dial
 					tt.mod(cfg)
@@ -585,7 +587,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 
 				type result struct {
 					err error
-					obj manifestreader.Object
+					obj objectstore.Object
 				}
 
 				results := make(chan result, 1)
@@ -611,7 +613,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 					return
 				}
 
-				want := &httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true}
+				want := &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}
 				assertHTTP(t, want, got.obj, got.err)
 
 				var timeout interface{ Timeout() bool }
@@ -633,13 +635,13 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 	t.Run("the connect timeout bounds the TLS handshake", func(t *testing.T) {
 		t.Parallel()
 
-		store := storeOn(t, "https://"+holdingListener(t)+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+		store := storeOn(t, "https://"+holdingListener(t)+"/c", func(cfg *httpstore.Config) {
 			cfg.ConnectTimeout = shortWait
 		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
-		assertHTTP(t, &httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true}, obj, err)
+		assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, obj, err)
 
 		var timeout interface{ Timeout() bool }
 
@@ -658,7 +660,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 
 		obj, err := getHTTP(ctx, store, "a", "")
 
-		assertHTTP(t, &httpWant{fetchError: true, reason: manifestreader.ReasonError, retryable: true}, obj, err)
+		assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, obj, err)
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Zero(t, log.count(), "no request after the context ended")
 	})
@@ -680,7 +682,7 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 		handler http.Handler
 		name    string
 		key     string
-		mod     func(*manifestreader.HTTPStoreConfig)
+		mod     func(*httpstore.Config)
 		tag     string
 	}{
 		{name: "403", handler: echo(http.StatusForbidden), key: "a"},
@@ -704,7 +706,7 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 		},
 		{
 			name: "a server that went away", key: "a", handler: echo(http.StatusOK),
-			mod: func(cfg *manifestreader.HTTPStoreConfig) { cfg.BaseURL = "http://127.0.0.1:1/c" },
+			mod: func(cfg *httpstore.Config) { cfg.BaseURL = "http://127.0.0.1:1/c" },
 		},
 	}
 
@@ -713,7 +715,7 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 			t.Parallel()
 
 			srv, log := startHTTP(t, tt.handler)
-			store := storeOn(t, srv.URL+"/c", func(cfg *manifestreader.HTTPStoreConfig) {
+			store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
 				cfg.Headers = map[string]string{headerAuth: secretAuth, redirectKeyHeader: "key-CANARY"}
 
 				if tt.mod != nil {

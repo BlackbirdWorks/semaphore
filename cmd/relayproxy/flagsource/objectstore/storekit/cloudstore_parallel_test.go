@@ -1,4 +1,4 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"net/http"
@@ -10,7 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 // TestGCSStore_ParallelGets: many reads at once share one client, one transport and one token source; under -race no
@@ -37,9 +39,9 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+	store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 		Bucket: "b", Endpoint: srv.URL + "/storage/v1/",
-		CredentialsJSON: manifestreader.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
+		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
@@ -52,7 +54,7 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 
 	for range readers {
 		wg.Go(func() {
-			obj, getErr := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+			obj, getErr := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 			if getErr == nil && string(obj.Bytes) != "ok" {
 				getErr = assert.AnError
 			}

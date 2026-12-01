@@ -1,4 +1,4 @@
-package manifestreader
+package objectstore
 
 import (
 	"context"
@@ -16,6 +16,9 @@ var (
 	// more than limit bytes.
 	ErrTooLarge = errors.New("manifestreader: object too large")
 )
+
+// ErrInvalidConfig is matched by the error of a store that is built from a configuration it cannot use.
+var ErrInvalidConfig = errors.New("manifestreader: invalid config")
 
 // Object is the content of one Get.
 type Object struct {

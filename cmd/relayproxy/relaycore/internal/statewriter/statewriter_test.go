@@ -10,7 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 const (
@@ -21,32 +21,32 @@ const (
 )
 
 // objectOf is the content of an object: its bytes are its own checksum, so a test reads which content it holds.
-func objectOf(kind, content string) *manifestreader.ObjectState {
-	return &manifestreader.ObjectState{
-		Kind: kind, Format: "yaml", State: manifestreader.StateOK, Bytes: []byte(content),
+func objectOf(kind, content string) *cachestate.ObjectState {
+	return &cachestate.ObjectState{
+		Kind: kind, Format: "yaml", State: cachestate.StateOK, Bytes: []byte(content),
 		Checksum: controlplane.Checksum{Algorithm: "sha256", Value: content},
 	}
 }
 
 // staleOf is an object that the reader serves from earlier content of its own.
-func staleOf(kind, content string) *manifestreader.ObjectState {
+func staleOf(kind, content string) *cachestate.ObjectState {
 	state := objectOf(kind, content)
-	state.State, state.Reason = manifestreader.StateStale, "download"
+	state.State, state.Reason = cachestate.StateStale, "download"
 
 	return state
 }
 
-func snapshotWith(revision uint64, flags, sets *manifestreader.ObjectState) manifestreader.Persist {
-	return manifestreader.Persist{
+func snapshotWith(revision uint64, flags, sets *cachestate.ObjectState) cachestate.Persist {
+	return cachestate.Persist{
 		ETag: "etag", Manifest: []byte("manifest"),
-		Snapshot: &manifestreader.Snapshot{
+		Snapshot: &cachestate.Snapshot{
 			Revision: revision, Generation: revision,
-			Objects: map[string]manifestreader.ObjectState{objFlags: *flags, objSets: *sets},
+			Objects: map[string]cachestate.ObjectState{objFlags: *flags, objSets: *sets},
 		},
 	}
 }
 
-func snapshotOf(revision uint64, flags, sets string) manifestreader.Persist {
+func snapshotOf(revision uint64, flags, sets string) cachestate.Persist {
 	return snapshotWith(revision, objectOf(controlplane.KindFlags, flags), objectOf(controlplane.KindFlagSets, sets))
 }
 
@@ -70,7 +70,7 @@ func never() uint64 { return 0 }
 
 // step is one thing that happens to the writer: the reader offers a snapshot, or the engine decides a round.
 type step struct {
-	offer   *manifestreader.Persist
+	offer   *cachestate.Persist
 	result  *flagruntime.RoundResult
 	objects map[string]*flagruntime.ObjectStatus
 }
@@ -81,11 +81,11 @@ type written struct {
 	flags, sets   string
 	manifest      string
 	flagsChecksum string
-	flagsState    manifestreader.State
+	flagsState    cachestate.State
 	revision      uint64
 }
 
-func writtenOf(persist *manifestreader.Persist) written {
+func writtenOf(persist *cachestate.Persist) written {
 	return written{
 		revision: persist.Snapshot.Revision, flags: string(persist.Snapshot.Objects[objFlags].Bytes),
 		sets: string(persist.Snapshot.Objects[objSets].Bytes), flagsState: persist.Snapshot.Objects[objFlags].State,
@@ -97,7 +97,7 @@ func writtenOf(persist *manifestreader.Persist) written {
 func servedOK(revision uint64, flags string) written {
 	return written{
 		revision: revision, flags: flags, sets: "s1", manifest: "manifest", flagsChecksum: flags,
-		flagsState: manifestreader.StateOK,
+		flagsState: cachestate.StateOK,
 	}
 }
 
@@ -105,11 +105,11 @@ func servedOK(revision uint64, flags string) written {
 func servedStale(revision uint64, manifest, flags, sets string) written {
 	return written{
 		revision: revision, flags: flags, sets: sets, manifest: manifest, flagsChecksum: flags,
-		flagsState: manifestreader.StateStale,
+		flagsState: cachestate.StateStale,
 	}
 }
 
-func flagsBytesOf(persist *manifestreader.Persist) string {
+func flagsBytesOf(persist *cachestate.Persist) string {
 	return string(persist.Snapshot.Objects[objFlags].Bytes)
 }
 
@@ -239,7 +239,7 @@ func TestWriter_Decided(t *testing.T) {
 			},
 			wantWritten: []written{{
 				revision: 1, flags: "", sets: "s1", manifest: "manifest", flagsChecksum: "f1",
-				flagsState: manifestreader.StateMissing,
+				flagsState: cachestate.StateMissing,
 			}},
 		},
 	}
@@ -250,9 +250,9 @@ func TestWriter_Decided(t *testing.T) {
 
 			var saved []written
 
-			writer := statewriter.New(func(p manifestreader.Persist) { saved = append(saved, writtenOf(&p)) }, never)
+			writer := statewriter.New(func(p cachestate.Persist) { saved = append(saved, writtenOf(&p)) }, never)
 
-			offered := map[*manifestreader.Persist]string{}
+			offered := map[*cachestate.Persist]string{}
 
 			for _, one := range tt.steps {
 				if one.offer != nil {
@@ -322,7 +322,7 @@ func TestWriter_Offer(t *testing.T) {
 			var saved []uint64
 
 			writer := statewriter.New(
-				func(p manifestreader.Persist) { saved = append(saved, p.Snapshot.Revision) },
+				func(p cachestate.Persist) { saved = append(saved, p.Snapshot.Revision) },
 				func() uint64 { return tt.taken },
 			)
 
@@ -388,10 +388,10 @@ func TestWriter_Stats(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var saved []manifestreader.Persist
+			var saved []cachestate.Persist
 
-			writer := statewriter.New(func(p manifestreader.Persist) { saved = append(saved, p) }, never)
-			objects := make(map[string]manifestreader.ObjectState, tt.own)
+			writer := statewriter.New(func(p cachestate.Persist) { saved = append(saved, p) }, never)
+			objects := make(map[string]cachestate.ObjectState, tt.own)
 			status := make(map[string]*flagruntime.ObjectStatus, tt.own)
 
 			for i := range tt.own {
@@ -410,7 +410,7 @@ func TestWriter_Stats(t *testing.T) {
 
 			// the waiting snapshots have a higher revision than the one written: the decision keeps them
 			for index, size := range tt.waiting {
-				other := make(map[string]manifestreader.ObjectState, size)
+				other := make(map[string]cachestate.ObjectState, size)
 
 				for i := range size {
 					// the first snapshot holds the content of the runtime for the objects that have one
@@ -424,11 +424,11 @@ func TestWriter_Stats(t *testing.T) {
 
 				revision := uint64(index + 10)
 				writer.Offer(
-					manifestreader.Persist{Snapshot: &manifestreader.Snapshot{Revision: revision, Objects: other}},
+					cachestate.Persist{Snapshot: &cachestate.Snapshot{Revision: revision, Objects: other}},
 				)
 			}
 
-			writer.Offer(manifestreader.Persist{Snapshot: &manifestreader.Snapshot{Revision: 1, Objects: objects}})
+			writer.Offer(cachestate.Persist{Snapshot: &cachestate.Snapshot{Revision: 1, Objects: objects}})
 			writer.Decided(round(1, flagruntime.OutcomeApplied, true), status)
 
 			require.Len(t, saved, 1)
@@ -436,7 +436,7 @@ func TestWriter_Stats(t *testing.T) {
 			stale := 0
 
 			for _, state := range saved[0].Snapshot.Objects {
-				if state.State == manifestreader.StateStale && len(state.Bytes) > 0 {
+				if state.State == cachestate.StateStale && len(state.Bytes) > 0 {
 					stale++
 				}
 			}

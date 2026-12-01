@@ -12,7 +12,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -200,10 +202,10 @@ func TestHTTPConnection_Defaults(t *testing.T) {
 	assert.Equal(t, 3, *conn.MaxRedirects)
 	assert.Empty(t, conn.Headers)
 
-	assert.Equal(t, manifestreader.DefaultHTTPConnectTimeout, time.Duration(*conn.Timeouts.Connect))
-	assert.Equal(t, manifestreader.DefaultHTTPHeaderTimeout, time.Duration(*conn.Timeouts.ResponseHeader))
-	assert.Equal(t, manifestreader.DefaultHTTPRequestTimeout, time.Duration(*conn.Timeouts.Request))
-	assert.Equal(t, manifestreader.DefaultHTTPMaxRedirects, *conn.MaxRedirects)
+	assert.Equal(t, storekit.DefaultHTTPConnectTimeout, time.Duration(*conn.Timeouts.Connect))
+	assert.Equal(t, storekit.DefaultHTTPHeaderTimeout, time.Duration(*conn.Timeouts.ResponseHeader))
+	assert.Equal(t, storekit.DefaultHTTPRequestTimeout, time.Duration(*conn.Timeouts.Request))
+	assert.Equal(t, storekit.DefaultHTTPMaxRedirects, *conn.MaxRedirects)
 }
 
 // TestHTTPConnection_StoreConfig: the secrets are read where the file says, the CA bundle through the injected file
@@ -230,7 +232,7 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 	got, err := bootstrap.HTTPStoreConfig(cfg.Connections["h"].HTTP, opts)
 	require.NoError(t, err)
 
-	assert.Equal(t, &manifestreader.HTTPStoreConfig{
+	assert.Equal(t, &httpstore.Config{
 		BaseURL:     "https://files.example.com/control",
 		Headers:     map[string]string{"Authorization": "Bearer " + canaryToken, "X-Team": "blue"},
 		CABundlePEM: []byte(pemText), MinTLSVersion: tls.VersionTLS13,
@@ -263,11 +265,11 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 		},
 		{
 			name: "an empty bundle", opts: options(envMap{envToken: "x"}, fileMap{caPath: ""}, false),
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: caBundleKey,
+			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
 			name: "a bundle of blanks", opts: options(envMap{envToken: "x"}, fileMap{caPath: " \n"}, false),
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: caBundleKey,
+			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
 			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken}.lookup},
@@ -309,7 +311,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 
 		_, err = bootstrap.NewHTTPStore(cfg.Connections["h"].HTTP, opts)
 
-		require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
+		require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 	})
 }
 

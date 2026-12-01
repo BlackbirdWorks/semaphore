@@ -8,11 +8,14 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
-	"github.com/blackbirdworks/semaphore/internal/ratelimit"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 // registerConnections loads the AWS backed connections into the factory, in name order. A file connection is no
@@ -43,19 +46,19 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 // azureBlobStorage connections.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
-) (map[string]manifestreader.ObjectStore, map[string]manifestreader.Lister, error) {
-	stores := make(map[string]manifestreader.ObjectStore)
-	listers := make(map[string]manifestreader.Lister)
+) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, error) {
+	stores := make(map[string]objectstore.ObjectStore)
+	listers := make(map[string]objectstore.Lister)
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
 		conn := cfg.Connections[name]
 
 		switch {
 		case conn.S3 != nil:
-			store := manifestreader.NewS3Store(factory, name, conn.S3.Bucket)
+			store := s3store.New(factory, name, conn.S3.Bucket)
 			stores[name], listers[name] = store, store
 		case conn.File != nil:
-			store, err := manifestreader.NewFileStore(conn.File.Path)
+			store, err := filestore.New(conn.File.Path)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name + ".path", Err: err}
 			}
@@ -92,7 +95,7 @@ func objectStores(
 // listings and the reads of the change source ask of the connection count against it together. It returns the
 // limited stores by connection name, to read what they refused. now is the clock of the limits.
 func limitRequests(
-	cfg *bootstrap.Config, stores map[string]manifestreader.ObjectStore, listers map[string]manifestreader.Lister,
+	cfg *bootstrap.Config, stores map[string]objectstore.ObjectStore, listers map[string]objectstore.Lister,
 	now func() time.Time,
 ) map[string]*ratelimit.Store {
 	limits := map[string]*ratelimit.Store{}
@@ -118,9 +121,9 @@ func limitRequests(
 // hooks then only report why there is none, and the reason is returned.
 func openCacheDir(
 	cfg *bootstrap.Config, deps *Deps, logger *slog.Logger,
-) (*statedir.Store, manifestreader.Hooks, string) {
+) (*statedir.Store, cachestate.Hooks, string) {
 	if cfg.ControlPlane == nil || cfg.ControlPlane.CacheDir == "" {
-		return nil, manifestreader.Hooks{}, ""
+		return nil, cachestate.Hooks{}, ""
 	}
 
 	maxObjects := controlplane.DefaultMaxObjects
@@ -133,8 +136,8 @@ func openCacheDir(
 		Logger:           logger,
 		Dir:              cfg.ControlPlane.CacheDir,
 		MaxObjects:       maxObjects,
-		MaxManifestBytes: manifestreader.DefaultMaxManifestBytes,
-		MaxObjectBytes:   manifestreader.DefaultMaxObjectBytes,
-		MaxBytes:         manifestreader.DefaultMaxTotalBytes,
+		MaxManifestBytes: cachestate.DefaultMaxManifestBytes,
+		MaxObjectBytes:   cachestate.DefaultMaxObjectBytes,
+		MaxBytes:         cachestate.DefaultMaxTotalBytes,
 	})
 }

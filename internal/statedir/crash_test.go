@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 // firstStep finds the first operation that starts with prefix.
@@ -87,12 +87,12 @@ func TestStore_CrashAtEveryStep(t *testing.T) {
 		{name: "process death/old state", survive: keep, newFrom: deathNewFrom, old: &stateA, wantOld: wantA},
 		{
 			name: "process death/no old state", survive: keep, newFrom: deathNewFrom,
-			wantOldErr: manifestreader.ErrNothingRestored, wantOld: nothingRestored(),
+			wantOldErr: cachestate.ErrNothingRestored, wantOld: nothingRestored(),
 		},
 		{name: "power loss/old state", survive: lose, newFrom: lossNewFrom, old: &stateA, wantOld: wantA},
 		{
 			name: "power loss/no old state", survive: lose, newFrom: lossNewFrom,
-			wantOldErr: manifestreader.ErrNothingRestored, wantOld: nothingRestored(),
+			wantOldErr: cachestate.ErrNothingRestored, wantOld: nothingRestored(),
 		},
 	}
 
@@ -103,13 +103,13 @@ func TestStore_CrashAtEveryStep(t *testing.T) {
 
 // restoreStatusOf is the status a restore of what the expectation describes leaves: nothing restored is an empty
 // restore, and nothing was discarded (every file that is found is whole).
-func restoreStatusOf(want wantRestored) manifestreader.StateStatus {
+func restoreStatusOf(want wantRestored) cachestate.StateStatus {
 	if want.nothing {
-		return manifestreader.StateStatus{Enabled: true, Restore: manifestreader.RestoreEmpty}
+		return cachestate.StateStatus{Enabled: true, Restore: cachestate.RestoreEmpty}
 	}
 
-	return manifestreader.StateStatus{
-		Enabled: true, Restore: manifestreader.RestoreRestored, RestoredObjects: len(want.objects),
+	return cachestate.StateStatus{
+		Enabled: true, Restore: cachestate.RestoreRestored, RestoredObjects: len(want.objects),
 	}
 }
 
@@ -120,14 +120,14 @@ type crashMode struct {
 	// newFrom is the first step from which the new state is found, given the steps of the rename of the manifest and
 	// of the flush of the directory after it
 	newFrom    func(manifestRename, syncRoot int) int
-	old        *manifestreader.Persist
+	old        *cachestate.Persist
 	wantOldErr error
 	name       string
 	wantOld    wantRestored
 }
 
 func runCrashTable(
-	t *testing.T, mode *crashMode, stateB manifestreader.Persist, wantB wantRestored,
+	t *testing.T, mode *crashMode, stateB cachestate.Persist, wantB wantRestored,
 ) {
 	t.Helper()
 
@@ -175,7 +175,7 @@ func runCrashTable(
 
 			// the save reports the failure of every step up to the durable manifest, with the reason io; the
 			// garbage collection after it is best effort, and a save that got through it reports nothing
-			wantSave := manifestreader.StateStatus{Enabled: true, Saves: 1, LastSave: fixedNow()}
+			wantSave := cachestate.StateStatus{Enabled: true, Saves: 1, LastSave: fixedNow()}
 			if step <= lastFatal {
 				wantSave.SaveErrors, wantSave.LastSaveError = 1, statedir.ReasonIO
 			}

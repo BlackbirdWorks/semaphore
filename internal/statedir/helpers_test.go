@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
@@ -52,38 +52,38 @@ const (
 const wait = 10 * time.Second
 
 // persistOf is what the reader hands to Save: an accepted manifest with its ETag and the ok objects.
-func persistOf(etag, manifest string, ok ...string) manifestreader.Persist {
-	objects := map[string]manifestreader.ObjectState{}
+func persistOf(etag, manifest string, ok ...string) cachestate.Persist {
+	objects := map[string]cachestate.ObjectState{}
 
 	for i, content := range ok {
-		objects[fmt.Sprintf("ok-%d", i)] = stateOf(manifestreader.StateOK, content)
+		objects[fmt.Sprintf("ok-%d", i)] = stateOf(cachestate.StateOK, content)
 	}
 
-	return manifestreader.Persist{
-		Snapshot: &manifestreader.Snapshot{Generation: 1, Channel: "stable", Objects: objects},
+	return cachestate.Persist{
+		Snapshot: &cachestate.Snapshot{Generation: 1, Channel: "stable", Objects: objects},
 		ETag:     etag, Manifest: []byte(manifest),
 	}
 }
 
-func stateOf(state manifestreader.State, content string) manifestreader.ObjectState {
-	return manifestreader.ObjectState{
+func stateOf(state cachestate.State, content string) cachestate.ObjectState {
+	return cachestate.ObjectState{
 		Kind: "flags", Format: "json", Checksum: controlplane.ChecksumOf([]byte(content)), State: state,
 		Bytes: []byte(content),
 	}
 }
 
 // withStale adds stale objects (the earlier content a failed name still carries).
-func withStale(p manifestreader.Persist, stale ...string) manifestreader.Persist {
+func withStale(p cachestate.Persist, stale ...string) cachestate.Persist {
 	for i, content := range stale {
-		p.Snapshot.Objects[fmt.Sprintf("stale-%d", i)] = stateOf(manifestreader.StateStale, content)
+		p.Snapshot.Objects[fmt.Sprintf("stale-%d", i)] = stateOf(cachestate.StateStale, content)
 	}
 
 	return p
 }
 
 // withMissing adds an object that never loaded: no bytes, nothing to save.
-func withMissing(p manifestreader.Persist) manifestreader.Persist {
-	p.Snapshot.Objects["missing"] = manifestreader.ObjectState{State: manifestreader.StateMissing}
+func withMissing(p cachestate.Persist) cachestate.Persist {
+	p.Snapshot.Objects["missing"] = cachestate.ObjectState{State: cachestate.StateMissing}
 
 	return p
 }
@@ -140,7 +140,7 @@ func (r *running) close() {
 }
 
 // saveAndFlush saves and waits until it is written.
-func (r *running) saveAndFlush(p manifestreader.Persist) {
+func (r *running) saveAndFlush(p cachestate.Persist) {
 	r.t.Helper()
 
 	r.store.Hooks().Save(p)
@@ -148,7 +148,7 @@ func (r *running) saveAndFlush(p manifestreader.Persist) {
 }
 
 // saveAndFlushAsserting is saveAndFlush for a goroutine other than the one of the test: it never stops the test.
-func (r *running) saveAndFlushAsserting(p manifestreader.Persist) {
+func (r *running) saveAndFlushAsserting(p cachestate.Persist) {
 	r.store.Hooks().Save(p)
 
 	ctx, cancel := context.WithTimeout(r.t.Context(), wait)
@@ -170,7 +170,7 @@ func (r *running) flush() {
 func restoreOf(
 	tb testing.TB,
 	fsys statedir.FS,
-) (*manifestreader.Restored, manifestreader.StateStatus, error) {
+) (*cachestate.Restored, cachestate.StateStatus, error) {
 	tb.Helper()
 
 	store, err := statedir.New(statedir.Config{FS: fsys, Dir: stateDirName})
@@ -195,7 +195,7 @@ type wantRestored struct {
 // nothingRestored is the expectation of a restore that returns no result.
 func nothingRestored() wantRestored { return wantRestored{nothing: true} }
 
-func assertRestored(tb testing.TB, want wantRestored, got *manifestreader.Restored) {
+func assertRestored(tb testing.TB, want wantRestored, got *cachestate.Restored) {
 	tb.Helper()
 
 	require.NotNil(tb, got)
@@ -217,7 +217,7 @@ func fixedNow() time.Time { return clocktest.Instant() }
 
 // summaryOf is what a restore returned, as the expectation type: the zero value when nothing was restored. The
 // object contents are sorted.
-func summaryOf(restored *manifestreader.Restored) wantRestored {
+func summaryOf(restored *cachestate.Restored) wantRestored {
 	if restored == nil {
 		return nothingRestored()
 	}
@@ -235,7 +235,7 @@ func summaryOf(restored *manifestreader.Restored) wantRestored {
 
 // assertRestore checks what a restore returned: the error, that a result and an error never come together, and
 // the result itself, with nil and empty told apart.
-func assertRestore(t *testing.T, want wantRestored, wantErr error, restored *manifestreader.Restored, err error) {
+func assertRestore(t *testing.T, want wantRestored, wantErr error, restored *cachestate.Restored, err error) {
 	t.Helper()
 
 	require.ErrorIs(t, err, wantErr)

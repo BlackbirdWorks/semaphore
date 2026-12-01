@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
 // TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence: the cache directory is a cache. A parent with write and
@@ -39,7 +39,7 @@ func TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence(t *testing.T) {
 	require.Empty(t, reason)
 	require.NotNil(t, store)
 
-	assert.Equal(t, manifestreader.ParentSyncSkipped, hooks.StateStatus().ParentSync)
+	assert.Equal(t, cachestate.ParentSyncSkipped, hooks.StateStatus().ParentSync)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})

@@ -1,4 +1,4 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"context"
@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
 // fakeGCSBackend arranges objects on fake-gcs-server, an implementation of the API that does not come from this
@@ -73,7 +73,7 @@ func fakeGCSFixture(t *testing.T) storetest.Fixture {
 
 	server.CreateBucketWithOpts(fakestorage.CreateBucketOpts{Name: gcsBucket, VersioningEnabled: true})
 
-	store, err := manifestreader.NewGCSStore(t.Context(), &manifestreader.GCSStoreConfig{
+	store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 		Bucket: gcsBucket, Endpoint: server.URL() + "/storage/v1/",
 	})
 	require.NoError(t, err)
@@ -96,5 +96,5 @@ func TestConformance_FakeGCSServer(t *testing.T) {
 	report := storetest.Run(t, "fake-gcs-server", fakeGCSFixture(t).Unsupported, fakeGCSFixture)
 
 	t.Logf("unsupported: %v", report.Unsupported)
-	assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
+	assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
 }

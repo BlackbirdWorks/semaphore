@@ -1,6 +1,6 @@
 //go:build linux
 
-package manifestreader_test
+package filestore_test
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
 // procFD lists the descriptors of the process.
@@ -54,7 +54,7 @@ func TestFileStore_LeavesNoDescriptorOpen(t *testing.T) {
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	requests := []manifestreader.GetRequest{
+	requests := []objectstore.GetRequest{
 		{Key: fileA, Limit: 100},                // a body
 		{Key: fileA, ETag: etag, Limit: 100},    // not modified
 		{Key: fileA, ETag: `"old"`, Limit: 100}, // changed
@@ -70,7 +70,7 @@ func TestFileStore_LeavesNoDescriptorOpen(t *testing.T) {
 			_, _ = store.Get(t.Context(), req)
 		}
 
-		_, _ = store.Get(canceled, manifestreader.GetRequest{Key: fileA, Limit: 100})
+		_, _ = store.Get(canceled, objectstore.GetRequest{Key: fileA, Limit: 100})
 	}
 
 	assert.Equal(t, 0, openFilesUnder(t, dir), "no descriptor on a file of the root is left open")

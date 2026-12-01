@@ -10,12 +10,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/ratelimit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 )
 
 type store struct {
-	manifestreader.NoLifecycle
+	objectstore.NoLifecycle
 
 	gets, lists, heads atomic.Int64
 	noHead             bool
@@ -23,26 +23,26 @@ type store struct {
 
 func (s *store) CanHead() bool { return !s.noHead }
 
-func (s *store) Head(_ context.Context, key string) (manifestreader.ListEntry, error) {
+func (s *store) Head(_ context.Context, key string) (objectstore.ListEntry, error) {
 	if s.noHead {
-		return manifestreader.ListEntry{}, manifestreader.ErrHeadUnsupported
+		return objectstore.ListEntry{}, objectstore.ErrHeadUnsupported
 	}
 
 	s.heads.Add(1)
 
-	return manifestreader.ListEntry{Key: key, Marker: "m"}, nil
+	return objectstore.ListEntry{Key: key, Marker: "m"}, nil
 }
 
-func (s *store) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
+func (s *store) Get(context.Context, objectstore.GetRequest) (objectstore.Object, error) {
 	s.gets.Add(1)
 
-	return manifestreader.Object{Bytes: []byte("x")}, nil
+	return objectstore.Object{Bytes: []byte("x")}, nil
 }
 
-func (s *store) List(context.Context, manifestreader.ListRequest) (manifestreader.ListPage, error) {
+func (s *store) List(context.Context, objectstore.ListRequest) (objectstore.ListPage, error) {
 	s.lists.Add(1)
 
-	return manifestreader.ListPage{}, nil
+	return objectstore.ListPage{}, nil
 }
 
 func TestWrap(t *testing.T) {
@@ -81,9 +81,9 @@ func TestWrap(t *testing.T) {
 				for i := range count {
 					var err error
 					if i%2 == 0 {
-						_, err = limited.Get(t.Context(), manifestreader.GetRequest{Key: "k"})
+						_, err = limited.Get(t.Context(), objectstore.GetRequest{Key: "k"})
 					} else {
-						_, err = lister.List(t.Context(), manifestreader.ListRequest{Prefix: "p"})
+						_, err = lister.List(t.Context(), objectstore.ListRequest{Prefix: "p"})
 					}
 
 					if err != nil {
@@ -146,7 +146,7 @@ func TestLister_Head(t *testing.T) {
 				switch {
 				case errors.Is(err, ratelimit.ErrRateLimited):
 					refused++
-				case errors.Is(err, manifestreader.ErrHeadUnsupported):
+				case errors.Is(err, objectstore.ErrHeadUnsupported):
 					unsupported++
 				default:
 					require.NoError(t, err)
@@ -183,7 +183,7 @@ func TestStore_Close(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		inner      manifestreader.ObjectStore
+		inner      objectstore.ObjectStore
 		name       string
 		wantClosed bool
 	}{

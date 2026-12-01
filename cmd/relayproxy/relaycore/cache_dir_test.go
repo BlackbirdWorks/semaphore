@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 // directDir is a directory of flag set files for the flag sources, with a bootstrap file that reads it.
@@ -117,7 +117,7 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 		// wipe runs while the first core runs
 		wipe func(t *testing.T, cacheDir string)
 		// check tells what the state of the second core must say
-		check func(t *testing.T, state *manifestreader.StateStatus, disabled string)
+		check func(t *testing.T, state *cachestate.StateStatus, disabled string)
 		name  string
 	}{
 		{
@@ -147,11 +147,11 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 				}))
 				require.Positive(t, corrupted)
 			},
-			check: func(t *testing.T, state *manifestreader.StateStatus, disabled string) {
+			check: func(t *testing.T, state *cachestate.StateStatus, disabled string) {
 				t.Helper()
 
 				// a file the relay did not write is refused: the relay runs without a cache directory and says why
-				assert.NotEqual(t, manifestreader.RestoreRestored, state.Restore)
+				assert.NotEqual(t, cachestate.RestoreRestored, state.Restore)
 				assert.NotEmpty(t, disabled)
 				assert.Equal(t, disabled, state.DisabledReason)
 			},
@@ -164,7 +164,7 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 				require.NoError(t, os.Chmod(cacheDir, 0o500))
 				t.Cleanup(func() { _ = os.Chmod(cacheDir, 0o700) })
 			},
-			check: func(t *testing.T, state *manifestreader.StateStatus, _ string) {
+			check: func(t *testing.T, state *cachestate.StateStatus, _ string) {
 				t.Helper()
 
 				// the restore reads, the write is refused and counted; an administrator ignores the mode
@@ -172,7 +172,7 @@ func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
 					return
 				}
 
-				assert.Equal(t, manifestreader.RestoreRestored, state.Restore)
+				assert.Equal(t, cachestate.RestoreRestored, state.Restore)
 				assert.Positive(t, state.SaveErrors)
 				assert.NotEmpty(t, state.LastSaveError)
 			},

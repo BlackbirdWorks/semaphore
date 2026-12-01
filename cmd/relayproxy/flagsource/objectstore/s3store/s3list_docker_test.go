@@ -1,6 +1,6 @@
 //go:build docker
 
-package manifestreader_test
+package s3store_test
 
 import (
 	"fmt"
@@ -9,10 +9,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
+
+// listPrefix is the prefix the listing test lists below.
+const listPrefix = "sets/"
 
 // connControl is the name of the connection of the S3 tests.
 // The listing of an S3 prefix pages through the whole bucket, sorted, with the token of each page.
@@ -41,28 +46,28 @@ func TestS3Store_List(t *testing.T) {
 		},
 	}))
 
-	store := manifestreader.NewS3Store(fac, connControl, bucket)
+	store := s3store.New(fac, connControl, bucket)
 
 	// the default page is the largest page of S3: the listing continues with the token of the page before
-	first, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: listPrefix})
+	first, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)
-	require.Len(t, first.Entries, manifestreader.MaxPage)
+	require.Len(t, first.Entries, objectstore.MaxPage)
 	assert.Equal(t, "sets/00000.yaml", first.Entries[0].Key)
 	assert.EqualValues(t, 1, first.Entries[0].Size)
 	assert.NotEmpty(t, first.Entries[0].Marker)
 	assert.NotEmpty(t, first.Next)
 
-	second, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: listPrefix, Token: first.Next})
+	second, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix, Token: first.Next})
 	require.NoError(t, err)
-	require.Len(t, second.Entries, keys-manifestreader.MaxPage)
+	require.Len(t, second.Entries, keys-objectstore.MaxPage)
 	assert.Equal(t, "sets/01099.yaml", second.Entries[len(second.Entries)-1].Key)
 	assert.Empty(t, second.Next)
 
 	// a smaller page, and every key once
-	all := listAll(t, store, listPrefix, 300)
+	all := storetest.ListAll(t, store, listPrefix, 300)
 	require.Len(t, all, keys)
 
-	none, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: "nothing/", Limit: 10})
+	none, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "nothing/", Limit: 10})
 	require.NoError(t, err)
 	assert.Empty(t, none.Entries)
 	assert.Empty(t, none.Next)
@@ -86,10 +91,10 @@ func TestS3Store_Head(t *testing.T) {
 		},
 	}))
 
-	store := manifestreader.NewS3Store(fac, connControl, bucket)
+	store := s3store.New(fac, connControl, bucket)
 	assert.True(t, store.CanHead())
 
-	page, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: flagsFolder})
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: flagsFolder})
 	require.NoError(t, err)
 	require.Len(t, page.Entries, 1)
 
@@ -98,7 +103,7 @@ func TestS3Store_Head(t *testing.T) {
 	assert.Equal(t, page.Entries[0], got)
 
 	_, err = store.Head(t.Context(), "flags/missing.yaml")
-	require.ErrorIs(t, err, manifestreader.ErrNotFound)
+	require.ErrorIs(t, err, objectstore.ErrNotFound)
 }
 
 // With the delimiter the listing has the keys of the folder only, and the sub-folders are not listed or entered.
@@ -121,7 +126,7 @@ func TestS3Store_List_Delimiter(t *testing.T) {
 		},
 	}))
 
-	store := manifestreader.NewS3Store(fac, connControl, bucket)
+	store := s3store.New(fac, connControl, bucket)
 
 	tests := []struct {
 		name      string
@@ -141,7 +146,7 @@ func TestS3Store_List_Delimiter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			page, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: tt.prefix, Delimiter: tt.delimiter})
+			page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: tt.prefix, Delimiter: tt.delimiter})
 			require.NoError(t, err)
 
 			keys := make([]string, 0, len(page.Entries))
@@ -169,17 +174,17 @@ func TestS3Store_MissingBucket(t *testing.T) {
 		},
 	}))
 
-	store := manifestreader.NewS3Store(fac, connControl, "no-such-bucket")
+	store := s3store.New(fac, connControl, "no-such-bucket")
 
 	_, err := store.Head(t.Context(), "flags/a.yaml")
-	require.ErrorIs(t, err, manifestreader.ErrNotFound)
+	require.ErrorIs(t, err, objectstore.ErrNotFound)
 
-	_, err = store.List(t.Context(), manifestreader.ListRequest{Prefix: "flags/a.yaml", Limit: 1})
+	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: "flags/a.yaml", Limit: 1})
 	require.Error(t, err)
-	require.NotErrorIs(t, err, manifestreader.ErrNotFound)
+	require.NotErrorIs(t, err, objectstore.ErrNotFound)
 
-	var fetch *manifestreader.FetchError
+	var fetch *objectstore.FetchError
 
 	require.ErrorAs(t, err, &fetch)
-	assert.Equal(t, manifestreader.ReasonDenied, fetch.Reason)
+	assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
 }

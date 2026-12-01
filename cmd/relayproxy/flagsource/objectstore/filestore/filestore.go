@@ -1,4 +1,4 @@
-package manifestreader
+package filestore
 
 import (
 	"context"
@@ -12,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
-// Causes carried by the [*FetchError] of a [FileStore]. They are for [errors.Is]; the reader reports only the reason.
+// Causes carried by the [*objectstore.FetchError] of a [Store]. They are for [errors.Is]; the reader reports only the reason.
 var (
 	// ErrKeyRefused is the cause of a key that is not a clean relative slash path: empty, absolute, with a ".",
 	// ".." or empty element, a trailing slash, a backslash or a NUL byte.
@@ -40,7 +42,7 @@ const (
 	escapeMessage = "path escapes from parent"
 )
 
-// FileStore is an [ObjectStore] over a directory of the local file system (a development directory, a volume
+// Store is an [objectstore.ObjectStore] over a directory of the local file system (a development directory, a volume
 // mount, a Kubernetes ConfigMap or Secret mount).
 //
 // Keys are relative slash paths under the root. A key that is empty, absolute, or has a ".", ".." or empty
@@ -51,15 +53,15 @@ const (
 // refused without being read ([ErrNotRegular]), and opening never blocks.
 //
 // The ETag is the quoted sha256 of the bytes. A conditional Get reads the file to decide: an unchanged file is
-// answered with [ErrNotModified] after one streaming pass that allocates a fixed buffer and returns no body, a
+// answered with [objectstore.ErrNotModified] after one streaming pass that allocates a fixed buffer and returns no body, a
 // changed one costs a second pass. The answer never relies on the size or the modification time of the file, so
 // a rewrite that keeps both is still seen. See docs/concepts/directory-flag-source.md.
 //
-// VersionID is not supported: a file has no versions, so a request for one is answered with [ErrNotFound]. The
+// VersionID is not supported: a file has no versions, so a request for one is answered with [objectstore.ErrNotFound]. The
 // store holds no state and is safe for concurrent use; the root is opened on each call, so a root that is
 // replaced (a swapped mount) is followed.
-type FileStore struct {
-	NoLifecycle
+type Store struct {
+	objectstore.NoLifecycle
 
 	fsys FileSystem
 	root string
@@ -79,11 +81,11 @@ type Stater interface {
 	Stat() (fs.FileInfo, error)
 }
 
-// FileSystem opens the files of a [FileStore]. [OSFileSystem] is the one the store uses unless
+// FileSystem opens the files of a [Store]. [OSFileSystem] is the one the store uses unless
 // [WithFileSystem] sets another: a wrapper around it can inject a fault, or a writer, at an exact point of a
 // read.
 type FileSystem interface {
-	// OpenFile opens the valid key (see [ValidFileKey]) under the directory root for reading, and describes the
+	// OpenFile opens the valid key (see [storekit.ValidKey]) under the directory root for reading, and describes the
 	// open file. An error of the root directory has [ErrRootUnavailable] among its causes.
 	OpenFile(root, key string) (File, error)
 }
@@ -109,39 +111,39 @@ func (OSFileSystem) OpenFile(root, key string) (File, error) {
 	return File{ReadSeekCloser: file, Stater: file}, nil
 }
 
-// FileStoreOption configures [NewFileStore].
-type FileStoreOption func(*FileStore)
+// Option configures [New].
+type Option func(*Store)
 
 // WithFileSystem sets the file system of the store (default [OSFileSystem]).
-func WithFileSystem(fsys FileSystem) FileStoreOption {
-	return func(s *FileStore) { s.fsys = fsys }
+func WithFileSystem(fsys FileSystem) Option {
+	return func(s *Store) { s.fsys = fsys }
 }
 
-var _ ObjectStore = (*FileStore)(nil)
+var _ objectstore.ObjectStore = (*Store)(nil)
 
-// NewFileStore returns the store of the directory root. It checks that root is a directory now; a root that
-// disappears later (an unmounted volume) makes Get fail with a retryable [*FetchError] whose causes include
+// New returns the store of the directory root. It checks that root is a directory now; a root that
+// disappears later (an unmounted volume) makes Get fail with a retryable [*objectstore.FetchError] whose causes include
 // [ErrRootUnavailable], so the reader backs off and recovers when the root is back.
-func NewFileStore(root string, opts ...FileStoreOption) (*FileStore, error) {
+func New(root string, opts ...Option) (*Store, error) {
 	if root == "" {
-		return nil, fmt.Errorf("%w: the root directory is empty", ErrInvalidConfig)
+		return nil, fmt.Errorf("%w: the root directory is empty", objectstore.ErrInvalidConfig)
 	}
 
 	abs, err := filepath.Abs(root)
 	if err != nil {
-		return nil, fmt.Errorf("%w: root directory: %w", ErrInvalidConfig, err)
+		return nil, fmt.Errorf("%w: root directory: %w", objectstore.ErrInvalidConfig, err)
 	}
 
 	info, err := os.Stat(abs)
 	if err != nil {
-		return nil, fmt.Errorf("%w: root directory: %w", ErrInvalidConfig, err)
+		return nil, fmt.Errorf("%w: root directory: %w", objectstore.ErrInvalidConfig, err)
 	}
 
 	if !info.IsDir() {
-		return nil, fmt.Errorf("%w: root directory %q is not a directory", ErrInvalidConfig, root)
+		return nil, fmt.Errorf("%w: root directory %q is not a directory", objectstore.ErrInvalidConfig, root)
 	}
 
-	store := &FileStore{root: abs, fsys: OSFileSystem{}}
+	store := &Store{root: abs, fsys: OSFileSystem{}}
 
 	for _, opt := range opts {
 		opt(store)
@@ -150,26 +152,26 @@ func NewFileStore(root string, opts ...FileStoreOption) (*FileStore, error) {
 	return store, nil
 }
 
-// Get implements [ObjectStore]. See [FileStore] for the rules.
-func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
+// Get implements [objectstore.ObjectStore]. See [Store] for the rules.
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	err := ctx.Err()
 	if err != nil {
-		return Object{}, interrupted(err)
+		return objectstore.Object{}, storekit.Interrupted(err)
 	}
 
-	if !ValidFileKey(req.Key) {
-		return Object{}, &FetchError{Err: ErrKeyRefused, Reason: ReasonDenied}
+	if !storekit.ValidKey(req.Key) {
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrKeyRefused, Reason: objectstore.ReasonDenied}
 	}
 
 	if req.VersionID != "" {
-		return Object{}, ErrNotFound
+		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
 	limit := max(req.Limit, 0)
 
 	file, info, err := s.open(ctx, req.Key)
 	if err != nil {
-		return Object{}, err
+		return objectstore.Object{}, err
 	}
 
 	defer func() { _ = file.Close() }()
@@ -177,37 +179,37 @@ func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 	size := info.Size()
 
 	if size > limit {
-		return Object{}, ErrTooLarge
+		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
 	if req.ETag != "" {
 		sum, hashErr := hashFile(ctx, file.ReadSeekCloser, limit)
 		if hashErr != nil {
-			return Object{}, fileFailure(ctx, hashErr)
+			return objectstore.Object{}, fileFailure(ctx, hashErr)
 		}
 
 		if etagOfSum(sum) == req.ETag {
-			return Object{}, ErrNotModified
+			return objectstore.Object{}, objectstore.ErrNotModified
 		}
 
 		_, err = file.Seek(0, io.SeekStart)
 		if err != nil {
-			return Object{}, fileFailure(ctx, err)
+			return objectstore.Object{}, fileFailure(ctx, err)
 		}
 	}
 
 	data, err := readBounded(ctx, file.ReadSeekCloser, size, limit)
 	if err != nil {
-		return Object{}, fileFailure(ctx, err)
+		return objectstore.Object{}, fileFailure(ctx, err)
 	}
 
-	return Object{Bytes: data, ETag: etagOfSum(sha256.Sum256(data)), Modified: info.ModTime()}, nil
+	return objectstore.Object{Bytes: data, ETag: etagOfSum(sha256.Sum256(data)), Modified: info.ModTime()}, nil
 }
 
 // open opens the key under the root without blocking, and returns the file with what it was (its size and its time).
 // A failure is
 // already classified (see [fileFailure]).
-func (s *FileStore) open(ctx context.Context, key string) (File, os.FileInfo, error) {
+func (s *Store) open(ctx context.Context, key string) (File, os.FileInfo, error) {
 	file, err := s.fsys.OpenFile(s.root, key)
 	if err != nil {
 		return File{}, nil, fileFailure(ctx, err)
@@ -250,14 +252,9 @@ func OpenFileRoot(dir string) (*os.Root, error) {
 // waiting for a writer. The publisher opens keys with the same flags as the reader.
 const FileOpenFlags = openFlags
 
-// FileKeyPath maps a valid key (see [ValidFileKey]) to the path below the root of the store. It is the only
+// FileKeyPath maps a valid key (see [storekit.ValidKey]) to the path below the root of the store. It is the only
 // key-to-path mapping of reader and publisher.
 func FileKeyPath(key string) string { return filepath.FromSlash(key) }
-
-// ValidFileKey reports whether key is a clean relative slash path.
-func ValidFileKey(key string) bool {
-	return fs.ValidPath(key) && key != "." && !strings.ContainsAny(key, "\\\x00")
-}
 
 func etagOfSum(sum [sha256.Size]byte) string {
 	return `"` + hex.EncodeToString(sum[:]) + `"`
@@ -288,7 +285,7 @@ func hashFile(ctx context.Context, file io.Reader, limit int64) ([sha256.Size]by
 		_, _ = hasher.Write(chunk[:count]) // a hash.Hash never fails
 
 		if total > limit {
-			return sum, ErrTooLarge
+			return sum, objectstore.ErrTooLarge
 		}
 
 		if errors.Is(err, io.EOF) {
@@ -304,7 +301,7 @@ func hashFile(ctx context.Context, file io.Reader, limit int64) ([sha256.Size]by
 }
 
 // readBounded reads the whole of r into one buffer: of the size the file had, and never more than limit+1
-// bytes are requested from r. A body longer than limit is [ErrTooLarge]. ctx is looked at between the reads.
+// bytes are requested from r. A body longer than limit is [objectstore.ErrTooLarge]. ctx is looked at between the reads.
 func readBounded(ctx context.Context, src io.Reader, size, limit int64) ([]byte, error) {
 	buf := make([]byte, 0, min(size+1, maxPrealloc))
 
@@ -331,7 +328,7 @@ func readBounded(ctx context.Context, src io.Reader, size, limit int64) ([]byte,
 		buf = buf[:len(buf)+count]
 
 		if int64(len(buf)) > limit {
-			return nil, ErrTooLarge
+			return nil, objectstore.ErrTooLarge
 		}
 
 		if errors.Is(err, io.EOF) {
@@ -344,25 +341,20 @@ func readBounded(ctx context.Context, src io.Reader, size, limit int64) ([]byte,
 	}
 }
 
-// interrupted is the result of a Get whose context ended: the same shape as an S3 request that was cancelled.
-func interrupted(err error) error {
-	return &FetchError{Err: err, Reason: ReasonError, Retryable: true}
-}
-
-// fileFailure maps the error of a file operation to the results of [ObjectStore].
+// fileFailure maps the error of a file operation to the results of [objectstore.ObjectStore].
 func fileFailure(ctx context.Context, err error) error {
 	switch {
-	case errors.Is(err, ErrTooLarge):
+	case errors.Is(err, objectstore.ErrTooLarge):
 		return err
 	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
-		return interrupted(err)
+		return storekit.Interrupted(err)
 	}
 
 	return classifyFileError(err)
 }
 
 // classifyFileError maps an error of the operating system. A missing file (or a missing directory on its path)
-// is [ErrNotFound]; what a retry cannot fix without a change of the setup (permissions, a path that leaves the
+// is [objectstore.ErrNotFound]; what a retry cannot fix without a change of the setup (permissions, a path that leaves the
 // root, a name that is too long, a symbolic link loop, a file that is not regular) is denied; everything else
 // (I/O errors, exhausted descriptors, a stale handle) is a retryable error. An error of the root directory goes
 // through [classifyRoot]: it is never "not found", because the object is not what is missing.
@@ -373,23 +365,23 @@ func classifyFileError(err error) error {
 
 	switch {
 	case errors.Is(err, ErrNotRegular):
-		return &FetchError{Err: err, Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied}
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
-		return ErrNotFound
+		return objectstore.ErrNotFound
 	case errors.Is(err, syscall.ENAMETOOLONG):
-		return &FetchError{Err: fmt.Errorf("%w: %w", ErrKeyRefused, err), Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: fmt.Errorf("%w: %w", ErrKeyRefused, err), Reason: objectstore.ReasonDenied}
 	case errors.Is(err, syscall.ENODEV), isIrregularOpen(err):
-		return &FetchError{Err: fmt.Errorf("%w: %w", ErrNotRegular, err), Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: fmt.Errorf("%w: %w", ErrNotRegular, err), Reason: objectstore.ReasonDenied}
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.ELOOP):
-		return &FetchError{Err: err, Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied}
 	case isEscape(err):
 		// fail closed: if a Go release words the message differently the escape is still refused (os.Root
 		// refuses it), only as a retryable error instead of a denied one. TestFileStore_ContainmentAndSymlinks
 		// pins the text against the real os.Root.
-		return &FetchError{Err: fmt.Errorf("%w: %w", ErrOutsideRoot, err), Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: fmt.Errorf("%w: %w", ErrOutsideRoot, err), Reason: objectstore.ReasonDenied}
 	}
 
-	return &FetchError{Err: err, Reason: ReasonError, Retryable: true}
+	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
 }
 
 // isEscape reports the error [os.Root] returns for a path that leaves the root. It compares the text of each error
@@ -410,8 +402,8 @@ func isEscape(err error) bool {
 // next poll, so the reader backs off and retries as for any transient failure.
 func classifyRoot(err error) error {
 	if errors.Is(err, fs.ErrPermission) {
-		return &FetchError{Err: err, Reason: ReasonDenied}
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied}
 	}
 
-	return &FetchError{Err: err, Reason: ReasonError, Retryable: true}
+	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
 }

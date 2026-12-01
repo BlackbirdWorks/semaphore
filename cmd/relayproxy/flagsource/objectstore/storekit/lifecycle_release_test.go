@@ -1,4 +1,4 @@
-package manifestreader_test
+package storekit_test
 
 import (
 	"net"
@@ -10,7 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
@@ -62,10 +65,10 @@ func TestHTTPStore_CloseIdleConnections(t *testing.T) {
 
 	srv, closed := connectionServer(t, answer{status: http.StatusOK, body: "x"})
 
-	store, err := manifestreader.NewHTTPStore(&manifestreader.HTTPStoreConfig{BaseURL: srv.URL + "/", MaxRedirects: -1})
+	store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL + "/", MaxRedirects: -1})
 	require.NoError(t, err)
 
-	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
 	assert.Equal(t, "x", string(obj.Bytes))
 
@@ -84,15 +87,15 @@ func TestAzureBlobStore_CloseIdleConnections(t *testing.T) {
 	backend := cloudfake.NewAzure("")
 	srv, closed := connectionServer(t, backend)
 
-	store, err := manifestreader.NewAzureBlobStore(&manifestreader.AzureBlobStoreConfig{
+	store, err := azurestore.New(&azurestore.Config{
 		AccountName: azAccount, Container: azContainer, Endpoint: srv.URL + "/" + azAccount,
-		AccountKey: manifestreader.NewSecret(azKey()),
+		AccountKey: storekit.NewSecret(azKey()),
 	})
 	require.NoError(t, err)
 
 	require.NoError(t, backend.Put(keyYAML, []byte(bodyABC)))
 
-	obj, err := store.Get(t.Context(), manifestreader.GetRequest{Key: keyYAML, Limit: 10})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
 	assert.Equal(t, bodyABC, string(obj.Bytes))
 

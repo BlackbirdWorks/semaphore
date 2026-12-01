@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
 // Capability is something a backend may not be able to arrange, or a store may not offer. A case that needs a
@@ -40,7 +40,7 @@ const (
 	CapHangBody Capability = "hang-body"
 	// CapVersions is [Backend.PutVersion]: the object keeps versions and a read can name one.
 	CapVersions Capability = "versions"
-	// CapVersionCheck is that a read naming a version that does not exist fails with [manifestreader.ErrNotFound]. An
+	// CapVersionCheck is that a read naming a version that does not exist fails with [objectstore.ErrNotFound]. An
 	// emulator that has no versions ignores the version id and answers with the current object.
 	CapVersionCheck Capability = "version-check"
 	// CapKeyValidation is that the store refuses a key that is not a clean relative path, as a file store does.
@@ -171,7 +171,7 @@ type Backend interface {
 // Fixture is one store under test with its backend.
 type Fixture struct {
 	// Store is the implementation under test.
-	Store manifestreader.ObjectStore
+	Store objectstore.ObjectStore
 	// Backend arranges its state. Content put through it must be what Store reads.
 	Backend Backend
 	// Unsupported lists the capabilities the backend cannot arrange, with the reason.
@@ -468,4 +468,18 @@ func (r *recorder) failures() []string {
 	defer r.mu.Unlock()
 
 	return slices.Clone(r.fails)
+}
+
+// ExpectedRan returns the names of the cases that a backend which waives the cases of unsupported (case name to the
+// reason) has to run: every case but the waived ones. A test of a backend compares it with [Report.Ran].
+func ExpectedRan(unsupported map[string]string) []string {
+	var out []string
+
+	for _, name := range CaseNames() {
+		if _, no := unsupported[name]; !no {
+			out = append(out, name)
+		}
+	}
+
+	return out
 }

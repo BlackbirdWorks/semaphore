@@ -14,9 +14,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 )
 
 // located is an object a flag set file names: where it is, and what the listing said of it when it came from one.
@@ -70,7 +70,7 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 
 	s.misCount()
 
-	lists := &listCache{memo: map[string]*listed{}, singles: map[string]*manifestreader.ListEntry{},
+	lists := &listCache{memo: map[string]*listed{}, singles: map[string]*objectstore.ListEntry{},
 		refused: map[string]struct{}{}, named: map[string]struct{}{}, alive: map[string]struct{}{},
 		dead: map[string]struct{}{}}
 
@@ -404,7 +404,7 @@ type discovery struct {
 
 // pickSetFiles turns the keys of a listing of a source into the flag set files to read, and the keys that are none.
 func (s *Source) pickSetFiles(
-	src SourceSpec, sources []SourceSpec, entries []manifestreader.ListEntry,
+	src SourceSpec, sources []SourceSpec, entries []objectstore.ListEntry,
 ) ([]want, []string) {
 	var (
 		wants   []want
@@ -434,7 +434,7 @@ func (s *Source) pickSetFiles(
 func incompleteOf(src SourceSpec, err error) flagsource.Incomplete {
 	reason := flagsource.ReasonUnavailable
 
-	fetch, isFetch := errors.AsType[*manifestreader.FetchError](err)
+	fetch, isFetch := errors.AsType[*objectstore.FetchError](err)
 
 	switch {
 	case errors.Is(err, ErrTooManyKeys), errors.Is(err, errCannotList):
@@ -758,7 +758,7 @@ func (s *Source) backedOff(unt *unit, connection, key, kind string) bool {
 // failPrefix makes the failure of the listing of a prefix a problem of the flag set file that names it. Only a failure
 // that is no answer of the store (a cancelled context, say) is returned, and fails the pass.
 func failPrefix(unt *unit, kind string, err error, where string) error {
-	fetch, isFetch := errors.AsType[*manifestreader.FetchError](err)
+	fetch, isFetch := errors.AsType[*objectstore.FetchError](err)
 
 	switch {
 	case errors.Is(err, ratelimit.ErrRateLimited):

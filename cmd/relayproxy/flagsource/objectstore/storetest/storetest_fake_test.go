@@ -1,4 +1,4 @@
-package manifestreader_test
+package storetest_test
 
 import (
 	"context"
@@ -9,15 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
-)
-
-// The names of the cases that the backends waive.
-const (
-	caseVersionsName   = "version-id-reads-an-older-version"
-	caseKeyRefusalName = "unclean-keys-are-refused"
-	caseBodyCancelName = "cancel-while-reading-the-body"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
 var errFaultArranged = errors.New("the fault arranged by the suite")
@@ -32,14 +25,14 @@ type faultyFake struct {
 }
 
 var (
-	_ manifestreader.ObjectStore = (*faultyFake)(nil)
-	_ storetest.Backend          = (*faultyFake)(nil)
+	_ objectstore.ObjectStore = (*faultyFake)(nil)
+	_ storetest.Backend       = (*faultyFake)(nil)
 )
 
-func (f *faultyFake) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (f *faultyFake) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if req.VersionID != "" {
 		// the fake keeps one version of an object: any named version is a missing one
-		return manifestreader.Object{}, manifestreader.ErrNotFound
+		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
 	// the contract: a negative limit is a limit of zero (the raw fake compares the length with it)
@@ -52,23 +45,23 @@ func (f *faultyFake) Get(ctx context.Context, req manifestreader.GetRequest) (ma
 	if hang != nil {
 		err := hang.Block(ctx)
 		if err != nil {
-			return manifestreader.Object{}, err
+			return objectstore.Object{}, err
 		}
 	}
 
 	switch fault {
 	case storetest.FaultDenied:
-		return manifestreader.Object{}, &manifestreader.FetchError{
+		return objectstore.Object{}, &objectstore.FetchError{
 			Err:    errFaultArranged,
-			Reason: manifestreader.ReasonDenied,
+			Reason: objectstore.ReasonDenied,
 		}
 	case storetest.FaultTransient:
-		return manifestreader.Object{}, &manifestreader.FetchError{
-			Err: errFaultArranged, Reason: manifestreader.ReasonError, Retryable: true,
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: errFaultArranged, Reason: objectstore.ReasonError, Retryable: true,
 		}
 	case storetest.FaultThrottled:
-		return manifestreader.Object{}, &manifestreader.FetchError{
-			Err: errFaultArranged, Reason: manifestreader.ReasonError, Retryable: true, Throttled: true,
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: errFaultArranged, Reason: objectstore.ReasonError, Retryable: true, Throttled: true,
 		}
 	case storetest.FaultNone:
 	}
@@ -137,22 +130,10 @@ func TestConformance_Fake(t *testing.T) {
 	report := storetest.Run(t, "fake", fakeWaivers(), fakeFixture)
 
 	assert.Equal(t, map[string]string{
-		caseVersionsName:   "versions: the fake keeps one version of an object",
-		caseKeyRefusalName: "key-validation: the fake keys are opaque strings",
-		caseBodyCancelName: "hang-body: the fake answers in one step: there is no body to stall in",
+		storetest.CaseVersionID:  "versions: the fake keeps one version of an object",
+		storetest.CaseKeyRefusal: "key-validation: the fake keys are opaque strings",
+		storetest.CaseBodyCancel: "hang-body: the fake answers in one step: there is no body to stall in",
 	}, report.Unsupported)
-	assert.ElementsMatch(t, ranCases(report.Unsupported), report.Ran)
+	assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
 	require.NotEmpty(t, report.Ran)
-}
-
-func ranCases(unsupported map[string]string) []string {
-	var out []string
-
-	for _, name := range storetest.CaseNames() {
-		if _, no := unsupported[name]; !no {
-			out = append(out, name)
-		}
-	}
-
-	return out
 }
