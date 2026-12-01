@@ -22,7 +22,7 @@ type segState struct {
 	sets          map[string]*segment.MemberSet  // the members of its static segments, built once and shared
 	hashes        map[string]uint64              // the content hash of each definition (members included), built once
 	rejected      map[string]struct{}            // the dynamic definitions that the connections cannot serve
-	origin        uint64                         // where the object was read from, see Object.Origin
+	binds         *bindCache                     // the bindings of the object, built once and shared by flag sets
 	name          string
 	checksum      string
 	attempted     string
