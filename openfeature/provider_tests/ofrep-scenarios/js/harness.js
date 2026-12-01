@@ -112,10 +112,11 @@ class LiveStore {
   }
 }
 
-function bootstrapText(port, store, opts) {
+function bootstrapText(port, opsPort, store, opts) {
   let text = fs.readFileSync(path.join(PROVIDER_TESTS_DIR, 'bootstrap.yaml'), 'utf8');
   text = text
     .replace('address: ":1031"', `address: "127.0.0.1:${port}"`)
+    .replace('address: ":2031"', `address: "127.0.0.1:${opsPort}"`)
     .replace('path: ./openfeature/provider_tests/store', `path: ${store.dir}`)
     .replace('pollInterval: 1s', `pollInterval: ${opts.poll || '1s'}`);
   if (opts.stream || opts.streamBaseUrl) {
@@ -138,13 +139,15 @@ async function isReady(url) {
   }
 }
 
-// startOnce spawns one relay on a free port and resolves once /readyz answers 200; it rejects when the process
+// startOnce spawns one relay on a free port, with its ops listener on another, and resolves once /readyz (served by the
+// ops listener) answers 200; it rejects when the process
 // exits first (the port was taken between the probe and the bind).
 async function startOnce(store, opts) {
   const port = await freePort();
+  const opsPort = await freePort();
   const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofrep-relay-'));
   const cfg = path.join(cfgDir, 'bootstrap.yaml');
-  fs.writeFileSync(cfg, bootstrapText(port, store, opts));
+  fs.writeFileSync(cfg, bootstrapText(port, opsPort, store, opts));
   const child = spawn(RELAY_BIN, ['--config', cfg], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
@@ -155,6 +158,7 @@ async function startOnce(store, opts) {
   child.stdout.on('data', (chunk) => { log += chunk; });
   child.stderr.on('data', (chunk) => { log += chunk; });
   const url = `http://127.0.0.1:${port}`;
+  const opsUrl = `http://127.0.0.1:${opsPort}`;
   const stop = async () => {
     let killed = false;
     if (exitCode === undefined) {
@@ -181,10 +185,10 @@ async function startOnce(store, opts) {
       }
       // the answer of /readyz is the answer of this process only once it logged the address it listens on (another
       // process may hold the port this one failed to bind), and it is still running
-      if (!log.includes(`"address":"127.0.0.1:${port}"`)) {
+      if (!log.includes(`"address":"127.0.0.1:${port}"`) || !log.includes(`"address":"127.0.0.1:${opsPort}"`)) {
         throw new Error(`relay at ${url} has not started: ${log}`);
       }
-      if (!(await isReady(url))) {
+      if (!(await isReady(opsUrl))) {
         throw new Error(`relay at ${url} is not ready: ${log}`);
       }
       if (exitCode !== undefined) {

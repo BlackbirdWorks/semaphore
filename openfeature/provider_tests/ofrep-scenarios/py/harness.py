@@ -80,12 +80,14 @@ class Relay:
 
 def _start_once():
     port = _free_port()
+    ops_port = _free_port()
     work = tempfile.TemporaryDirectory(prefix="ofrep-relay-")
     store = Path(work.name) / "store"
     _copy_store(store)
     text = (PROVIDER_TESTS_DIR / "bootstrap.yaml").read_text()
     text = (
         text.replace('address: ":1031"', f'address: "127.0.0.1:{port}"')
+        .replace('address: ":2031"', f'address: "127.0.0.1:{ops_port}"')
         .replace("path: ./openfeature/provider_tests/store", f"path: {store}")
         .replace("pollInterval: 1s", "pollInterval: 1h")
     )
@@ -102,9 +104,11 @@ def _start_once():
         if process.poll() is not None:
             work.cleanup()
             raise RelayExited(f"relay exited ({process.returncode}): {relay.log()}")
-        # /readyz answers for this process only once it logged the address it listens on (another process may hold
-        # the port this one failed to bind), and it is still running
-        if f'"address":"127.0.0.1:{port}"' in relay.log() and _ready(relay.url) and process.poll() is None:
+        # /readyz (served by the ops listener) answers for this process only once it logged the addresses it listens on
+        # (another process may hold the port this one failed to bind), and it is still running
+        log_text = relay.log()
+        listening = f'"address":"127.0.0.1:{port}"' in log_text and f'"address":"127.0.0.1:{ops_port}"' in log_text
+        if listening and _ready(f"http://127.0.0.1:{ops_port}") and process.poll() is None:
             return relay
         if time.monotonic() > deadline:
             process.kill()

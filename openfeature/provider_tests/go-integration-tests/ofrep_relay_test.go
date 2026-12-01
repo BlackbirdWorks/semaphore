@@ -59,6 +59,20 @@ func writeOFREPStore(t *testing.T, flagsYAML string) string {
 	return dir
 }
 
+// freeLoopbackPort is a loopback port that nothing listens on.
+func freeLoopbackPort(t *testing.T) int {
+	t.Helper()
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	addr, ok := listener.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	require.NoError(t, listener.Close())
+
+	return addr.Port
+}
+
 // startOFREPRelay starts the relay binary on a free loopback port, serving flagsYAML, and returns its base URL.
 func startOFREPRelay(t *testing.T, flagsYAML string) string {
 	t.Helper()
@@ -71,24 +85,20 @@ func startOFREPRelay(t *testing.T, flagsYAML string) string {
 	var lastErr error
 
 	for range ofrepStartTries {
-		listener, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-		require.NoError(t, listenErr)
-
-		addr, ok := listener.Addr().(*net.TCPAddr)
-		require.True(t, ok)
-		require.NoError(t, listener.Close())
+		port, opsPort := freeLoopbackPort(t), freeLoopbackPort(t)
 
 		cfg := strings.NewReplacer(
-			`address: ":1031"`, fmt.Sprintf(`address: "127.0.0.1:%d"`, addr.Port),
+			`address: ":1031"`, fmt.Sprintf(`address: "127.0.0.1:%d"`, port),
+			`address: ":2031"`, fmt.Sprintf(`address: "127.0.0.1:%d"`, opsPort),
 			"path: ./openfeature/provider_tests/store", "path: "+store,
 			"pollInterval: 1s", "pollInterval: 1h",
 		).Replace(string(raw))
 		cfgPath := filepath.Join(t.TempDir(), "bootstrap.yaml")
 		require.NoError(t, os.WriteFile(cfgPath, []byte(cfg), ofrepFileMode))
 
-		baseURL := fmt.Sprintf("http://127.0.0.1:%d", addr.Port)
+		baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 
-		lastErr = runOFREPRelay(t, cfgPath, baseURL)
+		lastErr = runOFREPRelay(t, cfgPath, baseURL, fmt.Sprintf("http://127.0.0.1:%d", opsPort))
 		if lastErr == nil {
 			return baseURL
 		}
@@ -99,9 +109,9 @@ func startOFREPRelay(t *testing.T, flagsYAML string) string {
 	return ""
 }
 
-// runOFREPRelay starts the process and waits for /readyz; it stops the process with the test. It returns an error
+// runOFREPRelay starts the process and waits for /readyz, which the ops listener at opsURL serves; it stops the process with the test. It returns an error
 // when the process exits first (the port was taken after the probe).
-func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
+func runOFREPRelay(t *testing.T, cfgPath, baseURL, opsURL string) error {
 	t.Helper()
 
 	var output ofrepLog
@@ -145,13 +155,15 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL string) error {
 		case <-deadline.C:
 			require.FailNow(t, "relay not ready", "%s", output.String())
 		case <-time.After(ofrepReadyTick):
-			// /readyz answers for this process only once it logged the address it listens on (another process may
-			// hold the port this one failed to bind), and it is still running
-			if !strings.Contains(output.String(), `"address":"`+strings.TrimPrefix(baseURL, "http://")+`"`) {
+			// /readyz answers for this process only once it logged the addresses it listens on (another process may
+			// hold a port this one failed to bind), and it is still running
+			logged := output.String()
+			if !strings.Contains(logged, `"address":"`+strings.TrimPrefix(baseURL, "http://")+`"`) ||
+				!strings.Contains(logged, `"address":"`+strings.TrimPrefix(opsURL, "http://")+`"`) {
 				continue
 			}
 
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, baseURL+"/readyz", http.NoBody)
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, opsURL+"/readyz", http.NoBody)
 			require.NoError(t, err)
 
 			resp, err := client.Do(req)

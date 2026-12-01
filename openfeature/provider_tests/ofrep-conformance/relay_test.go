@@ -214,6 +214,17 @@ func startRelayFromConfig(
 	settings.Host = "127.0.0.1"
 	settings.Port = tcpAddr.Port
 
+	// the probes are served by the ops listener, on a port of its own
+	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = opsListener.Close() })
+
+	opsAddr, ok := opsListener.Addr().(*net.TCPAddr)
+	require.True(t, ok, "expected *net.TCPAddr listener address")
+
+	opsHost := "127.0.0.1"
+	settings.MonitoringHost, settings.MonitoringPort = &opsHost, opsAddr.Port
+
 	if selfStream {
 		settings.OfrepEventStream, err = ofrep.NewEventStream(fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port), 0)
 		require.NoError(t, err)
@@ -228,7 +239,7 @@ func startRelayFromConfig(
 		Streams:   streams,
 		Metrics:   metrics,
 		Readiness: ready,
-	}, api.WithListener(listener))
+	}, api.WithListener(listener), api.WithMonitoringListener(opsListener))
 	require.NoError(t, err)
 
 	serverOwnsListener = true
@@ -239,7 +250,7 @@ func startRelayFromConfig(
 	waitGeneration(t, rounds, 1)
 
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port)
-	waitReadyz(t, baseURL)
+	waitReadyz(t, fmt.Sprintf("http://127.0.0.1:%d", opsAddr.Port))
 
 	return baseURL
 }
