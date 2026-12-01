@@ -39,8 +39,8 @@ const (
 	LimitBytes    Limit = "length in bytes"
 	LimitNesting  Limit = "nesting depth"
 	LimitPath     Limit = "attribute path depth"
-	LimitElements Limit = "list elements"
-	LimitTokens   Limit = "tokens"
+	LimitElements Limit = "number of list elements"
+	LimitTokens   Limit = "number of tokens"
 )
 
 // ErrQueryLimit is wrapped by the error of a query that exceeds a limit: it is refused before it is parsed, so it is
