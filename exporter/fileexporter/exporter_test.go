@@ -465,7 +465,6 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 				EventType:               "tracking",
 			},
 			args: fileExportArgs{
-
 				events: []exporter.ExportableEvent{
 					&exporter.TrackingEvent{
 						Kind:              fixtures.KindFeature,
