@@ -272,6 +272,12 @@ func refuseLocked(ctx context.Context, root Root, release func() error, created 
 	_ = root.Close()
 }
 
+// isOurVersion tells whether the content of a VERSION file is the layout of this package: the current one or the one
+// of earlier versions.
+func isOurVersion(content []byte) bool {
+	return string(content) == versionContent || string(content) == legacyVersionContent
+}
+
 // inspect tells whether the directory is ours. It reports whether VERSION is there (and ours); without VERSION the
 // directory must hold nothing but our LOCK and temporary files, else it is not ours.
 func inspect(root Root) (bool, error) {
@@ -281,7 +287,7 @@ func inspect(root Root) (bool, error) {
 		version, err := root.ReadFile(versionFile, versionLimit)
 
 		switch {
-		case err == nil && (string(version) == versionContent || string(version) == legacyVersionContent):
+		case err == nil && isOurVersion(version):
 			return true, nil
 		case err == nil:
 			return false, ErrForeignVersion

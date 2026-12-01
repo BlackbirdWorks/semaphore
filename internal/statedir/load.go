@@ -62,12 +62,21 @@ func (s *Store) envelopeLimit() int64 {
 func (s *Store) readState() ([]byte, bool, error) {
 	raw, err := s.root.ReadFile(snapshotFile, s.envelopeLimit())
 	if !errors.Is(err, fs.ErrNotExist) {
-		return raw, false, err
+		return raw, false, wrapRead(err)
 	}
 
 	raw, err = s.root.ReadFile(legacyStateFile, s.envelopeLimit())
 
-	return raw, true, err
+	return raw, true, wrapRead(err)
+}
+
+// wrapRead gives the error of a read of the state file the frame of this package, and keeps its cause.
+func wrapRead(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("statedir: read state: %w", err)
 }
 
 // load reads the directory. It returns nil without an error when there is no usable state (nothing saved, a
@@ -86,7 +95,7 @@ func (s *Store) load() (*cachestate.Restored, int, error) {
 
 		return nil, 0, nil
 	case err != nil:
-		return nil, 0, fmt.Errorf("statedir: read state: %w", err)
+		return nil, 0, err
 	}
 
 	var env envelope

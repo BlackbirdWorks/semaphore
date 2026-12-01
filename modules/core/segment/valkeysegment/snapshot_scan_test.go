@@ -21,6 +21,7 @@ const (
 	nameGet   = "GET"
 	notNumber = "the cursor of a scan reply is not a number"
 	notList   = "not a cursor and a list of strings"
+	notAList  = ":7\r\n" // an integer reply
 )
 
 func TestAMalformedPageIsAnErrorNeverTheEndOfTheScan(t *testing.T) {
@@ -38,7 +39,7 @@ func TestAMalformedPageIsAnErrorNeverTheEndOfTheScan(t *testing.T) {
 		{name: "members that are not a list", raw: "*2\r\n$1\r\n0\r\n$1\r\na\r\n", wantMsg: notList},
 		{name: "a member that is not a string", raw: "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n:7\r\n", wantMsg: notList},
 		{name: "a reply of the wrong length", raw: "*1\r\n$1\r\n0\r\n", wantMsg: notList},
-		{name: "a reply that is not a list", raw: ":7\r\n", wantMsg: "reading the scan reply: "},
+		{name: "a reply that is not a list", raw: notAList, wantMsg: "reading the scan reply: "},
 		{
 			name:    "a cursor that comes back",
 			raw:     "*2\r\n$1\r\n5\r\n*1\r\n$1\r\na\r\n",

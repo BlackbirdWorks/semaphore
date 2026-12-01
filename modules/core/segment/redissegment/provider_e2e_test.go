@@ -607,9 +607,9 @@ func TestE2ECallEndings(t *testing.T) {
 	tests := []struct {
 		call         func(t *testing.T, prov *redissegment.Provider, srv *server) error
 		name         string
+		wantHealth   string
 		timeout      time.Duration
 		wantClass    redissegment.Class
-		wantHealth   string
 		wantTimeouts uint64
 		wantCanceled uint64
 	}{
@@ -620,7 +620,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 				return prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 			},
-			wantClass: redissegment.ClassTimeout, wantHealth: "timeout", wantTimeouts: 1,
+			wantClass: redissegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
 		},
 		{
 			name: "the caller cancelled before the call", timeout: time.Hour,
@@ -641,7 +641,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 				ctx, cancel := context.WithCancel(context.Background())
 
-				return heldCall(t, prov, srv, ctx, cancel)
+				return heldCall(ctx, t, prov, srv, cancel)
 			},
 			wantClass: redissegment.ClassCanceled, wantCanceled: 1,
 		},
@@ -652,16 +652,16 @@ func TestE2ECallEndings(t *testing.T) {
 
 				ctx, expire := newExpiring()
 
-				return heldCall(t, prov, srv, ctx, expire)
+				return heldCall(ctx, t, prov, srv, expire)
 			},
-			wantClass: redissegment.ClassTimeout, wantHealth: "timeout", wantTimeouts: 1,
+			wantClass: redissegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
 		},
 		{
 			name: "the provider was shut down during the call", timeout: time.Hour,
 			call: func(t *testing.T, prov *redissegment.Provider, srv *server) error {
 				t.Helper()
 
-				return heldCall(t, prov, srv, context.Background(), func() {
+				return heldCall(context.Background(), t, prov, srv, func() {
 					expired, cancel := context.WithCancel(context.Background())
 					cancel()
 
@@ -697,7 +697,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 			stats := counters.Snapshot()
 
-			assert.Equal(t, tt.wantTimeouts, stats.Failures["timeout"])
+			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
 			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
 		})
@@ -706,7 +706,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 // heldCall runs a call whose command the fault hook holds, runs after once the hook has it, and returns the error.
 func heldCall(
-	t *testing.T, prov *redissegment.Provider, srv *server, ctx context.Context, after func(),
+	ctx context.Context, t *testing.T, prov *redissegment.Provider, srv *server, after func(),
 ) error {
 	t.Helper()
 

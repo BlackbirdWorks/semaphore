@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
-// A call that the store ended because its caller left (an error that matches context.Canceled, as the Redis and
+// A call that the store ended because its caller left (an error that matches [context.Canceled], as the Redis and
 // Valkey providers return for a cancelled call) is not a failure of the store: no breaker counts it, the call is not
 // a failed call, and nothing is cached from it. A store that fails the same way for another reason is counted.
 func TestACallTheStoreEndedAsCanceledIsNotAStoreFailure(t *testing.T) {
@@ -21,11 +21,11 @@ func TestACallTheStoreEndedAsCanceledIsNotAStoreFailure(t *testing.T) {
 	const calls = 8 // more than the failures that open a breaker
 
 	tests := []struct {
-		name         string
 		fail         error
+		name         string
+		wantBreaker  resolver.BreakerState
 		wantFailed   uint64
 		wantFailures int
-		wantBreaker  resolver.BreakerState
 	}{
 		{
 			name:        "the caller left",

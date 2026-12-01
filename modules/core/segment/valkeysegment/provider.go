@@ -316,7 +316,9 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	err := p.lookup(ctx, lookups, &obs)
 
 	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable {
-		p.record(obs.Failure) // a call that reached no store operation says nothing of the store (but a client panic does)
+		p.record(
+			obs.Failure,
+		) // a call that reached no store operation says nothing of the store (but a client panic does)
 	}
 
 	obs.Duration = clock.Now().Sub(started)
@@ -964,7 +966,8 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 		return nil
 	}
 
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
 		obs.Unknown = len(lookups)
 		obs.Failure = redisproto.ClassOfContext(ctxErr)
 

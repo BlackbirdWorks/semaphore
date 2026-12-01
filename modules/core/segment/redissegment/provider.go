@@ -353,7 +353,9 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 
 	err := p.lookup(ctx, lookups, scr, &obs)
 	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable {
-		p.record(obs.Failure) // a call that reached no store operation says nothing of the store (but a client panic does)
+		p.record(
+			obs.Failure,
+		) // a call that reached no store operation says nothing of the store (but a client panic does)
 	}
 
 	obs.Duration = clock.Now().Sub(started)
@@ -393,7 +395,7 @@ func isMalformed(err error) bool {
 // cannot be trusted, and nothing of the call is kept. The unit is the whole call, whatever the client: a cluster
 // client has one batch per node and returns the first error, and a standalone one stamps the error on the commands
 // that follow. Keeping the call whole makes both behave alike. See also scan.
-func newResult(closed bool, ctx, callCtx context.Context, execErr error) result {
+func newResult(ctx, callCtx context.Context, closed bool, execErr error) result {
 	res := result{ctx: ctx, callCtx: callCtx, execErr: execErr, closed: closed}
 	res.note(execErr)
 
@@ -723,7 +725,8 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	defer p.inflight.Done()
 
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
 		return fmt.Errorf("%w: %w", ErrInit, sentinelOf(redisproto.ClassOfContext(ctxErr)))
 	}
 
@@ -798,7 +801,8 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 		return out, nil
 	}
 
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
 		return out, &LookupError{Class: redisproto.ClassOfContext(ctxErr), Failed: asked, Total: len(names)}
 	}
 
@@ -842,7 +846,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	res := newResult(p.closed.Load(), ctx, callCtx, execErr)
+	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
 
 	for i, cmd := range cmds {
 		if cmd == nil {
@@ -933,7 +937,7 @@ func (p *Provider) probe(ctx context.Context) error {
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	res := newResult(p.closed.Load(), ctx, callCtx, execErr)
+	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
 
 	err := p.initFailure(&res, checks)
 	if err != nil {
@@ -994,7 +998,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 		}
 
 		_, execErr := pipe.Exec(callCtx)
-		res := newResult(p.closed.Load(), ctx, callCtx, execErr)
+		res := newResult(ctx, callCtx, p.closed.Load(), execErr)
 		err = cmd.Err()
 
 		if err == nil || errors.Is(err, redis.Nil) {
@@ -1032,7 +1036,7 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 		_, execErr := p.tx.TxPipelined(callCtx, func(pipe redis.Pipeliner) error {
 			return errors.Join(pipe.Process(callCtx, members), pipe.Process(callCtx, exists))
 		})
-		res := newResult(p.closed.Load(), ctx, callCtx, execErr)
+		res := newResult(ctx, callCtx, p.closed.Load(), execErr)
 
 		err := p.initFailure(&res, []initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}})
 		if err != nil {
@@ -1103,7 +1107,7 @@ func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	again := newResult(p.closed.Load(), res.ctx, callCtx, execErr)
+	again := newResult(res.ctx, callCtx, p.closed.Load(), execErr)
 
 	err = p.initFailure(&again, plain)
 	if err != nil {
@@ -1189,7 +1193,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 		obs.RoundTrips = 2
 	}
 
-	res := newResult(p.closed.Load(), ctx, callCtx, execErr)
+	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
 	res.note(retryErr)
 	res.scan(scr)
 

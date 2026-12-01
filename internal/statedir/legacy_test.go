@@ -17,6 +17,10 @@ const (
 	legacyVersionBody = "semaphore-manifest-state 1\n"
 )
 
+func wantLegacy() wantRestored {
+	return wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha, contentBeta}}
+}
+
 // legacyDisk is a cache directory as the previous version wrote it: the state file is manifest.json, the snapshot is
 // under the key "manifest", and VERSION names the old layout. It is made from a directory this version wrote, so the
 // digest is the one the old reader would have checked.
@@ -51,39 +55,42 @@ func legacyDisk(t *testing.T) *memDisk {
 func TestStore_LegacyCache(t *testing.T) {
 	t.Parallel()
 
-	t.Run("a cache of the previous version is restored without a warning and rewritten by the first save", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"a cache of the previous version is restored without a warning and rewritten by the first save",
+		func(t *testing.T) {
+			t.Parallel()
 
-		disk := legacyDisk(t)
+			disk := legacyDisk(t)
 
-		var logs bytes.Buffer
+			var logs bytes.Buffer
 
-		cfg := statedirConfig()
-		cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			cfg := statedirConfig()
+			cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 
-		run := openStore(t, &memFS{disk: disk, faults: &faults{}}, cfg)
+			run := openStore(t, &memFS{disk: disk, faults: &faults{}}, cfg)
 
-		restored, err := run.store.Hooks().Restore()
-		require.NoError(t, err)
-		assertRestored(t, wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha, contentBeta}}, restored)
-		assert.Empty(t, logs.String(), "nothing is logged for a cache of the previous version")
+			restored, err := run.store.Hooks().Restore()
+			require.NoError(t, err)
+			assertRestored(t, wantLegacy(), restored)
+			assert.Empty(t, logs.String(), "nothing is logged for a cache of the previous version")
 
-		// the same content is saved again: the new file is written even though nothing changed
-		run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
-		run.close()
+			// the same content is saved again: the new file is written even though nothing changed
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
+			run.close()
 
-		names := disk.names()
-		assert.Contains(t, names, snapshotName)
-		assert.NotContains(t, names, legacyStateName, "the file of the previous version is removed")
+			names := disk.names()
+			assert.Contains(t, names, snapshotName)
+			assert.NotContains(t, names, legacyStateName, "the file of the previous version is removed")
 
-		version, _ := disk.read(versionName)
-		assert.Equal(t, legacyVersionBody, string(version), "a VERSION that is ours is left as it is")
+			version, _ := disk.read(versionName)
+			assert.Equal(t, legacyVersionBody, string(version), "a VERSION that is ours is left as it is")
 
-		again, _, err := restoreOf(t, &memFS{disk: disk, faults: &faults{}})
-		require.NoError(t, err)
-		assertRestored(t, wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha, contentBeta}}, again)
-		assert.Empty(t, logs.String())
-	})
+			again, _, err := restoreOf(t, &memFS{disk: disk, faults: &faults{}})
+			require.NoError(t, err)
+			assertRestored(t, wantLegacy(), again)
+			assert.Empty(t, logs.String())
+		},
+	)
 
 	t.Run("snapshot.json wins over a legacy file left behind", func(t *testing.T) {
 		t.Parallel()

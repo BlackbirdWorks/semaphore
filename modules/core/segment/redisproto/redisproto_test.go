@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
@@ -317,17 +316,18 @@ func TestIsWrongTypeReply(t *testing.T) {
 	assert.False(t, redisproto.IsWrongTypeReply(""))
 }
 
-type timeoutErr struct{}
+var errDial = errors.New("dial refused")
 
-func (timeoutErr) Error() string { return "i/o timeout" }
-func (timeoutErr) Timeout() bool { return true }
+type timeoutError struct{}
 
-func (timeoutErr) Temporary() bool { return true }
+func (timeoutError) Error() string { return "i/o timeout" }
+func (timeoutError) Timeout() bool { return true }
+
+func (timeoutError) Temporary() bool { return true }
 
 func TestClassify(t *testing.T) {
 	t.Parallel()
 
-	errDial := errors.New("dial refused")
 	wrapped := func(err error) error { return fmt.Errorf("client: %w", err) }
 
 	tests := []struct {
@@ -349,7 +349,7 @@ func TestClassify(t *testing.T) {
 		{name: "the caller deadline passed", err: errDial, call: redisproto.Call{Caller: context.DeadlineExceeded},
 			want: redisproto.ClassTimeout},
 		{name: "the error is a deadline", err: wrapped(context.DeadlineExceeded), want: redisproto.ClassTimeout},
-		{name: "a network timeout", err: timeoutErr{}, want: redisproto.ClassTimeout},
+		{name: "a network timeout", err: timeoutError{}, want: redisproto.ClassTimeout},
 		{name: "a reply of the wrong shape", err: errDial, reading: redisproto.Reading{Protocol: true},
 			call: redisproto.Call{Timer: context.DeadlineExceeded}, want: redisproto.ClassProtocol},
 		{name: "an error reply", err: errDial, reading: redisproto.Reading{Reply: true}, want: redisproto.ClassServer},
@@ -375,15 +375,4 @@ func TestClassOfContext(t *testing.T) {
 	assert.Equal(t, redisproto.ClassCanceled, redisproto.ClassOfContext(context.Canceled))
 	assert.Equal(t, redisproto.ClassTimeout, redisproto.ClassOfContext(context.DeadlineExceeded))
 	assert.Equal(t, redisproto.ClassTimeout, redisproto.ClassOfContext(fmt.Errorf("x: %w", context.DeadlineExceeded)))
-}
-
-func TestSentinelMatchesItsCause(t *testing.T) {
-	t.Parallel()
-
-	sentinel := redisproto.NewSentinel("text", context.Canceled)
-
-	require.ErrorIs(t, fmt.Errorf("wrapped: %w", sentinel), sentinel)
-	require.ErrorIs(t, sentinel, context.Canceled)
-	assert.NotErrorIs(t, sentinel, context.DeadlineExceeded)
-	assert.Equal(t, "text", sentinel.Error())
 }

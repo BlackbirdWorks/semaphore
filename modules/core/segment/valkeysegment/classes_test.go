@@ -13,22 +13,25 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
+// healthTimeout is what the health and the failure counters name a timeout.
+const healthTimeout = "timeout"
+
 // expiring is a context whose deadline passes when the test says so: the parent deadline of a call, without a clock.
 type expiring struct {
-	context.Context
-
 	done chan struct{}
 }
 
 func newExpiring() (*expiring, func()) {
-	ctx := &expiring{Context: context.Background(), done: make(chan struct{})}
+	ctx := &expiring{done: make(chan struct{})}
 
 	return ctx, func() { close(ctx.done) }
 }
 
 func (e *expiring) Done() <-chan struct{} { return e.done }
 
-func (e *expiring) Deadline() (time.Time, bool) { return time.Now().Add(time.Hour), true }
+func (*expiring) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (*expiring) Value(any) any { return nil }
 
 func (e *expiring) Err() error {
 	select {
@@ -40,7 +43,7 @@ func (e *expiring) Err() error {
 }
 
 // inflight runs a call, waits until the server holds its command, runs after, and returns the error of the call.
-func inflight(t *testing.T, prov *valkeysegment.Provider, srv *stubServer, ctx context.Context, after func()) error {
+func inflight(ctx context.Context, t *testing.T, prov *valkeysegment.Provider, srv *stubServer, after func()) error {
 	t.Helper()
 
 	entered := srv.Hang()
@@ -70,9 +73,9 @@ func TestCallEndings(t *testing.T) {
 	tests := []struct {
 		call         func(t *testing.T, prov *valkeysegment.Provider, srv *stubServer) error
 		name         string
+		wantHealth   string
 		timeout      time.Duration
 		wantClass    valkeysegment.Class
-		wantHealth   string
 		wantTimeouts uint64
 		wantCanceled uint64
 	}{
@@ -85,11 +88,11 @@ func TestCallEndings(t *testing.T) {
 
 				return prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 			},
-			wantClass: valkeysegment.ClassTimeout, wantHealth: "timeout", wantTimeouts: 1,
+			wantClass: valkeysegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
 		},
 		{
 			name: "the caller cancelled before the call", timeout: time.Hour,
-			call: func(t *testing.T, prov *valkeysegment.Provider, srv *stubServer) error {
+			call: func(t *testing.T, prov *valkeysegment.Provider, _ *stubServer) error {
 				t.Helper()
 
 				ctx, cancel := context.WithCancel(context.Background())
@@ -118,7 +121,7 @@ func TestCallEndings(t *testing.T) {
 
 				ctx, cancel := context.WithCancel(context.Background())
 
-				return inflight(t, prov, srv, ctx, cancel)
+				return inflight(ctx, t, prov, srv, cancel)
 			},
 			wantClass: valkeysegment.ClassCanceled, wantCanceled: 1,
 		},
@@ -129,16 +132,16 @@ func TestCallEndings(t *testing.T) {
 
 				ctx, expire := newExpiring()
 
-				return inflight(t, prov, srv, ctx, expire)
+				return inflight(ctx, t, prov, srv, expire)
 			},
-			wantClass: valkeysegment.ClassTimeout, wantHealth: "timeout", wantTimeouts: 1,
+			wantClass: valkeysegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
 		},
 		{
 			name: "the provider was shut down during the call", timeout: time.Hour,
 			call: func(t *testing.T, prov *valkeysegment.Provider, srv *stubServer) error {
 				t.Helper()
 
-				return inflight(t, prov, srv, context.Background(), func() {
+				return inflight(context.Background(), t, prov, srv, func() {
 					expired, cancel := context.WithCancel(context.Background())
 					cancel()
 
@@ -174,7 +177,7 @@ func TestCallEndings(t *testing.T) {
 
 			stats := counters.Snapshot()
 
-			assert.Equal(t, tt.wantTimeouts, stats.Failures["timeout"])
+			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
 			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
 		})
@@ -214,7 +217,12 @@ func TestACancelledCallLeavesTheHealth(t *testing.T) {
 
 			lookups := []segment.Lookup{lk(segBeta, idAlice)}
 			require.ErrorIs(t, prov.Contains(ctx, lookups), context.Canceled)
-			assert.Equal(t, []segment.State{segment.Unknown}, states(lookups), "no answer is made up for a lookup that was not asked")
+			assert.Equal(
+				t,
+				[]segment.State{segment.Unknown},
+				states(lookups),
+				"no answer is made up for a lookup that was not asked",
+			)
 			assert.Equal(t, segment.Health{Ready: tt.wantReady, Failure: tt.wantHealth}, prov.Health())
 		})
 	}

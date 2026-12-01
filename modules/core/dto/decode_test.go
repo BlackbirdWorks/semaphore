@@ -9,6 +9,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
 
+const (
+	formatYAML = "yaml"
+	formatTOML = "toml"
+	errPrefix  = "decoding the flags: "
+)
+
 func TestConvertToFlagStruct(t *testing.T) {
 	t.Parallel()
 
@@ -18,13 +24,25 @@ func TestConvertToFlagStruct(t *testing.T) {
 		content string
 		wantErr string
 	}{
-		{name: "yaml", format: "yaml", content: "f:\n  variations: {a: true, b: false}\n  defaultRule: {variation: a}\n"},
+		{
+			name:    "yaml",
+			format:  formatYAML,
+			content: "f:\n  variations: {a: true, b: false}\n  defaultRule: {variation: a}\n",
+		},
 		{name: "any other name is yaml", format: "unknown", content: "f:\n  variations: {a: true}\n"},
-		{name: "json", format: "JSON", content: `{"f": {"variations": {"a": true}, "defaultRule": {"variation": "a"}}}`},
-		{name: "toml", format: "toml", content: "[f]\n[f.variations]\na = true\n[f.defaultRule]\nvariation = \"a\"\n"},
-		{name: "broken json", format: "json", content: `{"f": `, wantErr: "decoding the flags: "},
-		{name: "broken toml", format: "toml", content: "[f", wantErr: "decoding the flags: "},
-		{name: "broken yaml", format: "yaml", content: "f: [", wantErr: "decoding the flags: "},
+		{
+			name:    "json",
+			format:  "JSON",
+			content: `{"f": {"variations": {"a": true}, "defaultRule": {"variation": "a"}}}`,
+		},
+		{
+			name:    "toml",
+			format:  formatTOML,
+			content: "[f]\n[f.variations]\na = true\n[f.defaultRule]\nvariation = \"a\"\n",
+		},
+		{name: "broken json", format: "json", content: `{"f": `, wantErr: errPrefix},
+		{name: "broken toml", format: formatTOML, content: "[f", wantErr: errPrefix},
+		{name: "broken yaml", format: formatYAML, content: "f: [", wantErr: errPrefix},
 	}
 
 	for _, tt := range tests {
@@ -51,5 +69,5 @@ func TestDecodeFlagsError(t *testing.T) {
 	cause := assert.AnError
 
 	require.ErrorIs(t, dto.DecodeFlagsError(cause), cause)
-	assert.Equal(t, "decoding the flags: "+cause.Error(), dto.DecodeFlagsError(cause).Error())
+	assert.Equal(t, errPrefix+cause.Error(), dto.DecodeFlagsError(cause).Error())
 }

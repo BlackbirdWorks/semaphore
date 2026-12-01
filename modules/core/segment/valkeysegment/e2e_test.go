@@ -530,9 +530,9 @@ func TestE2ECallEndings(t *testing.T) {
 	tests := []struct {
 		call         func(t *testing.T, prov *valkeysegment.Provider, gate *writeGate) error
 		name         string
+		wantHealth   string
 		timeout      time.Duration
 		wantClass    valkeysegment.Class
-		wantHealth   string
 		wantTimeouts uint64
 		wantCanceled uint64
 	}{
@@ -543,7 +543,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 				return prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 			},
-			wantClass: valkeysegment.ClassTimeout, wantHealth: "timeout", wantTimeouts: 1,
+			wantClass: valkeysegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
 		},
 		{
 			name: "the caller cancelled before the call", timeout: time.Hour,
@@ -564,7 +564,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 				ctx, cancel := context.WithCancel(context.Background())
 
-				return gatedCall(t, prov, gate, ctx, cancel)
+				return gatedCall(ctx, t, prov, gate, cancel)
 			},
 			wantClass: valkeysegment.ClassCanceled, wantCanceled: 1,
 		},
@@ -575,16 +575,16 @@ func TestE2ECallEndings(t *testing.T) {
 
 				ctx, expire := newExpiring()
 
-				return gatedCall(t, prov, gate, ctx, expire)
+				return gatedCall(ctx, t, prov, gate, expire)
 			},
-			wantClass: valkeysegment.ClassTimeout, wantHealth: "timeout", wantTimeouts: 1,
+			wantClass: valkeysegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
 		},
 		{
 			name: "the provider was shut down during the call", timeout: time.Hour,
 			call: func(t *testing.T, prov *valkeysegment.Provider, gate *writeGate) error {
 				t.Helper()
 
-				return gatedCall(t, prov, gate, context.Background(), func() {
+				return gatedCall(context.Background(), t, prov, gate, func() {
 					expired, cancel := context.WithCancel(context.Background())
 					cancel()
 
@@ -631,7 +631,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 			stats := counters.Snapshot()
 
-			assert.Equal(t, tt.wantTimeouts, stats.Failures["timeout"])
+			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
 			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
 		})
@@ -640,7 +640,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 // gatedCall runs a call whose command the gate holds, runs after once the gate has it, and returns the error.
 func gatedCall(
-	t *testing.T, prov *valkeysegment.Provider, gate *writeGate, ctx context.Context, after func(),
+	ctx context.Context, t *testing.T, prov *valkeysegment.Provider, gate *writeGate, after func(),
 ) error {
 	t.Helper()
 

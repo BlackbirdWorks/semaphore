@@ -68,22 +68,6 @@ func (e AnsweredError) Error() string { return string(e) }
 // StoreAnswered implements the interface of [segment.IsStoreAnswered].
 func (AnsweredError) StoreAnswered() bool { return true }
 
-// Sentinel is an error with a fixed text that also matches another error with [errors.Is]: the sentinel of a class
-// matches the error of the context that the class stands for.
-type Sentinel struct {
-	cause error
-	text  string
-}
-
-// NewSentinel returns a sentinel with the text, that matches cause.
-func NewSentinel(text string, cause error) *Sentinel { return &Sentinel{text: text, cause: cause} }
-
-// Error implements error.
-func (s *Sentinel) Error() string { return s.text }
-
-// Unwrap returns the error that the sentinel matches.
-func (s *Sentinel) Unwrap() error { return s.cause }
-
 // Call is what a provider knows about the end of a call when it classifies an error.
 type Call struct {
 	// Caller is the error of the context of the caller (nil while it runs).
@@ -110,7 +94,7 @@ func endedBy(err error, call Call, cause error) bool {
 // Classify returns the class of the error of a call. The rule:
 //
 //   - the caller left (a context of the call was cancelled, or the error is [context.Canceled]), or the provider was
-//     shut down and the error is a lost connection: [ClassCanceled]. It is not a timeout and not a failure of the store;
+//     shut down and the error is a lost connection: [ClassCanceled]. It is no timeout and no failure of the store;
 //   - a reply that is not the one of the command: [ClassProtocol];
 //   - a deadline passed (the one of the call, the one of the caller's context, or a network timeout): [ClassTimeout];
 //   - an error reply of the store: [ClassServer];
@@ -125,7 +109,8 @@ func Classify(err error, call Call, reading Reading) Class {
 		return ClassTimeout
 	}
 
-	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+	netErr, isNet := errors.AsType[net.Error](err)
+	if isNet && netErr.Timeout() {
 		return ClassTimeout
 	}
 
@@ -140,7 +125,8 @@ func Classify(err error, call Call, reading Reading) Class {
 }
 
 // ClassOfContext is the class of a call that did not start because its context had ended already: [ClassCanceled]
-// for a cancel, [ClassTimeout] for a deadline that passed. Nothing was sent, so it says nothing of the store.
+// for a cancel, [ClassTimeout] for a deadline that passed. Nothing was sent, so the health of the provider is not
+// told.
 func ClassOfContext(ctxErr error) Class {
 	if errors.Is(ctxErr, context.DeadlineExceeded) {
 		return ClassTimeout

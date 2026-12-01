@@ -154,6 +154,7 @@ connections:
     pathStyle: true
     credentials: {type: static, accessKeyId: {fromEnv: K}, secretAccessKey: {fromEnv: K}}
 `
+
 	return doc
 }
 

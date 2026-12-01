@@ -39,10 +39,10 @@ func Classes() []Class { return redisproto.Classes() }
 
 var (
 	// ErrCanceled is wrapped by a LookupError of ClassCanceled: the caller left. It matches [context.Canceled].
-	ErrCanceled = redisproto.NewSentinel("redis segment: context ended", context.Canceled)
+	ErrCanceled = newContextError("redis segment: context ended", context.Canceled)
 	// ErrTimeout is wrapped by a LookupError of ClassTimeout: a deadline passed. It matches
 	// [context.DeadlineExceeded].
-	ErrTimeout = redisproto.NewSentinel("redis segment: timeout", context.DeadlineExceeded)
+	ErrTimeout = newContextError("redis segment: timeout", context.DeadlineExceeded)
 	// ErrUnavailable is wrapped by a LookupError of ClassUnavailable.
 	ErrUnavailable = errors.New("redis segment: store unavailable")
 	// ErrServer is wrapped by a LookupError of ClassServer.
@@ -126,3 +126,20 @@ func sentinelOf(class Class) error {
 
 	return ErrCanceled
 }
+
+// contextError is a sentinel with a text of its own that also matches the error of the context that it stands for, so
+// that [errors.Is] with [context.Canceled] tells a cancel and with [context.DeadlineExceeded] a deadline.
+type contextError struct {
+	cause error
+	text  string
+}
+
+func newContextError(text string, cause error) *contextError {
+	return &contextError{text: text, cause: cause}
+}
+
+// Error implements error.
+func (e *contextError) Error() string { return e.text }
+
+// Unwrap returns the error of the context.
+func (e *contextError) Unwrap() error { return e.cause }

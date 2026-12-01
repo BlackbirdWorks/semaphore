@@ -21,7 +21,8 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	defer p.inflight.Done()
 
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
 		return fmt.Errorf("%w: %w", ErrInit, sentinelOf(redisproto.ClassOfContext(ctxErr)))
 	}
 
@@ -176,7 +177,8 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 		return nil
 	}
 
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
 		return &LookupError{Class: redisproto.ClassOfContext(ctxErr), Failed: asked, Total: len(names)}
 	}
 
