@@ -34,6 +34,16 @@ type variant struct {
 	// restored tells that the version came back from the cache directory: it stands in for a file that cannot be
 	// read, and is never what a readable file falls back to when it loses a claim.
 	restored bool
+	// stub tells that the version holds the claims of a flag set file that was read and has nothing to serve: it is
+	// never built into a generation.
+	stub bool
+}
+
+// setClaims are the claims that a flag set file makes by its own content: its name and its API keys. A flag set with
+// no API key is public.
+type setClaims struct {
+	name string
+	keys []string
 }
 
 // checked is what the validation said of one flag file or segments file.
@@ -121,25 +131,31 @@ func redact(err error) error {
 	return problemf("the object is not valid")
 }
 
-// variantOf builds what the content of a Set event would serve, and validates it as the relay always did.
-// The error says
-// why the flag set file is not usable, never a value.
-func (c *Consumer) variantOf(event *flagsource.Event) (*variant, error) {
-	file, err := flagsource.DecodeSetFile(event.Bytes)
+// claimsOf reads what a flag set file claims from its own bytes: the name, the API keys. A file that does not decode,
+// or whose name is not usable, claims nothing and is a problem of that file.
+func claimsOf(ref flagsource.Ref, body []byte) (*flagsource.SetFile, *setClaims, error) {
+	file, err := flagsource.DecodeSetFile(body)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, nil, fmt.Errorf("%w", err)
 	}
 
-	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(event.Set.Key), path.Ext(event.Set.Key)))
+	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(ref.Key), path.Ext(ref.Key)))
 	if !nameRE.MatchString(name) {
-		return nil, problemf("the flag set name %s does not match ^[a-z][a-z0-9-]{0,62}$", shown(name))
+		return nil, nil, problemf("the flag set name %s does not match ^[a-z][a-z0-9-]{0,62}$", shown(name))
 	}
 
-	if name == flagsource.DefaultFlagSetName && event.Set != flagsource.BootstrapRef() {
-		return nil, problemf("the flag set name %q is the one of the flags section of the bootstrap file",
+	if name == flagsource.DefaultFlagSetName && ref != flagsource.BootstrapRef() {
+		return nil, nil, problemf("the flag set name %q is the one of the flags section of the bootstrap file",
 			flagsource.DefaultFlagSetName)
 	}
 
+	return file, &setClaims{name: name, keys: slices.Clone(file.APIKeys)}, nil
+}
+
+// variantOf builds what the content of a Set event would serve, and validates it as the relay always did.
+// The error says
+// why the flag set file is not usable, never a value.
+func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, name string) (*variant, error) {
 	vari := &variant{name: name, keys: slices.Clone(file.APIKeys)}
 	set := controlplane.FlagSet{Name: name, APIKeys: slices.Clone(file.APIKeys)}
 

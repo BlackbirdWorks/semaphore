@@ -519,7 +519,7 @@ flagSets:
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `maxObjects` | integer | `20000` | 1 or more; a look that finds more objects fails |
-| `claimGrace` | duration | `10m` | A positive duration; how long a released flag set name, API key or public flag key stays reserved for its file, and how long a file that cannot be read yet holds back new claims |
+| `claimGrace` | duration | `10m` | A positive duration; how long a released flag set name, API key or public flag key stays reserved for its file |
 | `eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`; see [Event accelerator](event-accelerator.md) |
 | `eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 

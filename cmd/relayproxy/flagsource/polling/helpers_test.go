@@ -30,6 +30,8 @@ type memStore struct {
 	failErr       error
 	objects       map[string][]byte
 	denied        map[string]bool
+	flaky         map[string]bool
+	ghost         map[string]bool
 	modified      map[string]time.Time
 	getsByKey     map[string]int
 	tokens        []string
@@ -48,6 +50,8 @@ func newMemStore(files map[string]string) *memStore {
 		objects:   map[string][]byte{},
 		getsByKey: map[string]int{},
 		denied:    map[string]bool{},
+		flaky:     map[string]bool{},
+		ghost:     map[string]bool{},
 		modified:  map[string]time.Time{},
 	}
 	for key, body := range files {
@@ -78,11 +82,15 @@ func (m *memStore) Get(_ context.Context, req manifestreader.GetRequest) (manife
 		return manifestreader.Object{}, &manifestreader.FetchError{
 			Err: errDown, Reason: manifestreader.ReasonError, Retryable: true,
 		}
+	case m.flaky[req.Key]:
+		return manifestreader.Object{}, &manifestreader.FetchError{
+			Err: errDown, Reason: manifestreader.ReasonError, Retryable: true,
+		}
 	case m.denied[req.Key]:
 		return manifestreader.Object{}, &manifestreader.FetchError{
 			Err: errDown, Reason: manifestreader.ReasonDenied, Retryable: false,
 		}
-	case !ok:
+	case !ok || m.ghost[req.Key]:
 		return manifestreader.Object{}, manifestreader.ErrNotFound
 	case req.ETag != "" && req.ETag == etagOf(body):
 		m.notModified.Add(1)

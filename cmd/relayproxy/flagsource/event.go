@@ -67,8 +67,12 @@ const (
 	KindSet Kind = iota + 1
 	// KindGone: the flag set file does not exist any more. Set is set.
 	KindGone
-	// KindUnreadable: the flag set file, or a file it names, could not be read or resolved. Set, Reason and Detail are
-	// set. The consumer keeps the last good version of the flag set file.
+	// KindUnreadable: the flag set file could not be used. Set, Reason and Detail are set. The consumer keeps the last
+	// good version of the flag set file. When the bytes of the flag set file itself were read and the problem is one of
+	// the files it names (missing, unreadable, invalid, a connection that is down, a prefix that cannot be listed),
+	// Bytes holds them: the file then claims its name and API keys, whatever happens to the files it names. Without
+	// Bytes and with a definitive reason (the file is gone from the store, refused, too large, empty) it claims nothing;
+	// with a reason that is [Reason.Transient] the claims that the consumer knows of the file stay.
 	KindUnreadable
 	// KindPass: the source finished a full pass. Pass and Present are set.
 	KindPass
@@ -96,6 +100,10 @@ const (
 	ReasonUnresolved Reason = "unresolved"
 )
 
+// Transient tells that a retry may fix the problem: the store could not answer now, or the object changed under the
+// reader. The other reasons are definitive.
+func (r Reason) Transient() bool { return r == ReasonUnavailable || r == ReasonUnstable }
+
 // Event is a change that a source tells the consumer. It is plain data. Which fields are set depends on Kind.
 type Event struct {
 	// Modified is the modification time that the store reports for the flag set file ([KindSet]); zero when it does
@@ -109,7 +117,8 @@ type Event struct {
 	Marker string
 	// Set is the flag set file ([KindSet], [KindGone], [KindUnreadable]).
 	Set Ref
-	// Bytes is the content of the flag set file ([KindSet]).
+	// Bytes is the content of the flag set file ([KindSet]); for [KindUnreadable], the content of the flag set file when
+	// it was read and the problem is one of the files it names.
 	Bytes []byte
 	// Files are the flag files and segments files the flag set file names, with their content ([KindSet]). A flag set
 	// file that cannot be decoded has none: the consumer reports the problem it finds.

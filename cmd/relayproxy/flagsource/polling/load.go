@@ -47,7 +47,9 @@ func (e *entry) marker() string {
 // want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
 // largest size the object may have.
 type want struct {
-	ref    flagsource.Ref
+	ref flagsource.Ref
+	// scope is the source that listed the flag set file; zero for a file that no source lists.
+	scope  flagsource.Scope
 	kind   string
 	marker string
 	// modified is the modification time that the listing gave.
@@ -99,6 +101,7 @@ type loadRun struct {
 	stopped  chan struct{}
 	results  map[string]*entry
 	down     map[string]string
+	failures map[string]int
 	firstErr error
 	mu       sync.Mutex
 	once     sync.Once
@@ -116,21 +119,32 @@ func (r *loadRun) fail(err error) {
 	r.once.Do(func() { close(r.stopped) })
 }
 
-// markDown records that a read of a connection failed in a way that a retry may fix: the other reads of the pass on
-// that connection are not made.
+// downAfter is the number of reads of one connection that fail in a way that a retry may fix, in one pass, after which
+// the connection is taken as down for the rest of the pass. Fewer failures are problems of their objects: one object
+// that a store cannot give now never stops the reads of the others. The first failure is reported in either case.
+const downAfter = 3
+
+// markDown records that a read of a connection failed in a way that a retry may fix. After [downAfter] failures the
+// other reads of the pass on that connection are not made (see [downDetail]).
 func (r *loadRun) markDown(connection, detail string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	r.failures[connection]++
 
 	if _, ok := r.down[connection]; !ok {
 		r.down[connection] = detail
 	}
 }
 
-// downDetail says why the connection failed earlier in the pass; empty when it did not.
+// downDetail says why the connection failed earlier in the pass; empty when it is not taken as down.
 func (r *loadRun) downDetail(connection string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	if r.failures[connection] < downAfter {
+		return ""
+	}
 
 	return r.down[connection]
 }
@@ -211,6 +225,7 @@ func pickWants(wants []want) map[string]int {
 func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[string]*entry, map[string]string, error) {
 	run := &loadRun{
 		stopped: make(chan struct{}), results: make(map[string]*entry, len(wants)), down: map[string]string{},
+		failures: map[string]int{},
 	}
 	queue := make(chan *want)
 

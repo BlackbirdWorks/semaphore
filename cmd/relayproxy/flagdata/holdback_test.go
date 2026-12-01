@@ -19,6 +19,8 @@ const (
 	kindFlagSets = "flagSets"
 	keySet       = "apiKeys: [k1]\nflags:\n  - {key: flags/%s.yaml}\n"
 	detailDown   = "the store is down"
+	detailGone   = "gone"
+	reasonUsed   = "already used by"
 )
 
 func unreadableAt(key string) flagsource.Event {
@@ -35,6 +37,21 @@ func setWith(key, flagKey string) flagsource.Event {
 	)
 }
 
+// claimedUnreadable is the event of a flag set file whose own bytes were read and whose flag file is the problem.
+func claimedUnreadable() flagsource.Event {
+	return flagsource.Event{
+		Kind:   flagsource.KindUnreadable,
+		Set:    ref("sets/a.yaml"),
+		Reason: flagsource.ReasonNotFound,
+		Detail: "flag file: not-found",
+		Bytes:  []byte(strings.Replace(keySet, "%s", "a", 1)),
+	}
+}
+
+func unreadableWith(key string, reason flagsource.Reason) flagsource.Event {
+	return flagsource.Event{Kind: flagsource.KindUnreadable, Set: ref(key), Reason: reason, Detail: string(reason)}
+}
+
 func TestConsumer_Handle_UnreadableHolderIsNotReplaced(t *testing.T) {
 	t.Parallel()
 
@@ -43,59 +60,125 @@ func TestConsumer_Handle_UnreadableHolderIsNotReplaced(t *testing.T) {
 		fileSquatter = "sets/b.yaml"
 	)
 
+	rig := newRig(t)
+
+	// A was read, its flag file is missing: it holds its API key, and the relay is ready
+	rig.feed(claimedUnreadable(), pass(fileHolder))
+	status := rig.cons.Status()
+	require.True(t, status.Ready)
+	assert.Equal(t, 0, status.FlagSets)
+	assert.False(t, invalid(t, &status, fileHolder).KeptPrevious)
+
+	// B claims the same API key: B is the invalid one
+	rig.feed(setWith(fileSquatter, "b"), pass(fileHolder, fileSquatter))
+	status = rig.cons.Status()
+	assert.Equal(t, 0, status.FlagSets)
+	assert.Contains(t, invalid(t, &status, fileSquatter).Reason, "already used by src/"+fileHolder)
+
+	// days pass: nothing changes
+	rig.clk.Advance(72 * time.Hour)
+	rig.feed(claimedUnreadable(), pass(fileHolder, fileSquatter))
+	status = rig.cons.Status()
+	assert.Equal(t, 0, status.FlagSets)
+	assert.Contains(t, invalid(t, &status, fileSquatter).Reason, reasonUsed)
+
+	// A's flag file appears: A serves, B stays invalid
+	rig.feed(setWith(fileHolder, "a"), pass(fileHolder, fileSquatter))
+	status = rig.cons.Status()
+	assert.Equal(t, 1, status.FlagSets)
+	assert.Contains(t, invalid(t, &status, fileSquatter).Reason, "already used by src/"+fileHolder)
+	assert.Empty(t, status.Contested)
+}
+
+func TestConsumer_Handle_ClaimsOfAFileWithNothingToServe(t *testing.T) {
+	t.Parallel()
+
+	const (
+		fileHolder = "sets/a.yaml"
+		fileOther  = "sets/b.yaml"
+	)
+
 	tests := []struct {
-		wantInvalid   map[string]string
 		name          string
+		wantInvalid   map[string]string
 		events        []flagsource.Event
-		advance       time.Duration
 		wantFlagSets  int
 		wantContested int
 		wantReady     bool
 	}{
 		{
-			name: "a squatter does not take the API key of a file that cannot be read at the start",
+			name: "both claim the same key in the first pass: nobody held it, neither is served",
 			events: []flagsource.Event{
-				unreadableAt(fileHolder), setWith(fileSquatter, "b"), pass(fileHolder, fileSquatter),
-			},
-			wantInvalid: map[string]string{fileHolder: detailDown, fileSquatter: "cannot be read yet"},
-		},
-		{
-			name: "the holder that comes back meets the squatter: neither is served, and it is contested",
-			events: []flagsource.Event{
-				unreadableAt(fileHolder), setWith(fileSquatter, "b"), pass(fileHolder, fileSquatter),
-				setWith(fileHolder, "a"), pass(fileHolder, fileSquatter),
+				claimedUnreadable(), setWith(fileOther, "b"),
+				pass(fileHolder, fileOther),
 			},
 			wantReady: true, wantContested: 1,
-			wantInvalid: map[string]string{fileHolder: reasonNoHolder, fileSquatter: reasonNoHolder},
+			wantInvalid: map[string]string{fileHolder: "", fileOther: reasonNoHolder},
 		},
 		{
-			name: "a file that stays unreadable holds the others back for the grace only",
+			name: "a file that is refused claims nothing: the other takes the key at once",
 			events: []flagsource.Event{
-				unreadableAt(fileHolder), setWith(fileSquatter, "b"), pass(fileHolder, fileSquatter),
+				unreadableWith(
+					fileHolder,
+					flagsource.ReasonRefused,
+				),
+				setWith(fileOther, "b"),
+				pass(fileHolder, fileOther),
 			},
-			advance:      grace,
-			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: detailDown},
+			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: "refused"},
 		},
 		{
-			name: "a file that was served keeps serving while another one cannot be read",
+			name: "a file that is gone from the store claims nothing",
 			events: []flagsource.Event{
-				setWith(fileSquatter, "b"), pass(fileSquatter),
-				unreadableAt(fileHolder), pass(fileHolder, fileSquatter),
+				unreadableWith(
+					fileHolder,
+					flagsource.ReasonNotFound,
+				),
+				setWith(fileOther, "b"),
+				pass(fileHolder, fileOther),
 			},
-			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: detailDown},
+			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: "not-found"},
 		},
 		{
-			name: "a file whose content is invalid is no blind file: it is a problem of that file",
+			name: "a flag file that is invalid does not take the claims away",
 			events: []flagsource.Event{
 				setEvent(
 					fileHolder,
-					"not: [a flag set",
-					nil,
+					strings.Replace(keySet, "%s", "a", 1),
+					map[string]string{fileA: "not: [a flag"},
 				),
-				setWith(fileSquatter, "b"),
-				pass(fileHolder, fileSquatter),
+				pass(fileHolder),
+				setWith(fileOther, "b"),
+				pass(fileHolder, fileOther),
 			},
-			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: ""},
+			wantReady: true, wantInvalid: map[string]string{fileHolder: "", fileOther: reasonUsed},
+		},
+		{
+			name: "a public flag set with flag files that cannot be read holds its name",
+			events: []flagsource.Event{
+				{
+					Kind:   flagsource.KindUnreadable,
+					Set:    ref(fileHolder),
+					Reason: flagsource.ReasonNotFound,
+					Detail: detailGone,
+					Bytes:  []byte("name: shared\nflags:\n  - {key: flags/p.yaml}\n"),
+				},
+				pass(fileHolder),
+				setEvent(fileOther, "name: shared\napiKeys: [k9]\nflags:\n  - {key: flags/b.yaml}\n",
+					map[string]string{fileB: flagFile(1)}),
+				pass(fileHolder, fileOther),
+			},
+			wantReady: true, wantInvalid: map[string]string{fileHolder: detailGone, fileOther: reasonUsed},
+		},
+		{
+			name: "one file with a missing flag file does not delay or block the others: ready after the first pass",
+			events: []flagsource.Event{
+				claimedUnreadable(),
+				setEvent("sets/c.yaml", "apiKeys: [k3]\nflags:\n  - {key: flags/c.yaml}\n",
+					map[string]string{"flags/c.yaml": flagFile(3)}),
+				pass(fileHolder, "sets/c.yaml"),
+			},
+			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: "not-found"},
 		},
 	}
 
@@ -104,12 +187,7 @@ func TestConsumer_Handle_UnreadableHolderIsNotReplaced(t *testing.T) {
 			t.Parallel()
 
 			rig := newRig(t)
-			rig.feed(tt.events[:len(tt.events)]...)
-
-			if tt.advance > 0 {
-				rig.clk.Advance(tt.advance)
-				rig.feed(pass(fileHolder, fileSquatter))
-			}
+			rig.feed(tt.events...)
 
 			status := rig.cons.Status()
 			assert.Equal(t, tt.wantFlagSets, status.FlagSets)
@@ -131,6 +209,33 @@ func TestConsumer_Handle_UnreadableHolderIsNotReplaced(t *testing.T) {
 	}
 }
 
+func TestConsumer_Handle_FirstReadThatFailsLeavesTheSourceIncomplete(t *testing.T) {
+	t.Parallel()
+
+	const fileHolder, fileSquatter = "sets/a.yaml", "sets/b.yaml"
+
+	rig := newRig(t)
+	scope := flagsource.Scope{Connection: connSrc}
+	incomplete := flagsource.Event{
+		Kind: flagsource.KindPass, Present: []flagsource.Ref{ref(fileSquatter)},
+		Incomplete: []flagsource.Incomplete{{Scope: scope, Reason: flagsource.ReasonUnavailable, Detail: detailDown}},
+	}
+
+	// A could not be read, and nothing is known of its claims: B is not served, the relay is not ready
+	rig.feed(setWith(fileSquatter, "b"), incomplete)
+
+	status := rig.cons.Status()
+	assert.False(t, status.Ready)
+	assert.Empty(t, rig.rec.all())
+
+	// the next pass reads both: both claim the key and none held it before
+	rig.feed(claimedUnreadable(), pass(fileHolder, fileSquatter))
+	status = rig.cons.Status()
+	assert.True(t, status.Ready)
+	assert.Equal(t, 0, status.FlagSets)
+	assert.Len(t, status.Contested, 1)
+}
+
 func TestConsumer_Handle_UnreadableFileDoesNotBlockStartWithState(t *testing.T) {
 	t.Parallel()
 
@@ -138,7 +243,6 @@ func TestConsumer_Handle_UnreadableFileDoesNotBlockStartWithState(t *testing.T) 
 	rig.feed(setWith("sets/c.yaml", "c"), pass("sets/c.yaml"))
 	require.Equal(t, 1, rig.cons.Status().FlagSets)
 
-	// an unrelated file that is served keeps serving; a new file waits only for the file that cannot be read
 	rig.feed(unreadableAt("sets/a.yaml"), setWith("sets/c.yaml", "c"), pass("sets/a.yaml", "sets/c.yaml"))
 
 	status := rig.cons.Status()
@@ -169,7 +273,7 @@ func TestConsumer_Handle_PublicFlagKeyIsReserved(t *testing.T) {
 				setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
 				pass(pubFirst, pubRival),
 			},
-			wantFlagSets: 1, wantInvalid: "already used by",
+			wantFlagSets: 1, wantInvalid: reasonUsed,
 		},
 		{
 			name: "the key of an absent public flag set is not taken by another file at once",
@@ -350,7 +454,7 @@ func TestConsumer_Handle_IncompleteSources(t *testing.T) {
 		status := rig.cons.Status()
 		assert.Equal(t, 1, status.FlagSets)
 		require.Len(t, status.Invalid, 1)
-		assert.Contains(t, status.Invalid[0].Reason, "already used by")
+		assert.Contains(t, status.Invalid[0].Reason, reasonUsed)
 	})
 }
 

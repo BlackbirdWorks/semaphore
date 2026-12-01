@@ -87,7 +87,7 @@ acme-team-a/
 | `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
 | `flagSets.maxObjects` | `20000` | The most flag set files one source may hold, and the most objects one look may find; more stops the updates, see [Limits](#limits) |
-| `flagSets.claimGrace` | `10m` | How long a flag set name, API key or public flag key that its file released stays reserved for that file, and how long a flag set file that cannot be read yet holds back new claims. A positive duration |
+| `flagSets.claimGrace` | `10m` | How long a flag set name, API key or public flag key that its file released stays reserved for that file, A positive duration |
 | `flagSets.eventAccelerator` | off | Look at once when S3 says something changed, see [event accelerator](event-accelerator.md) |
 | `connections.<name>.maxRequestsPerSecond` | none | Optional cap on the requests through one connection, see [Request limit](#request-limit) |
 | `controlPlane.cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
@@ -162,13 +162,15 @@ The relay keeps serving the last good state, and never serves half of a change.
 | The listing of one source fails (the bucket is down or rate limited, access is denied), or a source holds more flag set files than `flagSets.maxObjects` | That source is **left exactly as it is**: its flag sets keep their last good version, no name or key is released, and nothing is removed. The other sources are looked at and updated as usual. The failure is logged once per distinct message, shown in `incompleteSources` of `/info` and counted in `semaphore_flagsource_incomplete_sources`. The relay tries again at the next interval. |
 | A flag file is on a connection that is down, or a read is throttled or times out | The flag set file that names it is unreadable for that look and keeps its last good version. The flag sets that do not need that connection are updated. |
 | The objects of one look pass `flagSets.maxObjects` in all (default 20000) or 1 GiB, or no source could be listed at all | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. Objects already read are kept, so the next look does not read them again. |
-| One flag set file does not parse, is over 1 MiB, names an unknown connection, has an invalid name, names a key the store refuses (a `..` element, an empty element, a key over 1024 bytes, access denied to that object), lists more than 1000 flag files, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. The other flag sets go on. The file is listed in `config.flagSources.invalid` of `/info` (`file`, `reason`, `keptPrevious`). The reason holds the line and the kind of the problem, never text of the object. |
+| One flag set file does not parse, is over 1 MiB, names an unknown connection, has an invalid name, names a key the store refuses (a `..` element, an empty element, a key over 1024 bytes, access denied to that object), lists more than 1000 flag files, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. It still holds its name and API keys when the relay read the file. The other flag sets go on. The file is listed in `config.flagSources.invalid` of `/info` (`file`, `reason`, `keptPrevious`). The reason holds the line and the kind of the problem, never text of the object. |
 | Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | The flag set file that held it in the state that is served keeps it. The other file is invalid. Nothing is merged. When no file held it (a start, a new replica), **neither file gets it**: see [Two files claim the same name or key](#two-files-claim-the-same-name-or-key). The order of the object keys never decides, and neither does a cache directory: it gives back the content of the files, never who held a name or a key. |
-| A flag set file cannot be read at the start (the store is down or throttled for it, or a flag file it names is missing) and the relay has no version of it | Files that the relay never served wait: they get no name or API key until that file is read, for at most `claimGrace` (default 10 minutes) from the first look. A file that was served keeps serving. See [A file that cannot be read at the start](#a-file-that-cannot-be-read-at-the-start). |
+| A flag set file cannot be read, and the relay never read it (a start, a new file) | Its claims are unknown, so its source is left as it is for that look and the relay is not ready at a start until it is read. See [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set). |
 | A flag set file is removed, renamed, or stops claiming a name, an API key or a public flag key | The name or key stays reserved for that file for `claimGrace` (default 10 minutes). Another file that claims it meanwhile is invalid, and the reason says when it becomes free. The same file that comes back in that time gets it back at once. Held names and keys are kept in memory only, and at most 5,000 are held at a time: past that, the ones that end first are let go. |
 | A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
 | A flag set file is removed | The flag set and its keys are gone at the next look. |
 
+- One bad file never blocks the other flag sets or the readiness of the relay. See
+  [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set).
 - The last good version of one file is kept in memory. After a restart a broken file serves nothing, until it is fixed
   (with a cache directory, it serves what the cache held).
 - A name or key that two files contest at a start is resolved by you: **remove or fix one of the two files** (the
@@ -178,7 +180,8 @@ The relay keeps serving the last good state, and never serves half of a change.
 - With no flag set file the relay is ready and serves no flag set: every key is `401`.
 - At a start the relay is ready after a look in which **every source was listed**, or at once when the cache directory
   restored a state. A source that is down at the start keeps the relay not ready, so that a team whose bucket is down
-  never gets `401`; the other replicas go on serving. The `/readyz` reason is `waiting-for-flag-sets`.
+  never gets `401`; the other replicas go on serving. A flag set file that cannot be read at the start keeps its source
+  waiting the same way, until it is read. A flag set file whose flag file is missing or invalid never delays it. The `/readyz` reason is `waiting-for-flag-sets`.
 - Without a cache directory, a source that stays down keeps a new relay from becoming ready. Remove it from
   `flagSets.sources` to start without it.
 
@@ -196,21 +199,31 @@ picks one by the order of the keys of the bucket, because whoever writes a file 
   now serves neither.
 - **Fix it:** remove the claim from one of the two files. The next look ends the conflict.
 
-## A file that cannot be read at the start
+## A problem in one flag set stays in that flag set
 
-A relay that starts with no cache directory knows nothing of a flag set file that it cannot read yet, so it cannot tell
-which name or API key that file claims.
+A flag set file claims its name and API keys in its own text. So a problem with the files it names changes nothing for
+other flag sets.
 
-- Until that file is read, no file that the relay never served gets a name, an API key or a public flag key. They are
-  listed as invalid with `cannot be read yet`. A file the relay already serves, or restored from the cache directory,
-  keeps its claims.
-- The wait is at most `claimGrace` for each unreadable file, counted from the first look that could not read it. After
-  that the file is ignored until it is read, so one broken file never blocks the others for good.
-- A relay with nothing to serve yet is not ready in that time.
-- If the file is read in time and claims the same name or key as another file, the two meet in a
-  [conflict](#two-files-claim-the-same-name-or-key): neither is served for it.
-- Not guaranteed: a file whose content is read but invalid claims nothing until it is fixed, and a file that stays
-  unreadable for longer than `claimGrace` can lose a claim to another file that the relay read in the meantime.
+- A flag set file that the relay read holds its name and API keys, whatever happens to the flag files it names: a flag
+  file that is missing, unreadable, invalid or on a connection that is down.
+  - It serves its last good version, or nothing if it never had one. Its API keys then answer `401`.
+  - No other flag set file can take its name or API key. It is listed in `config.flagSources.invalid` with the reason.
+  - A public flag set holds its name. Its flag keys are held only if it served them before in this process: the relay
+    does not know them without its flag files.
+- A flag set file that the relay cannot read at all has no claims and blocks nothing.
+  - Not found, access denied on that object, over the size limit, empty or not a flag set file: it is listed as
+    invalid and holds nothing. Why: a file that the relay is not allowed to read cannot hold a claim.
+- A retry may fix a failure (timeout, 5xx, connection error, the request rate limit, a file that changes while it is
+  read). It affects the one flag set alone, when the relay read that file before: it keeps its last good version and
+  its claims, and every other flag set of the bucket updates in the same look.
+- The two exceptions:
+  - **A file that was never read in this process** (a start, a new file) and that fails like this has unknown claims.
+    Its source is left exactly as it is for that look, and a relay with no state is not ready until every source has
+    been read once: the same as a bucket that is down. It ends with the failure.
+  - **Shared limits** (`flagSets.maxObjects` files per source, objects and bytes in all, a listing that fails) stop the
+    updates of a whole source, or of the relay. The last good version stays for all its flag sets.
+- A flag set file over its own limits (size, 1000 entries, 50 `prefix` entries) is a problem of that flag set alone.
+- Two files that claim one name or key still meet in a [conflict](#two-files-claim-the-same-name-or-key).
 
 ## Limits
 
@@ -341,8 +354,9 @@ The relay only reads. For a bucket `acme-team-a` and the prefix `flagsets/`:
   `claimGrace` ago. Wait until the time in the reason, or put the other file back.
 - **Two files are invalid with `is claimed by A and B`.** Remove or fix one of them, see
   [Two files claim the same name or key](#two-files-claim-the-same-name-or-key).
-- **A file is invalid with `cannot be read yet`.** A flag set file that the relay could not read holds back the new
-  claims for at most `claimGrace`. Fix the store or the file it names.
+- **A flag set is invalid with `is already used by`, and the other file serves nothing.** The other file holds the name
+  or key and one of its flag files is missing or invalid: fix that flag file, see
+  [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set).
 - **`incompleteSources` is not empty.** The relay could not list that source: its flag sets stay as they were. Check the
   bucket and the permissions.
 - **`request rate limit reached`**, or **`request rate limit reached: connection "<name>" allows <n> requests per second`.**

@@ -56,8 +56,12 @@ func TestSource_Poll_RateLimitResumesFromTheLastPage(t *testing.T) {
 	elapsed.Store(int64(time.Second))
 
 	events, err := pass(t, src)
-	require.NoError(t, err)
-	assert.Contains(t, kinds(events), flagsource.KindUnreadable, "the reads of the flag set files meet the limit")
+	require.ErrorIs(t, err, polling.ErrPass, "the reads of the flag set files meet the limit")
+	assert.NotEmpty(
+		t,
+		passEvent(t, events).Incomplete,
+		"a flag set file that was never read leaves its source incomplete",
+	)
 	assert.Equal(t,
 		[]string{"", setsPrefix + "set-1.yaml", setsPrefix + "set-3.yaml"}, store.listTokens(),
 		"the listing resumed after the last good page",

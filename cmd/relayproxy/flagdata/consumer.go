@@ -59,8 +59,11 @@ type Config struct {
 
 // unit is one flag set file as the consumer knows it.
 type unit struct {
-	err    error
-	cur    *variant
+	err error
+	cur *variant
+	// claims are what the flag set file claims, known whenever its own bytes were read and decoded far enough, whatever
+	// happens to the files it names; nil when they are not known.
+	claims *setClaims
 	ref    flagsource.Ref
 	origin string
 	// label is the origin as a message shows it: bounded and with the control characters escaped.
@@ -68,8 +71,6 @@ type unit struct {
 	id    string
 	// version is the version of the content of the last event: the marker of the flag set file and of every file it names.
 	version string
-	// unread tells that the last event of the flag set file said it could not be read.
-	unread bool
 	// firstPass is the number of the pass in which the flag set file was first seen.
 	firstPass uint64
 }
@@ -82,7 +83,6 @@ type Consumer struct {
 	pubOwner       map[string]holder
 	contests       map[string]Contest
 	contestLog     map[string]time.Time
-	blindSince     map[string]time.Time
 	contested      []Contest
 	incomplete     []IncompleteSource
 	units          map[flagsource.Ref]*unit
@@ -103,7 +103,6 @@ type Consumer struct {
 	cfg            Config
 	stats          Status
 	pass           uint64
-	heldBack       int
 	gen            uint64
 	revision       uint64
 	readyOnce      sync.Once
@@ -139,7 +138,6 @@ func New(cfg *Config) *Consumer {
 		keyOwner:   map[string]holder{},
 		pubOwner:   map[string]holder{},
 		contestLog: map[string]time.Time{},
-		blindSince: map[string]time.Time{},
 		checks:     map[string]*checked{},
 		used:       map[string]struct{}{},
 		ready:      make(chan struct{}),
@@ -232,15 +230,34 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	}
 
 	unt.version = version
-	unt.unread = false
-	unt.cur, unt.err = c.variantOf(event)
+
+	file, claims, err := claimsOf(event.Set, event.Bytes)
+	unt.claims = claims
+
+	if err != nil {
+		unt.cur, unt.err = nil, err
+
+		return
+	}
+
+	unt.cur, unt.err = c.variantOf(event, file, claims.name)
 }
 
 func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	unt := c.touch(event.Set)
 	unt.version = versionOf(event)
 	unt.cur = nil
-	unt.unread = true
+
+	switch {
+	case len(event.Bytes) > 0:
+		// the problem is one of the files the flag set file names: its own claims are known
+		_, unt.claims, _ = claimsOf(event.Set, event.Bytes)
+	case !event.Reason.Transient():
+		// the file is gone, refused, too large or empty: it claims nothing
+		unt.claims = nil
+	}
+	// a problem that a retry may fix keeps the claims that were known: the file affects itself alone
+
 	unt.err = flagsource.Problemf("%s", event.Detail)
 }
 
@@ -303,14 +320,6 @@ func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	}
 
 	c.noteIgnored(ctx, event)
-
-	if c.gen == 0 && c.heldBack > 0 {
-		// a start with no restored state, and files that wait for a flag set file that cannot be read yet
-		c.waiting(ctx, invalid)
-		c.pass++
-
-		return
-	}
 
 	c.apply(ctx, res, invalid, now)
 	c.pass++

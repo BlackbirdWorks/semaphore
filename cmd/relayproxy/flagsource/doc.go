@@ -20,6 +20,15 @@
 //     which the consumer decides claims and builds a generation. A polling source sends one after each look; a push
 //     source sends [KindSet], [KindUnreadable] and [KindGone] as notifications arrive, and a [KindPass] with the
 //     complete list after its first full listing and then at an interval.
+//   - A flag set file claims its name, its API keys and whether it is public by its own bytes. A source that read the
+//     bytes of a flag set file sends them with [KindUnreadable] when a file that it names cannot be used: the file
+//     keeps holding what it claims, and it blocks nothing. A flag set file whose own bytes could not be read for a
+//     reason that a retry may fix (the network, a 5xx, a limit of requests, a read that changed under the reader) is
+//     [KindUnreadable] with a [Reason.Transient] reason and no bytes when the consumer knows its claims already: the
+//     consumer keeps them and the last good version, and the file affects itself alone. When the source never sent
+//     its claims (a first read), the source sends no event for it and puts its place in [Event.Incomplete] for that
+//     pass. One that could not be read for a reason that no retry fixes (gone, access denied, too large, empty) is
+//     [KindUnreadable] with no bytes and a definitive reason: it claims nothing.
 //   - [Event.Present] lists every flag set file of the places that were listed. A file that is in a listed place and
 //     not in it is gone.
 //   - [Event.Incomplete] lists the places that could not be listed ([Scope]: a connection and a key prefix). The

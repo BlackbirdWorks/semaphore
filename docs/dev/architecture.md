@@ -107,18 +107,30 @@ public flag key. Nothing is stored on disk that a rule depends on.
   move rule.
 - **Move.** The holder is gone in a finished pass and exactly one file first seen in that same pass claims the name, so
   it takes it at once.
-- **Unreadable files.** A file that cannot be read keeps its last good version and its claims. A file that cannot be
-  read and has no version in this process (a start with no cache) has unknown claims: while such a file is within
-  `claimGrace` of the first pass that could not read it, no file that was never read or served in this process
-  gets a claim, except the flag set of the bootstrap file. Those files are invalid with `cannot be read yet`, and a
-  start with no state applies nothing in that time. After `claimGrace` the unreadable file is ignored, so it never
-  blocks the others for good.
+- **Claims are read from the flag set file.** A file whose own bytes were read and decoded far enough to know its name,
+  API keys and whether it is public has known claims, whatever happens to the files it names. The source sends
+  `Unreadable` with the bytes of the flag set file for such a problem. The consumer then keeps a claim-only version (a
+  stub) that serves nothing, is never built into a generation, and takes part in the rules above as holder. It never
+  blocks another file and never delays readiness.
+- **Public flag keys of a stub.** The flag keys of a public flag set are in its flag files, so a stub holds its name,
+  and the flag keys that the same file held in this process.
+- **Transient failure of the flag set file itself.** Never read: unknown claims. The source sends no event for it and
+  puts its place in `Pass.Incomplete`; nothing of that source changes, and a start with no state is not ready until a
+  pass lists every source and reads every file once. Read before: `Unreadable` with a transient reason and no bytes,
+  the consumer keeps its claims and last good version, and the other flag sets are not touched.
+- **Definitive failure of the flag set file itself** (not found, refused, too large, empty, not a flag set file): no
+  claims, listed as invalid, blocks nothing.
+- **Classification** is in the polling source, from the typed store errors: `ErrNotFound` not-found, `ErrTooLarge`
+  too-large, `ratelimit.ErrRateLimited` and a retryable `FetchError` unavailable, a read that changes under a second
+  read unstable, a non-retryable `FetchError` refused. Unavailable and unstable are transient.
+- **Isolation.** One failed read marks a connection down for the rest of a pass only after three failures, so one bad
+  object does not stop the reads of other flag sets.
 
-What is guaranteed: a transient read failure of file A at a start cannot let file B serve A's name, API key or public
-flag key during the first `claimGrace` of that failure, and never while another file that the process served holds it.
-What is not: a file that stays unreadable for longer than `claimGrace` can lose its claim to a file that was read in
-the meantime, a file that is read but invalid claims nothing until it is fixed, and replicas that started at different
-times can serve different files while a conflict lasts.
+What is guaranteed: a file that was read holds its claims for as long as the process lives, with no timer. What is
+not: two files that claim one key in the first pass in which the relay reads either contest it (neither is served);
+a file that cannot be read for a definitive reason holds nothing; the public flag keys of a never-served public flag
+set that cannot read its flag files are unprotected; replicas that started at different times can serve different
+files while a conflict lasts.
 
 ### Dates
 

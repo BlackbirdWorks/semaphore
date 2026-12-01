@@ -81,10 +81,14 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 		return nil, err
 	}
 
-	units, err := s.units(ctx, setWants, setEntries, lists)
+	units, unknown, err := s.units(ctx, setWants, setEntries, lists)
 	if err != nil {
 		return nil, err
 	}
+
+	// the claims of a flag set file that was never read are unknown: nothing of its source changes in this pass
+	incomplete = append(incomplete, unknown...)
+	units = slices.DeleteFunc(units, func(unt *unit) bool { return inIncomplete(unknown, unt.ref) })
 
 	fileEntries, fileDown, err := s.loadAll(ctx, s.fileWants(units), bud)
 	if err != nil {
@@ -174,6 +178,7 @@ func (s *Source) gone(present []flagsource.Ref, incomplete []flagsource.Incomple
 		}
 
 		delete(s.sent, ref)
+		delete(s.claimed, ref)
 
 		out = append(out, flagsource.Event{Kind: flagsource.KindGone, Set: ref})
 	}
@@ -197,6 +202,7 @@ func (s *Source) events(units []*unit, files map[string]*entry) []flagsource.Eve
 
 	for _, unt := range units {
 		event, sig := eventOf(unt, files)
+		s.noteClaimed(unt.ref, &event)
 
 		if prev, had := s.sent[unt.ref]; had && prev == sig {
 			continue
@@ -210,11 +216,27 @@ func (s *Source) events(units []*unit, files map[string]*entry) []flagsource.Eve
 	return out
 }
 
+// noteClaimed records whether the consumer knows the claims of the flag set file after the event: its own bytes were
+// sent, or the event is a definitive problem of it (no claims). A transient problem changes nothing.
+func (s *Source) noteClaimed(ref flagsource.Ref, event *flagsource.Event) {
+	switch {
+	case event.Kind == flagsource.KindSet || len(event.Bytes) > 0:
+		s.claimed[ref] = struct{}{}
+	case event.Kind == flagsource.KindUnreadable && !event.Reason.Transient():
+		delete(s.claimed, ref)
+	}
+}
+
 func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 	if unt.problem != nil {
 		event := flagsource.Event{
 			Kind: flagsource.KindUnreadable, Set: unt.ref, Marker: unt.marker, Reason: unt.problem.reason,
 			Detail: unt.problem.msg,
+		}
+
+		if unt.file != nil {
+			// the problem is one of the files it names: its own claims are known
+			event.Bytes = unt.ent.body
 		}
 
 		return event, signature("u", unt.marker, string(event.Reason), event.Detail)
@@ -237,6 +259,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			problemEv := flagsource.Event{
 				Kind: flagsource.KindUnreadable, Set: unt.ref, Marker: unt.marker, Reason: ent.problem.reason,
 				Detail: fmt.Sprintf("%s %s: %s", loc.kind, flagsource.Label(loc.ref.String()), ent.problem.msg),
+				Bytes:  unt.ent.body,
 			}
 
 			return problemEv, signature("u", unt.marker, string(problemEv.Reason), problemEv.Detail)
@@ -336,6 +359,7 @@ func (s *Source) pickSetFiles(src SourceSpec, entries []manifestreader.ListEntry
 		wants = append(wants, want{
 			kind: flagsource.KindSetFile, marker: item.Marker, size: item.Size, limit: s.cfg.MaxSetFileBytes,
 			modified: item.Modified, ref: flagsource.Ref{Connection: src.Connection, Key: item.Key},
+			scope: flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix},
 		})
 	}
 
@@ -387,23 +411,35 @@ func (s *Source) defaultWant() ([]want, error) {
 }
 
 // units turns the flag set files into units and resolves their locations. A failure of a file is the problem of its
-// unit; only a failed listing of a source or of a store that is down is the failure of the pass.
+// unit; only a failed listing of a source or of a store that is down is the failure of the pass. A flag set file whose
+// own bytes cannot be read now, and whose claims the consumer does not know (it was never read in this process), has no
+// unit: its source is the second result, the places whose claims are unknown in this pass.
 func (s *Source) units(
 	ctx context.Context, wants []want, entries map[string]*entry, lists *listCache,
-) ([]*unit, error) {
-	var units []*unit
+) ([]*unit, []flagsource.Incomplete, error) {
+	var (
+		units   []*unit
+		unknown []flagsource.Incomplete
+	)
 
 	seen := map[string]struct{}{}
 
 	for i := range wants {
 		key := wants[i].cacheKey()
+		ent := entries[key]
+
+		if _, claimed := s.claimed[wants[i].ref]; !claimed && ent.problem != nil && ent.problem.reason.Transient() {
+			unknown = appendUnknown(unknown, &wants[i], ent.problem)
+
+			continue
+		}
+
 		if _, dup := seen[key]; dup {
 			continue
 		}
 
 		seen[key] = struct{}{}
 
-		ent := entries[key]
 		unt := &unit{ref: wants[i].ref, marker: wants[i].marker, ent: ent, modified: wants[i].modified}
 		units = append(units, unt)
 
@@ -425,11 +461,25 @@ func (s *Source) units(
 
 		err = s.resolveAll(ctx, unt, lists)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
-	return units, nil
+	return units, unknown, nil
+}
+
+// appendUnknown adds the source of a flag set file whose claims are unknown to the places of the pass, once.
+func appendUnknown(list []flagsource.Incomplete, w *want, prob *problem) []flagsource.Incomplete {
+	if w.scope == (flagsource.Scope{}) || slices.ContainsFunc(list, func(inc flagsource.Incomplete) bool {
+		return inc.Scope == w.scope
+	}) {
+		return list
+	}
+
+	return append(list, flagsource.Incomplete{
+		Scope: w.scope, Reason: prob.reason,
+		Detail: "the flag set file " + flagsource.Label(w.ref.String()) + " cannot be read yet: " + prob.msg,
+	})
 }
 
 // resolveAll resolves the entries of a flag set file.

@@ -18,16 +18,18 @@ import (
 
 // Source is the polling change source. It implements [flagsource.Source].
 type Source struct {
-	lastErr    error
-	log        *slog.Logger
-	backends   map[string]Backend
-	now        func() time.Time
-	nudge      chan struct{}
-	endCh      chan struct{}
-	cache      map[string]*entry
-	misses     map[string]miss
-	partial    map[string]*partialList
-	sent       map[flagsource.Ref]string
+	lastErr  error
+	log      *slog.Logger
+	backends map[string]Backend
+	now      func() time.Time
+	nudge    chan struct{}
+	endCh    chan struct{}
+	cache    map[string]*entry
+	misses   map[string]miss
+	partial  map[string]*partialList
+	sent     map[flagsource.Ref]string
+	// claimed holds the flag set files whose claims the consumer knows: their own bytes were sent.
+	claimed    map[flagsource.Ref]struct{}
 	lastLogged string
 	sources    []SourceSpec
 	stats      flagsource.Stats
@@ -82,6 +84,7 @@ func New(cfg *Config) (*Source, error) {
 		misses:  map[string]miss{},
 		partial: map[string]*partialList{},
 		sent:    map[flagsource.Ref]string{},
+		claimed: map[flagsource.Ref]struct{}{},
 	}, nil
 }
 

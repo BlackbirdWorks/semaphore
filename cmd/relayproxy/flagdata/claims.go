@@ -81,6 +81,43 @@ func (c *claimant) step() bool {
 	return true
 }
 
+// picked is what the claimants chose: the versions to build into the generation, the versions that hold claims (the
+// stubs included), and the files that are not served as they are.
+type picked struct {
+	invalid  []Problem
+	selected []*variant
+	origins  []string
+	holders  []*variant
+	holdFrom []string
+}
+
+// pick collects the chosen version of each claimant.
+func pick(claimants []*claimant) *picked {
+	got := &picked{}
+
+	for _, claim := range claimants {
+		chosen := claim.chosen()
+		if chosen != nil {
+			got.holders = append(got.holders, chosen)
+			got.holdFrom = append(got.holdFrom, claim.unt.origin)
+
+			if !chosen.stub {
+				got.selected = append(got.selected, chosen)
+				got.origins = append(got.origins, claim.unt.origin)
+			}
+		}
+
+		if chosen == nil || chosen != claim.unt.cur {
+			got.invalid = append(
+				got.invalid,
+				Problem{File: claim.unt.label, Reason: claim.reason, KeptPrevious: chosen != nil && !chosen.stub},
+			)
+		}
+	}
+
+	return got
+}
+
 // holder says which flag set file holds a name or an API key: id is the name of its object, origin its connection and
 // key, until the end of the time it is held for the file after the file released it (zero while the file claims it).
 type holder struct {
@@ -121,7 +158,32 @@ func (c *Consumer) versions(unt *unit) []*variant {
 		out = append(out, last)
 	}
 
+	if len(out) == 0 && unt.claims != nil {
+		// no version to serve, and the flag set file itself was read: it holds what it claims
+		out = append(out, c.stubOf(unt))
+	}
+
 	return out
+}
+
+// stubOf is the claims of a flag set file that was read and has nothing to serve (a flag file that it names is missing,
+// unreadable or invalid). It serves nothing and is never built into a generation, but it is the holder of its name and
+// API keys. A public flag set holds its name, and the flag keys that it held before in this process: its flag keys
+// are not known without its flag files.
+func (c *Consumer) stubOf(unt *unit) *variant {
+	stub := &variant{name: unt.claims.name, keys: slices.Clone(unt.claims.keys), stub: true}
+
+	if len(stub.keys) == 0 {
+		for flag, hold := range c.pubOwner {
+			if hold.id == unt.id {
+				stub.flagKeys = append(stub.flagKeys, flag)
+			}
+		}
+
+		slices.Sort(stub.flagKeys)
+	}
+
+	return stub
 }
 
 // choose picks, for each flag set file, the version to serve: the current one, or the last good one when the current
@@ -145,8 +207,6 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 		claimants = append(claimants, claim)
 	}
 
-	c.holdBack(claimants, now)
-
 	// each pass demotes at least one file or ends: a file has at most two versions
 	for range versionsPerFile*len(claimants) + 1 {
 		if !c.settleClaims(claimants, now) {
@@ -154,27 +214,8 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 		}
 	}
 
-	var (
-		invalid  []Problem
-		selected []*variant
-		origins  []string
-		next     = map[string]*variant{}
-	)
-
-	for _, claim := range claimants {
-		chosen := claim.chosen()
-		if chosen != nil {
-			selected = append(selected, chosen)
-			origins = append(origins, claim.unt.origin)
-		}
-
-		if chosen == nil || chosen != claim.unt.cur {
-			invalid = append(
-				invalid,
-				Problem{File: claim.unt.label, Reason: claim.reason, KeptPrevious: chosen != nil},
-			)
-		}
-	}
+	got := pick(claimants)
+	invalid, selected, origins := got.invalid, got.selected, got.origins
 
 	slices.SortFunc(invalid, func(a, b Problem) int { return strings.Compare(a.File, b.File) })
 
@@ -184,88 +225,23 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 	}
 
 	// the choice is the served state only now that the generation is built
+	next := map[string]*variant{}
+
 	for _, claim := range claimants {
-		if chosen := claim.chosen(); chosen != nil {
+		if chosen := claim.chosen(); chosen != nil && !chosen.stub {
 			next[claim.unt.id] = chosen
 		}
 	}
 
 	c.lastGood = next
 
-	c.record(selected, origins, now)
+	c.record(got.holders, got.holdFrom, now)
 
 	return res, invalid[:min(len(invalid), maxProblems)], nil
 }
 
-// holdBack keeps a file that was never served or read in this process from every claim while a flag set file that could
-// not be read has no version at all in this process: that file may claim the same name or API key, and nobody can tell,
-// because a claim is known only from the content of its file. The wait is at most the claim grace for each such file,
-// so a file that stays unreadable never blocks the others for good. The flag set of the bootstrap file is no
-// candidate: it is the holder from the start.
-func (c *Consumer) holdBack(claimants []*claimant, now time.Time) {
-	c.heldBack = 0
-
-	blind, until := c.blindFiles(claimants, now)
-	if blind == "" {
-		return
-	}
-
-	reason := "the flag set file " + blind + " cannot be read yet and may claim the same names or API keys; " +
-		"claims are decided when it is read, or at " + until.UTC().Format(time.RFC3339)
-
-	for _, claim := range claimants {
-		if len(claim.cands) == 0 || claim.unt.ref == flagsource.BootstrapRef() || c.lastGood[claim.unt.id] != nil {
-			continue
-		}
-
-		claim.cands = nil
-		claim.reason = reason
-		c.heldBack++
-	}
-}
-
-// blindFiles records since when each flag set file that cannot be read has no version, and returns the first of
-// them (by name) that is still waited for, with the end of the earliest wait. Empty when nobody is waited for.
-func (c *Consumer) blindFiles(claimants []*claimant, now time.Time) (string, time.Time) {
-	next := map[string]time.Time{}
-
-	var (
-		first string
-		until time.Time
-	)
-
-	for _, claim := range claimants {
-		if !claim.unt.unread || len(claim.cands) > 0 {
-			continue
-		}
-
-		since, known := c.blindSince[claim.unt.id]
-		if !known {
-			since = now
-		}
-
-		next[claim.unt.id] = since
-
-		end := since.Add(c.cfg.ClaimGrace)
-		if c.cfg.ClaimGrace <= 0 || !now.Before(end) {
-			continue
-		}
-
-		if first == "" || claim.unt.label < first {
-			first = claim.unt.label
-		}
-
-		if until.IsZero() || end.Before(until) {
-			until = end
-		}
-	}
-
-	c.blindSince = next
-
-	return first, until
-}
-
-// record remembers who holds what in the generation that is now computed, and keeps a name or an API key that its
+// record remembers who holds what in the pass that is now computed (the files served, and the files that hold claims
+// with nothing to serve), and keeps a name or an API key that its
 // file released for the file until the grace period is over.
 func (c *Consumer) record(selected []*variant, origins []string, now time.Time) {
 	owner, keyOwner, pubOwner := map[string]holder{}, map[string]holder{}, map[string]holder{}
