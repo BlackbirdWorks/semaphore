@@ -7,9 +7,12 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/azureexporter"
 	"github.com/blackbirdworks/semaphore/exporter/kinesisexporter"
 	"github.com/blackbirdworks/semaphore/exporter/redshiftexporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
@@ -30,13 +34,15 @@ import (
 )
 
 const (
-	spanFlush     = "exporter.flush"
-	spanSQSSend   = "SQS.SendMessage"
-	tracedQueue   = "queue"
-	tracedSecret  = "wJalrXUtnFEMI-secret-key"
-	tracedKeyID   = "AKIDEXAMPLEKEY"
-	connTraced    = "traced"
-	exporterTrace = "traced-exporter"
+	spanFlush    = "exporter.flush"
+	spanSQSSend  = "SQS.SendMessage"
+	tracedQueue  = "queue"
+	tracedSecret = "wJalrXUtnFEMI-secret-key"
+	tracedKeyID  = "AKIDEXAMPLEKEY"
+	// tracedAzureKey is base64, as the key of a storage account is
+	tracedAzureKey = "c2VjcmV0LWF6dXJlLWFjY291bnQta2V5"
+	connTraced     = "traced"
+	exporterTrace  = "traced-exporter"
 )
 
 func tracedProviders(t *testing.T) (tracing.Providers, *tracetest.SpanRecorder) {
@@ -133,7 +139,7 @@ func TestExporterFlushSpan(t *testing.T) {
 			exp, ok := built[0].Config.Exporter.(exporter.Exporter)
 			require.True(t, ok)
 
-			err = exp.Export(t.Context(), nil, []exporter.ExportableEvent{ev(1)})
+			err = exp.Export(t.Context(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{ev(1)})
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {
@@ -278,5 +284,93 @@ func TestBuilderClientOptions(t *testing.T) {
 				assert.Equal(t, want, tt.count(&built[0]))
 			})
 		}
+	}
+}
+
+// The Azure exporter sends its requests through the instrumented transport: each upload is a client span below the
+// flush, with the trace context on the request, and the key of the account is in no span.
+func TestExporterFlushSpan_Azure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		status     int
+		wantStatus codes.Code
+	}{
+		{name: "ok", status: http.StatusCreated, wantStatus: codes.Unset},
+		{name: "a refused upload", status: http.StatusForbidden, wantStatus: codes.Error},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			withKey := maps.Clone(buildEnv)
+			withKey["KEY"] = tracedAzureKey
+
+			var (
+				mu     sync.Mutex
+				parent []string
+			)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				parent = append(parent, r.Header.Get("Traceparent"))
+				mu.Unlock()
+
+				w.WriteHeader(tt.status)
+			}))
+			t.Cleanup(server.Close)
+
+			providers, sink := tracedProviders(t)
+			fac := connection.New(connection.WithTracing(providers))
+			cfg, opts := parseDoc(
+				t,
+				connections+"exporters:\n  e: {kind: azureBlobStorage, container: c, accountName: acct,\n"+
+					"        accountKey: {fromEnv: KEY}}\n",
+				withKey,
+			)
+
+			built, err := events.Builder{Factory: fac, Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+			require.Len(t, built, 1)
+
+			inner[*azureexporter.Exporter](t, &built[0]).ServiceURL = server.URL + "/acct"
+
+			exp, ok := built[0].Config.Exporter.(exporter.Exporter)
+			require.True(t, ok)
+
+			err = exp.Export(t.Context(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{ev(1)})
+			if tt.wantStatus == codes.Error {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			flush, _ := findSpans(sink)
+			require.NotNil(t, flush)
+			assert.Equal(t, tt.wantStatus, flush.Status().Code)
+
+			var clients int
+
+			for _, span := range sink.Ended() {
+				if span.SpanKind() != trace.SpanKindClient {
+					continue
+				}
+
+				clients++
+
+				assert.Equal(t, flush.SpanContext().SpanID(), span.Parent().SpanID(), "a child of the flush")
+			}
+
+			assert.Positive(t, clients, "the upload has a client span")
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			require.NotEmpty(t, parent)
+			assert.Contains(t, parent[0], flush.SpanContext().TraceID().String())
+			assertNoSecretInSpans(t, sink, tracedAzureKey)
+		})
 	}
 }

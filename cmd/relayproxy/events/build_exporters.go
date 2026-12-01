@@ -456,6 +456,7 @@ func (b Builder) azureExporter(id *identity, exp *bootstrap.Exporter, settings f
 		ParquetCompressionCodec: settings.codec,
 		AccountKey:              key,
 		AccountName:             exp.AccountName,
+		ClientOptions:           b.azureOptions(),
 	}}, nil
 }
 

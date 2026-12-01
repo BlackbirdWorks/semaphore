@@ -2,7 +2,10 @@ package events
 
 import (
 	"context"
+	"net/http"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -59,4 +62,18 @@ func (b Builder) tracing() tracing.Providers {
 	}
 
 	return b.Factory.Tracing()
+}
+
+// azureOptions are the options of an Azure blob client with the HTTP transport of the relay instrumented: every
+// request has a client span and carries the trace context. The Azure SDK has no tracing for its blob client (azblob
+// starts no span), and nil when tracing is off, so that the client is built as it was.
+func (b Builder) azureOptions() *azblob.ClientOptions {
+	providers := b.tracing()
+	if !providers.Enabled() {
+		return nil
+	}
+
+	return &azblob.ClientOptions{ClientOptions: azcore.ClientOptions{
+		Transport: &http.Client{Transport: providers.Transport(nil)},
+	}}
 }

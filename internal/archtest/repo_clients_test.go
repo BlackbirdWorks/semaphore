@@ -51,13 +51,25 @@ const (
 	reasonSegments   = "the Redis and Valkey clients of the segment stores are built here, with the tracing hook"
 	reasonHTTPStore  = "the http store builds its own transport (dial checks, redirect policy) and wraps it with its " +
 		"Tracing providers"
-	reasonNextPR = "not instrumented yet: next pull request of #274"
+	reasonCloudStore = "the store of the cloud stores wraps this transport with its Tracing providers"
+	reasonWebhookURL = "stock otelhttp records the webhook secret in url.full (the URL of the endpoint is the secret): " +
+		"no stock option removes it, so the client is left as it is"
+	reasonNoOTel    = "the CLI does not run OpenTelemetry: it has no providers to give the client"
+	reasonRetriever = "a retriever is built by the embedding program only (the relay reads flags through its object " +
+		"stores, the CLI runs no OpenTelemetry): it has no providers; the program passes a client it instrumented"
+	reasonAWSFallback = "the client the exporter or retriever builds when its caller gives no configuration or client; " +
+		"the relay gives the configuration of its factory and the tracer provider option"
+	reasonGoogle = "the Google API transport instruments the client by itself (otelhttp, otelgrpc) with the global " +
+		"OpenTelemetry providers that the relay installs"
+	reasonDial = "Dial builds a client for the embedded engine and the CLI; the relay builds its clients in " +
+		"cmd/relayproxy/segmentstore, with the tracing hook, and hands them to New"
+	reasonAzureExporter = "the client takes the options of the exporter, which the relay sets with an instrumented transport"
 )
 
 // clientAllowList is every construction of an outgoing client in non-test code of the repository.
 func clientAllowList() []clientAllowed {
-	pending := func(file, kind string, count int) clientAllowed {
-		return clientAllowed{File: file, Kind: kind, Count: count, Reason: reasonNextPR}
+	reasoned := func(file, kind string, count int, reason string) clientAllowed {
+		return clientAllowed{File: file, Kind: kind, Count: count, Reason: reason}
 	}
 
 	return []clientAllowed{
@@ -75,35 +87,51 @@ func clientAllowList() []clientAllowed {
 			Reason: reasonHTTPStore,
 		},
 
-		pending("cmd/relayproxy/flagsource/objectstore/storekit/cloudtransport.go", clientHTTP, 2),
-		pending("exporter/webhookexporter/exporter.go", clientHTTP, 1),
-		pending("notifier/discordnotifier/notifier.go", clientHTTP, 1),
-		pending("notifier/slacknotifier/notifier.go", clientHTTP, 1),
-		pending("notifier/webhooknotifier/notifier.go", clientHTTP, 1),
-		pending("retriever/gitlabretriever/retriever.go", clientHTTP, 1),
-		pending("retriever/httpretriever/retriever.go", clientHTTP, 1),
-		pending("retriever/shared/http.go", clientHTTP, 1),
-		pending("cmd/relayproxy/flagsource/objectstore/gcsstore/gcsstore.go", clientGCS, 1),
-		pending("cmd/cli/evaluate/retrieverconf/init/retriever_init.go", clientAWS, 1),
-		pending("cmd/cli/segment/deps.go", clientRedis, 1),
-		pending("cmd/cli/segment/deps.go", clientValkey, 1),
-		pending("exporter/azureexporter/exporter.go", clientAzure, 2),
-		pending("exporter/gcstorageexporter/exporter.go", clientGCS, 1),
-		pending("exporter/kinesisexporter/exporter.go", clientAWS, 2),
-		pending("exporter/pubsubexporter/exporter.go", clientPubSub, 1),
-		pending("exporter/pubsubexporterv2/exporter.go", clientPubSub, 1),
-		pending("exporter/redshiftexporter/exporter.go", clientAWS, 2),
-		pending("exporter/s3exporterv2/exporter.go", clientAWS, 2),
-		pending("exporter/sqsexporter/exporter.go", clientAWS, 2),
-		pending("modules/core/segment/redissegment/provider.go", clientRedis, 1),
-		pending("modules/core/segment/valkeysegment/provider.go", clientValkey, 1),
-		pending("retriever/azblobstorageretriever/retriever.go", clientAzure, 2),
-		pending("retriever/gcstorageretriever/retriever.go", clientGCS, 1),
-		pending("retriever/k8sretriever/retriever.go", clientKubernete, 1),
-		pending("retriever/mongodbretriever/retriever.go", clientMongo, 1),
-		pending("retriever/postgresqlretriever/postgres.go", clientPostgres, 1),
-		pending("retriever/redisretriever/retriever.go", clientRedis, 1),
-		pending("retriever/s3retrieverv2/retriever.go", clientAWS, 2),
+		reasoned("cmd/relayproxy/flagsource/objectstore/storekit/cloudtransport.go", clientHTTP, 2, reasonCloudStore),
+		reasoned(
+			"cmd/relayproxy/events/tracing.go",
+			clientHTTP,
+			1,
+			"the client of the Azure exporter with the instrumented "+
+				"transport of the seam (no client timeout, as the blob client had none before)",
+		),
+		reasoned("exporter/webhookexporter/exporter.go", clientHTTP, 1, reasonWebhookURL),
+		reasoned("notifier/discordnotifier/notifier.go", clientHTTP, 1, reasonWebhookURL),
+		reasoned("notifier/slacknotifier/notifier.go", clientHTTP, 1, reasonWebhookURL),
+		reasoned("notifier/webhooknotifier/notifier.go", clientHTTP, 1, reasonWebhookURL),
+		reasoned("retriever/gitlabretriever/retriever.go", clientHTTP, 1, reasonRetriever),
+		reasoned("retriever/httpretriever/retriever.go", clientHTTP, 1, "stock otelhttp records the URL, its query "+
+			"included, in url.full, and the URL of this retriever can carry a token; "+reasonRetriever),
+		reasoned("retriever/shared/http.go", clientHTTP, 1, reasonRetriever),
+		reasoned("cmd/relayproxy/flagsource/objectstore/gcsstore/gcsstore.go", clientGCS, 1,
+			"the HTTP client of the store, which wraps its transport with its Tracing providers"),
+		reasoned("cmd/cli/evaluate/retrieverconf/init/retriever_init.go", clientAWS, 1, reasonNoOTel),
+		reasoned("cmd/cli/segment/deps.go", clientRedis, 1, reasonNoOTel),
+		reasoned("cmd/cli/segment/deps.go", clientValkey, 1, reasonNoOTel),
+		reasoned("exporter/azureexporter/exporter.go", clientAzure, 2, reasonAzureExporter),
+		reasoned("exporter/gcstorageexporter/exporter.go", clientGCS, 1, reasonGoogle),
+		reasoned("exporter/kinesisexporter/exporter.go", clientAWS, 2, reasonAWSFallback),
+		reasoned("exporter/pubsubexporter/exporter.go", clientPubSub, 1, "the v1 exporter, which the relay does not "+
+			"build (it builds pubsubexporterv2)"),
+		reasoned("exporter/pubsubexporterv2/exporter.go", clientPubSub, 1, reasonGoogle),
+		reasoned("exporter/redshiftexporter/exporter.go", clientAWS, 2, reasonAWSFallback),
+		reasoned("exporter/s3exporterv2/exporter.go", clientAWS, 2, reasonAWSFallback),
+		reasoned("exporter/sqsexporter/exporter.go", clientAWS, 2, reasonAWSFallback),
+		reasoned("modules/core/segment/redissegment/provider.go", clientRedis, 1, reasonDial),
+		reasoned("modules/core/segment/valkeysegment/provider.go", clientValkey, 1, reasonDial),
+		reasoned("retriever/azblobstorageretriever/retriever.go", clientAzure, 2, reasonRetriever),
+		reasoned("retriever/gcstorageretriever/retriever.go", clientGCS, 1, reasonRetriever),
+		reasoned("retriever/k8sretriever/retriever.go", clientKubernete, 1, reasonRetriever),
+		reasoned("retriever/mongodbretriever/retriever.go", clientMongo, 1, reasonRetriever),
+		reasoned(
+			"retriever/postgresqlretriever/postgres.go",
+			clientPostgres,
+			1,
+			"pgx has no stock tracer package at a "+
+				"version compatible with the pinned pgx; "+reasonRetriever,
+		),
+		reasoned("retriever/redisretriever/retriever.go", clientRedis, 1, reasonRetriever),
+		reasoned("retriever/s3retrieverv2/retriever.go", clientAWS, 2, reasonRetriever),
 	}
 }
 

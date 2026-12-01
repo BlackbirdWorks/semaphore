@@ -47,6 +47,9 @@ type Exporter struct {
 	// It can be overridden by the user to use a custom URL.
 	// Default: https://<account>.blob.core.windows.net/
 	ServiceURL string
+
+	// ClientOptions are the options of the Azure blob client (for example its HTTP transport). Nil means the defaults.
+	ClientOptions *azblob.ClientOptions
 }
 
 // Export writes the events to Azure Blob Storage.
@@ -132,7 +135,7 @@ func (f *Exporter) initializeAzureClient() (*azblob.Client, error) {
 			return nil, fmt.Errorf("create default Azure credential: %w", err)
 		}
 
-		client, err := azblob.NewClient(url, cred, nil)
+		client, err := azblob.NewClient(url, cred, f.ClientOptions)
 		if err != nil {
 			return nil, fmt.Errorf("create Azure blob client: %w", err)
 		}
@@ -145,7 +148,7 @@ func (f *Exporter) initializeAzureClient() (*azblob.Client, error) {
 		return nil, fmt.Errorf("create Azure shared key credential: %w", err)
 	}
 
-	client, err := azblob.NewClientWithSharedKeyCredential(url, cred, nil)
+	client, err := azblob.NewClientWithSharedKeyCredential(url, cred, f.ClientOptions)
 	if err != nil {
 		return nil, fmt.Errorf("create Azure blob client with shared key: %w", err)
 	}

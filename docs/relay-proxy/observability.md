@@ -65,6 +65,8 @@ With tracing on, the relay records a span for each call it makes to serve flags,
 - **HTTP sources** are traced with the standard OpenTelemetry HTTP client instrumentation, and the request carries the `traceparent` and `baggage` headers.
 - **S3 and SQS** are traced by the AWS SDK itself: one client span for each operation (`S3.GetObject`, `SQS.ReceiveMessage`), with the attempts of a retry and the HTTP call below it. The SDK does not add trace headers to its requests.
 - **Redis and Valkey** use the standard instrumentation of their clients. The commands are traced by name; the arguments (the members of a set) are not recorded.
+- **Exporters** have one span for each flush (`exporter.flush`, with the name and the kind of the exporter and the number of events, an error status when the flush fails), and the calls of the flush are its children. The SQS, Kinesis and Redshift exporters use the tracing of the AWS SDK (one client span for each operation, like S3). The Google Cloud Storage and Pub/Sub exporters use the tracing that the Google client libraries have built in. The Azure Blob Storage exporter uses the standard HTTP client instrumentation, and its requests carry the `traceparent` header (the Azure SDK has no tracing for its blob client). The Kafka exporter, the BigQuery exporter, the notifiers and the webhook exporter are not traced (see below).
+- **Google Cloud Storage and Azure Blob Storage sources** are traced with the standard HTTP client instrumentation, and their requests carry the `traceparent` and `baggage` headers.
 
 How many spans, and what happens to them:
 
@@ -91,7 +93,15 @@ observability:
     sampler: parentbased_traceidratio   # with OTEL_TRACES_SAMPLER_ARG=0.1 for a tenth of the traces
 ```
 
-A source or a store that is not listed here is not traced yet; the exporters, the notifiers and the retrievers of the embedded engine follow.
+What is not traced, and why:
+
+| Client | Reason |
+|---|---|
+| Webhook exporter, webhook, Slack, Discord and Microsoft Teams notifiers | The URL of the endpoint is a secret (Slack and Discord put the token in the path), and the standard HTTP instrumentation records the full URL in `url.full`; it has no option to leave it out, so these clients are not instrumented. |
+| Kafka exporter | The client library (`sarama`) has no standard OpenTelemetry instrumentation. |
+| BigQuery exporter | Not covered by a test yet; the client library traces its own HTTP calls with the global providers. |
+| Retrievers of the embedded engine | The relay builds none. A program that embeds the engine passes the retriever a client it instrumented (`SetHTTPClient`, `AwsConfig` and `S3ClientOptions`, ...). The CLI does not run OpenTelemetry. |
+| PostgreSQL | `pgx` has no instrumentation package at a version that fits the pinned `pgx`. |
 
 ### Standard OpenTelemetry variables
 
