@@ -402,10 +402,13 @@ The steps run in this order:
 3. The change streams close, so that their clients reconnect elsewhere and the server can drain.
 4. The HTTP servers stop gracefully: the requests in flight finish.
 5. The core stops: the event queues are flushed to the exporters and the cache directory is written.
+6. OpenTelemetry stops last, so that the spans of the steps above are exported: it flushes the spans and the metrics
+   within its own 3 seconds, which do not come out of the timeout.
 
 The timeout (`server.shutdown.timeout`, or `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) starts after the drain delay and
-bounds steps 3 to 5. The drain delay is not part of it, so the longest a shutdown takes is the drain delay plus the
-timeout. When the timeout ends first the relay stops hard: the servers close, the requests still in flight are cut, the
+bounds steps 3 to 5. Neither the drain delay nor step 6 is part of it, so the longest a shutdown takes is the drain delay
+plus the timeout, plus up to 3 seconds for the last OpenTelemetry flush when a collector does not answer (one `warn`
+line, and the spans not yet sent are lost). When the timeout ends first the relay stops hard: the servers close, the requests still in flight are cut, the
 log lists what was cut (`shutdown: stopped hard`), and the process exits with status 1. A clean shutdown exits with 0.
 Both settings are read at the start (a reload does not change them), are durations of at most `10m` (the timeout is positive, the drain delay may be `0s`), and the variable wins over the file, and a value that does not parse
 stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for Kubernetes.
@@ -422,10 +425,10 @@ stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for
 | `metrics.perSegmentLabels` | boolean | `false` | adds the `semaphore_segment_named_*` series labelled by segment name, see [Metrics](probes.md#metrics) |
 | `metrics.maxSegmentLabels` | integer | `100` | at least 1, and only with `perSegmentLabels: true` (an error otherwise); 0 or unset is the default; the names beyond it are counted under `segment="other"` |
 | `tracing.otlpEndpoint` | string | none | left out: `OTEL_EXPORTER_OTLP_ENDPOINT`. `host:port`, or an `http`/`https` URL, without credentials |
-| `tracing.serviceName` | string | none | left out: `OTEL_SERVICE_NAME`, then `semaphore` |
+| `tracing.serviceName` | string | none | left out: `OTEL_SERVICE_NAME`, then `service.name` of `OTEL_RESOURCE_ATTRIBUTES`, then `semaphore` |
 | `tracing.sampler` | string | none | left out: `OTEL_TRACES_SAMPLER`, then `parentbased_always_on`. One of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |
 
-A key set here wins over its `OTEL_*` variable (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`); a key left out lets the variable apply, and the standard variables alone switch OpenTelemetry on, see [observability](observability.md#tracing); the ratio of the `traceidratio` samplers comes from `OTEL_TRACES_SAMPLER_ARG`.
+A key set here wins over its `OTEL_*` variable (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`); a key left out lets the variable apply, and the standard variables alone switch OpenTelemetry on, see [observability](observability.md#tracing). Only an endpoint or an exporter setting (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_EXPORTER`) switches a signal on: a service name or a sampler alone, from the file or from a variable, leaves OpenTelemetry off; the ratio of the `traceidratio` samplers comes from `OTEL_TRACES_SAMPLER_ARG`.
 
 ### `evaluation`
 

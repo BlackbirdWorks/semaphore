@@ -48,7 +48,7 @@ func (s *OtelService) Describe(cfg *Settings) model.OpenTelemetryInfo {
 	}
 
 	info.ServiceName, info.ServiceNameSource = resolveServiceName(cfg)
-	info.Propagators = slices.Sorted(slices.Values(newPropagator().Fields()))
+	info.Propagators = slices.Clone(s.propagatorFields())
 
 	if s.otelTraceProvider != nil {
 		info.Traces = signalOf(cfg, envTracesEndpoint, envTracesExporter, envTracesProtocol)

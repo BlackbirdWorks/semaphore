@@ -441,6 +441,7 @@ func (st *stage) bindView(
 	view, live := newSegmentView(bindings)
 	if view != nil {
 		view.traced = st.b.opts.Segments.Traced
+		view.tracing = st.b.opts.Segments.Tracing
 	}
 
 	return view, live, problems

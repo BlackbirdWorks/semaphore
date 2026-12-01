@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
@@ -31,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -369,22 +371,25 @@ func newV2(tb testing.TB) *v2 {
 // v2Options shape a v2 rig: a cache directory, and a cold start (nothing is written, so the first poll finds no
 // manifest). dir is the store directory; empty makes a new one.
 type v2Options struct {
+	// logger receives the logs of the core; nil discards them.
+	logger *slog.Logger
+	// tracer, when set, is the tracer provider of the relay: the core builds its clients with it and the server traces
+	// the requests with it, as the startup wiring does with the provider of the OpenTelemetry service.
+	tracer *sdktrace.TracerProvider
 	// beforeSwap vetoes a candidate runtime (a rejected round); nil lets every candidate through.
 	beforeSwap func(*flagruntime.Runtime) error
-	// logger receives the logs of the core; nil discards them.
-	logger   *slog.Logger
-	cacheDir string
-	dir      string
 	// secrets resolve the fromEnv and fromFile references of the file; the zero value resolves none.
 	secrets bootstrap.LoadOptions
-	// connections are more connections of the bootstrap file, as indented lines of its connections block.
-	connections string
 	// extra is more top-level sections of the bootstrap file.
 	extra string
+	// connections are more connections of the bootstrap file, as indented lines of its connections block.
+	connections string
+	dir         string
 	// moreSources are more sources of flagSets, one line each, listed after the one of the rig.
 	moreSources string
 	// flags is the content of the flags object of the first generation; empty keeps flagsYAML.
-	flags string
+	flags    string
+	cacheDir string
 	// streamOpts are the options of the change streams (a cap, a reconnect window, a jitter source).
 	streamOpts  []stream.Option
 	cold        bool
@@ -510,6 +515,13 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		TunePolling: func(pc *polling.Config) { pc.Concurrency = 1 },
 	}
 
+	var serverOpts []api.Option
+
+	if opts.tracer != nil {
+		deps.Tracing = tracing.New(opts.tracer, nil, nil)
+		serverOpts = append(serverOpts, api.WithTracing(opts.tracer, deps.Tracing.Propagator))
+	}
+
 	ctx, cancel := context.WithCancel(tb.Context())
 
 	core, err := relaycore.New(ctx, cfg, deps)
@@ -543,7 +555,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
-	})
+	}, serverOpts...)
 	require.NoError(tb, err)
 
 	rig.url = serve(tb, &srv)

@@ -12,35 +12,56 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+// The span of a pass, and its attributes. The attributes name places that the operator configured and counts: no key of
+// an object, no content.
+const (
+	tracingScope     = "github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+	passSpanName     = "flagsource.pass"
+	attrConnections  = "semaphore.flagsource.connections"
+	attrPrefixes     = "semaphore.flagsource.prefixes"
+	attrListed       = "semaphore.flagsource.listed"
+	attrChanged      = "semaphore.flagsource.changed"
+	attrIncomplete   = "semaphore.flagsource.incomplete"
+	attrResult       = "semaphore.flagsource.result"
+	resultOK         = "ok"
+	resultIncomplete = "incomplete"
+	resultFailed     = "failed"
 )
 
 // Source is the polling change source. It implements [flagsource.Source].
 type Source struct {
-	lastErr  error
-	log      *slog.Logger
-	backends map[string]Backend
-	now      func() time.Time
-	nudge    chan struct{}
-	endCh    chan struct{}
-	cache    map[string]*entry
-	misses   map[string]miss
-	partial  map[string]*partialList
+	lastErr error
+	log     *slog.Logger
+	misses  map[string]miss
+	now     func() time.Time
+	nudge   chan struct{}
+	endCh   chan struct{}
+	// def is the flag set of the bootstrap file, nil when the file has none.
+	def     *flagsource.SetFile
+	cache   map[string]*entry
+	partial map[string]*partialList
 	// perKeyFolders are the folders (connection and folder) whose wanted keys were not all in the pages of their listing,
 	// with the pass that found it: they are asked for one by one while a flag set file names a key in them, and listed
 	// again after perKeyRetryPasses passes. Nothing is shared.
 	perKeyFolders map[string]uint64
 	sent          map[flagsource.Ref]string
+	backends      map[string]Backend
 	// claimed holds the flag set files whose claims the consumer knows: their own bytes were sent.
 	claimed    map[flagsource.Ref]struct{}
 	lastLogged string
 	sources    []SourceSpec
 	stats      flagsource.Stats
-	// def is the flag set of the bootstrap file, nil when the file has none.
-	def     *flagsource.SetFile
-	cfg     Config
-	roundNo uint64
+	cfg        Config
+	roundNo    uint64
 	// defRev counts the changes of def: the marker of its flag set file.
 	defRev  uint64
 	started uint64
@@ -306,9 +327,13 @@ func (s *Source) backoff(fails int) time.Duration {
 }
 
 func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
+	ctx, span := s.cfg.Tracing.Start(ctx, tracingScope, passSpanName, trace.SpanKindInternal)
+	defer span.End()
+
 	res, err := s.compute(ctx)
 	if err != nil {
 		s.failed(ctx, err, false)
+		s.endPass(span, nil, err)
 
 		return err
 	}
@@ -317,7 +342,10 @@ func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
 		select {
 		case out <- res.events[i]:
 		case <-ctx.Done():
-			return fmt.Errorf("polling: %w", ctx.Err())
+			err = fmt.Errorf("polling: %w", ctx.Err())
+			s.endPass(span, res, err)
+
+			return err
 		}
 	}
 
@@ -330,9 +358,12 @@ func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
 		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded
 		err = fmt.Errorf("%w: %s", ErrPass, strings.Join(res.trouble, "; "))
 		s.failed(ctx, err, true)
+		s.endPass(span, res, err)
 
 		return err
 	}
+
+	s.endPass(span, res, nil)
 
 	s.mu.Lock()
 	s.stats.LastError, s.stats.LastErrorAt = "", time.Time{}
@@ -345,6 +376,58 @@ func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
 	}
 
 	return nil
+}
+
+// endPass puts the outcome of a pass on its span: where it looked, what it listed, what changed, and the result. A
+// pass that failed, or that delivered only in part, has the error status; the description is the class of the failure,
+// never its text. It builds nothing when the span records nothing.
+func (s *Source) endPass(span tracing.Span, res *passResult, err error) {
+	if !span.IsRecording() {
+		return
+	}
+
+	s.mu.Lock()
+	sources := slices.Clone(s.sources)
+	s.mu.Unlock()
+
+	connections := make([]string, 0, len(sources))
+	prefixes := make([]string, 0, len(sources))
+
+	for _, src := range sources {
+		if !slices.Contains(connections, src.Connection) {
+			connections = append(connections, src.Connection)
+		}
+
+		prefixes = append(prefixes, src.Prefix)
+	}
+
+	attrs := []attribute.KeyValue{
+		attribute.StringSlice(attrConnections, connections),
+		attribute.StringSlice(attrPrefixes, prefixes),
+		attribute.String(attrResult, resultOK),
+	}
+
+	switch {
+	case err == nil:
+	case res == nil:
+		attrs[2] = attribute.String(attrResult, resultFailed)
+
+		span.SetStatus(codes.Error, resultFailed)
+	default:
+		attrs[2] = attribute.String(attrResult, resultIncomplete)
+
+		span.SetStatus(codes.Error, resultIncomplete)
+	}
+
+	if res != nil {
+		// the last event of a pass is its end: the others are what changed
+		attrs = append(attrs,
+			attribute.Int(attrListed, res.listed),
+			attribute.Int(attrChanged, max(len(res.events)-1, 0)),
+			attribute.Int(attrIncomplete, len(res.trouble)))
+	}
+
+	span.SetAttributes(attrs...)
 }
 
 // failed records a failed pass, or a pass that failed in part, and logs a failure once until it changes.

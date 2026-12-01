@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/service/sqs"
-
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
@@ -75,6 +73,7 @@ func pollingConfig(cfg *bootstrap.Config, deps *Deps, backends map[string]pollin
 
 	pcfg := &polling.Config{
 		Backends: backends, Sources: sourcesOf(cfg), Default: defaultOf(cfg), Scheduler: deps.Scheduler,
+		Tracing: deps.Tracing,
 	}
 
 	if sets.PollInterval != nil {
@@ -259,14 +258,14 @@ func (c *Core) assembleAccelerator(ctx context.Context, cfg *bootstrap.Config, d
 		return &BuildError{Path: path, Err: ErrAcceleratorNeedsS3}
 	}
 
-	awsCfg, err := c.factory.AWSConfig(ctx, accel.Connection)
+	queue, err := c.factory.SQS(ctx, accel.Connection)
 	if err != nil {
 		return &BuildError{Path: path + ".connection", Err: err}
 	}
 
 	accelCfg := &eventaccel.Config{
-		Queue:  eventaccel.NewSQSQueue(sqs.NewFromConfig(awsCfg), queueConn.SQS.QueueURL),
-		Poller: c.src, Logger: c.log, Jitter: c.jitter, Watches: watches,
+		Queue:  eventaccel.NewSQSQueue(queue, queueConn.SQS.QueueURL),
+		Poller: c.src, Logger: c.log, Jitter: c.jitter, Watches: watches, Tracing: deps.Tracing,
 	}
 
 	if accel.MinInterval != nil {

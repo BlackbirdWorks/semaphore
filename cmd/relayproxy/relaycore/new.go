@@ -55,7 +55,7 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		logger = slog.New(slog.DiscardHandler)
 	}
 
-	connOpts := []connection.Option{connection.WithLogger(logger)}
+	connOpts := []connection.Option{connection.WithLogger(logger), connection.WithTracing(deps.Tracing)}
 
 	var s3Metrics *adaptermetric.S3Requests
 
@@ -97,7 +97,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	stores, listers, err := objectStores(ctx, c.factory, cfg, deps.Secrets)
+	stores, listers, err := objectStores(ctx, c.factory, cfg, deps.Secrets, deps.Tracing)
 	if err != nil {
 		return err
 	}
@@ -174,7 +174,10 @@ func (c *Core) newEngine(
 	})
 	c.registerSegmentSeries(ctx)
 
-	c.segs = segmentstore.NewConnections(cfg, segmentstore.Options{Logger: c.log, Secrets: deps.Secrets})
+	c.segs = segmentstore.NewConnections(
+		cfg,
+		segmentstore.Options{Logger: c.log, Secrets: deps.Secrets, Tracing: &deps.Tracing},
+	)
 
 	// the series of every connection that can serve segments exist from the start, at zero
 	for _, store := range c.segs.States() {
@@ -188,9 +191,10 @@ func (c *Core) newEngine(
 			Binder:      c.segs,
 			ObserverFor: func(connection string) resolver.Observer { return c.segObs.For(connection) },
 			Resolver:    resolverSettings(cfg),
-			Traced: opentelemetry.Enabled(&opentelemetry.Settings{
+			Traced: deps.Tracing.Enabled() || opentelemetry.Enabled(&opentelemetry.Settings{
 				OTLPEndpoint: cfg.Observability.Tracing.OTLPEndpoint,
 			}),
+			Tracing: deps.Tracing,
 		}),
 		flagruntime.WithSecretOptions(deps.Secrets),
 		flagruntime.WithInitialBootstrap(cfg),

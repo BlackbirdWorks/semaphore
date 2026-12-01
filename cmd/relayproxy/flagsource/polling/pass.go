@@ -59,6 +59,8 @@ func (u *unit) failf(format string, args ...any) {
 type passResult struct {
 	events  []flagsource.Event
 	trouble []string
+	// listed is the number of objects that the listings of the pass returned.
+	listed int
 }
 
 // compute runs one pass. A place that cannot be listed does not fail the pass: it is named in its end event and the
@@ -140,6 +142,7 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 	return &passResult{
 		events:  append(events, event),
 		trouble: troubleOf(incomplete, setDown, fileDown),
+		listed:  lists.total(),
 	}, nil
 }
 

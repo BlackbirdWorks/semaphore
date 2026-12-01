@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -16,6 +18,7 @@ import (
 	"go.opentelemetry.io/contrib/samplers/jaegerremote"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -24,6 +27,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // OtelService owns the OpenTelemetry providers of the relay proxy: the tracer provider and, with the same
@@ -36,6 +40,16 @@ type OtelService struct {
 	metricReader sdkmetric.Reader
 	// spanExporter replaces the exporter built from the OTEL_* environment, see WithSpanExporter.
 	spanExporter sdktrace.SpanExporter
+	// propagation is the propagator of the relay, built once (see [OtelService.Propagator]); a pointer, so that the
+	// copies of the service share it.
+	propagation *propagationOnce
+}
+
+// propagationOnce is the propagator of the relay and the sorted names of the fields it handles, built on first use.
+type propagationOnce struct {
+	propagator textMapPropagator
+	fields     []string
+	once       sync.Once
 }
 
 // Option customizes an OtelService.
@@ -55,7 +69,7 @@ func WithSpanExporter(exporter sdktrace.SpanExporter) Option {
 
 // NewOtelService returns an OtelService, with no provider: Init creates them.
 func NewOtelService(opts ...Option) OtelService {
-	s := OtelService{}
+	s := OtelService{propagation: &propagationOnce{}}
 	for _, opt := range opts {
 		opt(&s)
 	}
@@ -69,6 +83,22 @@ func (s *OtelService) MeterProvider() *sdkmetric.MeterProvider { return s.meterP
 
 // TracerProvider returns the tracer provider of the service, nil when tracing is off.
 func (s *OtelService) TracerProvider() *sdktrace.TracerProvider { return s.otelTraceProvider }
+
+// Providers returns the tracer provider, the meter provider and the propagator of the service as the values that the
+// clients of the relay are built with. The tracer provider is the one that decides: with tracing off the result is
+// the zero value, and no client is instrumented.
+func (s *OtelService) Providers() tracing.Providers {
+	if s.otelTraceProvider == nil {
+		return tracing.Providers{}
+	}
+
+	var meter metric.MeterProvider
+	if s.meterProvider != nil {
+		meter = s.meterProvider
+	}
+
+	return tracing.New(s.otelTraceProvider, meter, s.built().propagator)
+}
 
 // Environment variables that turn a signal on or off. The SDK and the contrib packages read the values; the relay only
 // decides whether to start at all, because its default is off (the SDK default would export to localhost).
@@ -238,6 +268,11 @@ func (s *OtelService) Install(ctx context.Context, logger *slog.Logger) {
 	// metrics as well as for the traces
 	otel.SetLogger(logr.FromSlogHandler(logger.Handler()))
 
+	// the errors of the exporters go to the relay log, for the metrics as well as for the traces
+	if s.otelTraceProvider != nil || s.meterProvider != nil {
+		otel.SetErrorHandler(newErrorHandler(ctx, logger))
+	}
+
 	if s.otelTraceProvider == nil {
 		otel.SetTracerProvider(noop.NewTracerProvider())
 
@@ -245,8 +280,7 @@ func (s *OtelService) Install(ctx context.Context, logger *slog.Logger) {
 	}
 
 	otel.SetTracerProvider(s.otelTraceProvider)
-	otel.SetErrorHandler(newErrorHandler(ctx, logger))
-	otel.SetTextMapPropagator(newPropagator())
+	otel.SetTextMapPropagator(s.built().propagator)
 }
 
 // newErrorHandler logs the OTel errors rather than the default log package. The handler has no context of its
@@ -416,4 +450,27 @@ func (s *OtelService) Stop(ctx context.Context) error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// propagatorFields are the sorted names of the headers of the propagator of the relay.
+func (s *OtelService) propagatorFields() []string {
+	return s.built().fields
+}
+
+// built is the propagator of the relay and its fields: built on the first call, the same afterwards, so that the
+// names of OTEL_PROPAGATORS that it does not know are reported once. It is the one OTEL_PROPAGATORS names, W3C trace
+// context and baggage by default.
+func (s *OtelService) built() *propagationOnce {
+	built := s.propagation
+	if built == nil {
+		// a service that [NewOtelService] did not make builds its own each time
+		built = &propagationOnce{}
+	}
+
+	built.once.Do(func() {
+		built.propagator = newPropagator()
+		built.fields = slices.Sorted(slices.Values(built.propagator.Fields()))
+	})
+
+	return built
 }

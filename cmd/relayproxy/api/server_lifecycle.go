@@ -44,18 +44,20 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	stopWatching := context.AfterFunc(s.stopCtx, cancel) //nolint:contextcheck // the stop request is the server's own
 	defer stopWatching()
 
-	// start the OpenTelemetry tracing service
-	err := s.otelService.Init(ctx, &s.settings.Telemetry)
-	if err != nil {
-		s.logger.LogAttrs(ctx, slog.LevelError,
-			"error while initializing OTel, continuing without tracing enabled",
-			cmdlog.Err(err),
-		)
-		// we can continue because otel is not mandatory to start the server
-	}
+	// start the OpenTelemetry tracing service, unless its owner did
+	if !s.otelHandedIn {
+		err := s.otelService.Init(ctx, &s.settings.Telemetry)
+		if err != nil {
+			s.logger.LogAttrs(ctx, slog.LevelError,
+				"error while initializing OTel, continuing without tracing enabled",
+				cmdlog.Err(err),
+			)
+			// we can continue because otel is not mandatory to start the server
+		}
 
-	if err == nil && s.installGlobalTelemetry {
-		s.otelService.Install(ctx, s.logger)
+		if err == nil && s.installGlobalTelemetry {
+			s.otelService.Install(ctx, s.logger)
+		}
 	}
 
 	// one line at the start, always: whether OpenTelemetry is on, and how
@@ -474,14 +476,14 @@ func (s *Server) Stop(ctx context.Context) {
 	_ = s.Shutdown(bounded)
 }
 
-// otelStopBound bounds the stop of OpenTelemetry: a collector that does not answer must not use the budget of the
-// shutdown of the relay.
+// otelStopBound bounds the stop of an OpenTelemetry service that the server owns (none was handed in): a collector that
+// does not answer must not hold the shutdown for long. It does not come out of the budget of the drain.
 const otelStopBound = 3 * time.Second
 
-// stopOtel flushes and stops OpenTelemetry within its own bound. A stop that gives up is one warning (spans may be
-// lost), never a failure of the shutdown of the relay.
+// stopOtel flushes and stops the OpenTelemetry service that the server owns within its own bound. A stop that gives up
+// is one warning (spans may be lost), never a failure of the shutdown.
 func (s *Server) stopOtel(ctx context.Context) {
-	bounded, cancel := context.WithTimeout(ctx, otelStopBound)
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), otelStopBound)
 	defer cancel()
 
 	err := s.otelService.Stop(bounded)
@@ -512,10 +514,22 @@ func boundedStop(ctx context.Context, d time.Duration) (context.Context, context
 
 // Shutdown stops the servers gracefully: the listeners close and the requests in flight finish. When ctx ends first
 // the servers close hard, the requests still in flight are cut, and the error says so (it wraps [ErrCut]).
+//
+// OpenTelemetry stops here only when the server owns it. A service handed in with [WithOtelService] is stopped by its
+// owner, last, after the core.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.shutdown.ctx.Store(&ctx)
+	err := s.drain(ctx)
 
-	s.stopOtel(ctx)
+	if !s.otelHandedIn {
+		s.stopOtel(ctx)
+	}
+
+	return err
+}
+
+// drain stops the servers, see [Server.Shutdown].
+func (s *Server) drain(ctx context.Context) error {
+	s.shutdown.ctx.Store(&ctx)
 
 	s.stop()
 
