@@ -1,6 +1,7 @@
 package relayapp_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 	metricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
@@ -310,6 +312,75 @@ func TestRun_OpenTelemetryHungCollectorDoesNotBlockTheStop(t *testing.T) {
 	logs := rig.stdout.String() + rig.stderr.String()
 	assert.Equal(t, 1, strings.Count(logs, "OpenTelemetry did not stop in time"))
 	assert.NotContains(t, logs, "error stopping relay proxy")
+
+	// OpenTelemetry stops last: the core had its stop, whole, before the collector was waited for
+	assert.NotContains(t, logs, "shutdown: core did not stop cleanly")
+	assert.Less(t, strings.Index(logs, logCore), strings.Index(logs, "OpenTelemetry did not stop in time"))
+}
+
+// The spans that the core ends while it stops are exported: OpenTelemetry stops after the core. The span is made in the
+// polling loop when it is told to stop, which is the first thing the stop of the core does.
+func TestRun_OpenTelemetryStopsAfterTheCore(t *testing.T) {
+	const probe = "core.stop.probe"
+
+	deliveries := make(chan delivery, 64)
+
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+
+		deliveries <- delivery{path: r.URL.Path, contentType: r.Header.Get("Content-Type"), body: body}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(collector.Close)
+
+	for _, name := range otlpVariables() {
+		t.Setenv(name, "")
+	}
+
+	t.Setenv(envEndpoint, collector.URL)
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+
+	// the relay installs its tracer provider as the process-wide one: the probe is a span of the relay's provider
+	rig := startRelay(t, &rigOptions{onCoreStop: func() {
+		_, span := otel.Tracer("test").Start(context.Background(), probe)
+		span.End()
+	}})
+	rig.awaitGeneration(1)
+
+	rig.cancel()
+
+	select {
+	case code := <-rig.done:
+		assert.Equal(t, 0, code)
+	case <-time.After(waitBound):
+		require.FailNow(t, "the relay did not stop")
+	}
+
+	var names []string
+
+	for len(deliveries) > 0 {
+		got := <-deliveries
+		if got.path != tracesPath {
+			continue
+		}
+
+		var request tracepb.ExportTraceServiceRequest
+
+		require.NoError(t, proto.Unmarshal(got.body, &request))
+
+		for _, resource := range request.GetResourceSpans() {
+			for _, scope := range resource.GetScopeSpans() {
+				for _, span := range scope.GetSpans() {
+					names = append(names, span.GetName())
+				}
+			}
+		}
+	}
+
+	assert.Contains(t, names, probe)
 }
 
 // Export is asynchronous and never blocks a request: with a collector that accepts and never answers, a burst of
@@ -375,4 +446,29 @@ func TestRun_OpenTelemetryNeverBlocksTheRequests(t *testing.T) {
 
 	assert.Equal(t, int32(1), inFlight.Load(), "one export at a time")
 	assert.Equal(t, int32(1), maxInFlight.Load(), "one export at a time")
+}
+
+// A start of OpenTelemetry that fails is logged once: the server does not try again what the startup wiring tried.
+func TestRun_OpenTelemetryInitFailureIsLoggedOnce(t *testing.T) {
+	for _, name := range otlpVariables() {
+		t.Setenv(name, "")
+	}
+
+	t.Setenv(envEndpoint, "http://127.0.0.1:1")
+	t.Setenv("OTEL_TRACES_EXPORTER", "no-such-exporter")
+
+	rig := startRelay(t, &rigOptions{})
+	rig.awaitGeneration(1)
+
+	rig.cancel()
+
+	select {
+	case code := <-rig.done:
+		assert.Equal(t, 0, code)
+	case <-time.After(waitBound):
+		require.FailNow(t, "the relay did not stop")
+	}
+
+	logs := rig.stdout.String() + rig.stderr.String()
+	assert.Equal(t, 1, strings.Count(logs, "error while initializing OTel, continuing without tracing enabled"))
 }

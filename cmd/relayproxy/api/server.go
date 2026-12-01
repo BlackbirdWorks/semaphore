@@ -56,10 +56,13 @@ func New(settings *Settings,
 	}
 	// the metrics (Go runtime and HTTP server) are set up before the routes: the middleware gets the meter provider
 	// of the service when it is built.
-	err := srv.otelService.InitMetrics(context.Background(), &srv.settings.Telemetry)
-	if err != nil {
-		logger.LogAttrs(context.Background(), slog.LevelError,
-			"error while initializing OTel metrics, continuing without OTel metrics", cmdlog.Err(err))
+	// a service that was handed in was initialised by its owner, which logged a failure: it is not tried again
+	if !srv.otelHandedIn {
+		err := srv.otelService.InitMetrics(context.Background(), &srv.settings.Telemetry)
+		if err != nil {
+			logger.LogAttrs(context.Background(), slog.LevelError,
+				"error while initializing OTel metrics, continuing without OTel metrics", cmdlog.Err(err))
+		}
 	}
 
 	srv.initRoutes()
@@ -108,11 +111,15 @@ func WithGlobalTelemetry() Option {
 	return func(s *Server) { s.installGlobalTelemetry = true }
 }
 
-// WithOtelService gives the server the OpenTelemetry service that the startup wiring already initialised (Init and
-// InitMetrics are no-ops for a service that is), so that the clients of the core are built with its providers before
-// the server exists. The server stops the service when it stops.
+// WithOtelService gives the server the OpenTelemetry service that the startup wiring already started, so that the
+// clients of the core are built with its providers before the server exists. The caller owns the service: the server
+// does not initialise it again (a failed start was logged once, by the caller) and does not stop it. The caller stops
+// it last, after the core, so that the spans of the core's own stop are exported.
 func WithOtelService(telemetry *opentelemetry.OtelService) Option {
-	return func(s *Server) { s.otelService = telemetry }
+	return func(s *Server) {
+		s.otelService = telemetry
+		s.otelHandedIn = true
+	}
 }
 
 // WithStartupStep adds a step that [Server.StartWithContext] runs after the tracing initialisation and before the
@@ -177,6 +184,8 @@ type Server struct {
 	settings               Settings
 	readTimeout            time.Duration
 	installGlobalTelemetry bool
+	// otelHandedIn is true when the caller gave the service (WithOtelService): it starts and stops it.
+	otelHandedIn bool
 }
 
 // Handler returns the handler that serves the API listener.

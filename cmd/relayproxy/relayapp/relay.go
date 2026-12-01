@@ -286,6 +286,7 @@ type relay struct {
 	streams   *corehttp.Streams
 	ready     *corehttp.Readiness
 	server    *api.Server
+	otel      *opentelemetry.OtelService
 	runCancel context.CancelFunc
 	loopsDone chan struct{}
 	// failedCtx ends when the core or a listener failed after the start; fail ends it.
@@ -340,6 +341,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 
 	rel := &relay{
 		core:        core,
+		otel:        otelService,
 		streams:     streams,
 		ready:       corehttp.NewReadiness(core, corehttp.WaitForSegmentStores(cfg.EffectiveWaitForStores())),
 		log:         logger,
@@ -366,8 +368,6 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		serverOpts...)
 	if err != nil {
 		rel.drainDelay = 0 // the start failed: there is no traffic to drain
-
-		stopTelemetry(ctx, otelService, logger)
 
 		_ = rel.Shutdown(context.WithoutCancel(ctx))
 
@@ -402,7 +402,9 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 //  2. the drain delay: the relay keeps serving, so that the load balancers stop sending traffic;
 //  3. from here the timeout bounds the rest: the change streams close, so that their clients let the server drain;
 //  4. the HTTP servers stop gracefully, the requests in flight finish;
-//  5. the core stops: the event queues are flushed and the state is written.
+//  5. the core stops: the event queues are flushed and the state is written;
+//  6. OpenTelemetry stops last, so that the spans of the steps above are exported, with a bound of its own (3 s, not
+//     taken from the timeout): the shutdown takes up to that long more when a collector does not answer.
 //
 // When the timeout ends first the servers close, the requests still in flight are cut and the error says so.
 func (r *relay) Shutdown(ctx context.Context) error {
@@ -442,6 +444,9 @@ func (r *relay) Shutdown(ctx context.Context) error {
 	r.runCancel()
 
 	errs = append(errs, r.joinLoops(stopCtx))
+
+	// last, with a fresh bound: a collector that does not answer takes nothing from the steps above
+	stopTelemetry(ctx, r.otel, r.log)
 
 	err := errors.Join(errs...)
 	if err != nil {
@@ -755,16 +760,29 @@ func startTelemetry(
 	return &service
 }
 
-// stopTelemetryBound bounds the stop of a service that no server took over.
+// stopTelemetryBound bounds the stop of OpenTelemetry: a collector that does not answer must not hold the exit of the
+// relay for long. It is the stop's own bound, not part of the shutdown timeout.
 const stopTelemetryBound = 3 * time.Second
 
-// stopTelemetry stops OpenTelemetry when the start of the relay failed before the server owned it.
+// stopTelemetry flushes and stops OpenTelemetry within its own bound. A stop that gives up is one warning (spans may
+// be lost), never a failure of the shutdown.
 func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService, logger *slog.Logger) {
+	// a context that ended (the budget of the shutdown is spent) must not skip the flush
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTelemetryBound)
 	defer cancel()
 
 	err := service.Stop(bounded)
-	if err != nil {
-		logger.LogAttrs(bounded, slog.LevelWarn, "OpenTelemetry did not stop cleanly", cmdlog.Err(err))
+	if err == nil {
+		return
 	}
+
+	if bounded.Err() != nil {
+		logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn,
+			"OpenTelemetry did not stop in time: the spans and metrics that were not exported are lost",
+			slog.Duration("bound", stopTelemetryBound), cmdlog.Err(err))
+
+		return
+	}
+
+	logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelError, "impossible to stop OpenTelemetry", cmdlog.Err(err))
 }

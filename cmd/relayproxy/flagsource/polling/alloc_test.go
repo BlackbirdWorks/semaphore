@@ -31,9 +31,7 @@ func TestSource_Poll_SteadyStateAllocationsBudget(t *testing.T) {
 	}
 
 	got := testing.AllocsPerRun(200, func() {
-		if err := src.Poll(t.Context(), out); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, src.Poll(t.Context(), out))
 
 		for len(out) > 0 {
 			<-out
