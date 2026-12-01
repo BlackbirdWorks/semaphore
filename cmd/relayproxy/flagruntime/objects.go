@@ -17,7 +17,7 @@ func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState 
 	}
 
 	key := obj.Format + "\x00" + sum
-	parsed, fresh := st.parsedFlags(name, obj, sum, key)
+	parsed, fresh := st.parsedFlags(name, obj, st.donorOf(obj, prev), sum, key)
 	next, encoded := flagNext(name, obj, prev, parsed, parseKey{sum: sum, key: key, fresh: fresh})
 	st.built.Stats.Encoded += encoded
 
@@ -58,11 +58,12 @@ func (st *stage) staleFlagObject(name string, obj *Object, prev *objState) *objS
 }
 
 // parsedFlags returns the parse result of an object, from the cache or by parsing it once.
-func (st *stage) parsedFlags(name string, obj *Object, sum, key string) (*parsedFlags, bool) {
+func (st *stage) parsedFlags(name string, obj *Object, prev *objState, sum, key string) (*parsedFlags, bool) {
 	parsed, cached := st.lookupFlags(key)
 	if !cached {
-		parsed = parseFlags(st.b.svc, obj)
+		parsed = parseFlags(st.b.svc, obj, prev)
 		st.built.flagSet[key] = parsed
+		st.built.Stats.FlagsReused += parsed.reused
 
 		st.emit(name, KindFlags, sum)
 	}
@@ -103,6 +104,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 
 	return &objState{
 		name:          name,
+		origin:        obj.Origin,
 		format:        obj.Format,
 		checksum:      attempt.sum,
 		state:         ObjectOK,
@@ -112,6 +114,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 		enc:           table.enc,
 		refs:          table.refs,
 		rejected:      table.rejected,
+		sources:       parsed.sources,
 		unknownFields: parsed.unknownFields,
 		unknownCount:  parsed.unknownCount,
 		content:       tableHash(table.hashes),
@@ -137,6 +140,7 @@ func keepFrom(name string, prev *objState) *objState {
 		next.rejected, next.hashes, next.content, next.loaded = prev.rejected, prev.hashes, prev.content, true
 		next.enc = prev.enc
 		next.refs = prev.refs
+		next.sources = prev.sources
 		next.unknownFields, next.unknownCount = prev.unknownFields, prev.unknownCount
 	}
 
@@ -312,4 +316,31 @@ func docStatus(held *docState) *ObjectStatus {
 		Name: held.name, Kind: KindFlagSets, State: held.state, Checksum: held.checksum, Reason: held.reason,
 		UnknownFields: unknownCount, UnknownFieldPaths: unknownFields, Flags: flagSets,
 	}
+}
+
+// donorOf returns the object to take flags over from: prev, the running object of the same name, or else the running
+// object that was read from the place of obj under another name, or nil. A source that
+// names its objects by their content gives a changed file a new name: the flags of that file that did not change are
+// taken over from the object it replaces, which is only read to take flags over and is not the previous state of
+// the new name.
+func (st *stage) donorOf(obj *Object, prev *objState) *objState {
+	if prev != nil {
+		return prev
+	}
+
+	if obj.Origin == 0 {
+		return nil
+	}
+
+	if st.byOrigin == nil {
+		st.byOrigin = make(map[uint64]*objState)
+
+		for _, old := range st.prev.objects {
+			if old.origin != 0 && old.loaded {
+				st.byOrigin[old.origin] = old
+			}
+		}
+	}
+
+	return st.byOrigin[obj.Origin]
 }

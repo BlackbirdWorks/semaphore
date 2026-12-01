@@ -20,6 +20,7 @@ func staleAlpha(tb testing.TB, reason string) manifestreader.ObjectState {
 
 	state := okState(tb, threeObjects()[0])
 	state.State = manifestreader.StateStale
+	state.Origin = 0
 	state.Reason = reason
 
 	return state

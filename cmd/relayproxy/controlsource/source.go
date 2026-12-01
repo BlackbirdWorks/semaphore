@@ -119,13 +119,16 @@ func (s *Source) deliver(ctx context.Context, snap *manifestreader.Snapshot) {
 func Content(snap *manifestreader.Snapshot) *flagruntime.Content {
 	objects := make(map[string]flagruntime.Object, len(snap.Objects))
 
-	for name, obj := range snap.Objects {
+	for name := range snap.Objects {
+		obj := snap.Objects[name]
+
 		objects[name] = flagruntime.Object{
 			Kind:     obj.Kind,
 			Format:   obj.Format,
 			Checksum: obj.Checksum.Value,
 			State:    objectState(obj.State),
 			Reason:   obj.Reason,
+			Origin:   obj.Origin,
 			Bytes:    obj.Bytes,
 		}
 	}

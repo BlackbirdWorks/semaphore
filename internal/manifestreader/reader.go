@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"hash/fnv"
 	"log/slog"
 	"maps"
 	"math"
@@ -1226,10 +1227,28 @@ func (n *nameState) objectState() ObjectState {
 	}
 
 	// a stale object carries the kind, format and checksum of the content it carries
-	return ObjectState{
+	out := ObjectState{
 		Kind: n.good.kind, Format: n.good.format, Checksum: n.good.sum, State: n.state, Reason: n.reason,
 		Bytes: n.good.bytes,
 	}
+
+	if n.state == StateOK {
+		out.Origin = OriginOf(n.entry)
+	}
+
+	return out
+}
+
+// OriginOf is the place an object is read from: a hash of the connection and the key of its manifest entry, the value
+// of [ObjectState.Origin]. It is never zero.
+func OriginOf(entry *controlplane.ManifestObject) uint64 {
+	sum := fnv.New64a()
+
+	_, _ = sum.Write([]byte(entry.Connection))
+	_, _ = sum.Write([]byte{0})
+	_, _ = sum.Write([]byte(entry.Key))
+
+	return max(sum.Sum64(), 1)
 }
 
 // storeStatus makes the state of the reader visible. It does not call a hook.

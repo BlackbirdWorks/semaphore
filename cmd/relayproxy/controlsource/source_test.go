@@ -535,3 +535,15 @@ func parsedNames(events []flagruntime.ParseEvent) []string {
 
 	return names
 }
+
+// The origin of an object is handed to the runtime with its content.
+func TestContent_Origin(t *testing.T) {
+	t.Parallel()
+
+	in := flagsObject(flagsYAML(1, "f"))
+	in.Origin = 42
+
+	got := controlsource.Content(snapshot(1, map[string]manifestreader.ObjectState{objA: in}))
+
+	assert.Equal(t, in.Origin, got.Objects[objA].Origin)
+}

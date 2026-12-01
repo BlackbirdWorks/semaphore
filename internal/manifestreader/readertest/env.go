@@ -68,7 +68,7 @@ func (d doc) state(t TB) manifestreader.ObjectState {
 
 	return manifestreader.ObjectState{
 		Kind: d.kind, Format: d.format, Checksum: entry.Checksum, State: manifestreader.StateOK,
-		Bytes: []byte(d.content),
+		Bytes: []byte(d.content), Origin: manifestreader.OriginOf(&entry),
 	}
 }
 

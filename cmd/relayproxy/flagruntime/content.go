@@ -66,6 +66,10 @@ type Object struct {
 	Reason string
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte
+	// Origin identifies where the object is read from (a hash of its place), zero when the source does not know. A
+	// flags object that appears under a new name and has the origin of one that ran takes the unchanged flags of that
+	// one over (see [Builder.Build]); zero means unknown, and nothing is taken over.
+	Origin uint64
 }
 
 func (o *Object) state() ObjectState {

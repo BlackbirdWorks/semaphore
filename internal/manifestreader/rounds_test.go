@@ -863,6 +863,7 @@ func TestReader_CachedContentIsCheckedAgainstTheSizeOfEachEntry(t *testing.T) {
 				nameAlpha: func() manifestreader.ObjectState {
 					state := okState(t, alpha)
 					state.State, state.Reason = manifestreader.StateStale, manifestreader.ReasonSizeMismatch
+					state.Origin = 0
 
 					return state
 				}(),

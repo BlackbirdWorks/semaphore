@@ -34,6 +34,9 @@ type Stats struct {
 	// Encoded is the number of object and array variation values that were encoded: the ones of the flags that are new
 	// or changed (a flag that did not change keeps the encodings it has).
 	Encoded int
+	// FlagsReused is the number of flags that a build took over from the running generation without decoding,
+	// converting or validating them again, because their text did not change.
+	FlagsReused int
 }
 
 // Built is the candidate of one [Builder.Build]. Nothing of the builder changes until [Builder.Commit].
@@ -122,17 +125,19 @@ type stage struct {
 	objects map[string]*objState
 	docs    map[string]*docState
 	segs    map[string]*segState
-	built   *Built
-	manif   *controlplane.Manifest
-	changed []string // names of objects (any kind) whose state changed or that were removed
-	chFlags []string // names of flags objects that changed or were removed
-	chSegs  []string // names of segments objects that changed or were removed
-	gen     uint64
-	cloneO  bool
-	cloneD  bool
-	cloneS  bool
-	segGood bool // a segments object became resolvable or stopped being so
-	docsChg bool
+	// byOrigin indexes the running flags objects by their origin, made when a new name first needs it.
+	byOrigin map[uint64]*objState
+	built    *Built
+	manif    *controlplane.Manifest
+	changed  []string // names of objects (any kind) whose state changed or that were removed
+	chFlags  []string // names of flags objects that changed or were removed
+	chSegs   []string // names of segments objects that changed or were removed
+	gen      uint64
+	cloneO   bool
+	cloneD   bool
+	cloneS   bool
+	segGood  bool // a segments object became resolvable or stopped being so
+	docsChg  bool
 }
 
 func (st *stage) putObj(name string, held *objState) {

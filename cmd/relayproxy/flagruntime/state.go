@@ -16,14 +16,16 @@ type objState struct {
 	reason        string
 	refKey        string // key of the parse cache entry this object holds
 	state         ObjectState
-	hashes        map[string]uint64   // content hash of every flag of flags
-	enc           encodings           // the encoded variation values of the flags of flags
-	refs          map[string][]string // the segments that the flags use, for the flags that use some
+	hashes        map[string]uint64     // content hash of every flag of flags
+	enc           encodings             // the encoded variation values of the flags of flags
+	refs          map[string][]string   // the segments that the flags use, for the flags that use some
+	sources       map[string]flagSource // what a later parse needs to take a flag over, see parseTree
 	rejected      []FlagRejection
 	unknownFields []string
 	content       uint64 // order independent hash of the effective flags
 	unknownCount  int
 	loaded        bool
+	origin        uint64 // where the object was read from, see Object.Origin
 }
 
 // docState is the state of one flag-set document object.
