@@ -293,10 +293,10 @@ func Test_TracingMainHealth(t *testing.T) {
 		wantSpans int
 	}{
 		{name: "client request", method: http.MethodPost, path: v1Allflags, wantSpans: 1},
-		{name: "readyz", method: http.MethodGet, path: readyzPath},
-		{name: "livez", method: http.MethodGet, path: livezPath},
+		{name: "ready probe", method: http.MethodGet, path: readyzPath},
+		{name: "live probe", method: http.MethodGet, path: livezPath},
 		{name: "startupz", method: http.MethodGet, path: startupzPath},
-		{name: "health", method: http.MethodGet, path: healthPath},
+		{name: "health check", method: http.MethodGet, path: healthPath},
 		{name: "unclean readyz", method: http.MethodGet, path: "//readyz"},
 	}
 

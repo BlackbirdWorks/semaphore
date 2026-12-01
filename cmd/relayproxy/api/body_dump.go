@@ -11,8 +11,8 @@ import (
 )
 
 // bodyDumpSkipper returns the skipper of the body dump middleware.
-// The dump is skipped for swagger, the health and probe endpoints, when the debug level is disabled, and for the flag file validation
-// endpoint to avoid buffering and logging the flag files sent to it.
+// The dump is skipped for swagger, the health and probe endpoints, when the debug level is disabled, and for the
+// flag file validation endpoint to avoid buffering and logging the flag files sent to it.
 func bodyDumpSkipper(logger *slog.Logger) func(r *http.Request) bool {
 	return func(r *http.Request) bool {
 		path := r.URL.Path

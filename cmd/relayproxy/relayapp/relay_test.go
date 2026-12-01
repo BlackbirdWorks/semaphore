@@ -235,8 +235,8 @@ type rigOptions struct {
 	storeDown   bool
 	listenFails bool
 	// noOps starts the relay without an ops listener (the rig opens one otherwise).
-	noOps bool
-	watchDrain  bool
+	noOps      bool
+	watchDrain bool
 }
 
 func startRelay(t *testing.T, ropts *rigOptions) *relayRig {

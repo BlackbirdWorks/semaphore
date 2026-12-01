@@ -206,7 +206,7 @@ The metrics of the configuration (generations, reloads, rejected flags, objects 
 
 ## Define the ops listener
 
-`/health`, `/info`, `/metrics` and the probes are served by the `ops` listener only. Give the relay one, on a separate port from the main API:
+`/info` and `/metrics` are served by the `ops` listener only (`/health` and the probes are on the main listener too). Give the relay one, on a separate port from the main API:
 
 ```yaml
 version: 2
@@ -217,5 +217,5 @@ server:
 ```
 
 > [!NOTE]
-> Without an `ops` listener the relay serves no monitoring endpoint at all: they answer `404` on the `api` listener, and
-> the start log says so.
+> Without an `ops` listener the relay serves no `/info` or `/metrics`: they answer `404` on the `api` listener, and
+> the start log says so. `/health` and the probes are served by the `api` listener anyway.

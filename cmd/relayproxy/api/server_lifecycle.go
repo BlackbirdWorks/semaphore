@@ -582,10 +582,13 @@ func (s *Server) logOpsListener(ctx context.Context) {
 		return
 	}
 
-	s.logger.LogAttrs(ctx, slog.LevelInfo,
+	s.logger.LogAttrs(
+		ctx,
+		slog.LevelInfo,
 		"The ops listener is not configured: the main listener serves the client APIs, the health and the probes only, "+
 			"the other ops endpoints are not served (define a listener with the role ops to serve them)",
-		slog.String("notServed", opsOnlyEndpoints))
+		slog.String("notServed", opsOnlyEndpoints),
+	)
 
 	for _, ask := range []struct {
 		name string

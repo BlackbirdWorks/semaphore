@@ -1,11 +1,11 @@
 # Probes and observability
 
-The relay serves these probes on its `ops` listener, next to `/health` and `/info`, and nowhere else. Without an `ops`
-listener (a listener with the role `ops` in the bootstrap file) there are no probes. They need no API key and never
-contain a key, a secret or the bytes of an object.
+The relay serves these probes and `/health` on its main listener, always. When it has an `ops` listener (a listener
+with the role `ops` in the bootstrap file) the same probes are served there too. They need no API key, are not traced
+and never contain a key, a secret or the bytes of an object. `/info` is on the `ops` listener only.
 
 ```shell
-curl -s http://localhost:1032/readyz
+curl -s http://localhost:1031/readyz
 # {"ready": true, "state": "serving"}
 ```
 
@@ -151,18 +151,22 @@ flag-set key route again.
 
 ## Kubernetes
 
+The simple default is the main port (1031 here):
+
 ```yaml
 startupProbe:
-  httpGet: {path: /startupz, port: 1032}
+  httpGet: {path: /startupz, port: 1031}
   periodSeconds: 2
   failureThreshold: 60
 livenessProbe:
-  httpGet: {path: /livez, port: 1032}
+  httpGet: {path: /livez, port: 1031}
   periodSeconds: 10
 readinessProbe:
-  httpGet: {path: /readyz, port: 1032}
+  httpGet: {path: /readyz, port: 1031}
   periodSeconds: 5
 ```
+
+To keep the probes off the client port, define an `ops` listener and use its port (1032 here) in the same places.
 
 Use `/livez` for liveness: it never fails because the bucket is down, so a storage outage does not restart the
 relay.

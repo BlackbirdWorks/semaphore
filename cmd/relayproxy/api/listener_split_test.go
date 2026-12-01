@@ -399,15 +399,36 @@ func TestServer_OpsListener(t *testing.T) {
 		// both says that the main listener serves it too, with the same answer.
 		both bool
 	}{
-		{name: "health", method: http.MethodGet, path: healthPath, wantStatus: http.StatusOK, onOps: true, both: true},
+		{
+			name:       "health check",
+			method:     http.MethodGet,
+			path:       healthPath,
+			wantStatus: http.StatusOK,
+			onOps:      true,
+			both:       true,
+		},
 		{name: "info", method: http.MethodGet, path: "/info", wantStatus: http.StatusOK, onOps: true},
 		{name: "metrics", method: http.MethodGet, path: "/metrics", wantStatus: http.StatusOK, onOps: true},
-		{name: "livez", method: http.MethodGet, path: livezPath, wantStatus: http.StatusOK, onOps: true, both: true},
 		{
-			name: "readyz", method: http.MethodGet, path: readyzPath, wantStatus: http.StatusServiceUnavailable,
+			name:       "live probe",
+			method:     http.MethodGet,
+			path:       livezPath,
+			wantStatus: http.StatusOK,
+			onOps:      true,
+			both:       true,
+		},
+		{
+			name: "ready probe", method: http.MethodGet, path: readyzPath, wantStatus: http.StatusServiceUnavailable,
 			onOps: true, both: true,
 		},
-		{name: "startupz", method: http.MethodGet, path: startupzPath, wantStatus: http.StatusOK, onOps: true, both: true},
+		{
+			name:       "startupz",
+			method:     http.MethodGet,
+			path:       startupzPath,
+			wantStatus: http.StatusOK,
+			onOps:      true,
+			both:       true,
+		},
 		{name: "pprof", method: http.MethodGet, path: heapPath, wantStatus: http.StatusOK, onOps: true},
 		{name: "swagger", method: http.MethodGet, path: swaggerOpenapiJSON, wantStatus: http.StatusOK, onOps: true},
 		{
