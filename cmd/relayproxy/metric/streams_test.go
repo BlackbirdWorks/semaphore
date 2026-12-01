@@ -99,6 +99,7 @@ func TestNewWebsocketBroadcast(t *testing.T) {
 		for _, series := range family.GetMetric() {
 			parts := make([]string, 0, 1+len(series.GetLabel()))
 			parts = append(parts, family.GetName())
+
 			for _, label := range series.GetLabel() {
 				parts = append(parts, label.GetValue())
 			}
