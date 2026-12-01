@@ -149,10 +149,16 @@ func (scan *limitScan) symbol(char byte) {
 func (scan *limitScan) word(rule string, i int) int {
 	start := i
 	dots := 0
+	hyphens := 0
 
 	for i < len(rule) && isWordByte(rule[i]) {
-		if rule[i] == '.' {
+		switch rule[i] {
+		case '.':
 			dots++
+		case '-':
+			if i > start {
+				hyphens++
+			}
 		}
 
 		i++
@@ -163,6 +169,12 @@ func (scan *limitScan) word(rule string, i int) int {
 	}
 
 	scan.token()
+
+	// the lexer splits a run such as 1-1-1 into numbers and minus signs: each hyphen inside the run counts as a token,
+	// so that a long run cannot pass as one
+	for range hyphens {
+		scan.token()
+	}
 
 	return i
 }

@@ -374,12 +374,18 @@ func (n *compareNode) setIN(state *evalState) (bool, bool) {
 
 	switch {
 	case n.strSet != nil:
-		left, err := (&StringOperation{}).getString(state.leftOp)
-		if err != nil {
-			return false, false
+		switch left := state.leftOp.(type) {
+		case string:
+			return n.strSet.Has(left), true
+		case fmt.Stringer:
+			return n.strSet.Has(left.String()), true
 		}
 
-		return n.strSet.Has(left), true
+		// a missing attribute or an operand of another type: the answer is false, and the list is not expanded for a
+		// debug error that nobody reads (ProcessDebug builds it from the facts)
+		n.setDebugErr(state, errOperand)
+
+		return false, true
 	case n.intSet != nil:
 		left, ok := state.leftOp.(int)
 		if !ok {
@@ -426,6 +432,11 @@ func (f *debugFacts) build() *NestedError {
 	}
 
 	err := f.err
+
+	if f.right == nil && term.strSet != nil {
+		// a packed string list that the evaluation did not expand
+		f.right = term.listValue()
+	}
 
 	if errors.Is(err, errOperand) {
 		// the compiled operation did not build its error: the operation of the zero value does, from the same operands

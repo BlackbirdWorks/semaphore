@@ -101,6 +101,16 @@ func TestNewEvaluator_Limits(t *testing.T) {
 			wantMax:   parser.MaxListElements,
 		},
 		{
+			name:      "hyphens in a run count as tokens",
+			rule:      "a eq " + strings.Repeat("1-", parser.MaxTokens) + "1",
+			wantLimit: parser.LimitTokens, wantValue: parser.MaxTokens + 3, wantMax: parser.MaxTokens,
+		},
+		{
+			name:      "hyphens in a list count as elements",
+			rule:      "a in [" + strings.Repeat("1-", 2*parser.MaxListElements) + "1]",
+			wantLimit: parser.LimitElements, wantValue: parser.MaxListElements + 1, wantMax: parser.MaxListElements,
+		},
+		{
 			name: "length over the limit", rule: aEqOne + strings.Repeat(" ", parser.MaxQueryBytes),
 			wantLimit: parser.LimitBytes, wantValue: parser.MaxQueryBytes + len(aEqOne), wantMax: parser.MaxQueryBytes,
 		},

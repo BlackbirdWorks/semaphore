@@ -91,6 +91,9 @@ func TestEvaluator_Process_AllocationsBudget(t *testing.T) {
 		{name: "string in a list of 1000", rule: "z in " + inBenchList(str, 1000), want: false},
 		{name: "attribute that is missing", rule: `zzz eq "x"`, want: false},
 		{name: "operand of the wrong type", rule: `z gt 3`, want: false},
+		{name: "missing attribute, string in a list of 20", rule: "zzz in " + inBenchList(str, 20), want: false},
+		{name: "operand of the wrong type, string in a list of 20", rule: "x in " + inBenchList(str, 20), want: false},
+		{name: "missing root of a path of 12 segments", rule: pathRule(12), want: false, input: map[string]any{}},
 		{name: "upper-case literal", rule: `z eq "ASDADA"`, want: true},
 		{
 			name: "upper-case context value", rule: zEqAsdada, want: true,
