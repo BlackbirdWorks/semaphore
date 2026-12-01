@@ -140,11 +140,13 @@ func (s *Source) Nudge() bool {
 
 // Refresh implements [flagsource.Source]: it runs a pass that starts after the call, and returns when it ended.
 func (s *Source) Refresh(ctx context.Context) error {
+	// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one that
+	// answers it, and the one that started before it is not mistaken for it
 	s.mu.Lock()
 	need := s.started + 1
-	s.mu.Unlock()
 
 	s.wake()
+	s.mu.Unlock()
 
 	for {
 		s.mu.Lock()
@@ -221,6 +223,11 @@ func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
 
 	s.mu.Lock()
 	s.started++
+	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
+	select {
+	case <-s.nudge:
+	default:
+	}
 	s.mu.Unlock()
 
 	err := s.pass(ctx, out)
