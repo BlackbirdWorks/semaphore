@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/cleanpath"
@@ -41,8 +43,8 @@ import (
 // received, so the ones that read the route after the request was served (the span name, the access log) see it. The
 // metrics label reads it as well and sits next to the mux.
 //
-// The dedicated monitoring listener has the same chain without the tracing, the body dump and the metrics, as
-// before. The authentication and the ETag are per route: they are middleware of the operations.
+// The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced)
+// and without the body dump. The authentication and the ETag are per route: they are middleware of the operations.
 
 func (s *Server) tracingOptions() []tracing.Option {
 	// the meter provider is the one of the service: the HTTP server metrics of the requests go where the runtime
@@ -91,6 +93,25 @@ func (s *Server) tracingEnabled() bool {
 
 func (s *Server) tracing() middleware.Func {
 	return func(next http.Handler) http.Handler { return tracing.Handler(next, s.tracingOptions()...) }
+}
+
+// adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
+// other ops endpoints are noise that would flood the traces. The span is the one of the main chain (same middleware,
+// outermost), so the calls that the handler makes are its children.
+func (s *Server) adminTracing() middleware.Func {
+	return func(next http.Handler) http.Handler {
+		traced := s.tracing()(next)
+
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(path.Clean("/"+r.URL.Path), "/admin/") {
+				traced.ServeHTTP(w, r)
+
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // apiChain wraps the mux of the API listener.
@@ -149,12 +170,17 @@ func (s *Server) httpMetrics() middleware.Func {
 // monitoringChain wraps the mux of the ops listener: the request log, the access log, the HTTP metrics (the admin
 // API is measured there), the CORS rules and the recovery of a panic.
 func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
-	chain := []middleware.Func{
+	var chain []middleware.Func
+	if s.tracingEnabled() {
+		chain = append(chain, s.adminTracing())
+	}
+
+	chain = append(chain,
 		s.requestLogger(),
 		s.accessLog(),
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
-	}
+	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)
 	}

@@ -212,3 +212,71 @@ func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 
 	assert.Contains(t, requests, "GET "+v1FlagChange+"?apiKey=REDACTED")
 }
+
+// Test_TracingOps checks what the ops listener traces: the admin API, with the span of the main chain (the incoming
+// traceparent is the parent, the route is the name), and nothing else.
+func Test_TracingOps(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		method    string
+		path      string
+		wantName  string
+		wantSpans int
+	}{
+		{
+			name: "admin refresh", method: http.MethodPost, path: adminV1Retriever,
+			wantName: "POST /admin/v1/retriever/refresh", wantSpans: 1,
+		},
+		{
+			name: "admin validate", method: http.MethodPost, path: adminV1Flags,
+			wantName: "POST /admin/v1/flags/validate", wantSpans: 1,
+		},
+		{name: "readyz", method: http.MethodGet, path: readyzPath},
+		{name: "livez", method: http.MethodGet, path: livezPath},
+		{name: "metrics", method: http.MethodGet, path: metricsPath},
+		{name: "health", method: http.MethodGet, path: healthPath},
+		{name: "info", method: http.MethodGet, path: info},
+		{name: "pprof", method: http.MethodGet, path: heapPath},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+			t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+
+			srv := listenerServerTraced(t, provider)
+
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody)
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.Header.Set("Traceparent", traceparent)
+			req.Header.Set("X-Api-Key", "admin-key")
+
+			srv.OpsHandler().ServeHTTP(httptest.NewRecorder(), req)
+
+			spans := recorder.Ended()
+			require.Len(t, spans, tt.wantSpans)
+
+			if tt.wantSpans == 0 {
+				return
+			}
+
+			span := spans[0]
+			assert.Equal(t, tt.wantName, span.Name())
+			assert.Equal(t, trace.SpanKindServer, span.SpanKind())
+			assert.Equal(t, "00f067aa0e0e0e0e", span.Parent().SpanID().String())
+
+			attrs := map[attribute.Key]attribute.Value{}
+			for _, kv := range span.Attributes() {
+				attrs[kv.Key] = kv.Value
+			}
+
+			assert.Positive(t, attrs["http.response.status_code"].AsInt64())
+		})
+	}
+}

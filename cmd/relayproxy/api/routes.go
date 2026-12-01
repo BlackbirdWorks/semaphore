@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/pprof"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -26,20 +27,48 @@ import (
 type routeSet struct {
 	api huma.API
 	mux *http.ServeMux
+	// patterns are the routes of the mux (method and path, as registered), in the order of the registration.
+	patterns []string
+}
+
+// Handle registers a route. It is the only place that registers on the mux: every route of the listener, the ones of
+// huma (it registers its operations and its documents through [routeSet.HandleFunc]) included, is recorded here, so
+// that the routes a listener serves are known, not inferred from the documents.
+func (rs *routeSet) Handle(pattern string, h http.Handler) {
+	rs.patterns = append(rs.patterns, pattern)
+	rs.mux.Handle(pattern, h)
+}
+
+// HandleFunc registers a route, for huma.
+func (rs *routeSet) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	rs.Handle(pattern, http.HandlerFunc(h))
+}
+
+// ServeHTTP serves the request with the routes.
+func (rs *routeSet) ServeHTTP(w http.ResponseWriter, r *http.Request) { rs.mux.ServeHTTP(w, r) }
+
+// routes are the recorded routes, sorted.
+func (rs *routeSet) routes() []string {
+	out := slices.Clone(rs.patterns)
+	slices.Sort(out)
+
+	return out
 }
 
 func (s *Server) newRouteSet(docs bool) *routeSet {
-	mux := http.NewServeMux()
+	set := &routeSet{mux: http.NewServeMux()}
 	// what no route serves, a request with a method that the route does not serve included, is a 404.
-	mux.Handle("/", helper.Handle(func(http.ResponseWriter, *http.Request) error { return helper.ErrNotFound },
+	set.Handle("/", helper.Handle(func(http.ResponseWriter, *http.Request) error { return helper.ErrNotFound },
 		s.settings.Debug))
 
 	if docs {
 		// the documented entry point of the Swagger UI.
-		mux.Handle("GET /swagger/{$}", http.RedirectHandler("/swagger/index.html", http.StatusFound))
+		set.Handle("GET /swagger/{$}", http.RedirectHandler("/swagger/index.html", http.StatusFound))
 	}
 
-	return &routeSet{mux: mux, api: humago.New(mux, newHumaConfig(s.settings.Debug, docs))}
+	set.api = humago.New(set, newHumaConfig(s.settings.Debug, docs))
+
+	return set
 }
 
 // mergeOpenAPI adds the operations and the schemas of src to dst.
@@ -111,7 +140,7 @@ func register[I, O any](
 // pattern is the route of the mux, the parameters of the path are read with [http.Request.PathValue].
 func (rs *routeSet) raw(op *huma.Operation, pattern string, h http.Handler, mws ...middleware.Func) {
 	rs.api.OpenAPI().AddOperation(op)
-	rs.mux.Handle(op.Method+" "+pattern, middleware.Chain(h, mws...))
+	rs.Handle(op.Method+" "+pattern, middleware.Chain(h, mws...))
 }
 
 func (s *Server) userKeyAuth() middleware.KeyAuth {
@@ -157,7 +186,8 @@ func (s *Server) initRoutes() {
 
 	httpMetrics := s.httpMetrics()
 
-	s.apiHandler = s.apiChain(client.mux, httpMetrics)
+	s.apiHandler = s.apiChain(client, httpMetrics)
+	s.listenerRoutes.Main = client.routes()
 
 	if s.settings.MonitoringPort == 0 {
 		return
@@ -172,10 +202,11 @@ func (s *Server) initRoutes() {
 		ops.api.OpenAPI().Info.Version = s.settings.Version
 		// one document describes the whole API: the operations of both listeners, served by the ops listener.
 		mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
-		primeDocs(ops.mux)
+		primeDocs(ops)
 	}
 
-	s.monitoringHandler = s.monitoringChain(ops.mux, httpMetrics)
+	s.monitoringHandler = s.monitoringChain(ops, httpMetrics)
+	s.listenerRoutes.Ops = ops.routes()
 }
 
 // addClientRoutes registers the endpoints a client SDK calls: the evaluation (GO Feature Flag and OFREP), the data
@@ -313,7 +344,7 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 			h = promhttp.InstrumentMetricHandler(s.services.Metrics.Registry, h)
 		}
 
-		routes.mux.Handle("GET /metrics", h)
+		routes.Handle("GET /metrics", h)
 	}
 
 	api.OpenAPI().AddOperation(operationPprof())
@@ -333,10 +364,10 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 			"/mutex":        pprof.Handler("mutex").ServeHTTP,
 			"/threadcreate": pprof.Handler("threadcreate").ServeHTTP,
 		} {
-			routes.mux.Handle("GET "+prefix+name, handler)
+			routes.Handle("GET "+prefix+name, handler)
 		}
 
-		routes.mux.Handle("POST "+prefix+"/symbol", http.HandlerFunc(pprof.Symbol))
+		routes.Handle("POST "+prefix+"/symbol", http.HandlerFunc(pprof.Symbol))
 	}
 }
 
@@ -358,14 +389,14 @@ func (s *Server) addProbeRoutes(routes *routeSet) {
 		return
 	}
 
-	routes.mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
+	routes.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
 		writeProbe(w, http.StatusOK, model.LiveResponse{Live: true})
 	})
-	routes.mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	routes.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		code, body := probes.Ready()
 		writeProbe(w, code, body)
 	})
-	routes.mux.HandleFunc("GET /startupz", func(w http.ResponseWriter, _ *http.Request) {
+	routes.HandleFunc("GET /startupz", func(w http.ResponseWriter, _ *http.Request) {
 		code, body := probes.Started()
 		writeProbe(w, code, body)
 	})

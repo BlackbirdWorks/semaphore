@@ -15,6 +15,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
@@ -36,38 +38,71 @@ const (
 		"endpoints are not served (define a listener with the role ops to serve them)"
 	settingNeedsOps   = "A setting needs the ops listener and none is configured, so it has no effect"
 	decideOwnerOfPath = "decide: client SDK API (main port) or ops"
+	catchAll          = "/"
+	heapPath          = "/debug/pprof/heap"
 )
 
-// clientRoutes are the routes of the main listener: what a client SDK (GO Feature Flag or OFREP) calls.
+// clientRoutes are the routes of the main listener: what a client SDK (GO Feature Flag or OFREP) calls, and the
+// route that answers 404 to everything else.
 func clientRoutes() []string {
 	return []string{
+		catchAll,
 		"GET /stream/v1/sse/flag/change",
 		"GET /stream/v1/ws/flag/change",
 		routeFlagChange,
 		"GET /ws/v1/flag/change",
 		"POST /ofrep/v1/evaluate/flags",
-		"POST /ofrep/v1/evaluate/flags/{key}",
+		"POST /ofrep/v1/evaluate/flags/{flagKey}",
 		"POST /v1/allflags",
 		"POST /v1/data/collector",
-		"POST /v1/feature/{flag_key}/eval",
+		"POST /v1/feature/{flagKey}/eval",
 		"POST /v1/flag/configuration",
 	}
 }
 
-// opsRoutes are the routes of the ops listener: everything that is not a client SDK call.
-func opsRoutes() []string {
-	return []string{
-		"GET /debug/pprof/",
+// opsConfig is a configuration of the ops listener.
+type opsConfig struct {
+	pprof, swagger, probes, metrics bool
+}
+
+// opsRoutes are the routes of the ops listener for a configuration: everything that is not a client SDK call.
+func opsRoutes(conf opsConfig) []string {
+	out := []string{
+		catchAll,
 		"GET /health",
 		"GET /info",
-		"GET /livez",
-		"GET /metrics",
 		"GET /openfeature/v0/manifest",
-		"GET /readyz",
-		"GET /startupz",
 		"POST /admin/v1/flags/validate",
 		"POST /admin/v1/retriever/refresh",
 	}
+
+	if conf.metrics {
+		out = append(out, "GET /metrics")
+	}
+
+	if conf.probes {
+		out = append(out, "GET /livez", "GET /readyz", "GET /startupz")
+	}
+
+	if conf.pprof {
+		for _, name := range []string{
+			"allocs", "block", "cmdline", "goroutine", "heap", "mutex", "profile", "symbol", "threadcreate", "trace",
+		} {
+			out = append(out, "GET /debug/pprof/"+name)
+		}
+
+		out = append(out, "GET /debug/pprof/{$}", "POST /debug/pprof/symbol")
+	}
+
+	if conf.swagger {
+		out = append(out,
+			"GET /swagger/{$}", "GET /swagger/index.html", "GET /swagger/openapi.json",
+			"GET /swagger/openapi-3.0.json", "GET /swagger/openapi.yaml", "GET /swagger/openapi-3.0.yaml")
+	}
+
+	slices.Sort(out)
+
+	return out
 }
 
 // opsPaths are the paths that only the ops listener serves, one request each.
@@ -82,7 +117,7 @@ func opsPaths() []string {
 		readyzPath,
 		startupzPath,
 		"/debug/pprof/",
-		"/debug/pprof/heap",
+		heapPath,
 		"/swagger/index.html",
 		"/swagger/openapi.json",
 		"/openfeature/v0/manifest",
@@ -138,28 +173,37 @@ func ask(t *testing.T, handler http.Handler, method, target string) answer {
 	return answer{status: rec.Code, body: string(body), headers: headers}
 }
 
-// concretePath gives a value to the parameters of a path template.
-func concretePath(route string) string {
-	out := route
-
-	for {
-		start := strings.IndexByte(out, '{')
-		if start < 0 {
-			return out
-		}
-
-		end := strings.IndexByte(out, '}')
-		out = out[:start] + "some-key" + out[end+1:]
-	}
-}
-
-// served is the set of the documented routes (method and path template) that the handler serves: the routes whose
-// answer is not the answer to an unknown path.
-func served(t *testing.T, handler http.Handler) []string {
+// routesServer is a server with an ops listener in a configuration.
+func routesServer(t *testing.T, conf opsConfig) api.Server {
 	t.Helper()
 
-	unknown := ask(t, handler, http.MethodGet, "/nope")
+	metrics := &metric.Metrics{}
+	if conf.metrics {
+		var err error
 
+		metrics, err = metric.NewMetrics()
+		require.NoError(t, err)
+	}
+
+	var monitoring service.Monitoring = okMonitoring{}
+	if conf.probes {
+		monitoring = &probeService{mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}}}
+	}
+
+	cfg := testConfig(t)
+	cfg.settings.MonitoringPort = 1
+	cfg.settings.Pprof = conf.pprof
+	cfg.settings.Swagger = conf.swagger
+	cfg.flags = newDefaultFlags(t, nil)
+
+	return newTestServer(t, cfg, &service.Services{
+		Metrics: metrics, WebsocketService: stream.NewWebsocketService(), MonitoringService: monitoring,
+	}, newTestLogger(t).Slog)
+}
+
+// documentedRoutes are the operations of the OpenAPI document, as routes of a mux with the names of the parameters
+// and the end of a directory pattern removed.
+func documentedRoutes() []string {
 	var out []string
 
 	for path, item := range api.OpenAPI().Paths {
@@ -167,13 +211,8 @@ func served(t *testing.T, handler http.Handler) []string {
 			http.MethodGet: item.Get, http.MethodPost: item.Post, http.MethodPut: item.Put,
 			http.MethodDelete: item.Delete, http.MethodPatch: item.Patch,
 		} {
-			if op == nil {
-				continue
-			}
-
-			got := ask(t, handler, method, concretePath(path))
-			if got.status != unknown.status || got.body != unknown.body {
-				out = append(out, method+" "+path)
+			if op != nil {
+				out = append(out, method+" "+normalizeRoute(path))
 			}
 		}
 	}
@@ -183,57 +222,91 @@ func served(t *testing.T, handler http.Handler) []string {
 	return out
 }
 
-// TestServer_ListenerRoutes is the guard of the split: the main listener serves the client SDK APIs and nothing
-// else, the ops listener serves the rest, and no route is served by both. A route that is added without a place
-// fails here: decide whether it is a client SDK API (main port) or an ops endpoint.
+// normalizeRoute drops the names of the parameters of a path, and the end of a pattern that matches a directory only.
+func normalizeRoute(route string) string {
+	var out strings.Builder
+
+	for rest := strings.ReplaceAll(route, "/{$}", "/"); rest != ""; {
+		start := strings.IndexByte(rest, '{')
+		if start < 0 {
+			out.WriteString(rest)
+
+			break
+		}
+
+		end := strings.IndexByte(rest, '}')
+		out.WriteString(rest[:start])
+		out.WriteString("{}")
+
+		rest = rest[end+1:]
+	}
+
+	return out.String()
+}
+
+// TestServer_ListenerRoutes is the guard of the split. Every route of a listener is recorded where it is registered
+// (the ones that huma registers included), so the guard reads what the routers hold, not a list of documents: the main
+// listener holds the client SDK APIs and nothing else, the ops listener the rest for its configuration, and no route
+// is on both. A route that is added without a place fails here: decide whether it is a client SDK API (main port) or
+// an ops endpoint.
 func TestServer_ListenerRoutes(t *testing.T) {
 	t.Parallel()
 
-	srv := listenerServer(t, 1, newTestLogger(t).Slog)
-	mainServed := served(t, srv.Handler())
-	opsServed := served(t, srv.OpsHandler())
-
 	tests := []struct {
-		name   string
-		served []string
-		want   []string
+		name string
+		conf opsConfig
 	}{
-		{name: "main listener", served: mainServed, want: clientRoutes()},
-		{name: "ops listener", served: opsServed, want: opsRoutes()},
+		{name: "everything on", conf: opsConfig{pprof: true, swagger: true, probes: true, metrics: true}},
+		{name: "nothing optional", conf: opsConfig{}},
+		{name: "pprof only", conf: opsConfig{pprof: true}},
+		{name: "swagger only", conf: opsConfig{swagger: true}},
+		{name: "probes only", conf: opsConfig{probes: true}},
+		{name: "metrics only", conf: opsConfig{metrics: true}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, tt.served, decideOwnerOfPath)
+			srv := routesServer(t, tt.conf)
+			got := srv.Routes()
+
+			assert.Equal(t, clientRoutes(), got.Main, decideOwnerOfPath)
+			assert.Equal(t, opsRoutes(tt.conf), got.Ops, decideOwnerOfPath)
+
+			for _, route := range got.Main {
+				if route != catchAll {
+					assert.NotContains(t, got.Ops, route, decideOwnerOfPath)
+				}
+			}
 		})
 	}
 
-	t.Run("no route is on both listeners", func(t *testing.T) {
+	t.Run("every documented operation has a listener", func(t *testing.T) {
 		t.Parallel()
 
-		for _, route := range mainServed {
-			assert.NotContains(t, opsServed, route, decideOwnerOfPath)
+		srv := routesServer(t, opsConfig{pprof: true, swagger: true, probes: true, metrics: true})
+		got := srv.Routes()
+
+		held := make([]string, 0, len(got.Main)+len(got.Ops))
+
+		for _, route := range append(got.Main, got.Ops...) {
+			held = append(held, normalizeRoute(route))
+		}
+
+		for _, route := range documentedRoutes() {
+			assert.Contains(t, held, route, decideOwnerOfPath)
 		}
 	})
 
-	t.Run("every documented route has a listener", func(t *testing.T) {
+	t.Run("no ops listener holds no ops route", func(t *testing.T) {
 		t.Parallel()
 
-		documented := len(mainServed) + len(opsServed)
+		srv := listenerServer(t, 0, newTestLogger(t).Slog)
+		got := srv.Routes()
 
-		count := 0
-
-		for _, item := range api.OpenAPI().Paths {
-			for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Delete, item.Patch} {
-				if op != nil {
-					count++
-				}
-			}
-		}
-
-		assert.Equal(t, count, documented, decideOwnerOfPath)
+		assert.Equal(t, clientRoutes(), got.Main, decideOwnerOfPath)
+		assert.Empty(t, got.Ops)
 	})
 }
 
@@ -288,7 +361,7 @@ func TestServer_OpsListener(t *testing.T) {
 			onOps: true,
 		},
 		{name: "startupz", method: http.MethodGet, path: startupzPath, wantStatus: http.StatusOK, onOps: true},
-		{name: "pprof", method: http.MethodGet, path: "/debug/pprof/heap", wantStatus: http.StatusOK, onOps: true},
+		{name: "pprof", method: http.MethodGet, path: heapPath, wantStatus: http.StatusOK, onOps: true},
 		{name: "swagger", method: http.MethodGet, path: swaggerOpenapiJSON, wantStatus: http.StatusOK, onOps: true},
 		{
 			name: "admin refresh needs the admin key", method: http.MethodPost, path: adminV1Retriever,
@@ -417,4 +490,53 @@ func TestServer_StartLog(t *testing.T) {
 			assert.ElementsMatch(t, tt.wantWarnings, warned)
 		})
 	}
+}
+
+// listenerServerTraced is listenerServer with the spans going to the provider.
+func listenerServerTraced(t *testing.T, provider *sdktrace.TracerProvider) api.Server {
+	t.Helper()
+
+	metrics, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	conf := testConfig(t)
+	conf.settings.MonitoringPort = 1
+	conf.settings.Pprof = true
+	conf.keys = mock.Keys{Evaluation: []string{"eval-key"}, Admin: []string{"admin-key"}}
+	conf.flags = newDefaultFlags(t, nil)
+
+	return newTestServer(t, conf, &service.Services{
+		Metrics: metrics,
+		MonitoringService: &probeService{
+			mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+		},
+	}, newTestLogger(t).Slog, api.WithTracing(provider, propagation.TraceContext{}))
+}
+
+// TestServer_OpsPanic checks that a panic of a handler of the ops listener is recovered: the answer is a 500, and the
+// listener serves the next request.
+func TestServer_OpsPanic(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	conf := testConfig(t)
+	conf.settings.MonitoringPort = 1
+	srv := newTestServer(t, conf, &service.Services{MonitoringService: panicMonitoring{}}, logger)
+
+	tests := []struct {
+		name       string
+		path       string
+		wantStatus int
+	}{
+		{name: "the handler panics", path: healthPath, wantStatus: http.StatusInternalServerError},
+		{name: "the next request is served", path: info, wantStatus: http.StatusOK},
+		{name: "the handler panics again", path: healthPath, wantStatus: http.StatusInternalServerError},
+	}
+
+	for _, tt := range tests {
+		got := ask(t, srv.OpsHandler(), http.MethodGet, tt.path)
+		assert.Equal(t, tt.wantStatus, got.status, tt.name)
+	}
+
+	assert.Equal(t, 2, logs.FilterMessage("panic recovered").Len())
 }
