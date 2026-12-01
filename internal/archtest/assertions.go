@@ -104,13 +104,15 @@ type listedPackage struct {
 		Path      string `json:"path"`
 		GoVersion string `json:"goVersion"`
 	} `json:"module"`
-	ImportPath string            `json:"importPath"`
-	Name       string            `json:"name"`
-	Dir        string            `json:"dir"`
-	ImportMap  map[string]string `json:"importMap"`
-	Imports    []string          `json:"imports"`
-	GoFiles    []string          `json:"goFiles"`
-	DepOnly    bool              `json:"depOnly"`
+	ImportPath   string            `json:"importPath"`
+	Name         string            `json:"name"`
+	Dir          string            `json:"dir"`
+	ImportMap    map[string]string `json:"importMap"`
+	Imports      []string          `json:"imports"`
+	GoFiles      []string          `json:"goFiles"`
+	TestGoFiles  []string          `json:"testGoFiles"`
+	XTestGoFiles []string          `json:"xTestGoFiles"`
+	DepOnly      bool              `json:"depOnly"`
 }
 
 // site is one assertion that the rule flags, before the allow-list judges it.

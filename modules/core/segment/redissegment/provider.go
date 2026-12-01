@@ -4,21 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"maps"
 	"math"
 	"net"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
 // Client is the part of a go-redis client that the provider uses. A [redis.UniversalClient] (a single node, a
@@ -126,52 +123,17 @@ func checkContextTimeout(client Client) error {
 	return nil
 }
 
-// MaxInitProbes is the most namespaces that Init probes, the set and the keys layouts together: a provider with
-// segments in more namespaces checks the first MaxInitProbes of them by name, so startup stays one small pipeline.
-const MaxInitProbes = 16
-
-// probeKeys returns the keys that Init probes. A namespace is the key of a set up to its hash tag, or the prefix of
-// the member keys. Each distinct namespace is probed once, with the key of its first segment by name, and at most
-// MaxInitProbes namespaces are probed (the first ones by namespace and name), sets and keys layouts each.
-func probeKeys(segs map[string]*segmentConfig) ([]string, []string) {
-	names := make([]string, 0, len(segs))
-	for name := range segs {
-		names = append(names, name)
+// placements returns where the members of each segment are, for the probes of Init.
+func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOptions {
+	out := make(map[string]redisproto.SegmentOptions, len(segs))
+	for name, cfg := range segs {
+		out[name] = redisproto.SegmentOptions{
+			Layout: cfg.layout, Key: cfg.key, VersionKey: cfg.versionKey, Snapshot: cfg.snapshot,
+		}
 	}
 
-	slices.Sort(names)
-
-	var sets, members []string
-
-	seen := map[string]bool{}
-
-	for _, name := range names {
-		cfg := segs[name]
-
-		namespace, probe := cfg.key, cfg.key
-		list := &sets
-
-		if cfg.layout == LayoutKeys {
-			probe, list = cfg.key+probeID, &members
-		} else if tag := strings.IndexByte(cfg.key, '{'); tag >= 0 {
-			namespace = cfg.key[:tag]
-		}
-
-		id := string(cfg.layout) + "|" + namespace
-		if seen[id] || len(sets)+len(members) >= MaxInitProbes {
-			continue
-		}
-
-		seen[id] = true
-
-		*list = append(*list, probe)
-	}
-
-	return sets, members
+	return out
 }
-
-// probeID is the id that the probes of Init look up.
-const probeID = "init-probe"
 
 // New returns a Provider that reads through client. The caller owns the client and closes it. A go-redis client
 // must have ContextTimeoutEnabled set (Dial does it): New fails with ErrContextTimeoutDisabled when the client
@@ -241,7 +203,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 		prov.segs[name] = cfg
 	}
 
-	prov.probeSets, prov.probeKeys = probeKeys(prov.segs)
+	prov.probeSets, prov.probeKeys = redisproto.ProbeKeys(placements(prov.segs))
 
 	return prov, nil
 }
@@ -510,24 +472,12 @@ func validShape(val any, shape int) bool {
 }
 
 // isTransportErr tells whether err is the end of the connection or of the context, or a failure to get a
-// connection: EOF, a reset, a closed or timed out socket, a dial error, a cancelled or expired context, and the
-// sentinels of go-redis v9 for a connection that cannot be had (ErrClosed, ErrPoolExhausted, ErrPoolTimeout: they
-// are all the exported errors of the client that are not replies of the store; ErrCrossSlot and ErrNoScript are
-// replies). A parse error or any other protocol error is not.
+// connection: see [redisproto.IsTransportErr]. The sentinels of go-redis v9 for a connection that cannot be had
+// (ErrClosed, ErrPoolExhausted, ErrPoolTimeout) are added: they are all the exported errors of the client that are
+// not replies of the store (ErrCrossSlot and ErrNoScript are replies). A parse error or any other protocol error is
+// not.
 func isTransportErr(err error) bool {
-	for _, sentinel := range [...]error{
-		io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, context.Canceled, context.DeadlineExceeded,
-		syscall.ECONNRESET, syscall.EPIPE,
-		redis.ErrClosed, redis.ErrPoolExhausted, redis.ErrPoolTimeout,
-	} {
-		if errors.Is(err, sentinel) {
-			return true
-		}
-	}
-
-	_, ok := errors.AsType[net.Error](err)
-
-	return ok
+	return redisproto.IsTransportErr(err, redis.ErrClosed, redis.ErrPoolExhausted, redis.ErrPoolTimeout)
 }
 
 // completed tells whether a command that carries an error got its reply before the pipeline failed. go-redis reads
@@ -979,12 +929,17 @@ func (p *Provider) probe(ctx context.Context) error {
 	for _, key := range sets {
 		switch {
 		case scripted:
-			scripts = append(scripts,
-				initCheck{pipe.Do(callCtx, "eval_ro", Script, 1, key, probeID), "EVAL_RO", scriptShape},
-				initCheck{pipe.Do(callCtx, "evalsha_ro", ScriptSHA, 1, key, probeID), "EVALSHA_RO", scriptShape},
+			scripts = append(
+				scripts,
+				initCheck{pipe.Do(callCtx, "eval_ro", Script, 1, key, redisproto.ProbeID), "EVAL_RO", scriptShape},
+				initCheck{
+					pipe.Do(callCtx, "evalsha_ro", ScriptSHA, 1, key, redisproto.ProbeID),
+					"EVALSHA_RO",
+					scriptShape,
+				},
 			)
 		default:
-			checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, probeID), "SMISMEMBER", 1})
+			checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
 
 			if p.missing == MissingUnknown {
 				checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
@@ -1031,63 +986,18 @@ func (p *Provider) probe(ctx context.Context) error {
 	return nil
 }
 
-// snapshotProbe is one probe of the snapshot mode: the command, its key and the name that an error of Init gives.
-type snapshotProbe struct {
-	name string
-	key  string
-}
-
-// snapshotProbes returns the probes of the snapshot mode, each key once, at most budget of them: SSCAN of the set of
-// each segment that is configured for the snapshot, GET of its version key. The segments are taken by name.
-func snapshotProbes(segs map[string]*segmentConfig, budget int) []snapshotProbe {
-	var probes []snapshotProbe
-
-	seen := map[snapshotProbe]bool{}
-	add := func(probe snapshotProbe) {
-		if !seen[probe] && len(probes) < budget {
-			seen[probe] = true
-			probes = append(probes, probe)
-		}
-	}
-
-	for _, name := range slices.Sorted(maps.Keys(segs)) {
-		cfg := segs[name]
-		if !cfg.snapshot {
-			continue
-		}
-
-		if cfg.layout == LayoutSet {
-			add(snapshotProbe{name: "SSCAN", key: cfg.key})
-		}
-
-		if cfg.versionKey != "" {
-			add(snapshotProbe{name: "GET", key: cfg.versionKey})
-		}
-	}
-
-	return probes
-}
-
-// probePlan splits the cap of MaxInitProbes between the probes of Init: the snapshot probes come first, so a provider
-// with many lookup namespaces cannot crowd out the permission check of a snapshot segment, and the lookup probes take
-// what is left, at least one when there is a lookup namespace.
-func (p *Provider) probePlan() ([]string, []string, []snapshotProbe) {
-	reserved := min(len(p.probeSets)+len(p.probeKeys), 1) // a lookup probe always runs: it detects the script commands
-	snaps := snapshotProbes(p.segs, MaxInitProbes-reserved)
-	room := MaxInitProbes - len(snaps)
-	sets := p.probeSets[:min(len(p.probeSets), room)]
-	keys := p.probeKeys[:min(len(p.probeKeys), room-len(sets))]
-
-	return sets, keys, snaps
+// probePlan splits the cap of MaxInitProbes between the probes of Init, see [redisproto.PlanProbes].
+func (p *Provider) probePlan() ([]string, []string, []redisproto.SnapshotProbe) {
+	return redisproto.PlanProbes(p.probeSets, p.probeKeys, placements(p.segs))
 }
 
 // probeSnapshot probes the commands of the snapshot mode on the segments that are configured for it, on the node that
 // the snapshot reads use (the primary of the slot of the key). The probes count inside MaxInitProbes with the lookup
 // probes, and each key is probed once. A missing version key is the answer nil, not a failure. A refused command is
 // an error of Init that names it.
-func (p *Provider) probeSnapshot(ctx context.Context, probes []snapshotProbe) error {
+func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.SnapshotProbe) error {
 	for _, probe := range probes {
-		node, err := p.primaryOf(ctx, probe.key)
+		node, err := p.primaryOf(ctx, probe.Key)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrInit, err)
 		}
@@ -1096,10 +1006,10 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []snapshotProbe) er
 		pipe := node.Pipeline()
 
 		var cmd *redis.Cmd
-		if probe.name == "SSCAN" {
-			cmd = pipe.Do(callCtx, "sscan", probe.key, "0", "COUNT", 1)
+		if probe.Name == redisproto.CommandSScan {
+			cmd = pipe.Do(callCtx, "sscan", probe.Key, "0", "COUNT", 1)
 		} else {
-			cmd = pipe.Do(callCtx, "get", probe.key)
+			cmd = pipe.Do(callCtx, "get", probe.Key)
 		}
 
 		_, execErr := pipe.Exec(callCtx)
@@ -1118,7 +1028,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []snapshotProbe) er
 		p.record(class)
 
 		if class == ClassServer {
-			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, probe.name, ErrServer)
+			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, probe.Name, ErrServer)
 		}
 
 		return fmt.Errorf("%w: %w", ErrInit, (&LookupError{Class: class}).Unwrap())
@@ -1135,7 +1045,7 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 	}
 
 	for _, key := range sets {
-		members := redis.NewCmd(callCtx, "smismember", key, probeID)
+		members := redis.NewCmd(callCtx, "smismember", key, redisproto.ProbeID)
 		exists := redis.NewCmd(callCtx, "exists", key)
 
 		_, execErr := p.tx.TxPipelined(callCtx, func(pipe redis.Pipeliner) error {
@@ -1206,8 +1116,8 @@ func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string
 
 	for _, key := range sets {
 		plain = append(plain,
-			initCheck{pipe.Do(callCtx, "eval", Script, 1, key, probeID), "EVAL", scriptShape},
-			initCheck{pipe.Do(callCtx, "evalsha", ScriptSHA, 1, key, probeID), "EVALSHA", scriptShape},
+			initCheck{pipe.Do(callCtx, "eval", Script, 1, key, redisproto.ProbeID), "EVAL", scriptShape},
+			initCheck{pipe.Do(callCtx, "evalsha", ScriptSHA, 1, key, redisproto.ProbeID), "EVALSHA", scriptShape},
 		)
 	}
 

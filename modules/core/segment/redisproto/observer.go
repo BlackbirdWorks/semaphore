@@ -1,4 +1,4 @@
-package redissegment
+package redisproto
 
 import (
 	"sync/atomic"

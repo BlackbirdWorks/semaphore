@@ -6,23 +6,12 @@ import (
 	"fmt"
 	"iter"
 	"strconv"
-	"strings"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
-
-// ScanCount is the COUNT hint of each SSCAN page of [Provider.Members].
-const ScanCount = 1000
-
-// MaxScanPages is the most pages that one scan may take: a store that keeps answering pages (a cursor loop) fails the
-// scan instead of running for ever. At a COUNT of 1000 it is a set of more than a billion members.
-const MaxScanPages = 1 << 20
-
-// versionPrefix is put before a value that was read from a version key, so that no stored value can be equal to
-// [segment.AbsentVersion], the token of a version key that does not exist.
-const versionPrefix = "v:"
 
 var (
 	_ segment.SnapshotSource = (*Provider)(nil)
@@ -138,7 +127,7 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 
-	cmd, err := p.run(ctx, node, "GET", cfg.versionKey)
+	cmd, err := p.run(ctx, node, redisproto.CommandGet, cfg.versionKey)
 	if errors.Is(err, redis.Nil) {
 		return segment.AbsentVersion, nil
 	}
@@ -154,7 +143,7 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		return "", fmt.Errorf("%w: version of %q: %w", ErrProtocol, name, err)
 	}
 
-	return versionPrefix + token, nil
+	return redisproto.VersionPrefix + token, nil
 }
 
 // Members implements [segment.SnapshotSource] for the set layout: SSCAN pages of ScanCount members, all of them read
@@ -214,10 +203,10 @@ func (p *Provider) scanSet(
 
 	for pages := 0; ; pages++ {
 		if pages >= MaxScanPages {
-			return seen, p.badPage(name, errTooManyPages, yield)
+			return seen, p.badPage(name, redisproto.ErrTooManyPages, yield)
 		}
 
-		cmd, err := p.run(ctx, node, "SSCAN", key, cursor, "COUNT", ScanCount)
+		cmd, err := p.run(ctx, node, redisproto.CommandSScan, key, cursor, "COUNT", ScanCount)
 		if err != nil {
 			yield("", err)
 
@@ -242,7 +231,7 @@ func (p *Provider) scanSet(
 		}
 
 		if next == cursor {
-			return seen, p.badPage(name, errCursorLoop, yield)
+			return seen, p.badPage(name, redisproto.ErrCursorLoop, yield)
 		}
 
 		cursor = next
@@ -257,18 +246,6 @@ func (p *Provider) badPage(name string, cause error, yield func(string, error) b
 	return false
 }
 
-const (
-	// scanReplyLen is the length of the reply of SSCAN: the cursor and the list.
-	scanReplyLen = 2
-)
-
-var (
-	errScanShape    = errors.New("a scan reply is not a cursor and a list of strings")
-	errScanCursor   = errors.New("the cursor of a scan reply is not a number")
-	errCursorLoop   = errors.New("the scan returned the cursor that it was sent")
-	errTooManyPages = errors.New("the scan took more pages than the limit")
-)
-
 // scanPage reads the reply of SSCAN strictly: a cursor that is a non-empty string of digits, and a list of strings.
 func scanPage(cmd *redis.Cmd) (string, []string, error) {
 	val, err := cmd.Slice()
@@ -276,20 +253,20 @@ func scanPage(cmd *redis.Cmd) (string, []string, error) {
 		return "", nil, fmt.Errorf("reading the scan reply: %w", err)
 	}
 
-	if len(val) != scanReplyLen {
-		return "", nil, errScanShape
+	if len(val) != redisproto.ScanReplyLen {
+		return "", nil, redisproto.ErrScanShape
 	}
 
 	cursor, isText := val[0].(string)
 	items, isList := val[1].([]any)
 
 	if !isText || !isList {
-		return "", nil, errScanShape
+		return "", nil, redisproto.ErrScanShape
 	}
 
 	_, parseErr := strconv.ParseUint(cursor, 10, 64)
 	if parseErr != nil {
-		return "", nil, errScanCursor
+		return "", nil, redisproto.ErrScanCursor
 	}
 
 	members := make([]string, 0, len(items))
@@ -297,7 +274,7 @@ func scanPage(cmd *redis.Cmd) (string, []string, error) {
 	for _, item := range items {
 		member, ok := item.(string)
 		if !ok {
-			return "", nil, errScanShape
+			return "", nil, redisproto.ErrScanShape
 		}
 
 		members = append(members, member)
@@ -306,12 +283,12 @@ func scanPage(cmd *redis.Cmd) (string, []string, error) {
 	return cursor, members, nil
 }
 
-// isWrongType reports whether the store answered that the key holds another kind of value: an error about one set, not
-// of the store (a loading store or a cluster that is down answers other errors).
+// isWrongType reports whether the store answered that the key holds another kind of value, see
+// [redisproto.IsWrongTypeReply].
 func isWrongType(err error) bool {
 	if _, ok := errors.AsType[redis.Error](err); !ok {
 		return false
 	}
 
-	return strings.HasPrefix(err.Error(), "WRONGTYPE")
+	return redisproto.IsWrongTypeReply(err.Error())
 }

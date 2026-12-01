@@ -3,12 +3,11 @@ package valkeysegment
 import (
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
 // Init checks that the store answers (a PING under the timeout of the provider) and that it has the commands that
@@ -81,7 +80,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 // probeReply checks that the reply of a probe has the shape that Contains reads: a list of one 0 or 1 for
 // SMISMEMBER, a 0 or 1 for EXISTS.
 func probeReply(res valkey.ValkeyResult, name string) error {
-	if name == cmdSScan || name == cmdGet {
+	if name == redisproto.CommandSScan || name == redisproto.CommandGet {
 		err := res.Error()
 		if err != nil && !valkey.IsValkeyNil(err) {
 			return err //nolint:wrapcheck // classified by the caller
@@ -111,7 +110,7 @@ func (p *Provider) probeCommands(builder *valkey.Builder) ([]valkey.Completed, [
 	sets, keys, snaps := p.probePlan()
 
 	for _, key := range sets {
-		cmds = append(cmds, builder.Smismember().Key(key).Member(probeID).Build())
+		cmds = append(cmds, builder.Smismember().Key(key).Member(redisproto.ProbeID).Build())
 		names = append(names, "SMISMEMBER")
 
 		if p.missing == MissingUnknown {
@@ -126,13 +125,13 @@ func (p *Provider) probeCommands(builder *valkey.Builder) ([]valkey.Completed, [
 	}
 
 	for _, probe := range snaps {
-		if probe.name == cmdSScan {
-			cmds = append(cmds, builder.Sscan().Key(probe.key).Cursor(0).Count(1).Build())
+		if probe.Name == redisproto.CommandSScan {
+			cmds = append(cmds, builder.Sscan().Key(probe.Key).Cursor(0).Count(1).Build())
 		} else {
-			cmds = append(cmds, builder.Get().Key(probe.key).Build())
+			cmds = append(cmds, builder.Get().Key(probe.Key).Build())
 		}
 
-		names = append(names, probe.name)
+		names = append(names, probe.Name)
 	}
 
 	return cmds, names
@@ -265,53 +264,7 @@ func (r *result) readExists(out []segment.State, slots []int, results []valkey.V
 	}
 }
 
-// probePlan splits the cap of MaxInitProbes between the probes of Init: the snapshot probes come first, so a provider
-// with many lookup namespaces cannot crowd out the permission check of a snapshot segment, and the lookup probes take
-// what is left, at least one when there is a lookup namespace.
-func (p *Provider) probePlan() ([]string, []string, []snapshotProbe) {
-	reserved := min(len(p.probeSets)+len(p.probeKeys), 1) // a lookup probe always runs: it detects the script commands
-	snaps := snapshotProbes(p.segs, MaxInitProbes-reserved)
-	room := MaxInitProbes - len(snaps)
-	sets := p.probeSets[:min(len(p.probeSets), room)]
-	keys := p.probeKeys[:min(len(p.probeKeys), room-len(sets))]
-
-	return sets, keys, snaps
-}
-
-// snapshotProbe is one probe of the snapshot mode: the command name and its key.
-type snapshotProbe struct {
-	name string
-	key  string
-}
-
-// snapshotProbes returns the probes of the snapshot mode, each key once, at most budget of them: SSCAN of the set of
-// each segment that is configured for the snapshot, GET of its version key. They count inside MaxInitProbes with the
-// lookup probes. The client never sends them to a replica (see [Dial]), so they run on the node that the reads use.
-func snapshotProbes(segs map[string]*segmentConfig, budget int) []snapshotProbe {
-	var probes []snapshotProbe
-
-	seen := map[snapshotProbe]bool{}
-	add := func(probe snapshotProbe) {
-		if !seen[probe] && len(probes) < budget {
-			seen[probe] = true
-			probes = append(probes, probe)
-		}
-	}
-
-	for _, name := range slices.Sorted(maps.Keys(segs)) {
-		cfg := segs[name]
-		if !cfg.snapshot {
-			continue
-		}
-
-		if cfg.layout == LayoutSet {
-			add(snapshotProbe{name: cmdSScan, key: cfg.key})
-		}
-
-		if cfg.versionKey != "" {
-			add(snapshotProbe{name: cmdGet, key: cfg.versionKey})
-		}
-	}
-
-	return probes
+// probePlan splits the cap of MaxInitProbes between the probes of Init, see [redisproto.PlanProbes].
+func (p *Provider) probePlan() ([]string, []string, []redisproto.SnapshotProbe) {
+	return redisproto.PlanProbes(p.probeSets, p.probeKeys, placements(p.segs))
 }

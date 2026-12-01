@@ -6,22 +6,22 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
-// The defaults and limits are the ones of package redissegment.
+// The defaults and limits are the ones of package redisproto.
 const (
 	// DefaultTimeout is the per-call timeout when Options.Timeout is zero.
-	DefaultTimeout = redissegment.DefaultTimeout
+	DefaultTimeout = redisproto.DefaultTimeout
 	// DefaultKeyPrefix is the prefix of the keys of the segments when Options.KeyPrefix is empty.
-	DefaultKeyPrefix = redissegment.DefaultKeyPrefix
+	DefaultKeyPrefix = redisproto.DefaultKeyPrefix
 	// DefaultMaxIDBytes is the longest id that is looked up when Options.MaxIDBytes is zero.
-	DefaultMaxIDBytes = redissegment.DefaultMaxIDBytes
+	DefaultMaxIDBytes = redisproto.DefaultMaxIDBytes
 	// MaxIDsPerCommand is the most ids that one SMISMEMBER carries: a segment with more ids in a call is several
 	// commands in the same DoMulti.
-	MaxIDsPerCommand = redissegment.MaxIDsPerCommand
+	MaxIDsPerCommand = redisproto.MaxIDsPerCommand
 	// MaxInitProbes is the most namespaces that Init probes.
-	MaxInitProbes = redissegment.MaxInitProbes
+	MaxInitProbes = redisproto.MaxInitProbes
 )
 
 // Pipelining is how the valkey-go client sends the commands of a call. It only applies to a client that [Dial]

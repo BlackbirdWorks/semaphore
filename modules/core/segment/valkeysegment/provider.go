@@ -4,22 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"net"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
 // Client is the part of a valkey-go client that the provider uses. A [valkey.Client] (a single node, a sentinel
@@ -124,13 +121,13 @@ func New(client Client, opts *Options) (*Provider, error) {
 		}
 
 		if cfg.key == "" {
-			cfg.key = redissegment.DefaultKey(prefix, name, cfg.layout) // the name is a hash tag of a set key
+			cfg.key = redisproto.DefaultKey(prefix, name, cfg.layout) // the name is a hash tag of a set key
 		}
 
 		prov.segs[name] = cfg
 	}
 
-	prov.probeSets, prov.probeKeys = probeKeys(prov.segs)
+	prov.probeSets, prov.probeKeys = redisproto.ProbeKeys(placements(prov.segs))
 
 	if moded, ok := client.(interface{ Mode() valkey.ClientMode }); ok {
 		prov.cluster = moded.Mode() == valkey.ClientModeCluster
@@ -267,45 +264,17 @@ func (p *Provider) Close() {
 	<-p.startClose()
 }
 
-// probeKeys returns the keys that Init probes: each distinct namespace (the key of a set up to its hash tag, or the
-// prefix of the member keys) once, by the first segment name, at most MaxInitProbes in all.
-func probeKeys(segs map[string]*segmentConfig) ([]string, []string) {
-	names := make([]string, 0, len(segs))
-	for name := range segs {
-		names = append(names, name)
+// placements returns where the members of each segment are, for the probes of Init.
+func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOptions {
+	out := make(map[string]redisproto.SegmentOptions, len(segs))
+	for name, cfg := range segs {
+		out[name] = redisproto.SegmentOptions{
+			Layout: cfg.layout, Key: cfg.key, VersionKey: cfg.versionKey, Snapshot: cfg.snapshot,
+		}
 	}
 
-	slices.Sort(names)
-
-	var sets, members []string
-
-	seen := map[string]bool{}
-
-	for _, name := range names {
-		cfg := segs[name]
-		namespace, probe, list := cfg.key, cfg.key, &sets
-
-		if cfg.layout == LayoutKeys {
-			probe, list = cfg.key+probeID, &members
-		} else if tag := strings.IndexByte(cfg.key, '{'); tag >= 0 {
-			namespace = cfg.key[:tag]
-		}
-
-		id := string(cfg.layout) + "|" + namespace
-		if seen[id] || len(sets)+len(members) >= MaxInitProbes {
-			continue
-		}
-
-		seen[id] = true
-
-		*list = append(*list, probe)
-	}
-
-	return sets, members
+	return out
 }
-
-// probeID is the id that the probes of Init look up.
-const probeID = "init-probe"
 
 // stepsPerSet is the commands of a set segment: its SMISMEMBER and the EXISTS of its key.
 const stepsPerSet = 2
@@ -382,20 +351,10 @@ func isMalformed(err error) bool {
 	return !isReply && !isTransportErr(err)
 }
 
-// isTransportErr tells whether err is the end of the connection or of the context, or a failure to get one.
+// isTransportErr tells whether err is the end of the connection or of the context, or a failure to get one, see
+// [redisproto.IsTransportErr]; the closed client and the missing address or slot of valkey-go are added.
 func isTransportErr(err error) bool {
-	for _, sentinel := range [...]error{
-		io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, context.Canceled, context.DeadlineExceeded,
-		syscall.ECONNRESET, syscall.EPIPE, valkey.ErrClosing, valkey.ErrNoAddr, valkey.ErrNoSlot,
-	} {
-		if errors.Is(err, sentinel) {
-			return true
-		}
-	}
-
-	_, ok := errors.AsType[net.Error](err)
-
-	return ok
+	return redisproto.IsTransportErr(err, valkey.ErrClosing, valkey.ErrNoAddr, valkey.ErrNoSlot)
 }
 
 func (r *result) classify(err error) Class {
