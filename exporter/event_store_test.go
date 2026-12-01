@@ -405,10 +405,8 @@ func Test_ProcessPendingEvents_DoesNotBlockAdd(t *testing.T) {
 	<-processingDone
 
 	// the exporter got the 10 events that were pending when it started, the one added meanwhile still is
-	assert.Equal(t, []string{
-		initEvent, initEvent, initEvent, initEvent, initEvent, initEvent, initEvent, initEvent,
-		initEvent, initEvent,
-	},
+	assert.Equal(t, []string{initEvent, initEvent, initEvent, initEvent, initEvent, initEvent, initEvent, initEvent,
+		initEvent, initEvent},
 		processedBatch)
 
 	pending, err := eventStore.GetPendingEventCount(consumerName)
