@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
-	"sync/atomic"
 
 	"github.com/antlr4-go/antlr/v4"
+
+	"github.com/blackbirdworks/semaphore/rules/parser/internal/attrstack"
 )
 
 var (
@@ -17,18 +17,15 @@ var (
 
 // Evaluator evaluates a single parsed rule against attribute maps.
 //
-// It is safe for concurrent Process calls. It must not be copied after first
-// use: it holds an [atomic.Pointer], and go vet's copylocks
-// check flags copies. Each call clears LastDebugErr on entry; once calls
-// quiesce it holds the error of the last call to finish (nil if that call was
-// clean or panicked). Reset clears it.
+// It is safe for concurrent Process calls: a call writes nothing to the evaluator, and the debug error of a call is a
+// result of that call, see ProcessDebug.
 type Evaluator struct {
-	// lastDebugErr is atomic so concurrent Process calls do not race on it;
-	// with concurrent callers it holds the error of whichever call finished last.
-	lastDebugErr atomic.Pointer[error]
-	root         *node
-	rule         string
-	terms        []SegmentTerm
+	root  *node
+	rule  string
+	terms []SegmentTerm
+	// spill is the entries that the attribute stack of an evaluation holds beyond the inline ones, for the longest
+	// path of the rule: the stack reserves them at once.
+	spill int
 }
 
 // NewEvaluator parses and compiles a JSON query rule into an Evaluator. A rule that parses but cannot be compiled is
@@ -44,6 +41,11 @@ func NewEvaluator(rule string) (ret *Evaluator, retErr error) { //nolint:nonamed
 		}
 	}()
 
+	err := checkLength(rule)
+	if err != nil {
+		return nil, err
+	}
+
 	text, hasSegments, err := scanSegments(rule)
 	if err != nil {
 		return nil, err
@@ -56,15 +58,20 @@ func NewEvaluator(rule string) (ret *Evaluator, retErr error) { //nolint:nonamed
 
 	evaluator := &Evaluator{rule: rule}
 
+	var maxPath int
+
 	if hasSegments {
-		evaluator.root, evaluator.terms, err = compileSegmentQuery(parsed.tree)
+		maxPath, err = evaluator.compileSegmentQuery(parsed.tree)
 	} else {
-		evaluator.root, err = compileQuery(parsed.tree)
+		evaluator.root, maxPath, err = compileQuery(parsed.tree)
 	}
 
 	if err != nil {
 		return nil, err
 	}
+
+	// a path of n segments pushes n-1 entries
+	evaluator.spill = max(maxPath-1-attrstack.Inline, 0)
 
 	return evaluator, nil
 }
@@ -88,15 +95,11 @@ func (e *Evaluator) SegmentTerms() []SegmentTerm {
 //
 //nolint:nonamedreturns // recover sets the result
 func (e *Evaluator) ProcessUntilSegment(items map[string]any) (match, reached bool, retErr error) {
-	e.setDebugErr(nil)
-
 	defer func() {
 		info := recover()
 		if info != nil {
 			match, reached = false, false
 			retErr = recoveredPanicError{info: info}
-
-			e.setDebugErr(nil)
 		}
 	}()
 
@@ -105,9 +108,9 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (match, reached bo
 	}
 
 	state := evalState{item: items}
-	result := e.root.evalToSegment(&state)
+	state.stack.Reserve(e.spill)
 
-	e.setDebugErr(state.debugErr)
+	result := e.root.evalToSegment(&state)
 
 	// an error met before the first segment term ends the pass: the rule fails as it does without segments, and
 	// nothing is looked up
@@ -116,8 +119,6 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (match, reached bo
 	}
 
 	if state.reached {
-		e.setDebugErr(nil)
-
 		return false, true, nil
 	}
 
@@ -132,15 +133,11 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (match, reached bo
 //
 //nolint:nonamedreturns // recover sets the result
 func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState) (ret Match, retErr error) {
-	e.setDebugErr(nil)
-
 	defer func() {
 		info := recover()
 		if info != nil {
 			retErr = recoveredPanicError{info: info}
 			ret = MatchUnknown
-
-			e.setDebugErr(nil)
 		}
 	}()
 
@@ -152,12 +149,13 @@ func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState)
 		return MatchUnknown, errInvalidRule2
 	}
 
-	st := evalState{item: items}
-	result := e.root.evalMatch(&st, states)
-	e.setDebugErr(st.debugErr)
+	state := evalState{item: items}
+	state.stack.Reserve(e.spill)
 
-	if st.err != nil {
-		return MatchUnknown, st.err
+	result := e.root.evalMatch(&state, states)
+
+	if state.err != nil {
+		return MatchUnknown, state.err
 	}
 
 	return result, nil
@@ -167,52 +165,106 @@ type parsedRule struct {
 	tree antlr.ParseTree
 }
 
-// parseRuleText parses text, the rule once its segment() calls are replaced, and names rule in the errors.
+// parseRuleText parses text, the rule once its segment() calls are replaced, and names rule in the errors. The lexer
+// runs once, to the end, with the limits checked on each token (see [readTokens]); the parser then reads the tokens
+// that the lexer made. The first lexer or parser error ends the work.
 func parseRuleText(rule, text string) (parsedRule, error) {
-	input := antlr.NewInputStream(normalizeRuleInput(text))
-	lex := NewJsonQueryLexer(input)
-	errListener := &collectingErrorListener{DefaultErrorListener: antlr.NewDefaultErrorListener()}
+	text = normalizeRuleInput(text)
+	listener := &firstErrorListener{DefaultErrorListener: antlr.NewDefaultErrorListener(), rule: rule, text: text}
 
-	lex.RemoveErrorListeners()
-	lex.AddErrorListener(errListener)
-	tokens := antlr.NewCommonTokenStream(lex, antlr.TokenDefaultChannel)
-	p := NewJsonQueryParser(tokens)
-	p.RemoveErrorListeners()
-	p.AddErrorListener(errListener)
-	tree := p.Query()
+	var (
+		tree   antlr.ParseTree
+		tokens *antlr.CommonTokenStream
+	)
 
-	if len(errListener.errs) > 0 {
-		return parsedRule{}, fmt.Errorf("%w %q: %s", errInvalidRule, rule, strings.Join(errListener.errs, "; "))
+	err := stoppable(func() error {
+		lex := NewJsonQueryLexer(antlr.NewInputStream(text))
+		lex.RemoveErrorListeners()
+		lex.AddErrorListener(listener)
+
+		var err error
+
+		tokens, err = readTokens(lex)
+		if err != nil {
+			return err
+		}
+
+		p := NewJsonQueryParser(tokens)
+		p.RemoveErrorListeners()
+		p.AddErrorListener(listener)
+
+		tree = p.Query()
+
+		return nil
+	})
+	if err != nil {
+		return parsedRule{}, err
 	}
 
 	consumeTrailingWhitespace(tokens)
 
 	if tokens.LA(1) != antlr.TokenEOF {
-		return parsedRule{}, fmt.Errorf("%w %q: unexpected input %q", errInvalidRule, rule, tokens.LT(1).GetText())
+		tok := tokens.LT(1)
+
+		return parsedRule{}, fmt.Errorf("%w %s: unexpected input %q", errInvalidRule,
+			listener.excerpt(tok.GetLine(), tok.GetColumn()), clip(tok.GetText()))
 	}
 
 	return parsedRule{tree: tree}, nil
 }
 
-// Reset clears the last debug error recorded by the evaluator.
-func (e *Evaluator) Reset() {
-	e.lastDebugErr.Store(nil)
+// stoppable runs action and returns its error, or the error of the [stopSignal] that stops it. A panic of another kind
+// goes on.
+func stoppable(action func() error) error {
+	var stopped error
+
+	func() {
+		defer func() {
+			info := recover()
+			if info == nil {
+				return
+			}
+
+			signal, ok := info.(stopSignal)
+			if !ok {
+				panic(info)
+			}
+
+			stopped = signal.err
+		}()
+
+		stopped = action()
+	}()
+
+	return stopped
 }
 
-// LastDebugErr returns the last debug error recorded by the evaluator, or nil if there is none.
-func (e *Evaluator) LastDebugErr() error {
-	if p := e.lastDebugErr.Load(); p != nil {
-		return *p
-	}
+// Process evaluates items against the rule. It builds no debug error: a term whose attribute is missing or has
+// the wrong type is false, and the evaluation makes no allocation for it. Use [Evaluator.ProcessDebug] to know why.
+func (e *Evaluator) Process(items map[string]any) (bool, error) {
+	st := evalState{item: items}
 
-	return nil
+	return e.run(&st)
 }
 
-// Process evaluates items against the rule.
+// ProcessDebug is Process that also returns the debug error of the call: why the last term that failed did (an
+// attribute that is missing, an operand of the wrong type, an operation that the type does not have), or nil when no
+// term failed. Such a term makes the rule false, and the call returns no error for it, except for an operation that
+// the type does not have. The debug error is built when it is asked for, and it is the result of this call: it is not
+// kept in the evaluator, so concurrent calls do not see each other's.
+//
+// The results are the match, the debug error and the error of the evaluation, in that order.
+func (e *Evaluator) ProcessDebug(items map[string]any) (bool, *NestedError, error) {
+	st := evalState{item: items}
+	match, err := e.run(&st)
+
+	return match, st.debug.build(), err
+}
+
+// run evaluates the rule with the state st. A call that panics has no debug error.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) Process(items map[string]any) (ret bool, retErr error) {
-	e.setDebugErr(nil)
+func (e *Evaluator) run(state *evalState) (ret bool, retErr error) {
 	// antlr lib has panics for exceptions so we have to put a recover here
 	// in the unlikely case there is an exception
 	defer func() {
@@ -220,9 +272,7 @@ func (e *Evaluator) Process(items map[string]any) (ret bool, retErr error) {
 		if info != nil {
 			retErr = recoveredPanicError{info: info}
 			ret = false
-			// a call that panics has no debug error, even if an overlapping
-			// call stored its own after this one started
-			e.setDebugErr(nil)
+			state.debug = debugFacts{}
 		}
 	}()
 
@@ -230,41 +280,18 @@ func (e *Evaluator) Process(items map[string]any) (ret bool, retErr error) {
 		return false, ErrSegmentsNotResolved
 	}
 
-	var (
-		result bool
-		err    error
-	)
-
-	switch {
-	case e.root != nil:
-		st := evalState{item: items}
-		result = e.root.eval(&st)
-		err = st.err
-		e.setDebugErr(st.debugErr)
-	default:
-		err = errInvalidRule2
+	if e.root == nil {
+		return false, errInvalidRule2
 	}
 
-	if err != nil {
-		return false, err
+	state.stack.Reserve(e.spill)
+
+	result := e.root.eval(state)
+	if state.err != nil {
+		return false, state.err
 	}
 
 	return result, nil
-}
-
-func (e *Evaluator) setDebugErr(err error) {
-	if err == nil {
-		// load first so concurrent clean calls on a shared evaluator only
-		// read the shared cache line instead of all writing to it
-		if e.lastDebugErr.Load() != nil {
-			e.lastDebugErr.Store(nil)
-		}
-
-		return
-	}
-
-	box := err
-	e.lastDebugErr.Store(&box)
 }
 
 // quoteChars is the number of characters of the quotes around a string literal.

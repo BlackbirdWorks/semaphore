@@ -1,7 +1,21 @@
 package parser
 
+import (
+	"errors"
+	"fmt"
+)
+
 // NullOperation compares operands that may be null.
+//
+// The zero value is the operation that a caller of the package uses: its errors are complete. The compiler of the rules
+// makes its operations with compiled set (see compiledOperation): they do not build the error of an operand of the
+// wrong type, which would cost allocations on a path that is the normal case of a rule (the context has no such
+// attribute, or has another type) and whose error nobody reads, they return errOperand instead, and ProcessDebug
+// builds the error with the operation of the zero value when it is asked for.
 type NullOperation struct {
+	// compiled is set on the operations that the compiler makes, see above. It also says that the string literal on the
+	// right of a comparison was lower-cased when the rule was compiled.
+	compiled bool
 }
 
 // EQ reports whether the left operand is nil.
@@ -52,4 +66,26 @@ func (*NullOperation) EW(_, _ Operand) (bool, error) {
 // IN always returns ErrInvalidOperation because null operands cannot be searched.
 func (*NullOperation) IN(_, _ Operand) (bool, error) {
 	return false, ErrInvalidOperation
+}
+
+// errOperand stands for the error of an operand of the wrong type in a compiled operation. It is never returned
+// to a caller: the evaluator replaces it with the error of the operation of the zero value, when it is asked for it.
+var errOperand = errors.New("operand of the wrong type")
+
+// invalid is the error of an operand of the wrong type, see [NullOperation].
+func (o *NullOperation) invalid(val Operand, typeObj any) error {
+	if o.compiled {
+		return errOperand
+	}
+
+	return newInvalidOperandError(val, typeObj)
+}
+
+// invalidVersion is the error of a version that does not parse, see [NullOperation].
+func (o *NullOperation) invalidVersion(version string, err error) error {
+	if o.compiled {
+		return errOperand
+	}
+
+	return fmt.Errorf(parsingTheVersionQ, version, err)
 }

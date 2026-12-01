@@ -9,20 +9,34 @@ type Stack struct {
 	inline [Inline]any
 	more   []any
 	n      int
+	hint   int
 }
 
 // Inline is the number of entries that live in the struct itself.
-const Inline = 4
+//
+// A path of n segments pushes n-1 entries, so a path of up to Inline+1 segments makes no allocation. A longer one
+// spills: [Stack.Reserve] makes room for the spill in one allocation.
+const Inline = 8
 
-// Push adds v on top of the stack.
-func (s *Stack) Push(v any) {
+// Push adds value on top of the stack.
+func (s *Stack) Push(value any) {
 	if s.n < Inline {
-		s.inline[s.n] = v
+		s.inline[s.n] = value
 	} else {
-		s.more = append(s.more, v)
+		if cap(s.more) < s.hint {
+			s.more = make([]any, 0, s.hint)
+		}
+
+		s.more = append(s.more, value)
 	}
 
 	s.n++
+}
+
+// Reserve says that n entries beyond the inline ones may come, so that the first push that spills allocates room for
+// all of them at once. It allocates nothing itself: a path that stops before it spills costs nothing.
+func (s *Stack) Reserve(n int) {
+	s.hint = n
 }
 
 // Top returns the last pushed entry; s must not be empty.
