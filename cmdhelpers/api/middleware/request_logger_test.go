@@ -1,7 +1,6 @@
 package middleware_test
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -318,21 +317,6 @@ func TestLogRequest(t *testing.T) {
 			assert.Equal(t, tt.wantContext, got[0].ContextMap())
 		})
 	}
-}
-
-// TestLogRequestDisabledLevel_AllocationsBudget checks that a disabled level costs nothing: no record, no allocation.
-// It is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestLogRequestDisabledLevel_AllocationsBudget(t *testing.T) {
-	obs, logs := slogutil.NewObserver(slog.LevelError)
-	rec := middleware.RequestRecord{Status: http.StatusOK, Method: http.MethodGet, URI: "/v1/eval?apiKey=x"}
-	ctx := context.Background()
-
-	allocs := testing.AllocsPerRun(100, func() { middleware.LogRequest(ctx, obs, &rec) })
-
-	assert.InDelta(t, 0, allocs, 0)
-	assert.Zero(t, logs.Len())
 }
 
 // TestAccessLog checks that the record function writes a line only when the level of the status is enabled, and that

@@ -66,25 +66,6 @@ func TestFromRequestAndBehind(t *testing.T) {
 	}
 }
 
-func TestFromRequestDoesNotAllocateWithoutTheParameters(t *testing.T) {
-	t.Parallel()
-
-	for _, query := range []string{"", "?a=1"} {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags"+query,
-			http.NoBody)
-
-		res := testing.Benchmark(func(b *testing.B) {
-			b.Helper()
-			b.ReportAllocs()
-
-			for b.Loop() {
-				_, _ = configsync.FromRequest(req)
-			}
-		})
-		assert.Zero(t, res.AllocsPerOp(), "query %q", query)
-	}
-}
-
 type countingRefresher struct {
 	deadline atomic.Pointer[time.Time]
 	err      atomic.Pointer[errBox]

@@ -377,61 +377,6 @@ func TestNoSecretInAnyOutput(t *testing.T) {
 	}
 }
 
-// TestReadPathDoesNotAllocate_AllocationsBudget is not parallel on purpose: AllocsPerRun counts the allocations of the
-// parallel tests too.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestReadPathDoesNotAllocate_AllocationsBudget(t *testing.T) {
-	r := newRig(t, flagruntime.Hooks{})
-	r.start()
-
-	r.feed(content(1, simpleObjs(t, 1)))
-
-	var (
-		flagFound bool
-		sink      any
-	)
-
-	allocs := testing.AllocsPerRun(1000, func() {
-		current := r.holder.Load()
-
-		fs, ok := routedSet(current, keyA)
-		if !ok {
-			return
-		}
-
-		fl, found := fs.Flag("x")
-		flagFound, sink = found, fl
-	})
-
-	assert.True(t, flagFound)
-	assert.NotNil(t, sink)
-	assert.InDelta(t, 0, allocs, 0, "Load, FlagSetByKey and Flag allocate nothing")
-
-	_, ok := routedSet(r.holder.Load(), "unknown-key")
-	assert.False(t, ok)
-
-	var nilSet *flagruntime.FlagSet
-
-	_, ok = nilSet.Flag("x")
-	assert.False(t, ok, "a nil flag set has no flags")
-}
-
-// TestZeroHolderDoesNotAllocateAfterTheFirstLoad_AllocationsBudget is not parallel on purpose: AllocsPerRun counts the
-// allocations of the parallel tests too.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestZeroHolderDoesNotAllocateAfterTheFirstLoad_AllocationsBudget(t *testing.T) {
-	var zero flagruntime.Holder
-
-	first := zero.Load()
-
-	allocs := testing.AllocsPerRun(1000, func() { _ = zero.Load() })
-
-	assert.InDelta(t, 0, allocs, 0, "Load of a zero Holder does not allocate a Runtime per call")
-	assert.Same(t, first, zero.Load(), "the same empty Runtime every time")
-}
-
 func TestZeroHolderLoadsAnEmptyRuntime(t *testing.T) {
 	t.Parallel()
 

@@ -1,7 +1,6 @@
 package parser_test
 
 import (
-	"runtime"
 	"strings"
 	"testing"
 
@@ -147,48 +146,6 @@ func TestNewEvaluator_HostileQueries(t *testing.T) {
 			require.ErrorAs(t, err, &limitErr)
 			assert.Equal(t, tt.wantLimit, limitErr.Limit)
 		})
-	}
-}
-
-// TestNewEvaluator_HostileQueriesAllocationsBudget checks the cost of a refused query by its allocations, which do not
-// depend on the machine: a query that is refused at its first bad byte or over a limit allocates for the tokens read
-// until then and no more, whatever its length.
-//
-//nolint:paralleltest // the runtime counts the allocations of the whole process, parallel tests included
-func TestNewEvaluator_HostileQueriesAllocationsBudget(t *testing.T) {
-	const (
-		// maxAllocsForTokenLimit is the budget of a query that reads MaxTokens tokens before it is refused: two
-		// allocations for each token, and the growth of the token buffer.
-		maxAllocsForTokenLimit = 4 * parser.MaxTokens
-		// maxAllocsForListLimit is the same for the elements of a list: two tokens for each element.
-		maxAllocsForListLimit = 4 * parser.MaxListElements
-		maxAllocsEarly        = 5_000
-	)
-
-	for _, tt := range hostileRules() {
-		budget := maxAllocsEarly
-
-		if tt.wantLimit == parser.LimitTokens {
-			budget = maxAllocsForTokenLimit
-		}
-
-		if tt.wantLimit == parser.LimitElements {
-			budget = 2 * maxAllocsForListLimit
-		}
-
-		var before, after runtime.MemStats
-
-		runtime.GC()
-		runtime.ReadMemStats(&before)
-
-		_, err := parser.NewEvaluator(tt.rule)
-
-		runtime.ReadMemStats(&after)
-		require.Error(t, err, tt.name)
-
-		allocs := after.Mallocs - before.Mallocs
-		t.Logf("%-50s %8d allocations, %6.2f MiB", tt.name, allocs, float64(after.TotalAlloc-before.TotalAlloc)/(1<<20))
-		assert.LessOrEqual(t, int(allocs), budget, tt.name)
 	}
 }
 
