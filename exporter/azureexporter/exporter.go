@@ -30,6 +30,9 @@ var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events to Azure Blob Storage.
 type Exporter struct {
+	// ClientOptions are the options of the Azure blob client (for example its HTTP transport). Nil means the defaults.
+	ClientOptions *azblob.ClientOptions
+
 	// Container is the name of your Azure Blob Storage Container similar to Buckets in S3.
 	Container string
 
@@ -47,9 +50,6 @@ type Exporter struct {
 	// It can be overridden by the user to use a custom URL.
 	// Default: https://<account>.blob.core.windows.net/
 	ServiceURL string
-
-	// ClientOptions are the options of the Azure blob client (for example its HTTP transport). Nil means the defaults.
-	ClientOptions *azblob.ClientOptions
 }
 
 // Export writes the events to Azure Blob Storage.

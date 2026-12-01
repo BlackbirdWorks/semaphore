@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -73,7 +72,5 @@ func (b Builder) azureOptions() *azblob.ClientOptions {
 		return nil
 	}
 
-	return &azblob.ClientOptions{ClientOptions: azcore.ClientOptions{
-		Transport: &http.Client{Transport: providers.Transport(nil)},
-	}}
+	return &azblob.ClientOptions{Transport: &http.Client{Transport: providers.Transport(nil)}}
 }

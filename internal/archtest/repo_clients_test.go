@@ -63,7 +63,8 @@ const (
 		"OpenTelemetry providers that the relay installs"
 	reasonDial = "Dial builds a client for the embedded engine and the CLI; the relay builds its clients in " +
 		"cmd/relayproxy/segmentstore, with the tracing hook, and hands them to New"
-	reasonAzureExporter = "the client takes the options of the exporter, which the relay sets with an instrumented transport"
+	reasonAzureExporter = "the client takes the options of the exporter, which the relay sets with an instrumented " +
+		"transport"
 )
 
 // clientAllowList is every construction of an outgoing client in non-test code of the repository.
