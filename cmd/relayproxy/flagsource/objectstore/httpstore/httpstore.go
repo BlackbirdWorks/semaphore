@@ -90,8 +90,9 @@ func (HTTPHeaders) MarshalYAML() (any, error) { return headersRedacted, nil }
 // Config is the setting of an [Store].
 type Config struct {
 	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
-	// carries the trace context and the baggage of the context of the call. The URL of the span is the scheme and the
-	// host. The zero value instruments nothing.
+	// carries the trace context and the baggage of the context of the call. The span is the stock one of the HTTP
+	// instrumentation: it records the URL as it is (the base URL has no credentials and no query, and the headers are
+	// not recorded). The zero value instruments nothing.
 	Tracing tracing.Providers
 	// DialContext opens the connections of the store. Nil means a [net.Dialer] bounded by ConnectTimeout, which also
 	// refuses a cleartext connection to an address that is not a loopback one (unless AllowCleartext is set). A

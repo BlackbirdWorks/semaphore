@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -322,4 +323,42 @@ func sorted(in []string) []string {
 	}
 
 	return out
+}
+
+func TestProviders_HTTPClient(t *testing.T) {
+	t.Parallel()
+
+	t.Run("tracing off: the client of the seam, the transport as it is", func(t *testing.T) {
+		t.Parallel()
+
+		base := &recordingTransport{status: http.StatusOK}
+		client := tracing.Providers{}.HTTPClient(2*time.Second, base)
+
+		assert.Equal(t, 2*time.Second, client.Timeout)
+		assert.Same(t, base, client.Transport)
+	})
+
+	t.Run("tracing on: a client span and the trace context on the request", func(t *testing.T) {
+		t.Parallel()
+
+		providers, sink, _ := newProviders(t)
+		base := &recordingTransport{status: http.StatusOK}
+		client := providers.HTTPClient(0, base)
+
+		assert.Equal(t, 10*time.Second, client.Timeout, "the default of the seam")
+
+		ctx, parent := providers.TracerProvider.Tracer("test").Start(t.Context(), "parent")
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.test/x", http.NoBody)
+		require.NoError(t, err)
+
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		parent.End()
+
+		require.Len(t, base.requests, 1)
+		assert.Contains(t, base.requests[0].Header.Get("Traceparent"), parent.SpanContext().TraceID().String())
+		assert.Len(t, sink.Ended(), 2)
+	})
 }

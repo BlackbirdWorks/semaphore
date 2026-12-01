@@ -2,8 +2,11 @@ package tracing
 
 import (
 	"net/http"
+	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 )
 
 // Transport returns base wrapped with the stock OpenTelemetry HTTP client instrumentation ([otelhttp.NewTransport]), with
@@ -26,4 +29,12 @@ func (p Providers) Transport(base http.RoundTripper) http.RoundTripper {
 	}
 
 	return otelhttp.NewTransport(base, opts...)
+}
+
+// HTTPClient returns the HTTP client of the seam of the relay ([httpclient.NewHTTPClient]) with the instrumented
+// transport of [Providers.Transport]: with tracing off it is the client of the seam as it is, with the transport
+// unchanged. It lives here and not in the package of the seam, which stays free of the instrumentation packages (the
+// WebAssembly build of the engine imports it).
+func (p Providers) HTTPClient(timeout time.Duration, base http.RoundTripper) *http.Client {
+	return httpclient.NewHTTPClient(timeout, p.Transport(base))
 }

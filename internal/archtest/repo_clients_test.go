@@ -62,6 +62,8 @@ func clientAllowList() []clientAllowed {
 
 	return []clientAllowed{
 		{File: "pkgs/httpclient/httpclient.go", Kind: clientHTTP, Count: 1, Reason: reasonSeamHTTP},
+		{File: "pkgs/tracing/transport.go", Kind: clientHTTP, Count: 1, Reason: "the client of the seam with the " +
+			"instrumented transport (tracing.Providers.HTTPClient)"},
 		{File: "internal/connection/factory.go", Kind: clientHTTP, Count: 3, Reason: "the HTTP client of an AWS " +
 			"connection: the SDK traces the operation, its attempts and the HTTP call itself, so the transport is not wrapped"},
 		{File: "internal/connection/factory.go", Kind: clientAWS, Count: 4, Reason: reasonAWSFactory},
