@@ -127,17 +127,19 @@ type stage struct {
 	segs    map[string]*segState
 	// byOrigin indexes the running flags objects by their origin, made when a new name first needs it.
 	byOrigin map[uint64]*objState
-	built    *Built
-	manif    *controlplane.Manifest
-	changed  []string // names of objects (any kind) whose state changed or that were removed
-	chFlags  []string // names of flags objects that changed or were removed
-	chSegs   []string // names of segments objects that changed or were removed
-	gen      uint64
-	cloneO   bool
-	cloneD   bool
-	cloneS   bool
-	segGood  bool // a segments object became resolvable or stopped being so
-	docsChg  bool
+	// segByOrigin is the same for the running segments objects.
+	segByOrigin map[uint64]*segState
+	built       *Built
+	manif       *controlplane.Manifest
+	changed     []string // names of objects (any kind) whose state changed or that were removed
+	chFlags     []string // names of flags objects that changed or were removed
+	chSegs      []string // names of segments objects that changed or were removed
+	gen         uint64
+	cloneO      bool
+	cloneD      bool
+	cloneS      bool
+	segGood     bool // a segments object became resolvable or stopped being so
+	docsChg     bool
 }
 
 func (st *stage) putObj(name string, held *objState) {
@@ -285,7 +287,7 @@ func (st *stage) scan(content *Content) scanSums {
 			prev := st.prev.segs[name]
 			sums.addedSegs = sums.addedSegs || prev == nil
 
-			next := st.segObject(name, &obj, prev)
+			next := st.segObject(name, &obj, prev, st.segDonorOf(&obj, prev))
 
 			if next != prev {
 				st.putSeg(name, next)

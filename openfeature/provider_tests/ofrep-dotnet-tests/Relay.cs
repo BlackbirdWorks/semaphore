@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace OfrepTests;
@@ -78,31 +77,19 @@ public sealed class Relay : IDisposable
         return port;
     }
 
-    private static string Entry(string name, string kind, string key, string sum, int size) =>
-        $"  - name: {name}\n    kind: {kind}\n    connection: control\n    key: {key}\n    format: yaml\n" +
-        $"    checksum:\n      algorithm: sha256\n      value: \"{sum}\"\n    size: {size}\n";
-
-    private static string Object(string store, string name, string kind, string content)
+    private static void Put(string store, string key, string content)
     {
-        var data = Encoding.UTF8.GetBytes(content);
-        var sum = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
-        var rel = $"objects/sha256/{sum[..2]}/{sum}.yaml";
-        var target = Path.Combine(store, rel);
+        var target = Path.Combine(store, key);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.WriteAllBytes(target, data);
-        return Entry(name, kind, rel, sum, data.Length);
+        File.WriteAllText(target, content);
     }
 
+    // The flag file first, the flag set file after it: the relay finds the flag set file and the file it names.
     private static void WriteStore(string store, string flagsYaml)
     {
-        var flagSets = "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: integration\n" +
-                       $"    sources:\n      - integration-flags\n    apiKeys:\n      - {Scenarios.ApiKey}\n";
-        var manifest = "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: 1\nobjects:\n" +
-                       Object(store, "flagsets", "flagSets", flagSets) +
-                       Object(store, "integration-flags", "flags", flagsYaml);
-        var target = Path.Combine(store, "manifests", "stable.yaml");
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.WriteAllText(target, manifest);
+        Put(store, "flags/integration.yaml", flagsYaml);
+        Put(store, "flagsets/integration.yaml",
+            $"name: integration\napiKeys: [{Scenarios.ApiKey}]\nflags:\n  - {{key: flags/integration.yaml}}\n");
     }
 
     private static async Task<Relay> StartOnceAsync(string flagsYaml)

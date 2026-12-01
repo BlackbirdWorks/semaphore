@@ -22,11 +22,12 @@ import (
 // cliRig is a relay on a real Valkey, an S3 emulator with a bucket, and the bootstrap file of the command line: the
 // relay's own (it holds the control plane and the store), plus the connection of the sources.
 type cliRig struct {
-	rig    *v2
-	store  *valkeyStore
-	srv    *gopherstack.Server
-	config string
-	bucket string
+	rig      *v2
+	store    *valkeyStore
+	srv      *gopherstack.Server
+	config   string
+	segments string
+	bucket   string
 }
 
 func newCLIRig(t *testing.T) *cliRig {
@@ -50,13 +51,17 @@ func newCLIRig(t *testing.T) *cliRig {
 		"      secretAccessKey: {fromFile: " + filepath.Join(root, "secret") + "}\n"
 
 	config := filepath.Join(root, "bootstrap.yaml")
-	doc := strings.Replace(rig.base, "controlPlane:", source+"controlPlane:", 1) + resolverSection
+	doc := strings.Replace(rig.base, "connections:\n", "connections:\n"+source, 1) + resolverSection
 	require.NoError(t, os.WriteFile(config, []byte(doc), 0o600))
 
-	return &cliRig{rig: rig, store: store, srv: srv, config: config, bucket: bucket}
+	// the definitions of the segments are in a file of the command line
+	segments := filepath.Join(root, "segments.yaml")
+	require.NoError(t, os.WriteFile(segments, rig.segments[segObjectName], 0o600))
+
+	return &cliRig{rig: rig, store: store, srv: srv, config: config, segments: segments, bucket: bucket}
 }
 
-// run runs the command line, with the segments resolved from the manifest of the relay.
+// run runs the command line, with the segments file of the relay.
 func (env *cliRig) run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 
@@ -64,7 +69,7 @@ func (env *cliRig) run(t *testing.T, args ...string) (string, error) {
 
 	deps := segment.DefaultDeps()
 
-	all := append(slices.Clone(args), "--config", env.config, "--segment", "audience")
+	all := append(slices.Clone(args), "--config", env.config, "--segments", env.segments, "--segment", "audience")
 
 	err := segment.Run(t.Context(), all, &helper.Streams{Stdout: &out, Stderr: &out}, &deps)
 
@@ -103,7 +108,7 @@ func (s *valkeyStore) writes(tb testing.TB) int {
 	return total
 }
 
-// An import from an object of the emulator, with the segment resolved from the published manifest, is what the relay
+// An import from an object of the emulator, with the segment of the segments file, is what the relay
 // answers from: the members of the object are targeted and others are not. The sync of an unchanged object writes
 // nothing to the store, a replaced object is imported by the next run, and a prefix of objects is one input.
 func TestE2E_CLIImportAndSyncFromS3(t *testing.T) {

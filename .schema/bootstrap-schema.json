@@ -1393,12 +1393,6 @@
         },
         "FlagSets": {
             "properties": {
-                "sources": {
-                    "items": {
-                        "$ref": "#/$defs/FlagSetSource"
-                    },
-                    "type": "array"
-                },
                 "pollInterval": {
                     "$ref": "#/$defs/Duration",
                     "description": "The loader also requires at least 1s; the schema cannot express that on a duration string.",
@@ -1420,6 +1414,12 @@
                 },
                 "eventAccelerator": {
                     "$ref": "#/$defs/EventAccelerator"
+                },
+                "sources": {
+                    "items": {
+                        "$ref": "#/$defs/FlagSetSource"
+                    },
+                    "type": "array"
                 }
             },
             "additionalProperties": false,
