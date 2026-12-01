@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
@@ -37,7 +38,7 @@ func newSnapEnv(tb testing.TB, srv *server, id int64) *snapEnv {
 		segs[name] = redissegment.SegmentOptions{Key: env.setKey(name), VersionKey: env.prefix + name + ":version"}
 	}
 
-	prov, err := redissegment.New(srv.client, &redissegment.Options{Segments: segs})
+	prov, err := redissegment.New(srv.client, &redissegment.Options{Segments: segs, Timeout: 5 * time.Second})
 	require.NoError(tb, err)
 
 	env.prov = prov
@@ -158,7 +159,7 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 
 				t.Cleanup(func() { _ = client.Close() })
 
-				prov, err := redissegment.New(client, &redissegment.Options{Segments: segs})
+				prov, err := redissegment.New(client, &redissegment.Options{Segments: segs, Timeout: 5 * time.Second})
 				require.NoError(t, err)
 
 				err = prov.Init(ctx)
