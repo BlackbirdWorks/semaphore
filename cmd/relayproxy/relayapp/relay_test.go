@@ -167,26 +167,27 @@ func bootstrapDoc(dir, extra string) string {
 }
 
 type relayRig struct {
-	ctx         context.Context
-	drainErr    error
-	hardStop    chan context.CancelFunc
-	store       *store
-	rounds      chan flagruntime.RoundResult
-	reload      chan struct{}
-	done        chan int
-	finished    chan struct{}
-	sched       *tickScheduler
-	draining    chan struct{}
-	timeoutEnd  chan context.CancelFunc
-	cancel      context.CancelFunc
-	stdout      *bytes.Buffer
-	stderr      *syncBuffer
-	timeoutFor  chan time.Duration
-	label       string
-	url         string
-	cfgPath     string
-	drainBody   string
-	plain       string
+	ctx        context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
+	drainErr   error
+	hardStop   chan context.CancelFunc
+	store      *store
+	rounds     chan flagruntime.RoundResult
+	reload     chan struct{}
+	done       chan int
+	finished   chan struct{}
+	sched      *tickScheduler
+	draining   chan struct{}
+	timeoutEnd chan context.CancelFunc
+	cancel     context.CancelFunc
+	stdout     *bytes.Buffer
+	stderr     *syncBuffer
+	timeoutFor chan time.Duration
+	label      string
+	url        string
+	cfgPath    string
+	drainBody  string
+	plain      string
+	// baseGen is the number of generations of the store that this relay did not see: it started after them.
 	baseGen     uint64
 	drainStatus int
 	snapshot    uint64
@@ -194,23 +195,34 @@ type relayRig struct {
 }
 
 type rigOptions struct {
-	stateFS       statedir.FS
-	boundAddress  chan string
-	reads         chan string
-	drainWait     func(ctx context.Context, delay time.Duration) error
-	onDraining    func(ctx context.Context)
-	shareStore    *store
-	direct        func(s *store)
-	broadcast     func(flagruntime.Change)
-	readFile      func(string) ([]byte, error)
-	lookupEnv     func(string) (string, bool)
+	stateFS      statedir.FS
+	boundAddress chan string
+	reads        chan string
+	drainWait    func(ctx context.Context, delay time.Duration) error
+	onDraining   func(ctx context.Context)
+	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
+	// store is not filled again.
+	shareStore *store
+	// direct fills the store with flag set files and flag files before the relay starts.
+	direct func(s *store)
+	// serverOptions are added to the options of the API server, listenFails makes it fail to bind its address.
+	// broadcast sees every change the core hands to the streams.
+	broadcast func(flagruntime.Change)
+	// readFile replaces the reading of the bootstrap file (a gate of the test).
+	readFile func(string) ([]byte, error)
+	// lookupEnv is the environment of the relay, empty when nil.
+	lookupEnv func(string) (string, bool)
+	// plain is the `flags` section of the bootstrap file: the relay then has no flagSets sources, and the store holds
+	// the flag files only.
 	plain         string
 	extra         string
 	flags         []string
 	serverOptions []api.Option
-	storeDown     bool
-	listenFails   bool
-	watchDrain    bool
+	// storeDown points the file connection at a directory that is not there: every listing fails, as for a store
+	// that is down.
+	storeDown   bool
+	listenFails bool
+	watchDrain  bool
 }
 
 func startRelay(t *testing.T, ropts *rigOptions) *relayRig {

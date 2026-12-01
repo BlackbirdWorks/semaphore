@@ -44,7 +44,7 @@ type namedDoc struct {
 // from the definition, the key prefix
 // from the connection, the normalization and the longest id from the resolver settings of the bootstrap file, as the
 // relay reads them.
-func resolve(ctx context.Context, com *Common, deps *Deps) (*resolved, error) {
+func resolve(_ context.Context, com *Common, deps *Deps) (*resolved, error) {
 	secrets := bootstrap.LoadOptions{LookupEnv: deps.LookupEnv, ReadFile: deps.ReadFile, SkipRelayChecks: true}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: com.Config}, secrets)
@@ -52,7 +52,7 @@ func resolve(ctx context.Context, com *Common, deps *Deps) (*resolved, error) {
 		return nil, fmt.Errorf("bootstrap file: %w", err)
 	}
 
-	docs, err := loadDocuments(ctx, com, cfg, secrets, deps)
+	docs, err := loadDocuments(com, deps)
 	if err != nil {
 		return nil, err
 	}
@@ -83,9 +83,7 @@ func resolve(ctx context.Context, com *Common, deps *Deps) (*resolved, error) {
 }
 
 // loadDocuments reads the file that --segments names.
-func loadDocuments(
-	ctx context.Context, com *Common, cfg *bootstrap.Config, secrets bootstrap.LoadOptions, deps *Deps,
-) ([]namedDoc, error) {
+func loadDocuments(com *Common, deps *Deps) ([]namedDoc, error) {
 	if com.Segments == "" {
 		return nil, ErrNoSegmentsFile
 	}

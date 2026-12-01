@@ -40,9 +40,9 @@ func TestConsumer_FlagsReused(t *testing.T) {
 	const count = 200
 
 	tests := []struct {
-		name   string
 		set    func(files map[string]string) flagsource.Event
 		passOf func() flagsource.Event
+		name   string
 	}{
 		{
 			name: "a flag set file",
@@ -53,7 +53,7 @@ func TestConsumer_FlagsReused(t *testing.T) {
 		},
 		{
 			name:   "the flags section of the bootstrap file",
-			set:    func(files map[string]string) flagsource.Event { return bootstrapSetOf(files) },
+			set:    bootstrapSetOf,
 			passOf: func() flagsource.Event { return passWithBootstrap() },
 		},
 	}

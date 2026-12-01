@@ -294,7 +294,7 @@ func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 	t.Parallel()
 
 	store := newMemStore(
-		map[string]string{"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2), otherFile: flagFile(3)},
+		map[string]string{fileA: flagFile(1), "flags/b.yaml": flagFile(2), otherFile: flagFile(3)},
 	)
 
 	def := &flagsource.SetFile{
@@ -317,7 +317,7 @@ func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 		keys = append(keys, file.Ref.Key)
 	}
 
-	assert.Equal(t, []string{"flags/a.yaml", "flags/b.yaml", otherFile}, keys, "in key order, the entries in order")
+	assert.Equal(t, []string{fileA, "flags/b.yaml", otherFile}, keys, "in key order, the entries in order")
 	assert.Equal(t, 0, store.getsOf(flagsource.BootstrapRef().Key), "no read of the flag set itself")
 
 	// nothing changed: only the end of the pass
@@ -326,7 +326,7 @@ func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
 
 	// a flag file changed, one was added below the prefix, one removed: each is a new version, live
-	store.put("flags/a.yaml", flagFile(10))
+	store.put(fileA, flagFile(10))
 
 	events, err = pass(t, src)
 	require.NoError(t, err)

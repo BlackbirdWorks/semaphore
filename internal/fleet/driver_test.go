@@ -64,11 +64,17 @@ const (
 
 // fleetStore is where the files of a run are written, and how the relay reaches them.
 type fleetStore struct {
-	put        func(ctx context.Context, key string, data []byte) error
-	remove     func(ctx context.Context, key string) error
-	env        map[string]string
-	release    func()
-	written    map[string]struct{}
+	// put writes one file of the store.
+	put func(ctx context.Context, key string, data []byte) error
+	// remove deletes one file of the store.
+	remove func(ctx context.Context, key string) error
+	// env resolves the secrets of the connection.
+	env map[string]string
+	// release is called at the end of the run.
+	release func()
+	// written are the keys of the files the last write left, so that a file that a generation no longer has is removed.
+	written map[string]struct{}
+	// connection is the YAML mapping of the connection of the bootstrap file.
 	connection string
 }
 

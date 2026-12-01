@@ -46,12 +46,15 @@ func (e *entry) marker() string {
 // want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
 // largest size the object may have.
 type want struct {
-	ref      flagsource.Ref
-	kind     string
-	marker   string
-	preset   []byte
-	size     int64
-	limit    int64
+	ref    flagsource.Ref
+	kind   string
+	marker string
+	// preset is the content of an object that no store holds: the flag set of the bootstrap file.
+	preset []byte
+	size   int64
+	limit  int64
+	// absent tells that a listing of this pass says the object does not exist; skipMiss, that it was missing in an
+	// earlier pass and is not asked for again yet.
 	absent   bool
 	skipMiss bool
 }

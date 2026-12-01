@@ -66,25 +66,27 @@ type Deps struct {
 // Status is the status of a core: the joined status of the change source, the flag data and the engine, the one of the
 // exporters and notifiers, and the cache directory. It holds no API key and no secret.
 type Status struct {
-	Accelerator      *eventaccel.Status   `json:"eventAccelerator,omitempty"`
-	CacheDirDisabled string               `json:"cacheDirDisabled,omitempty"`
-	RequestLimits    []RequestLimitStatus `json:"requestLimits,omitempty"`
-	Reloads          ReloadStats          `json:"reloads"`
-	Source           SourceStatus         `json:"source"`
-	FlagSources      FlagSourcesStatus    `json:"flagSources"`
-	Events           events.Status        `json:"events"`
-	Segments         SegmentsStatus       `json:"segments"`
-	ShuttingDown     bool                 `json:"shuttingDown"`
-	Bootstrapped     bool                 `json:"bootstrapped"`
-}
-
-// FlagSourcesStatus is the status of the change source (what it did against the stores) and of the flag data (what the
-// events became).
-type FlagSourcesStatus struct {
-	// Source is the work of the change source.
-	Source flagsource.Stats `json:"source"`
-	// Data is the state of the flag data.
-	Data flagdata.Status `json:"data"`
+	// Accelerator is the status of the event accelerator; nil when it is not configured.
+	Accelerator *eventaccel.Status `json:"eventAccelerator,omitempty"`
+	// CacheDirDisabled is the reason there is no cache directory although one was asked for; empty otherwise.
+	CacheDirDisabled string `json:"cacheDirDisabled,omitempty"`
+	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
+	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
+	// Reloads counts the rounds of the engine by outcome since the core was built.
+	Reloads ReloadStats `json:"reloads"`
+	// Source is the status of the engine and the running runtime.
+	Source SourceStatus `json:"source"`
+	// FlagSources is the status of the change source and of the flag data it feeds.
+	FlagSources FlagSourcesStatus `json:"flagSources"`
+	// Events is the status of the exporters and notifiers.
+	Events events.Status `json:"events"`
+	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
+	Segments SegmentsStatus `json:"segments"`
+	// ShuttingDown is true from the first call of [Core.Shutdown].
+	ShuttingDown bool `json:"shuttingDown"`
+	// Bootstrapped is true once the first round that carried the bootstrap file ended, whatever its outcome. It is a
+	// fact of the engine, not inferred from the snapshot: a file equal to the empty runtime swaps nothing.
+	Bootstrapped bool `json:"bootstrapped"`
 }
 
 // SourceStatus is the status of the engine and of the runtime that serves now.
@@ -97,28 +99,6 @@ type SourceStatus struct {
 	State manifestreader.StateStatus `json:"state"`
 	// LastGeneration is the generation of the last content that was handed to the engine.
 	LastGeneration uint64 `json:"lastGeneration"`
-}
-
-// RequestLimitStatus is the request limit of one connection and what it refused.
-type RequestLimitStatus struct {
-	// Connection is the name of the connection.
-	Connection string `json:"connection"`
-	// MaxPerSecond is the limit of maxRequestsPerSecond.
-	MaxPerSecond int `json:"maxPerSecond"`
-	// Refused counts the requests that were not made because the limit was reached.
-	Refused uint64 `json:"refused"`
-}
-
-// WorkStats is the work the relay does besides serving, read at scrape time by the metrics and by nothing on the path
-// of a probe: it takes locks and walks caches that [Core.Status] does not.
-type WorkStats struct {
-	// StateWriter is the work of the writer of the cache directory; zero when there is no cache directory.
-	StateWriter StateWriterStats `json:"stateWriter"`
-	// Evaluation is the view of the caches of the evaluation service that every flag set shares: the queries it
-	// compiled and parsed, and what it keeps. Reading it takes no part in an evaluation.
-	Evaluation flagdef.Stats `json:"evaluation"`
-	// RefreshWaiting is the number of refresh calls that wait for the pass of the change source.
-	RefreshWaiting int `json:"refreshWaiting"`
 }
 
 // ReloadStats counts the rounds of the engine (the bootstrap round, every manifest generation and every reload of
@@ -150,45 +130,68 @@ const (
 
 // Core is the assembled relay core.
 type Core struct {
-	hooks            manifestreader.Hooks
-	src              flagsource.Source
-	registry         prometheus.Registerer
-	shutdownErr      error
-	collector        prometheus.Collector
-	writer           *statewriter.Writer
-	segObs           *segmentobs.Observers
-	holder           *flagruntime.Holder
-	engine           *flagruntime.Engine
-	eval             *flagruntime.Evaluator
-	released         chan struct{}
-	poll             *polling.Source
-	data             *flagdata.Consumer
-	feed             chan flagsource.Event
-	factory          *connection.Factory
-	finished         chan struct{}
-	accel            *eventaccel.Accelerator
-	events           *events.Runtime
-	state            *statedir.Store
-	limits           map[string]*ratelimit.Store
-	log              *slog.Logger
-	segs             *segmentstore.Connections
-	svc              *flagdef.Service
-	segWait          flagruntime.Wait
-	jitter           func() float64
-	segJitter        func(time.Duration) time.Duration
-	flagMetrics      *metric.FlagSource
-	accelMetrics     *metric.EventAccelerator
-	cancel           context.CancelFunc
-	runDone          chan struct{}
-	unknownFields    unknownTracker
-	stateDisabled    string
-	stores           []manifestreader.ObjectStore
-	reloads          reloadstats.Counter
-	refreshing       atomic.Int64
-	releaseOnce      sync.Once
-	mu               sync.Mutex
-	shutdownStarted  atomic.Bool
-	phase            phase
+	hooks manifestreader.Hooks
+	// src is the change source; poll is the same source as the polling implementation, for what only it can do
+	// (set its sources on a reload).
+	src         flagsource.Source
+	registry    prometheus.Registerer
+	shutdownErr error
+	collector   prometheus.Collector
+	// writer hands the cache directory what the runtime serves; nil without a cache directory.
+	writer *statewriter.Writer
+	// segObs counts what the resolvers of the dynamic segments do, for each connection.
+	segObs *segmentobs.Observers
+	holder *flagruntime.Holder
+	engine *flagruntime.Engine
+	eval   *flagruntime.Evaluator
+	// released is closed when the cleanup ran, exactly once, after the loops ended.
+	released chan struct{}
+	poll     *polling.Source
+	// data is the flag data, fed by the events of the source on the channel between them.
+	data    *flagdata.Consumer
+	feed    chan flagsource.Event
+	factory *connection.Factory
+	// finished is closed when the first Shutdown did its work, with its error in shutdownErr (written before the
+	// close).
+	finished chan struct{}
+	// accel is the event accelerator of the change source, nil when the file does not ask for it.
+	accel  *eventaccel.Accelerator
+	events *events.Runtime
+	state  *statedir.Store
+	// limits are the request limits of the connections that have one, by connection name.
+	limits map[string]*ratelimit.Store
+	log    *slog.Logger
+	// segs owns the stores of the dynamic segments.
+	segs *segmentstore.Connections
+	svc  *flagdef.Service
+	// segWait is the timer of the watcher of the version keys.
+	segWait flagruntime.Wait
+	// jitter is the serialized source of Deps.Jitter, nil when there is none.
+	jitter func() float64
+	// segJitter spreads the first poll of each binding of the dynamic segments.
+	segJitter func(time.Duration) time.Duration
+	// flagMetrics is the collector of the flag sources, registered when there is a registry.
+	flagMetrics  *metric.FlagSource
+	accelMetrics *metric.EventAccelerator
+	cancel       context.CancelFunc
+	// runDone is closed when the loops of Run ended and the cache directory was flushed.
+	runDone       chan struct{}
+	unknownFields unknownTracker
+	stateDisabled string
+	// stores are the object stores of the connections, in the order of their names: when the core is released their
+	// idle connections are closed, then their clients (a store without either does nothing).
+	stores  []manifestreader.ObjectStore
+	reloads reloadstats.Counter
+	// refreshing counts the refresh calls that wait.
+	refreshing atomic.Int64
+	// releaseOnce runs the cleanup once.
+	releaseOnce sync.Once
+	// mu guards phase and cancel: the one place the lifecycle is decided.
+	mu sync.Mutex
+	// shutdownStarted lets the first Shutdown do the work.
+	shutdownStarted atomic.Bool
+	phase           phase
+	// segObsRegistered is true when segObs is registered with the registry.
 	segObsRegistered bool
 }
 

@@ -144,7 +144,7 @@ func writeTempFlagStore(t *testing.T, flagsYAML string, keyed bool) string {
 // generation argument is the generation of the store the test publishes; the relay counts its own. With
 // selfStream it advertises its own address as the flag change stream of the bulk evaluation.
 func startRelayFromConfig(
-	t *testing.T, cfg *bootstrap.Config, load bootstrap.LoadOptions, selfStream bool, generation int,
+	t *testing.T, cfg *bootstrap.Config, load bootstrap.LoadOptions, selfStream bool, _ int,
 ) string {
 	t.Helper()
 

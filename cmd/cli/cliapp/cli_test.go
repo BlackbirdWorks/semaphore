@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/cliapp"
-	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
 const (
@@ -288,40 +285,6 @@ func runCLIClean(t *testing.T, extraEnv []string, args ...string) (string, strin
 	}
 
 	return pterm.RemoveColorFromString(stdout.String()), pterm.RemoveColorFromString(stderr.String()), code
-}
-
-// verifyServer is a minimal S3 that holds a manifest listing one object that does not exist, so that "publish
-// verify" has a problem to report.
-func verifyServer(t *testing.T) *httptest.Server {
-	t.Helper()
-
-	sum := controlplane.ChecksumOf([]byte("x"))
-	key, err := controlplane.ObjectKey(sum, controlplane.FormatYAML)
-	require.NoError(t, err)
-
-	manifest, err := controlplane.MarshalManifest(&controlplane.Manifest{
-		Channel: "stable", Generation: 1,
-		Objects: []controlplane.ManifestObject{{
-			Name: "gone", Kind: controlplane.KindFlags, Connection: "control", Key: key,
-			Format: controlplane.FormatYAML, Checksum: sum, Size: 1,
-		}},
-	})
-	require.NoError(t, err)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/bucket/manifests/stable.yaml" {
-			w.Header().Set("ETag", `"abc"`)
-			_, _ = w.Write(manifest)
-
-			return
-		}
-
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`<?xml version="1.0"?><Error><Code>NoSuchKey</Code><Message>no</Message></Error>`))
-	}))
-	t.Cleanup(srv.Close)
-
-	return srv
 }
 
 // jsonDoc is the shape of what the whole-process tests read from stdout.

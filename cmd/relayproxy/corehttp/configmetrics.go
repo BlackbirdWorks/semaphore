@@ -276,7 +276,7 @@ func (c *ConfigCollector) collectWork(out chan<- prom.Metric, limits []relaycore
 }
 
 func (c *ConfigCollector) collectReaderAndUnknown(
-	out chan<- prom.Metric, status *relaycore.Status, sum *summary,
+	out chan<- prom.Metric, _ *relaycore.Status, sum *summary,
 ) {
 	gauge := func(d *prom.Desc, v float64, labels ...string) {
 		out <- prom.MustNewConstMetric(d, prom.GaugeValue, v, labels...)

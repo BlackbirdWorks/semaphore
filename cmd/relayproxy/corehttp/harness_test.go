@@ -145,25 +145,31 @@ func (*recorder) Stop()  {}
 
 // v2 is a core on a file store, driven by the test, and the HTTP server on it.
 type v2 struct {
-	source   corehttp.Source
-	handler  http.Handler
-	streams  *corehttp.Streams
-	rounds   chan flagruntime.RoundResult
-	core     *relaycore.Core
-	put      func(key string, data []byte)
-	flags    map[string][]byte
+	// source is what the HTTP layer reads: the core, or the engine of a raw rig.
+	source corehttp.Source
+	// handler is the handler of the API server that url serves, for a test that sends requests without a socket.
+	handler http.Handler
+	streams *corehttp.Streams
+	rounds  chan flagruntime.RoundResult
+	core    *relaycore.Core
+	put     func(key string, data []byte)
+	flags   map[string][]byte
+	// segments are the segments objects that publish writes, by name.
 	segments map[string][]byte
 	ready    *corehttp.Readiness
 	metrics  *metric.Metrics
-	written  map[string][]byte
-	events   *recorder
-	sched    *tickScheduler
-	dir      string
-	url      string
-	base     string
-	sets     []controlplane.FlagSet
-	awaited  uint64
-	gen      uint64
+	// written is what the last write left in the store, by key.
+	written map[string][]byte
+	events  *recorder
+	sched   *tickScheduler
+	dir     string
+	url     string
+	// base is the bootstrap file without its admin keys.
+	base string
+	sets []controlplane.FlagSet
+	// awaited is the last generation that a wait saw the engine apply.
+	awaited uint64
+	gen     uint64
 }
 
 // publish writes the flag files and the flag set files: the relay finds them on its next pass.
@@ -470,21 +476,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		rig.source = rig.rawSource(ctx, tb, cfg)
 	}
 
-	switch {
-	case opts.raw:
-		select {
-		case <-rig.rounds:
-		case <-time.After(waitBound):
-			require.FailNow(tb, "the engine did not run the bootstrap round")
-		}
-	case !opts.cold:
-		rig.awaitGeneration(tb, 1)
-	case opts.cacheDir == "":
-		// a store without files is ready and empty: the first pass makes generation 1 of no flag set
-		rig.awaitGeneration(tb, 1)
-
-		rig.gen = 1
-	}
+	rig.awaitStart(tb, opts)
 
 	rig.ready = corehttp.NewReadiness(core, corehttp.WaitForSegmentStores(cfg.EffectiveWaitForStores()))
 
@@ -582,6 +574,28 @@ func (b *logBuffer) String() string {
 	defer b.mu.Unlock()
 
 	return b.buf.String()
+}
+
+// awaitStart waits for what the start of the rig brings: nothing but the bootstrap round of a raw rig, generation 1 of
+// the files of a warm start, and for a cold start with no cache directory the first pass of a store without files.
+func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
+	tb.Helper()
+
+	switch {
+	case opts.raw:
+		select {
+		case <-rig.rounds:
+		case <-time.After(waitBound):
+			require.FailNow(tb, "the engine did not run the bootstrap round")
+		}
+	case !opts.cold:
+		rig.awaitGeneration(tb, 1)
+	case opts.cacheDir == "":
+		// a store without files is ready and empty: the first pass makes generation 1 of no flag set
+		rig.awaitGeneration(tb, 1)
+
+		rig.gen = 1
+	}
 }
 
 // rawSource is the core of the rig with the engine of its own: the engine is given the flags as the content of a

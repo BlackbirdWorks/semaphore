@@ -18,6 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
+const (
+	connCtl  = "ctl"
+	connObjs = "objs"
+)
+
 func s3Spec(endpoint, bucket string) *connection.S3Spec {
 	return &connection.S3Spec{
 		Endpoint: endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
@@ -47,25 +52,27 @@ func TestSource_Poll_S3SecondConnectionWithTheSameBucketName(t *testing.T) {
 	_, err = srvObjects.S3Client(t).CreateBucket(t.Context(), &s3.CreateBucketInput{Bucket: aws.String(bucket)})
 	require.NoError(t, err)
 
-	real, decoy := flagFile(1), string(bytes.Repeat([]byte("x"), len(flagFile(1))))
+	want, decoy := flagFile(1), string(bytes.Repeat([]byte("x"), len(flagFile(1))))
 
-	srvControl.PutObject(t, bucket, setsPrefix+"a.yaml", []byte("flags:\n  - {connection: objs, key: flags/a.yaml}\n"))
-	srvControl.PutObject(t, bucket, "flags/a.yaml", []byte(decoy))
-	srvObjects.PutObject(t, bucket, "flags/a.yaml", []byte(real))
+	setFile := "flags:\n  - {connection: " + connObjs + ", key: " + fileA + "}\n"
+
+	srvControl.PutObject(t, bucket, setsPrefix+"a.yaml", []byte(setFile))
+	srvControl.PutObject(t, bucket, fileA, []byte(decoy))
+	srvObjects.PutObject(t, bucket, fileA, []byte(want))
 
 	fac := connection.New()
 	require.NoError(t, fac.Replace(map[string]connection.Spec{
-		"ctl": s3Spec(srvControl.Endpoint, bucket), "objs": s3Spec(srvObjects.Endpoint, bucket),
+		connCtl: s3Spec(srvControl.Endpoint, bucket), connObjs: s3Spec(srvObjects.Endpoint, bucket),
 	}))
 
-	ctl := manifestreader.NewS3Store(fac, "ctl", bucket)
-	objs := manifestreader.NewS3Store(fac, "objs", bucket)
+	ctl := manifestreader.NewS3Store(fac, connCtl, bucket)
+	objs := manifestreader.NewS3Store(fac, connObjs, bucket)
 
 	src, err := polling.New(&polling.Config{
 		Backends: map[string]polling.Backend{
-			"ctl": {Store: ctl, Lister: ctl}, "objs": {Store: objs, Lister: objs},
+			connCtl: {Store: ctl, Lister: ctl}, connObjs: {Store: objs, Lister: objs},
 		},
-		Sources: []polling.SourceSpec{{Connection: "ctl", Prefix: setsPrefix}},
+		Sources: []polling.SourceSpec{{Connection: connCtl, Prefix: setsPrefix}},
 	})
 	require.NoError(t, err)
 
@@ -74,8 +81,8 @@ func TestSource_Poll_S3SecondConnectionWithTheSameBucketName(t *testing.T) {
 	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
 	require.Len(t, events[0].Files, 1)
 
-	assert.Equal(t, flagsource.Ref{Connection: "objs", Key: "flags/a.yaml"}, events[0].Files[0].Ref)
-	assert.Equal(t, real, string(events[0].Files[0].Bytes), "from the second connection, not the decoy of the first")
+	assert.Equal(t, flagsource.Ref{Connection: connObjs, Key: fileA}, events[0].Files[0].Ref)
+	assert.Equal(t, want, string(events[0].Files[0].Bytes), "from the second connection, not the decoy of the first")
 
 	// a quiet pass: the flag set file is not read again, and the flag file is asked for with its tag
 	events, err = pass(t, src)

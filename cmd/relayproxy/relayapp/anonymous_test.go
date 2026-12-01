@@ -53,32 +53,6 @@ func (r *relayRig) pollNext(gen uint64) {
 	r.awaitGeneration(gen)
 }
 
-// pollRejected lets the reader poll once more and waits for the round in which the engine rejects the generation.
-func (r *relayRig) pollRejected(t *testing.T, gen uint64, wantCode string) {
-	t.Helper()
-
-	select {
-	case r.sched.release <- struct{}{}:
-	case <-time.After(waitBound):
-		require.FailNow(t, "the reader is not waiting for a tick")
-	}
-
-	timeout := time.After(waitBound)
-
-	for {
-		select {
-		case res := <-r.rounds:
-			if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
-				assert.Equal(t, wantCode, res.Code)
-
-				return
-			}
-		case <-timeout:
-			require.FailNow(t, "the engine did not reject the generation", r.stderr.String())
-		}
-	}
-}
-
 // infoPublic is the public status of /info.
 func (r *relayRig) infoPublic(t *testing.T) string {
 	t.Helper()

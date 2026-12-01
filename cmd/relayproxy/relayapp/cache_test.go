@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -14,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
 
@@ -52,15 +50,6 @@ func (b *brokenFS) Open(dir string) (statedir.Root, error) {
 type brokenRoot struct{ statedir.Root }
 
 func (*brokenRoot) Rename(string, string) error { return errDiskGone }
-
-// removeObject deletes the object of a content from the store: the manifest still lists it, and the download fails.
-func (s *store) removeObject(content string) {
-	s.t.Helper()
-
-	key, err := controlplane.ObjectKey(controlplane.ChecksumOf([]byte(content)), controlplane.FormatYAML)
-	require.NoError(s.t, err)
-	require.NoError(s.t, os.Remove(filepath.Join(s.dir, key)))
-}
 
 // The write of the cache directory is off the path of the swap: with the disk held in the middle of a write, the next
 // generations are applied and served all the same.

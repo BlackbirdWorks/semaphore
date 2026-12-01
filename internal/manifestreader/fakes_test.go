@@ -1,11 +1,9 @@
 package manifestreader_test
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"slices"
 	"sync"
 	"time"
 
@@ -138,81 +136,6 @@ func (f *fakeStore) remove(key string) {
 	delete(f.etags, key)
 }
 
-// failNext makes the next calls of key fail with errs, one each.
-func (f *fakeStore) failNext(key string, errs ...error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.fails[key] = append(f.fails[key], errs...)
-}
-
-// takeArrival returns the calls since the last take, in the order they arrived.
-func (f *fakeStore) takeArrival() []call {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	out := f.calls
-	f.calls = nil
-	f.order.reset()
-
-	return out
-}
-
-// takeCalls returns the calls since the last take with the objects in key order: concurrent downloads have no
-// order of their own. The order between the manifest and the objects is not sorted away: a request for an object
-// before the manifest sets badOrder, which the rig checks when it stops. Tests that assert the exact arrival
-// order use takeArrival.
-func (f *fakeStore) takeCalls() []call {
-	return sortCalls(f.takeArrival())
-}
-
-// sortCalls orders calls the way takeCalls does.
-func sortCalls(calls []call) []call {
-	slices.SortStableFunc(calls, func(left, right call) int {
-		am, bm := left.Key == manifestKey, right.Key == manifestKey
-		if am != bm {
-			if am {
-				return -1
-			}
-
-			return 1
-		}
-
-		return cmp.Compare(left.Key, right.Key)
-	})
-
-	return calls
-}
-
-func (f *fakeStore) maxConcurrent() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return f.maxInFlight
-}
-
-func (f *fakeStore) active() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return f.inFlight
-}
-
-func (f *fakeStore) setHang(key string, on bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.hang[key] = on
-}
-
-// peekArrival returns the requests received and not taken yet, in arrival order, without taking them.
-func (f *fakeStore) peekArrival() []call {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return append([]call(nil), f.calls...)
-}
-
 // orderLog records, for all the stores that share it, whether an object was requested before the manifest of its
 // round: a round always reads the manifest first.
 type orderLog struct {
@@ -231,20 +154,3 @@ func (o *orderLog) note(key string) {
 		o.badOrder = true
 	}
 }
-
-func (o *orderLog) reset() {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.sawManifest = false
-}
-
-func (o *orderLog) bad() bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	return o.badOrder
-}
-
-// shareOrder makes other record into the same arrival log as f: the order is checked across stores.
-func (f *fakeStore) shareOrder(other *fakeStore) { other.order = f.order }

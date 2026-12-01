@@ -3,12 +3,22 @@ package bootstrap
 // FlagSets names where the flag set files live and how often to look. The relay finds the flag set files itself, reads
 // the flag files and segments files they name, and computes what it serves (see docs/relay-proxy/flag-sources.md).
 type FlagSets struct {
-	PollInterval     *Duration         `json:"pollInterval,omitempty" yaml:"pollInterval,omitempty"`
-	Jitter           *float64          `json:"jitter,omitempty" jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`
-	MaxObjects       *int              `json:"maxObjects,omitempty" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
-	ClaimGrace       *Duration         `json:"claimGrace,omitempty" yaml:"claimGrace,omitempty"`
+	// PollInterval is the time between two looks at the sources.
+	PollInterval *Duration `json:"pollInterval,omitempty" yaml:"pollInterval,omitempty"`
+	// Jitter spreads the poll interval by this fraction (0.1 is plus or minus 10 percent).
+	Jitter *float64 `json:"jitter,omitempty" jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`
+	// MaxObjects is the largest number of objects (flag set files, flag files and segments files) the relay serves.
+	MaxObjects *int `json:"maxObjects,omitempty" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
+	// ClaimGrace is how long a flag set name or API key that its flag set file released (the file is gone, or no
+	// longer claims it) stays reserved for that file before another file may take it. A file that moved takes its
+	// claims at once. 0 turns the reservation off.
+	ClaimGrace *Duration `json:"claimGrace,omitempty" yaml:"claimGrace,omitempty"`
+	// EventAccelerator makes the relay look at the sources as soon as an S3 notification says that something changed;
+	// it is off when absent. The polling at pollInterval stays, whatever the queue does.
 	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitempty" yaml:"eventAccelerator,omitempty"`
-	Sources          []FlagSetSource   `json:"sources" yaml:"sources"`
+	// Sources are the places to look: a connection and a key prefix. Every YAML or JSON object below a prefix is a
+	// flag set file.
+	Sources []FlagSetSource `json:"sources" yaml:"sources"`
 }
 
 // DefaultFlagSet is the flag set that the bootstrap file defines itself, named `default`: the plain form for one bucket

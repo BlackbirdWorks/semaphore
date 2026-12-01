@@ -43,22 +43,6 @@ func (b *lockedBuffer) Write(data []byte) (int, error) {
 	return n, nil
 }
 
-// reloadLines returns the lines of the reload log, in order.
-func (b *lockedBuffer) reloadLines() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	var out []string
-
-	for line := range strings.SplitSeq(b.buf.String(), "\n") {
-		if strings.Contains(line, `msg="runtime reload"`) {
-			out = append(out, line)
-		}
-	}
-
-	return out
-}
-
 func (b *lockedBuffer) all() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()

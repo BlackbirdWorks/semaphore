@@ -17,12 +17,6 @@ const (
 	accessID        = "access-id"
 )
 
-const fileControlDoc = `version: 2
-connections:
-  disk: {type: file, path: /srv/control}
-controlPlane: {connection: disk, manifest: {key: m.json}}
-`
-
 func TestFileConnectionAndControlPlane(t *testing.T) {
 	t.Parallel()
 
