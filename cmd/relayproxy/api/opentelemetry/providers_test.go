@@ -20,18 +20,18 @@ func TestOtelService_Providers(t *testing.T) {
 	tests := []struct {
 		name        string
 		env         map[string]string
+		wantFields  []string
 		wantEnabled bool
 		wantMeter   bool
-		wantFields  []string
 	}{
 		{name: "off", env: map[string]string{envEndpoint: ""}},
 		{
 			name: "traces and metrics", env: map[string]string{envEndpoint: unreachable}, wantEnabled: true,
-			wantMeter: true, wantFields: []string{"baggage", "traceparent", "tracestate"},
+			wantMeter: true, wantFields: []string{baggageField, fieldTraceparent, fieldTracestate},
 		},
 		{
 			name: "traces only", env: map[string]string{envEndpoint: unreachable, envMetrics: noneValue},
-			wantEnabled: true, wantFields: []string{"baggage", "traceparent", "tracestate"},
+			wantEnabled: true, wantFields: []string{baggageField, fieldTraceparent, fieldTracestate},
 		},
 		{
 			name: "metrics only: no client is instrumented", env: map[string]string{
@@ -43,7 +43,7 @@ func TestOtelService_Providers(t *testing.T) {
 			env: map[string]string{
 				envEndpoint: unreachable, envPropagators: "tracecontext",
 			},
-			wantEnabled: true, wantMeter: true, wantFields: []string{"traceparent", "tracestate"},
+			wantEnabled: true, wantMeter: true, wantFields: []string{fieldTraceparent, fieldTracestate},
 		},
 	}
 
@@ -74,7 +74,6 @@ func TestOtelService_Providers(t *testing.T) {
 			}
 
 			assert.ElementsMatch(t, tt.wantFields, providers.Propagator.Fields())
-			assert.ElementsMatch(t, svc.Propagator().Fields(), providers.Propagator.Fields())
 		})
 	}
 }
@@ -100,7 +99,11 @@ func TestOtelService_Propagator_BuiltOnce(t *testing.T) {
 	}
 
 	assert.Len(t, logs.All(), 1, "the unknown name is reported when the propagator is built")
-	assert.ElementsMatch(t, []string{"traceparent", "tracestate"}, svc.Describe(&opentelemetry.Settings{}).Propagators)
+	assert.ElementsMatch(
+		t,
+		[]string{fieldTraceparent, fieldTracestate},
+		svc.Describe(&opentelemetry.Settings{}).Propagators,
+	)
 }
 
 // A setup with metrics only has the error handler of the relay too: the errors of the metric export go to its log.

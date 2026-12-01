@@ -111,8 +111,8 @@ func WithGlobalTelemetry() Option {
 // WithOtelService gives the server the OpenTelemetry service that the startup wiring already initialised (Init and
 // InitMetrics are no-ops for a service that is), so that the clients of the core are built with its providers before
 // the server exists. The server stops the service when it stops.
-func WithOtelService(service *opentelemetry.OtelService) Option {
-	return func(s *Server) { s.otelService = service }
+func WithOtelService(telemetry *opentelemetry.OtelService) Option {
+	return func(s *Server) { s.otelService = telemetry }
 }
 
 // WithStartupStep adds a step that [Server.StartWithContext] runs after the tracing initialisation and before the

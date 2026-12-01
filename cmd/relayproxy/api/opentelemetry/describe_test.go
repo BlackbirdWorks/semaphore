@@ -33,6 +33,7 @@ const (
 	ratioSampler     = "traceidratio"
 	collectorURL     = "http://collector:4318"
 	collectorHost    = "collector:4318"
+	exampleHost      = "collector.example:4318"
 	samplerDefault   = "parentbased_always_on"
 	bogusEndpoint    = "https://bogus.com:4317"
 )
@@ -91,7 +92,7 @@ func TestOtelService_Describe(t *testing.T) {
 			wantTraces: map[string]any{
 				keyExporter:      exporterOTLP,
 				keyProtocol:      protoHTTP,
-				keyEndpoint:      "collector.example:4318",
+				keyEndpoint:      exampleHost,
 				keySource:        srcBootstrap,
 				keySampler:       samplerDefault,
 				keySamplerSource: srcDefault,
@@ -99,18 +100,20 @@ func TestOtelService_Describe(t *testing.T) {
 			wantMetrics: map[string]any{
 				keyExporter: exporterOTLP,
 				keyProtocol: protoHTTP,
-				keyEndpoint: "collector.example:4318",
+				keyEndpoint: exampleHost,
 				keySource:   srcBootstrap,
 			},
 		},
 		{
-			name:        "on by the exporter endpoint of the bootstrap file",
-			settings:    opentelemetry.Settings{ExporterOTLPEndpoint: "https://collector.example:4318/v1/traces?token=secret"},
+			name: "on by the exporter endpoint of the bootstrap file",
+			settings: opentelemetry.Settings{
+				ExporterOTLPEndpoint: "https://collector.example:4318/v1/traces?token=secret",
+			},
 			wantEnabled: true,
 			wantTraces: map[string]any{
 				keyExporter:      exporterOTLP,
 				keyProtocol:      protoHTTP,
-				keyEndpoint:      "collector.example:4318",
+				keyEndpoint:      exampleHost,
 				keySource:        srcBootstrap,
 				keySampler:       samplerDefault,
 				keySamplerSource: srcDefault,
@@ -118,7 +121,7 @@ func TestOtelService_Describe(t *testing.T) {
 			wantMetrics: map[string]any{
 				keyExporter: exporterOTLP,
 				keyProtocol: protoHTTP,
-				keyEndpoint: "collector.example:4318",
+				keyEndpoint: exampleHost,
 				keySource:   srcBootstrap,
 			},
 		},

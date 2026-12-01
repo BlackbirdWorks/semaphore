@@ -76,8 +76,10 @@ type Factory struct {
 	roundTripper http.RoundTripper
 	observer     RequestObserver
 	tracing      reltracing.Providers
-	logger       *slog.Logger
-	readFile     func(string) ([]byte, error)
+	// sdkTracer is the tracer provider of the clients of the AWS SDK, nil when tracing is off.
+	sdkTracer tracing.TracerProvider
+	logger    *slog.Logger
+	readFile  func(string) ([]byte, error)
 
 	entries map[string]*entry
 	builds  map[string]int
@@ -279,8 +281,8 @@ func (f *Factory) S3(ctx context.Context, name string) (*s3.Client, error) {
 			ent.s3 = s3.NewFromConfig(*cfg, func(opts *s3.Options) {
 				opts.UsePathStyle = spec.PathStyle
 
-				if provider := f.tracerProvider(); provider != nil {
-					opts.TracerProvider = provider
+				if f.sdkTracer != nil {
+					opts.TracerProvider = f.sdkTracer
 				}
 
 				// the spec endpoint wins over any service endpoint the SDK would resolve by itself
@@ -494,7 +496,7 @@ func (f *Factory) build(
 	cfg.Retryer = retryer(com.Retry)
 	cfg.RequestChecksumCalculation, cfg.ResponseChecksumValidation = checksums(spec)
 
-	assumeRole(&cfg, &com.Credentials, f.tracerProvider())
+	assumeRole(&cfg, &com.Credentials, f.sdkTracer)
 
 	if f.observer != nil {
 		cfg.APIOptions = append(cfg.APIOptions, observerOption(name, f.observer))

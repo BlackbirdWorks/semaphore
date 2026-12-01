@@ -170,7 +170,7 @@ func (s *valkeyStore) setVersion(tb testing.TB, value string) {
 func valkeyRig(tb testing.TB, address string) *v2 {
 	tb.Helper()
 
-	return segmentRigTraced(tb, "valkey", address, nil)
+	return segmentRigTraced(tb, kindValkey, address, nil)
 }
 
 // segmentRigTraced is [valkeyRig] for a store of the kind (redis or valkey: both speak to the same server), with the
@@ -179,7 +179,7 @@ func segmentRigTraced(tb testing.TB, kind, address string, tracer *sdktrace.Trac
 	tb.Helper()
 
 	single, connect := "", "1s"
-	if kind == "valkey" {
+	if kind == kindValkey {
 		single, connect = "forceSingleClient: true, ", "500ms"
 	}
 

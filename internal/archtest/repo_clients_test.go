@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The kinds of outgoing client that every client of the relay is built through a seam for: the seam gives the client its
-// OpenTelemetry providers (see "Instrumented clients" in docs/dev/architecture.md).
+// The kinds of outgoing client that every client of the relay is built through a seam for: the seam gives the client
+// its OpenTelemetry providers (see "Instrumented clients" in docs/dev/architecture.md).
 const (
 	clientHTTP      = "net/http client or transport"
 	clientAWS       = "AWS SDK client or configuration"
@@ -31,8 +31,8 @@ const (
 	clientPubSub    = "Pub/Sub client"
 )
 
-// clientAllowed is a construction of a client that the check lets through: File builds Count clients of the kind, for the
-// Reason. The check fails for more (a client built outside its seam) and for fewer (the list only shrinks).
+// clientAllowed is a construction of a client that the check lets through: File builds Count clients of the kind, for
+// the Reason. The check fails for more (a client built outside its seam) and for fewer (the list only shrinks).
 type clientAllowed struct {
 	File   string
 	Kind   string
@@ -144,11 +144,14 @@ func clientRules() []clientRule {
 		{pkg: pkgAzblob, name: "NewClientWithSharedKeyCredential", kind: clientAzure},
 	}
 
-	for _, name := range []string{funcNewClient, "NewUniversalClient", "NewClusterClient", "NewFailoverClient"} {
-		rules = append(rules, clientRule{pkg: redisPkg, name: name, kind: clientRedis})
+	redisNames := []string{funcNewClient, "NewUniversalClient", "NewClusterClient", "NewFailoverClient"}
+	redisRules := make([]clientRule, 0, len(redisNames))
+
+	for _, name := range redisNames {
+		redisRules = append(redisRules, clientRule{pkg: redisPkg, name: name, kind: clientRedis})
 	}
 
-	return rules
+	return slices.Concat(rules, redisRules)
 }
 
 // clientPackageNames are the packages whose name is not the last element of their import path.

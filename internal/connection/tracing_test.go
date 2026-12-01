@@ -57,17 +57,6 @@ func tracedContext(t *testing.T, providers tracing.Providers) (context.Context, 
 	return ctx, parent
 }
 
-// spanNamed returns the ended span of that name, nil when there is none.
-func spanNamed(sink *tracetest.SpanRecorder, name string) sdktrace.ReadOnlySpan {
-	for _, span := range sink.Ended() {
-		if span.Name() == name {
-			return span
-		}
-	}
-
-	return nil
-}
-
 // spansNamed returns the ended spans of that name, in the order they ended.
 func spansNamed(sink *tracetest.SpanRecorder, name string) []sdktrace.ReadOnlySpan {
 	var out []sdktrace.ReadOnlySpan
@@ -115,7 +104,10 @@ func TestWithTracing_S3(t *testing.T) {
 		wantRetries    int
 		wantStatus     codes.Code
 	}{
-		{name: "ok", steps: []step{{status: 200, body: valueHello}}, wantStatusCode: "200", wantRequests: 1, wantRetries: 1, wantStatus: codes.Ok},
+		{
+			name: "ok", steps: []step{{status: 200, body: valueHello}}, wantStatusCode: "200", wantRequests: 1,
+			wantRetries: 1, wantStatus: codes.Ok,
+		},
 		{
 			name: "an API error", steps: []step{{status: 404, body: noSuchKeyXML}}, wantStatus: codes.Error,
 			wantStatusCode: "404", wantRequests: 1, wantRetries: 1,
@@ -154,7 +146,10 @@ func TestWithTracing_S3(t *testing.T) {
 
 			require.Equal(t, 1, countNamed(sink, spanS3Get), "a retried operation is one span")
 
-			span := spanNamed(sink, spanS3Get)
+			named := spansNamed(sink, spanS3Get)
+			require.Len(t, named, 1)
+
+			span := named[0]
 			attrs := attributesOf(span)
 
 			assert.Equal(t, spanS3Get, span.Name())
@@ -269,8 +264,10 @@ func TestWithTracing_SQS(t *testing.T) {
 	require.NoError(t, err)
 	parent.End()
 
-	span := spanNamed(sink, "SQS.ReceiveMessage")
-	require.NotNil(t, span)
+	named := spansNamed(sink, "SQS.ReceiveMessage")
+	require.Len(t, named, 1)
+
+	span := named[0]
 	assert.Equal(t, trace.SpanKindClient, span.SpanKind())
 	assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
 	assert.Equal(t, "SQS", attributesOf(span)["rpc.service"])
@@ -296,6 +293,6 @@ func TestWithTracing_HeadObject(t *testing.T) {
 	require.NoError(t, err)
 	parent.End()
 
-	require.NotNil(t, spanNamed(sink, "S3.HeadObject"))
+	assert.Len(t, spansNamed(sink, "S3.HeadObject"), 1)
 	assert.Equal(t, []observation{{connC, opHead, resOK}}, rec.all(), "a HEAD is still counted")
 }

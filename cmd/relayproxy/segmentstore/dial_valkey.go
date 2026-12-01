@@ -100,10 +100,10 @@ func valkeyDialer(conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOption
 	}
 }
 
-// valkeyTracing are the options of the client of valkeyotel: the tracer provider and the meter provider of the relay. The
-// library records a client span for each command (its name is the command, never an argument) and for each connection
-// it dials, and its own metrics; it does not record the statement unless an option asks for it, and none does. Without
-// a meter provider the metrics go to a provider that records nothing, never to a global one.
+// valkeyTracing are the options of the client of valkeyotel: the tracer provider and the meter provider of the relay.
+// The library records a client span for each command (its name is the command, never an argument) and for each
+// connection it dials, and its own metrics; it does not record the statement unless an option asks for it, and none
+// does. Without a meter provider the metrics go to a provider that records nothing, never to a global one.
 func valkeyTracing(providers tracing.Providers) []valkeyotel.Option {
 	meter := providers.MeterProvider
 	if meter == nil {

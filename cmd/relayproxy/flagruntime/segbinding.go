@@ -530,15 +530,15 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	return errs
 }
 
-// The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets. The
-// requests to the store that they make are their children, so none is an orphan.
+// The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets.
+// The requests to the store that they make are their children, so none is an orphan.
 const (
 	versionSpanName  = "segments.version_check"
 	snapshotSpanName = "segments.snapshot_refresh"
 )
 
-// endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets the
-// error status with a description that is no text of the error.
+// endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets
+// the error status with a description that is no text of the error.
 func (b *segBinding) endSpan(span tracing.Span, err error) {
 	if span.IsRecording() {
 		span.SetAttributes(attribute.String("semaphore.segment.connection", b.connection))

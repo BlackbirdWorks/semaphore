@@ -20,16 +20,13 @@ import (
 //
 // A request that a connection limit refuses never reaches the SDK, so it has no span.
 func WithTracing(providers reltracing.Providers) Option {
-	return func(f *Factory) { f.tracing = providers }
-}
+	return func(f *Factory) {
+		f.tracing = providers
 
-// tracerProvider is the tracer provider of the SDK clients, nil when tracing is off.
-func (f *Factory) tracerProvider() tracing.TracerProvider {
-	if !f.tracing.Enabled() {
-		return nil
+		if providers.Enabled() {
+			f.sdkTracer = smithyoteltracing.Adapt(providers.TracerProvider)
+		}
 	}
-
-	return smithyoteltracing.Adapt(f.tracing.TracerProvider)
 }
 
 // SQS returns an SQS client for the connection name, built from the configuration of the connection.
@@ -39,11 +36,9 @@ func (f *Factory) SQS(ctx context.Context, name string) (*sqs.Client, error) {
 		return nil, err
 	}
 
-	provider := f.tracerProvider()
-
 	return sqs.NewFromConfig(cfg, func(opts *sqs.Options) {
-		if provider != nil {
-			opts.TracerProvider = provider
+		if f.sdkTracer != nil {
+			opts.TracerProvider = f.sdkTracer
 		}
 	}), nil
 }

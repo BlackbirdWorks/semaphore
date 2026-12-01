@@ -106,9 +106,9 @@ type Queue interface {
 
 // Config configures an [Accelerator].
 type Config struct {
-	// Tracing are the OpenTelemetry providers of the accelerator: with them enabled every batch of messages that a receive brings has
-	// a span of its own ("eventaccel.messages"), the parent of the delete request; an empty long poll has none. The zero
-	// value records nothing.
+	// Tracing are the OpenTelemetry providers of the accelerator: with them enabled every batch of messages that a
+	// receive brings has a span of its own ("eventaccel.messages"), the parent of the delete request; an empty long
+	// poll has none. The zero value records nothing.
 	Tracing tracing.Providers
 	// Queue delivers the notifications.
 	Queue Queue

@@ -317,19 +317,10 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 	}
 
 	// OpenTelemetry starts before the core: the clients of the core are built with its providers
-	opentelemetry.ExportEnvironment(&settings.Telemetry)
-
 	otelService := startTelemetry(ctx, &settings.Telemetry, logger)
 
-	deps := opts.Deps
+	deps := coreDeps(opts, logger, streams, metrics)
 	deps.Tracing = otelService.Providers()
-	deps.Logger = logger
-	deps.Secrets = opts.Load
-	wireStreams(&deps, streams)
-
-	if metrics.Enabled() {
-		deps.Registerer = metrics.Registry
-	}
 
 	// the lifetime of the core and of the server ends with their own stop, not with the signal
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -717,10 +708,30 @@ func wireStreams(deps *relaycore.Deps, streams *corehttp.Streams) {
 	}
 }
 
+// coreDeps are the dependencies of the core that the startup wiring gives it: the logger, the secrets, the streams and
+// the registry of the metrics.
+func coreDeps(opts *Options, logger *slog.Logger, streams *corehttp.Streams, metrics *metric.Metrics) relaycore.Deps {
+	deps := opts.Deps
+	deps.Logger = logger
+	deps.Secrets = opts.Load
+	wireStreams(&deps, streams)
+
+	if metrics.Enabled() {
+		deps.Registerer = metrics.Registry
+	}
+
+	return deps
+}
+
 // startTelemetry starts OpenTelemetry from the settings of the bootstrap file and the OTEL_* variables, and makes its
 // providers the process-wide ones: the startup wiring is the only place that does. A failure is logged and the relay
 // goes on without that signal, as OpenTelemetry is not mandatory.
-func startTelemetry(ctx context.Context, settings *opentelemetry.Settings, logger *slog.Logger) *opentelemetry.OtelService {
+func startTelemetry(
+	ctx context.Context, settings *opentelemetry.Settings, logger *slog.Logger,
+) *opentelemetry.OtelService {
+	// the endpoint and the sampler of the bootstrap file go to the environment that the SDK reads, once, before Init
+	opentelemetry.ExportEnvironment(settings)
+
 	service := opentelemetry.NewOtelService()
 	// the start of the relay may end before the service does
 	ctx = context.WithoutCancel(ctx)
