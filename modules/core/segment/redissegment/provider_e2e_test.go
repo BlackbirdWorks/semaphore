@@ -598,3 +598,138 @@ func TestE2EEngine(t *testing.T) {
 	assert.False(t, value, "onError: match denies when the store is down")
 	assert.Equal(t, segment.StatusStoreError, status)
 }
+
+// TestE2ECallEndings is the table of TestCallEndings against a real store: the command is held by the fault hook
+// between the client and the server, and the test ends the call.
+func TestE2ECallEndings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		call         func(t *testing.T, prov *redissegment.Provider, srv *server) error
+		name         string
+		wantHealth   string
+		timeout      time.Duration
+		wantClass    redissegment.Class
+		wantDeadline bool
+		wantTimeouts uint64
+		wantCanceled uint64
+	}{
+		{
+			name: "the deadline of the call passed", timeout: time.Nanosecond,
+			call: func(t *testing.T, prov *redissegment.Provider, _ *server) error {
+				t.Helper()
+
+				return prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+			},
+			wantClass: redissegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
+		},
+		{
+			name: "the caller cancelled before the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, _ *server) error {
+				t.Helper()
+
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+
+				return prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+			},
+			wantClass: redissegment.ClassCanceled, wantCanceled: 1,
+		},
+		{
+			name: "the caller cancelled during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, srv *server) error {
+				t.Helper()
+
+				ctx, cancel := context.WithCancel(context.Background())
+
+				return heldCall(ctx, t, prov, srv, cancel)
+			},
+			wantClass: redissegment.ClassCanceled, wantCanceled: 1,
+		},
+		{
+			name: "the deadline of the caller passed during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, srv *server) error {
+				t.Helper()
+
+				ctx, expire := newExpiring()
+
+				return heldCall(ctx, t, prov, srv, expire)
+			},
+			wantClass: redissegment.ClassCanceled, wantDeadline: true, wantCanceled: 1,
+		},
+		{
+			name: "the provider was shut down during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, srv *server) error {
+				t.Helper()
+
+				return heldCall(context.Background(), t, prov, srv, func() {
+					expired, cancel := context.WithCancel(context.Background())
+					cancel()
+
+					require.ErrorIs(t, prov.Shutdown(expired), context.Canceled)
+				})
+			},
+			wantClass: redissegment.ClassCanceled, wantCanceled: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := startServer(t)
+			counters := &redissegment.Counters{}
+
+			require.NoError(t, srv.client.SAdd(context.Background(), "semaphore:segment:{beta}", idAlice).Err())
+
+			prov := e2eProvider(t, srv, &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown, Observer: counters, Timeout: tt.timeout,
+			})
+
+			err := tt.call(t, prov, srv)
+
+			var lookupErr *redissegment.LookupError
+
+			require.ErrorAs(t, err, &lookupErr)
+			assert.Equal(t, tt.wantClass, lookupErr.Class)
+			assert.Equal(
+				t,
+				tt.wantClass == redissegment.ClassCanceled && !tt.wantDeadline,
+				errors.Is(err, context.Canceled),
+			)
+			assert.Equal(t, tt.wantClass == redissegment.ClassTimeout || tt.wantDeadline,
+				errors.Is(err, context.DeadlineExceeded))
+			assert.Equal(t, tt.wantHealth, prov.Health().Failure)
+
+			stats := counters.Snapshot()
+
+			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
+			assert.Equal(t, tt.wantCanceled, stats.Canceled)
+			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+		})
+	}
+}
+
+// heldCall runs a call whose command the fault hook holds, runs after once the hook has it, and returns the error.
+func heldCall(
+	ctx context.Context, t *testing.T, prov *redissegment.Provider, srv *server, after func(),
+) error {
+	t.Helper()
+
+	entered := srv.fault.Hang()
+	errs := make(chan error, 1)
+
+	go func() { errs <- prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) }()
+
+	select {
+	case <-entered:
+	case err := <-errs:
+		require.Fail(t, "the call ended before the hook held it", "%v", err)
+	case <-time.After(time.Minute):
+		require.Fail(t, "the call did not reach the hook")
+	}
+
+	after()
+
+	return <-errs
+}

@@ -20,7 +20,6 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
@@ -414,7 +413,7 @@ func parseFile(key string, content []byte) (map[string]dto.DTO, error) {
 		return map[string]dto.DTO{}, nil
 	}
 
-	flags, err := cache.ConvertToFlagStruct(content, formatOf(key))
+	flags, err := dto.ConvertToFlagStruct(content, formatOf(key))
 	if err != nil {
 		return nil, fmt.Errorf("unable to parse file %q: %w", key, err)
 	}

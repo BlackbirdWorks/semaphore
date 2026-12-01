@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/s3retrieverv2"
@@ -468,7 +467,7 @@ func checkResult(t *testing.T, r *s3retrieverv2.Retriever, _ int, currStep *step
 func checkPrefixOutput(t *testing.T, format string, currStep *step, got []byte, i int) {
 	t.Helper()
 
-	flags, err := cache.ConvertToFlagStruct(got, format)
+	flags, err := dto.ConvertToFlagStruct(got, format)
 	require.NoError(t, err, fixtures.StepFormat, i)
 
 	if currStep.wantFlags != nil {
@@ -487,7 +486,7 @@ func checkPrefixOutput(t *testing.T, format string, currStep *step, got []byte, 
 			content, rErr := os.ReadFile(f)
 			require.NoError(t, rErr)
 
-			parsed, pErr := cache.ConvertToFlagStruct(content, strings.TrimPrefix(filepath.Ext(f), "."))
+			parsed, pErr := dto.ConvertToFlagStruct(content, strings.TrimPrefix(filepath.Ext(f), "."))
 			require.NoError(t, pErr)
 			maps.Copy(want, parsed)
 		}

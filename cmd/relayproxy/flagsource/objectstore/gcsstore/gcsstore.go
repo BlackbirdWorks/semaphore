@@ -26,7 +26,7 @@ import (
 type Config struct {
 	// Bucket is the bucket of the objects.
 	Bucket string
-	// Prefix is put before every key, with a slash between: a key of the manifest is read at <prefix>/<key>. Empty
+	// Prefix is put before every key, with a slash between: a key of the flag set file is read at <prefix>/<key>. Empty
 	// means none.
 	Prefix string
 	// Endpoint overrides the JSON API address, for an emulator or a private endpoint (https://host/storage/v1/). With

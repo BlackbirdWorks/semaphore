@@ -21,17 +21,17 @@ func TestStore_RoundTrip(t *testing.T) {
 		wantStatus  cachestate.StateStatus
 	}{
 		{
-			name:        "no objects: only the manifest",
-			persist:     persistOf(`"e0"`, "manifest-0"),
-			wantRestore: wantRestored{etag: `"e0"`, manifest: "manifest-0"},
+			name:        "no objects: only the snapshot",
+			persist:     persistOf(`"e0"`, "snapshot-0"),
+			wantRestore: wantRestored{etag: `"e0"`, snapshot: "snapshot-0"},
 			wantStatus:  cachestate.StateStatus{Enabled: true, Restore: cachestate.RestoreRestored},
 		},
 		{
 			name:    "ok objects, two names with one content are one object",
-			persist: persistOf(etagOne, manifestOne, contentAlpha, contentBeta, contentAlpha),
+			persist: persistOf(etagOne, snapshotOne, contentAlpha, contentBeta, contentAlpha),
 			wantRestore: wantRestored{
 				etag:     etagOne,
-				manifest: manifestOne,
+				snapshot: snapshotOne,
 				objects:  []string{contentAlpha, contentBeta},
 			},
 			wantStatus: cachestate.StateStatus{
@@ -40,10 +40,10 @@ func TestStore_RoundTrip(t *testing.T) {
 		},
 		{
 			name:    "stale content is kept, an object that never loaded is not saved",
-			persist: withMissing(withStale(persistOf(etagTwo, manifestTwo, contentAlpha), "old-beta")),
+			persist: withMissing(withStale(persistOf(etagTwo, snapshotTwo, contentAlpha), "old-beta")),
 			wantRestore: wantRestored{
 				etag:     etagTwo,
-				manifest: manifestTwo,
+				snapshot: snapshotTwo,
 				objects:  []string{contentAlpha, "old-beta"},
 			},
 			wantStatus: cachestate.StateStatus{
@@ -52,8 +52,8 @@ func TestStore_RoundTrip(t *testing.T) {
 		},
 		{
 			name:        "a stale content that equals an ok one is saved once",
-			persist:     withStale(persistOf(`"e3"`, "manifest-3", contentAlpha), contentAlpha),
-			wantRestore: wantRestored{etag: `"e3"`, manifest: "manifest-3", objects: []string{contentAlpha}},
+			persist:     withStale(persistOf(`"e3"`, "snapshot-3", contentAlpha), contentAlpha),
+			wantRestore: wantRestored{etag: `"e3"`, snapshot: "snapshot-3", objects: []string{contentAlpha}},
 			wantStatus: cachestate.StateStatus{
 				Enabled: true, Restore: cachestate.RestoreRestored, RestoredObjects: 1,
 			},
@@ -84,7 +84,7 @@ func TestStore_WritesNothingWhenNothingChanged(t *testing.T) {
 
 	fsys := &memFS{disk: newMemDisk(), faults: &faults{}}
 	run := openStore(t, fsys, statedirConfig())
-	persist := persistOf(etagOne, manifestOne, contentAlpha, contentBeta)
+	persist := persistOf(etagOne, snapshotOne, contentAlpha, contentBeta)
 
 	run.saveAndFlush(persist)
 
@@ -136,7 +136,7 @@ func TestStore_StaleNamesAreSavedWithTheEntryTheyAreServedFrom(t *testing.T) {
 
 			fsys := &memFS{disk: newMemDisk(), faults: &faults{}}
 			first := openStore(t, fsys, tt.cfg)
-			first.saveAndFlush(withStale(persistOf(etagOne, manifestOne, contentAlpha), "old-beta"))
+			first.saveAndFlush(withStale(persistOf(etagOne, snapshotOne, contentAlpha), "old-beta"))
 			first.close()
 
 			restored, _, err := restoreOf(t, fsys)

@@ -27,17 +27,17 @@ import (
 var (
 	// ErrHTTPKeyRefused is the cause of a key that is not a clean relative slash path (see [storekit.ValidKey]) or that
 	// is longer than [MaxHTTPKeyBytes].
-	ErrHTTPKeyRefused = errors.New("manifestreader: http key refused")
+	ErrHTTPKeyRefused = errors.New("objectstore: http key refused")
 	// ErrHTTPAuth is the cause of a 401 or 403 answer.
-	ErrHTTPAuth = errors.New("manifestreader: http access refused")
+	ErrHTTPAuth = errors.New("objectstore: http access refused")
 	// ErrHTTPStatus is the cause of an answer with a status the store does not map to a result of its own.
-	ErrHTTPStatus = errors.New("manifestreader: unexpected http status")
+	ErrHTTPStatus = errors.New("objectstore: unexpected http status")
 	// ErrHTTPEncoding is the cause of an answer with a Content-Encoding other than identity: the store asks for
 	// none and never decodes one.
-	ErrHTTPEncoding = errors.New("manifestreader: http content encoding refused")
+	ErrHTTPEncoding = errors.New("objectstore: http content encoding refused")
 	// ErrHTTPUnboundedBody is the cause of an HTTP/1 answer whose end is marked by nothing but the close of the
 	// connection (no Content-Length, not chunked): a body cut short would look complete.
-	ErrHTTPUnboundedBody = errors.New("manifestreader: http body is not delimited")
+	ErrHTTPUnboundedBody = errors.New("objectstore: http body is not delimited")
 )
 
 const (
@@ -211,7 +211,7 @@ func New(cfg *Config) (*Store, error) {
 		IdleConnTimeout:        storekit.IdleTimeout,
 		MaxIdleConns:           storekit.MaxIdle,
 		MaxIdleConnsPerHost:    storekit.MaxIdle,
-		// the checksums of the manifest cover the bytes as served: nothing is decoded on the way
+		// the checksums of the listed objects cover the bytes as served: nothing is decoded on the way
 		DisableCompression: true,
 		ForceAttemptHTTP2:  true,
 	}
@@ -538,7 +538,7 @@ func readOK(resp *http.Response, mark, held string, limit int64) (objectstore.Ob
 }
 
 // unbounded reports an HTTP/1 answer whose body only the close of the connection delimits: a cut cannot be told from
-// the end. The manifest has no checksum of its own, and the reader keeps the tag of a manifest it rejected.
+// the end. A flag set file has no checksum of its own, and the reader keeps the tag of a file it rejected.
 func unbounded(resp *http.Response) bool {
 	return resp.ContentLength < 0 && resp.ProtoMajor == 1 && len(resp.TransferEncoding) == 0
 }

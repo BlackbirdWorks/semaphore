@@ -8,8 +8,8 @@ import (
 
 // Defaults of the cache directory.
 const (
-	// DefaultMaxManifestBytes bounds the state of a cache directory: its manifest.
-	DefaultMaxManifestBytes = 16 << 20
+	// DefaultMaxSnapshotBytes bounds the state of a cache directory: the encoded snapshot.
+	DefaultMaxSnapshotBytes = 16 << 20
 	// DefaultMaxObjectBytes bounds one object download.
 	DefaultMaxObjectBytes = 16 << 20
 	// DefaultMaxTotalBytes bounds the sum of the sizes of the distinct objects of a generation.
@@ -17,13 +17,13 @@ const (
 )
 
 // ErrNothingRestored is what [Hooks.Restore] returns when there is no saved state: not a failure.
-var ErrNothingRestored = errors.New("manifestreader: nothing to restore")
+var ErrNothingRestored = errors.New("objectstore: nothing to restore")
 
 // Restored is persisted state handed back at start (see [Hooks.Restore]).
 type Restored struct {
-	// ETag and Manifest are the last accepted manifest as it was saved.
+	// ETag and Snapshot are the last accepted generation as it was saved: Snapshot is its encoded document.
 	ETag     string
-	Manifest []byte
+	Snapshot []byte
 	// Objects are the saved verified objects. The reader hashes them: a corrupted one is simply not found by
 	// its checksum and fetched again.
 	Objects [][]byte
@@ -44,11 +44,12 @@ type StaleObject struct {
 // Persist is what a [Hooks.Save] call gets after a snapshot was published. Every field is read-only and
 // shared with the reader: a hook must copy what it keeps.
 type Persist struct {
-	Snapshot *Snapshot
-	// ETag and Manifest are the ACCEPTED manifest (the one the snapshot comes from), never a rejected one that
-	// was read later.
+	// State is the snapshot that was published.
+	State *Snapshot
+	// ETag and Snapshot are the ACCEPTED generation (the one State comes from), never a rejected one that was read
+	// later: Snapshot is its encoded document.
 	ETag     string
-	Manifest []byte
+	Snapshot []byte
 }
 
 // Hooks are the seams the cache directory (package statedir) plugs into. Every field is optional. A hook must not

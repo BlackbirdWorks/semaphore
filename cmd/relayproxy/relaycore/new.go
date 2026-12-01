@@ -249,8 +249,8 @@ func resolverSettings(cfg *bootstrap.Config) *bootstrap.SegmentResolver {
 	return &settings
 }
 
-// SerializeJitter makes a source of jitter (a value in [0, 1)) safe to call from several goroutines: the manifest
-// reader and the poll of the dynamic segments both draw from [Deps.Jitter]. Nil stays nil.
+// SerializeJitter makes a source of jitter (a value in [0, 1)) safe to call from several goroutines: the polling flag
+// source and the poll of the dynamic segments both draw from [Deps.Jitter]. Nil stays nil.
 func SerializeJitter(source func() float64) func() float64 {
 	if source == nil {
 		return nil

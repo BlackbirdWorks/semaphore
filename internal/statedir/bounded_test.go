@@ -27,32 +27,32 @@ func TestStore_RestoreDiscardsWhatIsNotWhatItWasSaved(t *testing.T) {
 		{
 			name: "an object that is not a regular file", wantRestore: cachestate.RestorePartial,
 			damage:       func(d *memDisk) { d.irregular[objectFile(contentBeta)] = true },
-			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}},
+			wantRestored: wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}},
 		},
 		{
 			name: "an object larger than its recorded size", wantRestore: cachestate.RestorePartial,
 			damage:       func(d *memDisk) { d.write(objectFile(contentBeta), []byte(strings.Repeat("b", 1<<20))) },
-			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}},
+			wantRestored: wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}},
 		},
 		{
 			name: "an object smaller than its recorded size", wantRestore: cachestate.RestorePartial,
 			damage:       func(d *memDisk) { d.write(objectFile(contentBeta), []byte("b")) },
-			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}},
+			wantRestored: wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}},
 		},
 		{
-			name:         "a manifest copy that is not a regular file",
+			name:         "a snapshot copy that is not a regular file",
 			wantRestore:  cachestate.RestoreEmpty,
 			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
-			damage:       func(d *memDisk) { d.irregular[manifestName] = true },
+			damage:       func(d *memDisk) { d.irregular[snapshotName] = true },
 		},
 		{
-			name:         "a manifest copy above its limit",
+			name:         "a snapshot copy above its limit",
 			wantRestore:  cachestate.RestoreEmpty,
 			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
-			cfg:          statedir.Config{MaxManifestBytes: 1 << 10, MaxObjects: 4},
-			damage:       func(d *memDisk) { d.write(manifestName, []byte(strings.Repeat("x", 1<<20))) },
+			cfg:          statedir.Config{MaxSnapshotBytes: 1 << 10, MaxObjects: 4},
+			damage:       func(d *memDisk) { d.write(snapshotName, []byte(strings.Repeat("x", 1<<20))) },
 		},
 		{
 			name:         "more objects than the bound",
@@ -73,11 +73,11 @@ func TestStore_RestoreDiscardsWhatIsNotWhatItWasSaved(t *testing.T) {
 		{
 			name:        "within every bound",
 			wantRestore: cachestate.RestoreRestored,
-			cfg:         statedir.Config{MaxManifestBytes: 1 << 10, MaxObjectBytes: 64, MaxObjects: 2},
+			cfg:         statedir.Config{MaxSnapshotBytes: 1 << 10, MaxObjectBytes: 64, MaxObjects: 2},
 			damage:      func(*memDisk) {},
 			wantRestored: wantRestored{
 				etag:     etagOne,
-				manifest: manifestOne,
+				snapshot: snapshotOne,
 				objects:  []string{contentAlpha, contentBeta},
 			},
 		},
@@ -91,7 +91,7 @@ func TestStore_RestoreDiscardsWhatIsNotWhatItWasSaved(t *testing.T) {
 			fsys := &memFS{disk: disk, faults: &faults{}}
 
 			first := openStore(t, fsys, statedirConfig())
-			first.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha, contentBeta))
+			first.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
 			first.close()
 
 			tt.damage(disk)

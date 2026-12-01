@@ -35,7 +35,7 @@ const (
 
 // The results of a message, in [Status.Messages].
 const (
-	// ResultMatched is a message about a write of the manifest object.
+	// ResultMatched is a message about a write of the watched object.
 	ResultMatched = "matched"
 	// ResultSkipped is a valid message that asks for nothing: another object or bucket, another kind of event, a test.
 	ResultSkipped = "skipped"
@@ -47,7 +47,7 @@ const (
 const (
 	// PollRequested is a poll that the reader was asked for.
 	PollRequested = "requested"
-	// PollUnneeded is a request that the reader turned down: it had read that manifest already, it was waiting after
+	// PollUnneeded is a request that the reader turned down: it had read that object already, it was waiting after
 	// failed polls, or it was not polling.
 	PollUnneeded = "unneeded"
 )
@@ -316,7 +316,7 @@ func (a *Accelerator) consume(ctx context.Context) {
 				deletesFailing = true
 
 				// the queue delivers them again after its visibility timeout: the same notifications, which the
-				// reader turns down when it has read the manifest. One line when the state changes, not one per batch.
+				// reader turns down when it has read the object. One line when the state changes, not one per batch.
 				a.deleteErrors.Add(1)
 				a.lastDelete.Store(clock.Now().UnixNano())
 				a.setState(ctx, StateDegraded, err)
@@ -325,7 +325,7 @@ func (a *Accelerator) consume(ctx context.Context) {
 	}
 }
 
-// handle counts a message, and tells the requester about it when it names the manifest.
+// handle counts a message, and tells the requester about it when it names the watched object.
 func (a *Accelerator) handle(message *Message) {
 	result := classify(message.Body, a.cfg.Watches)
 	a.messages[result].Add(1)

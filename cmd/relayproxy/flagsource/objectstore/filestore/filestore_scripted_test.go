@@ -384,7 +384,7 @@ func TestValidFileKey(t *testing.T) {
 	}{
 		{key: "a", want: true},
 		{key: "a/b/c.json", want: true},
-		{key: "..data/manifest.yaml", want: true},
+		{key: "..data/flagset.yaml", want: true},
 		{key: "a/..b/c", want: true},
 		{key: "with space/é", want: true},
 		{key: ""},

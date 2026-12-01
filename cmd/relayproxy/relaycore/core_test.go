@@ -559,7 +559,8 @@ func TestCore_Collect(t *testing.T) {
 	assert.Equal(t, uint64(1), status.Events.Queue.Accepted)
 }
 
-// The series of the manifest reader are read from the status of the reader at every scrape, with the state of the cache
+// The series of the polling flag source are read from the status of the reader at every scrape, with the state of the
+// cache
 // directory as it is then: with a cache directory the series of its state are there, without one they are not.
 func TestCore_ReaderSeries(t *testing.T) {
 	t.Parallel()

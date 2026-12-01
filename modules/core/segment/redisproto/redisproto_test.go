@@ -2,6 +2,7 @@ package redisproto_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -89,6 +90,17 @@ func TestCounters(t *testing.T) {
 			want: redisproto.Stats{
 				Calls: 3, Lookups: 6, Answered: 4, Unknown: 2, Oversized: 1, RoundTrips: 3,
 				Duration: 2 * time.Second, Failures: map[string]uint64{"timeout": 2},
+			},
+		},
+		{
+			name: "a cancelled call is counted apart from the failures of the store",
+			obs: []redisproto.Observation{
+				{Lookups: 1, Unknown: 1, Failure: redisproto.ClassCanceled},
+				{Lookups: 1, Unknown: 1, Failure: redisproto.ClassCanceled},
+				{Lookups: 1, Unknown: 1, Failure: redisproto.ClassServer},
+			},
+			want: redisproto.Stats{
+				Calls: 3, Lookups: 3, Unknown: 3, Canceled: 2, Failures: map[string]uint64{"server": 1},
 			},
 		},
 		{
@@ -302,4 +314,83 @@ func TestIsWrongTypeReply(t *testing.T) {
 	assert.True(t, redisproto.IsWrongTypeReply("WRONGTYPE Operation against a key holding the wrong kind of value"))
 	assert.False(t, redisproto.IsWrongTypeReply("LOADING Redis is loading the dataset in memory"))
 	assert.False(t, redisproto.IsWrongTypeReply(""))
+}
+
+var errDial = errors.New("dial refused")
+
+type timeoutError struct{}
+
+func (timeoutError) Error() string { return "i/o timeout" }
+func (timeoutError) Timeout() bool { return true }
+
+func (timeoutError) Temporary() bool { return true }
+
+func TestClassify(t *testing.T) {
+	t.Parallel()
+
+	wrapped := func(err error) error { return fmt.Errorf("client: %w", err) }
+
+	tests := []struct {
+		err     error
+		name    string
+		call    redisproto.Call
+		reading redisproto.Reading
+		want    redisproto.Class
+	}{
+		{name: "the caller cancelled", err: errDial, call: redisproto.Call{Caller: context.Canceled},
+			want: redisproto.ClassCanceled},
+		{name: "the error is a cancel", err: wrapped(context.Canceled), want: redisproto.ClassCanceled},
+		{name: "the context of the call was cancelled", err: errDial, call: redisproto.Call{Timer: context.Canceled},
+			want: redisproto.ClassCanceled},
+		{name: "a cancel wins over a late deadline", err: context.Canceled,
+			call: redisproto.Call{Timer: context.DeadlineExceeded}, want: redisproto.ClassCanceled},
+		{name: "the call deadline passed", err: errDial, call: redisproto.Call{Timer: context.DeadlineExceeded},
+			want: redisproto.ClassTimeout},
+		{name: "the caller deadline passed", err: errDial, call: redisproto.Call{Caller: context.DeadlineExceeded},
+			want: redisproto.ClassCanceled},
+		{name: "the caller deadline and the call deadline passed", err: context.DeadlineExceeded,
+			call: redisproto.Call{Caller: context.DeadlineExceeded, Timer: context.DeadlineExceeded},
+			want: redisproto.ClassCanceled},
+		{name: "the error is a deadline", err: wrapped(context.DeadlineExceeded), want: redisproto.ClassTimeout},
+		{name: "a network timeout", err: timeoutError{}, want: redisproto.ClassTimeout},
+		{name: "a reply of the wrong shape", err: errDial, reading: redisproto.Reading{Protocol: true},
+			call: redisproto.Call{Timer: context.DeadlineExceeded}, want: redisproto.ClassProtocol},
+		{name: "an error reply", err: errDial, reading: redisproto.Reading{Reply: true}, want: redisproto.ClassServer},
+		{name: "a lost connection", err: errDial, want: redisproto.ClassUnavailable},
+		{name: "a lost connection of a provider that was shut down", err: errDial, call: redisproto.Call{Closed: true},
+			want: redisproto.ClassCanceled},
+		{name: "an error reply of a provider that was shut down", err: errDial, call: redisproto.Call{Closed: true},
+			reading: redisproto.Reading{Reply: true}, want: redisproto.ClassServer},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, redisproto.Classify(tt.err, tt.call, tt.reading))
+		})
+	}
+}
+
+func TestCallerDeadline(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		err  error
+		name string
+		want bool
+	}{
+		{name: "no error"},
+		{name: "a cancel", err: context.Canceled},
+		{name: "a deadline", err: context.DeadlineExceeded, want: true},
+		{name: "a wrapped deadline", err: fmt.Errorf("x: %w", context.DeadlineExceeded), want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, redisproto.CallerDeadline(tt.err))
+		})
+	}
 }

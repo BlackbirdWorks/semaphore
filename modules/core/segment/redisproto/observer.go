@@ -33,8 +33,11 @@ type Observer interface {
 
 // Stats is a snapshot of the counters of [Counters].
 type Stats struct {
+	// Failures counts the calls that failed by class: the store failures. A cancelled call is not among them.
 	Failures map[string]uint64
 	Calls    uint64
+	// Canceled is the number of calls that ended because the caller left (see [ClassCanceled]).
+	Canceled uint64
 	Lookups  uint64
 	Answered uint64
 	Unknown  uint64
@@ -46,9 +49,9 @@ type Stats struct {
 
 // Counters is an [Observer] that counts with atomics. The zero value is ready to use.
 type Counters struct {
-	calls, lookups, answered, unknown, oversized, roundTrips atomic.Uint64
-	duration                                                 atomic.Int64
-	failures                                                 [numClasses]atomic.Uint64
+	calls, lookups, answered, unknown, oversized, roundTrips, canceled atomic.Uint64
+	duration                                                           atomic.Int64
+	failures                                                           [numClasses]atomic.Uint64
 }
 
 // Observe implements [Observer].
@@ -61,7 +64,10 @@ func (c *Counters) Observe(obs Observation) {
 	c.roundTrips.Add(uint64(max(obs.RoundTrips, 0)))
 	c.duration.Add(int64(max(obs.Duration, 0)))
 
-	if obs.Failure > ClassNone && obs.Failure < numClasses {
+	switch {
+	case obs.Failure == ClassCanceled:
+		c.canceled.Add(1)
+	case obs.Failure > ClassNone && obs.Failure < numClasses:
 		c.failures[obs.Failure].Add(1)
 	}
 }
@@ -70,6 +76,7 @@ func (c *Counters) Observe(obs Observation) {
 func (c *Counters) Snapshot() Stats {
 	stats := Stats{
 		Calls:      c.calls.Load(),
+		Canceled:   c.canceled.Load(),
 		Lookups:    c.lookups.Load(),
 		Answered:   c.answered.Load(),
 		Unknown:    c.unknown.Load(),
@@ -80,6 +87,10 @@ func (c *Counters) Snapshot() Stats {
 	}
 
 	for _, class := range Classes() {
+		if class == ClassCanceled {
+			continue
+		}
+
 		if n := c.failures[class].Load(); n > 0 {
 			stats.Failures[class.String()] = n
 		}

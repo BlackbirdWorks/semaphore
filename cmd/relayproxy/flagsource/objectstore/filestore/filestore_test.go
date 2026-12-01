@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	pathDirA     = "dir/a.txt"
-	fileA        = "a.txt"
-	fileManifest = "manifest.yaml"
+	pathDirA    = "dir/a.txt"
+	fileA       = "a.txt"
+	fileFlagSet = "flagset.yaml"
 
 	contentInside = "inside"
 	helloBody     = "hello"
@@ -398,40 +398,40 @@ func TestFileStore_ConfigMapSwap(t *testing.T) {
 	writeTree(
 		t,
 		root,
-		map[string]string{"..2024_01_a/manifest.yaml": "generation one", "..2024_01_a/sub/obj.json": "{}"},
+		map[string]string{"..2024_01_a/flagset.yaml": "generation one", "..2024_01_a/sub/obj.json": "{}"},
 	)
 	symlinkOrSkip(t, "..2024_01_a", filepath.Join(root, "..data"))
-	symlinkOrSkip(t, "..data/manifest.yaml", filepath.Join(root, fileManifest))
+	symlinkOrSkip(t, "..data/flagset.yaml", filepath.Join(root, fileFlagSet))
 	symlinkOrSkip(t, "..data/sub", filepath.Join(root, "sub"))
 
 	store := newFileStoreAt(t, root)
-	first := mustGetFile(t, store, fileManifest, "")
+	first := mustGetFile(t, store, fileFlagSet, "")
 	assert.Equal(t, []byte("generation one"), first.Bytes)
 	assert.Equal(t, []byte("{}"), mustGetFile(t, store, "sub/obj.json", "").Bytes, "a link to a directory")
 
-	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: fileManifest, ETag: first.ETag, Limit: 100})
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: fileFlagSet, ETag: first.ETag, Limit: 100})
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	// the swap: a new directory, ..data_tmp pointing to it, renamed over ..data (atomic), the old directory removed
 	writeTree(
 		t,
 		root,
-		map[string]string{"..2024_01_b/manifest.yaml": "generation two", "..2024_01_b/sub/obj.json": "[]"},
+		map[string]string{"..2024_01_b/flagset.yaml": "generation two", "..2024_01_b/sub/obj.json": "[]"},
 	)
 	symlinkOrSkip(t, "..2024_01_b", filepath.Join(root, "..data_tmp"))
 	require.NoError(t, os.Rename(filepath.Join(root, "..data_tmp"), filepath.Join(root, "..data")))
 	require.NoError(t, os.RemoveAll(filepath.Join(root, "..2024_01_a")))
 
-	second := mustGetFile(t, store, fileManifest, first.ETag)
+	second := mustGetFile(t, store, fileFlagSet, first.ETag)
 	assert.Equal(t, []byte("generation two"), second.Bytes)
 	assert.NotEqual(t, first.ETag, second.ETag)
 	assert.Equal(t, []byte("[]"), mustGetFile(t, store, "sub/obj.json", "").Bytes)
 
-	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: fileManifest, ETag: second.ETag, Limit: 100})
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: fileFlagSet, ETag: second.ETag, Limit: 100})
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	// the data directory itself is a plain key
-	assert.Equal(t, []byte("generation two"), mustGetFile(t, store, "..data/manifest.yaml", "").Bytes)
+	assert.Equal(t, []byte("generation two"), mustGetFile(t, store, "..data/flagset.yaml", "").Bytes)
 }
 
 func TestFileStore_NameTooLongIsARefusedKey(t *testing.T) {

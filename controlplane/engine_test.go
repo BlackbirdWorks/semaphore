@@ -15,7 +15,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -180,7 +179,7 @@ func TestEngineEquivalence(t *testing.T) {
 			b, err := controlplane.MarshalFlags(tt.flags)
 			require.NoError(t, err)
 
-			got, err := cache.ConvertToFlagStruct(b, controlplane.FormatYAML)
+			got, err := dto.ConvertToFlagStruct(b, controlplane.FormatYAML)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 
@@ -193,13 +192,13 @@ func TestEngineEquivalence(t *testing.T) {
 			j, err := controlplane.MarshalFlagsJSON(tt.flags)
 			require.NoError(t, err)
 
-			viaJSON, err := cache.ConvertToFlagStruct(j, controlplane.FormatJSON)
+			viaJSON, err := dto.ConvertToFlagStruct(j, controlplane.FormatJSON)
 			require.NoError(t, err)
 
 			wantJSON, err := json.Marshal(tt.want)
 			require.NoError(t, err)
 
-			wantViaJSON, err := cache.ConvertToFlagStruct(wantJSON, controlplane.FormatJSON)
+			wantViaJSON, err := dto.ConvertToFlagStruct(wantJSON, controlplane.FormatJSON)
 			require.NoError(t, err)
 			assert.Equal(t, wantViaJSON, viaJSON)
 		})
@@ -238,7 +237,7 @@ func TestEngineFlagFilesRoundTrip(t *testing.T) {
 		format := strings.TrimPrefix(filepath.Ext(path), ".")
 		name := filepath.ToSlash(strings.TrimPrefix(path, root))
 
-		engine, err := cache.ConvertToFlagStruct(data, format)
+		engine, err := dto.ConvertToFlagStruct(data, format)
 		if err != nil {
 			rejected[name] = true
 
@@ -258,14 +257,14 @@ func TestEngineFlagFilesRoundTrip(t *testing.T) {
 			out, marshalErr := controlplane.MarshalFlags(flags)
 			require.NoError(t, marshalErr)
 
-			again, convertErr := cache.ConvertToFlagStruct(out, controlplane.FormatYAML)
+			again, convertErr := dto.ConvertToFlagStruct(out, controlplane.FormatYAML)
 			require.NoError(t, convertErr)
 			assert.Equal(t, engine, again)
 
 			outJSON, jsonErr := controlplane.MarshalFlagsJSON(flags)
 			require.NoError(t, jsonErr)
 
-			viaJSON, convertJSONErr := cache.ConvertToFlagStruct(outJSON, controlplane.FormatJSON)
+			viaJSON, convertJSONErr := dto.ConvertToFlagStruct(outJSON, controlplane.FormatJSON)
 			require.NoError(t, convertJSONErr)
 			assert.Len(t, viaJSON, len(engine))
 		})

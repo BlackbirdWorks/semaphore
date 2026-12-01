@@ -21,12 +21,12 @@ import (
 var (
 	// ErrHTTPRedirectRefused is the cause of a redirect that the store does not follow: to another origin, to a lower
 	// scheme, to an address with credentials, or past the limit.
-	ErrHTTPRedirectRefused = errors.New("manifestreader: http redirect refused")
+	ErrHTTPRedirectRefused = errors.New("objectstore: http redirect refused")
 	// ErrHTTPCleartextRefused is the cause of a connection that a cleartext store was about to open to an address that
 	// is not a loopback address: the address that the host name resolved to is checked when the connection is made.
-	ErrHTTPCleartextRefused = errors.New("manifestreader: http cleartext connection refused")
+	ErrHTTPCleartextRefused = errors.New("objectstore: http cleartext connection refused")
 	// ErrHTTPHeader is the cause of a header that cannot be configured. It never names a value.
-	ErrHTTPHeader = errors.New("manifestreader: invalid http header")
+	ErrHTTPHeader = errors.New("objectstore: invalid http header")
 )
 
 // Limits and defaults of the settings of the HTTP stores.
@@ -48,7 +48,7 @@ const (
 	DefaultHTTPRequestTimeout = 30 * time.Second
 
 	// UserAgent is the User-Agent the HTTP side of the stores sends.
-	UserAgent = "semaphore-manifestreader"
+	UserAgent = "semaphore-relay"
 	// IdleTimeout is how long an idle connection of a store stays open.
 	IdleTimeout = 90 * time.Second
 	// MaxIdle is the number of idle connections a store keeps.

@@ -94,7 +94,7 @@ func TestGCSStore_GzipObject(t *testing.T) {
 		})
 	}
 
-	plain := strings.Repeat("manifest ", 100)
+	plain := strings.Repeat("flag set ", 100)
 
 	t.Run("plain bytes", func(t *testing.T) {
 		t.Parallel()

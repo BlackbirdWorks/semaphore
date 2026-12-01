@@ -54,38 +54,38 @@ func TestStore_ASaveNeverRemovesAnObjectTheSnapshotStillNeeds(t *testing.T) {
 	}{
 		{
 			name: "a blocked object takes the last slot of the budget: the old object stays", budget: 10,
-			first:  persistOf(etagOne, manifestOne, big),
-			second: persistOf(etagTwo, manifestTwo, big, small), blocked: []string{small},
+			first:  persistOf(etagOne, snapshotOne, big),
+			second: persistOf(etagTwo, snapshotTwo, big, small), blocked: []string{small},
 			wantOnDisk: []string{big}, wantPartial: true, wantKept: []string{big},
 		},
 		{
 			name: "over the budget the objects on disk are kept first", budget: 10,
-			first:      persistOf(etagOne, manifestOne, big),
-			second:     persistOf(etagTwo, manifestTwo, big, small),
+			first:      persistOf(etagOne, snapshotOne, big),
+			second:     persistOf(etagTwo, snapshotTwo, big, small),
 			wantOnDisk: []string{big}, wantPartial: true, wantKept: []string{big},
 		},
 		{
 			name: "a blocked object is left out, the others are saved", budget: 100,
-			first:  persistOf(etagOne, manifestOne, big, small),
-			second: persistOf(etagTwo, manifestTwo, big, small, mid), blocked: []string{mid},
+			first:  persistOf(etagOne, snapshotOne, big, small),
+			second: persistOf(etagTwo, snapshotTwo, big, small, mid), blocked: []string{mid},
 			wantOnDisk: []string{big, small}, wantPartial: true, wantKept: []string{big, small},
 		},
 		{
 			name: "everything fits and nothing is blocked", budget: 100,
-			first:      persistOf(etagOne, manifestOne, big),
-			second:     persistOf(etagTwo, manifestTwo, big, small, mid),
+			first:      persistOf(etagOne, snapshotOne, big),
+			second:     persistOf(etagTwo, snapshotTwo, big, small, mid),
 			wantOnDisk: []string{big, small, mid}, wantKept: []string{big},
 		},
 		{
 			name: "a stale object that fits is kept next to the current one", budget: 14,
-			first:      persistOf(etagOne, manifestOne, big),
-			second:     withStale(persistOf(etagTwo, manifestTwo, big), small),
+			first:      persistOf(etagOne, snapshotOne, big),
+			second:     withStale(persistOf(etagTwo, snapshotTwo, big), small),
 			wantOnDisk: []string{big, small}, wantKept: []string{big},
 		},
 		{
 			name: "a blocked stale object is left out and the save is not partial", budget: 100,
-			first:  persistOf(etagOne, manifestOne, big),
-			second: withStale(persistOf(etagTwo, manifestTwo, big), small), blocked: []string{small},
+			first:  persistOf(etagOne, snapshotOne, big),
+			second: withStale(persistOf(etagTwo, snapshotTwo, big), small), blocked: []string{small},
 			wantOnDisk: []string{big}, wantKept: []string{big},
 		},
 	}
@@ -125,7 +125,7 @@ func TestStore_ASaveNeverRemovesAnObjectTheSnapshotStillNeeds(t *testing.T) {
 
 			run.close()
 
-			// and the manifest copy names exactly what is on disk: a restart restores it
+			// and the snapshot copy names exactly what is on disk: a restart restores it
 			store, err := statedir.New(statedir.Config{Dir: dir, MaxBytes: tt.budget})
 			require.NoError(t, err)
 
@@ -160,21 +160,21 @@ func TestStore_AFailedWriteDoesNotChangeWhatTheBudgetKeeps(t *testing.T) {
 		budget     int64
 	}{
 		{
-			name: "the manifest write fails, the retry is over budget", budget: 10,
-			first:  persistOf(etagOne, manifestOne, big),
-			second: persistOf(etagTwo, manifestTwo, big, small), failOp: opRenameMan,
+			name: "the snapshot write fails, the retry is over budget", budget: 10,
+			first:  persistOf(etagOne, snapshotOne, big),
+			second: persistOf(etagTwo, snapshotTwo, big, small), failOp: opRenameMan,
 			wantOnDisk: []string{big},
 		},
 		{
 			name: "the write of a new object fails, the retry fits", budget: 10,
-			first:  persistOf(etagOne, manifestOne, mid),
-			second: persistOf(etagTwo, manifestTwo, mid, small), failOp: opCreateObj,
+			first:  persistOf(etagOne, snapshotOne, mid),
+			second: persistOf(etagTwo, snapshotTwo, mid, small), failOp: opCreateObj,
 			wantOnDisk: []string{mid, small},
 		},
 		{
-			name: "the manifest write fails, the retry is over budget with a bigger new object", budget: 10,
-			first:  persistOf(etagOne, manifestOne, mid),
-			second: persistOf(etagTwo, manifestTwo, mid, big), failOp: opRenameMan,
+			name: "the snapshot write fails, the retry is over budget with a bigger new object", budget: 10,
+			first:  persistOf(etagOne, snapshotOne, mid),
+			second: persistOf(etagTwo, snapshotTwo, mid, big), failOp: opRenameMan,
 			wantOnDisk: []string{mid},
 		},
 	}
@@ -225,7 +225,7 @@ func TestStore_AFailedWriteDoesNotChangeWhatTheBudgetKeeps(t *testing.T) {
 
 			restored, _, err := restoreOf(t, &memFS{disk: disk, faults: &faults{}})
 			require.NoError(t, err)
-			assertRestored(t, wantRestored{etag: etagTwo, manifest: manifestTwo, objects: tt.wantOnDisk}, restored)
+			assertRestored(t, wantRestored{etag: etagTwo, snapshot: snapshotTwo, objects: tt.wantOnDisk}, restored)
 		})
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/evaluation"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -132,7 +132,7 @@ func TestNumberOutOfRangeLiterals(t *testing.T) {
 func evaluateWithEngine(t *testing.T, data []byte, format string) (string, string) {
 	t.Helper()
 
-	dtos, err := cache.ConvertToFlagStruct(data, format)
+	dtos, err := dto.ConvertToFlagStruct(data, format)
 	require.NoError(t, err)
 
 	flag := dtos["n"]

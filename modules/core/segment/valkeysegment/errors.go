@@ -1,6 +1,7 @@
 package valkeysegment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -44,10 +45,14 @@ const (
 )
 
 var (
-	// ErrCanceled is wrapped by a LookupError of ClassCanceled.
-	ErrCanceled = errors.New("valkey segment: context ended")
-	// ErrTimeout is wrapped by a LookupError of ClassTimeout.
-	ErrTimeout = errors.New("valkey segment: timeout")
+	// ErrCanceled is wrapped by a LookupError of ClassCanceled: the caller left. It matches [context.Canceled].
+	ErrCanceled = newContextError("valkey segment: context ended", context.Canceled)
+	// ErrTimeout is wrapped by a LookupError of ClassTimeout: the timeout of the provider passed. It matches
+	// [context.DeadlineExceeded].
+	ErrTimeout = newContextError("valkey segment: timeout", context.DeadlineExceeded)
+	// ErrCallerDeadline is wrapped by a LookupError of ClassCanceled when the deadline of the caller passed: the
+	// caller's affair, not a failure of the store. It matches [context.DeadlineExceeded], not ErrTimeout.
+	ErrCallerDeadline = newContextError("valkey segment: the deadline of the caller passed", context.DeadlineExceeded)
 	// ErrUnavailable is wrapped by a LookupError of ClassUnavailable.
 	ErrUnavailable = errors.New("valkey segment: store unavailable")
 	// ErrServer is wrapped by a LookupError of ClassServer.
@@ -82,6 +87,8 @@ var (
 type LookupError struct {
 	// Class is the most severe class among the failures of the call.
 	Class Class
+	// CallerDeadline tells that a ClassCanceled call ended because the deadline of the caller passed (not a cancel).
+	CallerDeadline bool
 	// Failed is the number of lookups left Unknown by a failure.
 	Failed int
 	// Total is the number of lookups of the call.
@@ -97,6 +104,10 @@ func (e *LookupError) Error() string {
 func (e *LookupError) Unwrap() error {
 	switch e.Class {
 	case ClassCanceled:
+		if e.CallerDeadline {
+			return ErrCallerDeadline
+		}
+
 		return ErrCanceled
 	case ClassTimeout:
 		return ErrTimeout
@@ -115,3 +126,29 @@ func (e *LookupError) Unwrap() error {
 // answeredError is the class of a failure in which the store answered with an error about one set: the store works
 // (see [segment.IsStoreAnswered]).
 type answeredError struct{ redisproto.AnsweredError }
+
+// contextSentinel is the sentinel of a context that ended: the deadline of the caller or a cancel.
+func contextSentinel(ctxErr error) error {
+	if redisproto.CallerDeadline(ctxErr) {
+		return ErrCallerDeadline
+	}
+
+	return ErrCanceled
+}
+
+// contextError is a sentinel with a text of its own that also matches the error of the context that it stands for, so
+// that [errors.Is] with [context.Canceled] tells a cancel and with [context.DeadlineExceeded] a deadline.
+type contextError struct {
+	cause error
+	text  string
+}
+
+func newContextError(text string, cause error) *contextError {
+	return &contextError{text: text, cause: cause}
+}
+
+// Error implements error.
+func (e *contextError) Error() string { return e.text }
+
+// Unwrap returns the error of the context.
+func (e *contextError) Unwrap() error { return e.cause }

@@ -14,7 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -338,7 +338,7 @@ func badYAMLFlag(name string) string {
 func readerReason(t *testing.T, format, text string) string {
 	t.Helper()
 
-	_, err := cache.ConvertToFlagStruct([]byte(text), format)
+	_, err := dto.ConvertToFlagStruct([]byte(text), format)
 	require.Error(t, err)
 
 	return flagruntime.ErrDecode.Error() + ": " + err.Error()

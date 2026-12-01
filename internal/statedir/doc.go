@@ -1,18 +1,18 @@
-// Package statedir keeps the last accepted manifest and its verified objects in a directory, so a restart serves
+// Package statedir keeps the last accepted snapshot and its verified objects in a directory, so a restart serves
 // the last content even when the store is unreachable, and costs one conditional GET (a 304) and no object GET
 // when it is not.
 //
-// It plugs into the manifest reader through [Store.Hooks]: the reader stays ignorant of the file system. The
+// It plugs into the polling flag source through [Store.Hooks]: the source stays ignorant of the file system. The
 // design in short:
 //
-//   - Layout: VERSION, LOCK, manifest.json (an envelope: the ETag, the manifest, the checksums of its objects and
+//   - Layout: VERSION, LOCK, snapshot.json (an envelope: the ETag, the snapshot, the checksums of its objects and
 //     a digest of all of it) and objects/<sha256> (content addressed, mode 0600, directory 0700).
 //   - The digest is a check against damage, not against an attacker.
 //   - Every file is written to a temporary file in its own directory, fsynced, renamed and the directory is
-//     fsynced. Objects go first and the manifest last, so the manifest on disk never names an object that is not
-//     there; garbage collection runs after the manifest rename.
-//   - Everything read back is verified: the manifest by its digest and every object by its sha256. A file that
-//     fails is ignored on its own: a bad object costs one GET, a bad manifest a cold start. Nothing unverified is
+//     fsynced. Objects go first and the snapshot last, so the snapshot on disk never names an object that is not
+//     there; garbage collection runs after the snapshot rename.
+//   - Everything read back is verified: the snapshot by its digest and every object by its sha256. A file that
+//     fails is ignored on its own: a bad object costs one GET, a bad snapshot a cold start. Nothing unverified is
 //     ever returned to the reader.
 //   - The writes happen on one background writer fed latest-wins ([Store.Run]): [Store.Hooks] Save only queues,
 //     so a slow disk never delays a poll. A failed write is reported in the state status, never stops polling and

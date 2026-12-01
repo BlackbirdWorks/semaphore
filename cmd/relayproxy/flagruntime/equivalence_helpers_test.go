@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
-	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
@@ -148,7 +148,7 @@ func runtimeWith(tb testing.TB, in objs) *flagruntime.Runtime {
 func flagNamesOf(tb testing.TB, data []byte, format string) []string {
 	tb.Helper()
 
-	raw, err := cache.ConvertToFlagStruct(data, format)
+	raw, err := dto.ConvertToFlagStruct(data, format)
 	require.NoError(tb, err)
 
 	names := make([]string, 0, len(raw)+1)

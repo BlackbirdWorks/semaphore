@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
-// bigSnapshot is a manifest of n flags objects with distinct checksums, and the status of a runtime that holds them.
+// bigSnapshot is a snapshot of n flags objects with distinct checksums, and the status of a runtime that holds them.
 func bigSnapshot(n int) (cachestate.Persist, map[string]*flagruntime.ObjectStatus) {
 	objects := make(map[string]cachestate.ObjectState, n)
 	status := make(map[string]*flagruntime.ObjectStatus, n)
@@ -29,11 +29,11 @@ func bigSnapshot(n int) (cachestate.Persist, map[string]*flagruntime.ObjectStatu
 	}
 
 	return cachestate.Persist{
-		Manifest: []byte("manifest"), Snapshot: &cachestate.Snapshot{Revision: 1, Generation: 1, Objects: objects},
+		Snapshot: []byte("snapshot"), State: &cachestate.Snapshot{Revision: 1, Generation: 1, Objects: objects},
 	}, status
 }
 
-// BenchmarkWriter_Decided is the cost of what is handed to the state store for a manifest of 20,000 objects.
+// BenchmarkWriter_Decided is the cost of what is handed to the state store for a snapshot of 20,000 objects.
 func BenchmarkWriter_Decided(b *testing.B) {
 	persist, status := bigSnapshot(20000)
 

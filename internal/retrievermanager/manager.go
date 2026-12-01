@@ -401,7 +401,7 @@ func retrieve(
 				return
 			}
 
-			convertedFlag, err := cache.ConvertToFlagStruct(rawValue, r.OutputFormat(fileFormat))
+			convertedFlag, err := dto.ConvertToFlagStruct(rawValue, r.OutputFormat(fileFormat))
 			if err == nil && !isInit && convertedFlag == nil {
 				// No document at all (comments, `---`, `null`): not the explicit `{}`.
 				err = retriever.ErrEmptyContent

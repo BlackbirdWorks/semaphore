@@ -167,7 +167,7 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 				opt := srv.defaultOption()
 				opt.Username, opt.Password = tt.user, "pw"
 
-				prov, err := valkeysegment.Dial(opt, &valkeysegment.Options{Segments: segs})
+				prov, err := valkeysegment.Dial(opt, &valkeysegment.Options{Segments: segs, Timeout: e2eTimeout})
 				require.NoError(t, err)
 
 				t.Cleanup(func() {

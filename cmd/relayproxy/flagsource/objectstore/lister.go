@@ -82,7 +82,7 @@ type Lister interface {
 }
 
 // ErrHeadUnsupported is the answer of Head for a store that has none.
-var ErrHeadUnsupported = errors.New("manifestreader: the store cannot describe one key")
+var ErrHeadUnsupported = errors.New("objectstore: the store cannot describe one key")
 
 // NoHead is the Head of a lister that has no cheap request for one key: embed it to give [Lister] its CanHead and
 // Head, and define both when the store has them (a method of the store wins over the embedded one).

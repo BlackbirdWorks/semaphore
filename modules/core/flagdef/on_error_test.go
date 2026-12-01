@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -43,11 +43,11 @@ func TestOnErrorRoundTripsInEveryFileFormat(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			flags, err := cache.ConvertToFlagStruct([]byte(tt.content), tt.format)
+			flags, err := dto.ConvertToFlagStruct([]byte(tt.content), tt.format)
 			require.NoError(t, err)
 
-			dto := flags["f"]
-			flag := dto.Convert()
+			flagDTO := flags["f"]
+			flag := flagDTO.Convert()
 			require.NotNil(t, flag.Rules)
 			require.NotNil(t, (*flag.Rules)[0].OnError)
 			assert.Equal(t, "match", *(*flag.Rules)[0].OnError)

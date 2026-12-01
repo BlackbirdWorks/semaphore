@@ -27,7 +27,7 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 		gamma = `{"gamma":3}`
 	)
 
-	full := wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{alpha, beta, gamma}}
+	full := wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{alpha, beta, gamma}}
 	without := func(content string) wantRestored {
 		out := full
 		out.objects = nil
@@ -41,7 +41,7 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 		return out
 	}
 
-	manifestFile := manifestName
+	snapshotFile := snapshotName
 
 	tests := []struct {
 		wantErr       error
@@ -90,8 +90,8 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 			},
 		},
 		{
-			name: "all objects gone: the manifest alone is restored", wantRestore: cachestate.RestorePartial,
-			wantDiscarded: 3, wantObjects: wantRestored{etag: etagOne, manifest: manifestOne},
+			name: "all objects gone: the snapshot alone is restored", wantRestore: cachestate.RestorePartial,
+			wantDiscarded: 3, wantObjects: wantRestored{etag: etagOne, snapshot: snapshotOne},
 			mutate: func(d *memDisk) {
 				for _, obj := range full.objects {
 					d.remove(objectFile(obj))
@@ -107,48 +107,48 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 			},
 		},
 		{
-			name:        "manifest copy with a flipped byte",
+			name:        "snapshot copy with a flipped byte",
 			wantRestore: cachestate.RestoreEmpty,
 			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
 			mutate: func(d *memDisk) {
-				data, _ := d.read(manifestFile)
-				d.write(manifestFile, flipByte(data))
+				data, _ := d.read(snapshotFile)
+				d.write(snapshotFile, flipByte(data))
 			},
 		},
 		{
-			name:        "manifest copy truncated",
+			name:        "snapshot copy truncated",
 			wantRestore: cachestate.RestoreEmpty,
 			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
 			mutate: func(d *memDisk) {
-				data, _ := d.read(manifestFile)
-				d.write(manifestFile, data[:len(data)/2])
+				data, _ := d.read(snapshotFile)
+				d.write(snapshotFile, data[:len(data)/2])
 			},
 		},
 		{
-			name:        "manifest copy that is not json",
+			name:        "snapshot copy that is not json",
 			wantRestore: cachestate.RestoreEmpty,
 			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
-			mutate:      func(d *memDisk) { d.write(manifestFile, []byte("not json")) },
+			mutate:      func(d *memDisk) { d.write(snapshotFile, []byte("not json")) },
 		},
 		{
-			name:        "manifest copy with another etag but the old digest",
+			name:        "snapshot copy with another etag but the old digest",
 			wantRestore: cachestate.RestoreEmpty,
 			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
 			mutate: func(d *memDisk) {
-				data, _ := d.read(manifestFile)
-				d.write(manifestFile, []byte(strings.Replace(string(data), `\"e1\"`, `\"e2\"`, 1)))
+				data, _ := d.read(snapshotFile)
+				d.write(snapshotFile, []byte(strings.Replace(string(data), `\"e1\"`, `\"e2\"`, 1)))
 			},
 		},
 		{
-			name:        "manifest copy missing",
+			name:        "snapshot copy missing",
 			wantRestore: cachestate.RestoreEmpty,
 			wantErr:     cachestate.ErrNothingRestored,
 			wantObjects: nothingRestored(),
-			mutate:      func(d *memDisk) { d.remove(manifestFile) },
+			mutate:      func(d *memDisk) { d.remove(snapshotFile) },
 		},
 	}
 
@@ -160,7 +160,7 @@ func TestStore_RestoreIgnoresWhatDoesNotVerify(t *testing.T) {
 			fsys := &memFS{disk: disk, faults: &faults{}}
 
 			first := openStore(t, fsys, statedirConfig())
-			first.saveAndFlush(persistOf(etagOne, manifestOne, alpha, beta, gamma))
+			first.saveAndFlush(persistOf(etagOne, snapshotOne, alpha, beta, gamma))
 			first.close()
 
 			tt.mutate(disk)
@@ -188,14 +188,14 @@ func TestStore_RestoreOfAnUnreadableDirectory(t *testing.T) {
 		wantRestored wantRestored
 	}{
 		{
-			name: "the manifest copy cannot be read", failRead: map[string]error{manifestName: fs.ErrPermission},
+			name: "the snapshot copy cannot be read", failRead: map[string]error{snapshotName: fs.ErrPermission},
 			wantRestore: cachestate.RestoreFailed, wantErr: fs.ErrPermission, wantRestored: nothingRestored(),
 		},
 		{
 			name:         "one object cannot be read: it is fetched again",
 			failRead:     map[string]error{objectFile(alpha): syscall.EIO},
 			wantRestore:  cachestate.RestorePartial,
-			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne},
+			wantRestored: wantRestored{etag: etagOne, snapshot: snapshotOne},
 		},
 	}
 
@@ -207,7 +207,7 @@ func TestStore_RestoreOfAnUnreadableDirectory(t *testing.T) {
 			fsys := &memFS{disk: disk, faults: &faults{}}
 
 			first := openStore(t, fsys, statedirConfig())
-			first.saveAndFlush(persistOf(etagOne, manifestOne, alpha))
+			first.saveAndFlush(persistOf(etagOne, snapshotOne, alpha))
 			first.close()
 
 			broken := &memFS{disk: disk, faults: &faults{failRead: tt.failRead}}

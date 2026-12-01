@@ -333,6 +333,13 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 			lookups[pnd.idx].State = pnd.flt.state
 
 			switch {
+			case errors.Is(pnd.flt.err, context.Canceled):
+				// the store ended the call because its caller left (a shutdown): the store did nothing wrong
+				accs.gone = true
+
+				accs.of(pnd.sst.name).mark(ReasonWaiting)
+
+				storeErrs = appendOnce(storeErrs, pnd.flt.err)
 			case pnd.flt.err != nil:
 				accs.storeFault = true
 
@@ -1035,6 +1042,9 @@ func (r *Resolver) settle(
 
 		switch {
 		case res.unknown == 0:
+		case errors.Is(callErr, context.Canceled):
+			// the call ended because the caller left: it says nothing of the store
+			verdict = breaker.Neutral
 		case callErr != nil:
 			verdict = breaker.Failure
 		case res.unknown == res.total:
