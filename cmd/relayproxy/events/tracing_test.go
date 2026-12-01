@@ -68,14 +68,12 @@ func sqsSpecs(endpoint string) (events.Specs, map[string]connection.Spec) {
 	}
 
 	return specs, map[string]connection.Spec{connTraced: &connection.AWSSpec{
-		Type: connection.KindSQS,
-		Common: connection.Common{
-			Endpoint: endpoint, Region: "us-east-1",
-			Credentials: connection.Credentials{
-				Type:            connection.CredentialsStatic,
-				AccessKeyID:     connection.NewSecret(tracedKeyID),
-				SecretAccessKey: connection.NewSecret(tracedSecret),
-			},
+		Type:     connection.KindSQS,
+		Endpoint: endpoint, Region: "us-east-1",
+		Credentials: connection.Credentials{
+			Type:            connection.CredentialsStatic,
+			AccessKeyID:     connection.NewSecret(tracedKeyID),
+			SecretAccessKey: connection.NewSecret(tracedSecret),
 		},
 	}}
 }
@@ -228,7 +226,7 @@ func TestBuilderClientOptions(t *testing.T) {
 		{
 			name: "sqs", exp: bootstrap.Exporter{Kind: bootstrap.ExporterSQS, Connection: connTraced},
 			conn: bootstrap.Connection{SQS: &bootstrap.SQSConnection{Type: bootstrap.TypeSQS, QueueURL: "http://q/q"}},
-			spec: &connection.AWSSpec{Type: connection.KindSQS, Common: connection.Common{Region: "us-east-1"}},
+			spec: &connection.AWSSpec{Type: connection.KindSQS, Region: "us-east-1"},
 			count: func(d *events.ExporterDef) int {
 				return len(inner[*sqsexporter.Exporter](t, d).SQSClientOptions)
 			},
@@ -237,7 +235,7 @@ func TestBuilderClientOptions(t *testing.T) {
 			name: "kinesis",
 			exp:  bootstrap.Exporter{Kind: bootstrap.ExporterKinesis, Connection: connTraced, StreamName: "s"},
 			conn: bootstrap.Connection{Kinesis: &bootstrap.KinesisConnection{Type: bootstrap.TypeKinesis}},
-			spec: &connection.AWSSpec{Type: connection.KindKinesis, Common: connection.Common{Region: "us-east-1"}},
+			spec: &connection.AWSSpec{Type: connection.KindKinesis, Region: "us-east-1"},
 			count: func(d *events.ExporterDef) int {
 				return len(inner[*kinesisexporter.Exporter](t, d).KinesisOptions)
 			},
@@ -247,7 +245,7 @@ func TestBuilderClientOptions(t *testing.T) {
 				Kind: bootstrap.ExporterRedshift, Connection: connTraced, Database: "d", ClusterIdentifier: "c",
 			},
 			conn: bootstrap.Connection{Redshift: &bootstrap.RedshiftConnection{Type: bootstrap.TypeRedshift}},
-			spec: &connection.AWSSpec{Type: connection.KindRedshift, Common: connection.Common{Region: "us-east-1"}},
+			spec: &connection.AWSSpec{Type: connection.KindRedshift, Region: "us-east-1"},
 			count: func(d *events.ExporterDef) int {
 				return len(inner[*redshiftexporter.Exporter](t, d).RedshiftOptions)
 			},
