@@ -516,7 +516,7 @@ func readWhole(data string) (controlplane.Flags, error) {
 }
 
 // readByEntries reads a flag file by its entries, as ReadEntries does, with the total of the steps of the flags.
-func readByEntries(t *testing.T, data string) (flags controlplane.Flags, total int, err error) {
+func readByEntries(t *testing.T, data string) (int, error) {
 	t.Helper()
 
 	tree, err := controlplane.ParseFlagsTree([]byte(data))
@@ -525,12 +525,14 @@ func readByEntries(t *testing.T, data string) (flags controlplane.Flags, total i
 	entries, plain := tree.Entries()
 	require.True(t, plain)
 
-	flags, steps, err := tree.ReadEntries(entries)
+	_, steps, err := tree.ReadEntries(entries)
+
+	total := 0
 	for _, step := range steps {
 		total += step
 	}
 
-	return flags, total, err
+	return total, err
 }
 
 // ReadEntries refuses what the read of the whole file refuses, and gives the flags that it gives.
@@ -570,7 +572,8 @@ func TestFlagsTree_ReadEntries(t *testing.T) {
 		{name: "a flag with an empty name", data: "\"\": {variations: {v: 1}, defaultRule: {variation: v}}\n"},
 		{
 			name: "a member list with a number",
-			data: "a: {variations: {v: 1}, defaultRule: {variation: v}, targeting: [{query: 'a == 1', variation: v}], tags: [1]}\n",
+			data: "a: {variations: {v: 1}, defaultRule: {variation: v}, tags: [1], " +
+				"targeting: [{query: 'a == 1', variation: v}]}\n",
 		},
 	}
 
@@ -628,7 +631,7 @@ func TestFlagsTree_ReadEntries_Limits(t *testing.T) {
 			t.Parallel()
 
 			_, wholeErr := readWhole(tt.data)
-			_, total, entriesErr := readByEntries(t, tt.data)
+			total, entriesErr := readByEntries(t, tt.data)
 
 			// one more for the top level of the file
 			exceeded := controlplane.StepsExceeded(total + 1)

@@ -40,11 +40,11 @@ func leastAllocs(samples int, work func()) float64 {
 }
 
 // TestConsumer_Reload_AllocationsBudget is the allocation guard of the validation of a reload, through the consumer of
-// the flag data, so that the work of validating a flag file (the strict read of the format, the flag check of the engine,
-// the list of the keys) is inside what is measured. The guard of the builder (TestBuilder_Build_AllocationsBudget) does
-// not see it: the validation runs before the builder, and a reload that read the file three more times than needed
-// passed that guard. The flag file holds 1,000 flags (a third of them with a query, which the flag check compiles). The
-// rows: a first load; a reload of a file whose bytes changed and no flag did; one flag changed; every flag changed; and
+// the flag data, so that the work of validating a flag file (the strict read of the format, the flag check of the
+// engine, the list of the keys) is inside what is measured. The guard of the builder
+// (TestBuilder_Build_AllocationsBudget) does not see it: the validation runs before the builder, and a reload that
+// read the file three more times than needed passed that guard. The flag file holds 1,000 flags (a third of them with
+// a query, which the flag check compiles). The rows: a first load; a reload of a file whose bytes changed and no flag did; one flag changed; every flag changed; and
 // a rewrite of the same bytes (the date moved), which costs no read of the file.
 //
 // The rule of the budgets is the one of the guard of the builder: the figure that was measured, up to 10% above

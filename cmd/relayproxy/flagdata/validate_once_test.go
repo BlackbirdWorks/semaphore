@@ -19,7 +19,7 @@ const (
 )
 
 // reasonOf is the reason that the status gives for the flag set file, or "" when it is not invalid.
-func reasonOf(status flagdata.Status, key string) (string, bool) {
+func reasonOf(status *flagdata.Status, key string) (string, bool) {
 	for _, p := range status.Invalid {
 		if p.File == connSrc+"/"+key {
 			return p.Reason, p.KeptPrevious
@@ -99,9 +99,9 @@ func TestConsumer_RefusalsAreTheSameWarmAndCold(t *testing.T) {
 			cold := newRig(t)
 			cold.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body}), pass(setOne))
 
-			want, kept := reasonOf(cold.cons.Status(), setOne)
-			require.NotEmpty(t, want, "the file is refused")
-			assert.Equal(t, tt.reason, want)
+			first, kept := reasonOf(statusOf(cold.cons), setOne)
+			require.NotEmpty(t, first, "the file is refused")
+			assert.Equal(t, tt.reason, first)
 			assert.False(t, kept, "there is no earlier version")
 
 			warm := newRig(t)
@@ -112,9 +112,9 @@ func TestConsumer_RefusalsAreTheSameWarmAndCold(t *testing.T) {
 			for round := range 3 {
 				warm.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body}), pass(setOne))
 
-				got, kept := reasonOf(warm.cons.Status(), setOne)
-				assert.Equal(t, want, got, "round %d: the reason after a good version", round)
-				assert.True(t, kept, "round %d: the last good version keeps serving", round)
+				got, keptWarm := reasonOf(statusOf(warm.cons), setOne)
+				assert.Equal(t, first, got, "round %d: the reason after a good version", round)
+				assert.True(t, keptWarm, "round %d: the last good version keeps serving", round)
 				assert.Equal(t, good, warm.cons.Status().Generation, "round %d: no new generation", round)
 			}
 
@@ -130,8 +130,8 @@ func TestConsumer_RefusalsAreTheSameWarmAndCold(t *testing.T) {
 
 			warm.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body}), pass(setOne))
 
-			got, _ := reasonOf(warm.cons.Status(), setOne)
-			assert.Equal(t, want, got)
+			got, _ := reasonOf(statusOf(warm.cons), setOne)
+			assert.Equal(t, first, got)
 		})
 	}
 }
@@ -149,7 +149,8 @@ func TestConsumer_OneFlagChangesInAKnownFile(t *testing.T) {
 		{name: "a value", edit: "b:\n  variations: {v: 3}\n  defaultRule: {variation: v}\n"},
 		{
 			name: "a new flag",
-			edit: "b:\n  variations: {v: 2}\n  defaultRule: {variation: v}\nc: " + "{variations: {v: 1}, defaultRule: {variation: v}}\n",
+			edit: "b:\n  variations: {v: 2}\n  defaultRule: {variation: v}\n" +
+				"c: {variations: {v: 1}, defaultRule: {variation: v}}\n",
 		},
 		{name: "the same flag, bad", edit: "b:\n  variations: {}\n", invalid: true},
 		{

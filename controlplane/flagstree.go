@@ -265,7 +265,7 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 
 	err = t.DecodeEntries(entries, &flags)
 	if err != nil {
-		return nil, nil, &DecodeError{Reason: "the document does not match the format", Line: t.doc.Line}
+		return nil, nil, &DecodeError{Reason: reasonNoMatch, Line: t.doc.Line}
 	}
 
 	err = ValidateFlags(flags)
@@ -293,7 +293,7 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 	err = entry.value.Decode(&flag)
 	if err != nil {
 		// The text of the library error can hold a value; keep only that decoding failed.
-		return FlagCheck{}, &DecodeError{Reason: "the document does not match the format", Line: entry.value.Line}
+		return FlagCheck{}, &DecodeError{Reason: reasonNoMatch, Line: entry.value.Line}
 	}
 
 	return FlagCheck{Unknown: walk.unknown, Steps: walk.steps}, nil

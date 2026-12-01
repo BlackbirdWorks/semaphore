@@ -47,12 +47,12 @@ type setClaims struct {
 
 // checked is what the validation said of one flag file or segments file.
 type checked struct {
-	err      error
-	flagKeys []string
-	flags    int
+	err error
 	// passed holds the flags of a flag file that passed the checks, with the steps of the check of each, so that the next
 	// version of the file does not check the flags whose text did not change.
-	passed map[flagID]int
+	passed   map[flagID]int
+	flagKeys []string
+	flags    int
 }
 
 // shown is a text of a flag set file as an error may repeat it.
@@ -111,23 +111,8 @@ type flagID struct {
 // file (JSON text, a file that is not a plain mapping, a file that is refused, a file whose check is too long for the
 // whole file limit) gives nil, and [validateFileFully] gives the answer, with the error text.
 func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checked {
-	switch strings.ToLower(format) {
-	case "", controlplane.FormatYAML, "yml":
-	default:
-		return nil
-	}
-
-	if json.Valid(body) {
-		return nil
-	}
-
-	tree, err := controlplane.ParseFlagsTree(body)
-	if err != nil || !tree.Single() {
-		return nil
-	}
-
-	entries, plain := tree.Entries()
-	if !plain {
+	tree, entries, ok := plainTreeOf(body, format)
+	if !ok {
 		return nil
 	}
 
@@ -149,15 +134,8 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checke
 	}
 
 	if len(fresh) > 0 {
-		// the decode of the flag check reads the nodes as the text is: the strict read rewrites time nodes, so it
-		// comes second
-		decoded, err := flagcheck.DecodeTree(tree, fresh)
-		if err != nil {
-			return nil
-		}
-
-		_, steps, err := tree.ReadEntries(fresh)
-		if err != nil || decoded.Check() != nil {
+		steps, checked := checkFresh(tree, fresh)
+		if !checked {
 			return nil
 		}
 
@@ -178,6 +156,47 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checke
 	}
 
 	return &checked{flags: len(entries), flagKeys: names, passed: passed}
+}
+
+// plainTreeOf reads a YAML flag file that is not JSON text and holds one document into a tree, with its entries, when
+// its top level is a plain mapping (see [controlplane.FlagsTree.Entries]).
+func plainTreeOf(body []byte, format string) (*controlplane.FlagsTree, []controlplane.FlagEntry, bool) {
+	switch strings.ToLower(format) {
+	case "", controlplane.FormatYAML, "yml":
+	default:
+		return nil, nil, false
+	}
+
+	if json.Valid(body) {
+		return nil, nil, false
+	}
+
+	tree, err := controlplane.ParseFlagsTree(body)
+	if err != nil || !tree.Single() {
+		return nil, nil, false
+	}
+
+	entries, plain := tree.Entries()
+
+	return tree, entries, plain
+}
+
+// checkFresh runs the checks of the flags of a tree that were not checked before, and gives the steps of each. ok is
+// false when any of them refuses: the answer, with its text, is the one of the readers of the whole file.
+func checkFresh(tree *controlplane.FlagsTree, fresh []controlplane.FlagEntry) ([]int, bool) {
+	// the decode of the flag check reads the nodes as the text is: the strict read rewrites time nodes, so it comes
+	// second
+	decoded, err := flagcheck.DecodeTree(tree, fresh)
+	if err != nil {
+		return nil, false
+	}
+
+	_, steps, err := tree.ReadEntries(fresh)
+	if err != nil || decoded.Check() != nil {
+		return nil, false
+	}
+
+	return steps, true
 }
 
 // stepsMargin is added to the steps of the flags before they are held against the limit of the whole file: a file
