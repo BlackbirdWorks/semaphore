@@ -602,7 +602,7 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 		},
 		{name: "version 1 declared", doc: "version: 1\n", wantCode: 1, wantErr: "version 2 required"},
 		{name: "an unknown key", doc: bootstrapDoc(dir, "studio: {}\n"), wantCode: 1, wantErr: "studio"},
-		{name: "no flag sets", doc: "version: 2\n", wantCode: 1, wantErr: "flagSets"},
+		{name: "no flag sets", doc: "version: 2\n", wantCode: 1, wantErr: "flagSets: the bootstrap file has no flagSets section"},
 		{
 			name: "a unix socket and an api listener",
 			doc: bootstrapDoc(dir,

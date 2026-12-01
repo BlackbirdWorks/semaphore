@@ -13,9 +13,6 @@ connections:
       maxAttempts: 3
       maxBackoff: 20s
     region: us-east-1
-    poll:
-      interval: 60s
-      jitter: 0.1
     type: s3
     bucket: acme-control
     requestChecksumCalculation: whenSupported

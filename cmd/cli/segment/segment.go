@@ -31,8 +31,7 @@ func HelpVars() kong.Vars {
 		"helpSegFrom": "File of ids, - for standard input, or s3://bucket/key " +
 			"(s3://bucket/prefix/ for every object under it)",
 		"helpSegConfig": "Bootstrap file with the connections (or SEMAPHORE_CONFIG)",
-		"helpSegDoc": "Segments document (YAML or JSON) that defines the segment; without it the segments objects " +
-			"of the control plane are read",
+		"helpSegDoc": "Segments file (YAML or JSON) that defines the segment; required",
 		"helpSegName":    "Name of the segment in the document",
 		"helpSegDebug":   "Log each step to stderr (counts only, never an id)",
 		"helpSegFormat":  "Input format: lines or csv",

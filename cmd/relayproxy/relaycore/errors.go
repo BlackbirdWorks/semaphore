@@ -1,11 +1,15 @@
 package relaycore
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+)
 
 // Sentinel errors of the package.
 var (
 	// ErrNoFlagSets is returned by [New] and [Core.Reload] for a bootstrap file without a flagSets section.
-	ErrNoFlagSets = errors.New("the bootstrap file has no flagSets section")
+	ErrNoFlagSets = bootstrap.ErrNoFlagSets
 	// ErrUnknownConnection is returned when a section names a connection that the file does not define.
 	ErrUnknownConnection = errors.New("unknown connection")
 	// ErrAcceleratorNeedsS3 is returned when the event accelerator is set and the control plane is not an S3 bucket.

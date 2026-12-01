@@ -19,7 +19,7 @@ import (
 
 // docsOptions are the options of the generated documentation.
 type docsOptions struct {
-	ControlPlaneSchemaDir string `description:"Directory of the control-plane schemas." long:"control-plane-schema-dir"`
+	ControlPlaneSchemaDir string `description:"Directory of the schemas of the flag set file and the segments file." long:"control-plane-schema-dir"`
 	ReferenceLocation     string `description:"Location of the schema reference page."  long:"reference-location"`
 }
 
@@ -99,17 +99,17 @@ func PrettyString(str string) ([]byte, error) {
 	return prettyJSON.Bytes(), nil
 }
 
-// writeControlPlane writes the schemas of the control-plane documents into dir and, when referenceLocation is given,
+// writeControlPlane writes the schemas of the flag set file and the segments file into dir and, when referenceLocation is given,
 // the Markdown schema reference.
 func writeControlPlane(logger *slog.Logger, dir, referenceLocation string, bootstrapSchema []byte) error {
 	controlPlane, err := schemadoc.ControlPlaneSchemas(".")
 	if err != nil {
-		return fmt.Errorf("generate the control-plane jsonschemas: %w", err)
+		return fmt.Errorf("generate the jsonschema of a file of the users: %w", err)
 	}
 
 	for name, schema := range controlPlane {
 		path := filepath.Join(dir, name)
-		logger.Info("Writing control-plane jsonschema", slog.String("path", path))
+		logger.Info("Writing jsonschema of a file of the user", slog.String("path", path))
 
 		err = os.WriteFile(path, schema, 0o600)
 		if err != nil {

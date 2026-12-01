@@ -25,7 +25,6 @@ connections:
     type: s3
     region: us-east-1
     bucket: acme-control
-    poll: {interval: 60s, jitter: 0.1}
   flags-eu:
     type: s3
     region: eu-west-1

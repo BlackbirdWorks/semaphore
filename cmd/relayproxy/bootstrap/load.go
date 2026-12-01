@@ -92,7 +92,18 @@ func Load(overrides *Overrides, opts LoadOptions) (*Config, error) {
 		return nil, fmt.Errorf("read bootstrap file %s: %w", path, err)
 	}
 
-	return Parse(data, overrides, opts)
+	cfg, err := Parse(data, overrides, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	// the relay and `config validate` read a file to serve it: without flag sets it has nothing to serve. A tool that
+	// only reads the destination of the file does not need the section.
+	if cfg.FlagSets == nil && !opts.SkipRelayChecks {
+		return nil, &Error{Path: "flagSets", Err: ErrNoFlagSets}
+	}
+
+	return cfg, nil
 }
 
 // Parse decodes strictly, applies the overrides and the defaults, and validates.

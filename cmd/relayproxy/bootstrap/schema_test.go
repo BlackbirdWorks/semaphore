@@ -161,8 +161,8 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 		},
 		{
 			name: "jitter above one",
-			doc:  "version: 2\nconnections: {a: {type: s3, region: r, poll: {jitter: 2}}}\n",
-			want: ".jitter: above the maximum",
+			doc:  "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets: {jitter: 2, sources: [{connection: a}]}\n",
+			want: ".jitter: at or above the exclusive maximum",
 		},
 		{
 			name: "attempts",
@@ -285,8 +285,7 @@ func TestSchemaDefaults(t *testing.T) {
 		def      string
 		property string
 	}{
-		{def: "Poll", property: "interval", want: tc60S},
-		{def: "Poll", property: "jitter", want: 0.1},
+		{def: "FlagSets", property: "jitter", want: 0.1},
 		{def: defMaxManifest, property: "maxObjects", want: float64(20000)},
 		{def: defMaxManifest, property: "pollInterval", want: tc60S},
 		{def: "Retry", property: "maxAttempts", want: float64(3)},
@@ -343,11 +342,11 @@ func TestSchemaDurationPattern(t *testing.T) {
 
 			inSchema := rest.MatchString(tcase.value) && nonZero.MatchString(tcase.value)
 
-			doc := "version: 2\nconnections:\n  a: {type: s3, region: r, poll: {interval: \"" + tcase.value + "\"}}\n"
-			_, parseErr := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			doc := "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  sources: [{connection: a}]\n  pollInterval: \"" + tcase.value + "\"\n"
+			_, parseErr := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{SkipRelayChecks: true})
 
 			assert.Equal(t, tcase.wantAccept, inSchema, "the schema pattern")
-			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader")
+			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader (the minimum of the relay is not checked)")
 		})
 	}
 }
@@ -405,7 +404,7 @@ func TestSchemaByteSizePattern(t *testing.T) {
 			_, parseErr := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 
 			assert.Equal(t, tcase.wantAccept, pattern.MatchString(tcase.value), "the schema pattern")
-			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader")
+			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader (the minimum of the relay is not checked)")
 		})
 	}
 }

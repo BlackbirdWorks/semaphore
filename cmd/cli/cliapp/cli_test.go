@@ -161,13 +161,13 @@ func TestEmptyArgsPrintsRootHelp(t *testing.T) {
 	assert.Contains(t, stdout.String(), "Usage: semaphore-cli <command> [flags]")
 }
 
-func TestConfigAndPublishCommandsAreRegistered(t *testing.T) {
+func TestConfigCommandsAreRegistered(t *testing.T) {
 	t.Parallel()
 
 	file := filepath.Join(t.TempDir(), "bootstrap.yaml")
 	require.NoError(
 		t,
-		os.WriteFile(file, []byte("version: 2\nconnections:\n  c: {type: s3, region: us-east-1, bucket: b}\n"), 0o600),
+		os.WriteFile(file, []byte("version: 2\nconnections:\n  c: {type: s3, region: us-east-1, bucket: b}\nflagSets:\n  sources: [{connection: c}]\n"), 0o600),
 	)
 
 	tests := []struct {

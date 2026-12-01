@@ -104,13 +104,13 @@ func TestParseErrors(t *testing.T) {
 		},
 		{
 			name:    "negative duration",
-			doc:     "version: 2\nconnections:\n  a: {type: s3, region: r, poll: {interval: -5s}}\n",
-			wantErr: bootstrap.ErrInvalidDuration, wantPath: "connections.a.poll.interval", wantLine: 3,
+			doc:     "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  pollInterval: -5s\n  sources: [{connection: a}]\n",
+			wantErr: bootstrap.ErrInvalidDuration, wantPath: "flagSets.pollInterval", wantLine: 4,
 		},
 		{
 			name:    "jitter out of range",
-			doc:     "version: 2\nconnections:\n  a: {type: s3, region: r, poll: {jitter: 2}}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.a.poll.jitter", wantLine: 3,
+			doc:     "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  jitter: 2\n  sources: [{connection: a}]\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.jitter", wantLine: 4,
 		},
 		{
 			name:    "bad checksum setting",
@@ -362,8 +362,8 @@ func TestDefaults(t *testing.T) {
 	s3Conn := cfg.Connections["control"].S3
 	require.NotNil(t, s3Conn)
 
-	assert.Equal(t, tc60S, s3Conn.Poll.Interval.String())
-	assert.InDelta(t, 0.1, *s3Conn.Poll.Jitter, 0)
+	assert.Equal(t, tc60S, cfg.FlagSets.PollInterval.String())
+	assert.InDelta(t, 0.1, *cfg.FlagSets.Jitter, 0)
 	assert.Equal(t, bootstrap.CredentialsChain, s3Conn.Credentials.Type)
 	assert.Equal(t, "10s", s3Conn.Timeouts.Connect.String())
 	assert.Equal(t, "30s", s3Conn.Timeouts.Request.String())
@@ -448,7 +448,9 @@ func TestEnvOverrideIsValidated(t *testing.T) {
 func TestLoad(t *testing.T) {
 	t.Parallel()
 
-	files := fileMap{etcA: v2Doc, etcBad: v1Doc}
+	const withSets = v2Doc + "connections: {a: {type: file, path: /srv}}\nflagSets: {sources: [{connection: a}]}\n"
+
+	files := fileMap{etcA: withSets, etcBad: v1Doc, "/etc/nosets.yaml": v2Doc}
 
 	tests := []struct {
 		wantErr error
@@ -461,6 +463,10 @@ func TestLoad(t *testing.T) {
 		{name: "flag path", flags: bootstrap.Overrides{Config: etcA}},
 		{name: "env path", env: envMap{bootstrap.EnvConfig: etcA}},
 		{name: "no path", wantErr: bootstrap.ErrNoConfigPath},
+		{
+			name: "a file without flagSets has nothing to serve", flags: bootstrap.Overrides{Config: "/etc/nosets.yaml"},
+			wantErr: bootstrap.ErrNoFlagSets,
+		},
 		{name: "v1 file", flags: bootstrap.Overrides{Config: etcBad}, wantErr: bootstrap.ErrVersionRequired},
 		{
 			name:    "unreadable",

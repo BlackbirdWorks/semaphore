@@ -539,8 +539,6 @@ Extra keys per type:
 |---|---|---|---|---|
 | `s3` | `bucket` | string | none | required when the connection is a flag set source |
 | `s3` | `pathStyle` | boolean | `false` | |
-| `s3` | `poll.interval` | duration | `60s` | positive; accepted but not used: the interval is `flagSets.pollInterval` |
-| `s3` | `poll.jitter` | number | `0.1` | 0 to 1; accepted but not used: the spread is `flagSets.jitter` |
 | `s3` | `requestChecksumCalculation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `s3` | `responseChecksumValidation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `file` | `path` | string | required | a directory; object keys are read below it, and no key can leave it |
@@ -804,7 +802,6 @@ connections:
     type: s3
     region: us-east-1
     bucket: acme-control
-    poll: {interval: 60s, jitter: 0.1}
   flags-eu:
     type: s3
     region: eu-west-1

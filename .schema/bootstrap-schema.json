@@ -2094,22 +2094,6 @@
             "additionalProperties": false,
             "type": "object"
         },
-        "Poll": {
-            "properties": {
-                "interval": {
-                    "$ref": "#/$defs/Duration",
-                    "default": "60s"
-                },
-                "jitter": {
-                    "type": "number",
-                    "maximum": 1,
-                    "minimum": 0,
-                    "default": 0.1
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
-        },
         "Pprof": {
             "properties": {
                 "enabled": {
@@ -2310,9 +2294,6 @@
                 },
                 "maxRequestsPerSecond": {
                     "type": "integer"
-                },
-                "poll": {
-                    "$ref": "#/$defs/Poll"
                 },
                 "type": {
                     "type": "string",

@@ -15,19 +15,27 @@ import (
 )
 
 // Entry is one line of the flags or segments list of a flag set file: one object (Key) or every object below a
-// directory (Prefix). Connection is the connection of the bootstrap file; empty means the one of the flag set file.
+// directory (Prefix). Exactly one of Key and Prefix is set.
 type Entry struct {
-	Connection string `yaml:"connection"`
-	Key        string `yaml:"key"`
-	Prefix     string `yaml:"prefix"`
+	// Connection is the name of a connection of the bootstrap file; empty means the connection of the flag set file.
+	Connection string `json:"connection,omitempty" yaml:"connection"`
+	// Key is the key of one object (a file name below the root of the connection).
+	Key string `json:"key,omitempty" yaml:"key"`
+	// Prefix names a directory: every object below it is used.
+	Prefix string `json:"prefix,omitempty" yaml:"prefix"`
 }
 
-// SetFile is the document of a flag set file.
+// SetFile is the document of a flag set file: one flag set, by the keys of the flag files and segments files it is
+// made of.
 type SetFile struct {
-	Name     string   `yaml:"name"`
-	APIKeys  []string `yaml:"apiKeys"`
-	Flags    []Entry  `yaml:"flags"`
-	Segments []Entry  `yaml:"segments"`
+	// Name is the name of the flag set; it defaults to the file name without its extension.
+	Name string `json:"name,omitempty" yaml:"name"`
+	// APIKeys are the keys of the clients of the flag set; with none the flag set is public.
+	APIKeys []string `json:"apiKeys,omitempty" yaml:"apiKeys"`
+	// Flags are the flag files of the flag set; a later file wins on a duplicate flag key.
+	Flags []Entry `json:"flags,omitempty" yaml:"flags"`
+	// Segments are the segments files of the flag set.
+	Segments []Entry `json:"segments,omitempty" yaml:"segments"`
 }
 
 // ProblemError is a fact about the content of an object, worded for a log: it holds a line and a kind of problem, never

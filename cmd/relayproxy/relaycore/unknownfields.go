@@ -50,7 +50,7 @@ func (c *Core) noteUnknownFields(ctx context.Context, res *flagruntime.RoundResu
 		}
 	}
 
-	kinds := []string{controlplane.KindFlagSets, controlplane.KindFlags, controlplane.KindSegments}
+	kinds := []string{controlplane.KindFlags, controlplane.KindSegments}
 	for _, kind := range kinds {
 		c.logUnknownFieldsKind(ctx, kind, counts[kind], paths[kind])
 	}

@@ -125,7 +125,7 @@ func NewConfigCollector(src StatusSource) *ConfigCollector {
 		summaries: desc(metricSummaries, "Status summaries built for the probes and the metrics: one per swapped "+
 			"runtime that a reader met, never one per scrape."),
 		unknownFields: desc(metricUnknownFields,
-			"Unknown fields counted in flag files and segments files by kind (flagSets, flags, segments).",
+			"Unknown fields counted in flag files and segments files by kind (flags, segments).",
 			"kind"),
 		encodedBytes: desc(metricEncodedBytes, "Bytes held by the stored encodings of object and array variation "+
 			"values in the running generation, each flags object counted once."),
@@ -281,7 +281,7 @@ func (c *ConfigCollector) collectReaderAndUnknown(
 	gauge := func(d *prom.Desc, v float64, labels ...string) {
 		out <- prom.MustNewConstMetric(d, prom.GaugeValue, v, labels...)
 	}
-	for _, kind := range []string{controlplane.KindFlagSets, controlplane.KindFlags, controlplane.KindSegments} {
+	for _, kind := range []string{controlplane.KindFlags, controlplane.KindSegments} {
 		gauge(c.unknownFields, float64(sum.unknownFields[kind]), kind)
 	}
 }

@@ -32,9 +32,6 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart |  | Only for `azureBlobStorage`, `file`, `googleStorage`, `http`, `s3`. |
 | `connections.<name>.pathStyle` | boolean |  |  | restart |  | Only for `s3`. |
-| `connections.<name>.poll` | object |  |  | restart |  | Only for `s3`. |
-| `connections.<name>.poll.interval` | duration |  | `60s` | restart |  |  |
-| `connections.<name>.poll.jitter` | number |  | `0.1` | restart | at least 0; at most 1 |  |
 | `connections.<name>.region` | string | yes |  | restart | matches `\S` | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.requestChecksumCalculation` | string |  | `whenSupported` | restart | one of `whenSupported`, `whenRequired` | Only for `s3`. |
 | `connections.<name>.responseChecksumValidation` | string |  | `whenSupported` | restart | one of `whenSupported`, `whenRequired` | Only for `s3`. |
@@ -293,47 +290,26 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.validateFlags.maxYamlBodySize` | size |  |  | restart |  |  |
 | `version` | integer | yes |  | restart | one of `2` |  |
 
-## Manifest
+## Flag set file
 
-Document of kind `Manifest`, written last by `semaphore-cli publish`. File: `.schema/manifest-schema.json`.
-
-| Key | Type | Required | Default | Allowed | Description |
-|---|---|---|---|---|---|
-| `apiVersion` | string | yes |  |  | APIVersion is the document version, "semaphore/v1". Empty means the current version when marshalling. |
-| `channel` | string | yes |  |  | Channel names the channel (environment) of the manifest. |
-| `createdAt` | string |  |  | format date-time | CreatedAt is informational. |
-| `generation` | integer | yes |  |  | Generation increases strictly with every publication of a channel, starting at 1. |
-| `kind` | string | yes |  |  | Kind is "Manifest". Empty means "Manifest" when marshalling. |
-| `objects` | list of object | yes |  |  | Objects are the source objects. |
-| `objects[].checksum` | object | yes |  |  | Checksum is the checksum of the exact stored bytes. |
-| `objects[].checksum.algorithm` | string | yes |  |  | Algorithm is AlgorithmSHA256. |
-| `objects[].checksum.value` | string | yes |  |  | Value is the lower-case hex digest. |
-| `objects[].connection` | string | yes |  |  | Connection names a connection of the relay bootstrap file; it fixes endpoint, bucket and credentials. |
-| `objects[].format` | string | yes |  |  | Format is FormatYAML, FormatJSON or (flags only) FormatTOML. |
-| `objects[].key` | string | yes |  |  | Key is the key of the object in the bucket of the connection. |
-| `objects[].kind` | string | yes |  |  | Kind is KindFlags, KindFlagSets or KindSegments. |
-| `objects[].name` | string | yes |  |  | Name is the logical name, unique in the manifest; flag sets reference objects by it. |
-| `objects[].size` | integer | yes |  |  | Size is the size of the stored bytes. |
-| `objects[].version` | integer |  |  |  | Version is the version of the content schema; 0 means ObjectVersion1. |
-| `objects[].versionId` | string |  |  |  | VersionID is an optional object version id of the store. |
-
-## Flag-set document
-
-Document of kind `FlagSet`. File: `.schema/flagset-schema.json`.
+A flag set file, YAML or JSON, written in a source of `flagSets.sources`. File: `.schema/flagsetfile-schema.json`.
 
 | Key | Type | Required | Default | Allowed | Description |
 |---|---|---|---|---|---|
-| `apiVersion` | string | yes |  |  | APIVersion is the document version, "semaphore/v1". Empty means the current version when marshalling. |
-| `flagSets` | list of object | yes |  |  | FlagSets are the flag-set definitions. |
-| `flagSets[].apiKeys` | list of string |  |  |  | APIKeys are plain inline keys (UUIDs). They are secrets: never log them. |
-| `flagSets[].name` | string | yes |  |  | Name is the unique name of the flag set. |
-| `flagSets[].segmentSources` | list of string |  |  |  | SegmentSources are names of manifest objects of kind segments; the segments that the rules of this flag set name with segment("name") are defined there. A name must be defined once in all the sources of a flag set. |
-| `flagSets[].sources` | list of string | yes |  |  | Sources are names of manifest objects of kind flags; a later source wins on a duplicate flag key. |
-| `kind` | string | yes |  |  | Kind is "FlagSet". Empty means "FlagSet" when marshalling. |
+| `apiKeys` | list of string |  |  |  | APIKeys are the keys of the clients of the flag set; with none the flag set is public. |
+| `flags` | list of object |  |  |  | Flags are the flag files of the flag set; a later file wins on a duplicate flag key. |
+| `flags[].connection` | string |  |  |  | Connection is the name of a connection of the bootstrap file; empty means the connection of the flag set file. |
+| `flags[].key` | string |  |  |  | Key is the key of one object (a file name below the root of the connection). |
+| `flags[].prefix` | string |  |  |  | Prefix names a directory: every object below it is used. |
+| `name` | string |  |  |  | Name is the name of the flag set; it defaults to the file name without its extension. |
+| `segments` | list of object |  |  |  | Segments are the segments files of the flag set. |
+| `segments[].connection` | string |  |  |  | Connection is the name of a connection of the bootstrap file; empty means the connection of the flag set file. |
+| `segments[].key` | string |  |  |  | Key is the key of one object (a file name below the root of the connection). |
+| `segments[].prefix` | string |  |  |  | Prefix names a directory: every object below it is used. |
 
-## Segments document
+## Segments file
 
-Document of kind `Segments`. File: `.schema/segments-schema.json`.
+A segments file, named by a flag set file. File: `.schema/segments-schema.json`.
 
 | Key | Type | Required | Default | Allowed | Description |
 |---|---|---|---|---|---|

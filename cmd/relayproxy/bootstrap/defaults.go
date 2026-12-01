@@ -194,13 +194,6 @@ func (c Connection) applyDefaults() {
 	}
 
 	if s3Conn := c.S3; s3Conn != nil {
-		if s3Conn.Poll == nil {
-			s3Conn.Poll = &Poll{}
-		}
-
-		s3Conn.Poll.Interval = orDefault(s3Conn.Poll.Interval, Duration(DefaultPollInterval))
-		s3Conn.Poll.Jitter = orDefault(s3Conn.Poll.Jitter, DefaultJitter)
-
 		if s3Conn.RequestChecksumCalculation == "" {
 			s3Conn.RequestChecksumCalculation = ChecksumWhenSupported
 		}

@@ -268,8 +268,8 @@ func (v *validator) notifier(path string, notif *Notifier) {
 	v.secret(path+".secret", notif.Secret)
 }
 
-// flagSetsSection checks the flag set sources and how they are polled. A file without the section has nothing to serve:
-// the relay refuses it at start, `config validate` reports it with the other problems of the file.
+// flagSetsSection checks the flag set sources and how they are polled. A file without the section is checked by [Load],
+// which the relay and `config validate` use: it has nothing to serve.
 func (v *validator) flagSetsSection() {
 	sets := v.cfg.FlagSets
 	if sets == nil {

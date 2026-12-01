@@ -50,8 +50,8 @@ func TestParseErrorsDocumentsAndScalars(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidSecret, wantPath: tcAuthAdminkeys0, wantLine: 3,
 		},
 		{
-			name: "NaN jitter", doc: s3Pre + "    poll: {jitter: .nan}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.a.poll.jitter", wantLine: 6,
+			name: "NaN jitter", doc: "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  sources: [{connection: a}]\n  jitter: .nan\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.jitter", wantLine: 5,
 		},
 		{
 			name:     "merge key under a connection",
@@ -309,6 +309,8 @@ func TestUnrelatedVariablesAreNeverRead(t *testing.T) {
 
 		return "", false
 	}}
+
+	opts.SkipRelayChecks = true
 
 	_, err := bootstrap.Parse([]byte("version: 2\n"), nil, opts)
 	require.NoError(t, err)

@@ -67,10 +67,9 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 	assert.Len(t, got[1].Fields, 1)
 
 	helpUnknown := "# HELP semaphore_config_unknown_fields Unknown fields counted in flag files and segments files by " +
-		"kind (flagSets, flags, segments).\n"
+		"kind (flags, segments).\n"
 	wantMetrics := helpUnknown + `
 # TYPE semaphore_config_unknown_fields gauge
-semaphore_config_unknown_fields{kind="flagSets"} 0
 semaphore_config_unknown_fields{kind="flags"} 2
 semaphore_config_unknown_fields{kind="segments"} 1
 `
@@ -98,7 +97,6 @@ semaphore_config_unknown_fields{kind="segments"} 1
 
 	wantZero := helpUnknown + `
 # TYPE semaphore_config_unknown_fields gauge
-semaphore_config_unknown_fields{kind="flagSets"} 0
 semaphore_config_unknown_fields{kind="flags"} 0
 semaphore_config_unknown_fields{kind="segments"} 0
 `
