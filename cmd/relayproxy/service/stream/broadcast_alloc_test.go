@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/debug"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -47,11 +47,14 @@ func steadyAllocs(work func()) float64 {
 
 // TestWebsocketService_BroadcastFlagChanges_AllocationsBudget is the allocation guard of the change stream fan-out: the
 // allocations of one broadcast to 1, 100 and 1,000 connected clients of a flag set, counted until every client took
-// the message. The message is encoded and framed once and every client is handed the same one, so the figure is a
+// the message. The message is encoded and prepared once and every client is handed the same one, so the figure is a
 // constant that does not grow with the clients: the writers are a fixed pool and the queue of a client is a ring that
 // exists from the registration. (Before the pool, the figure was 11, 903 and 9,003: about 9 allocations per client,
-// two goroutines, a channel and a timer, and the message was encoded again for each client.) The figure is exact, with
-// and without -race.
+// two goroutines, a channel and a timer, and the message was encoded again for each client; that harness's client did
+// not encode, so a real broadcast paid an encode per client on top.) The figure is the one of this harness, a client
+// that takes the message without a socket: the library builds the frame of a prepared message on the first write to a
+// real connection, once per connection setting, and the harness does not include it. The figure is exact, with and
+// without -race.
 //
 // A row fails only when its figure is more than 10% above the budget (one more for a budget under 10). The budget
 // is the figure that was measured, and the rest is headroom.
@@ -77,24 +80,31 @@ func TestWebsocketService_BroadcastFlagChanges_AllocationsBudget(t *testing.T) {
 
 	for _, tt := range tests {
 		svc := stream.NewWebsocketService()
+		t.Cleanup(svc.Close)
 
-		// every client counts the messages it is sent, and tells the broadcast that waits for them
+		// every client counts the messages it is sent, and the total tells when a broadcast reached them all
 		var (
-			taken     sync.WaitGroup
+			total     atomic.Int64
 			delivered = make([]atomic.Int64, tt.clients)
 		)
 
 		for i := range tt.clients {
-			conn := &countingConn{taken: &taken, count: &delivered[i]}
+			conn := &countingConn{total: &total, count: &delivered[i]}
 			registerActive(t, svc, conn, "set", fmt.Sprintf("key-%d", i))
 		}
 
 		diff := notifier.DiffCache{}
+		missed := false
 		allocs := steadyAllocs(func() {
-			taken.Add(tt.clients)
+			target := total.Load() + int64(tt.clients)
+
 			svc.BroadcastFlagChanges("set", diff)
-			taken.Wait()
+
+			missed = missed || !spinUntil(&total, target)
 		})
+
+		require.False(t, missed, "%s: a broadcast did not reach every client in time (%d of %d)", tt.name, total.Load(),
+			tt.clients)
 
 		for i := range delivered {
 			assert.Equal(
@@ -116,20 +126,33 @@ func TestWebsocketService_BroadcastFlagChanges_AllocationsBudget(t *testing.T) {
 
 		t.Logf("%-12s %v allocations per broadcast", tt.name, allocs)
 		allocguard.Assert(t, fmt.Sprintf("%s (race build: %t)", tt.name, raceBuild), want, allocs)
-
-		svc.Close()
 	}
+}
+
+// spinUntil waits, without allocating, until the counter reaches target; it reports false after anonBound.
+func spinUntil(counter *atomic.Int64, target int64) bool {
+	start := time.Now()
+
+	for counter.Load() < target {
+		if time.Since(start) > anonBound {
+			return false
+		}
+
+		runtime.Gosched()
+	}
+
+	return true
 }
 
 // countingConn is a client that takes every message at once and counts it.
 type countingConn struct {
-	taken *sync.WaitGroup
+	total *atomic.Int64
 	count *atomic.Int64
 }
 
 func (c *countingConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
 	c.count.Add(1)
-	c.taken.Done()
+	c.total.Add(1)
 
 	return nil
 }

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"sync"
+	"os"
 	"time"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
@@ -22,10 +22,15 @@ import (
 // gorilla/websocket only supports one concurrent writer, and both the ping
 // loop and the flag-change broadcast write to the same connection. Without
 // this guard the relay proxy panics with "concurrent write to websocket
-// connection" (see issue #5463).
+// connection" (see issue #5463). The turn to write is a channel of one, not a
+// mutex, so that a writer waits for it no longer than its own timeout.
 type threadSafeConn struct {
 	conn writeConn
-	mu   sync.Mutex
+	turn chan struct{}
+}
+
+func newThreadSafeConn(conn writeConn) *threadSafeConn {
+	return &threadSafeConn{conn: conn, turn: make(chan struct{}, 1)}
 }
 
 var _ stream.WebsocketConnector = (*threadSafeConn)(nil)
@@ -40,7 +45,7 @@ type writeConn interface {
 }
 
 // WritePrepared satisfies stream.WebsocketConnector (used by BroadcastFlagChanges): it sends the message that the
-// broadcast framed once for all the clients, and fails when the client does not take it within timeout.
+// broadcast prepared once for all the clients, and fails when the client does not take it within timeout.
 func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout time.Duration) error {
 	err := c.write(timeout, func(conn writeConn) error { return conn.WritePreparedMessage(msg) })
 	if err != nil {
@@ -50,12 +55,18 @@ func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout t
 	return nil
 }
 
-// Close tells the client that the relay ends the connection (a close frame, best effort and short: a client that
-// does not read does not get it) and closes it: the relay does it when the access of the client ends, a write is
-// stuck, or the relay stops. A control frame can be written while a writer is busy.
+// Close tells the client that the relay ends the connection (a close frame) and closes it: the relay does it when the
+// access of the client ends, a write is stuck, or the relay stops. The frame is sent only when no write is in progress:
+// a client that does not read would hold the close for the whole deadline, and it would not get the frame anyway.
 func (c *threadSafeConn) Close() error {
-	_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
-		time.Now().Add(closeFrameDeadline))
+	select {
+	case c.turn <- struct{}{}:
+		_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
+			time.Now().Add(closeFrameDeadline))
+
+		<-c.turn
+	default:
+	}
 
 	err := c.conn.Close()
 	if err != nil {
@@ -77,15 +88,31 @@ func (c *threadSafeConn) ping() error {
 
 // write runs one write on the connection, alone, with a fresh deadline that is set right before it. A deadline stays
 // on the connection after the write, so every writer (messages and control frames) sets its own: none runs on the
-// one that an earlier write left behind.
+// one that an earlier write left behind. The timeout covers the wait for the turn too: a write behind a stuck ping
+// fails when its timeout ends, and what the wait used is not given back to the network write.
 func (c *threadSafeConn) write(timeout time.Duration, send func(writeConn) error) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now (which a program
 	// may pin). The service closes a client that misses its own timeout, this deadline ends the write that the
 	// close would otherwise have to interrupt.
-	_ = c.conn.SetWriteDeadline(time.Now().Add(timeout))
+	deadline := time.Now().Add(timeout)
+
+	select {
+	case c.turn <- struct{}{}:
+	default:
+		// the turn is taken: wait for it, for no longer than the timeout
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+
+		select {
+		case c.turn <- struct{}{}:
+		case <-timer.C:
+			return fmt.Errorf("waiting for the turn to write: %w", os.ErrDeadlineExceeded)
+		}
+	}
+
+	defer func() { <-c.turn }()
+
+	_ = c.conn.SetWriteDeadline(deadline)
 
 	return send(c.conn)
 }
@@ -173,7 +200,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// Wrap the connection so that all writes (ping loop + flag-change broadcast)
 	// are serialized through a single mutex. gorilla/websocket only supports one
 	// concurrent writer.
-	safeConn := &threadSafeConn{conn: conn}
+	safeConn := newThreadSafeConn(conn)
 
 	if apiKey == "" {
 		f.websocketService.RegisterAnonymous(safeConn, flagsetName)

@@ -181,7 +181,8 @@ A change of a flag set reaches the WebSocket clients of that flag set (and only 
 of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never waits for a client.
 
 - **One message for all.** The diff is encoded once with the JSON encoder of the standard library (the bytes that a
-  per-client `WriteJSON` made, newline included) and framed once as a `websocket.PreparedMessage`. Every client of the
+  per-client `WriteJSON` made, newline included) and prepared once as a `websocket.PreparedMessage` (the library builds its frame on the first write and shares it with
+  every connection of the same setting). Every client of the
   flag set is handed that same message: nothing is encoded or framed per client, and no per-client byte is spliced in.
   The payload is the same for every client of a flag set, so the wire format did not change.
 - **A queue per client.** Each client has a ring of `WebsocketQueueDepth` (64) messages, allocated when it registers.
@@ -198,13 +199,16 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
   set on the connection as a deadline).
 - **The slow client rule.** A message is a diff: it can be neither merged with the next one nor dropped. A client whose
   write fails or times out, or that has `WebsocketQueueDepth` messages waiting, is closed and removed. It reconnects and
-  fetches the state again, which is the recovery of the protocol. The others are not affected.
+  fetches the state again, which is the recovery of the protocol. The others are not delayed by it, except that a stalled client holds a
+  writer until its write times out: only if the whole pool stalls at once does a message wait for a free writer.
 - **Observable.** `WebsocketServiceImpl.Stats` counts the writes, the timeouts, the write errors, the clients closed
   for a full queue, the messages pending and the live writers; the `semaphore_streams_websocket_*` metrics expose them.
-  `WaitIdle` waits until nothing is queued: tests use it instead of sleeping.
-- **Shutdown.** `Close` removes the clients, closes the connection of a client that is being written to (which ends its
-  write) and lets the writers close the others, each with a close frame; queued messages are dropped; it returns when
-  the writers ended.
+  `WaitIdle` waits until nothing is queued.
+- **Shutdown.** `Streams.Close` stops the change workers, waits (within its context) for the writers to take what was
+  queued, then calls the service `Close`: it removes the clients, closes the connection of a client that is being
+  written to (which ends its write) and lets the writers close the others, each with a close frame when no write is in
+  progress on it; queued messages are dropped; it returns when the writers ended. A connection that registers after
+  the close is closed at once.
 
 ## Layers and the import direction
 

@@ -59,7 +59,9 @@ server:
 
 The relay writes a change to every WebSocket client of the flag set without waiting for any of them. A client that does
 not take a message within the write timeout (ten seconds), or that has 64 messages waiting, is disconnected. It should
-reconnect and fetch the flags again: a client that reconnects loses no change. The other clients are not delayed.
+reconnect and fetch the flags again: a client that reconnects loses no change. The other clients are not delayed by it. The relay has 64 writers, and a
+stalled client holds one until its write times out: only if 64 clients stall at once does a message wait for a free
+writer, for at most the write timeout.
 
 ## Metrics and logs
 

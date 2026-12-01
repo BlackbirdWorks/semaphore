@@ -1,6 +1,7 @@
 package stream_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"sync"
@@ -242,6 +243,17 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 			var inFlight, peak atomic.Int64
 
 			gate := make(chan struct{})
+
+			var open sync.Once
+
+			release := func() { open.Do(func() { close(gate) }) }
+
+			// on a failure the writers are released before the service closes
+			t.Cleanup(func() {
+				release()
+				svc.Close()
+			})
+
 			entered := make(chan struct{}, tt.clients)
 			conns := make([]*gatedConn, tt.clients)
 
@@ -264,7 +276,7 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 			assert.Equal(t, held, svc.Stats().Writers)
 			assert.Equal(t, int64(tt.clients), svc.Stats().Pending, "the rest waits")
 
-			close(gate)
+			release()
 			waitIdle(t, svc)
 
 			assert.LessOrEqual(t, peak.Load(), int64(tt.writers), "writes in flight at once")
@@ -274,7 +286,7 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 				assert.Equal(t, int64(1), conn.writes.Load(), "client %d got the message once", i)
 			}
 
-			svc.Close()
+			closeBounded(t, svc, release)
 
 			assert.Zero(t, svc.Stats().Writers, "no writer goroutine is left")
 		})
@@ -328,7 +340,7 @@ func TestWebsocketCloseMidBroadcast(t *testing.T) {
 	svc.BroadcastFlagChanges(setA, notifier.DiffCache{})
 	awaitSignal(t, stalled.entered, "the broadcast did not reach the stalled client")
 
-	svc.Close()
+	closeBounded(t, svc, func() { _ = stalled.Close() })
 
 	require.NoError(t, svc.WaitForCleanup(anonBound))
 
@@ -346,4 +358,53 @@ func TestWebsocketCloseMidBroadcast(t *testing.T) {
 	assert.Zero(t, svc.Stats().Pending, "what waited is dropped")
 	assert.Zero(t, svc.Stats().WriteErrors, "the writes that the close ended are not slow clients")
 	assert.Zero(t, svc.Connections())
+}
+
+// A connection that registers after the service closed, and one that waits for its activation when it closes, are
+// closed: nobody would write to them or close them later.
+func TestWebsocketCloseTakesLateAndWaitingConnections(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketService()
+	waiting := newMockConn()
+	svc.RegisterKeyed(waiting, setA, keyOne)
+
+	closeBounded(t, svc, func() {})
+
+	assert.Equal(t, int64(1), waiting.closes.Load(), "the connection that waited for its activation is closed")
+	assert.False(t, svc.Activate(waiting), "and it can not be activated")
+
+	late := []*mockConn{newMockConn(), newMockConn(), newMockConn()}
+	svc.Register(late[0], setA)
+	svc.RegisterAnonymous(late[1], setA)
+	svc.RegisterKeyed(late[2], setA, keyTwo)
+
+	for i, conn := range late {
+		awaitSignal(t, conn.closedSignal, fmt.Sprintf("late connection %d was not closed", i))
+	}
+
+	assert.Zero(t, svc.Connections())
+}
+
+// WaitIdle ends with the context when a write is stuck, and with nothing when the service is idle.
+func TestWebsocketWaitIdle(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketService()
+	t.Cleanup(svc.Close)
+
+	require.NoError(t, svc.WaitIdle(t.Context()), "an idle service returns at once")
+
+	stalled := newStalledConn()
+	svc.Register(stalled, setA)
+	svc.BroadcastFlagChanges(setA, notifier.DiffCache{})
+	awaitSignal(t, stalled.entered, "the broadcast did not reach the stalled client")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, svc.WaitIdle(ctx), context.Canceled, "a busy service waits for the context")
+
+	close(stalled.pass)
+	waitIdle(t, svc)
 }

@@ -193,6 +193,8 @@ func (*gatedWebsocket) DisconnectAnonymous(string) {}
 func (*gatedWebsocket) DisconnectRevoked(stream.KeyRoutes) []func() { return nil }
 func (*gatedWebsocket) Close()                                      {}
 
+func (*gatedWebsocket) WaitIdle(context.Context) error { return nil }
+
 func (g *gatedWebsocket) delivered() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()

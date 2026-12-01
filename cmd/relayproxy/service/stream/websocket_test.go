@@ -30,11 +30,16 @@ type mockConn struct {
 	failWith error
 	gate     chan struct{}
 	received chan struct{}
-	writes   atomic.Int64
-	closes   atomic.Int64
+	// closedSignal is closed with the first Close.
+	closedSignal chan struct{}
+	writes       atomic.Int64
+	closes       atomic.Int64
+	closeOnce    sync.Once
 }
 
-func newMockConn() *mockConn { return &mockConn{received: make(chan struct{}, 64)} }
+func newMockConn() *mockConn {
+	return &mockConn{received: make(chan struct{}, 64), closedSignal: make(chan struct{})}
+}
 
 func (m *mockConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
 	if m.gate != nil {
@@ -57,6 +62,7 @@ func (m *mockConn) WritePrepared(*websocket.PreparedMessage, time.Duration) erro
 
 func (m *mockConn) Close() error {
 	m.closes.Add(1)
+	m.closeOnce.Do(func() { close(m.closedSignal) })
 
 	return nil
 }
@@ -82,6 +88,26 @@ func awaitSignal[T any](tb testing.TB, signal <-chan T, failure string) {
 	case <-signal:
 	case <-guard.C:
 		require.FailNow(tb, failure)
+	}
+}
+
+// closeBounded closes the service and fails the test, after releasing what the writers may be stuck on, when the close
+// does not return within the bound.
+func closeBounded(tb testing.TB, svc *stream.WebsocketServiceImpl, release func()) {
+	tb.Helper()
+
+	done := make(chan struct{})
+
+	go func() {
+		svc.Close()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(anonBound):
+		release()
+		require.FailNow(tb, "the service did not close within the bound")
 	}
 }
 
@@ -391,8 +417,8 @@ func TestClose(t *testing.T) {
 	waitIdle(t, svc)
 	require.Equal(t, int64(1), conn1.writes.Load())
 
-	svc.Close()
-	svc.Close()
+	closeBounded(t, svc, func() {})
+	closeBounded(t, svc, func() {})
 
 	svc.BroadcastFlagChanges(fixtures.FlagsetDefault, notifier.DiffCache{})
 
