@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,7 +87,7 @@ func TestInit(t *testing.T) {
 	sha := " " + redissegment.ScriptSHA + " 1 " + setKey + " " + setID
 	roPipe := []string{pingCmd, "eval_ro" + script, "evalsha_ro" + sha}
 	plainPipe := []string{"eval" + script, "evalsha" + sha}
-	atomic := &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs, Script: true}
+	atomicOpts := &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs, Script: true}
 
 	tests := []struct {
 		wantErr       error
@@ -145,19 +147,19 @@ func TestInit(t *testing.T) {
 			}},
 		},
 		{
-			name: "atomic probes the script it runs, read-only", store: &fakeStore{}, opts: atomic,
+			name: "atomic probes the script it runs, read-only", store: &fakeStore{}, opts: atomicOpts,
 			wantPipelines: [][]string{roPipe}, wantScriptCmd: "evalsha_ro",
 		},
 		{
 			name:          "atomic falls back to the plain script commands",
 			store:         &fakeStore{unknown: map[string]bool{cmdEvalRO: true}},
-			opts:          atomic,
+			opts:          atomicOpts,
 			wantPipelines: [][]string{roPipe, plainPipe},
 			wantScriptCmd: cmdEvalSHA,
 		},
 		{
 			name: "atomic falls back when only EVALSHA_RO is refused", store: denying("evalsha_ro"),
-			opts: atomic, wantPipelines: [][]string{roPipe, plainPipe}, wantScriptCmd: cmdEvalSHA,
+			opts: atomicOpts, wantPipelines: [][]string{roPipe, plainPipe}, wantScriptCmd: cmdEvalSHA,
 		},
 		{
 			name:  "atomic without the key check uses SMISMEMBER, so it probes that",
@@ -216,13 +218,13 @@ func TestInit(t *testing.T) {
 		},
 		{
 			name: "atomic without any script command", store: denying("eval_ro", "eval"),
-			opts: atomic, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			opts: atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EVAL is not available: " + msgServer,
 			wantPipelines: [][]string{roPipe, plainPipe},
 		},
 		{
 			name: "atomic without EVALSHA", store: denying("eval_ro", "evalsha"),
-			opts: atomic, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			opts: atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EVALSHA is not available: " + msgServer,
 			wantPipelines: [][]string{roPipe, plainPipe},
 		},
@@ -294,8 +296,9 @@ func TestInitScriptFallbackSharesTheTimeoutOfInit(t *testing.T) {
 			return nil
 		},
 	}
-	prov := newProvider(t, store, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Segments: map[string]redissegment.SegmentOptions{segBeta: {}}, Script: true,
+	prov := newProvider(t, store, &redissegment.Options{
+		MissingKey: redissegment.MissingUnknown,
+		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}}, Script: true,
 	})
 
 	require.NoError(t, prov.Init(boundedCtx(t)))
@@ -351,7 +354,8 @@ func TestOversizedIDsAreNeverSent(t *testing.T) {
 		},
 		{
 			name: "the keys layout too",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown,
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
 				Segments: map[string]redissegment.SegmentOptions{
 					"f": {Layout: redissegment.LayoutKeys, Key: flagPrefix},
 				},
@@ -549,3 +553,437 @@ const (
 	classUnavailable = "unavailable"
 	cmdPing          = "ping"
 )
+
+// denyingKey is a store that refuses every command on a key with the prefix, as an ACL on a namespace does.
+func denyingKey(prefix string) *fakeStore {
+	return &fakeStore{reply: func(args []any) *fakeReply {
+		for _, arg := range args[1:] {
+			if key, _ := arg.(string); strings.HasPrefix(key, prefix) {
+				return &fakeReply{err: serverError{msg: "NOPERM no permissions to access the key"}}
+			}
+		}
+
+		return nil
+	}}
+}
+
+func TestInitProbesEveryNamespace(t *testing.T) {
+	t.Parallel()
+
+	const (
+		probe     = "init-probe"
+		existsAud = "exists audience:{a}"
+		existsRes = "exists restricted:{s}"
+	)
+
+	two := map[string]redissegment.SegmentOptions{
+		"a": {Key: "audience:{a}"}, "s": {Key: "restricted:{s}"},
+	}
+	sameNamespace := map[string]redissegment.SegmentOptions{
+		"a": {Key: "audience:{a}"}, "b": {Key: "audience:{b}"},
+	}
+	smis := func(key string) string { return "smismember " + key + " " + probe }
+	script := " " + redissegment.Script + " 1 %s " + probe
+	sha := " " + redissegment.ScriptSHA + " 1 %s " + probe
+
+	// more namespaces than the bound: the first ones by name are probed
+	many := map[string]redissegment.SegmentOptions{}
+	wantMany := []string{cmdPing}
+
+	for i := range redissegment.MaxInitProbes + 4 {
+		key := fmt.Sprintf("ns%02d:{s%02d}", i, i)
+		many[fmt.Sprintf("s%02d", i)] = redissegment.SegmentOptions{Key: key}
+
+		if i < redissegment.MaxInitProbes {
+			wantMany = append(wantMany, smis(key), "exists "+key)
+		}
+	}
+
+	// both layouts: the cap is shared, and the first namespaces by name are probed
+	mixed := map[string]redissegment.SegmentOptions{}
+	wantMixed := make([]string, 1, 23)
+	wantMixed[0] = cmdPing
+
+	for i := range 10 {
+		mixed[fmt.Sprintf("k%02d", i)] = redissegment.SegmentOptions{
+			Layout: redissegment.LayoutKeys, Key: fmt.Sprintf("kp%02d:", i),
+		}
+		mixed[fmt.Sprintf("s%02d", i)] = redissegment.SegmentOptions{Key: fmt.Sprintf("sp%02d:{s%02d}", i, i)}
+	}
+
+	// by name: k00 to k09 first, then s00 to s05; the sets are sent before the keys
+	for i := range 6 {
+		key := fmt.Sprintf("sp%02d:{s%02d}", i, i)
+		wantMixed = append(wantMixed, smis(key), "exists "+key)
+	}
+
+	for i := range 10 {
+		wantMixed = append(wantMixed, fmt.Sprintf("exists kp%02d:%s", i, probe))
+	}
+
+	tests := []struct {
+		store         *fakeStore
+		opts          *redissegment.Options
+		name          string
+		wantMsg       string
+		wantPipelines [][]string
+	}{
+		{
+			name:  "two namespaces are both probed",
+			store: &fakeStore{},
+			opts:  &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: two},
+			wantPipelines: [][]string{{
+				cmdPing, smis("audience:{a}"), existsAud, smis("restricted:{s}"), existsRes,
+			}},
+		},
+		{
+			name:  "segments of one namespace are probed once",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   sameNamespace,
+			},
+			wantPipelines: [][]string{{cmdPing, smis("audience:{a}"), existsAud}},
+		},
+		{
+			name: "atomic probes the script on each namespace", store: &fakeStore{},
+			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: two, Script: true},
+			wantPipelines: [][]string{{
+				cmdPing,
+				"eval_ro" + fmt.Sprintf(script, "audience:{a}"), "evalsha_ro" + fmt.Sprintf(sha, "audience:{a}"),
+				"eval_ro" + fmt.Sprintf(script, "restricted:{s}"), "evalsha_ro" + fmt.Sprintf(sha, "restricted:{s}"),
+			}},
+		},
+		{
+			name: "a namespace the client cannot read fails Init", store: denyingKey("restricted:"),
+			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: two},
+			wantMsg: msgInit + "the command SMISMEMBER is not available: " + msgServer,
+			wantPipelines: [][]string{{
+				cmdPing, smis("audience:{a}"), existsAud, smis("restricted:{s}"), existsRes,
+			}},
+		},
+		{
+			name:  "the cap is shared by the two layouts",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
+				Segments: mixed,
+			},
+			wantPipelines: [][]string{wantMixed},
+		},
+		{
+			name:  "at most MaxInitProbes namespaces are probed",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
+				Segments: many,
+			},
+			wantPipelines: [][]string{wantMany},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			prov := newProvider(t, tt.store, tt.opts)
+
+			err := prov.Init(boundedCtx(t))
+
+			if tt.wantMsg != "" {
+				require.ErrorIs(t, err, redissegment.ErrServer)
+				assert.Equal(t, tt.wantMsg, err.Error())
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantPipelines, tt.store.commands())
+		})
+	}
+}
+
+func TestInitChecksTheShapeOfTheReplies(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		opts  *redissegment.Options
+		reply func(args []any) *fakeReply
+		name  string
+	}{
+		{
+			name: "SMISMEMBER answers a string",
+			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			reply: func(args []any) *fakeReply {
+				if args[0] == cmdSMIsMember {
+					return &fakeReply{value: "OK"}
+				}
+
+				return nil
+			},
+		},
+		{
+			name: "SMISMEMBER answers a list of the wrong length",
+			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			reply: func(args []any) *fakeReply {
+				if args[0] == cmdSMIsMember {
+					return &fakeReply{value: []any{int64(0), int64(0)}}
+				}
+
+				return nil
+			},
+		},
+		{
+			name: "EXISTS answers a string",
+			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			reply: func(args []any) *fakeReply {
+				if args[0] == cmdExists {
+					return &fakeReply{value: "yes"}
+				}
+
+				return nil
+			},
+		},
+		{
+			name: "the script answers a string",
+			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
+			reply: func(args []any) *fakeReply {
+				if name, _ := args[0].(string); strings.HasPrefix(name, "eval") {
+					return &fakeReply{value: "OK"}
+				}
+
+				return nil
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			prov := newProvider(t, &fakeStore{reply: tt.reply}, tt.opts)
+
+			err := prov.Init(boundedCtx(t))
+
+			require.ErrorIs(t, err, redissegment.ErrInit)
+			require.ErrorIs(t, err, redissegment.ErrProtocol)
+			assert.Equal(t, redissegment.Status{LastFailure: redissegment.ClassProtocol}, prov.Status())
+		})
+	}
+}
+
+func TestAnAtomicSetIsOneScriptWhateverItsSize(t *testing.T) {
+	t.Parallel()
+
+	const total = redissegment.MaxIDsPerCommand + 1
+
+	lookups := make([]segment.Lookup, total)
+	want := make([]segment.State, total)
+	members := map[string]bool{}
+
+	for i := range total {
+		id := fmt.Sprintf("id%d", i)
+		lookups[i] = lk(segBeta, id)
+		members[id] = true
+		want[i] = segment.Member
+	}
+
+	store := &fakeStore{sets: map[string]map[string]bool{keyBeta: members}}
+	prov := newProvider(
+		t,
+		store,
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
+	)
+
+	require.NoError(t, prov.Contains(boundedCtx(t), lookups))
+	assert.Equal(t, want, states(lookups))
+
+	// the first call loads the script: one command by SHA, then one with the text
+	pipelines := store.commands()
+	require.Len(t, pipelines, 2)
+	assert.Len(t, pipelines[0], 1, "one script for the set, not one per MaxIDsPerCommand ids")
+	assert.Len(t, pipelines[1], 1)
+}
+
+func TestHealthFollowsTheStoreOperationsOnly(t *testing.T) {
+	t.Parallel()
+
+	down := false
+	store := &fakeStore{
+		sets: map[string]map[string]bool{keyBeta: {idAlice: true}},
+		exec: func(context.Context) error {
+			if down {
+				return errDial
+			}
+
+			return nil
+		},
+	}
+	prov := newProvider(
+		t,
+		store,
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+	)
+
+	// a call that reaches no store operation neither makes the provider ready nor clears a failure
+	require.NoError(t, prov.Contains(boundedCtx(t), []segment.Lookup{lk(segOther, idAlice)}))
+	assert.Equal(t, redissegment.Status{}, prov.Status())
+
+	down = true
+
+	require.Error(t, prov.Contains(boundedCtx(t), []segment.Lookup{lk(segBeta, idAlice)}))
+
+	failed := redissegment.Status{LastFailure: redissegment.ClassUnavailable}
+
+	assert.Equal(t, failed, prov.Status())
+
+	require.NoError(t, prov.Contains(boundedCtx(t), []segment.Lookup{lk(segOther, idAlice)}))
+	assert.Equal(t, failed, prov.Status(), "a no-op call keeps the failure")
+
+	// a successful Exists is a successful store operation
+	down = false
+
+	_, err := prov.Exists(boundedCtx(t), []string{segBeta})
+
+	require.NoError(t, err)
+	assert.Equal(t, redissegment.Status{Ready: true}, prov.Status())
+}
+
+func TestNegativeMaxIDBytesIsNamed(t *testing.T) {
+	t.Parallel()
+
+	_, err := redissegment.New(
+		&fakeStore{},
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, MaxIDBytes: -1},
+	)
+
+	require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
+	assert.Equal(t, "redis segment: invalid options: max id bytes must not be negative", err.Error())
+}
+
+func TestAParseErrorOfTheScriptRetryTrustsNothing(t *testing.T) {
+	t.Parallel()
+
+	var execs atomic.Int32
+
+	store := &fakeStore{
+		sets: failureSetBeta(),
+		exec: func(context.Context) error {
+			if execs.Add(1) == 2 { // the pipeline that sends the script again
+				return errParse()
+			}
+
+			return nil
+		},
+		reply: func(args []any) *fakeReply {
+			// the store has the script for the first set only
+			if name, _ := args[0].(string); name == cmdEvalSHA && args[3] == keyChurned {
+				return &fakeReply{err: serverError{msg: "NOSCRIPT No matching script"}}
+			}
+
+			return nil
+		},
+	}
+	prov := newProvider(
+		t,
+		store,
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
+	)
+	lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segChurned, carolID)}
+
+	err := prov.Contains(boundedCtx(t), lookups)
+
+	require.ErrorIs(t, err, redissegment.ErrUnavailable)
+	assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, states(lookups))
+	assert.Len(t, store.commands(), 2, "the script was sent again")
+}
+
+// slotOf is the cluster slot of a key: CRC16 (XMODEM) of the hash tag when the key has one, modulo 16384.
+func slotOf(key string) uint16 {
+	if start := strings.IndexByte(key, '{'); start >= 0 {
+		if end := strings.IndexByte(key[start+1:], '}'); end > 0 {
+			key = key[start+1 : start+1+end]
+		}
+	}
+
+	var crc uint16
+
+	for i := range len(key) {
+		crc ^= uint16(key[i]) << 8
+
+		for range 8 {
+			if crc&0x8000 != 0 {
+				crc = crc<<1 ^ 0x1021
+			} else {
+				crc <<= 1
+			}
+		}
+	}
+
+	return crc % 16384
+}
+
+func TestSlotOfMatchesTheReferenceValues(t *testing.T) {
+	t.Parallel()
+
+	// the reference value of the Redis cluster specification: CRC16("123456789") is 0x31C3
+	assert.Equal(t, uint16(0x31C3%16384), slotOf("123456789"))
+	assert.Equal(t, slotOf("beta"), slotOf("x{beta}y"), "the hash tag decides")
+}
+
+// generatedKey returns the key that the provider generates for a set segment: the one it sends in EXISTS.
+func generatedKey(t *testing.T, name string) string {
+	t.Helper()
+
+	store := &fakeStore{}
+	prov := newProvider(t, store, &redissegment.Options{
+		MissingKey: redissegment.MissingUnknown,
+		Segments:   map[string]redissegment.SegmentOptions{name: {}},
+	})
+
+	_, err := prov.Exists(boundedCtx(t), []string{name})
+	require.NoError(t, err)
+
+	cmds := store.commands()
+	require.Len(t, cmds, 1)
+	require.Len(t, cmds[0], 1)
+
+	key, found := strings.CutPrefix(cmds[0][0], "exists ")
+	require.True(t, found, cmds[0][0])
+
+	return key
+}
+
+// TestTemporaryKeyIsInTheSlotOfTheSet pins the cluster rule of the swap: the temporary key of a set that is
+// replaced with RENAME must be in the slot of the live key, which is what the hash tag of the generated key does.
+func TestTemporaryKeyIsInTheSlotOfTheSet(t *testing.T) {
+	t.Parallel()
+
+	live := generatedKey(t, "beta")
+	other := generatedKey(t, "alpha")
+
+	require.Equal(t, "semaphore:segment:{beta}", live, "the key is generated with the name as the hash tag")
+
+	tests := []struct {
+		name     string
+		temp     string
+		wantSame bool
+	}{
+		{name: "the generated key and a temporary key with the same tag", temp: live + ":tmp", wantSame: true},
+		{name: "another suffix with the same tag", temp: live + ":import:7", wantSame: true},
+		{
+			name:     "a temporary key without the tag lands elsewhere",
+			temp:     strings.NewReplacer("{", "", "}", "").Replace(live) + ":tmp",
+			wantSame: false,
+		},
+		{name: "two segments are in different slots", temp: other, wantSame: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.wantSame, slotOf(live) == slotOf(tt.temp))
+		})
+	}
+}
