@@ -78,18 +78,21 @@ func New(cfg *Config) (*Source, error) {
 }
 
 // SetSources replaces the places to look. The next pass uses them. Sources that name a connection the source does not
-// have, or a connection that cannot list, are refused and nothing changes.
-func (s *Source) SetSources(sources []SourceSpec) error {
+// have, or a connection that cannot list, are refused and nothing changes. It tells whether the places are not the ones
+// it had: a caller that asks for a pass because of a change asks only then.
+func (s *Source) SetSources(sources []SourceSpec) (bool, error) {
 	next, err := normalize(sources, s.backends)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	s.mu.Lock()
-	s.sources = next
-	s.mu.Unlock()
+	defer s.mu.Unlock()
 
-	return nil
+	changed := !slices.Equal(s.sources, next)
+	s.sources = next
+
+	return changed, nil
 }
 
 // Nudge implements [flagsource.Source]: it asks for a pass now.

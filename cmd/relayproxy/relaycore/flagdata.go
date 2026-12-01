@@ -156,14 +156,17 @@ func (c *Core) restore(ctx context.Context) {
 }
 
 // reloadSources applies the sources of a reloaded bootstrap file. A file that names a connection the process does not
-// have is refused as a whole, and the running sources stay.
+// have is refused as a whole, and the running sources stay. New places are looked at now; a file that leaves the places
+// as they are costs no request.
 func (c *Core) reloadSources(cfg *bootstrap.Config) error {
-	err := c.poll.SetSources(sourcesOf(cfg))
+	changed, err := c.poll.SetSources(sourcesOf(cfg))
 	if err != nil {
 		return &BuildError{Path: "flagSets.sources", Err: err}
 	}
 
-	c.src.Nudge()
+	if changed {
+		c.src.Nudge()
+	}
 
 	return nil
 }

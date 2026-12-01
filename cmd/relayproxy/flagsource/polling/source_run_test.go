@@ -212,10 +212,18 @@ func TestSource_SetSources(t *testing.T) {
 	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
 
 	// a source on a connection that is not known is refused and nothing changes
-	require.ErrorIs(t, src.SetSources([]polling.SourceSpec{{Connection: "elsewhere"}}), polling.ErrUnknownConnection)
+	_, err = src.SetSources([]polling.SourceSpec{{Connection: "elsewhere"}})
+	require.ErrorIs(t, err, polling.ErrUnknownConnection)
+
+	// the same places are no change
+	changed, err := src.SetSources([]polling.SourceSpec{sourceSpec()})
+	require.NoError(t, err)
+	assert.False(t, changed)
 
 	// the new places are used by the next pass: the flag set file below the old place is gone
-	require.NoError(t, src.SetSources([]polling.SourceSpec{{Connection: connSrc, Prefix: "other"}}))
+	changed, err = src.SetSources([]polling.SourceSpec{{Connection: connSrc, Prefix: "other"}})
+	require.NoError(t, err)
+	assert.True(t, changed)
 
 	events, err = pass(t, src)
 	require.NoError(t, err)

@@ -290,4 +290,13 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 	_, route = harness.value("key-one")
 	assert.Equal(t, flagruntime.RouteUnknown, route)
 	assert.Empty(t, harness.core.Status().Source.Runtime.PendingRestart)
+
+	// a file that leaves the places as they are asks for no pass: the refresh that follows is the only one
+	passes := harness.core.Status().FlagSources.Source.Passes
+
+	require.NoError(t, harness.core.Reload(parse(t, sources("two/"), opts)))
+
+	_, err := harness.core.Refresh(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, passes+1, harness.core.Status().FlagSources.Source.Passes)
 }
