@@ -280,7 +280,8 @@ func (c *Core) flagSourceMetrics() metric.FlagSourceStatus {
 
 	status := metric.FlagSourceStatus{
 		LastPass: pass.LastPass, Passes: pass.Passes, PassFailures: pass.Failures + data.Failures,
-		Generation: data.Generation, Invalid: len(data.Invalid), FlagSets: data.FlagSets, Flags: data.Flags,
+		Generation: data.Generation, Invalid: len(data.Invalid), Contested: len(data.Contested),
+		IncompleteSources: len(data.Incomplete), FlagSets: data.FlagSets, Flags: data.Flags,
 	}
 
 	if c.hooks.StateStatus != nil {

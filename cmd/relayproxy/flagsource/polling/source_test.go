@@ -30,7 +30,6 @@ func TestSource_Poll_Events(t *testing.T) {
 		Marker: set.Files[0].Marker, Bytes: []byte(flagFile(1)),
 	}, set.Files[0])
 	assert.Equal(t, []flagsource.Ref{set.Set}, events[1].Present)
-	assert.Equal(t, uint64(1), events[1].Pass)
 
 	// nothing changed: only the end of the pass, and one list and no read of an unchanged flag set file
 	lists, gets := store.lists.Load(), store.gets.Load()

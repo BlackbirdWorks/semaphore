@@ -37,7 +37,6 @@ type Source struct {
 	roundNo uint64
 	// defRev counts the changes of def: the marker of its flag set file.
 	defRev  uint64
-	passNo  uint64
 	started uint64
 	ended   uint64
 	passMu  sync.Mutex
@@ -292,20 +291,16 @@ func (s *Source) backoff(fails int) time.Duration {
 }
 
 func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
-	events, err := s.compute(ctx)
+	res, err := s.compute(ctx)
 	if err != nil {
-		s.failed(ctx, err)
+		s.failed(ctx, err, "flag source: the pass failed, the previous state stays")
 
 		return err
 	}
 
-	s.passNo++
-
-	for i := range events {
-		events[i].Pass = s.passNo
-
+	for i := range res.events {
 		select {
-		case out <- events[i]:
+		case out <- res.events[i]:
 		case <-ctx.Done():
 			return fmt.Errorf("polling: %w", ctx.Err())
 		}
@@ -314,20 +309,31 @@ func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
 	s.mu.Lock()
 	s.stats.Passes++
 	s.stats.LastPass = s.now()
+	s.mu.Unlock()
+
+	if len(res.trouble) > 0 {
+		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded
+		err = fmt.Errorf("%w: %s", ErrPass, strings.Join(res.trouble, "; "))
+		s.failed(ctx, err, "flag source: part of the pass failed, what could not be read stays as it was")
+
+		return err
+	}
+
+	s.mu.Lock()
 	s.stats.LastError, s.stats.LastErrorAt = "", time.Time{}
 	recovered := s.lastLogged != ""
 	s.lastLogged = ""
 	s.mu.Unlock()
 
 	if recovered {
-		s.log.LogAttrs(ctx, slog.LevelInfo, "flag source recovered", slog.Uint64("pass", s.passNo))
+		s.log.LogAttrs(ctx, slog.LevelInfo, "flag source recovered")
 	}
 
 	return nil
 }
 
-// failed records a failed pass and logs a failure once until it changes.
-func (s *Source) failed(ctx context.Context, err error) {
+// failed records a failed pass, or a pass that failed in part, and logs a failure once until it changes.
+func (s *Source) failed(ctx context.Context, err error, message string) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -342,8 +348,7 @@ func (s *Source) failed(ctx context.Context, err error) {
 	s.mu.Unlock()
 
 	if first {
-		s.log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
-			slog.String("error", msg))
+		s.log.LogAttrs(ctx, slog.LevelWarn, message, slog.String("error", msg))
 	}
 }
 

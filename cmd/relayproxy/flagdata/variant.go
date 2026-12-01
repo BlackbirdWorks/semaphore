@@ -8,15 +8,11 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/controlplane/flagcheck"
 )
-
-// maxShown is the length of a text of a flag set file that an error repeats.
-const maxShown = 40
 
 // builtObj is a manifest object with its bytes.
 type builtObj struct {
@@ -46,23 +42,8 @@ type checked struct {
 	flags    int
 }
 
-// shown is a text of a flag set file as an error may repeat it: control characters gone, cut short, quoted.
-func shown(text string) string {
-	clean := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || !unicode.IsPrint(r) {
-			return -1
-		}
-
-		return r
-	}, text)
-
-	runes := []rune(clean)
-	if len(runes) > maxShown {
-		return fmt.Sprintf("%q...", string(runes[:maxShown]))
-	}
-
-	return fmt.Sprintf("%q", clean)
-}
+// shown is a text of a flag set file as an error may repeat it.
+func shown(text string) string { return flagsource.Shown(text) }
 
 // check validates one flag or segments file as the publisher did, and keeps the answer for the content: the same
 // bytes are validated once however many flag set files name them.
@@ -165,14 +146,14 @@ func (c *Consumer) variantOf(event *flagsource.Event) (*variant, error) {
 
 		format, ok := flagsource.FormatOf(item.Ref.Key, string(item.Kind))
 		if !ok {
-			return nil, problemf("%s %s: the extension of the key is not usable", item.Kind, item.Ref)
+			return nil, problemf("%s %s: the extension of the key is not usable", item.Kind, flagsource.Label(item.Ref.String()))
 		}
 
 		sum := controlplane.ChecksumOf(item.Bytes)
 
 		got := c.check(item, format, sum)
 		if got.err != nil {
-			return nil, fmt.Errorf("%s %s: %w", item.Kind, item.Ref, got.err)
+			return nil, fmt.Errorf("%s %s: %w", item.Kind, flagsource.Label(item.Ref.String()), got.err)
 		}
 
 		into := &set.Sources

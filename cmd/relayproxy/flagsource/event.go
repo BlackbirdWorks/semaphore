@@ -1,5 +1,7 @@
 package flagsource
 
+import "strings"
+
 // Ref names one object of a store: a connection of the bootstrap file and a key in it.
 type Ref struct {
 	Connection string
@@ -103,16 +105,45 @@ type Event struct {
 	// Files are the flag files and segments files the flag set file names, with their content ([KindSet]). A flag set
 	// file that cannot be decoded has none: the consumer reports the problem it finds.
 	Files []File
-	// Present lists every flag set file the source found in the pass ([KindPass]), unreadable ones included.
+	// Present lists every flag set file the source found in the places of the pass that it completed ([KindPass]),
+	// unreadable ones included. A flag set file that is not in it, and is in no place of Incomplete, is gone.
 	Present []Ref
+	// Incomplete lists the places of the pass that the source could not list ([KindPass]). The consumer leaves the
+	// flag set files of such a place exactly as they are: they are not gone, no claim of them is released and their last
+	// good version stays.
+	Incomplete []Incomplete
 	// Ignored lists some keys of the pass that are not flag set files, at most [MaxIgnored] ([KindPass]).
 	Ignored []string
 	// IgnoredCount is the number of keys that were ignored ([KindPass]).
 	IgnoredCount int
-	// Pass is the number of the pass that the event belongs to, from 1. A source that restarts begins again.
-	Pass uint64
 	// Kind says what happened.
 	Kind Kind
+}
+
+// Scope is a place a source lists: the flag set files of a connection whose key starts with Prefix.
+type Scope struct {
+	// Connection is the connection of the bootstrap file.
+	Connection string
+	// Prefix is the key prefix, empty for the whole connection. A prefix ends with a slash.
+	Prefix string
+}
+
+// Contains tells whether the flag set file is in the place.
+func (s Scope) Contains(ref Ref) bool {
+	return ref.Connection == s.Connection && strings.HasPrefix(ref.Key, s.Prefix)
+}
+
+// String is how a message names the place.
+func (s Scope) String() string { return Label(s.Connection + "/" + s.Prefix) }
+
+// Incomplete is a place of a pass that could not be listed.
+type Incomplete struct {
+	// Detail is bounded text about the failure, never content.
+	Detail string
+	// Scope is the place.
+	Scope Scope
+	// Reason says why in the closed set of [Reason].
+	Reason Reason
 }
 
 // MaxIgnored is the number of keys that [Event.Ignored] lists.

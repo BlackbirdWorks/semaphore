@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -46,9 +45,16 @@ func (u *unit) failf(format string, args ...any) {
 	}
 }
 
-// compute runs one pass and returns the events it found, ending with the event of the end of the pass. It changes
-// nothing that the status shows; what it reads stays in the caches for the next pass.
-func (s *Source) compute(ctx context.Context) ([]flagsource.Event, error) {
+// passResult is what a pass found: the events, ending with the event of the end of the pass, and what did not work in
+// a way that a retry may fix (the places that could not be listed, the connections that could not be read).
+type passResult struct {
+	events  []flagsource.Event
+	trouble []string
+}
+
+// compute runs one pass. A place that cannot be listed does not fail the pass: it is named in its end event and the
+// other places go on. It changes nothing that the status shows; what it reads stays in the caches for the next pass.
+func (s *Source) compute(ctx context.Context) (*passResult, error) {
 	s.mu.Lock()
 	sources := slices.Clone(s.sources)
 	s.mu.Unlock()
@@ -57,14 +63,14 @@ func (s *Source) compute(ctx context.Context) ([]flagsource.Event, error) {
 
 	lists := &listCache{memo: map[string]*listed{}}
 
-	setWants, ignored, err := s.discover(ctx, sources, lists)
+	setWants, ignored, incomplete, err := s.discover(ctx, sources, lists)
 	if err != nil {
 		return nil, err
 	}
 
 	bud := &budget{}
 
-	setEntries, err := s.loadAll(ctx, setWants, bud)
+	setEntries, setDown, err := s.loadAll(ctx, setWants, bud)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +80,7 @@ func (s *Source) compute(ctx context.Context) ([]flagsource.Event, error) {
 		return nil, err
 	}
 
-	fileEntries, err := s.loadAll(ctx, s.fileWants(units), bud)
+	fileEntries, fileDown, err := s.loadAll(ctx, s.fileWants(units), bud)
 	if err != nil {
 		return nil, err
 	}
@@ -101,20 +107,54 @@ func (s *Source) compute(ctx context.Context) ([]flagsource.Event, error) {
 		present = append(present, unt.ref)
 	}
 
-	events = append(events, s.gone(present)...)
+	events = append(events, s.gone(present, incomplete)...)
 
-	event := flagsource.Event{Kind: flagsource.KindPass, Present: sortedRefs(present), IgnoredCount: len(ignored)}
+	event := flagsource.Event{
+		Kind: flagsource.KindPass, Present: sortedRefs(present), IgnoredCount: len(ignored), Incomplete: incomplete,
+	}
 	event.Ignored = ignored[:min(len(ignored), flagsource.MaxIgnored)]
 
-	return append(events, event), nil
+	return &passResult{
+		events:  append(events, event),
+		trouble: troubleOf(incomplete, setDown, fileDown),
+	}, nil
+}
+
+// troubleOf words what did not work in a pass: the places that could not be listed and the connections that could
+// not be read. It names places and connections, never content.
+func troubleOf(incomplete []flagsource.Incomplete, downs ...map[string]string) []string {
+	var out []string
+
+	for _, inc := range incomplete {
+		out = append(out, "cannot list "+inc.Scope.String()+": "+inc.Detail)
+	}
+
+	seen := map[string]struct{}{}
+
+	for _, down := range downs {
+		for connection, detail := range down {
+			if _, dup := seen[connection]; dup {
+				continue
+			}
+
+			seen[connection] = struct{}{}
+
+			out = append(out, "cannot read the connection "+flagsource.Shown(connection)+": "+detail)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
 }
 
 // misCount advances the number of the pass for the backoff of missing files (the number of the events is the one of
 // the delivered passes).
 func (s *Source) misCount() { s.roundNo++ }
 
-// gone returns the events of the flag set files that were sent before and are not there now, and forgets them.
-func (s *Source) gone(present []flagsource.Ref) []flagsource.Event {
+// gone returns the events of the flag set files that were sent before and are not there now, and forgets them. A flag
+// set file in a place that could not be listed is not gone: nothing is known of it.
+func (s *Source) gone(present []flagsource.Ref, incomplete []flagsource.Incomplete) []flagsource.Event {
 	here := make(map[flagsource.Ref]struct{}, len(present))
 	for _, ref := range present {
 		here[ref] = struct{}{}
@@ -123,7 +163,7 @@ func (s *Source) gone(present []flagsource.Ref) []flagsource.Event {
 	var out []flagsource.Event
 
 	for ref := range s.sent {
-		if _, ok := here[ref]; ok {
+		if _, ok := here[ref]; ok || inIncomplete(incomplete, ref) {
 			continue
 		}
 
@@ -135,6 +175,11 @@ func (s *Source) gone(present []flagsource.Ref) []flagsource.Event {
 	slices.SortFunc(out, func(a, b flagsource.Event) int { return strings.Compare(a.Set.String(), b.Set.String()) })
 
 	return out
+}
+
+// inIncomplete tells whether a flag set file is in a place that could not be listed.
+func inIncomplete(incomplete []flagsource.Incomplete, ref flagsource.Ref) bool {
+	return slices.ContainsFunc(incomplete, func(inc flagsource.Incomplete) bool { return inc.Scope.Contains(ref) })
 }
 
 // events builds the events of the units, in the order of their keys, and records what was sent. An event is sent only
@@ -179,7 +224,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 		if ent.problem != nil {
 			problemEv := flagsource.Event{
 				Kind: flagsource.KindUnreadable, Set: unt.ref, Marker: unt.marker, Reason: ent.problem.reason,
-				Detail: fmt.Sprintf("%s %s: %s", loc.kind, loc.ref, ent.problem.msg),
+				Detail: fmt.Sprintf("%s %s: %s", loc.kind, flagsource.Label(loc.ref.String()), ent.problem.msg),
 			}
 
 			return problemEv, signature("u", unt.marker, string(problemEv.Reason), problemEv.Detail)
@@ -195,46 +240,103 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 	return event, signature(parts...)
 }
 
-// discover lists the sources and picks the flag set files. Only the listing of a source fails the pass.
-func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *listCache) ([]want, []string, error) {
+// discover lists the sources and picks the flag set files. A source whose listing fails is incomplete in this pass: its
+// flag set files are left as they are, and the other sources go on. Only a cancelled context fails the pass, and so
+// does a pass where nothing at all could be listed.
+func (s *Source) discover(
+	ctx context.Context, sources []SourceSpec, lists *listCache,
+) ([]want, []string, []flagsource.Incomplete, error) {
 	var (
-		wants   []want
-		ignored []string
+		wants      []want
+		ignored    []string
+		incomplete []flagsource.Incomplete
 	)
 
 	for _, src := range sources {
 		got := s.list(ctx, lists, src.Connection, src.Prefix, listFactor*s.cfg.MaxObjects)
 		if got.err != nil {
-			return nil, nil, fmt.Errorf("%w: list %s/%s: %s", ErrPass, src.Connection, src.Prefix, describe(got.err))
-		}
-
-		for _, item := range got.entries {
-			_, ok := flagsource.FormatOf(item.Key, flagsource.KindSetFile)
-			if !ok || strings.HasSuffix(item.Key, "/") || strings.HasPrefix(path.Base(item.Key), ".") {
-				ignored = append(ignored, item.Key)
-
-				continue
+			if ctx.Err() != nil {
+				return nil, nil, nil, fmt.Errorf("pass interrupted: %w", ctx.Err())
 			}
 
-			wants = append(wants, want{
-				kind: flagsource.KindSetFile, marker: item.Marker, size: item.Size, limit: s.cfg.MaxSetFileBytes,
-				ref: flagsource.Ref{Connection: src.Connection, Key: item.Key},
-			})
+			incomplete = append(incomplete, incompleteOf(src, got.err))
+
+			continue
 		}
+
+		found, skipped := s.pickSetFiles(src, got.entries)
+
+		if len(found) > s.cfg.MaxObjects {
+			incomplete = append(incomplete, flagsource.Incomplete{
+				Scope: flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix}, Reason: flagsource.ReasonUnresolved,
+				Detail: fmt.Sprintf("%d flag set files, the limit is %d", len(found), s.cfg.MaxObjects),
+			})
+
+			continue
+		}
+
+		wants = append(wants, found...)
+		ignored = append(ignored, skipped...)
 	}
 
 	def, err := s.defaultWant()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+
+	if len(sources) > 0 && len(incomplete) == len(sources) && def == nil {
+		return nil, nil, nil, fmt.Errorf("%w: %s", ErrPass, strings.Join(troubleOf(incomplete), "; "))
 	}
 
 	wants = append(wants, def...)
 
 	if len(wants) > s.cfg.MaxObjects {
-		return nil, nil, fmt.Errorf("%w: %d flag set files, the limit is %d", ErrPass, len(wants), s.cfg.MaxObjects)
+		return nil, nil, nil, fmt.Errorf("%w: %d flag set files, the limit is %d", ErrPass, len(wants), s.cfg.MaxObjects)
 	}
 
-	return wants, ignored, nil
+	return wants, ignored, incomplete, nil
+}
+
+// pickSetFiles turns the keys of a listing of a source into the flag set files to read, and the keys that are none.
+func (s *Source) pickSetFiles(src SourceSpec, entries []manifestreader.ListEntry) ([]want, []string) {
+	var (
+		wants   []want
+		ignored []string
+	)
+
+	for _, item := range entries {
+		_, ok := flagsource.FormatOf(item.Key, flagsource.KindSetFile)
+		if !ok || strings.HasSuffix(item.Key, "/") || strings.HasPrefix(path.Base(item.Key), ".") {
+			ignored = append(ignored, item.Key)
+
+			continue
+		}
+
+		wants = append(wants, want{
+			kind: flagsource.KindSetFile, marker: item.Marker, size: item.Size, limit: s.cfg.MaxSetFileBytes,
+			ref: flagsource.Ref{Connection: src.Connection, Key: item.Key},
+		})
+	}
+
+	return wants, ignored
+}
+
+// incompleteOf is the place of a source that could not be listed, with the closed reason and the bounded detail.
+func incompleteOf(src SourceSpec, err error) flagsource.Incomplete {
+	reason := flagsource.ReasonUnavailable
+
+	fetch, isFetch := errors.AsType[*manifestreader.FetchError](err)
+
+	switch {
+	case errors.Is(err, ErrTooManyKeys), errors.Is(err, errCannotList):
+		reason = flagsource.ReasonUnresolved
+	case isFetch && !fetch.Retryable:
+		reason = flagsource.ReasonRefused
+	}
+
+	return flagsource.Incomplete{
+		Scope: flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix}, Reason: reason, Detail: describe(err),
+	}
 }
 
 // defaultWant is the flag set of the `flags` section of the bootstrap file, when there is one: it is a flag set file
@@ -366,24 +468,6 @@ func prefixEntries(file *flagsource.SetFile) int {
 	return count
 }
 
-// shown is a text of a flag set file as an error may repeat it: control characters gone, cut short, quoted.
-func shown(text string) string {
-	clean := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || !unicode.IsPrint(r) {
-			return -1
-		}
-
-		return r
-	}, text)
-
-	runes := []rune(clean)
-	if len(runes) > maxShown {
-		return strconv.Quote(string(runes[:maxShown])) + "..."
-	}
-
-	return strconv.Quote(clean)
-}
-
 // keyProblem says why a key or a prefix of a flag set file cannot be asked of a store: it is refused here, as a
 // problem of the file, so that the store never has to refuse it (and fail the pass) for what one file asked.
 func keyProblem(text string) string {
@@ -415,7 +499,7 @@ func (s *Source) resolveLoc(
 
 	switch {
 	case !known:
-		unt.failf("%s: the connection %s is not one of the connections of the bootstrap file", kind, shown(connection))
+		unt.failf("%s: the connection %s is not one of the connections of the bootstrap file", kind, flagsource.Shown(connection))
 	case (loc.Key == "") == (loc.Prefix == ""):
 		unt.failf("%s: each entry sets exactly one of key and prefix", kind)
 	case keyProblem(loc.Key+loc.Prefix) != "":
@@ -423,7 +507,7 @@ func (s *Source) resolveLoc(
 	case loc.Key != "":
 		if _, ok := flagsource.FormatOf(loc.Key, kind); !ok {
 			unt.failf("%s: the extension of the key %s is not .yaml, .yml, .json (.toml for flags)", kind,
-				shown(loc.Key))
+				flagsource.Shown(loc.Key))
 
 			return nil, nil
 		}
@@ -434,7 +518,7 @@ func (s *Source) resolveLoc(
 			ref: flagsource.Ref{Connection: connection, Key: loc.Key}, explicit: true, absent: found && !present,
 		}}, nil
 	case backend.Lister == nil:
-		unt.failf("%s: the connection %s cannot list a prefix", kind, shown(connection))
+		unt.failf("%s: the connection %s cannot list a prefix", kind, flagsource.Shown(connection))
 	default:
 		return s.resolvePrefix(ctx, unt, connection, loc.Prefix, kind, lists)
 	}

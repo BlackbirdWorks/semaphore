@@ -50,6 +50,7 @@ func TestFlagSource_Collect(t *testing.T) {
 
 	status := metric.FlagSourceStatus{
 		Passes: 5, PassFailures: 2, FlagSets: 3, Flags: 7, Generation: 4, Invalid: 1,
+		Contested: 2, IncompleteSources: 1,
 		LastPass: time.Unix(1700000000, 0),
 	}
 
@@ -57,6 +58,8 @@ func TestFlagSource_Collect(t *testing.T) {
 		"semaphore_flagsource_passes_total":                {5},
 		"semaphore_flagsource_pass_failures_total":         {2},
 		"semaphore_flagsource_invalid_files":               {1},
+		"semaphore_flagsource_contested_claims":            {2},
+		"semaphore_flagsource_incomplete_sources":          {1},
 		"semaphore_flagsource_flag_sets":                   {3},
 		"semaphore_flagsource_flags":                       {7},
 		"semaphore_flagsource_generation":                  {4},

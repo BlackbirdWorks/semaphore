@@ -25,6 +25,11 @@ type FlagSourceStatus struct {
 	Invalid  int
 	FlagSets int
 	Flags    int
+	// Contested counts the claims (a name, an API key, a public flag key) that several flag set files make and none held
+	// before: none of those files is served for it.
+	Contested int
+	// IncompleteSources counts the places the last pass could not list: their flag sets stay as they were.
+	IncompleteSources int
 }
 
 // FlagSource exposes the state of the change source and of the flag data, read at scrape time. There is no per-object
@@ -39,6 +44,8 @@ type flagSourceDescs struct {
 	passes       *prom.Desc
 	passFailures *prom.Desc
 	invalid      *prom.Desc
+	contested    *prom.Desc
+	incomplete   *prom.Desc
 	flagSets     *prom.Desc
 	flags        *prom.Desc
 	lastPass     *prom.Desc
@@ -78,6 +85,11 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 				"Passes that failed as a whole (a list or a read failed): the previous generation stays."),
 			invalid: desc("invalid_files",
 				"Flag set files that cannot be served as they are now; the files and reasons are in /info."),
+			contested: desc("contested_claims",
+				"Names, API keys and public flag keys that several flag set files claim and none served before: none of "+
+					"those files is served for it; the files are in /info and in the log at level ERROR."),
+			incomplete: desc("incomplete_sources",
+				"Places (a connection and a prefix) that the last pass could not list: their flag sets stay as they were."),
 			flagSets: desc("flag_sets", "Flag sets of the computed flag data."),
 			flags:    desc("flags", "Flags of the flag files of the computed flag data."),
 			lastPass: desc(
@@ -104,7 +116,7 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 // Describe implements [prom.Collector].
 func (m *FlagSource) Describe(descs chan<- *prom.Desc) {
 	for _, desc := range []*prom.Desc{
-		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.invalid, m.desc.flagSets, m.desc.flags,
+		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.invalid, m.desc.contested, m.desc.incomplete, m.desc.flagSets, m.desc.flags,
 		m.desc.lastPass, m.desc.saves, m.desc.restore,
 	} {
 		descs <- desc
@@ -131,6 +143,8 @@ func (m *FlagSource) Collect(metrics chan<- prom.Metric) {
 	counter(m.desc.passes, float64(status.Passes))
 	counter(m.desc.passFailures, float64(status.PassFailures))
 	gauge(m.desc.invalid, float64(status.Invalid))
+	gauge(m.desc.contested, float64(status.Contested))
+	gauge(m.desc.incomplete, float64(status.IncompleteSources))
 	gauge(m.desc.flagSets, float64(status.FlagSets))
 	gauge(m.desc.flags, float64(status.Flags))
 	gauge(m.desc.lastPass, last)

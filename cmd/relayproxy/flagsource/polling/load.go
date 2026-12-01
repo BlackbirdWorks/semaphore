@@ -95,6 +95,7 @@ func (b *budget) take(size int64, maxObjects int, maxBytes int64) bool {
 type loadRun struct {
 	stopped  chan struct{}
 	results  map[string]*entry
+	down     map[string]string
 	firstErr error
 	mu       sync.Mutex
 	once     sync.Once
@@ -112,6 +113,25 @@ func (r *loadRun) fail(err error) {
 	r.once.Do(func() { close(r.stopped) })
 }
 
+// markDown records that a read of a connection failed in a way that a retry may fix: the other reads of the pass on
+// that connection are not made.
+func (r *loadRun) markDown(connection, detail string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if _, ok := r.down[connection]; !ok {
+		r.down[connection] = detail
+	}
+}
+
+// downDetail says why the connection failed earlier in the pass; empty when it did not.
+func (r *loadRun) downDetail(connection string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.down[connection]
+}
+
 func (r *loadRun) keep(key string, ent *entry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -122,9 +142,9 @@ func (r *loadRun) keep(key string, ent *entry) {
 // readLoop reads the wants of the queue until it is closed.
 func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budget) {
 	for w := range queue {
-		ent, err := s.read(ctx, w)
+		ent, err := s.readOne(ctx, w, run)
 		if err != nil {
-			run.fail(fmt.Errorf("%w: read %s: %s", ErrPass, w.ref, describe(err)))
+			run.fail(fmt.Errorf("%w: read %s: %s", ErrPass, flagsource.Label(w.ref.String()), describe(err)))
 
 			continue
 		}
@@ -136,6 +156,34 @@ func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun,
 
 		run.keep(w.cacheKey(), ent)
 	}
+}
+
+// readOne reads one object. A failure that a retry may fix (the network, a 5xx, a limit of requests) is a problem of the
+// object, so that it never stops the objects of the other connections; the connection is not asked again in this pass.
+// Only a cancelled context fails the pass.
+func (s *Source) readOne(ctx context.Context, w *want, run *loadRun) (*entry, error) {
+	if detail := run.downDetail(w.ref.Connection); detail != "" && w.preset == nil && !w.known() {
+		return unavailable(detail), nil
+	}
+
+	ent, err := s.read(ctx, w)
+	if err == nil {
+		return ent, nil
+	}
+
+	if ctx.Err() != nil {
+		return nil, err
+	}
+
+	detail := "the store could not be read now (" + describe(err) + ")"
+	run.markDown(w.ref.Connection, detail)
+
+	return unavailable(detail), nil
+}
+
+// unavailable is the entry of an object that could not be read now.
+func unavailable(detail string) *entry {
+	return &entry{problem: problemf(flagsource.ReasonUnavailable, "%s", detail), transient: true}
 }
 
 // pickWants chooses the one want that is read for each object: a read that is due wins over one that waits for a
@@ -155,9 +203,12 @@ func pickWants(wants []want) map[string]int {
 
 // loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
 // pass, also when the pass fails: the next pass does not read it again. The result is by cache key; a problem of an
-// object is in its entry, a failure of the store or a passed limit is the error.
-func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[string]*entry, error) {
-	run := &loadRun{stopped: make(chan struct{}), results: make(map[string]*entry, len(wants))}
+// object (a failed read of a connection included) is in its entry, and the connections that failed are the second
+// result; a passed limit or a cancelled context is the error.
+func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[string]*entry, map[string]string, error) {
+	run := &loadRun{
+		stopped: make(chan struct{}), results: make(map[string]*entry, len(wants)), down: map[string]string{},
+	}
 	queue := make(chan *want)
 
 	var wg sync.WaitGroup
@@ -193,10 +244,10 @@ feed:
 	}
 
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("pass interrupted: %w", ctx.Err())
+		return nil, nil, fmt.Errorf("pass interrupted: %w", ctx.Err())
 	}
 
-	return run.results, run.firstErr
+	return run.results, run.down, run.firstErr
 }
 
 // read is the entry of a want: the preset content of the flag set of the bootstrap file, or what load reads.
@@ -281,7 +332,8 @@ func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, f
 
 // unreadable maps the failure of a read. What a read fails for because of the object that one flag set file named (it
 // is missing, too large, or the store refuses the key or the access) is a problem of that file; a failure that a retry
-// can fix (the network, a 5xx, throttling) is the failure of the pass.
+// can fix (the network, a 5xx, throttling) is returned as an error, and [Source.readOne] makes it a problem of the object
+// that does not stop the others.
 func unreadable(err error, limit int64) (*entry, error) {
 	switch {
 	case errors.Is(err, manifestreader.ErrNotFound):

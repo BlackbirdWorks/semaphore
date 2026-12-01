@@ -30,6 +30,8 @@ const (
 	maxProblems = 20
 	// maxHeld is the number of released names and API keys the consumer holds for their owners at one time.
 	maxHeld = 5000
+	// contestLogEvery is the time between two log lines about one contested claim.
+	contestLogEvery = 5 * time.Minute
 )
 
 // ErrRunning is returned by a [Consumer.Run] while another one runs.
@@ -61,41 +63,52 @@ type unit struct {
 	cur    *variant
 	ref    flagsource.Ref
 	origin string
-	id     string
+	// label is the origin as a message shows it: bounded and with the control characters escaped.
+	label string
+	id    string
 	// version is the version of the content of the last event: the marker of the flag set file and of every file it names.
 	version string
+	// unread tells that the last event of the flag set file said it could not be read.
+	unread bool
 	// firstPass is the number of the pass in which the flag set file was first seen.
 	firstPass uint64
 }
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
 type Consumer struct {
-	created    time.Time
-	applier    Applier
-	log        *slog.Logger
-	pubOwner   map[string]string
-	units      map[flagsource.Ref]*unit
-	lastGood   map[string]*variant
-	owner      map[string]holder
-	keyOwner   map[string]holder
-	passCh     chan struct{}
-	now        func() time.Time
-	used       map[string]struct{}
-	ids        map[string]struct{}
-	checks     map[string]*checked
-	ready      chan struct{}
-	lastIgnore string
-	lastLogged string
-	sum        string
-	lastInval  string
-	cfg        Config
-	stats      Status
-	pass       uint64
-	gen        uint64
-	revision   uint64
-	readyOnce  sync.Once
-	mu         sync.Mutex
-	running    atomic.Bool
+	created        time.Time
+	applier        Applier
+	log            *slog.Logger
+	pubOwner       map[string]holder
+	contests       map[string]Contest
+	contestLog     map[string]time.Time
+	blindSince     map[string]time.Time
+	contested      []Contest
+	incomplete     []IncompleteSource
+	units          map[flagsource.Ref]*unit
+	lastGood       map[string]*variant
+	owner          map[string]holder
+	keyOwner       map[string]holder
+	passCh         chan struct{}
+	now            func() time.Time
+	used           map[string]struct{}
+	ids            map[string]struct{}
+	checks         map[string]*checked
+	ready          chan struct{}
+	lastIgnore     string
+	lastLogged     string
+	lastIncomplete string
+	sum            string
+	lastInval      string
+	cfg            Config
+	stats          Status
+	pass           uint64
+	heldBack       int
+	gen            uint64
+	revision       uint64
+	readyOnce      sync.Once
+	mu             sync.Mutex
+	running        atomic.Bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -115,20 +128,22 @@ func New(cfg *Config) *Consumer {
 	}
 
 	return &Consumer{
-		log:      logger,
-		applier:  conf.Applier,
-		now:      nowFn,
-		cfg:      conf,
-		pass:     1,
-		units:    map[flagsource.Ref]*unit{},
-		lastGood: map[string]*variant{},
-		owner:    map[string]holder{},
-		keyOwner: map[string]holder{},
-		pubOwner: map[string]string{},
-		checks:   map[string]*checked{},
-		used:     map[string]struct{}{},
-		ready:    make(chan struct{}),
-		passCh:   make(chan struct{}),
+		log:        logger,
+		applier:    conf.Applier,
+		now:        nowFn,
+		cfg:        conf,
+		pass:       1,
+		units:      map[flagsource.Ref]*unit{},
+		lastGood:   map[string]*variant{},
+		owner:      map[string]holder{},
+		keyOwner:   map[string]holder{},
+		pubOwner:   map[string]holder{},
+		contestLog: map[string]time.Time{},
+		blindSince: map[string]time.Time{},
+		checks:     map[string]*checked{},
+		used:       map[string]struct{}{},
+		ready:      make(chan struct{}),
+		passCh:     make(chan struct{}),
 	}
 }
 
@@ -199,7 +214,9 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 	}
 
 	origin := ref.String()
-	unt := &unit{ref: ref, origin: origin, id: setObjectName(origin), firstPass: c.pass}
+	unt := &unit{
+		ref: ref, origin: origin, label: flagsource.Label(origin), id: setObjectName(origin), firstPass: c.pass,
+	}
 	c.units[ref] = unt
 
 	return unt
@@ -215,6 +232,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	}
 
 	unt.version = version
+	unt.unread = false
 	unt.cur, unt.err = c.variantOf(event)
 }
 
@@ -222,6 +240,7 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	unt := c.touch(event.Set)
 	unt.version = versionOf(event)
 	unt.cur = nil
+	unt.unread = true
 	unt.err = flagsource.Problemf("%s", event.Detail)
 }
 
@@ -240,9 +259,22 @@ func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	}
 
 	for ref := range c.units {
-		if _, ok := present[ref]; !ok {
+		if _, ok := present[ref]; !ok && !slices.ContainsFunc(event.Incomplete, func(inc flagsource.Incomplete) bool {
+			return inc.Scope.Contains(ref)
+		}) {
 			delete(c.units, ref)
 		}
+	}
+
+	c.incomplete = incompleteOf(event.Incomplete)
+
+	if len(c.incomplete) > 0 && c.gen == 0 {
+		// a start with no restored state is ready only after a pass in which every source was listed: a relay must not
+		// answer 401 for a team whose source was down at the start
+		c.waiting(ctx, nil)
+		c.pass++
+
+		return
 	}
 
 	c.ids = make(map[string]struct{}, len(c.units))
@@ -252,6 +284,7 @@ func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 
 	now := c.now()
 	res, invalid, err := c.choose(c.sortedUnits(), now)
+	c.noteContested(ctx, now)
 
 	// the files that this pass validated are the ones to remember
 	for key := range c.checks {
@@ -270,8 +303,93 @@ func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	}
 
 	c.noteIgnored(ctx, event)
+
+	if c.gen == 0 && c.heldBack > 0 {
+		// a start with no restored state, and files that wait for a flag set file that cannot be read yet
+		c.waiting(ctx, invalid)
+		c.pass++
+
+		return
+	}
+
 	c.apply(ctx, res, invalid, now)
 	c.pass++
+}
+
+// waiting records a pass of a start that has no state to serve yet: nothing is applied and the relay is not ready.
+func (c *Consumer) waiting(ctx context.Context, invalid []Problem) {
+	c.mu.Lock()
+	c.stats.Passes++
+	c.stats.Invalid = invalid
+	c.stats.Contested = c.contested
+	c.stats.Incomplete = c.incomplete
+	c.stats.LastApplied = time.Time{}
+	c.mu.Unlock()
+
+	c.noteInvalid(ctx, invalid)
+	c.noteIncomplete(ctx)
+}
+
+// noteIncomplete logs the places that could not be listed, once until the set changes.
+func (c *Consumer) noteIncomplete(ctx context.Context) {
+	var sig strings.Builder
+
+	for _, inc := range c.incomplete {
+		sig.WriteString(inc.Source + ":" + inc.Reason + ";")
+	}
+
+	if sig.String() == c.lastIncomplete {
+		return
+	}
+
+	c.lastIncomplete = sig.String()
+
+	for _, inc := range c.incomplete {
+		c.log.LogAttrs(ctx, slog.LevelWarn, "flag data: a source could not be listed, its flag sets stay as they are",
+			slog.String("source", inc.Source), slog.String("reason", inc.Reason), slog.String("detail", inc.Detail))
+	}
+}
+
+// incompleteOf is the status of the places that a pass could not list.
+func incompleteOf(list []flagsource.Incomplete) []IncompleteSource {
+	out := make([]IncompleteSource, 0, len(list))
+
+	for _, inc := range list {
+		out = append(out, IncompleteSource{Source: inc.Scope.String(), Reason: string(inc.Reason), Detail: inc.Detail})
+	}
+
+	return out
+}
+
+// noteContested keeps the claims that several files make and nobody held, and logs each at ERROR: once, and again
+// every [contestLogEvery] while it lasts. No API key is in a message: a label holds its hash.
+func (c *Consumer) noteContested(ctx context.Context, now time.Time) {
+	c.contested = c.contested[:0:0]
+
+	for key, contest := range c.contests {
+		c.contested = append(c.contested, contest)
+
+		last, logged := c.contestLog[key]
+		if logged && now.Sub(last) < contestLogEvery {
+			continue
+		}
+
+		c.contestLog[key] = now
+
+		c.log.LogAttrs(ctx, slog.LevelError,
+			"flag data: several flag set files claim the same name or API key and none served it before; none of them is served for it",
+			slog.String("claim", contest.Claim), slog.Any("files", contest.Files))
+	}
+
+	slices.SortFunc(c.contested, func(a, b Contest) int {
+		return cmp.Or(strings.Compare(a.Claim, b.Claim), slices.Compare(a.Files, b.Files))
+	})
+
+	for key := range c.contestLog {
+		if _, still := c.contests[key]; !still {
+			delete(c.contestLog, key)
+		}
+	}
 }
 
 // endPass counts the pass and wakes the callers of [Consumer.Await].
@@ -343,6 +461,8 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Flags:           res.flags,
 		LastApplied:     now,
 		Invalid:         invalid,
+		Contested:       c.contested,
+		Incomplete:      c.incomplete,
 		Ready:           true,
 		PassesSeen:      c.stats.PassesSeen,
 	}

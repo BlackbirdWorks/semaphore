@@ -40,8 +40,6 @@ const (
 	maxStartPhase = 5 * time.Second
 	// listFactor bounds the keys a source may hold, in multiples of the largest number of objects.
 	listFactor = 2
-	// maxShown is the length of a text of a flag set file that an error repeats.
-	maxShown = 40
 	// maxMissSkip is the largest number of passes a missing flag file is not asked for again; the first wait is
 	// firstMissSkip, and each one is missGrowth times the one before.
 	maxMissSkip   = 8
