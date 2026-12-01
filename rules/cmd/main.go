@@ -42,7 +42,7 @@ func run() error {
 		return fmt.Errorf("error making evaluator from the rule %v: %w", rulesString, err)
 	}
 
-	ans, err := evaluator.Process(info)
+	ans, debugErr, err := evaluator.ProcessDebug(info)
 	if err != nil {
 		return fmt.Errorf("evaluate rule: %w", err)
 	}
@@ -56,7 +56,6 @@ func run() error {
 		return fmt.Errorf("write rule result: %w", err)
 	}
 
-	debugErr := evaluator.LastDebugErr()
 	if debugErr != nil {
 		_, err = fmt.Fprintln(os.Stdout, "Last debug error", debugErr)
 		if err != nil {

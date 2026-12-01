@@ -1,0 +1,405 @@
+( x eq 1 )
+((i eq 5) and (s eq "hello" or b eq true))
+((x gt 2.1.0-0) and not(y in ["a", "b", "c"]))
+(a > 123 or b <= 456)
+(aa == 123123131.1232313131312312 or bb == 1231.1312313123123131231)
+(age gt 10 or company.name eq "goff") and not (key in ["x", "y"])
+(env == "production")
+(i eq 1 or i eq 2) and (s eq "nope" or f > 1)
+(i eq 5)
+(jh gt "1.2.3" or kl le "1.4.56")
+(key eq "test1" or key eq "test2") and version gt 1.0.0
+(key ew "@test.com") and (role eq "backend engineer") and (env eq "pro") and (company eq "semaphore")
+(x eq 1 and y gt 1) and (z eq 3 or a gt 4)
+(x eq 1 and y gt 1) and z eq 3
+(x eq 1 and y gt 1) and z eq 3 or a gt 4
+(x eq 1 or y eq 2) and (z eq "nope" or b > 100)
+(x gt 2.1.0-0 and not(y in ["a", "b", "c"]))
+(x gt 2.1.0-0) and not(y in ["a", "b", "c"])
+KEY eq "a"
+KEY eq "shared"
+NOT (i eq 5 or f gt 1)
+NOT (x pr)
+a co "x" or a sw "y" or a ew "z"
+a eq "x" and b ne 2.5
+a eq "x\r\ny"
+a eq 1
+a eq 99999999999999999999
+a eq 99999999999999999999 or b in ["p", "q", "x", "y", "z"] or c in ["v", "w"]
+a eq 99999999999999999999 or b in [1, 2, 3, 4, 5] or c in [6, 7]
+a eq 99999999999999999999 or b in [1.5, 2.5, 3.5, 4.5, 5.5] or c in [6.5, 7.5]
+a eq null
+a eq true
+a in ["x", "y"] and (b gt 3)
+a.b eq 1
+a.b.c pr
+a.segment eq "x"
+aa == 123123131.1232313131312312
+admin eq true
+age gt 1
+age gt 18
+age gt 30
+age lt 65
+anonymous eq false
+anonymous eq true
+anonymous ne true
+b eq 1
+b gt true or s eq "hello"
+bad eq 1.2.3
+beta eq "false"
+beta eq "true"
+beta eq true
+beta eq true and country eq "US"
+beta eq true and plan eq "pro"
+beta eq true or company eq "acme"
+company eq "semaphore"
+country eq "CA"
+country eq "FR"
+createdAt gt "2023-01-01T00:00:00Z"
+email ew "@doe.com"
+email ew "@example.com"
+env == "development"
+env eq "pro"
+env eq "prod"
+environment eq "prod"
+f in [1.5, 1.5e999] or f in [1.5]
+f in [1.5, 1.5e999] or s in ["a"]
+f in [1.5] or f in [2.5]
+group eq "group-%d"
+group eq "match"
+i   eq   5
+i eq 1 and s eq "hello"
+i eq 1 or i eq 2 or i eq 3 or i eq 5
+i eq 1 or s eq "hello"
+i eq 5 and s eq "hello"
+i eq 99999999999999999999 or i pr
+i eq 99999999999999999999 or s eq "hello"
+i gt "a" or s eq 5
+i in [1, 2] or i in [5]
+i in [1, 99999999999999999999] or f in [1.5, 2.5]
+i in [1, 99999999999999999999] or i in [5, 6]
+i in [1, 99999999999999999999] or i in [5]
+i in [1, 99999999999999999999] or s in ["a"]
+i in [1] or f in [2.5] or s in ["a", "b"]
+i in [1] or s in ["a"]
+i in [99999999999999999999] or i eq 5
+i in [99999999999999999999] or i in [5, 6]
+i.a.b eq 1 or i eq 5
+i.x pr or s eq "hello"
+jh gt 1.2.0
+k eq "in segment(\"a\")"
+k eq "segment(x)"
+key  eq "a"
+key  eq "shared"
+key co 1
+key eq "96ac59e6-7492-436b-b15a-ba1d797d2423"
+key eq "a"
+key eq "ab[\nc"
+key eq "ab\nc"
+key eq "abc"
+key eq "added-by-reload"
+key eq "admin"
+key eq "b"
+key eq "cde"
+key eq "collide-%d"
+key eq "concurrent-user"
+key eq "def"
+key eq "example@example.com"
+key eq "kept-by-reload"
+key eq "key"
+key eq "key2"
+key eq "key3"
+key eq "marker"
+key eq "not-a-ke"
+key eq "not-a-key"
+key eq "not-user-key"
+key eq "random-key"
+key eq "removed-by-reload"
+key eq "repeat"
+key eq "shared"
+key eq "shared-%d-%d"
+key eq "test"
+key eq "test" and version gt 1.0.0
+key eq "test1" or key eq "test2"
+key eq "user"
+key eq "user-%d"
+key eq "user-%d" and plan eq "pro"
+key eq "user-%d-%d" and plan eq "pro"
+key eq "user-1"
+key eq "user-1" and plan eq "pro"
+key eq "user-a"
+key eq "user-b"
+key eq "user-key"
+key eq "user-key-123"
+key eq "user-key2"
+key eq 1
+key eq 2
+key eq 3
+key eq 4
+key eq 5
+key in ["a", "b"]
+language eq "ar"
+language eq "ar" and isNewUser eq true
+language eq "ar" and isNewUser eq true and clubsTimeSpent gt 600
+language eq "ar" and premium eq true
+missing eq "x"
+missing.a.b pr or i pr
+missing.a.b pr or missing pr
+missing.a.b.c eq 1 or i eq 5 or s eq "hello"
+missingField eq "value"
+mysegment eq "x"
+n eq 1
+n eq 2
+n eq 3
+n eq null and missing eq null
+n in [0,0,0,0,0,0,0,0,0]
+n in [1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0]
+n ne null or s co "ell"
+name == "myname" and x.y.b == 2
+name co "o"
+name eq "go"
+name eq "key in segment(\"a\")"
+name eq "segment(("
+name eq "segment(\"a\")"
+name eq "segment(a)"
+name ew "o"
+name sw "g"
+not ( x eq 1 )
+not (a in [1, 2, 3])
+not (i eq 5)
+not (x ge 1.5)
+not (x le 1.5)
+not (x pr)
+not(x IN ["abc","cde","fgh"]) and y gt 11.1.0-0
+not(x IN ["cde","fgh"]) and y gt 11.1.0-0
+nullable eq true
+plan eq "free"
+plan eq "free" or targetingKey eq "zed"
+plan eq "pilot"
+plan eq "pro"
+plan eq "pro" and targetingKey eq "alice"
+plan eq "pro%d"
+plan in ["pro", "free"] and country eq "FR"
+r.r.n.x eq 1 or r.r.n.x eq 1 or r.r.n.x eq 1 or r.r.n.x eq 1 or r.r.z pr or r.z eq 1 or i eq 5
+r.r.n.x eq 1 or r.r.n.x eq 1 or r.r.n.x eq 1 or r.r.n.x eq 1 or r.z eq 1
+r.r.r.n.x pr or r.r.r.n.x pr or r.r.r.n.x pr or r.z eq 0 or r.r.z eq 0
+r.r.r.r.r.r.r.n.x eq 1 or r.r.r.r.r.r.z eq 1 or r.z pr
+r.r.r.r.r.r.r.z eq 0 and r.r.r.r.r.r.r.r.r.z eq 0
+r.r.r.r.r.r.z eq 0 or q.r.r.r.r.r.z eq 15
+r.r.r.r.r.r.z eq 0 or r.r.r.r.r.r.r.z eq 0 or r.r.r.r.r.r.r.r.z eq 1 or q.r.r.r.r.r.r.r.z eq 13
+s eq "x"
+s in ["a"] or s in ["Hello"]
+s in ["x", "y"]
+score ge 100
+score le 200
+secret eq "x"
+segment eq "a"
+segment eq "x"
+segment in ["a", "b"]
+segment in ["a","b"]
+segment in ["a"]
+semaphore.currentDateTime ne ""
+size gt 10
+status in ["active", "pending"]
+status ne "inactive"
+tags co "a"
+targetingKey eq "alice"
+targetingKey eq "alice" and not (plan eq "pro")
+targetingKey eq "specific-targeting-key"
+targetingKey eq "user-1"
+targetingKey eq "vip"
+targetingKey eq 1
+targetingKey in ["alice"]
+tier eq "vip"
+u.deep.o.z eq 1 or u.deep.x eq 2 or i pr
+u.deep.x eq 1 and u.deep.s eq "ABC"
+u.deep.x eq 2 or i eq 5
+u.deep.x eq 2 or u.deep.o.z pr or i pr
+u.deep.x eq 2 or u.plan eq "pro"
+u.missing.y eq 1 or i eq 5
+u.missing.y eq 1 or u.plan eq "pro"
+u.missing.y eq 1 or x pr
+u.missing.y.z eq 1 or i pr
+u.missing.y.z eq 1 or u.plan eq "pro"
+u.n.x eq 1 or i pr
+u.plan eq "pro" and u.age gt 18
+user.email eq "after@example.com"
+user.email eq "before@example.com"
+user.id eq "staff"
+userId eq "12345"
+username == "Thomas"
+v == 1.2.3-alpha+b
+v co 1.2.3
+v eq 1.2.3
+v eq 1.2.3 or missing gt 1.0.0
+v ge 1.0.0
+v gt 1.2.0
+v gt 1.2.0 and w lt 2.0.0
+v gt 1.2.3
+v gt 1.2.3 or w lt 2.0.0
+v gt 99999999999999999999.0.0
+v gt 99999999999999999999.0.0 or w lt 2.0.0
+v in 1.2.3
+v le 1.2.3+build
+v lt 1.2.0 or v eq 1.2.3
+v lt 1.2.3-99999999999999999999
+v ne 0.0.0
+version ge 10.0.0-10
+version gt "1.0.0-1234"
+version gt 0.4.0-beta.1
+version gt 1.0.0
+version gt 1.0.0-10
+x != 1
+x < 2 and ( y > 4 or z == true )
+x < 2 and ( y > 4 or z == true)
+x <= 1
+x == 1
+x >= 1
+x CO "ab"
+x CO 1.1.0
+x EQ 1.0.0
+x EQ 1.0.0-0
+x EQ 1.0.0-beta
+x EQ 1.1.0+build.1
+x EQ 1.1.0-alpha+build.1
+x EQ 1.1.0-alpha.1
+x EQ null
+x EW "ab"
+x EW 1.1.0
+x GE 1
+x GE 1.1.0
+x GT 1
+x GT 1.0.0-alpha.1
+x GT 1.1.0
+x GT 1.1.0-alpha
+x IN ["abc", "cde", "fgh"]
+x IN [1, 2, 3]
+x IN [1.0, 2.2, 3.3]
+x IN [1.1, 2.2, 3.3]
+x LE 1
+x LE 1.1.0
+x LT 1
+x LT 1.0.0
+x LT 1.0.0-alpha
+x LT 1.0.0-alpha.1
+x LT 1.0.0-alpha.10
+x LT 1.0.0-alpha.beta
+x LT 1.0.0-beta.11
+x LT 1.0.0-beta.2
+x LT 1.0.0-rc.1
+x LT 1.1.0
+x NE 1
+x NE 1.0.0
+x SW "ab"
+x SW 1.1.0
+x co "ab"
+x co 1
+x co null
+x co true
+x eq  1
+x eq ""
+x eq "a"
+x eq "abc"
+x eq -0
+x eq -42
+x eq 0
+x eq 1
+x eq 1  and y eq 2
+x eq 1 and not (y gt 1)
+x eq 1 and y eq 2
+x eq 1 and y gt 1
+x eq 1 and y in [1, 2, 3]
+x eq 1 or y eq 2
+x eq 1 or y gt 1
+x eq 1.0
+x eq 18446744073709551615
+x eq 4294967296
+x eq 99999999999999999999
+x eq ["a", "b"]
+x eq [1, 2]
+x eq [1.5, 2.5]
+x eq false
+x eq null
+x eq true
+x ew "ab"
+x ew 1
+x ew null
+x ew true
+x ge "cde"
+x ge 1
+x ge 1.0
+x ge 1.2
+x ge 1.5
+x ge null
+x ge true
+x gt "cde"
+x gt 1
+x gt 1.0
+x gt 1.1
+x gt 1.5
+x gt 2.1.0-0 and not(y in ["a", "b", "c"])
+x gt null
+x gt true
+x in ["a", "b"]
+x in [1, 2]
+x in [1, 99999999999999999999999999999999999999]
+x in [1, 99999999999999999999]
+x in [1.5, 1.5e999]
+x in [1.5, 2.5]
+x in [18446744073709551615]
+x in [4294967296, 5]
+x in null
+x in true
+x le "abc"
+x le "cde"
+x le 1
+x le 1.1
+x le 1.5
+x le 2
+x le null
+x le true
+x lt "cde"
+x lt 1
+x lt 1.0
+x lt 1.1
+x lt null
+x lt true
+x ne "abc"
+x ne 1
+x ne 1.0
+x ne 1.1
+x ne null
+x ne true
+x pr
+x sw "ab"
+x sw 1
+x sw null
+x sw true
+x.a == 1 and x.b.c <= 2
+x.a eq 1 and x.b.c eq 2
+x.a eq 1 or x.b.c eq 2
+x.a eq 1 or x.b.c gt true
+x.b.c gt true or x.a eq 1
+x.y eq 1
+xy eq true
+y == 4 and (x > 1)
+y == 4 and (x IN [1,2,3])
+y == 4 and (x eq 1.2.3)
+y IN [1, 2, 3, 4, 5]
+y eq 5 and (x IN ["abc","cde","fgh"])
+y eq 5 and (x IN [1, 2, 3])
+y eq 5 and (x IN [1.4, 2.1, 3.3])
+y eq 5 and not (x IN ["abc","cde","fgh"])
+y eq 5 and not (x IN [1, 2, 3])
+y eq 5 and not (x IN [1.1, 2.2, 3.3])
+y eq 5 and x IN ["abc", "cde", "fgh"]
+y eq 5 and x IN [1, 2, 3]
+y eq 5 and x IN [1.1, 2.1, 3.3]
+y gt 11.1.0-0 and not(x IN ["abc","cde","fgh"])
+y gt 11.1.0-0 and not(x IN ["cde","fgh"])
+y in [1, 2, 3]
+z eq "asdada"
+z gt 123
+z in ["abcd", "efghijkl", "asdada", "asdoisahdadoihasdoisdwoqeioheqcnac"]
+z in ["abcd", "efghijkl", "asdada"]
+z in ["abcd", "efghijkl", "asdoihadoihasoihsaoasihasdoihdadoiahsdoihdasodha", "asdoisahdadoihasdoisdwoqeioheqcnac"]

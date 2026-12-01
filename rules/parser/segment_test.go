@@ -356,7 +356,6 @@ func TestProcessSegmentsReportsTheErrorOfAnotherTerm(t *testing.T) {
 	)
 	require.Error(t, err)
 	assert.Equal(t, parser.MatchUnknown, got)
-	require.Error(t, evaluator.LastDebugErr(), "the debug error of the term is kept")
 }
 
 func TestRulesWithoutSegmentsAreUnchanged(t *testing.T) {

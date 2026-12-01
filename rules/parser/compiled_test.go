@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"errors"
 	"fmt"
 	"math/rand"
 	"strconv"
@@ -32,6 +33,7 @@ const (
 	intsName               = "ints"
 	stringsName            = "strings"
 	unicodeEscapeA         = `"\u0041"`
+	waitWhat               = `"wait what"`
 	uPlanEqProAnd          = `u.plan eq "pro" and u.age gt 18`
 	xInOneTwo              = `x in [1, 2]`
 	yInOneToThree          = `y in [1, 2, 3]`
@@ -65,7 +67,7 @@ func TestEvaluatorProcess(t *testing.T) {
 		{name: "concurrent", run: testProcessConcurrent},
 		{name: "concurrent first call", run: testProcessConcurrentFirstCall},
 		{name: "version fast path", run: testProcessVersionFastPath},
-		{name: "no stale debug error", run: testProcessStaleDebugErr},
+		{name: "no stale debug error", run: testProcessDebugErrIsOfTheCall},
 		{name: "concurrent append to a stale list", run: testProcessConcurrentStaleList},
 	}
 	for _, tt := range tests {
@@ -630,10 +632,10 @@ func testProcessZeroValue(t *testing.T) {
 			wantErr := reference.Evaluate(nil, tt.items).Err
 
 			ev := &parser.Evaluator{}
-			got, err := ev.Process(tt.items)
+			got, debug, err := ev.ProcessDebug(tt.items)
 			assert.False(t, got)
 			assert.Equal(t, errString(wantErr), errString(err))
-			assert.NoError(t, ev.LastDebugErr())
+			assert.Nil(t, debug)
 		})
 	}
 }
@@ -698,11 +700,9 @@ func testProcessDoesNotLeakRuleConstants(t *testing.T) {
 
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
-			_, err = eval.Process(tt.bad)
+			_, ne, err := eval.ProcessDebug(tt.bad)
 			require.NoError(t, err)
-
-			var ne *parser.NestedError
-			require.ErrorAs(t, eval.LastDebugErr(), &ne)
+			require.NotNil(t, ne)
 			tt.mutate(t, ne.Vals["rule_operand"])
 			got, _ := eval.Process(tt.probe)
 			assert.Equal(t, tt.want, got, "rule constant was mutated through the debug error")
@@ -773,8 +773,6 @@ func testProcessConcurrent(t *testing.T) {
 						got, processErr := eval.Process(tt.items)
 						assert.Equal(t, tt.want, got)
 
-						_ = eval.LastDebugErr()
-
 						assert.NoError(t, processErr)
 					}
 				})
@@ -844,22 +842,18 @@ func testProcessDoesNotLeakRuleConstantsViaOperandErrors(t *testing.T) {
 
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
-			_, err = eval.Process(tt.items)
+			_, nestedErr, err := eval.ProcessDebug(tt.items)
 			require.NoError(t, err)
-
-			var nestedErr *parser.NestedError
-			require.ErrorAs(t, eval.LastDebugErr(), &nestedErr)
+			require.NotNil(t, nestedErr)
 
 			var eio *parser.InvalidOperandError
 			require.ErrorAs(t, nestedErr.Err, &eio)
 			tt.mut(t, eio.Val)
 
 			tt.mut(t, nestedErr.Vals["rule_operand"])
-			_, err = eval.Process(tt.items)
+			_, ne2, err := eval.ProcessDebug(tt.items)
 			require.NoError(t, err)
-
-			var ne2 *parser.NestedError
-			require.ErrorAs(t, eval.LastDebugErr(), &ne2)
+			require.NotNil(t, ne2)
 
 			var eio2 *parser.InvalidOperandError
 			require.ErrorAs(t, ne2.Err, &eio2)
@@ -955,22 +949,27 @@ func testProcessVersionFastPath(t *testing.T) {
 	}
 }
 
-func testProcessStaleDebugErr(t *testing.T) {
+// testProcessDebugErrIsOfTheCall checks that the debug error is the result of one call and not state of the
+// evaluator: a call that has none returns none, after a call that had one, and a call that panics has none.
+func testProcessDebugErrIsOfTheCall(t *testing.T) {
 	t.Helper()
 
 	bad := map[string]any{"x": 1}
-	good := map[string]any{"x": "a"}
 
 	tests := []struct {
-		clear func(eval *parser.Evaluator)
-		name  string
+		name    string
+		items   map[string]any
+		wantErr string
+		wantNil bool
 	}{
-		{name: "clean call", clear: func(eval *parser.Evaluator) { _, _ = eval.Process(good) }},
-		{name: "reset", clear: func(eval *parser.Evaluator) { eval.Reset() }},
-		{name: "panicking call", clear: func(eval *parser.Evaluator) {
-			_, err := eval.Process(map[string]any{"x": panickingStringer{}})
-			require.EqualError(t, err, `"wait what"`)
-		}},
+		{name: "clean call", items: map[string]any{"x": "a"}, wantNil: true},
+		{name: "empty items", items: map[string]any{}, wantNil: false},
+		{
+			name:    "panicking call",
+			items:   map[string]any{"x": panickingStringer{}},
+			wantErr: waitWhat,
+			wantNil: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -980,10 +979,15 @@ func testProcessStaleDebugErr(t *testing.T) {
 			require.NoError(t, err)
 
 			for round := range 3 {
-				_, _ = eval.Process(bad)
-				require.Error(t, eval.LastDebugErr(), "round %d: want a debug error", round)
-				tt.clear(eval)
-				require.NoError(t, eval.LastDebugErr(), "round %d: stale debug error", round)
+				_, first, _ := eval.ProcessDebug(bad)
+				require.NotNil(t, first, "round %d: want a debug error", round)
+
+				_, second, secondErr := eval.ProcessDebug(tt.items)
+				assert.Equal(t, tt.wantNil, second == nil, "round %d: debug error of the second call", round)
+
+				if tt.wantErr != "" {
+					require.EqualError(t, secondErr, tt.wantErr)
+				}
 			}
 		})
 	}
@@ -1041,10 +1045,21 @@ func testProcessConcurrentStaleList(t *testing.T) {
 			}
 
 			wg.Wait()
-			assert.Equal(t, errString(wantDebug), errString(eval.LastDebugErr()), "debug err")
+
+			_, debug, _ := eval.ProcessDebug(tt.items)
+			assert.Equal(t, errString(wantDebug), debugString(debug), "debug err")
 		})
 	}
 }
+
+const (
+	// maxAllocsPerByte and maxAllocsConstant bound the allocations of NewEvaluator by the length of the rule: the
+	// worst shapes that the limits accept cost about 10 allocations for each byte.
+	maxAllocsPerByte  = 40
+	maxAllocsConstant = 10_000
+	// maxErrorLen is the longest error text of a rule: the text quotes at most a few dozen bytes of it.
+	maxErrorLen = 1000
+)
 
 // FuzzNewEvaluator: every rule that the grammar accepts compiles. The compiler is the only evaluation path, so a
 // rule that parses and is refused with ErrNotCompiled is a bug of the compiler; a rule that is refused for another
@@ -1054,18 +1069,97 @@ func FuzzNewEvaluator(f *testing.F) {
 		`a eq 1`, `a eq "x" and b ne 2.5`, `not (a in [1, 2, 3])`, `a.b.c pr`, `v gt 1.2.3 or w lt 2.0.0`,
 		`a co "x" or a sw "y" or a ew "z"`, `a eq true`, `a eq null`, `a in ["x", "y"] and (b gt 3)`,
 		`a. b`, `a eq`, `((a eq 1)`, `a in [1, "x"]`, `a eq 99999999999999999999`, `é eq "ü"`,
+		// the hostile shapes of the performance run: deep nesting, long paths and lists, strings that hide brackets
+		strings.Repeat("(", 300), strings.Repeat("not (", 150) + `a eq 1` + strings.Repeat(")", 150),
+		strings.Repeat("a.", 40) + `a eq 1`, `a in [` + strings.Repeat("1,", 600) + `1]`,
+		strings.Repeat(`a eq 1 or `, 400) + `a eq 1`, `a eq "` + strings.Repeat("([.,", 100) + `"`,
+		`a eq "\"` + strings.Repeat("(", 300), `a eq "\q` + strings.Repeat("(", 300), `a eq "\u12`,
+		`a eq '` + strings.Repeat("(", 300), "a eq \"\xed\xa0\x80\x00\"", strings.Repeat(")", 300),
+		`a eq 1.2.3-a.b.c.d.e`, `v1.2.3 eq a`, `a eq "X"`, `a.b.c.d.e.f.g.h.i.j.k.l eq 1`,
+		// the shapes that went around the scan of the text: paths that the lexer reads whatever their first byte, a
+		// junk byte between paths, runs of the bytes that start no token, hyphen runs, and every recursive rule of the
+		// grammar a thousand deep with and without parentheses
+		"_" + strings.Repeat("a.", 400) + "a pr", ":" + strings.Repeat("a.", 400) + "a pr",
+		"." + strings.Repeat("a.", 400) + "a pr", "-" + strings.Repeat("a.", 400) + "a pr",
+		"1" + strings.Repeat("a.", 400) + "a pr", strings.Repeat(strings.Repeat("a.", 30)+"$", 26) + "a pr",
+		strings.Repeat("_", 1000), strings.Repeat(":", 1000), strings.Repeat(".", 1000), strings.Repeat("$", 1000),
+		`a in [` + strings.Repeat("1-", 600) + `1]`, `a eq ` + strings.Repeat("1-", 600) + `1`,
+		strings.Repeat("a pr and ", 1000) + "a pr", strings.Repeat("(a pr and ", 1000) + "a pr",
+		strings.Repeat("(a.", 1000) + "a pr", `a in [` + strings.Repeat("1.5,", 1000) + `1.5]`,
+		`a in [` + strings.Repeat(`"a",`, 1000) + `"a"]`, strings.Repeat(`(a in ["a",`, 1000) + `"a"]`,
+		strings.Repeat("\n", 1000), strings.Repeat("( ", 1000) + aEqOne,
 	} {
 		f.Add(seed)
 	}
 
+	contexts := []map[string]any{
+		{"a": 1, "b": "x"},
+		{"a": "X", "b": 2.5, "v": benchPrereleaseVersion, "w": "v2.0.0"},
+		{"a": map[string]any{"b": map[string]any{"c": true}}},
+		{},
+	}
+
 	f.Fuzz(func(t *testing.T, rule string) {
-		evaluator, err := parser.NewEvaluator(rule)
-		require.NotErrorIs(t, err, parser.ErrNotCompiled, "a rule that parses must compile: %q", rule)
+		var (
+			evaluator *parser.Evaluator
+			err       error
+		)
+
+		// the cost of a refusal or of a compile is proportional to the length of the rule: a bounded number of
+		// allocations for each byte, and a constant, whatever the shape of the text
+		allocs := testing.AllocsPerRun(1, func() { evaluator, err = parser.NewEvaluator(rule) })
+		require.LessOrEqual(
+			t,
+			allocs,
+			float64(maxAllocsPerByte*len(rule)+maxAllocsConstant),
+			"allocations for %.100q",
+			rule,
+		)
+
+		if err != nil {
+			// the error is short whatever the rule, and it is not the text of a panic that the evaluator recovered
+			require.Less(t, len(err.Error()), maxErrorLen, "error for %.100q", rule)
+			require.NotContains(t, err.Error(), "runtime error", "a panic for %.100q", rule)
+		}
+
+		require.NotErrorIs(t, err, parser.ErrNotCompiled, "a rule that parses must compile: %.100q", rule)
+
+		if _, ok := errors.AsType[*parser.LimitError](err); ok {
+			// a rule over a limit is refused without being parsed, and its error never quotes it
+			require.ErrorIs(t, err, parser.ErrQueryLimit)
+			require.Less(t, len(err.Error()), 200)
+
+			return
+		}
+
+		// what the limits accept is bounded, so that the parser cannot be made to cost more than they allow
+		require.LessOrEqual(t, len(rule), parser.MaxQueryBytes)
 
 		if err != nil || evaluator.HasSegments() {
 			return
 		}
 
-		_, _ = evaluator.Process(map[string]any{"a": 1, "b": "x"})
+		for _, ctx := range contexts {
+			_, debug, _ := evaluator.ProcessDebug(ctx)
+			if debug != nil {
+				_ = debug.Error()
+			}
+		}
 	})
+}
+
+// TestEvaluator_ProcessDebug_MissingOperandOfAList checks that the debug error of a list operation on an attribute that
+// is missing can be printed: the operand has no type, and the text used to be built from the type of nil, which panics.
+func TestEvaluator_ProcessDebug_MissingOperandOfAList(t *testing.T) {
+	t.Parallel()
+
+	eval, err := parser.NewEvaluator(`x in [1, 2]`)
+	require.NoError(t, err)
+
+	got, debug, err := eval.ProcessDebug(map[string]any{})
+	require.NoError(t, err)
+	assert.False(t, got)
+	require.NotNil(t, debug)
+	assert.JSONEq(t, `{"attr_path":"x","err":"Operand <nil> is not the correct type. Expected: int, Actual: <nil>",`+
+		`"msg":"operands are not the right value type","object_path_operand":null,"rule_operand":[1,2]}`, debug.Error())
 }

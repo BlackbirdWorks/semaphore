@@ -82,10 +82,10 @@ func assertAgreesWithVisitor(t *testing.T, rule string, inputs []map[string]any,
 		require.NoError(t, freshErr)
 
 		for name, eval := range map[string]*parser.Evaluator{"fresh": fresh, "repeated": repeated} {
-			gotRet, gotErr := eval.Process(input)
+			gotRet, gotDebug, gotErr := eval.ProcessDebug(input)
 			assert.Equal(t, wantRet, gotRet, "%.80q input %d %v (%s): result", rule, i, input, name)
 			assert.Equal(t, errString(wantErr), errString(gotErr), "%.80q input %d %v (%s): err", rule, i, input, name)
-			assert.Equal(t, errString(wantDebug), errString(eval.LastDebugErr()),
+			assert.Equal(t, errString(wantDebug), debugString(gotDebug),
 				"%.80q input %d %v (%s): debug err", rule, i, input, name)
 		}
 
@@ -97,6 +97,15 @@ func assertAgreesWithVisitor(t *testing.T, rule string, inputs []map[string]any,
 
 // errString renders err, tolerating the existing InvalidOperandError.Error
 // panic on a nil operand so both implementations can still be compared.
+// debugString renders the debug error of ProcessDebug as errString renders an error: "<nil>" for none.
+func debugString(debug *parser.NestedError) string {
+	if debug == nil {
+		return "<nil>"
+	}
+
+	return errString(debug)
+}
+
 func errString(err error) (s string) { //nolint:nonamedreturns // recover sets the result
 	defer func() {
 		if info := recover(); info != nil {

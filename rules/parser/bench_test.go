@@ -67,10 +67,10 @@ func newBenchEvaluator(b *testing.B, rule string) *parser.Evaluator {
 func checkBenchProcess(b *testing.B, rule string, input map[string]any, want bool) *parser.Evaluator {
 	b.Helper()
 	eval := newBenchEvaluator(b, rule)
-	got, err := eval.Process(input)
+	got, debug, err := eval.ProcessDebug(input)
 	require.NoError(b, err)
 	require.Equal(b, want, got)
-	require.NoError(b, eval.LastDebugErr())
+	require.Nil(b, debug)
 
 	return eval
 }
@@ -114,8 +114,6 @@ func BenchmarkLogicalExpressionBigTreeCached(b *testing.B) {
 		if err != nil {
 			require.NoError(b, err)
 		}
-
-		eval.Reset()
 	}
 }
 
@@ -137,14 +135,14 @@ func BenchmarkProcess(b *testing.B) {
 	}{
 		{name: "IntEq", rule: xEqOne},
 		{name: "IntIn", rule: yInOneToFive},
-		{name: "StringEq", rule: `z eq "asdada"`, want: true},
+		{name: "StringEq", rule: zEqAsdada, want: true},
 		{
 			name: "StringIn",
 			rule: `z in ["abcd", "efghijkl", "asdada", "asdoisahdadoihasdoisdwoqeioheqcnac"]`,
 			want: true,
 		},
 		{name: "FloatCmp", rule: `aa == 123123131.1232313131312312`},
-		{name: "Version", rule: `jh gt 1.2.0`, want: true},
+		{name: "Version", rule: jhGtOneTwoZero, want: true},
 		{name: "Nested", rule: uPlanEqProAnd, want: true},
 		{name: "Logical", rule: `(x eq 1 or y eq 2) and (z eq "nope" or b > 100)`},
 		{name: "Mixed", rule: strings.Join(benchConditions(), orOperator)},
@@ -154,10 +152,10 @@ func BenchmarkProcess(b *testing.B) {
 	for _, tt := range rules {
 		b.Run(tt.name, func(b *testing.B) {
 			eval := newBenchEvaluator(b, tt.rule)
-			got, err := eval.Process(benchInput)
+			got, debug, err := eval.ProcessDebug(benchInput)
 			require.NoError(b, err)
 			require.Equal(b, tt.want, got)
-			require.Equal(b, tt.wantDebug, eval.LastDebugErr() != nil, debugError)
+			require.Equal(b, tt.wantDebug, debug != nil, debugError)
 			b.ReportAllocs()
 			b.ResetTimer()
 
@@ -277,12 +275,12 @@ func TestBenchmarkVersionRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ev, err := parser.NewEvaluator(`jh gt 1.2.0`)
+			ev, err := parser.NewEvaluator(jhGtOneTwoZero)
 			require.NoError(t, err)
-			got, err := ev.Process(map[string]any{"jh": tt.jh})
+			got, debug, err := ev.ProcessDebug(map[string]any{"jh": tt.jh})
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
-			assert.Equal(t, tt.wantDebug, ev.LastDebugErr() != nil, debugError)
+			assert.Equal(t, tt.wantDebug, debug != nil, debugError)
 		})
 	}
 }
@@ -309,10 +307,10 @@ func TestBenchmarkRules(t *testing.T) {
 
 			ev, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
-			got, err := ev.Process(benchInput)
+			got, debug, err := ev.ProcessDebug(benchInput)
 			require.NoError(t, err)
 			assert.False(t, got)
-			assert.NoError(t, ev.LastDebugErr())
+			assert.Nil(t, debug)
 		})
 	}
 }

@@ -66,7 +66,7 @@ func TestFloatOperationOperandErrors(t *testing.T) {
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
-			got, err := eval.Process(tt.items)
+			got, debug, err := eval.ProcessDebug(tt.items)
 			if tt.wantErr {
 				require.Error(t, err)
 			} else {
@@ -74,7 +74,7 @@ func TestFloatOperationOperandErrors(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.want, got)
-			assert.Equal(t, tt.wantDebg, eval.LastDebugErr() != nil, debugError)
+			assert.Equal(t, tt.wantDebg, debug != nil, debugError)
 		})
 	}
 }

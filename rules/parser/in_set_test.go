@@ -185,7 +185,7 @@ func TestInSet(t *testing.T) {
 
 			wantRet, wantErr, wantDebug := visitorProcess(parseTree(t, tt.rule), tt.input)
 			for pass := range 2 {
-				got, processErr := eval.Process(tt.input)
+				got, debug, processErr := eval.ProcessDebug(tt.input)
 				if tt.want {
 					require.NoError(t, processErr, "pass %d", pass)
 				}
@@ -196,7 +196,7 @@ func TestInSet(t *testing.T) {
 				require.Equal(
 					t,
 					errString(wantDebug),
-					errString(eval.LastDebugErr()),
+					debugString(debug),
 					"pass %d: visitor debug err",
 					pass,
 				)
