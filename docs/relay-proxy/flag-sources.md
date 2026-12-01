@@ -228,6 +228,13 @@ flag sets, as in GO Feature Flag, and a tie is broken the same way on every repl
 - **The file that loses is invalid, as a whole.** `/info` lists it with the claim and the file that has it, for example
   `is claimed by team-a/flagsets/a.yaml in an earlier source`. An API key is shown as a hash, never the key. The
   relay logs one `ERROR` line.
+- **A last good version never holds a claim against a file that claims it now.** Ownership comes from what the files
+  claim now. A file whose flag files broke serves its last good flags under its current name and keys; a file that lost
+  a claim is invalid, whatever its last good version says. Two replicas on the same store give every API key to the
+  same file. The one difference: a replica that ran before can still serve the old version of a file that does not
+  parse now (a typo) under its old keys, where nobody claims them, and a fresh replica serves nothing for it; and a
+  replica that ran before serves the last good flags of a file whose flag files are broken, where a fresh one serves
+  nothing for it.
 - **No memory.** Who served a key before, who was read first and what the clock says change nothing. A file with a
   smaller key that starts to claim a key of the same bucket takes it at once, and a file that is gone or renamed
   gives its claims to whoever claims them. Every replica that reads the same buckets gives the same answer.
@@ -249,13 +256,17 @@ other flag sets.
 
 - A flag set file that the relay read holds its name and API keys, whatever happens to the flag files it names: a flag
   file that is missing, unreadable, invalid or on a connection that is down.
-  - It serves its last good version, or nothing if it never had one. Its API keys then answer `401`.
+  - It serves the flags of its last good version under the name and API keys that the file claims now, or nothing if it
+    never had one (its API keys then answer `401`). A key it dropped is free at once.
   - No other flag set file can take its name or API key. It is listed in `config.flagSources.invalid` with the reason.
   - A public flag set claims its name. Its flag keys are claimed once its flag files are read: the relay does not know
     them without those files.
 - A flag set file that the relay cannot read at all has no claims and blocks nothing.
   - Not found, access denied on that object, over the size limit, empty or not a flag set file: it is listed as
     invalid and holds nothing. Why: a file that the relay is not allowed to read cannot hold a claim.
+  - A typo in a flag set file does not take the flag set down: a relay that served an earlier version keeps serving it
+    with its old name and keys, but only the ones that no other file claims now. When another file claims one of them,
+    that file has it, on every replica, and the old version is not served.
 - A retry may fix a failure (timeout, 5xx, connection error, the request rate limit, a file that changes while it is
   read). It affects the one flag set alone, when the relay read that file before: it keeps its last good version and
   its claims, and every other flag set of the bucket updates in the same look.

@@ -28,6 +28,9 @@ type listCache struct {
 	// singles are the listings of one key that no listing of the pass covers, by connection and key; nil is a key that
 	// the listing did not find, and a key that is not here was not asked for.
 	singles map[string]*manifestreader.ListEntry
+	// refused are the keys whose listing of one key failed (a store that cannot list now, a request limit): they are not
+	// asked for again in the pass, so a flag file that many flag set files name costs one request, whatever the answer.
+	refused map[string]struct{}
 }
 
 // partialList is a listing that a request limit stopped: the pages it got and where the next one starts. The next
@@ -70,6 +73,10 @@ func (s *Source) listOne(
 		return true, item
 	}
 
+	if _, failed := lists.refused[memo]; failed {
+		return false, nil
+	}
+
 	backend, ok := s.backends[connection]
 	if !ok || backend.Lister == nil {
 		return false, nil
@@ -78,6 +85,8 @@ func (s *Source) listOne(
 	// the keys are sorted: the key itself, when it exists, comes before every other key that starts with it
 	page, err := backend.Lister.List(ctx, manifestreader.ListRequest{Prefix: key, Limit: 1})
 	if err != nil {
+		lists.refused[memo] = struct{}{}
+
 		return false, nil
 	}
 

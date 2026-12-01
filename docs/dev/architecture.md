@@ -99,17 +99,23 @@ Nothing is stored on disk and no memory of the process decides a claim.
 
 - **Order alone decides.** The files are taken in order: by the `Rank` of their source (0 for the `flags` section, then
   1, 2, ... in the order of `flagSets.sources`; a file found under two sources has the lowest), then by object key. Each
-  name, API key and public flag key goes to the first file that claims it. A file that claims something that an earlier
-  file has falls back to its last good version, and has none when that one claims it too: it is invalid, with the file
+  name, API key and public flag key goes to the first file that claims it, by what the file claims now (phase one). A
+  file that claims something that an earlier file has is invalid, whatever its last good version says, with the file
   that has the claim in the reason. The rank comes from the trusted bootstrap file, never from a store.
+- **A last good version supplies content, never a claim against a current claimant.** A file that keeps its current
+  claims but whose content is bad serves its last good content under its current name and API keys, or is a stub. A
+  file whose flag set file is not readable now (no current claims) that has a last good version keeps serving it with
+  its old claims in phase two, only when nobody owns any of them after phase one; otherwise it is not served and the
+  reason names the owner. Public flag keys follow the same two phases.
 - **The file that has a claim is one that serves it,** or holds it with nothing to serve (a stub). A file that lost a
   claim never blocks another through it, because the files are taken in order.
 - **Names are claims because the engine needs them unique:** it keys the flag sets by name (the runtime table, the change
   streams, `/info`, the metric labels), and `controlplane.ValidateFlagSetDocuments` refuses two of one name.
 - **Replicas agree.** Two consumers that end with the same store state own the same claims, whatever the order of the
-  events, the start time or the history. The one exception is the last good version: a file whose current version is
-  invalid (a flag file that broke) or loses a claim serves its last good version in a process that has one, and a
-  fresh replica has none.
+  events, the start time or the history. The exception, exactly: a long-running replica differs from a fresh one only in
+  "serves its last good content" against "serves nothing" for the same owner, and, in phase two, in "the old owner
+  of a file that does not parse now still serves a key that nobody claims" against "nobody serves it". Every key that
+  a fresh replica gives to a file goes to the same file on every replica.
 - **Claims are read from the flag set file.** A file whose own bytes were read and decoded far enough to know its name,
   API keys and whether it is public has known claims, whatever happens to the files it names. The source sends
   `Unreadable` with the bytes of the flag set file for such a problem. The consumer then keeps a claim-only version (a
@@ -131,7 +137,7 @@ Nothing is stored on disk and no memory of the process decides a claim.
 
 What is guaranteed: a claim goes to the first file in the order, the same on every replica. What is not: a file that
 cannot be read for a definitive reason claims nothing; the public flag keys of a public flag set that cannot read its
-flag files are unprotected; a replica that has a last good version of a file serves it where a fresh one has none.
+flag files are unprotected; a replica that has a last good version of a file serves its content where a fresh one has none (see Replicas agree).
 
 ### Dates
 

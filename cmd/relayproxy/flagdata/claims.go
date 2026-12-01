@@ -45,41 +45,14 @@ func (r *result) content() map[string]flagruntime.Object {
 	return out
 }
 
-// claimant is a flag set file in the choice of what to serve: the versions it may serve, best first.
+// claimant is a flag set file in the choice of what to serve.
 type claimant struct {
+	// chosen is what the file serves: nil when it is invalid, a stub when it holds its claims with nothing to serve.
+	chosen *variant
+	// keep is the version that the file falls back to in the next pass: its last good version.
+	keep   *variant
 	unt    *unit
 	reason string
-	cands  []*variant
-	idx    int
-	// demoted tells that the file lost a claim in the pass that runs.
-	demoted bool
-}
-
-func (c *claimant) chosen() *variant {
-	if c.idx >= len(c.cands) {
-		return nil
-	}
-
-	return c.cands[c.idx]
-}
-
-// demote moves the file to its next version, or to none, and keeps the first reason.
-func (c *claimant) demote(reason string) {
-	c.demoted = true
-	c.reason = cmp.Or(c.reason, reason)
-}
-
-// step moves a file that lost a claim in this pass to its next version, once however many claims it lost: a version
-// that lost two claims at once does not take the last good version with it.
-func (c *claimant) step() bool {
-	if !c.demoted {
-		return false
-	}
-
-	c.demoted = false
-	c.idx++
-
-	return true
 }
 
 // picked is what the claimants chose: the versions to build into the generation, and the files that are not served as
@@ -95,7 +68,7 @@ func pick(claimants []*claimant) *picked {
 	got := &picked{}
 
 	for _, claim := range claimants {
-		chosen := claim.chosen()
+		chosen := claim.chosen
 		if chosen != nil && !chosen.stub {
 			got.selected = append(got.selected, chosen)
 			got.origins = append(got.origins, claim.unt.origin)
@@ -110,28 +83,6 @@ func pick(claimants []*claimant) *picked {
 	}
 
 	return got
-}
-
-// versions are the versions of a flag set file that can be served, the best first: the current one, then the last good
-// one.
-func (c *Consumer) versions(unt *unit) []*variant {
-	var out []*variant
-
-	if unt.cur != nil {
-		out = append(out, unt.cur)
-	}
-
-	last := c.lastGood[unt.id]
-	if last != nil && last != unt.cur && (unt.cur == nil || !last.restored) {
-		out = append(out, last)
-	}
-
-	if len(out) == 0 && unt.claims != nil {
-		// no version to serve, and the flag set file itself was read: it holds what it claims
-		out = append(out, c.stubOf(unt))
-	}
-
-	return out
 }
 
 // stubOf is the claims of a flag set file that was read and has nothing to serve (a flag file that it names is missing,
@@ -150,7 +101,7 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	claimants := make([]*claimant, 0, len(units))
 
 	for _, unt := range units {
-		claim := &claimant{unt: unt, cands: c.versions(unt)}
+		claim := &claimant{unt: unt, keep: c.lastGood[unt.id]}
 
 		if unt.err != nil {
 			claim.reason = unt.err.Error()
@@ -159,7 +110,7 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 		claimants = append(claimants, claim)
 	}
 
-	assignClaims(claimants)
+	c.assignClaims(claimants)
 
 	got := pick(claimants)
 	invalid, selected, origins := got.invalid, got.selected, got.origins
@@ -175,8 +126,8 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	next := map[string]*variant{}
 
 	for _, claim := range claimants {
-		if chosen := claim.chosen(); chosen != nil && !chosen.stub {
-			next[claim.unt.id] = chosen
+		if claim.keep != nil {
+			next[claim.unt.id] = claim.keep
 		}
 	}
 
@@ -194,34 +145,125 @@ func claimOrder(first, second *claimant) int {
 	return cmp.Or(cmp.Compare(first.unt.rank, second.unt.rank), strings.Compare(first.unt.origin, second.unt.origin))
 }
 
-// assignClaims goes through the files in order and gives each name, API key and public flag key to the first file
-// that claims it. A file that claims something that an earlier file has takes its last good version, and when that one
-// claims it too, it has no version: it is invalid. The claims are therefore a function of the files and their order,
-// and the file that has a claim is always one that is served (or holds it with nothing to serve), never one that
-// lost another claim itself.
-func assignClaims(claimants []*claimant) {
+// assignClaims decides every name, API key and public flag key by what the files claim now, in two phases, so that
+// the claims are a function of the files and their order alone and never of what a replica served before.
+//
+// Phase one goes through the files in order and gives each claim of a file whose flag set file is readable now to the
+// first file that makes it. A file that loses a claim is invalid, whatever its last good version says. A file that
+// keeps its claims serves its current version; when that is not usable it serves its last good content under its
+// current name and API keys, or holds the claims with nothing to serve.
+//
+// Phase two is for the files whose flag set file is not readable now: a file that has a last good version keeps serving
+// it with its old claims, but only when nobody owns one of them after phase one.
+func (c *Consumer) assignClaims(claimants []*claimant) {
 	ordered := slices.Clone(claimants)
 	slices.SortFunc(ordered, claimOrder)
 
 	owners := map[string]*claimant{}
 
-	for _, claim := range ordered {
-		for claim.chosen() != nil {
-			label, owner := firstLoss(claim, owners)
-			if owner == nil {
-				break
-			}
+	var fallbacks []*claimant
 
-			claim.demote(lostReason(label, owner, claim))
-			claim.step()
+	for _, claim := range ordered {
+		if claim.unt.claims == nil {
+			continue
 		}
 
-		if vari := claim.chosen(); vari != nil {
-			for _, id := range claimsOfVariant(vari) {
-				owners[id] = claim
-			}
+		now := claim.unt.cur
+		if now == nil {
+			now = c.stubOf(claim.unt)
+		}
+
+		if label, owner := firstLoss(now, claim, owners); owner != nil {
+			claim.lose(label, owner)
+
+			continue
+		}
+
+		claim.chosen = now
+		register(owners, now, claim)
+
+		if now.stub {
+			fallbacks = append(fallbacks, claim)
+		} else {
+			claim.keep = now
 		}
 	}
+
+	// the last good content of a file that holds its claims: its flag keys, when it is public, are taken only when no
+	// file claims them now
+	for _, claim := range fallbacks {
+		c.serveLastGood(claim, owners)
+	}
+
+	for _, claim := range ordered {
+		last := claim.keep
+		if claim.unt.claims != nil || last == nil {
+			continue
+		}
+
+		if label, owner := firstLoss(last, claim, owners); owner != nil {
+			// the file is not readable now: the owner is the reason it is not served
+			claim.reason = ""
+			claim.lose(label, owner)
+
+			continue
+		}
+
+		claim.chosen = last
+		register(owners, last, claim)
+	}
+}
+
+// serveLastGood gives a file that holds its claims with nothing to serve its last good content under its current name
+// and API keys. The file stays a stub when it has none, or when a flag key of that content is claimed by another file.
+func (c *Consumer) serveLastGood(claim *claimant, owners map[string]*claimant) {
+	if claim.keep == nil {
+		return
+	}
+
+	vari, err := c.rederive(claim.unt, claim.keep)
+	if err != nil {
+		return
+	}
+
+	if _, owner := firstLoss(vari, claim, owners); owner != nil {
+		return
+	}
+
+	claim.chosen = vari
+	register(owners, vari, claim)
+}
+
+// rederive is the content of a version under the name and API keys that the flag set file claims now.
+func (c *Consumer) rederive(unt *unit, last *variant) (*variant, error) {
+	setObj := last.objs[len(last.objs)-1]
+	set := last.doc.FlagSets[0]
+	set.Name = unt.claims.name
+	set.APIKeys = slices.Clone(unt.claims.keys)
+
+	vari := &variant{
+		name: set.Name, keys: slices.Clone(set.APIKeys), objs: slices.Clone(last.objs[:len(last.objs)-1]),
+	}
+
+	modified := time.Time{}
+	if setObj.obj.Modified != nil {
+		modified = *setObj.obj.Modified
+	}
+
+	return c.finish(vari, &set, unt.ref, modified)
+}
+
+// register records the claims of a version as the claims of a file.
+func register(owners map[string]*claimant, vari *variant, claim *claimant) {
+	for _, id := range claimsOfVariant(vari) {
+		owners[id] = claim
+	}
+}
+
+// lose marks a file that lost a claim to another file: it is not served, and the reason is the first problem it has.
+func (c *claimant) lose(label string, owner *claimant) {
+	c.chosen = nil
+	c.reason = cmp.Or(c.reason, lostReason(label, owner, c))
 }
 
 // claimsOfVariant lists what a version claims, each as an identity of its kind: its name, the hash of each API key, and
@@ -243,8 +285,8 @@ func claimsOfVariant(vari *variant) []string {
 }
 
 // firstLoss finds a claim of the chosen version of the file that another file has, and how a message words it.
-func firstLoss(claim *claimant, owners map[string]*claimant) (string, *claimant) {
-	for _, id := range claimsOfVariant(claim.chosen()) {
+func firstLoss(vari *variant, claim *claimant, owners map[string]*claimant) (string, *claimant) {
+	for _, id := range claimsOfVariant(vari) {
 		if owner := owners[id]; owner != nil && owner != claim {
 			return claimLabel(id), owner
 		}

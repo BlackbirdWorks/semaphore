@@ -70,7 +70,8 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 
 	s.misCount()
 
-	lists := &listCache{memo: map[string]*listed{}, singles: map[string]*manifestreader.ListEntry{}}
+	lists := &listCache{memo: map[string]*listed{}, singles: map[string]*manifestreader.ListEntry{},
+		refused: map[string]struct{}{}}
 
 	found, err := s.discover(ctx, sources, lists)
 	if err != nil {

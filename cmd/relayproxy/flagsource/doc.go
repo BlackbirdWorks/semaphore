@@ -34,7 +34,9 @@
 //     earliest. The consumer gives a claim (an API key, a public flag key, a name) to the first file in the
 //     order of the rank, then of the object key, always: the order comes from the trusted bootstrap file and the keys,
 //     never from what a store holds or from who held the claim before. This follows GO Feature Flag: API keys are
-//     unique, and a tie is broken by a fixed order.
+//     unique, and a tie is broken by a fixed order. The claims are those of the files now: a last good version
+//     supplies content under the current name and keys, never a claim against a file that claims it now. Only a
+//     file whose flag set file does not parse now keeps its old claims, and only those that no file claims.
 //   - [Event.Present] lists every flag set file of the places that were listed. A file that is in a listed place and
 //     not in it is gone.
 //   - [Event.Incomplete] lists the places that could not be listed ([Scope]: a connection and a key prefix). The

@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -255,4 +256,48 @@ func TestSource_Poll_BudgetIsPerSource(t *testing.T) {
 	events, err = pass(t, counted)
 	require.NoError(t, err, "each source reads two objects: within its budget")
 	assert.Len(t, setEventsOf(events), 2)
+}
+
+// A flag file outside the prefix of every source is asked for alone once in a pass, however many flag set files name it
+// and whatever the answer is: a refused listing is not asked again for the next flag set file.
+func TestSource_Poll_LoneKeyListIsAskedOncePerPass(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// failAfter makes every listing after this many fail; zero lets them all work
+		failAfter int
+	}{
+		{name: "the listing works"},
+		{name: "the listing fails", failAfter: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{
+				setsPrefix + "a.yaml": setA,
+				setsPrefix + "b.yaml": "apiKeys: [key-b]\nflags:\n  - {key: flags/a.yaml}\n",
+				setsPrefix + "c.yaml": "apiKeys: [key-c]\nflags:\n  - {key: flags/a.yaml}\n",
+				fileA:                 flagFile(1),
+			})
+			store.failListAfter = tt.failAfter
+			store.failErr = &manifestreader.FetchError{
+				Err:       errDown,
+				Reason:    manifestreader.ReasonError,
+				Retryable: true,
+			}
+
+			src := newSource(t, store, nil)
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+			require.Equal(t, []flagsource.Kind{
+				flagsource.KindSet, flagsource.KindSet, flagsource.KindSet, flagsource.KindPass,
+			}, kinds(events))
+			assert.Equal(t, 1, store.listsOf(fileA), "one listing request for the flag file in the pass")
+			assert.Equal(t, 1, store.listsOf(setsPrefix))
+		})
+	}
 }

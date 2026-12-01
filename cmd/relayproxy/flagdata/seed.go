@@ -143,7 +143,7 @@ func restoredVariant(obj *controlplane.ManifestObject, body []byte, byName map[s
 	}
 
 	set := &doc.FlagSets[0]
-	vari := &variant{doc: doc, name: set.Name, keys: slices.Clone(set.APIKeys), restored: true}
+	vari := &variant{doc: doc, name: set.Name, keys: slices.Clone(set.APIKeys)}
 
 	for _, name := range slices.Concat(set.Sources, set.SegmentSources) {
 		built, ok := byName[name]

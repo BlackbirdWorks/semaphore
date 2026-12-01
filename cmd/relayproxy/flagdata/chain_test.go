@@ -372,9 +372,9 @@ func TestChain_RivalTakesTheClaimsOfAFileThatIsGone(t *testing.T) {
 	assert.Contains(t, status.Invalid[0].File, "rival.yaml")
 }
 
-// A file that takes the name and the API key of another in one change keeps the version it served: it lost two claims
-// at once, and goes back one version, not two.
-func TestChain_TwoLostClaimsKeepLastGood(t *testing.T) {
+// A file that takes the name and the API key of another in one change is invalid, whatever its last good version says:
+// ownership comes from what the files claim now, so every replica agrees on it.
+func TestChain_TwoLostClaimsInvalid(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -397,10 +397,10 @@ func TestChain_TwoLostClaimsKeepLastGood(t *testing.T) {
 	require.NoError(t, chain.pass(t))
 
 	status := chain.cons.Status()
-	assert.Equal(t, 2, status.FlagSets, "both flag sets are still served")
+	assert.Equal(t, 1, status.FlagSets, "prod is served, team lost its claims")
 	require.Len(t, status.Invalid, 1)
 	assert.Contains(t, status.Invalid[0].File, "team.yaml")
-	assert.True(t, status.Invalid[0].KeptPrevious)
+	assert.False(t, status.Invalid[0].KeptPrevious)
 }
 
 // Two files that claim one API key at a start: the one with the smaller object key has it, the other is invalid.

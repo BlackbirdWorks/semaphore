@@ -31,9 +31,6 @@ type variant struct {
 	keys     []string
 	flagKeys []string
 	objs     []builtObj
-	// restored tells that the version came back from the cache directory: it stands in for a file that cannot be
-	// read, and is never what a readable file falls back to when it loses a claim.
-	restored bool
 	// stub tells that the version holds the claims of a flag set file that was read and has nothing to serve: it is
 	// never built into a generation.
 	stub bool
