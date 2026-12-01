@@ -1,21 +1,38 @@
 package ofrep_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
+	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
 const nestedMetadataFlags = `f:
@@ -85,4 +102,538 @@ func TestEvaluationMetadataHoldsOnlyWhatTheDocumentAllows(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, flags["f"].GetMetadata(), "labels", "the metadata of the flag is not changed")
 	assert.Contains(t, flags["f"].GetMetadata(), "owners")
+}
+
+// reasonStatic is the reason of the evaluations of the stub.
+const reasonStatic = "STATIC"
+
+// spanStubFlagSet keeps the span that the context of an evaluation carries.
+type spanStubFlagSet struct {
+	service.FlagSet
+
+	spans chan trace.SpanContext
+}
+
+func (s *spanStubFlagSet) RawVariation(
+	ctx context.Context, _ string, _ ffcontext.Context, _ any,
+) (coremodel.RawVarResult, error) {
+	s.spans <- trace.SpanContextFromContext(ctx)
+
+	return coremodel.RawVarResult{Value: true, VariationType: "v1", Reason: reasonStatic}, nil
+}
+
+func (s *spanStubFlagSet) AllFlagsState(ctx context.Context, _ ffcontext.Context) flagstate.AllFlags {
+	s.spans <- trace.SpanContextFromContext(ctx)
+
+	return flagstate.NewAllFlags()
+}
+
+// The evaluation gets the context of the span of the handler, so that the lookups of the segments are its children.
+func TestEvaluationContextCarriesTheSpanOfTheHandler(t *testing.T) {
+	// the tracer provider is global: this test cannot run in parallel with the others that set it
+	t.Setenv("SEMAPHORE_TEST_SERIAL", "tracer-provider")
+
+	tests := []struct {
+		name     string
+		path     string
+		wantSpan string
+	}{
+		{name: "OFREP single", path: ofrepEvaluatePrefix + "test-flag", wantSpan: "flagEvaluation"},
+		{name: "OFREP bulk", path: "/ofrep/v1/evaluate/flags", wantSpan: "AllFlagsState"},
+	}
+
+	for i := range tests {
+		tt := &tests[i]
+
+		exporter := tracetest.NewInMemoryExporter()
+		provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+		previous := otel.GetTracerProvider()
+
+		otel.SetTracerProvider(provider)
+		t.Cleanup(func() { otel.SetTracerProvider(previous) })
+
+		stub := &spanStubFlagSet{spans: make(chan trace.SpanContext, 1)}
+		resolver := &mock.Resolver{Set: stub, Name: "default", Default: true}
+		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+		mux := http.NewServeMux()
+		mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
+		mux.Handle("POST /ofrep/v1/evaluate/flags", helper.Handle(ctrl.BulkEvaluate, false))
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path,
+			strings.NewReader(`{"context":{"targetingKey":"user-1"}}`))
+		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+		mux.ServeHTTP(httptest.NewRecorder(), req)
+
+		got := <-stub.spans
+		spans := exporter.GetSpans()
+		require.Len(t, spans, 1, tt.name)
+		assert.Equal(t, tt.wantSpan, spans[0].Name, tt.name)
+		assert.Equal(t, spans[0].SpanContext.SpanID(), got.SpanID(), tt.name)
+		assert.Equal(t, spans[0].SpanContext.TraceID(), got.TraceID(), tt.name)
+	}
+}
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (*spanStubFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}
+
+// formattedValue counts how many times it is formatted for the span attribute.
+type formattedValue struct {
+	formatted atomic.Int64
+}
+
+func (v *formattedValue) String() string {
+	v.formatted.Add(1)
+
+	return "formatted-value"
+}
+
+// valueFlagSet answers every evaluation with the same value.
+type valueFlagSet struct {
+	service.FlagSet
+
+	value *formattedValue
+}
+
+func (s *valueFlagSet) RawVariation(
+	_ context.Context, _ string, _ ffcontext.Context, _ any,
+) (coremodel.RawVarResult, error) {
+	return coremodel.RawVarResult{Value: s.value, VariationType: "v1", Reason: reasonStatic}, nil
+}
+
+// The span attribute of the value is formatted only when the span records: a sampled out request does not pay for it.
+func TestEvaluate_SpanValueAttribute(t *testing.T) {
+	// the tracer provider is global: this test cannot run in parallel with the others that set it
+	t.Setenv("SEMAPHORE_TEST_SERIAL", "tracer-provider")
+
+	tests := []struct {
+		sampler       sdktrace.Sampler
+		name          string
+		wantValueAttr string
+		wantFormatted int64
+		wantSpans     int
+	}{
+		{
+			name: "recording span", sampler: sdktrace.AlwaysSample(),
+			wantFormatted: 1, wantSpans: 1, wantValueAttr: "formatted-value",
+		},
+		{name: "sampled out span", sampler: sdktrace.NeverSample(), wantFormatted: 0, wantSpans: 0},
+	}
+
+	for i := range tests {
+		tt := &tests[i]
+
+		exporter := tracetest.NewInMemoryExporter()
+		provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(tt.sampler))
+		previous := otel.GetTracerProvider()
+
+		otel.SetTracerProvider(provider)
+		t.Cleanup(func() { otel.SetTracerProvider(previous) })
+
+		value := &formattedValue{}
+		resolver := &mock.Resolver{Set: &valueFlagSet{value: value}, Default: true}
+		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+		mux := http.NewServeMux()
+		mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, ofrepEvaluatePrefix+"test-flag",
+			strings.NewReader(`{"context":{"targetingKey":"user-1"}}`))
+		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, tt.name)
+
+		assert.Equal(t, tt.wantFormatted, value.formatted.Load(), tt.name)
+
+		spans := exporter.GetSpans()
+		require.Len(t, spans, tt.wantSpans, tt.name)
+
+		if tt.wantSpans == 0 {
+			continue
+		}
+
+		var got string
+
+		for _, attr := range spans[0].Attributes {
+			if attr.Key == attribute.Key("flagEvaluation.value") {
+				got = attr.Value.AsString()
+			}
+		}
+
+		assert.Equal(t, tt.wantValueAttr, got, tt.name)
+	}
+}
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (*valueFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}
+
+type reasonStubFlagSet struct {
+	service.FlagSet
+
+	reason    flagdef.ResolutionReason
+	errorCode flagdef.ErrorCode
+}
+
+func (s *reasonStubFlagSet) RawVariation(
+	_ context.Context,
+	_ string,
+	_ ffcontext.Context,
+	_ any,
+) (coremodel.RawVarResult, error) {
+	return coremodel.RawVarResult{
+		Value:         true,
+		VariationType: "v1",
+		Reason:        s.reason,
+		ErrorCode:     s.errorCode,
+	}, nil
+}
+
+func (s *reasonStubFlagSet) AllFlagsState(_ context.Context, _ ffcontext.Context) flagstate.AllFlags {
+	all := flagstate.NewAllFlags()
+	all.AddFlag("test-flag", &flagstate.FlagState{
+		Value:         true,
+		VariationType: "v1",
+		Reason:        s.reason,
+		ErrorCode:     s.errorCode,
+	})
+
+	return all
+}
+
+func Test_OFREPReasonMapping_AllEngineReasons(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		reason            flagdef.ResolutionReason
+		errorCode         flagdef.ErrorCode
+		wantSingleReason  string
+		wantBulkReason    string
+		wantBulkErrorCode flagdef.ErrorCode
+		wantSingleStatus  int
+		wantOmitValue     bool
+	}{
+		{
+			name:             "STATIC stays STATIC",
+			reason:           flagdef.ReasonStatic,
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonStatic,
+			wantBulkReason:   flagdef.ReasonStatic,
+		},
+		{
+			name:             "DEFAULT maps to STATIC",
+			reason:           flagdef.ReasonDefault,
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonStatic,
+			wantBulkReason:   flagdef.ReasonStatic,
+		},
+		{
+			name:             "TARGETING_MATCH stays TARGETING_MATCH",
+			reason:           flagdef.ReasonTargetingMatch,
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonTargetingMatch,
+			wantBulkReason:   flagdef.ReasonTargetingMatch,
+		},
+		{
+			name:             "SPLIT stays SPLIT",
+			reason:           flagdef.ReasonSplit,
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonSplit,
+			wantBulkReason:   flagdef.ReasonSplit,
+		},
+		{
+			name:             "TARGETING_MATCH_SPLIT maps to SPLIT",
+			reason:           flagdef.ReasonTargetingMatchSplit,
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonSplit,
+			wantBulkReason:   flagdef.ReasonSplit,
+		},
+		{
+			name:             "DISABLED stays DISABLED and omits value",
+			reason:           flagdef.ReasonDisabled,
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonDisabled,
+			wantBulkReason:   flagdef.ReasonDisabled,
+			wantOmitValue:    true,
+		},
+		{
+			name:             "UNKNOWN stays UNKNOWN",
+			reason:           flagdef.ReasonUnknown,
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonUnknown,
+			wantBulkReason:   flagdef.ReasonUnknown,
+		},
+		{
+			name:             "OFFLINE maps to UNKNOWN",
+			reason:           flagdef.ReasonOffline,
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonUnknown,
+			wantBulkReason:   flagdef.ReasonUnknown,
+		},
+		{
+			name:              "ERROR returns 400 on single and stays ERROR on bulk",
+			reason:            flagdef.ReasonError,
+			errorCode:         flagdef.ErrorCodeGeneral,
+			wantSingleStatus:  http.StatusBadRequest,
+			wantBulkReason:    flagdef.ReasonError,
+			wantBulkErrorCode: flagdef.ErrorCodeGeneral,
+			wantOmitValue:     true,
+		},
+		{
+			name:             "empty reason maps to UNKNOWN",
+			reason:           "",
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonUnknown,
+			wantBulkReason:   flagdef.ReasonUnknown,
+		},
+		{
+			name:             "unrecognized reason maps to UNKNOWN",
+			reason:           "UNEXPECTED_REASON",
+			wantSingleStatus: http.StatusOK,
+			wantSingleReason: flagdef.ReasonUnknown,
+			wantBulkReason:   flagdef.ReasonUnknown,
+		},
+	}
+
+	const reqBody = `{"context":{"targetingKey":"user-1"}}`
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolver := &mock.Resolver{
+				Set: &reasonStubFlagSet{
+					reason:    tt.reason,
+					errorCode: tt.errorCode,
+				},
+				Name:    "default",
+				Default: true,
+			}
+			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+			mux := http.NewServeMux()
+			mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
+
+			singleReq := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				ofrepEvaluatePrefix+"test-flag",
+				strings.NewReader(reqBody),
+			)
+			singleReq.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			singleRec := httptest.NewRecorder()
+			mux.ServeHTTP(singleRec, singleReq)
+			require.Equal(t, tt.wantSingleStatus, singleRec.Code)
+
+			if tt.wantSingleStatus == http.StatusOK {
+				var rawSingle map[string]any
+				require.NoError(t, json.Unmarshal(singleRec.Body.Bytes(), &rawSingle))
+				assert.Equal(t, tt.wantSingleReason, rawSingle["reason"])
+
+				if tt.wantOmitValue {
+					assert.NotContains(t, rawSingle, "value")
+				} else {
+					assert.Equal(t, true, rawSingle["value"])
+				}
+			} else {
+				var errResp model.OFREPEvaluateResponseError
+				require.NoError(t, json.Unmarshal(singleRec.Body.Bytes(), &errResp))
+				assert.Equal(t, tt.errorCode, errResp.ErrorCode)
+			}
+
+			bulkReq := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				fixtures.OFREPEvaluateFlagsPath,
+				strings.NewReader(reqBody),
+			)
+			bulkReq.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			bulkRec := httptest.NewRecorder()
+			require.NoError(t, ctrl.BulkEvaluate(bulkRec, bulkReq))
+			require.Equal(t, http.StatusOK, bulkRec.Code)
+
+			var bulkRaw struct {
+				Flags []map[string]any `json:"flags"`
+			}
+			require.NoError(t, json.Unmarshal(bulkRec.Body.Bytes(), &bulkRaw))
+			require.Len(t, bulkRaw.Flags, 1)
+			assert.Equal(t, tt.wantBulkReason, bulkRaw.Flags[0]["reason"])
+
+			if tt.wantOmitValue {
+				assert.NotContains(t, bulkRaw.Flags[0], "value")
+			} else {
+				assert.Equal(t, true, bulkRaw.Flags[0]["value"])
+			}
+
+			if tt.wantBulkErrorCode != "" {
+				assert.Equal(t, tt.wantBulkErrorCode, bulkRaw.Flags[0]["errorCode"])
+			}
+		})
+	}
+}
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (*reasonStubFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}
+
+const (
+	betaFlag   = "beta"
+	statusKey  = "semaphore_segmentStatus"
+	storeError = "STORE_ERROR"
+)
+
+const segmentFlags = `
+beta:
+  variations:
+    on: true
+    off: false
+  targeting:
+    - name: members
+      query: targetingKey in segment("beta")
+      variation: on
+  defaultRule:
+    variation: off
+own:
+  variations:
+    on: true
+    off: false
+  metadata:
+    semaphore_segmentStatus: its-own
+  defaultRule:
+    variation: on
+plain:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: on
+`
+
+var errSegmentStoreDown = errors.New("the store is down")
+
+type downSegmentProvider struct{ segment.NoCapabilities }
+
+func (downSegmentProvider) Contains(context.Context, []segment.Lookup) error {
+	return errSegmentStoreDown
+}
+
+// The evaluation responses carry semaphore_segmentStatus when an evaluation used a segment and the lookups were not
+// healthy; an evaluation without a segment, and a healthy one, have the metadata of before.
+func TestSegmentStatusInTheResponses(t *testing.T) {
+	t.Parallel()
+
+	// wantBeta is the status that the beta flag (the one with a segment) carries, in the single and in the bulk
+	// response; the other flags never carry one of the relay.
+	tests := []struct {
+		provider segment.Provider
+		name     string
+		flag     string
+		wantBeta string
+		opts     []ofrep.Option
+	}{
+		{name: "store error", flag: betaFlag, provider: downSegmentProvider{}, wantBeta: storeError},
+		{name: "not configured", flag: betaFlag, wantBeta: "NOT_CONFIGURED"},
+		{
+			name: "healthy is not reported", flag: betaFlag,
+			provider: segment.NewMemoryProvider(map[string][]string{"beta": {"user"}}),
+		},
+		{name: "a flag without a segment", flag: "plain", provider: downSegmentProvider{}, wantBeta: storeError},
+		{
+			name:     "a flag with metadata of its own",
+			flag:     "own",
+			provider: downSegmentProvider{},
+			wantBeta: storeError,
+		},
+		{
+			name: "legacy metadata only", flag: betaFlag, provider: downSegmentProvider{},
+			opts: []ofrep.Option{ofrep.WithLegacyMetadataOnly(true)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "flags.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(segmentFlags), 0o600))
+
+			cfg := mock.FileConfig(path)
+			cfg.SegmentProvider = tt.provider
+			manager := mock.NewDefault(t, &cfg)
+			ctrl := ofrep.NewOFREPEvaluate(manager, &metric.Metrics{}, ofrep.EventStream{}, tt.opts...)
+			body := `{"context": {"targetingKey": "user"}}`
+
+			single := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+				"/ofrep/v1/evaluate/flags/"+tt.flag, strings.NewReader(body))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			mux := http.NewServeMux()
+			mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
+			mux.ServeHTTP(single, req)
+			require.Equal(t, http.StatusOK, single.Code, single.Body.String())
+
+			var one model.OFREPEvaluateSuccessResponse
+			require.NoError(t, json.Unmarshal(single.Body.Bytes(), &one))
+			assertBulk(t, wantFor(tt.flag, tt.wantBeta), tt.flag, one.Metadata)
+
+			bulk := httptest.NewRecorder()
+			bulkReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+				"/ofrep/v1/evaluate/flags", strings.NewReader(body))
+			bulkReq.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			require.NoError(t, ctrl.BulkEvaluate(bulk, bulkReq))
+
+			var all model.OFREPBulkEvaluateSuccessResponse
+			require.NoError(t, json.Unmarshal(bulk.Body.Bytes(), &all))
+
+			seen := map[string]bool{}
+
+			for i := range all.Flags {
+				seen[all.Flags[i].Key] = true
+				assertBulk(t, wantFor(all.Flags[i].Key, tt.wantBeta), all.Flags[i].Key, all.Flags[i].Metadata)
+			}
+
+			assert.True(t, seen[betaFlag] && seen["plain"] && seen["own"], "the bulk response has every flag: %v", seen)
+		})
+	}
+}
+
+func assertStatus(t *testing.T, want string, metadata map[string]any, flag string) {
+	t.Helper()
+
+	if want == "" {
+		assert.NotContains(t, metadata, statusKey, flag)
+
+		return
+	}
+
+	assert.Equal(t, want, metadata[statusKey], flag)
+}
+
+// assertBulk checks the status of a flag of a response: the flag with metadata of its own keeps its value.
+func assertBulk(t *testing.T, want, flag string, metadata map[string]any) {
+	t.Helper()
+
+	if flag == "own" {
+		assert.Equal(t, "its-own", metadata[statusKey], "a flag's own metadata is never removed or replaced")
+
+		return
+	}
+
+	assertStatus(t, want, metadata, flag)
+}
+
+// wantFor is the status that a flag carries: only the beta flag has a segment.
+func wantFor(flag, wantBeta string) string {
+	if flag == betaFlag {
+		return wantBeta
+	}
+
+	return ""
 }

@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"runtime"
+	"runtime/pprof"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -24,7 +28,9 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
@@ -666,4 +672,667 @@ func gatedCall(
 	after()
 
 	return <-errs
+}
+
+// TestE2EAtomicExistence runs the atomic check and the plain pair on Valkey and on Redis and counts the commands that
+// the server served for one lookup call.
+func TestE2EAtomicExistence(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		image      string
+		wantStates []segment.State
+		wantMulti  int
+		disable    bool
+	}{
+		{
+			name: "valkey atomic", image: valkeyImage, wantMulti: 2,
+			wantStates: []segment.State{segment.Member, segment.NotMember, segment.Unknown},
+		},
+		{
+			name: "valkey off", image: valkeyImage, disable: true,
+			wantStates: []segment.State{segment.Member, segment.NotMember, segment.Unknown},
+		},
+		{
+			name: "redis atomic", image: redisImage, wantMulti: 2,
+			wantStates: []segment.State{segment.Member, segment.NotMember, segment.Unknown},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := startServerImage(t, tt.image)
+			opt := srv.option(plainDial)
+			client := seed(t, opt)
+
+			load(t, client, keyBeta, "id1")
+
+			prov := e2eProvider(t, opt, &valkeysegment.Options{
+				MissingKey: valkeysegment.MissingUnknown,
+				Timeout:    e2eTimeout,
+				Atomic:     new(!tt.disable),
+				Segments: map[string]valkeysegment.SegmentOptions{
+					segBeta:  {Key: keyBeta},
+					segGhost: {Key: "seg:{ghost}"},
+				},
+			})
+			require.NoError(t, prov.Init(context.Background()))
+
+			before := map[string]int{}
+			for _, name := range []string{"multi", "exec", "exists", "smismember"} {
+				before[name] = calls(t, client, name)
+			}
+
+			lookups := []segment.Lookup{lk(segBeta, "id1"), lk(segBeta, "zed"), lk(segGhost, "id1")}
+
+			require.NoError(t, prov.Contains(context.Background(), lookups))
+			assert.Equal(t, tt.wantStates, states(lookups))
+			assert.Equal(t, tt.wantMulti, calls(t, client, "multi")-before["multi"], "one MULTI for each set")
+			assert.Equal(t, tt.wantMulti, calls(t, client, "exec")-before["exec"], "EXEC")
+			assert.Equal(t, 2, calls(t, client, "exists")-before["exists"], "one EXISTS for each set")
+			assert.Equal(t, 2, calls(t, client, "smismember")-before["smismember"], "one SMISMEMBER for each set")
+		})
+	}
+}
+
+const (
+	loadIDSpace    = 400 // ids m0..m399, the even ones are members
+	loadTotal      = 12000
+	loadSlowMargin = 400 * time.Millisecond // a call that ignored its 100 ms deadline would last the 300 ms pause or more
+	loadMargin     = time.Second            // the most that a call may take beyond its timeout
+	loadSteadyTTL  = 5 * time.Second
+	loadSlowTTL    = 100 * time.Millisecond
+	loadPauseMS    = "300"
+	loadRecovery   = 200
+)
+
+// loadSize is the batch size of a call: 1, 10 or 100 ids.
+func loadSize(n int) int { return []int{1, 10, 100}[n%3] }
+
+// loadProvider builds a provider of one type and mode over a store.
+type loadProvider struct {
+	build func(tb testing.TB, srv *e2eServer, timeout time.Duration) (segment.Provider, func())
+	name  string
+}
+
+func loadProviders() []loadProvider {
+	valkeyMode := func(mode valkeysegment.Pipelining) loadProvider {
+		return loadProvider{
+			name: "valkey/" + string(mode),
+			build: func(tb testing.TB, srv *e2eServer, timeout time.Duration) (segment.Provider, func()) {
+				tb.Helper()
+
+				prov, err := valkeysegment.Dial(
+					srv.defaultOption(),
+					&valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown,
+						Timeout: timeout, Pipelining: mode, Segments: loadSegments(),
+					},
+				)
+				require.NoError(tb, err)
+
+				return prov, func() { shutdownProvider(tb, prov) }
+			},
+		}
+	}
+
+	return []loadProvider{
+		{
+			name: "redis",
+			build: func(tb testing.TB, srv *e2eServer, timeout time.Duration) (segment.Provider, func()) {
+				tb.Helper()
+
+				prov, err := redissegment.Dial(
+					&redis.UniversalOptions{Addrs: []string{srv.address}},
+					&redissegment.Options{
+						Timeout: timeout,
+						Segments: map[string]redissegment.SegmentOptions{
+							segBeta: {Key: keyBeta}, segFlags: {Layout: redissegment.LayoutKeys, Key: flagPrefix},
+						},
+					},
+				)
+				require.NoError(tb, err)
+
+				return prov, func() { shutdownProvider(tb, prov) }
+			},
+		},
+		valkeyMode(valkeysegment.PipeliningAlways),
+		valkeyMode(valkeysegment.PipeliningAuto),
+	}
+}
+
+func loadSegments() map[string]valkeysegment.SegmentOptions {
+	return map[string]valkeysegment.SegmentOptions{
+		segBeta: {Key: keyBeta}, segFlags: {Layout: valkeysegment.LayoutKeys, Key: flagPrefix},
+	}
+}
+
+func shutdownProvider(tb testing.TB, prov segment.Provider) {
+	tb.Helper()
+
+	stopper := prov.Capabilities().Shutdowner
+	require.NotNil(tb, stopper)
+
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
+	defer cancel()
+
+	assert.NoError(tb, stopper.Shutdown(ctx))
+}
+
+func idOf(n int) string { return "m" + strconv.Itoa(n) }
+
+// seedLoad loads the members m0, m2, ... of both layouts.
+func seedLoad(tb testing.TB, client valkey.Client) {
+	tb.Helper()
+
+	members := make([]string, 0, loadIDSpace/2)
+	sets := make([]valkey.Completed, 0, loadIDSpace/2)
+	builder := client.B()
+
+	for n := 0; n < loadIDSpace; n += 2 {
+		members = append(members, idOf(n))
+		sets = append(sets, builder.Set().Key(flagPrefix+idOf(n)).Value("1").Build())
+	}
+
+	load(tb, client, keyBeta, members...)
+
+	for _, res := range client.DoMulti(context.Background(), sets...) {
+		require.NoError(tb, res.Error())
+	}
+}
+
+// loadStats is what a run of the load saw.
+type loadStats struct {
+	classes map[string]int
+	latency []time.Duration
+	elapsed time.Duration
+	wrong   int64
+	unknown int64
+	failed  int64
+	maxCall time.Duration
+	allocs  uint64
+	calls   int64
+	lookups int64
+}
+
+func classOf(err error) string {
+	if vErr, ok := errors.AsType[*valkeysegment.LookupError](err); ok {
+		return vErr.Class.String()
+	}
+
+	if rErr, ok := errors.AsType[*redissegment.LookupError](err); ok {
+		return rErr.Class.String()
+	}
+
+	return "other"
+}
+
+// runLoad makes total calls over the goroutines, with mixed batch sizes and both layouts, and checks every answer
+// against the seeded membership. atMid runs once, on the goroutine that makes the call after a third of them.
+func runLoad(tb testing.TB, prov segment.Provider, goroutines, total int, atMid func()) *loadStats {
+	tb.Helper()
+
+	var (
+		wrong, unknown, failed, done, lookups atomic.Int64
+		midOnce                               sync.Once
+		wg                                    sync.WaitGroup
+		mu                                    sync.Mutex
+	)
+
+	stats := &loadStats{classes: map[string]int{}}
+	perG, extra := total/goroutines, total%goroutines // the remainder goes to the first workers: exactly total calls
+	before, after := runtime.MemStats{}, runtime.MemStats{}
+
+	runtime.ReadMemStats(&before)
+
+	started := time.Now()
+
+	for gor := range goroutines {
+		wg.Go(func() {
+			count := perG
+			if gor < extra {
+				count++
+			}
+
+			own := make([]time.Duration, 0, count)
+
+			for i := range count {
+				if atMid != nil && done.Load() >= int64(total/3) {
+					midOnce.Do(atMid)
+				}
+
+				size := loadSize(gor + i)
+				calls := make([]segment.Lookup, size)
+				ids := make([]int, size)
+
+				for pos := range calls {
+					ids[pos] = (gor*131 + i*17 + pos*7) % loadIDSpace
+
+					name := segBeta
+					if pos%2 == 1 {
+						name = segFlags
+					}
+
+					calls[pos] = lk(name, idOf(ids[pos]))
+				}
+
+				begin := time.Now()
+				err := prov.Contains(context.Background(), calls)
+				took := time.Since(begin)
+
+				own = append(own, took)
+
+				done.Add(1)
+				lookups.Add(int64(size))
+
+				bad, missing := checkAnswers(calls, ids)
+
+				wrong.Add(bad)
+				unknown.Add(missing)
+
+				if err != nil {
+					failed.Add(1)
+
+					mu.Lock()
+					stats.classes[classOf(err)]++
+					mu.Unlock()
+				}
+			}
+
+			mu.Lock()
+
+			stats.latency = append(stats.latency, own...)
+
+			mu.Unlock()
+		})
+	}
+
+	wg.Wait()
+
+	stats.elapsed = time.Since(started)
+
+	runtime.ReadMemStats(&after)
+
+	stats.allocs = after.Mallocs - before.Mallocs
+	stats.calls = done.Load()
+	stats.lookups = lookups.Load()
+	stats.wrong, stats.unknown, stats.failed = wrong.Load(), unknown.Load(), failed.Load()
+	slices.Sort(stats.latency)
+
+	if n := len(stats.latency); n > 0 {
+		stats.maxCall = stats.latency[n-1]
+	}
+
+	return stats
+}
+
+// checkAnswers counts the answers that are wrong (a member reported as not a member, or the reverse) and the ones
+// that are unknown, against the seeded membership: the even ids are members.
+func checkAnswers(calls []segment.Lookup, ids []int) (int64, int64) {
+	var wrong, unknown int64
+
+	for pos := range calls {
+		want := segment.NotMember
+		if ids[pos]%2 == 0 {
+			want = segment.Member
+		}
+
+		if calls[pos].State == segment.Unknown {
+			unknown++
+		} else if calls[pos].State != want {
+			wrong++
+		}
+	}
+
+	return wrong, unknown
+}
+
+func (s *loadStats) percentile(p float64) time.Duration {
+	if len(s.latency) == 0 {
+		return 0
+	}
+
+	return s.latency[int(float64(len(s.latency)-1)*p)]
+}
+
+func (s *loadStats) report(tb testing.TB, label string) {
+	tb.Helper()
+
+	tb.Logf("%s: %d calls, %.0f calls/s, p50 %v, p99 %v, max %v, %.0f allocs/call, unknown %d, failed %d %v",
+		label, s.calls, float64(s.calls)/s.elapsed.Seconds(), s.percentile(0.50), s.percentile(0.99), s.maxCall,
+		float64(s.allocs)/float64(s.calls), s.unknown, s.failed, s.classes)
+}
+
+// requireRecovered checks that the same provider answers everything correctly again.
+func requireRecovered(t *testing.T, prov segment.Provider) {
+	t.Helper()
+
+	// the first calls after a fault may still meet the dead connection
+	require.Eventually(t, func() bool {
+		calls := []segment.Lookup{lk(segBeta, idOf(2))}
+
+		return prov.Contains(context.Background(), calls) == nil && calls[0].State == segment.Member
+	}, 30*time.Second, 50*time.Millisecond, "the provider does not recover")
+
+	stats := runLoad(t, prov, 1, loadRecovery, nil)
+
+	assert.Zero(t, stats.wrong, "wrong answers after the recovery")
+	assert.Zero(t, stats.failed, "failed calls after the recovery")
+	assert.Zero(t, stats.unknown, "unknown answers after the recovery")
+}
+
+// goroutinesBack waits, without starting a goroutine of its own, until the goroutine count is back to the baseline.
+func goroutinesBack(t *testing.T, baseline int) {
+	t.Helper()
+
+	deadline := time.NewTimer(30 * time.Second)
+	defer deadline.Stop()
+
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+
+	for runtime.NumGoroutine() > baseline {
+		select {
+		case <-tick.C:
+		case <-deadline.C:
+			const goroutineDumpMode = 2
+
+			left := runtime.NumGoroutine()
+
+			var stacks strings.Builder
+
+			if prof := pprof.Lookup("goroutine"); prof != nil {
+				err := prof.WriteTo(&stacks, goroutineDumpMode)
+				if err != nil {
+					stacks.WriteString(err.Error())
+				}
+			}
+
+			assert.LessOrEqual(
+				t,
+				left,
+				baseline,
+				"goroutines left after the run:\n%s",
+				stacks.String(),
+			)
+
+			return
+		}
+	}
+}
+
+// The load tests are not parallel: they measure a whole process, and they count its goroutines.
+//
+//nolint:paralleltest // the throughput and the goroutine count are process wide
+func TestE2ELoad(t *testing.T) {
+	srv := startServerImage(t, valkeyImage)
+	adminOpt := srv.option(plainDial)
+	// Keep admin's goroutine count constant across subtests: start its background pipeline before any subtest
+	// samples baseline, and disable idle keepalive pings so backgroundPing cannot race with fault injection
+	// (promoting a sync pipe to background mode mid-subtest) or add transient goroutines during sampling.
+	adminOpt.AlwaysPipelining = true
+	adminOpt.Dialer.KeepAlive = -1
+	admin := seed(t, adminOpt)
+
+	seedLoad(t, admin)
+
+	allowed := []string{valkeysegment.ClassUnavailable.String(), valkeysegment.ClassTimeout.String()}
+	faults := []struct {
+		inject       func()
+		name         string
+		timeout      time.Duration
+		bound        time.Duration // the longest that a call may take
+		wantTimeouts bool          // the fault must make deadlines fire
+	}{
+		{
+			name:    "client kill of every connection",
+			timeout: loadSteadyTTL,
+			bound:   loadSteadyTTL + loadMargin,
+			inject: func() {
+				res := admin.Do(
+					context.Background(),
+					admin.B().Arbitrary("CLIENT").Args("KILL", "TYPE", "normal").Build(),
+				)
+				assert.NoError(t, res.Error())
+			},
+		},
+		{
+			name:         "slow server so that deadlines fire",
+			timeout:      loadSlowTTL,
+			bound:        loadSlowTTL + loadSlowMargin,
+			wantTimeouts: true,
+			inject: func() {
+				res := admin.Do(
+					context.Background(),
+					admin.B().Arbitrary("CLIENT").Args("PAUSE", loadPauseMS, "ALL").Build(),
+				)
+				assert.NoError(t, res.Error())
+			},
+		},
+	}
+
+	for _, each := range loadProviders() {
+		t.Run(each.name, func(t *testing.T) {
+			for _, goroutines := range []int{64, 256} {
+				baseline := runtime.NumGoroutine()
+				prov, stop := each.build(t, srv, loadSteadyTTL)
+
+				t.Cleanup(stop) // runs even when an assertion ends the subtest early
+				stats := runLoad(t, prov, goroutines, loadTotal, nil)
+
+				stats.report(t, each.name+" steady "+strconv.Itoa(goroutines)+" goroutines")
+				assert.Zero(t, stats.wrong, "wrong answers")
+				assert.Zero(t, stats.unknown, "unknown answers without a fault")
+				assert.Zero(t, stats.failed, "failed calls without a fault: %v", stats.classes)
+				assert.Equal(t, int64(loadTotal), stats.calls, "calls made")
+				assert.Less(t, stats.maxCall, loadSteadyTTL+loadMargin, "a call went past its deadline")
+
+				stop()
+				goroutinesBack(t, baseline)
+			}
+
+			for _, fault := range faults {
+				t.Run(fault.name, func(t *testing.T) {
+					baseline := runtime.NumGoroutine()
+					prov, stop := each.build(t, srv, fault.timeout)
+
+					t.Cleanup(stop)
+					stats := runLoad(t, prov, 64, loadTotal, fault.inject)
+
+					stats.report(t, each.name+" "+fault.name)
+					assert.Zero(t, stats.wrong, "wrong answers under a fault")
+					assert.Equal(t, int64(loadTotal), stats.calls, "calls made")
+					assert.Less(t, stats.maxCall, fault.bound, "a call went past its deadline")
+
+					if fault.wantTimeouts {
+						assert.Positive(t, stats.classes[valkeysegment.ClassTimeout.String()], "no deadline fired")
+					}
+
+					for class := range stats.classes {
+						assert.Contains(t, allowed, class, "a class that the fault should not produce")
+					}
+
+					requireRecovered(t, prov)
+					stop()
+					goroutinesBack(t, baseline)
+				})
+			}
+		})
+	}
+}
+
+const (
+	seedChunk    = 10_000
+	userLookup   = "lookup"
+	userSnapshot = "snapshot"
+)
+
+// snapEnv is a real store with a provider whose keys are private to one case.
+type snapEnv struct {
+	prov   *valkeysegment.Provider
+	writer valkey.Client
+	prefix string
+	bumps  int
+}
+
+func newSnapEnv(tb testing.TB, srv *e2eServer, id int64) *snapEnv {
+	tb.Helper()
+
+	env := &snapEnv{writer: seed(tb, srv.defaultOption()), prefix: "snap" + strconv.FormatInt(id, 10) + ":"}
+	segs := map[string]valkeysegment.SegmentOptions{}
+
+	for _, name := range segmenttest.SnapshotSegments() {
+		segs[name] = valkeysegment.SegmentOptions{Key: env.setKey(name), VersionKey: env.prefix + name + ":version"}
+	}
+
+	prov, err := valkeysegment.Dial(srv.defaultOption(), &valkeysegment.Options{Segments: segs, Timeout: e2eTimeout})
+	require.NoError(tb, err)
+
+	tb.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), e2eTimeout)
+		defer cancel()
+
+		_ = prov.Shutdown(ctx)
+	})
+
+	env.prov = prov
+
+	return env
+}
+
+func (e *snapEnv) setKey(name string) string { return e.prefix + "{" + name + "}" }
+
+// seed replaces the set and bumps the version key, as the writer of a segment does.
+func (e *snapEnv) seed(name string, ids []string) error {
+	ctx := context.Background()
+
+	err := e.writer.Do(ctx, e.writer.B().Del().Key(e.setKey(name)).Build()).Error()
+	if err != nil {
+		return err
+	}
+
+	for start := 0; start < len(ids); start += seedChunk {
+		err = e.writer.Do(ctx, e.writer.B().Sadd().Key(e.setKey(name)).
+			Member(ids[start:min(start+seedChunk, len(ids))]...).Build()).Error()
+		if err != nil {
+			return err
+		}
+	}
+
+	e.bumps++
+
+	return e.writer.Do(ctx, e.writer.B().Set().Key(e.prefix+name+":version").Value("v"+strconv.Itoa(e.bumps)).Build()).
+		Error()
+}
+
+//nolint:paralleltest // the suite measures the allocations of the whole process in one case, and the stores are shared
+func TestSnapshotAgainstRealStores(t *testing.T) {
+	for _, image := range []string{valkeyImage, redisImage} {
+		t.Run(image, func(t *testing.T) { //nolint:paralleltest // sequential: see the test
+			srv := startServerImage(t, image)
+			ids := &atomic.Int64{}
+
+			t.Run("snapshot source suite", func(t *testing.T) {
+				segmenttest.RunSnapshotSource(t, func() (segmenttest.SnapshotFixture, error) {
+					env := newSnapEnv(t, srv, ids.Add(1))
+
+					return segmenttest.SnapshotFixture{Source: env.prov, Seed: env.seed, NoEmptySet: true}, nil
+				})
+			})
+
+			t.Run("versioner suite", func(t *testing.T) {
+				segmenttest.RunVersioner(t, func() (segmenttest.VersionerFixture, error) {
+					env := newSnapEnv(t, srv, ids.Add(1))
+
+					return segmenttest.VersionerFixture{Versioner: env.prov, Seed: env.seed}, nil
+				})
+			})
+
+			t.Run("a holder follows the writer", func(t *testing.T) {
+				env := newSnapEnv(t, srv, ids.Add(1))
+				holder, err := snapshot.New(snapAlpha, env.prov, snapshot.Options{})
+				require.NoError(t, err)
+
+				const members = 25_000
+
+				big := make([]string, members)
+				for i := range big {
+					big[i] = "user-" + strconv.Itoa(i)
+				}
+
+				require.NoError(t, env.seed("alpha", big))
+				require.NoError(t, holder.Refresh(context.Background()))
+				assert.Equal(t, members, holder.Status().Members, "25 pages of SSCAN make one set")
+
+				require.NoError(t, env.seed("alpha", []string{"only"}))
+				require.NoError(t, holder.Refresh(context.Background()))
+				assert.Equal(t, 1, holder.Status().Members, "the writer bumped the version, the holder pulled again")
+
+				require.NoError(
+					t,
+					env.writer.Do(context.Background(), env.writer.B().Del().Key(env.setKey("alpha")).Build()).Error(),
+				)
+				require.NoError(t, holder.Refresh(context.Background()), "the version did not move: nothing is pulled")
+				assert.Equal(t, 1, holder.Status().Members)
+			})
+		})
+	}
+}
+
+//nolint:paralleltest // sequential: one container for each image
+func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
+	for _, image := range []string{valkeyImage, redisImage} {
+		t.Run(image, func(t *testing.T) { //nolint:paralleltest // see above
+			srv := startServerImage(t, image)
+			admin := seed(t, srv.defaultOption())
+			ctx := context.Background()
+
+			for user, commands := range map[string][]string{
+				userLookup:   {"+ping", "+smismember", "+exists", "+get"},
+				userSnapshot: {"+ping", "+smismember", "+exists", "+get", "+sscan"},
+			} {
+				require.NoError(t, admin.Do(ctx,
+					admin.B().Arbitrary("ACL", "SETUSER", user, "on", ">pw", "~*").Args(commands...).Build()).Error())
+			}
+
+			segs := map[string]valkeysegment.SegmentOptions{
+				snapAlpha: {Key: snapSetKey, VersionKey: "seg:alpha:version", Snapshot: true},
+			}
+
+			tests := []struct {
+				user        string
+				wantErrText string
+			}{
+				{user: userLookup, wantErrText: "the command SSCAN is not available"},
+				{user: userSnapshot},
+			}
+
+			for _, tt := range tests {
+				opt := srv.defaultOption()
+				opt.Username, opt.Password = tt.user, "pw"
+
+				prov, err := valkeysegment.Dial(opt, &valkeysegment.Options{Segments: segs, Timeout: e2eTimeout})
+				require.NoError(t, err)
+
+				t.Cleanup(func() {
+					shutdownCtx, cancel := context.WithTimeout(context.Background(), e2eTimeout)
+					defer cancel()
+
+					_ = prov.Shutdown(shutdownCtx)
+				})
+
+				err = prov.Init(ctx)
+				if tt.wantErrText == "" {
+					require.NoError(t, err, "the user %s may run every command", tt.user)
+
+					continue
+				}
+
+				require.ErrorIs(t, err, valkeysegment.ErrInit)
+				require.ErrorContains(t, err, tt.wantErrText)
+			}
+		})
+	}
 }

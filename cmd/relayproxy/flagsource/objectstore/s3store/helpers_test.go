@@ -16,3 +16,6 @@ func getQuery(extra ...string) url.Values {
 
 	return query
 }
+
+// helloBody is the body the tests of the store read.
+const helloBody = "hello"

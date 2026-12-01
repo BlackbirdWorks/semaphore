@@ -1,12 +1,29 @@
 package polling_test
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 func TestSource_Poll_Events(t *testing.T) {
@@ -144,4 +161,528 @@ func TestSource_Poll_FailedPass(t *testing.T) {
 	assert.Equal(t, uint64(1), src.Stats().Failures)
 	assert.NotEmpty(t, src.Stats().LastError)
 	assert.Equal(t, uint64(1), src.Stats().Passes)
+}
+
+// waitScheduler is the scheduler of the tests: each wait reports its length and blocks until the test lets it go, until
+// the source is nudged, or until the context ends.
+type waitScheduler struct {
+	waits   chan time.Duration
+	release chan struct{}
+}
+
+func newWaitScheduler() *waitScheduler {
+	return &waitScheduler{waits: make(chan time.Duration, 16), release: make(chan struct{})}
+}
+
+func (s *waitScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
+	s.waits <- d
+
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("test scheduler: %w", context.Cause(ctx))
+	case <-s.release:
+		return nil
+	case <-wake:
+		return nil
+	}
+}
+
+// running starts Run on a source and returns what the test needs to drive and stop it.
+type running struct {
+	out    chan flagsource.Event
+	done   chan error
+	cancel context.CancelFunc
+}
+
+func start(t *testing.T, src *polling.Source) *running {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	run := &running{out: make(chan flagsource.Event, 64), done: make(chan error, 1), cancel: cancel}
+
+	go func() { run.done <- src.Run(ctx, run.out) }()
+
+	t.Cleanup(cancel)
+
+	return run
+}
+
+func (r *running) stop(t *testing.T) {
+	t.Helper()
+
+	r.cancel()
+	require.NoError(t, <-r.done, "Run ends with its context and reports no error")
+}
+
+func TestSource_Run_PassesAndWaits(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, func(c *polling.Config) {
+		c.Scheduler, c.DisableJitter, c.PollInterval = sched, true, 10*time.Second
+	})
+
+	run := start(t, src)
+
+	// the first pass runs at once, then the source waits one interval
+	assert.Equal(t, 10*time.Second, <-sched.waits)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(drain(run.out)))
+
+	// a pass that fails makes the next wait longer (the interval doubles), and sends nothing
+	store.mu.Lock()
+	store.failList, store.failErr = true, errDown
+	store.mu.Unlock()
+
+	sched.release <- struct{}{}
+
+	assert.Equal(t, 20*time.Second, <-sched.waits)
+	assert.Empty(t, drain(run.out))
+	assert.Equal(t, uint64(1), src.Stats().Failures)
+
+	// the store is back: the wait is the interval again
+	store.mu.Lock()
+	store.failList = false
+	store.mu.Unlock()
+
+	sched.release <- struct{}{}
+
+	assert.Equal(t, 10*time.Second, <-sched.waits)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(drain(run.out)))
+
+	run.stop(t)
+}
+
+func drain(out chan flagsource.Event) []flagsource.Event {
+	var events []flagsource.Event
+
+	for {
+		select {
+		case ev := <-out:
+			events = append(events, ev)
+		default:
+			return events
+		}
+	}
+}
+
+func TestSource_RefreshAndNudge(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, func(c *polling.Config) { c.Scheduler, c.DisableJitter = sched, true })
+
+	run := start(t, src)
+
+	<-sched.waits
+	drain(run.out)
+
+	// a refresh asks for a pass that starts after the call and returns when it ended
+	store.put(fileA, flagFile(2))
+	require.NoError(t, src.Refresh(t.Context()))
+	assert.Equal(t, uint64(2), src.Stats().Passes)
+
+	events := drain(run.out)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.Equal(t, flagFile(2), string(events[0].Files[0].Bytes))
+
+	// a nudge asks for a pass too, and tells that it will run
+	<-sched.waits
+
+	store.put(fileA, flagFile(3))
+
+	assert.True(t, src.Nudge())
+	assert.Equal(t, polling.DefaultPollInterval, <-sched.waits)
+	assert.Equal(t, uint64(3), src.Stats().Passes)
+
+	// a source that waits after a failed pass drops a nudge, so a notification never makes it poll a failing store;
+	// a refresh still runs
+	store.mu.Lock()
+	store.failList, store.failErr = true, errDown
+	store.mu.Unlock()
+
+	require.Error(t, src.Refresh(t.Context()))
+	<-sched.waits
+
+	assert.False(t, src.Nudge())
+
+	run.stop(t)
+}
+
+// A request for a pass that came before a pass started is answered by that pass: no second pass is left behind.
+func TestSource_NudgeIsAnsweredByThePassThatStartsAfterIt(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, func(c *polling.Config) { c.Scheduler, c.DisableJitter = sched, true })
+
+	require.True(t, src.Nudge())
+
+	out := make(chan flagsource.Event, 64)
+
+	require.NoError(t, src.Poll(t.Context(), out))
+	assert.Equal(t, uint64(1), src.Stats().Passes)
+
+	run := start(t, src)
+
+	// the first pass of Run, and then it waits: the nudge was spent by the pass before, so nothing wakes it
+	<-sched.waits
+	assert.Equal(t, uint64(2), src.Stats().Passes)
+
+	// a refresh runs one pass of its own, and the count is exact
+	require.NoError(t, src.Refresh(t.Context()))
+	assert.Equal(t, uint64(3), src.Stats().Passes)
+
+	run.stop(t)
+}
+
+// An event is never dropped: a pass that finds the channel full waits for room, and ends with its context.
+func TestSource_Poll_BackPressure(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, nil)
+
+	out := make(chan flagsource.Event)
+	done := make(chan error, 1)
+
+	go func() { done <- src.Poll(t.Context(), out) }()
+
+	first := <-out
+	assert.Equal(t, flagsource.KindSet, first.Kind)
+
+	select {
+	case err := <-done:
+		require.FailNow(t, "the pass ended while an event was not taken", "%v", err)
+	default:
+	}
+
+	assert.Equal(t, flagsource.KindPass, (<-out).Kind)
+	require.NoError(t, <-done)
+	assert.Equal(t, uint64(1), src.Stats().Passes)
+
+	// a full channel and a context that ends: the pass stops with the error of the context and counts no pass
+	ctx, cancel := context.WithCancel(t.Context())
+
+	changed := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "b.yaml": setA})
+	other := newSource(t, changed, nil)
+
+	go func() { done <- other.Poll(ctx, make(chan flagsource.Event)) }()
+
+	cancel()
+
+	require.ErrorIs(t, <-done, context.Canceled)
+	assert.Equal(t, uint64(0), other.Stats().Passes)
+}
+
+func TestSource_SetSources(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{
+		fileA: flagFile(1), setsPrefix + "a.yaml": setA, "other/b.yaml": setA,
+	})
+	src := newSource(t, store, nil)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+
+	// a source on a connection that is not known is refused and nothing changes
+	_, err = src.SetSources([]polling.SourceSpec{{Connection: "elsewhere"}})
+	require.ErrorIs(t, err, polling.ErrUnknownConnection)
+
+	// the same places are no change
+	changed, err := src.SetSources([]polling.SourceSpec{sourceSpec()})
+	require.NoError(t, err)
+	assert.False(t, changed)
+
+	// the new places are used by the next pass: the flag set file below the old place is gone
+	changed, err = src.SetSources([]polling.SourceSpec{{Connection: connSrc, Prefix: "other"}})
+	require.NoError(t, err)
+	assert.True(t, changed)
+
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindGone, flagsource.KindPass}, kinds(events))
+}
+
+// A second Run while one runs is refused, and a Run that ended can be started again.
+func TestSource_Run_Twice(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, func(c *polling.Config) { c.Scheduler, c.DisableJitter = sched, true })
+
+	run := start(t, src)
+
+	<-sched.waits
+
+	require.ErrorIs(t, src.Run(t.Context(), make(chan flagsource.Event, 4)), polling.ErrRunning)
+
+	run.stop(t)
+
+	again := start(t, src)
+
+	<-sched.waits
+
+	again.stop(t)
+}
+
+// gateLister holds the first listing after it returned its page, until the test opens the gate: the pass that made it
+// is then past its listing and cannot see what is written afterwards.
+type gateLister struct {
+	*memStore
+
+	listed chan struct{}
+	open   chan struct{}
+	once   sync.Once
+}
+
+func (g *gateLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	page, err := g.memStore.List(ctx, req)
+
+	g.once.Do(func() {
+		close(g.listed)
+
+		select {
+		case <-g.open:
+		case <-ctx.Done():
+		}
+	})
+
+	return page, err
+}
+
+// A Refresh made while a pass is past its listing is not answered by that pass: a pass that starts after the call
+// answers it, and what it reports includes a write made before the call.
+func TestSource_Refresh_IsNotAnsweredByAPassPastItsListing(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA, fileB: flagFile(2)})
+	gate := &gateLister{memStore: store, listed: make(chan struct{}), open: make(chan struct{})}
+
+	src := newSource(t, store, func(c *polling.Config) {
+		c.Scheduler, c.DisableJitter = sched, true
+		c.Backends = map[string]polling.Backend{connSrc: {Store: store, Lister: gate}}
+	})
+
+	run := start(t, src)
+
+	// the first pass of Run has listed one flag set file and is held there
+	<-gate.listed
+
+	// a write before the refresh: only a listing that starts after it sees the second flag set file
+	store.put(setsPrefix+"b.yaml", setB)
+
+	refreshed := make(chan error, 1)
+
+	go func() { refreshed <- src.Refresh(t.Context()) }()
+
+	close(gate.open)
+
+	require.NoError(t, <-refreshed)
+
+	// the refresh ended with a second pass, not with the one that was held
+	assert.Equal(t, uint64(2), src.Stats().Passes)
+
+	var presents []int
+
+	for len(run.out) > 0 {
+		if ev := <-run.out; ev.Kind == flagsource.KindPass {
+			presents = append(presents, len(ev.Present))
+		}
+	}
+
+	assert.Equal(t, []int{1, 2}, presents, "the held pass saw one flag set file, the pass after the refresh saw both")
+
+	run.stop(t)
+}
+
+// The failure of an HTTP store that the flag set names holds neither the value of its header nor the path of the
+// request: not the events, not the status, not the log.
+func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
+	t.Parallel()
+
+	const (
+		marker     = "tok-3a9f-do-not-print"
+		markerPath = "private-9c41-path"
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "down "+marker, http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+
+	store, err := httpstore.New(&httpstore.Config{
+		BaseURL: srv.URL + "/" + markerPath, Headers: map[string]string{"Authorization": "Bearer " + marker},
+	})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = store.Close() })
+
+	var logged bytes.Buffer
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{"web": {Store: store}},
+		Default: &flagsource.SetFile{
+			APIKeys: []string{"k"},
+			Flags:   []flagsource.Entry{{Connection: "web", Key: "flags/a.yaml"}},
+		},
+		Logger: slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+	require.NoError(t, err)
+
+	events, passErr := pass(t, src)
+	require.ErrorIs(t, passErr, polling.ErrPass)
+
+	status, err := json.Marshal(src.Stats())
+	require.NoError(t, err)
+
+	assert.NotEmpty(t, logged.String(), "the failure is logged")
+
+	for name, out := range map[string]string{
+		"events": fmt.Sprintf("%+v", events), "status": string(status), "log": logged.String(),
+		"error": passErr.Error(), "verb": fmt.Sprintf("%+v", src.Stats()),
+	} {
+		assert.NotContains(t, out, marker, name)
+		assert.NotContains(t, out, markerPath, name)
+	}
+}
+
+// tracedStore is a store whose requests are client spans of the context they get: what an instrumented client does.
+type tracedStore struct {
+	*memStore
+
+	tracer trace.Tracer
+}
+
+func (s *tracedStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	_, span := s.tracer.Start(ctx, "store.get", trace.WithSpanKind(trace.SpanKindClient))
+	defer span.End()
+
+	return s.memStore.Get(ctx, req)
+}
+
+func (s *tracedStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	_, span := s.tracer.Start(ctx, "store.list", trace.WithSpanKind(trace.SpanKindClient))
+	defer span.End()
+
+	return s.memStore.List(ctx, req)
+}
+
+func spanAttributes(span sdktrace.ReadOnlySpan) map[string]string {
+	out := map[string]string{}
+
+	for _, kv := range span.Attributes() {
+		out[string(kv.Key)] = kv.Value.String()
+	}
+
+	return out
+}
+
+func TestSource_Poll_Tracing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		wantResult string
+		wantStatus codes.Code
+		failList   bool
+		failGet    bool
+		wantErr    bool
+	}{
+		{name: "a pass that worked", wantResult: "ok", wantStatus: codes.Unset},
+		{
+			name: "a pass that cannot list fails", failList: true, wantResult: "failed",
+			wantStatus: codes.Error, wantErr: true,
+		},
+		{
+			name: "a pass that cannot read is incomplete", failGet: true, wantResult: "incomplete",
+			wantStatus: codes.Error, wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+			t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+			mem := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+			mem.failList, mem.failGet, mem.failErr = tt.failList, tt.failGet, errDown
+
+			store := &tracedStore{memStore: mem, tracer: provider.Tracer("test")}
+
+			src, err := polling.New(&polling.Config{
+				Backends:    map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
+				Sources:     []polling.SourceSpec{sourceSpec()},
+				Concurrency: 2,
+				Tracing:     tracing.New(provider, nil, nil),
+			})
+			require.NoError(t, err)
+
+			_, err = pass(t, src)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			ended := sink.Ended()
+
+			var parent sdktrace.ReadOnlySpan
+
+			for _, span := range ended {
+				if span.Name() == "flagsource.pass" {
+					parent = span
+				}
+			}
+
+			require.NotNil(t, parent, "a pass has a span")
+			assert.Equal(t, trace.SpanKindInternal, parent.SpanKind())
+			assert.False(t, parent.Parent().IsValid(), "the pass is the root of its trace")
+			assert.Equal(t, tt.wantStatus, parent.Status().Code)
+
+			attrs := spanAttributes(parent)
+			assert.Equal(t, tt.wantResult, attrs["semaphore.flagsource.result"])
+			assert.Equal(t, `["src"]`, attrs["semaphore.flagsource.connections"])
+			assert.Equal(t, `["`+setsPrefix+`"]`, attrs["semaphore.flagsource.prefixes"])
+
+			if tt.wantResult != "failed" {
+				assert.Equal(t, "1", attrs["semaphore.flagsource.listed"])
+			}
+
+			requests := 0
+
+			for _, span := range ended {
+				if span.Name() == "store.list" || span.Name() == "store.get" {
+					requests++
+
+					assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID(), "no orphan request")
+					assert.Equal(t, parent.SpanContext().TraceID(), span.SpanContext().TraceID())
+				}
+			}
+
+			assert.Positive(t, requests)
+		})
+	}
+}
+
+// A source without providers builds no span object: nothing is recorded, and the answers are the same.
+func TestSource_Poll_TracingOff(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, func(cfg *polling.Config) { cfg.Tracing = tracing.Providers{} })
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	assert.Len(t, events, 2)
 }

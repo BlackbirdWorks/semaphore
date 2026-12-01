@@ -2,15 +2,19 @@ package valkeysegment_test
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
@@ -1085,4 +1089,301 @@ func TestExistsTrustsNothingOfABatchWithAWrongShape(t *testing.T) {
 
 	assert.Equal(t, &valkeysegment.LookupError{Class: valkeysegment.ClassProtocol, Failed: 2, Total: 2}, err)
 	assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, got)
+}
+
+func TestClientOption(t *testing.T) {
+	t.Parallel()
+
+	// a command is built by the builder of a client, which only needs to connect
+	client, err := valkey.NewClient(*newStubServer(t).clientOption())
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	builder := client.B()
+
+	sscan := builder.Sscan().Key("k").Cursor(0).Build()
+	get := builder.Get().Key("k").Build()
+	smismember := builder.Smismember().Key("k").Member("a").Build()
+	exists := builder.Exists().Key("k").Build()
+	toReplicas := func(valkey.Completed) bool { return true }
+
+	tests := []struct {
+		name                 string
+		wantUser             string
+		replicaCommands      []valkey.Completed
+		wantRouted           []bool
+		wantAddress          []string
+		opts                 valkeysegment.Options
+		base                 valkey.ClientOption
+		wantBlockingPipeline int
+		wantAlways           bool
+		wantDisableRetry     bool
+		wantReplicaChoice    bool
+	}{
+		{
+			name: "defaults are safe", wantAlways: true, wantDisableRetry: true, wantBlockingPipeline: math.MaxInt,
+		},
+		{
+			name: "always", opts: valkeysegment.Options{Pipelining: valkeysegment.PipeliningAlways},
+			wantAlways: true, wantDisableRetry: true, wantBlockingPipeline: math.MaxInt,
+		},
+		{
+			name: "auto is the library default", opts: valkeysegment.Options{Pipelining: valkeysegment.PipeliningAuto},
+			wantDisableRetry: true, wantBlockingPipeline: math.MaxInt,
+		},
+		{
+			name: "retry", opts: valkeysegment.Options{Retry: true}, wantAlways: true,
+			wantBlockingPipeline: math.MaxInt,
+		},
+		{
+			name: "blocking pipeline threshold", opts: valkeysegment.Options{BlockingPipeline: 500},
+			wantAlways: true, wantDisableRetry: true, wantBlockingPipeline: 500,
+		},
+		{
+			name: "the settings of the client are overridden and the rest is kept",
+			base: valkey.ClientOption{
+				InitAddress: []string{"a:1"}, Username: "u", DisableAutoPipelining: true, BlockingPipeline: 7,
+			},
+			wantAddress: []string{"a:1"}, wantUser: "u", wantAlways: true, wantDisableRetry: true,
+			wantBlockingPipeline: math.MaxInt,
+		},
+		{
+			name: "no replica choice stays none", wantAlways: true, wantDisableRetry: true,
+			wantBlockingPipeline: math.MaxInt,
+		},
+		{
+			name: "a snapshot read never goes to a replica, the other commands keep the choice of the caller",
+			base: valkey.ClientOption{SendToReplicas: toReplicas}, wantAlways: true, wantDisableRetry: true,
+			wantBlockingPipeline: math.MaxInt, wantReplicaChoice: true,
+			replicaCommands: []valkey.Completed{sscan, get, smismember, exists},
+			wantRouted:      []bool{false, false, true, true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			before := tt.base
+
+			got := valkeysegment.ClientOption(&tt.base, &tt.opts)
+
+			assert.Equal(t, tt.wantAlways, got.AlwaysPipelining)
+			assert.False(t, got.DisableAutoPipelining)
+			assert.True(t, got.DisableCache, "lookups are never cached by the client")
+			assert.Equal(t, tt.wantDisableRetry, got.DisableRetry)
+			assert.Equal(t, tt.wantBlockingPipeline, got.BlockingPipeline)
+			assert.Equal(t, tt.wantAddress, got.InitAddress)
+			assert.Equal(t, tt.wantUser, got.Username)
+			assert.Equal(t, before.BlockingPipeline, tt.base.BlockingPipeline, "the base is not changed")
+			assert.Equal(t, tt.wantReplicaChoice, got.SendToReplicas != nil)
+
+			if tt.wantReplicaChoice {
+				routed := make([]bool, 0, len(tt.replicaCommands))
+				for _, cmd := range tt.replicaCommands {
+					routed = append(routed, got.SendToReplicas(cmd))
+				}
+
+				require.Equal(t, tt.wantRouted, routed)
+			}
+		})
+	}
+}
+
+const (
+	nameKeysLayout = "keys layout"
+	shutdownBound  = 5 * time.Second
+	// conformTimeout is the call timeout of the conformance run. PipeliningAuto sees the cancel of a caller only when
+	// the deadline of the call passes (see Pipelining), so the case that cancels a held call ends by this timeout: it
+	// must stay under the bound of the suite, and be far above the time that a starved machine needs to answer a
+	// lookup of the stub. The default of 100 ms is a real-time race for that answer.
+	conformTimeout = 2 * time.Second
+)
+
+// stubRacer makes a set of the stub server appear when the first command of a lookup has been served or queued.
+type stubRacer struct{ srv *stubServer }
+
+func (r stubRacer) LoadDuringLookup(seg string, members []string) {
+	key := "seg:{" + seg + "}"
+
+	r.srv.removeSet(key)
+
+	var once sync.Once
+
+	r.srv.OnCommand(func(string) {
+		once.Do(func() { r.srv.setMembers(key, members...) })
+	})
+}
+
+func TestProviderConformsOnTheStubServer(t *testing.T) {
+	t.Parallel()
+
+	layouts := []struct {
+		name   string
+		layout valkeysegment.Layout
+	}{
+		{name: "set layout", layout: valkeysegment.LayoutSet},
+		{name: nameKeysLayout, layout: valkeysegment.LayoutKeys},
+	}
+
+	modes := []valkeysegment.Pipelining{
+		valkeysegment.PipeliningAlways,
+		valkeysegment.PipeliningAuto,
+	}
+
+	for _, tt := range layouts {
+		for _, mode := range modes {
+			t.Run(tt.name+"/"+string(mode), func(t *testing.T) {
+				t.Parallel()
+
+				segmenttest.Run(t, func(data segmenttest.Data) (segmenttest.Fixture, error) {
+					srv := newStubServer(t)
+					segs := map[string]valkeysegment.SegmentOptions{}
+
+					for name, ids := range data {
+						if tt.layout == valkeysegment.LayoutSet {
+							segs[name] = valkeysegment.SegmentOptions{Key: "seg:{" + name + "}"}
+							srv.setMembers("seg:{"+name+"}", ids...)
+
+							continue
+						}
+
+						segs[name] = valkeysegment.SegmentOptions{
+							Layout: valkeysegment.LayoutKeys,
+							Key:    "seg:" + name + ":",
+						}
+
+						for _, id := range ids {
+							srv.setKey("seg:" + name + ":" + id)
+						}
+					}
+
+					prov, err := valkeysegment.Dial(
+						srv.clientOption(),
+						&valkeysegment.Options{
+							MissingKey: valkeysegment.MissingUnknown,
+							Segments:   segs,
+							Pipelining: mode,
+							Timeout:    conformTimeout,
+						},
+					)
+					if err != nil {
+						return segmenttest.Fixture{}, err
+					}
+
+					closeFixture := func() {
+						srv.Release() // a held command must end before Shutdown waits for it
+
+						ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
+						defer cancel()
+
+						_ = prov.Shutdown(ctx)
+					}
+
+					fixture := segmenttest.Fixture{
+						Provider: prov,
+						Missing:  segment.MissingUnknown,
+						Backend:  srv,
+						Close:    closeFixture,
+					}
+
+					if tt.layout == valkeysegment.LayoutSet {
+						fixture.Racer = stubRacer{srv: srv}
+					}
+
+					return fixture, nil
+				}, nil)
+			})
+		}
+	}
+}
+
+func TestProviderAtomicExistence(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		atomic     *bool
+		name       string
+		missing    valkeysegment.MissingKey
+		wantAtomic bool
+	}{
+		{name: "unknown, default", missing: valkeysegment.MissingUnknown, wantAtomic: true},
+		{name: "unknown, atomic true", missing: valkeysegment.MissingUnknown, atomic: new(true), wantAtomic: true},
+		{name: "unknown, atomic false", missing: valkeysegment.MissingUnknown, atomic: new(false)},
+		{name: "notMember, default has no existence check", missing: valkeysegment.MissingNotMember},
+		{name: "missingKey unset is notMember", missing: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := atomicOptions(nil)
+			opts.MissingKey = tt.missing
+			opts.Atomic = tt.atomic
+
+			prov := newProvider(t, loaded(t), opts)
+
+			assert.Equal(t, tt.wantAtomic, prov.AtomicExistence())
+			assert.Equal(t, tt.wantAtomic, segment.HasAtomicExistence(prov))
+		})
+	}
+}
+
+// TestAtomicExistenceWhenASetIsCreated creates the set when the first command of the lookup has been served or
+// queued: the atomic check sees the set whole, the plain pair reads EXISTS first and gives an unknown or a member.
+func TestAtomicExistenceWhenASetIsCreated(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		atomic     *bool
+		name       string
+		wantStates []segment.State
+	}{
+		{name: "atomic", wantStates: []segment.State{segment.Member, segment.NotMember}},
+		{
+			name: "off: the existence check ran first, so a non-member of the new set is unknown", atomic: new(false),
+			wantStates: []segment.State{segment.Member, segment.Unknown},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+
+			var once sync.Once
+
+			srv.OnCommand(func(string) {
+				once.Do(func() { srv.setMembers(keyBeta, idAlice) })
+			})
+
+			opts := atomicOptions(nil)
+			opts.Atomic = tt.atomic
+
+			prov := newProvider(t, srv, opts)
+			lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, "zed")}
+
+			require.NoError(t, prov.Contains(context.Background(), lookups))
+			assert.Equal(t, tt.wantStates, states(lookups))
+		})
+	}
+}
+
+// The provider states the behaviour of its store: it starts, stops, reports on and checks the existence of it.
+func TestProvider_CapabilitiesStateTheLifecycle(t *testing.T) {
+	t.Parallel()
+
+	prov := newProvider(t, loaded(t), atomicOptions(nil))
+
+	caps := prov.Capabilities()
+
+	assert.Same(t, prov, caps.Initializer)
+	assert.Same(t, prov, caps.Shutdowner)
+	assert.Same(t, prov, caps.Existencer)
+	assert.Same(t, prov, caps.Health)
+	assert.Same(t, prov, caps.Atomic)
+	assert.Nil(t, caps.Stale)
+	assert.False(t, caps.AnswersFromMemory)
 }
