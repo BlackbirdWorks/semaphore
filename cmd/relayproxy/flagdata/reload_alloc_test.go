@@ -44,8 +44,9 @@ func leastAllocs(samples int, work func()) float64 {
 // engine, the list of the keys) is inside what is measured. The guard of the builder
 // (TestBuilder_Build_AllocationsBudget) does not see it: the validation runs before the builder, and a reload that
 // read the file three more times than needed passed that guard. The flag file holds 1,000 flags (a third of them with
-// a query, which the flag check compiles). The rows: a first load; a reload of a file whose bytes changed and no flag did; one flag changed; every flag changed; and
-// a rewrite of the same bytes (the date moved), which costs no read of the file.
+// a query, which the flag check compiles). The rows: a first load; a reload of a file whose bytes changed and no flag
+// did; one flag changed; every flag changed; and a rewrite of the same bytes (the date moved), which costs no read of
+// the file.
 //
 // The rule of the budgets is the one of the guard of the builder: the figure that was measured, up to 10% above
 // it passes. The test is not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
