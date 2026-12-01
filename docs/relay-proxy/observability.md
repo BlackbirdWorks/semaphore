@@ -61,7 +61,7 @@ See the [OpenTelemetry SDK environment variables docs](https://opentelemetry.io/
 | Variable | Honoured | Note |
 |---|---|---|
 | `OTEL_SDK_DISABLED` | yes | `true` turns everything off |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | yes | any of them alone switches the signal on; `observability.tracing.otlpEndpoint` wins over all of them |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | yes | the endpoint of a signal is used as given; with `http/protobuf` the general one gets `/v1/traces` and `/v1/metrics` appended; any of them alone switches the signal on; `observability.tracing.otlpEndpoint` wins over all of them |
 | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` | yes | `otlp`, `console` switch the signal on; `none` switches it off |
 | `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | yes | used when `observability.tracing.sampler` is not set; `jaeger_remote` is built by the relay |
 | `OTEL_PROPAGATORS` | yes | read by the official `autoprop` package; default `tracecontext,baggage`; `b3`, `jaeger`, `ot` work |
@@ -73,21 +73,6 @@ Beside them the bootstrap file has `observability.tracing.otlpEndpoint`, `servic
 
 > [!WARNING]
 > OpenTelemetry metrics use the same OTLP endpoint as traces. Trace-only backends (such as Jaeger) return `404` for metrics, causing an `OTel error` log once per export interval (60s by default) without affecting requests. Set `OTEL_METRICS_EXPORTER=none` to disable metrics export, or send telemetry to a collector that supports both.
-
-### Datadog
-
-A Datadog Agent with the OTLP receiver needs only variables:
-
-```shell
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://<agent>:4318
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # the default when unset
-export OTEL_SERVICE_NAME=my-relay
-export OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod
-```
-
-- For gRPC use `http://<agent>:4317` with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`.
-- The Agent must enable `otlp_config.receiver.protocols.http` (or `grpc`).
-- Add `OTEL_METRICS_EXPORTER=none` when you want traces only.
 
 ### OpenTelemetry metrics
 

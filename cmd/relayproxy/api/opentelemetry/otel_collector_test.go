@@ -125,3 +125,47 @@ func TestOtelService_Environment_EndpointOfTheFileWins(t *testing.T) {
 	assert.Equal(t, "/v1/traces", <-filePaths)
 	assert.Empty(t, envPaths)
 }
+
+// The endpoint of a signal is used as given, the general one gets the path of the signal appended (http/protobuf).
+func TestOtelService_Environment_EndpointPaths(t *testing.T) {
+	tests := []struct {
+		env      func(url string) map[string]string
+		name     string
+		wantPath string
+	}{
+		{
+			name:     "the general endpoint gets the path of the signal",
+			env:      func(url string) map[string]string { return map[string]string{envEndpoint: url + "/base"} },
+			wantPath: "/base/v1/traces",
+		},
+		{
+			name: "the endpoint of the traces is used as given",
+			env: func(url string) map[string]string {
+				return map[string]string{envEndpoint: url + "/base", envTracesEndpoint: url + "/custom/spans"}
+			},
+			wantPath: "/custom/spans",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			collector, paths := collectorOf(t, nil)
+
+			env := environment(tt.env(collector.URL))
+			env[envProtocol] = protoHTTP
+			env[envMetrics] = noneValue
+
+			for name, value := range env {
+				t.Setenv(name, value)
+			}
+
+			svc := opentelemetry.NewOtelService()
+
+			require.NoError(t, svc.Init(t.Context(), &opentelemetry.Settings{}))
+			assert.True(t, startedSpan(t, &svc, false))
+			require.NoError(t, svc.Stop(t.Context()))
+
+			assert.Equal(t, tt.wantPath, <-paths)
+		})
+	}
+}
