@@ -347,7 +347,10 @@ func TestClassify(t *testing.T) {
 		{name: "the call deadline passed", err: errDial, call: redisproto.Call{Timer: context.DeadlineExceeded},
 			want: redisproto.ClassTimeout},
 		{name: "the caller deadline passed", err: errDial, call: redisproto.Call{Caller: context.DeadlineExceeded},
-			want: redisproto.ClassTimeout},
+			want: redisproto.ClassCanceled},
+		{name: "the caller deadline and the call deadline passed", err: context.DeadlineExceeded,
+			call: redisproto.Call{Caller: context.DeadlineExceeded, Timer: context.DeadlineExceeded},
+			want: redisproto.ClassCanceled},
 		{name: "the error is a deadline", err: wrapped(context.DeadlineExceeded), want: redisproto.ClassTimeout},
 		{name: "a network timeout", err: timeoutError{}, want: redisproto.ClassTimeout},
 		{name: "a reply of the wrong shape", err: errDial, reading: redisproto.Reading{Protocol: true},
@@ -369,10 +372,25 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-func TestClassOfContext(t *testing.T) {
+func TestCallerDeadline(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, redisproto.ClassCanceled, redisproto.ClassOfContext(context.Canceled))
-	assert.Equal(t, redisproto.ClassTimeout, redisproto.ClassOfContext(context.DeadlineExceeded))
-	assert.Equal(t, redisproto.ClassTimeout, redisproto.ClassOfContext(fmt.Errorf("x: %w", context.DeadlineExceeded)))
+	tests := []struct {
+		err  error
+		name string
+		want bool
+	}{
+		{name: "no error"},
+		{name: "a cancel", err: context.Canceled},
+		{name: "a deadline", err: context.DeadlineExceeded, want: true},
+		{name: "a wrapped deadline", err: fmt.Errorf("x: %w", context.DeadlineExceeded), want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, redisproto.CallerDeadline(tt.err))
+		})
+	}
 }

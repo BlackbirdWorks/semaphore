@@ -40,9 +40,12 @@ func Classes() []Class { return redisproto.Classes() }
 var (
 	// ErrCanceled is wrapped by a LookupError of ClassCanceled: the caller left. It matches [context.Canceled].
 	ErrCanceled = newContextError("redis segment: context ended", context.Canceled)
-	// ErrTimeout is wrapped by a LookupError of ClassTimeout: a deadline passed. It matches
+	// ErrTimeout is wrapped by a LookupError of ClassTimeout: the timeout of the provider passed. It matches
 	// [context.DeadlineExceeded].
 	ErrTimeout = newContextError("redis segment: timeout", context.DeadlineExceeded)
+	// ErrCallerDeadline is wrapped by a LookupError of ClassCanceled when the deadline of the caller passed: the
+	// caller's affair, not a failure of the store. It matches [context.DeadlineExceeded], not ErrTimeout.
+	ErrCallerDeadline = newContextError("redis segment: the deadline of the caller passed", context.DeadlineExceeded)
 	// ErrUnavailable is wrapped by a LookupError of ClassUnavailable.
 	ErrUnavailable = errors.New("redis segment: store unavailable")
 	// ErrServer is wrapped by a LookupError of ClassServer.
@@ -83,6 +86,8 @@ var (
 type LookupError struct {
 	// Class is the most severe class among the failures of the call.
 	Class Class
+	// CallerDeadline tells that a ClassCanceled call ended because the deadline of the caller passed (not a cancel).
+	CallerDeadline bool
 	// Failed is the number of lookups left Unknown by a failure.
 	Failed int
 	// Total is the number of lookups of the call.
@@ -98,6 +103,10 @@ func (e *LookupError) Error() string {
 func (e *LookupError) Unwrap() error {
 	switch e.Class {
 	case ClassCanceled:
+		if e.CallerDeadline {
+			return ErrCallerDeadline
+		}
+
 		return ErrCanceled
 	case ClassTimeout:
 		return ErrTimeout
@@ -118,10 +127,10 @@ func (e *LookupError) Unwrap() error {
 // (see [segment.IsStoreAnswered]).
 type answeredError struct{ redisproto.AnsweredError }
 
-// sentinelOf is the sentinel of a class that stands for a context that ended.
-func sentinelOf(class Class) error {
-	if class == ClassTimeout {
-		return ErrTimeout
+// contextSentinel is the sentinel of a context that ended: the deadline of the caller or a cancel.
+func contextSentinel(ctxErr error) error {
+	if redisproto.CallerDeadline(ctxErr) {
+		return ErrCallerDeadline
 	}
 
 	return ErrCanceled

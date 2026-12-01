@@ -68,6 +68,7 @@ func TestCallEndings(t *testing.T) {
 		wantHealth   string
 		timeout      time.Duration
 		wantClass    redissegment.Class
+		wantDeadline bool
 		wantTimeouts uint64
 		wantCanceled uint64
 	}{
@@ -102,7 +103,7 @@ func TestCallEndings(t *testing.T) {
 
 				return prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
 			},
-			wantClass: redissegment.ClassTimeout, wantTimeouts: 1, // nothing was sent: the health says nothing
+			wantClass: redissegment.ClassCanceled, wantDeadline: true, wantCanceled: 1,
 		},
 		{
 			name: "the caller cancelled during the call", timeout: time.Hour,
@@ -124,7 +125,7 @@ func TestCallEndings(t *testing.T) {
 
 				return inflight(ctx, t, prov, hold, expire)
 			},
-			wantClass: redissegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
+			wantClass: redissegment.ClassCanceled, wantDeadline: true, wantCanceled: 1,
 		},
 		{
 			name: "the provider was shut down during the call", timeout: time.Hour,
@@ -162,10 +163,13 @@ func TestCallEndings(t *testing.T) {
 
 			require.ErrorAs(t, err, &lookupErr)
 			assert.Equal(t, tt.wantClass, lookupErr.Class)
-			assert.Equal(t, tt.wantClass == redissegment.ClassCanceled, errors.Is(err, context.Canceled),
-				"errors.Is context.Canceled")
-			assert.Equal(t, tt.wantClass == redissegment.ClassTimeout, errors.Is(err, context.DeadlineExceeded),
-				"errors.Is context.DeadlineExceeded")
+			assert.Equal(
+				t,
+				tt.wantClass == redissegment.ClassCanceled && !tt.wantDeadline,
+				errors.Is(err, context.Canceled),
+			)
+			assert.Equal(t, tt.wantClass == redissegment.ClassTimeout || tt.wantDeadline,
+				errors.Is(err, context.DeadlineExceeded))
 			assert.Equal(t, tt.wantHealth, prov.Health().Failure)
 
 			stats := counters.Snapshot()

@@ -12,14 +12,15 @@ type Class uint8
 const (
 	// ClassNone means no failure.
 	ClassNone Class = iota
-	// ClassCanceled means the caller left: its context was cancelled (the client is gone, the process is shutting
-	// down) or the provider was shut down during the call. The store did nothing wrong: it is neither a timeout nor
-	// a failure of the store, and it does not change the health of the provider. The error satisfies
-	// [errors.Is] with [context.Canceled].
+	// ClassCanceled means the call ended by the affair of its caller: its context was cancelled (the client is gone,
+	// the process is shutting down) or its deadline passed, or the provider was shut down during the call. The store
+	// did nothing wrong: it is neither a timeout nor a failure of the store, and it does not change the health of
+	// the provider. The error satisfies [errors.Is] with [context.Canceled] for a cancel and with
+	// [context.DeadlineExceeded] for a deadline of the caller.
 	ClassCanceled
-	// ClassTimeout means a deadline passed: the per-call timeout of the provider, the deadline of the context of
-	// the caller, or a network timeout. The store was too slow; it counts as a failure of the store. The error
-	// satisfies [errors.Is] with [context.DeadlineExceeded].
+	// ClassTimeout means the store was too slow: the per-call timeout of the provider passed while the caller was
+	// still waiting, or a network timeout. It counts as a failure of the store. A deadline that came from the
+	// caller is [ClassCanceled]. The error satisfies [errors.Is] with [context.DeadlineExceeded].
 	ClassTimeout
 	// ClassUnavailable means the store could not be reached or the connection broke.
 	ClassUnavailable
@@ -88,20 +89,21 @@ type Reading struct {
 
 // endedBy tells whether the error or one of the contexts of the call ended with cause.
 func endedBy(err error, call Call, cause error) bool {
-	return errors.Is(err, cause) || errors.Is(call.Caller, cause) || errors.Is(call.Timer, cause)
+	return errors.Is(err, cause) || errors.Is(call.Timer, cause)
 }
 
 // Classify returns the class of the error of a call. The rule:
 //
-//   - the caller left (a context of the call was cancelled, or the error is [context.Canceled]), or the provider was
-//     shut down and the error is a lost connection: [ClassCanceled]. It is no timeout and no failure of the store;
+//   - the context of the caller ended (cancelled, or its deadline passed, also when both happened), a context of the
+//     call was cancelled, or the error is [context.Canceled], or the provider was shut down and the error is a lost
+//     connection: [ClassCanceled]. It is no timeout and no failure of the store;
 //   - a reply that is not the one of the command: [ClassProtocol];
-//   - a deadline passed (the one of the call, the one of the caller's context, or a network timeout): [ClassTimeout];
+//   - the timeout of the provider passed while the caller was still waiting, or a network timeout: [ClassTimeout];
 //   - an error reply of the store: [ClassServer];
 //   - anything else (a lost or refused connection): [ClassUnavailable].
 func Classify(err error, call Call, reading Reading) Class {
 	switch {
-	case endedBy(err, call, context.Canceled):
+	case call.Caller != nil, endedBy(err, call, context.Canceled):
 		return ClassCanceled
 	case reading.Protocol:
 		return ClassProtocol
@@ -124,13 +126,8 @@ func Classify(err error, call Call, reading Reading) Class {
 	return ClassUnavailable
 }
 
-// ClassOfContext is the class of a call that did not start because its context had ended already: [ClassCanceled]
-// for a cancel, [ClassTimeout] for a deadline that passed. Nothing was sent, so the health of the provider is not
-// told.
-func ClassOfContext(ctxErr error) Class {
-	if errors.Is(ctxErr, context.DeadlineExceeded) {
-		return ClassTimeout
-	}
-
-	return ClassCanceled
+// CallerDeadline tells whether the error of the context of the caller is a deadline that passed (and not a cancel).
+// The class of such a call is still [ClassCanceled]; the error says which of the two it was.
+func CallerDeadline(ctxErr error) bool {
+	return errors.Is(ctxErr, context.DeadlineExceeded)
 }

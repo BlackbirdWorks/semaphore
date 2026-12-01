@@ -367,6 +367,11 @@ func (r *result) classify(err error) Class {
 		redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
 }
 
+// callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed.
+func (r *result) callerDeadline() bool {
+	return r.class == ClassCanceled && redisproto.CallerDeadline(r.ctx.Err())
+}
+
 func (r *result) fail(n int, class Class) {
 	r.failed += n
 	// keep the most severe class (the lowest value that is not none)
@@ -969,9 +974,10 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
 		obs.Unknown = len(lookups)
-		obs.Failure = redisproto.ClassOfContext(ctxErr)
+		obs.Failure = ClassCanceled
 
-		return &LookupError{Class: obs.Failure, Failed: len(lookups), Total: len(lookups)}
+		return &LookupError{Class: obs.Failure, CallerDeadline: redisproto.CallerDeadline(ctxErr),
+			Failed: len(lookups), Total: len(lookups)}
 	}
 
 	callCtx, cancel := p.callContext(ctx)
@@ -992,7 +998,8 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 
 	obs.Failure = res.class
 
-	return &LookupError{Class: res.class, Failed: res.failed, Total: len(lookups)}
+	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(), Failed: res.failed,
+		Total: len(lookups)}
 }
 
 // admit lets a call in unless Shutdown has begun. The check and the Add are one step under the lock, so Shutdown

@@ -528,6 +528,21 @@ func (r *result) classify(err error) Class {
 		redisproto.Reading{Protocol: errors.Is(err, ErrProtocol), Reply: isReply})
 }
 
+// callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed.
+func (r *result) callerDeadline() bool {
+	return r.class == ClassCanceled && redisproto.CallerDeadline(r.ctx.Err())
+}
+
+// sentinel is the sentinel of the error of a failed class; a ClassCanceled call says whether the caller's deadline
+// passed.
+func (r *result) sentinel(class Class) error {
+	if class == ClassCanceled {
+		return contextSentinel(r.ctx.Err())
+	}
+
+	return (&LookupError{Class: class}).Unwrap()
+}
+
 // boolToInt is 1 for true.
 func boolToInt(flag bool) int {
 	if flag {
@@ -727,7 +742,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
-		return fmt.Errorf("%w: %w", ErrInit, sentinelOf(redisproto.ClassOfContext(ctxErr)))
+		return fmt.Errorf("%w: %w", ErrInit, contextSentinel(ctxErr))
 	}
 
 	defer func() {
@@ -803,7 +818,12 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
-		return out, &LookupError{Class: redisproto.ClassOfContext(ctxErr), Failed: asked, Total: len(names)}
+		return out, &LookupError{
+			Class:          ClassCanceled,
+			CallerDeadline: redisproto.CallerDeadline(ctxErr),
+			Failed:         asked,
+			Total:          len(names),
+		}
 	}
 
 	err := p.askExists(ctx, names, asked, out)
@@ -876,7 +896,12 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 	if res.failed > 0 {
 		p.record(res.class)
 
-		return &LookupError{Class: res.class, Failed: res.failed, Total: len(names)}
+		return &LookupError{
+			Class:          res.class,
+			CallerDeadline: res.callerDeadline(),
+			Failed:         res.failed,
+			Total:          len(names),
+		}
 	}
 
 	p.record(ClassNone)
@@ -1016,7 +1041,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, probe.Name, ErrServer)
 		}
 
-		return fmt.Errorf("%w: %w", ErrInit, (&LookupError{Class: class}).Unwrap())
+		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(class))
 	}
 
 	return nil
@@ -1074,7 +1099,7 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, each.name, ErrServer)
 		}
 
-		return fmt.Errorf("%w: %w", ErrInit, (&LookupError{Class: class}).Unwrap())
+		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(class))
 	}
 
 	return nil
@@ -1172,9 +1197,10 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
 		obs.Unknown = len(lookups)
-		obs.Failure = redisproto.ClassOfContext(ctxErr)
+		obs.Failure = ClassCanceled
 
-		return &LookupError{Class: obs.Failure, Failed: len(lookups), Total: len(lookups)}
+		return &LookupError{Class: obs.Failure, CallerDeadline: redisproto.CallerDeadline(ctxErr),
+			Failed: len(lookups), Total: len(lookups)}
 	}
 
 	callCtx, cancel := p.callContext(ctx)
@@ -1214,7 +1240,8 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 
 	obs.Failure = res.class
 
-	return &LookupError{Class: res.class, Failed: res.failed, Total: len(lookups)}
+	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(), Failed: res.failed,
+		Total: len(lookups)}
 }
 
 // build groups the lookups by store command.

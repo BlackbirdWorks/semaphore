@@ -23,7 +23,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
-		return fmt.Errorf("%w: %w", ErrInit, sentinelOf(redisproto.ClassOfContext(ctxErr)))
+		return fmt.Errorf("%w: %w", ErrInit, contextSentinel(ctxErr))
 	}
 
 	defer func() {
@@ -43,16 +43,16 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	// PING has no key: a cluster client refuses it in the same DoMulti as commands of keys
 	pings := p.client.DoMulti(callCtx, builder.Ping().Build())
 	if len(pings) != 1 {
-		return p.initFailed(ClassProtocol, "")
+		return p.initFailed(ctx, ClassProtocol, "")
 	}
 
 	pong, pongErr := pings[0].ToString()
 	if pongErr != nil {
-		return p.initFailed(res.classify(pongErr), "PING")
+		return p.initFailed(ctx, res.classify(pongErr), "PING")
 	}
 
 	if pong != "PONG" {
-		return p.initFailed(ClassProtocol, "")
+		return p.initFailed(ctx, ClassProtocol, "")
 	}
 
 	cmds, names := p.probeCommands(&builder)
@@ -60,13 +60,13 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	if len(cmds) > 0 {
 		results := p.client.DoMulti(callCtx, cmds...)
 		if len(results) != len(cmds) {
-			return p.initFailed(ClassProtocol, "")
+			return p.initFailed(ctx, ClassProtocol, "")
 		}
 
 		for i := range results {
 			replyErr := probeReply(results[i], names[i])
 			if replyErr != nil {
-				return p.initFailed(res.classify(replyErr), names[i])
+				return p.initFailed(ctx, res.classify(replyErr), names[i])
 			}
 		}
 	}
@@ -137,11 +137,15 @@ func (p *Provider) probeCommands(builder *valkey.Builder) ([]valkey.Completed, [
 }
 
 // initFailed records the class and returns the error of Init for it. A server error names the command.
-func (p *Provider) initFailed(class Class, command string) error {
+func (p *Provider) initFailed(ctx context.Context, class Class, command string) error {
 	p.record(class)
 
 	if class == ClassServer && command != "" {
 		return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, command, ErrServer)
+	}
+
+	if class == ClassCanceled {
+		return fmt.Errorf("%w: %w", ErrInit, contextSentinel(ctx.Err()))
 	}
 
 	return fmt.Errorf("%w: %w", ErrInit, (&LookupError{Class: class}).Unwrap())
@@ -179,7 +183,12 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
-		return &LookupError{Class: redisproto.ClassOfContext(ctxErr), Failed: asked, Total: len(names)}
+		return &LookupError{
+			Class:          ClassCanceled,
+			CallerDeadline: redisproto.CallerDeadline(ctxErr),
+			Failed:         asked,
+			Total:          len(names),
+		}
 	}
 
 	defer func() {
@@ -218,7 +227,12 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 	if res.failed > 0 {
 		p.record(res.class)
 
-		return &LookupError{Class: res.class, Failed: res.failed, Total: len(names)}
+		return &LookupError{
+			Class:          res.class,
+			CallerDeadline: res.callerDeadline(),
+			Failed:         res.failed,
+			Total:          len(names),
+		}
 	}
 
 	p.record(ClassNone)

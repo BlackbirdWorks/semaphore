@@ -32,8 +32,8 @@ without a network call.
 | Cause | Lookups | Error |
 |---|---|---|
 | Store down, connection broken | all unknown | `redissegment.ErrUnavailable` |
-| A deadline passed: the per-call timeout, the deadline of the caller's context, or a network timeout | all unknown; a failure of the store | `redissegment.ErrTimeout`, which matches `context.DeadlineExceeded` |
-| The caller left: its context was cancelled, or the provider was shut down during the call | the ones answered before keep their answer, the others are unknown; not a timeout, not a failure of the store, the health of the provider does not change, and `Stats.Canceled` counts it, not `Stats.Failures` | `redissegment.ErrCanceled`, which matches `context.Canceled`, or `resolver.ErrWaiting` |
+| The timeout of the provider passed while the caller still waited, or a network timeout | all unknown; a failure of the store | `redissegment.ErrTimeout`, which matches `context.DeadlineExceeded` |
+| The caller left: its context was cancelled or its deadline passed, or the provider was shut down during the call | the ones answered before keep their answer, the others are unknown; not a timeout, not a failure of the store, the health of the provider does not change, and `Stats.Canceled` counts it, not `Stats.Failures` | `redissegment.ErrCanceled`, which matches `context.Canceled`; `redissegment.ErrCallerDeadline`, which matches `context.DeadlineExceeded`; or `resolver.ErrWaiting` |
 | The store replied with an error (no permission, wrong type, loading) for one command | the lookups of that command are unknown | `redissegment.ErrServer` |
 | The breaker of the segment is open | unknown, no call | `resolver.ErrCircuitOpen` |
 | Segment not in the options, or an id longer than `MaxIDBytes` | unknown, not sent | none |
@@ -105,8 +105,10 @@ Client-side caching is not used: lookups go through `DoMulti`, which valkey-go n
 ### Failures and shutdown
 
 - A transport error keeps the answers that were read; the rest stay unknown with class `unavailable`, `timeout` or
-  `canceled`. One rule serves both providers (`redisproto.Classify`): a context that ended by a deadline is `timeout`,
-  one that ended by a cancel (or a provider that was shut down) is `canceled`, which is no failure of the store. The
+  `canceled`. One rule serves both providers (`redisproto.Classify`): only the timeout of the provider itself is `timeout`;
+  a context of the caller that ended, by a cancel or by its own deadline (or a provider that was shut down), is
+  `canceled`, which is no failure of the store. The provider tells them apart by the context of the caller: after the
+  call it is ended exactly when the caller cancelled or its deadline passed (a tie is the caller's). The
   resolver does not count such a call for the breaker, and nothing is cached from it (an unknown answer never is). An error reply (`WRONGTYPE`, `NOPERM`) is class `server` and fails only its command. A reply of the wrong
   shape is class `protocol` and no lookup of the call is answered.
 - The call ends at its `Timeout` at the latest, except when a slow peer stops reading until the ring of a connection is
