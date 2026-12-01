@@ -37,7 +37,7 @@ func (*probeService) Started() (int, model.ReadyResponse) {
 	return http.StatusOK, model.ReadyResponse{Ready: true}
 }
 
-// TestProbeRoutes pins that the probes exist only on a monitoring service that implements them, with no key.
+// TestProbeRoutes pins that the probes are served by the ops listener, and only on a monitoring service that implements them, with no key.
 func TestProbeRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -105,11 +105,11 @@ func TestProbeRoutes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := api.New(&api.Settings{}, service.APIKeys{},
+			srv := api.New(&api.Settings{MonitoringPort: 1}, service.APIKeys{},
 				&service.Services{MonitoringService: tt.monitor}, slog.New(slog.DiscardHandler))
 
 			rec := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil))
+			srv.OpsHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil))
 
 			body, err := io.ReadAll(rec.Body)
 			require.NoError(t, err)

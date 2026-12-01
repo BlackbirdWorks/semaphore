@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,41 @@ type testConf struct {
 	live     *mock.LiveKeys
 	keys     mock.Keys
 	settings api.Settings
+	// opsURL is the base URL of the ops listener, set by the servers that start one.
+	opsURL string
+}
+
+// withOps gives conf an ops listener, bound and kept open, and returns the option that serves it and its base URL.
+func withOps(t *testing.T, conf *testConf) (api.Option, string) {
+	t.Helper()
+
+	ln, port := testhelpers.ListenLocal(t)
+	conf.settings.MonitoringPort = port
+	conf.opsURL = fmt.Sprintf(httpLocalhostD, port)
+
+	return api.WithMonitoringListener(ln), conf.opsURL
+}
+
+// opsPrefixes are the paths that only the ops listener serves.
+func opsPrefixes() []string {
+	return []string{
+		"/admin/", "/health", "/info", "/metrics", "/livez", "/readyz", "/startupz", "/debug/pprof", "/swagger",
+		"/openfeature/",
+	}
+}
+
+// opsPath says whether the ops listener is the one that serves the path.
+func opsPath(path string) bool {
+	return slices.ContainsFunc(opsPrefixes(), func(prefix string) bool { return strings.HasPrefix(path, prefix) })
+}
+
+// serverURL is the base URL that serves path: the ops listener for an ops path, else the main one.
+func (c *testConf) serverURL(baseURL, path string) string {
+	if opsPath(path) && c.opsURL != "" {
+		return c.opsURL
+	}
+
+	return baseURL
 }
 
 // newDefaultFlags serves fixtures.FlagConfigYAMLParentPath as the only flag set; the notifiers hear its changes.
@@ -140,76 +176,7 @@ func waitForServer(t *testing.T, baseURL string) {
 	}, 10*time.Second, 20*time.Millisecond, "server never became reachable on %s", baseURL)
 }
 
-func Test_Starting_RelayProxy_with_monitoring_on_same_port(t *testing.T) {
-	t.Parallel()
-
-	listener, port := testhelpers.ListenLocal(t)
-	proxyConf := &testConf{
-		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
-	}
-	log := newTestLogger(t)
-
-	metricsV2, err := metric.NewMetrics()
-	if err != nil {
-		log.Slog.LogAttrs(
-			context.Background(),
-			slog.LevelError,
-			impossibleToInitializePrometheus,
-			cmdlog.Err(err),
-		)
-	}
-
-	wsService := stream.NewWebsocketService()
-	defer wsService.Close() // close all the open connections
-
-	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
-	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
-		prometheusNotifier,
-	})
-	proxyConf.flags = flagsetManager
-
-	services := service.Services{
-		WebsocketService: wsService,
-		Metrics:          metricsV2,
-	}
-
-	s := newTestServer(t, proxyConf, &services, log.Slog, api.WithListener(listener))
-	go func() { s.StartWithContext(context.Background()) }()
-
-	defer s.Stop(context.Background())
-
-	baseURL := fmt.Sprintf(httpLocalhostD, port)
-	waitForServer(t, baseURL)
-
-	req2, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+healthPath, http.NoBody)
-	require.NoError(t, err)
-	response, err := http.DefaultClient.Do(req2)
-	require.NoError(t, err)
-
-	defer func() { _ = response.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, response.StatusCode)
-
-	req3, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+metricsPath, http.NoBody)
-	require.NoError(t, err)
-	responseM, err := http.DefaultClient.Do(req3)
-	require.NoError(t, err)
-
-	defer func() { _ = responseM.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, responseM.StatusCode)
-
-	req4, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+info, http.NoBody)
-	require.NoError(t, err)
-	responseI, err := http.DefaultClient.Do(req4)
-	require.NoError(t, err)
-
-	defer func() { _ = responseI.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, responseI.StatusCode)
-}
-
-func Test_Starting_RelayProxy_with_monitoring_on_different_port(t *testing.T) {
+func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	t.Parallel()
 
 	listener, port := testhelpers.ListenLocal(t)
@@ -431,7 +398,7 @@ func Test_Middleware_VersionHeader_Enabled_Default(t *testing.T) {
 	baseURL := fmt.Sprintf(httpLocalhostD, port)
 	waitForServer(t, baseURL)
 
-	req11, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+healthPath, http.NoBody)
+	req11, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+v1FlagChange, http.NoBody)
 	require.NoError(t, err)
 	response, err := http.DefaultClient.Do(req11)
 	require.NoError(t, err)
@@ -473,7 +440,7 @@ func Test_VersionHeader_Disabled(t *testing.T) {
 	baseURL := fmt.Sprintf(httpLocalhostD, port)
 	waitForServer(t, baseURL)
 
-	req12, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+healthPath, http.NoBody)
+	req12, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+v1FlagChange, http.NoBody)
 	require.NoError(t, err)
 	response, err := http.DefaultClient.Do(req12)
 	require.NoError(t, err)
@@ -519,7 +486,7 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 		runAuthMiddlewareTests(
 			t,
 			tests,
-			func(_ *testing.T, _ authMiddlewareTestCase, baseURL string) (*http.Response, error) {
+			func(_ *testing.T, _ authMiddlewareTestCase, baseURL, _ string) (*http.Response, error) {
 				req, err := http.NewRequestWithContext(
 					context.Background(),
 					http.MethodPost,
@@ -568,13 +535,13 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 		runAuthMiddlewareTests(
 			t,
 			tests,
-			func(t *testing.T, tt authMiddlewareTestCase, baseURL string) (*http.Response, error) {
+			func(t *testing.T, tt authMiddlewareTestCase, _, opsURL string) (*http.Response, error) {
 				t.Helper()
 
 				request, err := http.NewRequestWithContext(
 					t.Context(),
 					http.MethodPost,
-					baseURL+adminV1Retriever,
+					opsURL+adminV1Retriever,
 					http.NoBody,
 				)
 				require.NoError(t, err)
@@ -601,7 +568,7 @@ type authMiddlewareTestCase struct {
 func runAuthMiddlewareTests(
 	t *testing.T,
 	tests []authMiddlewareTestCase,
-	doRequest func(t *testing.T, tt authMiddlewareTestCase, baseURL string) (*http.Response, error),
+	doRequest func(t *testing.T, tt authMiddlewareTestCase, baseURL, opsURL string) (*http.Response, error),
 ) {
 	t.Helper()
 
@@ -616,6 +583,7 @@ func runAuthMiddlewareTests(
 				proxyConf.keys = *tt.configAPIKeys
 			}
 
+			opsOption, opsURL := withOps(t, proxyConf)
 			log := newTestLogger(t)
 
 			metricsV2, err := metric.NewMetrics()
@@ -632,7 +600,7 @@ func runAuthMiddlewareTests(
 				Metrics:          metricsV2,
 			}
 
-			s := newTestServer(t, proxyConf, &services, log.Slog, api.WithListener(listener))
+			s := newTestServer(t, proxyConf, &services, log.Slog, api.WithListener(listener), opsOption)
 			go func() { s.StartWithContext(context.Background()) }()
 
 			defer s.Stop(context.Background())
@@ -640,7 +608,7 @@ func runAuthMiddlewareTests(
 			baseURL := fmt.Sprintf(httpLocalhostD, port)
 			waitForServer(t, baseURL)
 
-			response, err := doRequest(t, tt, baseURL)
+			response, err := doRequest(t, tt, baseURL, opsURL)
 			require.NoError(t, err)
 
 			defer func() { _ = response.Body.Close() }()
@@ -736,35 +704,17 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 	// Create a Unix socket HTTP client
 	client := newUnixSocketHTTPClient(socketPath)
 
-	// Test health endpoint
-	req13, err := http.NewRequestWithContext(t.Context(), http.MethodGet, httpUnixHealth, http.NoBody)
-	require.NoError(t, err)
-	response, err := client.Do(req13)
-	require.NoError(t, err)
+	// the socket serves the client APIs only: the ops endpoints are not served without an ops port
+	for _, target := range []string{httpUnixHealth, "http://unix/metrics", "http://unix/info"} {
+		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+		require.NoError(t, reqErr)
+		response, reqErr := client.Do(req)
+		require.NoError(t, reqErr)
 
-	defer func() { _ = response.Body.Close() }()
+		_ = response.Body.Close()
 
-	assert.Equal(t, http.StatusOK, response.StatusCode)
-
-	// Test metrics endpoint
-	req14, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix/metrics", http.NoBody)
-	require.NoError(t, err)
-	responseM, err := client.Do(req14)
-	require.NoError(t, err)
-
-	defer func() { _ = responseM.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, responseM.StatusCode)
-
-	// Test info endpoint
-	req15, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix/info", http.NoBody)
-	require.NoError(t, err)
-	responseI, err := client.Do(req15)
-	require.NoError(t, err)
-
-	defer func() { _ = responseI.Body.Close() }()
-
-	assert.Equal(t, http.StatusOK, responseI.StatusCode)
+		assert.Equal(t, http.StatusNotFound, response.StatusCode, target)
+	}
 }
 
 func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
@@ -991,11 +941,11 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		want          int // http status code
 	}{
 		{
-			name:          "Authentication disabled - health endpoint",
+			name:          "Health endpoint - not served on the socket",
 			configAPIKeys: nil,
 			endpoint:      httpUnixHealth,
 			method:        http.MethodGet,
-			want:          http.StatusOK,
+			want:          http.StatusNotFound,
 		},
 		{
 			name:          "Evaluation endpoint - with valid key",
@@ -1018,7 +968,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		{
 			name:          "Admin endpoint - with valid admin key",
 			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
-			endpoint:      "http://unix/admin/v1/retriever/refresh",
+			endpoint:      "http://ops/admin/v1/retriever/refresh",
 			method:        http.MethodPost,
 			authHeader:    "Bearer admin-key",
 			want:          http.StatusOK,
@@ -1026,7 +976,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		{
 			name:          "Admin endpoint - without admin key (should fail)",
 			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
-			endpoint:      "http://unix/admin/v1/retriever/refresh",
+			endpoint:      "http://ops/admin/v1/retriever/refresh",
 			method:        http.MethodPost,
 			authHeader:    "",
 			want:          http.StatusUnauthorized,
@@ -1034,7 +984,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		{
 			name:          "Admin validate endpoint - with valid admin key",
 			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
-			endpoint:      "http://unix/admin/v1/flags/validate",
+			endpoint:      "http://ops/admin/v1/flags/validate",
 			method:        http.MethodPost,
 			body:          `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`,
 			authHeader:    "Bearer admin-key",
@@ -1043,7 +993,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		{
 			name:          "Admin validate endpoint - without admin key (should fail)",
 			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
-			endpoint:      "http://unix/admin/v1/flags/validate",
+			endpoint:      "http://ops/admin/v1/flags/validate",
 			method:        http.MethodPost,
 			body:          `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`,
 			authHeader:    "",
@@ -1065,6 +1015,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			proxyConf := &testConf{
 				settings: api.Settings{Mode: api.ServerModeUnixSocket, UnixSocketPath: socketPath},
 			}
+			opsOption, opsURL := withOps(t, proxyConf)
 			if tt.configAPIKeys != nil {
 				proxyConf.keys = *tt.configAPIKeys
 			}
@@ -1085,7 +1036,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 				Metrics:          metricsV2,
 			}
 
-			s := newTestServer(t, proxyConf, &services, log.Slog)
+			s := newTestServer(t, proxyConf, &services, log.Slog, opsOption)
 			go func() { s.StartWithContext(context.Background()) }()
 
 			defer s.Stop(context.Background())
@@ -1103,15 +1054,23 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 				return true
 			}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
 
-			// Create a Unix socket HTTP client
+			// the admin API is served by the ops listener (TCP), the rest by the socket
 			client := newUnixSocketHTTPClient(socketPath)
+			endpoint := tt.endpoint
+
+			if strings.HasPrefix(endpoint, "http://ops") {
+				waitForServer(t, opsURL)
+
+				client = http.DefaultClient
+				endpoint = opsURL + strings.TrimPrefix(endpoint, "http://ops")
+			}
 
 			// Create and execute request
 			var req *http.Request
 			if tt.body != "" {
-				req, err = http.NewRequestWithContext(t.Context(), tt.method, tt.endpoint, strings.NewReader(tt.body))
+				req, err = http.NewRequestWithContext(t.Context(), tt.method, endpoint, strings.NewReader(tt.body))
 			} else {
-				req, err = http.NewRequestWithContext(t.Context(), tt.method, tt.endpoint, http.NoBody)
+				req, err = http.NewRequestWithContext(t.Context(), tt.method, endpoint, http.NoBody)
 			}
 
 			require.NoError(t, err)
@@ -1213,7 +1172,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 			// Create a Unix socket HTTP client
 			client := newUnixSocketHTTPClient(socketPath)
 
-			req19, err := http.NewRequestWithContext(t.Context(), http.MethodGet, httpUnixHealth, http.NoBody)
+			req19, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix"+v1FlagChange, http.NoBody)
 			require.NoError(t, err)
 			response, err := client.Do(req19)
 			require.NoError(t, err)
@@ -1242,6 +1201,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
 	}
 
+	opsOption, opsURL := withOps(t, proxyConf)
 	log := newTestLogger(t)
 
 	metricsV2, err := metric.NewMetrics()
@@ -1262,12 +1222,12 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 		Metrics:          metricsV2,
 	}
 
-	s := newTestServer(t, proxyConf, &services, log.Slog, api.WithListener(listener))
+	s := newTestServer(t, proxyConf, &services, log.Slog, api.WithListener(listener), opsOption)
 	go func() { s.StartWithContext(ctx) }()
 
 	defer s.Stop(ctx)
 
-	baseURL := fmt.Sprintf(httpLocalhostD, port)
+	baseURL := opsURL
 	waitForServer(t, baseURL)
 
 	// Make some requests to generate histogram data
@@ -1369,7 +1329,8 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 		WebsocketService: wsService,
 	}
 
-	srv := newTestServer(t, proxyConf, &services, testLogger.Slog, api.WithListener(listener))
+	opsOption, opsURL := withOps(t, proxyConf)
+	srv := newTestServer(t, proxyConf, &services, testLogger.Slog, api.WithListener(listener), opsOption)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -1384,8 +1345,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 		req22, getErr := http.NewRequestWithContext(
 			t.Context(),
 			http.MethodGet,
-			fmt.Sprintf("http://127.0.0.1:%d/health",
-				port),
+			opsURL+healthPath,
 			http.NoBody,
 		)
 		require.NoError(t, getErr)
