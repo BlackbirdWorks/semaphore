@@ -32,6 +32,7 @@ type segState struct {
 	unknownFields []string
 	segments      int
 	unknownCount  int
+	origin        uint64 // where the object was read from, see Object.Origin
 	loaded        bool
 }
 

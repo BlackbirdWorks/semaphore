@@ -64,8 +64,8 @@ func TestShippedExamplesValidate(t *testing.T) {
 	}
 }
 
-// TestShippedStoresAreConsistent checks that every shipped file store holds flag set files that the relay reads, and that
-// every flag file they name is there and valid.
+// TestShippedStoresAreConsistent checks that every shipped file store holds flag set files that the relay reads,
+// and that every flag file they name is there and valid.
 func TestShippedStoresAreConsistent(t *testing.T) {
 	t.Parallel()
 

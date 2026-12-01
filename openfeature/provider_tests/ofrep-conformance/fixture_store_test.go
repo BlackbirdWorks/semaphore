@@ -11,8 +11,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 )
 
-// The committed file store of the scenarios (the Python suite copies it for its relay) is what its README says: the flag
-// file is flags.yaml, and the flag set file names it and the key of the scenarios.
+// The committed file store of the scenarios (the Python suite copies it for its relay) is what its README says: the
+// flag file is flags.yaml, and the flag set file names it and the key of the scenarios.
 func TestFixtureStore(t *testing.T) {
 	t.Parallel()
 
