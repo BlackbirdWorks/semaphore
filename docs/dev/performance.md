@@ -344,7 +344,7 @@ external clients, so a body must cost time and memory in proportion to its size,
 - The decoder reads each byte of a value once, whatever the nesting (it returns the end of a value as it decodes it), and
   keeps one member for each distinct key of a tracking event. The nesting depth is the one of the JSON decoder that runs
   first (a limit of 10,000 levels, then `400` with `exceeded max depth`, the same text as `main`).
-- `TestCollectEvalData_HostileBodies_AllocationsBudget` sends 16 shapes at 1 and 4 MiB. 4 times the body must allocate at
+- `TestCollectEvalData_HostileBodies_AllocationsBudget` sends 16 shapes at 512 KiB and 2 MiB. 4 times the body must allocate at
   most 4.4 times the bytes, and no row may allocate more than 110% of what the old reading does (`referenceIngest`). The
   test counts bytes, so it has no clock. It cannot see a loop that costs time without memory: `BenchmarkCollectEvalData_Hostile`
   times each shape at 1, 4 and 16 MiB, and a row that grows more than 4 times from 4 to 16 MiB is not linear.
