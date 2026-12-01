@@ -109,8 +109,8 @@ func startOFREPRelay(t *testing.T, flagsYAML string) string {
 	return ""
 }
 
-// runOFREPRelay starts the process and waits for /readyz, which the ops listener at opsURL serves; it stops the process with the test. It returns an error
-// when the process exits first (the port was taken after the probe).
+// runOFREPRelay starts the process and waits for /readyz, which the ops listener at opsURL serves; it stops the process
+// with the test. It returns an error when the process exits first (the port was taken after the probe).
 func runOFREPRelay(t *testing.T, cfgPath, baseURL, opsURL string) error {
 	t.Helper()
 
