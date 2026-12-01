@@ -265,3 +265,36 @@ func TestSource_Poll_ReadFailures(t *testing.T) {
 }
 
 var _ manifestreader.Lister = (*memStore)(nil)
+
+// A bucket with thousands of flag set files is one paged listing, one read for each file, and nothing more on the next
+// pass: the cost follows the files that changed, not the number of files.
+func TestSource_Poll_ManyFlagSetFiles(t *testing.T) {
+	t.Parallel()
+
+	const sets = 5000
+
+	files := map[string]string{fileA: flagFile(1)}
+	for i := range sets {
+		files[fmt.Sprintf("%sset-%05d.yaml", setsPrefix, i)] = setA
+	}
+
+	store := newMemStore(files)
+	src := newSource(t, store, func(c *polling.Config) { c.MaxObjects = 2 * sets })
+
+	out := make(chan flagsource.Event, sets+2)
+	require.NoError(t, src.Poll(t.Context(), out))
+	assert.Len(t, out, sets+1, "an event for each flag set file, and the end of the pass")
+	assert.EqualValues(t, 5, store.lists.Load(), "five pages of a thousand keys")
+	assert.EqualValues(t, sets+1, store.gets.Load(), "each flag set file once, the flag file they share once")
+
+	lists, gets := store.lists.Load(), store.gets.Load()
+
+	for range sets + 1 {
+		<-out
+	}
+
+	require.NoError(t, src.Poll(t.Context(), out))
+	assert.Len(t, out, 1, "only the end of the pass")
+	assert.EqualValues(t, 5, store.lists.Load()-lists)
+	assert.EqualValues(t, 1, store.gets.Load()-gets, "one conditional read of the flag file they share")
+}
