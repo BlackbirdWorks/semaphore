@@ -130,7 +130,7 @@ Nothing is stored on disk and no memory of the process decides a claim.
 - **Definitive failure of the flag set file itself** (not found, refused, too large, empty, not a flag set file): no
   claims, listed as invalid, blocks nothing.
 - **Classification** is in the polling source, from the typed store errors: `ErrNotFound` not-found, `ErrTooLarge`
-  too-large, `ratelimit.ErrRateLimited` and a retryable `FetchError` unavailable, a read that changes under a second
+  too-large, `ratelimit.ErrRateLimited` (`flagsource/objectstore/ratelimit`) and a retryable `FetchError` unavailable, a read that changes under a second
   read unstable, a non-retryable `FetchError` refused. Unavailable and unstable are transient.
 - **Isolation.** One failed read marks a connection down for the rest of a pass only after three failures, so one bad
   object does not stop the reads of other flag sets.
@@ -149,7 +149,7 @@ replica that reads the same store gives the same date, the same event bytes and 
 - **Where the time comes from.** The listing of a pass gives the time of the objects it lists. A flag file that no
   listing of the pass covers (named by `key`, outside every source prefix and `prefix` entry) is asked for by its
   folder: one paged list of the folder for the files wanted in it (marker, size, time), at most two pages, or one
-  `Head` (`manifestreader.Lister`) for a folder with a single wanted file, so it is noticed when it is written again with
+  `Head` (`objectstore.Lister`) for a folder with a single wanted file, so it is noticed when it is written again with
   the same bytes, and an unchanged one costs no read. A wanted key that the pages did not show is asked for with
   `Head` (a one-key list when the store has no `Head`) only when the listing did not end in them; when it ended,
   the key is absent. A file that `Head` reports missing can cost one more request: a confirming list of the key, once
@@ -182,7 +182,7 @@ that each one may import.
 |---|---|---|
 | `pkgs` | shared code that knows nothing of the application (`pkgs/...`) | `pkgs` |
 | `domain` | flag definitions, evaluation, contexts, the segment model, the rules engine, the document model (`controlplane`) | `pkgs` |
-| `ports` | the interfaces that the core owns: `retriever`, `exporter`, `notifier`, `flagsource` | `pkgs`, `domain` |
+| `ports` | the interfaces that the core owns: `retriever`, `exporter`, `notifier`, `flagsource`, `flagsource/objectstore` | `pkgs`, `domain` |
 | `core` | what the engine and the relay do with them: the engine, the cache, flag state, flag data, the config, the services | `pkgs`, `domain`, `port`, `support` |
 | `support` | helpers that several adapters share and that name no adapter | `pkgs`, `domain`, `port` |
 | `adapters` | one implementation of a port: a store, an exporter, a notifier, a retriever, a segment provider, the HTTP side | the layers above, and itself inside one unit |
@@ -213,11 +213,29 @@ that each one may import.
 The imports that go against the direction today are listed in `keptImports` of the same file: the importing package,
 the imported package, the number of files that import it, and the reason with what removes it. The list only shrinks: a
 new violation is not added to it, it is fixed. An entry whose import is gone fails the test (remove it), and so does an
-entry with too high a count. The entries are the work of the next steps of the issue #226, one package for each adapter:
-the stores of the flag set files (`internal/manifestreader`) split, the bootstrap file stops naming the adapters it
-configures, and the flag document converter and the retriever manager move out of the port and the cache packages.
+entry with too high a count. The entries are the work of the next steps of the issue #226: the two that are left are tests of `controlplane` and
+`flagdef` that decode flag files with the converter of the cache, which moves to the domain with the flag document model.
 The segment providers share `modules/core/segment/redisproto`, the object-store exporters share `exporter/filebatch`,
-and the retrievers that fetch over HTTP share `retriever/shared`.
+the retrievers that fetch over HTTP share `retriever/shared`, and the object stores share `flagsource/objectstore/storekit`.
+
+### The object store port and its stores
+
+The polling flag source (`cmd/relayproxy/flagsource/polling`) is the code that calls the read port of the object
+stores, so the port lives under `flagsource`, next to the change source it serves, and the stores are its adapters.
+
+| Package (below `cmd/relayproxy/flagsource/objectstore`) | Layer | What it is |
+|---|---|---|
+| `objectstore` | port | `ObjectStore`, `Lister` (`ListRequest`, `ListEntry`, `CanHead`, `Head`), `FetchError`, the sentinel errors, `NoLifecycle`, `NoHead`, `ReleaseStores`. It imports no SDK. |
+| `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore` | adapters | One store each, on its SDK or the standard library. Only S3 and file are wired as flag sources; the others are kept for the issue #266. `s3store` and `internal/connection` are one unit: the store asks the connection factory for the client. |
+| `storekit` | support | What several stores share and that names no SDK: key rules, the bounded body read, the whole-second time rule, the rules of the HTTP and cloud settings. The bootstrap file checks its settings against them. |
+| `ratelimit` | support | A decorator of the port: it limits the requests of a store and forwards every capability. |
+| `storetest` | testsupport | The conformance suite every store passes. |
+
+The cache directory has its own packages: `internal/cachestate` (core) holds what it saves and restores and its status,
+and `internal/statedir` (adapter) is the implementation. `cmd/relayproxy/storebuild` (app) turns a connection of the
+bootstrap file into a store or a connection spec; `cmd/relayproxy/adaptermetric` (app) holds the series that read the
+counters of the adapters. The retriever manager is `internal/retrievermanager` (core): the `retriever` package is the
+port only.
 
 ## Ports and capabilities
 
@@ -238,8 +256,8 @@ Pick the form that reads best for the port.
 
 - A method on the port, with an embeddable no-op default, when most implementations have the behaviour or when a
   caller must always be able to call it.
-  - Example: `manifestreader.ObjectStore` has `Close() error` and `CloseIdleConnections()`. A store that has nothing to
-    release embeds `manifestreader.NoLifecycle`; one that has something defines the method, which wins over the embedded one.
+  - Example: `objectstore.ObjectStore` has `Close() error` and `CloseIdleConnections()`. A store that has nothing to
+    release embeds `objectstore.NoLifecycle`; one that has something defines the method, which wins over the embedded one.
 - A small struct returned by the constructor, or by a method of the port (`Capabilities()`), with the capabilities
   as fields (nil when absent), when the capability is rare, or when the code that uses it must know whether the
   implementation has it (an absent check is not the same as a check that does nothing).
@@ -266,7 +284,7 @@ func (w *loggingStore) CloseIdleConnections() { w.inner.CloseIdleConnections() }
 One exception: a wrapper that does not own the store it wraps embeds `NoLifecycle` and says so in its comment. A wrapper around the store of a connection that the relay core releases once
 (`ReleaseStores`) is the case: forwarding `Close` there would close a store twice.
 
-An owner that stops using several stores calls `manifestreader.ReleaseStores`: the idle connections of every store, then
+An owner that stops using several stores calls `objectstore.ReleaseStores`: the idle connections of every store, then
 the client of every store, each once, in the given order.
 
 ## The check
