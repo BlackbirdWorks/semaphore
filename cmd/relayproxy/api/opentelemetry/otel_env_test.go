@@ -178,7 +178,7 @@ func TestOtelService_Environment_Sampler(t *testing.T) {
 		{name: "the variable", env: map[string]string{envSampler: samplerAlwaysOff}},
 		{
 			name: "the variable and its argument",
-			env:  map[string]string{envSampler: "traceidratio", envSamplerArg: "0"},
+			env:  map[string]string{envSampler: ratioSampler, envSamplerArg: "0"},
 		},
 		{
 			name: "the file wins over the variable", env: map[string]string{envSampler: samplerAlwaysOff},

@@ -1,9 +1,11 @@
 package relayapp_test
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,8 @@ import (
 )
 
 const (
+	envDisabled  = "OTEL_SDK_DISABLED"
+	envEndpoint  = "OTEL_EXPORTER_OTLP_ENDPOINT"
 	protobufType = "application/x-protobuf"
 	tracesPath   = "/v1/traces"
 	metricsPath  = "/v1/metrics"
@@ -31,7 +35,7 @@ type delivery struct {
 // otlpVariables are the OpenTelemetry variables of the machine of the test: all are cleared, so that none leaks in.
 func otlpVariables() []string {
 	return []string{
-		"OTEL_SDK_DISABLED", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+		envDisabled, envEndpoint, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
 		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "OTEL_TRACES_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_SAMPLER",
 		"OTEL_TRACES_SAMPLER_ARG", "OTEL_PROPAGATORS", "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES",
 		"OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TIMEOUT",
@@ -70,7 +74,7 @@ func TestRun_OpenTelemetryFromTheStandardVariables(t *testing.T) {
 		t.Setenv(name, "")
 	}
 
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.URL)
+	t.Setenv(envEndpoint, collector.URL)
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "deployment.environment=test,team=x")
 	t.Setenv("OTEL_SERVICE_NAME", "my-relay")
@@ -140,4 +144,169 @@ func TestRun_OpenTelemetryFromTheStandardVariables(t *testing.T) {
 	assert.Contains(t, logs, `"service_name":"my-relay"`)
 	assert.Contains(t, logs, `"service_name_source":"environment"`)
 	assert.NotContains(t, logs, collector.URL+tracesPath)
+}
+
+// text is the string of a JSON value, empty for a value that is left out.
+func text(value any) string {
+	out, _ := value.(string)
+
+	return out
+}
+
+// logLine is the line of the start that tells whether OpenTelemetry is on, from the log of the relay.
+func logLine(t *testing.T, logs, msg string) map[string]any {
+	t.Helper()
+
+	for row := range strings.SplitSeq(logs, "\n") {
+		var line map[string]any
+
+		if json.Unmarshal([]byte(row), &line) == nil && line["msg"] == msg {
+			return line
+		}
+	}
+
+	require.FailNow(t, "no log line "+msg)
+
+	return nil
+}
+
+// /info says what the start line says: the facts of OpenTelemetry are the same in both, whichever way it was switched
+// on. The server of the routes and the server that starts are the same one, so the answer does not go stale.
+func TestRun_OpenTelemetryInfoIsTheStartLine(t *testing.T) {
+	tests := []struct {
+		env        func(url string) map[string]string
+		name       string
+		wantTraces bool
+		wantMetric bool
+		wantOn     bool
+	}{
+		{name: "off", env: func(string) map[string]string { return nil }},
+		{
+			name:   "the general endpoint",
+			env:    func(url string) map[string]string { return map[string]string{envEndpoint: url} },
+			wantOn: true, wantTraces: true, wantMetric: true,
+		},
+		{
+			name: "the endpoint of the traces alone",
+			env: func(url string) map[string]string {
+				return map[string]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": url + tracesPath}
+			},
+			wantOn: true, wantTraces: true,
+		},
+		{
+			name: "the endpoint of the metrics alone",
+			env: func(url string) map[string]string {
+				return map[string]string{"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": url + metricsPath}
+			},
+			wantOn: true, wantMetric: true,
+		},
+		{
+			name: "the console exporter",
+			env: func(string) map[string]string {
+				return map[string]string{"OTEL_TRACES_EXPORTER": "console", "OTEL_METRICS_EXPORTER": "none"}
+			},
+			wantOn: true, wantTraces: true,
+		},
+		{
+			name: envDisabled,
+			env: func(url string) map[string]string {
+				return map[string]string{envEndpoint: url, envDisabled: "true"}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(collector.Close)
+
+			for _, name := range otlpVariables() {
+				t.Setenv(name, "")
+			}
+
+			for name, value := range tt.env(collector.URL) {
+				t.Setenv(name, value)
+			}
+
+			rig := startRelay(t, &rigOptions{})
+			rig.awaitGeneration(1)
+
+			status, body := get(t, rig.url+"/info", nil)
+			require.Equal(t, http.StatusOK, status)
+
+			var info struct {
+				OpenTelemetry map[string]any `json:"openTelemetry"`
+			}
+
+			require.NoError(t, json.Unmarshal([]byte(body), &info))
+			require.NotNil(t, info.OpenTelemetry)
+
+			line := logLine(t, rig.stdout.String()+rig.stderr.String(), "OpenTelemetry")
+
+			assert.Equal(t, tt.wantOn, info.OpenTelemetry["enabled"])
+			assert.Equal(t, line["enabled"], info.OpenTelemetry["enabled"])
+			assert.Equal(t, line["reason"], info.OpenTelemetry["reason"])
+			assert.Equal(t, line["service_name"], info.OpenTelemetry["serviceName"])
+
+			for signal, want := range map[string]bool{"traces": tt.wantTraces, "metrics": tt.wantMetric} {
+				got, present := info.OpenTelemetry[signal].(map[string]any)
+				assert.Equal(t, want, present, signal)
+				assert.Equal(t, want, line[signal+".exporter"] != nil, signal)
+
+				if !want {
+					continue
+				}
+
+				for _, key := range []string{"exporter", "protocol", "endpoint", "source", "sampler"} {
+					assert.Equal(t, text(line[signal+"."+key]), text(got[key]), signal+"."+key)
+				}
+			}
+		})
+	}
+}
+
+// A collector that accepts and never answers does not keep the relay from stopping: OpenTelemetry has its own short
+// bound, gives up with one warning, and the shutdown of the relay is the normal one.
+func TestRun_OpenTelemetryHungCollectorDoesNotBlockTheStop(t *testing.T) {
+	release := make(chan struct{})
+
+	collector := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(collector.Close)
+	t.Cleanup(func() { close(release) })
+
+	for _, name := range otlpVariables() {
+		t.Setenv(name, "")
+	}
+
+	t.Setenv(envEndpoint, collector.URL)
+
+	rig := startRelay(t, &rigOptions{})
+	rig.awaitGeneration(1)
+
+	status, _ := get(t, rig.url+readyPath, nil)
+	require.Equal(t, http.StatusOK, status)
+
+	rig.cancel()
+
+	select {
+	case code := <-rig.done:
+		assert.Equal(t, 0, code)
+	case <-time.After(waitBound):
+		require.FailNow(t, "a collector that does not answer kept the relay from stopping")
+	}
+
+	logs := rig.stdout.String() + rig.stderr.String()
+	assert.Equal(t, 1, strings.Count(logs, "OpenTelemetry did not stop in time"))
+	assert.NotContains(t, logs, "error stopping relay proxy")
 }

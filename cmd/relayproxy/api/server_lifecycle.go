@@ -470,6 +470,33 @@ func (s *Server) Stop(ctx context.Context) {
 	_ = s.Shutdown(bounded)
 }
 
+// otelStopBound bounds the stop of OpenTelemetry: a collector that does not answer must not use the budget of the
+// shutdown of the relay.
+const otelStopBound = 3 * time.Second
+
+// stopOtel flushes and stops OpenTelemetry within its own bound. A stop that gives up is one warning (spans may be
+// lost), never a failure of the shutdown of the relay.
+func (s *Server) stopOtel(ctx context.Context) {
+	bounded, cancel := context.WithTimeout(ctx, otelStopBound)
+	defer cancel()
+
+	err := s.otelService.Stop(bounded)
+	if err == nil {
+		return
+	}
+
+	logCtx := context.WithoutCancel(ctx)
+	if bounded.Err() != nil {
+		s.logger.LogAttrs(logCtx, slog.LevelWarn,
+			"OpenTelemetry did not stop in time: the spans and metrics that were not exported are lost",
+			slog.Duration("bound", otelStopBound), cmdlog.Err(err))
+
+		return
+	}
+
+	s.logger.LogAttrs(logCtx, slog.LevelError, "impossible to stop otel", cmdlog.Err(err))
+}
+
 // boundedStop is ctx when it has a deadline, else ctx with the deadline of d.
 func boundedStop(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	if _, bounded := ctx.Deadline(); bounded {
@@ -484,10 +511,7 @@ func boundedStop(ctx context.Context, d time.Duration) (context.Context, context
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.shutdown.ctx.Store(&ctx)
 
-	err := s.otelService.Stop(ctx)
-	if err != nil {
-		s.logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelError, "impossible to stop otel", cmdlog.Err(err))
-	}
+	s.stopOtel(ctx)
 
 	s.stop()
 

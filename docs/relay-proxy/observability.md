@@ -89,15 +89,16 @@ Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment 
 
 ### Is it running?
 
-- The start writes one `INFO` line, always:
+- The start writes one `INFO` line, always (the signals are keys such as `traces.exporter`):
 
 ```json
-{"level":"info","msg":"OpenTelemetry","enabled":true,"service_name":"semaphore","service_name_source":"default","propagators":["traceparent","tracestate","baggage"],"traces":{"exporter":"otlp","protocol":"http/protobuf","endpoint":"collector:4318","source":"environment","sampler":"parentbased_always_on","sampler_source":"default"},"metrics":"off"}
+{"level":"info","ts":1796139465.312006,"caller":"api/server_lifecycle.go:63","msg":"OpenTelemetry","enabled":true,"service_name":"semaphore","service_name_source":"default","propagators":["baggage","traceparent","tracestate"],"traces.exporter":"otlp","traces.protocol":"http/protobuf","traces.endpoint":"collector:4318","traces.source":"environment","traces.sampler":"parentbased_always_on","traces.sampler_source":"default","metrics":"off"}
 ```
 
-  Each `*_source` is `bootstrap`, `environment` or `default`. When it is off the line says `"enabled":false` and the `reason`. The endpoint is the host and port only, never a path, query, header or credential.
+  Each `*_source` is `bootstrap`, `environment` or `default`. `sampler` is the sampler that runs: an unknown `OTEL_TRACES_SAMPLER` falls back to `parentbased_always_on` (the SDK default) and `traces.sampler_configured` then shows what was written. When it is off the line says `"enabled":false` and the `reason`. The endpoint is the host and port only, never a path, query, header or credential.
 - `GET /info` (on the `ops` listener when there is one) has the same facts in `openTelemetry`.
 - At the `debug` level the logs of the SDK itself (exporter created, spans exported, batch dropped) go to the log of the relay; at the other levels they are silent.
+- At shutdown the relay flushes the spans and metrics for at most 3 seconds. A collector that does not answer costs one `warn` line and the lost data, never a longer or failed shutdown.
 - A failing collector gives an `OTel error` line at `error` level for each failed export, one per export attempt: the batch processor exports in batches, so the rate is about one line per batch or per metric interval, not one per span.
 
 ---

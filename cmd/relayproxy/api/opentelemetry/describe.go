@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
@@ -51,7 +52,7 @@ func (s *OtelService) Describe(cfg *Settings) model.OpenTelemetryInfo {
 
 	if s.otelTraceProvider != nil {
 		info.Traces = signalOf(cfg, envTracesEndpoint, envTracesExporter, envTracesProtocol)
-		info.Traces.Sampler, info.Traces.SamplerSource = samplerOf(cfg)
+		info.Traces.Sampler, info.Traces.SamplerSource, info.Traces.SamplerConfigured = samplerOf(cfg)
 	}
 
 	if s.meterProvider != nil {
@@ -145,24 +146,54 @@ func hostOf(endpoint string) string {
 	return parsed.Host
 }
 
-// samplerOf is the sampler of the traces: the name that selects it, as the SDK reads it, and where it comes from.
-func samplerOf(cfg *Settings) (string, string) {
-	var name, source string
+// samplerOf is the sampler of the traces as it runs, with where it comes from and, when the SDK did not take the
+// setting as it is (an unknown name, a ratio that is not a number between 0 and 1), the setting as it was written.
+// The SDK reads the name without case and spaces, an unknown name gives its default and a bad ratio gives 1.
+func samplerOf(cfg *Settings) (string, string, string) {
+	var written, source string
 
 	switch {
 	case cfg.Sampler != "":
-		name, source = cfg.Sampler, sourceBootstrap
+		written, source = cfg.Sampler, sourceBootstrap
 	case os.Getenv(envSampler) != "":
-		name, source = os.Getenv(envSampler), sourceEnvironment
+		written, source = os.Getenv(envSampler), sourceEnvironment
 	default:
-		name, source = samplerDefault, sourceDefault
+		return samplerDefault, sourceDefault, ""
 	}
 
-	if arg := os.Getenv(envSamplerArg); arg != "" && name != samplerJaegerRemote {
-		return name + "(" + arg + ")", source
+	name := strings.ToLower(strings.TrimSpace(written))
+	arg := strings.TrimSpace(os.Getenv(envSamplerArg))
+	effective, configured := name, ""
+
+	switch name {
+	case samplerJaegerRemote, "always_on", "always_off", "parentbased_always_on", "parentbased_always_off":
+	case "traceidratio", "parentbased_traceidratio":
+		ratio, ok := ratioOf(arg)
+		effective = name + "(" + ratio + ")"
+
+		if !ok {
+			configured = written + "(" + arg + ")"
+		}
+	default:
+		effective, configured = samplerDefault, written
 	}
 
-	return name, source
+	return effective, source, configured
+}
+
+// ratioOf is the ratio the SDK takes of the argument of a ratio sampler, and whether it took the argument as it is:
+// 1 without an argument, and 1 for a bad one.
+func ratioOf(arg string) (string, bool) {
+	if arg == "" {
+		return "1", true
+	}
+
+	value, err := strconv.ParseFloat(arg, 64)
+	if err != nil || value < 0 || value > 1 {
+		return "1", false
+	}
+
+	return strconv.FormatFloat(value, 'g', -1, 64), true
 }
 
 // signalOfInfo is a signal of the info with its name.
@@ -196,6 +227,9 @@ func LogAttrs(info *model.OpenTelemetryInfo) []slog.Attr {
 		if signal.got.Sampler != "" {
 			group = append(group, slog.String("sampler", signal.got.Sampler),
 				slog.String("sampler_source", signal.got.SamplerSource))
+			if signal.got.SamplerConfigured != "" {
+				group = append(group, slog.String("sampler_configured", signal.got.SamplerConfigured))
+			}
 		}
 
 		attrs = append(attrs, slog.Group(signal.name, group...))

@@ -30,6 +30,9 @@ const (
 	srcDefault       = "default"
 	fromFile         = "from-file"
 	signalOff        = "off"
+	ratioSampler     = "traceidratio"
+	collectorURL     = "http://collector:4318"
+	collectorHost    = "collector:4318"
 	samplerDefault   = "parentbased_always_on"
 	bogusEndpoint    = "https://bogus.com:4317"
 )
@@ -103,7 +106,7 @@ func TestOtelService_Describe(t *testing.T) {
 		{
 			name: "on by the environment", env: map[string]string{
 				envEndpoint: "http://user:pass@env-collector:4317/path?q=secret", envProtocol: protoGRPC,
-				envSampler: "traceidratio", envSamplerArg: "0.5", envService: fromEnv,
+				envSampler: ratioSampler, envSamplerArg: "0.5", envService: fromEnv,
 			},
 			wantEnabled: true,
 			wantTraces: map[string]any{
@@ -136,13 +139,44 @@ func TestOtelService_Describe(t *testing.T) {
 			wantMetrics: signalOff,
 		},
 		{
+			name: "a sampler the SDK does not know runs as its default",
+			env: map[string]string{
+				envEndpoint: collectorURL,
+				envSampler:  "bogus",
+				envMetrics:  noneValue,
+			},
+			wantEnabled: true,
+			wantTraces: map[string]any{
+				keyExporter: exporterOTLP, keyProtocol: protoHTTP, keyEndpoint: collectorHost,
+				keySource: srcEnvironment, keySampler: samplerDefault, keySamplerSource: srcEnvironment,
+				"sampler_configured": "bogus",
+			},
+			wantMetrics: signalOff,
+		},
+		{
+			name: "a bad ratio runs as 1",
+			env: map[string]string{
+				envEndpoint:   collectorURL,
+				envSampler:    ratioSampler,
+				envSamplerArg: "abc",
+				envMetrics:    noneValue,
+			},
+			wantEnabled: true,
+			wantTraces: map[string]any{
+				keyExporter: exporterOTLP, keyProtocol: protoHTTP, keyEndpoint: collectorHost,
+				keySource: srcEnvironment, keySampler: "traceidratio(1)", keySamplerSource: srcEnvironment,
+				"sampler_configured": "traceidratio(abc)",
+			},
+			wantMetrics: signalOff,
+		},
+		{
 			name:        "traces on, metrics none",
-			env:         map[string]string{envEndpoint: "http://collector:4318", envMetrics: noneValue},
+			env:         map[string]string{envEndpoint: collectorURL, envMetrics: noneValue},
 			wantEnabled: true,
 			wantTraces: map[string]any{
 				keyExporter:      exporterOTLP,
 				keyProtocol:      protoHTTP,
-				keyEndpoint:      "collector:4318",
+				keyEndpoint:      collectorHost,
 				keySource:        srcEnvironment,
 				keySampler:       samplerDefault,
 				keySamplerSource: srcDefault,

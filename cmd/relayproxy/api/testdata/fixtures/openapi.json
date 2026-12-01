@@ -1261,6 +1261,9 @@
           "sampler": {
             "type": "string"
           },
+          "samplerConfigured": {
+            "type": "string"
+          },
           "samplerSource": {
             "type": "string"
           },

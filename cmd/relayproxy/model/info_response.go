@@ -52,6 +52,9 @@ type OpenTelemetrySignal struct {
 	Sampler string `json:"sampler,omitempty"`
 	// SamplerSource says where the sampler comes from: "bootstrap", "environment" or "default".
 	SamplerSource string `json:"samplerSource,omitempty"`
+	// SamplerConfigured is the setting as it was written, when the SDK did not take it as it is (an unknown name, a bad
+	// ratio); Sampler is what runs.
+	SamplerConfigured string `json:"samplerConfigured,omitempty"`
 	// Source says where the exporter and the endpoint come from: "environment", "bootstrap" or "default".
 	Source string `json:"source"`
 }
