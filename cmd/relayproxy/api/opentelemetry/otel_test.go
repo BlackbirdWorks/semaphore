@@ -159,7 +159,12 @@ func TestOtelService_Init(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(otelExporterOtlpEndpoint, httpsExampleCom4318)
+			endpoint := httpsExampleCom4318
+			if tt.wantNoop {
+				endpoint = "" // an endpoint in the environment turns OpenTelemetry on
+			}
+
+			t.Setenv(otelExporterOtlpEndpoint, endpoint)
 			restoreGlobals(t)
 
 			exporter := &recordingExporter{}
@@ -368,14 +373,19 @@ func TestOtelService_Install(t *testing.T) {
 		{
 			name:       "enabled",
 			settings:   opentelemetry.Settings{OTLPEndpoint: httpsExampleCom4318},
-			wantFields: []string{"traceparent", "tracestate", "baggage"},
+			wantFields: []string{fieldTraceparent, fieldTracestate, baggageField},
 			wantLogs:   []string{"OTel error"},
 		},
 		{name: "disabled", wantNoop: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(otelExporterOtlpEndpoint, httpsExampleCom4318)
+			endpoint := httpsExampleCom4318
+			if tt.wantNoop {
+				endpoint = "" // an endpoint in the environment turns OpenTelemetry on
+			}
+
+			t.Setenv(otelExporterOtlpEndpoint, endpoint)
 			restoreGlobals(t)
 
 			// the fields of the propagator are those of the one that was installed before, when nothing is installed
@@ -441,8 +451,8 @@ func TestExportEnvironment(t *testing.T) {
 	}
 }
 
-// The sampler of the configuration reaches the SDK, which reads OTEL_TRACES_SAMPLER; the variable of the operator wins,
-// and the jaeger_remote sampler is built by the service itself.
+// The sampler of the bootstrap file reaches the SDK, which reads OTEL_TRACES_SAMPLER; the bootstrap file wins over the
+// variable, and the jaeger_remote sampler is built by the service itself.
 func TestExportEnvironment_Sampler(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -453,11 +463,12 @@ func TestExportEnvironment_Sampler(t *testing.T) {
 		{name: "the sampler of the file is exported", sampler: samplerAlwaysOff, wantEnv: samplerAlwaysOff},
 		{name: "a ratio sampler is exported", sampler: "parentbased_traceidratio", wantEnv: "parentbased_traceidratio"},
 		{
-			name:    "the variable of the operator wins",
+			name:    "the bootstrap file wins over the variable",
 			sampler: samplerAlwaysOff,
 			current: samplerAlwaysOn,
-			wantEnv: samplerAlwaysOn,
+			wantEnv: samplerAlwaysOff,
 		},
+		{name: "no sampler in the file leaves the variable", current: samplerAlwaysOn, wantEnv: samplerAlwaysOn},
 		{name: "jaeger_remote is not exported", sampler: jaegerRemote, wantEnv: ""},
 		{name: "no sampler exports nothing", wantEnv: ""},
 	}
@@ -474,14 +485,53 @@ func TestExportEnvironment_Sampler(t *testing.T) {
 	}
 }
 
-func TestExportEnvironment_EnvironmentVariableTakesPrecedence(t *testing.T) {
-	t.Setenv(otelExporterOtlpEndpoint, httpsExampleCom4318)
+// The endpoint of the bootstrap file wins over the variables, those of one signal included; with none in the file the
+// variables are left as they are.
+func TestExportEnvironment_Endpoint(t *testing.T) {
+	tests := []struct {
+		name           string
+		general        string
+		traces         string
+		tracesExporter string
+		wantGeneral    string
+		wantTraces     string
+		settings       opentelemetry.Settings
+	}{
+		{
+			name:     "the bootstrap file wins over the general variable",
+			settings: opentelemetry.Settings{OTLPEndpoint: bogusEndpoint},
+			general:  httpsExampleCom4318, wantGeneral: bogusEndpoint,
+		},
+		{
+			name:     "the bootstrap file wins over the variable of one signal",
+			settings: opentelemetry.Settings{OTLPEndpoint: bogusEndpoint},
+			traces:   httpsExampleCom4318, wantGeneral: bogusEndpoint, wantTraces: "",
+		},
+		{
+			name:     "a metrics-only configuration gets the endpoint of the file",
+			settings: opentelemetry.Settings{OTLPEndpoint: bogusEndpoint}, tracesExporter: "none",
+			general: httpsExampleCom4318, wantGeneral: bogusEndpoint,
+		},
+		{
+			name:     "the variables stay without an endpoint in the file",
+			settings: opentelemetry.Settings{Sampler: samplerAlwaysOn},
+			general:  httpsExampleCom4318, traces: httpsOtlpExampleCom,
+			wantGeneral: httpsExampleCom4318, wantTraces: httpsOtlpExampleCom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(otelExporterOtlpEndpoint, tt.general)
+			t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", tt.traces)
+			t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "")
+			t.Setenv("OTEL_TRACES_EXPORTER", tt.tracesExporter)
 
-	opentelemetry.ExportEnvironment(
-		&opentelemetry.Settings{OTLPEndpoint: "https://bogus.com:4317", ExporterOTLPEndpoint: httpsExampleCom4318},
-	)
+			opentelemetry.ExportEnvironment(&tt.settings)
 
-	assert.Equal(t, httpsExampleCom4318, os.Getenv(otelExporterOtlpEndpoint))
+			assert.Equal(t, tt.wantGeneral, os.Getenv(otelExporterOtlpEndpoint))
+			assert.Equal(t, tt.wantTraces, os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
+		})
+	}
 }
 
 // probeMetricReader is a manual metric reader whose shutdown is observed and collects pending metrics on shutdown.
@@ -641,7 +691,7 @@ func TestEnabled(t *testing.T) {
 func initEnvironment() map[string]string {
 	return map[string]string{
 		"OTEL_SDK_DISABLED":                     "false",
-		"OTEL_TRACES_EXPORTER":                  "otlp",
+		"OTEL_TRACES_EXPORTER":                  exporterOTLP,
 		"OTEL_TRACES_SAMPLER":                   "",
 		"OTEL_TRACES_SAMPLER_ARG":               "",
 		"OTEL_EXPORTER_OTLP_ENDPOINT":           httpsExampleCom4318,

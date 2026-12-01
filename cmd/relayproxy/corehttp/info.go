@@ -55,7 +55,13 @@ func (m monitoring) Info() (model.InfoResponse, error) {
 
 	addSegmentInfo(&cfg, &status.Segments)
 
-	return model.InfoResponse{Flagsets: dates, LatestCacheRefresh: &latest, Config: &cfg, Listeners: nil}, nil
+	return model.InfoResponse{
+		Flagsets:           dates,
+		LatestCacheRefresh: &latest,
+		Config:             &cfg,
+		OpenTelemetry:      nil,
+		Listeners:          nil,
+	}, nil
 }
 
 func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {

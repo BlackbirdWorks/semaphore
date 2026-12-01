@@ -346,8 +346,12 @@ func (v *validator) observability() {
 	obs := v.cfg.Observability
 	v.oneOf("observability.logging.level", obs.Logging.Level, "debug", "info", "warn", "error")
 	v.oneOf("observability.logging.format", obs.Logging.Format, "json", "text")
-	v.oneOf("observability.tracing.sampler", obs.Tracing.Sampler, "always_on", "always_off", "traceidratio",
-		"parentbased_always_on", "parentbased_always_off", "parentbased_traceidratio")
+
+	// left out, the sampler is the one of OTEL_TRACES_SAMPLER, or the default of the SDK
+	if obs.Tracing.Sampler != "" {
+		v.oneOf("observability.tracing.sampler", obs.Tracing.Sampler, "always_on", "always_off", "traceidratio",
+			"parentbased_always_on", "parentbased_always_off", "parentbased_traceidratio")
+	}
 
 	switch {
 	case obs.Metrics.MaxSegmentLabels < 0:

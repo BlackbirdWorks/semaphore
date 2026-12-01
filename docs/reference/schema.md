@@ -242,8 +242,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `observability.metrics.perSegmentLabels` | boolean |  |  | restart |  |  |
 | `observability.tracing` | object |  |  | restart |  |  |
 | `observability.tracing.otlpEndpoint` | string |  |  | restart |  |  |
-| `observability.tracing.sampler` | string |  | `parentbased_always_off` | restart | one of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |  |
-| `observability.tracing.serviceName` | string |  | `semaphore` | restart |  |  |
+| `observability.tracing.sampler` | string |  |  | restart | one of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |  |
+| `observability.tracing.serviceName` | string |  |  | restart |  |  |
 | `segments` | object |  |  | restart |  |  |
 | `segments.resolver` | object |  |  | restart |  |  |
 | `segments.resolver.callTimeout` | duration |  |  | restart |  |  |

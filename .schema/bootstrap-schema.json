@@ -2689,8 +2689,7 @@
                     "type": "string"
                 },
                 "serviceName": {
-                    "type": "string",
-                    "default": "semaphore"
+                    "type": "string"
                 },
                 "sampler": {
                     "type": "string",
@@ -2702,8 +2701,7 @@
                         "parentbased_always_off",
                         "parentbased_traceidratio",
                         ""
-                    ],
-                    "default": "parentbased_always_off"
+                    ]
                 }
             },
             "additionalProperties": false,
