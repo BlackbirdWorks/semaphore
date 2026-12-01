@@ -2,7 +2,10 @@ package bootstrap_test
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -310,6 +313,397 @@ func TestAddressPortRuleOfBrokersAndOTLPEndpoint(t *testing.T) {
 
 			require.Error(t, err)
 			assert.NotNil(t, findError(t, err, bootstrap.ErrInvalidValue, tt.wantPath))
+		})
+	}
+}
+
+// A cache directory flag that is given empty means "no cache directory" and wins over the variable and the file; a
+// flag that is not given leaves them in charge.
+const fromEnvDir = "/from-env"
+
+func TestCacheDirFlagGivenEmpty(t *testing.T) {
+	t.Parallel()
+
+	const fileDoc = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n" +
+		"controlPlane:\n  cacheDir: /from-file\n"
+
+	tests := []struct {
+		env       envMap
+		name      string
+		flag      string
+		wantDir   string
+		flagGiven bool
+	}{
+		{name: "not given, file only", wantDir: "/from-file"},
+		{name: "not given, env set", env: envMap{bootstrap.EnvCacheDir: fromEnvDir}, wantDir: fromEnvDir},
+		{name: "given empty, file set", flagGiven: true, wantDir: ""},
+		{
+			name:      "given empty, env and file set",
+			flagGiven: true,
+			env:       envMap{bootstrap.EnvCacheDir: fromEnvDir},
+			wantDir:   "",
+		},
+		{
+			name: "given a value, env and file set", flagGiven: true, flag: "/from-flag",
+			env: envMap{bootstrap.EnvCacheDir: fromEnvDir}, wantDir: "/from-flag",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse(
+				[]byte(fileDoc),
+				&bootstrap.Overrides{CacheDir: tt.flag, CacheDirGiven: tt.flagGiven},
+				options(tt.env, nil, false),
+			)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantDir, cfg.ControlPlane.CacheDir)
+		})
+	}
+}
+
+// The old name of the cache directory, stateDir, is not read: it is an unknown key at its place in the file.
+func TestStateDirIsAnUnknownKey(t *testing.T) {
+	t.Parallel()
+
+	const doc = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n" +
+		"  stateDir: /old\n"
+
+	_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+	require.ErrorIs(t, err, bootstrap.ErrUnknownKey)
+	assert.Contains(t, err.Error(), "flagSets.stateDir")
+}
+
+const enrichmentPath = "evaluation.contextEnrichment"
+
+func enrichmentDoc(body string) string {
+	return "version: 2\nevaluation:\n  contextEnrichment:\n" + body
+}
+
+// The enrichment is free-form: objects, lists and scalars at any depth are accepted by the loader and the schema, while
+// the rest of the file stays strict.
+func TestContextEnrichmentIsFreeForm(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../../../.schema/bootstrap-schema.json")
+	require.NoError(t, err)
+
+	checker, root, err := newSchemaChecker(raw)
+	require.NoError(t, err)
+
+	tests := []struct {
+		want map[string]any
+		name string
+		doc  string
+	}{
+		{
+			name: "scalars", doc: enrichmentDoc("    region: eu\n    tier: 3\n    beta: true\n    ratio: 1.5\n"),
+			want: map[string]any{"region": "eu", "tier": 3, "beta": true, "ratio": 1.5},
+		},
+		{
+			name: "object and list", doc: enrichmentDoc("    company: {size: 120}\n    labels: [beta, pro]\n"),
+			want: map[string]any{"company": map[string]any{"size": 120}, "labels": []any{"beta", "pro"}},
+		},
+		{
+			name: "nested list of objects",
+			doc:  enrichmentDoc("    teams:\n      - {name: a, tags: [x]}\n      - {name: b}\n"),
+			want: map[string]any{"teams": []any{
+				map[string]any{"name": "a", "tags": []any{"x"}}, map[string]any{"name": "b"},
+			}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			loaded, schemaOK := verdicts(t, checker, root, tt.doc)
+			assert.True(t, loaded, "the loader accepts it")
+			assert.True(t, schemaOK, "the schema accepts it")
+
+			cfg, parseErr := bootstrap.Parse([]byte(tt.doc), nil, options(nil, nil, false))
+			require.NoError(t, parseErr)
+			assert.Equal(t, tt.want, cfg.Evaluation.ContextEnrichment)
+
+			_, jsonErr := json.Marshal(cfg.Evaluation.ContextEnrichment)
+			require.NoError(t, jsonErr, "what the loader accepts is encodable as JSON")
+		})
+	}
+}
+
+func TestContextEnrichmentRejections(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr  error
+		name     string
+		doc      string
+		wantPath string
+	}{
+		{
+			name: "duplicate key at depth", doc: enrichmentDoc("    a:\n      b: 1\n      b: 2\n"),
+			wantPath: enrichmentPath + ".a.b", wantErr: bootstrap.ErrDuplicateName,
+		},
+		{
+			name: "unknown key elsewhere stays an error", doc: "version: 2\nevaluation:\n  bogus: 1\n",
+			wantPath: "evaluation.bogus", wantErr: bootstrap.ErrUnknownKey,
+		},
+		{
+			name:     "infinity",
+			doc:      enrichmentDoc("    a: .inf\n"),
+			wantPath: enrichmentPath + ".a",
+			wantErr:  bootstrap.ErrInvalidValue,
+		},
+		{
+			name: "minus infinity at depth", doc: enrichmentDoc("    a:\n      b: [1, -.inf]\n"),
+			wantPath: enrichmentPath + ".a.b[1]", wantErr: bootstrap.ErrInvalidValue,
+		},
+		{
+			name: "not a number", doc: enrichmentDoc("    a: {b: .nan}\n"), wantPath: enrichmentPath + ".a.b",
+			wantErr: bootstrap.ErrInvalidValue,
+		},
+		{
+			name: "a timestamp", doc: enrichmentDoc("    since: 2001-12-14\n"), wantPath: enrichmentPath + ".since",
+			wantErr: bootstrap.ErrInvalidValue,
+		},
+		{
+			name: "binary", doc: enrichmentDoc("    blob: !!binary aGVsbG8=\n"), wantPath: enrichmentPath + ".blob",
+			wantErr: bootstrap.ErrInvalidValue,
+		},
+		{
+			name: "non string key", doc: enrichmentDoc("    a:\n      1: x\n"),
+			wantPath: enrichmentPath + ".a.1", wantErr: bootstrap.ErrInvalidValue,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := bootstrap.Parse([]byte(tt.doc), nil, options(nil, nil, false))
+			require.Error(t, err)
+			assert.NotNil(t, findError(t, err, tt.wantErr, tt.wantPath))
+		})
+	}
+}
+
+const (
+	accelPlane = "version: 2\nconnections:\n" +
+		"  s3c: {type: s3, region: r, bucket: b}\n" +
+		"  events: {type: sqs, region: r, queueUrl: \"https://sqs.r.amazonaws.com/1/flagset-events\"}\n" +
+		"  noqueue: {type: sqs, region: r}\n  disk: {type: file, path: /srv/control}\n"
+	acceleratorPath = "flagSets.eventAccelerator"
+)
+
+func accelDoc(conn, accelerator string) string {
+	return accelPlane + "flagSets:\n  sources:\n    - {connection: " + conn + "}\n" + accelerator
+}
+
+func TestParse_EventAccelerator(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		doc          string
+		wantErr      error
+		wantPath     string
+		wantOn       bool
+		wantInterval time.Duration
+	}{
+		{name: "absent: off", doc: accelDoc("s3c", "")},
+		{
+			name:   "a queue connection turns it on with the default window",
+			wantOn: true,
+			doc: accelDoc(
+				"s3c",
+				"  eventAccelerator: {connection: events}\n",
+			),
+			wantInterval: bootstrap.DefaultAcceleratorInterval,
+		},
+		{
+			name: "an interval", wantOn: true, wantInterval: 30 * time.Second,
+			doc: accelDoc("s3c", "  eventAccelerator: {connection: events, minInterval: 30s}\n"),
+		},
+		{
+			name: "the shortest interval", wantOn: true, wantInterval: time.Second,
+			doc: accelDoc("s3c", "  eventAccelerator: {connection: events, minInterval: 1s}\n"),
+		},
+		{
+			name:     "an interval below one second",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: acceleratorPath + ".minInterval",
+			doc:      accelDoc("s3c", "  eventAccelerator: {connection: events, minInterval: 500ms}\n"),
+		},
+		{
+			name:     "an interval above one hour",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: acceleratorPath + ".minInterval",
+			doc:      accelDoc("s3c", "  eventAccelerator: {connection: events, minInterval: 2h}\n"),
+		},
+		{
+			name: "no connection", wantErr: bootstrap.ErrMissingValue, wantPath: acceleratorPath + ".connection",
+			doc: accelDoc("s3c", "  eventAccelerator: {minInterval: 5s}\n"),
+		},
+		{
+			name:     "a connection that is not defined",
+			wantErr:  bootstrap.ErrDanglingReference,
+			wantPath: acceleratorPath + ".connection",
+			doc:      accelDoc("s3c", "  eventAccelerator: {connection: nowhere}\n"),
+		},
+		{
+			name: "a connection that is not a queue", wantErr: bootstrap.ErrWrongConnectionType,
+			wantPath: acceleratorPath + ".connection", doc: accelDoc("s3c", "  eventAccelerator: {connection: s3c}\n"),
+		},
+		{
+			name:     "a queue connection without a queue URL",
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: acceleratorPath + ".connection",
+			doc:      accelDoc("s3c", "  eventAccelerator: {connection: noqueue}\n"),
+		},
+		{
+			name:     "a source that is not an s3 bucket",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: acceleratorPath,
+			doc:      accelDoc("disk", "  eventAccelerator: {connection: events}\n"),
+		},
+		{
+			name: "an unknown key", wantErr: bootstrap.ErrUnknownKey,
+			doc: accelDoc("s3c", "  eventAccelerator: {connection: events, queueUrl: x}\n"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, options(nil, nil, false))
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorContains(t, err, tt.wantPath)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			accelerator := cfg.FlagSets.EventAccelerator
+			assert.Equal(t, tt.wantOn, accelerator != nil)
+
+			if tt.wantOn {
+				assert.Equal(t, tt.wantInterval, time.Duration(*accelerator.MinInterval))
+				assert.Equal(t, "events", accelerator.Connection)
+			}
+		})
+	}
+}
+
+// The shutdown settings: the file, then the variable over it; a value that is not a positive duration, or is above
+// the bound, is refused with its source.
+func TestShutdownSettings(t *testing.T) {
+	t.Parallel()
+
+	const base = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n"
+
+	tests := []struct {
+		env             envMap
+		name            string
+		doc             string
+		wantErr         string
+		wantDrainDelay  time.Duration
+		wantTimeout     time.Duration
+		wantDrainDelayN bool
+		wantTimeoutN    bool
+	}{
+		{
+			name:            "unset",
+			doc:             base,
+			wantDrainDelayN: true,
+			wantTimeoutN:    true,
+			wantTimeout:     bootstrap.DefaultShutdownTimeout,
+		},
+		{
+			name:            "explicit zero drain delay",
+			doc:             base + "server:\n  shutdown: {drainDelay: 0s}\n",
+			wantDrainDelayN: true,
+			wantTimeoutN:    true,
+			wantTimeout:     bootstrap.DefaultShutdownTimeout,
+		},
+		{
+			name:            "a zero drain delay from a variable",
+			doc:             base,
+			env:             envMap{bootstrap.EnvShutdownDrainDelay: "0s"},
+			wantDrainDelayN: true,
+			wantTimeoutN:    true,
+			wantTimeout:     bootstrap.DefaultShutdownTimeout,
+		},
+		{name: "a zero timeout", doc: base + "server:\n  shutdown: {timeout: 0s}\n", wantErr: "invalid duration"},
+		{
+			name:            "from the file",
+			wantDrainDelayN: true,
+			wantDrainDelay:  20 * time.Second,
+			wantTimeout:     time.Minute,
+			wantTimeoutN:    true,
+			doc:             base + "server:\n  shutdown: {drainDelay: 20s, timeout: 1m}\n",
+		},
+		{
+			name: "variables win over the file", wantDrainDelayN: true, wantDrainDelay: 5 * time.Second,
+			wantTimeout: 30 * time.Second, wantTimeoutN: true,
+			doc: base + "server:\n  shutdown: {drainDelay: 20s, timeout: 1m}\n",
+			env: envMap{
+				bootstrap.EnvShutdownDrainDelay: "5s", bootstrap.EnvShutdownTimeout: "30s",
+			},
+		},
+		{
+			name:    "a variable that is not a duration",
+			doc:     base,
+			env:     envMap{bootstrap.EnvShutdownTimeout: "soon"},
+			wantErr: "server.shutdown.timeout: invalid duration: set by environment variable SEMAPHORE_SHUTDOWN_TIMEOUT",
+		},
+		{
+			name: "a zero timeout variable", doc: base, env: envMap{bootstrap.EnvShutdownTimeout: "0s"},
+			wantErr: "server.shutdown.timeout: invalid duration: set by environment variable " +
+				"SEMAPHORE_SHUTDOWN_TIMEOUT",
+		},
+		{
+			name: "a drain delay above the bound", doc: base + "server:\n  shutdown: {drainDelay: 11m}\n",
+			wantErr: "server.shutdown.drainDelay (line 7): invalid value: expected at most 10m0s",
+		},
+		{
+			name: "a timeout above the bound from a variable", doc: base,
+			env:     envMap{bootstrap.EnvShutdownTimeout: "1h"},
+			wantErr: "server.shutdown.timeout: invalid value: set by environment variable SEMAPHORE_SHUTDOWN_TIMEOUT",
+		},
+		{
+			name: "a negative file value", doc: base + "server:\n  shutdown: {timeout: -5s}\n",
+			wantErr: "invalid duration",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, options(tt.env, nil, false))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			shutdown := cfg.Server.Shutdown
+			if tt.wantDrainDelayN {
+				require.NotNil(t, shutdown.DrainDelay)
+				assert.Equal(t, tt.wantDrainDelay, time.Duration(*shutdown.DrainDelay))
+			} else {
+				assert.Nil(t, shutdown.DrainDelay)
+			}
+
+			if tt.wantTimeoutN {
+				require.NotNil(t, shutdown.Timeout)
+				assert.Equal(t, tt.wantTimeout, time.Duration(*shutdown.Timeout))
+			} else {
+				assert.Nil(t, shutdown.Timeout, "unset stays unset: the relay applies the default")
+			}
 		})
 	}
 }

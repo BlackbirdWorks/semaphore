@@ -481,3 +481,93 @@ func TestWaitForStores(t *testing.T) {
 		})
 	}
 }
+
+// The series by segment name are opt-in and capped: off and 100 names by default, a cap below 1 is refused.
+func TestMetricsSegmentLabels(t *testing.T) {
+	t.Parallel()
+
+	const base = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n"
+
+	tests := []struct {
+		name           string
+		doc            string
+		wantErr        string
+		wantPerSegment bool
+		wantMax        int32
+	}{
+		{name: "default", doc: base},
+		{
+			name:           "on with a cap",
+			doc:            base + "observability:\n  metrics: {perSegmentLabels: true, maxSegmentLabels: 20}\n",
+			wantPerSegment: true,
+			wantMax:        20,
+		},
+		{
+			name:    "a cap without the series",
+			doc:     base + "observability:\n  metrics: {maxSegmentLabels: 20}\n",
+			wantErr: "maxSegmentLabels (line 7): invalid value: needs observability.metrics.perSegmentLabels: true",
+		},
+		{
+			name: "a negative cap", doc: base + "observability:\n  metrics: {maxSegmentLabels: -1}\n",
+			wantErr: "observability.metrics.maxSegmentLabels (line 7): invalid value: expected at least 1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, options(nil, nil, false))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPerSegment, cfg.Observability.Metrics.PerSegmentLabels)
+			assert.Equal(t, tt.wantMax, cfg.Observability.Metrics.MaxSegmentLabels)
+		})
+	}
+}
+
+func TestConfig_EffectiveResolver(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		doc           string
+		wantNormalize string
+		wantMaxID     int
+	}{
+		{
+			name: "no segments section: the defaults of the relay", doc: "version: 2\n",
+			wantNormalize: bootstrap.NormalizeNone, wantMaxID: bootstrap.DefaultSegmentMaxIDBytes,
+		},
+		{
+			name:          "a segments section without the settings",
+			doc:           "version: 2\nsegments:\n  resolver: {}\n",
+			wantNormalize: bootstrap.NormalizeNone, wantMaxID: bootstrap.DefaultSegmentMaxIDBytes,
+		},
+		{
+			name:          "the settings of the file",
+			doc:           "version: 2\nsegments:\n  resolver:\n    maxIdBytes: 40\n    default: {normalize: trimLower}\n",
+			wantNormalize: bootstrap.NormalizeTrimLower,
+			wantMaxID:     40,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+
+			got := cfg.EffectiveResolver()
+			assert.Equal(t, tt.wantNormalize, got.Default.Normalize)
+			require.NotNil(t, got.MaxIDBytes)
+			assert.Equal(t, tt.wantMaxID, *got.MaxIDBytes)
+		})
+	}
+}
