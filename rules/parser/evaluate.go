@@ -44,6 +44,11 @@ func NewEvaluator(rule string) (ret *Evaluator, retErr error) { //nolint:nonamed
 		}
 	}()
 
+	err := checkLimits(rule)
+	if err != nil {
+		return nil, err
+	}
+
 	text, hasSegments, err := scanSegments(rule)
 	if err != nil {
 		return nil, err
