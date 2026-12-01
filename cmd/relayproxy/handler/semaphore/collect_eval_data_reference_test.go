@@ -376,6 +376,7 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 
 	f.Add(caseVariantBody(64))
 	f.Add(caseVariantRefusedBody(64))
+	f.Add(caseVariantCountedBody(64))
 
 	f.Fuzz(func(t *testing.T, body []byte) {
 		assertAgreesWithReference(t, body)
@@ -398,6 +399,18 @@ func caseVariantBody(count int) []byte {
 func caseVariantRefusedBody(count int) []byte {
 	return []byte(`{"events":[` + strings.Repeat(`{"key":"pub","vAlue":1,"VaLue":2},`, count) +
 		`{"key":"pub","uSeRkEy":"u","UsErKeY":[]}]}`)
+}
+
+// caseVariantCountedBody is a body of count events whose creation dates are spelled two ways that are the same without
+// case, a date of seconds and a date of milliseconds: the reference counts the "millis=" of an event by the one it
+// picks, so its counter differs from run to run.
+func caseVariantCountedBody(count int) []byte {
+	events := make([]string, count)
+	for i := range events {
+		events[i] = `{"key":"pub","cReationDate":1680246000,"CreationDatE":1680246000011}`
+	}
+
+	return []byte(`{"events":[` + strings.Join(events, ",") + `]}`)
 }
 
 // assertAgreesWithReference holds the collector to the reference for a body. What the reference decides the same way
@@ -433,9 +446,120 @@ func assertAgreesWithReference(t *testing.T, body []byte) {
 	}
 
 	for mode, part := range modeParts(gotText, gotCounted) {
-		assert.True(t, agreesWithSamples(part, samples[mode]),
+		sampled := samples[mode]
+
+		if !countersAgree(sampled) {
+			// the counters are sums over the events, and the reference takes its key for each event on its own: the
+			// collector's counters are held to the range that the events' own outcomes allow, and the rest of the
+			// answer is compared without the counter line
+			assert.True(t, countersInRange(body, mode == 0, part),
+				"counters are not in what the reference can give for flag set %d:\n%s", mode, part)
+
+			part = withoutCounters(part)
+			sampled = withoutCountersAll(sampled)
+		}
+
+		assert.True(t, agreesWithSamples(part, sampled),
 			"not what the reference gives for flag set %d, event by event and field by field:\n%s", mode, part)
 	}
+}
+
+// countersMarker starts the counter line of a part, which no dumped event holds at the start of its own line.
+const countersMarker = "counters: "
+
+// countersAgree tells whether every sample has the same counters.
+func countersAgree(samples []string) bool {
+	for _, sample := range samples {
+		if counterLine(sample) != counterLine(samples[0]) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func counterLine(part string) string {
+	return part[strings.LastIndex(part, countersMarker):]
+}
+
+func withoutCounters(part string) string {
+	return part[:strings.LastIndex(part, countersMarker)+len(countersMarker)]
+}
+
+func withoutCountersAll(parts []string) []string {
+	out := make([]string, len(parts))
+	for i, part := range parts {
+		out[i] = withoutCounters(part)
+	}
+
+	return out
+}
+
+// countersInRange tells whether the counters of the part (the "invalid=" and "millis=" of one flag set) are in the
+// range that the reference can give for the body. The reference counts an event on its own, whatever the other events
+// are, so each event is read alone (with the meta of the body) many times: the lower bound of a counter is the sum
+// over the events of the least that the event counted in any run, the upper bound is the sum of the most. A body that
+// does not split into events is held to nothing more than the counters of the samples.
+func countersInRange(body []byte, told bool, part string) bool {
+	var gotInvalid, gotMillis int
+
+	line := counterLine(part)
+
+	// the line of the first flag set is led by the name of the set, that of the second is not
+	_, err := fmt.Sscanf(line[strings.Index(line, "invalid="):], "invalid=%d millis=%d", &gotInvalid, &gotMillis)
+	if err != nil {
+		return false
+	}
+
+	var split struct {
+		Meta   json.RawMessage   `json:"meta"`
+		Events []json.RawMessage `json:"events"`
+	}
+
+	if json.Unmarshal(body, &split) != nil {
+		return false
+	}
+
+	var lowInvalid, highInvalid, lowMillis, highMillis int
+
+	for _, event := range split.Events {
+		alone := `{"events":[` + string(event) + `]}`
+		if len(split.Meta) > 0 {
+			alone = `{"meta":` + string(split.Meta) + `,"events":[` + string(event) + `]}`
+		}
+
+		minInvalid, maxInvalid, minMillis, maxMillis := -1, 0, -1, 0
+
+		for range referenceRepeats {
+			_, counted := referenceOne([]byte(alone), told)
+
+			var invalid, millis int
+
+			_, err = fmt.Sscanf(counted, "invalid=%d millis=%d", &invalid, &millis)
+			if err != nil {
+				return false
+			}
+
+			minInvalid, maxInvalid = leastGreatest(minInvalid, maxInvalid, invalid)
+			minMillis, maxMillis = leastGreatest(minMillis, maxMillis, millis)
+		}
+
+		lowInvalid += minInvalid
+		highInvalid += maxInvalid
+		lowMillis += minMillis
+		highMillis += maxMillis
+	}
+
+	return gotInvalid >= lowInvalid && gotInvalid <= highInvalid && gotMillis >= lowMillis && gotMillis <= highMillis
+}
+
+// leastGreatest folds a value into a least (-1 when there is none yet) and a greatest.
+func leastGreatest(least, greatest, value int) (int, int) {
+	if least < 0 || value < least {
+		least = value
+	}
+
+	return least, max(greatest, value)
 }
 
 // fieldMarker finds the start of each field of a dumped event.
@@ -616,6 +740,7 @@ func TestCollectEvalData_CaseVariantKeys(t *testing.T) {
 			name: "64 events and one that the reference takes or refuses by the key it picks",
 			body: caseVariantRefusedBody(64),
 		},
+		{name: "64 events with a date of seconds or of milliseconds", body: caseVariantCountedBody(64)},
 		{
 			name: "two kinds of one event",
 			body: []byte(`{"events":[{"kind":"tracking","Kind":"feature","key":"pub"}]}`),
