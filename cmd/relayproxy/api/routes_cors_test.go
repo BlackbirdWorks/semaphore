@@ -114,7 +114,6 @@ func Test_CORS_SimpleRequest(t *testing.T) {
 		wantAllowOrigin string
 		wantStatus      int
 	}{
-		{name: "health endpoint", endpoint: healthPath, wantStatus: http.StatusOK, wantAllowOrigin: "*"},
 		{name: "evaluation endpoint", endpoint: v1FlagChange, wantStatus: http.StatusOK, wantAllowOrigin: "*"},
 	}
 
@@ -159,7 +158,7 @@ func Test_CORS_Preflight(t *testing.T) {
 	baseURL, _ := startTestServer(t, conf, false)
 
 	endpoints := []string{
-		healthPath,
+		v1FlagChange,
 		v1Allflags,
 		"/v1/feature/my-flag/eval",
 		fixtures.OFREPEvaluateFlagsPath,

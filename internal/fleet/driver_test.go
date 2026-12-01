@@ -627,7 +627,7 @@ func runFleet(t *testing.T, store *fleetStore) {
 	}
 	defer stop()
 
-	require.NoError(t, getOK(ctx, run, "/readyz"))
+	require.NoError(t, getOK(ctx, run, rel.OpsURL+"/readyz"))
 
 	// a stream client and a configuration check for a sample of the sets that the reload changes
 	sample := changedSets(flt, watchedSets)
@@ -709,8 +709,9 @@ func wantChanged(flt *fleet.Fleet) int {
 	return total
 }
 
-func getOK(ctx context.Context, r *runner, path string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.base+path, http.NoBody)
+// getOK sends a GET to the URL and returns an error when the answer is not 200.
+func getOK(ctx context.Context, r *runner, target string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
 		return fmt.Errorf("request: %w", err)
 	}

@@ -10,7 +10,7 @@ The relay looks at the flag set files on a schedule and applies a change after o
 
 ## Validate a flag file
 
-Before deploying a flag file, validate it with a `POST` request to `/admin/v1/flags/validate`. This applies the same rules as `semaphore-cli lint` with no side effects—served flags are not modified.
+Before deploying a flag file, validate it with a `POST` request to `/admin/v1/flags/validate` on the [`ops` listener](bootstrap-config.md#server). This applies the same rules as `semaphore-cli lint` with no side effects—served flags are not modified.
 
 Send the flag file as the request body and set `Content-Type` to select the format:
 
@@ -22,7 +22,7 @@ The limits are set by `server.validateFlags.maxJsonBodySize`, `maxYamlBodySize` 
 
 ```shell
 curl -X 'POST' \
-  'http://<your_domain>:1031/admin/v1/flags/validate' \
+  'http://<your_domain>:1032/admin/v1/flags/validate' \
   -H 'Content-Type: application/yaml' \
   -H 'X-API-Key: <your_admin_api_key>' \
   --data-binary @flags.yaml

@@ -64,13 +64,13 @@ YAML
 
 ## 3. Start the relay
 
-The relay runs in the background here, and writes its log to `relay.log`. It listens on port 1041 so that it can run next to the [S3 variant](getting-started.md). It is ready when `/readyz` answers 200.
+The relay runs in the background here, and writes its log to `relay.log`. It listens on port 1041 so that it can run next to the [S3 variant](getting-started.md). The probes are on the `ops` listener, port 1042: `/readyz` answers 200 when the relay is ready.
 
 <!-- docs-test: run -->
 ```shell
-semaphore --config bootstrap.yaml --listen 127.0.0.1:1041 > relay.log 2>&1 &
+semaphore --config bootstrap.yaml --listen 127.0.0.1:1041 --ops-listen 127.0.0.1:1042 > relay.log 2>&1 &
 echo $! > relay.pid
-until curl -sf http://127.0.0.1:1041/readyz > /dev/null; do sleep 1; done
+until curl -sf http://127.0.0.1:1042/readyz > /dev/null; do sleep 1; done
 ```
 
 ## 4. Evaluate a flag

@@ -257,7 +257,7 @@ func TestShutdownKeepsServingDuringTheDrainDelay(t *testing.T) {
 		require.FailNow(t, "the drain delay did not start")
 	}
 
-	status, body := doRequest(t, http.MethodGet, rig.url+readyPath, "", nil)
+	status, body := doRequest(t, http.MethodGet, rig.opsURL+readyPath, "", nil)
 	assert.Equal(t, http.StatusServiceUnavailable, status)
 	assert.JSONEq(t, `{"ready":false,"reason":"`+reasonDown+`"}`, body)
 

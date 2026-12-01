@@ -95,11 +95,13 @@ public sealed class Relay : IDisposable
     private static async Task<Relay> StartOnceAsync(string flagsYaml)
     {
         var port = FreePort();
+        var opsPort = FreePort();
         var work = Directory.CreateTempSubdirectory("ofrep-relay-").FullName;
         var store = Path.Combine(work, "store");
         WriteStore(store, flagsYaml);
         var bootstrap = File.ReadAllText(Path.Combine(Scenarios.Dir, "..", "bootstrap.yaml"))
             .Replace("address: \":1031\"", $"address: \"127.0.0.1:{port}\"")
+            .Replace("address: \":2031\"", $"address: \"127.0.0.1:{opsPort}\"")
             .Replace("path: ./openfeature/provider_tests/store", $"path: {store}")
             .Replace("pollInterval: 1s", "pollInterval: 1h");
         var cfg = Path.Combine(work, "bootstrap.yaml");
@@ -133,9 +135,11 @@ public sealed class Relay : IDisposable
                 throw new RelayExitedException($"relay exited ({process.ExitCode}): {relay.Log}");
             }
 
-            // /readyz answers for this process only once it logged the address it listens on (another process may
-            // hold the port this one failed to bind), and it is still running
-            if (relay.Log.Contains($"\"address\":\"127.0.0.1:{port}\"") && await Ready(client, relay.Url) && !process.HasExited)
+            // /readyz (served by the ops listener) answers for this process only once it logged the addresses it listens
+            // on (another process may hold the port this one failed to bind), and it is still running
+            var log = relay.Log;
+            if (log.Contains($"\"address\":\"127.0.0.1:{port}\"") && log.Contains($"\"address\":\"127.0.0.1:{opsPort}\"")
+                && await Ready(client, $"http://127.0.0.1:{opsPort}") && !process.HasExited)
             {
                 return relay;
             }

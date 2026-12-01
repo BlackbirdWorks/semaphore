@@ -118,7 +118,13 @@ func TestServerTLS(t *testing.T) {
 
 			defer srv.Stop(context.Background())
 
-			url := fmt.Sprintf("https://localhost:%d%s", target, healthPath)
+			// the main listener answers 200 to a flag change poll, the ops listener to the health endpoint
+			probe := v1FlagChange
+			if tt.onMonitoring {
+				probe = healthPath
+			}
+
+			url := fmt.Sprintf("https://localhost:%d%s", target, probe)
 
 			// the server is up when a client that it accepts gets through
 			ready := &http.Client{Transport: &http.Transport{TLSClientConfig: tlstest.ClientConfig(pair)}}
@@ -286,18 +292,14 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// reportedFingerprint is the fingerprint of the api listener in /info.
-func reportedFingerprint(t *testing.T, port int, pairs ...tlstest.Pair) string {
+// reportedFingerprint is the fingerprint of the api listener in /info of the ops listener at opsURL.
+func reportedFingerprint(t *testing.T, opsURL string) string {
 	t.Helper()
 
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: tlstest.ClientConfig(pairs...)}}
-	defer client.CloseIdleConnections()
-
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-		"https://"+net.JoinHostPort("localhost", strconv.Itoa(port))+info, http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, opsURL+info, http.NoBody)
 	require.NoError(t, err)
 
-	resp, err := client.Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = resp.Body.Close() }()
@@ -364,8 +366,9 @@ func TestServerTLS_reloadReport(t *testing.T) {
 			require.NoError(t, err)
 
 			conf := &testConf{settings: settings, flags: newDefaultFlags(t, nil)}
+			opsOption, opsURL := withOps(t, conf)
 			srv := newTestServer(t, conf, &service.Services{Metrics: metrics},
-				slog.New(slog.NewTextHandler(&logs, nil)), api.WithListener(listener))
+				slog.New(slog.NewTextHandler(&logs, nil)), api.WithListener(listener), opsOption)
 
 			go func() { srv.StartWithContext(context.Background()) }()
 
@@ -397,7 +400,7 @@ func TestServerTLS_reloadReport(t *testing.T) {
 			// /info names the pair in use now, and keeps the last good one when the reload failed
 			sum := sha256.Sum256(tt.wantPair.Cert.Raw)
 
-			assert.Equal(t, hex.EncodeToString(sum[:]), reportedFingerprint(t, port, first, second))
+			assert.Equal(t, hex.EncodeToString(sum[:]), reportedFingerprint(t, opsURL))
 			assert.Contains(t, logs.String(), tt.wantLog)
 			assert.NotContains(t, logs.String(), tt.wantAbsent)
 

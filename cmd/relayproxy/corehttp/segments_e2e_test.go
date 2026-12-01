@@ -94,7 +94,7 @@ func TestE2E_StaticSegmentsTargetThroughOFREP(t *testing.T) {
 	_, plainAfter := ofrepValue(t, rig, "bool-flag", "user-1")
 	assert.Equal(t, string(plainBefore), string(plainAfter), "a flag without segments answers the same bytes")
 
-	code, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+	code, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse

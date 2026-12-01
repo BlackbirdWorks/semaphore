@@ -60,7 +60,7 @@ func TestInfo_EarlierSourceWinsAClaim(t *testing.T) {
 			status, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"bool-flag", userCtx, keyHeader(tenantKey))
 			assert.Equal(t, http.StatusOK, status, "the key still answers the flag set of the earlier source")
 
-			info := configInfoOf(t, rig.url).Config.FlagSources
+			info := configInfoOf(t, rig.opsURL).Config.FlagSources
 			require.NotNil(t, info)
 
 			var reason string

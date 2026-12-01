@@ -82,7 +82,7 @@ func TestServerEnableH2C(t *testing.T) {
 			req, err := http.NewRequestWithContext(
 				context.Background(),
 				http.MethodGet,
-				baseURL+healthPath,
+				baseURL+v1FlagChange,
 				http.NoBody,
 			)
 			require.NoError(t, err)

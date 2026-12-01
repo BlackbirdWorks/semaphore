@@ -26,7 +26,7 @@ func Test_OTelMetrics(t *testing.T) {
 		path      string
 		wantRoute string
 	}{
-		{name: "huma operation", path: healthPath, wantRoute: healthPath},
+		{name: "huma operation", path: v1FlagChange, wantRoute: v1FlagChange},
 		{name: "raw handler", path: "/v1/feature/some-flag/eval", wantRoute: "/v1/feature/{flagKey}/eval"},
 	}
 	for _, tt := range tests {
@@ -38,14 +38,14 @@ func Test_OTelMetrics(t *testing.T) {
 			traces := sdktrace.NewTracerProvider()
 			srv := newTestServer(t,
 				testConfig(t),
-				&service.Services{MonitoringService: failingMonitoring()},
+				&service.Services{},
 				newTestLogger(t).Slog,
 				api.WithTracing(traces, propagation.TraceContext{}),
 				api.WithMeterProvider(meters),
 			)
 
 			method := http.MethodGet
-			if tt.path != healthPath {
+			if tt.path != v1FlagChange {
 				method = http.MethodPost
 			}
 

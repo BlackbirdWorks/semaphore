@@ -234,13 +234,13 @@ func render(status int, header http.Header, body []byte) string {
 func TestServer_Fixtures(t *testing.T) {
 	t.Parallel()
 
-	url := newV2(t).url
+	rig := newV2(t)
 
 	for _, tt := range allCases() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			status, header, body := do(t, tt.method, url+tt.path, tt.body, tt.headers)
+			status, header, body := do(t, tt.method, rig.serverFor(tt.path)+tt.path, tt.body, tt.headers)
 
 			expected, found := expectations()[tt.name]
 			require.True(t, found, "a case needs its expectation")

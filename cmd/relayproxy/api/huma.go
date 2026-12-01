@@ -27,12 +27,14 @@ const (
 )
 
 // introduction is the description of the API, the first paragraphs of the document.
-const introduction = `# Introduction
-
-This API is documented in **OpenAPI format** and describe the REST API of the **Semaphore relay proxy**.
-
-The relay proxy is a component to evaluate your feature flags remotely when using **Semaphore**.  
-This API is mostly used by all the OpenFeature providers.`
+const introduction = "# Introduction\n\n" +
+	"This API is documented in **OpenAPI format** and describe the REST API of the **Semaphore relay proxy**.\n\n" +
+	"The relay proxy is a component to evaluate your feature flags remotely when using **Semaphore**.  \n" +
+	"This API is mostly used by all the OpenFeature providers.\n\n" +
+	"The endpoints that a client SDK calls (`/ofrep`, `/v1`, `/stream`, `/ws`) are served by the main listener. " +
+	"The admin, monitoring, probe, profiler and manifest endpoints (`/admin`, `/health`, `/info`, `/metrics`, " +
+	"`/livez`, `/readyz`, `/startupz`, `/debug/pprof`, `/openfeature`) are served by the ops listener only, " +
+	"which is off unless it is defined."
 
 // jsonFormat is the JSON format of the relay proxy: the encoding of encoding/json, the one of the responses
 // before huma (HTML characters escaped, a newline after the document).

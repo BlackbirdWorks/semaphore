@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/pprof"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -26,20 +27,48 @@ import (
 type routeSet struct {
 	api huma.API
 	mux *http.ServeMux
+	// patterns are the routes of the mux (method and path, as registered), in the order of the registration.
+	patterns []string
+}
+
+// Handle registers a route. It is the only place that registers on the mux: every route of the listener, the ones of
+// huma (it registers its operations and its documents through [routeSet.HandleFunc]) included, is recorded here, so
+// that the routes a listener serves are known, not inferred from the documents.
+func (rs *routeSet) Handle(pattern string, h http.Handler) {
+	rs.patterns = append(rs.patterns, pattern)
+	rs.mux.Handle(pattern, h)
+}
+
+// HandleFunc registers a route, for huma.
+func (rs *routeSet) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	rs.Handle(pattern, http.HandlerFunc(h))
+}
+
+// ServeHTTP serves the request with the routes.
+func (rs *routeSet) ServeHTTP(w http.ResponseWriter, r *http.Request) { rs.mux.ServeHTTP(w, r) }
+
+// routes are the recorded routes, sorted.
+func (rs *routeSet) routes() []string {
+	out := slices.Clone(rs.patterns)
+	slices.Sort(out)
+
+	return out
 }
 
 func (s *Server) newRouteSet(docs bool) *routeSet {
-	mux := http.NewServeMux()
+	set := &routeSet{mux: http.NewServeMux()}
 	// what no route serves, a request with a method that the route does not serve included, is a 404.
-	mux.Handle("/", helper.Handle(func(http.ResponseWriter, *http.Request) error { return helper.ErrNotFound },
+	set.Handle("/", helper.Handle(func(http.ResponseWriter, *http.Request) error { return helper.ErrNotFound },
 		s.settings.Debug))
 
 	if docs {
 		// the documented entry point of the Swagger UI.
-		mux.Handle("GET /swagger/{$}", http.RedirectHandler("/swagger/index.html", http.StatusFound))
+		set.Handle("GET /swagger/{$}", http.RedirectHandler("/swagger/index.html", http.StatusFound))
 	}
 
-	return &routeSet{mux: mux, api: humago.New(mux, newHumaConfig(s.settings.Debug, docs))}
+	set.api = humago.New(set, newHumaConfig(s.settings.Debug, docs))
+
+	return set
 }
 
 // mergeOpenAPI adds the operations and the schemas of src to dst.
@@ -111,7 +140,7 @@ func register[I, O any](
 // pattern is the route of the mux, the parameters of the path are read with [http.Request.PathValue].
 func (rs *routeSet) raw(op *huma.Operation, pattern string, h http.Handler, mws ...middleware.Func) {
 	rs.api.OpenAPI().AddOperation(op)
-	rs.mux.Handle(op.Method+" "+pattern, middleware.Chain(h, mws...))
+	rs.Handle(op.Method+" "+pattern, middleware.Chain(h, mws...))
 }
 
 func (s *Server) userKeyAuth() middleware.KeyAuth {
@@ -147,49 +176,43 @@ func (s *Server) adminKeyAuth() middleware.KeyAuth {
 	})
 }
 
-// initRoutes builds the routers of the listeners, with the endpoints that contain business logic and specificity
-// for the relay proxy, and their middleware.
+// initRoutes builds the routers of the listeners and their middleware. The main port serves what a client SDK calls,
+// nothing else: the evaluation, the streams of changes and the data collector. The ops listener, only when there is
+// one, serves everything else: the admin API, the health, the probes, the info, the metrics, the profiler and the API
+// documents. Without an ops listener none of them is served at all.
 func (s *Server) initRoutes() {
-	routes := s.newRouteSet(s.settings.Swagger)
+	client := s.newRouteSet(false)
+	s.addClientRoutes(client)
 
-	swagger := s.settings.Swagger
-	if swagger {
+	httpMetrics := s.httpMetrics()
+
+	s.apiHandler = s.apiChain(client, httpMetrics)
+	s.listenerRoutes.Main = client.routes()
+
+	if s.settings.MonitoringPort == 0 {
+		return
+	}
+
+	ops := s.newRouteSet(s.settings.Swagger)
+	s.addOpsRoutes(ops)
+
+	if s.settings.Swagger {
 		// no server is advertised: the requests of the Swagger UI go to the origin of the page, whatever scheme
 		// and host an ingress serves it with.
-		routes.api.OpenAPI().Info.Version = s.settings.Version
+		ops.api.OpenAPI().Info.Version = s.settings.Version
+		// one document describes the whole API: the operations of both listeners, served by the ops listener.
+		mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
+		primeDocs(ops)
 	}
 
-	// pprof is served by the ops listener only: with one listener the profiler is not served at all.
-	var monitoring *routeSet
-	if s.settings.MonitoringPort != 0 {
-		monitoring = s.newRouteSet(false)
-		s.addMonitoringRoutes(monitoring, s.settings.Pprof)
-	} else {
-		s.addMonitoringRoutes(routes, false)
-	}
-
-	s.addAPIRoutes(routes)
-
-	if swagger {
-		if monitoring != nil {
-			// one document describes the whole API, whether the monitoring endpoints are served by this listener
-			// or by the dedicated one.
-			mergeOpenAPI(routes.api.OpenAPI(), monitoring.api.OpenAPI())
-		}
-
-		primeDocs(routes.mux)
-	}
-
-	s.apiHandler = s.apiChain(routes.mux)
-	if monitoring != nil {
-		s.monitoringHandler = s.monitoringChain(monitoring.mux)
-	}
+	s.monitoringHandler = s.monitoringChain(ops, httpMetrics)
+	s.listenerRoutes.Ops = ops.routes()
 }
 
-// addAPIRoutes registers the endpoints of the evaluation, the streams, the admin and the manifest.
-func (s *Server) addAPIRoutes(routes *routeSet) {
+// addClientRoutes registers the endpoints a client SDK calls: the evaluation (GO Feature Flag and OFREP), the data
+// collector and the streams of flag changes.
+func (s *Server) addClientRoutes(routes *routeSet) {
 	userAuth := s.userKeyAuth()
-	adminAuth := s.adminKeyAuth()
 	api := routes.api
 	debug := s.settings.Debug
 
@@ -202,15 +225,8 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 		s.settings.OfrepEventStream,
 		ofrep.WithLegacyMetadataOnly(s.settings.DisableSemaphoreMetadata),
 	)
-	cManifest := manifest.NewManifest(s.flagSets(), s.services.Metrics)
 	cEvalDataCollector := controller.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents))
-	cRetrieverRefresh := controller.NewForceFlagsRefresh(s.flagSets(), s.services.Metrics)
-	cValidateFlags := controller.NewValidateFlags(
-		s.settings.Version,
-		s.services.Metrics,
-		s.settings.ValidateFlags,
-	)
 	cFlagChangeAPI := controller.NewAPIFlagChange(s.flagSets(), s.services.Metrics)
 	cFlagConfiguration := controller.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics)
 	cWsFlagChange := controller.NewWsFlagChange(s.services.WebsocketService, s.flagSets())
@@ -276,21 +292,28 @@ func (s *Server) addAPIRoutes(routes *routeSet) {
 		middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
 		middleware.DeprecatedAlias("/stream/v1/ws/flag/change"),
 	)
+}
+
+// addOpsRoutes registers the endpoints of the ops listener: the admin API (behind the admin key), the manifest for
+// the OpenFeature tooling (behind the key of a flag set), the health, the info, the probes, the metrics and, when
+// the setting is on, the profiler.
+func (s *Server) addOpsRoutes(routes *routeSet) {
+	api := routes.api
+	adminAuth := s.adminKeyAuth()
+	debug := s.settings.Debug
+
+	cRetrieverRefresh := controller.NewForceFlagsRefresh(s.flagSets(), s.services.Metrics)
+	cValidateFlags := controller.NewValidateFlags(s.settings.Version, s.services.Metrics, s.settings.ValidateFlags)
+	cManifest := manifest.NewManifest(s.flagSets(), s.services.Metrics)
 
 	// /admin/v1
 	register(routes, operationRefresh(), cRetrieverRefresh.Handle, adminAuth.Huma())
 	routes.raw(operationValidate(api), "/admin/v1/flags/validate", helper.Handle(cValidateFlags.Handler, debug),
 		adminAuth.HTTP())
 
-	// /openfeature/v0
+	// /openfeature/v0: the tooling of OpenFeature, not a client SDK call
+	userAuth := s.userKeyAuth()
 	register(routes, optionalKey(userAuth, operationManifest()), cManifest.GetManifest, userAuth.Huma())
-}
-
-// addMonitoringRoutes registers the monitoring endpoints: the health, the info, the metrics and, when withPprof is
-// set, the profiler. They are served by the monitoring listener when there is one, else by the API listener, which
-// never serves the profiler.
-func (s *Server) addMonitoringRoutes(routes *routeSet, withPprof bool) {
-	api := routes.api
 
 	register(routes, operationHealth(), controller.NewHealth(s.services.MonitoringService).Handle)
 	info := controller.NewInfo(s.services.MonitoringService)
@@ -321,12 +344,12 @@ func (s *Server) addMonitoringRoutes(routes *routeSet, withPprof bool) {
 			h = promhttp.InstrumentMetricHandler(s.services.Metrics.Registry, h)
 		}
 
-		routes.mux.Handle("GET /metrics", h)
+		routes.Handle("GET /metrics", h)
 	}
 
 	api.OpenAPI().AddOperation(operationPprof())
 
-	if withPprof {
+	if s.settings.Pprof {
 		const prefix = "/debug/pprof"
 		for name, handler := range map[string]http.HandlerFunc{
 			"/{$}":          pprof.Index,
@@ -341,10 +364,10 @@ func (s *Server) addMonitoringRoutes(routes *routeSet, withPprof bool) {
 			"/mutex":        pprof.Handler("mutex").ServeHTTP,
 			"/threadcreate": pprof.Handler("threadcreate").ServeHTTP,
 		} {
-			routes.mux.Handle("GET "+prefix+name, handler)
+			routes.Handle("GET "+prefix+name, handler)
 		}
 
-		routes.mux.Handle("POST "+prefix+"/symbol", http.HandlerFunc(pprof.Symbol))
+		routes.Handle("POST "+prefix+"/symbol", http.HandlerFunc(pprof.Symbol))
 	}
 }
 
@@ -366,14 +389,14 @@ func (s *Server) addProbeRoutes(routes *routeSet) {
 		return
 	}
 
-	routes.mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
+	routes.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
 		writeProbe(w, http.StatusOK, model.LiveResponse{Live: true})
 	})
-	routes.mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	routes.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		code, body := probes.Ready()
 		writeProbe(w, code, body)
 	})
-	routes.mux.HandleFunc("GET /startupz", func(w http.ResponseWriter, _ *http.Request) {
+	routes.HandleFunc("GET /startupz", func(w http.ResponseWriter, _ *http.Request) {
 		code, body := probes.Started()
 		writeProbe(w, code, body)
 	})
@@ -397,11 +420,14 @@ func writeProbe(w http.ResponseWriter, code int, body any) {
 func OpenAPI() *huma.OpenAPI {
 	// a server with all the optional endpoints, on one listener: its router holds every operation.
 	s := &Server{settings: documentedSettings(), logger: slog.New(slog.DiscardHandler)}
-	rs := s.newRouteSet(true)
-	s.addAPIRoutes(rs)
-	s.addMonitoringRoutes(rs, false)
+	client := s.newRouteSet(false)
+	s.addClientRoutes(client)
 
-	return rs.api.OpenAPI()
+	ops := s.newRouteSet(true)
+	s.addOpsRoutes(ops)
+	mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
+
+	return ops.api.OpenAPI()
 }
 
 // OpenAPIJSON returns the OpenAPI document as it is committed in the OpenAPI fixture: indented JSON, with a newline at

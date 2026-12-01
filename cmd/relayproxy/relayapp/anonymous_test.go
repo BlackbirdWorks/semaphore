@@ -57,7 +57,7 @@ func (r *relayRig) pollNext(gen uint64) {
 func (r *relayRig) infoPublic(t *testing.T) string {
 	t.Helper()
 
-	status, body := get(t, r.url+infoPath, http.Header{headerAccept: {mimeJSON}})
+	status, body := get(t, r.opsURL+infoPath, http.Header{headerAccept: {mimeJSON}})
 	require.Equal(t, http.StatusOK, status)
 
 	_, after, found := strings.Cut(body, `"public":`)
@@ -127,10 +127,16 @@ func TestRunServesThePublicFlags(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the bulk evaluation is served without a key")
 	assert.Contains(t, body, `"key":"`+flagKey+`"`)
 
-	status, _ = doRequest(t, http.MethodPost, rig.url+adminValidatePath, "{}", http.Header{})
+	status, _ = doRequest(t, http.MethodPost, rig.opsURL+adminValidatePath, "{}", http.Header{})
 	assert.Equal(t, http.StatusUnauthorized, status, "a request without a key never reaches the admin endpoints")
 
-	status, _ = doRequest(t, http.MethodPost, rig.url+adminValidatePath, "{}", http.Header{headerAPIKey: {tenantKey}})
+	status, _ = doRequest(
+		t,
+		http.MethodPost,
+		rig.opsURL+adminValidatePath,
+		"{}",
+		http.Header{headerAPIKey: {tenantKey}},
+	)
 	assert.Equal(t, http.StatusUnauthorized, status, "the key of a flag set is no admin key")
 
 	assert.JSONEq(t, `{"sets":["open"],"flags":1,"present":true}`, rig.infoPublic(t))
@@ -213,7 +219,9 @@ func startWithOps(t *testing.T, extra string) (*relayRig, string) {
 	})
 	rig.awaitGeneration(1)
 
-	return rig, "http://" + ops.Addr().String()
+	rig.opsURL = "http://" + ops.Addr().String()
+
+	return rig, rig.opsURL
 }
 
 // The profiler is served by the ops listener when the file asks for it, and never by the api listener.
@@ -299,14 +307,14 @@ func TestRunAppliesTheStreamAndValidateSettings(t *testing.T) {
 	status, body = doRequest(
 		t,
 		http.MethodPost,
-		rig.url+adminValidatePath,
+		rig.opsURL+adminValidatePath,
 		`{"x":"`+strings.Repeat("a", 2<<10)+`"}`,
 		headers,
 	)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, status)
 	assert.JSONEq(t, `{"message":"request body too large (max 1.0 KiB for json)"}`, body)
 
-	status, _ = doRequest(t, http.MethodPost, rig.url+adminValidatePath, `{"x":1}`, headers)
+	status, _ = doRequest(t, http.MethodPost, rig.opsURL+adminValidatePath, `{"x":1}`, headers)
 	assert.NotEqual(t, http.StatusRequestEntityTooLarge, status, "a small body is read")
 }
 
@@ -506,7 +514,7 @@ func TestRunRefreshAnswersWhatIsServed(t *testing.T) {
 
 		rig.store.publish(generation)
 
-		status, body := doRequest(t, http.MethodPost, rig.url+refreshPath, "", headers)
+		status, body := doRequest(t, http.MethodPost, rig.opsURL+refreshPath, "", headers)
 		require.Equal(t, http.StatusOK, status, body)
 		assert.JSONEq(t, fmt.Sprintf(
 			`{"result":"updated","generation":%d,"refreshed":true,"changed":true,"applied":true,"appliedGeneration":%d}`,
@@ -648,7 +656,7 @@ func TestRunKeepsTheFirstPublicFlagSetWhenAnotherDefinesTheSameFlag(t *testing.T
 		flagsObject: flagYAML(1), openObject: flagYAML(100), otherObject: flagYAML(5),
 	})
 
-	status, body := doRequest(t, http.MethodPost, rig.url+"/admin/v1/retriever/refresh", "",
+	status, body := doRequest(t, http.MethodPost, rig.opsURL+"/admin/v1/retriever/refresh", "",
 		http.Header{headerAPIKey: {adminKey}})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Contains(t, body, `"result":"not_modified"`)
@@ -657,7 +665,7 @@ func TestRunKeepsTheFirstPublicFlagSetWhenAnotherDefinesTheSameFlag(t *testing.T
 	assert.Equal(t, http.StatusOK, status, "the relay keeps serving")
 	assert.InDelta(t, 100, value, 0)
 
-	status, info := get(t, rig.url+infoPath, http.Header{headerAccept: {mimeJSON}})
+	status, info := get(t, rig.opsURL+infoPath, http.Header{headerAccept: {mimeJSON}})
 	require.Equal(t, http.StatusOK, status)
 	assert.Contains(t, info, "a flag key of the public flag sets")
 	assert.NotContains(t, rig.stderr.String(), tenantKey)

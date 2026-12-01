@@ -47,7 +47,7 @@ func TestServer_WithListener(t *testing.T) {
 
 	baseURL := fmt.Sprintf(localhostURLFormat, port)
 	waitForServer(t, baseURL)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+healthPath, http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+v1FlagChange, http.NoBody)
 	require.NoError(t, err)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)

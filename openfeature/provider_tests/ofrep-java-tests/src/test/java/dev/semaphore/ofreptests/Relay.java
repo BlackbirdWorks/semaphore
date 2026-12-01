@@ -57,15 +57,14 @@ final class Relay implements AutoCloseable {
     }
 
     private static Relay startOnce(String flagsYaml) throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
-            port = socket.getLocalPort();
-        }
+        int port = freePort();
+        int opsPort = freePort();
         Path work = Files.createTempDirectory("ofrep-relay-");
         Path store = work.resolve("store");
         writeStore(store, flagsYaml);
         String bootstrap = Files.readString(Scenarios.DIR.resolve("../bootstrap.yaml"))
                 .replace("address: \":1031\"", "address: \"127.0.0.1:" + port + "\"")
+                .replace("address: \":2031\"", "address: \"127.0.0.1:" + opsPort + "\"")
                 .replace("path: ./openfeature/provider_tests/store", "path: " + store)
                 .replace("pollInterval: 1s", "pollInterval: 1h");
         Path cfg = work.resolve("bootstrap.yaml");
@@ -93,10 +92,12 @@ final class Relay implements AutoCloseable {
                 relay.cleanup();
                 throw new RelayExited("relay exited (" + process.exitValue() + "): " + relay.log);
             }
-            // /readyz answers for this process only once it logged the address it listens on (another process may
-            // hold the port this one failed to bind), and it is still running
-            if (relay.log.toString().contains("\"address\":\"127.0.0.1:" + port + "\"") && ready(client, relay.url)
-                    && process.isAlive()) {
+            // /readyz (served by the ops listener) answers for this process only once it logged the addresses it listens
+            // on (another process may hold the port this one failed to bind), and it is still running
+            String logged = relay.log.toString();
+            if (logged.contains("\"address\":\"127.0.0.1:" + port + "\"")
+                    && logged.contains("\"address\":\"127.0.0.1:" + opsPort + "\"")
+                    && ready(client, "http://127.0.0.1:" + opsPort) && process.isAlive()) {
                 return relay;
             }
             if (System.nanoTime() > deadline) {
@@ -105,6 +106,12 @@ final class Relay implements AutoCloseable {
                 throw new IllegalStateException("relay at " + relay.url + " not ready: " + relay.log);
             }
             Thread.sleep(POLL_MS);
+        }
+    }
+
+    private static int freePort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
         }
     }
 

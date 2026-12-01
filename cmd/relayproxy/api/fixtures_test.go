@@ -844,7 +844,7 @@ func TestServer_Fixtures(t *testing.T) {
 			tt.configure(conf)
 
 			if tt.series {
-				checkMetricSeries(t, startFixtureServer(t, conf))
+				checkMetricSeries(t, conf, startFixtureServer(t, conf))
 
 				return
 			}
@@ -865,7 +865,8 @@ func runFixtureCases(t *testing.T, conf *testConf, variant string, cases []fixtu
 			t.Run(tt.fixture, func(t *testing.T) {
 				t.Parallel()
 
-				fixture.Assert(t, fixturesFS, path.Join(variant, tt.fixture), recordFixture(t, baseURL, &tt))
+				fixture.Assert(t, fixturesFS, path.Join(variant, tt.fixture),
+					recordFixture(t, conf.serverURL(baseURL, tt.path), &tt))
 			})
 		}
 	})
@@ -887,6 +888,11 @@ func startWrappedServer(
 	listener, port := testhelpers.ListenLocal(t)
 	listener = wrap(listener)
 	conf.settings.Port = port
+	opsListener, opsPort := testhelpers.ListenLocal(t)
+	conf.settings.MonitoringPort = opsPort
+	conf.opsURL = fmt.Sprintf(httpLocalhostD, opsPort)
+
+	opts = append([]api.Option{api.WithMonitoringListener(opsListener)}, opts...)
 	log := newTestLogger(t)
 
 	metrics, err := metric.NewMetrics()
@@ -910,7 +916,9 @@ func startWrappedServer(
 	t.Cleanup(sseService.Close)
 
 	baseURL := fmt.Sprintf(httpLocalhostD, port)
-	waitForServer(t, baseURL)
+	// both listeners are bound and open: a request to the main one waits in its backlog until it serves. Waiting on
+	// the ops listener only keeps the probe out of the series of the main port.
+	waitForServer(t, conf.opsURL)
 
 	return baseURL
 }
@@ -1018,7 +1026,7 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 
 // checkMetricSeries pins the series of the HTTP metrics after a fixed sequence of requests: the names, the labels
 // and the value of the url label (the route, not the path) are what the dashboards depend on.
-func checkMetricSeries(t *testing.T, baseURL string) {
+func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 	t.Helper()
 
 	requests := []fixtureCase{
@@ -1039,10 +1047,10 @@ func checkMetricSeries(t *testing.T, baseURL string) {
 		{method: http.MethodGet, path: v1FlagChange},
 	}
 	for _, r := range requests {
-		_ = recordFixture(t, baseURL, &r)
+		_ = recordFixture(t, conf.serverURL(baseURL, r.path), &r)
 	}
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+metricsPath, http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, conf.opsURL+metricsPath, http.NoBody)
 	require.NoError(t, err)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)

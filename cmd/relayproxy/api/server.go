@@ -157,6 +157,7 @@ type Server struct {
 	propagator         propagation.TextMapPropagator
 	apiHandler         http.Handler
 	monitoringHandler  http.Handler
+	listenerRoutes     ListenerRoutes
 	logger             *slog.Logger
 	stop               context.CancelFunc
 	stopped            chan struct{}
@@ -172,8 +173,25 @@ type Server struct {
 	installGlobalTelemetry bool
 }
 
-// Handler returns the handler that serves the API listener.
+// Handler returns the handler that serves the main listener: the endpoints a client SDK calls, nothing else.
 func (s *Server) Handler() http.Handler { return s.apiHandler }
+
+// OpsHandler returns the handler that serves the ops listener (admin, health, probes, info, metrics, profiler and API
+// documents), nil when no ops port is defined: the relay then serves none of them.
+func (s *Server) OpsHandler() http.Handler { return s.monitoringHandler }
+
+// ListenerRoutes are the routes each listener serves, as registered on its router: method and path, sorted, with the
+// route that answers 404 to every other request.
+type ListenerRoutes struct {
+	// Main are the routes of the main listener: the client SDK APIs.
+	Main []string
+	// Ops are the routes of the ops listener, empty when no ops port is defined.
+	Ops []string
+}
+
+// Routes returns the routes of both listeners. Every route is recorded when it is registered, so the list is what the
+// listeners serve.
+func (s *Server) Routes() ListenerRoutes { return s.listenerRoutes }
 
 // flagSets returns what finds the flag set of an API key: the resolver of the option. It returns a nil interface when
 // there is none, the handlers answer 500 then.

@@ -41,6 +41,7 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 	conf.flags = manager
 	t.Cleanup(manager.Close)
 
+	conf.settings.MonitoringPort = 1
 	srv := newTestServer(t, conf, &service.Services{Metrics: &metric.Metrics{}}, log.Slog)
 
 	// status is the status of the request that the endpoint of the path gets with the key.
@@ -58,7 +59,13 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 		}
 
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, req)
+		// the admin API is served by the ops listener, the evaluation by the main one
+		handler := srv.Handler()
+		if path == validatePath {
+			handler = srv.OpsHandler()
+		}
+
+		handler.ServeHTTP(rec, req)
 
 		return rec.Code
 	}

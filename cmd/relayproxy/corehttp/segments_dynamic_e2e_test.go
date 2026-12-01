@@ -78,7 +78,7 @@ func evalGOFF(t *testing.T, rig *v2, flag, key string) (bool, map[string]any) {
 func infoOf(t *testing.T, rig *v2) *model.ConfigInfo {
 	t.Helper()
 
-	code, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+	code, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse

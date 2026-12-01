@@ -104,9 +104,11 @@ type Relay struct {
 	FlagSets service.FlagSetResolver
 	// Metrics are the metrics of the handlers.
 	Metrics *metric.Metrics
-	// BaseURL is the loopback URL of the HTTP server (only if Options.Listen).
+	// BaseURL is the loopback URL of the HTTP server (only if Options.Listen): the client APIs.
 	BaseURL string
-	store   *StoreOptions
+	// OpsURL is the loopback URL of its ops listener (only if Options.Listen): health, probes, info, metrics, admin.
+	OpsURL string
+	store  *StoreOptions
 	// log is the logger of StartDocumentWithLogger.
 	log *slog.Logger
 	// lookupEnv resolves the secrets of a bootstrap file that the caller wrote (StartDocument).
@@ -350,13 +352,25 @@ func (r *Relay) listen(ready *corehttp.Readiness, opts Options) error {
 		return err
 	}
 
-	settings := api.Settings{Mode: api.ServerModeHTTP, Host: "127.0.0.1", Port: port, EnableH2C: opts.H2C}
+	opsListener, opsPort, err := listenLoopback()
+	if err != nil {
+		_ = listener.Close()
+
+		return err
+	}
+
+	opsHost := "127.0.0.1"
+	settings := api.Settings{
+		Mode: api.ServerModeHTTP, Host: "127.0.0.1", Port: port, EnableH2C: opts.H2C,
+		MonitoringHost: &opsHost, MonitoringPort: opsPort,
+	}
 
 	server, err := corehttp.New(r.core, &corehttp.Config{
 		Settings: &settings, Streams: r.streams, Metrics: r.Metrics, Readiness: ready,
-	}, api.WithListener(listener))
+	}, api.WithListener(listener), api.WithMonitoringListener(opsListener))
 	if err != nil {
 		_ = listener.Close()
+		_ = opsListener.Close()
 
 		return fmt.Errorf("init relay server: %w", err)
 	}
@@ -364,8 +378,10 @@ func (r *Relay) listen(ready *corehttp.Readiness, opts Options) error {
 	r.server = &server
 	r.loops.Go(func() { server.StartWithContext(context.Background()) })
 	r.BaseURL = fmt.Sprintf("http://127.0.0.1:%d", port)
+	r.OpsURL = fmt.Sprintf("http://127.0.0.1:%d", opsPort)
 
-	return waitHealthy(r.BaseURL)
+	// the health endpoint is served by the ops listener
+	return waitHealthy(r.OpsURL)
 }
 
 // listenLoopback binds a free loopback port. The listener stays bound until the server serves on it: closing it

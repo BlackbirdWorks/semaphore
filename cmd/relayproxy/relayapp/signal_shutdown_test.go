@@ -76,7 +76,18 @@ func TestRealSignals(t *testing.T) {
 
 			t.Cleanup(func() { _ = listener.Close() }) // already closed by the relay when the test passes
 
-			address := listener.Addr().String()
+			// the probes are served by the ops listener, which a failed start does not reach
+			opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+
+			t.Cleanup(func() { _ = opsListener.Close() })
+
+			opsAddress := opsListener.Addr().String()
+			args := []string{"--config", cfg}
+
+			if !tt.failStart {
+				args = append(args, "--ops-listen="+opsAddress)
+			}
 
 			ctx, stop := signal.NotifyContext(t.Context(), syscall.SIGTERM)
 			defer stop()
@@ -88,10 +99,10 @@ func TestRealSignals(t *testing.T) {
 			done := make(chan int, 1)
 
 			go func() {
-				done <- relayapp.Main(ctx, []string{"--config", cfg}, &syncBuffer{}, &stderr, noEnv,
+				done <- relayapp.Main(ctx, args, &syncBuffer{}, &stderr, noEnv,
 					relayapp.Build{Version: testVersion},
 					func(opts *relayapp.Options) {
-						opts.ServerOptions = []api.Option{api.WithListener(listener)}
+						opts.ServerOptions = []api.Option{api.WithListener(listener), api.WithMonitoringListener(opsListener)}
 						if tt.failStart {
 							opts.ServerOptions = []api.Option{
 								api.WithListenFunc(func(context.Context, string, string) (net.Listener, error) {
@@ -123,12 +134,12 @@ func TestRealSignals(t *testing.T) {
 
 				awaitSignal(t, draining, "the cleanup after the failure did not start", &stderr)
 			} else {
-				require.Eventually(t, func() bool { return ready(t.Context(), address) }, waitBound,
+				require.Eventually(t, func() bool { return ready(t.Context(), opsAddress) }, waitBound,
 					20*time.Millisecond, "the relay never became ready")
 			}
 
 			if tt.reload {
-				requestReload(t, address, &stderr)
+				requestReload(t, opsAddress, &stderr)
 			}
 
 			require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[0]))

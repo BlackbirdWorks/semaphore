@@ -3,6 +3,9 @@
 This folder contains a docker-compose file that will start a Prometheus and Grafana instance.
 It is useful for testing Semaphore with Prometheus and Grafana.
 
+Prometheus scrapes `/metrics` on port 1032 of the host, so the relay needs an `ops` listener there
+(`semaphore --config bootstrap.yaml --ops-listen :1032`): the metrics are not served by the main listener.
+
 To start the containers, run:
 
 ```bash
