@@ -1,5 +1,3 @@
-//go:build docker
-
 package docstest_test
 
 import (
@@ -19,6 +17,7 @@ import (
 const buildTimeout = 4 * time.Minute
 
 // TestMain builds the relay and the CLI once and puts them first on PATH, where the page tests find them.
+// The file-store page runs in the unit shards too, so the build is not limited to the docker tag.
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
 }
