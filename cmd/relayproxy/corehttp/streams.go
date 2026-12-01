@@ -62,10 +62,14 @@ type Streams struct {
 // NewStreams returns the streams on the stream package services, built with its options. The workers carry the
 // profiler labels of labels, so that what started them can find them (a leak test lists them by label).
 func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
+	limiter := stream.NewLimiter(opts...)
+
 	return NewStreamsWith(&StreamsConfig{
 		Labels:    labels,
-		Websocket: stream.NewWebsocketService(opts...), SSE: stream.NewSSEService(opts...),
-		Limiter: stream.NewLimiter(opts...),
+		Websocket: stream.NewWebsocketService(opts...),
+		// the SSE service counts in the limiter what the metrics of the streams report
+		SSE:     stream.NewSSEService(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
+		Limiter: limiter,
 	})
 }
 

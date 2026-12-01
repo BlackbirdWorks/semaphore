@@ -20,6 +20,8 @@ type options struct {
 	// jitter is the source of the reconnect delays, a value in [0, 1); it must be safe for concurrent use.
 	jitter func() float64
 	log    *slog.Logger
+	// limiter counts the resumed streams whose state could not be read; nil means nothing is counted.
+	limiter *Limiter
 	// websocketWriters is the size of the pool that writes the broadcasts to the websocket clients.
 	websocketWriters int
 	// maxStreams is the cap of open change streams; zero or less means none.
@@ -31,6 +33,14 @@ type options struct {
 	reconnectMin       time.Duration
 	reconnectMax       time.Duration
 	includeFlagDetails bool
+}
+
+// WithLimiter makes the SSE service count in the limiter the resumed streams whose state could not be read, so that
+// [Limiter.Stats] and the streams metrics report them.
+func WithLimiter(limiter *Limiter) Option {
+	return func(o *options) {
+		o.limiter = limiter
+	}
 }
 
 // WithMaxStreams sets the cap of open change streams (SSE and websocket together) of the [Limiter]. A value <= 0 means
@@ -61,8 +71,9 @@ func WithJitter(source func() float64) Option {
 	}
 }
 
-// WithLogger sets the logger of the [Limiter]: it writes one line per minute at most, whatever the number of
-// refusals.
+// WithLogger sets the logger of the [Limiter] and of the SSE service. Each of its two warn lines comes once a minute at
+// most, whatever the number of events, and says how many events it stands for: the refusals of streams (the Limiter)
+// and the resumed streams whose state could not be read (the SSE service; its line has no stream and no key).
 func WithLogger(logger *slog.Logger) Option {
 	return func(o *options) {
 		if logger != nil {
@@ -89,7 +100,8 @@ func WithSSEHeartbeatInterval(interval time.Duration) Option {
 	}
 }
 
-// WithClock sets the clock that the write deadlines of an SSE stream are computed from. The default is the real
+// WithClock sets the clock that the write deadlines of an SSE stream and the pace of its warn line about resumed
+// streams are computed from. The default is the real
 // time: a network deadline is enforced by the runtime, so a stream that runs against the network keeps the default.
 func WithClock(now func() time.Time) Option {
 	return func(o *options) {

@@ -60,6 +60,30 @@ func (r Reason) String() string {
 // refusalLogEvery is the shortest time between two lines in the log about refused streams.
 const refusalLogEvery = time.Minute
 
+// logPace holds back a line of the log so that it comes once a minute at most, whatever the number of events: it counts
+// the events and says, for each one, whether the line is due and how many events the line stands for. It takes no lock
+// and allocates nothing. The zero value is ready.
+type logPace struct {
+	// logged is the time of the last line, in Unix nanoseconds; unlogged counts the events since.
+	logged   atomic.Int64
+	unlogged atomic.Uint64
+}
+
+// note counts an event at the given time. When the last line is at least [refusalLogEvery] old, it returns true and the
+// number of events since that line (this one included): the caller writes the line.
+func (p *logPace) note(at time.Time) (uint64, bool) {
+	p.unlogged.Add(1)
+
+	now := at.UnixNano()
+
+	last := p.logged.Load()
+	if now-last < int64(refusalLogEvery) || !p.logged.CompareAndSwap(last, now) {
+		return 0, false
+	}
+
+	return p.unlogged.Swap(0), true
+}
+
 // Limiter caps the open change streams of a replica and tells the clients when to come back. A stream takes a slot
 // ([Limiter.Acquire]) for as long as it is open and gives it back ([Slot.Release]); a refusal reads and writes atomics
 // only: it takes no lock and allocates nothing. The zero value is not usable, build it with [NewLimiter].
@@ -72,15 +96,16 @@ type Limiter struct {
 	retryAfter [][]string
 	refused    [transports][reasons]atomic.Uint64
 	open       [transports]atomic.Int64
-	// logged is the time of the last line about refusals, in Unix nanoseconds; unlogged counts the refusals since.
-	logged       atomic.Int64
-	unlogged     atomic.Uint64
-	total        atomic.Int64
-	max          int64
-	reconnectMin time.Duration
-	reconnectMax time.Duration
-	mu           sync.Mutex
-	draining     atomic.Bool
+	// refusals is the pace of the line about refusals.
+	refusals logPace
+	// resumeStateErrors counts the resumed streams whose state could not be read (see [WithLimiter]).
+	resumeStateErrors atomic.Uint64
+	total             atomic.Int64
+	max               int64
+	reconnectMin      time.Duration
+	reconnectMax      time.Duration
+	mu                sync.Mutex
+	draining          atomic.Bool
 }
 
 // NewLimiter returns the limiter that the options describe: [WithMaxStreams], [WithReconnectWindow], [WithJitter]
@@ -239,6 +264,9 @@ type Stats struct {
 	Refused [transports][reasons]uint64
 	// Max is the cap, zero for none.
 	Max int64
+	// ResumeStateErrors are the resumed SSE streams whose flag set state could not be read: they connected and got no
+	// catch-up.
+	ResumeStateErrors uint64
 }
 
 // Stats returns the counts now.
@@ -246,6 +274,7 @@ func (l *Limiter) Stats() Stats {
 	var out Stats
 
 	out.Max = l.max
+	out.ResumeStateErrors = l.resumeStateErrors.Load()
 
 	for t := range transports {
 		out.Open[t] = l.open[t].Load()
@@ -316,18 +345,15 @@ func (l *Limiter) Drain(
 // refuse counts a refusal and writes the line of the log when the last one is old enough.
 func (l *Limiter) refuse(ctx context.Context, transport Transport, reason Reason) {
 	l.refused[transport][reason].Add(1)
-	l.unlogged.Add(1)
 
-	now := clock.Now().UnixNano()
-
-	last := l.logged.Load()
-	if now-last < int64(refusalLogEvery) || !l.logged.CompareAndSwap(last, now) {
+	count, due := l.refusals.note(clock.Now())
+	if !due {
 		return
 	}
 
 	l.log.LogAttrs(ctx, slog.LevelWarn,
 		"change streams refused: the client is told to come back later (one line per minute at most)",
-		slog.String("reason", reason.String()), slog.Uint64("refused", l.unlogged.Swap(0)),
+		slog.String("reason", reason.String()), slog.Uint64("refused", count),
 		slog.Int64("open", l.total.Load()), slog.Int64("cap", l.max))
 }
 

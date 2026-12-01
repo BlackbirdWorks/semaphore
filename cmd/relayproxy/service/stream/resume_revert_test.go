@@ -106,7 +106,7 @@ func TestSSEService_ResumeConfigurationThatGoesBack(t *testing.T) {
 				require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: id}))
 			}
 
-			state := func() (stream.ConfigIdentity, bool) { return stream.ConfigIdentity{ETag: tt.seen}, true }
+			state := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{ETag: tt.seen}, nil }
 
 			events := openResume(t, svc, state, tt.lastID)
 			awaitConnected(t, events)
@@ -139,7 +139,7 @@ func serveOnce(t *testing.T, current string, header http.Header, query string) *
 
 	svc.SetOnSubscribe(func(string) { cancel() })
 
-	state := func() (stream.ConfigIdentity, bool) { return stream.ConfigIdentity{ETag: current}, true }
+	state := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{ETag: current}, nil }
 
 	req := httptest.NewRequestWithContext(
 		stream.ContextWithState(ctx, state), http.MethodGet, "/?stream="+resumeStream+query, http.NoBody,

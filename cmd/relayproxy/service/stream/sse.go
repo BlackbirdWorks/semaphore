@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -58,18 +59,22 @@ const AnonymousStreamPrefix = "anonymous:"
 
 // SSEServiceImpl is the implementation of SSEService backed by r3labs/sse.
 type SSEServiceImpl struct {
-	jitter          func() float64
-	activeStreams   map[string]int
-	anonymous       map[*anonymousClient]struct{}
-	keyed           map[*keyedClient]struct{}
-	done            chan struct{}
-	now             func() time.Time
-	server          *sse.Server
-	heartbeats      sync.WaitGroup
-	hasher          keyHasher
-	writeTimeout    time.Duration
-	reconnectMin    time.Duration
-	reconnectMax    time.Duration
+	log           *slog.Logger
+	jitter        func() float64
+	anonymous     map[*anonymousClient]struct{}
+	keyed         map[*keyedClient]struct{}
+	done          chan struct{}
+	now           func() time.Time
+	activeStreams map[string]int
+	server        *sse.Server
+	limiter       *Limiter
+	heartbeats    sync.WaitGroup
+	writeTimeout  time.Duration
+	reconnectMax  time.Duration
+	reconnectMin  time.Duration
+	hasher        keyHasher
+	// resumeLine is the pace of the line about resumed streams whose state could not be read.
+	resumeLine      logPace
 	closeOnce       sync.Once
 	muActiveStreams sync.Mutex
 }
@@ -94,6 +99,8 @@ func NewSSEService(opts ...Option) *SSEServiceImpl {
 		writeTimeout:  cfg.writeTimeout,
 		now:           cfg.now,
 		done:          make(chan struct{}),
+		log:           cfg.log,
+		limiter:       cfg.limiter,
 	}
 	if interval := cfg.sseHeartbeatInterval; interval > 0 {
 		svc.heartbeats.Go(func() { svc.sendHeartbeats(interval) })
@@ -363,6 +370,26 @@ func (s *SSEServiceImpl) Close() {
 	s.server.Close()
 }
 
+// resumeStateFailed records that the state of the flag set of a stream could not be read when its client resumed: the
+// stream still connects, the client gets no catch-up and learns of the next change as usual. Every failure is counted
+// in the limiter; the log has one line a minute at most, with the number of failures since the previous line and
+// neither a stream, a key nor the error (which may name the key).
+func (s *SSEServiceImpl) resumeStateFailed(ctx context.Context) {
+	if s.limiter != nil {
+		s.limiter.resumeStateErrors.Add(1)
+	}
+
+	count, due := s.resumeLine.note(s.now())
+	if !due {
+		return
+	}
+
+	s.log.LogAttrs(ctx, slog.LevelWarn,
+		"the state of the flag set could not be read for resumed streams: the clients get no catch-up "+
+			"(one line per minute at most)",
+		slog.Uint64("failed", count))
+}
+
 func (s *SSEServiceImpl) serve(w http.ResponseWriter, r *http.Request, revoked *atomic.Bool) {
 	streamID := r.URL.Query().Get("stream")
 
@@ -408,9 +435,11 @@ func (s *SSEServiceImpl) serve(w http.ResponseWriter, r *http.Request, revoked *
 	r.Header.Del(lastEventIDHeader)
 
 	if flusher, ok := w.(http.Flusher); ok {
+		ctx := r.Context()
 		w = &connectedCommentWriter{
 			ResponseWriter: w, flusher: flusher, resume: newResume(r.Context(), lastID),
-			retry: reconnectDelay(s.reconnectMin, s.reconnectMax, s.jitter),
+			retry:       reconnectDelay(s.reconnectMin, s.reconnectMax, s.jitter),
+			stateFailed: func() { s.resumeStateFailed(ctx) },
 		}
 	}
 
@@ -462,6 +491,8 @@ type connectedCommentWriter struct {
 	flusher http.Flusher
 	// resume is nil for a client that did not send a Last-Event-ID.
 	resume *resume
+	// stateFailed reports that the state could not be read for the resume; nil reports nothing.
+	stateFailed func()
 	// retry is the reconnect delay told to this client, zero for none: a value of its own for each connection, so that
 	// the clients of a replica that stops do not come back together.
 	retry  time.Duration
@@ -500,12 +531,25 @@ func (w *connectedCommentWriter) Flush() {
 			_, _ = io.WriteString(w.ResponseWriter, "retry: "+strconv.FormatInt(w.retry.Milliseconds(), 10)+"\n\n")
 		}
 
-		if w.resume != nil {
-			if frame := w.resume.catchUp(); frame != "" {
-				_, _ = io.WriteString(w.ResponseWriter, frame)
-			}
-		}
+		w.catchUp()
 	}
 
 	w.flusher.Flush()
+}
+
+// catchUp writes the event that a resumed client is behind on; a state that could not be read is reported and the
+// client gets nothing.
+func (w *connectedCommentWriter) catchUp() {
+	if w.resume == nil {
+		return
+	}
+
+	frame, err := w.resume.catchUp()
+	if err != nil && w.stateFailed != nil {
+		w.stateFailed()
+	}
+
+	if frame != "" {
+		_, _ = io.WriteString(w.ResponseWriter, frame)
+	}
 }

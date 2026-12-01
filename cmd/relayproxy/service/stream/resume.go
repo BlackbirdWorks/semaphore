@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -23,9 +24,14 @@ const (
 	MaxLastEventIDLength = 128
 )
 
-// State reads the configuration the flag set of a stream serves right now; false when the flag set is not known
-// anymore (the revalidation of the relay then ends the stream).
-type State func() (ConfigIdentity, bool)
+// ErrNoConfig is what a [State] returns when the flag set is known but serves no versioned configuration: there is
+// nothing to compare, and no client is behind. It is not a failure.
+var ErrNoConfig = errors.New("the flag set serves no versioned configuration")
+
+// State reads the configuration the flag set of a stream serves right now. It returns [ErrNoConfig] when there is
+// nothing to compare, and any other error when the flag set can not be read (it is not known anymore: the
+// revalidation of the relay then ends the stream). The service counts that failure and logs it, and sends no catch-up.
+type State func() (ConfigIdentity, error)
 
 type stateKey struct{}
 
@@ -111,28 +117,33 @@ func newResume(ctx context.Context, lastID string) *resume {
 }
 
 // catchUp compares the id of the client with the configuration served now. It returns the event to send when the
-// client is behind, nothing when it is up to date. It runs after the subscription: a change that lands before the
-// comparison is seen by it, one that lands after reaches the subscription, and one that does both is written once.
-func (r *resume) catchUp() string {
-	config, ok := r.state()
-	if !ok {
-		return ""
+// client is behind, nothing when it is up to date, and an error when the state could not be read. It runs after the
+// subscription: a change that lands before the comparison is seen by it, one that lands after reaches the
+// subscription, and one that does both is written once.
+func (r *resume) catchUp() (string, error) {
+	config, err := r.state()
+	if errors.Is(err, ErrNoConfig) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("reading the state of the flag set: %w", err)
 	}
 
 	if !Behind(r.lastID, config.ETag) {
 		r.told = r.lastID
 
-		return ""
+		return "", nil
 	}
 
 	out, err := eventFrame(config)
 	if err != nil {
-		return ""
+		return "", err
 	}
 
 	r.told = out.id
 
-	return out.wire()
+	return out.wire(), nil
 }
 
 // drop reports whether the write belongs to the live event that the client already has, and swallows it up to the

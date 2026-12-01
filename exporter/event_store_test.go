@@ -859,8 +859,9 @@ func TestEventStore_LaggardEvictionSparesTheBatchInFlight(t *testing.T) {
 }
 
 // TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit: the events that arrived while a batch was out, and that
-// the limit spared because they sat behind it, are given up when the batch fails, not at the next event. The consumer
-// then holds its limit, and what it gave up is counted dropped once.
+// the limit spared because the batch was in flight, make the consumer exceed its limit when the batch fails: it gives
+// up its oldest events (the failed batch) at once, not at the next event, and keeps the newer ones. The consumer then
+// holds its limit, and what it gave up is counted dropped once.
 func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) {
 	t.Parallel()
 
@@ -903,6 +904,21 @@ func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) 
 
 	assert.EqualValues(t, limit, pending, "the consumer holds its limit once the batch is no longer in flight")
 	assert.EqualValues(t, limit, counter.DroppedEvents(), "the events it gave up are counted once")
+
+	// the consumer gives up its oldest pending events (SetConsumerLimit): the failed batch, not the newer events
+	var retried []string
+
+	retryErr := configurable.ProcessPendingBatches(
+		"c", 0, func(_ context.Context, batch []*exporter.FeatureEvent) error {
+			for _, event := range batch {
+				retried = append(retried, event.Key)
+			}
+
+			return nil
+		},
+	)
+	require.NoError(t, retryErr)
+	assert.Equal(t, []string{"d0", "d1", "d2", "d3"}, retried)
 }
 
 var (

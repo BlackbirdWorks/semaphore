@@ -81,12 +81,9 @@ func waitIdle(tb testing.TB, svc *stream.WebsocketServiceImpl) {
 func awaitSignal[T any](tb testing.TB, signal <-chan T, failure string) {
 	tb.Helper()
 
-	guard := time.NewTimer(anonBound)
-	defer guard.Stop()
-
 	select {
 	case <-signal:
-	case <-guard.C:
+	case <-budget(tb).Done():
 		require.FailNow(tb, failure)
 	}
 }
@@ -105,7 +102,7 @@ func closeBounded(tb testing.TB, svc *stream.WebsocketServiceImpl, release func(
 
 	select {
 	case <-done:
-	case <-time.After(anonBound):
+	case <-budget(tb).Done():
 		release()
 		require.FailNow(tb, "the service did not close within the bound")
 	}
@@ -170,7 +167,7 @@ func dial(tb testing.TB) *liveConn {
 
 	select {
 	case server = <-accepted:
-	case <-time.After(anonBound):
+	case <-budget(tb).Done():
 		require.FailNow(tb, "the server did not accept the connection")
 	}
 
