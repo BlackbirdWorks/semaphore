@@ -173,7 +173,7 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 			run: func() (any, error) { return flags.BoolVariation("flag-2", ctx, false) },
 		},
 		{
-			name: "all flags state, 100 flags", want: 100, wantAllocs: 16, wantRaceAllocs: 16,
+			name: "all flags state, 100 flags", want: 100, wantAllocs: 9, wantRaceAllocs: 9,
 			run: func() (any, error) {
 				states := poolFree.AllFlagsState(ctx)
 
@@ -182,7 +182,7 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 		},
 		{
 			name: "all flags state, 100 flags, a third with a query, same key again", want: 100,
-			wantAllocs: 49, noRace: true,
+			wantAllocs: 42, noRace: true,
 			run: func() (any, error) {
 				states := tiered.AllFlagsState(ctx)
 
@@ -191,7 +191,7 @@ func TestGoFeatureFlag_AllocationsBudget(t *testing.T) {
 		},
 		{
 			name: "all flags state, 100 flags, a third with a query, new key", want: 100,
-			wantAllocs: 50, noRace: true,
+			wantAllocs: 43, noRace: true,
 			run: func() (any, error) {
 				states := tiered.AllFlagsState(newKey())
 
