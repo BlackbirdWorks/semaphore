@@ -314,6 +314,11 @@ func (e *eventStoreImpl[T]) AddAll(data []T) {
 	dropped += e.enforceConsumerLimitsLocked()
 	e.mutex.Unlock()
 
+	e.countDropped(dropped)
+}
+
+// countDropped adds the drops to the total and tells the owner of the store. The mutex is not held.
+func (e *eventStoreImpl[T]) countDropped(dropped int64) {
 	if dropped > 0 {
 		total := e.dropped.Add(dropped)
 		if e.onDrop != nil {
@@ -398,7 +403,12 @@ func (e *eventStoreImpl[T]) ProcessPendingBatches(
 	defer func() {
 		e.mutex.Lock()
 		currentConsumer.inFlight = minOffset
+		// the batch was spared by the limit while it was out: now that it is not, a consumer that went over its limit
+		// meanwhile gives up its oldest events, without waiting for the next event to arrive
+		dropped := e.enforceConsumerLimitsLocked()
 		e.mutex.Unlock()
+
+		e.countDropped(dropped)
 	}()
 
 	e.mutex.RLock()
