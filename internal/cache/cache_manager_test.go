@@ -281,7 +281,7 @@ variation = "false_var"
 			fCache := cache.New(notification.NewService([]notifier.Notifier{}), "",
 				slog.Default())
 
-			newFlags, err := cache.ConvertToFlagStruct(tt.args.loadedFlags, tt.flagFormat)
+			newFlags, err := dto.ConvertToFlagStruct(tt.args.loadedFlags, tt.flagFormat)
 			if tt.wantErr {
 				assert.Error(t, err)
 
@@ -459,7 +459,7 @@ test-flag2:
 
 			fCache := cache.New(notification.NewService([]notifier.Notifier{}), "", nil)
 
-			newFlags, err := cache.ConvertToFlagStruct(tt.args.loadedFlags, tt.flagFormat)
+			newFlags, err := dto.ConvertToFlagStruct(tt.args.loadedFlags, tt.flagFormat)
 			if tt.wantErr {
 				assert.Error(t, err)
 
@@ -512,7 +512,7 @@ func Test_cacheManagerImpl_GetLatestUpdateDate(t *testing.T) {
 
 	fCache := cache.New(notification.NewService([]notifier.Notifier{}), "", nil)
 	timeBefore := fCache.GetLatestUpdateDate()
-	newFlags, _ := cache.ConvertToFlagStruct(loadedFlags, protocol.FormatYAML)
+	newFlags, _ := dto.ConvertToFlagStruct(loadedFlags, protocol.FormatYAML)
 	_ = fCache.UpdateCache(newFlags, slog.Default(), true)
 	timeAfter := fCache.GetLatestUpdateDate()
 

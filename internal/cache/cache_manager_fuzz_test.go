@@ -46,7 +46,7 @@ func FuzzConvertToFlagStruct(f *testing.F) {
 	logger := slog.New(slog.DiscardHandler)
 
 	f.Fuzz(func(_ *testing.T, data []byte, format uint8) {
-		flags, err := cache.ConvertToFlagStruct(data, formats[int(format)%len(formats)])
+		flags, err := dto.ConvertToFlagStruct(data, formats[int(format)%len(formats)])
 		if err != nil || hasProgressiveRolloutWithoutStep(flags) {
 			return
 		}

@@ -409,12 +409,12 @@ func TestHTTPStore_GetRedirectedValidators(t *testing.T) {
 
 	const (
 		shared   = `"same"`
-		ctlPath  = "/ctl/manifest"
-		pathRelA = "/rel-a/manifest"
-		pathRelB = "/rel-b/manifest"
+		ctlPath  = "/ctl/flagset"
+		pathRelA = "/rel-a/flagset"
+		pathRelB = "/rel-b/flagset"
 		direct   = ""
 
-		redirectedKey = "manifest"
+		redirectedKey = "flagset"
 	)
 
 	tests := []struct {

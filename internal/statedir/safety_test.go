@@ -42,7 +42,7 @@ func TestNew_NeverTouchesADirectoryThatIsNotOurs(t *testing.T) {
 		{
 			name: "files of somebody else and no VERSION",
 			files: map[string]string{
-				manifestName: "{}", ".tmp-user": "mine", notesName: "keep me", "objects/" + sumOf("x"): "x",
+				snapshotName: "{}", ".tmp-user": "mine", notesName: "keep me", "objects/" + sumOf("x"): "x",
 			},
 			wantErr: statedir.ErrUnsafe,
 		},
@@ -55,7 +55,7 @@ func TestNew_NeverTouchesADirectoryThatIsNotOurs(t *testing.T) {
 			name: "a newer layout version, with files",
 			files: map[string]string{
 				versionName:  foreignLayout,
-				manifestName: "future format",
+				snapshotName: "future format",
 				"extra":      "x",
 			},
 			wantErr: statedir.ErrForeignVersion,
@@ -78,7 +78,7 @@ func TestNew_NeverTouchesADirectoryThatIsNotOurs(t *testing.T) {
 		{name: "an empty directory is fine"},
 		{
 			name:  "a directory that is ours",
-			files: map[string]string{versionName: "semaphore-manifest-state 1\n", "objects/" + sumOf("x"): "x"},
+			files: map[string]string{versionName: "semaphore-snapshot-state 1\n", "objects/" + sumOf("x"): "x"},
 		},
 	}
 
@@ -114,7 +114,7 @@ func TestStore_ADirectoryThatBecomesForeignIsNotTouched(t *testing.T) {
 
 	disk := newMemDisk()
 	run := openStore(t, &memFS{disk: disk, faults: &faults{}}, statedirConfig())
-	run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha))
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 	// somebody wipes our layout and puts their files there
 	disk.remove(versionName)
@@ -123,7 +123,7 @@ func TestStore_ADirectoryThatBecomesForeignIsNotTouched(t *testing.T) {
 
 	before := image(disk)
 
-	run.saveAndFlush(persistOf(`"e2"`, "manifest-2", contentBeta))
+	run.saveAndFlush(persistOf(`"e2"`, "snapshot-2", contentBeta))
 
 	status := run.store.Hooks().StateStatus()
 	assert.Equal(t, statedir.ReasonUnsafe, status.LastSaveError)
@@ -137,17 +137,17 @@ func TestStore_GarbageCollectionRemovesOnlyNamesItWrote(t *testing.T) {
 	// garbage collection removes only what this package wrote: a checksum name or a temporary file
 	disk := newMemDisk()
 	run := openStore(t, &memFS{disk: disk, faults: &faults{}}, statedirConfig())
-	run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha))
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 	disk.write(notesObject, []byte(keepName))
 	disk.write(tmpUserObject, []byte(keepName))
 	disk.write("objects/"+strings.Repeat("A", 64), []byte("keep: not lower case hex"))
 	disk.write("objects/"+tmpLeftover, []byte("ours"))
 
-	run.saveAndFlush(persistOf(`"e2"`, "manifest-2", contentBeta))
+	run.saveAndFlush(persistOf(`"e2"`, "snapshot-2", contentBeta))
 
 	assert.ElementsMatch(t, []string{
-		manifestName,
+		snapshotName,
 		"objects/" + strings.Repeat("A", 64),
 		objectFile(contentBeta),
 		tmpUserObject,
@@ -219,7 +219,7 @@ func TestOpenOrDisable(t *testing.T) {
 			wantLogContains: []string{levelError, "reason=" + statedir.DisabledForeignVersion},
 			prepare: func(*testing.T) statedir.Config {
 				disk := newMemDisk()
-				disk.write(versionName, []byte("semaphore-manifest-state 9\n"))
+				disk.write(versionName, []byte("semaphore-snapshot-state 9\n"))
 
 				return statedir.Config{FS: &memFS{disk: disk, faults: &faults{}}, Dir: stateDirName}
 			},
@@ -396,7 +396,7 @@ func TestStore_OwnershipIsCheckedBeforeAnythingIsTouched(t *testing.T) {
 
 			dir := filepath.Join(t.TempDir(), "state")
 			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 			tt.damage(t, dir)
 
@@ -406,7 +406,7 @@ func TestStore_OwnershipIsCheckedBeforeAnythingIsTouched(t *testing.T) {
 
 			before := treeImage(t, dir)
 
-			run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha, contentBeta))
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
 
 			status := run.store.Hooks().StateStatus()
 			assert.Equal(t, statedir.ReasonUnsafe, status.LastSaveError)
@@ -423,13 +423,13 @@ func TestStore_OwnershipIsCheckedAfterAReopenToo(t *testing.T) {
 	fault := &faults{}
 	fsys := &memFS{disk: disk, faults: fault}
 	run := openStore(t, fsys, statedirConfig())
-	run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha))
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 	// a failed write: the next write opens the directory again
 	fault.reset()
 	fault.failAt, fault.err = 1, syscall.EIO
 
-	run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha, contentBeta))
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
 	require.Equal(t, uint64(1), run.store.Hooks().StateStatus().SaveErrors)
 
 	// meanwhile the directory became somebody else's
@@ -438,7 +438,7 @@ func TestStore_OwnershipIsCheckedAfterAReopenToo(t *testing.T) {
 	before := image(disk)
 	opens := fsys.opens.Load()
 
-	run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha, contentBeta))
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
 
 	assert.Equal(t, opens+1, fsys.opens.Load(), "the directory was opened again")
 	assert.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
@@ -584,7 +584,7 @@ func TestStore_ATakenTemporaryNameIsReplaced(t *testing.T) {
 			run := openStore(t, fsys, statedirConfig())
 
 			fsys.existFirst.Store(tt.taken)
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 			status := run.store.Hooks().StateStatus()
 			assert.Equal(t, tt.wantLastSaveError, status.LastSaveError)
@@ -614,7 +614,7 @@ func TestStore_LeftoverTemporaryFilesAreRemovedOnlyWhereTheLockIsHeld(t *testing
 			name: "with a lock",
 			wantNames: []string{
 				versionName,
-				manifestName,
+				snapshotName,
 				objectFile(contentAlpha),
 				tmpUserObject,
 				notesObject,
@@ -624,7 +624,7 @@ func TestStore_LeftoverTemporaryFilesAreRemovedOnlyWhereTheLockIsHeld(t *testing
 		{
 			name: "without a lock", noLock: true,
 			wantNames: []string{
-				versionName, manifestName, objectFile(contentAlpha), tmpUserObject, notesObject,
+				versionName, snapshotName, objectFile(contentAlpha), tmpUserObject, notesObject,
 				foreignTmp, "objects/" + foreignTmp, "objects/.tmp-1",
 				"objects/" + tmpLeftover, tmpLeftover,
 			},
@@ -638,7 +638,7 @@ func TestStore_LeftoverTemporaryFilesAreRemovedOnlyWhereTheLockIsHeld(t *testing
 			disk := newMemDisk()
 			fsys := &memFS{disk: disk, faults: &faults{}, noLock: tt.noLock}
 			run := openStore(t, fsys, statedirConfig())
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 			disk.write("objects/"+tmpLeftover, []byte("half"))
 			disk.write(tmpLeftover, []byte("half"))
@@ -657,7 +657,7 @@ func TestStore_LeftoverTemporaryFilesAreRemovedOnlyWhereTheLockIsHeld(t *testing
 				want = append(want, name, "objects/"+name)
 			}
 
-			run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha))
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha))
 
 			assert.ElementsMatch(t, want, disk.names())
 		})
@@ -675,7 +675,7 @@ func TestNew_AVersionThatAppearsWhileTheDirectoryIsInspectedIsRead(t *testing.T)
 		appears string
 		name    string
 	}{
-		{name: "the version of this layout", appears: "semaphore-manifest-state 1\n"},
+		{name: "the version of this layout", appears: "semaphore-snapshot-state 1\n"},
 		{name: "a foreign version", appears: foreignLayout, wantErr: statedir.ErrForeignVersion},
 	}
 

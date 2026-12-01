@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -245,7 +244,7 @@ func effectiveFlags(files []FlagFile) (map[string]dto.DTO, map[string]string) {
 	objects := map[string]string{}
 
 	for i := range files {
-		dtos, err := cache.ConvertToFlagStruct(files[i].Body, files[i].Format)
+		dtos, err := dto.ConvertToFlagStruct(files[i].Body, files[i].Format)
 		if err != nil {
 			continue // the flag object itself is checked by Check
 		}

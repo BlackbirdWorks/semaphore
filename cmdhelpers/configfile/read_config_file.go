@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 )
@@ -105,7 +104,7 @@ func readConfigFile(configFile, configFormat string) (map[string]dto.DTO, error)
 // Any format other than toml or json is parsed as YAML.
 // It uses the same parser as the retrievers.
 func ParseConfig(data []byte, configFormat string) (map[string]dto.DTO, error) {
-	flags, err := cache.ConvertToFlagStruct(data, configFormat)
+	flags, err := dto.ConvertToFlagStruct(data, configFormat)
 	if err != nil {
 		format := strings.ToLower(configFormat)
 		if format != "toml" && format != "json" {

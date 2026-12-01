@@ -15,7 +15,7 @@ const (
 	labelResult     = "result"
 )
 
-// EventAccelerator exposes the status of the event accelerator of the manifest reader as Prometheus series, read at
+// EventAccelerator exposes the status of the event accelerator of the polling flag source as Prometheus series, read at
 // scrape time. The labels are the name of the connection (fixed by the bootstrap file) and two closed sets: the
 // result of a message and the result of a request of a poll. It is registered only when the accelerator is
 // configured: without it the output of the relay has none of these series.

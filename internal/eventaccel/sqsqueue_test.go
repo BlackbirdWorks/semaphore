@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
 
-const queueURL = "http://queue.example/000000000000/manifest-events"
+const queueURL = "http://queue.example/000000000000/flagset-events"
 
 // fakeSQS answers a receive with its messages and records the calls.
 type fakeSQS struct {

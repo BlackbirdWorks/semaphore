@@ -209,20 +209,20 @@ func TestE2E_ConditionalGetIsNotModified(t *testing.T) {
 	require.NoError(t, err)
 
 	createBucket(t, cli, bucket)
-	etag := putObject(t, cli, bucket, "manifest", "v1")
+	etag := putObject(t, cli, bucket, "flagset", "v1")
 	require.NotEmpty(t, etag)
 
 	_, err = cli.GetObject(t.Context(), &s3.GetObjectInput{
-		Bucket: aws.String(bucket), Key: aws.String("manifest"), IfNoneMatch: aws.String(etag),
+		Bucket: aws.String(bucket), Key: aws.String("flagset"), IfNoneMatch: aws.String(etag),
 	})
 	require.Error(t, err)
 	assert.True(t, awsnotmodified.Is(err))
 
-	newETag := putObject(t, cli, bucket, "manifest", "v2")
+	newETag := putObject(t, cli, bucket, "flagset", "v2")
 	require.NotEqual(t, etag, newETag)
 
 	out, err := cli.GetObject(t.Context(), &s3.GetObjectInput{
-		Bucket: aws.String(bucket), Key: aws.String("manifest"), IfNoneMatch: aws.String(etag),
+		Bucket: aws.String(bucket), Key: aws.String("flagset"), IfNoneMatch: aws.String(etag),
 	})
 	require.NoError(t, err)
 	require.NoError(t, out.Body.Close())

@@ -10,7 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
 
 // stale marks an object stale, keeping its bytes (the reader serves the last good bytes of a stale name).
@@ -101,7 +101,7 @@ func TestStaleObject_AdoptedOnlyWhenNeverLoaded(t *testing.T) {
 			assertInput(t, "first", &first, tt.wantFirst)
 
 			if tt.wantFirst.bytes {
-				_, decodeErr := cache.ConvertToFlagStruct(tt.first[flagsName].Bytes, tt.first[flagsName].Format)
+				_, decodeErr := dto.ConvertToFlagStruct(tt.first[flagsName].Bytes, tt.first[flagsName].Format)
 				assert.Equal(t, tt.wantDecodes, decodeErr == nil, "the bytes of the first input decode")
 			}
 

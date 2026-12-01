@@ -78,7 +78,7 @@ func (t Target) Behind(set service.ConfigVersioned) bool {
 		return t.etag != set.ConfigETag()
 	}
 
-	// a configuration with no date (a manifest without createdAt) cannot be compared: the etag decides
+	// a configuration with no date (a generation without createdAt) cannot be compared: the etag decides
 	date := set.ConfigModified()
 
 	return t.hasModified && !date.IsZero() && t.modified > date.Unix()

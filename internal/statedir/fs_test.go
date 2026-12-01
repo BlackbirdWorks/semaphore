@@ -234,7 +234,7 @@ func TestOSRoot_TheLayoutStepFollowsTheDirectoryFlushOfThePlatform(t *testing.T)
 			opener.SyncDir = func(string) error { return nil }
 
 			run := openStore(t, opener, statedir.Config{Dir: filepath.Join(t.TempDir(), "state")})
-			run.saveAndFlush(persistOf(etagOne, manifestOne))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne))
 
 			assert.Equal(t, tt.wantReason, run.store.Hooks().StateStatus().LastSaveError)
 		})

@@ -547,9 +547,9 @@ func TestShutdownIsBounded(t *testing.T) {
 			wantErr:    valkeysegment.ErrCanceled,
 		},
 		{
-			name:       "auto ends the call in flight when the client closes",
+			name:       "auto ends the call in flight when the client closes, also as canceled",
 			pipelining: valkeysegment.PipeliningAuto,
-			wantErr:    valkeysegment.ErrUnavailable,
+			wantErr:    valkeysegment.ErrCanceled,
 		},
 	}
 

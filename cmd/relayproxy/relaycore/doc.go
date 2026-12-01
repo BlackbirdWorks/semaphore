@@ -1,5 +1,5 @@
 // Package relaycore assembles the config v2 relay core from a loaded bootstrap file: the connections, the object
-// store of the control plane, the cache directory, the manifest reader, the source that feeds the reconcile
+// store of the control plane, the cache directory, the polling flag source, the source that feeds the reconcile
 // engine, the engine with its holder and evaluator, and the exporters and notifiers of the events package.
 //
 // A [Core] is a service object: [New] builds everything and starts nothing, [Core.Run] runs the loops until its

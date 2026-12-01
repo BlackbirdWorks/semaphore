@@ -170,20 +170,10 @@ func repositoryRules() []archtest.LayerRule {
 }
 
 // keptImports are the imports that go against the direction and are let through until the step of the issue #226 that
-// fixes them. Each reason says what removes the entry. The list only shrinks: a new violation is not added here.
+// fixes them. Each reason says what removes the entry. The list only shrinks: a new violation is not added here. It is
+// empty now; the mechanism stays, and the stale check still fails an entry whose import is gone.
 func keptImports() []archtest.AllowedImport {
-	return []archtest.AllowedImport{
-		{
-			From: "controlplane", To: pkgCache, Count: 2,
-			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +
-				"the flag document model in a later step of the issue #226",
-		},
-		{
-			From: "modules/core/flagdef", To: pkgCache, Count: 2,
-			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +
-				"the flag document model in a later step of the issue #226",
-		},
-	}
+	return []archtest.AllowedImport{}
 }
 
 // TestCheckLayers_Repository fails when non-test code of the repository imports against the direction of the layers

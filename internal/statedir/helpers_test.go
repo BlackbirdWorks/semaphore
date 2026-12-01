@@ -20,8 +20,8 @@ import (
 const (
 	stateDirName  = "state"
 	versionName   = "VERSION"
-	manifestName  = "manifest.json"
-	manifestOne   = "manifest-1"
+	snapshotName  = "snapshot.json"
+	snapshotOne   = "snapshot-1"
 	opCreate      = "create"
 	etagOne       = `"e1"`
 	contentAlpha  = "alpha"
@@ -30,11 +30,11 @@ const (
 	contentAAAA   = "aaaa"
 	etagTwo       = `"e2"`
 	etagB         = `"eB"`
-	manifestTwo   = "manifest-2"
-	manifestB     = "manifest-B"
+	snapshotTwo   = "snapshot-2"
+	snapshotB     = "snapshot-B"
 	keepName      = "keep"
 	notesName     = "notes.txt"
-	foreignLayout = "semaphore-manifest-state 2\n"
+	foreignLayout = "semaphore-snapshot-state 2\n"
 	foreignTmp    = ".tmp-abc"
 	tmpLeftover   = ".tmp-0123456789abcdef"
 	tmpUserObject = "objects/.tmp-user"
@@ -45,14 +45,14 @@ const (
 	opRemoveLock  = "remove LOCK"
 	levelError    = "level=ERROR"
 	opCreateObj   = "create objects/"
-	opRenameMan   = "rename manifest.json"
+	opRenameMan   = "rename snapshot.json"
 )
 
 // wait bounds every wait of a test: a missing event fails the test instead of hanging it.
 const wait = 10 * time.Second
 
-// persistOf is what the reader hands to Save: an accepted manifest with its ETag and the ok objects.
-func persistOf(etag, manifest string, ok ...string) cachestate.Persist {
+// persistOf is what the reader hands to Save: an accepted snapshot with its ETag and the ok objects.
+func persistOf(etag, snapshot string, ok ...string) cachestate.Persist {
 	objects := map[string]cachestate.ObjectState{}
 
 	for i, content := range ok {
@@ -60,8 +60,8 @@ func persistOf(etag, manifest string, ok ...string) cachestate.Persist {
 	}
 
 	return cachestate.Persist{
-		Snapshot: &cachestate.Snapshot{Generation: 1, Channel: "stable", Objects: objects},
-		ETag:     etag, Manifest: []byte(manifest),
+		State: &cachestate.Snapshot{Generation: 1, Channel: "stable", Objects: objects},
+		ETag:  etag, Snapshot: []byte(snapshot),
 	}
 }
 
@@ -75,7 +75,7 @@ func stateOf(state cachestate.State, content string) cachestate.ObjectState {
 // withStale adds stale objects (the earlier content a failed name still carries).
 func withStale(p cachestate.Persist, stale ...string) cachestate.Persist {
 	for i, content := range stale {
-		p.Snapshot.Objects[fmt.Sprintf("stale-%d", i)] = stateOf(cachestate.StateStale, content)
+		p.State.Objects[fmt.Sprintf("stale-%d", i)] = stateOf(cachestate.StateStale, content)
 	}
 
 	return p
@@ -83,7 +83,7 @@ func withStale(p cachestate.Persist, stale ...string) cachestate.Persist {
 
 // withMissing adds an object that never loaded: no bytes, nothing to save.
 func withMissing(p cachestate.Persist) cachestate.Persist {
-	p.Snapshot.Objects["missing"] = cachestate.ObjectState{State: cachestate.StateMissing}
+	p.State.Objects["missing"] = cachestate.ObjectState{State: cachestate.StateMissing}
 
 	return p
 }
@@ -186,7 +186,7 @@ func restoreOf(
 // wantRestored is the expected restore of a saved persist.
 type wantRestored struct {
 	etag     string
-	manifest string
+	snapshot string
 	objects  []string
 	// nothing tells that no result at all (nil) is expected: an empty result is not nothing
 	nothing bool
@@ -200,7 +200,7 @@ func assertRestored(tb testing.TB, want wantRestored, got *cachestate.Restored) 
 
 	require.NotNil(tb, got)
 	assert.Equal(tb, want.etag, got.ETag)
-	assert.Equal(tb, want.manifest, string(got.Manifest))
+	assert.Equal(tb, want.snapshot, string(got.Snapshot))
 
 	contents := make([]string, 0, len(got.Objects))
 
@@ -230,7 +230,7 @@ func summaryOf(restored *cachestate.Restored) wantRestored {
 
 	slices.Sort(contents)
 
-	return wantRestored{etag: restored.ETag, manifest: string(restored.Manifest), objects: contents}
+	return wantRestored{etag: restored.ETag, snapshot: string(restored.Snapshot), objects: contents}
 }
 
 // assertRestore checks what a restore returned: the error, that a result and an error never come together, and

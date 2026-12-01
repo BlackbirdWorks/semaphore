@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -24,7 +23,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 
 	tree, err := controlplane.ParseFlagsTree(obj.Bytes)
 	if err != nil {
-		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, cache.DecodeFlagsError(err))}
+		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
 	}
 
 	entries, plain := tree.Entries()
@@ -94,7 +93,7 @@ func parseWhole(svc *flagdef.Service, tree *controlplane.FlagsTree, sum string) 
 
 	err := tree.Decode(&raw)
 	if err != nil {
-		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, cache.DecodeFlagsError(err))}
+		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
 	}
 
 	out := &parsedFlags{

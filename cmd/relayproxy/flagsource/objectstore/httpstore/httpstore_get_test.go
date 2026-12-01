@@ -38,8 +38,8 @@ func TestHTTPStore_KeyBecomesPath(t *testing.T) {
 		{
 			name:     "a plain key",
 			basePath: "/control",
-			key:      "manifests/stable.yaml",
-			wantURI:  "/control/manifests/stable.yaml",
+			key:      "flagsets/stable.yaml",
+			wantURI:  "/control/flagsets/stable.yaml",
 		},
 		{name: "a trailing slash on the base", basePath: "/control/", key: "a.json", wantURI: "/control/a.json"},
 		{name: "no base path", basePath: "", key: "a/b.json", wantURI: "/a/b.json"},

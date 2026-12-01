@@ -12,8 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -113,7 +113,7 @@ func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags 
 	sum := obj.checksum()
 
 	// the parser of the engine, as the version 1 relay calls it: nothing is decoded or rewritten here
-	raw, err := cache.ConvertToFlagStruct(obj.Bytes, obj.Format)
+	raw, err := dto.ConvertToFlagStruct(obj.Bytes, obj.Format)
 	if err != nil {
 		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, err)}
 	}

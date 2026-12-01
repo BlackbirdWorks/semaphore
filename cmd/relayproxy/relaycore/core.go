@@ -103,7 +103,7 @@ type SourceStatus struct {
 	LastGeneration uint64 `json:"lastGeneration"`
 }
 
-// ReloadStats counts the rounds of the engine (the bootstrap round, every manifest generation and every reload of
+// ReloadStats counts the rounds of the engine (the bootstrap round, every generation and every reload of
 // the file) by outcome, and keeps the last ones.
 type ReloadStats = reloadstats.Stats
 

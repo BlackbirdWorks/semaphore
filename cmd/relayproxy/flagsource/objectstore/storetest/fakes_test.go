@@ -12,8 +12,8 @@ import (
 
 // wait is the bound of every wait of a test: a missing event fails the test instead of hanging it.
 const (
-	wait        = 10 * time.Second
-	manifestKey = "tenant/a/manifests/stable.yaml"
+	wait       = 10 * time.Second
+	flagSetKey = "tenant/a/flagsets/stable.yaml"
 )
 
 func hexSum(content []byte) []byte {
@@ -77,7 +77,7 @@ func (f *fakeStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 		f.mu.Unlock()
 	}()
 
-	if gate != nil && key != manifestKey {
+	if gate != nil && key != flagSetKey {
 		gate(ctx, key)
 	}
 
@@ -136,21 +136,21 @@ func (f *fakeStore) remove(key string) {
 	delete(f.etags, key)
 }
 
-// orderLog records, for all the stores that share it, whether an object was requested before the manifest of its
-// round: a round always reads the manifest first.
+// orderLog records, for all the stores that share it, whether an object was requested before the flag set file of its
+// round: a round always reads the flag set file first.
 type orderLog struct {
-	sawManifest bool
-	badOrder    bool
-	mu          sync.Mutex
+	sawFlagSet bool
+	badOrder   bool
+	mu         sync.Mutex
 }
 
 func (o *orderLog) note(key string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	if key == manifestKey {
-		o.sawManifest = true
-	} else if !o.sawManifest {
+	if key == flagSetKey {
+		o.sawFlagSet = true
+	} else if !o.sawFlagSet {
 		o.badOrder = true
 	}
 }

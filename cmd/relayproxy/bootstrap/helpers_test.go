@@ -16,7 +16,7 @@ const (
 	levelLoud            = "loud"
 	opsAddr              = ":9090"
 	pathListener1Address = "server.listeners[1].address"
-	defMaxManifest       = "FlagSets"
+	defFlagSets          = "FlagSets"
 	endpointURLKey       = "endpointUrl"
 	typeKey              = "type"
 	webhookURLKey        = "webhookUrl"

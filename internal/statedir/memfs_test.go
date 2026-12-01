@@ -128,14 +128,15 @@ func (d *memDisk) powerLoss() *memDisk {
 // close, rename, remove, syncdir and mkdir. With crash set, every step from the failing one on fails, as if the
 // process had died there.
 type faults struct {
-	err      error
-	gate     func(op string)
-	failRead map[string]error
-	ops      []string
-	steps    int
-	failAt   int
-	crash    bool
-	mu       sync.Mutex
+	err        error
+	gate       func(op string)
+	failRead   map[string]error
+	failRemove map[string]error
+	ops        []string
+	steps      int
+	failAt     int
+	crash      bool
+	mu         sync.Mutex
 }
 
 // step returns the error of this step and whether it is the failing one.
@@ -173,6 +174,13 @@ func (f *faults) readErr(name string) error {
 	defer f.mu.Unlock()
 
 	return f.failRead[name]
+}
+
+func (f *faults) removeErr(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.failRemove[name]
 }
 
 func (f *faults) count(prefix string) int {
@@ -461,6 +469,11 @@ func (r *memRoot) Remove(name string) error {
 	}
 
 	_, err := r.fsys.faults.step("remove", name)
+	if err != nil {
+		return err
+	}
+
+	err = r.fsys.faults.removeErr(name)
 	if err != nil {
 		return err
 	}

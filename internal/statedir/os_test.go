@@ -21,11 +21,11 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 		wantRestore string
 	}{
 		{
-			name: "manifest copy cut in half", wantRestore: cachestate.RestoreEmpty,
+			name: "snapshot copy cut in half", wantRestore: cachestate.RestoreEmpty,
 			damage: func(t *testing.T, dir string) {
 				t.Helper()
 
-				name := filepath.Join(dir, manifestName)
+				name := filepath.Join(dir, snapshotName)
 				info, err := os.Stat(name)
 				require.NoError(t, err)
 				require.NoError(t, os.Truncate(name, info.Size()/2))
@@ -47,7 +47,7 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 
 			dir := filepath.Join(t.TempDir(), "state")
 			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
-			run.saveAndFlush(persistOf(etagOne, manifestOne, "alpha-content"))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, "alpha-content"))
 			run.close()
 
 			tt.damage(t, dir)
@@ -63,14 +63,14 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 	}
 }
 
-// TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves: a directory under the name of an object or of the manifest
+// TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves: a directory under the name of an object or of the snapshot
 // copy cannot be replaced by a rename. An empty one is removed and replaced; one with content is never removed, the
-// object is left out of the save (a partial save) and the manifest copy is reported as unsafe.
+// object is left out of the save (a partial save) and the snapshot copy is reported as unsafe.
 func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 	t.Parallel()
 
 	objectOf := func(dir string) string { return filepath.Join(dir, "objects", sumOf(contentBeta)) }
-	manifestOf := func(dir string) string { return filepath.Join(dir, manifestName) }
+	snapshotOf := func(dir string) string { return filepath.Join(dir, snapshotName) }
 
 	nothing := func(*testing.T, string) {}
 	content := func(t *testing.T, victim string) {
@@ -95,28 +95,28 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 			wantVictim: fileVictim(contentBeta),
 			wantRestored: wantRestored{
 				etag:     etagOne,
-				manifest: manifestOne,
+				snapshot: snapshotOne,
 				objects:  []string{contentAlpha, contentBeta},
 			},
 		},
 		{
 			name: "a directory with content at an object", victim: objectOf, fill: content,
 			wantVictim: untouchedVictim, wantPartial: true,
-			wantRestored: wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}},
+			wantRestored: wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}},
 		},
 		{
-			name:       "an empty directory at the manifest copy",
-			victim:     manifestOf,
+			name:       "an empty directory at the snapshot copy",
+			victim:     snapshotOf,
 			fill:       nothing,
 			wantVictim: regularFileVictim,
 			wantRestored: wantRestored{
 				etag:     etagOne,
-				manifest: manifestOne,
+				snapshot: snapshotOne,
 				objects:  []string{contentAlpha, contentBeta},
 			},
 		},
 		{
-			name: "a directory with content at the manifest copy", victim: manifestOf, fill: content,
+			name: "a directory with content at the snapshot copy", victim: snapshotOf, fill: content,
 			wantVictim: untouchedVictim, wantSaveError: statedir.ReasonUnsafe,
 			wantRestoreErr: cachestate.ErrNothingRestored,
 			wantRestored:   nothingRestored(),
@@ -128,7 +128,7 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			persist := persistOf(etagOne, manifestOne, contentAlpha, contentBeta)
+			persist := persistOf(etagOne, snapshotOne, contentAlpha, contentBeta)
 
 			first := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
 			first.saveAndFlush(persist)
@@ -184,7 +184,7 @@ func fileVictim(content string) victimCheck {
 	}
 }
 
-// regularFileVictim: the name is a regular file that is not empty (the manifest copy written in place).
+// regularFileVictim: the name is a regular file that is not empty (the snapshot copy written in place).
 func regularFileVictim(t *testing.T, victim string, _ map[string]string) {
 	t.Helper()
 

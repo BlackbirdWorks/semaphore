@@ -22,14 +22,14 @@ const (
 	eventPrefix   = "s3:"
 )
 
-// outcome is what a message says about the manifest.
+// outcome is what a message says about the watched object.
 type outcome uint8
 
 const (
 	// outcomeSkipped is a valid message that gives no reason to poll: another object or bucket, another kind of
 	// event, an S3 test event.
 	outcomeSkipped outcome = iota
-	// outcomeMatched is a message about a write of the manifest object.
+	// outcomeMatched is a message about a write of the watched object.
 	outcomeMatched
 	// outcomeMalformed is a message that is not an S3 event notification, plain or inside an SNS envelope.
 	outcomeMalformed

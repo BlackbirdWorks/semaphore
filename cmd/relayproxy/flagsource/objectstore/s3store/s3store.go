@@ -254,7 +254,7 @@ func maxKeys(limit int) int32 {
 }
 
 // ErrListLoop is the cause of a listing whose continuation token repeats.
-var ErrListLoop = errors.New("manifestreader: the listing repeats a continuation token")
+var ErrListLoop = errors.New("objectstore: the listing repeats a continuation token")
 
 // listPage reads one page of a listing, bounded by the request timeout of the reader.
 func listPage(ctx context.Context, client *s3.Client, input *s3.ListObjectsV2Input) (*s3.ListObjectsV2Output, error) {

@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 
 const (
 	bucket  = "flags"
-	key     = "manifests/stable.yaml"
+	key     = "flagsets/stable.yaml"
 	etagABC = "abc"
 )
 
@@ -180,7 +180,7 @@ type runCase struct {
 func runCases() []runCase {
 	return []runCase{
 		{
-			name:  "a write of the manifest asks for one poll with its ETag",
+			name:  "a write of the watched object asks for one poll with its ETag",
 			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}}, pollerAnswer: true,
 			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(1, 0, 0),
@@ -239,14 +239,14 @@ func runCases() []runCase {
 		{
 			name: "the URL encoded key of the event is decoded",
 			steps: []step{{messages: []string{
-				s3Event("ObjectCreated:Put", "manifests%2Fstable.yaml", etagABC),
+				s3Event("ObjectCreated:Put", "flagsets%2Fstable.yaml", etagABC),
 			}}}, pollerAnswer: true,
 			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(1, 0, 0),
 			wantPolls:    pollCounts(1, 0),
 		},
 		{
-			name:  "a reader that has read the manifest already turns the request down",
+			name:  "a reader that has read the object already turns the request down",
 			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}}, pollerAnswer: false,
 			wantNudges: []string{""}, wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateListening,
 			wantMessages: messageCounts(1, 0, 0),
@@ -255,7 +255,7 @@ func runCases() []runCase {
 		{
 			name: "another key, another bucket, a delete, a test event and no record are skipped: no poll",
 			steps: []step{{messages: []string{
-				s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC),
+				s3Event("ObjectCreated:Put", "flagsets/other.yaml", etagABC),
 				strings.Replace(s3Event("ObjectCreated:Put", key, etagABC), `"name":"`+bucket, `"name":"other`, 1),
 				s3Event("ObjectRemoved:Delete", key, etagABC),
 				`{"Service":"Amazon S3","Event":"s3:TestEvent","Bucket":"` + bucket + `"}`,
@@ -320,9 +320,9 @@ func runCases() []runCase {
 		{
 			name: "deletes that keep failing are all counted and the state change is logged once",
 			steps: []step{
-				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
-				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
-				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "flagsets/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "flagsets/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "flagsets/other.yaml", etagABC)}},
 			},
 			deleteErr: errQueueDown, pollerAnswer: true, wantState: eventaccel.StateStopped,
 			wantMidState: eventaccel.StateDegraded, wantMessages: messageCounts(0, 3, 0), wantPolls: pollCounts(0, 0),
@@ -331,8 +331,8 @@ func runCases() []runCase {
 		{
 			name: "a delete that works again ends the degraded state",
 			steps: []step{
-				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
-				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "flagsets/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "flagsets/other.yaml", etagABC)}},
 			},
 			deleteErr: errQueueDown, deleteFails: 1, pollerAnswer: true, wantState: eventaccel.StateStopped,
 			wantMidState: eventaccel.StateListening, wantMessages: messageCounts(0, 2, 0), wantPolls: pollCounts(0, 0),
@@ -341,7 +341,7 @@ func runCases() []runCase {
 		{
 			name: "a receive that works after a failed receive does not end the degraded state: no delete worked yet",
 			steps: []step{
-				{messages: []string{s3Event("ObjectCreated:Put", "manifests/other.yaml", etagABC)}},
+				{messages: []string{s3Event("ObjectCreated:Put", "flagsets/other.yaml", etagABC)}},
 				{err: errQueueDown},
 				{},
 			},

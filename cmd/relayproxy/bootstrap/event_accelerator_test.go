@@ -13,7 +13,7 @@ import (
 const (
 	accelPlane = "version: 2\nconnections:\n" +
 		"  s3c: {type: s3, region: r, bucket: b}\n" +
-		"  events: {type: sqs, region: r, queueUrl: \"https://sqs.r.amazonaws.com/1/manifest-events\"}\n" +
+		"  events: {type: sqs, region: r, queueUrl: \"https://sqs.r.amazonaws.com/1/flagset-events\"}\n" +
 		"  noqueue: {type: sqs, region: r}\n  disk: {type: file, path: /srv/control}\n"
 	acceleratorPath = "flagSets.eventAccelerator"
 )

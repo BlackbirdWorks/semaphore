@@ -23,9 +23,9 @@ func firstStep(prefix string) func(*testing.T, []string) int {
 	}
 }
 
-// onManifestFile finds the last operation that starts with prefix before the rename of the manifest: the one on the
-// temporary file of the manifest.
-func onManifestFile(prefix string) func(*testing.T, []string) int {
+// onSnapshotFile finds the last operation that starts with prefix before the rename of the snapshot: the one on the
+// temporary file of the snapshot.
+func onSnapshotFile(prefix string) func(*testing.T, []string) int {
 	return func(t *testing.T, ops []string) int {
 		t.Helper()
 
@@ -65,20 +65,20 @@ func stepOf(tb testing.TB, ops []string, prefix string, from int) int {
 
 // TestStore_CrashAtEveryStep stops the process at each file operation of a save in turn (every operation after
 // the failing one fails too, and a failing write is torn: half of it reaches the file) and checks what the next
-// start finds: the old state before the rename of the manifest, the new one after it, nothing else. With powerLoss
+// start finds: the old state before the rename of the snapshot, the new one after it, nothing else. With powerLoss
 // the disk also forgets everything that was not made durable (file data that was not synced, a directory entry that
-// was not synced): the old state is then found until the directory sync that follows the rename of the manifest,
+// was not synced): the old state is then found until the directory sync that follows the rename of the snapshot,
 // the new one after it. A file with unsynced data, or an entry of a directory that was not synced, is never
 // mistaken for valid content: it fails its digest or its checksum and is ignored.
 func TestStore_CrashAtEveryStep(t *testing.T) {
 	t.Parallel()
 
-	stateA := persistOf(`"eA"`, "manifest-A", "a-only", contentShared)
-	stateB := persistOf(etagB, manifestB, "b-only", contentShared)
-	wantA := wantRestored{etag: `"eA"`, manifest: "manifest-A", objects: []string{"a-only", contentShared}}
-	wantB := wantRestored{etag: etagB, manifest: manifestB, objects: []string{"b-only", contentShared}}
+	stateA := persistOf(`"eA"`, "snapshot-A", "a-only", contentShared)
+	stateB := persistOf(etagB, snapshotB, "b-only", contentShared)
+	wantA := wantRestored{etag: `"eA"`, snapshot: "snapshot-A", objects: []string{"a-only", contentShared}}
+	wantB := wantRestored{etag: etagB, snapshot: snapshotB, objects: []string{"b-only", contentShared}}
 
-	deathNewFrom := func(manifestRename, _ int) int { return manifestRename }
+	deathNewFrom := func(snapshotRename, _ int) int { return snapshotRename }
 	lossNewFrom := func(_, syncRoot int) int { return syncRoot }
 	keep := func(d *memDisk) *memDisk { return d }
 	lose := func(d *memDisk) *memDisk { return d.powerLoss() }
@@ -117,9 +117,9 @@ func restoreStatusOf(want wantRestored) cachestate.StateStatus {
 // is found, and what was saved before.
 type crashMode struct {
 	survive func(*memDisk) *memDisk
-	// newFrom is the first step from which the new state is found, given the steps of the rename of the manifest and
+	// newFrom is the first step from which the new state is found, given the steps of the rename of the snapshot and
 	// of the flush of the directory after it
-	newFrom    func(manifestRename, syncRoot int) int
+	newFrom    func(snapshotRename, syncRoot int) int
 	old        *cachestate.Persist
 	wantOldErr error
 	name       string
@@ -147,12 +147,12 @@ func runCrashTable(
 
 	ops := slices.Clone(probe.ops)
 	total := len(ops)
-	manifestRename := stepOf(t, ops, opRenameMan, 1)
-	syncRoot := stepOf(t, ops, "syncdir .", manifestRename)
+	snapshotRename := stepOf(t, ops, opRenameMan, 1)
+	syncRoot := stepOf(t, ops, "syncdir .", snapshotRename)
 	lastFatal := syncRoot
-	newFrom := mode.newFrom(manifestRename, syncRoot)
+	newFrom := mode.newFrom(snapshotRename, syncRoot)
 
-	require.GreaterOrEqual(t, total, lastFatal, "the garbage collection comes after the manifest is durable")
+	require.GreaterOrEqual(t, total, lastFatal, "the garbage collection comes after the snapshot is durable")
 
 	for step := 1; step <= total+1; step++ {
 		t.Run(fmt.Sprintf("%s/step=%d", mode.name, step), func(t *testing.T) {
@@ -173,7 +173,7 @@ func runCrashTable(
 			status := run.store.Hooks().StateStatus()
 			run.close()
 
-			// the save reports the failure of every step up to the durable manifest, with the reason io; the
+			// the save reports the failure of every step up to the durable snapshot, with the reason io; the
 			// garbage collection after it is best effort, and a save that got through it reports nothing
 			wantSave := cachestate.StateStatus{Enabled: true, Saves: 1, LastSave: fixedNow()}
 			if step <= lastFatal {
@@ -200,7 +200,7 @@ func runCrashTable(
 			again.close()
 
 			assert.Equal(t,
-				[]string{versionName, manifestName, objectFile("b-only"), objectFile(contentShared)}, disk.names())
+				[]string{versionName, objectFile("b-only"), objectFile(contentShared), snapshotName}, disk.names())
 		})
 	}
 }
@@ -217,8 +217,8 @@ type saveFailure struct {
 func TestStore_SaveFailuresAreReportedAndTheNextSaveRecovers(t *testing.T) {
 	t.Parallel()
 
-	stateB := persistOf(etagB, manifestB, "b1", "b2")
-	stateC := persistOf(`"eC"`, "manifest-C", "c1", "b2")
+	stateB := persistOf(etagB, snapshotB, "b1", "b2")
+	stateC := persistOf(`"eC"`, "snapshot-C", "c1", "b2")
 
 	tests := slices.Concat([]saveFailure{
 		{
@@ -240,19 +240,19 @@ func TestStore_SaveFailuresAreReportedAndTheNextSaveRecovers(t *testing.T) {
 			wantReason: statedir.ReasonNoSpace,
 		},
 		{
-			name:       "EIO on write of the manifest",
-			failStep:   onManifestFile("write .tmp-"),
+			name:       "EIO on write of the snapshot",
+			failStep:   onSnapshotFile("write .tmp-"),
 			err:        syscall.EIO,
 			wantReason: "io",
 		},
 		{name: "fsync of an object fails", failStep: firstStep("sync objects/"), err: syscall.EIO, wantReason: "io"},
 		{
-			name:       "fsync of the manifest fails",
-			failStep:   onManifestFile("sync .tmp-"),
+			name:       "fsync of the snapshot fails",
+			failStep:   onSnapshotFile("sync .tmp-"),
 			err:        syscall.EIO,
 			wantReason: "io",
 		},
-		{name: "rename of the manifest fails", failStep: firstStep(opRenameMan), err: syscall.EIO, wantReason: "io"},
+		{name: "rename of the snapshot fails", failStep: firstStep(opRenameMan), err: syscall.EIO, wantReason: "io"},
 		{
 			name:       "fsync of the directory fails",
 			failStep:   firstStep("syncdir objects"),
@@ -267,7 +267,7 @@ func TestStore_SaveFailuresAreReportedAndTheNextSaveRecovers(t *testing.T) {
 		},
 		{
 			name:       "permission denied",
-			failStep:   onManifestFile("create .tmp-"),
+			failStep:   onSnapshotFile("create .tmp-"),
 			err:        syscall.EACCES,
 			wantReason: statedir.ReasonDenied,
 		},
@@ -314,7 +314,7 @@ func TestStore_SaveFailuresAreReportedAndTheNextSaveRecovers(t *testing.T) {
 			require.NoError(t, err)
 			assertRestored(
 				t,
-				wantRestored{etag: `"eC"`, manifest: "manifest-C", objects: []string{"c1", "b2"}},
+				wantRestored{etag: `"eC"`, snapshot: "snapshot-C", objects: []string{"c1", "b2"}},
 				restored,
 			)
 		})
@@ -323,7 +323,7 @@ func TestStore_SaveFailuresAreReportedAndTheNextSaveRecovers(t *testing.T) {
 
 // TestStore_SaveOperationOrder asserts the order of the file operations of a save, which is the whole crash-safety
 // argument: every file is flushed before its rename; the objects directory is flushed after the last object rename
-// and before the manifest is written; the manifest is flushed, renamed, and the directory flushed after it; the
+// and before the snapshot is written; the snapshot is flushed, renamed, and the directory flushed after it; the
 // garbage collection comes last.
 func TestStore_SaveOperationOrder(t *testing.T) {
 	t.Parallel()
@@ -331,7 +331,7 @@ func TestStore_SaveOperationOrder(t *testing.T) {
 	disk := newMemDisk()
 
 	first := openStore(t, &memFS{disk: disk, faults: &faults{}}, statedirConfig())
-	first.saveAndFlush(persistOf(`"eA"`, "manifest-A", "a-only", contentShared))
+	first.saveAndFlush(persistOf(`"eA"`, "snapshot-A", "a-only", contentShared))
 	first.close()
 
 	probe := &faults{}
@@ -340,7 +340,7 @@ func TestStore_SaveOperationOrder(t *testing.T) {
 	_, err := second.store.Hooks().Restore()
 	require.NoError(t, err)
 
-	second.saveAndFlush(persistOf(etagB, manifestB, "b-only", contentShared))
+	second.saveAndFlush(persistOf(etagB, snapshotB, "b-only", contentShared))
 	second.close()
 
 	ops := probe.ops
@@ -365,20 +365,20 @@ func TestStore_SaveOperationOrder(t *testing.T) {
 		assert.True(t, strings.HasPrefix(ops[i-1], "close "), "and closed: %q", ops[i-2:i+1])
 	}
 
-	assert.Equal(t, 2, renames, "one object and the manifest")
+	assert.Equal(t, 2, renames, "one object and the snapshot")
 
 	lastObject := stepBefore(t, ops, "rename objects/", stepOf(t, ops, opRenameMan, 1))
 	syncObjects := stepOf(t, ops, "syncdir objects", lastObject)
-	manifestSync := stepOf(t, ops, "sync .tmp-", syncObjects)
-	manifestRename := stepOf(t, ops, opRenameMan, 1)
-	syncRoot := stepOf(t, ops, "syncdir .", manifestRename)
+	snapshotSync := stepOf(t, ops, "sync .tmp-", syncObjects)
+	snapshotRename := stepOf(t, ops, opRenameMan, 1)
+	syncRoot := stepOf(t, ops, "syncdir .", snapshotRename)
 	collect := stepOf(t, ops, "remove objects/"+sumOf("a-only"), syncRoot)
 
 	assert.Less(t, lastObject, syncObjects, "the objects directory is flushed after the last object is renamed")
-	assert.Less(t, syncObjects, manifestSync, "and before the manifest is written")
-	assert.Less(t, manifestSync, manifestRename)
-	assert.Less(t, manifestRename, syncRoot, "the directory is flushed after the manifest is renamed")
-	assert.Less(t, syncRoot, collect, "the garbage collection comes after the new manifest is durable")
+	assert.Less(t, syncObjects, snapshotSync, "and before the snapshot is written")
+	assert.Less(t, snapshotSync, snapshotRename)
+	assert.Less(t, snapshotRename, syncRoot, "the directory is flushed after the snapshot is renamed")
+	assert.Less(t, syncRoot, collect, "the garbage collection comes after the new snapshot is durable")
 
 	// nothing but removals follows the first removal of the collection
 	for _, op := range ops[collect-1:] {

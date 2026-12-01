@@ -204,7 +204,17 @@ func TestContainsKeepsWhatWasAnswered(t *testing.T) {
 			require.ErrorAs(t, err, &lerr)
 			assert.Equal(t, &valkeysegment.LookupError{Class: tt.wantClass, Failed: tt.wantFailed, Total: 3}, lerr)
 			assert.Equal(t, tt.wantStates, states(calls))
-			assert.Equal(t, map[string]uint64{tt.wantClass.String(): 1}, counters.Snapshot().Failures)
+
+			stats := counters.Snapshot()
+			if tt.wantClass == valkeysegment.ClassCanceled {
+				assert.Empty(t, stats.Failures, "a cancelled call is no failure of the store")
+				assert.Equal(t, uint64(1), stats.Canceled)
+
+				return
+			}
+
+			assert.Equal(t, map[string]uint64{tt.wantClass.String(): 1}, stats.Failures)
+			assert.Zero(t, stats.Canceled)
 		})
 	}
 }

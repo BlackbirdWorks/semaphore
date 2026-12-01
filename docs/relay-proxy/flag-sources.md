@@ -396,6 +396,8 @@ without a volume: each replica reads the buckets itself.
 - Set it only if a restarted relay must serve the last good flags while the bucket is down.
 - It is a cache: an empty, old or damaged directory never changes what is served while the bucket is reachable.
 - The directory holds API keys in clear: see [security](security.md#cache-directory).
+- After a roll back to an earlier version of the relay, the old version does not know the cache: it logs one error and
+  runs without it, reading from the stores. It does not fail to start.
 
 ## IAM permissions
 

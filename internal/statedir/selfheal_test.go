@@ -38,12 +38,12 @@ func TestStore_RebuildsWhatVanishedWhileRunning(t *testing.T) {
 			disk := newMemDisk()
 			fsys := &memFS{disk: disk, faults: &faults{}}
 			run := openStore(t, fsys, statedirConfig())
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha, contentShared))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentShared))
 
 			tt.vanish(disk)
 
 			// the next save rebuilds the layout and writes every object again: the one that did not change too
-			run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentBeta, contentShared))
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentBeta, contentShared))
 
 			status := run.store.Hooks().StateStatus()
 			assert.Empty(t, status.LastSaveError)
@@ -54,7 +54,7 @@ func TestStore_RebuildsWhatVanishedWhileRunning(t *testing.T) {
 			restored, _, err := restoreOf(t, fsys)
 			require.NoError(t, err)
 			assertRestored(t, wantRestored{
-				etag: etagTwo, manifest: manifestTwo, objects: []string{contentBeta, contentShared},
+				etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentBeta, contentShared},
 			}, restored)
 		})
 	}
@@ -67,7 +67,7 @@ func TestStore_DoesNotTrustItsMemoryAfterAFailedSave(t *testing.T) {
 	fault := &faults{}
 	fsys := &memFS{disk: disk, faults: fault}
 	run := openStore(t, fsys, statedirConfig())
-	stateB := persistOf(etagB, manifestB, contentAlpha, contentShared)
+	stateB := persistOf(etagB, snapshotB, contentAlpha, contentShared)
 
 	run.saveAndFlush(stateB)
 
@@ -77,7 +77,7 @@ func TestStore_DoesNotTrustItsMemoryAfterAFailedSave(t *testing.T) {
 	fault.reset()
 	fault.failAt, fault.err = 1, syscall.EIO
 
-	run.saveAndFlush(persistOf(`"eC"`, "manifest-C", contentBeta))
+	run.saveAndFlush(persistOf(`"eC"`, "snapshot-C", contentBeta))
 	require.Equal(t, uint64(1), run.store.Hooks().StateStatus().SaveErrors)
 
 	// the same state as the first save again: its digest is the one the store wrote before, and what it believed
@@ -91,7 +91,7 @@ func TestStore_DoesNotTrustItsMemoryAfterAFailedSave(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, status.DiscardedObjects)
 	assertRestored(t, wantRestored{
-		etag: etagB, manifest: manifestB, objects: []string{contentAlpha, contentShared},
+		etag: etagB, snapshot: snapshotB, objects: []string{contentAlpha, contentShared},
 	}, restored)
 }
 
@@ -100,7 +100,7 @@ func TestStore_ARestartRewritesAnObjectFileThatWentMissing(t *testing.T) {
 
 	disk := newMemDisk()
 	fsys := &memFS{disk: disk, faults: &faults{}}
-	persist := persistOf(etagOne, manifestOne, contentAlpha, contentBeta)
+	persist := persistOf(etagOne, snapshotOne, contentAlpha, contentBeta)
 
 	first := openStore(t, fsys, statedirConfig())
 	first.saveAndFlush(persist)
@@ -112,7 +112,7 @@ func TestStore_ARestartRewritesAnObjectFileThatWentMissing(t *testing.T) {
 
 	restored, err := second.store.Hooks().Restore()
 	require.NoError(t, err)
-	assertRestored(t, wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}}, restored)
+	assertRestored(t, wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}}, restored)
 	assert.Equal(t, 1, second.store.Hooks().StateStatus().DiscardedObjects)
 
 	// the reader saves the same state again once it fetched the object: the file is back
@@ -127,7 +127,7 @@ func TestStore_ARestartRewritesAnObjectFileThatWentMissing(t *testing.T) {
 	assert.Zero(t, status.DiscardedObjects)
 	assertRestored(
 		t,
-		wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha, contentBeta}},
+		wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha, contentBeta}},
 		restored,
 	)
 }
@@ -135,8 +135,8 @@ func TestStore_ARestartRewritesAnObjectFileThatWentMissing(t *testing.T) {
 func TestStore_ASaveThatAddsNoChecksumStillRebuildsWhatVanished(t *testing.T) {
 	t.Parallel()
 
-	changed := persistOf(etagTwo, manifestTwo, contentAlpha, contentBeta)
-	unchanged := persistOf(etagOne, manifestOne, contentAlpha, contentBeta)
+	changed := persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta)
+	unchanged := persistOf(etagOne, snapshotOne, contentAlpha, contentBeta)
 
 	tests := []struct {
 		vanish       func(*memDisk)
@@ -147,26 +147,26 @@ func TestStore_ASaveThatAddsNoChecksumStillRebuildsWhatVanished(t *testing.T) {
 		{
 			name: "the objects directory", vanish: func(d *memDisk) { d.removeObjectsDir() }, second: changed,
 			wantRestored: wantRestored{
-				etag: etagTwo, manifest: manifestTwo, objects: []string{contentAlpha, contentBeta},
+				etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta},
 			},
 		},
 		{
 			name: "one object file", vanish: func(d *memDisk) { d.remove(objectFile(contentAlpha)) }, second: changed,
 			wantRestored: wantRestored{
-				etag: etagTwo, manifest: manifestTwo, objects: []string{contentAlpha, contentBeta},
+				etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta},
 			},
 		},
 		{
-			name: "the manifest copy", vanish: func(d *memDisk) { d.remove(manifestName) }, second: changed,
+			name: "the snapshot copy", vanish: func(d *memDisk) { d.remove(snapshotName) }, second: changed,
 			wantRestored: wantRestored{
-				etag: etagTwo, manifest: manifestTwo, objects: []string{contentAlpha, contentBeta},
+				etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta},
 			},
 		},
 		{
 			name: "an unchanged state with a vanished object file", second: unchanged,
 			vanish: func(d *memDisk) { d.remove(objectFile(contentBeta)) },
 			wantRestored: wantRestored{
-				etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha, contentBeta},
+				etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha, contentBeta},
 			},
 		},
 	}
@@ -201,7 +201,7 @@ func TestStore_ALostDirectoryIsOpenedAgainByALaterSave(t *testing.T) {
 	disk := newMemDisk()
 	probe := &faults{}
 	p := openStore(t, &memFS{disk: newMemDisk(), faults: probe}, statedirConfig())
-	p.saveAndFlush(persistOf(etagB, manifestB, contentBeta))
+	p.saveAndFlush(persistOf(etagB, snapshotB, contentBeta))
 	p.close()
 
 	// the first write operation that touches the directory finds it gone, and opening it again fails once
@@ -210,13 +210,13 @@ func TestStore_ALostDirectoryIsOpenedAgainByALaterSave(t *testing.T) {
 	run := openStore(t, fsys, statedirConfig())
 
 	fsys.failOpens.Store(1)
-	run.saveAndFlush(persistOf(etagB, manifestB, contentBeta))
+	run.saveAndFlush(persistOf(etagB, snapshotB, contentBeta))
 
 	status := run.store.Hooks().StateStatus()
 	assert.Equal(t, uint64(1), status.SaveErrors, "the directory could not be opened again")
 
 	// the directory is usable again: the next save opens it and writes everything, though the state is the same
-	run.saveAndFlush(persistOf(etagB, manifestB, contentBeta))
+	run.saveAndFlush(persistOf(etagB, snapshotB, contentBeta))
 
 	status = run.store.Hooks().StateStatus()
 	assert.Equal(t, uint64(1), status.SaveErrors)
@@ -225,7 +225,7 @@ func TestStore_ALostDirectoryIsOpenedAgainByALaterSave(t *testing.T) {
 
 	restored, _, err := restoreOf(t, &memFS{disk: disk, faults: &faults{}})
 	require.NoError(t, err)
-	assertRestored(t, wantRestored{etag: etagB, manifest: manifestB, objects: []string{contentBeta}}, restored)
+	assertRestored(t, wantRestored{etag: etagB, snapshot: snapshotB, objects: []string{contentBeta}}, restored)
 }
 
 // TestStore_AnyFailedWriteMakesTheNextWriteOpenTheDirectoryAgain: after a failed write, whatever the error, the next
@@ -236,7 +236,7 @@ func TestStore_AnyFailedWriteMakesTheNextWriteOpenTheDirectoryAgain(t *testing.T
 
 	probe := &faults{}
 	p := openStore(t, &memFS{disk: newMemDisk(), faults: probe}, statedirConfig())
-	p.saveAndFlush(persistOf(etagB, manifestB, contentBeta))
+	p.saveAndFlush(persistOf(etagB, snapshotB, contentBeta))
 	p.close()
 
 	tests := []struct {
@@ -261,8 +261,8 @@ func TestStore_AnyFailedWriteMakesTheNextWriteOpenTheDirectoryAgain(t *testing.T
 
 			// the failing write, the write after it, and a write after a good one
 			for _, persist := range []cachestate.Persist{
-				persistOf(etagB, manifestB, contentBeta), persistOf(etagB, manifestB, contentBeta),
-				persistOf(etagTwo, manifestTwo, contentBeta),
+				persistOf(etagB, snapshotB, contentBeta), persistOf(etagB, snapshotB, contentBeta),
+				persistOf(etagTwo, snapshotTwo, contentBeta),
 			} {
 				run.saveAndFlush(persist)
 
@@ -282,8 +282,8 @@ func TestStore_AnyFailedWriteMakesTheNextWriteOpenTheDirectoryAgain(t *testing.T
 func TestStore_AFailedWriteMakesTheStoreWriteEverythingAgain(t *testing.T) {
 	t.Parallel()
 
-	first := persistOf(etagOne, manifestOne, contentAlpha, contentBeta)
-	second := persistOf(etagTwo, manifestTwo, contentAlpha, contentBeta)
+	first := persistOf(etagOne, snapshotOne, contentAlpha, contentBeta)
+	second := persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta)
 
 	damageOf := func(change func([]byte) []byte) func(*memDisk) {
 		return func(d *memDisk) {
@@ -292,7 +292,7 @@ func TestStore_AFailedWriteMakesTheStoreWriteEverythingAgain(t *testing.T) {
 		}
 	}
 
-	newState := wantRestored{etag: etagTwo, manifest: manifestTwo, objects: []string{contentAlpha, contentBeta}}
+	newState := wantRestored{etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta}}
 
 	tests := []struct {
 		damage            func(*memDisk)

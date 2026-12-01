@@ -218,8 +218,11 @@ that each one may import.
 The imports that go against the direction today are listed in `keptImports` of the same file: the importing package,
 the imported package, the number of files that import it, and the reason with what removes it. The list only shrinks: a
 new violation is not added to it, it is fixed. An entry whose import is gone fails the test (remove it), and so does an
-entry with too high a count. The entries are the work of the next steps of the issue #226: the two that are left are tests of `controlplane` and
-`flagdef` that decode flag files with the converter of the cache, which moves to the domain with the flag document model.
+entry with too high a count. The list is empty now: the last two entries were tests of `controlplane` and `flagdef` that
+decoded flag files with the converter of the cache, and the converter (`dto.ConvertToFlagStruct`) is in the domain,
+with the flag document model. The mechanism stays, with its stale check, for the next import that has to be let through.
+`internal/cache` keeps a forwarding `ConvertToFlagStruct` only for `controlplane/flagcheck`, which another pull request
+changes.
 The segment providers share `modules/core/segment/redisproto`, the object-store exporters share `exporter/filebatch`,
 the retrievers that fetch over HTTP share `retriever/shared`, and the object stores share `flagsource/objectstore/storekit`.
 
@@ -354,3 +357,12 @@ segments files only.
   The functions that only publishing used (`ObjectKey`, the upload order, the signatures that were removed) are
   not removed in this change: the cache directory and the tests still use the manifest types.
 - A later change may move the manifest types to the package that uses them.
+- The cache directory (`controlPlane.cacheDir`, optional) holds `snapshot.json` (the encoded manifest and what it
+  names) and `objects/`. Earlier versions wrote `manifest.json` with the key `manifest`; a directory like that is read
+  once, without a log line, and `manifest.json` is removed after the first save. A `VERSION` of the earlier name is
+  still ours and is left as it is.
+- Rollback: a relay rolled back to the previous version finds a cache it does not know. A fresh directory has the new
+  `VERSION`: the old code logs one error ("cache directory refused: the relay runs without one", reason
+  `foreign-version`) and runs without the cache. A directory upgraded in place keeps the old `VERSION` but has no
+  `manifest.json` any more: the old code starts empty without an error. Either way it reads from the stores and does
+  not fail to start.

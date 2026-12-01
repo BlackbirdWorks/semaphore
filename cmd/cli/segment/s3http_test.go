@@ -142,7 +142,7 @@ func (s *s3Server) list(w http.ResponseWriter, r *http.Request) {
 	_ = xml.NewEncoder(w).Encode(out)
 }
 
-func (s *s3Server) bootstrap(plane bool) string {
+func (s *s3Server) bootstrap() string {
 	doc := `version: 2
 connections:
   fast: {type: valkey, addresses: ["127.0.0.1:6380"]}
@@ -154,9 +154,6 @@ connections:
     pathStyle: true
     credentials: {type: static, accessKeyId: {fromEnv: K}, secretAccessKey: {fromEnv: K}}
 `
-	if plane {
-		doc += "controlPlane: {connection: src, manifest: {key: manifest.json}}\n"
-	}
 
 	return doc
 }
@@ -223,7 +220,7 @@ func TestRun_s3OverHTTP(t *testing.T) {
 			}
 
 			store := admintest.New()
-			all := map[string]string{fileS3: srv.bootstrap(false), segmentsFile: segmentsDoc}
+			all := map[string]string{fileS3: srv.bootstrap(), segmentsFile: segmentsDoc}
 
 			args := append([]string{cmdImport, flagFrom, tt.from}, s3Common(fileS3)...)
 

@@ -58,7 +58,7 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 
 	err := results[0].Error()
 	if err != nil && !errors.Is(err, valkey.Nil) {
-		res := result{ctx: ctx, callCtx: callCtx}
+		res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
 		p.record(res.classify(err))
 
 		if isWrongType(err) {
@@ -210,7 +210,11 @@ func (p *Provider) badPage(name string, cause error, yield func(string, error) b
 // string into an empty one): a cursor that is a non-empty string of digits, and a list of strings.
 func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 	msgs, err := res.ToArray()
-	if err != nil || len(msgs) != redisproto.ScanReplyLen {
+	if err != nil {
+		return 0, nil, fmt.Errorf("reading the scan reply: %w", err)
+	}
+
+	if len(msgs) != redisproto.ScanReplyLen {
 		return 0, nil, redisproto.ErrScanShape
 	}
 

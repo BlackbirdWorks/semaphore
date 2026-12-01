@@ -20,8 +20,7 @@ const (
 	httpPathURL   = "connections.h.url"
 	httpPathLimit = "connections.h.maxRedirects"
 	canaryToken   = "token-CANARY-value"
-	// pathManifestKey and pathExporterConn are error paths the tests of other files also name.
-	pathManifestKey  = "controlPlane.manifest.key"
+	// pathExporterConn is an error path the tests of other files also name.
 	pathExporterConn = "exporters.e.connection"
 	envToken         = "TOKEN"
 	caPath           = "/etc/ca.pem"

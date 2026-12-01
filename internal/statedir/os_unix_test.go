@@ -18,7 +18,7 @@ import (
 )
 
 // TestOS_RestoreDiscardsIrregularFilesWithoutBlocking puts a FIFO, a symbolic link, a directory and a sparse file
-// of a terabyte where a manifest copy or an object is expected. A FIFO that is opened blocks until a writer comes:
+// of a terabyte where a snapshot copy or an object is expected. A FIFO that is opened blocks until a writer comes:
 // the restore must return, with the file discarded, and must not read the sparse file.
 func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 	t.Parallel()
@@ -26,8 +26,8 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 	const terabyte = 1 << 40
 
 	objectVictim := func(dir string) string { return filepath.Join(dir, "objects", sumOf(contentBeta)) }
-	manifestVictim := func(dir string) string { return filepath.Join(dir, manifestName) }
-	onlyAlpha := wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha}}
+	snapshotVictim := func(dir string) string { return filepath.Join(dir, snapshotName) }
+	onlyAlpha := wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}}
 
 	tests := []struct {
 		replace      func(t *testing.T, name string)
@@ -79,8 +79,8 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 			},
 		},
 		{
-			name:         "a FIFO as the manifest copy",
-			victim:       manifestVictim,
+			name:         "a FIFO as the snapshot copy",
+			victim:       snapshotVictim,
 			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
 			wantRestore:  cachestate.RestoreEmpty,
@@ -90,8 +90,8 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 			},
 		},
 		{
-			name:         "a sparse file of a terabyte as the manifest copy",
-			victim:       manifestVictim,
+			name:         "a sparse file of a terabyte as the snapshot copy",
+			victim:       snapshotVictim,
 			wantErr:      cachestate.ErrNothingRestored,
 			wantRestored: nothingRestored(),
 			wantRestore:  cachestate.RestoreEmpty,
@@ -109,7 +109,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 
 			dir := filepath.Join(t.TempDir(), "state")
 			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha, contentBeta))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
 			run.close()
 
 			victim := tt.victim(dir)
@@ -152,7 +152,7 @@ func TestOS_RoundTripAndModes(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested", "state")
 
 	run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
-	run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha, contentBeta))
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
 	run.close()
 
 	tests := []struct {
@@ -162,7 +162,7 @@ func TestOS_RoundTripAndModes(t *testing.T) {
 	}{
 		{"the directory is private", dir, fs.ModeDir | 0o700},
 		{"the objects directory is private", filepath.Join(dir, "objects"), fs.ModeDir | 0o700},
-		{"the manifest copy", filepath.Join(dir, manifestName), 0o600},
+		{"the snapshot copy", filepath.Join(dir, snapshotName), 0o600},
 		{"the version file", filepath.Join(dir, versionName), 0o600},
 		{"the lock file", filepath.Join(dir, "LOCK"), 0o600},
 		{"an object", filepath.Join(dir, "objects", sumOf(contentAlpha)), 0o600},
@@ -185,7 +185,7 @@ func TestOS_RoundTripAndModes(t *testing.T) {
 	require.NoError(t, err)
 	assertRestored(
 		t,
-		wantRestored{etag: etagOne, manifest: manifestOne, objects: []string{contentAlpha, contentBeta}},
+		wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha, contentBeta}},
 		restored,
 	)
 }
@@ -272,13 +272,13 @@ func TestOS_RefusesWhatItCannotOwn(t *testing.T) {
 			},
 		},
 		{
-			name: "the manifest copy is a symlink",
+			name: "the snapshot copy is a symlink",
 			prepare: func(t *testing.T, root string) string {
 				t.Helper()
 
 				dir := filepath.Join(root, "state")
 				require.NoError(t, os.Mkdir(dir, 0o700))
-				require.NoError(t, os.Symlink(filepath.Join(root, "target"), filepath.Join(dir, manifestName)))
+				require.NoError(t, os.Symlink(filepath.Join(root, "target"), filepath.Join(dir, snapshotName)))
 
 				return dir
 			},
@@ -376,7 +376,7 @@ func TestOS_ALiveWriterNoticesANameThatChangedType(t *testing.T) {
 			require.NoError(t, os.WriteFile(outside, []byte(outsideContent), 0o600))
 
 			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha, contentBeta))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
 
 			victim := filepath.Join(dir, "objects", sumOf(contentBeta))
 			require.NoError(t, os.Remove(victim))
@@ -384,8 +384,8 @@ func TestOS_ALiveWriterNoticesANameThatChangedType(t *testing.T) {
 
 			before := treeImage(t, victim)
 
-			// the same store, the same objects, a new manifest: nothing is reopened
-			run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha, contentBeta))
+			// the same store, the same objects, a new snapshot: nothing is reopened
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
 
 			status := run.store.Hooks().StateStatus()
 			assert.Empty(t, status.LastSaveError)
@@ -441,7 +441,7 @@ func TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath(t *testing.T
 			},
 			saves: 1, wantLastSaveError: "", wantSaveErrors: 1,
 			wantRestored: wantRestored{
-				etag: etagTwo, manifest: manifestTwo, objects: []string{contentAlpha, contentBeta},
+				etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta},
 			},
 		},
 		{
@@ -461,15 +461,15 @@ func TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath(t *testing.T
 
 			dir := filepath.Join(t.TempDir(), "state")
 			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
-			run.saveAndFlush(persistOf(etagOne, manifestOne, contentAlpha))
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 			// somebody else's layout now
 			require.NoError(
 				t,
-				os.WriteFile(filepath.Join(dir, versionName), []byte("semaphore-manifest-state 2\n"), 0o600),
+				os.WriteFile(filepath.Join(dir, versionName), []byte("semaphore-snapshot-state 2\n"), 0o600),
 			)
 
-			run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha, contentBeta))
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
 			require.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
 
 			rejected := tt.arrange(t, dir)
@@ -480,7 +480,7 @@ func TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath(t *testing.T
 			before := treeImage(t, rejected)
 
 			for range tt.saves {
-				run.saveAndFlush(persistOf(etagTwo, manifestTwo, contentAlpha, contentBeta))
+				run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
 			}
 
 			status := run.store.Hooks().StateStatus()

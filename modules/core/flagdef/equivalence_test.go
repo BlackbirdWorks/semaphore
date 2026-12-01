@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -118,7 +118,7 @@ func collectEquivalence(t *testing.T) []equivalenceCase {
 
 		format := strings.TrimPrefix(filepath.Ext(file), ".")
 
-		flags, err := cache.ConvertToFlagStruct(content, format)
+		flags, err := dto.ConvertToFlagStruct(content, format)
 		if err != nil {
 			continue
 		}
@@ -133,8 +133,8 @@ func collectEquivalence(t *testing.T) []equivalenceCase {
 		slices.Sort(keys)
 
 		for _, key := range keys {
-			dto := flags[key]
-			flag := dto.Convert()
+			flagDTO := flags[key]
+			flag := flagDTO.Convert()
 
 			if flag.IsValid(svc) != nil {
 				continue
