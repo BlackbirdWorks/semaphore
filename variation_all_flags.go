@@ -33,7 +33,7 @@ func (g *GoFeatureFlag) GetFlagStates(
 
 	// Evaluate only the flags in flagsToEvaluate
 	if len(flagsToEvaluate) != 0 {
-		flagStates := flagstate.NewAllFlags()
+		flagStates := flagstate.NewAllFlagsSized(len(flagsToEvaluate))
 
 		for _, key := range flagsToEvaluate {
 			currentFlag, err := g.retrieverManager.GetFlag(key)
@@ -56,7 +56,7 @@ func (g *GoFeatureFlag) GetFlagStates(
 		return flagstate.AllFlags{}
 	}
 
-	allFlags := flagstate.NewAllFlags()
+	allFlags := flagstate.NewAllFlagsSized(len(flags))
 
 	for key, currentFlag := range flags {
 		state := flagstate.FromFlagEvaluation(key, evaluationCtx, flagCtx, currentFlag)

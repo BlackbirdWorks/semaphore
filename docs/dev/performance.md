@@ -208,6 +208,58 @@ What is left in the profile:
 - A file with a merge key or an alias is read as a whole and pays the quadratic duplicate-key check of the library.
 - JSON and TOML flag files are not on the new path.
 
+### The validation before the build
+
+Before a flag file reaches the builder, the flag data validates it (`cmd/relayproxy/flagdata`, a flag set file is
+refused as a whole when one of its files fails). Three readers look at a YAML flag file: the strict read of the format
+package (`controlplane.ValidateObject`: the size and shape limits, duplicate and non-string keys, the validation of every
+flag), the flag check of the engine (`flagcheck.Check`: the loader of the relay and the validation of its flags) and
+the list of the flag keys (`controlplane.UnmarshalFlags`, which is the strict read again). In the pull request that
+moved the format package to a strict reader (#265) each of them read the whole text, so a reload read it three more
+times before the builder, and the digest reuse of the builder started only after that. The reload of 1,000 flags with
+nothing changed went from 12 ms to 62 ms, and at 10,000 flags from 125 ms to 1.65 s (the decoder of the YAML library
+compares the keys of a mapping with each other, so the time grew with the square of the number of flags).
+
+What the validation does now:
+
+- A file that did not change (the SHA-256 of its bytes, never its date or its store marker) is not validated again:
+  the answer, with the list of its keys, is kept for the content while a flag set file names it. A rewrite of the same
+  bytes under a new date costs a few hundred allocations. Two flag set files that name the same bytes share the answer;
+  the names and the API keys of each stay its own.
+- A changed YAML file that is a plain mapping is read once into a node tree. The strict read, the flag check and the
+  key list use that tree, and the flags are decoded a chunk at a time (the same way as the builder). Each flag has the
+  digest of its nodes and its key, and a flag that passed all the checks in the last good read of the same file is not
+  checked again. The steps that the check counts are kept with it, because the limit of a file counts all its flags.
+- Only a file that passes takes this path. A file that is refused, JSON text, TOML, a file with a merge key, an alias, a
+  duplicate key or a second document, and a file whose check is within 16 steps of the limit are read by the three
+  readers as before, so what they refuse and the text of the refusal are the same as before. The answer that is kept
+  for a flag is a function of its key and its digest only, so it cannot leak from one content to another.
+- What is not shared: the strict read and the flag check decode into different types (the typed format and the engine
+  loader), so each decodes the flags that changed, from one tree. The builder reads the file again, with its own tree: the
+  file is parsed twice per change (the validation and the build), and the rest is taken over per flag.
+
+Measured with test binaries built once (`-pgo=off`), pinned to two cores (`taskset -c 2,3`), ten alternating rounds,
+`benchstat`, the same benchmark files on both sides (`BenchmarkReloadChanged` in `cmd/relayproxy/corehttp`). The base
+is the revision before the change; the reload before the validation of #265 (`8575cf86c`, the pull request #262) is
+in the last column, from the bisect of the performance run of 2026-12-01 (the allocations are exact):
+
+| Row | Before | Now | Change | #262 |
+|---|---|---|---|---|
+| Reload, 1,000 flags, 0% changed | 62.7 ms, 410.0k allocations | 23.5 ms, 137.9k | -62.5% | 12.2 ms, 69.0k |
+| Reload, 1,000 flags, 1% changed | 62.8 ms, 410.9k | 23.4 ms, 139.8k | -62.8% | |
+| Reload, 1,000 flags, all changed | 72.5 ms, 491.4k | 44.7 ms, 325.0k | -38.4% | |
+| Reload, 10,000 flags, 0% changed | 1,645 ms, 4.088M | 239 ms, 1.368M | -85.4% | 125 ms |
+| Reload, 10,000 flags, 1% changed | 1,640 ms, 4.096M | 242 ms, 1.387M | -85.3% | |
+| Reload, 10,000 flags, all changed | 1,750 ms, 4.902M | 464 ms, 3.238M | -73.5% | |
+
+A reload that changes little is two parses of the file (the validation and the build) and the per-flag work of
+what changed, so it stays about twice the figure of #262: sharing the tree of the validation with the builder would
+take it to that figure, and needs the builder to be handed a parsed tree (a wider trust than it has now).
+
+The guard rows are in `TestConsumer_Reload_AllocationsBudget` (package `flagdata`): they measure a reload through the
+consumer, so the validation is in the figure. The row of the builder guard measures the builder alone, which is why it
+did not see the regression of #265.
+
 ## Allocation guard
 
 Every main path has a test, `Test..._AllocationsBudget`, with the number of allocations of one operation (the budget is the figure that was measured):
@@ -219,6 +271,7 @@ Every main path has a test, `Test..._AllocationsBudget`, with the number of allo
 | `rules/parser` | `Process` on ten kinds of rule |
 | `cmd/relayproxy/service/stream` | a broadcast to 1 and 100 clients |
 | `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags: cold, nothing changed, 1% changed, every flag changed |
+| `cmd/relayproxy/flagdata` | the validation of a reload of 1,000 flags through the consumer: first load, nothing changed, one flag changed, every flag changed, the same bytes under a later date |
 
 - A figure more than 10% above its budget fails the row (one more for a budget under 10: `measured <= budget + budget/10`).
   Remove the allocation, or, if it is needed, say why in the pull request and set the new figure in the row. The race

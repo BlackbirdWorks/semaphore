@@ -75,7 +75,7 @@ func assertValueAllocationsBudget(t *testing.T) {
 		},
 		{
 			name: "version 1 all flags of 100 objects of 2 KiB", run: allFlags(bulk),
-			wantAllocs: 32, wantRaceAllocs: 32,
+			wantAllocs: 25, wantRaceAllocs: 25,
 		},
 		{
 			name: "OFREP bulk of 100 arrays", run: ofrepBulk(arrays),
@@ -95,11 +95,11 @@ func assertValueAllocationsBudget(t *testing.T) {
 		},
 		{
 			name: "version 1 all flags of 100 booleans", run: allFlags(scalars),
-			wantAllocs: 233, wantRaceAllocs: 233,
+			wantAllocs: 226, wantRaceAllocs: 226,
 		},
 		{
 			name: "version 1 all flags of 100 arrays", run: allFlags(arrays),
-			wantAllocs: 32, wantRaceAllocs: 32,
+			wantAllocs: 25, wantRaceAllocs: 25,
 		},
 	}
 

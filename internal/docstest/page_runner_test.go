@@ -47,12 +47,15 @@ func readTrimmed(path string) string {
 }
 
 // runPage follows a page literally: every shell block of the page runs, in order, in one shell, against the binaries
-// that TestMain built from this tree (first on PATH). The port that the page shows (examplePort) is replaced by a free
+// that buildBinaries built from this tree (first on PATH). The port that the page shows (examplePort) is replaced by a
+// free
 // port of this run, so that pages and shards that run together cannot collide.
 // The text block after a shell block is what that block prints.
 // cleanup removes what a failed run leaves behind besides the relay process.
 func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Context)) {
 	t.Helper()
+
+	buildBinaries(t)
 
 	work := t.TempDir()
 
