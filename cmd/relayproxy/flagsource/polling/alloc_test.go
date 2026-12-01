@@ -9,9 +9,13 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 )
 
-// pollAllocBudget is the allocations of one steady-state pass (nothing changed, two objects, memory store, no tracing).
-// 166 is the figure measured on main (8f501602d) and on this branch: tracing off must cost nothing more.
-const pollAllocBudget = 166
+// The allocations of one steady-state pass (nothing changed, one flag set file and one flag file, memory store, no
+// tracing). Both are the figures measured on main (8f501602d) and on this branch: tracing off must cost nothing more.
+// The race detector adds allocations of its own, so the unit run with it has its own figure.
+const (
+	pollAllocBudget     = 166
+	pollRaceAllocBudget = 169
+)
 
 // A pass with OpenTelemetry off allocates what a pass allocated before tracing existed.
 //
@@ -38,5 +42,10 @@ func TestSource_Poll_SteadyStateAllocationsBudget(t *testing.T) {
 		}
 	})
 
-	assert.LessOrEqual(t, got, float64(pollAllocBudget))
+	budget := pollAllocBudget
+	if raceBuild {
+		budget = pollRaceAllocBudget
+	}
+
+	assert.LessOrEqual(t, got, float64(budget))
 }
