@@ -15,9 +15,8 @@ import (
 )
 
 // List implements [objectstore.Lister]: the regular files and symbolic links below the directory part of req.Prefix
-// whose key
-// starts with req.Prefix. The marker of an entry is its size and modification time, so a listing reads no file.
-// A symbolic link to a directory is not followed (a link loop cannot make the listing run for ever); a link to a
+// whose key starts with req.Prefix. The marker of an entry is its size and modification time, so a listing reads no
+// file. A symbolic link to a directory is not followed (a link loop cannot make the listing run for ever); a link to a
 // file is listed, and a Get refuses it when it leaves the root, as for any key. A missing directory is an empty
 // listing. The entries are sorted by key; a page is the next Limit keys after the token (the last key of the page
 // before), and the walk stops once it found one key more than the page, so a large directory costs one page.
@@ -146,8 +145,7 @@ var _ objectstore.Lister = (*Store)(nil)
 func (*Store) CanHead() bool { return true }
 
 // Head implements [objectstore.Lister] with one stat: the entry is the one that List gives for the key. A directory,
-// and a link to
-// one, is not a key ([objectstore.ErrNotFound]).
+// and a link to one, is not a key ([objectstore.ErrNotFound]).
 func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
 	err := ctx.Err()
 	if err != nil {

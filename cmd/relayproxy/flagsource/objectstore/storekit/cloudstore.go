@@ -141,8 +141,7 @@ func CheckCloudSetting(name, prefix, endpoint string, timeout time.Duration) err
 }
 
 // StatusResult maps the status of a failed answer to the results of [objectstore.ObjectStore]. throttled marks a 5xx
-// that the
-// service uses to ask for a slower rate.
+// that the service uses to ask for a slower rate.
 func StatusResult(status int, wait time.Duration, throttled bool) error {
 	switch {
 	case status == http.StatusNotFound, status == http.StatusGone:

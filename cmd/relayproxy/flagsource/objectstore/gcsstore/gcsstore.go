@@ -41,10 +41,9 @@ type Config struct {
 }
 
 // Store is an [objectstore.ObjectStore] on a Google Cloud Storage bucket. The ETag is the generation of the object, and
-// a
-// conditional read is an ifGenerationNotMatch precondition: an unchanged object costs one request with no body. A
-// version is a generation too. It issues the media download of the object and nothing else: no listing and no
-// metadata request.
+// a conditional read is an ifGenerationNotMatch precondition: an unchanged object costs one request with no body. A
+// version is a generation too. It issues the media download of the object and nothing else: no listing and no metadata
+// request.
 //
 // The client is built with the retries of the library turned off: the reader owns the retries and their budget, so a
 // throttled request is not repeated inside the call. The library would still resume a body that broke with a second

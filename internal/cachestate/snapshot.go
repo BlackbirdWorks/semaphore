@@ -20,8 +20,8 @@ const (
 	StateMissing State = "missing"
 )
 
-// ReasonNotRestored is the reason of an object that the restored state did not have: it is fetched after the first
-// poll of the live source.
+// ReasonNotRestored is the reason of an object that the restored state did not have: it is fetched after the first poll
+// of the live source.
 const ReasonNotRestored = "not-restored"
 
 // ObjectState is what a snapshot says about one object name.

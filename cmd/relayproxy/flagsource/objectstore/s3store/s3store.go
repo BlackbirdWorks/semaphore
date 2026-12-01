@@ -28,8 +28,7 @@ type S3Provider interface {
 }
 
 // Store is an [objectstore.ObjectStore] on the S3 client of a connection. It issues GetObject for reads, ListObjectsV2
-// for
-// listings and HeadObject for the description of one key.
+// for listings and HeadObject for the description of one key.
 type Store struct {
 	objectstore.NoLifecycle
 
@@ -90,8 +89,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 }
 
 // classifyS3 maps an SDK error to the results of [objectstore.ObjectStore]. The 304 comes first: the SDK reports it as
-// an
-// error and it is not one.
+// an error and it is not one.
 func classifyS3(err error, withVersion bool) error {
 	if awsnotmodified.Is(err) {
 		return objectstore.ErrNotModified
@@ -156,8 +154,8 @@ func isNotFound(err error, status int, withVersion bool) bool {
 var _ objectstore.Lister = (*Store)(nil)
 
 // List implements [objectstore.Lister] with one ListObjectsV2 request on the bucket of the store: the page has up to
-// Limit keys
-// (at most 1000) and its token is the continuation token of S3. The marker of an entry is its ETag and size together.
+// Limit keys (at most 1000) and its token is the continuation token of S3. The marker of an entry is its ETag and size
+// together.
 func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
@@ -218,8 +216,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 func (*Store) CanHead() bool { return true }
 
 // Head implements [objectstore.Lister] with one HeadObject request: the entry has the marker, size and modification
-// time that
-// ListObjectsV2 gives for the same object.
+// time that ListObjectsV2 gives for the same object.
 func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {

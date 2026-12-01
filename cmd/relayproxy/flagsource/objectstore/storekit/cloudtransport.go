@@ -74,10 +74,9 @@ func WithOneRequest(ctx context.Context) context.Context {
 }
 
 // WholeObjectsOnly wraps next so that it refuses a request with a Range header, and a second request of a call made
-// with [WithOneRequest]:
-// a whole-object read that broke before its first byte is reopened by the Google library from offset zero with no
-// Range header, and again after each failure with no delay, so the header alone does not bound it. It also caps the
-// body of an answer that is no success.
+// with [WithOneRequest]: a whole-object read that broke before its first byte is reopened by the Google library from
+// offset zero with no Range header, and again after each failure with no delay, so the header alone does not bound it.
+// It also caps the body of an answer that is no success.
 func WholeObjectsOnly(next http.RoundTripper) http.RoundTripper { return wholeObjectsOnly{next: next} }
 
 type wholeObjectsOnly struct{ next http.RoundTripper }

@@ -26,8 +26,7 @@ import (
 // [errors.Is]; the reader reports only the reason.
 var (
 	// ErrHTTPKeyRefused is the cause of a key that is not a clean relative slash path (see [storekit.ValidKey]) or that
-	// is
-	// longer than [MaxHTTPKeyBytes].
+	// is longer than [MaxHTTPKeyBytes].
 	ErrHTTPKeyRefused = errors.New("manifestreader: http key refused")
 	// ErrHTTPAuth is the cause of a 401 or 403 answer.
 	ErrHTTPAuth = errors.New("manifestreader: http access refused")
@@ -102,8 +101,7 @@ type Config struct {
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
 	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
-	// [storekit.DefaultHTTPConnectTimeout]. The
-	// timeouts are at most [storekit.MaxHTTPTimeout] and not negative.
+	// [storekit.DefaultHTTPConnectTimeout]. The timeouts are at most [storekit.MaxHTTPTimeout] and not negative.
 	ConnectTimeout time.Duration
 	// HeaderTimeout bounds the wait for the response headers. Zero means [storekit.DefaultHTTPHeaderTimeout].
 	HeaderTimeout time.Duration
@@ -121,24 +119,21 @@ type Config struct {
 }
 
 // Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
-// internal
-// service): a Get of a key is a GET of <BaseURL>/<key>. See docs/concepts/control-plane-http-store.md.
+// internal service): a Get of a key is a GET of <BaseURL>/<key>. See docs/concepts/control-plane-http-store.md.
 //
-// The ETag the reader holds is a tag that remembers the validator it came from: the ETag of the server
-// ("etag:..."), the Last-Modified date together with the digest of the body ("lm:...") or the digest of the body
-// alone ("sha256:..."). When the key was served from an address other than the one asked for (a redirect), the first
-// two tags end with a mark that names that address: a validator is only good for the resource it came from, so a 304
-// or a 200 with the same ETag from another address is no proof (the object is read again, without a condition). A
-// conditional Get sends If-None-Match for the first, If-Modified-Since for the second and nothing for the third. A
-// 304 costs no body. A 200 whose validator equals the one held (a server that ignores conditional requests) is
-// answered with [objectstore.ErrNotModified] too. A 304 counts only for a request that was conditional, and a
-// Last-Modified date
-// less than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a
-// second write within the same second is seen.
+// The ETag the reader holds is a tag that remembers the validator it came from: the ETag of the server ("etag:..."),
+// the Last-Modified date together with the digest of the body ("lm:...") or the digest of the body alone
+// ("sha256:..."). When the key was served from an address other than the one asked for (a redirect), the first two tags
+// end with a mark that names that address: a validator is only good for the resource it came from, so a 304 or a 200
+// with the same ETag from another address is no proof (the object is read again, without a condition). A conditional
+// Get sends If-None-Match for the first, If-Modified-Since for the second and nothing for the third. A 304 costs no
+// body. A 200 whose validator equals the one held (a server that ignores conditional requests) is answered with
+// [objectstore.ErrNotModified] too. A 304 counts only for a request that was conditional, and a Last-Modified date less
+// than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a second
+// write within the same second is seen.
 //
 // VersionID is not supported: a request for one is answered with [objectstore.ErrNotFound]. The store holds no state
-// besides
-// its connection pool and is safe for concurrent use.
+// besides its connection pool and is safe for concurrent use.
 type Store struct {
 	objectstore.NoLifecycle
 
