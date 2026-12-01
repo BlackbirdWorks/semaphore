@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 )
@@ -28,6 +29,8 @@ const (
 	srcBootstrap     = "bootstrap"
 	srcDefault       = "default"
 	fromFile         = "from-file"
+	signalOff        = "off"
+	samplerDefault   = "parentbased_always_on"
 	bogusEndpoint    = "https://bogus.com:4317"
 )
 
@@ -87,7 +90,7 @@ func TestOtelService_Describe(t *testing.T) {
 				keyProtocol:      protoHTTP,
 				keyEndpoint:      "collector.example:4318",
 				keySource:        srcBootstrap,
-				keySampler:       "parentbased_always_on",
+				keySampler:       samplerDefault,
 				keySamplerSource: srcDefault,
 			},
 			wantMetrics: map[string]any{
@@ -119,6 +122,20 @@ func TestOtelService_Describe(t *testing.T) {
 			},
 		},
 		{
+			name:        "grpc without an endpoint: the default port of grpc",
+			env:         map[string]string{envTraces: exporterOTLP, envProtocol: protoGRPC},
+			wantEnabled: true,
+			wantTraces: map[string]any{
+				keyExporter:      exporterOTLP,
+				keyProtocol:      protoGRPC,
+				keyEndpoint:      "localhost:4317",
+				keySource:        srcEnvironment,
+				keySampler:       samplerDefault,
+				keySamplerSource: srcDefault,
+			},
+			wantMetrics: signalOff,
+		},
+		{
 			name:        "traces on, metrics none",
 			env:         map[string]string{envEndpoint: "http://collector:4318", envMetrics: noneValue},
 			wantEnabled: true,
@@ -127,10 +144,10 @@ func TestOtelService_Describe(t *testing.T) {
 				keyProtocol:      protoHTTP,
 				keyEndpoint:      "collector:4318",
 				keySource:        srcEnvironment,
-				keySampler:       "parentbased_always_on",
+				keySampler:       samplerDefault,
 				keySamplerSource: srcDefault,
 			},
-			wantMetrics: "off",
+			wantMetrics: signalOff,
 		},
 	}
 
@@ -145,9 +162,12 @@ func TestOtelService_Describe(t *testing.T) {
 			assert.Equal(t, "OpenTelemetry", line["msg"])
 			assert.Equal(t, tt.wantEnabled, line["enabled"])
 
+			serialized, err := json.Marshal(line)
+			require.NoError(t, err)
+
 			for _, secret := range []string{"secret", "pass", "user", "/v1/traces", "/path"} {
 				assert.NotContains(t, info, secret)
-				assert.NotContains(t, line, secret)
+				assert.NotContains(t, string(serialized), secret)
 			}
 
 			if !tt.wantEnabled {
@@ -169,17 +189,24 @@ func TestOtelService_Describe(t *testing.T) {
 // level nothing of it is.
 func TestOtelService_Install_SDKLogger(t *testing.T) {
 	tests := []struct {
-		name      string
-		level     slog.Level
-		wantShown bool
+		name       string
+		level      slog.Level
+		wantShown  bool
+		tracesNone bool
 	}{
 		{name: "debug shows the messages of the SDK", level: slog.LevelDebug, wantShown: true},
 		{name: "info shows none", level: slog.LevelInfo},
+		{name: "metrics only: debug shows the messages", level: slog.LevelDebug, wantShown: true, tracesNone: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			for name, value := range environment(map[string]string{envEndpoint: unreachable}) {
+			env := map[string]string{envEndpoint: unreachable}
+			if tt.tracesNone {
+				env[envTraces] = noneValue
+			}
+
+			for name, value := range environment(env) {
 				t.Setenv(name, value)
 			}
 
@@ -192,6 +219,17 @@ func TestOtelService_Install_SDKLogger(t *testing.T) {
 
 			require.NoError(t, svc.Init(t.Context(), &opentelemetry.Settings{}))
 			svc.Install(t.Context(), logger)
+
+			if tt.tracesNone {
+				// no tracer provider: the logger of the SDK is the one of the relay all the same
+				metrics := opentelemetry.NewOtelService(opentelemetry.WithMetricReader(sdkmetric.NewManualReader()))
+
+				require.NoError(t, metrics.InitMetrics(t.Context(), &opentelemetry.Settings{}))
+				assert.Contains(t, out.String(), "MeterProvider created")
+				require.NoError(t, metrics.Stop(t.Context()))
+
+				return
+			}
 
 			// a tracer provider that is created after the install says so, at the info level of the SDK (debug for the relay)
 			second := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))

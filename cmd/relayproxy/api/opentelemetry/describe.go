@@ -15,6 +15,8 @@ const (
 	exporterOTLP        = "otlp"
 	protocolDefault     = "http/protobuf"
 	endpointDefault     = "localhost:4318"
+	endpointDefaultGRPC = "localhost:4317"
+	protocolGRPC        = "grpc"
 	samplerDefault      = "parentbased_always_on"
 	sourceEnvironment   = "environment"
 	sourceBootstrap     = "bootstrap"
@@ -109,6 +111,9 @@ func signalOf(cfg *Settings, endpointVar, exporterVar, protocolVar string) *mode
 		out.Source = sourceEnvironment
 	default:
 		raw = endpointDefault
+		if out.Protocol == protocolGRPC {
+			raw = endpointDefaultGRPC
+		}
 	}
 
 	out.Endpoint = hostOf(raw)

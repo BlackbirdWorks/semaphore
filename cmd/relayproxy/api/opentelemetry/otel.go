@@ -111,7 +111,7 @@ func signalOn(cfg *Settings, signalEndpoint, signalExporter string) bool {
 // leaves out is not touched, and the SDK reads the variable. It changes the environment of the process, so it belongs
 // to the startup wiring (main): call it once, before Init.
 func ExportEnvironment(cfg *Settings) {
-	if !Enabled(cfg) {
+	if !Enabled(cfg) && !metricsEnabled(cfg) {
 		return
 	}
 	// jaeger_remote is built here, any other sampler is the one the SDK builds from the variable
@@ -234,6 +234,10 @@ func (s *OtelService) InitMetrics(ctx context.Context, cfg *Settings) error {
 // The OpenTelemetry API only offers process-wide registration, so it is the startup wiring (main) that
 // asks for it.
 func (s *OtelService) Install(ctx context.Context, logger *slog.Logger) {
+	// the SDK logs through logr: its messages go to the logger of the relay (the debug level shows them), for the
+	// metrics as well as for the traces
+	otel.SetLogger(logr.FromSlogHandler(logger.Handler()))
+
 	if s.otelTraceProvider == nil {
 		otel.SetTracerProvider(noop.NewTracerProvider())
 
@@ -242,8 +246,6 @@ func (s *OtelService) Install(ctx context.Context, logger *slog.Logger) {
 
 	otel.SetTracerProvider(s.otelTraceProvider)
 	otel.SetErrorHandler(newErrorHandler(ctx, logger))
-	// the SDK logs through logr: its messages go to the logger of the relay (the debug level shows them)
-	otel.SetLogger(logr.FromSlogHandler(logger.Handler()))
 	otel.SetTextMapPropagator(newPropagator())
 }
 

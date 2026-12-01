@@ -489,12 +489,13 @@ func TestExportEnvironment_Sampler(t *testing.T) {
 // variables are left as they are.
 func TestExportEnvironment_Endpoint(t *testing.T) {
 	tests := []struct {
-		name        string
-		general     string
-		traces      string
-		wantGeneral string
-		wantTraces  string
-		settings    opentelemetry.Settings
+		name           string
+		general        string
+		traces         string
+		tracesExporter string
+		wantGeneral    string
+		wantTraces     string
+		settings       opentelemetry.Settings
 	}{
 		{
 			name:     "the bootstrap file wins over the general variable",
@@ -505,6 +506,11 @@ func TestExportEnvironment_Endpoint(t *testing.T) {
 			name:     "the bootstrap file wins over the variable of one signal",
 			settings: opentelemetry.Settings{OTLPEndpoint: bogusEndpoint},
 			traces:   httpsExampleCom4318, wantGeneral: bogusEndpoint, wantTraces: "",
+		},
+		{
+			name:     "a metrics-only configuration gets the endpoint of the file",
+			settings: opentelemetry.Settings{OTLPEndpoint: bogusEndpoint}, tracesExporter: "none",
+			general: httpsExampleCom4318, wantGeneral: bogusEndpoint,
 		},
 		{
 			name:     "the variables stay without an endpoint in the file",
@@ -518,6 +524,7 @@ func TestExportEnvironment_Endpoint(t *testing.T) {
 			t.Setenv(otelExporterOtlpEndpoint, tt.general)
 			t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", tt.traces)
 			t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "")
+			t.Setenv("OTEL_TRACES_EXPORTER", tt.tracesExporter)
 
 			opentelemetry.ExportEnvironment(&tt.settings)
 
