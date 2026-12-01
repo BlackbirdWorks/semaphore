@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // A shutdown that arrives before the server started returns at once without an error, and the start that follows
@@ -179,7 +180,7 @@ func (r *heldRig) hold(t *testing.T, names ...string) {
 		req.Header.Set("X-Api-Key", "any-key")
 
 		r.requests.Go(func() {
-			resp, doErr := http.DefaultClient.Do(req)
+			resp, doErr := testclient.New(t).Do(req)
 			if doErr == nil {
 				_ = resp.Body.Close()
 			}
@@ -236,7 +237,7 @@ func (r *heldRig) idleConnection(t *testing.T, name string) {
 
 	req.Close = true
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 }

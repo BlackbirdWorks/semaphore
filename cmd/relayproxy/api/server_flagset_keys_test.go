@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // flagSetKey is the key of the flag set of the tests.
@@ -144,7 +145,7 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 					req.Header.Set(helper.XAPIKeyHeader, keyCase.key)
 				}
 
-				resp, requestWithContextErr := http.DefaultClient.Do(req)
+				resp, requestWithContextErr := testclient.New(t).Do(req)
 				require.NoError(t, requestWithContextErr)
 
 				defer func() { _ = resp.Body.Close() }()

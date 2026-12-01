@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -368,7 +369,7 @@ func Test_Upload(t *testing.T) {
 			)
 			require.NoError(t, err)
 			postReq.Header.Set("Content-Type", protocol.MIMEApplicationJSON)
-			resp, err := http.DefaultClient.Do(postReq)
+			resp, err := testclient.New(t).Do(postReq)
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 			require.Equal(t, http.StatusOK, resp.StatusCode)

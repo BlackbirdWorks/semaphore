@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // Real signals, as the contexts of main.go see them. A signal reaches every context of the process that watches
@@ -134,7 +135,7 @@ func TestRealSignals(t *testing.T) {
 
 				awaitSignal(t, draining, "the cleanup after the failure did not start", &stderr)
 			} else {
-				require.Eventually(t, func() bool { return ready(t.Context(), opsAddress) }, waitBound,
+				require.Eventually(t, func() bool { return ready(t, opsAddress) }, waitBound,
 					20*time.Millisecond, "the relay never became ready")
 			}
 
@@ -174,13 +175,15 @@ func TestRealSignals(t *testing.T) {
 }
 
 // ready tells whether /readyz of the address answers 200.
-func ready(ctx context.Context, address string) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+readyPath, http.NoBody)
+func ready(tb testing.TB, address string) bool {
+	tb.Helper()
+
+	req, err := http.NewRequestWithContext(tb.Context(), http.MethodGet, "http://"+address+readyPath, http.NoBody)
 	if err != nil {
 		return false
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(tb).Do(req)
 	if err != nil {
 		return false
 	}
@@ -223,7 +226,7 @@ func requestReload(t *testing.T, address string, stderr *syncBuffer) {
 	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
 	require.Eventually(t, func() bool { return strings.Contains(stderr.String(), "reload queued") },
 		waitBound, time.Millisecond, "the reload was not queued")
-	assert.True(t, ready(t.Context(), address), "the relay keeps serving after the reload")
+	assert.True(t, ready(t, address), "the relay keeps serving after the reload")
 }
 
 // awaitExit waits for the exit code of the relay.

@@ -184,6 +184,11 @@ func (b Builder) exporter(
 		Now:              nil,
 	}, id.secrets...)
 	def.Pipeline = pipe
+
+	if wrapper := def.wrapper(); wrapper != nil {
+		wrapper.tracing, wrapper.exporterName, wrapper.kind = b.tracing(), name, exp.Kind
+	}
+
 	def.EventType = exp.EventType
 
 	return def, nil
@@ -451,6 +456,7 @@ func (b Builder) azureExporter(id *identity, exp *bootstrap.Exporter, settings f
 		ParquetCompressionCodec: settings.codec,
 		AccountKey:              key,
 		AccountName:             exp.AccountName,
+		ClientOptions:           b.azureOptions(),
 	}}, nil
 }
 
@@ -545,7 +551,7 @@ func (b Builder) kinesisExporter(
 	fs := newFileSettings(exp)
 
 	return builtExporter{Exporter: &kinesisexporter.Exporter{
-		Format: fs.format, AwsConfig: &cfg,
+		Format: fs.format, AwsConfig: &cfg, KinesisOptions: b.Factory.KinesisOptions(),
 		Settings: kinesisexporter.NewSettings(
 			kinesisexporter.WithStreamArn(exp.StreamARN), kinesisexporter.WithStreamName(name)),
 	}}, nil
@@ -568,7 +574,9 @@ func (b Builder) sqsExporter(
 		return builtExporter{}, err
 	}
 
-	return builtExporter{Exporter: &sqsexporter.Exporter{QueueURL: queue, AwsConfig: &cfg}}, nil
+	return builtExporter{Exporter: &sqsexporter.Exporter{
+		QueueURL: queue, AwsConfig: &cfg, SQSClientOptions: b.Factory.SQSOptions(),
+	}}, nil
 }
 
 func (b Builder) redshiftExporter(ctx context.Context, exp *bootstrap.Exporter) (builtExporter, error) {
@@ -589,6 +597,6 @@ func (b Builder) redshiftExporter(ctx context.Context, exp *bootstrap.Exporter) 
 	return builtExporter{Exporter: &redshiftexporter.Exporter{
 		ClusterIdentifier: exp.ClusterIdentifier, WorkgroupName: exp.WorkgroupName, Database: exp.Database,
 		DBUser: exp.DBUser, SecretArn: exp.SecretARN, TableName: exp.TableName, AwsConfig: &cfg,
-		AutoMigrate: exp.AutoMigrate,
+		AutoMigrate: exp.AutoMigrate, RedshiftOptions: b.Factory.RedshiftOptions(),
 	}}, nil
 }

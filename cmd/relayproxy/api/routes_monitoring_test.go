@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 func TestPprofEndpointsStarts(t *testing.T) {
@@ -100,7 +101,7 @@ func TestPprofEndpointsStarts(t *testing.T) {
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
 				fmt.Sprintf("http://localhost:%d/debug/pprof/heap", portToCheck), http.NoBody)
 			require.NoError(t, err)
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			defer func() { _ = resp.Body.Close() }()

@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // ErrExporterPanicked is matched by the error that stands for the panic of an exporter. The engine manager treats
@@ -140,11 +141,15 @@ type countingExporter struct {
 	// instance counts what this instance exported.
 	instance *instanceStats
 	// secrets are the forms of the secret values the errors of the exporter must not show.
-	secrets     []string
-	pipe        Pipeline
-	flushID     uint64
-	flushMu     sync.Mutex
-	panicLogged atomic.Bool
+	secrets []string
+	// tracing, exporterName and kind describe the flush span; the zero providers mean tracing is off.
+	tracing      tracing.Providers
+	exporterName string
+	kind         string
+	pipe         Pipeline
+	flushID      uint64
+	flushMu      sync.Mutex
+	panicLogged  atomic.Bool
 }
 
 // IsBulk implements [exporter.CommonExporter].
@@ -162,7 +167,12 @@ func (*countingExporter) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(boo
 // Export implements [exporter.Exporter]: it exports the batch, retrying a failure (see exportBatch). The byte limit is
 // the engine manager's: it hands the exporter batches that respect it.
 func (c *countingExporter) Export(ctx context.Context, logger *slog.Logger, events []exporter.ExportableEvent) error {
-	return c.exportBatch(ctx, logger, events)
+	ctx, span := c.startFlush(ctx, events)
+	err := c.exportBatch(ctx, logger, events)
+
+	span.end(err)
+
+	return err
 }
 
 // attempt makes one call of the exporter and counts it.

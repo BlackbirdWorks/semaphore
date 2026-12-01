@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
 
@@ -142,7 +143,7 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 				)
 				require.NoError(t, err)
 
-				resp, err := http.DefaultClient.Do(plain)
+				resp, err := testclient.New(t).Do(plain)
 				require.NoError(t, err)
 
 				defer func() { _ = resp.Body.Close() }()

@@ -20,10 +20,16 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Config is the setting of a [Store].
 type Config struct {
+	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
+	// carries the trace context and the baggage of the context of the call, from the stock HTTP instrumentation
+	// (the library takes the HTTP client of the store, and with it no tracing of its own). The zero value instruments
+	// nothing.
+	Tracing tracing.Providers
 	// Bucket is the bucket of the objects.
 	Bucket string
 	// Prefix is put before every key, with a slash between: a key of the flag set file is read at <prefix>/<key>. Empty
@@ -125,8 +131,10 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 	if len(auth) > 0 || cfg.Endpoint == "" {
 		// the ambient credentials of the environment, or the key file; none with an endpoint and no key
+		// the library's own otelhttp uses the global providers: the relay's wrapper below is the only one
 		authed, authErr := htransport.NewTransport(
-			context.WithoutCancel(ctx), trip, append(auth, option.WithScopes(storage.ScopeReadOnly))...,
+			context.WithoutCancel(ctx), trip,
+			append(auth, option.WithScopes(storage.ScopeReadOnly), option.WithTelemetryDisabled())...,
 		)
 		if authErr != nil {
 			base.CloseIdleConnections()
@@ -143,7 +151,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 	opts := []option.ClientOption{
 		storage.WithJSONReads(),
 		storage.WithDisabledClientMetrics(),
-		option.WithHTTPClient(storekit.NewCloudClient(trip)),
+		option.WithHTTPClient(storekit.NewCloudClient(cfg.Tracing.Transport(trip))),
 	}
 
 	if cfg.Endpoint != "" {

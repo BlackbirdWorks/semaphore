@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -151,7 +152,7 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 				)
 				require.NoError(t, err)
 
-				resp, err := http.DefaultClient.Do(req)
+				resp, err := testclient.New(t).Do(req)
 				require.NoError(t, err)
 				t.Cleanup(func() { _ = resp.Body.Close() })
 
@@ -379,7 +380,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 			srv.URL+"?stream="+stream.AnonymousStreamPrefix+setA, http.NoBody)
 		require.NoError(t, err)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = resp.Body.Close() })
 	}
