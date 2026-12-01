@@ -20,13 +20,16 @@ const otherLabelValue = "other"
 //
 // The only labels are the name of the connection (fixed by the bootstrap file), the operation and the result
 // (closed sets): there is no per-flag, per-object or per-key label. It is not part of [Metrics] and not
-// registered by [NewMetrics]: the relay registers it on its registry when it uses connections (config v2), so
-// the output of the running relay does not change before.
+// registered by [NewMetrics]: the relay core registers it on its registry, and passes it to the connection factory,
+// when it has a registry. It is a [prom.Collector] so that the core can unregister it.
 type S3Requests struct {
 	counter *prom.CounterVec
 }
 
-var _ connection.RequestObserver = (*S3Requests)(nil)
+var (
+	_ connection.RequestObserver = (*S3Requests)(nil)
+	_ prom.Collector             = (*S3Requests)(nil)
+)
 
 // NewS3Requests creates the counter and registers it on reg.
 func NewS3Requests(reg prom.Registerer) (*S3Requests, error) {
@@ -45,6 +48,12 @@ func NewS3Requests(reg prom.Registerer) (*S3Requests, error) {
 
 	return &S3Requests{counter: counter}, nil
 }
+
+// Describe implements [prom.Collector].
+func (s *S3Requests) Describe(ch chan<- *prom.Desc) { s.counter.Describe(ch) }
+
+// Collect implements [prom.Collector].
+func (s *S3Requests) Collect(ch chan<- prom.Metric) { s.counter.Collect(ch) }
 
 // Observe implements [connection.RequestObserver].
 func (s *S3Requests) Observe(conn, operation, result string) {

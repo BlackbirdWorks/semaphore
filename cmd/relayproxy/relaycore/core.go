@@ -175,7 +175,9 @@ type Core struct {
 	// flagMetrics is the collector of the flag sources, registered when there is a registry.
 	flagMetrics  *metric.FlagSource
 	accelMetrics *adaptermetric.EventAccelerator
-	cancel       context.CancelFunc
+	// s3Metrics counts the requests of the S3 clients of the factory, registered when there is a registry.
+	s3Metrics *adaptermetric.S3Requests
+	cancel    context.CancelFunc
 	// runDone is closed when the loops of Run ended and the cache directory was flushed.
 	runDone       chan struct{}
 	unknownFields unknownTracker

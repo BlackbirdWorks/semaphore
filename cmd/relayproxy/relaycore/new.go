@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
@@ -54,14 +55,28 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		logger = slog.New(slog.DiscardHandler)
 	}
 
+	connOpts := []connection.Option{connection.WithLogger(logger)}
+
+	var s3Metrics *adaptermetric.S3Requests
+
+	if deps.Registerer != nil {
+		s3Metrics, err = adaptermetric.NewS3Requests(deps.Registerer)
+		if err != nil {
+			return nil, &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the S3 request metrics: %w", err)}
+		}
+
+		connOpts = append(connOpts, connection.WithObserver(s3Metrics))
+	}
+
 	core := &Core{
-		log:      logger,
-		factory:  connection.New(append([]connection.Option{connection.WithLogger(logger)}, deps.Connection...)...),
-		holder:   flagruntime.NewHolder(),
-		registry: deps.Registerer,
-		runDone:  make(chan struct{}),
-		finished: make(chan struct{}),
-		released: make(chan struct{}),
+		log:       logger,
+		factory:   connection.New(append(connOpts, deps.Connection...)...),
+		s3Metrics: s3Metrics,
+		holder:    flagruntime.NewHolder(),
+		registry:  deps.Registerer,
+		runDone:   make(chan struct{}),
+		finished:  make(chan struct{}),
+		released:  make(chan struct{}),
 		// the reader and the poll of the segments draw from one source, from two goroutines: it is serialized once
 		jitter: SerializeJitter(deps.Jitter),
 	}
