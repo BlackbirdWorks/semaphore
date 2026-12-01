@@ -217,7 +217,7 @@ func TestRefreshPollsNow(t *testing.T) {
 			rig.publish(t)
 		}
 
-		status, _, body := do(t, http.MethodPost, rig.url+pathRefresh, "", keyHeader(tt.key))
+		status, _, body := do(t, http.MethodPost, rig.opsURL+pathRefresh, "", keyHeader(tt.key))
 
 		assert.Equal(t, tt.wantStatus, status, tt.name)
 		assert.JSONEq(t, tt.wantBody, string(body), tt.name)

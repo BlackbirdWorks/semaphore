@@ -129,8 +129,9 @@ func TestServerTLS_sources(t *testing.T) {
 			require.NoError(t, err)
 
 			conf := &testConf{settings: settings, flags: newDefaultFlags(t, nil)}
+			opsOption, opsURL := withOps(t, conf)
 			srv := newTestServer(t, conf, &service.Services{Metrics: metrics, MonitoringService: okMonitoring{}},
-				slog.New(slog.NewTextHandler(&logs, nil)), api.WithListener(listener))
+				slog.New(slog.NewTextHandler(&logs, nil)), api.WithListener(listener), opsOption)
 
 			go func() { srv.StartWithContext(context.Background()) }()
 
@@ -148,7 +149,7 @@ func TestServerTLS_sources(t *testing.T) {
 			}
 			pinned.RootCAs.AddCert(served)
 
-			url := fmt.Sprintf("https://localhost:%d%s", port, info)
+			url := fmt.Sprintf("https://localhost:%d%s", port, v1FlagChange)
 
 			get := func(config *tls.Config, h2 bool) (*http.Response, error) {
 				client := &http.Client{
@@ -176,8 +177,6 @@ func TestServerTLS_sources(t *testing.T) {
 
 			defer func() { _ = resp.Body.Close() }()
 
-			var body model.InfoResponse
-			require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 			assert.Equal(t, 2, resp.ProtoMajor)
 
 			resp1, err := get(pinned, false)
@@ -187,7 +186,19 @@ func TestServerTLS_sources(t *testing.T) {
 
 			assert.Equal(t, 1, resp1.ProtoMajor)
 
-			// /info says what the listener serves, without a key
+			// /info of the ops listener says what the listener serves, without a key
+			waitForServer(t, opsURL)
+
+			infoReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, opsURL+info, http.NoBody)
+			require.NoError(t, err)
+
+			infoResp, err := http.DefaultClient.Do(infoReq)
+			require.NoError(t, err)
+
+			defer func() { _ = infoResp.Body.Close() }()
+
+			var body model.InfoResponse
+			require.NoError(t, json.NewDecoder(infoResp.Body).Decode(&body))
 			require.Len(t, body.Listeners, 1)
 
 			got := body.Listeners[0]

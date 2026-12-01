@@ -402,7 +402,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 	assert.EqualValues(t, 1, flaky.failed.Load(), "one request reached the endpoint")
 	assert.Equal(t, events.StateRunning, flakyStatus.State)
 
-	assert.Equal(t, wantDropped, exporterMetric(t, rel.BaseURL, "semaphore_exporter_dropped_events_total",
+	assert.Equal(t, wantDropped, exporterMetric(t, rel.OpsURL, "semaphore_exporter_dropped_events_total",
 		flakyExporter, "overflow"), "the drops that /metrics shows")
 
 	// the other exporters are whole: every event handed, nothing dropped, every full batch flushed
@@ -460,7 +460,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 	assert.Equal(
 		t,
 		flakyStatus.Dropped.Total(),
-		exporterMetric(t, rel.BaseURL, "semaphore_exporter_dropped_events_total",
+		exporterMetric(t, rel.OpsURL, "semaphore_exporter_dropped_events_total",
 			flakyExporter, "overflow"),
 		"the drops that /metrics shows, once the recovery settled",
 	)

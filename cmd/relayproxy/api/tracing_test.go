@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,9 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -31,17 +28,7 @@ const (
 	serverError = "Server error"
 )
 
-var errNotInitialized = errors.New("not initialized")
-
 const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0e0e0e0e-01"
-
-// failingMonitoring is a monitoring service whose info endpoint fails.
-func failingMonitoring() *mock.MockMonitoringService {
-	return &mock.MockMonitoringService{
-		HealthResponse: model.HealthResponse{Initialized: true},
-		InfoError:      errNotInitialized,
-	}
-}
 
 func Test_Tracing(t *testing.T) {
 	t.Parallel()
@@ -56,22 +43,25 @@ func Test_Tracing(t *testing.T) {
 		wantRecord string
 		wantStatus int
 		wantError  bool
+		// withFlags serves a flag set: without one the endpoints that need it answer 500.
+		withFlags bool
 	}{
 		{
 			name:       "huma operation",
 			method:     http.MethodGet,
-			path:       healthPath,
-			wantName:   getHealthRoute,
-			wantRoute:  healthPath,
+			path:       v1FlagChange,
+			wantName:   routeFlagChange,
+			wantRoute:  v1FlagChange,
 			wantRecord: fixtures.LogMessageSuccess,
 			wantStatus: http.StatusOK,
+			withFlags:  true,
 		},
 		{
 			name:       "huma operation failing",
 			method:     http.MethodGet,
-			path:       info,
-			wantName:   "GET /info",
-			wantRoute:  info,
+			path:       v1FlagChange,
+			wantName:   routeFlagChange,
+			wantRoute:  v1FlagChange,
 			wantRecord: serverError,
 			wantStatus: http.StatusInternalServerError,
 			wantError:  true,
@@ -107,11 +97,16 @@ func Test_Tracing(t *testing.T) {
 			t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
 
 			conf := testConfig(t)
-			// /health is not logged at the default level: the debug level logs everything.
+			// a successful request is not logged at the default level: the debug level logs everything.
 			conf.settings.Debug = true
+
+			if tt.withFlags {
+				conf.flags = newDefaultFlags(t, nil)
+			}
+
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			// without a flag set manager the endpoints that need one answer 500: the span of a failure is checked.
-			srv := newTestServer(t, conf, &service.Services{MonitoringService: failingMonitoring()}, logger,
+			srv := newTestServer(t, conf, &service.Services{}, logger,
 				api.WithTracing(provider, propagation.TraceContext{}))
 
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(tt.body))
@@ -180,12 +175,13 @@ func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 
 	conf := testConfig(t)
 	conf.settings.Debug = true
+	conf.flags = newDefaultFlags(t, nil)
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
-	srv := newTestServer(t, conf, &service.Services{MonitoringService: failingMonitoring()}, logger,
+	srv := newTestServer(t, conf, &service.Services{}, logger,
 		api.WithTracing(provider, propagation.TraceContext{}))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath+"?apiKey="+secret, http.NoBody)
-	req.RequestURI = healthPath + "?apiKey=" + secret
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, v1FlagChange+"?apiKey="+secret, http.NoBody)
+	req.RequestURI = v1FlagChange + "?apiKey=" + secret
 
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
@@ -214,5 +210,73 @@ func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 		}
 	}
 
-	assert.Contains(t, requests, "GET "+healthPath+"?apiKey=REDACTED")
+	assert.Contains(t, requests, "GET "+v1FlagChange+"?apiKey=REDACTED")
+}
+
+// Test_TracingOps checks what the ops listener traces: the admin API, with the span of the main chain (the incoming
+// traceparent is the parent, the route is the name), and nothing else.
+func Test_TracingOps(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		method    string
+		path      string
+		wantName  string
+		wantSpans int
+	}{
+		{
+			name: "admin refresh", method: http.MethodPost, path: adminV1Retriever,
+			wantName: "POST /admin/v1/retriever/refresh", wantSpans: 1,
+		},
+		{
+			name: "admin validate", method: http.MethodPost, path: adminV1Flags,
+			wantName: "POST /admin/v1/flags/validate", wantSpans: 1,
+		},
+		{name: "readyz", method: http.MethodGet, path: readyzPath},
+		{name: "livez", method: http.MethodGet, path: livezPath},
+		{name: "metrics", method: http.MethodGet, path: metricsPath},
+		{name: "health", method: http.MethodGet, path: healthPath},
+		{name: "info", method: http.MethodGet, path: info},
+		{name: "pprof", method: http.MethodGet, path: heapPath},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+			t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+
+			srv := listenerServerTraced(t, provider)
+
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody)
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.Header.Set("Traceparent", traceparent)
+			req.Header.Set("X-Api-Key", "admin-key")
+
+			srv.OpsHandler().ServeHTTP(httptest.NewRecorder(), req)
+
+			spans := recorder.Ended()
+			require.Len(t, spans, tt.wantSpans)
+
+			if tt.wantSpans == 0 {
+				return
+			}
+
+			span := spans[0]
+			assert.Equal(t, tt.wantName, span.Name())
+			assert.Equal(t, trace.SpanKindServer, span.SpanKind())
+			assert.Equal(t, "00f067aa0e0e0e0e", span.Parent().SpanID().String())
+
+			attrs := map[attribute.Key]attribute.Value{}
+			for _, kv := range span.Attributes() {
+				attrs[kv.Key] = kv.Value
+			}
+
+			assert.Positive(t, attrs["http.response.status_code"].AsInt64())
+		})
+	}
 }

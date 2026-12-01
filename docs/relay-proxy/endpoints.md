@@ -5,7 +5,18 @@
 The relay proxy exposes REST and streaming endpoints for flag evaluation, tracking, configuration, and monitoring.
 Check the [**OpenAPI specification**](https://github.com/BlackbirdWorks/semaphore/blob/main/cmd/relayproxy/api/testdata/fixtures/openapi.json) for the full, up-to-date schema.
 
-### Endpoint list
+### Two listeners
+
+The relay has two kinds of listener, see [the bootstrap file](bootstrap-config.md#server):
+
+- The main (`api`) listener serves what a client SDK calls (GO Feature Flag or OpenFeature OFREP), and nothing else.
+- The `ops` listener serves everything else: the admin API, health, probes, info, metrics, profiler and API documents.
+  It is off unless the bootstrap file defines a listener with the role `ops`.
+
+Without an `ops` listener, an ops path on the main listener answers `404`, like any path nobody serves.
+The relay logs one `INFO` line at start that names what is not served.
+
+### Main listener: client APIs
 
 | Method and path                         | Usage                                                                  |
 |-----------------------------------------|------------------------------------------------------------------------|
@@ -16,14 +27,26 @@ Check the [**OpenAPI specification**](https://github.com/BlackbirdWorks/semaphor
 | `POST /v1/data/collector`               | Send evaluation events to the configured exporters.                    |
 | `GET /v1/flag/change`                   | Hash of the current flag configuration (cheap change detection).       |
 | `POST /v1/flag/configuration`           | Current flag configuration.                                            |
-| `GET /openfeature/v0/manifest`          | OpenFeature flag manifest.                                             |
-| `POST /admin/v1/flags/validate`         | Validate a flag file.                                                  |
-| `POST /admin/v1/retriever/refresh`      | Look at the flag set files now (admin key); answers the result, the generation and whether it changed. |
-| `GET /health`, `GET /info`, `GET /metrics` | Monitoring (on the `ops` listener when there is one; `/metrics` requires `observability.metrics.enabled`). |
-| `GET /livez`, `GET /readyz`, `GET /startupz` | Probes, see [probes](probes.md). |
-| `GET /debug/pprof/` | Profiler, on the `ops` listener only and only when `server.ops.pprof.enabled` is set, see [profiling](profiling.md). |
 
-Streaming endpoints are listed in [Flag change streams](#flag-change-streams).
+The streams of flag changes are on the main listener too, see [Flag change streams](#flag-change-streams).
+
+### Ops listener
+
+| Method and path                         | Usage                                                                  |
+|-----------------------------------------|------------------------------------------------------------------------|
+| `POST /admin/v1/flags/validate`         | Validate a flag file (admin key).                                      |
+| `POST /admin/v1/retriever/refresh`      | Look at the flag set files now (admin key); answers the result, the generation and whether it changed. |
+| `GET /openfeature/v0/manifest`          | OpenFeature flag manifest, for the OpenFeature tooling (not a client SDK call). |
+| `GET /health`, `GET /info`, `GET /metrics` | Monitoring (`/metrics` requires `observability.metrics.enabled`). |
+| `GET /livez`, `GET /readyz`, `GET /startupz` | Probes, see [probes](probes.md). |
+| `GET /debug/pprof/` | Profiler, only when `server.ops.pprof.enabled` is set, see [profiling](profiling.md). |
+
+Example, with an `ops` listener on port 1032:
+
+```shell
+curl -s http://localhost:1032/readyz
+curl -s -X POST -H "Authorization: Bearer $ADMIN_KEY" http://localhost:1032/admin/v1/retriever/refresh
+```
 
 ### Flags that use segments
 

@@ -13,8 +13,9 @@ scrape_configs:
   - job_name: semaphore
     scrape_interval: 15s
     scrape_timeout: 10s
+    # /metrics is served by the ops listener only: define one on port 1032 (server.listeners, role ops)
     metrics_path: /metrics
     scheme: http
     static_configs:
       - targets:
-          - host.docker.internal:1031
+          - host.docker.internal:1032

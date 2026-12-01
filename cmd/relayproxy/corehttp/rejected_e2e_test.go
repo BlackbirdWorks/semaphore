@@ -95,7 +95,7 @@ func TestFlagSources_InvalidFlagFile(t *testing.T) {
 	}
 
 	invalid := func() []model.FlagSourceInvalidInfo {
-		_, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+		_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 		var info model.InfoResponse
 		require.NoError(t, json.Unmarshal(body, &info))
@@ -168,13 +168,13 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 	// the admin endpoint answers 401 to a key that is not an admin key and something else (here a refusal of the
 	// empty body) to an admin key
 	admin := func(key string) int {
-		status, _, _ := do(t, http.MethodPost, rig.url+"/admin/v1/flags/validate", "", keyHeader(key))
+		status, _, _ := do(t, http.MethodPost, rig.opsURL+"/admin/v1/flags/validate", "", keyHeader(key))
 
 		return status
 	}
 
 	info := func() model.ConfigInfo {
-		_, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+		_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 		var out model.InfoResponse
 		require.NoError(t, json.Unmarshal(body, &out))

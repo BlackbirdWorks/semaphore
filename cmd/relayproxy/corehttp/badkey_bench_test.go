@@ -131,7 +131,8 @@ func refusalCases() []refusalCase {
 }
 
 // chain returns the whole handler chain of the relay for the rig (the logger at the info level, the HTTP metrics on)
-// and the metrics it counts in.
+// and the metrics it counts in. The handler sends a request to the main listener, or to the ops listener when it asks
+// for an ops path.
 func (rig *v2) chain(tb testing.TB) (http.Handler, *metric.Metrics) {
 	tb.Helper()
 
@@ -139,12 +140,20 @@ func (rig *v2) chain(tb testing.TB) (http.Handler, *metric.Metrics) {
 	require.NoError(tb, err)
 
 	srv, err := corehttp.New(rig.core, &corehttp.Config{
-		Settings: &api.Settings{}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
+		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
 		Logger: slog.New(slog.NewJSONHandler(nopWriter{}, &slog.HandlerOptions{Level: slog.LevelInfo})),
 	})
 	require.NoError(tb, err)
 
-	return srv.Handler(), metrics
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isOpsPath(r.URL.Path) {
+			srv.OpsHandler().ServeHTTP(w, r)
+
+			return
+		}
+
+		srv.Handler().ServeHTTP(w, r)
+	}), metrics
 }
 
 // BenchmarkRefusal measures a request that is refused for its API key, and the same request with a valid key as the

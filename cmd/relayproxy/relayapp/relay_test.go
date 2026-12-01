@@ -184,9 +184,11 @@ type relayRig struct {
 	timeoutFor chan time.Duration
 	label      string
 	url        string
-	cfgPath    string
-	drainBody  string
-	plain      string
+	// opsURL is the base URL of the ops listener: probes, info, metrics and the admin API.
+	opsURL    string
+	cfgPath   string
+	drainBody string
+	plain     string
 	// baseGen is the number of generations of the store that this relay did not see: it started after them.
 	baseGen     uint64
 	drainStatus int
@@ -293,9 +295,14 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		})}
 	}
 
+	// the probes, the info, the metrics and the admin API are served by the ops listener: the relay gets one, open
+	// from the start, unless the test defines its own
+	opsFlags := rig.addOpsListener(t, ropts, &serverOpts)
+
 	serverOpts = append(serverOpts, ropts.serverOptions...)
 
 	args := append([]string{configFlag, rig.cfgPath}, ropts.flags...)
+	args = append(args, opsFlags...)
 
 	seams := relayapp.Options{
 		Load:   bootstrap.LoadOptions{ReadFile: readFileOf(ropts), LookupEnv: ropts.lookupEnv},
@@ -352,11 +359,32 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	return rig
 }
 
+// addOpsListener opens the ops listener of the relay and returns the flag that puts it in the configuration. A test
+// that defines an ops listener itself (in its file, or with the flag) gets none.
+func (r *relayRig) addOpsListener(t *testing.T, ropts *rigOptions, serverOpts *[]api.Option) []string {
+	t.Helper()
+
+	own := strings.Contains(ropts.extra, "role: ops") ||
+		slices.ContainsFunc(ropts.flags, func(flag string) bool { return strings.HasPrefix(flag, "--ops-listen") })
+	if own {
+		return nil
+	}
+
+	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = opsListener.Close() }) // the relay closes it when it serves; a failed bind never does
+
+	r.opsURL = "http://" + opsListener.Addr().String()
+	*serverOpts = append(*serverOpts, api.WithMonitoringListener(opsListener))
+
+	return []string{"--ops-listen=" + opsListener.Addr().String()}
+}
+
 // onDraining records what /readyz answers while the listener is still open.
 func (r *relayRig) onDraining(ctx context.Context) {
 	defer close(r.draining)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url+readyPath, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.opsURL+readyPath, http.NoBody)
 	if err != nil {
 		r.drainErr = err
 
@@ -475,7 +503,7 @@ func (r *relayRig) evaluate(key string) (int, any) {
 	r.store.t.Helper()
 
 	status, body := doRequest(r.store.t, http.MethodPost, r.url+evalPath, `{"context":{"targetingKey":"u"}}`,
-		http.Header{"X-Api-Key": {key}, "Content-Type": {"application/json"}})
+		http.Header{"X-Api-Key": {key}, headerContentType: {mimeJSON}})
 
 	var out struct {
 		Value any `json:"value"`
@@ -495,7 +523,7 @@ func TestRunServesAFileStore(t *testing.T) {
 	)
 	rig.awaitGeneration(1)
 
-	status, body := get(t, rig.url+readyPath, nil)
+	status, body := get(t, rig.opsURL+readyPath, nil)
 	assert.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `{"ready":true,"state":"serving"}`, body)
 
@@ -574,7 +602,7 @@ func TestRunShutsDownInOrder(t *testing.T) {
 		require.FailNow(t, "the relay did not stop")
 	}
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rig.url+readyPath, http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rig.opsURL+readyPath, http.NoBody)
 	require.NoError(t, err)
 
 	resp, err := http.DefaultClient.Do(req)
@@ -689,7 +717,7 @@ func TestRunWithoutMetrics(t *testing.T) {
 	status, _ := rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusOK, status)
 
-	status, _ = get(t, rig.url+"/metrics", nil)
+	status, _ = get(t, rig.opsURL+"/metrics", nil)
 	assert.Equal(t, http.StatusNotFound, status, "no metrics are served when they are disabled")
 }
 
@@ -833,7 +861,7 @@ func TestRunBindsTheConfiguredAddress(t *testing.T) {
 
 			rig.awaitGeneration(1)
 
-			status, _ := get(t, rig.url+readyPath, nil)
+			status, _ := get(t, rig.opsURL+readyPath, nil)
 			assert.Equal(t, http.StatusOK, status)
 		})
 	}
@@ -1158,7 +1186,7 @@ func scrapeOpenStreams(ctx context.Context, client *http.Client, url string) (co
 func (r *relayRig) awaitOpen(t *testing.T, want corehttp.ClientCounts, msg string) {
 	t.Helper()
 
-	awaitOpenStreams(t, http.DefaultClient, r.url, want, msg)
+	awaitOpenStreams(t, http.DefaultClient, r.opsURL, want, msg)
 }
 
 // awaitOpenStreams is awaitOpen with the client and the URL of the test (a TLS client).
