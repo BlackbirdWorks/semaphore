@@ -289,7 +289,7 @@ func TestE2E_ChangeAfterOnePoll(t *testing.T) {
 		rig.url+"/stream/v1/sse/flag/change?apiKey="+tenantKey, http.NoBody)
 	require.NoError(t, err)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := rig.client.Do(req)
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, resp.Body.Close()) }()

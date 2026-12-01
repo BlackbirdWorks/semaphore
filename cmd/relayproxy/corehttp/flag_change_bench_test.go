@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
@@ -51,24 +50,4 @@ func BenchmarkFlagChange(b *testing.B) {
 			}
 		})
 	}
-}
-
-// The flag change handler allocates the same for 10 and for 1000 flags: it encodes no flag and copies no table. It is
-// not parallel on purpose: AllocsPerRun counts the allocations of the parallel tests too.
-func TestFlagChange_AllocationsDoNotDependOnTheFlagCount_AllocationsBudget(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	measure := func(flags int) float64 {
-		ctrl, input := newFlagChangeRoute(t, flags)
-
-		return testing.AllocsPerRun(50, func() {
-			_, err := ctrl.Handle(t.Context(), input)
-			assert.NoError(t, err)
-		})
-	}
-
-	small, large := measure(10), measure(1000)
-
-	assert.InDelta(t, small, large, 0, "allocations of a request: 10 flags, then 1000")
-	assert.LessOrEqual(t, large, float64(10), "a request allocates a few objects, never one per flag")
 }

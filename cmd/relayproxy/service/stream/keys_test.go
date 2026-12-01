@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -281,7 +282,7 @@ func connectSSE(t *testing.T, base, key, set string) *sseClient {
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"?stream="+set+"&key="+key, http.NoBody)
 	require.NoError(t, err)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = resp.Body.Close() })
 

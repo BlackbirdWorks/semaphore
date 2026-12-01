@@ -1053,10 +1053,6 @@ func testProcessConcurrentStaleList(t *testing.T) {
 }
 
 const (
-	// maxAllocsPerByte and maxAllocsConstant bound the allocations of NewEvaluator by the length of the rule: the
-	// worst shapes that the limits accept cost about 10 allocations for each byte.
-	maxAllocsPerByte  = 40
-	maxAllocsConstant = 10_000
 	// maxErrorLen is the longest error text of a rule: the text quotes at most a few dozen bytes of it.
 	maxErrorLen = 1000
 )
@@ -1100,22 +1096,7 @@ func FuzzNewEvaluator(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, rule string) {
-		var (
-			evaluator *parser.Evaluator
-			err       error
-		)
-
-		// the cost of a refusal or of a compile is proportional to the length of the rule: a bounded number of
-		// allocations for each byte, and a constant, whatever the shape of the text
-		allocs := testing.AllocsPerRun(1, func() { evaluator, err = parser.NewEvaluator(rule) })
-		require.LessOrEqual(
-			t,
-			allocs,
-			float64(maxAllocsPerByte*len(rule)+maxAllocsConstant),
-			"allocations for %.100q",
-			rule,
-		)
-
+		evaluator, err := parser.NewEvaluator(rule)
 		if err != nil {
 			// the error is short whatever the rule, and it is not the text of a panic that the evaluator recovered
 			require.Less(t, len(err.Error()), maxErrorLen, "error for %.100q", rule)

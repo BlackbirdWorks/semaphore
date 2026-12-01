@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -145,7 +146,7 @@ func sse(t *testing.T, rig *v2, traceparent string) int {
 
 	req.Header.Set("Traceparent", traceparent)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	require.True(t, bufio.NewScanner(resp.Body).Scan(), "the stream did not open")

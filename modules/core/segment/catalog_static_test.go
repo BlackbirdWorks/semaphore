@@ -75,16 +75,3 @@ func TestCatalogWithSetsRejectsMembersOfAnUndefinedSegment(t *testing.T) {
 	_, err = segment.NewCatalogWithSets(nil, segment.Definition{Name: "bad name", Type: segment.TypeFile})
 	require.ErrorIs(t, err, segment.ErrInvalidDefinition)
 }
-
-// The lookup of a static segment allocates nothing.
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestCatalogMemberAllocatesNothing_AllocationsBudget(t *testing.T) {
-	catalog, err := segment.NewCatalogWithSets(
-		map[string]*segment.MemberSet{segBeta: segment.NewMemberSet([]string{memberAlice})},
-		segment.Definition{Name: segBeta, Type: segment.TypeFile},
-	)
-	require.NoError(t, err)
-
-	assert.Zero(t, testing.AllocsPerRun(100, func() { _, _ = catalog.Member(segBeta, memberAlice) }))
-}

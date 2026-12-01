@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // wireEvent is what an EventSource reports: a dispatched event, or a comment (which carries no id).
@@ -167,7 +168,7 @@ func (c *resumeClient) nextNot(t *testing.T, prev string) wireEvent {
 func stateID(t *testing.T, base, key string) string {
 	t.Helper()
 
-	client := dialResume(t, http.DefaultClient, base, key, "behind")
+	client := dialResume(t, testclient.New(t), base, key, "behind")
 	defer client.close()
 
 	return client.next(t).id
@@ -272,7 +273,7 @@ func TestRunResumesTheChangeStreamWithLastEventID(t *testing.T) {
 			first.publish(1, 100)
 
 			// the observer sees every change as it is announced: the ids a client can resume from
-			observer := dialResume(t, http.DefaultClient, first.rig.url, tt.key, "")
+			observer := dialResume(t, testclient.New(t), first.rig.url, tt.key, "")
 			observer.awaitConnected(t)
 
 			// move changes the flag set of the stream, and the observer tells the id of the new state
@@ -297,7 +298,7 @@ func TestRunResumesTheChangeStreamWithLastEventID(t *testing.T) {
 					current = move(first)
 				}
 
-				client := dialResume(t, http.DefaultClient, first.rig.url, tt.key, known)
+				client := dialResume(t, testclient.New(t), first.rig.url, tt.key, known)
 				client.awaitConnected(t)
 
 				// the sentinel ends the list
@@ -317,7 +318,7 @@ func TestRunResumesTheChangeStreamWithLastEventID(t *testing.T) {
 			for _, lastID := range []string{
 				"not an id", "0", "1764412800000000000", strings.Repeat("a", 4096), "ffffffffffffffff",
 			} {
-				client := dialResume(t, http.DefaultClient, first.rig.url, tt.key, lastID)
+				client := dialResume(t, testclient.New(t), first.rig.url, tt.key, lastID)
 				client.awaitConnected(t)
 
 				sentinel := move(first)
@@ -334,14 +335,14 @@ func TestRunResumesTheChangeStreamWithLastEventID(t *testing.T) {
 			})
 			replica.tenant, replica.open = first.tenant, first.open
 
-			current := dialResume(t, http.DefaultClient, replica.rig.url, tt.key, known)
+			current := dialResume(t, testclient.New(t), replica.rig.url, tt.key, known)
 			current.awaitConnected(t)
 			replica.publish(tt.change(replica.tenant, replica.open))
 
 			moved := current.next(t)
 			assert.NotEqual(t, known, moved.id, "the replica told nothing to a client that is up to date")
 
-			behind := dialResume(t, http.DefaultClient, replica.rig.url, tt.key, known)
+			behind := dialResume(t, testclient.New(t), replica.rig.url, tt.key, known)
 			behind.awaitConnected(t)
 			assert.Equal(t, moved.id, behind.next(t).id, "the replica tells the state it serves to a client behind")
 
@@ -354,11 +355,11 @@ func TestRunResumesTheChangeStreamWithLastEventID(t *testing.T) {
 			})
 			restarted.tenant, restarted.open = replica.tenant, replica.open
 
-			stale := dialResume(t, http.DefaultClient, restarted.rig.url, tt.key, known)
+			stale := dialResume(t, testclient.New(t), restarted.rig.url, tt.key, known)
 			stale.awaitConnected(t)
 			assert.Equal(t, moved.id, stale.next(t).id, "a restarted relay tells the same id for the same state")
 
-			uptodate := dialResume(t, http.DefaultClient, restarted.rig.url, tt.key, moved.id)
+			uptodate := dialResume(t, testclient.New(t), restarted.rig.url, tt.key, moved.id)
 			uptodate.awaitConnected(t)
 			restarted.publish(tt.change(restarted.tenant, restarted.open))
 			assert.NotEqual(
@@ -379,8 +380,8 @@ func TestRunTreatsTheIdOfAnotherFlagSetAsBehind(t *testing.T) {
 	relay := startResumeRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	relay.publish(1, 100)
 
-	keyed := dialResume(t, http.DefaultClient, relay.rig.url, tenantKey, "")
-	public := dialResume(t, http.DefaultClient, relay.rig.url, "", "")
+	keyed := dialResume(t, testclient.New(t), relay.rig.url, tenantKey, "")
+	public := dialResume(t, testclient.New(t), relay.rig.url, "", "")
 	keyed.awaitConnected(t)
 	public.awaitConnected(t)
 
@@ -397,7 +398,7 @@ func TestRunTreatsTheIdOfAnotherFlagSetAsBehind(t *testing.T) {
 		{name: "public client with the id of the tenant", key: "", lastID: tenantID, wantID: openID},
 	}
 	for _, tt := range tests {
-		client := dialResume(t, http.DefaultClient, relay.rig.url, tt.key, tt.lastID)
+		client := dialResume(t, testclient.New(t), relay.rig.url, tt.key, tt.lastID)
 		client.awaitConnected(t)
 
 		assert.Equal(t, tt.wantID, client.next(t).id, tt.name)

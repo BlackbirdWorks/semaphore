@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
@@ -348,34 +346,6 @@ func referenceOne(body []byte, told bool) (string, string) {
 
 // noCounters is the counters of a request that logs no line.
 const noCounters = "invalid=0 millis=0\n"
-
-// referenceIngest reads and converts the events of the body the way the reference does, without writing them down: the
-// cost of the old reading, for the rows that compare what a body costs.
-func referenceIngest(body []byte) {
-	var request CollectEvalDataRequest
-
-	err := helper.DecodeJSON(body, &request)
-	if err != nil {
-		// the answer of the old reading to a body that does not decode holds the text of the error, which it made as
-		// the handler still does
-		_ = fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
-			http.StatusBadRequest, fmt.Sprintf("collectEvalData: invalid input data %v", err)))
-
-		return
-	}
-
-	for idx, event := range request.Events.items {
-		if event[kindField] == "tracking" {
-			_, _, err = referenceTracking(event)
-		} else {
-			_, _, err = referenceFeature(event, request.Events.raws[idx], request.Meta)
-		}
-
-		if err != nil {
-			continue
-		}
-	}
-}
 
 // referenceRefusal is the text of the answer to a body that does not decode.
 func referenceRefusal(err error) string {

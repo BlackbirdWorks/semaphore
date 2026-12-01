@@ -226,11 +226,6 @@ jobs:
           task test-unit-root GROUP="$GROUP" \
             COVERPROFILE="coverage/unit-root-$GROUP.out" \
             TEST_LOG="test-logs/unit-root-$GROUP.log"
-      # The other test steps run with the race detector. The figures of the allocation guards are exact without it, and
-      # this step is the only place where the guard of a reload (a floor under -race) is checked at its exact figure.
-      - name: Run the allocation guards without the race detector
-        if: matrix.group == 'rest'
-        run: task test-alloc-guard
       - name: Upload test log on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

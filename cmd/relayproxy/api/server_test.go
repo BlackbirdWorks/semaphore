@@ -32,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -165,7 +166,7 @@ func waitForServer(t *testing.T, baseURL string) {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+healthPath, http.NoBody)
 		require.NoError(t, err)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := testclient.New(t).Do(req)
 		if err != nil {
 			return false
 		}
@@ -229,7 +230,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 
 	req5, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+healthPath, http.NoBody)
 	require.NoError(t, err)
-	response, err := http.DefaultClient.Do(req5)
+	response, err := testclient.New(t).Do(req5)
 	require.NoError(t, err)
 
 	defer func() { _ = response.Body.Close() }()
@@ -238,7 +239,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 
 	req6, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+metricsPath, http.NoBody)
 	require.NoError(t, err)
-	responseM, err := http.DefaultClient.Do(req6)
+	responseM, err := testclient.New(t).Do(req6)
 	require.NoError(t, err)
 
 	defer func() { _ = responseM.Body.Close() }()
@@ -247,7 +248,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 
 	req7, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+info, http.NoBody)
 	require.NoError(t, err)
-	responseI, err := http.DefaultClient.Do(req7)
+	responseI, err := testclient.New(t).Do(req7)
 	require.NoError(t, err)
 
 	defer func() { _ = responseI.Body.Close() }()
@@ -256,7 +257,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 
 	req8, err := http.NewRequestWithContext(t.Context(), http.MethodGet, monitoringURL+healthPath, http.NoBody)
 	require.NoError(t, err)
-	responseH1, err := http.DefaultClient.Do(req8)
+	responseH1, err := testclient.New(t).Do(req8)
 	require.NoError(t, err)
 
 	defer func() { _ = responseH1.Body.Close() }()
@@ -265,7 +266,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 
 	req9, err := http.NewRequestWithContext(t.Context(), http.MethodGet, monitoringURL+metricsPath, http.NoBody)
 	require.NoError(t, err)
-	responseM1, err := http.DefaultClient.Do(req9)
+	responseM1, err := testclient.New(t).Do(req9)
 	require.NoError(t, err)
 
 	defer func() { _ = responseM1.Body.Close() }()
@@ -274,7 +275,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 
 	req10, err := http.NewRequestWithContext(t.Context(), http.MethodGet, monitoringURL+info, http.NoBody)
 	require.NoError(t, err)
-	responseI1, err := http.DefaultClient.Do(req10)
+	responseI1, err := testclient.New(t).Do(req10)
 	require.NoError(t, err)
 
 	defer func() { _ = responseI1.Body.Close() }()
@@ -400,7 +401,7 @@ func Test_Middleware_VersionHeader_Enabled_Default(t *testing.T) {
 
 	req11, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+v1FlagChange, http.NoBody)
 	require.NoError(t, err)
-	response, err := http.DefaultClient.Do(req11)
+	response, err := testclient.New(t).Do(req11)
 	require.NoError(t, err)
 
 	defer func() { _ = response.Body.Close() }()
@@ -442,7 +443,7 @@ func Test_VersionHeader_Disabled(t *testing.T) {
 
 	req12, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+v1FlagChange, http.NoBody)
 	require.NoError(t, err)
-	response, err := http.DefaultClient.Do(req12)
+	response, err := testclient.New(t).Do(req12)
 	require.NoError(t, err)
 
 	defer func() { _ = response.Body.Close() }()
@@ -499,7 +500,7 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 
 				req.Header.Set("Content-Type", protocol.MIMEApplicationJSON)
 
-				return http.DefaultClient.Do(req)
+				return testclient.New(t).Do(req)
 			})
 	})
 
@@ -788,7 +789,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	// Test health endpoint
 	req16, err := http.NewRequestWithContext(t.Context(), http.MethodGet, monitoringURL+healthPath, http.NoBody)
 	require.NoError(t, err)
-	responseH1, err := http.DefaultClient.Do(req16)
+	responseH1, err := testclient.New(t).Do(req16)
 	require.NoError(t, err)
 
 	defer responseH1.Body.Close()
@@ -798,7 +799,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	// Test metrics endpoint
 	req17, err := http.NewRequestWithContext(t.Context(), http.MethodGet, monitoringURL+metricsPath, http.NoBody)
 	require.NoError(t, err)
-	responseM1, err := http.DefaultClient.Do(req17)
+	responseM1, err := testclient.New(t).Do(req17)
 	require.NoError(t, err)
 
 	defer responseM1.Body.Close()
@@ -808,7 +809,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	// Test info endpoint
 	req18, err := http.NewRequestWithContext(t.Context(), http.MethodGet, monitoringURL+info, http.NoBody)
 	require.NoError(t, err)
-	responseI, err := http.DefaultClient.Do(req18)
+	responseI, err := testclient.New(t).Do(req18)
 	require.NoError(t, err)
 
 	defer responseI.Body.Close()
@@ -1062,7 +1063,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			if strings.HasPrefix(endpoint, "http://ops") {
 				waitForServer(t, opsURL)
 
-				client = http.DefaultClient
+				client = testclient.New(t)
 				endpoint = opsURL + strings.TrimPrefix(endpoint, "http://ops")
 			}
 
@@ -1239,14 +1240,14 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	// Make some requests to generate histogram data
 	req20, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+healthPath, http.NoBody)
 	require.NoError(t, err)
-	healthResp, err := http.DefaultClient.Do(req20)
+	healthResp, err := testclient.New(t).Do(req20)
 	require.NoError(t, err)
 
 	_ = healthResp.Body.Close()
 
 	req21, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+info, http.NoBody)
 	require.NoError(t, err)
-	infoResp, err := http.DefaultClient.Do(req21)
+	infoResp, err := testclient.New(t).Do(req21)
 	require.NoError(t, err)
 
 	_ = infoResp.Body.Close()
@@ -1356,7 +1357,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 		)
 		require.NoError(t, getErr)
 
-		resp, getErr := http.DefaultClient.Do(req22)
+		resp, getErr := testclient.New(t).Do(req22)
 		if getErr != nil {
 			return false
 		}

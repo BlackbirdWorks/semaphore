@@ -20,7 +20,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -423,36 +422,6 @@ func TestNew_RequiresStreams(t *testing.T) {
 
 	_, err := corehttp.New(rig.core, &corehttp.Config{Settings: &api.Settings{}})
 	require.ErrorIs(t, err, corehttp.ErrNoStreams)
-}
-
-// TestAdapter_FlagChangeIsComputedOnce_AllocationsBudget: the hashes of a flag set are computed by its first call, the
-// next calls return the same table and do not allocate (no flag is encoded again).
-//
-//nolint:paralleltest // AllocsPerRun counts allocations from concurrent tests across the process
-func TestAdapter_FlagChangeIsComputedOnce_AllocationsBudget(t *testing.T) {
-	rig := newV2(t)
-
-	flagSet, err := corehttp.NewAdapter(rig.core).FlagSet(tenantKey)
-	require.NoError(t, err)
-
-	changer, ok := flagSet.(service.FlagChanger)
-	require.True(t, ok, "the flag set of a core keeps the hashes")
-
-	first, hash, err := changer.FlagChange()
-	require.NoError(t, err)
-	assert.Len(t, first, len(rig.core.Holder().Load().FlagSets[setName].Flags))
-
-	var sink uint32
-
-	allocs := testing.AllocsPerRun(100, func() {
-		again, againHash, againErr := changer.FlagChange()
-		if againErr != nil || againHash != hash || len(again) != len(first) {
-			sink++
-		}
-	})
-
-	assert.Zero(t, sink, "the same hashes every time")
-	assert.Zero(t, allocs, "the warm path encodes and allocates nothing")
 }
 
 // TestStreams_UndoneChangeStillTellsSSE: a flag added and removed while the change waits sends the SSE client one

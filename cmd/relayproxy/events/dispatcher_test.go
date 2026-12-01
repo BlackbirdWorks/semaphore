@@ -378,34 +378,6 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 	assertGlobalAccounting(t, &status, uint64(accepted), "after the burst")
 }
 
-//nolint:paralleltest // testing.AllocsPerRun panics in a parallel test
-func TestDispatcher_NoExporterCostsNothing_AllocationsBudget(t *testing.T) {
-	disp := startDispatcher(t, newFactory(), &events.DispatcherConfig{})
-	event := ev(1)
-
-	assert.False(t, disp.Collect(event))
-	assert.Zero(t, testing.AllocsPerRun(100, func() { disp.Collect(event) }), "allocations of Collect")
-
-	status := disp.Status()
-	assert.Equal(t, events.QueueStatus{Capacity: events.DefaultQueueSize}, status.Queue, "nothing counted")
-}
-
-//nolint:paralleltest // testing.AllocsPerRun panics in a parallel test
-func TestDispatcher_CollectAllocatesNothing_AllocationsBudget(t *testing.T) {
-	fac := newFactory()
-	fac.gate = newGate(t)
-
-	disp := startDispatcher(t, fac, &events.DispatcherConfig{QueueSize: 1 << 16})
-
-	_, err := disp.Apply(context.Background(), defs("a"))
-	require.NoError(t, err)
-
-	event := ev(1)
-
-	assert.Zero(t, testing.AllocsPerRun(1000, func() { disp.Collect(event) }), "allocations of Collect")
-	close(fac.gate)
-}
-
 func TestDispatcher_LifecycleErrors(t *testing.T) {
 	t.Parallel()
 

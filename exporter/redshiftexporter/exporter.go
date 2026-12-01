@@ -170,6 +170,9 @@ type Exporter struct {
 	// WorkgroupName is the name or ARN of a Redshift Serverless workgroup.
 	// Set either ClusterIdentifier or WorkgroupName.
 	WorkgroupName string
+	// RedshiftOptions is a list of functional options to configure the Redshift Data API client (for example its
+	// tracer provider).
+	RedshiftOptions []func(*redshiftdata.Options)
 	// PollInterval is the pause between two checks of a running statement.
 	// Default: 500ms.
 	PollInterval time.Duration
@@ -320,7 +323,7 @@ func (e *Exporter) initClient(ctx context.Context) error {
 			e.AwsConfig = &cfg
 		}
 
-		e.client = redshiftdata.NewFromConfig(*e.AwsConfig)
+		e.client = redshiftdata.NewFromConfig(*e.AwsConfig, e.RedshiftOptions...)
 	}
 
 	e.initDone = true
