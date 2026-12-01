@@ -257,8 +257,8 @@ jobs:
           name: unit-root-${{ matrix.group }}
           fail_ci_if_error: false
 
-  # testcontainers tests (azurite, mongo, postgres, redis, ...): the docker-tagged tests whose name has no E2E, in every
-  # package with a docker-tagged test file (see test-pkgs.sh). The tests with E2E in the name run in test-e2e.
+  # testcontainers tests (azurite, mongo, postgres, redis, ...): the docker-tagged tests whose name has no E2E (see
+  # test-pkgs.sh). The tests with E2E in the name run in test-e2e.
   test-integration:
     name: test (integration, containers)
     needs: [changes]
