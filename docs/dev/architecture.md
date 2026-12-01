@@ -226,7 +226,7 @@ stores, so the port lives under `flagsource`, next to the change source it serve
 | Package (below `cmd/relayproxy/flagsource/objectstore`) | Layer | What it is |
 |---|---|---|
 | `objectstore` | port | `ObjectStore`, `Lister` (`ListRequest`, `ListEntry`, `CanHead`, `Head`), `FetchError`, the sentinel errors, `NoLifecycle`, `NoHead`, `ReleaseStores`. It imports no SDK. |
-| `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore` | adapters | One store each, on its SDK or the standard library. Only S3 and file are wired as flag sources; the others are kept for the issue #266. `s3store` and `internal/connection` are one unit: the store asks the connection factory for the client. |
+| `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore` | adapters | One store each, on its SDK or the standard library. Only S3 and file are wired as flag sources; the others are kept for the issue #266. `s3store` asks the connection factory (`internal/connection`) for the client through its own `S3Provider` port, so the two are separate units; the one helper they share, the 304 test of the SDK, is `pkgs/awsnotmodified`. |
 | `storekit` | support | What several stores share and that names no SDK: key rules, the bounded body read, the whole-second time rule, the rules of the HTTP and cloud settings. The bootstrap file checks its settings against them. |
 | `ratelimit` | support | A decorator of the port: it limits the requests of a store and forwards every capability. |
 | `storetest` | testsupport | The conformance suite every store passes. |

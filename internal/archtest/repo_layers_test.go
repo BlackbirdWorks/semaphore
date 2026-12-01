@@ -72,7 +72,6 @@ const (
 
 // The adapters that are one unit of several packages.
 const (
-	unitS3        = "s3"
 	unitRelayHTTP = "relay-http"
 )
 
@@ -132,9 +131,8 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "notifier/...", Layer: layerAdapter, PerChild: true},
 		{Path: pkgRedis, Layer: layerAdapter},
 		{Path: pkgValkey, Layer: layerAdapter},
-		{Path: pkgObjStore + "/s3store", Layer: layerAdapter, Unit: unitS3},
 		{Path: pkgObjStore + "/...", Layer: layerAdapter, PerChild: true},
-		{Path: "internal/connection/...", Layer: layerAdapter, Unit: unitS3},
+		{Path: "internal/connection/...", Layer: layerAdapter},
 		{Path: "internal/statedir", Layer: layerAdapter},
 		{Path: "internal/eventaccel", Layer: layerAdapter},
 		{Path: pkgPolling, Layer: layerAdapter},

@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -215,7 +216,7 @@ func TestE2E_ConditionalGetIsNotModified(t *testing.T) {
 		Bucket: aws.String(bucket), Key: aws.String("manifest"), IfNoneMatch: aws.String(etag),
 	})
 	require.Error(t, err)
-	assert.True(t, connection.IsNotModified(err))
+	assert.True(t, awsnotmodified.Is(err))
 
 	newETag := putObject(t, cli, bucket, "manifest", "v2")
 	require.NotEqual(t, etag, newETag)
@@ -311,7 +312,7 @@ func TestE2E_RequestsEqualObservations(t *testing.T) {
 		Bucket: aws.String(bucket), Key: aws.String("present"), IfNoneMatch: aws.String(etag),
 	})
 	require.Error(t, err)
-	assert.True(t, connection.IsNotModified(err))
+	assert.True(t, awsnotmodified.Is(err))
 
 	_, err = cli.GetObject(t.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String("absent")})
 	require.Error(t, err)

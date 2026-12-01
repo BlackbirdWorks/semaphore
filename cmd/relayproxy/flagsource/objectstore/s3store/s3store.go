@@ -17,10 +17,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
 )
 
-// S3Provider gives the S3 client of a named connection. [connection.Factory] implements it. The store asks
+// S3Provider gives the S3 client of a named connection. The connection factory (internal/connection) implements it. The store asks
 // on every call, so a client the factory replaced after a reload is picked up and there is never a second
 // client for the connection.
 type S3Provider interface {
@@ -93,7 +93,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 // an
 // error and it is not one.
 func classifyS3(err error, withVersion bool) error {
-	if connection.IsNotModified(err) {
+	if awsnotmodified.Is(err) {
 		return objectstore.ErrNotModified
 	}
 

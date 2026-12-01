@@ -2,20 +2,18 @@ package connection_test
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
-	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
 )
 
 func TestObserver_GetObject(t *testing.T) {
@@ -126,7 +124,7 @@ func TestObserver_GetObject(t *testing.T) {
 				assert.Equal(t, valueHello, string(body))
 			}
 
-			assert.Equal(t, tt.wantNotModified, connection.IsNotModified(err))
+			assert.Equal(t, tt.wantNotModified, awsnotmodified.Is(err))
 			assert.Equal(t, tt.wantObs, rec.all())
 			assert.Equal(t, tt.wantRequests, transport.count())
 		})
@@ -247,17 +245,6 @@ func TestObserver_ConnectionNameIsPerConnection(t *testing.T) {
 
 	assert.Equal(t, 2, transport.count())
 	assert.Equal(t, []observation{{connOne, opHead, resOK}, {connTwo, opHead, resOK}}, rec.all())
-}
-
-func TestIsNotModified(t *testing.T) {
-	t.Parallel()
-
-	assert.False(t, connection.IsNotModified(nil))
-	assert.False(t, connection.IsNotModified(io.EOF))
-	assert.True(t, connection.IsNotModified(&smithy.GenericAPIError{Code: "NotModified"}))
-	assert.True(t, connection.IsNotModified(fmt.Errorf("wrapped: %w", &smithy.GenericAPIError{Code: "NotModified"})))
-	assert.False(t, connection.IsNotModified(&smithy.GenericAPIError{Code: "NoSuchKey"}))
-	assert.False(t, connection.IsNotModified(&url.Error{Op: "Get", URL: "x", Err: io.EOF}))
 }
 
 func TestObserver_RetryMaxAttemptsIsHonoured(t *testing.T) {
