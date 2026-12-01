@@ -95,11 +95,51 @@ scheduled-future-flag:
       defaultRule: {name: default, variation: new}
 `
 
+// isOpsPath says whether the ops listener serves the path: the admin API, the probes, the health, the info, the
+// metrics, the profiler, the API documents and the manifest of the OpenFeature tooling.
+func isOpsPath(path string) bool {
+	for _, prefix := range []string{
+		"/admin/", "/health", "/info", "/metrics", "/livez", "/readyz", "/startupz", "/debug/pprof", "/swagger",
+		"/openfeature/",
+	} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// serverFor is the base URL of the listener that serves the path.
+func (rig *v2) serverFor(path string) string {
+	if isOpsPath(path) {
+		return rig.opsURL
+	}
+
+	return rig.url
+}
+
+// opsPort makes the server build the ops listener; the tests serve its handler themselves, nothing binds this port.
+const opsPort = 1
+
 // serve starts a server on the handler of the API server; the listener is open from the start.
 func serve(tb testing.TB, srv *api.Server) string {
 	tb.Helper()
 
 	ts := httptest.NewServer(srv.Handler())
+	tb.Cleanup(ts.Close)
+
+	return ts.URL
+}
+
+// serveOps starts a server on the handler of the ops listener of the API server (health, probes, info, admin): the
+// settings of the server must have an ops port.
+func serveOps(tb testing.TB, srv *api.Server) string {
+	tb.Helper()
+
+	require.NotNil(tb, srv.OpsHandler(), "the server has no ops listener")
+
+	ts := httptest.NewServer(srv.OpsHandler())
 	tb.Cleanup(ts.Close)
 
 	return ts.URL
@@ -165,6 +205,8 @@ type v2 struct {
 	sched   *tickScheduler
 	dir     string
 	url     string
+	// opsURL is the base URL of the ops listener: health, probes, info and the admin API.
+	opsURL string
 	// base is the bootstrap file without its admin keys.
 	base string
 	sets []controlplane.FlagSet
@@ -500,11 +542,12 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	rig.ready = corehttp.NewReadiness(core, corehttp.WaitForSegmentStores(cfg.EffectiveWaitForStores()))
 
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
-		Settings: &api.Settings{}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
+		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
 	})
 	require.NoError(tb, err)
 
 	rig.url = serve(tb, &srv)
+	rig.opsURL = serveOps(tb, &srv)
 	rig.handler = srv.Handler()
 
 	return rig

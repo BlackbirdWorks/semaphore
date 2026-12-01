@@ -105,7 +105,7 @@ func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 		ended <- scanner.Err()
 	}()
 
-	awaitOpenStreams(t, client, rig.tlsURL(), corehttp.ClientCounts{SSE: 1}, "the stream client is registered")
+	awaitOpenStreams(t, client, rig.opsURL, corehttp.ClientCounts{SSE: 1}, "the stream client is registered")
 
 	rig.store.publish(2)
 	rig.poll()

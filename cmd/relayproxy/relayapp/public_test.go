@@ -57,7 +57,7 @@ func notPublicLine(count int) string {
 func droppedNotPublic(t *testing.T, rig *relayRig) string {
 	t.Helper()
 
-	_, metrics := get(t, rig.url+"/metrics", nil)
+	_, metrics := get(t, rig.opsURL+"/metrics", nil)
 
 	for line := range strings.SplitSeq(metrics, "\n") {
 		if strings.HasPrefix(line, `semaphore_events_dropped_total{reason="not_public"}`) {
