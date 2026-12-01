@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
@@ -407,4 +408,50 @@ func TestWebsocketWaitIdle(t *testing.T) {
 
 	close(stalled.pass)
 	waitIdle(t, svc)
+}
+
+// countedFlag counts how often the flag is encoded: one encode per broadcast, whatever the number of clients.
+type countedFlag struct {
+	*flagdef.InternalFlag
+
+	encodes *atomic.Int64
+	err     error
+}
+
+func (f countedFlag) MarshalJSON() ([]byte, error) {
+	f.encodes.Add(1)
+
+	return []byte("{}"), f.err
+}
+
+// The payload is encoded once per broadcast, not once per client.
+func TestWebsocketEncodesOncePerBroadcast(t *testing.T) {
+	t.Parallel()
+
+	const (
+		clients    = 50
+		broadcasts = 3
+	)
+
+	svc := stream.NewWebsocketService()
+	t.Cleanup(svc.Close)
+
+	for range clients {
+		svc.Register(newMockConn(), setA)
+	}
+
+	var encodes atomic.Int64
+
+	diff := notifier.DiffCache{
+		Added: map[string]flagdef.Flag{"f": countedFlag{InternalFlag: &flagdef.InternalFlag{}, encodes: &encodes}},
+	}
+
+	for range broadcasts {
+		svc.BroadcastFlagChanges(setA, diff)
+	}
+
+	waitIdle(t, svc)
+
+	assert.Equal(t, int64(broadcasts), encodes.Load(), "one encode per broadcast")
+	assert.Equal(t, uint64(clients*broadcasts), svc.Stats().Writes)
 }
