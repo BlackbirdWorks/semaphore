@@ -7,7 +7,24 @@ type Ref struct {
 }
 
 // String is "connection/key", how logs and messages name an object.
-func (r Ref) String() string { return r.Connection + "/" + r.Key }
+func (r Ref) String() string {
+	if r.Connection == BootstrapConnection {
+		return "the flags section of the bootstrap file"
+	}
+
+	return r.Connection + "/" + r.Key
+}
+
+// BootstrapConnection is the connection of the Ref of the flag set that the bootstrap file defines itself (the `flags`
+// section): it is no object of a store, so a source sends it without reading anything for the flag set itself.
+const BootstrapConnection = "$bootstrap"
+
+// DefaultFlagSetName is the name of the flag set that the `flags` section of the bootstrap file defines. A flag set file
+// may not take it.
+const DefaultFlagSetName = "default"
+
+// BootstrapRef is the Ref of the flag set of the `flags` section.
+func BootstrapRef() Ref { return Ref{Connection: BootstrapConnection, Key: "flags"} }
 
 // FileKind says what a flag set file names an object as.
 type FileKind string

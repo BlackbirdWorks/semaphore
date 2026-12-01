@@ -33,12 +33,17 @@ func TestCore_UnknownFieldsLoggedOnChange(t *testing.T) {
 	}
 
 	flagFile := func(name, extra string, value int) []byte {
-		return []byte(name + ":\n" + extra + fmt.Sprintf("  variations:\n    v: %d\n  defaultRule:\n    variation: v\n", value))
+		return []byte(
+			name + ":\n" + extra + fmt.Sprintf("  variations:\n    v: %d\n  defaultRule:\n    variation: v\n", value),
+		)
 	}
 
 	put("flags/a.yaml", flagFile(flagName, extraA.String(), 1))
 	put("flags/b.yaml", flagFile("g", extraB.String(), 1))
-	put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"))
+	put(
+		"flagsets/one.yaml",
+		[]byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"),
+	)
 
 	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
 

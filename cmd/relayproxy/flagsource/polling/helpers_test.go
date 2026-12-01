@@ -25,23 +25,19 @@ var errDown = errors.New("the store is down")
 // memStore is an object store with a paged listing: a bucket in memory that counts its requests.
 type memStore struct {
 	manifestreader.NoLifecycle
-
-	objects map[string][]byte
-	// denied are the keys the store refuses to read, as S3 does for a key it does not allow.
-	denied map[string]bool
-	// getsByKey counts the reads of each key; tokens are the continuation tokens that List was given.
-	getsByKey map[string]int
-	tokens    []string
-	// pageSize is the number of keys of a page; zero is 1000.
-	pageSize int
-	// failListAfter makes the listing fail (with failErr) once it was asked for that many pages; zero never.
-	failListAfter int
 	failErr       error
-	lists, gets   atomic.Int64
+	objects       map[string][]byte
+	denied        map[string]bool
+	getsByKey     map[string]int
+	tokens        []string
+	failListAfter int
+	pageSize      int
+	lists         atomic.Int64
+	gets          atomic.Int64
 	notModified   atomic.Int64
 	mu            sync.Mutex
-	// failList and failGet make the store fail; guarded by mu.
-	failList, failGet bool
+	failList      bool
+	failGet       bool
 }
 
 func newMemStore(files map[string]string) *memStore {
@@ -179,7 +175,10 @@ func newSource(t *testing.T, store *memStore, tune func(*polling.Config)) *polli
 	t.Helper()
 
 	cfg := &polling.Config{
-		Backends: map[string]polling.Backend{connSrc: {Store: store, Lister: store}}, Sources: []polling.SourceSpec{sourceSpec()},
+		Backends: map[string]polling.Backend{
+			connSrc: {Store: store, Lister: store},
+		},
+		Sources:     []polling.SourceSpec{sourceSpec()},
 		Concurrency: 2,
 	}
 

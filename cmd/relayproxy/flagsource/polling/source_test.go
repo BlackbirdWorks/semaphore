@@ -38,7 +38,12 @@ func TestSource_Poll_Events(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
 	assert.Equal(t, lists+1, store.lists.Load(), "one list per source per pass")
-	assert.Equal(t, gets+1, store.gets.Load(), "the flag file is asked for conditionally, the flag set file is not read")
+	assert.Equal(
+		t,
+		gets+1,
+		store.gets.Load(),
+		"the flag file is asked for conditionally, the flag set file is not read",
+	)
 	assert.Equal(t, int64(1), store.notModified.Load())
 
 	// a changed flag file: the flag set file that names it is sent again, with the new bytes

@@ -74,9 +74,9 @@ func TestFlagSource_Collect_CacheDirectory(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		state  manifestreader.StateStatus
 		want   string
 		series string
+		state  manifestreader.StateStatus
 	}{
 		{
 			name: "restored, three writes, one partial and one failed",

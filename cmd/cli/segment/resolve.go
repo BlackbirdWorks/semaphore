@@ -40,7 +40,8 @@ type namedDoc struct {
 	label string
 }
 
-// resolve reads the bootstrap file and the segments file and returns the target: key, layout and version key come from the definition, the key prefix
+// resolve reads the bootstrap file and the segments file and returns the target: key, layout and version key come
+// from the definition, the key prefix
 // from the connection, the normalization and the longest id from the resolver settings of the bootstrap file, as the
 // relay reads them.
 func resolve(ctx context.Context, com *Common, deps *Deps) (*resolved, error) {

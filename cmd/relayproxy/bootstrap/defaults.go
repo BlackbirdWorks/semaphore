@@ -80,6 +80,11 @@ func (c *Config) applyDefaults() {
 		c.Segments.applyDefaults()
 	}
 
+	if c.FlagSets == nil && c.Flags != nil {
+		// the settings of the polling are the ones of flagSets; with no flag set files there are no sources there
+		c.FlagSets = &FlagSets{}
+	}
+
 	if c.FlagSets != nil {
 		sets := c.FlagSets
 		sets.PollInterval = orDefault(sets.PollInterval, Duration(DefaultPollInterval))

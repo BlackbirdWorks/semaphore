@@ -187,6 +187,7 @@ type relayRig struct {
 	cfgPath    string
 	drainBody  string
 	storeDown  bool
+	plain      string
 	// baseGen is the number of generations of the store that this relay did not see: it started after them.
 	baseGen     uint64
 	drainStatus int
@@ -204,6 +205,9 @@ type rigOptions struct {
 	shareStore *store
 	// direct fills the store with flag set files and flag files before the relay starts.
 	direct func(s *store)
+	// plain is the `flags` section of the bootstrap file: the relay then has no flagSets sources, and the store holds
+	// the flag files only.
+	plain string
 	// storeDown points the file connection at a directory that is not there: every listing fails, as for a store
 	// that is down.
 	storeDown bool
@@ -254,6 +258,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	}
 
 	rig.storeDown = ropts.storeDown
+	rig.plain = ropts.plain
 	rig.writeConfig(ropts.extra)
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -380,6 +385,10 @@ func (r *relayRig) writeConfig(extra string) {
 	}
 
 	doc := bootstrapDoc(dir, extra)
+	if r.plain != "" {
+		doc = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\nflagSets:\n  jitter: 0\n" +
+			r.plain + extra
+	}
 
 	require.NoError(r.store.t, os.WriteFile(r.cfgPath, []byte(doc), 0o600))
 }
@@ -602,7 +611,12 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 		},
 		{name: "version 1 declared", doc: "version: 1\n", wantCode: 1, wantErr: "version 2 required"},
 		{name: "an unknown key", doc: bootstrapDoc(dir, "studio: {}\n"), wantCode: 1, wantErr: "studio"},
-		{name: "no flag sets", doc: "version: 2\n", wantCode: 1, wantErr: "flagSets: the bootstrap file has no flagSets section"},
+		{
+			name:     "no flag sets",
+			doc:      "version: 2\n",
+			wantCode: 1,
+			wantErr:  "flagSets: the bootstrap file has no flagSets section",
+		},
 		{
 			name: "a unix socket and an api listener",
 			doc: bootstrapDoc(dir,

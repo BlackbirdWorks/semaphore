@@ -3,6 +3,8 @@ package polling
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
@@ -10,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
@@ -150,6 +154,7 @@ func (s *Source) events(units []*unit, files map[string]*entry) []flagsource.Eve
 		}
 
 		s.sent[unt.ref] = sig
+
 		out = append(out, ev)
 	}
 
@@ -182,7 +187,10 @@ func (s *Source) eventOf(unt *unit, files map[string]*entry) (flagsource.Event, 
 			return problemEv, signature("u", unt.marker, string(problemEv.Reason), problemEv.Detail)
 		}
 
-		ev.Files = append(ev.Files, flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body})
+		ev.Files = append(
+			ev.Files,
+			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body},
+		)
 		parts = append(parts, loc.ref.String(), ent.marker(), strconv.Itoa(len(ent.body)))
 	}
 
@@ -217,11 +225,43 @@ func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *list
 		}
 	}
 
+	def, err := s.defaultWant()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	wants = append(wants, def...)
+
 	if len(wants) > s.cfg.MaxObjects {
 		return nil, nil, fmt.Errorf("%w: %d flag set files, the limit is %d", ErrPass, len(wants), s.cfg.MaxObjects)
 	}
 
 	return wants, ignored, nil
+}
+
+// defaultWant is the flag set of the `flags` section of the bootstrap file, when there is one: it is a flag set file
+// whose content is the section, so nothing is read from a store for it, and its flag files are listed and read like the
+// ones of any other.
+func (s *Source) defaultWant() ([]want, error) {
+	s.mu.Lock()
+	def := s.def
+	s.mu.Unlock()
+
+	if def == nil {
+		return nil, nil
+	}
+
+	body, err := yaml.Marshal(def)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the flags section of the bootstrap file: %w", ErrPass, err)
+	}
+
+	sum := sha256.Sum256(body)
+
+	return []want{{
+		kind: flagsource.KindSetFile, ref: flagsource.BootstrapRef(), marker: hex.EncodeToString(sum[:]),
+		size: int64(len(body)), limit: int64(len(body)), preset: body,
+	}}, nil
 }
 
 // units turns the flag set files into units and resolves their locations. A failure of a file is the problem of its

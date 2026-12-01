@@ -50,8 +50,11 @@ func TestParseErrorsDocumentsAndScalars(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidSecret, wantPath: tcAuthAdminkeys0, wantLine: 3,
 		},
 		{
-			name: "NaN jitter", doc: "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  sources: [{connection: a}]\n  jitter: .nan\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.jitter", wantLine: 5,
+			name:     "NaN jitter",
+			doc:      "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  sources: [{connection: a}]\n  jitter: .nan\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "flagSets.jitter",
+			wantLine: 5,
 		},
 		{
 			name:     "merge key under a connection",

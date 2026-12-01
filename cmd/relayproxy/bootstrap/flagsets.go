@@ -26,6 +26,34 @@ type FlagSets struct {
 	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitempty" yaml:"eventAccelerator,omitempty"`
 }
 
+// DefaultFlagSet is the flag set that the bootstrap file defines itself, named `default`: the plain form for one bucket
+// of flag files, with no flag set file. It is built like a flag set file, and a flag set file may not take its name.
+type DefaultFlagSet struct {
+	// Sources are the flag files of the flag set: each entry is one object (key) or every object below a prefix. A
+	// later file wins on a duplicate flag key.
+	Sources []FlagEntry `json:"sources" yaml:"sources"`
+	// Segments are the segments files of the flag set, with the same entry shape.
+	Segments []FlagEntry `json:"segments,omitempty" yaml:"segments,omitempty"`
+	// APIKeys are the keys of the clients of the flag set; with none the flag set is public.
+	APIKeys []string `json:"apiKeys,omitempty" yaml:"apiKeys,omitempty"`
+}
+
+// FlagEntry is one line of the sources or segments of the default flag set: one object or every object below a prefix
+// of a connection.
+type FlagEntry struct {
+	// Connection names a connection of type s3 or file.
+	Connection string `json:"connection" yaml:"connection"`
+	// Key is the key of one object.
+	Key string `json:"key,omitempty" yaml:"key,omitempty"`
+	// Prefix names a directory: every object below it is used, in key order.
+	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
+}
+
+// HasFlagSources tells that the file names a place to read flags from: flagSets.sources or flags.sources.
+func (c *Config) HasFlagSources() bool {
+	return (c.FlagSets != nil && len(c.FlagSets.Sources) > 0) || (c.Flags != nil && len(c.Flags.Sources) > 0)
+}
+
 // FlagSetSource is one place that holds flag set files.
 type FlagSetSource struct {
 	// Connection names a connection of type s3 or file.

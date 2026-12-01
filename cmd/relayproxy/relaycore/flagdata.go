@@ -1,10 +1,12 @@
 package relaycore
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -36,13 +38,35 @@ func sourcesOf(cfg *bootstrap.Config) []polling.SourceSpec {
 	return specs
 }
 
+// defaultOf is the flag set of the `flags` section of the bootstrap file as a flag set file, nil when there is none.
+func defaultOf(cfg *bootstrap.Config) *flagsource.SetFile {
+	if cfg.Flags == nil {
+		return nil
+	}
+
+	entries := func(list []bootstrap.FlagEntry) []flagsource.Entry {
+		out := make([]flagsource.Entry, 0, len(list))
+
+		for _, entry := range list {
+			out = append(out, flagsource.Entry{Connection: entry.Connection, Key: entry.Key, Prefix: entry.Prefix})
+		}
+
+		return out
+	}
+
+	return &flagsource.SetFile{
+		Name: flagsource.DefaultFlagSetName, APIKeys: slices.Clone(cfg.Flags.APIKeys),
+		Flags: entries(cfg.Flags.Sources), Segments: entries(cfg.Flags.Segments),
+	}
+}
+
 // pollingConfig is the configuration of the change source of the bootstrap file, as the dependencies of the core adjust
 // it.
 func pollingConfig(cfg *bootstrap.Config, deps *Deps, backends map[string]polling.Backend) *polling.Config {
 	sets := cfg.FlagSets
 
 	pcfg := &polling.Config{
-		Backends: backends, Sources: sourcesOf(cfg), Scheduler: deps.Scheduler,
+		Backends: backends, Sources: sourcesOf(cfg), Default: defaultOf(cfg), Scheduler: deps.Scheduler,
 	}
 
 	if sets.PollInterval != nil {
@@ -61,7 +85,8 @@ func pollingConfig(cfg *bootstrap.Config, deps *Deps, backends map[string]pollin
 	return pcfg
 }
 
-// assembleFlagData builds the change source and the flag data and the channel between them. The source reads the stores of
+// assembleFlagData builds the change source and the flag data and the channel between them. The source reads the
+// stores of
 // the connections; the flag data hands what it computes to the engine.
 func (c *Core) assembleFlagData(
 	cfg *bootstrap.Config, deps *Deps, stores map[string]manifestreader.ObjectStore,
@@ -70,7 +95,11 @@ func (c *Core) assembleFlagData(
 	backends := make(map[string]polling.Backend, len(stores))
 
 	for name, store := range stores {
-		backends[name] = polling.Backend{Store: store, Lister: listers[name], ReadTwice: cfg.Connections[name].File != nil}
+		backends[name] = polling.Backend{
+			Store:     store,
+			Lister:    listers[name],
+			ReadTwice: cfg.Connections[name].File != nil,
+		}
 	}
 
 	pcfg := pollingConfig(cfg, deps, backends)
@@ -164,6 +193,10 @@ func (c *Core) reloadSources(cfg *bootstrap.Config) error {
 		return &BuildError{Path: "flagSets.sources", Err: err}
 	}
 
+	if c.poll.SetDefault(defaultOf(cfg)) {
+		changed = true
+	}
+
 	if changed {
 		c.src.Nudge()
 	}
@@ -193,6 +226,14 @@ func (c *Core) assembleAccelerator(ctx context.Context, cfg *bootstrap.Config, d
 	for _, src := range cfg.FlagSets.Sources {
 		if conn := cfg.Connections[src.Connection]; conn.S3 != nil {
 			watches = append(watches, eventaccel.Watch{Bucket: conn.S3.Bucket, Prefix: src.Prefix})
+		}
+	}
+
+	if cfg.Flags != nil {
+		for _, entry := range slices.Concat(cfg.Flags.Sources, cfg.Flags.Segments) {
+			if conn := cfg.Connections[entry.Connection]; conn.S3 != nil {
+				watches = append(watches, eventaccel.Watch{Bucket: conn.S3.Bucket, Prefix: cmp.Or(entry.Prefix, entry.Key)})
+			}
 		}
 	}
 

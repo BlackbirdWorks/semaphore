@@ -11,15 +11,16 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
 // result is what a pass computed.
 type result struct {
-	objects  []controlplane.ManifestObject
 	bodies   map[string][]byte
 	sum      string
+	objects  []controlplane.ManifestObject
 	flagSets int
 	flags    int
 }
@@ -159,7 +160,10 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 		}
 
 		if chosen == nil || chosen != claim.unt.cur {
-			invalid = append(invalid, Problem{File: claim.unt.origin, Reason: claim.reason, KeptPrevious: chosen != nil})
+			invalid = append(
+				invalid,
+				Problem{File: claim.unt.origin, Reason: claim.reason, KeptPrevious: chosen != nil},
+			)
 		}
 	}
 
@@ -282,9 +286,15 @@ func (c *Consumer) settleClaims(claimants []*claimant, now time.Time) bool {
 	demoted := false
 
 	for _, group := range []settleGroup{
-		{names, func(what string) (holder, bool) { hold, ok := c.owner[what]; return hold, ok },
+		{names, func(what string) (holder, bool) {
+			hold, ok := c.owner[what]
+			return hold, ok
+		},
 			func(what string) string { return "the flag set name " + strconv.Quote(what) }, c.cfg.ClaimGrace},
-		{keys, func(what string) (holder, bool) { hold, ok := c.keyOwner[what]; return hold, ok },
+		{keys, func(what string) (holder, bool) {
+			hold, ok := c.keyOwner[what]
+			return hold, ok
+		},
 			func(what string) string { return "the API key " + cmdlog.RedactedValue + " (sha256 " + what[:8] + ")" },
 			c.cfg.ClaimGrace},
 		{pubs, func(what string) (holder, bool) {
@@ -332,6 +342,17 @@ func holderAmong(contest []*claimant, hold holder, has bool) *claimant {
 	return winner
 }
 
+// bootstrapAmong is the claimant that is the flag set of the bootstrap file, nil when it is not in the contest.
+func bootstrapAmong(contest []*claimant) *claimant {
+	for _, claim := range contest {
+		if claim.unt.ref == flagsource.BootstrapRef() {
+			return claim
+		}
+	}
+
+	return nil
+}
+
 // heldReason says that a claim is held for the file that released it.
 func heldReason(label string, hold holder, until time.Time) string {
 	return label + " is held for " + hold.who() + " until " + until.UTC().Format(time.RFC3339) +
@@ -351,6 +372,12 @@ func (c *Consumer) settle(
 	// a reservation that is over holds nothing, whether or not a pass pruned its record
 	has = has && (hold.until.IsZero() || now.Before(hold.until))
 	winner := holderAmong(contest, hold, has)
+
+	// the flag set of the bootstrap file is a holder from the start: with no record, a flag set file that claims what
+	// it claims is the invalid one
+	if winner == nil && !has {
+		winner = bootstrapAmong(contest)
+	}
 
 	until := hold.until
 	if until.IsZero() {

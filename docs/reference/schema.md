@@ -213,6 +213,16 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `flagSets.sources` | list of object | yes |  | live |  |  |
 | `flagSets.sources[].connection` | string | yes |  | live |  |  |
 | `flagSets.sources[].prefix` | string |  |  | live |  |  |
+| `flags` | object |  |  | live |  |  |
+| `flags.apiKeys` | list of string |  |  | live |  |  |
+| `flags.segments` | list of object |  |  | live |  |  |
+| `flags.segments[].connection` | string | yes |  | live |  |  |
+| `flags.segments[].key` | string |  |  | live |  |  |
+| `flags.segments[].prefix` | string |  |  | live |  |  |
+| `flags.sources` | list of object | yes |  | live |  |  |
+| `flags.sources[].connection` | string | yes |  | live |  |  |
+| `flags.sources[].key` | string |  |  | live |  |  |
+| `flags.sources[].prefix` | string |  |  | live |  |  |
 | `notifiers` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
 | `notifiers.<name>.endpointUrl` | secret | for `webhook` |  | restart |  | Only for `webhook`. |
 | `notifiers.<name>.headers` | map of secret |  |  | restart |  | Only for `webhook`. |

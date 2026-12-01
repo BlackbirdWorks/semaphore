@@ -144,6 +144,7 @@ func rules() []rule {
 		{meta: Reloadability{Path: "auth", Setting: "", Live: true}},
 		// The sources are applied by the core before the engine takes the file.
 		{meta: Reloadability{Path: "flagSets", Setting: "", Live: true}},
+		{meta: Reloadability{Path: "flags", Setting: "", Live: true}},
 	}
 }
 

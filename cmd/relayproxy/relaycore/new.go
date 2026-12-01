@@ -38,7 +38,7 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		return nil, ErrNilConfig
 	}
 
-	if cfg.FlagSets == nil {
+	if !cfg.HasFlagSources() {
 		return nil, &BuildError{Path: "flagSets", Err: ErrNoFlagSets}
 	}
 

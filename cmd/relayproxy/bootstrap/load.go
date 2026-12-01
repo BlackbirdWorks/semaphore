@@ -35,7 +35,8 @@ type LoadOptions struct {
 	// AllowInlineSecrets accepts plain strings for secrets. Development only.
 	AllowInlineSecrets bool
 	// SkipRelayChecks leaves out the checks that only starting the relay needs: the polling bounds of the manifest
-	// reader. A tool that reads the file for another purpose (the segment command) sets it; the relay and `config validate`
+	// reader. A tool that reads the file for another purpose (the segment command) sets it; the relay and `config
+	// validate`
 	// do not.
 	SkipRelayChecks bool
 }
@@ -99,7 +100,7 @@ func Load(overrides *Overrides, opts LoadOptions) (*Config, error) {
 
 	// the relay and `config validate` read a file to serve it: without flag sets it has nothing to serve. A tool that
 	// only reads the destination of the file does not need the section.
-	if cfg.FlagSets == nil && !opts.SkipRelayChecks {
+	if !cfg.HasFlagSources() && !opts.SkipRelayChecks {
 		return nil, &Error{Path: "flagSets", Err: ErrNoFlagSets}
 	}
 

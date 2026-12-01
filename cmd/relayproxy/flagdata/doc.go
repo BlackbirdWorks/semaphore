@@ -3,7 +3,8 @@
 //
 // One goroutine ([Consumer.Run]) owns all the state. For each flag set file it keeps the version that the latest event
 // described and the last good version. It validates what an event carries with the code that validates flag files and
-// flag set documents, applies the claim rules (a flag set name, an API key and a public flag key belong to the file that
+// flag set documents, applies the claim rules (a flag set name, an API key and a public flag key belong to the file
+// that
 // held them), and at the end of a pass coalesces what changed into the next generation. Unchanged content never
 // raises the generation; generations only go up.
 //

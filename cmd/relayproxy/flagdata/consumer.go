@@ -40,21 +40,12 @@ type Applier interface {
 
 // Config configures a [Consumer].
 type Config struct {
-	// Applier receives the content of each new generation.
-	Applier Applier
-	// Logger receives one line per distinct state; nil discards.
-	Logger *slog.Logger
-	// Now reads the time of the grace period; nil is clock.Now.
-	Now func() time.Time
-	// ClaimGrace is how long a flag set name or API key that its flag set file released (the file is gone, or no
-	// longer claims it) stays reserved for that file before a file that already existed may take it. Zero turns it off.
-	ClaimGrace time.Duration
-	// MaxObjects is the largest number of objects of a generation (default controlplane.DefaultMaxObjects).
-	MaxObjects int
-	// OnGeneration is called with every new generation, after it was handed to the applier: the cache directory writes
-	// it. It must not block. Nil does nothing.
-	OnGeneration func(*Generation)
-	// MaxTotalBytes is the largest sum of the distinct objects (default controlplane.DefaultMaxTotalBytes).
+	Applier       Applier
+	Logger        *slog.Logger
+	Now           func() time.Time
+	OnGeneration  func(*Generation)
+	ClaimGrace    time.Duration
+	MaxObjects    int
 	MaxTotalBytes int64
 }
 
@@ -73,45 +64,31 @@ type unit struct {
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
 type Consumer struct {
-	log     *slog.Logger
-	applier Applier
-	now     func() time.Time
-	cfg     Config
-
-	// The state below belongs to the goroutine of Run.
-	units map[flagsource.Ref]*unit
-	// lastGood is the last good version of each flag set file.
-	lastGood map[string]*variant
-	// owner and keyOwner say which flag set file held a flag set name and an API key (by its hash) in the generation
-	// that is served, or held it until a time when the file released it; pubOwner says which one held a flag key of
-	// the public flag sets.
-	owner    map[string]holder
-	keyOwner map[string]holder
-	pubOwner map[string]string
-	// checks keep the validation of the files by content; used is what the units of the pass reached.
-	checks map[string]*checked
-	used   map[string]struct{}
-	// ids are the objects of the flag set files that exist in the pass that settles.
-	ids map[string]struct{}
-
+	created    time.Time
+	applier    Applier
+	checks     map[string]*checked
+	units      map[flagsource.Ref]*unit
+	lastGood   map[string]*variant
+	owner      map[string]holder
+	keyOwner   map[string]holder
+	pubOwner   map[string]string
+	now        func() time.Time
+	used       map[string]struct{}
+	ids        map[string]struct{}
+	log        *slog.Logger
+	passCh     chan struct{}
+	ready      chan struct{}
+	cfg        Config
 	lastLogged string
-	lastInval  string
-	lastIgnore string
 	sum        string
+	lastIgnore string
+	lastInval  string
+	stats      Status
 	pass       uint64
 	gen        uint64
 	revision   uint64
-	// created is when this relay made the generation that is served: the date of the configuration, which the
-	// Last-Modified header and the change events carry (the ETag decides between replicas, the date is for a client
-	// that names only a date).
-	created   time.Time
-	ready     chan struct{}
-	readyOnce sync.Once
-
-	// mu guards the status and the channel that is closed at the end of each pass.
-	mu     sync.Mutex
-	stats  Status
-	passCh chan struct{}
+	readyOnce  sync.Once
+	mu         sync.Mutex
 }
 
 // New returns a consumer. It starts nothing.
@@ -131,10 +108,20 @@ func New(cfg *Config) *Consumer {
 	}
 
 	return &Consumer{
-		log: logger, applier: conf.Applier, now: nowFn, cfg: conf, pass: 1,
-		units: map[flagsource.Ref]*unit{}, lastGood: map[string]*variant{},
-		owner: map[string]holder{}, keyOwner: map[string]holder{}, pubOwner: map[string]string{},
-		checks: map[string]*checked{}, used: map[string]struct{}{}, ready: make(chan struct{}), passCh: make(chan struct{}),
+		log:      logger,
+		applier:  conf.Applier,
+		now:      nowFn,
+		cfg:      conf,
+		pass:     1,
+		units:    map[flagsource.Ref]*unit{},
+		lastGood: map[string]*variant{},
+		owner:    map[string]holder{},
+		keyOwner: map[string]holder{},
+		pubOwner: map[string]string{},
+		checks:   map[string]*checked{},
+		used:     map[string]struct{}{},
+		ready:    make(chan struct{}),
+		passCh:   make(chan struct{}),
 	}
 }
 
@@ -192,7 +179,11 @@ func versionOf(ev *flagsource.Event) string {
 	out.WriteString(ev.Marker)
 
 	for i := range ev.Files {
-		out.WriteString("\x00" + ev.Files[i].Ref.String() + "\x00" + ev.Files[i].Marker + "\x00" + strconv.Itoa(len(ev.Files[i].Bytes)))
+		out.WriteString(
+			"\x00" + ev.Files[i].Ref.String() + "\x00" + ev.Files[i].Marker + "\x00" + strconv.Itoa(
+				len(ev.Files[i].Bytes),
+			),
+		)
 	}
 
 	return out.String()
@@ -338,9 +329,19 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 
 	c.mu.Lock()
 	c.stats = Status{
-		Passes: c.stats.Passes + 1, Failures: c.stats.Failures, Generation: c.gen, ContentChecksum: res.sum,
-		Objects: res.objects, ObjectCount: len(res.objects), Revision: c.revision, FlagSets: res.flagSets, Flags: res.flags, LastApplied: now,
-		Invalid: invalid, Ready: true, PassesSeen: c.stats.PassesSeen,
+		Passes:          c.stats.Passes + 1,
+		Failures:        c.stats.Failures,
+		Generation:      c.gen,
+		ContentChecksum: res.sum,
+		Objects:         res.objects,
+		ObjectCount:     len(res.objects),
+		Revision:        c.revision,
+		FlagSets:        res.flagSets,
+		Flags:           res.flags,
+		LastApplied:     now,
+		Invalid:         invalid,
+		Ready:           true,
+		PassesSeen:      c.stats.PassesSeen,
 	}
 	c.mu.Unlock()
 
@@ -397,13 +398,9 @@ func (c *Consumer) failed(ctx context.Context, err error) {
 // Generation is a generation of flag data as the cache directory keeps it: the computed manifest with its generation, and
 // the objects it names. It is read-only.
 type Generation struct {
-	// ETag identifies the content: the content checksum, quoted.
-	ETag string
-	// Manifest is the manifest of the generation, encoded.
+	Objects  map[string]GenerationObject
+	ETag     string
 	Manifest []byte
-	// Objects are the objects of the generation, by name.
-	Objects map[string]GenerationObject
-	// Number is the generation, Revision the sequence number of the content handed to the pipeline.
 	Number   uint64
 	Revision uint64
 }

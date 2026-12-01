@@ -80,7 +80,10 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 				"Flag set files that cannot be served as they are now; the files and reasons are in /info."),
 			flagSets: desc("flag_sets", "Flag sets of the computed flag data."),
 			flags:    desc("flags", "Flags of the flag files of the computed flag data."),
-			lastPass: desc("last_pass_timestamp_seconds", "Unix time of the last successful pass; 0 when there was none."),
+			lastPass: desc(
+				"last_pass_timestamp_seconds",
+				"Unix time of the last successful pass; 0 when there was none.",
+			),
 			saves: desc("state_saves_total",
 				"Writes of the cache directory by result (ok, partial, error); a failed write never stops polling. "+
 					"partial is a write that kept only part of the objects because of the byte budget.", "result"),

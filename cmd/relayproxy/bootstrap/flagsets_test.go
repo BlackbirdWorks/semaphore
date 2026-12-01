@@ -107,6 +107,7 @@ func TestFlagSets_Valid(t *testing.T) {
 
 			assert.Len(t, cfg.FlagSets.Sources, tt.wantSources)
 			assert.Equal(t, tt.wantInterval, time.Duration(*cfg.FlagSets.PollInterval))
+
 			if tt.wantState != "" {
 				require.NotNil(t, cfg.ControlPlane)
 				assert.Equal(t, tt.wantState, cfg.ControlPlane.CacheDir)

@@ -33,9 +33,16 @@ func TestConsumer_Handle(t *testing.T) {
 		wantReady      bool
 	}{
 		{
-			name:           "a flag set file is added",
-			events:         []flagsource.Event{setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}), pass(setOne)},
-			wantGeneration: 1, wantSubmits: 1, wantFlagSets: 1, wantFlags: 1, wantReady: true,
+			name: "a flag set file is added",
+			events: []flagsource.Event{
+				setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}),
+				pass(setOne),
+			},
+			wantGeneration: 1,
+			wantSubmits:    1,
+			wantFlagSets:   1,
+			wantFlags:      1,
+			wantReady:      true,
 		},
 		{
 			name: "nothing before the end of the pass",
@@ -86,7 +93,11 @@ func TestConsumer_Handle(t *testing.T) {
 			name: "two flag sets",
 			events: []flagsource.Event{
 				setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}),
-				setEvent(setTwo, "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n", map[string]string{fileB: flagFile(2)}),
+				setEvent(
+					setTwo,
+					"apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n",
+					map[string]string{fileB: flagFile(2)},
+				),
 				pass(setOne, setTwo),
 			},
 			wantGeneration: 1, wantSubmits: 1, wantFlagSets: 2, wantFlags: 2, wantReady: true,
@@ -139,16 +150,21 @@ func TestConsumer_Handle_Unreadable(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		events         []flagsource.Event
-		wantKept       bool
-		wantFlagSets   int
 		wantReasonPart string
+		events         []flagsource.Event
+		wantFlagSets   int
 		wantGeneration uint64
+		wantKept       bool
 	}{
 		{
-			name:         "a file that was never good is invalid",
-			events:       []flagsource.Event{unreadable(setOne, "flags src/flags/a.yaml: the object does not exist"), pass(setOne)},
-			wantFlagSets: 0, wantReasonPart: "the object does not exist", wantGeneration: 1,
+			name: "a file that was never good is invalid",
+			events: []flagsource.Event{
+				unreadable(setOne, "flags src/flags/a.yaml: the object does not exist"),
+				pass(setOne),
+			},
+			wantFlagSets:   0,
+			wantReasonPart: "the object does not exist",
+			wantGeneration: 1,
 		},
 		{
 			name: "a good file that becomes unreadable keeps its last good version",
@@ -176,7 +192,11 @@ func TestConsumer_Handle_Unreadable(t *testing.T) {
 		{
 			name: "a bad flag set name is invalid",
 			events: []flagsource.Event{
-				setEvent(setOne, "name: BAD NAME\nflags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				setEvent(
+					setOne,
+					"name: BAD NAME\nflags:\n  - {key: flags/a.yaml}\n",
+					map[string]string{fileA: flagFile(1)},
+				),
 				pass(setOne),
 			},
 			wantFlagSets: 0, wantReasonPart: "does not match", wantGeneration: 1,
@@ -227,11 +247,11 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 	filesB := map[string]string{fileB: flagFile(2)}
 
 	tests := []struct {
+		wantInvalid  map[string]string
 		name         string
+		wantNotInMsg string
 		events       []flagsource.Event
 		wantServed   int
-		wantInvalid  map[string]string
-		wantNotInMsg string
 	}{
 		{
 			name: "two files claim one name at the start: neither",
@@ -321,13 +341,13 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 	start := []flagsource.Event{setEvent(setProd, named, files), pass(setProd)}
 
 	tests := []struct {
+		wantInvalid  map[string]string
 		name         string
 		prepare      []flagsource.Event
 		events       []flagsource.Event
-		after        time.Duration
 		then         []flagsource.Event
+		after        time.Duration
 		wantServed   int
-		wantInvalid  map[string]string
 		wantGenWhole uint64
 	}{
 		{
@@ -343,8 +363,13 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 			wantServed: 1,
 		},
 		{
-			name:       "two new files claim the name in the pass that the holder is gone: neither",
-			events:     []flagsource.Event{gone(setProd), setEvent(setNew, named, files), setEvent(other, named, files), pass(setNew, other)},
+			name: "two new files claim the name in the pass that the holder is gone: neither",
+			events: []flagsource.Event{
+				gone(setProd),
+				setEvent(setNew, named, files),
+				setEvent(other, named, files),
+				pass(setNew, other),
+			},
 			wantServed: 0,
 			wantInvalid: map[string]string{
 				setNew: "none of them held it before", other: "none of them held it before",
@@ -367,7 +392,12 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 			events: []flagsource.Event{gone(setProd), pass(other)},
 			after:  grace + time.Second,
 			then: []flagsource.Event{
-				setEvent(other, "name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/a.yaml}\n", files), pass(other),
+				setEvent(
+					other,
+					"name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/a.yaml}\n",
+					files,
+				),
+				pass(other),
 			},
 			wantServed: 1,
 		},
@@ -383,8 +413,12 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 			wantServed: 1,
 		},
 		{
-			name:       "another file takes only the API key of a vanished holder: it moves",
-			events:     []flagsource.Event{gone(setProd), setEvent(other, keyOnly, map[string]string{fileB: flagFile(2)}), pass(other)},
+			name: "another file takes only the API key of a vanished holder: it moves",
+			events: []flagsource.Event{
+				gone(setProd),
+				setEvent(other, keyOnly, map[string]string{fileB: flagFile(2)}),
+				pass(other),
+			},
 			wantServed: 1,
 		},
 	}
@@ -450,9 +484,9 @@ func TestConsumer_Ready(t *testing.T) {
 // fakeSource is a change source with no store: it sends the events it is given. It proves that the consumer needs
 // nothing from a store, and that another kind of source (a notification, say) can feed it.
 type fakeSource struct {
+	stopped chan struct{}
 	script  []flagsource.Event
 	nudged  int
-	stopped chan struct{}
 }
 
 var _ flagsource.Source = (*fakeSource)(nil)
@@ -473,7 +507,10 @@ func (f *fakeSource) Run(ctx context.Context, out chan<- flagsource.Event) error
 	return nil
 }
 
-func (f *fakeSource) Nudge() bool { f.nudged++; return true }
+func (f *fakeSource) Nudge() bool {
+	f.nudged++
+	return true
+}
 
 func (f *fakeSource) Refresh(context.Context) error { return nil }
 
@@ -518,7 +555,10 @@ func TestConsumer_Run_StopsOnClosedChannelAndMidEvent(t *testing.T) {
 		stop func(cancel context.CancelFunc, events chan flagsource.Event)
 		name string
 	}{
-		{name: "the channel is closed", stop: func(_ context.CancelFunc, events chan flagsource.Event) { close(events) }},
+		{
+			name: "the channel is closed",
+			stop: func(_ context.CancelFunc, events chan flagsource.Event) { close(events) },
+		},
 		{name: "the context ends", stop: func(cancel context.CancelFunc, _ chan flagsource.Event) { cancel() }},
 	}
 	for _, tt := range tests {

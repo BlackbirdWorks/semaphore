@@ -20,7 +20,8 @@ type PollResult struct {
 	Changed bool
 }
 
-// RefreshResult is what a refresh found: the pass of the change source, and what the engine decided of the generation the
+// RefreshResult is what a refresh found: the pass of the change source, and what the engine decided of the generation
+// the
 // pass left the flag data with.
 type RefreshResult struct {
 	Engine flagruntime.Reload
@@ -30,7 +31,8 @@ type RefreshResult struct {
 	Running uint64
 }
 
-// Refresh looks at the sources now, through the loop that looks on schedule, then waits until the engine has decided the
+// Refresh looks at the sources now, through the loop that looks on schedule, then waits until the engine has decided
+// the
 // generation the pass left: what the relay serves is known when it returns. Calls that arrive together share one pass,
 // and ctx bounds both waits.
 func (c *Core) Refresh(ctx context.Context) (RefreshResult, error) {

@@ -167,7 +167,13 @@ func TestConfigCommandsAreRegistered(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "bootstrap.yaml")
 	require.NoError(
 		t,
-		os.WriteFile(file, []byte("version: 2\nconnections:\n  c: {type: s3, region: us-east-1, bucket: b}\nflagSets:\n  sources: [{connection: c}]\n"), 0o600),
+		os.WriteFile(
+			file,
+			[]byte(
+				"version: 2\nconnections:\n  c: {type: s3, region: us-east-1, bucket: b}\nflagSets:\n  sources: [{connection: c}]\n",
+			),
+			0o600,
+		),
 	)
 
 	tests := []struct {

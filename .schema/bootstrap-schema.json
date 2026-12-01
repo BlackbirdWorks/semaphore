@@ -151,6 +151,9 @@
                 "controlPlane": {
                     "$ref": "#/$defs/ControlPlane"
                 },
+                "flags": {
+                    "$ref": "#/$defs/DefaultFlagSet"
+                },
                 "flagSets": {
                     "$ref": "#/$defs/FlagSets"
                 },
@@ -364,6 +367,33 @@
             },
             "additionalProperties": false,
             "type": "object"
+        },
+        "DefaultFlagSet": {
+            "properties": {
+                "sources": {
+                    "items": {
+                        "$ref": "#/$defs/FlagEntry"
+                    },
+                    "type": "array"
+                },
+                "segments": {
+                    "items": {
+                        "$ref": "#/$defs/FlagEntry"
+                    },
+                    "type": "array"
+                },
+                "apiKeys": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "sources"
+            ]
         },
         "Delay": {
             "type": "string",
@@ -1326,6 +1356,24 @@
             "required": [
                 "type",
                 "path"
+            ]
+        },
+        "FlagEntry": {
+            "properties": {
+                "connection": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "connection"
             ]
         },
         "FlagSetSource": {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
@@ -122,6 +123,9 @@ type Config struct {
 	Now func() time.Time
 	// Sources say where to look.
 	Sources []SourceSpec
+	// Default is the flag set that the bootstrap file defines itself (the `flags` section): its name is
+	// [flagsource.DefaultFlagSetName] and its entries name their connection. Nil when the file has none.
+	Default *flagsource.SetFile
 	// PollInterval is the time between two passes (default [DefaultPollInterval]).
 	PollInterval time.Duration
 	// BackoffMax caps the wait after failed passes (default [DefaultBackoffMax]).

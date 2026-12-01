@@ -112,7 +112,7 @@ func (c *Core) Reload(cfg *bootstrap.Config) error {
 		return ErrNilConfig
 	}
 
-	if cfg.FlagSets == nil {
+	if !cfg.HasFlagSources() {
 		return &BuildError{Path: "flagSets", Err: ErrNoFlagSets}
 	}
 

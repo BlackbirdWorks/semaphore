@@ -124,7 +124,10 @@ func runFlags(t *testing.T, store *flagStore) {
 
 	got, _ = harness.value("key-two")
 	assert.EqualValues(t, 2, got)
-	assert.True(t, harness.core.Status().FlagSources.Data.Invalid[len(harness.core.Status().FlagSources.Data.Invalid)-1].KeptPrevious)
+	assert.True(
+		t,
+		harness.core.Status().FlagSources.Data.Invalid[len(harness.core.Status().FlagSources.Data.Invalid)-1].KeptPrevious,
+	)
 
 	// 6. a removed flag set file removes the flag set and its key
 	store.remove("flagsets/one.yaml")
@@ -386,7 +389,12 @@ func TestCore_FlagSourceMetricsAndLimits(t *testing.T) {
 	assert.Contains(t, names, "semaphore_flagsource_passes_total")
 
 	// the work of the relay besides serving: the cache directory has written the first generation
-	require.Eventually(t, func() bool { return harness.core.WorkStats().StateWriter.Indexed > 0 }, waitBound, time.Millisecond)
+	require.Eventually(
+		t,
+		func() bool { return harness.core.WorkStats().StateWriter.Indexed > 0 },
+		waitBound,
+		time.Millisecond,
+	)
 
 	// four flag set files are over the limit of three
 	put("flags/b.yaml", flagsYAML(2))

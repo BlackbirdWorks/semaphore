@@ -168,7 +168,8 @@ func TestSource_Poll_IgnoredAndAbsent(t *testing.T) {
 	assert.Equal(t, 0, store.getsOf(setsPrefix+"missing.yaml"), "the listing covers the key and does not have it")
 }
 
-// A flag file that a flag set file names and that is not there is looked for again less and less often while the flag set
+// A flag file that a flag set file names and that is not there is looked for again less and less often while the flag
+// set
 // file does not change, and at once when it does.
 func TestSource_Poll_MissingFileBackoff(t *testing.T) {
 	t.Parallel()
@@ -198,8 +199,8 @@ func TestSource_Run_JitterAndStartPhase(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
 		jitter func() float64
+		name   string
 		want   time.Duration
 	}{
 		{name: "a value of the middle", jitter: func() float64 { return 0.5 }, want: 2500 * time.Millisecond},
@@ -244,10 +245,10 @@ func TestSource_New_Refuses(t *testing.T) {
 	store := newMemStore(nil)
 
 	tests := []struct {
-		name     string
-		backends map[string]polling.Backend
-		sources  []polling.SourceSpec
 		want     error
+		backends map[string]polling.Backend
+		name     string
+		sources  []polling.SourceSpec
 	}{
 		{name: "an unknown connection", backends: map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
 			sources: []polling.SourceSpec{{Connection: "nope"}}, want: polling.ErrUnknownConnection},
@@ -281,4 +282,76 @@ func TestSource_Run_TimerScheduler(t *testing.T) {
 	require.Eventually(t, func() bool { return src.Stats().Passes == 2 }, 5*time.Second, time.Millisecond)
 
 	run.stop(t)
+}
+
+// The flag set of the bootstrap file is sent as a flag set file whose content is the section: nothing is read from a
+// store for it, its flag files are listed and read like the ones of any flag set file, and what changes below its prefix
+// is sent again.
+func TestSource_Poll_DefaultFlagSet(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2), "other.yaml": flagFile(3)})
+
+	def := &flagsource.SetFile{
+		Name: flagsource.DefaultFlagSetName, APIKeys: []string{"key-a"},
+		Flags: []flagsource.Entry{{Connection: connSrc, Prefix: "flags/"}, {Connection: connSrc, Key: "other.yaml"}},
+	}
+	src := newSource(t, store, func(c *polling.Config) { c.Default = def })
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+
+	set := events[0]
+	assert.Equal(t, flagsource.BootstrapRef(), set.Set)
+	assert.Contains(t, string(set.Bytes), "name: default")
+	assert.Equal(t, []flagsource.Ref{flagsource.BootstrapRef()}, events[1].Present)
+
+	var keys []string
+	for _, file := range set.Files {
+		keys = append(keys, file.Ref.Key)
+	}
+
+	assert.Equal(t, []string{"flags/a.yaml", "flags/b.yaml", "other.yaml"}, keys, "in key order, the entries in order")
+	assert.Equal(t, 0, store.getsOf(flagsource.BootstrapRef().Key), "no read of the flag set itself")
+
+	// nothing changed: only the end of the pass
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
+
+	// a flag file changed, one was added below the prefix, one removed: each is a new version, live
+	store.put("flags/a.yaml", flagFile(10))
+
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.Equal(t, flagFile(10), string(events[0].Files[0].Bytes))
+
+	store.put("flags/c.yaml", flagFile(4))
+	store.remove("flags/b.yaml")
+
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.Len(t, events[0].Files, 3)
+
+	// the section changes in a reload: the same section is no change, another is
+	assert.False(t, src.SetDefault(def))
+	assert.True(t, src.SetDefault(&flagsource.SetFile{
+		Name: flagsource.DefaultFlagSetName, Flags: []flagsource.Entry{{Connection: connSrc, Key: "other.yaml"}},
+	}))
+
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.Len(t, events[0].Files, 1)
+
+	// and the section removed: the flag set is gone
+	assert.True(t, src.SetDefault(nil))
+
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindGone, flagsource.KindPass}, kinds(events))
+	assert.Equal(t, flagsource.BootstrapRef(), events[0].Set)
 }

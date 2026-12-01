@@ -119,13 +119,19 @@ func TestSource_Poll_Caps(t *testing.T) {
 			wantDetail: "flags src/flags/a.yaml",
 		},
 		{
-			name:  "more entries than a flag set file may list",
-			files: map[string]string{setsPrefix + "a.yaml": manyEntries.String()}, wantReason: flagsource.ReasonUnresolved,
+			name: "more entries than a flag set file may list",
+			files: map[string]string{
+				setsPrefix + "a.yaml": manyEntries.String(),
+			},
+			wantReason: flagsource.ReasonUnresolved,
 			wantDetail: "more than",
 		},
 		{
-			name:  "more prefix entries than a flag set file may have",
-			files: map[string]string{setsPrefix + "a.yaml": manyPrefixes.String()}, wantReason: flagsource.ReasonUnresolved,
+			name: "more prefix entries than a flag set file may have",
+			files: map[string]string{
+				setsPrefix + "a.yaml": manyPrefixes.String(),
+			},
+			wantReason: flagsource.ReasonUnresolved,
 			wantDetail: "prefix entries",
 		},
 	}

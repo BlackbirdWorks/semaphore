@@ -94,7 +94,8 @@ func infoOfStatus(t *testing.T, status *relaycore.Status) model.ConfigInfo {
 }
 
 // TestInfo pins the objects of /info for the states the e2e scenarios cannot reach: a stale object keeps its held
-// checksum; free text never appears; the state of the change source and of the flag data is reported. Before any runtime the lists are
+// checksum; free text never appears; the state of the change source and of the flag data is reported. Before any
+// runtime the lists are
 // empty, not null.
 func TestInfo(t *testing.T) {
 	t.Parallel()
@@ -116,7 +117,13 @@ func TestInfo(t *testing.T) {
 			LastRejected: &relaycore.RoundSummary{At: now, Outcome: outReject, Code: "vetoed", Generation: 5},
 		},
 		FlagSources: relaycore.FlagSourcesStatus{
-			Source: flagsource.Stats{LastPass: synced, LastErrorAt: now, LastError: "list: timeout", Passes: 7, Failures: 2},
+			Source: flagsource.Stats{
+				LastPass:    synced,
+				LastErrorAt: now,
+				LastError:   "list: timeout",
+				Passes:      7,
+				Failures:    2,
+			},
 			Data: flagdata.Status{
 				ContentChecksum: "sum", Generation: 4, Passes: 6, Failures: 1, FlagSets: 2, Flags: 3,
 				Objects: []controlplane.ManifestObject{
@@ -154,13 +161,22 @@ func TestInfo(t *testing.T) {
 
 	wantFull := model.ConfigInfo{
 		FlagSources: &model.FlagSourceInfo{
-			LastPass: &lastPass, LastErrorAt: &lastErrorAt, ContentChecksum: "sum", LastError: "list: timeout",
-			Generation: 4, Passes: 7, Failures: 3, FlagSets: 2, Flags: 3,
+			LastPass:        &lastPass,
+			LastErrorAt:     &lastErrorAt,
+			ContentChecksum: "sum",
+			LastError:       "list: timeout",
+			Generation:      4,
+			Passes:          7,
+			Failures:        3,
+			FlagSets:        2,
+			Flags:           3,
 			Objects: []model.FlagSourceObjectInfo{
 				{Name: "flagsets/a", Kind: controlplane.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
 					Checksum: "abc", Size: 12},
 			},
-			Invalid: []model.FlagSourceInvalidInfo{{File: "c/flagsets/b.yaml", Reason: "not valid", KeptPrevious: true}},
+			Invalid: []model.FlagSourceInvalidInfo{
+				{File: "c/flagsets/b.yaml", Reason: "not valid", KeptPrevious: true},
+			},
 		},
 		EventAccelerator: &model.EventAcceleratorInfo{
 			State: stateDegraded, LastMessage: &synced, ReceiveErrors: 3, MinIntervalSeconds: 10,

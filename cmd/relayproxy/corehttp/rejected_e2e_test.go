@@ -90,7 +90,8 @@ const (
 	flagsC      = "flags-c"
 )
 
-// TestFlagSources_InvalidFlagFile: a flag file with an invalid flag is refused as a whole (a flag set that has no earlier
+// TestFlagSources_InvalidFlagFile: a flag file with an invalid flag is refused as a whole (a flag set that has no
+// earlier
 // version of it is not served), a flag set keeps serving the last good version of the file, /info names the file and
 // says whether a previous version serves, and neither the log nor /info holds a key or a value of the file.
 func TestFlagSources_InvalidFlagFile(t *testing.T) {

@@ -148,7 +148,9 @@ func TestConsumer_Seed(t *testing.T) {
 		t.Parallel()
 
 		rig := newRig(t)
-		rig.cons.Seed(&flagdata.Restored{ETag: restored.ETag, Manifest: restored.Manifest, Objects: restored.Objects[:1]})
+		rig.cons.Seed(
+			&flagdata.Restored{ETag: restored.ETag, Manifest: restored.Manifest, Objects: restored.Objects[:1]},
+		)
 
 		assert.Empty(t, rig.rec.all())
 		assert.Equal(t, uint64(0), rig.cons.Status().Generation)
@@ -216,5 +218,90 @@ func TestConsumer_FailedPass(t *testing.T) {
 	assert.Equal(t, uint64(1), status.Failures)
 	assert.NotEmpty(t, status.LastError)
 	assert.Len(t, rec.all(), 1)
+}
 
+// passWithBootstrap ends a pass in which the flag set of the bootstrap file is present, with the files of the keys.
+func passWithBootstrap(keys ...string) flagsource.Event {
+	ev := pass(keys...)
+	ev.Present = append(ev.Present, flagsource.BootstrapRef())
+
+	return ev
+}
+
+func bootstrapSet(keys string) flagsource.Event {
+	body := "name: default\n" + keys + "flags:\n  - {connection: src, key: " + fileA + "}\n"
+	ev := setEvent(setOne, body, map[string]string{fileA: flagFile(1)})
+	ev.Set = flagsource.BootstrapRef()
+
+	return ev
+}
+
+// The flag set of the bootstrap file is a flag set like the others, and a holder from the start: a flag set file that
+// claims one of its API keys is the invalid one, and a flag set file may not take its name.
+func TestConsumer_BootstrapFlagSet(t *testing.T) {
+	t.Parallel()
+
+	const (
+		taking  = "name: other\napiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n"
+		naming  = "name: default\napiKeys: [key-z]\nflags:\n  - {key: flags/b.yaml}\n"
+		keyless = "name: keyless\nflags:\n  - {key: flags/b.yaml}\n"
+	)
+
+	filesB := map[string]string{fileB: flagFile(2)}
+
+	tests := []struct {
+		name        string
+		events      []flagsource.Event
+		wantServed  int
+		wantInvalid map[string]string
+	}{
+		{
+			name:       "alone: served like any flag set",
+			events:     []flagsource.Event{bootstrapSet("apiKeys: [key-a]\n"), passWithBootstrap()},
+			wantServed: 1,
+		},
+		{
+			name:        "a flag set file that claims its API key is invalid, at the start",
+			events:      []flagsource.Event{bootstrapSet("apiKeys: [key-a]\n"), setEvent(setTwo, taking, filesB), passWithBootstrap(setTwo)},
+			wantServed:  1,
+			wantInvalid: map[string]string{setTwo: "is already used by the flags section of the bootstrap file"},
+		},
+		{
+			name:        "a flag set file named default is invalid",
+			events:      []flagsource.Event{bootstrapSet(""), setEvent(setTwo, naming, filesB), passWithBootstrap(setTwo)},
+			wantServed:  1,
+			wantInvalid: map[string]string{setTwo: "the flags section of the bootstrap file"},
+		},
+		{
+			name:       "other keys and other names live together",
+			events:     []flagsource.Event{bootstrapSet("apiKeys: [key-a]\n"), setEvent(setTwo, keyless, filesB), passWithBootstrap(setTwo)},
+			wantServed: 2,
+		},
+		{
+			name: "the flag set of the bootstrap file is public when it has no key, and a public flag key is its own",
+			events: []flagsource.Event{
+				bootstrapSet(""), setEvent(setTwo, "name: other\nflags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				passWithBootstrap(setTwo),
+			},
+			wantServed:  1,
+			wantInvalid: map[string]string{setTwo: "public flag sets"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			rig.feed(tt.events...)
+
+			status := rig.cons.Status()
+			assert.Equal(t, tt.wantServed, status.FlagSets)
+			assert.Len(t, status.Invalid, len(tt.wantInvalid))
+
+			for key, part := range tt.wantInvalid {
+				assert.Contains(t, invalid(t, &status, key).Reason, part)
+			}
+		})
+	}
 }

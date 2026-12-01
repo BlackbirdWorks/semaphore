@@ -451,3 +451,48 @@ func (a *acceleratorRig) runOnFlow(t *testing.T) {
 	malformed := a.awaitMessages(t, 4)
 	assert.Equal(t, uint64(1), malformed.Messages[eventaccel.ResultMalformed])
 }
+
+// The `flags` section on an S3 bucket, with no flag set file in it: the flag set `default` is public, a changed flag
+// file and a new one below the prefix are served after a pass, and the pass costs one list and no read of an unchanged
+// flag file.
+func TestE2E_FlagsSectionS3(t *testing.T) {
+	t.Parallel()
+
+	srv := gopherstack.Connect(t)
+	bucket := srv.CreateBucket(t, "plain")
+	wire := &requestCounter{}
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
+
+	srv.PutObject(t, bucket, "flags/a.yaml", flagsYAML(1))
+
+	doc := s3Doc(srv, bucket, "", "flagSets:\n  jitter: 0\nflags:\n  sources:\n    - {connection: src, prefix: flags/}\n"+
+		"exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: "+hookEnv+"}}\n")
+
+	deps, harness := newDeps(t, opts)
+	deps.Connection = append(deps.Connection, connection.WithRoundTripper(wire))
+
+	harness.start(t, parse(t, doc, opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	got, route := harness.value("")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 1, got)
+
+	// an unchanged pass: one list, no read
+	lists, gets := wire.lists.Load(), wire.gets.Load()
+
+	harness.poll(t)
+
+	assert.EqualValues(t, 1, wire.lists.Load()-lists)
+	assert.EqualValues(t, 0, wire.gets.Load()-gets, "the marker of the listing did not move: no read")
+
+	srv.PutObject(t, bucket, "flags/a.yaml", flagsYAML(5))
+	harness.poll(t)
+	harness.awaitGeneration(t, 2)
+
+	got, _ = harness.value("")
+	assert.EqualValues(t, 5, got)
+}

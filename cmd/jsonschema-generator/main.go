@@ -99,7 +99,8 @@ func PrettyString(str string) ([]byte, error) {
 	return prettyJSON.Bytes(), nil
 }
 
-// writeControlPlane writes the schemas of the flag set file and the segments file into dir and, when referenceLocation is given,
+// writeControlPlane writes the schemas of the flag set file and the segments file into dir and, when
+// referenceLocation is given,
 // the Markdown schema reference.
 func writeControlPlane(logger *slog.Logger, dir, referenceLocation string, bootstrapSchema []byte) error {
 	controlPlane, err := schemadoc.ControlPlaneSchemas(".")

@@ -46,13 +46,13 @@ func (o *stringFlag) Decode(ctx *kong.DecodeContext) error {
 // environment variable, which wins over the file; the environment is read by [bootstrap.Load], so the variables are
 // named in the help of the flags.
 type cli struct {
-	CacheDir  stringFlag `help:"${helpCacheDir}"            name:"cache-dir"    placeholder:"DIR"`
-	Config    stringFlag `help:"${helpConfig}"              name:"config"       placeholder:"FILE"`
-	LogLevel  stringFlag `help:"${helpLogLevel}"            name:"log-level"    placeholder:"LEVEL"`
-	LogFormat stringFlag `help:"${helpLogFormat}"           name:"log-format"   placeholder:"FORMAT"`
-	Listen    stringFlag `help:"${helpListen}"              name:"listen"       placeholder:"ADDR"`
-	OpsListen stringFlag `help:"${helpOpsListen}"           name:"ops-listen"   placeholder:"ADDR"`
-	Version   bool       `help:"Print the version and exit" name:"version"      short:"v"`
+	CacheDir  stringFlag `help:"${helpCacheDir}"            name:"cache-dir"  placeholder:"DIR"`
+	Config    stringFlag `help:"${helpConfig}"              name:"config"     placeholder:"FILE"`
+	LogLevel  stringFlag `help:"${helpLogLevel}"            name:"log-level"  placeholder:"LEVEL"`
+	LogFormat stringFlag `help:"${helpLogFormat}"           name:"log-format" placeholder:"FORMAT"`
+	Listen    stringFlag `help:"${helpListen}"              name:"listen"     placeholder:"ADDR"`
+	OpsListen stringFlag `help:"${helpOpsListen}"           name:"ops-listen" placeholder:"ADDR"`
+	Version   bool       `help:"Print the version and exit" name:"version"    short:"v"`
 	// Help is declared, so that the parse reads the whole command line (an unknown flag after --help is an error)
 	// before the help is answered; --help wins over --version.
 	Help bool `help:"Print this help and exit (wins over --version)" name:"help" short:"h"`

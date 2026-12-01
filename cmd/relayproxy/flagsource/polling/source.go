@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -17,37 +18,29 @@ import (
 
 // Source is the polling change source. It implements [flagsource.Source].
 type Source struct {
-	log      *slog.Logger
-	backends map[string]Backend
-	cfg      Config
-	now      func() time.Time
-	nudge    chan struct{}
-	// backing tells that the source waits after failed passes: a nudge is dropped then, so a notification never makes
-	// the source poll a store that is failing. A refresh is not dropped.
-	backing atomic.Bool
-
-	// The state below belongs to the goroutine of Run (and to Poll): passes are serialised by passMu.
-	cache   map[string]*entry
-	misses  map[string]miss
-	partial map[string]*partialList
-	// sent is the last event of each flag set file that the source delivered, as a signature: an event is sent when
-	// the signature changes.
+	lastErr    error
+	log        *slog.Logger
+	backends   map[string]Backend
+	now        func() time.Time
+	nudge      chan struct{}
+	endCh      chan struct{}
+	cache      map[string]*entry
+	misses     map[string]miss
+	partial    map[string]*partialList
 	sent       map[flagsource.Ref]string
 	lastLogged string
-	passNo     uint64
-	roundNo    uint64
-	passMu     sync.Mutex
-
-	// mu guards what the status reads and the sources.
-	mu      sync.Mutex
-	sources []SourceSpec
-	stats   flagsource.Stats
-	// started and ended count the passes that began and ended; endCh is closed when a pass ends; lastErr is the
-	// failure of the pass that ended last.
+	sources    []SourceSpec
+	stats      flagsource.Stats
+	// def is the flag set of the bootstrap file, nil when the file has none.
+	def     *flagsource.SetFile
+	cfg     Config
+	roundNo uint64
+	passNo  uint64
 	started uint64
 	ended   uint64
-	endCh   chan struct{}
-	lastErr error
+	passMu  sync.Mutex
+	mu      sync.Mutex
+	backing atomic.Bool
 }
 
 // New returns a source. It makes no request.
@@ -71,9 +64,21 @@ func New(cfg *Config) (*Source, error) {
 	}
 
 	return &Source{
-		log: logger, backends: conf.Backends, cfg: conf, now: nowFn, sources: sources,
-		nudge: make(chan struct{}, 1), endCh: make(chan struct{}), cache: map[string]*entry{}, misses: map[string]miss{},
-		partial: map[string]*partialList{}, sent: map[flagsource.Ref]string{},
+		log:      logger,
+		backends: conf.Backends,
+		cfg:      conf,
+		now:      nowFn,
+		def:      conf.Default,
+		sources:  sources,
+		nudge: make(
+			chan struct{},
+			1,
+		),
+		endCh:   make(chan struct{}),
+		cache:   map[string]*entry{},
+		misses:  map[string]miss{},
+		partial: map[string]*partialList{},
+		sent:    map[flagsource.Ref]string{},
 	}, nil
 }
 
@@ -93,6 +98,18 @@ func (s *Source) SetSources(sources []SourceSpec) (bool, error) {
 	s.sources = next
 
 	return changed, nil
+}
+
+// SetDefault replaces the flag set of the `flags` section of the bootstrap file (nil removes it). It tells whether it
+// differs from the one the source had.
+func (s *Source) SetDefault(def *flagsource.SetFile) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	changed := !reflect.DeepEqual(s.def, def)
+	s.def = def
+
+	return changed
 }
 
 // Nudge implements [flagsource.Source]: it asks for a pass now.

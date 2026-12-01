@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -44,7 +45,7 @@ func setEvent(key, body string, files map[string]string) flagsource.Event {
 
 	for fkey, content := range files {
 		ev.Files = append(ev.Files, flagsource.File{
-			Ref: ref(fkey), Kind: flagsource.FileFlags, Marker: fmt.Sprint(len(content)), Bytes: []byte(content),
+			Ref: ref(fkey), Kind: flagsource.FileFlags, Marker: strconv.Itoa(len(content)), Bytes: []byte(content),
 		})
 	}
 

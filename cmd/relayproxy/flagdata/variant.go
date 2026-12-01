@@ -130,7 +130,10 @@ func redact(err error) error {
 	}
 
 	if checkErr, ok := errors.AsType[*flagcheck.Error](err); ok {
-		return flagsource.Problemf("the object is not valid: %d flags do not pass the flag check", len(checkErr.Problems))
+		return flagsource.Problemf(
+			"the object is not valid: %d flags do not pass the flag check",
+			len(checkErr.Problems),
+		)
 	}
 
 	return flagsource.Problemf("the object is not valid")
@@ -147,6 +150,11 @@ func (c *Consumer) variantOf(ev *flagsource.Event) (*variant, error) {
 	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(ev.Set.Key), path.Ext(ev.Set.Key)))
 	if !nameRE.MatchString(name) {
 		return nil, flagsource.Problemf("the flag set name %s does not match ^[a-z][a-z0-9-]{0,62}$", shown(name))
+	}
+
+	if name == flagsource.DefaultFlagSetName && ev.Set != flagsource.BootstrapRef() {
+		return nil, flagsource.Problemf("the flag set name %q is the one of the flags section of the bootstrap file",
+			flagsource.DefaultFlagSetName)
 	}
 
 	vari := &variant{name: name, keys: slices.Clone(file.APIKeys)}
@@ -180,8 +188,13 @@ func (c *Consumer) variantOf(ev *flagsource.Event) (*variant, error) {
 		*into = append(*into, objName)
 		vari.objs = append(vari.objs, builtObj{
 			obj: controlplane.ManifestObject{
-				Name: objName, Kind: string(item.Kind), Connection: item.Ref.Connection, Key: item.Ref.Key, Format: format,
-				Checksum: sum, Size: int64(len(item.Bytes)),
+				Name:       objName,
+				Kind:       string(item.Kind),
+				Connection: item.Ref.Connection,
+				Key:        item.Ref.Key,
+				Format:     format,
+				Checksum:   sum,
+				Size:       int64(len(item.Bytes)),
 			},
 			body: item.Bytes, flags: got.flags, flagKeys: got.flagKeys,
 		})

@@ -271,6 +271,8 @@ func (v *validator) notifier(path string, notif *Notifier) {
 // flagSetsSection checks the flag set sources and how they are polled. A file without the section is checked by [Load],
 // which the relay and `config validate` use: it has nothing to serve.
 func (v *validator) flagSetsSection() {
+	v.defaultFlagSet()
+
 	sets := v.cfg.FlagSets
 	if sets == nil {
 		return
@@ -326,7 +328,12 @@ func (v *validator) pollingBounds(sets *FlagSets) {
 	}
 
 	if !(*sets.Jitter >= 0 && *sets.Jitter < MaxJitterFraction) {
-		v.failf("flagSets.jitter", ErrInvalidValue, "expected a number from 0 up to, not including, %v", MaxJitterFraction)
+		v.failf(
+			"flagSets.jitter",
+			ErrInvalidValue,
+			"expected a number from 0 up to, not including, %v",
+			MaxJitterFraction,
+		)
 	}
 
 	if time.Duration(*sets.PollInterval) < MinPollInterval {
@@ -405,7 +412,7 @@ const (
 // flagSets checks the sources.
 func (v *validator) flagSets() {
 	sources := v.cfg.FlagSets.Sources
-	if len(sources) == 0 {
+	if len(sources) == 0 && v.cfg.Flags == nil {
 		v.failf("flagSets.sources", ErrMissingValue, "name at least one source: a connection and a prefix")
 	}
 

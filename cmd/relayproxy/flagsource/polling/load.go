@@ -57,6 +57,8 @@ type want struct {
 	// earlier pass and is not asked for again yet.
 	absent   bool
 	skipMiss bool
+	// preset is the content of an object that no store holds: the flag set of the bootstrap file.
+	preset []byte
 }
 
 // known tells that the object is known to be missing without asking for it.
@@ -202,6 +204,10 @@ feed:
 // load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
 // the object (an entry that is not cached); a failure of the store itself is the error.
 func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) {
+	if w.preset != nil {
+		return &entry{listMarker: w.marker, body: w.preset}, nil
+	}
+
 	if w.known() {
 		return &entry{
 			problem:   problemf(flagsource.ReasonNotFound, "the object does not exist"),
@@ -214,7 +220,10 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	}
 
 	if w.size > w.limit {
-		return &entry{problem: problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", w.limit), transient: true}, nil
+		return &entry{
+			problem:   problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", w.limit),
+			transient: true,
+		}, nil
 	}
 
 	backend := s.backends[w.ref.Connection]
@@ -277,7 +286,10 @@ func unreadable(err error, limit int64) (*entry, error) {
 			problem: problemf(flagsource.ReasonNotFound, "the object does not exist"), transient: true, missing: true,
 		}, nil
 	case errors.Is(err, manifestreader.ErrTooLarge):
-		return &entry{problem: problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", limit), transient: true}, nil
+		return &entry{
+			problem:   problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", limit),
+			transient: true,
+		}, nil
 	}
 
 	if errors.Is(err, ratelimit.ErrRateLimited) {
@@ -287,7 +299,12 @@ func unreadable(err error, limit int64) (*entry, error) {
 	fetch, ok := errors.AsType[*manifestreader.FetchError](err)
 	if ok && !fetch.Retryable {
 		return &entry{
-			problem: problemf(flagsource.ReasonRefused, "the store refuses the object (%s)", fetch.Reason), transient: true,
+			problem: problemf(
+				flagsource.ReasonRefused,
+				"the store refuses the object (%s)",
+				fetch.Reason,
+			),
+			transient: true,
 		}, nil
 	}
 
