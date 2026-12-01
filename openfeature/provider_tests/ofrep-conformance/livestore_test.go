@@ -54,7 +54,8 @@ func (s *liveStore) put(t *testing.T, key, content string) {
 	require.NoError(t, os.Rename(tmp, full))
 }
 
-// publish writes the next generation: the flag set files and the flag files they serve. The relay finds them on its next
+// publish writes the next generation: the flag set files and the flag files they serve. The relay finds them on its
+// next
 // pass, the flag set files last.
 func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 	t.Helper()

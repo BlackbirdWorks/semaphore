@@ -1,6 +1,7 @@
 package relayapp_test
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
@@ -130,4 +132,49 @@ func TestRunAppliesGenerationsWhileTheStateWriteIsHeld(t *testing.T) {
 			assert.InDelta(t, tt.wantValue, value, 0, "the last generation published while the write is held is served")
 		})
 	}
+}
+
+// A cache directory that cannot be written never stops the relay: it serves, the failure is counted and /info says it.
+func TestRunServesWhenTheCacheDirectoryCannotBeWritten(t *testing.T) {
+	t.Parallel()
+
+	broken := &brokenFS{FS: statedir.NewOSFS(), reopened: make(chan struct{})}
+	rig := startRelay(t, &rigOptions{
+		stateFS: broken, extra: "auth:\n  adminKeys: [" + adminKey + "]\n",
+		flags: []string{"--cache-dir=" + filepath.Join(t.TempDir(), "state")},
+	})
+	rig.awaitGeneration(1)
+
+	// the next applied generation makes the writer try again, after it recorded the failure of the first
+	rig.store.publishDocs(publicSets(openSet), map[string]string{
+		flagsObject: flagYAML(1), openObject: flagYAMLOf(publicFlag, 7),
+	})
+	rig.poll()
+
+	select {
+	case <-broken.reopened:
+	case <-time.After(waitBound):
+		require.FailNow(t, "the state writer did not try the next write", rig.stderr.String())
+	}
+
+	status, value := rig.evaluate(tenantKey)
+	assert.Equal(t, http.StatusOK, status, "the relay serves")
+	assert.InDelta(t, 1, value, 0)
+
+	status, body := get(t, rig.url+infoPath, http.Header{headerAccept: {mimeJSON}})
+	require.Equal(t, http.StatusOK, status, body)
+
+	var info struct {
+		Config struct {
+			State model.StateInfo `json:"state"`
+		} `json:"config"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(body), &info))
+	assert.True(t, info.Config.State.Enabled)
+	assert.Equal(t, statedir.ReasonIO, info.Config.State.LastSaveError)
+	assert.GreaterOrEqual(t, info.Config.State.SaveErrors, uint64(1))
+
+	_, metrics := get(t, rig.url+"/metrics", nil)
+	assert.Regexp(t, `semaphore_flagsource_state_saves_total\{result="error"\} [1-9]`, metrics)
 }

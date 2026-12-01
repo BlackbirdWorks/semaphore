@@ -41,15 +41,19 @@ func NewEventAccelerator(
 		status: status,
 		messages: prom.NewDesc(
 			name("messages_total"),
-			"Messages of the event accelerator queue by result (matched: a flag set file or a flag file changed, skipped: nothing to "+
+			"Messages of the event accelerator queue by result (matched: a flag set file or a flag file changed, "+
+				"skipped: nothing to "+
 				"poll for, malformed: not an S3 event notification).",
 			[]string{labelResult},
 			constLabels,
 		),
-		polls: prom.NewDesc(name("polls_total"),
+		polls: prom.NewDesc(
+			name("polls_total"),
 			"Requests of a poll made by the event accelerator, by result (requested: the change source was asked, unneeded: "+
 				"it turned it down: it had looked already, or it was waiting after failed passes).",
-			[]string{labelResult}, constLabels),
+			[]string{labelResult},
+			constLabels,
+		),
 		errors: prom.NewDesc(name("receive_errors_total"),
 			"Receives from the event accelerator queue that failed; the polling of the flag set files is not affected.",
 			nil, constLabels),

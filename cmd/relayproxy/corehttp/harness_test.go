@@ -145,31 +145,25 @@ func (*recorder) Stop()  {}
 
 // v2 is a core on a file store, driven by the test, and the HTTP server on it.
 type v2 struct {
-	core    *relaycore.Core
-	sched   *tickScheduler
-	rounds  chan flagruntime.RoundResult
-	events  *recorder
-	streams *corehttp.Streams
-	put     func(key string, data []byte)
-	flags   map[string][]byte
-	// segments are the segments objects that publish writes, by name.
+	source   corehttp.Source
+	handler  http.Handler
+	streams  *corehttp.Streams
+	rounds   chan flagruntime.RoundResult
+	core     *relaycore.Core
+	put      func(key string, data []byte)
+	flags    map[string][]byte
 	segments map[string][]byte
+	ready    *corehttp.Readiness
+	metrics  *metric.Metrics
+	written  map[string][]byte
+	events   *recorder
+	sched    *tickScheduler
+	dir      string
 	url      string
-	// awaited is the last generation that a wait saw the engine apply.
-	awaited uint64
-	// written is what the last write left in the store, by key.
-	written map[string][]byte
-	// source is what the HTTP layer reads: the core, or the engine of a raw rig.
-	source corehttp.Source
-	// handler is the handler of the API server that url serves, for a test that sends requests without a socket.
-	handler http.Handler
-	dir     string
-	metrics *metric.Metrics
-	ready   *corehttp.Readiness
-	// base is the bootstrap file without its admin keys.
-	base string
-	sets []controlplane.FlagSet
-	gen  uint64
+	base     string
+	sets     []controlplane.FlagSet
+	awaited  uint64
+	gen      uint64
 }
 
 // publish writes the flag files and the flag set files: the relay finds them on its next pass.
@@ -410,7 +404,8 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	}
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n"
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + stateLine +
+		"exporters:\n  tracked: {kind: log}\n"
 
 	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
 	if opts.noAdminKeys {
@@ -418,7 +413,8 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	}
 
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n" +
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + stateLine +
+		"exporters:\n  tracked: {kind: log}\n" +
 		adminLine + opts.extra
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
@@ -471,7 +467,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	rig.source = core
 
 	if opts.raw {
-		rig.source = rig.rawSource(tb, ctx, cfg)
+		rig.source = rig.rawSource(ctx, tb, cfg)
 	}
 
 	switch {
@@ -602,7 +598,7 @@ func (s rawSource) Holder() *flagruntime.Holder { return s.holder }
 func (s rawSource) Evaluator() *flagruntime.Evaluator { return s.eval }
 
 // rawSource starts the engine of a raw rig and submits the flags of the rig to it as generation 1.
-func (rig *v2) rawSource(tb testing.TB, ctx context.Context, cfg *bootstrap.Config) corehttp.Source {
+func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Config) rawSource {
 	tb.Helper()
 
 	svc := flagdef.NewService()

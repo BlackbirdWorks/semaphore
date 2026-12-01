@@ -14,11 +14,17 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-func gatherAll(t *testing.T, status metric.FlagSourceStatus) map[string][]float64 {
+const (
+	savesHelp = "Writes of the cache directory by result (ok, partial, error); a failed write never stops polling. " +
+		"partial is a write that kept only part of the objects because of the byte budget."
+	restoreHelp = "Restore of the cache directory at start by result (restored, partial, empty, failed, disabled)."
+)
+
+func gatherAll(t *testing.T, status *metric.FlagSourceStatus) map[string][]float64 {
 	t.Helper()
 
 	reg := prom.NewRegistry()
-	_, err := metric.NewFlagSource(reg, func() metric.FlagSourceStatus { return status })
+	_, err := metric.NewFlagSource(reg, func() metric.FlagSourceStatus { return *status })
 	require.NoError(t, err)
 
 	families, err := reg.Gather()
@@ -55,13 +61,13 @@ func TestFlagSource_Collect(t *testing.T) {
 		"semaphore_flagsource_flags":                       {7},
 		"semaphore_flagsource_generation":                  {4},
 		"semaphore_flagsource_last_pass_timestamp_seconds": {1700000000},
-	}, gatherAll(t, status))
+	}, gatherAll(t, &status))
 }
 
 func TestFlagSource_Collect_NoPassYet(t *testing.T) {
 	t.Parallel()
 
-	got := gatherAll(t, metric.FlagSourceStatus{})
+	got := gatherAll(t, &metric.FlagSourceStatus{})
 
 	assert.Equal(t, []float64{0}, got["semaphore_flagsource_last_pass_timestamp_seconds"])
 	assert.NotContains(t, got, "semaphore_flagsource_state_saves_total", "no cache directory, no series")
@@ -85,7 +91,7 @@ func TestFlagSource_Collect_CacheDirectory(t *testing.T) {
 			},
 			series: "semaphore_flagsource_state_saves_total",
 			want: `
-# HELP semaphore_flagsource_state_saves_total Writes of the cache directory by result (ok, partial, error); a failed write never stops polling. partial is a write that kept only part of the objects because of the byte budget.
+# HELP semaphore_flagsource_state_saves_total ` + savesHelp + `
 # TYPE semaphore_flagsource_state_saves_total counter
 semaphore_flagsource_state_saves_total{result="error"} 1
 semaphore_flagsource_state_saves_total{result="ok"} 3
@@ -97,7 +103,7 @@ semaphore_flagsource_state_saves_total{result="partial"} 2
 			state:  manifestreader.StateStatus{Restore: manifestreader.RestoreDisabled},
 			series: "semaphore_flagsource_state_restore_total",
 			want: `
-# HELP semaphore_flagsource_state_restore_total Restore of the cache directory at start by result (restored, partial, empty, failed, disabled).
+# HELP semaphore_flagsource_state_restore_total ` + restoreHelp + `
 # TYPE semaphore_flagsource_state_restore_total counter
 semaphore_flagsource_state_restore_total{result="disabled"} 1
 semaphore_flagsource_state_restore_total{result="empty"} 0

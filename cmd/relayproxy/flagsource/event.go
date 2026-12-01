@@ -19,7 +19,8 @@ func (r Ref) String() string {
 // section): it is no object of a store, so a source sends it without reading anything for the flag set itself.
 const BootstrapConnection = "$bootstrap"
 
-// DefaultFlagSetName is the name of the flag set that the `flags` section of the bootstrap file defines. A flag set file
+// DefaultFlagSetName is the name of the flag set that the `flags` section of the bootstrap file defines. A flag
+// set file
 // may not take it.
 const DefaultFlagSetName = "default"
 

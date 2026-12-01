@@ -39,22 +39,22 @@ func setEvent(key, body string, files map[string]string) flagsource.Event {
 		sum.Write([]byte(content))
 	}
 
-	ev := flagsource.Event{
+	event := flagsource.Event{
 		Kind: flagsource.KindSet, Set: ref(key), Marker: hex.EncodeToString(sum.Sum(nil)), Bytes: []byte(body),
 	}
 
 	for fkey, content := range files {
-		ev.Files = append(ev.Files, flagsource.File{
+		event.Files = append(event.Files, flagsource.File{
 			Ref: ref(fkey), Kind: flagsource.FileFlags, Marker: strconv.Itoa(len(content)), Bytes: []byte(content),
 		})
 	}
 
-	return ev
+	return event
 }
 
-func unreadable(key, detail string) flagsource.Event {
+func unreadable(detail string) flagsource.Event {
 	return flagsource.Event{
-		Kind: flagsource.KindUnreadable, Set: ref(key), Reason: flagsource.ReasonNotFound, Detail: detail,
+		Kind: flagsource.KindUnreadable, Set: ref(setOne), Reason: flagsource.ReasonNotFound, Detail: detail,
 	}
 }
 
@@ -63,12 +63,12 @@ func gone(key string) flagsource.Event {
 }
 
 func pass(keys ...string) flagsource.Event {
-	ev := flagsource.Event{Kind: flagsource.KindPass}
+	event := flagsource.Event{Kind: flagsource.KindPass}
 	for _, key := range keys {
-		ev.Present = append(ev.Present, ref(key))
+		event.Present = append(event.Present, ref(key))
 	}
 
-	return ev
+	return event
 }
 
 // recorder is the applier of a test: it keeps the content of every generation.

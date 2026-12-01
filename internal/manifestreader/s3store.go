@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 
@@ -166,7 +167,7 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 		return ListPage{}, &FetchError{Err: err, Reason: ReasonDenied, Retryable: false}
 	}
 
-	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), MaxKeys: aws.Int32(int32(pageSize(req.Limit)))}
+	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), MaxKeys: aws.Int32(maxKeys(req.Limit))}
 	if req.Prefix != "" {
 		input.Prefix = aws.String(req.Prefix)
 	}
@@ -209,6 +210,16 @@ func pageSize(limit int) int {
 	}
 
 	return limit
+}
+
+// maxKeys is the number of keys of a page of S3, from the limit of the request.
+func maxKeys(limit int) int32 {
+	size := pageSize(limit)
+	if size > math.MaxInt32 || size < 0 {
+		return MaxPage
+	}
+
+	return int32(size)
 }
 
 // ErrListLoop is the cause of a listing whose continuation token repeats.

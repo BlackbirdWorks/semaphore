@@ -25,6 +25,7 @@ var errDown = errors.New("the store is down")
 // memStore is an object store with a paged listing: a bucket in memory that counts its requests.
 type memStore struct {
 	manifestreader.NoLifecycle
+
 	failErr       error
 	objects       map[string][]byte
 	denied        map[string]bool

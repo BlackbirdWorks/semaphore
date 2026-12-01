@@ -6,7 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -128,7 +128,7 @@ func listAll(t *testing.T, store manifestreader.Lister, prefix string, limit int
 		}
 
 		if page.Next == "" {
-			require.True(t, sort.StringsAreSorted(keys), "the keys of the pages are sorted")
+			require.True(t, slices.IsSorted(keys), "the keys of the pages are sorted")
 
 			return keys
 		}

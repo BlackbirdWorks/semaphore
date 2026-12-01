@@ -288,11 +288,13 @@ func (c *Consumer) settleClaims(claimants []*claimant, now time.Time) bool {
 	for _, group := range []settleGroup{
 		{names, func(what string) (holder, bool) {
 			hold, ok := c.owner[what]
+
 			return hold, ok
 		},
 			func(what string) string { return "the flag set name " + strconv.Quote(what) }, c.cfg.ClaimGrace},
 		{keys, func(what string) (holder, bool) {
 			hold, ok := c.keyOwner[what]
+
 			return hold, ok
 		},
 			func(what string) string { return "the API key " + cmdlog.RedactedValue + " (sha256 " + what[:8] + ")" },
@@ -371,13 +373,7 @@ func (c *Consumer) settle(
 ) bool {
 	// a reservation that is over holds nothing, whether or not a pass pruned its record
 	has = has && (hold.until.IsZero() || now.Before(hold.until))
-	winner := holderAmong(contest, hold, has)
-
-	// the flag set of the bootstrap file is a holder from the start: with no record, a flag set file that claims what
-	// it claims is the invalid one
-	if winner == nil && !has {
-		winner = bootstrapAmong(contest)
-	}
+	winner := winnerOf(contest, hold, has)
 
 	until := hold.until
 	if until.IsZero() {
@@ -386,32 +382,47 @@ func (c *Consumer) settle(
 
 	switch {
 	case winner != nil:
-		for _, claim := range contest {
-			if claim != winner {
-				claim.demote(label + " is already used by " + winner.unt.origin)
-			}
-		}
+		demoteOthers(contest, winner, label+" is already used by "+winner.unt.origin)
 
 		return len(contest) > 1
 	case has && grace > 0 && hold.until.IsZero() && c.vanished(hold.id):
 		return c.move(contest, hold, label, until)
 	case has && now.Before(until):
-		for _, claim := range contest {
-			claim.demote(heldReason(label, hold, until))
-		}
-
-		return true
+		return demoteAll(contest, heldReason(label, hold, until))
 	case len(contest) > 1:
-		reason := contestReason(contest, label)
-
-		for _, claim := range contest {
-			claim.demote(reason)
-		}
-
-		return true
+		return demoteAll(contest, contestReason(contest, label))
 	}
 
 	return false
+}
+
+// winnerOf is the claimant that keeps a claim: the file that holds it, or, when nobody held it, the flag set of the
+// bootstrap file, which is a holder from the start (a flag set file that claims what it claims is the invalid one).
+func winnerOf(contest []*claimant, hold holder, has bool) *claimant {
+	winner := holderAmong(contest, hold, has)
+	if winner == nil && !has {
+		winner = bootstrapAmong(contest)
+	}
+
+	return winner
+}
+
+// demoteOthers demotes every claimant but the winner.
+func demoteOthers(contest []*claimant, winner *claimant, reason string) {
+	for _, claim := range contest {
+		if claim != winner {
+			claim.demote(reason)
+		}
+	}
+}
+
+// demoteAll demotes every claimant, and reports that it did.
+func demoteAll(contest []*claimant, reason string) bool {
+	for _, claim := range contest {
+		claim.demote(reason)
+	}
+
+	return true
 }
 
 // vanished tells that the flag set file with this object name is not among the files of the pass.

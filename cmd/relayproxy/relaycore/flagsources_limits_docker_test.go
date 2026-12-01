@@ -467,8 +467,13 @@ func TestE2E_FlagsSectionS3(t *testing.T) {
 
 	srv.PutObject(t, bucket, "flags/a.yaml", flagsYAML(1))
 
-	doc := s3Doc(srv, bucket, "", "flagSets:\n  jitter: 0\nflags:\n  sources:\n    - {connection: src, prefix: flags/}\n"+
-		"exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: "+hookEnv+"}}\n")
+	doc := s3Doc(
+		srv,
+		bucket,
+		"",
+		"flagSets:\n  jitter: 0\nflags:\n  sources:\n    - {connection: src, prefix: flags/}\n"+
+			"exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: "+hookEnv+"}}\n",
+	)
 
 	deps, harness := newDeps(t, opts)
 	deps.Connection = append(deps.Connection, connection.WithRoundTripper(wire))

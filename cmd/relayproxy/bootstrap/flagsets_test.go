@@ -65,7 +65,7 @@ func TestFlagSets_Errors(t *testing.T) {
 		{
 			name:    "a jitter that is too large",
 			doc:     control + "flagSets:\n  jitter: 1\n  sources: [{connection: control}]\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.jitter", wantLine: 5,
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathFlagSetsJitter, wantLine: 5,
 		},
 	})
 }

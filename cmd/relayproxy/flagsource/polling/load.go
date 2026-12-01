@@ -18,8 +18,6 @@ type problem struct {
 	reason flagsource.Reason
 }
 
-func (p *problem) Error() string { return p.msg }
-
 func problemf(reason flagsource.Reason, format string, args ...any) *problem {
 	return &problem{reason: reason, msg: fmt.Sprintf(format, args...)}
 }
@@ -48,17 +46,14 @@ func (e *entry) marker() string {
 // want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
 // largest size the object may have.
 type want struct {
-	kind   string
-	marker string
-	ref    flagsource.Ref
-	size   int64
-	limit  int64
-	// absent tells that a listing of this pass says the object does not exist; skipMiss, that it was missing in an
-	// earlier pass and is not asked for again yet.
+	ref      flagsource.Ref
+	kind     string
+	marker   string
+	preset   []byte
+	size     int64
+	limit    int64
 	absent   bool
 	skipMiss bool
-	// preset is the content of an object that no store holds: the flag set of the bootstrap file.
-	preset []byte
 }
 
 // known tells that the object is known to be missing without asking for it.
@@ -124,7 +119,7 @@ func (r *loadRun) keep(key string, ent *entry) {
 // readLoop reads the wants of the queue until it is closed.
 func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budget) {
 	for w := range queue {
-		ent, err := s.load(ctx, w, s.cache[w.cacheKey()])
+		ent, err := s.read(ctx, w)
 		if err != nil {
 			run.fail(fmt.Errorf("%w: read %s: %s", ErrPass, w.ref, describe(err)))
 
@@ -201,13 +196,18 @@ feed:
 	return run.results, run.firstErr
 }
 
-// load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
-// the object (an entry that is not cached); a failure of the store itself is the error.
-func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) {
+// read is the entry of a want: the preset content of the flag set of the bootstrap file, or what load reads.
+func (s *Source) read(ctx context.Context, w *want) (*entry, error) {
 	if w.preset != nil {
 		return &entry{listMarker: w.marker, body: w.preset}, nil
 	}
 
+	return s.load(ctx, w, s.cache[w.cacheKey()])
+}
+
+// load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
+// the object (an entry that is not cached); a failure of the store itself is the error.
+func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 	if w.known() {
 		return &entry{
 			problem:   problemf(flagsource.ReasonNotFound, "the object does not exist"),

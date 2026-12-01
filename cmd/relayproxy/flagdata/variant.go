@@ -114,10 +114,10 @@ func validateFile(file *flagsource.File, format string) *checked {
 func redact(err error) error {
 	if decode, ok := errors.AsType[*controlplane.DecodeError](err); ok {
 		if decode.Line > 0 {
-			return flagsource.Problemf("the object is not a valid document: decode error at line %d", decode.Line)
+			return problemf("the object is not a valid document: decode error at line %d", decode.Line)
 		}
 
-		return flagsource.Problemf("the object is not a valid document: decode error")
+		return problemf("the object is not a valid document: decode error")
 	}
 
 	if valid, ok := errors.AsType[*controlplane.ValidationError](err); ok {
@@ -126,46 +126,46 @@ func redact(err error) error {
 			first = ", first problem: " + string(valid.Problems[0].Code)
 		}
 
-		return flagsource.Problemf("the object is not valid: %d problems%s", len(valid.Problems), first)
+		return problemf("the object is not valid: %d problems%s", len(valid.Problems), first)
 	}
 
 	if checkErr, ok := errors.AsType[*flagcheck.Error](err); ok {
-		return flagsource.Problemf(
+		return problemf(
 			"the object is not valid: %d flags do not pass the flag check",
 			len(checkErr.Problems),
 		)
 	}
 
-	return flagsource.Problemf("the object is not valid")
+	return problemf("the object is not valid")
 }
 
 // variantOf builds what the content of a Set event would serve, and validates it as the publisher does. The error says
 // why the flag set file is not usable, never a value.
-func (c *Consumer) variantOf(ev *flagsource.Event) (*variant, error) {
-	file, err := flagsource.DecodeSetFile(ev.Bytes)
+func (c *Consumer) variantOf(event *flagsource.Event) (*variant, error) {
+	file, err := flagsource.DecodeSetFile(event.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
 
-	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(ev.Set.Key), path.Ext(ev.Set.Key)))
+	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(event.Set.Key), path.Ext(event.Set.Key)))
 	if !nameRE.MatchString(name) {
-		return nil, flagsource.Problemf("the flag set name %s does not match ^[a-z][a-z0-9-]{0,62}$", shown(name))
+		return nil, problemf("the flag set name %s does not match ^[a-z][a-z0-9-]{0,62}$", shown(name))
 	}
 
-	if name == flagsource.DefaultFlagSetName && ev.Set != flagsource.BootstrapRef() {
-		return nil, flagsource.Problemf("the flag set name %q is the one of the flags section of the bootstrap file",
+	if name == flagsource.DefaultFlagSetName && event.Set != flagsource.BootstrapRef() {
+		return nil, problemf("the flag set name %q is the one of the flags section of the bootstrap file",
 			flagsource.DefaultFlagSetName)
 	}
 
 	vari := &variant{name: name, keys: slices.Clone(file.APIKeys)}
 	set := controlplane.FlagSet{Name: name, APIKeys: slices.Clone(file.APIKeys)}
 
-	for i := range ev.Files {
-		item := &ev.Files[i]
+	for i := range event.Files {
+		item := &event.Files[i]
 
 		format, ok := flagsource.FormatOf(item.Ref.Key, string(item.Kind))
 		if !ok {
-			return nil, flagsource.Problemf("%s %s: the extension of the key is not usable", item.Kind, item.Ref)
+			return nil, problemf("%s %s: the extension of the key is not usable", item.Kind, item.Ref)
 		}
 
 		sum := controlplane.ChecksumOf(item.Bytes)
@@ -200,7 +200,7 @@ func (c *Consumer) variantOf(ev *flagsource.Event) (*variant, error) {
 		})
 	}
 
-	return c.finish(vari, &set, ev.Set)
+	return c.finish(vari, &set, event.Set)
 }
 
 // finish adds the document of the flag set to the variant and validates the whole.
@@ -247,4 +247,9 @@ func manifestOf(objs []builtObj) *controlplane.Manifest {
 	}
 
 	return manifest
+}
+
+// problemf is a problem of the content of a flag set file, in the words of the change source.
+func problemf(format string, args ...any) error {
+	return fmt.Errorf("%w", flagsource.Problemf(format, args...))
 }

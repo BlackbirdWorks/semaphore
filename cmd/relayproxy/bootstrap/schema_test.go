@@ -161,7 +161,7 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 		},
 		{
 			name: "jitter above one",
-			doc:  "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets: {jitter: 2, sources: [{connection: a}]}\n",
+			doc:  oneConn + "flagSets: {jitter: 2, sources: [{connection: a}]}\n",
 			want: ".jitter: at or above the exclusive maximum",
 		},
 		{
@@ -251,7 +251,8 @@ func TestSchemaAcceptsFilesThatRelyOnOverrides(t *testing.T) {
 	require.NoError(t, err)
 
 	// the listener address from SEMAPHORE_LISTEN
-	file := "version: 2\nconnections: {control: {type: s3, region: r, bucket: b}}\nflagSets: {sources: [{connection: control}]}\n" +
+	file := "version: 2\nconnections: {control: {type: s3, region: r, bucket: b}}\n" +
+		"flagSets: {sources: [{connection: control}]}\n" +
 		"server: {listeners: [{name: api}]}\n"
 
 	var value any
@@ -342,7 +343,7 @@ func TestSchemaDurationPattern(t *testing.T) {
 
 			inSchema := rest.MatchString(tcase.value) && nonZero.MatchString(tcase.value)
 
-			doc := "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  sources: [{connection: a}]\n  pollInterval: \"" + tcase.value + "\"\n"
+			doc := oneConn + "flagSets:\n  sources: [{connection: a}]\n  pollInterval: \"" + tcase.value + "\"\n"
 			_, parseErr := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{SkipRelayChecks: true})
 
 			assert.Equal(t, tcase.wantAccept, inSchema, "the schema pattern")

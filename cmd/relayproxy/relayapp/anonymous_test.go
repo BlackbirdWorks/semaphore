@@ -650,3 +650,41 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	assert.Equal(t, int64(1), otherSSE.received.Load())
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 0}, "the streams that are open")
 }
+
+// A flag key that two public flag sets define is never served from the second one: the file that held it keeps it, the
+// other flag set file is invalid, /info names it, and the relay goes on with the last good content.
+func TestRunKeepsTheFirstPublicFlagSetWhenAnotherDefinesTheSameFlag(t *testing.T) {
+	t.Parallel()
+
+	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+	rig.awaitGeneration(1)
+
+	rig.store.publishDocs(
+		publicSets(openSet),
+		map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(100)},
+	)
+	rig.poll()
+
+	status, value := rig.evaluate("")
+	require.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 100, value, 0)
+
+	// a second public flag set defines the flag f too: it is invalid, and a refresh makes no new generation
+	rig.store.publishDocs(publicSets(openSet, "other"), map[string]string{
+		flagsObject: flagYAML(1), openObject: flagYAML(100), otherObject: flagYAML(5),
+	})
+
+	status, body := doRequest(t, http.MethodPost, rig.url+"/admin/v1/retriever/refresh", "",
+		http.Header{headerAPIKey: {adminKey}})
+	require.Equal(t, http.StatusOK, status, body)
+	assert.Contains(t, body, `"result":"not_modified"`)
+
+	status, value = rig.evaluate("")
+	assert.Equal(t, http.StatusOK, status, "the relay keeps serving")
+	assert.InDelta(t, 100, value, 0)
+
+	status, info := get(t, rig.url+infoPath, http.Header{headerAccept: {mimeJSON}})
+	require.Equal(t, http.StatusOK, status)
+	assert.Contains(t, info, "a flag key of the public flag sets")
+	assert.NotContains(t, rig.stderr.String(), tenantKey)
+}

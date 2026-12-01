@@ -12,12 +12,13 @@ import (
 )
 
 const (
-	setOne  = "flagsets/one.yaml"
-	setTwo  = "flagsets/two.yaml"
-	setProd = "flagsets/prod.yaml"
-	setNew  = "flagsets/renamed.yaml"
-	fileA   = "flags/a.yaml"
-	fileB   = "flags/b.yaml"
+	reasonNoHolder = "none of them held it before"
+	setOne         = "flagsets/one.yaml"
+	setTwo         = "flagsets/two.yaml"
+	setProd        = "flagsets/prod.yaml"
+	setNew         = "flagsets/renamed.yaml"
+	fileA          = "flags/a.yaml"
+	fileB          = "flags/b.yaml"
 )
 
 func TestConsumer_Handle(t *testing.T) {
@@ -159,7 +160,7 @@ func TestConsumer_Handle_Unreadable(t *testing.T) {
 		{
 			name: "a file that was never good is invalid",
 			events: []flagsource.Event{
-				unreadable(setOne, "flags src/flags/a.yaml: the object does not exist"),
+				unreadable("flags src/flags/a.yaml: the object does not exist"),
 				pass(setOne),
 			},
 			wantFlagSets:   0,
@@ -170,7 +171,7 @@ func TestConsumer_Handle_Unreadable(t *testing.T) {
 			name: "a good file that becomes unreadable keeps its last good version",
 			events: []flagsource.Event{
 				setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}), pass(setOne),
-				unreadable(setOne, "the store refuses the object"), pass(setOne),
+				unreadable("the store refuses the object"), pass(setOne),
 			},
 			wantKept: true, wantFlagSets: 1, wantReasonPart: "the store refuses", wantGeneration: 1,
 		},
@@ -204,7 +205,7 @@ func TestConsumer_Handle_Unreadable(t *testing.T) {
 		{
 			name: "a good file recovers after it was unreadable",
 			events: []flagsource.Event{
-				unreadable(setOne, "the store refuses the object"), pass(setOne),
+				unreadable("the store refuses the object"), pass(setOne),
 				setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}), pass(setOne),
 			},
 			wantFlagSets: 1, wantGeneration: 2,
@@ -260,7 +261,7 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 			},
 			wantServed: 0,
 			wantInvalid: map[string]string{
-				setOne: "flagsets/one.yaml and src/flagsets/two.yaml", setTwo: "none of them held it before",
+				setOne: "flagsets/one.yaml and src/flagsets/two.yaml", setTwo: reasonNoHolder,
 			},
 		},
 		{
@@ -324,7 +325,8 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 	}
 }
 
-// A flag set file that is gone or no longer claims a name holds it for the grace period; only the same file gets it back
+// A flag set file that is gone or no longer claims a name holds it for the grace period; only the same file gets
+// it back
 // at once. A file that existed before as an invalid claimant waits; a file that appears in the pass in which the holder
 // is gone takes the claim at once (a move), if it is the only one.
 func TestConsumer_Handle_GraceAndMove(t *testing.T) {
@@ -372,7 +374,7 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 			},
 			wantServed: 0,
 			wantInvalid: map[string]string{
-				setNew: "none of them held it before", other: "none of them held it before",
+				setNew: reasonNoHolder, other: reasonNoHolder,
 			},
 		},
 		{
@@ -494,9 +496,9 @@ var _ flagsource.Source = (*fakeSource)(nil)
 func (f *fakeSource) Run(ctx context.Context, out chan<- flagsource.Event) error {
 	defer close(f.stopped)
 
-	for _, ev := range f.script {
+	for i := range f.script {
 		select {
-		case out <- ev:
+		case out <- f.script[i]:
 		case <-ctx.Done():
 			return nil
 		}
@@ -509,12 +511,13 @@ func (f *fakeSource) Run(ctx context.Context, out chan<- flagsource.Event) error
 
 func (f *fakeSource) Nudge() bool {
 	f.nudged++
+
 	return true
 }
 
-func (f *fakeSource) Refresh(context.Context) error { return nil }
+func (*fakeSource) Refresh(context.Context) error { return nil }
 
-func (f *fakeSource) Stats() flagsource.Stats { return flagsource.Stats{} }
+func (*fakeSource) Stats() flagsource.Stats { return flagsource.Stats{} }
 
 func TestConsumer_Run_FakeSource(t *testing.T) {
 	t.Parallel()

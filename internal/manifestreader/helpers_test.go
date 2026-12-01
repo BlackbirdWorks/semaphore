@@ -1,15 +1,7 @@
 package manifestreader_test
 
 import (
-	"errors"
 	"net/url"
-)
-
-var (
-	errCause        = errors.New("the cause")
-	errTransient    = errors.New("boom")
-	errDenied       = errors.New("nope")
-	errUnclassified = errors.New("unclassified")
 )
 
 // getQuery is the query of a GetObject request: x-id=GetObject, and the extra parameters given as name, value

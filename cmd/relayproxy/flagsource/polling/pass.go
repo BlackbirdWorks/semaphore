@@ -105,10 +105,10 @@ func (s *Source) compute(ctx context.Context) ([]flagsource.Event, error) {
 
 	events = append(events, s.gone(present)...)
 
-	ev := flagsource.Event{Kind: flagsource.KindPass, Present: sortedRefs(present), IgnoredCount: len(ignored)}
-	ev.Ignored = ignored[:min(len(ignored), flagsource.MaxIgnored)]
+	event := flagsource.Event{Kind: flagsource.KindPass, Present: sortedRefs(present), IgnoredCount: len(ignored)}
+	event.Ignored = ignored[:min(len(ignored), flagsource.MaxIgnored)]
 
-	return append(events, ev), nil
+	return append(events, event), nil
 }
 
 // misCount advances the number of the pass for the backoff of missing files (the number of the events is the one of
@@ -147,7 +147,7 @@ func (s *Source) events(units []*unit, files map[string]*entry) []flagsource.Eve
 	var out []flagsource.Event
 
 	for _, unt := range units {
-		ev, sig := s.eventOf(unt, files)
+		event, sig := eventOf(unt, files)
 
 		if prev, had := s.sent[unt.ref]; had && prev == sig {
 			continue
@@ -155,23 +155,23 @@ func (s *Source) events(units []*unit, files map[string]*entry) []flagsource.Eve
 
 		s.sent[unt.ref] = sig
 
-		out = append(out, ev)
+		out = append(out, event)
 	}
 
 	return out
 }
 
-func (s *Source) eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
+func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 	if unt.problem != nil {
-		ev := flagsource.Event{
+		event := flagsource.Event{
 			Kind: flagsource.KindUnreadable, Set: unt.ref, Marker: unt.marker, Reason: unt.problem.reason,
 			Detail: unt.problem.msg,
 		}
 
-		return ev, signature("u", unt.marker, string(ev.Reason), ev.Detail)
+		return event, signature("u", unt.marker, string(event.Reason), event.Detail)
 	}
 
-	ev := flagsource.Event{Kind: flagsource.KindSet, Set: unt.ref, Marker: unt.marker, Bytes: unt.ent.body}
+	event := flagsource.Event{Kind: flagsource.KindSet, Set: unt.ref, Marker: unt.marker, Bytes: unt.ent.body}
 	parts := []string{"s", unt.marker}
 
 	for _, loc := range unt.files {
@@ -187,14 +187,14 @@ func (s *Source) eventOf(unt *unit, files map[string]*entry) (flagsource.Event, 
 			return problemEv, signature("u", unt.marker, string(problemEv.Reason), problemEv.Detail)
 		}
 
-		ev.Files = append(
-			ev.Files,
+		event.Files = append(
+			event.Files,
 			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body},
 		)
 		parts = append(parts, loc.ref.String(), ent.marker(), strconv.Itoa(len(ent.body)))
 	}
 
-	return ev, signature(parts...)
+	return event, signature(parts...)
 }
 
 // discover lists the sources and picks the flag set files. Only the listing of a source fails the pass.
@@ -251,7 +251,9 @@ func (s *Source) defaultWant() ([]want, error) {
 		return nil, nil
 	}
 
-	body, err := yaml.Marshal(def)
+	doc := map[string]any{"name": def.Name, "apiKeys": def.APIKeys, "flags": def.Flags, "segments": def.Segments}
+
+	body, err := yaml.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the flags section of the bootstrap file: %w", ErrPass, err)
 	}

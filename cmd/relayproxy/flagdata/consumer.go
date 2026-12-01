@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
@@ -23,11 +24,16 @@ const (
 	// versionsPerFile is the number of versions of a flag set file that a generation may serve: the current and the last
 	// good.
 	versionsPerFile = 2
+	// maxIgnoredShown is the number of ignored keys that the log names.
+	maxIgnoredShown = 5
 	// maxProblems is the number of problems that the status lists.
 	maxProblems = 20
 	// maxHeld is the number of released names and API keys the consumer holds for their owners at one time.
 	maxHeld = 5000
 )
+
+// ErrRunning is returned by a [Consumer.Run] while another one runs.
+var ErrRunning = errors.New("flagdata: the consumer runs already")
 
 // ErrGeneration is the cause of a pass that could not be turned into a generation: the previous generation stays.
 var ErrGeneration = errors.New("flagdata: the generation cannot be built")
@@ -66,29 +72,30 @@ type unit struct {
 type Consumer struct {
 	created    time.Time
 	applier    Applier
-	checks     map[string]*checked
+	log        *slog.Logger
+	pubOwner   map[string]string
 	units      map[flagsource.Ref]*unit
 	lastGood   map[string]*variant
 	owner      map[string]holder
 	keyOwner   map[string]holder
-	pubOwner   map[string]string
+	passCh     chan struct{}
 	now        func() time.Time
 	used       map[string]struct{}
 	ids        map[string]struct{}
-	log        *slog.Logger
-	passCh     chan struct{}
+	checks     map[string]*checked
 	ready      chan struct{}
-	cfg        Config
+	lastIgnore string
 	lastLogged string
 	sum        string
-	lastIgnore string
 	lastInval  string
+	cfg        Config
 	stats      Status
 	pass       uint64
 	gen        uint64
 	revision   uint64
 	readyOnce  sync.Once
 	mu         sync.Mutex
+	running    atomic.Bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -126,35 +133,62 @@ func New(cfg *Config) *Consumer {
 }
 
 // Run reacts to the events until ctx is done or in is closed, and returns nil then. It is the one goroutine that
-// touches the state: it starts none.
-func (c *Consumer) Run(ctx context.Context, in <-chan flagsource.Event) error {
+// touches the state: it starts none. A second Run while one runs returns [ErrRunning].
+func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) error {
+	if !c.running.CompareAndSwap(false, true) {
+		return ErrRunning
+	}
+
+	defer c.running.Store(false)
+
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case ev, open := <-in:
+		case event, open := <-events:
 			if !open {
 				return nil
 			}
 
-			c.handle(ctx, &ev)
+			c.process(ctx, &event)
 		}
 	}
 }
 
 // Handle reacts to one event. It is what Run calls for each event; it must not be called while Run runs.
-func (c *Consumer) Handle(ctx context.Context, ev *flagsource.Event) { c.handle(ctx, ev) }
+func (c *Consumer) Handle(ctx context.Context, event *flagsource.Event) { c.process(ctx, event) }
 
-func (c *Consumer) handle(ctx context.Context, ev *flagsource.Event) {
-	switch ev.Kind {
+// Await waits until the consumer has handled the end of the given number of passes of its source, applied or not, and
+// returns the error of ctx if that ends first. A caller that asked its source for a pass (a refresh) waits for the
+// pass that it caused with it.
+func (c *Consumer) Await(ctx context.Context, passes uint64) error {
+	for {
+		c.mu.Lock()
+		seen, wake := c.stats.PassesSeen, c.passCh
+		c.mu.Unlock()
+
+		if seen >= passes {
+			return nil
+		}
+
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return fmt.Errorf("flagdata: await: %w", context.Cause(ctx))
+		}
+	}
+}
+
+func (c *Consumer) process(ctx context.Context, event *flagsource.Event) {
+	switch event.Kind {
 	case flagsource.KindSet:
-		c.onSet(ev)
+		c.onSet(event)
 	case flagsource.KindUnreadable:
-		c.onUnreadable(ev)
+		c.onUnreadable(event)
 	case flagsource.KindGone:
-		c.onGone(ev)
+		c.onGone(event)
 	case flagsource.KindPass:
-		c.onPass(ctx, ev)
+		c.onPass(ctx, event)
 	}
 }
 
@@ -171,55 +205,37 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 	return unt
 }
 
-// versionOf is what tells two events of one flag set file apart: its marker, and the marker and size of every file that
-// it names. Equal versions are equal content.
-func versionOf(ev *flagsource.Event) string {
-	var out strings.Builder
+func (c *Consumer) onSet(event *flagsource.Event) {
+	unt := c.touch(event.Set)
 
-	out.WriteString(ev.Marker)
-
-	for i := range ev.Files {
-		out.WriteString(
-			"\x00" + ev.Files[i].Ref.String() + "\x00" + ev.Files[i].Marker + "\x00" + strconv.Itoa(
-				len(ev.Files[i].Bytes),
-			),
-		)
-	}
-
-	return out.String()
-}
-
-func (c *Consumer) onSet(ev *flagsource.Event) {
-	unt := c.touch(ev.Set)
-
-	version := versionOf(ev)
+	version := versionOf(event)
 	if unt.version == version && unt.cur != nil {
 		// a repeat of the event that the unit is in already: events are idempotent by their version
 		return
 	}
 
 	unt.version = version
-	unt.cur, unt.err = c.variantOf(ev)
+	unt.cur, unt.err = c.variantOf(event)
 }
 
-func (c *Consumer) onUnreadable(ev *flagsource.Event) {
-	unt := c.touch(ev.Set)
-	unt.version = versionOf(ev)
+func (c *Consumer) onUnreadable(event *flagsource.Event) {
+	unt := c.touch(event.Set)
+	unt.version = versionOf(event)
 	unt.cur = nil
-	unt.err = flagsource.Problemf("%s", ev.Detail)
+	unt.err = flagsource.Problemf("%s", event.Detail)
 }
 
-func (c *Consumer) onGone(ev *flagsource.Event) {
-	delete(c.units, ev.Set)
+func (c *Consumer) onGone(event *flagsource.Event) {
+	delete(c.units, event.Set)
 }
 
 // onPass settles the claims of the units as they are at the end of a full pass, and hands a new generation to the
 // applier when the content changed.
-func (c *Consumer) onPass(ctx context.Context, ev *flagsource.Event) {
+func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	defer c.endPass()
 
-	present := make(map[flagsource.Ref]struct{}, len(ev.Present))
-	for _, ref := range ev.Present {
+	present := make(map[flagsource.Ref]struct{}, len(event.Present))
+	for _, ref := range event.Present {
 		present[ref] = struct{}{}
 	}
 
@@ -253,7 +269,7 @@ func (c *Consumer) onPass(ctx context.Context, ev *flagsource.Event) {
 		return
 	}
 
-	c.noteIgnored(ctx, ev)
+	c.noteIgnored(ctx, event)
 	c.apply(ctx, res, invalid, now)
 	c.pass++
 }
@@ -265,27 +281,6 @@ func (c *Consumer) endPass() {
 	close(c.passCh)
 	c.passCh = make(chan struct{})
 	c.mu.Unlock()
-}
-
-// Await waits until the consumer has handled the end of the given number of passes of its source, applied or not, and
-// returns the error of ctx if that ends first. A caller that asked its source for a pass (a refresh) waits for the
-// pass that it caused with it.
-func (c *Consumer) Await(ctx context.Context, passes uint64) error {
-	for {
-		c.mu.Lock()
-		seen, wake := c.stats.PassesSeen, c.passCh
-		c.mu.Unlock()
-
-		if seen >= passes {
-			return nil
-		}
-
-		select {
-		case <-wake:
-		case <-ctx.Done():
-			return fmt.Errorf("flagdata: await: %w", context.Cause(ctx))
-		}
-	}
 }
 
 func (c *Consumer) sortedUnits() []*unit {
@@ -300,17 +295,25 @@ func (c *Consumer) sortedUnits() []*unit {
 }
 
 // noteIgnored logs the keys that are not flag set files, once per distinct set.
-func (c *Consumer) noteIgnored(ctx context.Context, ev *flagsource.Event) {
-	sig := fmt.Sprint(ev.IgnoredCount, ":", strings.Join(ev.Ignored, ","))
+func (c *Consumer) noteIgnored(ctx context.Context, event *flagsource.Event) {
+	sig := fmt.Sprint(event.IgnoredCount, ":", strings.Join(event.Ignored, ","))
 	if sig == c.lastIgnore {
 		return
 	}
 
 	c.lastIgnore = sig
 
-	if ev.IgnoredCount > 0 {
-		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data: objects that are not flag set files are ignored",
-			slog.Int("count", ev.IgnoredCount), slog.Any("first", ev.Ignored[:min(len(ev.Ignored), 5)]))
+	if event.IgnoredCount > 0 {
+		c.log.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"flag data: objects that are not flag set files are ignored",
+			slog.Int(
+				"count",
+				event.IgnoredCount,
+			),
+			slog.Any("first", event.Ignored[:min(len(event.Ignored), maxIgnoredShown)]),
+		)
 	}
 }
 
@@ -395,24 +398,6 @@ func (c *Consumer) failed(ctx context.Context, err error) {
 	}
 }
 
-// Generation is a generation of flag data as the cache directory keeps it: the computed manifest with its generation, and
-// the objects it names. It is read-only.
-type Generation struct {
-	Objects  map[string]GenerationObject
-	ETag     string
-	Manifest []byte
-	Number   uint64
-	Revision uint64
-}
-
-// GenerationObject is one object of a [Generation].
-type GenerationObject struct {
-	Kind     string
-	Format   string
-	Checksum controlplane.Checksum
-	Bytes    []byte
-}
-
 // publish hands the new content to the applier and to the cache directory.
 func (c *Consumer) publish(res *result) {
 	if c.applier != nil {
@@ -451,4 +436,39 @@ func (c *Consumer) publish(res *result) {
 	c.cfg.OnGeneration(&Generation{
 		ETag: `"` + res.sum + `"`, Manifest: encoded, Objects: objects, Number: c.gen, Revision: c.revision,
 	})
+}
+
+// versionOf is what tells two events of one flag set file apart: its marker, and the marker and size of every file that
+// it names. Equal versions are equal content.
+func versionOf(event *flagsource.Event) string {
+	var out strings.Builder
+
+	out.WriteString(event.Marker)
+
+	for i := range event.Files {
+		out.WriteString(
+			"\x00" + event.Files[i].Ref.String() + "\x00" + event.Files[i].Marker + "\x00" +
+				strconv.Itoa(len(event.Files[i].Bytes)),
+		)
+	}
+
+	return out.String()
+}
+
+// Generation is a generation of flag data as the cache directory keeps it: the computed manifest with its
+// generation, and the objects it names. It is read-only.
+type Generation struct {
+	Objects  map[string]GenerationObject
+	ETag     string
+	Manifest []byte
+	Number   uint64
+	Revision uint64
+}
+
+// GenerationObject is one object of a [Generation].
+type GenerationObject struct {
+	Kind     string
+	Format   string
+	Checksum controlplane.Checksum
+	Bytes    []byte
 }

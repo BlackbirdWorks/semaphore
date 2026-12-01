@@ -176,8 +176,8 @@ func TestSource_Poll_BackPressure(t *testing.T) {
 	assert.Equal(t, flagsource.KindSet, first.Kind)
 
 	select {
-	case <-done:
-		require.FailNow(t, "the pass ended while an event was not taken")
+	case err := <-done:
+		require.FailNow(t, "the pass ended while an event was not taken", "%v", err)
 	default:
 	}
 
@@ -228,4 +228,27 @@ func TestSource_SetSources(t *testing.T) {
 	events, err = pass(t, src)
 	require.NoError(t, err)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindGone, flagsource.KindPass}, kinds(events))
+}
+
+// A second Run while one runs is refused, and a Run that ended can be started again.
+func TestSource_Run_Twice(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, func(c *polling.Config) { c.Scheduler, c.DisableJitter = sched, true })
+
+	run := start(t, src)
+
+	<-sched.waits
+
+	require.ErrorIs(t, src.Run(t.Context(), make(chan flagsource.Event, 4)), polling.ErrRunning)
+
+	run.stop(t)
+
+	again := start(t, src)
+
+	<-sched.waits
+
+	again.stop(t)
 }

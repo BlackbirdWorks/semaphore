@@ -36,9 +36,12 @@ func FlagsKey(set string) string { return FlagsPrefix + set + ".yaml" }
 // FlagSetKey is the key of the flag set file of a set.
 func FlagSetKey(set string) string { return FlagSetsPrefix + set + ".yaml" }
 
+// filesPerSet is the number of files of a flag set: its flag file and its flag set file.
+const filesPerSet = 2
+
 // Files returns the files of generation gen: the flag set file and the flag file of each set, in name order.
 func (f *Fleet) Files(gen int) ([]File, error) {
-	out := make([]File, 0, 2*len(f.Sets))
+	out := make([]File, 0, filesPerSet*len(f.Sets))
 
 	for _, set := range f.Sets {
 		body, err := set.flagsYAML(gen)

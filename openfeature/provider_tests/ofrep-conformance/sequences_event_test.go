@@ -2,13 +2,14 @@ package ofrepconformance_test
 
 import (
 	"encoding/json"
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 // A notification of the configuration the relay started with, delivered to a client that subscribed after it was

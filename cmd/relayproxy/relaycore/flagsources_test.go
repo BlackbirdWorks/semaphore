@@ -308,7 +308,8 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 }
 
 // The connections of the other store kinds (http, Google Cloud Storage, Azure Blob Storage) are built with the others:
-// the code of the stores is kept so that they can become flag sources. They can not list yet, so a flag source on one is
+// the code of the stores is kept so that they can become flag sources. They can not list yet, so a flag source on
+// one is
 // refused by the bootstrap file, and a file source next to them runs.
 func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 	t.Parallel()

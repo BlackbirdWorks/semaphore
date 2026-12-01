@@ -19,8 +19,8 @@ import (
 
 // docsOptions are the options of the generated documentation.
 type docsOptions struct {
-	ControlPlaneSchemaDir string `description:"Directory of the schemas of the flag set file and the segments file." long:"control-plane-schema-dir"`
-	ReferenceLocation     string `description:"Location of the schema reference page."  long:"reference-location"`
+	ControlPlaneSchemaDir string `description:"Directory of the user file schemas."    long:"control-plane-schema-dir"`
+	ReferenceLocation     string `description:"Location of the schema reference page." long:"reference-location"`
 }
 
 func main() {

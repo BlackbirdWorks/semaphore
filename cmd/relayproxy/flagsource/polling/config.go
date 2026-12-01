@@ -59,6 +59,8 @@ var (
 	ErrNoLister = errors.New("polling: the connection cannot list keys")
 	// ErrUnknownConnection is returned for a connection that is not one of the backends.
 	ErrUnknownConnection = errors.New("polling: unknown connection")
+	// ErrRunning is returned by a [Source.Run] while another one runs.
+	ErrRunning = errors.New("polling: the source runs already")
 	// ErrPass is the cause of every failed pass: the previous state stays.
 	ErrPass = errors.New("polling: pass failed")
 	// ErrTooManyKeys is the cause of a listing that holds more keys than the limit allows.
@@ -111,40 +113,22 @@ func (timerScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan str
 
 // Config configures a [Source].
 type Config struct {
-	// Backends are the connections the sources may name, by name.
-	Backends map[string]Backend
-	// Logger receives one line per distinct failure; nil discards.
-	Logger *slog.Logger
-	// Scheduler waits between passes; nil is a timer.
-	Scheduler Scheduler
-	// Jitter returns a value in [0, 1) that spreads the waits; nil is no spread.
-	Jitter func() float64
-	// Now reads the time; nil is the clock of the process.
-	Now func() time.Time
-	// Sources say where to look.
-	Sources []SourceSpec
-	// Default is the flag set that the bootstrap file defines itself (the `flags` section): its name is
-	// [flagsource.DefaultFlagSetName] and its entries name their connection. Nil when the file has none.
-	Default *flagsource.SetFile
-	// PollInterval is the time between two passes (default [DefaultPollInterval]).
-	PollInterval time.Duration
-	// BackoffMax caps the wait after failed passes (default [DefaultBackoffMax]).
-	BackoffMax time.Duration
-	// JitterFraction is the spread of the poll interval, in [0, 1). Zero with DisableJitter false means
-	// [DefaultJitter].
-	JitterFraction float64
-	// DisableJitter turns the spread of the interval and the start phase off.
-	DisableJitter bool
-	// MaxObjects is the largest number of objects of a pass (default controlplane.DefaultMaxObjects).
-	MaxObjects int
-	// MaxObjectBytes is the largest object (default controlplane.DefaultMaxObjectBytes).
-	MaxObjectBytes int64
-	// MaxTotalBytes is the largest sum of the distinct objects (default controlplane.DefaultMaxTotalBytes).
-	MaxTotalBytes int64
-	// MaxSetFileBytes is the largest flag set file (default [DefaultMaxSetFileBytes]).
+	Scheduler       Scheduler
+	Backends        map[string]Backend
+	Logger          *slog.Logger
+	Jitter          func() float64
+	Now             func() time.Time
+	Default         *flagsource.SetFile
+	Sources         []SourceSpec
+	BackoffMax      time.Duration
+	PollInterval    time.Duration
+	JitterFraction  float64
+	MaxObjects      int
+	MaxObjectBytes  int64
+	MaxTotalBytes   int64
 	MaxSetFileBytes int64
-	// Concurrency is the number of objects read at the same time (default [DefaultConcurrency]).
-	Concurrency int
+	Concurrency     int
+	DisableJitter   bool
 }
 
 func (c *Config) withDefaults() {

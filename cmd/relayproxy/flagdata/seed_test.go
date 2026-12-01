@@ -35,7 +35,7 @@ func generationOf(t *testing.T, events ...flagsource.Event) *flagdata.Generation
 }
 
 func restoredOf(gen *flagdata.Generation) *flagdata.Restored {
-	var objects [][]byte
+	objects := make([][]byte, 0, len(gen.Objects))
 	for _, obj := range gen.Objects {
 		objects = append(objects, obj.Bytes)
 	}
@@ -56,7 +56,7 @@ func TestConsumer_OnGeneration(t *testing.T) {
 	assert.NotEmpty(t, gen.Manifest)
 	assert.Len(t, gen.Objects, 2, "the flag file and the flag set document")
 
-	kinds := []string{}
+	kinds := make([]string, 0, len(gen.Objects))
 	for _, obj := range gen.Objects {
 		kinds = append(kinds, obj.Kind)
 		assert.NotEmpty(t, obj.Bytes)
@@ -117,7 +117,7 @@ func TestConsumer_Seed(t *testing.T) {
 
 		rig := newRig(t)
 		rig.cons.Seed(restored)
-		rig.feed(unreadable(setOne, "the store is refusing"), pass(setOne))
+		rig.feed(unreadable("the store is refusing"), pass(setOne))
 
 		status := rig.cons.Status()
 		assert.Equal(t, 1, status.FlagSets)
@@ -250,10 +250,10 @@ func TestConsumer_BootstrapFlagSet(t *testing.T) {
 	filesB := map[string]string{fileB: flagFile(2)}
 
 	tests := []struct {
+		wantInvalid map[string]string
 		name        string
 		events      []flagsource.Event
 		wantServed  int
-		wantInvalid map[string]string
 	}{
 		{
 			name:       "alone: served like any flag set",
@@ -261,26 +261,45 @@ func TestConsumer_BootstrapFlagSet(t *testing.T) {
 			wantServed: 1,
 		},
 		{
-			name:        "a flag set file that claims its API key is invalid, at the start",
-			events:      []flagsource.Event{bootstrapSet("apiKeys: [key-a]\n"), setEvent(setTwo, taking, filesB), passWithBootstrap(setTwo)},
+			name: "a flag set file that claims its API key is invalid, at the start",
+			events: []flagsource.Event{
+				bootstrapSet("apiKeys: [key-a]\n"),
+				setEvent(setTwo, taking, filesB),
+				passWithBootstrap(setTwo),
+			},
 			wantServed:  1,
 			wantInvalid: map[string]string{setTwo: "is already used by the flags section of the bootstrap file"},
 		},
 		{
-			name:        "a flag set file named default is invalid",
-			events:      []flagsource.Event{bootstrapSet(""), setEvent(setTwo, naming, filesB), passWithBootstrap(setTwo)},
+			name: "a flag set file named default is invalid",
+			events: []flagsource.Event{
+				bootstrapSet(""),
+				setEvent(setTwo, naming, filesB),
+				passWithBootstrap(setTwo),
+			},
 			wantServed:  1,
 			wantInvalid: map[string]string{setTwo: "the flags section of the bootstrap file"},
 		},
 		{
-			name:       "other keys and other names live together",
-			events:     []flagsource.Event{bootstrapSet("apiKeys: [key-a]\n"), setEvent(setTwo, keyless, filesB), passWithBootstrap(setTwo)},
+			name: "other keys and other names live together",
+			events: []flagsource.Event{
+				bootstrapSet("apiKeys: [key-a]\n"),
+				setEvent(setTwo, keyless, filesB),
+				passWithBootstrap(setTwo),
+			},
 			wantServed: 2,
 		},
 		{
 			name: "the flag set of the bootstrap file is public when it has no key, and a public flag key is its own",
 			events: []flagsource.Event{
-				bootstrapSet(""), setEvent(setTwo, "name: other\nflags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				bootstrapSet(
+					"",
+				),
+				setEvent(
+					setTwo,
+					"name: other\nflags:\n  - {key: flags/a.yaml}\n",
+					map[string]string{fileA: flagFile(1)},
+				),
 				passWithBootstrap(setTwo),
 			},
 			wantServed:  1,
@@ -304,4 +323,24 @@ func TestConsumer_BootstrapFlagSet(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConsumer_Run_Twice(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	events := make(chan flagsource.Event)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+
+	go func() { done <- rig.cons.Run(ctx, events) }()
+
+	// the first Run takes an event: it runs
+	events <- passWithBootstrap()
+
+	require.ErrorIs(t, rig.cons.Run(ctx, events), flagdata.ErrRunning)
+
+	cancel()
+	require.NoError(t, <-done)
 }

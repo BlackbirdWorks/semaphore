@@ -144,6 +144,7 @@ type recordingPoller struct {
 
 func (p *recordingPoller) Nudge() bool {
 	etag := ""
+
 	if p.panics {
 		panic("the poller failed")
 	}

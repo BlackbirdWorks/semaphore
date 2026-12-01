@@ -221,21 +221,7 @@ func (c *Core) assembleAccelerator(ctx context.Context, cfg *bootstrap.Config, d
 		return &BuildError{Path: path + ".connection", Err: ErrUnknownConnection}
 	}
 
-	var watches []eventaccel.Watch
-
-	for _, src := range cfg.FlagSets.Sources {
-		if conn := cfg.Connections[src.Connection]; conn.S3 != nil {
-			watches = append(watches, eventaccel.Watch{Bucket: conn.S3.Bucket, Prefix: src.Prefix})
-		}
-	}
-
-	if cfg.Flags != nil {
-		for _, entry := range slices.Concat(cfg.Flags.Sources, cfg.Flags.Segments) {
-			if conn := cfg.Connections[entry.Connection]; conn.S3 != nil {
-				watches = append(watches, eventaccel.Watch{Bucket: conn.S3.Bucket, Prefix: cmp.Or(entry.Prefix, entry.Key)})
-			}
-		}
-	}
+	watches := acceleratorWatches(cfg)
 
 	if len(watches) == 0 {
 		return &BuildError{Path: path, Err: ErrAcceleratorNeedsS3}
@@ -313,4 +299,28 @@ func (c *Core) acceleratorStatus() *eventaccel.Status {
 	status := c.accel.Status()
 
 	return &status
+}
+
+// acceleratorWatches are the places that S3 notifications are of use for: the prefixes of the flag set sources and the
+// keys and prefixes of the flag set of the bootstrap file, on S3 connections.
+func acceleratorWatches(cfg *bootstrap.Config) []eventaccel.Watch {
+	var watches []eventaccel.Watch
+
+	for _, src := range cfg.FlagSets.Sources {
+		if conn := cfg.Connections[src.Connection]; conn.S3 != nil {
+			watches = append(watches, eventaccel.Watch{Bucket: conn.S3.Bucket, Prefix: src.Prefix})
+		}
+	}
+
+	if cfg.Flags == nil {
+		return watches
+	}
+
+	for _, entry := range slices.Concat(cfg.Flags.Sources, cfg.Flags.Segments) {
+		if conn := cfg.Connections[entry.Connection]; conn.S3 != nil {
+			watches = append(watches, eventaccel.Watch{Bucket: conn.S3.Bucket, Prefix: cmp.Or(entry.Prefix, entry.Key)})
+		}
+	}
+
+	return watches
 }

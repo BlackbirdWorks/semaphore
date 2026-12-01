@@ -10,6 +10,11 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 )
 
+// oneConn is a file with one connection, a, that a source can name.
+const pathFlagSetsJitter = "flagSets.jitter"
+
+const oneConn = "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\n"
+
 const control = "version: 2\nconnections:\n  control: {type: s3, bucket: acme-control, region: us-east-1}\n"
 
 type parseErrorCase struct {
@@ -104,16 +109,16 @@ func TestParseErrors(t *testing.T) {
 		},
 		{
 			name:     "negative duration",
-			doc:      "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  pollInterval: -5s\n  sources: [{connection: a}]\n",
+			doc:      oneConn + "flagSets:\n  pollInterval: -5s\n  sources: [{connection: a}]\n",
 			wantErr:  bootstrap.ErrInvalidDuration,
 			wantPath: "flagSets.pollInterval",
 			wantLine: 4,
 		},
 		{
 			name:     "jitter out of range",
-			doc:      "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\nflagSets:\n  jitter: 2\n  sources: [{connection: a}]\n",
+			doc:      oneConn + "flagSets:\n  jitter: 2\n  sources: [{connection: a}]\n",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "flagSets.jitter",
+			wantPath: pathFlagSetsJitter,
 			wantLine: 4,
 		},
 		{

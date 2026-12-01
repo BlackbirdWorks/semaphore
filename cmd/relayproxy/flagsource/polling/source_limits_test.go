@@ -16,6 +16,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 )
 
+const emptySetFile = "flags: []\n"
+
 // A pass that the request limit of the connection stops in the middle of a listing fails and keeps the pages it got:
 // the next pass asks for the page after the last good one and does not start again, so a listing longer than the limit
 // allows still ends.
@@ -24,7 +26,7 @@ func TestSource_Poll_RateLimitResumesFromTheLastPage(t *testing.T) {
 
 	files := map[string]string{}
 	for i := range 5 {
-		files[fmt.Sprintf("%sset-%d.yaml", setsPrefix, i)] = "flags: []\n"
+		files[fmt.Sprintf("%sset-%d.yaml", setsPrefix, i)] = emptySetFile
 	}
 
 	store := newMemStore(files)
@@ -67,12 +69,12 @@ func TestSource_Poll_Caps(t *testing.T) {
 
 	manySets := map[string]string{}
 	for i := range 3 {
-		manySets[fmt.Sprintf("%sset-%d.yaml", setsPrefix, i)] = "flags: []\n"
+		manySets[fmt.Sprintf("%sset-%d.yaml", setsPrefix, i)] = emptySetFile
 	}
 
 	manyKeys := map[string]string{}
 	for i := range 5 {
-		manyKeys[fmt.Sprintf("%sset-%d.yaml", setsPrefix, i)] = "flags: []\n"
+		manyKeys[fmt.Sprintf("%sset-%d.yaml", setsPrefix, i)] = emptySetFile
 	}
 
 	var manyEntries strings.Builder
@@ -184,7 +186,7 @@ func TestSource_Poll_PrefixEntries(t *testing.T) {
 	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindSet, flagsource.KindPass}, kinds(events))
 
 	for _, ev := range events[:2] {
-		var keys []string
+		keys := make([]string, 0, len(ev.Files))
 		for _, file := range ev.Files {
 			keys = append(keys, file.Ref.Key)
 			assert.NotEmpty(t, file.Marker)

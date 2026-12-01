@@ -41,6 +41,8 @@ type Source struct {
 	passMu  sync.Mutex
 	mu      sync.Mutex
 	backing atomic.Bool
+	// running tells that a [Source.Run] runs.
+	running atomic.Bool
 }
 
 // New returns a source. It makes no request.
@@ -123,13 +125,6 @@ func (s *Source) Nudge() bool {
 	return true
 }
 
-func (s *Source) wake() {
-	select {
-	case s.nudge <- struct{}{}:
-	default:
-	}
-}
-
 // Refresh implements [flagsource.Source]: it runs a pass that starts after the call, and returns when it ended.
 func (s *Source) Refresh(ctx context.Context) error {
 	s.mu.Lock()
@@ -166,22 +161,24 @@ func (s *Source) Stats() flagsource.Stats {
 	return s.stats
 }
 
-// Run implements [flagsource.Source]: it runs a pass, waits, and runs the next, until ctx is done.
+// Run implements [flagsource.Source]: it runs a pass, waits, and runs the next, until ctx is done, and returns
+// nil then.
+// A second Run while one runs returns [ErrRunning].
 func (s *Source) Run(ctx context.Context, out chan<- flagsource.Event) error {
-	if s.cfg.JitterFraction > 0 && !s.cfg.DisableJitter {
-		phase := time.Duration(s.jitterValue() * float64(min(s.cfg.PollInterval, maxStartPhase)))
-		if phase > 0 && s.cfg.Scheduler.Wait(ctx, phase, nil) != nil {
-			return nil
-		}
+	if !s.running.CompareAndSwap(false, true) {
+		return ErrRunning
+	}
+
+	defer s.running.Store(false)
+
+	if !s.startPhase(ctx) {
+		return nil
 	}
 
 	fails := 0
 
-	for {
+	for ctx.Err() == nil {
 		err := s.Poll(ctx, out)
-		if ctx.Err() != nil {
-			return nil
-		}
 
 		var wait time.Duration
 
@@ -195,9 +192,56 @@ func (s *Source) Run(ctx context.Context, out chan<- flagsource.Event) error {
 
 		s.backing.Store(err != nil)
 
-		if s.cfg.Scheduler.Wait(ctx, wait, s.nudge) != nil {
-			return nil
+		if !s.pause(ctx, wait, s.nudge) {
+			break
 		}
+	}
+
+	return nil
+}
+
+// Poll runs one pass and sends its events on out. It is what Run calls, exposed so that a caller can run a pass when
+// it wants one. A failed pass sends nothing and returns an error that wraps [ErrPass].
+func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
+	s.passMu.Lock()
+	defer s.passMu.Unlock()
+
+	s.mu.Lock()
+	s.started++
+	s.mu.Unlock()
+
+	err := s.pass(ctx, out)
+
+	s.mu.Lock()
+	s.ended = s.started
+	s.lastErr = err
+	close(s.endCh)
+	s.endCh = make(chan struct{})
+	s.mu.Unlock()
+
+	return err
+}
+
+// startPhase waits for the start phase that spreads the replicas; it tells whether to go on.
+func (s *Source) startPhase(ctx context.Context) bool {
+	if s.cfg.JitterFraction <= 0 || s.cfg.DisableJitter {
+		return true
+	}
+
+	phase := time.Duration(s.jitterValue() * float64(min(s.cfg.PollInterval, maxStartPhase)))
+
+	return phase <= 0 || s.pause(ctx, phase, nil)
+}
+
+// pause waits with the scheduler, and tells whether it ended by itself or by a nudge: false when ctx is done.
+func (s *Source) pause(ctx context.Context, wait time.Duration, wake <-chan struct{}) bool {
+	return s.cfg.Scheduler.Wait(ctx, wait, wake) == nil
+}
+
+func (s *Source) wake() {
+	select {
+	case s.nudge <- struct{}{}:
+	default:
 	}
 }
 
@@ -239,28 +283,6 @@ func (s *Source) backoff(fails int) time.Duration {
 	ceiling := min(float64(s.cfg.PollInterval)*math.Pow(backoffFactor, float64(exp)), float64(s.cfg.BackoffMax))
 
 	return max(time.Duration(ceiling*(1-s.jitterValue()/2)), MinPollInterval)
-}
-
-// Poll runs one pass and sends its events on out. It is what Run calls, exposed so that a caller can run a pass when
-// it wants one. A failed pass sends nothing and returns an error that wraps [ErrPass].
-func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
-	s.passMu.Lock()
-	defer s.passMu.Unlock()
-
-	s.mu.Lock()
-	s.started++
-	s.mu.Unlock()
-
-	err := s.pass(ctx, out)
-
-	s.mu.Lock()
-	s.ended = s.started
-	s.lastErr = err
-	close(s.endCh)
-	s.endCh = make(chan struct{})
-	s.mu.Unlock()
-
-	return err
 }
 
 func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {

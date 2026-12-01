@@ -49,7 +49,8 @@ func TestRunServesTheFlagsSectionWithKeys(t *testing.T) {
 	t.Parallel()
 
 	rig := startRelay(t, &rigOptions{
-		plain:  "flags:\n  sources:\n    - {connection: " + connName + ", key: flags/a.yaml}\n  apiKeys: [" + tenantKey + "]\n",
+		plain: "flags:\n  sources:\n    - {connection: " + connName + ", key: flags/a.yaml}\n" +
+			"  apiKeys: [" + tenantKey + "]\n",
 		direct: func(s *store) { s.put("flags/a.yaml", []byte(flagYAML(1))) },
 	})
 	rig.awaitGeneration(1)

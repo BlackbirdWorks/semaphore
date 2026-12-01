@@ -10,7 +10,14 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 )
 
-const plainDoc = control + "flags:\n  sources:\n    - {connection: control, prefix: flags/}\n"
+const (
+	pathFirstSource = "flags.sources[0]"
+	nameUnknownKey  = "an unknown key"
+	nameNeither     = "neither"
+	connControl     = "control"
+)
+
+const plainDoc = control + "flags:\n  sources:\n    - {connection: " + connControl + ", prefix: flags/}\n"
 
 func TestFlags_Errors(t *testing.T) {
 	t.Parallel()
@@ -21,28 +28,40 @@ func TestFlags_Errors(t *testing.T) {
 			wantPath: "flags.sources", wantLine: 5,
 		},
 		{
-			name: "a source on a connection that is not there", doc: control + "flags:\n  sources:\n    - {connection: nope, key: a.yaml}\n",
-			wantErr: bootstrap.ErrDanglingReference, wantPath: "flags.sources[0].connection", wantLine: 6,
+			name:     "a source on a connection that is not there",
+			doc:      control + "flags:\n  sources:\n    - {connection: nope, key: a.yaml}\n",
+			wantErr:  bootstrap.ErrDanglingReference,
+			wantPath: "flags.sources[0].connection",
+			wantLine: 6,
 		},
 		{
 			name: "a source with no connection", doc: control + "flags:\n  sources:\n    - {key: a.yaml}\n",
 			wantErr: bootstrap.ErrMissingValue, wantPath: "flags.sources[0].connection", wantLine: 6,
 		},
 		{
-			name: "a source with a key and a prefix", doc: control + "flags:\n  sources:\n    - {connection: control, key: a.yaml, prefix: b/}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flags.sources[0]", wantLine: 6,
+			name:     "a source with a key and a prefix",
+			doc:      control + "flags:\n  sources:\n    - {connection: " + connControl + ", key: a.yaml, prefix: b/}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathFirstSource,
+			wantLine: 6,
 		},
 		{
-			name: "a source with neither", doc: control + "flags:\n  sources:\n    - {connection: control}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flags.sources[0]", wantLine: 6,
+			name:     "a source with neither",
+			doc:      control + "flags:\n  sources:\n    - {connection: " + connControl + "}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathFirstSource,
+			wantLine: 6,
 		},
 		{
-			name: "a key that leaves the connection", doc: control + "flags:\n  sources:\n    - {connection: control, key: ../a.yaml}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flags.sources[0]", wantLine: 6,
+			name:     "a key that leaves the connection",
+			doc:      control + "flags:\n  sources:\n    - {connection: " + connControl + ", key: ../a.yaml}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathFirstSource,
+			wantLine: 6,
 		},
 		{
 			name: "a segments entry on a connection that is not there",
-			doc: control + "flags:\n  sources:\n    - {connection: control, prefix: flags/}\n" +
+			doc: control + "flags:\n  sources:\n    - {connection: " + connControl + ", prefix: flags/}\n" +
 				"  segments:\n    - {connection: nope, key: s.yaml}\n",
 			wantErr: bootstrap.ErrDanglingReference, wantPath: "flags.segments[0].connection", wantLine: 8,
 		},
@@ -55,7 +74,7 @@ func TestFlags_Errors(t *testing.T) {
 			wantPath: "flags.apiKeys[0]", wantLine: 7,
 		},
 		{
-			name: "an unknown key", doc: plainDoc + "  name: other\n", wantErr: bootstrap.ErrUnknownKey,
+			name: nameUnknownKey, doc: plainDoc + "  name: other\n", wantErr: bootstrap.ErrUnknownKey,
 			wantPath: "flags.name", wantLine: 7,
 		},
 	})
@@ -67,17 +86,22 @@ func TestFlags_Forms(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr      error
 		name         string
 		doc          string
-		wantErr      error
-		wantFlags    bool
 		wantFlagSets int
+		wantFlags    bool
 	}{
-		{name: "neither", doc: control, wantErr: bootstrap.ErrNoFlagSets},
+		{name: nameNeither, doc: control, wantErr: bootstrap.ErrNoFlagSets},
 		{name: "an empty flagSets section", doc: control + "flagSets: {}\n", wantErr: bootstrap.ErrMissingValue},
 		{name: "only flags", doc: plainDoc, wantFlags: true},
 		{name: "only flag set files", doc: directDoc, wantFlagSets: 1},
-		{name: "both", doc: directDoc + "flags:\n  sources:\n    - {connection: control, key: shared.yaml}\n", wantFlags: true, wantFlagSets: 1},
+		{
+			name:         "both",
+			doc:          directDoc + "flags:\n  sources:\n    - {connection: " + connControl + ", key: shared.yaml}\n",
+			wantFlags:    true,
+			wantFlagSets: 1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -107,15 +131,16 @@ func TestFlags_Forms(t *testing.T) {
 func TestFlags_Valid(t *testing.T) {
 	t.Parallel()
 
-	doc := control + "flags:\n  sources:\n    - {connection: control, prefix: flags/}\n    - {connection: control, key: shared/flags.yaml}\n" +
-		"  segments:\n    - {connection: control, key: segments/eu.yaml}\n  apiKeys: [key-1, key-2]\n"
+	doc := control + "flags:\n  sources:\n    - {connection: " + connControl + ", prefix: flags/}\n" +
+		"    - {connection: " + connControl + ", key: shared/flags.yaml}\n" +
+		"  segments:\n    - {connection: " + connControl + ", key: segments/eu.yaml}\n  apiKeys: [key-1, key-2]\n"
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 	require.NoError(t, err)
 
 	assert.Equal(t, []bootstrap.FlagEntry{
-		{Connection: "control", Prefix: "flags/"}, {Connection: "control", Key: "shared/flags.yaml"},
+		{Connection: connControl, Prefix: "flags/"}, {Connection: connControl, Key: "shared/flags.yaml"},
 	}, cfg.Flags.Sources)
-	assert.Equal(t, []bootstrap.FlagEntry{{Connection: "control", Key: "segments/eu.yaml"}}, cfg.Flags.Segments)
+	assert.Equal(t, []bootstrap.FlagEntry{{Connection: connControl, Key: "segments/eu.yaml"}}, cfg.Flags.Segments)
 	assert.Equal(t, []string{"key-1", "key-2"}, cfg.Flags.APIKeys)
 }

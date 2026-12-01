@@ -46,7 +46,7 @@ type ProblemError struct{ msg string }
 func (e *ProblemError) Error() string { return e.msg }
 
 // Problemf returns a [ProblemError].
-func Problemf(format string, args ...any) error {
+func Problemf(format string, args ...any) *ProblemError {
 	return &ProblemError{msg: fmt.Sprintf(format, args...)}
 }
 

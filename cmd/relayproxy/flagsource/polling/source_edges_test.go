@@ -17,6 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
+const otherFile = "other.yaml"
+
 // changing is a store whose object has other bytes each time it is read, as a file that a writer still writes.
 type changing struct {
 	manifestreader.NoLifecycle
@@ -205,7 +207,7 @@ func TestSource_Run_JitterAndStartPhase(t *testing.T) {
 	}{
 		{name: "a value of the middle", jitter: func() float64 { return 0.5 }, want: 2500 * time.Millisecond},
 		{name: "a value above one", jitter: func() float64 { return 7 }, want: 5 * time.Second},
-		{name: "not a number", jitter: func() float64 { return math.NaN() }},
+		{name: "not a number", jitter: math.NaN},
 		{name: "a negative value", jitter: func() float64 { return -1 }},
 	}
 
@@ -285,16 +287,19 @@ func TestSource_Run_TimerScheduler(t *testing.T) {
 }
 
 // The flag set of the bootstrap file is sent as a flag set file whose content is the section: nothing is read from a
-// store for it, its flag files are listed and read like the ones of any flag set file, and what changes below its prefix
+// store for it, its flag files are listed and read like the ones of any flag set file, and what changes below its
+// prefix
 // is sent again.
 func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 	t.Parallel()
 
-	store := newMemStore(map[string]string{"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2), "other.yaml": flagFile(3)})
+	store := newMemStore(
+		map[string]string{"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2), otherFile: flagFile(3)},
+	)
 
 	def := &flagsource.SetFile{
 		Name: flagsource.DefaultFlagSetName, APIKeys: []string{"key-a"},
-		Flags: []flagsource.Entry{{Connection: connSrc, Prefix: "flags/"}, {Connection: connSrc, Key: "other.yaml"}},
+		Flags: []flagsource.Entry{{Connection: connSrc, Prefix: "flags/"}, {Connection: connSrc, Key: otherFile}},
 	}
 	src := newSource(t, store, func(c *polling.Config) { c.Default = def })
 
@@ -307,12 +312,12 @@ func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 	assert.Contains(t, string(set.Bytes), "name: default")
 	assert.Equal(t, []flagsource.Ref{flagsource.BootstrapRef()}, events[1].Present)
 
-	var keys []string
+	keys := make([]string, 0, len(set.Files))
 	for _, file := range set.Files {
 		keys = append(keys, file.Ref.Key)
 	}
 
-	assert.Equal(t, []string{"flags/a.yaml", "flags/b.yaml", "other.yaml"}, keys, "in key order, the entries in order")
+	assert.Equal(t, []string{"flags/a.yaml", "flags/b.yaml", otherFile}, keys, "in key order, the entries in order")
 	assert.Equal(t, 0, store.getsOf(flagsource.BootstrapRef().Key), "no read of the flag set itself")
 
 	// nothing changed: only the end of the pass
@@ -339,7 +344,7 @@ func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 	// the section changes in a reload: the same section is no change, another is
 	assert.False(t, src.SetDefault(def))
 	assert.True(t, src.SetDefault(&flagsource.SetFile{
-		Name: flagsource.DefaultFlagSetName, Flags: []flagsource.Entry{{Connection: connSrc, Key: "other.yaml"}},
+		Name: flagsource.DefaultFlagSetName, Flags: []flagsource.Entry{{Connection: connSrc, Key: otherFile}},
 	}))
 
 	events, err = pass(t, src)

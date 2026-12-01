@@ -17,6 +17,8 @@ import (
 // Unknown fields of the flag files and of the segments files are counted per kind: /info shows the count and bounded
 // paths (never a value), the gauge exports every kind, the log says it once per kind when the count changes, and a file
 // that is clean again clears all three.
+const segsName = "segs"
+
 func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 	t.Parallel()
 
@@ -30,11 +32,11 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 		"  defaultRule: {extraRule: 1, name: default, variation: enabled}\n"
 	rig.flags[flagsObject] = []byte(flagWithExtra)
 	rig.segments = map[string][]byte{
-		"segs": []byte("apiVersion: semaphore/v1\nkind: Segments\nextraSeg: true\n" +
+		segsName: []byte("apiVersion: semaphore/v1\nkind: Segments\nextraSeg: true\n" +
 			"segments:\n  - name: beta\n    members: [u1]\n"),
 	}
 	rig.sets = []controlplane.FlagSet{{
-		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{"segs"}, APIKeys: []string{tenantKey},
+		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{segsName}, APIKeys: []string{tenantKey},
 	}}
 	rig.publish(t)
 	rig.poll(t)
@@ -46,8 +48,8 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 	assert.Contains(t, string(evalBody), `"value":true`)
 
 	unknown := func() []model.UnknownFieldsInfo {
-		code, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
-		require.Equal(t, http.StatusOK, code)
+		infoCode, _, body := do(t, http.MethodGet, rig.url+"/info", "", nil)
+		require.Equal(t, http.StatusOK, infoCode)
 		assert.NotContains(t, string(body), secretValue)
 
 		var info model.InfoResponse
@@ -88,7 +90,7 @@ semaphore_config_unknown_fields{kind="segments"} 1
 	// clean files clear /info, the gauge and write one cleared line per kind
 	rig.flags[flagsObject] = []byte(flagsYAML)
 	rig.segments = map[string][]byte{
-		"segs": []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [u1]\n"),
+		segsName: []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [u1]\n"),
 	}
 	rig.publish(t)
 	rig.poll(t)
