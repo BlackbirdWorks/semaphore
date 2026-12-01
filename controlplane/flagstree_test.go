@@ -653,3 +653,39 @@ func TestFlagsTree_ReadEntries_Limits(t *testing.T) {
 		})
 	}
 }
+
+// FuzzFlagsTree_ReadEntries holds ReadEntries to the read of the whole file: whatever text it accepts, the whole read
+// accepts, with the same flags.
+func FuzzFlagsTree_ReadEntries(f *testing.F) {
+	for _, seed := range []string{
+		"a: {variations: {v: 1}, defaultRule: {variation: v}}\n",
+		"a: {variations: {v: 1}, defaultRule: {variation: v}, scheduledRollout: [{date: 2025-06-15T12:00:00Z}]}\n",
+		"a: {variations: {v: [1, [2]]}, defaultRule: {variation: v}, note: x}\nb:\n",
+		"a: 5\n",
+		"a: {variations: {v: 1}}\n---\nb: 1\n",
+		"\"\": {variations: {v: 1}, defaultRule: {variation: v}}\n",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, data string) {
+		tree, err := controlplane.ParseFlagsTree([]byte(data))
+		if err != nil {
+			return
+		}
+
+		entries, plain := tree.Entries()
+		if !plain {
+			return
+		}
+
+		got, _, err := tree.ReadEntries(entries)
+		if err != nil {
+			return
+		}
+
+		want, wantErr := readWhole(data)
+		require.NoError(t, wantErr, "ReadEntries accepts what the whole read refuses")
+		require.Equal(t, want, got)
+	})
+}
