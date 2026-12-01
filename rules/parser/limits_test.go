@@ -74,7 +74,7 @@ func TestNewEvaluator_Limits(t *testing.T) {
 		},
 		{name: "closers without openers are the parser's", rule: strings.Repeat(")", 5000), wantSyntax: true},
 		{name: "closed groups do not add up", rule: strings.Repeat("(a eq 1) and ", 300) + aEqOne},
-		{name: "path at the limit", rule: pathRule(parser.MaxPathDepth), wantAllocs: 567, wantMiB: 0.03},
+		{name: "path at the limit", rule: pathRule(parser.MaxPathDepth)},
 		{
 			name: "path over the limit", rule: pathRule(parser.MaxPathDepth + 1),
 			wantLimit: parser.LimitPath, wantValue: parser.MaxPathDepth + 1, wantMax: parser.MaxPathDepth,
@@ -268,7 +268,7 @@ func TestNewEvaluator_LimitsAllocationsBudget(t *testing.T) {
 		{name: "5 terms", rule: termsRule(5), wantAllocs: 275, wantMiB: 0.02},
 		{name: "20 terms", rule: termsRule(20), wantAllocs: 878, wantMiB: 0.06},
 		{name: "nesting at the limit", rule: "not " + parenNest(parser.MaxNestingDepth), wantAllocs: 2096, wantMiB: 0.16},
-		{name: "path at the limit", rule: pathRule(parser.MaxPathDepth)},
+		{name: "path at the limit", rule: pathRule(parser.MaxPathDepth), wantAllocs: 567, wantMiB: 0.03},
 		{name: "list of equal ints at the limit", rule: intListRule(parser.MaxListElements), wantAllocs: 4500148, wantMiB: 351.3},
 		{name: "list of strings at the limit", rule: "a in [" + strings.Join(strList, ",") + "]", wantAllocs: 4000760, wantMiB: 413.7},
 		{name: "tokens at the limit", rule: termsRule((parser.MaxTokens + 1) / 4), wantAllocs: 500113, wantMiB: 40.6},
