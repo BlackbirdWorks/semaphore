@@ -172,14 +172,15 @@ On `SIGTERM` the relay fails `/readyz` (503 `shutting-down`) and keeps serving f
 balancers stop sending traffic before the listeners close. Then it stops within `server.shutdown.timeout` (default
 `15s`), see the [bootstrap file page](bootstrap-config.md#shutdown).
 
-- Set `terminationGracePeriodSeconds` to at least `drainDelay + timeout` plus a margin (for example 10 seconds), or the
-  kubelet sends `SIGKILL` first. With `drainDelay: 10s` and the default timeout: `terminationGracePeriodSeconds: 35`.
+- Set `terminationGracePeriodSeconds` to at least `drainDelay + timeout + 3 seconds` (the last OpenTelemetry flush, when a
+  collector does not answer) plus a margin (for example 10 seconds), or the kubelet sends `SIGKILL` first. With
+  `drainDelay: 10s` and the default timeout: `terminationGracePeriodSeconds: 38`.
 - A `preStop` hook is not needed: the drain delay does what a `sleep` in `preStop` does.
 - A shutdown that ends in the hard stop exits with status 1.
 
 ```yaml
 spec:
-  terminationGracePeriodSeconds: 35
+  terminationGracePeriodSeconds: 38
   containers:
     - name: semaphore
       env:

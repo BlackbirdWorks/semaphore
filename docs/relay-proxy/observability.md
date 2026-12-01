@@ -66,6 +66,20 @@ With tracing on, the relay records a span for each call it makes to serve flags,
 - **S3 and SQS** are traced by the AWS SDK itself: one client span for each operation (`S3.GetObject`, `SQS.ReceiveMessage`), with the attempts of a retry and the HTTP call below it. The SDK does not add trace headers to its requests.
 - **Redis and Valkey** use the standard instrumentation of their clients. The commands are traced by name; the arguments (the members of a set) are not recorded.
 
+How many spans, and what happens to them:
+
+- Each S3 request is about 11 spans (the operation, its attempt and the HTTP call below it, and the SDK's internal steps), and the poll pass is one more.
+- A poll pass with nothing changed asks for the flag set folder and, for the flag files, the folder they are in (a listing) or each file alone (a `HEAD`). Measured on the S3 emulator:
+
+| Steady-state pass | Requests | Spans |
+|---|---|---|
+| 1 flag file | 2 | 23 |
+| 10 flag files in one folder | 2 | 23 |
+| 10 flag files, each in a folder of its own | 11 | 122 |
+
+- Export is asynchronous: the spans wait in the queue of the batch processor, and a full queue drops spans. It never blocks the relay.
+- The standard variables keep the volume in check: `OTEL_BSP_MAX_QUEUE_SIZE` (default 2048) and `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` for the queue, `OTEL_TRACES_SAMPLER` with `OTEL_TRACES_SAMPLER_ARG` (for example `parentbased_traceidratio` and `0.1`) to keep a share of the traces.
+
 Baggage is passed on to the HTTP calls and nothing more: it never reaches the evaluation of a flag, and it is not copied onto the spans. A cancelled call is recorded as an error span, as the libraries record it. An HTTP span holds the URL of the request as it is, query string included: the relay puts no credential in a URL (the headers carry them, and no header is recorded).
 
 To see the traces of the sources and the stores, turn tracing on as above, for example:
@@ -103,12 +117,29 @@ When OpenTelemetry is configured (an OTLP endpoint is set and `OTEL_SDK_DISABLED
 
 - **Go runtime metrics**: `go.memory.used`, `go.memory.allocated`, `go.goroutine.count`, `go.processor.limit`, `go.schedule.duration`, `go.config.gogc`, etc.
 - **HTTP server metrics**: `http.server.request.duration`, etc., with the `http.route` attribute.
+- **Client metrics** of the calls the relay makes, from the libraries that trace them (the table below).
 
 Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment variables, with the SDK's default export interval.
 
 - Set `OTEL_METRICS_EXPORTER=none` for trace-only backends.
 - Export failures are logged and never block requests. When OpenTelemetry is unconfigured, nothing is initialized.
 - This does not change the Prometheus [`/metrics`](#metrics) endpoint.
+
+The client metrics are emitted by the libraries, with their own names and attributes, and only when OpenTelemetry metrics are on:
+
+| Metric | Library | When |
+|---|---|---|
+| `http.client.request.duration` (s) | `otelhttp` | each request to an HTTP flag source |
+| `http.client.request.body.size` (By) | `otelhttp` | each request to an HTTP flag source |
+| `valkey_command_duration_seconds` (s) | `valkeyotel` | each command sent to a Valkey segment store |
+| `valkey_command_errors` | `valkeyotel` | each command that failed |
+| `valkey_dial_attempt`, `valkey_dial_success` | `valkeyotel` | each connection attempt to a Valkey store |
+| `valkey_dial_conns` | `valkeyotel` | the open connections to a Valkey store (up and down counter) |
+| `valkey_dial_latency` (s) | `valkeyotel` | the time of each connection attempt |
+| `valkey_do_cache_hits`, `valkey_do_cache_miss` | `valkeyotel` | only for client-side caching, which the relay does not use: no point is recorded |
+
+- Redis (`redisotel`) and S3 and SQS (the AWS SDK) record spans only: they emit no metric.
+- These are OpenTelemetry metrics, sent to the OTLP endpoint. They are not on the Prometheus `/metrics` endpoint, and no existing metric changed its name.
 
 ### Is it running?
 
@@ -122,7 +153,7 @@ Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment 
 - `GET /info` (on the `ops` listener when there is one) has the same facts in `openTelemetry`.
 - At the `debug` level the logs of the SDK itself (exporter created, spans exported, batch dropped) go to the log of the relay; at the other levels they are silent.
 - Export is always asynchronous and non-blocking (a batch processor and a periodic reader): a slow or dead collector costs dropped telemetry, never request latency.
-- At shutdown the relay flushes the spans and metrics after the servers have drained, for at most 3 seconds of its own: with a short `gracePeriod` the flush does not take time from the drain of the requests, and a collector that does not answer costs one `warn` line, the lost data, and at most those 3 seconds more.
+- At shutdown OpenTelemetry stops last, after the servers have drained and the core has stopped, so that the spans of the whole shutdown are sent. It has 3 seconds of its own, not taken from `server.shutdown.timeout`. A collector that does not answer costs one `warn` line, the spans and metrics not yet sent, and at most those 3 seconds more: the longest shutdown is the drain delay plus the timeout plus 3 seconds.
 - A failing collector gives an `OTel error` line at `error` level for each failed export, one per export attempt: the batch processor exports in batches, so the rate is about one line per batch or per metric interval, not one per span.
 
 ---

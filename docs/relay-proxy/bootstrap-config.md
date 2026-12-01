@@ -397,10 +397,13 @@ The steps run in this order:
 3. The change streams close, so that their clients reconnect elsewhere and the server can drain.
 4. The HTTP servers stop gracefully: the requests in flight finish.
 5. The core stops: the event queues are flushed to the exporters and the cache directory is written.
+6. OpenTelemetry stops last, so that the spans of the steps above are exported: it flushes the spans and the metrics
+   within its own 3 seconds, which do not come out of the timeout.
 
 The timeout (`server.shutdown.timeout`, or `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) starts after the drain delay and
-bounds steps 3 to 5. The drain delay is not part of it, so the longest a shutdown takes is the drain delay plus the
-timeout. When the timeout ends first the relay stops hard: the servers close, the requests still in flight are cut, the
+bounds steps 3 to 5. Neither the drain delay nor step 6 is part of it, so the longest a shutdown takes is the drain delay
+plus the timeout, plus up to 3 seconds for the last OpenTelemetry flush when a collector does not answer (one `warn`
+line, and the spans not yet sent are lost). When the timeout ends first the relay stops hard: the servers close, the requests still in flight are cut, the
 log lists what was cut (`shutdown: stopped hard`), and the process exits with status 1. A clean shutdown exits with 0.
 Both settings are read at the start (a reload does not change them), are durations of at most `10m` (the timeout is positive, the drain delay may be `0s`), and the variable wins over the file, and a value that does not parse
 stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for Kubernetes.
