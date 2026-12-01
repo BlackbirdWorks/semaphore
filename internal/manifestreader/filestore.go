@@ -53,7 +53,7 @@ const (
 // The ETag is the quoted sha256 of the bytes. A conditional Get reads the file to decide: an unchanged file is
 // answered with [ErrNotModified] after one streaming pass that allocates a fixed buffer and returns no body, a
 // changed one costs a second pass. The answer never relies on the size or the modification time of the file, so
-// a rewrite that keeps both is still seen. See docs/concepts/control-plane-file-store.md.
+// a rewrite that keeps both is still seen. See docs/concepts/directory-flag-source.md.
 //
 // VersionID is not supported: a file has no versions, so a request for one is answered with [ErrNotFound]. The
 // store holds no state and is safe for concurrent use; the root is opened on each call, so a root that is

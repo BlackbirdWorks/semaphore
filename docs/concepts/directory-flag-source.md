@@ -75,4 +75,4 @@ Kubernetes mounts a ConfigMap as a tree of relative links, swapped atomically on
 - A process that runs as root reads a file whatever its mode.
 - A network file system that hangs inside a read hangs that poll until the call returns.
 
-See [how the relay picks up changes](control-plane-polling.md) for limits, failures and the cache directory.
+See [how the relay picks up changes](picking-up-changes.md) for limits, failures and the cache directory.

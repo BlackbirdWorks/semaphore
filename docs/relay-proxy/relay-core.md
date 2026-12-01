@@ -11,7 +11,7 @@ says what runs, what a reload changes, and how the relay stops.
 - **Cache directory**: opened if `controlPlane.cacheDir` is set. A directory that cannot be used (a file, a
   world-writable directory, locked by another process) never stops the relay: it runs without one and the status says
   why.
-- **Polling**: looks at the sources with conditional requests and fetches only the objects that changed. See [how the relay picks up changes](../concepts/control-plane-polling.md).
+- **Polling**: looks at the sources with conditional requests and fetches only the objects that changed. See [how the relay picks up changes](../concepts/picking-up-changes.md).
 - **Exporters and notifiers**: the pipelines of the `exporters` and `notifiers` sections.
 
 The relay serves an empty runtime until the first look at the flag set files has ended. A start error names the setting at fault, for

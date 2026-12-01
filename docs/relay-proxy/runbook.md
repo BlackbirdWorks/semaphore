@@ -134,7 +134,7 @@ Run a change on a few replicas first, then give it to everyone.
 | Log | `"cache directory: save failed, polling goes on"`. |
 
 The relay keeps serving. Fix the disk or the permissions of the directory ([security](security.md#cache-directory)).
-At the start, `"cache directory: manifest copy is corrupt, starting empty"` says the saved copy was not used and the
+At the start, `"cache directory: the cached copy of the flag data is corrupt, starting empty"` says the saved copy was not used and the
 relay read the store.
 
 ## Segment store outages

@@ -45,7 +45,7 @@ Every key, its default and its allowed values are in the [schema reference](../r
 | `caBundleFile` | PEM file of extra certificate authorities, for a private store |
 | `timeouts`, `retry` | Connect and request timeouts, retry attempts and backoff |
 
-A `file` connection is described in [directory as flag source](control-plane-file-store.md). Flag set sources use `s3` or `file` connections.
+A `file` connection is described in [directory as flag source](directory-flag-source.md). Flag set sources use `s3` or `file` connections.
 
 ## Credentials
 

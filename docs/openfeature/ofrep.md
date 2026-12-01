@@ -48,7 +48,7 @@ re-fetch that a change notification triggered, with the values of the notificati
 - If the request names a configuration the replica has not loaded, the replica looks at the bucket at once and
   answers with what it has afterwards. The wait is bounded to 2 seconds, and the answer is never an error.
 - A replica starts at most one such check per second, however many requests carry a value it does not know, see
-  [how the relay picks up changes](../concepts/control-plane-polling.md#how-fast-a-change-arrives).
+  [how the relay picks up changes](../concepts/picking-up-changes.md#how-fast-a-change-arrives).
 - A value that is not a unix time or an ISO 8601 date-time is ignored.
 - `If-None-Match` still decides `304` after the check: a provider that sends its previous tag with the parameters gets
   the new body (`200`) from a replica that was behind.

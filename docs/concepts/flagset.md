@@ -75,7 +75,7 @@ A flag set lists all its keys in `apiKeys`, so a rotation does not fail a reques
 2. Wait until every serving relay replica has looked at the bucket: `config.flagSources.lastPass` of `/info` on each
    replica is later than your change. A replica that has not looked yet answers `401` to the new key.
    - A replica starts within `flagSets.pollInterval` plus `jitter` (60 s plus 10 % at the defaults), see
-     [how fast a change arrives](control-plane-polling.md#how-fast-a-change-arrives).
+     [how fast a change arrives](picking-up-changes.md#how-fast-a-change-arrives).
    - A failed look makes it longer, so check `lastPass` instead of waiting a fixed time.
 3. Move the clients to the new key.
 4. Remove the old key from the file, once no client uses the old key.
@@ -98,5 +98,5 @@ The relay keeps serving the last good content. What a client sees:
 After a restart with a cache directory, the saved state restores the last good files. A flag whose definition fails
 validation then has no earlier definition: it is absent until the file is fixed.
 
-See [live reload](live-reload.md) for how a new generation is applied and [how the relay picks up changes](control-plane-polling.md)
+See [live reload](live-reload.md) for how a new generation is applied and [how the relay picks up changes](picking-up-changes.md)
 for how it is fetched. Evaluation answers are the same as in the Go module.

@@ -1,7 +1,7 @@
 # Live reload
 
 The relay changes what it serves while it runs: no restart and no failed in-flight request. When a flag set file or a flag file
-changes in the bucket (see [how the relay picks up changes](control-plane-polling.md)), the relay validates it, builds the new flag sets off to the
+changes in the bucket (see [how the relay picks up changes](picking-up-changes.md)), the relay validates it, builds the new flag sets off to the
 side, and switches to them in one step. A request sees the old flags or the new ones, never a mix.
 
 A generation that fails validation is rejected whole and the relay keeps serving the last good one. It reports the
@@ -9,7 +9,7 @@ reason in the status (`/info`) and in the logs.
 
 ## What triggers a reload
 
-- A change in a flag set file, a flag file or a segments file, found by the poll (see [what a look does](control-plane-polling.md#what-a-look-does)).
+- A change in a flag set file, a flag file or a segments file, found by the poll (see [what a look does](picking-up-changes.md#what-a-look-does)).
 - `SIGHUP`, which reads the bootstrap file again. Only `auth.adminKeys` and `flagSets.sources` apply in place. Every other change waits for a
   restart and is listed in `config.pendingRestart` of `/info`. The table of settings is in the
   [bootstrap file reference](../relay-proxy/bootstrap-config.md#reload-of-each-setting).

@@ -25,9 +25,7 @@ func identifierPages() []string {
 		docsRoot + "/relay-proxy/runbook.md",
 		docsRoot + "/relay-proxy/security.md",
 		docsRoot + "/concepts/live-reload.md",
-		docsRoot + "/concepts/manifest-and-documents.md",
-		docsRoot + "/concepts/control-plane-polling.md",
-		docsRoot + "/go-module/document-versioning.md",
+		docsRoot + "/concepts/picking-up-changes.md",
 	}
 }
 

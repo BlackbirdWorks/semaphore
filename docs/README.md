@@ -33,8 +33,8 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Live reload](concepts/live-reload.md) (what a reload keeps, flag-set states, what needs a restart)
 - [Connections](concepts/connections.md)
 - [Events and notifiers](concepts/events-and-notifiers.md)
-- [How the relay picks up changes](concepts/control-plane-polling.md) (poll settings, failures, cache directory, metrics)
-- [Directory as flag source](concepts/control-plane-file-store.md)
+- [How the relay picks up changes](concepts/picking-up-changes.md) (poll settings, failures, cache directory, metrics)
+- [Directory as flag source](concepts/directory-flag-source.md)
 - [Retrievers](concepts/retriever.md), [exporters](concepts/exporter.md), [notifiers](concepts/notifier.md)
 
 ## Configure flags
