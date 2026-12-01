@@ -21,7 +21,10 @@ const (
 	// pipeWait is how long Run waits for the output pipes after the context ended.
 	pipeWait   = 10 * time.Second
 	e2eTimeout = 5 * time.Minute
-	sentinel   = "@@docs-test-block@@"
+	// buildTimeout bounds the two builds alone, apart from the run of the page: a runner with a cold build cache that
+	// also compiles the tests of other packages needs more than the run does.
+	buildTimeout = 15 * time.Minute
+	sentinel     = "@@docs-test-block@@"
 )
 
 // build compiles a command of the repository into dir.
@@ -64,13 +67,13 @@ func readTrimmed(path string) string {
 func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Context)) {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(t.Context(), e2eTimeout)
-	t.Cleanup(cancel)
-
 	bin, work := t.TempDir(), t.TempDir()
 
-	build(ctx, t, bin, "semaphore", "./cmd/relayproxy")
-	build(ctx, t, bin, "semaphore-cli", "./cmd/cli")
+	buildCtx, stopBuild := context.WithTimeout(t.Context(), buildTimeout)
+	defer stopBuild()
+
+	build(buildCtx, t, bin, "semaphore", "./cmd/relayproxy")
+	build(buildCtx, t, bin, "semaphore-cli", "./cmd/cli")
 
 	var script strings.Builder
 
@@ -97,6 +100,10 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 	require.NotEmpty(t, wantOutputs)
 
 	runnable := strings.ReplaceAll(script.String(), examplePort, freePort(t))
+
+	// the run has its own time, which starts when the binaries are built
+	ctx, cancel := context.WithTimeout(t.Context(), e2eTimeout)
+	t.Cleanup(cancel)
 
 	t.Cleanup(func() {
 		killRelay(work)
