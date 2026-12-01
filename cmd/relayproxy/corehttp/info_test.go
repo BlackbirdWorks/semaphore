@@ -3,10 +3,16 @@ package corehttp_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -19,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
@@ -313,4 +320,293 @@ func TestInfo_RequestLimits(t *testing.T) {
 			assert.Equal(t, tt.want, got.RequestLimits)
 		})
 	}
+}
+
+// unknownFlagFile is a flag file with one flag that carries count unknown fields, named by prefix.
+func unknownFlagFile(flag, prefix string, count int) []byte {
+	var doc strings.Builder
+
+	doc.WriteString(
+		flag + ":\n  variations: {enabled: true, disabled: false}\n  defaultRule: {name: default, variation: enabled}\n",
+	)
+
+	for i := range count {
+		fmt.Fprintf(&doc, "  %s%02d: 1\n", prefix, i)
+	}
+
+	return []byte(doc.String())
+}
+
+func configInfoOf(t *testing.T, base string) *model.InfoResponse {
+	t.Helper()
+
+	code, _, body := do(t, http.MethodGet, base+"/info", "", nil)
+	require.Equal(t, http.StatusOK, code)
+
+	var info model.InfoResponse
+	require.NoError(t, json.Unmarshal(body, &info))
+	require.NotNil(t, info.Config)
+
+	return &info
+}
+
+// The fields of /info are sorted as strings, prefix included, and the limit of ten applies to that order. The objects
+// are named by the relay (the name of a flag file is made of the hash of its place and of its content), so the test
+// reads the names from /info and sorts the paths itself. The order of names that are prefixes of each other ("a-b"
+// before "a") is pinned by the test of the allocations below, with names that the test chooses.
+func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		countA    int
+		countAB   int
+		wantCount int
+		wantLen   int
+	}{
+		{name: "one field each", countA: 1, countAB: 1, wantCount: 2, wantLen: 2},
+		{name: "the limit cuts the sorted list", countA: 8, countAB: 8, wantCount: 16, wantLen: 10},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newV2With(t, &v2Options{cold: true})
+			rig.flags = map[string][]byte{
+				"a":   unknownFlagFile("flag-a", "f", tt.countA),
+				"a-b": unknownFlagFile("flag-ab", "f", tt.countAB),
+			}
+			rig.sets = []controlplane.FlagSet{
+				{Name: setName, Sources: []string{"a", "a-b"}, APIKeys: []string{tenantKey}},
+			}
+			rig.publish(t)
+			rig.poll(t)
+
+			info := configInfoOf(t, rig.opsURL)
+
+			names := map[string]string{}
+			for _, obj := range info.Config.FlagSources.Objects {
+				names[obj.Key] = obj.Name
+			}
+
+			require.Contains(t, names, "flags/a.yaml")
+			require.Contains(t, names, "flags/a-b.yaml")
+
+			var want []string
+
+			for i := range tt.countA {
+				want = append(want, fmt.Sprintf("%s/flag-a.f%02d", names["flags/a.yaml"], i))
+			}
+
+			for i := range tt.countAB {
+				want = append(want, fmt.Sprintf("%s/flag-ab.f%02d", names["flags/a-b.yaml"], i))
+			}
+
+			slices.Sort(want)
+
+			assert.Equal(t, []model.UnknownFieldsInfo{
+				{Kind: controlplane.KindFlags, Fields: want[:tt.wantLen], Count: tt.wantCount},
+			}, info.Config.UnknownFields)
+		})
+	}
+}
+
+// After a restart from the cache directory the relay serves the restored documents, and /info describes them: the
+// unknown fields of the flag files are there before any pass over the store.
+func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
+	t.Parallel()
+
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true})
+
+	first.flags[flagsObject] = unknownFlagFile("bool-flag", "future", 1)
+	first.publish(t)
+	first.tick(t)
+	first.awaitGeneration(t, 2) // generation 1 is the empty first pass of the cold start
+
+	want := configInfoOf(t, first.opsURL).Config.UnknownFields
+	require.Len(t, want, 1)
+	assert.Equal(t, controlplane.KindFlags, want[0].Kind)
+	assert.Contains(t, want[0].Fields[0], "/bool-flag.future00")
+
+	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
+	defer cancel()
+
+	require.NoError(t, first.core.Shutdown(ctx))
+
+	if os.Geteuid() == 0 {
+		t.Skip("a store directory that can not be read needs a user without the right to read it")
+	}
+
+	// the store is down for the second start: only the cache directory has the documents
+	second := newV2With(t, &v2Options{
+		cacheDir: cacheDir, cold: true, down: true, dir: filepath.Join(t.TempDir(), "down"),
+	})
+	second.awaitGeneration(t, 2)
+
+	require.Equal(t, cachestate.RestoreRestored, second.core.Status().Source.State.Restore)
+	assert.Equal(t, want, configInfoOf(t, second.opsURL).Config.UnknownFields)
+}
+
+// A file in a source that is listed later claims the API key of a flag set of an earlier source: on the running relay
+// and on one that starts with both files, the key answers the flag set of the earlier source, and /info lists the
+// planted file as invalid with the reason.
+func TestInfo_EarlierSourceWinsAClaim(t *testing.T) {
+	t.Parallel()
+
+	const planted = "team-b/planted.yaml"
+
+	plant := func(rig *v2) {
+		rig.put("team-b/flags.yaml", []byte(flagsYAML))
+		rig.put(planted, []byte("apiKeys: ["+tenantKey+"]\nflags:\n  - {key: team-b/flags.yaml}\n"))
+	}
+
+	tests := []struct {
+		name string
+		// plantFirst writes the planted file before the relay starts: a start that finds both files
+		plantFirst bool
+	}{
+		{name: "the file is planted while the relay runs"},
+		{name: "the relay starts with both files", plantFirst: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir() + "/control"
+
+			if tt.plantFirst {
+				rig := newV2With(t, &v2Options{cold: true, dir: dir})
+				plant(rig)
+			}
+
+			rig := newV2With(
+				t,
+				&v2Options{dir: dir, moreSources: "    - {connection: " + connName + ", prefix: team-b/}\n"},
+			)
+
+			if !tt.plantFirst {
+				plant(rig)
+
+				ctx, cancel := context.WithTimeout(t.Context(), waitBound)
+				defer cancel()
+
+				_, err := rig.core.Refresh(ctx)
+				require.NoError(t, err)
+			}
+
+			status, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"bool-flag", userCtx, keyHeader(tenantKey))
+			assert.Equal(t, http.StatusOK, status, "the key still answers the flag set of the earlier source")
+
+			info := configInfoOf(t, rig.opsURL).Config.FlagSources
+			require.NotNil(t, info)
+
+			var reason string
+
+			for _, inv := range info.Invalid {
+				if inv.File == connName+"/"+planted {
+					reason = inv.Reason
+				}
+			}
+
+			assert.Contains(t, reason, "in an earlier source")
+			assert.NotContains(t, reason, tenantKey)
+		})
+	}
+}
+
+// Unknown fields of the flag files and of the segments files are counted per kind: /info shows the count and bounded
+// paths (never a value), the gauge exports every kind, the log says it once per kind when the count changes, and a file
+// that is clean again clears all three.
+const segsName = "segs"
+
+func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
+	t.Parallel()
+
+	logs := &lockedBuffer{}
+	rig := newV2With(t, &v2Options{cold: true, logger: newTestLogger(logs)})
+
+	const secretValue = "secret-value-never-logged"
+
+	flagWithExtra := "bool-flag:\n  futureFlag: " + secretValue + "\n" +
+		"  variations: {enabled: true, disabled: false}\n" +
+		"  defaultRule: {extraRule: 1, name: default, variation: enabled}\n"
+	rig.flags[flagsObject] = []byte(flagWithExtra)
+	rig.segments = map[string][]byte{
+		segsName: []byte("apiVersion: semaphore/v1\nkind: Segments\nextraSeg: true\n" +
+			"segments:\n  - name: beta\n    members: [u1]\n"),
+	}
+	rig.sets = []controlplane.FlagSet{{
+		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{segsName}, APIKeys: []string{tenantKey},
+	}}
+	rig.publish(t)
+	rig.poll(t)
+
+	// the flags still evaluate
+	code, _, evalBody := do(t, http.MethodPost, rig.url+pathOFREPOne+"bool-flag",
+		`{"context":{"targetingKey":"u"}}`, keyHeader(tenantKey))
+	require.Equal(t, http.StatusOK, code)
+	assert.Contains(t, string(evalBody), `"value":true`)
+
+	unknown := func() []model.UnknownFieldsInfo {
+		infoCode, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
+		require.Equal(t, http.StatusOK, infoCode)
+		assert.NotContains(t, string(body), secretValue)
+
+		var info model.InfoResponse
+		require.NoError(t, json.Unmarshal(body, &info))
+		require.NotNil(t, info.Config)
+
+		return info.Config.UnknownFields
+	}
+
+	got := unknown()
+	require.Len(t, got, 2)
+	assert.Equal(t, controlplane.KindFlags, got[0].Kind)
+	assert.Equal(t, 2, got[0].Count)
+	assert.Len(t, got[0].Fields, 2)
+	assert.Equal(t, controlplane.KindSegments, got[1].Kind)
+	assert.Equal(t, 1, got[1].Count)
+	assert.Len(t, got[1].Fields, 1)
+
+	helpUnknown := "# HELP semaphore_config_unknown_fields Unknown fields counted in flag files and segments files by " +
+		"kind (flags, segments).\n"
+	wantMetrics := helpUnknown + `
+# TYPE semaphore_config_unknown_fields gauge
+semaphore_config_unknown_fields{kind="flags"} 2
+semaphore_config_unknown_fields{kind="segments"} 1
+`
+	require.NoError(t, testutil.GatherAndCompare(
+		rig.metrics.Registry, strings.NewReader(wantMetrics), "semaphore_config_unknown_fields",
+	))
+
+	logText := logs.all()
+	assert.NotContains(t, logText, secretValue)
+	assert.Equal(t, 2, strings.Count(logText, `msg="unknown fields in flag files and segments files"`))
+
+	// a pass that finds the same files writes no more lines
+	rig.refreshWithoutChange(t)
+	assert.Equal(t, 2, strings.Count(logs.all(), `msg="unknown fields in flag files and segments files"`))
+
+	// clean files clear /info, the gauge and write one cleared line per kind
+	rig.flags[flagsObject] = []byte(flagsYAML)
+	rig.segments = map[string][]byte{
+		segsName: []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [u1]\n"),
+	}
+	rig.publish(t)
+	rig.poll(t)
+
+	assert.Empty(t, unknown())
+
+	wantZero := helpUnknown + `
+# TYPE semaphore_config_unknown_fields gauge
+semaphore_config_unknown_fields{kind="flags"} 0
+semaphore_config_unknown_fields{kind="segments"} 0
+`
+	require.NoError(t, testutil.GatherAndCompare(
+		rig.metrics.Registry, strings.NewReader(wantZero), "semaphore_config_unknown_fields",
+	))
+	assert.Equal(t, 2, strings.Count(logs.all(), `msg="unknown fields cleared in flag files and segments files"`))
 }

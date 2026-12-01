@@ -1,17 +1,24 @@
 package corehttp_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -20,9 +27,11 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const labelKey = "corehttp_streams"
@@ -483,4 +492,687 @@ func TestServer_CollectorCountsOnlyIngestedFeatureEvents(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `{"ingestedContentCount":1}`, string(out), "one accepted, one broken, one refused")
 	assert.Zero(t, source.remaining())
+}
+
+var errRefreshBoom = errors.New("boom")
+
+// refreshSource is a source of the adapter whose refresh answers what the test says.
+type refreshSource struct {
+	corehttp.NoWork
+
+	err    error
+	holder *flagruntime.Holder
+	result relaycore.RefreshResult
+}
+
+func (s *refreshSource) Holder() *flagruntime.Holder     { return s.holder }
+func (*refreshSource) Evaluator() *flagruntime.Evaluator { return nil }
+func (*refreshSource) Status() relaycore.Status          { return relaycore.Status{} }
+func (*refreshSource) Collect(events.Event) bool         { return false }
+func (*refreshSource) DropNotPublic(int)                 {}
+func (s *refreshSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
+	return s.result, s.err
+}
+
+// The adapter answers a refresh with what the poll found and what the engine decided, and tells a relay that does not
+// poll from any other failure.
+func TestAdapter_Refresh(t *testing.T) {
+	t.Parallel()
+
+	rejected := flagruntime.Reload{
+		Outcome:    flagruntime.OutcomeRejected,
+		Code:       flagruntime.CodeBuildFailed,
+		Generation: 5,
+	}
+	applied := flagruntime.Reload{Outcome: flagruntime.OutcomeApplied, Generation: 4}
+
+	tests := []struct {
+		wantErr error
+		name    string
+		want    service.RefreshOutcome
+		source  refreshSource
+	}{
+		{
+			name: "applied",
+			source: refreshSource{result: relaycore.RefreshResult{
+				Poll:   relaycore.PollResult{Result: service.PollUpdated, Generation: 4, Changed: true},
+				Engine: applied, Running: 4,
+			}},
+			want: service.RefreshOutcome{
+				Result: service.PollUpdated, Generation: 4, Changed: true, Applied: true, AppliedGeneration: 4,
+			},
+		},
+		{
+			name: "rejected by the engine",
+			source: refreshSource{result: relaycore.RefreshResult{
+				Poll:   relaycore.PollResult{Result: service.PollUpdated, Generation: 5, Changed: true},
+				Engine: rejected, Running: 4,
+			}},
+			want: service.RefreshOutcome{
+				Result: service.PollUpdated, Generation: 5, Changed: true, Applied: false, AppliedGeneration: 4,
+				Rejection: flagruntime.CodeBuildFailed,
+			},
+		},
+		{
+			name:    "the reader does not poll",
+			source:  refreshSource{err: service.ErrNotPolling},
+			wantErr: service.ErrNotPolling,
+		},
+		{name: "another failure", source: refreshSource{err: errRefreshBoom}, wantErr: errRefreshBoom},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := tt.source
+			source.holder = flagruntime.NewHolder()
+
+			got, err := corehttp.NewAdapter(&source).Refresh(t.Context())
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				if errors.Is(tt.wantErr, errRefreshBoom) {
+					assert.NotErrorIs(t, err, service.ErrNotPolling)
+				}
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func publicRuntime(present bool) *flagruntime.Runtime {
+	rt := &flagruntime.Runtime{Status: &flagruntime.Status{}}
+	if present {
+		rt.Public = &flagruntime.FlagSet{Name: flagruntime.PublicName}
+	}
+
+	return rt
+}
+
+// Revalidate closes the streams of the clients without a key when the runtime has no public flags, and keeps them while
+// it has. The clients with a key stay, and the counts say who is connected.
+func TestStreams_Revalidate(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		runtime       *flagruntime.Runtime
+		name          string
+		wantWebsocket int
+	}{
+		{name: "no public flags", runtime: publicRuntime(false), wantWebsocket: 1},
+		{name: "public flags", runtime: publicRuntime(true), wantWebsocket: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			websockets, sse := stream.NewWebsocketService(), stream.NewSSEService()
+			streams := corehttp.NewStreamsWith(
+				&corehttp.StreamsConfig{Websocket: websockets, SSE: sse, Label: t.Name()},
+			)
+
+			t.Cleanup(func() { _ = streams.Close(context.Background()) })
+
+			websockets.RegisterAnonymous(&noopConn{}, flagruntime.PublicName)
+			websockets.Register(&noopConn{}, "a")
+
+			require.Equal(t, corehttp.ClientCounts{Websocket: 2, SSE: 0}, streams.Connected())
+
+			streams.Revalidate(tt.runtime)
+
+			assert.Equal(t, corehttp.ClientCounts{Websocket: tt.wantWebsocket, SSE: 0}, streams.Connected())
+		})
+	}
+}
+
+// noopConn is a websocket connection that takes everything.
+type noopConn struct{ _ byte }
+
+func (*noopConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error { return nil }
+func (*noopConn) Close() error                                                  { return nil }
+
+// gatedWebsocket is a websocket service whose delivery waits for the test: it records the flag sets it was asked to
+// broadcast, the way a service does when its clients do not read.
+type gatedWebsocket struct {
+	stream.WebsocketService
+
+	entered chan string
+	release chan struct{}
+	sent    []string
+	mu      sync.Mutex
+}
+
+func (g *gatedWebsocket) BroadcastFlagChanges(flagset string, diff notifier.DiffCache) {
+	g.entered <- flagset
+
+	<-g.release
+
+	g.mu.Lock()
+	g.sent = append(g.sent, flagset+":"+strings.Join(slices.Sorted(maps.Keys(diff.Added)), ","))
+	g.mu.Unlock()
+}
+
+func (*gatedWebsocket) DisconnectAnonymous(string) {}
+
+func (*gatedWebsocket) DisconnectRevoked(stream.KeyRoutes) []func() { return nil }
+func (*gatedWebsocket) Close()                                      {}
+
+func (*gatedWebsocket) WaitIdle(context.Context) error { return nil }
+
+func (g *gatedWebsocket) delivered() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return slices.Clone(g.sent)
+}
+
+func publicChange(generation uint64, flag string) flagruntime.Change {
+	return flagruntime.Change{
+		FlagSet: flagruntime.PublicName, Generation: generation,
+		Diff: notifier.DiffCache{Added: map[string]flagdef.Flag{flag: &flagdef.InternalFlag{}}},
+	}
+}
+
+// What waits for the clients without a key when their access is withdrawn is dropped with them: a client that does not
+// read leaves a public diff queued, the public flags are withdrawn and come back, and nothing queued before the
+// withdrawal is delivered to the clients of the new public flags.
+func TestStreams_QueuedPublicChangesDieWithTheWithdrawal(t *testing.T) {
+	t.Parallel()
+
+	gated := &gatedWebsocket{entered: make(chan string, 8), release: make(chan struct{})}
+	streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
+		Websocket: gated, SSE: stream.NewSSEService(), Label: t.Name(),
+	})
+
+	t.Cleanup(func() {
+		close(gated.release)
+
+		_ = streams.Close(context.Background())
+	})
+
+	other := flagruntime.Change{
+		FlagSet: "other", Generation: 1,
+		Diff: notifier.DiffCache{Added: map[string]flagdef.Flag{"g": &flagdef.InternalFlag{}}},
+	}
+
+	// the worker takes the change of another flag set and waits on its client; the public change queues behind it
+	streams.Broadcast(other)
+	assert.Equal(t, "other", gated.awaitEntered(t), "the worker is held on the change of another flag set")
+
+	streams.Broadcast(publicChange(2, "old"))
+
+	// the public flags are withdrawn: the queued change goes, and so does the deletion that follows
+	streams.Revalidate(publicRuntime(false))
+	streams.Broadcast(publicChange(3, "dropped"))
+
+	// they come back with another flag set: the new change is delivered, the old one never is
+	streams.Revalidate(publicRuntime(true))
+	streams.Broadcast(publicChange(4, "new"))
+
+	gated.releaseOne(t) // the delivery of the other flag set ends
+
+	assert.Equal(t, flagruntime.PublicName, gated.awaitEntered(t), "the change of the new public flags")
+
+	gated.releaseOne(t)
+
+	require.Eventually(t, func() bool { return len(gated.delivered()) == 2 }, 5*time.Second, time.Millisecond)
+	assert.Equal(t, []string{"other:g", flagruntime.PublicName + ":new"}, gated.delivered(),
+		"one public change reached the clients, with the flag of the new public flags only")
+}
+
+// awaitEntered waits for the worker to enter the next delivery and returns the flag set of it.
+func (g *gatedWebsocket) awaitEntered(t *testing.T) string {
+	t.Helper()
+
+	select {
+	case flagset := <-g.entered:
+		return flagset
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the worker did not enter a delivery")
+	}
+
+	return ""
+}
+
+// releaseOne ends the delivery the worker is held in.
+func (g *gatedWebsocket) releaseOne(t *testing.T) {
+	t.Helper()
+
+	select {
+	case g.release <- struct{}{}:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "no delivery was waiting to end")
+	}
+}
+
+const (
+	keyedSetA   = "set-a"
+	keyedSetB   = "set-b"
+	keyedBound  = 5 * time.Second
+	keyOld      = "key-old"
+	keyNew      = "key-new"
+	keyOther    = "key-other"
+	connOld     = "old"
+	connOther   = "other"
+	connWithout = "without"
+)
+
+// keyedRuntime is a runtime that routes the keys to the flag sets (key to flag set name).
+func keyedRuntime(routes map[string]string) *flagruntime.Runtime {
+	built := &flagruntime.Runtime{Status: &flagruntime.Status{}, ByKey: map[string]*flagruntime.FlagSet{}}
+
+	for key, set := range routes {
+		built.ByKey[key] = &flagruntime.FlagSet{Name: set}
+	}
+
+	return built
+}
+
+// registerKeyed registers a connection of the flag set keyedSetA with a key and activates it, as the handler does.
+func registerKeyed(t *testing.T, svc *stream.WebsocketServiceImpl, conn stream.WebsocketConnector, key string) {
+	t.Helper()
+
+	svc.RegisterKeyed(conn, keyedSetA, key)
+	require.True(t, svc.Activate(conn))
+}
+
+// closeSignal is a websocket connection that tells when it is closed, and can hold its close.
+type closeSignal struct {
+	closed chan struct{}
+	hold   chan struct{}
+}
+
+func (*closeSignal) WritePrepared(*websocket.PreparedMessage, time.Duration) error { return nil }
+
+func (c *closeSignal) Close() error {
+	if c.hold != nil {
+		<-c.hold
+	}
+
+	close(c.closed)
+
+	return nil
+}
+
+func newCloseSignal() *closeSignal { return &closeSignal{closed: make(chan struct{})} }
+
+// Revalidate closes the streams of the keys that do not route to their flag set anymore, with the same rights as a new
+// request: a removed key, a withdrawn flag set and a key that moved go; a key that is still valid stays, so a rotation
+// with an overlap window disconnects nobody.
+func TestStreams_RevalidateKeys(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		routes      map[string]string
+		name        string
+		wantRevoked []string
+	}{
+		{
+			name:        "the key is removed, another key of the flag set stays",
+			routes:      map[string]string{keyOther: keyedSetA},
+			wantRevoked: []string{connOld},
+		},
+		{
+			name:        "the flag set is withdrawn",
+			routes:      map[string]string{},
+			wantRevoked: []string{connOld, connOther},
+		},
+		{
+			name:        "a rotation with an overlap disconnects nobody",
+			routes:      map[string]string{keyOld: keyedSetA, keyNew: keyedSetA, keyOther: keyedSetA},
+			wantRevoked: nil,
+		},
+		{
+			name:        "the rotation ends",
+			routes:      map[string]string{keyNew: keyedSetA, keyOther: keyedSetA},
+			wantRevoked: []string{connOld},
+		},
+		{
+			name:        "the key moves to another flag set",
+			routes:      map[string]string{keyOld: keyedSetB, keyOther: keyedSetA},
+			wantRevoked: []string{connOld},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			websockets := stream.NewWebsocketService()
+			streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
+				Websocket: websockets, SSE: stream.NewSSEService(), Label: t.Name(),
+			})
+
+			t.Cleanup(func() { _ = streams.Close(context.Background()) })
+
+			conns := map[string]*closeSignal{
+				connOld: newCloseSignal(), connOther: newCloseSignal(), connWithout: newCloseSignal(),
+			}
+			registerKeyed(t, websockets, conns[connOld], keyOld)
+			registerKeyed(t, websockets, conns[connOther], keyOther)
+			websockets.Register(conns[connWithout], keyedSetA)
+
+			streams.Revalidate(keyedRuntime(tt.routes))
+
+			assert.Equal(t, 3-len(tt.wantRevoked), streams.Connected().Websocket, "out of the list when it returns")
+
+			for name, conn := range conns {
+				revoked := false
+
+				for _, want := range tt.wantRevoked {
+					revoked = revoked || want == name
+				}
+
+				select {
+				case <-conn.closed:
+					assert.True(t, revoked, "%s was closed but is still valid", name)
+				case <-time.After(waitForClose(revoked)):
+					assert.False(t, revoked, "%s is revoked and was not closed", name)
+				}
+			}
+		})
+	}
+}
+
+// waitForClose is how long a test waits for a close: long for a connection that must be closed, short for one that must
+// not (the answer is already settled by the revalidation).
+func waitForClose(revoked bool) time.Duration {
+	if revoked {
+		return keyedBound
+	}
+
+	return 20 * time.Millisecond
+}
+
+// The swap does not wait for a connection that is slow to close: Revalidate returns with the client out of the list
+// while its close is held, and the close runs after.
+func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
+	t.Parallel()
+
+	websockets := stream.NewWebsocketService()
+	streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
+		Websocket: websockets, SSE: stream.NewSSEService(), Label: t.Name(),
+	})
+
+	conn := newCloseSignal()
+	conn.hold = make(chan struct{})
+
+	// registered after the streams: the held close ends before the streams are joined
+	t.Cleanup(func() {
+		select {
+		case <-conn.hold:
+		default:
+			close(conn.hold)
+		}
+
+		require.NoError(t, streams.Close(context.Background()))
+	})
+
+	registerKeyed(t, websockets, conn, keyOld)
+
+	done := make(chan struct{})
+
+	go func() {
+		streams.Revalidate(keyedRuntime(map[string]string{}))
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(keyedBound):
+		require.FailNow(t, "Revalidate waited for the close of a connection")
+	}
+
+	assert.Zero(t, streams.Connected().Websocket, "the revoked client is out of the list")
+
+	select {
+	case <-conn.closed:
+		assert.Fail(t, "the close was held and did not run")
+	default:
+	}
+
+	close(conn.hold)
+
+	select {
+	case <-conn.closed:
+	case <-time.After(keyedBound):
+		assert.Fail(t, "the close did not run once it was released")
+	}
+}
+
+const (
+	apiKeyHeader     = "X-Api-Key"
+	ssePath          = "/stream/v1/sse/flag/change"
+	wsPath           = "/stream/v1/ws/flag/change"
+	bodyStreamCap    = `{"message":"Too many open streams, retry later"}` + "\n"
+	bodyStreamUnauth = `{"message":"Unauthorized"}` + "\n"
+)
+
+// openStream connects to the SSE endpoint with the key in a header and returns the open response once the server sent
+// its first bytes (the stream is registered then).
+func openStream(t *testing.T, base, header, key string) *http.Response {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+ssePath, http.NoBody)
+	require.NoError(t, err)
+	req.Header.Set(header, key)
+
+	resp, err := testClient(t).Do(req)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	require.NoError(t, err)
+	require.Equal(t, ": connected\n", line)
+
+	return resp
+}
+
+// simultaneousStreams connects clients streams together and returns how many were served and how many refused with 503.
+func simultaneousStreams(t *testing.T, base string, clients int) (int, int) {
+	t.Helper()
+
+	type answer struct {
+		err    error
+		status int
+	}
+
+	var (
+		start   = make(chan struct{})
+		answers = make(chan answer, clients)
+		group   sync.WaitGroup
+	)
+
+	for range clients {
+		group.Go(func() {
+			<-start
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+ssePath, http.NoBody)
+			if err != nil {
+				answers <- answer{err: err}
+
+				return
+			}
+
+			req.Header.Set(apiKeyHeader, tenantKey)
+
+			resp, err := testclient.New(t).Do(req)
+			if err != nil {
+				answers <- answer{err: err}
+
+				return
+			}
+
+			// the streams that were served stay open until the test ends: they hold the slots
+			t.Cleanup(func() { _ = resp.Body.Close() })
+
+			answers <- answer{status: resp.StatusCode}
+		})
+	}
+
+	close(start)
+	group.Wait()
+	close(answers)
+
+	var served, refused int
+
+	for got := range answers {
+		require.NoError(t, got.err)
+
+		if got.status == http.StatusServiceUnavailable {
+			refused++
+
+			continue
+		}
+
+		served++
+	}
+
+	return served, refused
+}
+
+// A replica with a cap refuses the stream over it with 503 and a Retry-After, before the handler allocates anything;
+// the refusal holds no slot, and a slot that a client gives back is taken by the next stream. N+1 clients that connect
+// together get N streams.
+func TestStreams_Limiter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		path           string
+		header         string
+		key            string
+		wantRetryAfter string
+		wantBody       string
+		wantStatus     int
+		wantRefused    uint64
+		max            int
+		simultaneous   int
+		wantServed     int
+		wantRefusedNow int
+	}{
+		{
+			name:           "SSE over the cap with the key in X-API-Key",
+			path:           ssePath,
+			header:         apiKeyHeader,
+			key:            tenantKey,
+			max:            1,
+			wantStatus:     http.StatusServiceUnavailable,
+			wantRetryAfter: "8",
+			wantBody:       bodyStreamCap,
+			wantRefused:    1,
+		},
+		{
+			name: "SSE over the cap with the key as a bearer token", path: ssePath, header: "Authorization",
+			max: 1, key: "Bearer " + tenantKey, wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8",
+			wantBody: bodyStreamCap, wantRefused: 1,
+		},
+		{
+			name: "the WebSocket shares the cap", path: wsPath, header: apiKeyHeader, key: tenantKey, max: 1,
+			wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8", wantBody: bodyStreamCap, wantRefused: 1,
+		},
+		{
+			name:       "a bad key is refused with 401 and takes no slot",
+			path:       ssePath,
+			header:     apiKeyHeader,
+			key:        "wrong-key-0001",
+			max:        1,
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   bodyStreamUnauth,
+		},
+		{
+			name: "N+1 clients that connect together get N streams", max: 5, simultaneous: 6,
+			wantServed: 5, wantRefusedNow: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newV2With(t, &v2Options{streamOpts: []stream.Option{
+				stream.WithMaxStreams(tt.max), stream.WithReconnectWindow(time.Second, 15*time.Second),
+				stream.WithJitter(func() float64 { return 0.5 }),
+			}})
+			handler, _ := rig.chain(t)
+			server := httptest.NewServer(handler)
+			t.Cleanup(server.Close)
+
+			if tt.simultaneous > 0 {
+				served, refused := simultaneousStreams(t, server.URL, tt.simultaneous)
+				assert.Equal(t, tt.wantServed, served)
+				assert.Equal(t, tt.wantRefusedNow, refused)
+				assert.Equal(t, tt.wantServed, rig.streams.Limiter().Open())
+
+				return
+			}
+
+			first := openStream(t, server.URL, apiKeyHeader, tenantKey)
+			assert.Equal(t, 1, rig.streams.Limiter().Open())
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+tt.path, http.NoBody)
+			require.NoError(t, err)
+			req.Header.Set(tt.header, tt.key)
+
+			resp, err := testclient.New(t).Do(req)
+			require.NoError(t, err)
+
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			assert.Equal(t, tt.wantRetryAfter, resp.Header.Get("Retry-After"))
+			assert.Equal(t, tt.wantBody, string(body))
+			assert.Equal(t, 1, rig.streams.Limiter().Open(), "a refusal holds nothing")
+			assert.Equal(t, tt.wantRefused,
+				rig.streams.Limiter().Stats().Refused[stream.TransportSSE][stream.ReasonCap]+
+					rig.streams.Limiter().Stats().Refused[stream.TransportWebsocket][stream.ReasonCap])
+
+			// the client leaves: its slot is free before the handler returned, and the next stream takes it
+			require.NoError(t, first.Body.Close())
+			assert.Eventually(t, func() bool { return rig.streams.Limiter().Open() == 0 }, waitBound, time.Millisecond)
+
+			second := openStream(t, server.URL, apiKeyHeader, tenantKey)
+			assert.Equal(t, 1, rig.streams.Limiter().Open())
+			require.NoError(t, second.Body.Close())
+		})
+	}
+}
+
+// The cost of a stream that is refused for the cap: the headers and the constant body, nothing else.
+func BenchmarkStreamCapRefusal(b *testing.B) {
+	rig := newV2With(b, &v2Options{streamOpts: []stream.Option{
+		stream.WithMaxStreams(1), stream.WithReconnectWindow(time.Second, 15*time.Second),
+		stream.WithJitter(func() float64 { return 0.5 }),
+	}})
+	handler, _ := rig.chain(b)
+
+	slot, _, ok := rig.streams.Limiter().Acquire(b.Context(), stream.TransportSSE)
+	require.True(b, ok)
+	b.Cleanup(slot.Release)
+
+	req, err := http.NewRequestWithContext(b.Context(), http.MethodGet, ssePath, http.NoBody)
+	require.NoError(b, err)
+
+	req.Header.Set(apiKeyHeader, tenantKey)
+
+	sink := &sinkWriter{header: http.Header{}}
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		sink.reset()
+		handler.ServeHTTP(sink, req)
+
+		if sink.status != http.StatusServiceUnavailable {
+			require.Equal(b, http.StatusServiceUnavailable, sink.status)
+		}
+	}
 }
