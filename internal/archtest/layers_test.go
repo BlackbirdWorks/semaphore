@@ -225,3 +225,76 @@ func TestCheckLayers_LoadError(t *testing.T) {
 
 	require.ErrorIs(t, err, archtest.ErrLoad)
 }
+
+// testedSpec is the fixture spec that also reads the test files of the domain, which may use the doubles of the
+// testsupport layer.
+func testedSpec() *archtest.LayerSpec {
+	spec := fixtureSpec()
+	spec.Allowed[layerTestSupport] = []archtest.Layer{layerPkgs, layerDomain, layerPort, layerCore, layerAdapter}
+	spec.Rules = append([]archtest.LayerRule{{Path: "doubles", Layer: layerTestSupport}}, spec.Rules...)
+	spec.TestLayers = []archtest.Layer{layerDomain}
+	spec.TestSupport = layerTestSupport
+
+	return spec
+}
+
+func TestCheckLayers_TestFilesOfTheInnerLayers(t *testing.T) {
+	t.Parallel()
+
+	base := map[string]string{
+		fixPkgsFile:       pkgSource("x"),
+		fixDomainFile:     pkgSource(fixDomainPkg),
+		fixAdapterA:       pkgSource("a", "pkgs/x"),
+		"doubles/d.go":    pkgSource("doubles", fixDomainPkg),
+		"core/core.go":    pkgSource("core", fixDomainPkg),
+		"port/port.go":    pkgSource("port", fixDomainPkg),
+		"adapter/b/b.go":  pkgSource("b", "pkgs/x"),
+		"domain/other.go": pkgSource(fixDomainPkg),
+	}
+
+	tests := []struct {
+		name  string
+		extra map[string]string
+		want  []string
+	}{
+		{name: "no test file", extra: nil},
+		{
+			name:  "a test of the domain uses a double and a shared package",
+			extra: map[string]string{fixTestFile: pkgSource(fixDomainPkg, "doubles", "pkgs/x")},
+		},
+		{
+			name:  "a test of the domain imports an adapter",
+			extra: map[string]string{fixTestFile: pkgSource(fixDomainPkg, fixAdapterAPkg)},
+			want:  []string{"domain/domain_test.go:3: domain (domain) imports adapter/a (adapters)" + notice},
+		},
+		{
+			name:  "an external test of the domain imports the core",
+			extra: map[string]string{"domain/ext_test.go": pkgSource("domain_test", "core")},
+			want:  []string{"domain/ext_test.go:3: domain (domain) imports core (core)" + notice},
+		},
+		{
+			name:  "a test of an adapter is not looked at",
+			extra: map[string]string{"adapter/a/a_test.go": pkgSource("a", "adapter/b", "core")},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := maps.Clone(base)
+			maps.Copy(files, tt.extra)
+
+			findings, err := archtest.CheckLayers(
+				t.Context(), writeTree(t, files), []archtest.Build{{}}, testedSpec(), nil)
+			require.NoError(t, err)
+
+			got := make([]string, 0, len(findings))
+			for _, finding := range findings {
+				got = append(got, finding.String())
+			}
+
+			assert.ElementsMatch(t, tt.want, got)
+		})
+	}
+}

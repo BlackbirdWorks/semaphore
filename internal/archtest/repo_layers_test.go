@@ -51,7 +51,10 @@ func repositoryLayers() *archtest.LayerSpec {
 			},
 		},
 		SameUnit: layerAdapter,
-		Rules:    repositoryRules(),
+		// the tests of the two innermost layers may not pull an outer layer in
+		TestLayers:  []archtest.Layer{layerPkgs, layerDomain},
+		TestSupport: layerTestSupport,
+		Rules:       repositoryRules(),
 	}
 }
 
@@ -64,6 +67,7 @@ const (
 	pkgBootstrap = "cmd/relayproxy/bootstrap"
 	pkgMetric    = "cmd/relayproxy/metric"
 	pkgStores    = "internal/manifestreader"
+	pkgCache     = "internal/cache"
 )
 
 // The adapters that are one unit of several packages.
@@ -185,10 +189,14 @@ func keptImports() []archtest.AllowedImport {
 		{From: pkgMetric, To: "internal/eventaccel", Reason: metricsNameAdapters},
 		{From: pkgMetric, To: pkgStores, Reason: metricsNameAdapters},
 		{
-			From: ".",
-			To:   "notifier/logsnotifier",
-			Reason: "the engine adds the log notifier when none is configured; the default moves to the wiring in the " +
-				"step 'one package per adapter'",
+			From: "controlplane", To: pkgCache, Count: 2,
+			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +
+				"the flag document model, like the one of the retriever manager below",
+		},
+		{
+			From: "modules/core/flagdef", To: pkgCache, Count: 2,
+			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +
+				"the flag document model, like the one of the retriever manager below",
 		},
 		{
 			From: pkgRetriever, To: "retriever/fileretriever",
@@ -196,7 +204,7 @@ func keptImports() []archtest.AllowedImport {
 				"manager takes the retriever from its caller in the step 'one package per adapter'",
 		},
 		{
-			From: pkgRetriever, To: "internal/cache",
+			From: pkgRetriever, To: pkgCache,
 			Reason: "the retriever manager decodes the files with the cache's converter; the converter moves to the " +
 				"domain with the flag document model in the step 'one package per adapter'",
 		},

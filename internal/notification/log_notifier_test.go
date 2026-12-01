@@ -1,4 +1,4 @@
-package logsnotifier_test
+package notification_test
 
 import (
 	"log/slog"
@@ -6,9 +6,9 @@ import (
 
 	"github.com/thejerf/slogassert"
 
+	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
-	"github.com/blackbirdworks/semaphore/notifier/logsnotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -30,7 +30,7 @@ func runLogNotifierTests(t *testing.T, tests []logNotifierCase) {
 
 			handler := slogassert.New(t, slog.LevelDebug, nil)
 			logger := slog.New(handler)
-			c := &logsnotifier.Notifier{
+			c := &notification.LogNotifier{
 				Logger: logger,
 			}
 			_ = c.Notify(tt.diff)
@@ -39,7 +39,7 @@ func runLogNotifierTests(t *testing.T, tests []logNotifierCase) {
 	}
 }
 
-func TestNotifier_Notify(t *testing.T) {
+func TestLogNotifier_Notify(t *testing.T) {
 	t.Parallel()
 
 	runLogNotifierTests(t, []logNotifierCase{

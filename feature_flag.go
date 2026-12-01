@@ -12,7 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	"github.com/blackbirdworks/semaphore/notifier/logsnotifier"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
@@ -101,7 +100,7 @@ func NewWithContext(ctx context.Context, given *Config) (*GoFeatureFlag, error) 
 // initializeNotificationService is a function that will initialize the notification service with the notifiers.
 func initializeNotificationService(config *Config) *notification.ServiceImpl {
 	notifiers := config.Notifiers
-	notifiers = append(notifiers, &logsnotifier.Notifier{Logger: config.internalLogger})
+	notifiers = append(notifiers, &notification.LogNotifier{Logger: config.internalLogger})
 
 	return notification.NewService(notifiers)
 }
