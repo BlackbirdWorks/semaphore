@@ -55,7 +55,7 @@ func readTrimmed(path string) string {
 func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Context)) {
 	t.Helper()
 
-	buildBinaries(t)
+	bin := buildBinaries(t)
 
 	work := t.TempDir()
 
@@ -97,6 +97,8 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 
 	cmd := exec.CommandContext(ctx, "bash", "-c", runnable)
 	cmd.Dir = work
+
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// a command that holds the output pipes open after the deadline cannot keep the test from its cleanup
