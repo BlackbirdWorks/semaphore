@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -50,7 +51,7 @@ type closeSignal struct {
 	hold   chan struct{}
 }
 
-func (*closeSignal) WriteJSON(any) error { return nil }
+func (*closeSignal) WritePrepared(*websocket.PreparedMessage, time.Duration) error { return nil }
 
 func (c *closeSignal) Close() error {
 	if c.hold != nil {

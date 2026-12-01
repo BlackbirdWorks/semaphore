@@ -486,6 +486,10 @@ func newStreams(
 
 	if metrics.Enabled() {
 		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
+		if err == nil {
+			_, err = metric.NewWebsocketBroadcast(metrics.Registry, streams.WebsocketStats)
+		}
+
 		if err != nil {
 			_ = streams.Close(ctx)
 

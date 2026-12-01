@@ -42,6 +42,8 @@ type fakeWebsocket struct {
 	got     chan delivery
 	closed  chan struct{}
 	once    sync.Once
+	// closeOnce makes Close idempotent, as the service is
+	closeOnce sync.Once
 }
 
 func newFakeWebsocket(t *testing.T, gated bool) *fakeWebsocket {
@@ -69,7 +71,9 @@ func (f *fakeWebsocket) BroadcastFlagChanges(name string, diff notifier.DiffCach
 	f.got <- delivery{name: name, diff: diff}
 }
 
-func (f *fakeWebsocket) Close() { close(f.closed) }
+func (f *fakeWebsocket) Close() { f.closeOnce.Do(func() { close(f.closed) }) }
+
+func (*fakeWebsocket) WaitIdle(context.Context) error { return nil }
 
 func (f *fakeWebsocket) open() { f.once.Do(func() { close(f.gate) }) }
 

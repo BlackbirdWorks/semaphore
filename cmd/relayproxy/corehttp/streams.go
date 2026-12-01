@@ -89,7 +89,7 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		}
 
 		out.ws.BroadcastFlagChanges(change.FlagSet, change.Diff)
-	}, out.ws.Close)
+	}, func() {})
 	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", limit, func(change *flagruntime.Change) {
 		// a change that undid itself still tells the client to fetch again: it may have fetched the flag meanwhile
 		// the SSE service fails only when it can not encode its fixed event, it has nothing to tell the core
@@ -185,6 +185,9 @@ func (s *Streams) Broadcast(change flagruntime.Change) {
 	}
 }
 
+// WebsocketStats returns the counters of the broadcast to the websocket clients: writes, timeouts, slow clients closed.
+func (s *Streams) WebsocketStats() stream.WebsocketStats { return s.ws.Stats() }
+
 // Dropped returns the number of flag set changes that were dropped because a service did not keep up.
 func (s *Streams) Dropped() DropCounts {
 	return DropCounts{Websocket: s.lane[0].dropped.Load(), SSE: s.lane[1].dropped.Load()}
@@ -195,9 +198,14 @@ type DropCounts struct {
 	Websocket, SSE uint64
 }
 
-// Close stops the workers and, once a worker is idle, closes its service. It returns when both ended or when ctx ends,
-// whichever is first; a worker that is stuck in a delivery closes its service when the delivery returns.
+// Close stops the workers and, once a worker is idle, closes the SSE service. It returns when both ended or when ctx
+// ends, whichever is first; a worker that is stuck in a delivery closes its service when the delivery returns. The
+// websocket service closes last: the changes that its writers hold are given to the clients first, within ctx, and
+// the clients that do not take them are closed with the rest.
 func (s *Streams) Close(ctx context.Context) error {
+	// the websocket service closes last, also when the wait ends early: its writers end with it
+	defer s.ws.Close()
+
 	for _, l := range s.lane {
 		l.close()
 	}
@@ -211,6 +219,10 @@ func (s *Streams) Close(ctx context.Context) error {
 			return fmt.Errorf("%w: %w", ErrNotStopped, ctx.Err())
 		}
 	}
+
+	// the changes that the workers handed over reach the clients that take them, within the budget of ctx; a client
+	// that does not is closed by the service with the rest
+	_ = s.ws.WaitIdle(ctx)
 
 	return nil
 }

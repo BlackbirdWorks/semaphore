@@ -67,3 +67,81 @@ func (s *Streams) Collect(metrics chan<- prom.Metric) {
 		}
 	}
 }
+
+// WebsocketBroadcast exposes the counters of the broadcast to the websocket clients, read at scrape time: a client
+// that does not keep up is closed (it reconnects), and these series tell how often. The only label is the closed set
+// of the reasons of a close.
+type WebsocketBroadcast struct {
+	stats    func() stream.WebsocketStats
+	deferred *prom.Desc
+	writes   *prom.Desc
+	closed   *prom.Desc
+	pending  *prom.Desc
+	writers  *prom.Desc
+}
+
+var _ prom.Collector = (*WebsocketBroadcast)(nil)
+
+// NewWebsocketBroadcast registers the collector of the websocket broadcast on reg. stats is called at every scrape and
+// must not block ([stream.WebsocketService.Stats] does not).
+func NewWebsocketBroadcast(reg prom.Registerer, stats func() stream.WebsocketStats) (*WebsocketBroadcast, error) {
+	collector := &WebsocketBroadcast{
+		stats: stats,
+		writes: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_writes_total"),
+			"Flag change messages that websocket clients took.", nil, nil),
+		closed: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_closed_total"),
+			"Websocket clients closed by the broadcast, by reason (write_timeout: the client did not take a message "+
+				"within the write timeout, write_error: a write failed, queue_full: the client had the maximum of "+
+				"messages waiting). The client reconnects.", []string{"reason"}, nil),
+		deferred: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_writes_deferred_total"),
+			"Websocket clients that waited for a writer because their flag set already held its share of the pool.",
+			nil, nil),
+		pending: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_pending_messages"),
+			"Flag change messages queued for websocket clients or being written.", nil, nil),
+		writers: prom.NewDesc(
+			prom.BuildFQName(SubSystem, "streams", "websocket_writers"),
+			"Goroutines that write flag change messages to websocket clients (at most the size of the pool).",
+			nil,
+			nil,
+		),
+	}
+
+	err := reg.Register(collector)
+	if err != nil {
+		return nil, fmt.Errorf("register websocket broadcast metrics: %w", err)
+	}
+
+	return collector, nil
+}
+
+// Describe implements [prom.Collector].
+func (s *WebsocketBroadcast) Describe(descs chan<- *prom.Desc) {
+	descs <- s.writes
+
+	descs <- s.closed
+
+	descs <- s.deferred
+
+	descs <- s.pending
+
+	descs <- s.writers
+}
+
+// Collect implements [prom.Collector].
+func (s *WebsocketBroadcast) Collect(metrics chan<- prom.Metric) {
+	stats := s.stats()
+
+	metrics <- prom.MustNewConstMetric(s.writes, prom.CounterValue, float64(stats.Writes))
+
+	metrics <- prom.MustNewConstMetric(s.deferred, prom.CounterValue, float64(stats.CapDeferred))
+
+	metrics <- prom.MustNewConstMetric(s.pending, prom.GaugeValue, float64(stats.Pending))
+
+	metrics <- prom.MustNewConstMetric(s.writers, prom.GaugeValue, float64(stats.Writers))
+
+	metrics <- prom.MustNewConstMetric(s.closed, prom.CounterValue, float64(stats.WriteTimeouts), "write_timeout")
+
+	metrics <- prom.MustNewConstMetric(s.closed, prom.CounterValue, float64(stats.WriteErrors), "write_error")
+
+	metrics <- prom.MustNewConstMetric(s.closed, prom.CounterValue, float64(stats.QueueFull), "queue_full")
+}

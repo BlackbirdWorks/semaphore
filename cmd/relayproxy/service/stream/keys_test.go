@@ -129,6 +129,7 @@ func TestWebsocketDisconnectRevoked(t *testing.T) {
 			}
 
 			svc.BroadcastFlagChanges(setOne, notifier.DiffCache{})
+			waitIdle(t, svc)
 
 			for name, conn := range conns {
 				writes, closed := conn.counts()
@@ -347,6 +348,7 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 
 			// a change while it waits: the diff of a private flag must not reach it
 			svc.BroadcastFlagChanges(setOne, notifier.DiffCache{})
+			waitIdle(t, svc)
 
 			writes, _ := conn.counts()
 			require.Zero(t, writes, "nothing is written to a connection that waits")
@@ -363,6 +365,7 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 			activated := tt.activate && svc.Activate(conn)
 
 			svc.BroadcastFlagChanges(setOne, notifier.DiffCache{})
+			waitIdle(t, svc)
 
 			writes, closed := conn.counts()
 

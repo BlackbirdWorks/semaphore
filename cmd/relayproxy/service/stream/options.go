@@ -20,8 +20,8 @@ type options struct {
 	// jitter is the source of the reconnect delays, a value in [0, 1); it must be safe for concurrent use.
 	jitter func() float64
 	log    *slog.Logger
-	// writeTimer starts the timeout of one websocket write; nil is a timer of the runtime.
-	writeTimer func(conn WebsocketConnector, timeout time.Duration) (<-chan time.Time, func())
+	// websocketWriters is the size of the pool that writes the broadcasts to the websocket clients.
+	websocketWriters int
 	// maxStreams is the cap of open change streams; zero or less means none.
 	maxStreams           int
 	sseHeartbeatInterval time.Duration
@@ -99,8 +99,8 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
-// WithWriteTimeout sets the time a websocket client has to take a message before it is closed and removed, and the
-// write deadline of every write of an SSE stream. A value <= 0 keeps the default.
+// WithWriteTimeout sets the time a websocket client has to take a message before it is closed and removed (the write
+// deadline of the connection), and the write deadline of every write of an SSE stream. A value <= 0 keeps the default.
 func WithWriteTimeout(timeout time.Duration) Option {
 	return func(o *options) {
 		if timeout > 0 {
@@ -109,12 +109,13 @@ func WithWriteTimeout(timeout time.Duration) Option {
 	}
 }
 
-// WithWriteTimer sets how the timeout of a websocket write is started: it returns the channel that tells the write
-// is late, and the function that stops the timer. The default is a timer of the runtime that fires after the write
-// timeout. A caller that needs to end a write by its own action gives a channel that it closes.
-func WithWriteTimer(start func(conn WebsocketConnector, timeout time.Duration) (<-chan time.Time, func())) Option {
+// WithWebsocketWriters sets the number of goroutines that write the broadcasts to the websocket clients; a value <= 0
+// keeps [DefaultWebsocketWriters]. It bounds the writes in flight, not the clients.
+func WithWebsocketWriters(count int) Option {
 	return func(o *options) {
-		o.writeTimer = start
+		if count > 0 {
+			o.websocketWriters = count
+		}
 	}
 }
 
@@ -123,6 +124,7 @@ func newOptions(opts ...Option) options {
 		includeFlagDetails:   true,
 		sseHeartbeatInterval: defaultSSEHeartbeatInterval,
 		writeTimeout:         defaultWriteTimeout,
+		websocketWriters:     DefaultWebsocketWriters,
 		now:                  time.Now,
 		jitter:               jitter.Fraction,
 		log:                  slog.New(slog.DiscardHandler),
