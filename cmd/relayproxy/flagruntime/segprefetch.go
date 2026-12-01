@@ -207,7 +207,14 @@ func (f *FlagSet) usesServed(key string) bool {
 
 // tracedLookups is the batch of the lookups inside its span, a child of the span of the request that ctx carries.
 func (b *batch) tracedLookups(ctx context.Context) {
-	ctx, span := otel.GetTracerProvider().Tracer(configfile.OtelTracerName).Start(ctx, spanName)
+	var span trace.Span
+
+	if b.view.tracing.Enabled() {
+		ctx, span = b.view.tracing.TracerProvider.Tracer(configfile.OtelTracerName).Start(ctx, spanName)
+	} else {
+		ctx, span = otel.GetTracerProvider().Tracer(configfile.OtelTracerName).Start(ctx, spanName)
+	}
+
 	defer span.End()
 
 	err := b.view.Contains(ctx, b.lookups)

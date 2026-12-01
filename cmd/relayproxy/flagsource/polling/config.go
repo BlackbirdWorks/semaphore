@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Defaults and limits of a [Config].
@@ -111,6 +112,10 @@ func (timerScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan str
 
 // Config configures a [Source].
 type Config struct {
+	// Tracing are the OpenTelemetry providers of the source: with them enabled every pass has a span of its own
+	// ("flagsource.pass"), the parent of the requests that the pass makes. The zero value records nothing and costs
+	// nothing.
+	Tracing tracing.Providers
 	// Scheduler waits between passes; nil is a timer.
 	Scheduler Scheduler
 	// Backends are the connections the sources may name, by name.
@@ -126,8 +131,6 @@ type Config struct {
 	Default *flagsource.SetFile
 	// Sources say where to look.
 	Sources []SourceSpec
-	// BackoffMax caps the wait after failed passes (default [DefaultBackoffMax]).
-	BackoffMax time.Duration
 	// PollInterval is the time between two passes (default [DefaultPollInterval]).
 	PollInterval time.Duration
 	// JitterFraction is the spread of the poll interval, in [0, 1). Zero with DisableJitter false means
@@ -143,6 +146,8 @@ type Config struct {
 	MaxSetFileBytes int64
 	// Concurrency is the number of objects read at the same time (default [DefaultConcurrency]).
 	Concurrency int
+	// BackoffMax caps the wait after failed passes (default [DefaultBackoffMax]).
+	BackoffMax time.Duration
 	// DisableJitter turns the spread of the interval and the start phase off.
 	DisableJitter bool
 }

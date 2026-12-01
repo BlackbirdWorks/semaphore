@@ -75,6 +75,7 @@ func pollingConfig(cfg *bootstrap.Config, deps *Deps, backends map[string]pollin
 
 	pcfg := &polling.Config{
 		Backends: backends, Sources: sourcesOf(cfg), Default: defaultOf(cfg), Scheduler: deps.Scheduler,
+		Tracing: deps.Tracing,
 	}
 
 	if sets.PollInterval != nil {
@@ -266,7 +267,7 @@ func (c *Core) assembleAccelerator(ctx context.Context, cfg *bootstrap.Config, d
 
 	accelCfg := &eventaccel.Config{
 		Queue:  eventaccel.NewSQSQueue(sqs.NewFromConfig(awsCfg), queueConn.SQS.QueueURL),
-		Poller: c.src, Logger: c.log, Jitter: c.jitter, Watches: watches,
+		Poller: c.src, Logger: c.log, Jitter: c.jitter, Watches: watches, Tracing: deps.Tracing,
 	}
 
 	if accel.MinInterval != nil {

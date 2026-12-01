@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Deps are the injected dependencies of a [Core]. Every field is optional.
@@ -61,6 +62,10 @@ type Deps struct {
 	// TuneAccelerator changes the configuration of the event accelerator after it was made from the bootstrap file (a
 	// test replaces its timer and its jitter source).
 	TuneAccelerator func(*eventaccel.Config)
+	// Tracing are the OpenTelemetry providers that the clients of the core are built with (the AWS clients, the
+	// segment stores, the poll passes and the event accelerator). The zero value is tracing off: nothing is
+	// instrumented.
+	Tracing tracing.Providers
 	// Connection options for the factory (an HTTP client or round tripper, an observer).
 	Connection []connection.Option
 }

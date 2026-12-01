@@ -1,14 +1,19 @@
 package httpclient_test
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 func TestNewHTTPClient(t *testing.T) {
@@ -77,3 +82,47 @@ func TestHelperConstructors(t *testing.T) {
 		})
 	}
 }
+
+func TestNewTracedHTTPClient(t *testing.T) {
+	t.Parallel()
+
+	sink := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	base := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Header: http.Header{}, Request: req}, nil
+	})
+
+	t.Run("tracing off leaves the transport as it is", func(t *testing.T) {
+		t.Parallel()
+
+		client := httpclient.NewTracedHTTPClient(2*time.Second, base, tracing.Providers{})
+
+		assert.Equal(t, 2*time.Second, client.Timeout)
+		assert.Equal(t, fmt.Sprintf("%p", base), fmt.Sprintf("%p", client.Transport))
+	})
+
+	t.Run("tracing on records a client span", func(t *testing.T) {
+		t.Parallel()
+
+		client := httpclient.NewTracedHTTPClient(0, base, tracing.New(provider, nil, nil))
+		assert.Equal(t, 10*time.Second, client.Timeout)
+
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://example.test/hook/token", http.NoBody)
+		require.NoError(t, err)
+
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+
+		ended := sink.Ended()
+		require.NotEmpty(t, ended)
+		assert.Equal(t, "HTTP POST", ended[len(ended)-1].Name())
+	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

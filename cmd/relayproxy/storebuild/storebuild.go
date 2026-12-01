@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // duration is the time of an optional duration setting, zero when it is not set.
@@ -88,12 +89,17 @@ func HTTPConfig(conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions) (*ht
 	return cfg, nil
 }
 
-// HTTP builds the store of an http connection.
-func HTTP(conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions) (*httpstore.Store, error) {
+// HTTP builds the store of an http connection. With the providers enabled its requests are traced (see
+// [httpstore.Config.Tracing]).
+func HTTP(
+	conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*httpstore.Store, error) {
 	cfg, err := HTTPConfig(conn, opts)
 	if err != nil {
 		return nil, err
 	}
+
+	cfg.Tracing = providers
 
 	store, err := httpstore.New(cfg)
 	if err != nil {

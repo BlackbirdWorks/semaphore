@@ -8,11 +8,14 @@ import (
 	"time"
 
 	"github.com/valkey-io/valkey-go"
+	"github.com/valkey-io/valkey-go/valkeyotel"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // valkeyHandle is a valkey-go client shared by every generation.
@@ -70,14 +73,21 @@ func ValkeyClientOption(
 	return opt, timeout, nil
 }
 
-func valkeyDialer(conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOptions) Dialer {
+func valkeyDialer(conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOptions, providers tracing.Providers) Dialer {
 	return func(context.Context) (Handle, error) {
 		opt, timeout, err := ValkeyClientOption(conn, secrets)
 		if err != nil {
 			return nil, err
 		}
 
-		client, err := valkey.NewClient(opt)
+		var client valkey.Client
+
+		if providers.Enabled() {
+			client, err = valkeyotel.NewClient(opt, valkeyTracing(providers)...)
+		} else {
+			client, err = valkey.NewClient(opt)
+		}
+
 		if err != nil {
 			// the error holds an address: only its class is kept
 			return nil, fmt.Errorf("valkey: %w", dialClass(err))
@@ -87,6 +97,16 @@ func valkeyDialer(conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOption
 			client: client, prefix: conn.KeyPrefix, timeout: timeout,
 			atomic: conn.Atomic,
 		}, nil
+	}
+}
+
+// valkeyTracing are the options of the client of valkeyotel: a client span for each command (its name is the command,
+// never an argument; the statement is not recorded) and for each connection it dials. The metrics of the client are not
+// recorded, only the spans.
+func valkeyTracing(providers tracing.Providers) []valkeyotel.Option {
+	return []valkeyotel.Option{
+		valkeyotel.WithTracerProvider(providers.TracerProvider),
+		valkeyotel.WithMeterProvider(metricnoop.NewMeterProvider()),
 	}
 }
 

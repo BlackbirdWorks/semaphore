@@ -3,6 +3,8 @@ package httpclient
 import (
 	"net/http"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 var _ HTTPClient = (*http.Client)(nil)
@@ -34,4 +36,11 @@ func NewHTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Cli
 		Timeout:   timeout,
 		Transport: transport,
 	}
+}
+
+// NewTracedHTTPClient is [NewHTTPClient] with the instrumentation of the relay: the requests have client spans and carry
+// the trace context and the baggage (see [tracing.Providers.Transport]). With tracing off it is [NewHTTPClient]
+// exactly: the transport is not wrapped.
+func NewTracedHTTPClient(timeout time.Duration, transport http.RoundTripper, providers tracing.Providers) *http.Client {
+	return NewHTTPClient(timeout, providers.Transport(transport))
 }

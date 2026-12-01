@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // registerConnections loads the AWS backed connections into the factory, in name order. A file connection is no
@@ -47,6 +48,7 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 // azureBlobStorage connections.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
+	providers tracing.Providers,
 ) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, error) {
 	stores := make(map[string]objectstore.ObjectStore)
 	listers := make(map[string]objectstore.Lister)
@@ -66,7 +68,7 @@ func objectStores(
 
 			stores[name], listers[name] = store, store
 		case conn.HTTP != nil:
-			store, err := storebuild.HTTP(conn.HTTP, opts)
+			store, err := storebuild.HTTP(conn.HTTP, opts, providers)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}

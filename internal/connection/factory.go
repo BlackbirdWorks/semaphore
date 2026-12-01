@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/blackbirdworks/semaphore/internal/connection/internal/lease"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Option configures a [Factory].
@@ -73,6 +74,7 @@ type Factory struct {
 	httpClient   aws.HTTPClient
 	roundTripper http.RoundTripper
 	observer     RequestObserver
+	tracing      tracing.Providers
 	logger       *slog.Logger
 	readFile     func(string) ([]byte, error)
 
@@ -485,6 +487,11 @@ func (f *Factory) build(
 
 	cfg.Retryer = retryer(com.Retry)
 	cfg.RequestChecksumCalculation, cfg.ResponseChecksumValidation = checksums(spec)
+
+	// before the STS clients of assumeRole are built: their calls are traced too
+	if f.tracing.Enabled() {
+		appendTracing(&cfg.APIOptions, f.tracing)
+	}
 
 	assumeRole(&cfg, &com.Credentials)
 

@@ -21,6 +21,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/valkey-io/valkey-go"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
@@ -169,7 +170,15 @@ func (s *valkeyStore) setVersion(tb testing.TB, value string) {
 func valkeyRig(tb testing.TB, address string) *v2 {
 	tb.Helper()
 
+	return valkeyRigTraced(tb, address, nil)
+}
+
+// valkeyRigTraced is [valkeyRig] with the tracer provider of the relay (nil: no tracing).
+func valkeyRigTraced(tb testing.TB, address string, tracer *sdktrace.TracerProvider) *v2 {
+	tb.Helper()
+
 	rig := newV2With(tb, &v2Options{
+		tracer: tracer,
 		connections: "  audiences: {type: valkey, addresses: [\"" + address + "\"], forceSingleClient: true, " +
 			"lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n",
 		extra: resolverSection, cold: true,

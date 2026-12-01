@@ -13,10 +13,16 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // ErrNoSnapshotSource is the reason of a snapshot definition on a connection that cannot read the members of a set.
@@ -34,8 +40,10 @@ type bindKey struct {
 // shared by every flag set and every generation that uses the object, built once and carried over by pointer while the
 // checksum of the object is. It holds no connection and no goroutine: dropping the last reference releases it.
 type segBinding struct {
-	res       *resolver.Resolver
+	// tracing are the providers of the spans of the background work of the binding; not enabled, there are none.
+	tracing   tracing.Providers
 	versioner segment.Versioner
+	res       *resolver.Resolver
 	holders   map[string]*snapshot.Holder
 	// ids is the identity of each definition that the binding serves, see [defIdentity]. The next generation of the
 	// object takes over what an unchanged identity built.
@@ -50,8 +58,8 @@ type segBinding struct {
 	connection string
 	// lookupID is the identity of the lookup definitions together.
 	lookupID  string
-	lookups   []string
 	snapshots []string
+	lookups   []string
 	next      atomic.Int64 // unix nanoseconds of the next poll
 	// lookupNext and snapNext are the next version read of the lookups and the next refresh of the snapshot sets.
 	lookupNext atomic.Int64
@@ -62,9 +70,9 @@ type segBinding struct {
 	snapInterval   time.Duration
 	// pullTimeout is the deadline of the refresh of one holder.
 	pullTimeout time.Duration
+	mu          sync.Mutex // guards lastOK
 	armed       atomic.Bool
 	versioned   bool
-	mu          sync.Mutex // guards lastOK
 }
 
 // bindCache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -263,6 +271,7 @@ func (e *SegmentEnv) bindObject(
 		refused:     map[string]error{},
 		lastOK:      map[string]time.Time{},
 		pullTimeout: cmp.Or(e.PullTimeout, DefaultPullTimeout),
+		tracing:     e.Tracing,
 	}
 	values := map[string]string{}
 	reuse := map[string]*snapshot.Holder{}
@@ -477,10 +486,12 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	if b.versioned && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
 		env.alive()
 
-		call, cancel := context.WithTimeout(ctx, b.lookupInterval)
+		spanCtx, span := b.tracing.Start(ctx, configfile.OtelTracerName, versionSpanName, trace.SpanKindInternal)
+		call, cancel := context.WithTimeout(spanCtx, b.lookupInterval)
 		err := b.res.RefreshVersions(call, b.versioner)
 
 		cancel()
+		b.endSpan(span, err)
 
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
 
@@ -490,7 +501,13 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	}
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
-		errs = append(errs, b.refreshHolders(ctx, env)...)
+		spanCtx, span := b.tracing.Start(ctx, configfile.OtelTracerName, snapshotSpanName, trace.SpanKindInternal)
+		failures := b.refreshHolders(spanCtx, env)
+
+		b.endSpan(span, errors.Join(failures...))
+
+		errs = append(errs, failures...)
+
 		b.snapNext.Store(now.Add(b.snapInterval).UnixNano())
 	}
 
@@ -511,6 +528,27 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	b.next.Store(next)
 
 	return errs
+}
+
+// The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets. The
+// requests to the store that they make are their children, so none is an orphan.
+const (
+	versionSpanName  = "segments.version_check"
+	snapshotSpanName = "segments.snapshot_refresh"
+)
+
+// endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets the
+// error status with a description that is no text of the error.
+func (b *segBinding) endSpan(span tracing.Span, err error) {
+	if span.IsRecording() {
+		span.SetAttributes(attribute.String("semaphore.segment.connection", b.connection))
+
+		if err != nil {
+			span.SetStatus(codes.Error, "segment store refresh failed")
+		}
+	}
+
+	span.End()
 }
 
 // refreshHolders refreshes every holder, each under a deadline of its own.
