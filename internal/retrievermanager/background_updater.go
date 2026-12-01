@@ -1,4 +1,4 @@
-package retriever
+package retrievermanager
 
 import (
 	"math/rand/v2"

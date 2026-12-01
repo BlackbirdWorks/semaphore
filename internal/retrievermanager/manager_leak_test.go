@@ -1,4 +1,4 @@
-package retriever_test
+package retrievermanager_test
 
 import (
 	"bytes"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
+	"github.com/blackbirdworks/semaphore/internal/retrievermanager"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
@@ -103,7 +104,7 @@ func TestManager_ForceRefresh_ErrorDoesNotLeakGoroutines(t *testing.T) {
 
 			logger := slog.New(slog.DiscardHandler)
 			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
-			manager := retriever.NewManager(retriever.ManagerConfig{}, retrievers, cacheManager, logger)
+			manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{}, retrievers, cacheManager, logger)
 
 			var gotRefresh bool
 

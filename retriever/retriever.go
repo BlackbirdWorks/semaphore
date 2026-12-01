@@ -2,9 +2,18 @@ package retriever
 
 import (
 	"context"
+	"errors"
 	"log"
 	"log/slog"
 )
+
+// ErrEmptyContent is reported when, on a refresh, a retriever returns no bytes or only white space, or content
+// that decodes to no document at all (YAML or JSON: only comments, `---`, `null`, a byte order mark). An empty
+// read is the signature of a source that is being rewritten, so the manager keeps the current flags and
+// retries on the next refresh. An explicitly empty document (`{}`, or in TOML a file of only comments) still
+// means "no flags". The check applies to each retriever result before the merge: one empty retriever fails
+// the whole refresh.
+var ErrEmptyContent = errors.New("the retriever returned empty content, keeping the current flags")
 
 // Retriever is the interface to create a Retriever to load you flags.
 type Retriever interface {

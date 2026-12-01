@@ -1,2 +1,2 @@
-// Package shared provides the HTTP call helper shared by the retrievers.
+// Package shared provides what the retrievers and the retriever manager share: the HTTP call and the read of a file
 package shared

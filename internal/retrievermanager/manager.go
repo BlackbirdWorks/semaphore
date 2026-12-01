@@ -1,4 +1,4 @@
-package retriever
+package retrievermanager
 
 import (
 	"bytes"
@@ -15,7 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
+	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 const (
@@ -23,14 +24,6 @@ const (
 )
 
 var errPersistentFile = errors.New("impossible to use the persistent flag configuration file")
-
-// ErrEmptyContent is reported when, on a refresh, a retriever returns no bytes or only white space, or content
-// that decodes to no document at all (YAML or JSON: only comments, `---`, `null`, a byte order mark). An empty
-// read is the signature of a source that is being rewritten, so the manager keeps the current flags and
-// retries on the next refresh. An explicitly empty document (`{}`, or in TOML a file of only comments) still
-// means "no flags". The check applies to each retriever result before the merge: one empty retriever fails
-// the whole refresh.
-var ErrEmptyContent = errors.New("the retriever returned empty content, keeping the current flags")
 
 var (
 	errErrorWhileInitializingThe = errors.New("error while initializing the retrievers")
@@ -58,9 +51,9 @@ type Manager struct {
 	bgUpdater        backgroundUpdater
 	cacheManager     cache.Manager
 	logger           *slog.Logger
-	retrievers       []Retriever
-	managed          []Managed
-	onErrorRetriever []Retriever
+	retrievers       []retriever.Retriever
+	managed          []retriever.Managed
+	onErrorRetriever []retriever.Retriever
 	config           ManagerConfig
 	// pollingWg is done when the polling goroutine started by Init has returned.
 	pollingWg sync.WaitGroup
@@ -71,11 +64,11 @@ type Manager struct {
 
 // NewManager create a new Manager.
 func NewManager(
-	config ManagerConfig, retrievers []Retriever, cacheManager cache.Manager, logger *slog.Logger) *Manager {
+	config ManagerConfig, retrievers []retriever.Retriever, cacheManager cache.Manager, logger *slog.Logger) *Manager {
 	return &Manager{
 		retrievers:       retrievers,
 		managed:          adaptAll(retrievers),
-		onErrorRetriever: make([]Retriever, 0),
+		onErrorRetriever: make([]retriever.Retriever, 0),
 		logger:           nilguard.LoggerOrDiscard(logger),
 		cacheManager:     cacheManager,
 		config:           config,
@@ -83,10 +76,10 @@ func NewManager(
 }
 
 // adaptAll looks up what each retriever can do, once.
-func adaptAll(retrievers []Retriever) []Managed {
-	managed := make([]Managed, len(retrievers))
+func adaptAll(retrievers []retriever.Retriever) []retriever.Managed {
+	managed := make([]retriever.Managed, len(retrievers))
 	for i, r := range retrievers {
-		managed[i] = Adapt(r)
+		managed[i] = retriever.Adapt(r)
 	}
 
 	return managed
@@ -160,7 +153,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	// persistent flag configuration file after Close() returned.
 	m.StopPolling()
 
-	onErrorRetriever := make([]Retriever, 0)
+	onErrorRetriever := make([]retriever.Retriever, 0)
 
 	for _, retriever := range m.managed {
 		err := retriever.Shutdown(ctx)
@@ -242,8 +235,8 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 
 // initRetrievers is a helper function to initialize the retrievers.
 // A retriever that fails to initialize is appended to the onErrorRetriever slice.
-func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []Managed) error {
-	m.onErrorRetriever = make([]Retriever, 0)
+func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriever.Managed) error {
+	m.onErrorRetriever = make([]retriever.Retriever, 0)
 	for _, retriever := range retrieversToInit {
 		if retriever.Init(ctx, m.logger, m.config.Name) != nil {
 			m.onErrorRetriever = append(m.onErrorRetriever, retriever.Source)
@@ -333,9 +326,9 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 		_, err := os.Stat(m.config.PersistentFlagConfigurationFile)
 		if err == nil {
 			// we found the configuration file on the disk
-			r := &fileretriever.Retriever{Path: m.config.PersistentFlagConfigurationFile}
+			r := persistentFile{path: m.config.PersistentFlagConfigurationFile}
 
-			newFlags, retrieveErr := retrieve(ctx, []Managed{Adapt(r)}, m.config.FileFormat, true)
+			newFlags, retrieveErr := retrieve(ctx, []retriever.Managed{retriever.Adapt(r)}, m.config.FileFormat, true)
 			if retrieveErr != nil {
 				return retrieveErr
 			}
@@ -350,11 +343,20 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 	return errNoPersistentFlagAvailable
 }
 
+// persistentFile is the retriever of the persistent flag configuration file: it reads the file the way the file
+// retriever does.
+type persistentFile struct{ path string }
+
+// Retrieve implements [retriever.Retriever].
+func (p persistentFile) Retrieve(context.Context) ([]byte, error) {
+	return shared.ReadFile(nil, p.path)
+}
+
 // retrieve is a function that will retrieve the flags from all the retrievers in parallel.
 // On a refresh (isInit false) an empty read is refused with ErrEmptyContent; on the first load it keeps
 // meaning "no flags".
 func retrieve(
-	ctx context.Context, retrievers []Managed, fileFormat string, isInit bool,
+	ctx context.Context, retrievers []retriever.Managed, fileFormat string, isInit bool,
 ) (map[string]dto.DTO, error) {
 	// Results is the type that will receive the results when calling
 	// all the retrievers.
@@ -389,7 +391,7 @@ func retrieve(
 			}
 
 			if !isInit && len(bytes.TrimSpace(rawValue)) == 0 {
-				resultsChan <- Results{Error: ErrEmptyContent, Value: nil, Index: index}
+				resultsChan <- Results{Error: retriever.ErrEmptyContent, Value: nil, Index: index}
 
 				return
 			}
@@ -397,7 +399,7 @@ func retrieve(
 			convertedFlag, err := cache.ConvertToFlagStruct(rawValue, r.OutputFormat(fileFormat))
 			if err == nil && !isInit && convertedFlag == nil {
 				// No document at all (comments, `---`, `null`): not the explicit `{}`.
-				err = ErrEmptyContent
+				err = retriever.ErrEmptyContent
 			}
 
 			resultsChan <- Results{Error: err, Value: convertedFlag, Index: index}

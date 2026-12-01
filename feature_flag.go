@@ -11,9 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
+	"github.com/blackbirdworks/semaphore/internal/retrievermanager"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-	"github.com/blackbirdworks/semaphore/retriever"
 )
 
 // GoFeatureFlag is the main object of the library
@@ -21,7 +21,7 @@ import (
 type GoFeatureFlag struct {
 	trackingEventDataExporter exporter.Manager[*exporter.TrackingEvent]
 	featureEventDataExporter  exporter.Manager[*exporter.FeatureEvent]
-	retrieverManager          *retriever.Manager
+	retrieverManager          *retrievermanager.Manager
 	// eventWorkerStop is closed by Close to ask the worker to drain the queue and exit.
 	eventWorkerStop chan struct{}
 	// evaluationService owns the caches of the flag evaluation (parsed queries, scheduled rollouts, ...).
@@ -111,13 +111,13 @@ const errInitRetrieversFormat = "impossible to initialize the retrievers, please
 // initializeRetrieverManager is a function that will initialize the retriever manager with the retrievers.
 func initializeRetrieverManager(
 	ctx context.Context, config *Config, evaluationService *flagdef.Service,
-) (*retriever.Manager, error) {
+) (*retrievermanager.Manager, error) {
 	retrievers, err := config.GetRetrievers()
 	if err != nil {
 		return nil, fmt.Errorf(errInitRetrieversFormat, err)
 	}
 
-	mngrConfig := retriever.ManagerConfig{
+	mngrConfig := retrievermanager.ManagerConfig{
 		FileFormat:                      config.FileFormat,
 		DisableNotifierOnInit:           config.DisableNotifierOnInit,
 		PersistentFlagConfigurationFile: config.PersistentFlagConfigurationFile,
@@ -137,7 +137,7 @@ func initializeRetrieverManager(
 		cache.WithService(evaluationService),
 	)
 
-	manager := retriever.NewManager(mngrConfig, retrievers, cacheMngr, config.internalLogger)
+	manager := retrievermanager.NewManager(mngrConfig, retrievers, cacheMngr, config.internalLogger)
 
 	err = manager.Init(ctx)
 	if err != nil {

@@ -1,4 +1,4 @@
-package retriever_test
+package retrievermanager_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
+	"github.com/blackbirdworks/semaphore/internal/retrievermanager"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -149,13 +150,13 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 			logger := slog.New(slog.DiscardHandler)
 			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
 
-			config := retriever.ManagerConfig{
+			config := retrievermanager.ManagerConfig{
 				FileFormat:              protocol.FormatYAML,
 				StartWithRetrieverError: tt.startWithRetrieverError,
 				PollingInterval:         0, // Disable polling for tests
 			}
 
-			manager := retriever.NewManager(config, tt.retrievers, cacheManager, logger)
+			manager := retrievermanager.NewManager(config, tt.retrievers, cacheManager, logger)
 			err := manager.Init(ctx)
 
 			// Assert
@@ -337,11 +338,11 @@ variation = "A"
 			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
 
 			r := &formatHintingRetriever{format: tt.hintFormat, content: tomlContent}
-			config := retriever.ManagerConfig{
+			config := retrievermanager.ManagerConfig{
 				FileFormat:      tt.globalFmt,
 				PollingInterval: 0,
 			}
-			manager := retriever.NewManager(config, []retriever.Retriever{r}, cacheManager, logger)
+			manager := retrievermanager.NewManager(config, []retriever.Retriever{r}, cacheManager, logger)
 			err := manager.Init(ctx)
 
 			if tt.wantErr != "" {
@@ -456,14 +457,14 @@ func poll(t *testing.T, ticker *manualTicker, r *countingRetriever) {
 }
 
 func newPollingManager(
-	t *testing.T, r retriever.Retriever, jitter bool, ticker retriever.Ticker,
-) *retriever.Manager {
+	t *testing.T, r retriever.Retriever, jitter bool, ticker retrievermanager.Ticker,
+) *retrievermanager.Manager {
 	t.Helper()
 
 	logger := slog.New(slog.DiscardHandler)
 	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
 	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in ffclient.Config.
-	return retriever.NewManager(retriever.ManagerConfig{
+	return retrievermanager.NewManager(retrievermanager.ManagerConfig{
 		FileFormat:          protocol.FormatJSON,
 		PollingInterval:     pollingInterval,
 		EnablePollingJitter: jitter,
@@ -604,7 +605,7 @@ func TestManagerStopPollingWithPollingDisabled(t *testing.T) {
 	ctx := context.Background()
 	logger := slog.New(slog.DiscardHandler)
 	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
-	manager := retriever.NewManager(retriever.ManagerConfig{
+	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
 		FileFormat:      protocol.FormatJSON,
 		PollingInterval: -1 * time.Second,
 	}, []retriever.Retriever{newCountingRetriever()}, cacheManager, logger)

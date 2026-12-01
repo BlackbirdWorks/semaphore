@@ -1,4 +1,4 @@
-package retriever_test
+package retrievermanager_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
+	"github.com/blackbirdworks/semaphore/internal/retrievermanager"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -47,11 +48,11 @@ func (*shutdownFailingRetriever) Init(context.Context, *slog.Logger) error { ret
 func (*shutdownFailingRetriever) Shutdown(context.Context) error           { return errCannotClose }
 func (*shutdownFailingRetriever) Status() retriever.Status                 { return retriever.RetrieverReady }
 
-func newErrorManager(r retriever.Retriever, conf retriever.ManagerConfig) *retriever.Manager {
+func newErrorManager(r retriever.Retriever, conf retrievermanager.ManagerConfig) *retrievermanager.Manager {
 	logger := slog.New(slog.DiscardHandler)
 	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
 
-	return retriever.NewManager(conf, []retriever.Retriever{r}, cacheManager, logger)
+	return retrievermanager.NewManager(conf, []retriever.Retriever{r}, cacheManager, logger)
 }
 
 func TestManagerInit_FirstRetrieverError(t *testing.T) {
@@ -81,7 +82,7 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			conf := retriever.ManagerConfig{FileFormat: protocol.FormatYAML, StartWithRetrieverError: tt.startAnyway}
+			conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatYAML, StartWithRetrieverError: tt.startAnyway}
 			if tt.withFile {
 				conf.PersistentFlagConfigurationFile = filepath.Join(t.TempDir(), "persist.yaml")
 				if tt.persisted != nil {
@@ -140,7 +141,7 @@ func TestManagerForceRefresh(t *testing.T) {
 
 			mgr := newErrorManager(
 				tt.retriever,
-				retriever.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true},
+				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true},
 			)
 
 			require.NoError(t, mgr.Init(context.Background()))
@@ -154,7 +155,7 @@ func TestManagerForceRefresh(t *testing.T) {
 func TestManagerGetFlagsFromCacheWithoutManager(t *testing.T) {
 	t.Parallel()
 
-	var m *retriever.Manager
+	var m *retrievermanager.Manager
 
 	_, err := m.GetFlagsFromCache(context.Background())
 	require.ErrorContains(t, err, "cache is not initialized")
@@ -165,7 +166,7 @@ func TestManagerGetFlagsFromCacheWithoutManager(t *testing.T) {
 func TestManagerShutdownReportsTheRetrieversThatFail(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&shutdownFailingRetriever{}, retriever.ManagerConfig{FileFormat: protocol.FormatJSON})
+	m := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
 	require.NoError(t, m.Init(context.Background()))
 	assert.ErrorContains(t, m.Shutdown(context.Background()), "error while shutting down the retrievers")
 }
@@ -173,7 +174,7 @@ func TestManagerShutdownReportsTheRetrieversThatFail(t *testing.T) {
 func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&initFailingRetriever{}, retriever.ManagerConfig{FileFormat: protocol.FormatJSON})
+	m := newErrorManager(&initFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
 	assert.ErrorContains(t, m.Init(context.Background()), "error while initializing the retrievers")
 }
 

@@ -147,6 +147,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "controlplane/...", Layer: layerCore},
 		{Path: "internal/cache", Layer: layerCore},
 		{Path: "internal/cachestate", Layer: layerCore},
+		{Path: "internal/retrievermanager", Layer: layerCore},
 		{Path: "internal/flagstate", Layer: layerCore},
 		{Path: "internal/notification", Layer: layerCore},
 		{Path: "internal/folderloader", Layer: layerCore},
@@ -177,22 +178,12 @@ func keptImports() []archtest.AllowedImport {
 		{
 			From: "controlplane", To: pkgCache, Count: 2,
 			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +
-				"the flag document model, like the one of the retriever manager below",
+				"the flag document model in a later step of the issue #226",
 		},
 		{
 			From: "modules/core/flagdef", To: pkgCache, Count: 2,
 			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +
-				"the flag document model, like the one of the retriever manager below",
-		},
-		{
-			From: pkgRetriever, To: "retriever/fileretriever",
-			Reason: "the retriever manager builds the file retriever of the persistent flag configuration; the " +
-				"manager takes the retriever from its caller in the step 'one package per adapter'",
-		},
-		{
-			From: pkgRetriever, To: pkgCache,
-			Reason: "the retriever manager decodes the files with the cache's converter; the converter moves to the " +
-				"domain with the flag document model in the step 'one package per adapter'",
+				"the flag document model in a later step of the issue #226",
 		},
 	}
 }

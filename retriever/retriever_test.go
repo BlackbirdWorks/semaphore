@@ -49,3 +49,8 @@ func TestMixLegacyTypesOfRetrievers(t *testing.T) {
 	assert.True(t, intRetrieverFlagset.RetrieveCalled)
 	assert.True(t, intRetrieverFlagset.ShutdownCalled)
 }
+
+const (
+	simpleName   = "simple"
+	standardName = "standard"
+)

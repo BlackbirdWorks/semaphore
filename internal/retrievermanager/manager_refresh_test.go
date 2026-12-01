@@ -1,4 +1,4 @@
-package retriever_test
+package retrievermanager_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
+	"github.com/blackbirdworks/semaphore/internal/retrievermanager"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -208,8 +209,8 @@ func TestManager_ForceRefresh(t *testing.T) {
 				contents = append(contents, s.content)
 			}
 
-			manager := retriever.NewManager(
-				retriever.ManagerConfig{FileFormat: tt.format, DisableNotifierOnInit: true},
+			manager := retrievermanager.NewManager(
+				retrievermanager.ManagerConfig{FileFormat: tt.format, DisableNotifierOnInit: true},
 				[]retriever.Retriever{&scriptedRetriever{contents: contents}}, cacheManager, logger)
 			flagKeys := func() []string {
 				flags, err := cacheManager.AllFlags()
@@ -263,8 +264,8 @@ func TestManager_ForceRefresh_SeveralRetrievers(t *testing.T) {
 			ctx := context.Background()
 			logger := slog.New(slog.DiscardHandler)
 			cacheManager := cache.New(notification.NewService(nil), "", logger)
-			manager := retriever.NewManager(
-				retriever.ManagerConfig{FileFormat: protocol.FormatJSON},
+			manager := retrievermanager.NewManager(
+				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON},
 				[]retriever.Retriever{
 					&scriptedRetriever{contents: []string{twoFlags, twoFlags}},
 					&scriptedRetriever{contents: tt.second},
