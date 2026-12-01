@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"slices"
@@ -69,7 +70,7 @@ func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error {
 		opt(&cfg)
 	}
 
-	err := checkHeader(orDefault(manifest.APIVersion, APIVersion), orDefault(manifest.Kind, DocumentKindManifest),
+	err := checkHeader(cmp.Or(manifest.APIVersion, APIVersion), cmp.Or(manifest.Kind, DocumentKindManifest),
 		DocumentKindManifest)
 	if err != nil {
 		return err
@@ -168,7 +169,7 @@ func ValidateFlagSet(doc *FlagSetDocument, manifest *Manifest) error {
 		return ErrNilDocument
 	}
 
-	err := checkHeader(orDefault(doc.APIVersion, APIVersion), orDefault(doc.Kind, DocumentKindFlagSet),
+	err := checkHeader(cmp.Or(doc.APIVersion, APIVersion), cmp.Or(doc.Kind, DocumentKindFlagSet),
 		DocumentKindFlagSet)
 	if err != nil {
 		return err
@@ -203,7 +204,7 @@ func ValidateFlagSetDocuments(docs []*FlagSetDocument, manifest *Manifest) error
 			return ErrNilDocument
 		}
 
-		err := checkHeader(orDefault(doc.APIVersion, APIVersion), orDefault(doc.Kind, DocumentKindFlagSet),
+		err := checkHeader(cmp.Or(doc.APIVersion, APIVersion), cmp.Or(doc.Kind, DocumentKindFlagSet),
 			DocumentKindFlagSet)
 		if err != nil {
 			return err

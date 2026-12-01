@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // Build is what the linker stamps into the binary (-X main.version=...).
@@ -608,15 +609,11 @@ func (r *relay) drain(ctx context.Context) {
 
 // sleepContext waits for d or for ctx.
 func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
+	if ctxwait.Sleep(ctx, d) != nil {
 		return fmt.Errorf("drain: %w", ctx.Err())
 	}
+
+	return nil
 }
 
 // closeStreams is the step that closes the change streams.

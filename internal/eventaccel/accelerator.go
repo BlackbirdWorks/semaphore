@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
 
 // ErrInvalidConfig is wrapped by the error of [New] for a configuration the accelerator can not run with.
@@ -170,11 +172,11 @@ func New(cfg *Config) (*Accelerator, error) {
 	}
 
 	if own.Wait == nil {
-		own.Wait = timerWait
+		own.Wait = ctxwait.Sleep
 	}
 
 	if own.Jitter == nil {
-		own.Jitter = randomFraction
+		own.Jitter = jitter.Fraction
 	}
 
 	acc := &Accelerator{cfg: own, signal: make(chan struct{}, 1)}
@@ -403,17 +405,4 @@ func (a *Accelerator) setState(ctx context.Context, state string, cause error) {
 	}
 
 	a.cfg.Logger.LogAttrs(ctx, level, "event accelerator: the queue changed state, polling goes on as it is", attrs...)
-}
-
-// timerWait is the wait of production: a real timer.
-func timerWait(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("wait: %w", context.Cause(ctx))
-	case <-timer.C:
-		return nil
-	}
 }

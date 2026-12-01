@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/internal/signer"
+	"github.com/blackbirdworks/semaphore/pkgs/signer"
 )
 
 func TestSign(t *testing.T) {

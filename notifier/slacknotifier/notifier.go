@@ -12,8 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 var errNoWebhookURL = errors.New("error: (Slack Notifier) invalid notifier configuration, no " +
@@ -40,7 +41,7 @@ func escapeSlack(s string) string {
 
 // Notifier is the component in charge of sending flag changes to Slack.
 type Notifier struct {
-	httpClient      internal.HTTPClient
+	httpClient      httpclient.HTTPClient
 	SlackWebhookURL string
 	init            sync.Once
 }
@@ -54,14 +55,14 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 	// init the notifier
 	c.init.Do(func() {
 		if c.httpClient == nil {
-			c.httpClient = internal.DefaultHTTPClient()
+			c.httpClient = httpclient.DefaultHTTPClient()
 		}
 	})
 
 	slackURL, err := url.Parse(c.SlackWebhookURL)
 	if err != nil {
 		// the webhook URL is the secret of a Slack webhook, it must not be part of the error.
-		return fmt.Errorf("error: (Slack Notifier) invalid SlackWebhookURL: %w", internal.RedactURLError(err))
+		return fmt.Errorf("error: (Slack Notifier) invalid SlackWebhookURL: %w", urlredact.RedactURLError(err))
 	}
 
 	reqBody := convertToSlackMessage(diff)
@@ -80,7 +81,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 
 	response, err := c.httpClient.Do(&request)
 	if err != nil {
-		return fmt.Errorf("error: (Slack Notifier) error: while calling webhook: %w", internal.RedactURLError(err))
+		return fmt.Errorf("error: (Slack Notifier) error: while calling webhook: %w", urlredact.RedactURLError(err))
 	}
 
 	defer func() { _ = response.Body.Close() }()

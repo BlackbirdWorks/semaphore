@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/api/option"
 
-	"github.com/blackbirdworks/semaphore/internal/googlecreds"
+	"github.com/blackbirdworks/semaphore/pkgs/googlecreds"
 )
 
 func TestType(t *testing.T) {

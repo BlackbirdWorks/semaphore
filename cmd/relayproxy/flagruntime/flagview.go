@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 )
 
 // Configuration returns the flags of the flag set as the flag configuration endpoint lists them. A name in keys that

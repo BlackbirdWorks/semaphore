@@ -12,7 +12,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
@@ -26,7 +27,7 @@ var (
 
 // Retriever is a configuration struct for an HTTP endpoint retriever.
 type Retriever struct {
-	httpClient internal.HTTPClient
+	httpClient httpclient.HTTPClient
 	// baseTransport is the transport the TLS transport is cloned from (http.DefaultTransport when nil).
 	baseTransport http.RoundTripper
 	// Header added to the request
@@ -56,7 +57,7 @@ func (r *Retriever) SetBaseTransport(transport http.RoundTripper) {
 
 // SetHTTPClient is here if you want to override the default [http.Client] we are using.
 // It is also used for the tests.
-func (r *Retriever) SetHTTPClient(client internal.HTTPClient) {
+func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
 	r.httpClient = client
 }
 
@@ -109,7 +110,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, fmt.Errorf("%w %s failed with code %d", errRequestTo, internal.RedactURL(r.URL), resp.StatusCode)
+		return nil, fmt.Errorf("%w %s failed with code %d", errRequestTo, urlredact.RedactURL(r.URL), resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(resp.Body)
@@ -148,7 +149,7 @@ func (r *Retriever) ensureHTTPClient() error {
 		transport = tlsTransport
 	}
 
-	r.httpClient = internal.NewHTTPClient(r.Timeout, transport)
+	r.httpClient = httpclient.NewHTTPClient(r.Timeout, transport)
 
 	return nil
 }

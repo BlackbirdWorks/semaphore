@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
-	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 )
 
 func BenchmarkContextToMap(b *testing.B) {

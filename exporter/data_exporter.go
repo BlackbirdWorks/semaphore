@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 var (
@@ -104,7 +104,7 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 	return &dataExporterImpl[T]{
 		consumerID: consumerID,
 		eventStore: eventStore,
-		logger:     internal.LoggerOrDiscard(logger),
+		logger:     nilguard.LoggerOrDiscard(logger),
 		exporter:   exporter,
 		daemonChan: make(chan struct{}),
 		ticker:     time.NewTicker(exporter.FlushInterval),

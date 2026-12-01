@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
-	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 )
 
 // equivalenceFile is one flag file of the equivalence table: a path in the repository, or inline bytes.

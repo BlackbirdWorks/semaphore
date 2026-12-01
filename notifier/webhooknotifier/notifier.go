@@ -11,10 +11,11 @@ import (
 	"os"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/internal"
-	"github.com/blackbirdworks/semaphore/internal/protocol"
-	"github.com/blackbirdworks/semaphore/internal/signer"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/signer"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 const (
@@ -83,7 +84,7 @@ type webhookReqBody struct {
 //	  }
 //	}
 type Notifier struct {
-	httpClient internal.HTTPClient
+	httpClient httpclient.HTTPClient
 	// Meta (optional) information that you want to send to your webhook
 	Meta map[string]string
 	// Headers (optional) the list of Headers to send to the endpoint
@@ -106,7 +107,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 	endpointURL, err := url.Parse(c.EndpointURL)
 	if err != nil {
 		// the endpoint URL may embed credentials, it must not be part of the error.
-		return fmt.Errorf("error: (Webhook Notifier) invalid EnpointURL: %w", internal.RedactURLError(err))
+		return fmt.Errorf("error: (Webhook Notifier) invalid EnpointURL: %w", urlredact.RedactURLError(err))
 	}
 
 	// Create request body
@@ -129,7 +130,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 	response, err := c.httpClient.Do(&request)
 	// Log if something went wrong while calling the webhook.
 	if err != nil {
-		return fmt.Errorf("error: while calling webhook: %w", internal.RedactURLError(err))
+		return fmt.Errorf("error: while calling webhook: %w", urlredact.RedactURLError(err))
 	}
 
 	defer func() { _ = response.Body.Close() }()
@@ -144,7 +145,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 // setup prepares the notifier for its first notification: the HTTP client and the meta data of the request.
 func (c *Notifier) setup() {
 	if c.httpClient == nil {
-		c.httpClient = internal.DefaultHTTPClient()
+		c.httpClient = httpclient.DefaultHTTPClient()
 	}
 
 	if c.Meta == nil {

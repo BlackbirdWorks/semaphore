@@ -23,6 +23,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
 
 // The messages of this package are made of facts that do not depend on the content of the file: the key of a flag,
@@ -104,11 +105,7 @@ func safeKey(key string) string {
 		return r
 	}, key)), " ")
 
-	if runes := []rune(text); len(runes) > maxKey {
-		return string(runes[:maxKey-1]) + "…"
-	}
-
-	return text
+	return stringsx.TruncateRunes(text, maxKey)
 }
 
 // decodeError is a failure to decode the file. Its text has the position and the kind of the failure only; Unwrap

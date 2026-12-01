@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
@@ -25,7 +25,7 @@ var (
 // Retriever is the interface to fetch the flags from Bitbucket.
 type Retriever struct {
 	rateLimitReset     time.Time
-	httpClient         internal.HTTPClient
+	httpClient         httpclient.HTTPClient
 	RepositorySlug     string
 	FilePath           string
 	Branch             string
@@ -103,7 +103,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 }
 
 // SetHTTPClient set the HTTP client to use for the API call if you don't want to use the default one.
-func (r *Retriever) SetHTTPClient(client internal.HTTPClient) {
+func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
 	r.httpClient = client
 }
 

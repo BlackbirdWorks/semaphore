@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 const (
@@ -26,7 +28,7 @@ func CallHTTPAPI(
 	url, method, body string,
 	timeout time.Duration,
 	header http.Header,
-	httpClient internal.HTTPClient) (*http.Response, error) {
+	httpClient httpclient.HTTPClient) (*http.Response, error) {
 	if timeout <= 0 {
 		timeout = defaultHTTPTimeout
 	}
@@ -39,11 +41,11 @@ func CallHTTPAPI(
 		method = http.MethodGet
 	}
 
-	ctx = internal.ContextOrBackground(ctx)
+	ctx = nilguard.ContextOrBackground(ctx)
 
 	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("building the HTTP API request: %w", internal.RedactURLError(err))
+		return nil, fmt.Errorf("building the HTTP API request: %w", urlredact.RedactURLError(err))
 	}
 
 	// Add header if some are passed
@@ -52,7 +54,7 @@ func CallHTTPAPI(
 	}
 
 	if httpClient == nil {
-		httpClient = internal.HTTPClientWithTimeout(timeout)
+		httpClient = httpclient.HTTPClientWithTimeout(timeout)
 	}
 
 	// API call
@@ -60,7 +62,7 @@ func CallHTTPAPI(
 	if err != nil {
 		// http.Client.Do can return a non-nil response (body already closed) together with an error when
 		// CheckRedirect fails: keep it so the callers still see the status and the headers.
-		return resp, fmt.Errorf("calling the HTTP API: %w", internal.RedactURLError(err))
+		return resp, fmt.Errorf("calling the HTTP API: %w", urlredact.RedactURLError(err))
 	}
 
 	return resp, nil

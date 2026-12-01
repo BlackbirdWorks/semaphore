@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
 
@@ -76,7 +76,7 @@ func NewManager(
 		retrievers:       retrievers,
 		managed:          adaptAll(retrievers),
 		onErrorRetriever: make([]Retriever, 0),
-		logger:           internal.LoggerOrDiscard(logger),
+		logger:           nilguard.LoggerOrDiscard(logger),
 		cacheManager:     cacheManager,
 		config:           config,
 	}

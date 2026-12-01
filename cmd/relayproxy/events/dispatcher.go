@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // Defaults of the dispatcher.
@@ -67,7 +67,7 @@ type DispatcherConfig struct {
 }
 
 func (c *DispatcherConfig) defaults() {
-	c.Logger = internal.LoggerOrDiscard(c.Logger)
+	c.Logger = nilguard.LoggerOrDiscard(c.Logger)
 
 	if c.NewManager == nil {
 		c.NewManager = func(_ string, cfg exporter.Config, logger *slog.Logger) EventManager {

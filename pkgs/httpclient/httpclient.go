@@ -1,4 +1,4 @@
-package internal
+package httpclient
 
 import (
 	"net/http"

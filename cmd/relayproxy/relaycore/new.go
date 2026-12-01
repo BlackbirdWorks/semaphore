@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // New builds the core of a validated bootstrap file. The context bounds the build (the exporters and notifiers); it
@@ -144,7 +145,7 @@ func (c *Core) newEngine(
 ) *flagruntime.Engine {
 	c.segWait = deps.SegmentWait
 	if c.segWait == nil {
-		c.segWait = timerWait
+		c.segWait = ctxwait.Sleep
 	}
 
 	c.segJitter = flagruntime.RandomSpread

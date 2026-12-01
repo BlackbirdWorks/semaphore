@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"reflect"
 
 	"gopkg.in/yaml.v3"
@@ -110,17 +111,8 @@ func headedFlagSet(d *FlagSetDocument) (*FlagSetDocument, error) {
 }
 
 func fillHeader(apiVersion, kind *string, wantKind string) error {
-	*apiVersion = orDefault(*apiVersion, APIVersion)
-	*kind = orDefault(*kind, wantKind)
+	*apiVersion = cmp.Or(*apiVersion, APIVersion)
+	*kind = cmp.Or(*kind, wantKind)
 
 	return checkHeader(*apiVersion, *kind, wantKind)
-}
-
-// orDefault returns the default for an empty header field: a struct that is not marshalled yet has none.
-func orDefault(value, def string) string {
-	if value == "" {
-		return def
-	}
-
-	return value
 }

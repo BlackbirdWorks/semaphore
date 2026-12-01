@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"net/netip"
 	"net/url"
@@ -61,18 +62,18 @@ func (c *Config) validate(pos positions, sources map[string]string, opts LoadOpt
 	check.observability()
 	check.adminKeys()
 
-	for _, name := range sortedKeys(c.Connections) {
+	for _, name := range slices.Sorted(maps.Keys(c.Connections)) {
 		check.name("connections."+name, name)
 		check.connection("connections."+name, c.Connections[name])
 	}
 
-	for _, name := range sortedKeys(c.Exporters) {
+	for _, name := range slices.Sorted(maps.Keys(c.Exporters)) {
 		check.name("exporters."+name, name)
 		exporter := c.Exporters[name]
 		check.exporter("exporters."+name, &exporter)
 	}
 
-	for _, name := range sortedKeys(c.Notifiers) {
+	for _, name := range slices.Sorted(maps.Keys(c.Notifiers)) {
 		check.name("notifiers."+name, name)
 		notifier := c.Notifiers[name]
 		check.notifier("notifiers."+name, &notifier)
@@ -82,17 +83,6 @@ func (c *Config) validate(pos positions, sources map[string]string, opts LoadOpt
 	check.segments()
 
 	return errors.Join(check.errs...)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-
-	slices.Sort(keys)
-
-	return keys
 }
 
 func (v *validator) name(path, name string) {

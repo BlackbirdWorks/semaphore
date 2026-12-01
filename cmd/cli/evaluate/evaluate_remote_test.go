@@ -13,7 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
-	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 

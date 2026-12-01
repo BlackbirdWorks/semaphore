@@ -15,11 +15,11 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 var (
@@ -76,7 +76,7 @@ func New(
 	logger *slog.Logger,
 	opts ...Option,
 ) *ManagerImpl {
-	logger = internal.LoggerOrDiscard(logger)
+	logger = nilguard.LoggerOrDiscard(logger)
 
 	mgr := &ManagerImpl{
 		logger:                          logger,

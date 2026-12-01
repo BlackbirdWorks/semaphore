@@ -1,4 +1,4 @@
-package internal_test
+package urlredact_test
 
 import (
 	"errors"
@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 const (
@@ -103,7 +103,7 @@ func TestRedactURLError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := internal.RedactURLError(tt.err)
+			got := urlredact.RedactURLError(tt.err)
 			if tt.err == nil {
 				assert.NoError(t, got)
 
@@ -138,13 +138,13 @@ func TestRedactURL(t *testing.T) {
 			want: "https://flags.example.com",
 		},
 		{name: "scheme and host kept", raw: "http://localhost:8080/flags", want: "http://localhost:8080"},
-		{name: "unparsable value replaced", raw: "http://us:SECRETMARKER@host:bad/x", want: internal.RedactedURL},
+		{name: "unparsable value replaced", raw: "http://us:SECRETMARKER@host:bad/x", want: urlredact.RedactedURL},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := internal.RedactURL(tt.raw)
+			got := urlredact.RedactURL(tt.raw)
 			assert.Equal(t, tt.want, got)
 			assert.NotContains(t, got, secretmarker)
 		})
@@ -205,14 +205,14 @@ func TestRedactURLError_UnparsableURLs(t *testing.T) {
 			_, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.raw, http.NoBody)
 			require.Error(t, reqErr)
 
-			assert.Equal(t, tt.wantMessage, internal.RedactURLError(parseErr).Error())
+			assert.Equal(t, tt.wantMessage, urlredact.RedactURLError(parseErr).Error())
 
 			for _, in := range []error{parseErr, reqErr, fmt.Errorf("wrapped: %w", parseErr)} {
-				got := internal.RedactURLError(in)
+				got := urlredact.RedactURLError(in)
 				require.Error(t, got)
 				assert.NotContains(t, got.Error(), secretmarker)
 				assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), secretmarker)
-				assert.Contains(t, got.Error(), internal.RedactedURL)
+				assert.Contains(t, got.Error(), urlredact.RedactedURL)
 			}
 		})
 	}
