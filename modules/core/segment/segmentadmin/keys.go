@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
 const (
@@ -125,7 +125,7 @@ func CheckKeys(target, other *Target) error {
 
 // derivedClash checks that no key of other is one of the keys that an import of owner derives from its key.
 func derivedClash(owner, other *Target) error {
-	if owner.Layout == redissegment.LayoutKeys {
+	if owner.Layout == redisproto.LayoutKeys {
 		return nil // no import of the keys layout: nothing is derived
 	}
 
@@ -148,7 +148,7 @@ func derivedClash(owner, other *Target) error {
 		}
 	}
 
-	if other.Layout == redissegment.LayoutKeys && strings.HasPrefix(prefix, other.Key) {
+	if other.Layout == redisproto.LayoutKeys && strings.HasPrefix(prefix, other.Key) {
 		return fmt.Errorf(
 			"%w: the member keys of the segment %q can be the keys that an import of the segment %q uses (%s)",
 			ErrKeyOverlap,

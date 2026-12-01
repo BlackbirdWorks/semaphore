@@ -1,0 +1,71 @@
+package redisproto
+
+import "time"
+
+// Layout is how the members of a segment are stored.
+type Layout string
+
+const (
+	// LayoutSet stores the members in one set. A lookup is SMISMEMBER (Redis 6.2, Valkey 7.2 and later). The
+	// lookups of a segment in a call are one SMISMEMBER.
+	LayoutSet Layout = "set"
+	// LayoutKeys stores one key per member, named <prefix><id>. A lookup is EXISTS.
+	LayoutKeys Layout = "keys"
+)
+
+// DefaultKey is the key of a segment whose definition names none: <prefix>{<name>} for a set (the name is a hash tag,
+// so a temporary key with the same tag lands in the same cluster slot and RENAME works) and <prefix><name>: for the
+// keys layout. An empty prefix means [DefaultKeyPrefix]. The providers and the tools that write members use it.
+func DefaultKey(prefix, name string, layout Layout) string {
+	if prefix == "" {
+		prefix = DefaultKeyPrefix
+	}
+
+	if layout == LayoutKeys {
+		return prefix + name + ":"
+	}
+
+	return prefix + "{" + name + "}"
+}
+
+// MissingKey is what a lookup of a set segment becomes when the key of the set does not exist.
+type MissingKey string
+
+const (
+	// MissingUnknown answers Unknown: the segment is not loaded, and the engine applies the failure policy to it. It
+	// is an opt-in, fail-closed. An empty set does not exist in Valkey, so an emptied segment is also Unknown.
+	MissingUnknown MissingKey = "unknown"
+	// MissingNotMember answers NotMember: a missing key is an empty segment. It is the default and saves the EXISTS
+	// command.
+	MissingNotMember MissingKey = "notMember"
+)
+
+const (
+	// DefaultTimeout is the per-call timeout when Options.Timeout is zero.
+	DefaultTimeout = 100 * time.Millisecond
+	// DefaultKeyPrefix is the prefix of the keys of the segments when Options.KeyPrefix is empty.
+	DefaultKeyPrefix = "semaphore:segment:"
+	// DefaultMaxIDBytes is the longest id that is looked up when Options.MaxIDBytes is zero.
+	DefaultMaxIDBytes = 512
+	// MaxIDsPerCommand is the most ids that one SMISMEMBER (or script) carries: a segment with more ids in a call is
+	// several commands in the same pipeline.
+	MaxIDsPerCommand = 1000
+)
+
+// SegmentOptions says where the members of one segment are.
+type SegmentOptions struct {
+	// Layout is LayoutSet (default) or LayoutKeys.
+	Layout Layout
+	// Key is the key of the set (LayoutSet) or the prefix of the member keys (LayoutKeys). Empty means
+	// <KeyPrefix>{<name>} for a set (the name is a hash tag, so a temporary key named with the same tag lands in
+	// the same cluster slot and RENAME works) and <KeyPrefix><name>: for keys.
+	Key string
+	// VersionKey (optional) is the key that holds the version of the segment: a string that the writer of the members
+	// changes whenever it changes them. The provider's Version reads it with GET; a missing key is the fixed version
+	// [segment.AbsentVersion], not an error. Without it Version fails with the provider's ErrNoVersionKey.
+	VersionKey string
+	// Snapshot makes Init probe the commands of the snapshot mode on this segment: SSCAN of the set, and GET of the
+	// version key when there is one. A user that may only run the lookup commands then fails at the start, with an
+	// error that names the command, not at the first pull.
+	Snapshot bool
+}

@@ -119,6 +119,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/connection/internal/...", Layer: layerSupport},
 		{Path: "internal/manifestreader/internal/...", Layer: layerSupport},
 		{Path: "internal/manifestreader/ambientauth", Layer: layerSupport},
+		{Path: "modules/core/segment/redisproto", Layer: layerSupport},
 
 		{Path: "retriever/...", Layer: layerAdapter, PerChild: true},
 		{Path: "exporter/...", Layer: layerAdapter, PerChild: true},
@@ -173,8 +174,6 @@ func keptImports() []archtest.AllowedImport {
 			"port (stats) in the step 'one package per adapter', and the metrics stop naming the adapter"
 		sharedExporterBase = "the file based exporters share the file exporter, a sibling package; it moves to a " +
 			"shared package of the exporters in the step 'one package per adapter'"
-		redisTypes = "the valkey provider and the segment admin use the options, classes and key layout of the redis " +
-			"provider; those types move to a shared package of the segment providers in the step 'one package per adapter'"
 	)
 
 	return []archtest.AllowedImport{
@@ -196,8 +195,6 @@ func keptImports() []archtest.AllowedImport {
 			Reason: "the GitLab retriever wraps the HTTP retriever; the shared HTTP call moves to retriever/shared in " +
 				"the step 'one package per adapter'",
 		},
-		{From: pkgValkey, To: pkgRedis, Count: 3, Reason: redisTypes},
-		{From: "modules/core/segment/segmentadmin", To: pkgRedis, Count: 3, Reason: redisTypes},
 		{
 			From: ".",
 			To:   "notifier/logsnotifier",
