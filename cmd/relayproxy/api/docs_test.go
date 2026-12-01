@@ -36,8 +36,9 @@ const (
 	versionNineNineNine = "v9.9.9"
 )
 
-// newDocsServer builds a server with the Swagger UI enabled and returns its API handler.
-func newDocsServer(t *testing.T, monitoringPort int) http.Handler {
+// newDocsServer builds a server with the Swagger UI enabled and returns the handlers of its main and ops listeners
+// (the ops one is nil without an ops port).
+func newDocsServer(t *testing.T, monitoringPort int) (mainHandler, opsHandler http.Handler) {
 	t.Helper()
 	conf := testConfig(t)
 	conf.settings.Version = versionNineNineNine
@@ -48,7 +49,7 @@ func newDocsServer(t *testing.T, monitoringPort int) http.Handler {
 	t.Cleanup(flagsetManager.Close)
 	srv := newTestServer(t, conf, &service.Services{}, newTestLogger(t).Slog)
 
-	return srv.Handler()
+	return srv.Handler(), srv.OpsHandler()
 }
 
 // swaggerDocument is what the tests read of the OpenAPI document.
@@ -64,8 +65,9 @@ type swaggerDocument struct {
 	Servers []any `json:"servers" yaml:"servers"`
 }
 
-// Test_Swagger checks the documents that the Swagger UI displays. The document describes the whole API (the
-// monitoring endpoints included, whether they are served by the same listener or by a dedicated one), carries the
+// Test_Swagger checks the documents that the Swagger UI displays. The ops listener serves them, the main listener
+// never does and a relay without an ops listener serves none. The document describes the whole API (the client
+// endpoints and the ops endpoints), carries the
 // version of the relay proxy and advertises no server, so that "Try it out" calls the origin of the page. The first
 // requests of every document, sent at once, all get the same complete bytes: huma renders a document on its first
 // request into a variable it shares, the server renders them before it serves (run with -race).
@@ -79,24 +81,37 @@ func Test_Swagger(t *testing.T) {
 		concurrent     int
 	}{
 		{
-			name:      "one listener",
+			name:      "no ops listener",
+			wantPaths: nil,
+		},
+		{
+			name: "ops listener", monitoringPort: 18080,
 			wantPaths: []string{healthPath, info, metricsPath, v1Allflags, adminV1Flags},
 		},
 		{
-			name: "dedicated monitoring listener", monitoringPort: 18080,
-			wantPaths: []string{healthPath, info, metricsPath, v1Allflags, adminV1Flags},
-		},
-		{
-			name:       "first requests",
-			concurrent: 8,
-			wantPaths:  []string{healthPath, v1Allflags, adminV1Flags},
+			name:           "first requests",
+			monitoringPort: 18080,
+			concurrent:     8,
+			wantPaths:      []string{healthPath, v1Allflags, adminV1Flags},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := newDocsServer(t, tt.monitoringPort)
+			mainHandler, handler := newDocsServer(t, tt.monitoringPort)
+
+			// the main listener serves no document and no Swagger UI
+			for _, docPath := range []string{swaggerOpenapiJSON, swaggerIndexHTML, "/swagger/openapi.yaml"} {
+				rec := httptest.NewRecorder()
+				mainHandler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, docPath, nil))
+				assert.Equal(t, http.StatusNotFound, rec.Code, docPath)
+			}
+
+			if handler == nil {
+				return
+			}
+
 			if tt.concurrent > 0 {
 				// the document of every URL, with the exact OpenAPI version it has: the native one is 3.1, the
 				// downgrades are 3.0
