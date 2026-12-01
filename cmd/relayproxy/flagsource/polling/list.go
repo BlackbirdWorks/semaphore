@@ -30,8 +30,9 @@ type listCache struct {
 	// singles are the listings of one key that no listing of the pass covers, by connection and key; nil is a key that
 	// the listing did not find, and a key that is not here was not asked for.
 	singles map[string]*manifestreader.ListEntry
-	// refused are the keys whose listing of one key failed (a store that cannot list now, a request limit): they are not
-	// asked for again in the pass, so a flag file that many flag set files name costs one request, whatever the answer.
+	// refused are the keys whose request failed, alone or with the listing of their folder (a store that cannot answer
+	// now, a request limit): they are not asked for again in the pass, so a flag file that many flag set files name
+	// costs one request, whatever the answer.
 	refused map[string]struct{}
 	// collect, when set, gathers the keys that no listing covers instead of asking for them.
 	collect wanted

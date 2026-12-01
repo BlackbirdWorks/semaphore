@@ -1,12 +1,14 @@
 package semaphore_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,11 +24,6 @@ import (
 // array becomes one map per event, and mapstructure (feature events) or a round trip through JSON (tracking events)
 // makes the typed event. The fuzz target below holds the collector to it for any body: same answer, same events,
 // same types of the values. It is a copy for the test only, nothing in production calls it.
-
-// referenceRepeats is how many times the reference runs again on a body that differs, to find out whether it agrees
-// with itself: one of two keys that are the same without case is taken at random, so a body can need many runs to
-// show it.
-const referenceRepeats = 40
 
 // hostileSeedSize is the size of the bodies of the hostile shapes that seed the fuzz target.
 const hostileSeedSize = 128 << 10
@@ -49,8 +46,12 @@ type CollectEvalDataRequest struct {
 }
 
 // referenceEvents is the list of events as a slice of maps decodes it, with the text of an error that the handler
-// gave it (the decoder of the whole request, as far as the handler could tell).
-type referenceEvents struct{ items []map[string]any }
+// gave it (the decoder of the whole request, as far as the handler could tell). raws holds the text of each event: a
+// map has no order of its keys, and the reference needs the one of the text, see [referenceResolved].
+type referenceEvents struct {
+	items []map[string]any
+	raws  []json.RawMessage
+}
 
 func (r *referenceEvents) UnmarshalJSON(data []byte) error {
 	err := json.Unmarshal(data, &r.items)
@@ -58,7 +59,98 @@ func (r *referenceEvents) UnmarshalJSON(data []byte) error {
 		return referenceNamed(err)
 	}
 
+	err = json.Unmarshal(data, &r.raws)
+	if err != nil {
+		return referenceNamed(err)
+	}
+
 	return nil
+}
+
+// keyOrder is the keys of an object in the order of the text, a key that is written twice at the place of its last
+// write; nil for a value that is not an object.
+func keyOrder(raw json.RawMessage) []string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+
+	first, err := dec.Token()
+	if delim, ok := first.(json.Delim); err != nil || !ok || delim != '{' {
+		return nil
+	}
+
+	last := map[string]int{}
+
+	for pos := 0; dec.More(); pos++ {
+		token, tokenErr := dec.Token()
+
+		name, ok := token.(string)
+		if tokenErr != nil || !ok {
+			return nil
+		}
+
+		var skipped json.RawMessage
+
+		if dec.Decode(&skipped) != nil {
+			return nil
+		}
+
+		last[name] = pos
+	}
+
+	keys := slices.SortedFunc(maps.Keys(last), func(a, b string) int { return last[a] - last[b] })
+
+	return keys
+}
+
+// referenceFeatureFields are the names of the fields of a feature event that the decoder matches a key to: exactly
+// first, and without case after that.
+func referenceFeatureFields() []string {
+	return []string{
+		"Kind", "ContextKind", "UserKey", "CreationDate", "Key", "Variation", "Value", "Default", "Version", "Source",
+		"Metadata",
+	}
+}
+
+// referenceResolved is the event as mapstructure must see it to be deterministic. For a field that no key names
+// exactly, mapstructure takes the first of the keys that are the field without case in the order of its map, which is
+// random: the reference sees only the one that is written last in the text, as the collector takes it, and the rest of
+// those keys are left out. A key that names a field exactly, and the keys that no field matches, stay as they are.
+func referenceResolved(event map[string]any, raw json.RawMessage) map[string]any {
+	resolved := maps.Clone(event)
+
+	var order []string
+
+	for _, field := range referenceFeatureFields() {
+		if _, exact := event[field]; exact {
+			continue
+		}
+
+		var candidates []string
+
+		for key := range event {
+			if strings.EqualFold(key, field) {
+				candidates = append(candidates, key)
+			}
+		}
+
+		if len(candidates) < 2 {
+			continue
+		}
+
+		if order == nil {
+			order = keyOrder(raw)
+		}
+
+		// the one that is written last stays
+		slices.SortFunc(candidates, func(a, b string) int {
+			return slices.Index(order, a) - slices.Index(order, b)
+		})
+
+		for _, key := range candidates[:len(candidates)-1] {
+			delete(resolved, key)
+		}
+	}
+
+	return resolved
 }
 
 func referenceNamed(err error) error {
@@ -110,10 +202,12 @@ func referenceMillis(input int64) int {
 }
 
 // referenceFeature converts an event, and says whether its creation date was in milliseconds.
-func referenceFeature(event map[string]any, meta exporter.FeatureEventMetadata) (*exporter.FeatureEvent, int, error) {
+func referenceFeature(
+	event map[string]any, raw json.RawMessage, meta exporter.FeatureEventMetadata,
+) (*exporter.FeatureEvent, int, error) {
 	var featureEv exporter.FeatureEvent
 
-	err := mapstructure.Decode(event, &featureEv)
+	err := mapstructure.Decode(referenceResolved(event, raw), &featureEv)
 	if err != nil {
 		return nil, 0, fmt.Errorf("decode feature event: %w", err)
 	}
@@ -198,7 +292,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 
 	notIngested, dropped, invalid, millis := 0, 0, 0, 0
 
-	for _, event := range request.Events.items {
+	for idx, event := range request.Events.items {
 		if event[kindField] == "tracking" {
 			tracked, inMillis, err := referenceTracking(event)
 
@@ -222,7 +316,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 			continue
 		}
 
-		featured, inMillis, err := referenceFeature(event, request.Meta)
+		featured, inMillis, err := referenceFeature(event, request.Events.raws[idx], request.Meta)
 		if err != nil {
 			notIngested += boolInt(told)
 			invalid++
@@ -267,11 +361,11 @@ func referenceIngest(body []byte) {
 		return
 	}
 
-	for _, event := range request.Events.items {
+	for idx, event := range request.Events.items {
 		if event[kindField] == "tracking" {
 			_, _, err = referenceTracking(event)
 		} else {
-			_, _, err = referenceFeature(event, request.Meta)
+			_, _, err = referenceFeature(event, request.Events.raws[idx], request.Meta)
 		}
 
 		if err != nil {
@@ -295,8 +389,8 @@ func boolInt(b bool) int {
 }
 
 // generatedEvent builds the JSON of an event from a seed: each field once, in a spelling of its name, with a value
-// that is right for it, wrong for it, or odd. A key is never spelled so that two keys of an event are the same
-// without case, because the reference takes one of them at random.
+// that is right for it, wrong for it, or odd. Each field is written once, so the keys of one event are
+// not the same without case: the bodies that do that are the case variant rows.
 func generatedEvent(rng *rand.Rand) string {
 	kinds := []string{`"feature"`, `"tracking"`, `"feature"`, `"other"`, `5`, `null`}
 	fields := []string{
@@ -413,365 +507,16 @@ func caseVariantCountedBody(count int) []byte {
 	return []byte(`{"events":[` + strings.Join(events, ",") + `]}`)
 }
 
-// assertAgreesWithReference holds the collector to the reference for a body. What the reference decides the same way
-// on every run (the status, the text of an error, the counters, the number of events, a field with no key spelled two
-// ways) is compared exactly. The reference takes one of two keys that are the same without case at random, once for
-// each event and each flag set that it reads the body for, so the answer of the collector for a flag set is held to the
-// values that the reference gave for the same event and the same field, not to one of its answers as a whole: for a
-// body of many such events no sample of reference runs holds the one answer that the collector gives.
+// assertAgreesWithReference holds the collector to the reference for a body: the status, the text of an error, the
+// counters, the events and their values, compared exactly. The reference is deterministic for keys that are the same
+// without case, see [referenceResolved].
 func assertAgreesWithReference(t *testing.T, body []byte) {
 	t.Helper()
 
 	gotText, gotCounted := describeCollect(t, body), describeCounters(t, body)
-
-	// the reference takes one of two keys that are the same without case at random: the answer of the collector for a
-	// flag set must be one of the answers that the reference gives for it, event by event and field by field
 	text, counted := referenceAnswer(body)
-	if gotText+"counters: "+gotCounted == text+"counters: "+counted {
-		return
-	}
 
-	samples := [modeCount][]string{}
-
-	for mode, part := range modeParts(text, counted) {
-		samples[mode] = append(samples[mode], part)
-	}
-
-	for range referenceRepeats {
-		text, counted = referenceAnswer(body)
-
-		for mode, part := range modeParts(text, counted) {
-			samples[mode] = append(samples[mode], part)
-		}
-	}
-
-	for mode, part := range modeParts(gotText, gotCounted) {
-		sampled := samples[mode]
-
-		if !countersAgree(sampled) {
-			// the counters are sums over the events, and the reference takes its key for each event on its own: the
-			// collector's counters are held to the range that the events' own outcomes allow, and the rest of the
-			// answer is compared without the counter line
-			assert.True(t, countersInRange(body, mode == 0, part),
-				"counters are not in what the reference can give for flag set %d:\n%s", mode, part)
-
-			part = withoutCounters(part)
-			sampled = withoutCountersAll(sampled)
-		}
-
-		assert.True(t, agreesWithSamples(part, sampled),
-			"not what the reference gives for flag set %d, event by event and field by field:\n%s", mode, part)
-	}
-}
-
-// countersMarker starts the counter line of a part, which no dumped event holds at the start of its own line.
-const countersMarker = "counters: "
-
-// countersAgree tells whether every sample has the same counters.
-func countersAgree(samples []string) bool {
-	for _, sample := range samples {
-		if counterLine(sample) != counterLine(samples[0]) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func counterLine(part string) string {
-	return part[strings.LastIndex(part, countersMarker):]
-}
-
-func withoutCounters(part string) string {
-	return part[:strings.LastIndex(part, countersMarker)+len(countersMarker)]
-}
-
-func withoutCountersAll(parts []string) []string {
-	out := make([]string, len(parts))
-	for i, part := range parts {
-		out[i] = withoutCounters(part)
-	}
-
-	return out
-}
-
-// countersInRange tells whether the counters of the part (the "invalid=" and "millis=" of one flag set) are in the
-// range that the reference can give for the body. The reference counts an event on its own, whatever the other events
-// are, so each event is read alone (with the meta of the body) many times: the lower bound of a counter is the sum
-// over the events of the least that the event counted in any run, the upper bound is the sum of the most. A body that
-// does not split into events is held to nothing more than the counters of the samples.
-func countersInRange(body []byte, told bool, part string) bool {
-	var gotInvalid, gotMillis int
-
-	line := counterLine(part)
-
-	// the line of the first flag set is led by the name of the set, that of the second is not
-	_, values, _ := strings.Cut(line, "invalid=")
-
-	_, err := fmt.Sscanf(values, "%d millis=%d", &gotInvalid, &gotMillis)
-	if err != nil {
-		return false
-	}
-
-	var split struct {
-		Meta   json.RawMessage   `json:"meta"`
-		Events []json.RawMessage `json:"events"`
-	}
-
-	if json.Unmarshal(body, &split) != nil {
-		return false
-	}
-
-	var lowInvalid, highInvalid, lowMillis, highMillis int
-
-	for _, event := range split.Events {
-		alone := `{"events":[` + string(event) + `]}`
-		if len(split.Meta) > 0 {
-			alone = `{"meta":` + string(split.Meta) + `,"events":[` + string(event) + `]}`
-		}
-
-		minInvalid, maxInvalid, minMillis, maxMillis := -1, 0, -1, 0
-
-		for range referenceRepeats {
-			_, counted := referenceOne([]byte(alone), told)
-
-			var invalid, millis int
-
-			_, err = fmt.Sscanf(counted, "invalid=%d millis=%d", &invalid, &millis)
-			if err != nil {
-				return false
-			}
-
-			minInvalid, maxInvalid = leastGreatest(minInvalid, maxInvalid, invalid)
-			minMillis, maxMillis = leastGreatest(minMillis, maxMillis, millis)
-		}
-
-		lowInvalid += minInvalid
-		highInvalid += maxInvalid
-		lowMillis += minMillis
-		highMillis += maxMillis
-	}
-
-	return gotInvalid >= lowInvalid && gotInvalid <= highInvalid && gotMillis >= lowMillis && gotMillis <= highMillis
-}
-
-// leastGreatest folds a value into a least (-1 when there is none yet) and a greatest.
-func leastGreatest(least, greatest, value int) (int, int) {
-	if least < 0 || value < least {
-		least = value
-	}
-
-	return least, max(greatest, value)
-}
-
-// fieldMarker finds the start of each field of a dumped event.
-var fieldMarker = regexp.MustCompile(
-	`(?:^|[ {])(?:kind|contextKind|userKey|creationDate|key|variation|value|default|version|source|metadata|` +
-		`context|details)=`)
-
-// pieces splits a line into its fields, so that a field is compared with the same field of the sampled lines.
-func pieces(line string) []string {
-	starts := fieldMarker.FindAllStringIndex(line, -1)
-	if len(starts) == 0 {
-		return []string{line}
-	}
-
-	out := make([]string, 0, len(starts)+1)
-	out = append(out, line[:starts[0][0]])
-
-	for i, loc := range starts {
-		end := len(line)
-		if i+1 < len(starts) {
-			end = starts[i+1][0]
-		}
-
-		out = append(out, line[loc[0]:end])
-	}
-
-	return out
-}
-
-// agreesWithSamples tells whether the part (an answer and its counters for one flag set) is made of what the samples
-// hold, line by line: when the samples have as many lines as the part, each line of it is split into fields and each
-// field is one of those that a sample has for that line and that place; a line that no sample splits into as many
-// fields is one of the sampled lines whole. Samples of other lengths (an event that the reference takes or refuses
-// by the key it picks) cannot be lined up: then each line that is not an event is one that a sample has, each event
-// is made of fields that a sampled event has in the same place, and the part has no more events than a sample.
-func agreesWithSamples(part string, samples []string) bool {
-	got := strings.Split(part, "\n")
-	rows := make([][]string, len(samples))
-
-	for i, sample := range samples {
-		rows[i] = strings.Split(sample, "\n")
-	}
-
-	for _, row := range rows {
-		if len(row) != len(got) {
-			return agreesUnaligned(got, rows)
-		}
-	}
-
-	pool := variedFields(rows)
-
-	for line := range got {
-		if !lineAgrees(got[line], line, rows, pool) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// lineAgrees tells whether one line of the part is what the samples give for that line: one of the sampled lines whole,
-// or made of fields that a sample has in the same place (or, for a line the samples vary on, that a varying line has).
-func lineAgrees(got string, line int, rows [][]string, pool map[[2]int]map[string]struct{}) bool {
-	fields := pieces(got)
-	seen := make([]map[string]struct{}, len(fields))
-	whole := map[string]struct{}{}
-
-	for i := range seen {
-		seen[i] = map[string]struct{}{}
-	}
-
-	for _, row := range rows {
-		whole[row[line]] = struct{}{}
-
-		sampled := pieces(row[line])
-		if len(sampled) != len(fields) {
-			continue
-		}
-
-		for i, piece := range sampled {
-			seen[i][piece] = struct{}{}
-		}
-	}
-
-	if _, ok := whole[got]; ok {
-		return true
-	}
-
-	for i, piece := range fields {
-		if _, ok := seen[i][piece]; ok {
-			continue
-		}
-
-		// a line that the samples gave in more than one way is the one of an event with keys that are the same
-		// without case: the reference took one of them for each event at random, so a sample set may have missed
-		// the value of this event that the same field of another such event shows
-		_, varied := pool[[2]int{len(fields), i}][piece]
-		if len(whole) < 2 || !varied {
-			return false
-		}
-	}
-
-	return true
-}
-
-// variedFields is the set of pieces, by the number of fields of a line and the place of the piece, that the samples
-// gave for the lines on which they do not all agree.
-func variedFields(rows [][]string) map[[2]int]map[string]struct{} {
-	pool := map[[2]int]map[string]struct{}{}
-
-	for line := range rows[0] {
-		whole := map[string]struct{}{}
-		for _, row := range rows {
-			whole[row[line]] = struct{}{}
-		}
-
-		if len(whole) < 2 {
-			continue
-		}
-
-		for _, row := range rows {
-			sampled := pieces(row[line])
-			for i, piece := range sampled {
-				key := [2]int{len(sampled), i}
-				if pool[key] == nil {
-					pool[key] = map[string]struct{}{}
-				}
-
-				pool[key][piece] = struct{}{}
-			}
-		}
-	}
-
-	return pool
-}
-
-// modeCount is the number of flag sets a body is read for: one that tells and is public, and a plain one.
-const modeCount = 2
-
-// modeParts splits the answer and the counters of a body into the parts of the two flag sets.
-func modeParts(text, counted string) [modeCount]string {
-	const second = "told=false: "
-
-	var parts [modeCount]string
-
-	textFirst, textSecond, _ := strings.Cut(text, second)
-	countFirst, countSecond, _ := strings.Cut(counted, second)
-
-	parts[0] = textFirst + "counters: " + countFirst
-	parts[1] = textSecond + "counters: " + countSecond
-
-	return parts
-}
-
-// agreesUnaligned is [agreesWithSamples] for samples whose lines do not line up with the lines of the part.
-func agreesUnaligned(got []string, rows [][]string) bool {
-	const eventIndent = "  "
-
-	others := map[string]struct{}{}
-	fields := map[[2]int]map[string]struct{}{}
-	most := 0
-
-	for _, row := range rows {
-		events := 0
-
-		for _, line := range row {
-			if !strings.HasPrefix(line, eventIndent) {
-				others[line] = struct{}{}
-
-				continue
-			}
-
-			events++
-
-			sampled := pieces(line)
-			for i, piece := range sampled {
-				key := [2]int{len(sampled), i}
-				if fields[key] == nil {
-					fields[key] = map[string]struct{}{}
-				}
-
-				fields[key][piece] = struct{}{}
-			}
-		}
-
-		most = max(most, events)
-	}
-
-	events := 0
-
-	for _, line := range got {
-		if !strings.HasPrefix(line, eventIndent) {
-			if _, ok := others[line]; !ok {
-				return false
-			}
-
-			continue
-		}
-
-		events++
-
-		sampled := pieces(line)
-		for i, piece := range sampled {
-			if _, ok := fields[[2]int{len(sampled), i}][piece]; !ok {
-				return false
-			}
-		}
-	}
-
-	return events <= most
+	assert.Equal(t, text+"counters: "+counted, gotText+"counters: "+gotCounted)
 }
 
 // TestCollectEvalData_CaseVariantKeys holds the collector to the reference for bodies whose events have keys that are

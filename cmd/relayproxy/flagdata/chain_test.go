@@ -203,6 +203,35 @@ func TestChain_NoSecretIsShown(t *testing.T) {
 	assert.Contains(t, chain.logs.String(), "not usable")
 }
 
+// A flag set whose flag set file was read but that never had servable content (its flag file is missing) is listed in
+// the status that /info shows, with the file and the reason, and the log names the file and the reason once, however
+// many passes follow.
+func TestChain_NeverServableFlagSetIsShown(t *testing.T) {
+	t.Parallel()
+
+	store := newChainStore(
+		map[string]string{"flagsets/a.yaml": "apiKeys: [k]\nflags:\n  - {key: flags/missing.yaml}\n"},
+	)
+	chain := newChain(t, store, nil)
+
+	for range 3 {
+		require.NoError(t, chain.pass(t))
+		chain.clk.Advance(time.Hour)
+	}
+
+	status := chain.cons.Status()
+	require.Len(t, status.Invalid, 1)
+	assert.Contains(t, status.Invalid[0].File, "flagsets/a.yaml")
+	assert.Contains(t, status.Invalid[0].Reason, "flags/missing.yaml")
+	assert.False(t, status.Invalid[0].KeptPrevious, "there is no earlier version")
+
+	logs := chain.logs.String()
+	assert.Equal(t, 1, strings.Count(logs, "flag data: a flag set file is not usable"), "one line, not one per pass")
+	assert.Contains(t, logs, "flagsets/a.yaml")
+	assert.Contains(t, logs, "flags/missing.yaml")
+	assert.Contains(t, logs, "WARN")
+}
+
 func TestChain_ShownTextIsBounded(t *testing.T) {
 	t.Parallel()
 
