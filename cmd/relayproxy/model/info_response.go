@@ -32,6 +32,8 @@ type OpenTelemetryInfo struct {
 	Reason string `json:"reason,omitempty"`
 	// ServiceName is the name of the service of the resource.
 	ServiceName string `json:"serviceName,omitempty"`
+	// ServiceNameSource says where the service name comes from: "bootstrap", "environment" or "default".
+	ServiceNameSource string `json:"serviceNameSource,omitempty"`
 	// Propagators are the headers that the propagator reads and writes.
 	Propagators []string `json:"propagators,omitempty"`
 	// Enabled is true when at least one signal is on.
@@ -48,7 +50,9 @@ type OpenTelemetrySignal struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	// Sampler is the sampler of the traces: the name that selects it, with its argument when there is one.
 	Sampler string `json:"sampler,omitempty"`
-	// Source says where the setting comes from: "environment", "bootstrap" or "default".
+	// SamplerSource says where the sampler comes from: "bootstrap", "environment" or "default".
+	SamplerSource string `json:"samplerSource,omitempty"`
+	// Source says where the exporter and the endpoint come from: "environment", "bootstrap" or "default".
 	Source string `json:"source"`
 }
 

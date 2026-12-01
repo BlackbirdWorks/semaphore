@@ -105,23 +105,45 @@ func signalOn(cfg *Settings, signalEndpoint, signalExporter string) bool {
 		os.Getenv(signalEndpoint) != "" || exporter != ""
 }
 
-// ExportEnvironment gives the OTLP endpoint and the sampler of the configuration to the OpenTelemetry SDK, which
-// reads them from OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_TRACES_SAMPLER (a variable that is set wins). It changes
-// the environment of the process, so it belongs to the startup wiring (main): call it once, before Init.
+// ExportEnvironment gives the OTLP endpoint and the sampler of the bootstrap file to the OpenTelemetry SDK, which
+// reads them from OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_TRACES_SAMPLER. The bootstrap file wins: a value it sets
+// replaces the variable (and the endpoints of one signal, which would take precedence over the general one); a value it
+// leaves out is not touched, and the SDK reads the variable. It changes the environment of the process, so it belongs
+// to the startup wiring (main): call it once, before Init.
 func ExportEnvironment(cfg *Settings) {
 	if !Enabled(cfg) {
 		return
 	}
-	// the sampler of the configuration is the one the SDK reads from the environment (jaeger_remote is built here)
-	if cfg.Sampler != "" && cfg.Sampler != samplerJaegerRemote && os.Getenv("OTEL_TRACES_SAMPLER") == "" {
-		_ = os.Setenv("OTEL_TRACES_SAMPLER", cfg.Sampler)
+	// jaeger_remote is built here, any other sampler is the one the SDK builds from the variable
+	if cfg.Sampler != "" && cfg.Sampler != samplerJaegerRemote {
+		_ = os.Setenv(envSampler, cfg.Sampler)
 	}
-	// support the openTelemetryOtlpEndpoint config element
-	if cfg.OTLPEndpoint != "" && cfg.ExporterOTLPEndpoint == "" {
-		_ = os.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", cfg.OTLPEndpoint)
-	} else if cfg.ExporterOTLPEndpoint != "" && os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" {
-		_ = os.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", cfg.ExporterOTLPEndpoint)
+
+	if endpoint := bootstrapEndpoint(cfg); endpoint != "" {
+		_ = os.Setenv(envEndpoint, endpoint)
+		_ = os.Unsetenv(envTracesEndpoint)
+		_ = os.Unsetenv(envMetricsEndpoint)
 	}
+}
+
+// bootstrapEndpoint is the endpoint that the bootstrap file sets, empty when it sets none.
+func bootstrapEndpoint(cfg *Settings) string {
+	return firstNonEmpty(cfg.OTLPEndpoint, cfg.ExporterOTLPEndpoint)
+}
+
+// resolveServiceName is the service name of the resource and where it comes from: the bootstrap file, then
+// OTEL_SERVICE_NAME, then service.name of OTEL_RESOURCE_ATTRIBUTES (the SDK reads both), then semaphore.
+func resolveServiceName(cfg *Settings) (string, string) {
+	if cfg.ServiceName != "" {
+		return cfg.ServiceName, sourceBootstrap
+	}
+
+	value, ok := resource.Environment().Set().Value(semconv.ServiceNameKey)
+	if ok && value.AsString() != "" {
+		return value.AsString(), sourceEnvironment
+	}
+
+	return defaultServiceLabel, sourceDefault
 }
 
 // Init creates the OpenTelemetry tracer provider of the service. It does not change any process-wide
@@ -143,22 +165,14 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 		}
 	}
 
-	serviceName := "semaphore"
-	if v := cfg.ServiceName; v != "" {
-		serviceName = v
-	}
+	serviceName, _ := resolveServiceName(cfg)
 
 	sampler, err := initSampler(serviceName, cfg)
 	if err != nil {
 		return fmt.Errorf("initializing OTel sampler: %w", err)
 	}
 
-	res, err := initResource(
-		ctx,
-		serviceName,
-		cfg.Version,
-		cfg.ResourceAttributes,
-	)
+	res, err := initResource(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("initializing OTel resources: %w", err)
 	}
@@ -188,12 +202,7 @@ func (s *OtelService) InitMetrics(ctx context.Context, cfg *Settings) error {
 		return nil
 	}
 
-	serviceName := "semaphore"
-	if v := cfg.ServiceName; v != "" {
-		serviceName = v
-	}
-
-	res, err := initResource(ctx, serviceName, cfg.Version, cfg.ResourceAttributes)
+	res, err := initResource(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("initializing OTel resources: %w", err)
 	}
@@ -259,15 +268,20 @@ func newPropagator() textMapPropagator {
 	return textMapPropagator{TextMapPropagator: autoprop.NewTextMapPropagator()}
 }
 
-func initResource(ctx context.Context, serviceName, version string,
-	attribs map[string]string) (*resource.Resource, error) {
-	attrs := make([]attribute.KeyValue, 0, len(attribs))
-	for k, v := range attribs {
+// initResource builds the resource, the later options winning over the earlier: the detected values, then the defaults
+// of the relay (service name, version), then OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES, then what the bootstrap
+// file sets (attribute by attribute).
+func initResource(ctx context.Context, cfg *Settings) (*resource.Resource, error) {
+	attrs := make([]attribute.KeyValue, 0, len(cfg.ResourceAttributes)+1)
+	for k, v := range cfg.ResourceAttributes {
 		attrs = append(attrs, attribute.String(k, v))
 	}
 
+	if cfg.ServiceName != "" {
+		attrs = append(attrs, semconv.ServiceNameKey.String(cfg.ServiceName))
+	}
+
 	res, err := resource.New(ctx,
-		resource.WithAttributes(attrs...),
 		resource.WithProcessPID(),
 		resource.WithProcessExecutableName(),
 		resource.WithProcessExecutablePath(),
@@ -280,11 +294,11 @@ func initResource(ctx context.Context, serviceName, version string,
 		resource.WithOS(),
 		resource.WithContainer(),
 		resource.WithAttributes(
-			semconv.ServiceNameKey.String(serviceName),
-			semconv.ServiceVersionKey.String(version),
+			semconv.ServiceNameKey.String(defaultServiceLabel),
+			semconv.ServiceVersionKey.String(cfg.Version),
 		),
-		// last: OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win over the settings of the file
 		resource.WithFromEnv(),
+		resource.WithAttributes(attrs...),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create OpenTelemetry resource: %w", err)
@@ -298,19 +312,20 @@ type traceSampler struct {
 	sampler sdktrace.Sampler
 }
 
-// initSampler determines which sampling strategy to use. If neither OTEL_TRACES_SAMPLER nor the setting of the file is
-// set, no sampler is passed and the SDK uses its default, parentbased_always_on.
+// initSampler determines which sampling strategy to use. The sampler of the bootstrap file wins over
+// OTEL_TRACES_SAMPLER.
+// If neither is set, no sampler is passed and the SDK uses its default, parentbased_always_on.
 // If it's set to jaeger_remote, we'll use the Jaeger sampling server (supports
 // JAEGER_SAMPLER_MANAGER_HOST_PORT, JAEGER_SAMPLER_REFRESH_INTERVAL, and
 // JAEGER_SAMPLER_MAX_OPERATIONS).
 // If it's set to any other value, we return an empty traceSampler and sdktrace.NewTracerProvider
 // will set up the sampler from the environment.
 func initSampler(serviceName string, conf *Settings) (traceSampler, error) {
-	// the variable of the operator wins over the setting of the file; with neither, no sampler is passed and the SDK
-	// takes its default (parentbased_always_on) and reads OTEL_TRACES_SAMPLER_ARG
-	sampler := os.Getenv("OTEL_TRACES_SAMPLER")
+	// the bootstrap file wins over the variable; with neither, no sampler is passed and the SDK takes its default
+	// (parentbased_always_on) and reads OTEL_TRACES_SAMPLER_ARG
+	sampler := conf.Sampler
 	if sampler == "" {
-		sampler = conf.Sampler
+		sampler = os.Getenv(envSampler)
 	}
 
 	if sampler != samplerJaegerRemote {

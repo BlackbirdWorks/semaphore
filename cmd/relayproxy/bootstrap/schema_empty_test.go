@@ -34,6 +34,11 @@ func emptyValueCases() []emptyValueCase {
 
 	return []emptyValueCase{
 		{
+			setting: "Tracing.sampler", wantAccept: true, wantDefault: "",
+			doc: "observability: {tracing: {sampler: \"\"}}",
+			got: func(cfg *bootstrap.Config) string { return cfg.Observability.Tracing.Sampler },
+		},
+		{
 			setting: "Listener.role", wantAccept: true, wantDefault: "api",
 			doc: "server: {listeners: [{name: api, address: \":1\", role: \"\"}]}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Server.Listeners[0].Role },
@@ -53,11 +58,6 @@ func emptyValueCases() []emptyValueCase {
 			setting: "Logging.format", wantAccept: true, wantDefault: "json",
 			doc: "observability: {logging: {format: \"\"}}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Observability.Logging.Format },
-		},
-		{
-			setting: "Tracing.sampler", wantAccept: true, wantDefault: "parentbased_always_off",
-			doc: "observability: {tracing: {sampler: \"\"}}",
-			got: func(cfg *bootstrap.Config) string { return cfg.Observability.Tracing.Sampler },
 		},
 		{
 			setting: "Credentials.type", wantAccept: true, wantDefault: "chain",

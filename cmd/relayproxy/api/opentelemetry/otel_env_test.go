@@ -162,7 +162,7 @@ func startedSpan(t *testing.T, svc *opentelemetry.OtelService, unsampledParent b
 	return recording
 }
 
-// The sampler variables are read by the SDK; the variable wins over the file; with neither the SDK default
+// The sampler variables are read by the SDK; the file wins over the variable; with neither the SDK default
 // (parentbased_always_on) applies.
 func TestOtelService_Environment_Sampler(t *testing.T) {
 	tests := []struct {
@@ -181,8 +181,12 @@ func TestOtelService_Environment_Sampler(t *testing.T) {
 			env:  map[string]string{envSampler: "traceidratio", envSamplerArg: "0"},
 		},
 		{
-			name: "the variable wins over the file", env: map[string]string{envSampler: samplerAlwaysOff},
-			sampler: "always_on", exportFile: true,
+			name: "the file wins over the variable", env: map[string]string{envSampler: samplerAlwaysOff},
+			sampler: "always_on", exportFile: true, wantRecording: true,
+		},
+		{
+			name: "the variable when the file sets none (no default of the file drops the traces)",
+			env:  map[string]string{envSampler: "always_on"}, wantRecording: true, exportFile: true,
 		},
 		{name: "the file when there is no variable", sampler: samplerAlwaysOff, exportFile: true},
 	}
@@ -241,30 +245,54 @@ func TestOtelService_Environment_Propagators(t *testing.T) {
 	}
 }
 
-// OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES win over the settings of the file, as the SDK defines them.
+// The resource: the bootstrap file wins over OTEL_SERVICE_NAME, which wins over service.name of
+// OTEL_RESOURCE_ATTRIBUTES, which wins over the default; the attributes of the file win key by key over those of the
+// variable, and the keys only the variable has are kept. The service name says where it comes from.
 func TestOtelService_Environment_Resource(t *testing.T) {
 	tests := []struct {
-		name        string
 		env         map[string]string
+		wantAttrs   map[string]string
+		name        string
 		wantService string
-		wantEnv     string
+		wantSource  string
+		settings    opentelemetry.Settings
 	}{
-		{name: "the file", wantService: "from-file"},
+		{name: "the default", wantService: "semaphore", wantSource: srcDefault},
 		{
-			name: "the variable wins over the file", env: map[string]string{envService: fromEnv},
-			wantService: fromEnv,
+			name: "the file alone", settings: opentelemetry.Settings{ServiceName: fromFile},
+			wantService: fromFile, wantSource: srcBootstrap,
 		},
 		{
-			name:        "service.name of the attributes wins over the file",
+			name: "OTEL_SERVICE_NAME alone", env: map[string]string{envService: fromEnv},
+			wantService: fromEnv, wantSource: srcEnvironment,
+		},
+		{
+			name:        "service.name of the attributes alone",
 			env:         map[string]string{envResource: "service.name=from-attrs,deployment.environment=prod"},
-			wantService: "from-attrs", wantEnv: "prod",
+			wantService: "from-attrs", wantSource: srcEnvironment,
+			wantAttrs: map[string]string{"deployment.environment": "prod"},
 		},
 		{
 			name: "OTEL_SERVICE_NAME wins over the attributes",
 			env: map[string]string{
 				envService: fromEnv, envResource: "service.name=from-attrs",
 			},
-			wantService: fromEnv,
+			wantService: fromEnv, wantSource: srcEnvironment,
+		},
+		{
+			name:        "the file wins over OTEL_SERVICE_NAME and the attributes",
+			env:         map[string]string{envService: fromEnv, envResource: "service.name=from-attrs"},
+			settings:    opentelemetry.Settings{ServiceName: fromFile},
+			wantService: fromFile, wantSource: srcBootstrap,
+		},
+		{
+			name: "the attributes of the file win key by key, the keys of the variable are kept",
+			env:  map[string]string{envResource: "deployment.environment=test,team=x"},
+			settings: opentelemetry.Settings{
+				ResourceAttributes: map[string]string{"team": fromFile, "region": "eu"},
+			},
+			wantService: "semaphore", wantSource: srcDefault,
+			wantAttrs: map[string]string{"deployment.environment": "test", "team": fromFile, "region": "eu"},
 		},
 	}
 
@@ -277,7 +305,9 @@ func TestOtelService_Environment_Resource(t *testing.T) {
 			exporter := &recordingExporter{}
 			svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(exporter))
 
-			require.NoError(t, svc.Init(t.Context(), &opentelemetry.Settings{ServiceName: "from-file"}))
+			require.NoError(t, svc.Init(t.Context(), &tt.settings))
+
+			described := svc.Describe(&tt.settings)
 
 			startedSpan(t, &svc, false)
 			require.NoError(t, svc.Stop(t.Context()))
@@ -285,10 +315,65 @@ func TestOtelService_Environment_Resource(t *testing.T) {
 			resource := exporter.resource()
 			require.Contains(t, resource, "service.name")
 			assert.Equal(t, tt.wantService, resource["service.name"].AsString())
+			assert.Equal(t, tt.wantService, described.ServiceName)
+			assert.Equal(t, tt.wantSource, described.ServiceNameSource)
 
-			if tt.wantEnv != "" {
-				assert.Equal(t, tt.wantEnv, resource["deployment.environment"].AsString())
+			for key, want := range tt.wantAttrs {
+				assert.Equal(t, want, resource[key].AsString(), key)
 			}
+		})
+	}
+}
+
+// The endpoint: the bootstrap file wins over the variables; the SDK reads the variables when the file sets none. The
+// exporter of the collector test below proves the bytes arrive; this table proves the choice.
+func TestOtelService_Environment_Endpoint(t *testing.T) {
+	tests := []struct {
+		env          map[string]string
+		name         string
+		wantEndpoint string
+		wantSource   string
+		settings     opentelemetry.Settings
+	}{
+		{
+			name: "the environment alone", env: map[string]string{envEndpoint: "http://env-host:4318"},
+			wantEndpoint: "env-host:4318", wantSource: srcEnvironment,
+		},
+		{
+			name:         "the file alone",
+			settings:     opentelemetry.Settings{OTLPEndpoint: "http://file-host:4318"},
+			wantEndpoint: "file-host:4318", wantSource: srcBootstrap,
+		},
+		{
+			name: "both: the file wins",
+			env: map[string]string{
+				envEndpoint:       "http://env-host:4318",
+				envTracesEndpoint: "http://env-t:4318",
+			},
+			settings:     opentelemetry.Settings{OTLPEndpoint: "http://file-host:4318"},
+			wantEndpoint: "file-host:4318",
+			wantSource:   srcBootstrap,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for name, value := range environment(tt.env) {
+				t.Setenv(name, value)
+			}
+
+			opentelemetry.ExportEnvironment(&tt.settings)
+
+			svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
+
+			require.NoError(t, svc.Init(t.Context(), &tt.settings))
+
+			described := svc.Describe(&tt.settings)
+
+			require.NoError(t, svc.Stop(t.Context()))
+			require.NotNil(t, described.Traces)
+			assert.Equal(t, tt.wantEndpoint, described.Traces.Endpoint)
+			assert.Equal(t, tt.wantSource, described.Traces.Source)
 		})
 	}
 }

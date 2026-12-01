@@ -1234,6 +1234,9 @@
           "serviceName": {
             "type": "string"
           },
+          "serviceNameSource": {
+            "type": "string"
+          },
           "traces": {
             "$ref": "#/components/schemas/OpenTelemetrySignal"
           }
@@ -1256,6 +1259,9 @@
             "type": "string"
           },
           "sampler": {
+            "type": "string"
+          },
+          "samplerSource": {
             "type": "string"
           },
           "source": {

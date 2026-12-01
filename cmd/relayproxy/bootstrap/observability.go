@@ -32,8 +32,8 @@ type Metrics struct {
 // Tracing is the OpenTelemetry setup.
 type Tracing struct {
 	OTLPEndpoint string `json:"otlpEndpoint,omitempty" yaml:"otlpEndpoint,omitempty"`
-	// ServiceName defaults to semaphore.
-	ServiceName string `json:"serviceName,omitempty" jsonschema:"default=semaphore" yaml:"serviceName,omitempty"`
-	// Sampler defaults to parentbased_always_off.
-	Sampler string `json:"sampler,omitempty" jsonschema:"enum=always_on,enum=always_off,enum=traceidratio,enum=parentbased_always_on,enum=parentbased_always_off,enum=parentbased_traceidratio,default=parentbased_always_off" yaml:"sampler,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// ServiceName is the service name; left out, OTEL_SERVICE_NAME applies, then semaphore.
+	ServiceName string `json:"serviceName,omitempty" yaml:"serviceName,omitempty"`
+	// Sampler is the trace sampler; left out, OTEL_TRACES_SAMPLER applies, then parentbased_always_on.
+	Sampler string `json:"sampler,omitempty" jsonschema:"enum=always_on,enum=always_off,enum=traceidratio,enum=parentbased_always_on,enum=parentbased_always_off,enum=parentbased_traceidratio" yaml:"sampler,omitempty"` //nolint:lll // struct tags can not be wrapped
 }

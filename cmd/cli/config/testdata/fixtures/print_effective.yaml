@@ -44,9 +44,7 @@ observability:
     format: json
   metrics:
     enabled: true
-  tracing:
-    serviceName: semaphore
-    sampler: parentbased_always_off
+  tracing: {}
 evaluation: {}
 auth:
   adminKeys:

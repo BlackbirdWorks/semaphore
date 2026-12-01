@@ -28,7 +28,6 @@ const (
 	envMetricsProtocol  = "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL"
 	envSampler          = "OTEL_TRACES_SAMPLER"
 	envSamplerArg       = "OTEL_TRACES_SAMPLER_ARG"
-	envServiceName      = "OTEL_SERVICE_NAME"
 	defaultServiceLabel = "semaphore"
 	samplerJaegerRemote = "jaeger_remote"
 )
@@ -45,12 +44,12 @@ func (s *OtelService) Describe(cfg *Settings) model.OpenTelemetryInfo {
 		return info
 	}
 
-	info.ServiceName = serviceNameOf(cfg)
+	info.ServiceName, info.ServiceNameSource = resolveServiceName(cfg)
 	info.Propagators = slices.Sorted(slices.Values(newPropagator().Fields()))
 
 	if s.otelTraceProvider != nil {
 		info.Traces = signalOf(cfg, envTracesEndpoint, envTracesExporter, envTracesProtocol)
-		info.Traces.Sampler = samplerOf(cfg)
+		info.Traces.Sampler, info.Traces.SamplerSource = samplerOf(cfg)
 	}
 
 	if s.meterProvider != nil {
@@ -73,26 +72,14 @@ func offReason(cfg *Settings) string {
 	return reasonNotStarted
 }
 
-func serviceNameOf(cfg *Settings) string {
-	if name := os.Getenv(envServiceName); name != "" {
-		return name
-	}
-
-	if cfg.ServiceName != "" {
-		return cfg.ServiceName
-	}
-
-	return defaultServiceLabel
-}
-
-func firstEnv(names ...string) (string, string) {
+func firstEnv(names ...string) string {
 	for _, name := range names {
 		if value := os.Getenv(name); value != "" {
-			return name, value
+			return value
 		}
 	}
 
-	return "", ""
+	return ""
 }
 
 // signalOf describes one signal that is on.
@@ -109,19 +96,17 @@ func signalOf(cfg *Settings, endpointVar, exporterVar, protocolVar string) *mode
 	}
 
 	out.Protocol = protocolDefault
-	if _, value := firstEnv(protocolVar, envProtocol); value != "" {
+	if value := firstEnv(protocolVar, envProtocol); value != "" {
 		out.Protocol = value
 	}
 
-	name, raw := firstEnv(endpointVar, envEndpoint)
+	raw := firstEnv(endpointVar, envEndpoint)
 
 	switch {
-	case raw != "" && cfg.OTLPEndpoint != "" && name == envEndpoint && raw == cfg.OTLPEndpoint:
-		out.Source = sourceBootstrap
+	case bootstrapEndpoint(cfg) != "":
+		raw, out.Source = bootstrapEndpoint(cfg), sourceBootstrap
 	case raw != "":
 		out.Source = sourceEnvironment
-	case cfg.ExporterOTLPEndpoint != "" || cfg.OTLPEndpoint != "":
-		raw, out.Source = firstNonEmpty(cfg.OTLPEndpoint, cfg.ExporterOTLPEndpoint), sourceBootstrap
 	default:
 		raw = endpointDefault
 	}
@@ -155,22 +140,24 @@ func hostOf(endpoint string) string {
 	return parsed.Host
 }
 
-// samplerOf is the sampler of the traces: the name that selects it, as the SDK reads it.
-func samplerOf(cfg *Settings) string {
-	name := os.Getenv(envSampler)
-	if name == "" {
-		name = cfg.Sampler
-	}
+// samplerOf is the sampler of the traces: the name that selects it, as the SDK reads it, and where it comes from.
+func samplerOf(cfg *Settings) (string, string) {
+	var name, source string
 
-	if name == "" {
-		name = samplerDefault
+	switch {
+	case cfg.Sampler != "":
+		name, source = cfg.Sampler, sourceBootstrap
+	case os.Getenv(envSampler) != "":
+		name, source = os.Getenv(envSampler), sourceEnvironment
+	default:
+		name, source = samplerDefault, sourceDefault
 	}
 
 	if arg := os.Getenv(envSamplerArg); arg != "" && name != samplerJaegerRemote {
-		return name + "(" + arg + ")"
+		return name + "(" + arg + ")", source
 	}
 
-	return name
+	return name, source
 }
 
 // signalOfInfo is a signal of the info with its name.
@@ -187,7 +174,8 @@ func LogAttrs(info *model.OpenTelemetryInfo) []slog.Attr {
 		return append(attrs, slog.String("reason", info.Reason))
 	}
 
-	attrs = append(attrs, slog.String("service_name", info.ServiceName), slog.Any("propagators", info.Propagators))
+	attrs = append(attrs, slog.String("service_name", info.ServiceName),
+		slog.String("service_name_source", info.ServiceNameSource), slog.Any("propagators", info.Propagators))
 
 	for _, signal := range []signalOfInfo{{info.Traces, "traces"}, {info.Metrics, "metrics"}} {
 		if signal.got == nil {
@@ -201,7 +189,8 @@ func LogAttrs(info *model.OpenTelemetryInfo) []slog.Attr {
 			slog.String("endpoint", signal.got.Endpoint), slog.String("source", signal.got.Source),
 		}
 		if signal.got.Sampler != "" {
-			group = append(group, slog.String("sampler", signal.got.Sampler))
+			group = append(group, slog.String("sampler", signal.got.Sampler),
+				slog.String("sampler_source", signal.got.SamplerSource))
 		}
 
 		attrs = append(attrs, slog.Group(signal.name, group...))

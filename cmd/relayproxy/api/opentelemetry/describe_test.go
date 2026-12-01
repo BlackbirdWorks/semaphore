@@ -17,6 +17,7 @@ const (
 	keyEndpoint      = "endpoint"
 	keySource        = "source"
 	keySampler       = "sampler"
+	keySamplerSource = "sampler_source"
 	keyProtocol      = "protocol"
 	protoHTTP        = "http/protobuf"
 	fieldTraceparent = "traceparent"
@@ -24,6 +25,10 @@ const (
 	exporterOTLP     = "otlp"
 	protoGRPC        = "grpc"
 	srcEnvironment   = "environment"
+	srcBootstrap     = "bootstrap"
+	srcDefault       = "default"
+	fromFile         = "from-file"
+	bogusEndpoint    = "https://bogus.com:4317"
 )
 
 // started runs the start of the service as the startup wiring does, and returns what the start line holds.
@@ -78,17 +83,18 @@ func TestOtelService_Describe(t *testing.T) {
 			settings:    opentelemetry.Settings{OTLPEndpoint: "https://collector.example:4318/v1/traces?token=secret"},
 			wantEnabled: true,
 			wantTraces: map[string]any{
-				keyExporter: exporterOTLP,
-				keyProtocol: protoHTTP,
-				keyEndpoint: "collector.example:4318",
-				keySource:   "bootstrap",
-				keySampler:  "parentbased_always_on",
+				keyExporter:      exporterOTLP,
+				keyProtocol:      protoHTTP,
+				keyEndpoint:      "collector.example:4318",
+				keySource:        srcBootstrap,
+				keySampler:       "parentbased_always_on",
+				keySamplerSource: srcDefault,
 			},
 			wantMetrics: map[string]any{
 				keyExporter: exporterOTLP,
 				keyProtocol: protoHTTP,
 				keyEndpoint: "collector.example:4318",
-				keySource:   "bootstrap",
+				keySource:   srcBootstrap,
 			},
 		},
 		{
@@ -98,11 +104,12 @@ func TestOtelService_Describe(t *testing.T) {
 			},
 			wantEnabled: true,
 			wantTraces: map[string]any{
-				keyExporter: exporterOTLP,
-				keyProtocol: protoGRPC,
-				keyEndpoint: "env-collector:4317",
-				keySource:   srcEnvironment,
-				keySampler:  "traceidratio(0.5)",
+				keyExporter:      exporterOTLP,
+				keyProtocol:      protoGRPC,
+				keyEndpoint:      "env-collector:4317",
+				keySource:        srcEnvironment,
+				keySampler:       "traceidratio(0.5)",
+				keySamplerSource: srcEnvironment,
 			},
 			wantMetrics: map[string]any{
 				keyExporter: exporterOTLP,
@@ -116,11 +123,12 @@ func TestOtelService_Describe(t *testing.T) {
 			env:         map[string]string{envEndpoint: "http://collector:4318", envMetrics: noneValue},
 			wantEnabled: true,
 			wantTraces: map[string]any{
-				keyExporter: exporterOTLP,
-				keyProtocol: protoHTTP,
-				keyEndpoint: "collector:4318",
-				keySource:   srcEnvironment,
-				keySampler:  "parentbased_always_on",
+				keyExporter:      exporterOTLP,
+				keyProtocol:      protoHTTP,
+				keyEndpoint:      "collector:4318",
+				keySource:        srcEnvironment,
+				keySampler:       "parentbased_always_on",
+				keySamplerSource: srcDefault,
 			},
 			wantMetrics: "off",
 		},

@@ -47,7 +47,12 @@ observability:
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 ```
 
-The `sampler` of the file is handed to the SDK through `OTEL_TRACES_SAMPLER` when that variable is not set: **the variable of the operator wins**. The same holds for the service name: `OTEL_SERVICE_NAME` and `service.name` of `OTEL_RESOURCE_ATTRIBUTES` win over `observability.tracing.serviceName`. The sampler of the file defaults to `parentbased_always_off`: without a sampled parent (a request that carries a sampled `traceparent`) nothing is recorded. With no setting at all in the bootstrap Go API the SDK default applies, `parentbased_always_on`.
+Precedence: a value set in the bootstrap file wins, then the `OTEL_*` variable, then the default. With neither a file key nor a variable, OpenTelemetry is off.
+
+- **Endpoint**: `observability.tracing.otlpEndpoint`, then `OTEL_EXPORTER_OTLP_ENDPOINT` (a signal endpoint variable is ignored when the file sets one).
+- **Service name**: `observability.tracing.serviceName`, then `OTEL_SERVICE_NAME`, then `service.name` of `OTEL_RESOURCE_ATTRIBUTES`, then `semaphore`.
+- **Sampler**: `observability.tracing.sampler`, then `OTEL_TRACES_SAMPLER` (with `OTEL_TRACES_SAMPLER_ARG`), then `parentbased_always_on`.
+- Why: the file has no default for the service name and the sampler. A default would always beat the variables, and `parentbased_always_off` would drop every trace of a relay that is set up with variables only.
 
 See the [OpenTelemetry SDK environment variables docs](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) for the options. The OpenTelemetry [example](https://github.com/BlackbirdWorks/semaphore/tree/main/cmd/relayproxy/testdata/opentelemetry) runs Jaeger locally.
 
@@ -56,18 +61,33 @@ See the [OpenTelemetry SDK environment variables docs](https://opentelemetry.io/
 | Variable | Honoured | Note |
 |---|---|---|
 | `OTEL_SDK_DISABLED` | yes | `true` turns everything off |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | yes | any of them alone switches the signal on |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | yes | any of them alone switches the signal on; `observability.tracing.otlpEndpoint` wins over all of them |
 | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` | yes | `otlp`, `console` switch the signal on; `none` switches it off |
-| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | yes | win over `observability.tracing.sampler`; `jaeger_remote` is built by the relay |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | yes | used when `observability.tracing.sampler` is not set; `jaeger_remote` is built by the relay |
 | `OTEL_PROPAGATORS` | yes | read by the official `autoprop` package; default `tracecontext,baggage`; `b3`, `jaeger`, `ot` work |
-| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | yes | win over `observability.tracing.serviceName` |
-| `OTEL_EXPORTER_OTLP_PROTOCOL`, `_HEADERS`, `_TIMEOUT`, `_COMPRESSION`, the TLS variables | yes | read by the SDK exporters (`autoexport`) |
+| `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | yes | used when `observability.tracing.serviceName` is not set; `OTEL_SERVICE_NAME` wins over `service.name` of the attributes; the other attributes are always added |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `_HEADERS`, `_TIMEOUT`, `_COMPRESSION`, the TLS variables | yes | read by the SDK exporters (`autoexport`); with no protocol the default is `http/protobuf` |
 | `OTEL_BSP_*`, `OTEL_METRIC_EXPORT_INTERVAL` | yes | read by the SDK |
 
-Beside them the bootstrap file has `observability.tracing.otlpEndpoint`, `serviceName` and `sampler`; a variable that is set wins over the file. They are read at start: a change needs a restart.
+Beside them the bootstrap file has `observability.tracing.otlpEndpoint`, `serviceName` and `sampler`; a key that is set in the file wins over the variable. They are read at start: a change needs a restart.
 
 > [!WARNING]
 > OpenTelemetry metrics use the same OTLP endpoint as traces. Trace-only backends (such as Jaeger) return `404` for metrics, causing an `OTel error` log once per export interval (60s by default) without affecting requests. Set `OTEL_METRICS_EXPORTER=none` to disable metrics export, or send telemetry to a collector that supports both.
+
+### Datadog
+
+A Datadog Agent with the OTLP receiver needs only variables:
+
+```shell
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://<agent>:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # the default when unset
+export OTEL_SERVICE_NAME=my-relay
+export OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod
+```
+
+- For gRPC use `http://<agent>:4317` with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`.
+- The Agent must enable `otlp_config.receiver.protocols.http` (or `grpc`).
+- Add `OTEL_METRICS_EXPORTER=none` when you want traces only.
 
 ### OpenTelemetry metrics
 
@@ -87,10 +107,10 @@ Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment 
 - The start writes one `INFO` line, always:
 
 ```json
-{"level":"info","msg":"OpenTelemetry","enabled":true,"service_name":"semaphore","propagators":["traceparent","tracestate","baggage"],"traces":{"exporter":"otlp","protocol":"http/protobuf","endpoint":"collector:4318","source":"environment","sampler":"parentbased_always_off"},"metrics":"off"}
+{"level":"info","msg":"OpenTelemetry","enabled":true,"service_name":"semaphore","service_name_source":"default","propagators":["traceparent","tracestate","baggage"],"traces":{"exporter":"otlp","protocol":"http/protobuf","endpoint":"collector:4318","source":"environment","sampler":"parentbased_always_on","sampler_source":"default"},"metrics":"off"}
 ```
 
-  When it is off the line says `"enabled":false` and the `reason`. The endpoint is the host and port only, never a path, query, header or credential.
+  Each `*_source` is `bootstrap`, `environment` or `default`. When it is off the line says `"enabled":false` and the `reason`. The endpoint is the host and port only, never a path, query, header or credential.
 - `GET /info` (on the `ops` listener when there is one) has the same facts in `openTelemetry`.
 - At the `debug` level the logs of the SDK itself (exporter created, spans exported, batch dropped) go to the log of the relay; at the other levels they are silent.
 - A failing collector gives an `OTel error` line at `error` level for each failed export, one per export attempt: the batch processor exports in batches, so the rate is about one line per batch or per metric interval, not one per span.

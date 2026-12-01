@@ -9,8 +9,6 @@ const (
 	DefaultUnixSocketMode = "0660"
 	DefaultLogLevel       = "info"
 	DefaultLogFormat      = "json"
-	DefaultServiceName    = "semaphore"
-	DefaultSampler        = "parentbased_always_off"
 	DefaultPollInterval   = 60 * time.Second
 	DefaultJitter         = 0.1
 	DefaultConnectTimeout = 10 * time.Second
@@ -141,14 +139,8 @@ func (o *Observability) applyDefaults() {
 	}
 
 	o.Metrics.Enabled = orDefault(o.Metrics.Enabled, true)
-
-	if o.Tracing.ServiceName == "" {
-		o.Tracing.ServiceName = DefaultServiceName
-	}
-
-	if o.Tracing.Sampler == "" {
-		o.Tracing.Sampler = DefaultSampler
-	}
+	// tracing.serviceName and tracing.sampler have no default here: a value left out lets OTEL_SERVICE_NAME and
+	// OTEL_TRACES_SAMPLER apply, and then the defaults of the OpenTelemetry package (semaphore, parentbased_always_on)
 }
 
 func (a *AWS) applyDefaults() {
