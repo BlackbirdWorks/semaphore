@@ -131,8 +131,10 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 	if len(auth) > 0 || cfg.Endpoint == "" {
 		// the ambient credentials of the environment, or the key file; none with an endpoint and no key
+		// the library's own otelhttp uses the global providers: the relay's wrapper below is the only one
 		authed, authErr := htransport.NewTransport(
-			context.WithoutCancel(ctx), trip, append(auth, option.WithScopes(storage.ScopeReadOnly))...,
+			context.WithoutCancel(ctx), trip,
+			append(auth, option.WithScopes(storage.ScopeReadOnly), option.WithTelemetryDisabled())...,
 		)
 		if authErr != nil {
 			base.CloseIdleConnections()

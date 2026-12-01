@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -117,6 +119,77 @@ func TestStore_Tracing(t *testing.T) {
 			sent := headers.all()
 			require.Len(t, sent, 1)
 			assert.Contains(t, sent[0], client.SpanContext().TraceID().String(), "the trace context is on the request")
+		})
+	}
+}
+
+// With a key file the library adds its own credentials layer; its own instrumentation is off, so the request has
+// exactly one client span (the relay's), and none when tracing is off.
+func TestStore_TracingWithCredentials(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		traced     bool
+		wantClient int
+	}{
+		{name: "traced", traced: true, wantClient: 1},
+		{name: "tracing off"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+			t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/token") {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+
+					return
+				}
+
+				w.Header().Set(hdrGeneration, "7")
+				_, _ = w.Write([]byte(bodyABC))
+			}))
+			t.Cleanup(srv.Close)
+
+			var providers tracing.Providers
+			if tt.traced {
+				providers = tracing.New(provider, nil, nil)
+			}
+
+			store, err := gcsstore.New(t.Context(), &gcsstore.Config{
+				Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/", Tracing: providers,
+				CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = store.Close() })
+
+			ctx, parent := tracing.New(provider, nil, nil).Start(t.Context(), "test", "parent", trace.SpanKindInternal)
+			_, err = store.Get(ctx, objectstore.GetRequest{Key: keyYAML, Limit: 100})
+			require.NoError(t, err)
+
+			parent.End()
+
+			clients := 0
+
+			for _, span := range sink.Ended() {
+				if span.SpanKind() != trace.SpanKindClient {
+					continue
+				}
+
+				clients++
+
+				assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+			}
+
+			assert.Equal(t, tt.wantClient, clients)
 		})
 	}
 }
