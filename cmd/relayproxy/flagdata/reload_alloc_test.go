@@ -66,23 +66,23 @@ func TestConsumer_Reload_AllocationsBudget(t *testing.T) {
 		cold       bool   // a consumer that holds nothing
 		wantAllocs float64
 	}{
-		{name: "first load", cold: true, first: base, wantAllocs: 174519},
-		{name: "nothing changed", first: base, second: base + "# revision\n", wantAllocs: 68849},
-		{name: "one flag changed", first: base, second: loadtest.ManyFlagsYAMLChanged(flags, 1), wantAllocs: 68957},
+		{name: "first load", cold: true, first: base, wantAllocs: 173867},
+		{name: "nothing changed", first: base, second: base + "# revision\n", wantAllocs: 68853},
+		{name: "one flag changed", first: base, second: loadtest.ManyFlagsYAMLChanged(flags, 1), wantAllocs: 68961},
 		{
 			name:       "every flag changed",
 			first:      base,
 			second:     loadtest.ManyFlagsYAMLChanged(flags, flags),
-			wantAllocs: 174513,
+			wantAllocs: 173858,
 		},
 		{
 			name:       "one flag changed after a pass that repeated the file",
 			first:      base,
 			second:     loadtest.ManyFlagsYAMLChanged(flags, 1),
 			repeated:   true,
-			wantAllocs: 68957,
+			wantAllocs: 68961,
 		},
-		{name: "the same bytes, a later date", first: base, second: base, moved: true, wantAllocs: 447},
+		{name: "the same bytes, a later date", first: base, second: base, moved: true, wantAllocs: 452},
 	}
 
 	samples := reloadSamples

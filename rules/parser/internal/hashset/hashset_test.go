@@ -207,3 +207,43 @@ func TestStrSet_LongLists(t *testing.T) {
 		})
 	}
 }
+
+// TestIntSet_Duplicates checks that a list of equal elements builds in linear time (a table that holds every copy
+// builds in quadratic time: this list of 300,000 would take minutes) and still finds each value.
+func TestIntSet_Duplicates(t *testing.T) {
+	t.Parallel()
+
+	const size = 300_000
+
+	ints := make([]int, size)
+	for i := range ints {
+		ints[i] = i % 3
+	}
+
+	set := hashset.NewIntSet(ints)
+	require.NotNil(t, set)
+
+	for v, want := range map[int]bool{0: true, 1: true, 2: true, 3: false, -1: false} {
+		assert.Equal(t, want, set.Has(v), "value %d", v)
+	}
+}
+
+// TestStrSet_Duplicates is TestIntSet_Duplicates for strings; the list keeps its copies.
+func TestStrSet_Duplicates(t *testing.T) {
+	t.Parallel()
+
+	const size = 300_000
+
+	strs := make([]string, size)
+	for i := range strs {
+		strs[i] = "u" + strconv.Itoa(i%3)
+	}
+
+	set := buildStrSet(t, strs)
+
+	for v, want := range map[string]bool{"u0": true, "u1": true, "u2": true, "u3": false, "": false} {
+		assert.Equal(t, want, set.Has(v), "value %q", v)
+	}
+
+	assert.Equal(t, strs, set.Slice())
+}

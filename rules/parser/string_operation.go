@@ -110,7 +110,7 @@ func (o *StringOperation) IN(left, right Operand) (bool, error) {
 
 	rightVal, ok := right.([]string)
 	if !ok {
-		return ok, newInvalidOperandError(right, rightVal)
+		return ok, o.invalid(right, rightVal)
 	}
 
 	if slices.Contains(rightVal, leftVal) {
@@ -120,14 +120,14 @@ func (o *StringOperation) IN(left, right Operand) (bool, error) {
 	return false, nil
 }
 
-func (*StringOperation) getString(operand Operand) (string, error) {
+func (o *StringOperation) getString(operand Operand) (string, error) {
 	switch opVal := operand.(type) {
 	case string:
 		return opVal, nil
 	case fmt.Stringer:
 		return opVal.String(), nil
 	default:
-		return "", newInvalidOperandError(operand, opVal)
+		return "", o.invalid(operand, opVal)
 	}
 }
 
@@ -144,6 +144,11 @@ func (o *StringOperation) get(left, right Operand) (string, string, error) {
 	rightVal, err := o.getString(right)
 	if err != nil {
 		return "", "", err
+	}
+
+	// the literal of a compiled rule was lower-cased once, when the rule was compiled
+	if o.compiled {
+		return strings.ToLower(leftVal), rightVal, nil
 	}
 
 	return strings.ToLower(leftVal), strings.ToLower(rightVal), nil

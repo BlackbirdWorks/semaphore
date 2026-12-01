@@ -100,12 +100,16 @@ func (builder *StrBuilder) Build() *StrSet {
 	set.mask = uint64(size - 1) //nolint:gosec // G115: size >= 8 (tableSize), so size-1 >= 7
 
 	for i := range count {
-		j := maphash.String(set.seed, set.at(uint32(i))) & set.mask
-		for set.tab[j] != 0 {
-			j = (j + 1) & set.mask
+		slot := maphash.String(set.seed, set.at(uint32(i))) & set.mask
+		for set.tab[slot] != 0 && set.at(set.tab[slot]-1) != set.at(uint32(i)) {
+			slot = (slot + 1) & set.mask
 		}
 
-		set.tab[j] = uint32(i + 1)
+		// an element that is in the table already is not added again: equal elements all hash to one
+		// slot, and a table that holds them all makes the build quadratic in the number of equal elements
+		if set.tab[slot] == 0 {
+			set.tab[slot] = uint32(i + 1)
+		}
 	}
 
 	return set
@@ -131,12 +135,15 @@ func NewIntSet(ints []int) *IntSet {
 	mask := uint64(size - 1) //nolint:gosec // G115: size >= 8 (tableSize), so size-1 >= 7
 
 	for i, v := range ints {
-		j := set.slot(v)
-		for set.tab[j] != 0 {
-			j = (j + 1) & mask
+		slot := set.slot(v)
+		for set.tab[slot] != 0 && ints[set.tab[slot]-1] != v {
+			slot = (slot + 1) & mask
 		}
 
-		set.tab[j] = uint32(i + 1)
+		// an element that is in the table already is not added again, see StrBuilder.Build
+		if set.tab[slot] == 0 {
+			set.tab[slot] = uint32(i + 1)
+		}
 	}
 
 	return set

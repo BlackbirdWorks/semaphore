@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
+	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
 // The messages of this package are made of facts that do not depend on the content of the file: the key of a flag,
@@ -281,7 +282,15 @@ func category(err error) string {
 		return "rejected by the engine"
 	}
 
-	return strings.Join(out, ": ")
+	text := strings.Join(out, ": ")
+
+	// the error of a query over a limit names the limit and the measured value and never quotes the query:
+	// it is the one reason of the engine that is repeated, because the user needs it to shorten the query
+	if limit, ok := errors.AsType[*parser.LimitError](err); ok {
+		text += ": " + limit.Error()
+	}
+
+	return text
 }
 
 // walk calls visit with the message of err and then of every error it wraps, depth first, in order.

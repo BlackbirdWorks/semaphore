@@ -84,6 +84,23 @@ Comparison operators (`a`, `b` denote equivalent aliases):
   (key ew "@test.com") and (role eq "backend engineer") and (env eq "pro") and (company eq "semaphore")
   ```
 
+#### Limits
+
+A query is refused when it is larger than the limits below. The limits are far above what a real query needs (a query of 30 terms is about 1.5 KB).
+
+| What | Limit |
+|---|---|
+| Length of the query | 8 MiB |
+| Nesting of parentheses and brackets | 200 levels |
+| Segments of an attribute path (`a.b.c` has 3) | 32 |
+| Elements in the lists of one query | 500,000 |
+| Tokens outside lists (names, operators, values, parentheses, dots and the blanks between them): about 12,000 terms | 100,000 |
+
+- A refused query makes its flag invalid like any other mistake in the file: the flag keeps its last good version, the other flags are served, and the reason names the limit and the measured value (`the nesting depth is 201, the limit is 200`). It does not repeat the query.
+- The limits are counted on the tokens that the query language reads, so a string of any length is one token: `name eq "(("` has no nesting.
+- A character that is not part of the language (for example `$`, `&`, `'`, or a letter with an accent outside a string) is a syntax error. It is reported at its position, and nothing after it is read. A query reports its first syntax error only, with a short excerpt of the query around it.
+- A list of 500,000 elements takes about 400 MiB of memory to compile. Prefer a [segment](segments.md) for a long allow list.
+
 ### JsonLogic format
 
 Semaphore also supports [`JsonLogic`](http://jsonlogic.com/) queries.
