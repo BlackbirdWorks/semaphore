@@ -1,17 +1,24 @@
 package controlplane_test
 
 import (
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
 const vectors = "testdata/v1"
@@ -369,4 +376,637 @@ func assertVectorSidecars(t *testing.T, dir, name string, sidecars []string, nam
 	}
 
 	assert.Equal(t, 1, matches, "%s must have one sidecar of %v", name, sidecars)
+}
+
+// TestCompatVersion1 reads the documents of testdata/compat/v1, which were written by the marshallers of format
+// version 1 and are frozen: they are never regenerated (unlike testdata/fixtures). Every later version of this
+// package must still parse them to the same values and write them back byte for byte. A change that needs a
+// different byte here is a change of the wire format and needs a new directory, not an edit of this one.
+func TestCompatVersion1(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct { //nolint:govet // fieldalignment: the columns of the table are in reading order
+		name string
+		file string
+		// read parses the document and returns the value and its re-marshalled bytes
+		read      func(data []byte) (any, []byte, []string, error)
+		wantValue any
+	}{
+		{
+			"manifest yaml", "manifest.yaml", readManifest(controlplane.MarshalManifest), wantManifestV1(),
+		},
+		{
+			"manifest json", "manifest.json", readManifest(controlplane.MarshalManifestJSON), wantManifestV1(),
+		},
+		{
+			"flag set yaml", "flagset.yaml", readFlagSet(controlplane.MarshalFlagSet), wantFlagSetV1(),
+		},
+		{
+			"flag set json", "flagset.json", readFlagSet(controlplane.MarshalFlagSetJSON), wantFlagSetV1(),
+		},
+		{
+			"segments yaml", "segments.yaml", readSegments(controlplane.MarshalSegments), wantSegmentsV1(),
+		},
+		{
+			"segments json", "segments.json", readSegments(controlplane.MarshalSegmentsJSON), wantSegmentsV1(),
+		},
+		{
+			"flag file yaml", "flagfile.yaml", readFlags(controlplane.FormatYAML, controlplane.MarshalFlags),
+			wantFlagsV1(),
+		},
+		{
+			"flag file json", "flagfile.json", readFlags(controlplane.FormatJSON, controlplane.MarshalFlagsJSON),
+			wantFlagsV1(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			data, err := os.ReadFile(filepath.Join("testdata", "compat", "v1", tt.file))
+			require.NoError(t, err)
+
+			got, again, unknown, err := tt.read(data)
+			require.NoError(t, err)
+
+			assert.Empty(t, unknown, "a frozen document has no field the reader does not know")
+			assert.Equal(t, tt.wantValue, got)
+			assert.Equal(t, string(data), string(again), "re-marshalled bytes")
+		})
+	}
+}
+
+func readManifest(marshal func(*controlplane.Manifest) ([]byte, error)) func([]byte) (any, []byte, []string, error) {
+	return func(data []byte) (any, []byte, []string, error) {
+		doc, info, err := controlplane.UnmarshalManifest(data)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+
+		out, err := marshal(doc)
+
+		return doc, out, info.UnknownFields, err
+	}
+}
+
+func readFlagSet(
+	marshal func(*controlplane.FlagSetDocument) ([]byte, error),
+) func([]byte) (any, []byte, []string, error) {
+	return func(data []byte) (any, []byte, []string, error) {
+		doc, info, err := controlplane.UnmarshalFlagSet(data)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+
+		out, err := marshal(doc)
+
+		return doc, out, info.UnknownFields, err
+	}
+}
+
+func readFlags(
+	format string,
+	marshal func(controlplane.Flags) ([]byte, error),
+) func([]byte) (any, []byte, []string, error) {
+	return func(data []byte) (any, []byte, []string, error) {
+		flags, info, err := controlplane.UnmarshalFlags(data, format)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+
+		out, err := marshal(flags)
+
+		return flags, out, info.UnknownFields, err
+	}
+}
+
+// The names of the frozen documents, spelled as the files spell them.
+const (
+	frozenKindManifest = "Manifest"
+	frozenSource       = "checkout-flags"
+	frozenYAML         = "yaml"
+	frozenSetCheckout  = "checkout"
+	frozenSetEmpty     = "no-keys-yet"
+	frozenFlagCheckout = "new-checkout"
+	frozenOff          = "off"
+)
+
+// The expectations below are literals, on purpose: they must not move with the live fixtures or constants.
+
+func frozenTime(day int) *time.Time {
+	t := time.Date(2026, time.January, day, 3, 4, 5, 0, time.UTC)
+
+	return &t
+}
+
+// wantManifestV1 is the manifest that manifest.yaml and manifest.json hold.
+func wantManifestV1() *controlplane.Manifest {
+	return &controlplane.Manifest{
+		APIVersion: "semaphore/v1",
+		Kind:       frozenKindManifest,
+		Channel:    "stable",
+		Generation: 7,
+		CreatedAt:  frozenTime(2),
+		Objects: []controlplane.ManifestObject{
+			{
+				Name:       frozenSource,
+				Kind:       "flags",
+				Connection: "flags-eu",
+				Key:        "objects/sha256/29/2934fb49d6b38adef036c28fac69f188feae09259f3184e6d9cfbd0f35454fec.yaml",
+				Format:     frozenYAML,
+				Checksum: controlplane.Checksum{
+					Algorithm: "sha256",
+					Value:     "2934fb49d6b38adef036c28fac69f188feae09259f3184e6d9cfbd0f35454fec",
+				},
+				Size:      5,
+				VersionID: "v1",
+			},
+			{
+				Name:       "flagsets",
+				Kind:       "flagSets",
+				Connection: "control",
+				Version:    1,
+				Key:        "objects/sha256/06/069100af988b1eda7efb84e2964ebff7a05592a3aec9124a576d83a340fe1e0e.yaml",
+				Format:     frozenYAML,
+				Checksum: controlplane.Checksum{
+					Algorithm: "sha256",
+					Value:     "069100af988b1eda7efb84e2964ebff7a05592a3aec9124a576d83a340fe1e0e",
+				},
+				Size: 9,
+			},
+		},
+	}
+}
+
+// wantFlagSetV1 is the flag-set document that flagset.yaml and flagset.json hold.
+func wantFlagSetV1() *controlplane.FlagSetDocument {
+	return &controlplane.FlagSetDocument{
+		APIVersion: "semaphore/v1",
+		Kind:       "FlagSet",
+		FlagSets: []controlplane.FlagSet{
+			{
+				Name:    frozenSetCheckout,
+				Sources: []string{frozenSource},
+				APIKeys: []string{"6f1f1b7e-6a0e-4d4c-9d8e-2f6f3f1a0b11"},
+			},
+			{Name: frozenSetEmpty, Sources: []string{frozenSource}},
+		},
+	}
+}
+
+// wantFlagsV1 is the flag file that flagfile.yaml and flagfile.json hold.
+func wantFlagsV1() controlplane.Flags {
+	return controlplane.Flags{
+		frozenFlagCheckout: {
+			TrackEvents: new(false),
+			Disable:     new(false),
+			Version:     new("1.2"),
+			Variations:  map[string]any{"on": true, frozenOff: false},
+			Targeting: []controlplane.Rule{
+				{
+					Name: new("beta"), Query: new("beta eq true"), OnError: new("match"),
+					Percentage: map[string]float64{"on": 100, frozenOff: 0},
+				},
+				{
+					Name:  new("ramp"),
+					Query: new(`country eq "FR"`),
+					ProgressiveRollout: &controlplane.ProgressiveRollout{
+						Initial: &controlplane.ProgressiveRolloutStep{
+							Variation:  new(frozenOff),
+							Percentage: new(0.0),
+							Date:       frozenTime(1),
+						},
+						End: &controlplane.ProgressiveRolloutStep{
+							Variation:  new("on"),
+							Percentage: new(100.0),
+							Date:       frozenTime(2),
+						},
+					},
+				},
+			},
+			BucketingKey: new("targetingKey"),
+			DefaultRule:  &controlplane.Rule{Variation: new(frozenOff)},
+			ScheduledRollout: []controlplane.ScheduledStep{{
+				Date:        frozenTime(3),
+				DefaultRule: &controlplane.Rule{Variation: new("on")},
+				Metadata:    map[string]any{"step": "full"},
+			}},
+			Experimentation: &controlplane.Experimentation{Start: frozenTime(4), End: frozenTime(5)},
+			Metadata:        map[string]any{"owner": "payments", "ratio": 1.5, "tags": []any{"yes", "007"}},
+		},
+		"banner": {
+			Variations:  map[string]any{"a": "yes", "b": "no", "c": 0.5, "d": "2026-01-01"},
+			DefaultRule: &controlplane.Rule{Variation: new("a")},
+		},
+	}
+}
+
+func readSegments(
+	marshal func(*controlplane.SegmentsDocument) ([]byte, error),
+) func([]byte) (any, []byte, []string, error) {
+	return func(data []byte) (any, []byte, []string, error) {
+		doc, info, err := controlplane.UnmarshalSegments(data)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+
+		out, err := marshal(doc)
+
+		return doc, out, info.UnknownFields, err
+	}
+}
+
+func wantSegmentsV1() *controlplane.SegmentsDocument {
+	return &controlplane.SegmentsDocument{
+		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindSegments,
+		Segments: []controlplane.SegmentDefinition{
+			{Name: "beta-testers", Members: []string{"alice", "bob"}},
+			{Name: "nobody-yet", Members: []string{}, OnError: "notMember"},
+			{
+				Name: "churned", Connection: segConnection, Key: "semaphore:segment:{churned}",
+				Version: &controlplane.SegmentVersion{Key: "semaphore:segment:churned:version", Interval: "5s"},
+			},
+			{
+				Name:       "staff",
+				Connection: segConnection,
+				Mode:       controlplane.SegmentModeLookup,
+				Key:        "staff:",
+				Layout:     segKeys,
+				MissingKey: controlplane.SegmentMissingUnknown,
+				Version:    &controlplane.SegmentVersion{Value: "2026-11-27"},
+				Cache:      &controlplane.SegmentCache{MaxEntries: 50000, TTL: "30s"},
+			},
+		},
+	}
+}
+
+func anyPtr(v any) *any { return new(v) }
+
+func at(day int) *time.Time { return fixtureTime(day) }
+
+// TestEngineEquivalence marshals flags with this package, loads them with the engine's loader and compares with
+// the engine's own structs, field by field and after conversion.
+func TestEngineEquivalence(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		flags controlplane.Flags
+		want  map[string]dto.DTO
+		name  string
+	}{
+		{
+			name: "plain flag with every scalar",
+			flags: controlplane.Flags{"f": {
+				TrackEvents: new(false), Disable: new(true), Version: new("v2"), BucketingKey: new("user"),
+				Variations:  map[string]any{"on": true, variationOff: false},
+				DefaultRule: &controlplane.Rule{Variation: new(variationOff)},
+				Metadata:    map[string]any{keyOwner: "me", "n": 3, "nested": map[string]any{"k": textYes}},
+			}},
+			want: map[string]dto.DTO{"f": {
+				TrackEvents: new(false), Disable: new(true), Version: new("v2"), BucketingKey: new("user"),
+				Variations:  &map[string]*any{"on": anyPtr(true), variationOff: anyPtr(false)},
+				DefaultRule: &flagdef.Rule{VariationResult: new(variationOff)},
+				Metadata:    &map[string]any{keyOwner: "me", "n": 3, "nested": map[string]any{"k": textYes}},
+			}},
+		},
+		{
+			name: "arbitrary variation values and targeting",
+			flags: controlplane.Flags{"g": {
+				Variations: map[string]any{
+					"s": "007",
+					"i": 7,
+					"f": 1.5,
+					"m": map[string]any{"a": "on"},
+					"l": []any{"y", 1},
+					"z": nil,
+				},
+				Targeting: []controlplane.Rule{
+					{Name: new("r1"), Query: new(`key eq "a"`), Variation: new("s")},
+					{
+						Name:       new("r2"),
+						Query:      new(queryBeta),
+						Percentage: map[string]float64{"s": 20.5, "i": 79.5},
+						Disable:    new(true),
+					},
+				},
+				DefaultRule: &controlplane.Rule{Percentage: map[string]float64{"s": 0, "i": 100}},
+			}},
+			want: map[string]dto.DTO{"g": {
+				Variations: &map[string]*any{
+					"s": anyPtr("007"),
+					"i": anyPtr(7),
+					"f": anyPtr(1.5),
+					"m": anyPtr(map[string]any{"a": "on"}),
+					"l": anyPtr([]any{"y", 1}),
+					"z": nil,
+				},
+				Rules: &[]flagdef.Rule{
+					{Name: new("r1"), Query: new(`key eq "a"`), VariationResult: new("s")},
+					{
+						Name:        new("r2"),
+						Query:       new(queryBeta),
+						Percentages: &map[string]float64{"s": 20.5, "i": 79.5},
+						Disable:     new(true),
+					},
+				},
+				DefaultRule: &flagdef.Rule{Percentages: &map[string]float64{"s": 0, "i": 100}},
+			}},
+		},
+		{
+			name: "rollouts",
+			flags: controlplane.Flags{"h": {
+				Variations: map[string]any{"a": "a", "b": "b"},
+				Targeting: []controlplane.Rule{
+					{Name: new("ramp"), Query: new(queryXEq1), ProgressiveRollout: &controlplane.ProgressiveRollout{
+						Initial: &controlplane.ProgressiveRolloutStep{
+							Variation:  new("a"),
+							Percentage: new(0.0),
+							Date:       at(1),
+						},
+						End: &controlplane.ProgressiveRolloutStep{
+							Variation:  new("b"),
+							Percentage: new(100.0),
+							Date:       at(2),
+						},
+					}},
+				},
+				DefaultRule: &controlplane.Rule{Variation: new("a")},
+				ScheduledRollout: []controlplane.ScheduledStep{{
+					Date: at(3), Disable: new(true), Version: new("v3"), BucketingKey: new("k"),
+					Variations:      map[string]any{"a": 1},
+					Targeting:       []controlplane.Rule{{Name: new("r"), Variation: new("a")}},
+					DefaultRule:     &controlplane.Rule{Variation: new("b")},
+					Experimentation: &controlplane.Experimentation{Start: at(4)},
+					Metadata:        map[string]any{"m": 1},
+					TrackEvents:     new(true),
+				}},
+				Experimentation: &controlplane.Experimentation{Start: at(5), End: at(6)},
+			}},
+			want: map[string]dto.DTO{"h": {
+				Variations: &map[string]*any{"a": anyPtr("a"), "b": anyPtr("b")},
+				Rules: &[]flagdef.Rule{
+					{Name: new("ramp"), Query: new(queryXEq1), ProgressiveRollout: &flagdef.ProgressiveRollout{
+						Initial: &flagdef.ProgressiveRolloutStep{
+							Variation:  new("a"),
+							Percentage: new(0.0),
+							Date:       at(1),
+						},
+						End: &flagdef.ProgressiveRolloutStep{
+							Variation:  new("b"),
+							Percentage: new(100.0),
+							Date:       at(2),
+						},
+					}},
+				},
+				DefaultRule:     &flagdef.Rule{VariationResult: new("a")},
+				Scheduled:       &[]flagdef.ScheduledStep{wantScheduledStep()},
+				Experimentation: &dto.ExperimentationDto{Start: at(5), End: at(6)},
+			}},
+		},
+		{
+			name: "explicit empty values stay distinct from absent ones",
+			flags: controlplane.Flags{"e": {
+				Version: new(""), BucketingKey: new(""), Converter: new(""),
+				Variations: map[string]any{"": "x", "y": "z"},
+				Targeting: []controlplane.Rule{
+					{Name: new(""), Query: new(""), Variation: new(""), Percentage: map[string]float64{}},
+				},
+				DefaultRule:      &controlplane.Rule{Variation: new("")},
+				Metadata:         map[string]any{},
+				ScheduledRollout: []controlplane.ScheduledStep{},
+			}, "absent": {Variations: map[string]any{"a": 1}}},
+			want: map[string]dto.DTO{"e": {
+				Version: new(""), BucketingKey: new(""), Converter: new(""),
+				Variations: &map[string]*any{"": anyPtr("x"), "y": anyPtr("z")},
+				Rules: &[]flagdef.Rule{
+					{Name: new(""), Query: new(""), VariationResult: new(""), Percentages: &map[string]float64{}},
+				},
+				DefaultRule: &flagdef.Rule{VariationResult: new("")},
+				Metadata:    &map[string]any{},
+				Scheduled:   &[]flagdef.ScheduledStep{},
+			}, "absent": {Variations: &map[string]*any{"a": anyPtr(1)}}},
+		},
+		{
+			name:  "converter",
+			flags: controlplane.Flags{"k": {Converter: new("kayenta")}},
+			want:  map[string]dto.DTO{"k": {Converter: new("kayenta")}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, err := controlplane.MarshalFlags(tt.flags)
+			require.NoError(t, err)
+
+			got, err := dto.ConvertToFlagStruct(b, controlplane.FormatYAML)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+
+			for name := range got {
+				want, have := tt.want[name], got[name]
+				assert.Equal(t, want.Convert(), have.Convert(), "converted flag %s", name)
+			}
+
+			// The JSON form loads the same flags: compare with the engine's own JSON form of the expected flags.
+			j, err := controlplane.MarshalFlagsJSON(tt.flags)
+			require.NoError(t, err)
+
+			viaJSON, err := dto.ConvertToFlagStruct(j, controlplane.FormatJSON)
+			require.NoError(t, err)
+
+			wantJSON, err := json.Marshal(tt.want)
+			require.NoError(t, err)
+
+			wantViaJSON, err := dto.ConvertToFlagStruct(wantJSON, controlplane.FormatJSON)
+			require.NoError(t, err)
+			assert.Equal(t, wantViaJSON, viaJSON)
+		})
+	}
+}
+
+// TestEngineFlagFilesRoundTrip loads every flag file under the repository testdata with the engine, passes it
+// through this package and loads the result again: the engine sees the same flags and this package knows every
+// field of the file.
+func TestEngineFlagFilesRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	var files []string
+
+	root := filepath.Join("..", "testdata")
+	require.NoError(t, filepath.WalkDir(root, func(path string, _ fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		switch filepath.Ext(path) {
+		case extYAML, ".yml", extJSON, ".toml":
+			files = append(files, path)
+		}
+
+		return nil
+	}))
+	require.NotEmpty(t, files)
+
+	rejected := map[string]bool{}
+
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+
+		format := strings.TrimPrefix(filepath.Ext(path), ".")
+		name := filepath.ToSlash(strings.TrimPrefix(path, root))
+
+		engine, err := dto.ConvertToFlagStruct(data, format)
+		if err != nil {
+			rejected[name] = true
+
+			continue
+		}
+
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			asYAML, yamlErr := yaml.Marshal(engine)
+			require.NoError(t, yamlErr)
+
+			flags, info, decodeErr := controlplane.UnmarshalFlags(asYAML, controlplane.FormatYAML)
+			require.NoError(t, decodeErr)
+			assert.Empty(t, info.UnknownFields, "the engine file has fields this package does not model")
+
+			out, marshalErr := controlplane.MarshalFlags(flags)
+			require.NoError(t, marshalErr)
+
+			again, convertErr := dto.ConvertToFlagStruct(out, controlplane.FormatYAML)
+			require.NoError(t, convertErr)
+			assert.Equal(t, engine, again)
+
+			outJSON, jsonErr := controlplane.MarshalFlagsJSON(flags)
+			require.NoError(t, jsonErr)
+
+			viaJSON, convertJSONErr := dto.ConvertToFlagStruct(outJSON, controlplane.FormatJSON)
+			require.NoError(t, convertJSONErr)
+			assert.Len(t, viaJSON, len(engine))
+		})
+	}
+
+	// The files that the engine's own loader rejects (flag state dumps, files that are invalid on purpose).
+	assert.Equal(t, map[string]bool{
+		"/ffclient/all_flags/marshal_json/error_in_flag_0.json":        true,
+		"/ffclient/all_flags/marshal_json/module_not_init.json":        true,
+		"/ffclient/all_flags/marshal_json/offline.json":                true,
+		"/ffclient/all_flags/marshal_json/valid_multiple_types.json":   true,
+		"/ffclient/get_flagstates/marshal_json/all_flags.json":         true,
+		"/ffclient/get_flagstates/marshal_json/valid_flag1_flag4.json": true,
+		"/internal/dto/rollout.json":                                   true,
+		"/internal/dto/rollout.toml":                                   true,
+		"/internal/dto/rollout.yaml":                                   true,
+		"/invalid-flag-config.json":                                    true,
+	}, rejected)
+}
+
+// yamlNames returns the yaml field names of a struct, flattening inline embedded structs and skipping "-".
+func yamlNames(typ reflect.Type) map[string]bool {
+	names := map[string]bool{}
+
+	for field := range typ.Fields() {
+		if field.Anonymous {
+			for name := range yamlNames(field.Type) {
+				names[name] = true
+			}
+
+			continue
+		}
+
+		name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		if name != "" && name != "-" {
+			names[name] = true
+		}
+	}
+
+	return names
+}
+
+// TestEngineFieldParity fails when the engine gains a field that this package does not model (or the package
+// grows a field the engine does not read). exclude lists the fields that are left out on purpose.
+func TestEngineFieldParity(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct { //nolint:govet // fieldalignment: the columns of the table are in reading order
+		name    string
+		engine  reflect.Type
+		ours    reflect.Type
+		exclude map[string]string
+	}{
+		{"flag", reflect.TypeFor[dto.DTO](), reflect.TypeFor[controlplane.Flag](), nil},
+		{"rule", reflect.TypeFor[flagdef.Rule](), reflect.TypeFor[controlplane.Rule](), nil},
+		{
+			"progressive rollout",
+			reflect.TypeFor[flagdef.ProgressiveRollout](),
+			reflect.TypeFor[controlplane.ProgressiveRollout](),
+			nil,
+		},
+		{
+			"progressive step",
+			reflect.TypeFor[flagdef.ProgressiveRolloutStep](),
+			reflect.TypeFor[controlplane.ProgressiveRolloutStep](),
+			nil,
+		},
+		{
+			"experimentation",
+			reflect.TypeFor[dto.ExperimentationDto](),
+			reflect.TypeFor[controlplane.Experimentation](),
+			nil,
+		},
+		{
+			"experimentation of a step",
+			reflect.TypeFor[flagdef.ExperimentationRollout](),
+			reflect.TypeFor[controlplane.Experimentation](),
+			nil,
+		},
+		{
+			"scheduled step", reflect.TypeFor[flagdef.ScheduledStep](), reflect.TypeFor[controlplane.ScheduledStep](),
+			map[string]string{"scheduledRollout": "a step does not nest another schedule in the published format"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			engine, ours := yamlNames(tt.engine), yamlNames(tt.ours)
+
+			for n := range engine {
+				if _, skip := tt.exclude[n]; skip {
+					continue
+				}
+
+				assert.True(t, ours[n], "engine field %q has no counterpart in controlplane", n)
+			}
+
+			for n := range ours {
+				assert.True(t, engine[n], "controlplane field %q is not an engine field", n)
+			}
+		})
+	}
+}
+
+// wantScheduledStep is the engine form of the scheduled step of the "rollouts" case.
+func wantScheduledStep() flagdef.ScheduledStep {
+	var step flagdef.ScheduledStep
+
+	step.Date = at(3)
+	step.Disable = new(true)
+	step.Version = new("v3")
+	step.BucketingKey = new("k")
+	step.TrackEvents = new(true)
+	step.Variations = &map[string]*any{"a": anyPtr(1)}
+	step.Rules = &[]flagdef.Rule{{Name: new("r"), VariationResult: new("a")}}
+	step.DefaultRule = &flagdef.Rule{VariationResult: new("b")}
+	step.Experimentation = &flagdef.ExperimentationRollout{Start: at(4)}
+	step.Metadata = &map[string]any{"m": 1}
+
+	return step
 }
