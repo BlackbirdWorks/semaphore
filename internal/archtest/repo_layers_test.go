@@ -185,12 +185,6 @@ func keptImports() []archtest.AllowedImport {
 		{From: pkgMetric, To: "internal/eventaccel", Reason: metricsNameAdapters},
 		{From: pkgMetric, To: pkgStores, Reason: metricsNameAdapters},
 		{
-			From: "retriever/gitlabretriever",
-			To:   "retriever/httpretriever",
-			Reason: "the GitLab retriever wraps the HTTP retriever; the shared HTTP call moves to retriever/shared in " +
-				"the step 'one package per adapter'",
-		},
-		{
 			From: ".",
 			To:   "notifier/logsnotifier",
 			Reason: "the engine adds the log notifier when none is configured; the default moves to the wiring in the " +
