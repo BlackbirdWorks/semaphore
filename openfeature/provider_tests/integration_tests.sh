@@ -104,13 +104,23 @@ java_suites() {
   # the downloads first, with retries: the dependencies and the plugins (a test run that selects no test), and the test
   # provider of surefire (version of the plugin in the pom.xml files); then the tests offline, which download nothing.
   # The settings put Google's mirror of Maven Central in front of Central, which answers 429 to the shared runner
-  # addresses for minutes at a time; -U drops a failed lookup that an earlier attempt cached (*.lastUpdated), and the
-  # longer pause outlasts a throttling window.
+  # addresses for minutes at a time; the retries (not the first attempt) pass -U, which drops a failed lookup that an
+  # earlier attempt cached (*.lastUpdated), and the longer pause outlasts a throttling window.
   local settings="${TESTS}/maven-settings.xml"
+  # shellcheck disable=SC2317 # called through bash -c by retry.sh
+  mvn_retry() {
+    local update=()
+    if ((${RETRY_ATTEMPT:-1} > 1)); then
+      update=(-U)
+    fi
+    mvn -s "${settings}" ${update[@]+"${update[@]}"} "$@"
+  }
+  export -f mvn_retry
+  export settings
   local dir
   for dir in java-integration-tests ofrep-java-tests; do
-    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" mvn -s "${settings}" -U test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
-    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" mvn -s "${settings}" -U -q dependency:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.6.1)
+    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" bash -c 'mvn_retry "$@"' _ test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
+    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" bash -c 'mvn_retry "$@"' _ -q dependency:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.6.1)
     (cd "${TESTS}/${dir}" && mvn -s "${settings}" -o test)
   done
 }

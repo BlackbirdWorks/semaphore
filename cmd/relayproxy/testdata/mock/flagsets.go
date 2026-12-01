@@ -449,6 +449,27 @@ type Resolver struct {
 	Name string
 	// Default is the answer of IsDefaultFlagSet.
 	Default bool
+	// Keyed, when not nil, answers per key and replaces Set, Name and Err: the flag set, the name and the error of
+	// the lookup of every key (the empty key is the public one). A key that is not in it has no flag set.
+	Keyed map[string]KeyedAnswer
+
+	mu      sync.Mutex
+	lookups map[string]int
+}
+
+// KeyedAnswer is what a [Resolver] answers to one key.
+type KeyedAnswer struct {
+	Set  service.FlagSet
+	Name string
+	Err  error
+}
+
+// FlagSetLookups returns how many times the flag set of the key was looked up.
+func (r *Resolver) FlagSetLookups(key string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.lookups[key]
 }
 
 var _ service.FlagSetResolver = (*Resolver)(nil)
@@ -456,7 +477,24 @@ var _ service.FlagSetResolver = (*Resolver)(nil)
 // FlagSet returns the flag set of the key.
 //
 //nolint:ireturn // the seam of the HTTP layer
-func (r *Resolver) FlagSet(_ string) (service.FlagSet, error) {
+func (r *Resolver) FlagSet(key string) (service.FlagSet, error) {
+	r.mu.Lock()
+	if r.lookups == nil {
+		r.lookups = map[string]int{}
+	}
+
+	r.lookups[key]++
+	r.mu.Unlock()
+
+	if r.Keyed != nil {
+		answer := r.Keyed[key]
+		if answer.Err != nil || answer.Set == nil {
+			return nil, answer.Err
+		}
+
+		return answer.Set, nil
+	}
+
 	if r.Set == nil {
 		return nil, r.Err
 	}
@@ -465,7 +503,15 @@ func (r *Resolver) FlagSet(_ string) (service.FlagSet, error) {
 }
 
 // FlagSetName returns the name of the flag set of the key.
-func (r *Resolver) FlagSetName(_ string) (string, error) { return r.Name, r.Err }
+func (r *Resolver) FlagSetName(key string) (string, error) {
+	if r.Keyed != nil {
+		answer := r.Keyed[key]
+
+		return answer.Name, nil
+	}
+
+	return r.Name, r.Err
+}
 
 // IsDefaultFlagSet reports whether the resolver serves one flag set for every key.
 func (r *Resolver) IsDefaultFlagSet() bool { return r.Default }

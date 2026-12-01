@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -33,39 +34,17 @@ const (
 
 var errStateLookup = errors.New("flag set lookup failed")
 
-// keyedResolver answers per key: the flag set, its name and the error of the lookup of the flag set (the empty key is
-// the public one). A handler that read the state of another key than the one of the request gets another answer.
-type keyedResolver struct {
-	service.NoResolverCapabilities
-
-	sets  map[string]service.FlagSet
-	names map[string]string
-	errs  map[string]error
-}
-
-//nolint:ireturn // the seam of the HTTP layer
-func (k *keyedResolver) FlagSet(apiKey string) (service.FlagSet, error) {
-	err := k.errs[apiKey]
-	if err != nil {
-		return nil, err
-	}
-
-	return k.sets[apiKey], nil
-}
-
-func (k *keyedResolver) FlagSetName(apiKey string) (string, error) { return k.names[apiKey], nil }
-
-func (*keyedResolver) IsDefaultFlagSet() bool { return false }
-
-var _ service.FlagSetResolver = (*keyedResolver)(nil)
-
 // resolver serves the tenant to the key "k" and to the public, and another tenant, with its own version, to "other".
-func resolver(sets map[string]service.FlagSet, errs map[string]error) *keyedResolver {
-	return &keyedResolver{
-		sets:  sets,
-		names: map[string]string{"k": resumeSet, "": resumeSet, otherKey: otherSet},
-		errs:  errs,
+// A lookup that fails for a key is given in errs.
+func resolver(sets map[string]service.FlagSet, errs map[string]error) *mock.Resolver {
+	names := map[string]string{"k": resumeSet, "": resumeSet, otherKey: otherSet}
+	keyed := make(map[string]mock.KeyedAnswer, len(names))
+
+	for key, name := range names {
+		keyed[key] = mock.KeyedAnswer{Set: sets[key], Name: name, Err: errs[key]}
 	}
+
+	return &mock.Resolver{Keyed: keyed}
 }
 
 func versioned() map[string]service.FlagSet {
@@ -92,11 +71,13 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		manager *keyedResolver
+		manager *mock.Resolver
 		stream  string
 		query   string
 		lastID  string
 		wantIDs []string
+		// failed is the key whose lookup fails: the handler must have tried it
+		failed string
 	}{
 		{
 			name: "keyed, behind", manager: resolver(versioned(), nil),
@@ -128,9 +109,12 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			query: "?apiKey=" + otherKey, lastID: resumeETag, wantIDs: []string{otherETag},
 		},
 		{
+			// The handler gives no other signal of a failing lookup: no status (the stream is open), no log line, no
+			// counter. What a test sees from outside: the lookup of the key was made, it failed, and the stream
+			// still connects, serves the sentinel and sends no catch-up.
 			name:    "the lookup of the state fails",
 			manager: resolver(versioned(), map[string]error{"k": errStateLookup}),
-			query:   resumeKeyQuery, lastID: resumeOldETag, wantIDs: nil,
+			query:   resumeKeyQuery, lastID: resumeOldETag, wantIDs: nil, failed: "k",
 		},
 	}
 	for _, tt := range tests {
@@ -188,6 +172,10 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantIDs, ids)
+
+			if tt.failed != "" {
+				assert.Positive(t, tt.manager.FlagSetLookups(tt.failed), "the state of the key was read")
+			}
 		})
 	}
 }
