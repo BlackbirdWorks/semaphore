@@ -180,21 +180,21 @@ func (l *limitScan) count(kind int) error {
 // own, so a list of commas, of blanks or of junk is bounded at the same number of tokens. The value of the error is the
 // first count over the limit.
 func (l *limitScan) countListToken(kind int) error {
-	var n *int
+	var count *int
 
 	switch kind {
 	case JsonQueryLexerINT, JsonQueryLexerDOUBLE, JsonQueryLexerSTRING:
-		n = &l.elements
+		count = &l.elements
 	case JsonQueryLexerCOMMA:
-		n = &l.commas
+		count = &l.commas
 	default:
-		n = &l.listOther
+		count = &l.listOther
 	}
 
-	*n++
+	*count++
 
-	if *n > MaxListElements {
-		return &LimitError{Limit: LimitElements, Value: *n, Max: MaxListElements}
+	if *count > MaxListElements {
+		return &LimitError{Limit: LimitElements, Value: *count, Max: MaxListElements}
 	}
 
 	return nil

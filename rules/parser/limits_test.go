@@ -107,7 +107,8 @@ func TestNewEvaluator_Limits(t *testing.T) {
 			name: "two lists add up to the limit", rule: listsRule(parser.MaxListElements/2, parser.MaxListElements/2),
 		},
 		{
-			name: "two lists over the limit by one", rule: listsRule(parser.MaxListElements/2+1, parser.MaxListElements/2),
+			name:      "two lists over the limit by one",
+			rule:      listsRule(parser.MaxListElements/2+1, parser.MaxListElements/2),
 			wantLimit: parser.LimitElements, wantValue: parser.MaxListElements + 1, wantMax: parser.MaxListElements,
 		},
 		{
