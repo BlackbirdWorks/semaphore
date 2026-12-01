@@ -3,9 +3,14 @@
 package statedir_test
 
 import (
+	"context"
+	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -506,4 +511,540 @@ func TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath(t *testing.T
 			assert.Equal(t, tt.wantRestored, got)
 		})
 	}
+}
+
+// TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence: the cache directory is a cache. A parent with write and
+// search permission but no read permission lets the relay create the directory but not flush the parent: the
+// directory is used, and the status says that the flush was skipped. (A process that runs as root can open every
+// directory, so the case cannot be made there.)
+func TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root can open a directory without read permission")
+	}
+
+	parent := filepath.Join(t.TempDir(), "cache")
+	require.NoError(t, os.Mkdir(parent, 0o700))
+	require.NoError(t, os.Chmod(parent, 0o300))
+
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+
+	dir := filepath.Join(parent, "state")
+
+	store, hooks, reason := statedir.OpenOrDisable(statedir.Config{Dir: dir})
+	require.Empty(t, reason)
+	require.NotNil(t, store)
+
+	assert.Equal(t, cachestate.ParentSyncSkipped, hooks.StateStatus().ParentSync)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		store.Run(ctx)
+		close(done)
+	}()
+
+	hooks.Save(persistOf(etagOne, snapshotOne, contentAlpha))
+	require.NoError(t, store.Flush(ctx))
+
+	assert.Empty(t, hooks.StateStatus().LastSaveError)
+	assert.Equal(t, uint64(1), hooks.StateStatus().Saves)
+
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(wait):
+		require.FailNow(t, "the writer did not stop")
+	}
+
+	require.NoError(t, store.Close())
+
+	again, err := statedir.New(statedir.Config{Dir: dir})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, again.Close()) }()
+
+	restored, err := again.Hooks().Restore()
+	require.NoError(t, err)
+	assertRestored(t, wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}}, restored)
+}
+
+// TestOS_OwnershipIsCheckedAfterAForcedReopen: a write fails (the objects directory cannot be written), so the next
+// write opens the directory again. Meanwhile the VERSION became foreign. The reopened directory is validated
+// before the destinations are probed: an empty directory under an object name, which an allowed write would
+// remove, is still there, and the full tree is the same before and after. (Skipped as root: root can write to a
+// directory without permission.)
+func TestOS_OwnershipIsCheckedAfterAForcedReopen(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a directory without write permission")
+	}
+
+	dir := filepath.Join(t.TempDir(), "state")
+	run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
+
+	objects := filepath.Join(dir, "objects")
+	require.NoError(t, os.Chmod(objects, 0o500))
+
+	t.Cleanup(func() { _ = os.Chmod(objects, 0o700) })
+
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
+	require.Equal(t, uint64(1), run.store.Hooks().StateStatus().SaveErrors, "the write fails")
+
+	require.NoError(t, os.Chmod(objects, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, versionName), []byte("semaphore-snapshot-state 2\n"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(objects, sumOf(contentBeta)), 0o700))
+
+	before := treeImage(t, dir)
+
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
+
+	assert.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
+	assert.Equal(t, before, treeImage(t, dir))
+}
+
+// refusalCause is a directory that is not ours: prepare makes it at path and returns the paths whose whole trees
+// must be the same after the refusal.
+type refusalCause struct {
+	prepare    func(t *testing.T, path string) []string
+	name       string
+	wantErr    error
+	wantReason string
+}
+
+func refusalCauses() []refusalCause {
+	return []refusalCause{
+		{
+			name: "foreign files and no VERSION", wantErr: statedir.ErrUnsafe, wantReason: statedir.DisabledUnsafe,
+			prepare: func(t *testing.T, path string) []string {
+				t.Helper()
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(path, "notes.txt"), []byte("keep me"), 0o600))
+
+				return []string{path}
+			},
+		},
+		{
+			name: "a foreign .tmp-abc alone", wantErr: statedir.ErrUnsafe, wantReason: statedir.DisabledUnsafe,
+			prepare: func(t *testing.T, path string) []string {
+				t.Helper()
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(path, foreignTmp), []byte("another tool"), 0o600))
+
+				return []string{path}
+			},
+		},
+		{
+			name: "a foreign VERSION", wantErr: statedir.ErrForeignVersion, wantReason: statedir.DisabledForeignVersion,
+			prepare: func(t *testing.T, path string) []string {
+				t.Helper()
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(
+					t,
+					os.WriteFile(filepath.Join(path, versionName), []byte("semaphore-snapshot-state 2\n"), 0o600),
+				)
+				require.NoError(t, os.WriteFile(filepath.Join(path, snapshotName), []byte("future"), 0o600))
+
+				return []string{path}
+			},
+		},
+		{
+			name: "VERSION is a directory", wantErr: statedir.ErrUnsafe, wantReason: statedir.DisabledUnsafe,
+			prepare: func(t *testing.T, path string) []string {
+				t.Helper()
+				require.NoError(t, os.MkdirAll(filepath.Join(path, versionName), 0o700))
+
+				return []string{path}
+			},
+		},
+		{
+			name: "world-writable", wantErr: statedir.ErrUnsafe, wantReason: statedir.DisabledUnsafe,
+			prepare: func(t *testing.T, path string) []string {
+				t.Helper()
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(path, "notes.txt"), []byte("keep me"), 0o600))
+				require.NoError(t, os.Chmod(path, 0o777))
+
+				return []string{path}
+			},
+		},
+		{
+			name: "a symbolic link", wantErr: statedir.ErrUnsafe, wantReason: statedir.DisabledUnsafe,
+			prepare: func(t *testing.T, path string) []string {
+				t.Helper()
+
+				target := path + ".target"
+				require.NoError(t, os.Mkdir(target, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(target, "notes.txt"), []byte("keep me"), 0o600))
+				require.NoError(t, os.Symlink(target, path))
+
+				return []string{path, target}
+			},
+		},
+	}
+}
+
+func imagesOf(tb testing.TB, paths []string) map[string]string {
+	tb.Helper()
+
+	out := map[string]string{}
+
+	for _, path := range paths {
+		maps.Copy(out, treeImage(tb, path))
+	}
+
+	return out
+}
+
+// refusal is what happened when a directory that is not ours was opened: the error, and the trees of the watched
+// paths before and after.
+type refusal struct {
+	err    error
+	before map[string]string
+	after  map[string]string
+}
+
+// refusalMode is a way to open a cache directory that is refused.
+type refusalMode struct {
+	attempt func(t *testing.T, path string, cause refusalCause) refusal
+	name    string
+}
+
+func refusalModes() []refusalMode {
+	return []refusalMode{
+		{name: "New", attempt: func(t *testing.T, path string, cause refusalCause) refusal {
+			t.Helper()
+
+			watch := cause.prepare(t, path)
+			before := imagesOf(t, watch)
+			store, err := statedir.New(statedir.Config{Dir: path})
+
+			if store != nil {
+				require.NoError(t, store.Close())
+			}
+
+			return refusal{err: err, before: before, after: imagesOf(t, watch)}
+		}},
+		{name: "OpenOrDisable", attempt: func(t *testing.T, path string, cause refusalCause) refusal {
+			t.Helper()
+
+			watch := cause.prepare(t, path)
+			before := imagesOf(t, watch)
+			store, _, reason := statedir.OpenOrDisable(statedir.Config{Dir: path})
+
+			if store != nil {
+				require.NoError(t, store.Close())
+			}
+
+			assert.Equal(t, cause.wantReason, reason)
+
+			return refusal{err: cause.wantErr, before: before, after: imagesOf(t, watch)}
+		}},
+		{name: "a live store reopens", attempt: func(t *testing.T, path string, cause refusalCause) refusal {
+			t.Helper()
+
+			// a valid store whose first save is rejected, so that the next write opens the path again
+			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: path})
+			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
+			require.NoError(
+				t,
+				os.WriteFile(filepath.Join(path, versionName), []byte("semaphore-snapshot-state 2\n"), 0o600),
+			)
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha))
+			require.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
+
+			// the path is now the cause, which has no lock file
+			require.NoError(t, os.Rename(path, path+".old"))
+
+			watch := cause.prepare(t, path)
+			before := imagesOf(t, watch)
+
+			run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha))
+
+			assert.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
+
+			return refusal{err: cause.wantErr, before: before, after: imagesOf(t, watch)}
+		}},
+	}
+}
+
+// TestOS_ARefusedDirectoryIsLeftExactlyAsItWasFound: a directory that is not ours is refused by New, by OpenOrDisable
+// and by the reopen of a live store, and in every case the whole tree of the refused directory is the same before
+// and after: the lock file that the open creates is removed again, and nothing else is touched.
+func TestOS_ARefusedDirectoryIsLeftExactlyAsItWasFound(t *testing.T) {
+	t.Parallel()
+
+	for _, cause := range refusalCauses() {
+		for _, mode := range refusalModes() {
+			t.Run(cause.name+"/"+mode.name, func(t *testing.T) {
+				t.Parallel()
+
+				got := mode.attempt(t, filepath.Join(t.TempDir(), "state"), cause)
+
+				require.ErrorIs(t, got.err, cause.wantErr)
+				assert.Equal(t, got.before, got.after, "the refused directory is byte-identical")
+			})
+		}
+	}
+}
+
+// TestOSRoot_ARefusedOpenerNeverLeavesAnotherOneLockingAnUnlinkedFile: the first opener takes the lock, finds the
+// directory changed between its two inspections, is refused, and removes the lock file while still holding the lock.
+// A second opener had the same lock file open before it was removed, and gets the lock after the first one released
+// it. That lock is on a file that is no longer at the path: the second opener notices (the file it locked is not the
+// file at the path) and takes the one that is there, and the lock operation itself tells whether its attempt made
+// that file. The order is made by the hooks of the roots, not by timing.
+func TestOSRoot_ARefusedOpenerNeverLeavesAnotherOneLockingAnUnlinkedFile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantSecondErr  error
+		name           string
+		wantNames      []string
+		foreignStays   bool
+		recreateLock   bool
+		wantLockAtPath bool
+	}{
+		{
+			name:           "the foreign file goes away: the second opener gets the directory on the file at the path",
+			wantNames:      []string{lockName},
+			wantLockAtPath: true,
+		},
+		{
+			name:          "the foreign file stays: the lock file the retry made is removed, the foreign file is untouched",
+			foreignStays:  true,
+			wantSecondErr: statedir.ErrUnsafe,
+			wantNames:     []string{"notes.txt"},
+		},
+		{
+			name: "a lock file was there for the retry: it stays", foreignStays: true, recreateLock: true,
+			wantSecondErr: statedir.ErrUnsafe, wantNames: []string{lockName, "notes.txt"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			runLockRace(t, tt.foreignStays, tt.recreateLock, tt.wantSecondErr, tt.wantNames, tt.wantLockAtPath)
+		})
+	}
+}
+
+func runLockRace(
+	t *testing.T, foreignStays, recreateLock bool, wantSecondErr error, wantNames []string, wantLockAtPath bool,
+) {
+	t.Helper()
+
+	const bound = 10 * time.Second
+
+	dir := filepath.Join(t.TempDir(), "state")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+
+	var (
+		firstLocked   = make(chan struct{})
+		secondOpened  = make(chan struct{})
+		firstReleased = make(chan struct{})
+		foreign       = filepath.Join(dir, "notes.txt")
+		hookErrs      = make(chan error, 8) // the hooks run on other goroutines: their errors are checked at the end
+	)
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	await := func(ch <-chan struct{}) {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			hookErrs <- errStepMissing
+		}
+	}
+
+	first := &hookedFS{inner: statedir.NewOSFS()}
+	first.afterLock = func() {
+		close(firstLocked)
+		await(secondOpened)
+		// the directory changes between the two inspections of the first opener: it is refused
+		hookErrs <- os.WriteFile(foreign, []byte("x"), 0o600)
+	}
+	first.afterRelease = func() {
+		if !foreignStays {
+			hookErrs <- os.Remove(foreign)
+		}
+
+		if recreateLock {
+			hookErrs <- os.WriteFile(filepath.Join(dir, lockName), nil, 0o600)
+		}
+
+		close(firstReleased)
+	}
+
+	second := statedir.NewOSFS()
+
+	var opened bool
+
+	second.LockFile = func(file *os.File) error {
+		if !opened {
+			opened = true
+
+			// the second opener has the lock file open, and waits until the first one released it
+			close(secondOpened)
+			await(firstReleased)
+		}
+
+		return statedir.LockFileExclusive(file)
+	}
+
+	type result struct {
+		store *statedir.Store
+		err   error
+	}
+
+	firstDone := make(chan result, 1)
+	secondDone := make(chan result, 1)
+
+	go func() {
+		store, err := statedir.New(statedir.Config{FS: first, Dir: dir})
+		firstDone <- result{store, err}
+	}()
+
+	await(firstLocked)
+
+	go func() {
+		store, err := statedir.New(statedir.Config{FS: second, Dir: dir})
+		secondDone <- result{store, err}
+	}()
+
+	got := [2]result{receive(ctx, t, firstDone), receive(ctx, t, secondDone)}
+
+	close(hookErrs)
+
+	for err := range hookErrs {
+		require.NoError(t, err)
+	}
+
+	slices.Sort(wantNames)
+	require.ErrorIs(t, got[0].err, statedir.ErrUnsafe, "the first opener was refused")
+
+	if wantSecondErr != nil {
+		require.ErrorIs(t, got[1].err, wantSecondErr)
+	} else {
+		require.NoError(t, got[1].err)
+	}
+
+	if got[1].store != nil {
+		defer func() { require.NoError(t, got[1].store.Close()) }()
+	}
+
+	assert.Equal(t, wantNames, sortedNames(t, dir), "what is left in the directory")
+
+	if foreignStays {
+		content, err := os.ReadFile(foreign)
+		require.NoError(t, err)
+		assert.Equal(t, "x", string(content), "the foreign file is byte-identical")
+	}
+
+	if wantLockAtPath {
+		assertLockAtPath(t, dir)
+	}
+}
+
+func sortedNames(t *testing.T, dir string) []string {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+
+	slices.Sort(names)
+
+	return names
+}
+
+// assertLockAtPath: the lock of the second opener is on the file at the path. When it was on a file that is no
+// longer there, a third opener would lock the new file and get the directory too.
+func assertLockAtPath(t *testing.T, dir string) {
+	t.Helper()
+
+	third, err := statedir.New(statedir.Config{FS: statedir.NewOSFS(), Dir: dir})
+
+	require.ErrorIs(t, err, statedir.ErrLocked, "a third opener is refused while the second holds the directory")
+	assert.Nil(t, third)
+}
+
+// receive returns what an opener sent, failing the test when it does not come before ctx ends.
+func receive[T any](ctx context.Context, t *testing.T, ch <-chan T) T { //nolint:ireturn // a generic helper
+	t.Helper()
+
+	select {
+	case value := <-ch:
+		return value
+	case <-ctx.Done():
+		require.FailNow(t, "an opener did not return")
+	}
+
+	var zero T
+
+	return zero
+}
+
+var errStepMissing = errors.New("a step of the arrangement did not happen")
+
+// hookedFS is the file system of the process with two hooks on the lock of its roots: afterLock runs when a lock was
+// taken, before Lock returns, and afterRelease when it was released. Each runs at most once.
+type hookedFS struct {
+	afterLock    func()
+	afterRelease func()
+	inner        statedir.OSFS
+}
+
+func (h *hookedFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
+	root, err := h.inner.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return &hookedRoot{Root: root, fs: h}, nil
+}
+
+type hookedRoot struct {
+	statedir.Root
+
+	fs       *hookedFS
+	locked   sync.Once
+	released sync.Once
+}
+
+func (r *hookedRoot) Lock() (func() error, bool, error) {
+	release, created, err := r.Root.Lock()
+	if err != nil {
+		return nil, false, err
+	}
+
+	r.locked.Do(func() {
+		if r.fs.afterLock != nil {
+			r.fs.afterLock()
+		}
+	})
+
+	return func() error {
+		releaseErr := release()
+
+		r.released.Do(func() {
+			if r.fs.afterRelease != nil {
+				r.fs.afterRelease()
+			}
+		})
+
+		return releaseErr
+	}, created, nil
 }
