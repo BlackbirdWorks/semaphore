@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,11 +20,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
+	ofrephandler "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
+	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 // plainSet is a flag set that keeps no encodings: it hides the ValueEncoder of the flag set it wraps, so the handlers
@@ -650,4 +655,231 @@ func TestValueEncoding_Budget(t *testing.T) {
 // Capabilities states what the stub has: nothing of the flag set it wraps.
 func (p plainSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{Ordered: p, Tagger: p, Versioned: p}
+}
+
+// tierVIP is the tier attribute of the requests that the targeting rules of the flags match.
+const tierVIP = "vip"
+
+// answer is what a client receives.
+type answer struct {
+	contentType string
+	etag        string
+	body        string
+	status      int
+}
+
+// endpoints are the handlers of the evaluation endpoints over a resolver.
+type endpoints struct {
+	eval *controller.FlagEval
+	all  *controller.AllFlags
+	bulk http.Handler
+	one  ofrephandler.EvaluateCtrl
+}
+
+func newEndpoints(resolver service.FlagSetResolver) *endpoints {
+	ctrl := ofrephandler.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrephandler.EventStream{})
+
+	return &endpoints{
+		bulk: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			err := ctrl.BulkEvaluate(w, r)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+
+				return
+			}
+		}),
+		one:  ctrl,
+		eval: controller.NewFlagEval(resolver, &metric.Metrics{}),
+		all:  controller.NewAllFlags(resolver, &metric.Metrics{}),
+	}
+}
+
+func record(rec *httptest.ResponseRecorder) answer {
+	return answer{
+		status: rec.Code, contentType: rec.Header().Get(contentType), etag: rec.Header().Get("ETag"),
+		body: rec.Body.String(),
+	}
+}
+
+func postBody(tb testing.TB, target, body string) *http.Request {
+	tb.Helper()
+
+	req := httptest.NewRequestWithContext(tb.Context(), http.MethodPost, target, strings.NewReader(body))
+	req.Header.Set(contentType, "application/json")
+	req.Header.Set(xAPIKey, tenantKey)
+
+	return req
+}
+
+// evalContext is a context of the requests: its targeting key and its tier attribute (none for an empty one).
+type evalContext struct {
+	key, tier string
+}
+
+// ofrep is the OFREP context object, v1 the user of the version 1 requests (with the flag list, when there is one).
+func (c evalContext) ofrep(list []string) string {
+	fields := []string{}
+	if c.key != "" {
+		fields = append(fields, `"targetingKey":`+strconv.Quote(c.key))
+	}
+
+	if c.tier != "" {
+		fields = append(fields, `"tier":`+strconv.Quote(c.tier))
+	}
+
+	if list != nil {
+		fields = append(fields, `"semaphore":{"flagList":`+quoteAll(list)+`}`)
+	}
+
+	return `{"context":{` + strings.Join(fields, ",") + `}}`
+}
+
+func (c evalContext) v1(list []string) string {
+	custom := []string{}
+	if c.tier != "" {
+		custom = append(custom, `"tier":`+strconv.Quote(c.tier))
+	}
+
+	if list != nil {
+		custom = append(custom, `"semaphore":{"flagList":`+quoteAll(list)+`}`)
+	}
+
+	return `{"evaluationContext":{"key":` + strconv.Quote(c.key) + `,"custom":{` + strings.Join(custom, ",") +
+		`}},"defaultValue":false}`
+}
+
+// quoteAll is the JSON array of the strings.
+func quoteAll(values []string) string {
+	quoted := make([]string, len(values))
+	for i, value := range values {
+		quoted[i] = strconv.Quote(value)
+	}
+
+	return "[" + strings.Join(quoted, ",") + "]"
+}
+
+// ask sends every evaluation request of the tests to the endpoints and returns the answers by request: the bulk
+// requests (all flags, a list of flags and a list with a name that is not a flag), and for each flag and each context
+// the OFREP, version 1 and all flags answers.
+func ask(tb testing.TB, ends *endpoints, flags []string, contexts []evalContext) map[string]answer {
+	tb.Helper()
+
+	got := map[string]answer{}
+
+	unknown := append(slices.Clone(flags), "no-such-flag")
+
+	for _, user := range contexts {
+		prefix := fmt.Sprintf("[%s|%s] ", user.key, user.tier)
+
+		rec := httptest.NewRecorder()
+		ends.bulk.ServeHTTP(rec, postBody(tb, pathOFREPBulk, user.ofrep(nil)))
+		got[prefix+"ofrep bulk"] = record(rec)
+
+		rec = httptest.NewRecorder()
+		ends.bulk.ServeHTTP(rec, postBody(tb, pathOFREPBulk, user.ofrep(unknown)))
+		got[prefix+"ofrep bulk list"] = record(rec)
+
+		rec = httptest.NewRecorder()
+		require.NoError(tb, ends.all.Handler(rec, postBody(tb, pathAllFlags, user.v1(nil))))
+		got[prefix+"v1 all"] = record(rec)
+
+		rec = httptest.NewRecorder()
+		require.NoError(tb, ends.all.Handler(rec, postBody(tb, pathAllFlags, user.v1(unknown))))
+		got[prefix+"v1 all list"] = record(rec)
+
+		for _, flag := range unknown {
+			req := postBody(tb, pathOFREPOne+flag, user.ofrep(nil))
+			req.SetPathValue("flagKey", flag)
+
+			rec = httptest.NewRecorder()
+			err := ends.one.Evaluate(rec, req)
+			got[prefix+"ofrep "+flag] = answerOrError(rec, err)
+
+			req = postBody(tb, fmt.Sprintf(pathEval, flag), user.v1(nil))
+			req.SetPathValue("flagKey", flag)
+
+			rec = httptest.NewRecorder()
+			err = ends.eval.Handler(rec, req)
+			got[prefix+"v1 "+flag] = answerOrError(rec, err)
+		}
+	}
+
+	return got
+}
+
+// answerOrError is the answer of a handler: an error of the handler is part of it (the same error, whatever the path).
+func answerOrError(rec *httptest.ResponseRecorder, err error) answer {
+	out := record(rec)
+	if err != nil {
+		out.body += " | error: " + err.Error()
+	}
+
+	return out
+}
+
+func flagNames(flagsYAML string) []string {
+	var names []string
+
+	for line := range strings.SplitSeq(flagsYAML, "\n") {
+		if strings.HasSuffix(line, ":") && !strings.HasPrefix(line, " ") {
+			names = append(names, strings.TrimSuffix(line, ":"))
+		}
+	}
+
+	return names
+}
+
+// The fixtures were captured with the test run on a checkout of the main branch before the value encodings existed:
+// every response of the evaluation endpoints for the flag sets in testdata/fixtures/values, byte for byte.
+
+type fixtureAnswer struct {
+	ContentType string `json:"contentType"`
+	ETag        string `json:"etag"`
+	Body        string `json:"body"`
+	Status      int    `json:"status"`
+}
+
+// TestValueEncoding_FixturesFromMain compares the answers of the endpoints with the answers that the code before the
+// stored encodings gave for the same flag sets: numbers (above 2^53, exponents, -0), key order, escapes, line
+// separators, nesting, empty values, nulls, YAML timestamps, binary and merge keys, values that do not encode (NaN,
+// keys that are not strings), a duplicate key, and the flags that are never stored (scheduled, disabled, experiment,
+// progressive rollout).
+func TestValueEncoding_FixturesFromMain(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		flags     string
+		responses string
+		// raw feeds the flags to the engine without the checks of the flag data: the fixtures that the checks refuse
+		raw bool
+	}{
+		{name: "rich", flags: "rich.yaml", responses: "rich.responses.json", raw: true},
+		{name: "odd", flags: "odd.yaml", responses: "odd.responses.json", raw: true},
+		{name: "dup", flags: "dup.yaml", responses: "dup.responses.json", raw: true},
+		// the same values as rich that the checks accept: the answers of the whole new path, byte for byte
+		{name: "valid", flags: "valid.yaml", responses: "valid.responses.json"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			yaml := fixture.ReadString(t, fixturesFS, path.Join("values", tt.flags))
+
+			rig := newV2With(t, &v2Options{flags: yaml, raw: tt.raw})
+			ends := newEndpoints(corehttp.NewAdapter(rig.source))
+			contexts := []evalContext{{key: "user-1", tier: tierVIP}, {key: "user-2", tier: "basic"}, {}}
+
+			got := map[string]fixtureAnswer{}
+			for name, a := range ask(t, ends, flagNames(yaml), contexts) {
+				got[name] = fixtureAnswer{ContentType: a.contentType, ETag: a.etag, Body: a.body, Status: a.status}
+			}
+
+			raw, err := json.MarshalIndent(got, "", "  ")
+			require.NoError(t, err)
+
+			fixture.Assert(t, fixturesFS, path.Join("values", tt.responses), append(raw, '\n'))
+		})
+	}
 }
