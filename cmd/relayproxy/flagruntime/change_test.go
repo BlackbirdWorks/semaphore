@@ -1,18 +1,22 @@
 package flagruntime_test
 
 import (
+	"embed"
+	"encoding/json"
 	"math"
 	"reflect"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 // countingMarshaler counts how often a flag is encoded.
@@ -193,4 +197,121 @@ func TestChange_MemoFollowsThePointer(t *testing.T) {
 	assert.NotEqual(t, changeA1.Hash, changeA2.Hash, "the rebuilt flag set has the hashes of its new flags")
 	assert.NotEqual(t, changeA1.Flags["f"], changeA2.Flags["f"])
 	assert.NotEqual(t, mapID(changeA1.Flags), mapID(changeA2.Flags))
+}
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+// The answer of the flag change endpoint is a client contract: its bytes stay what they were, for a flag set with
+// plain flags and for one whose flags use segments (their hashes carry the members of the segments).
+// UPDATE_FIXTURES=1 rewrites the file.
+func TestChange_Bytes(t *testing.T) {
+	t.Parallel()
+
+	harness := newRig(t, flagruntime.Hooks{})
+	harness.start()
+
+	first := harness.feed(content(1, objs{
+		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
+		"f2":      flagsObj(1, "z", "y", "x"),
+		segObject: segObj(docBetaUnused),
+		setsName:  withSegmentSources(t),
+	}))
+	for range first.Events {
+		harness.nextChange()
+	}
+
+	got := map[string]flagruntime.FlagChange{}
+
+	for _, name := range []string{"a", "b"} {
+		change, err := harness.holder.Load().FlagSets[name].Change()
+		require.NoError(t, err)
+
+		got[name] = change
+	}
+
+	gotJSON, err := json.MarshalIndent(got, "", "  ")
+	require.NoError(t, err)
+
+	fixture.Assert(t, fixturesFS, "change.json", append(gotJSON, '\n'))
+}
+
+// A change notification carries the date of the flag set that changed: the newest modification time that the store
+// reported among its objects.
+func TestEngineChangeCarriesTheDateOfTheFlagSet(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, flagruntime.Hooks{})
+	r.start()
+
+	stamped := func(valueA, hoursA int) objs {
+		return objs{
+			"fa": flagsAt(hoursA, valueA, "f"), "fb": flagsAt(3, 2, "g"),
+			setsName: setsAt(t, 2, fset("a", src("fa"), keyA), fset("b", src("fb"), keyB)),
+		}
+	}
+
+	r.feed(content(1, stamped(1, 5)))
+
+	want := map[string]time.Time{"a": hoursAfter(5), "b": hoursAfter(3)}
+
+	for _, change := range drain(t, r, 2) {
+		require.NotNil(t, change.Config)
+		assert.Equal(t, want[change.FlagSet], change.Config.ModifiedAt, change.FlagSet)
+	}
+
+	r.feed(content(2, stamped(10, 9)))
+
+	changed := r.nextChange()
+
+	assert.Equal(t, "a", changed.FlagSet, "only the flag set of the changed flags is rebuilt")
+	require.NotNil(t, changed.Config)
+	assert.Equal(t, hoursAfter(9), changed.Config.ModifiedAt)
+}
+
+// The same flag data written again (a new modification time, the same bytes) moves the date of the flag set at the same
+// generation, keeps its flags, and announces no change: every replica that reads the same store gives the same date.
+func TestEngineSameBytesWrittenAgainMovesTheDateAndAnnouncesNothing(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, flagruntime.Hooks{})
+	r.start()
+
+	stamped := func(hours int) objs {
+		return objs{
+			"fa": flagsAt(hours, 1, "f"), "fb": flagsAt(3, 2, "g"),
+			setsName: setsAt(t, hours, fset("a", src("fa"), keyA), fset("b", src("fb"), keyB)),
+		}
+	}
+
+	first := content(1, stamped(5))
+	first.Revision = 1
+	r.feed(first)
+	drain(t, r, 2)
+
+	before := r.holder.Load()
+	require.Equal(t, hoursAfter(5), before.FlagSets["a"].ModifiedAt)
+
+	// the same generation and the same bytes, written later
+	again := content(1, stamped(9))
+	again.Revision = 2
+
+	res := r.feed(again)
+
+	assert.Equal(t, flagruntime.OutcomeApplied, res.Outcome, "a new date is no duplicate")
+	assert.Zero(t, res.Events, "no change is announced")
+
+	after := r.holder.Load()
+
+	assert.Equal(t, hoursAfter(9), after.FlagSets["a"].ModifiedAt)
+	assert.Equal(
+		t,
+		hoursAfter(9),
+		after.FlagSets["b"].ModifiedAt,
+		"the flag set document is shared: both sets are dated by it",
+	)
+	assert.Equal(t, before.FlagSets["a"].Flags["f"], after.FlagSets["a"].Flags["f"], "the same flags")
+	assert.Equal(t, before.FlagSets["a"].ConfigETag(), after.FlagSets["a"].ConfigETag())
+	assert.Equal(t, uint64(1), after.Generation)
+	assert.Same(t, after.FlagSets["a"], after.ByKey[keyA], "the key is routed to the flag set with the new date")
 }

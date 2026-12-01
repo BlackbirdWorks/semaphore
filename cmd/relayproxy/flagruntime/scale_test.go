@@ -1,8 +1,10 @@
 package flagruntime_test
 
 import (
+	"context"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 )
 
@@ -359,4 +362,211 @@ func TestScaleReadersDuringContinuousReloads(t *testing.T) {
 	assert.EqualValues(t, len(scalePositions(sets, stride, 0)), pinned.Load(), "the pinned reader checked all")
 	assert.Equal(t, uint64(generations), harness.holder.Load().Generation)
 	assert.Empty(t, mixedSets(harness.holder.Load(), generations, sets))
+}
+
+// serialEnv is set by the memory test: setting it forbids t.Parallel, so the test runs alone.
+const serialEnv = "SEMAPHORE_SCALE_MEMORY_SERIAL"
+
+// liveHeap is the live heap after a collection: HeapAlloc counts the objects that are not yet swept, so the
+// collection runs twice (the second one frees what the finalisers and the first sweep left).
+func liveHeap() uint64 {
+	var stats runtime.MemStats
+
+	runtime.GC()
+	runtime.GC()
+	runtime.ReadMemStats(&stats)
+
+	return stats.HeapAlloc
+}
+
+// growth is after - before, floored at zero (the heap can shrink between two measures).
+func growth(after, before uint64) uint64 {
+	if after < before {
+		return 0
+	}
+
+	return after - before
+}
+
+// TestScaleMemoryDuringSwap measures the live heap of a fleet (scaleSets flag sets of scaleFlagsPerSet flags):
+//
+//   - one generation held is the baseline B (measured at 1.4 MB of runtime before it, 5.9 MB at 500 flag sets, 58 MB
+//     at 5000);
+//   - a full-generation swap while a reader still holds the previous runtime holds two versions: at most 2 x B
+//     (measured 1.54 to 1.61 x: the two generations share the engine's tables and the shared flag definitions);
+//   - once the reader lets go, the heap is back to about the baseline: at most 1.3 x B (measured 1.08 x at the full
+//     size, 1.19 x at 500 sets: the engine keeps a few fixed structures of the last round);
+//   - a one-object change (ten flag sets) while a reader holds the previous runtime adds the rebuilt flag sets plus
+//     the name tables of the new runtime (a few words per unchanged flag set, the map copies): at most 2 x the
+//     share of the rebuilt flag sets plus 256 B per flag set of the fleet, and at most 5% of B (measured 1.3% at
+//     the full size, 2.4% at 500). It never costs a second generation.
+//
+// The heap is deterministic after a collection (the spread of the figures over repeated runs is below 0.1%), so
+// the margins above are model margins, not noise margins. The test reads the heap of the whole process, which a
+// parallel test would pollute, so it runs alone (the parallel tests of the package are paused until every serial
+// test ended). t.Setenv makes that explicit: a test that sets an environment variable cannot call t.Parallel.
+// Every figure is logged.
+func TestScaleMemoryDuringSwap(t *testing.T) {
+	const (
+		fullSwapFactor   = 2.0
+		releasedFactor   = 1.3
+		tableBytesPerSet = 256
+		partialShareMax  = 0.05
+	)
+
+	t.Setenv(serialEnv, "1")
+
+	harness := newRig(t, flagruntime.Hooks{})
+	harness.start()
+
+	empty := liveHeap()
+
+	require.Equal(t, flagruntime.OutcomeApplied, harness.feed(scaleGeneration(t, 1, scaleSets)).Outcome)
+
+	one := growth(liveHeap(), empty)
+	require.NotZero(t, one)
+
+	// a reader that holds generation 1 while generation 2 replaces every flag set
+	twoHeld := heldSwap(t, harness, scaleGeneration(t, 2, scaleSets), 1, empty)
+
+	assert.LessOrEqual(t, float64(twoHeld), fullSwapFactor*float64(one), "two generations at most during the swap")
+	assert.Greater(t, float64(twoHeld), 1.3*float64(one), "the measure sees both generations (the reader held one)")
+
+	// the reader let go
+	released := growth(liveHeap(), empty)
+
+	assert.LessOrEqual(t, float64(released), releasedFactor*float64(one), "back to one generation")
+
+	// one object changed (ten flag sets of the fleet) while a reader holds the previous runtime
+	before := liveHeap()
+	partial := growth(heldSwap(t, harness, partialContent(t, 3), 2, 0), before)
+	share := float64(one) * float64(scaleSetsPerObject) / float64(scaleSets)
+
+	assert.LessOrEqual(t, float64(partial), 2*share+tableBytesPerSet*scaleSets, "the rebuilt sets and the tables")
+	assert.LessOrEqual(t, float64(partial), partialShareMax*float64(one), "far from a second generation")
+
+	t.Logf("fleet %d sets x %d flags: empty %d B, one generation %d B, swap with reader %d B (%.2f x), "+
+		"released %d B (%.2f x), one object change %d B (%.2f x the share %.0f B)",
+		scaleSets, scaleFlagsPerSet, empty, one, twoHeld, float64(twoHeld)/float64(one),
+		released, float64(released)/float64(one), partial, float64(partial)/share, share)
+}
+
+// partialContent is generation 3 of the fleet where only the object idx changed from generation 2.
+func partialContent(tb testing.TB, idx int) *flagruntime.Content {
+	tb.Helper()
+
+	return scaleFleet(tb, 3, scaleSets, func(obj int) int {
+		if obj == idx {
+			return scaleValue(3, obj)
+		}
+
+		return scaleValue(2, obj)
+	})
+}
+
+// heldSwap loads the runtime (a reader that holds it), feeds the content and returns the live heap above base while
+// the reader still holds the old runtime. The reader lets go when the function returns.
+func heldSwap(
+	t *testing.T, harness *rig, content *flagruntime.Content, wantHeldGeneration uint64, base uint64,
+) uint64 {
+	t.Helper()
+
+	reader := harness.holder.Load()
+
+	require.Equal(t, flagruntime.OutcomeApplied, harness.feed(content).Outcome)
+
+	heap := growth(liveHeap(), base)
+
+	assert.Equal(t, wantHeldGeneration, reader.Generation, "the reader still holds its generation")
+	assert.Empty(t, mixedSets(reader, wantHeldGeneration, scaleSets), "and it is intact")
+
+	return heap
+}
+
+const (
+	scaleFlagsPerSet   = 100
+	scaleSetsPerObject = 10
+)
+
+// scaleObjectName, scaleSetName and scaleKey name the parts of a generated fleet.
+func scaleObjectName(idx int) string { return fmt.Sprintf("obj-%04d", idx) }
+
+func scaleSetName(obj, slot int) string { return fmt.Sprintf("set-%04d-%d", obj, slot) }
+
+func scaleKey(obj, slot int) string { return "key-" + scaleSetName(obj, slot) }
+
+// scaleValue is the value that every flag of the object idx carries in generation gen; it identifies both.
+func scaleValue(gen uint64, idx int) int { return int(gen)*1_000_000 + idx }
+
+// scaleFleet generates, in memory, sets flag sets of scaleFlagsPerSet flags. scaleSetsPerObject flag sets share
+// one flags object, and every object has its own content. The flags of the object idx carry valueOf(idx).
+func scaleFleet(
+	tb testing.TB, gen uint64, sets int, valueOf func(idx int) int,
+) *flagruntime.Content {
+	tb.Helper()
+
+	names := make([]string, scaleFlagsPerSet)
+	for i := range names {
+		names[i] = fmt.Sprintf("flag-%03d", i)
+	}
+
+	objects := objs{}
+	flagSets := make([]controlplane.FlagSet, 0, sets)
+
+	for idx := range sets / scaleSetsPerObject {
+		objects[scaleObjectName(idx)] = flagsObj(valueOf(idx), names...)
+
+		for slot := range scaleSetsPerObject {
+			flagSets = append(flagSets, fset(scaleSetName(idx, slot), src(scaleObjectName(idx)), scaleKey(idx, slot)))
+		}
+	}
+
+	objects[setsName] = setsObj(tb, flagSets...)
+
+	return content(gen, objects)
+}
+
+// scaleGeneration is a fleet whose objects all carry the values of generation gen.
+func scaleGeneration(tb testing.TB, gen uint64, sets int) *flagruntime.Content {
+	tb.Helper()
+
+	return scaleFleet(tb, gen, sets, func(idx int) int { return scaleValue(gen, idx) })
+}
+
+// scaleVariant is generation 1 with the flags of the listed objects changed.
+func scaleVariant(tb testing.TB, sets int, changed ...int) *flagruntime.Content {
+	tb.Helper()
+
+	return scaleFleet(tb, 1, sets, func(idx int) int {
+		if slices.Contains(changed, idx) {
+			return scaleValue(2, idx)
+		}
+
+		return scaleValue(1, idx)
+	})
+}
+
+// scaleSetNames lists the names of the flag sets that use the given objects, sorted.
+func scaleSetNames(objects ...int) []string {
+	out := make([]string, 0, len(objects)*scaleSetsPerObject)
+
+	for _, idx := range objects {
+		for slot := range scaleSetsPerObject {
+			out = append(out, scaleSetName(idx, slot))
+		}
+	}
+
+	return sortedStrings(out)
+}
+
+// buildCommitted builds a content and makes it the base of the builder.
+func buildCommitted(tb testing.TB, builder *flagruntime.Builder, in *flagruntime.Content) *flagruntime.Built {
+	tb.Helper()
+
+	built, err := builder.Build(context.Background(), in)
+	require.NoError(tb, err)
+
+	builder.Commit(built)
+
+	return built
 }
