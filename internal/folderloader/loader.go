@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -19,9 +20,9 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 var (
@@ -96,7 +97,7 @@ type Loader struct {
 // New creates a Loader reading the files from store.
 func New(store Store, opts *Options) *Loader {
 	return &Loader{
-		store: store, opts: *opts, prefix: normalizePrefix(opts.Prefix), logger: internal.LoggerOrDiscard(opts.Logger),
+		store: store, opts: *opts, prefix: normalizePrefix(opts.Prefix), logger: nilguard.LoggerOrDiscard(opts.Logger),
 	}
 }
 
@@ -161,7 +162,7 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("unable to list objects%s with prefix %q, %w", l.from(), l.opts.Prefix, err)
 	}
 
-	keys := sortedKeys(files)
+	keys := slices.Sorted(maps.Keys(files))
 
 	checkFormatsErr := checkFormats(keys)
 	if checkFormatsErr != nil {
@@ -219,17 +220,6 @@ func (l *Loader) locationKey() string {
 	}
 
 	return l.opts.LocationKey
-}
-
-func sortedKeys(files map[string]string) []string {
-	keys := make([]string, 0, len(files))
-	for k := range files {
-		keys = append(keys, k)
-	}
-
-	slices.Sort(keys)
-
-	return keys
 }
 
 // refreshCache downloads and parses the files whose version changed. The cache only keeps the

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // settleDelay is how long an edit that stopped with a batch in flight waits before it bumps the version.
@@ -66,7 +67,7 @@ func Edit(
 		if run.maybe {
 			wait := opts.Wait
 			if wait == nil {
-				wait = waitTimer
+				wait = ctxwait.Sleep
 			}
 
 			_ = wait(cctx, settleDelay)

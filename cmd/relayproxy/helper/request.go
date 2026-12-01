@@ -10,7 +10,7 @@ import (
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
 // APIKey extracts the API key from the request headers.

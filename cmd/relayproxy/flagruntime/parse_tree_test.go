@@ -15,7 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/cache"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -358,7 +357,7 @@ func referenceUnknown(t *testing.T, format, text string) []string {
 		return nil
 	}
 
-	return manifestreader.CapUnknownFieldPaths(info.UnknownFields)
+	return flagruntime.CapUnknownFieldPaths(info.UnknownFields)
 }
 
 // TestBuilder_Build_ReusedFlagsShared reads a flag after the generation that holds it and checks that the two hold one

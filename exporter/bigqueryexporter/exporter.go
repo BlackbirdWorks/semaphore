@@ -14,7 +14,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal/googlecreds"
+	"github.com/blackbirdworks/semaphore/pkgs/googlecreds"
 )
 
 var (

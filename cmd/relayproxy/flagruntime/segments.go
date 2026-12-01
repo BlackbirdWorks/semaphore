@@ -86,7 +86,7 @@ func (st *stage) segObject(name string, obj *Object, prev, donor *segState) *seg
 
 	next := &segState{
 		name: name, checksum: sum, state: ObjectOK, loaded: true, segments: len(doc.Segments),
-		unknownFields: capUnknownFields(info.UnknownFields), unknownCount: len(info.UnknownFields),
+		unknownFields: CapUnknownFieldPaths(info.UnknownFields), unknownCount: len(info.UnknownFields),
 		doc: doc, sets: memberSets(doc), hashes: definitionHashes(doc), rejected: nameSet(check.names),
 		origin: obj.Origin,
 	}

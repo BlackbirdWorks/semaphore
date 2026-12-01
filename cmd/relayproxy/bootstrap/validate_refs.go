@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -230,7 +231,7 @@ func (v *validator) redshift(path string, exp *Exporter) {
 
 // headers checks the secrets of a header map, in the order of the names.
 func (v *validator) headers(path string, headers map[string]Secret) {
-	for _, name := range sortedKeys(headers) {
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
 		v.secret(path+".headers."+name, headers[name])
 	}
 }

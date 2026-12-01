@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 var (
@@ -419,15 +420,11 @@ func (e *Exporter) sendChunk(
 
 // wait blocks for d or until ctx is done.
 func (*Exporter) wait(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-
-	select {
-	case <-ctx.Done():
+	if ctxwait.Sleep(ctx, d) != nil {
 		return fmt.Errorf("waiting to retry the Kinesis export: %w", ctx.Err())
-	case <-t.C:
-		return nil
 	}
+
+	return nil
 }
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.

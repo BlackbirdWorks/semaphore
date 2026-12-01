@@ -114,7 +114,7 @@ func parseWhole(svc *flagdef.Service, tree *controlplane.FlagsTree, sum string) 
 	info, uerr := tree.UnknownFields()
 	if uerr == nil && len(info.UnknownFields) > 0 {
 		out.unknownCount = len(info.UnknownFields)
-		out.unknownFields = capUnknownFields(info.UnknownFields)
+		out.unknownFields = CapUnknownFieldPaths(info.UnknownFields)
 	}
 
 	for _, name := range names {
@@ -273,5 +273,5 @@ func (c *checkResults) report(sources map[string]flagSource, entries []controlpl
 		return 0, nil
 	}
 
-	return len(all), capUnknownFields(all)
+	return len(all), CapUnknownFieldPaths(all)
 }

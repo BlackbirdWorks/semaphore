@@ -102,7 +102,7 @@ func requireByKind(root *jsonschema.Schema) {
 
 	exporterDef := root.Definitions["Exporter"]
 
-	for _, kind := range sortedKeys(exporters) {
+	for _, kind := range slices.Sorted(maps.Keys(exporters)) {
 		spec, _ := exporterKind(kind)
 		addKindCondition(exporterDef, keyKind, kind, exporters[kind], spec.allowed, commonExporterKeys())
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // The bounds of an import.
@@ -130,7 +131,7 @@ func (opts *ImportOptions) fill() error {
 	}
 
 	if opts.Wait == nil {
-		opts.Wait = waitTimer
+		opts.Wait = ctxwait.Sleep
 	}
 
 	return nil
@@ -202,19 +203,6 @@ func Import(ctx context.Context, store Store, target *Target, src Source, opts I
 	run.release(ctx, err)
 
 	return run.rep, err
-}
-
-// waitTimer waits for delay, or for the end of ctx.
-func waitTimer(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("wait: %w", ctx.Err())
-	}
 }
 
 func newToken() (string, error) { return randomHex(tokenBytes) }
@@ -582,7 +570,7 @@ func BumpWithRetry(
 	ctx context.Context, store Store, target *Target, rep *Report, wait func(context.Context, time.Duration) error,
 ) error {
 	if wait == nil {
-		wait = waitTimer
+		wait = ctxwait.Sleep
 	}
 
 	var err error

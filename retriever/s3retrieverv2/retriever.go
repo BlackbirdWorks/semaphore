@@ -14,8 +14,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -86,7 +86,7 @@ type Retriever struct {
 // The S3 clients are only built once: AwsConfig and S3ClientOptions changed after a first Init
 // are ignored until Shutdown.
 func (s *Retriever) Init(ctx context.Context, logger *slog.Logger) error {
-	ctx = internal.ContextOrBackground(ctx)
+	ctx = nilguard.ContextOrBackground(ctx)
 
 	s.status = retriever.RetrieverNotReady
 
@@ -145,7 +145,7 @@ func (s *Retriever) Status() retriever.Status {
 
 // Retrieve is the function in charge of fetching the flag configuration.
 func (s *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
-	ctx = internal.ContextOrBackground(ctx)
+	ctx = nilguard.ContextOrBackground(ctx)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -273,19 +273,6 @@ func (c *Core) closeStores(ctx context.Context) {
 	})
 }
 
-// timerWait is the wait of production: a real timer.
-func timerWait(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("wait: %w", context.Cause(ctx))
-	case <-timer.C:
-		return nil
-	}
-}
-
 // segmentVersionTick is the resolution of the watcher of the version keys of the segments: a key is read when its
 // own interval is due (100ms is the shortest interval of a definition).
 const segmentVersionTick = 100 * time.Millisecond

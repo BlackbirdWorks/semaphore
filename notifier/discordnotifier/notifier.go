@@ -14,8 +14,10 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 var (
@@ -40,7 +42,7 @@ const (
 
 // Notifier is the component in charge of sending flag changes to Discord.
 type Notifier struct {
-	httpClient        internal.HTTPClient
+	httpClient        httpclient.HTTPClient
 	DiscordWebhookURL string
 	init              sync.Once
 }
@@ -54,7 +56,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 	// init the notifier
 	c.init.Do(func() {
 		if c.httpClient == nil {
-			c.httpClient = internal.DefaultHTTPClient()
+			c.httpClient = httpclient.DefaultHTTPClient()
 		}
 	})
 
@@ -63,7 +65,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 		// the webhook URL embeds the webhook token, it must not be part of the error.
 		return fmt.Errorf(
 			"error: (Discord Notifier) invalid DiscordWebhookURL: %w",
-			internal.RedactURLError(err),
+			urlredact.RedactURLError(err),
 		)
 	}
 
@@ -83,7 +85,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 
 	response, err := c.httpClient.Do(&request)
 	if err != nil {
-		return fmt.Errorf("error: (Discord Notifier) error calling webhook: %w", internal.RedactURLError(err))
+		return fmt.Errorf("error: (Discord Notifier) error calling webhook: %w", urlredact.RedactURLError(err))
 	}
 	defer func() { _ = response.Body.Close() }()
 
@@ -115,7 +117,7 @@ func convertToDiscordMessage(diffCache notifier.DiffCache) discordMessage {
 	}
 
 	for i := range embeds {
-		embeds[i].Title = truncate(embeds[i].Title, maxDiscordTitle)
+		embeds[i].Title = stringsx.TruncateRunes(embeds[i].Title, maxDiscordTitle)
 	}
 
 	fitTotalLength(embeds)
@@ -212,13 +214,4 @@ func fitTotalLength(embeds []embed) {
 
 		budget -= utf8.RuneCountInString(embeds[i].Description)
 	}
-}
-
-func truncate(text string, maxLength int) string {
-	runes := []rune(text)
-	if len(runes) <= maxLength {
-		return text
-	}
-
-	return string(runes[:maxLength-1]) + "…"
 }

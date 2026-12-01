@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 	"github.com/blackbirdworks/semaphore/retriever/httpretriever"
 )
 
@@ -20,7 +21,7 @@ var (
 // Retriever is a configuration struct for a GitHub retriever.
 type Retriever struct {
 	// httpClient is the http.Client if you want to override it.
-	httpClient internal.HTTPClient
+	httpClient httpclient.HTTPClient
 	// Branch is the name of the GITLAB branch where to download the file
 	// default: main
 	Branch string // default is main
@@ -65,7 +66,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 	parsedURL, err := url.Parse(path)
 	if err != nil {
-		return nil, fmt.Errorf("impossible to parse the url %w", internal.RedactURLError(err))
+		return nil, fmt.Errorf("impossible to parse the url %w", urlredact.RedactURLError(err))
 	}
 
 	rawQuery := parsedURL.Query()
@@ -106,6 +107,6 @@ func escapePathSegment(s string) string {
 
 // SetHTTPClient is here if you want to override the default [http.Client] we are using.
 // It is also used for the tests.
-func (r *Retriever) SetHTTPClient(client internal.HTTPClient) {
+func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
 	r.httpClient = client
 }

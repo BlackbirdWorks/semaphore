@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier/logsnotifier"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -63,7 +63,7 @@ func New(config *Config) (*GoFeatureFlag, error) {
 //
 // The configuration is copied: defaults are set on the copy, the given Config is left as it is.
 func NewWithContext(ctx context.Context, given *Config) (*GoFeatureFlag, error) {
-	ctx = internal.ContextOrBackground(ctx)
+	ctx = nilguard.ContextOrBackground(ctx)
 
 	config := *given
 	config.Initialize()
@@ -208,7 +208,7 @@ func (g *GoFeatureFlag) CloseWithContext(ctx context.Context) {
 		return
 	}
 
-	ctx = internal.ContextOrBackground(ctx)
+	ctx = nilguard.ContextOrBackground(ctx)
 
 	if g.retrieverManager != nil {
 		_ = g.retrieverManager.Shutdown(ctx)

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
 // maxPooledBody is the largest request buffer that goes back to the pool: a bigger one would pin its memory.

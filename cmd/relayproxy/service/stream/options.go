@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
 
 // defaultSSEHeartbeatInterval is the default interval between two SSE heartbeat comments.
@@ -123,7 +124,7 @@ func newOptions(opts ...Option) options {
 		sseHeartbeatInterval: defaultSSEHeartbeatInterval,
 		writeTimeout:         defaultWriteTimeout,
 		now:                  time.Now,
-		jitter:               randomFraction,
+		jitter:               jitter.Fraction,
 		log:                  slog.New(slog.DiscardHandler),
 	}
 	for _, opt := range opts {

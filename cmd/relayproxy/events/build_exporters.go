@@ -1,6 +1,7 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -254,14 +255,6 @@ func maxEventInMemory(exp *bootstrap.Exporter) int64 {
 	return bootstrap.DefaultMaxEvents
 }
 
-func orDefault(value, def string) string {
-	if value != "" {
-		return value
-	}
-
-	return def
-}
-
 // fileSettings are the settings the file based exporters share, with their defaults.
 type fileSettings struct {
 	format, filename, csvTemplate, codec string
@@ -269,10 +262,10 @@ type fileSettings struct {
 
 func newFileSettings(exp *bootstrap.Exporter) fileSettings {
 	return fileSettings{
-		format:      orDefault(exp.Format, defaultFormat),
-		filename:    orDefault(exp.Filename, defaultFileName),
-		csvTemplate: orDefault(exp.CsvTemplate, defaultCSVFor(exp.EventType)),
-		codec:       orDefault(exp.ParquetCompressionCodec, defaultParquetCodec),
+		format:      cmp.Or(exp.Format, defaultFormat),
+		filename:    cmp.Or(exp.Filename, defaultFileName),
+		csvTemplate: cmp.Or(exp.CsvTemplate, defaultCSVFor(exp.EventType)),
+		codec:       cmp.Or(exp.ParquetCompressionCodec, defaultParquetCodec),
 	}
 }
 
@@ -317,7 +310,7 @@ func (b Builder) localExporter(id *identity, exp *bootstrap.Exporter) (builtExpo
 		return b.webhookExporter(id, exp)
 	case bootstrap.ExporterLog:
 		return builtExporter{
-			Exporter: &logsexporter.Exporter{LogFormat: orDefault(exp.LogFormat, defaultLogFormatFor(exp.EventType))},
+			Exporter: &logsexporter.Exporter{LogFormat: cmp.Or(exp.LogFormat, defaultLogFormatFor(exp.EventType))},
 		}, nil
 	default: // bootstrap.ExporterOTel
 		return builtExporter{Exporter: &opentelemetryexporter.Exporter{TracerName: exp.TracerName}}, nil
@@ -563,7 +556,7 @@ func (b Builder) sqsExporter(
 	exp *bootstrap.Exporter,
 	conn bootstrap.Connection,
 ) (builtExporter, error) {
-	queue := orDefault(exp.QueueURL, conn.SQS.QueueURL)
+	queue := cmp.Or(exp.QueueURL, conn.SQS.QueueURL)
 
 	err := needField("queueUrl", queue)
 	if err != nil {
