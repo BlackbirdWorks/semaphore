@@ -35,6 +35,8 @@ type Source struct {
 	def     *flagsource.SetFile
 	cfg     Config
 	roundNo uint64
+	// defRev counts the changes of def: the marker of its flag set file.
+	defRev  uint64
 	passNo  uint64
 	started uint64
 	ended   uint64
@@ -109,6 +111,10 @@ func (s *Source) SetDefault(def *flagsource.SetFile) bool {
 	defer s.mu.Unlock()
 
 	changed := !reflect.DeepEqual(s.def, def)
+	if changed {
+		s.defRev++
+	}
+
 	s.def = def
 
 	return changed

@@ -3,8 +3,6 @@ package polling
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
@@ -244,7 +242,7 @@ func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *list
 // ones of any other.
 func (s *Source) defaultWant() ([]want, error) {
 	s.mu.Lock()
-	def := s.def
+	def, rev := s.def, s.defRev
 	s.mu.Unlock()
 
 	if def == nil {
@@ -258,11 +256,10 @@ func (s *Source) defaultWant() ([]want, error) {
 		return nil, fmt.Errorf("%w: the flags section of the bootstrap file: %w", ErrPass, err)
 	}
 
-	sum := sha256.Sum256(body)
-
 	return []want{{
-		kind: flagsource.KindSetFile, ref: flagsource.BootstrapRef(), marker: hex.EncodeToString(sum[:]),
-		size: int64(len(body)), limit: int64(len(body)), preset: body,
+		kind: flagsource.KindSetFile, ref: flagsource.BootstrapRef(),
+		marker: "bootstrap-" + strconv.FormatUint(rev, 10),
+		size:   int64(len(body)), limit: int64(len(body)), preset: body,
 	}}, nil
 }
 
