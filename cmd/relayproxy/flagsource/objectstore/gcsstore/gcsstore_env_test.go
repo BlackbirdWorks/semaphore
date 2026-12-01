@@ -1,4 +1,4 @@
-package storekit_test
+package gcsstore_test
 
 import (
 	"testing"

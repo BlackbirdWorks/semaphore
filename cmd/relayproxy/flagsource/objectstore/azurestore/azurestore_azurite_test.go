@@ -1,6 +1,6 @@
 //go:build docker
 
-package storekit_test
+package azurestore_test
 
 import (
 	"crypto/rand"
@@ -77,7 +77,7 @@ func azuriteWaivers() storetest.Waivers {
 
 	const noVersions = "the emulator has no versions: it ignores a version id, the fake of the service covers it"
 
-	return cloudWaivers().With(storetest.CapVersions, noVersions).With(storetest.CapVersionCheck, noVersions).
+	return storetest.CloudWaivers().With(storetest.CapVersions, noVersions).With(storetest.CapVersionCheck, noVersions).
 		With(storetest.CapDeny, reason).With(storetest.CapTransient, reason).With(storetest.CapThrottle, reason).
 		With(storetest.CapHang, reason).With(storetest.CapHangBody, reason)
 }
@@ -142,7 +142,7 @@ func TestAzurite(t *testing.T) {
 		)
 
 		assert.Equal(t, map[string]string{
-			caseContentAddressedName:               "content-addressed-etag: " + reasonCloudETag,
+			storetest.CaseContentAddressedETag:     "content-addressed-etag: " + storetest.ReasonCloudETag,
 			"version-id-reads-an-older-version":    "versions: " + noVersions,
 			"missing-version-is-not-found":         "version-check: " + noVersions,
 			"denied-is-not-retryable":              "deny: " + noArrange,

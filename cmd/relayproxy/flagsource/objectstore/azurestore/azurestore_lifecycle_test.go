@@ -1,4 +1,4 @@
-package storekit_test
+package azurestore_test
 
 import (
 	"net"
@@ -12,7 +12,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
@@ -56,27 +55,6 @@ func requireClosed(t *testing.T, closed <-chan struct{}) {
 	case <-time.After(closeFailureBound):
 		require.FailNow(t, "the idle connection stayed open")
 	}
-}
-
-// TestHTTPStore_CloseIdleConnections: the real method of the store runs (it is not the no-op of NoLifecycle), so the
-// server sees the idle connection of the pool close.
-func TestHTTPStore_CloseIdleConnections(t *testing.T) {
-	t.Parallel()
-
-	srv, closed := connectionServer(t, answer{status: http.StatusOK, body: "x"})
-
-	store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL + "/", MaxRedirects: -1})
-	require.NoError(t, err)
-
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
-	require.NoError(t, err)
-	assert.Equal(t, "x", string(obj.Bytes))
-
-	requireStillOpen(t, closed)
-
-	store.CloseIdleConnections()
-
-	requireClosed(t, closed)
 }
 
 // TestAzureBlobStore_CloseIdleConnections: the same for the Azure store, over the emulation of the blob service. (The

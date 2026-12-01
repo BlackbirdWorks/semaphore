@@ -1,4 +1,4 @@
-package storekit_test
+package gcsstore_test
 
 import (
 	"testing"
@@ -8,23 +8,25 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
-func TestConformance_AzureStore(t *testing.T) {
+func TestConformance_GCSStore(t *testing.T) {
 	t.Parallel()
 
 	for _, prefix := range []string{"", "tenant/a"} {
-		name := nameAzure
+		name := nameGCS
 		if prefix != "" {
-			name = "azure-prefix"
+			name = "gcs-prefix"
 		}
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			report := storetest.Run(t, name, cloudWaivers(), azFixtureOf(prefix))
+			report := storetest.Run(t, name, storetest.CloudWaivers(), gcsFixtureOf(prefix))
 
 			assert.Equal(
 				t,
-				map[string]string{caseContentAddressedName: "content-addressed-etag: " + reasonCloudETag},
+				map[string]string{
+					storetest.CaseContentAddressedETag: "content-addressed-etag: " + storetest.ReasonCloudETag,
+				},
 				report.Unsupported,
 			)
 			assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)

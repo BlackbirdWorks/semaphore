@@ -1,4 +1,4 @@
-package storekit_test
+package gcsstore_test
 
 import (
 	"context"
@@ -82,10 +82,14 @@ func fakeGCSFixture(t *testing.T) storetest.Fixture {
 	const noArrange = "fake-gcs-server cannot be told to fail, throttle or stall: the hand-written fake covers it"
 
 	return storetest.Fixture{
-		Store: store, Backend: &fakeGCSBackend{server: server},
-		Unsupported: cloudWaivers().With(storetest.CapDeny, noArrange).With(storetest.CapTransient, noArrange).
+		Store:   store,
+		Backend: &fakeGCSBackend{server: server},
+		Unsupported: storetest.CloudWaivers().
+			With(storetest.CapDeny, noArrange).
+			With(storetest.CapTransient, noArrange).
 			With(storetest.CapThrottle, noArrange).
-			With(storetest.CapHang, noArrange).With(storetest.CapHangBody, noArrange),
+			With(storetest.CapHang, noArrange).
+			With(storetest.CapHangBody, noArrange),
 	}
 }
 

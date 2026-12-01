@@ -14,26 +14,19 @@ import (
 )
 
 const (
-	gcsBucket                = cloudfake.GCSBucket
-	azAccount                = cloudfake.AzureAccount
-	azContainer              = cloudfake.AzureContainer
-	nameGCS                  = "gcs"
-	nameAzure                = "azure"
-	keyYAML                  = "m.yaml"
-	keyUnclean               = "a//b"
-	bodyABC                  = "abc"
-	loopback                 = "http://127.0.0.1:1/"
-	hdrContentType           = "Content-Type"
-	caseContentAddressedName = "etag-is-content-addressed"
-	reasonCloudETag          = "the ETag is a generation or a version of the blob: the same bytes give another one"
+	gcsBucket      = cloudfake.GCSBucket
+	azAccount      = cloudfake.AzureAccount
+	azContainer    = cloudfake.AzureContainer
+	nameGCS        = "gcs"
+	nameAzure      = "azure"
+	keyYAML        = "m.yaml"
+	keyUnclean     = "a//b"
+	bodyABC        = "abc"
+	loopback       = "http://127.0.0.1:1/"
+	hdrContentType = "Content-Type"
 )
 
 func azKey() string { return cloudfake.AzureKey() }
-
-// cloudWaivers is what the cloud stores do not offer: a content-addressed ETag.
-func cloudWaivers() storetest.Waivers {
-	return storetest.NewWaivers().With(storetest.CapContentAddressedETag, reasonCloudETag)
-}
 
 // gcsFixtureOf serves a store with the prefix (empty: none) on the fake of the JSON API.
 func gcsFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
@@ -53,7 +46,7 @@ func gcsFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 			srv.Close()
 		})
 
-		return storetest.Fixture{Store: store, Backend: backend, Unsupported: cloudWaivers()}
+		return storetest.Fixture{Store: store, Backend: backend, Unsupported: storetest.CloudWaivers()}
 	}
 }
 
@@ -76,6 +69,6 @@ func azFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 			srv.Close()
 		})
 
-		return storetest.Fixture{Store: store, Backend: backend, Unsupported: cloudWaivers()}
+		return storetest.Fixture{Store: store, Backend: backend, Unsupported: storetest.CloudWaivers()}
 	}
 }
