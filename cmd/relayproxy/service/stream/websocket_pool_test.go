@@ -37,6 +37,7 @@ func newStalledConn() *stalledConn {
 
 func (c *stalledConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
 	c.writes.Add(1)
+
 	c.entered <- struct{}{}
 
 	select {
@@ -80,7 +81,11 @@ func TestWebsocketSlowClientDoesNotDelayTheOthers(t *testing.T) {
 	awaitSignal(t, stalled.entered, "the broadcast did not reach the stalled client")
 
 	for i, conn := range fastConns {
-		awaitSignal(t, conn.received, fmt.Sprintf("client %d did not get the broadcast while the slow one was stuck", i))
+		awaitSignal(
+			t,
+			conn.received,
+			fmt.Sprintf("client %d did not get the broadcast while the slow one was stuck", i),
+		)
 	}
 
 	assert.Equal(t, fast+1, svc.Connections(), "the stalled client is still registered while its write is pending")

@@ -79,3 +79,46 @@ semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
 		})
 	}
 }
+
+// The websocket broadcast series are read from the stats of the service at scrape time, one series per reason.
+func TestNewWebsocketBroadcast(t *testing.T) {
+	t.Parallel()
+
+	reg := prom.NewPedanticRegistry()
+	stats := stream.WebsocketStats{Writes: 40, WriteTimeouts: 2, WriteErrors: 1, QueueFull: 3, Pending: 5, Writers: 4}
+
+	_, err := metric.NewWebsocketBroadcast(reg, func() stream.WebsocketStats { return stats })
+	require.NoError(t, err)
+
+	families, err := reg.Gather()
+	require.NoError(t, err)
+
+	got := map[string]float64{}
+
+	for _, family := range families {
+		for _, m := range family.GetMetric() {
+			name := family.GetName()
+			for _, label := range m.GetLabel() {
+				name += "/" + label.GetValue()
+			}
+
+			if m.GetCounter() != nil {
+				got[name] = m.GetCounter().GetValue()
+			} else {
+				got[name] = m.GetGauge().GetValue()
+			}
+		}
+	}
+
+	assert.Equal(t, map[string]float64{
+		"semaphore_streams_websocket_writes_total":               40,
+		"semaphore_streams_websocket_closed_total/write_timeout": 2,
+		"semaphore_streams_websocket_closed_total/write_error":   1,
+		"semaphore_streams_websocket_closed_total/queue_full":    3,
+		"semaphore_streams_websocket_pending_messages":           5,
+		"semaphore_streams_websocket_writers":                    4,
+	}, got)
+
+	_, err = metric.NewWebsocketBroadcast(reg, func() stream.WebsocketStats { return stats })
+	require.Error(t, err, "a second registration is refused")
+}

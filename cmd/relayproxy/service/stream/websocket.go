@@ -103,13 +103,12 @@ const runqCompact = 1024
 // wsClient is a connected websocket client: the connection and the messages that wait for it. The queue is a ring
 // of fixed size, so a broadcast to the client allocates nothing.
 type wsClient struct {
+	queue   [WebsocketQueueDepth]*websocket.PreparedMessage
 	conn    WebsocketConnector
 	flagset string
-	queue   [WebsocketQueueDepth]*websocket.PreparedMessage
-
-	mu   sync.Mutex
-	head int
-	size int
+	head    int
+	size    int
+	mu      sync.Mutex
 	// scheduled is set while the client is in the run queue or a writer serves it: it is there at most once, so
 	// the writes to one connection are serial and in the order of the broadcasts.
 	scheduled bool
@@ -137,35 +136,30 @@ type WebsocketServiceImpl struct {
 	inactive map[WebsocketConnector]string
 	mutex    *sync.RWMutex
 	closed   chan struct{}
-	hasher   keyHasher
 	log      *slog.Logger
-
-	// runMu guards the run queue, the writers and the stop flag; ready wakes a writer.
-	runMu   sync.Mutex
-	ready   *sync.Cond
-	runq    []*wsClient
-	runHead int
-	// started is the number of writers started, idle the ones that wait for work.
-	started int
-	idle    int
-	stopped bool
-	writers sync.WaitGroup
-	// maxWriters is the size of the pool; the writers start when there is work, so a service that never broadcasts
-	// has none.
-	maxWriters int
-
-	closeOnce sync.Once
-
-	// pending counts the messages queued or being written; idleMu guards the waiters of [WebsocketServiceImpl.WaitIdle].
-	pending atomic.Int64
-	idleMu  sync.Mutex
+	// ready wakes a writer; runMu guards the run queue, the writer count and the stop flag.
+	ready *sync.Cond
+	// waiters are the callers of WaitIdle, guarded by idleMu.
 	waiters []chan struct{}
-
+	runq    []*wsClient
+	writers sync.WaitGroup
+	// started is the number of writers alive, idle the ones that wait for work. The writers start when there is
+	// work, up to maxWriters, so a service that never broadcasts has none.
+	started            int
 	writes             atomic.Uint64
-	timeouts           atomic.Uint64
-	writeErrors        atomic.Uint64
-	queueFull          atomic.Uint64
+	idle               int
 	writeTimeout       time.Duration
+	queueFull          atomic.Uint64
+	maxWriters         int
+	writeErrors        atomic.Uint64
+	pending            atomic.Int64
+	timeouts           atomic.Uint64
+	hasher             keyHasher
+	runHead            int
+	closeOnce          sync.Once
+	idleMu             sync.Mutex
+	runMu              sync.Mutex
+	stopped            bool
 	includeFlagDetails bool
 }
 
@@ -226,19 +220,6 @@ func (w *WebsocketServiceImpl) BroadcastFlagChanges(flagsetName string, diff not
 	}
 }
 
-func (w *WebsocketServiceImpl) hasClient(flagsetName string) bool {
-	w.mutex.RLock()
-	defer w.mutex.RUnlock()
-
-	for _, client := range w.clients {
-		if client.flagset == flagsetName {
-			return true
-		}
-	}
-
-	return false
-}
-
 // prepare encodes the payload as [websocket.Conn.WriteJSON] does (the JSON encoder of the standard library, which ends
 // the value with a newline) and frames it once for all the clients.
 func prepare(payload any) (*websocket.PreparedMessage, error) {
@@ -255,6 +236,234 @@ func prepare(payload any) (*websocket.PreparedMessage, error) {
 	}
 
 	return msg, nil
+}
+
+func isTimeout(err error) bool {
+	var netErr net.Error
+
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// WaitIdle waits until no message is queued or being written, or ctx ends.
+func (w *WebsocketServiceImpl) WaitIdle(ctx context.Context) error {
+	w.idleMu.Lock()
+
+	if w.pending.Load() == 0 {
+		w.idleMu.Unlock()
+
+		return nil
+	}
+
+	waiter := make(chan struct{})
+	w.waiters = append(w.waiters, waiter)
+
+	w.idleMu.Unlock()
+
+	select {
+	case <-waiter:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the websocket writers: %w", ctx.Err())
+	}
+}
+
+// Stats returns the counters of the broadcast.
+func (w *WebsocketServiceImpl) Stats() WebsocketStats {
+	return WebsocketStats{
+		Writes:        w.writes.Load(),
+		WriteTimeouts: w.timeouts.Load(),
+		WriteErrors:   w.writeErrors.Load(),
+		QueueFull:     w.queueFull.Load(),
+		Pending:       w.pending.Load(),
+		Writers:       w.liveWriters(),
+	}
+}
+
+// Register is adding the connection to the list of open connection of the flagset.
+func (w *WebsocketServiceImpl) Register(c WebsocketConnector, flagsetName string) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
+	w.clients[c] = &wsClient{conn: c, flagset: flagsetName}
+}
+
+// RegisterAnonymous is Register for a connection that has no API key.
+func (w *WebsocketServiceImpl) RegisterAnonymous(c WebsocketConnector, flagsetName string) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
+	w.clients[c] = &wsClient{conn: c, flagset: flagsetName}
+	w.anonymous[c] = struct{}{}
+}
+
+// RegisterKeyed is Register for a connection that has an API key.
+func (w *WebsocketServiceImpl) RegisterKeyed(conn WebsocketConnector, flagsetName, apiKey string) {
+	id := w.hasher.id(apiKey)
+
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
+	w.inactive[conn] = flagsetName
+	w.keyed[conn] = id
+}
+
+// Activate puts a connection that waited into the list the broadcasts read.
+func (w *WebsocketServiceImpl) Activate(conn WebsocketConnector) bool {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
+	flagsetName, waiting := w.inactive[conn]
+	if !waiting {
+		return false
+	}
+
+	delete(w.inactive, conn)
+
+	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName}
+
+	return true
+}
+
+// DisconnectRevoked takes the connections of the keys that do not route to their flag set anymore out of the list, and
+// returns the closes. Nothing is written to a socket under the lock, and a service with no keyed connection does not
+// read the routes.
+func (w *WebsocketServiceImpl) DisconnectRevoked(routes KeyRoutes) []func() {
+	w.mutex.RLock()
+	keyed := len(w.keyed) > 0
+	w.mutex.RUnlock()
+
+	if !keyed {
+		return nil
+	}
+
+	live := w.hasher.liveIDs(routes)
+
+	w.mutex.Lock()
+
+	var (
+		closers []func()
+		retired []*wsClient
+	)
+
+	for conn, id := range w.keyed {
+		flagsetName, waiting := w.inactive[conn]
+
+		client := w.clients[conn]
+		if !waiting {
+			flagsetName = client.flagset
+		}
+
+		if set, ok := live[id]; ok && set == flagsetName {
+			continue
+		}
+
+		if client != nil {
+			retired = append(retired, client)
+		}
+
+		delete(w.clients, conn)
+		delete(w.inactive, conn)
+		delete(w.keyed, conn)
+
+		closers = append(closers, func() { closeConn(conn) })
+	}
+
+	w.mutex.Unlock()
+
+	for _, client := range retired {
+		w.retire(client)
+	}
+
+	return closers
+}
+
+func closeConn(conn WebsocketConnector) {
+	_ = conn.Close()
+}
+
+// DisconnectAnonymous closes the connections without a key whose flag set is not keep. They are out of the list
+// before it returns, so no change reaches them anymore.
+func (w *WebsocketServiceImpl) DisconnectAnonymous(keep string) {
+	w.mutex.Lock()
+
+	var revoked []*wsClient
+
+	for conn := range w.anonymous {
+		client := w.clients[conn]
+		if client.flagset != keep || keep == "" {
+			revoked = append(revoked, client)
+
+			delete(w.clients, conn)
+			delete(w.anonymous, conn)
+		}
+	}
+
+	w.mutex.Unlock()
+
+	for _, client := range revoked {
+		w.retire(client)
+
+		_ = client.conn.Close()
+	}
+}
+
+// Deregister is removing the connection from the list of open connection.
+func (w *WebsocketServiceImpl) Deregister(conn WebsocketConnector) {
+	w.mutex.Lock()
+
+	client := w.clients[conn]
+
+	delete(w.clients, conn)
+	delete(w.anonymous, conn)
+	delete(w.keyed, conn)
+	delete(w.inactive, conn)
+
+	w.mutex.Unlock()
+
+	if client != nil {
+		w.retire(client)
+	}
+}
+
+// Connections is the number of open connections.
+func (w *WebsocketServiceImpl) Connections() int {
+	w.mutex.RLock()
+	defer w.mutex.RUnlock()
+
+	return len(w.clients)
+}
+
+// Close removes all open connections, stops the writers and closes the connections: a connection that a writer is
+// writing to is closed at once (it ends the write), the others by the writers, so that the close of many connections
+// is not serial. The messages that wait are dropped. It returns when the writers ended.
+func (w *WebsocketServiceImpl) Close() {
+	w.closeOnce.Do(w.shutdown)
+}
+
+// WaitForCleanup waits for all connections to be properly closed.
+func (w *WebsocketServiceImpl) WaitForCleanup(timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	select {
+	case <-w.closed:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the cleanup of the websocket connections: %w", ctx.Err())
+	}
+}
+
+func (w *WebsocketServiceImpl) hasClient(flagsetName string) bool {
+	w.mutex.RLock()
+	defer w.mutex.RUnlock()
+
+	for _, client := range w.clients {
+		if client.flagset == flagsetName {
+			return true
+		}
+	}
+
+	return false
 }
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
@@ -441,12 +650,6 @@ func (w *WebsocketServiceImpl) settle(client *wsClient, err error, gone bool) bo
 	return true
 }
 
-func isTimeout(err error) bool {
-	var netErr net.Error
-
-	return errors.As(err, &netErr) && netErr.Timeout()
-}
-
 // done takes n messages out of the pending count and tells the waiters when none is left.
 func (w *WebsocketServiceImpl) done(n int64) {
 	if n == 0 || w.pending.Add(-n) != 0 {
@@ -461,29 +664,6 @@ func (w *WebsocketServiceImpl) done(n int64) {
 	}
 
 	w.waiters = nil
-}
-
-// WaitIdle waits until no message is queued or being written, or ctx ends.
-func (w *WebsocketServiceImpl) WaitIdle(ctx context.Context) error {
-	w.idleMu.Lock()
-
-	if w.pending.Load() == 0 {
-		w.idleMu.Unlock()
-
-		return nil
-	}
-
-	waiter := make(chan struct{})
-	w.waiters = append(w.waiters, waiter)
-
-	w.idleMu.Unlock()
-
-	select {
-	case <-waiter:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for the websocket writers: %w", ctx.Err())
-	}
 }
 
 // dropClient removes a client from the service, drops the messages that wait for it and closes its connection.
@@ -505,184 +685,11 @@ func (w *WebsocketServiceImpl) retire(client *wsClient) {
 	w.done(int64(dropped))
 }
 
-// Stats returns the counters of the broadcast.
-func (w *WebsocketServiceImpl) Stats() WebsocketStats {
-	return WebsocketStats{
-		Writes:        w.writes.Load(),
-		WriteTimeouts: w.timeouts.Load(),
-		WriteErrors:   w.writeErrors.Load(),
-		QueueFull:     w.queueFull.Load(),
-		Pending:       w.pending.Load(),
-		Writers:       w.liveWriters(),
-	}
-}
-
 func (w *WebsocketServiceImpl) liveWriters() int {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
 
 	return w.started
-}
-
-// Register is adding the connection to the list of open connection of the flagset.
-func (w *WebsocketServiceImpl) Register(c WebsocketConnector, flagsetName string) {
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
-
-	w.clients[c] = &wsClient{conn: c, flagset: flagsetName}
-}
-
-// RegisterAnonymous is Register for a connection that has no API key.
-func (w *WebsocketServiceImpl) RegisterAnonymous(c WebsocketConnector, flagsetName string) {
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
-
-	w.clients[c] = &wsClient{conn: c, flagset: flagsetName}
-	w.anonymous[c] = struct{}{}
-}
-
-// RegisterKeyed is Register for a connection that has an API key.
-func (w *WebsocketServiceImpl) RegisterKeyed(conn WebsocketConnector, flagsetName, apiKey string) {
-	id := w.hasher.id(apiKey)
-
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
-
-	w.inactive[conn] = flagsetName
-	w.keyed[conn] = id
-}
-
-// Activate puts a connection that waited into the list the broadcasts read.
-func (w *WebsocketServiceImpl) Activate(conn WebsocketConnector) bool {
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
-
-	flagsetName, waiting := w.inactive[conn]
-	if !waiting {
-		return false
-	}
-
-	delete(w.inactive, conn)
-
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName}
-
-	return true
-}
-
-// DisconnectRevoked takes the connections of the keys that do not route to their flag set anymore out of the list, and
-// returns the closes. Nothing is written to a socket under the lock, and a service with no keyed connection does not
-// read the routes.
-func (w *WebsocketServiceImpl) DisconnectRevoked(routes KeyRoutes) []func() {
-	w.mutex.RLock()
-	keyed := len(w.keyed) > 0
-	w.mutex.RUnlock()
-
-	if !keyed {
-		return nil
-	}
-
-	live := w.hasher.liveIDs(routes)
-
-	w.mutex.Lock()
-
-	var (
-		closers []func()
-		retired []*wsClient
-	)
-
-	for conn, id := range w.keyed {
-		flagsetName, waiting := w.inactive[conn]
-
-		client := w.clients[conn]
-		if !waiting {
-			flagsetName = client.flagset
-		}
-
-		if set, ok := live[id]; ok && set == flagsetName {
-			continue
-		}
-
-		if client != nil {
-			retired = append(retired, client)
-		}
-
-		delete(w.clients, conn)
-		delete(w.inactive, conn)
-		delete(w.keyed, conn)
-
-		closers = append(closers, func() { closeConn(conn) })
-	}
-
-	w.mutex.Unlock()
-
-	for _, client := range retired {
-		w.retire(client)
-	}
-
-	return closers
-}
-
-func closeConn(conn WebsocketConnector) {
-	_ = conn.Close()
-}
-
-// DisconnectAnonymous closes the connections without a key whose flag set is not keep. They are out of the list
-// before it returns, so no change reaches them anymore.
-func (w *WebsocketServiceImpl) DisconnectAnonymous(keep string) {
-	w.mutex.Lock()
-
-	var revoked []*wsClient
-
-	for conn := range w.anonymous {
-		client := w.clients[conn]
-		if client.flagset != keep || keep == "" {
-			revoked = append(revoked, client)
-
-			delete(w.clients, conn)
-			delete(w.anonymous, conn)
-		}
-	}
-
-	w.mutex.Unlock()
-
-	for _, client := range revoked {
-		w.retire(client)
-
-		_ = client.conn.Close()
-	}
-}
-
-// Deregister is removing the connection from the list of open connection.
-func (w *WebsocketServiceImpl) Deregister(conn WebsocketConnector) {
-	w.mutex.Lock()
-
-	client := w.clients[conn]
-
-	delete(w.clients, conn)
-	delete(w.anonymous, conn)
-	delete(w.keyed, conn)
-	delete(w.inactive, conn)
-
-	w.mutex.Unlock()
-
-	if client != nil {
-		w.retire(client)
-	}
-}
-
-// Connections is the number of open connections.
-func (w *WebsocketServiceImpl) Connections() int {
-	w.mutex.RLock()
-	defer w.mutex.RUnlock()
-
-	return len(w.clients)
-}
-
-// Close removes all open connections, stops the writers and closes the connections: a connection that a writer is
-// writing to is closed at once (it ends the write), the others by the writers, so that the close of many connections
-// is not serial. The messages that wait are dropped. It returns when the writers ended.
-func (w *WebsocketServiceImpl) Close() {
-	w.closeOnce.Do(w.shutdown)
 }
 
 func (w *WebsocketServiceImpl) shutdown() {
@@ -751,18 +758,5 @@ func (w *WebsocketServiceImpl) pushClose(client *wsClient) {
 		w.writers.Add(1)
 
 		go w.writer()
-	}
-}
-
-// WaitForCleanup waits for all connections to be properly closed.
-func (w *WebsocketServiceImpl) WaitForCleanup(timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	select {
-	case <-w.closed:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for the cleanup of the websocket connections: %w", ctx.Err())
 	}
 }

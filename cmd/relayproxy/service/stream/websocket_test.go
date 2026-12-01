@@ -29,9 +29,9 @@ var errErrorWebsocketConnection = errors.New("error websocket connection")
 type mockConn struct {
 	failWith error
 	gate     chan struct{}
+	received chan struct{}
 	writes   atomic.Int64
 	closes   atomic.Int64
-	received chan struct{}
 }
 
 func newMockConn() *mockConn { return &mockConn{received: make(chan struct{}, 64)} }
@@ -72,22 +72,17 @@ func waitIdle(tb testing.TB, svc *stream.WebsocketServiceImpl) {
 }
 
 // awaitSignal waits for the signal; the guard ends the wait only when the test has failed.
-func awaitSignal[T any](tb testing.TB, signal <-chan T, failure string) T {
+func awaitSignal[T any](tb testing.TB, signal <-chan T, failure string) {
 	tb.Helper()
 
 	guard := time.NewTimer(anonBound)
 	defer guard.Stop()
 
 	select {
-	case v := <-signal:
-		return v
+	case <-signal:
 	case <-guard.C:
 		require.FailNow(tb, failure)
 	}
-
-	var zero T
-
-	return zero
 }
 
 // liveConn is a websocket connection of a real upgrade: the service writes to the server side, the test reads the
@@ -128,19 +123,31 @@ func dial(tb testing.TB) *liveConn {
 
 		<-done
 	}))
+
 	tb.Cleanup(func() {
 		close(done)
 		srv.Close()
 	})
 
-	client, resp, err := websocket.DefaultDialer.DialContext(tb.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	client, resp, err := websocket.DefaultDialer.DialContext(
+		tb.Context(),
+		"ws"+strings.TrimPrefix(srv.URL, "http"),
+		nil,
+	)
 	require.NoError(tb, err)
 
 	_ = resp.Body.Close()
 
 	tb.Cleanup(func() { _ = client.Close() })
 
-	server := awaitSignal(tb, accepted, "the server did not accept the connection")
+	var server *websocket.Conn
+
+	select {
+	case server = <-accepted:
+	case <-time.After(anonBound):
+		require.FailNow(tb, "the server did not accept the connection")
+	}
+
 	tb.Cleanup(func() { _ = server.Close() })
 
 	return &liveConn{server: server, client: client}

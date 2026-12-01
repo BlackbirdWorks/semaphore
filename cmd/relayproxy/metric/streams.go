@@ -94,8 +94,12 @@ func NewWebsocketBroadcast(reg prom.Registerer, stats func() stream.WebsocketSta
 				"messages waiting). The client reconnects.", []string{"reason"}, nil),
 		pending: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_pending_messages"),
 			"Flag change messages queued for websocket clients or being written.", nil, nil),
-		writers: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_writers"),
-			"Goroutines that write flag change messages to websocket clients (at most the size of the pool).", nil, nil),
+		writers: prom.NewDesc(
+			prom.BuildFQName(SubSystem, "streams", "websocket_writers"),
+			"Goroutines that write flag change messages to websocket clients (at most the size of the pool).",
+			nil,
+			nil,
+		),
 	}
 
 	err := reg.Register(collector)
@@ -122,9 +126,14 @@ func (s *WebsocketBroadcast) Collect(metrics chan<- prom.Metric) {
 	stats := s.stats()
 
 	metrics <- prom.MustNewConstMetric(s.writes, prom.CounterValue, float64(stats.Writes))
+
 	metrics <- prom.MustNewConstMetric(s.pending, prom.GaugeValue, float64(stats.Pending))
+
 	metrics <- prom.MustNewConstMetric(s.writers, prom.GaugeValue, float64(stats.Writers))
+
 	metrics <- prom.MustNewConstMetric(s.closed, prom.CounterValue, float64(stats.WriteTimeouts), "write_timeout")
+
 	metrics <- prom.MustNewConstMetric(s.closed, prom.CounterValue, float64(stats.WriteErrors), "write_error")
+
 	metrics <- prom.MustNewConstMetric(s.closed, prom.CounterValue, float64(stats.QueueFull), "queue_full")
 }
