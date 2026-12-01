@@ -75,14 +75,14 @@ func objectStores(
 
 			stores[name] = store
 		case conn.Cloud.GoogleStorage() != nil:
-			store, err := storebuild.GCS(ctx, conn.Cloud.Google, opts)
+			store, err := storebuild.GCS(ctx, conn.Cloud.Google, opts, providers)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
 		case conn.Cloud.AzureBlobStorage() != nil:
-			store, err := storebuild.Azure(conn.Cloud.Azure, opts)
+			store, err := storebuild.Azure(conn.Cloud.Azure, opts, providers)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}

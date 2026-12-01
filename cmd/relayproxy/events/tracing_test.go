@@ -158,7 +158,7 @@ func TestExporterFlushSpan(t *testing.T) {
 
 			attrs := map[string]string{}
 			for _, kv := range flush.Attributes() {
-				attrs[string(kv.Key)] = kv.Value.Emit()
+				attrs[string(kv.Key)] = kv.Value.String()
 			}
 
 			assert.Equal(t, map[string]string{
@@ -190,14 +190,14 @@ func assertNoSecretInSpans(t *testing.T, sink *tracetest.SpanRecorder, secrets .
 		texts := []string{span.Name(), span.Status().Description}
 
 		for _, kv := range span.Attributes() {
-			texts = append(texts, string(kv.Key), kv.Value.Emit())
+			texts = append(texts, string(kv.Key), kv.Value.String())
 		}
 
 		for _, ev := range span.Events() {
 			texts = append(texts, ev.Name)
 
 			for _, kv := range ev.Attributes {
-				texts = append(texts, kv.Value.Emit())
+				texts = append(texts, kv.Value.String())
 			}
 		}
 
