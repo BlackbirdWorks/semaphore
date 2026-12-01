@@ -197,7 +197,10 @@ type v2 struct {
 	events  *recorder
 	sched   *tickScheduler
 	dir     string
-	url     string
+	// client sends the requests of the rig: its own transport, so that a server that closes the idle connections of
+	// http.DefaultTransport (httptest.Server.Close does) cannot break a request of a test that runs in parallel.
+	client *http.Client
+	url    string
 	// opsURL is the base URL of the ops listener: health, probes, info and the admin API.
 	opsURL string
 	// base is the bootstrap file without its admin keys.
@@ -558,11 +561,23 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	}, serverOpts...)
 	require.NoError(tb, err)
 
+	rig.client = testClient(tb)
 	rig.url = serve(tb, &srv)
 	rig.opsURL = serveOps(tb, &srv)
 	rig.handler = srv.Handler()
 
 	return rig
+}
+
+// testClient returns an HTTP client with a transport of its own, closed when the test ends.
+func testClient(tb testing.TB) *http.Client {
+	tb.Helper()
+
+	transport := &http.Transport{}
+
+	tb.Cleanup(transport.CloseIdleConnections)
+
+	return &http.Client{Transport: transport}
 }
 
 // do sends a request with the headers and returns the status, the headers and the body.
@@ -579,7 +594,7 @@ func do(tb testing.TB, method, url, body string, headers http.Header) (int, http
 
 	maps.Copy(req.Header, headers)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testClient(tb).Do(req)
 	require.NoError(tb, err)
 
 	defer func() { require.NoError(tb, resp.Body.Close()) }()

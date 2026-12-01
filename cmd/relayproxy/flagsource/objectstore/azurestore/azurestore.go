@@ -15,10 +15,16 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Config is the setting of an [Store].
 type Config struct {
+	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
+	// carries the trace context and the baggage of the context of the call, from the stock HTTP instrumentation. The
+	// Azure SDK has no tracing of its own for the blob client (azblob starts no span, so azotel would record nothing).
+	// The zero value instruments nothing.
+	Tracing tracing.Providers
 	// AccountName is the storage account. It builds the default endpoint, and it is the account of the key.
 	AccountName string
 	// Container is the container of the blobs.
@@ -72,9 +78,12 @@ func New(cfg *Config) (*Store, error) {
 	transport := storekit.NewCloudTransport(endpoint)
 
 	opts := &container.ClientOptions{}
-	opts.Transport = &azureTransport{client: storekit.NewCloudClient(storekit.WholeObjectsOnly(transport))}
+	opts.Transport = &azureTransport{
+		client: storekit.NewCloudClient(cfg.Tracing.Transport(storekit.WholeObjectsOnly(transport))),
+	}
 	// a negative value is one try and no retry: the reader owns the retries
 	opts.Retry.MaxRetries = -1
+
 	opts.Telemetry.ApplicationID = storekit.UserAgent
 
 	url := strings.TrimSuffix(endpoint, "/") + "/" + cfg.Container

@@ -32,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
 
@@ -299,7 +300,7 @@ func reportedFingerprint(t *testing.T, opsURL string) string {
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, opsURL+info, http.NoBody)
 	require.NoError(t, err)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = resp.Body.Close() }()

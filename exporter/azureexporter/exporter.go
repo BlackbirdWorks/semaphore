@@ -30,6 +30,9 @@ var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events to Azure Blob Storage.
 type Exporter struct {
+	// ClientOptions are the options of the Azure blob client (for example its HTTP transport). Nil means the defaults.
+	ClientOptions *azblob.ClientOptions
+
 	// Container is the name of your Azure Blob Storage Container similar to Buckets in S3.
 	Container string
 
@@ -132,7 +135,7 @@ func (f *Exporter) initializeAzureClient() (*azblob.Client, error) {
 			return nil, fmt.Errorf("create default Azure credential: %w", err)
 		}
 
-		client, err := azblob.NewClient(url, cred, nil)
+		client, err := azblob.NewClient(url, cred, f.ClientOptions)
 		if err != nil {
 			return nil, fmt.Errorf("create Azure blob client: %w", err)
 		}
@@ -145,7 +148,7 @@ func (f *Exporter) initializeAzureClient() (*azblob.Client, error) {
 		return nil, fmt.Errorf("create Azure shared key credential: %w", err)
 	}
 
-	client, err := azblob.NewClientWithSharedKeyCredential(url, cred, nil)
+	client, err := azblob.NewClientWithSharedKeyCredential(url, cred, f.ClientOptions)
 	if err != nil {
 		return nil, fmt.Errorf("create Azure blob client with shared key: %w", err)
 	}

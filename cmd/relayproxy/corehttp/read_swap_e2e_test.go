@@ -34,7 +34,7 @@ func readOnce(ctx context.Context, rig *v2, method, target, body string) (readAn
 	req.Header.Set(xAPIKey, tenantKey)
 	req.Header.Set(contentType, applicationJSON)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := rig.client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return readAnswer{}, "", false

@@ -133,6 +133,7 @@ func GCS(
 	ctx context.Context,
 	conn *bootstrap.GoogleStorageConnection,
 	opts bootstrap.LoadOptions,
+	providers tracing.Providers,
 ) (*gcsstore.Store, error) {
 	creds, err := resolveCredential(conn.CredentialsJSON, opts)
 	if err != nil {
@@ -141,7 +142,7 @@ func GCS(
 
 	store, err := gcsstore.New(ctx, &gcsstore.Config{
 		Bucket: conn.Bucket, Prefix: conn.Prefix, Endpoint: conn.Endpoint, CredentialsJSON: creds,
-		RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("googleStorage store: %w", err)
@@ -151,7 +152,9 @@ func GCS(
 }
 
 // Azure builds the store of an azureBlobStorage connection.
-func Azure(conn *bootstrap.AzureBlobStorageConnection, opts bootstrap.LoadOptions) (*azurestore.Store, error) {
+func Azure(
+	conn *bootstrap.AzureBlobStorageConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*azurestore.Store, error) {
 	key, err := resolveCredential(conn.AccountKey, opts)
 	if err != nil {
 		return nil, fmt.Errorf("accountKey: %w", err)
@@ -159,7 +162,7 @@ func Azure(conn *bootstrap.AzureBlobStorageConnection, opts bootstrap.LoadOption
 
 	store, err := azurestore.New(&azurestore.Config{
 		AccountName: conn.AccountName, Container: conn.Container, Prefix: conn.Prefix, Endpoint: conn.Endpoint,
-		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("azureBlobStorage store: %w", err)

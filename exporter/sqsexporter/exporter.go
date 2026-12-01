@@ -31,6 +31,9 @@ type Exporter struct {
 	// QueueURL is the URL of your SQS queue
 	// (mandatory)
 	QueueURL string
+	// SQSClientOptions is a list of functional options to configure the SQS client (for example its tracer
+	// provider).
+	SQSClientOptions []func(*sqs.Options)
 	// initMu guards the initialisation, which is retried by the next call until it has succeeded.
 	initMu   sync.Mutex
 	initDone bool
@@ -100,7 +103,7 @@ func (f *Exporter) initialize(ctx context.Context) error {
 	}
 
 	if f.sqsService == nil {
-		f.sqsService = sqs.NewFromConfig(*f.AwsConfig)
+		f.sqsService = sqs.NewFromConfig(*f.AwsConfig, f.SQSClientOptions...)
 	}
 
 	f.initDone = true

@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -1052,7 +1053,7 @@ func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, conf.opsURL+metricsPath, http.NoBody)
 	require.NoError(t, err)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = resp.Body.Close() }()

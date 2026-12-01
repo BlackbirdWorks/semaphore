@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -96,7 +97,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 				req.Header.Set("Last-Event-ID", tt.lastID)
 			}
 
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			t.Cleanup(func() { _ = resp.Body.Close() })

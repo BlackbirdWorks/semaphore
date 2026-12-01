@@ -211,7 +211,7 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 			failed := make(chan error, 1)
 
 			go func() {
-				resp, doErr := http.DefaultClient.Do(req)
+				resp, doErr := rig.client.Do(req)
 				if doErr == nil {
 					doErr = resp.Body.Close()
 				}

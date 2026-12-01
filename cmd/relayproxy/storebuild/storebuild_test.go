@@ -180,7 +180,7 @@ func TestCloudConnection_Stores(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		return storebuild.GCS(t.Context(), cfg.Connections["g"].Cloud.Google, opts)
+		return storebuild.GCS(t.Context(), cfg.Connections["g"].Cloud.Google, opts, tracing.Providers{})
 	}
 	azLoad := func(env envMap, files fileMap) (any, error) {
 		opts := options(env, files)
@@ -192,7 +192,7 @@ func TestCloudConnection_Stores(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		return storebuild.Azure(cfg.Connections["g"].Cloud.Azure, opts)
+		return storebuild.Azure(cfg.Connections["g"].Cloud.Azure, opts, tracing.Providers{})
 	}
 
 	tests := []struct {

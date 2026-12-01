@@ -32,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -177,6 +178,7 @@ type relayRig struct {
 	drainErr   error
 	hardStop   chan context.CancelFunc
 	store      *store
+	client     *http.Client
 	rounds     chan flagruntime.RoundResult
 	reload     chan struct{}
 	done       chan int
@@ -241,7 +243,8 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	dir := t.TempDir()
 
 	rig := &relayRig{
-		store: &store{t: t, dir: dir},
+		store:  &store{t: t, dir: dir},
+		client: testclient.New(t),
 		sched: &tickScheduler{
 			entered: make(chan struct{}, 64), release: make(chan struct{}), onStop: ropts.onCoreStop,
 		},
@@ -401,7 +404,7 @@ func (r *relayRig) onDraining(ctx context.Context) {
 		return
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := r.client.Do(req)
 	if err != nil {
 		r.drainErr = err
 
@@ -497,7 +500,7 @@ func doRequest(t *testing.T, method, url, body string, headers http.Header) (int
 
 	maps.Copy(req.Header, headers)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, resp.Body.Close()) }()
@@ -615,7 +618,7 @@ func TestRunShutsDownInOrder(t *testing.T) {
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rig.opsURL+readyPath, http.NoBody)
 	require.NoError(t, err)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	if err == nil {
 		_ = resp.Body.Close()
 	}
@@ -1196,7 +1199,7 @@ func scrapeOpenStreams(ctx context.Context, client *http.Client, url string) (co
 func (r *relayRig) awaitOpen(t *testing.T, want corehttp.ClientCounts, msg string) {
 	t.Helper()
 
-	awaitOpenStreams(t, http.DefaultClient, r.opsURL, want, msg)
+	awaitOpenStreams(t, testclient.New(t), r.opsURL, want, msg)
 }
 
 // awaitOpenStreams is awaitOpen with the client and the URL of the test (a TLS client).

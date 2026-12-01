@@ -217,7 +217,7 @@ func tryEval(rig *v2, flag, key string) (evalBody, error) {
 	req.Header.Set(xAPIKey, tenantKey)
 	req.Header.Set(contentType, "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := rig.client.Do(req)
 	if err != nil {
 		return evalBody{}, fmt.Errorf("evaluate: %w", err)
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
 
@@ -192,7 +193,7 @@ func TestServerTLS_sources(t *testing.T) {
 			infoReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, opsURL+info, http.NoBody)
 			require.NoError(t, err)
 
-			infoResp, err := http.DefaultClient.Do(infoReq)
+			infoResp, err := testclient.New(t).Do(infoReq)
 			require.NoError(t, err)
 
 			defer func() { _ = infoResp.Body.Close() }()
