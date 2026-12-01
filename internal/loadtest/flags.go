@@ -106,9 +106,15 @@ func FlagsYAML() string {
 // ManyFlagsYAML returns n simple flags named flag-0 .. flag-(n-1), mixing static, targeting and
 // percentage flags, used for the all-flags benchmarks.
 func ManyFlagsYAML(n int) string {
+	return ManyFlagsYAMLChanged(n, 0)
+}
+
+// ManyFlagsYAMLChanged is [ManyFlagsYAML] with the first changed flags edited (they track events): the text of the
+// others is the same as that of the file with none edited, so a reload from one to the other changes only those.
+func ManyFlagsYAMLChanged(n, changed int) string {
 	var builder strings.Builder
 	for i := range n {
-		fmt.Fprintf(&builder, "flag-%d:\n  trackEvents: false\n  variations:\n    A: true\n    B: false\n", i)
+		fmt.Fprintf(&builder, "flag-%d:\n  trackEvents: %t\n  variations:\n    A: true\n    B: false\n", i, i < changed)
 
 		switch i % 3 {
 		case 0:

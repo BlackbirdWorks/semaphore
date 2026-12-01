@@ -61,6 +61,7 @@ func (c *Consumer) Seed(restored *Restored) {
 
 		objects[obj.Name] = flagruntime.Object{
 			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: body,
+			Origin: flagruntime.OriginOf(obj.Connection, obj.Key),
 		}
 	}
 

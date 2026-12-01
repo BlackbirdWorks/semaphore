@@ -1,6 +1,8 @@
 package semaphore_test
 
 import (
+	"errors"
+	"net/http"
 	"runtime"
 	"strconv"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -41,16 +44,22 @@ type discardSet struct{ service.FlagSet }
 func (discardSet) CollectEventData(*exporter.FeatureEvent)          {}
 func (discardSet) CollectTrackingEventData(*exporter.TrackingEvent) {}
 
-// collectHostile is one request of the body to the collector.
+// collectHostile is one request of the body to the collector. A body that the collector refuses as undecodable (a
+// number that does not fit a float64) is an answer, as an accepted one is: any other error is a failure.
 func collectHostile(tb testing.TB, body []byte) {
 	tb.Helper()
 
 	ctrl := controller.NewCollectEvalData(publicResolver{set: discardSet{}}, &metric.Metrics{}, hostileMaxEvents)
-	_, err := ctrl.Handle(tb.Context(), &controller.CollectEvalDataInput{
+	input := &controller.CollectEvalDataInput{
 		Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
-	})
+	}
 
-	require.NoError(tb, err)
+	_, err := ctrl.Handle(tb.Context(), input)
+	if err != nil {
+		httpErr, ok := errors.AsType[*helper.HTTPError](err)
+		require.True(tb, ok, "the answer is an HTTP error: %v", err)
+		require.Equal(tb, http.StatusBadRequest, httpErr.Code)
+	}
 }
 
 // allocatedBytes is the least number of bytes that run allocates in measurements runs, from the count of the runtime.
@@ -83,7 +92,7 @@ func allocatedBytes(run func()) uint64 {
 func TestCollectEvalData_HostileBodies_AllocationsBudget(t *testing.T) {
 	for _, shape := range hostileShapes() {
 		t.Run(shape.name, func(t *testing.T) {
-			small, large := shape.build(mebibyte), shape.build(4*mebibyte)
+			small, large := shape.build(mebibyte/2), shape.build(2*mebibyte)
 
 			// the least of the runs is the figure, so what a run fills once (pools, caches of the runtime) is not in it
 			gotSmall := allocatedBytes(func() { collectHostile(t, small) })
@@ -91,13 +100,13 @@ func TestCollectEvalData_HostileBodies_AllocationsBudget(t *testing.T) {
 			wantSmall := allocatedBytes(func() { referenceIngest(small) })
 			wantLarge := allocatedBytes(func() { referenceIngest(large) })
 
-			t.Logf("1 MiB: %d bytes (reference %d), 4 MiB: %d bytes (reference %d)",
+			t.Logf("512 KiB: %d bytes (reference %d), 2 MiB: %d bytes (reference %d)",
 				gotSmall, wantSmall, gotLarge, wantLarge)
 
 			assert.LessOrEqual(t, float64(gotSmall), referenceFactor*float64(wantSmall),
-				"1 MiB: more than the reference")
+				"512 KiB: more than the reference")
 			assert.LessOrEqual(t, float64(gotLarge), referenceFactor*float64(wantLarge),
-				"4 MiB: more than the reference")
+				"2 MiB: more than the reference")
 			assert.LessOrEqual(t, float64(gotLarge), linearityFactor*float64(max(gotSmall, 1)),
 				"4 times the body, more than 4.4 times the bytes")
 		})

@@ -33,6 +33,7 @@ func (r *result) content() map[string]flagruntime.Object {
 		obj := &r.objects[i]
 		out[obj.Name] = flagruntime.Object{
 			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: r.bodies[obj.Name],
+			Origin: flagruntime.OriginOf(obj.Connection, obj.Key),
 		}
 	}
 

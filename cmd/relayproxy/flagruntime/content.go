@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"hash/fnv"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
@@ -66,6 +67,10 @@ type Object struct {
 	Reason string
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte
+	// Origin identifies where the object is read from (a hash of its place), zero when the source does not know. A
+	// flags object that appears under a new name and has the origin of one that ran takes the unchanged flags of that
+	// one over (see [Builder.Build]); zero means unknown, and nothing is taken over.
+	Origin uint64
 }
 
 func (o *Object) state() ObjectState {
@@ -82,4 +87,16 @@ func (o *Object) checksum() string {
 	}
 
 	return controlplane.ChecksumOf(o.Bytes).Value
+}
+
+// OriginOf is the place an object is read from: a hash of its connection and its key, the value of [Object.Origin]. It
+// is never zero.
+func OriginOf(connection, key string) uint64 {
+	sum := fnv.New64a()
+
+	_, _ = sum.Write([]byte(connection))
+	_, _ = sum.Write([]byte{0})
+	_, _ = sum.Write([]byte(key))
+
+	return max(sum.Sum64(), 1)
 }

@@ -97,6 +97,7 @@ const DefaultMaxObjects = 20000
 const NoIndex = -1
 func (*ChecksumMismatchError) Is(target error) bool
 func (*DecodeError) Is(target error) bool
+func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error
 func (*KindError) Is(target error) bool
 func (*UnsupportedVersionError) Is(target error) bool
 func (*ValidationError) Is(target error) bool
@@ -106,6 +107,11 @@ func (e *FieldError) Error() string
 func (e *KindError) Error() string
 func (e *UnsupportedVersionError) Error() string
 func (e *ValidationError) Error() string
+func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
+func (t *FlagsTree) Decode(out any) error
+func (t *FlagsTree) Entries() ([]FlagEntry, bool)
+func (t *FlagsTree) Single() bool
+func (t *FlagsTree) UnknownFields() (DecodeInfo, error)
 func ChecksumOf(data []byte) Checksum
 func MarshalFlagSet(d *FlagSetDocument) ([]byte, error)
 func MarshalFlagSetJSON(d *FlagSetDocument) ([]byte, error)
@@ -116,6 +122,8 @@ func MarshalManifestJSON(m *Manifest) ([]byte, error)
 func MarshalSegments(d *SegmentsDocument) ([]byte, error)
 func MarshalSegmentsJSON(d *SegmentsDocument) ([]byte, error)
 func ObjectKey(sum Checksum, ext string) (string, error)
+func ParseFlagsTree(data []byte) (*FlagsTree, error)
+func StepsExceeded(steps int) bool
 func UnmarshalFlagSet(data []byte) (*FlagSetDocument, DecodeInfo, error)
 func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error)
 func UnmarshalManifest(data []byte) (*Manifest, DecodeInfo, error)
@@ -180,6 +188,17 @@ type Flag struct {
 	Experimentation		*Experimentation	`json:"experimentation,omitempty"  yaml:"experimentation,omitempty"`
 	Metadata		map[string]any		`json:"metadata,omitempty"         yaml:"metadata,omitempty"`
 }
+type FlagCheck struct {
+	Unknown	[]string
+
+	Steps	int
+}
+type FlagEntry struct {
+	Name	string
+
+	Digest	["crypto/sha256".Size]byte
+	// contains filtered or unexported fields
+}
 type FlagSet struct {
 	Name	string	`json:"name" yaml:"name"`
 
@@ -197,6 +216,9 @@ type FlagSetDocument struct {
 	FlagSets	[]FlagSet	`json:"flagSets" yaml:"flagSets"`
 }
 type Flags map[string]Flag
+type FlagsTree struct {
+	// contains filtered or unexported fields
+}
 type KindError struct {
 	Got	string
 

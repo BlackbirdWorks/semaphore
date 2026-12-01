@@ -1,13 +1,11 @@
 package polling_test
 
 import (
+	"os"
 	"testing"
-
-	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
+// TestMain pins the clock, and with the docker tag starts the shared emulator (see run_test.go and run_docker_test.go).
 func TestMain(m *testing.M) {
-	clocktest.Freeze()
-
-	m.Run()
+	os.Exit(run(m))
 }

@@ -41,7 +41,8 @@ func (s *Store) save(persist manifestreader.Persist) {
 	job := &job{etag: persist.ETag, manifest: bytes.Clone(persist.Manifest)}
 	seen := map[string]struct{}{}
 
-	for _, state := range persist.Snapshot.Objects {
+	for name := range persist.Snapshot.Objects {
+		state := persist.Snapshot.Objects[name]
 		if state.State == manifestreader.StateOK && state.Bytes != nil {
 			if _, dup := seen[state.Checksum.Value]; !dup {
 				seen[state.Checksum.Value] = struct{}{}
@@ -51,7 +52,8 @@ func (s *Store) save(persist manifestreader.Persist) {
 		}
 	}
 
-	for name, state := range persist.Snapshot.Objects {
+	for name := range persist.Snapshot.Objects {
+		state := persist.Snapshot.Objects[name]
 		if state.State != manifestreader.StateStale || state.Bytes == nil {
 			continue
 		}

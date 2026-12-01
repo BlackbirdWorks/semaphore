@@ -59,6 +59,9 @@ type ObjectState struct {
 	// Bytes is the verified content, nil for a missing or pending object. It is shared with other names of the
 	// same checksum and with later snapshots: never change it.
 	Bytes []byte
+	// Origin is a hash of the connection and the key an ok object is read from, see flagruntime.OriginOf; zero for the others.
+	// A name can change with the content (a source that names its objects by checksum); the origin stays the same.
+	Origin uint64
 }
 
 // Snapshot is the immutable result of one generation of the manifest. A later snapshot of the same

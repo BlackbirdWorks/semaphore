@@ -228,6 +228,13 @@ func passWithBootstrap(keys ...string) flagsource.Event {
 	return ev
 }
 
+func bootstrapSetOf(files map[string]string) flagsource.Event {
+	ev := setEvent(setOne, "name: default\nflags:\n  - {connection: src, key: "+fileA+"}\n", files)
+	ev.Set = flagsource.BootstrapRef()
+
+	return ev
+}
+
 func bootstrapSet(keys string) flagsource.Event {
 	body := "name: default\n" + keys + "flags:\n  - {connection: src, key: " + fileA + "}\n"
 	ev := setEvent(setOne, body, map[string]string{fileA: flagFile(1)})

@@ -118,10 +118,16 @@ func ConvertToFlagStruct(
 	}
 
 	if err != nil {
-		return newFlags, fmt.Errorf("decoding the flags: %w", err)
+		return newFlags, DecodeFlagsError(err)
 	}
 
 	return newFlags, nil
+}
+
+// DecodeFlagsError is the error of a flag file that could not be decoded: the one [ConvertToFlagStruct] returns.
+// A reader that decodes the file by another path reports its failure the same way.
+func DecodeFlagsError(err error) error {
+	return fmt.Errorf("decoding the flags: %w", err)
 }
 
 // UpdateCache replaces the cached flags with the flags of the new configuration.
