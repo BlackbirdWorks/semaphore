@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -86,14 +87,7 @@ func (st *stage) buildPublic(next *state) error {
 
 // mergePublic builds the public flag set. One source shares the table of its flags: nothing is copied.
 func mergePublic(names []string, sources []*FlagSet) (*FlagSet, error) {
-	fset := &FlagSet{Name: PublicName, State: StateServing}
-
-	// the view is dated by the newest of its sources, so every replica that serves the same sources gives the same date
-	for _, source := range sources {
-		if source.ModifiedAt.After(fset.ModifiedAt) {
-			fset.ModifiedAt = source.ModifiedAt
-		}
-	}
+	fset := &FlagSet{Name: PublicName, State: StateServing, ModifiedAt: newestDate(sources)}
 
 	if len(sources) == 1 {
 		fset.Flags, fset.Hash, fset.State = sources[0].Flags, sources[0].Hash, sources[0].State
@@ -231,4 +225,18 @@ func (st *stage) notePublicChange(next *state) {
 	default:
 		st.built.Rebuilt = append(st.built.Rebuilt, Rebuilt{Name: PublicName, Old: before.fs, New: after.fs})
 	}
+}
+
+// newestDate is the date of a view made of flag sets: the newest of theirs, so that every replica that serves the same
+// sources gives the same date.
+func newestDate(sources []*FlagSet) time.Time {
+	var newest time.Time
+
+	for _, source := range sources {
+		if source.ModifiedAt.After(newest) {
+			newest = source.ModifiedAt
+		}
+	}
+
+	return newest
 }

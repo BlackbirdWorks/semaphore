@@ -43,16 +43,16 @@ func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
 
 	src, err := polling.New(&polling.Config{
 		Backends: map[string]polling.Backend{"web": {Store: store}},
-		Default:  &flagsource.SetFile{APIKeys: []string{"k"}, Flags: []flagsource.Entry{{Connection: "web", Key: "flags/a.yaml"}}},
-		Logger:   slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Default: &flagsource.SetFile{
+			APIKeys: []string{"k"},
+			Flags:   []flagsource.Entry{{Connection: "web", Key: "flags/a.yaml"}},
+		},
+		Logger: slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	require.NoError(t, err)
 
 	events, passErr := pass(t, src)
 	require.ErrorIs(t, passErr, polling.ErrPass)
-
-	dump, err := json.Marshal(events)
-	require.NoError(t, err)
 
 	status, err := json.Marshal(src.Stats())
 	require.NoError(t, err)
@@ -60,7 +60,7 @@ func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
 	assert.NotEmpty(t, logged.String(), "the failure is logged")
 
 	for name, out := range map[string]string{
-		"events": string(dump), "status": string(status), "log": logged.String(),
+		"events": fmt.Sprintf("%+v", events), "status": string(status), "log": logged.String(),
 		"error": passErr.Error(), "verb": fmt.Sprintf("%+v", src.Stats()),
 	} {
 		assert.NotContains(t, out, marker, name)

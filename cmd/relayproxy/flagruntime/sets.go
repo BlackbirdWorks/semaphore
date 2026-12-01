@@ -206,8 +206,19 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 	}
 
 	fset := &FlagSet{
-		Flags: flags, Name: spec.name, State: phase, Hash: hash, APIKeys: len(spec.keys), Rejected: sum.rejected,
-		ModifiedAt: st.dateOf(spec), Segments: segments, flagSigs: sigs, uses: flagUses(refs, segments), enc: merged.enc,
+		Flags:    flags,
+		Name:     spec.name,
+		State:    phase,
+		Hash:     hash,
+		APIKeys:  len(spec.keys),
+		Rejected: sum.rejected,
+		ModifiedAt: st.dateOf(
+			spec,
+		),
+		Segments: segments,
+		flagSigs: sigs,
+		uses:     flagUses(refs, segments),
+		enc:      merged.enc,
 	}
 	fset.dynTerms = dynamicTerms(st.b.svc, flags, fset.uses, segments)
 

@@ -55,6 +55,10 @@ type Content struct {
 
 // Object is one object of a [Content].
 type Object struct {
+	// Modified is the modification time that the store reports for the object (for the flag set document of a flag
+	// set, the newest of the objects it is made of); zero when the store does not say. It is the same on every replica
+	// that reads the same content, so the date of a flag set derived from it is too.
+	Modified time.Time
 	// Kind is [KindFlags], [KindFlagSets] or [KindSegments].
 	Kind string
 	// Format is "yaml", "json" or (flags only) "toml".
@@ -67,10 +71,6 @@ type Object struct {
 	Reason string
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte
-	// Modified is the modification time that the store reports for the object (for the flag set document of a flag
-	// set, the newest of the objects it is made of); zero when the store does not say. It is the same on every replica
-	// that reads the same content, so the date of a flag set derived from it is too.
-	Modified time.Time
 	// Origin identifies where the object is read from (a hash of its place), zero when the source does not know. A
 	// flags object that appears under a new name and has the origin of one that ran takes the unchanged flags of that
 	// one over (see [Builder.Build]); zero means unknown, and nothing is taken over.

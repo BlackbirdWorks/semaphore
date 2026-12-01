@@ -161,9 +161,9 @@ func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun,
 	}
 }
 
-// readOne reads one object. A failure that a retry may fix (the network, a 5xx, a limit of requests) is a problem of the
-// object, so that it never stops the objects of the other connections; the connection is not asked again in this pass.
-// Only a cancelled context fails the pass.
+// readOne reads one object. A failure that a retry may fix (the network, a 5xx, a limit of requests) is a problem of
+// the object, so that it never stops the objects of the other connections; the connection is not asked again in this
+// pass. Only a cancelled context fails the pass.
 func (s *Source) readOne(ctx context.Context, w *want, run *loadRun) (*entry, error) {
 	if detail := run.downDetail(w.ref.Connection); detail != "" && w.preset == nil && !w.known() {
 		return unavailable(detail), nil
@@ -335,8 +335,8 @@ func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, f
 
 // unreadable maps the failure of a read. What a read fails for because of the object that one flag set file named (it
 // is missing, too large, or the store refuses the key or the access) is a problem of that file; a failure that a retry
-// can fix (the network, a 5xx, throttling) is returned as an error, and [Source.readOne] makes it a problem of the object
-// that does not stop the others.
+// can fix (the network, a 5xx, throttling) is returned as an error, and [Source.readOne] makes it a problem of
+// the object that does not stop the others.
 func unreadable(err error, limit int64) (*entry, error) {
 	switch {
 	case errors.Is(err, manifestreader.ErrNotFound):

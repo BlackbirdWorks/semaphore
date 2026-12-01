@@ -241,8 +241,8 @@ func TestSource_Poll_CarriesTheModificationTimeOfTheStore(t *testing.T) {
 	}
 }
 
-// Two flag set files name one missing flag file: when it exists and one of the files changed, it is read at once, although
-// the other file waits for the end of its backoff.
+// Two flag set files name one missing flag file: when it exists and one of the files changed, it is read at once,
+// although the other file waits for the end of its backoff.
 func TestSource_Poll_DueReadBeatsDeferredRead(t *testing.T) {
 	t.Parallel()
 
@@ -273,5 +273,10 @@ func TestSource_Poll_DueReadBeatsDeferredRead(t *testing.T) {
 		sets[event.Set.Key] = event.Kind
 	}
 
-	assert.Equal(t, flagsource.KindSet, sets[setsPrefix+"two.yaml"], "the file that changed reads the flag file at once")
+	assert.Equal(
+		t,
+		flagsource.KindSet,
+		sets[setsPrefix+"two.yaml"],
+		"the file that changed reads the flag file at once",
+	)
 }

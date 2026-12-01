@@ -171,8 +171,11 @@ func TestFailedBuildReleasesTheCacheDirectory(t *testing.T) {
 	dir, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
 
 	// the exporters need a variable that the first build does not have: it fails after the cache directory is open
-	_, err := relaycore.New(t.Context(), parse(t, fileDoc(dir, state), secretOptions(map[string]string{hookEnv: deadURL})),
-		&relaycore.Deps{Secrets: secretOptions(nil)})
+	_, err := relaycore.New(
+		t.Context(),
+		parse(t, fileDoc(dir, state), secretOptions(map[string]string{hookEnv: deadURL})),
+		&relaycore.Deps{Secrets: secretOptions(nil)},
+	)
 	require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 
 	opts := secretOptions(map[string]string{hookEnv: deadURL})

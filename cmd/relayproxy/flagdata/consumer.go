@@ -376,9 +376,13 @@ func (c *Consumer) noteContested(ctx context.Context, now time.Time) {
 
 		c.contestLog[key] = now
 
-		c.log.LogAttrs(ctx, slog.LevelError,
-			"flag data: several flag set files claim the same name or API key and none served it before; none of them is served for it",
-			slog.String("claim", contest.Claim), slog.Any("files", contest.Files))
+		c.log.LogAttrs(
+			ctx,
+			slog.LevelError,
+			"flag data: several flag set files claim one name or API key that none served before; none is served for it",
+			slog.String("claim", contest.Claim),
+			slog.Any("files", contest.Files),
+		)
 	}
 
 	slices.SortFunc(c.contested, func(a, b Contest) int {

@@ -20,7 +20,11 @@ func TestCore_RequestLimitsOfTheConnections(t *testing.T) {
 		connection string
 		want       []relaycore.RequestLimitStatus
 	}{
-		{name: "no limit, no limiter", connection: "{type: file, path: \"%s\"}", want: []relaycore.RequestLimitStatus{}},
+		{
+			name:       "no limit, no limiter",
+			connection: "{type: file, path: \"%s\"}",
+			want:       []relaycore.RequestLimitStatus{},
+		},
 		{
 			name: "a limit", connection: "{type: file, path: \"%s\", maxRequestsPerSecond: 4}",
 			want: []relaycore.RequestLimitStatus{{Connection: connName, MaxPerSecond: 4}},
@@ -76,8 +80,8 @@ func TestNewWithFlagSetsSettingsLeftOut(t *testing.T) {
 	require.NoError(t, core.Shutdown(t.Context()))
 }
 
-// An event accelerator on an s3 source builds a core: the accelerator is part of its status, and the metrics name it. No
-// request is made before the core runs.
+// An event accelerator on an s3 source builds a core: the accelerator is part of its status. No request is made
+// before the core runs.
 func TestNewWithAnEventAccelerator(t *testing.T) {
 	t.Parallel()
 

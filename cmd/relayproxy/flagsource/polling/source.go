@@ -293,7 +293,7 @@ func (s *Source) backoff(fails int) time.Duration {
 func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
 	res, err := s.compute(ctx)
 	if err != nil {
-		s.failed(ctx, err, "flag source: the pass failed, the previous state stays")
+		s.failed(ctx, err, false)
 
 		return err
 	}
@@ -314,7 +314,7 @@ func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
 	if len(res.trouble) > 0 {
 		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded
 		err = fmt.Errorf("%w: %s", ErrPass, strings.Join(res.trouble, "; "))
-		s.failed(ctx, err, "flag source: part of the pass failed, what could not be read stays as it was")
+		s.failed(ctx, err, true)
 
 		return err
 	}
@@ -333,7 +333,7 @@ func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
 }
 
 // failed records a failed pass, or a pass that failed in part, and logs a failure once until it changes.
-func (s *Source) failed(ctx context.Context, err error, message string) {
+func (s *Source) failed(ctx context.Context, err error, partial bool) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -347,8 +347,18 @@ func (s *Source) failed(ctx context.Context, err error, message string) {
 	s.lastLogged = msg
 	s.mu.Unlock()
 
-	if first {
-		s.log.LogAttrs(ctx, slog.LevelWarn, message, slog.String("error", msg))
+	switch {
+	case !first:
+	case partial:
+		s.log.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"flag source: part of the pass failed, what could not be read stays as it was",
+			slog.String("error", msg),
+		)
+	default:
+		s.log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
+			slog.String("error", msg))
 	}
 }
 

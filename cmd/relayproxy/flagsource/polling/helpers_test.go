@@ -44,7 +44,12 @@ type memStore struct {
 }
 
 func newMemStore(files map[string]string) *memStore {
-	store := &memStore{objects: map[string][]byte{}, getsByKey: map[string]int{}, denied: map[string]bool{}, modified: map[string]time.Time{}}
+	store := &memStore{
+		objects:   map[string][]byte{},
+		getsByKey: map[string]int{},
+		denied:    map[string]bool{},
+		modified:  map[string]time.Time{},
+	}
 	for key, body := range files {
 		store.objects[key] = []byte(body)
 	}

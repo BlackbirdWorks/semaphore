@@ -206,7 +206,7 @@ func TestPublicViewIsDatedByItsSources(t *testing.T) {
 
 	generation := func(gen uint64, keyForTwo ...string) *flagruntime.Content {
 		return content(gen, objs{
-			"o1": stamped(flagsObj(1, "f"), 1), "o2": stamped(flagsObj(2, "g"), 5),
+			"o1": flagsAt(1, 1, "f"), "o2": flagsAt(5, 2, "g"),
 			setsName: setsObj(t, fset(pubOne, src("o1")), fset(pubTwo, src("o2"), keyForTwo...)),
 		})
 	}

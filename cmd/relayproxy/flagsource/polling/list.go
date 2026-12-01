@@ -36,7 +36,9 @@ type partialList struct {
 }
 
 // lookup tells whether a listing of this pass covers the key, whether the key is in it, and its modification time.
-func (lc *listCache) lookup(connection, key string) (covered, present bool, modified time.Time) {
+func (lc *listCache) lookup(connection, key string) (bool, bool, time.Time) {
+	covered := false
+
 	for _, got := range lc.memo {
 		if got.err != nil || got.connection != connection || !strings.HasPrefix(key, got.prefix) {
 			continue

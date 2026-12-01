@@ -33,14 +33,14 @@ type located struct {
 
 // unit is one flag set file of a pass.
 type unit struct {
-	problem *problem
-	file    *flagsource.SetFile
-	ent     *entry
-	marker  string
-	ref     flagsource.Ref
-	files   []located
 	// modified is the modification time of the flag set file that its listing gave.
 	modified time.Time
+	problem  *problem
+	file     *flagsource.SetFile
+	ent      *entry
+	marker   string
+	ref      flagsource.Ref
+	files    []located
 }
 
 func (u *unit) failf(format string, args ...any) {
@@ -67,10 +67,12 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 
 	lists := &listCache{memo: map[string]*listed{}}
 
-	setWants, ignored, incomplete, err := s.discover(ctx, sources, lists)
+	found, err := s.discover(ctx, sources, lists)
 	if err != nil {
 		return nil, err
 	}
+
+	setWants, ignored, incomplete := found.wants, found.ignored, found.incomplete
 
 	bud := &budget{}
 
@@ -218,7 +220,13 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 		return event, signature("u", unt.marker, string(event.Reason), event.Detail)
 	}
 
-	event := flagsource.Event{Kind: flagsource.KindSet, Set: unt.ref, Marker: unt.marker, Bytes: unt.ent.body, Modified: unt.modified}
+	event := flagsource.Event{
+		Kind:     flagsource.KindSet,
+		Set:      unt.ref,
+		Marker:   unt.marker,
+		Bytes:    unt.ent.body,
+		Modified: unt.modified,
+	}
 	parts := []string{"s", unt.marker}
 
 	for _, loc := range unt.files {
@@ -236,7 +244,13 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 
 		event.Files = append(
 			event.Files,
-			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body, Modified: loc.modified},
+			flagsource.File{
+				Ref:      loc.ref,
+				Kind:     loc.kind,
+				Marker:   ent.marker(),
+				Bytes:    ent.body,
+				Modified: loc.modified,
+			},
 		)
 		parts = append(parts, loc.ref.String(), ent.marker(), strconv.Itoa(len(ent.body)))
 	}
@@ -247,58 +261,61 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 // discover lists the sources and picks the flag set files. A source whose listing fails is incomplete in this pass: its
 // flag set files are left as they are, and the other sources go on. Only a cancelled context fails the pass, and so
 // does a pass where nothing at all could be listed.
-func (s *Source) discover(
-	ctx context.Context, sources []SourceSpec, lists *listCache,
-) ([]want, []string, []flagsource.Incomplete, error) {
-	var (
-		wants      []want
-		ignored    []string
-		incomplete []flagsource.Incomplete
-	)
+func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *listCache) (*discovery, error) {
+	found := &discovery{}
 
 	for _, src := range sources {
 		got := s.list(ctx, lists, src.Connection, src.Prefix, listFactor*s.cfg.MaxObjects)
 		if got.err != nil {
 			if ctx.Err() != nil {
-				return nil, nil, nil, fmt.Errorf("pass interrupted: %w", ctx.Err())
+				return nil, fmt.Errorf("pass interrupted: %w", ctx.Err())
 			}
 
-			incomplete = append(incomplete, incompleteOf(src, got.err))
+			found.incomplete = append(found.incomplete, incompleteOf(src, got.err))
 
 			continue
 		}
 
-		found, skipped := s.pickSetFiles(src, got.entries)
+		wants, skipped := s.pickSetFiles(src, got.entries)
 
-		if len(found) > s.cfg.MaxObjects {
-			incomplete = append(incomplete, flagsource.Incomplete{
-				Scope: flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix}, Reason: flagsource.ReasonUnresolved,
-				Detail: fmt.Sprintf("%d flag set files, the limit is %d", len(found), s.cfg.MaxObjects),
+		if len(wants) > s.cfg.MaxObjects {
+			found.incomplete = append(found.incomplete, flagsource.Incomplete{
+				Scope:  flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix},
+				Reason: flagsource.ReasonUnresolved,
+				Detail: fmt.Sprintf("%d flag set files, the limit is %d", len(wants), s.cfg.MaxObjects),
 			})
 
 			continue
 		}
 
-		wants = append(wants, found...)
-		ignored = append(ignored, skipped...)
+		found.wants = append(found.wants, wants...)
+		found.ignored = append(found.ignored, skipped...)
 	}
 
 	def, err := s.defaultWant()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 
-	if len(sources) > 0 && len(incomplete) == len(sources) && def == nil {
-		return nil, nil, nil, fmt.Errorf("%w: %s", ErrPass, strings.Join(troubleOf(incomplete), "; "))
+	if len(sources) > 0 && len(found.incomplete) == len(sources) && def == nil {
+		return nil, fmt.Errorf("%w: %s", ErrPass, strings.Join(troubleOf(found.incomplete), "; "))
 	}
 
-	wants = append(wants, def...)
+	found.wants = append(found.wants, def...)
 
-	if len(wants) > s.cfg.MaxObjects {
-		return nil, nil, nil, fmt.Errorf("%w: %d flag set files, the limit is %d", ErrPass, len(wants), s.cfg.MaxObjects)
+	if len(found.wants) > s.cfg.MaxObjects {
+		return nil, fmt.Errorf("%w: %d flag set files, the limit is %d", ErrPass, len(found.wants), s.cfg.MaxObjects)
 	}
 
-	return wants, ignored, incomplete, nil
+	return found, nil
+}
+
+// discovery is what the listings of a pass found: the flag set files to read, the keys that are none, and the places
+// that could not be listed.
+type discovery struct {
+	wants      []want
+	ignored    []string
+	incomplete []flagsource.Incomplete
 }
 
 // pickSetFiles turns the keys of a listing of a source into the flag set files to read, and the keys that are none.
@@ -503,7 +520,11 @@ func (s *Source) resolveLoc(
 
 	switch {
 	case !known:
-		unt.failf("%s: the connection %s is not one of the connections of the bootstrap file", kind, flagsource.Shown(connection))
+		unt.failf(
+			"%s: the connection %s is not one of the connections of the bootstrap file",
+			kind,
+			flagsource.Shown(connection),
+		)
 	case (loc.Key == "") == (loc.Prefix == ""):
 		unt.failf("%s: each entry sets exactly one of key and prefix", kind)
 	case keyProblem(loc.Key+loc.Prefix) != "":

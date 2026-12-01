@@ -38,20 +38,6 @@ func newChainStore(files map[string]string) *chainStore {
 	return store
 }
 
-func (s *chainStore) put(key, body string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.objects[key] = []byte(body)
-}
-
-func (s *chainStore) remove(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	delete(s.objects, key)
-}
-
 func (s *chainStore) Get(_ context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,6 +77,20 @@ func (s *chainStore) List(_ context.Context, req manifestreader.ListRequest) (ma
 	}
 
 	return page, nil
+}
+
+func (s *chainStore) put(key, body string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.objects[key] = []byte(body)
+}
+
+func (s *chainStore) remove(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.objects, key)
 }
 
 // chain is a change source on a store, joined to a consumer, with the passes run one at a time and no goroutine.
@@ -223,9 +223,12 @@ func TestChain_ShownTextIsBounded(t *testing.T) {
 func TestChain_Hostile(t *testing.T) {
 	t.Parallel()
 
-	many := map[string]string{"flags/a.yaml": flagFile(1)}
+	many := map[string]string{fileA: flagFile(1)}
 	for i := range 10_000 {
-		many[fmt.Sprintf("flagsets/set-%05d.yaml", i)] = fmt.Sprintf("apiKeys: [key-%d]\nflags:\n  - {key: flags/a.yaml}\n", i)
+		many[fmt.Sprintf("flagsets/set-%05d.yaml", i)] = fmt.Sprintf(
+			"apiKeys: [key-%d]\nflags:\n  - {key: flags/a.yaml}\n",
+			i,
+		)
 	}
 
 	const okSet = "flagsets/ok.yaml"
@@ -245,24 +248,34 @@ func TestChain_Hostile(t *testing.T) {
 		},
 		{
 			name: "names that differ only by case", files: map[string]string{
-				"flagsets/team.yaml": setNoName, "flagsets/Team.yaml": "apiKeys: [key-b]\nflags:\n  - {key: flags/a.yaml}\n",
-				"flags/a.yaml": flagFile(1),
+				"flagsets/team.yaml": setNoName,
+				"flagsets/Team.yaml": "apiKeys: [key-b]\nflags:\n  - {key: flags/a.yaml}\n",
+				fileA:                flagFile(1),
 			},
 			wantFlagSets: 1, wantInvalid: 1,
 		},
 		{
-			name:         "objects that are not YAML",
-			files:        map[string]string{"flagsets/image.png": "\x89PNG", okSet: setNoName, "flags/a.yaml": flagFile(1)},
+			name: "objects that are not YAML",
+			files: map[string]string{
+				"flagsets/image.png": "\x89PNG",
+				okSet:                setNoName,
+				fileA:                flagFile(1),
+			},
 			wantFlagSets: 1,
 		},
 		{
-			name:         "a binary object with a YAML name",
-			files:        map[string]string{"flagsets/blob.yaml": "\x00\x01\x02\xff", okSet: setNoName, "flags/a.yaml": flagFile(1)},
-			wantFlagSets: 1, wantInvalid: 1,
+			name: "a binary object with a YAML name",
+			files: map[string]string{
+				"flagsets/blob.yaml": "\x00\x01\x02\xff",
+				okSet:                setNoName,
+				fileA:                flagFile(1),
+			},
+			wantFlagSets: 1,
+			wantInvalid:  1,
 		},
 		{
 			name:        "a flag file that does not pass the checks is refused with its flag set",
-			files:       map[string]string{okSet: setNoName, "flags/a.yaml": "f:\n  variations: {}\n"},
+			files:       map[string]string{okSet: setNoName, fileA: "f:\n  variations: {}\n"},
 			wantInvalid: 1,
 		},
 	}
@@ -294,7 +307,7 @@ func TestChain_ObjectLimit(t *testing.T) {
 
 	store := newChainStore(map[string]string{
 		"flagsets/one.yaml": setNoName,
-		"flags/a.yaml":      strings.Repeat("# "+strings.Repeat("x", 80)+"\n", 20) + flagFile(1),
+		fileA:               strings.Repeat("# "+strings.Repeat("x", 80)+"\n", 20) + flagFile(1),
 	})
 	chain := newChain(t, store, func(c *polling.Config) { c.MaxObjectBytes = 100 })
 
@@ -316,7 +329,7 @@ func TestChain_ExpiredReservationHoldsNothing(t *testing.T) {
 	)
 
 	prodSet := "apiKeys: [prod-key]\nflags:\n  - {key: flags/a.yaml}\n"
-	store := newChainStore(map[string]string{"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2), prod: prodSet})
+	store := newChainStore(map[string]string{fileA: flagFile(1), fileB: flagFile(2), prod: prodSet})
 	chain := newChain(t, store, nil)
 
 	require.NoError(t, chain.pass(t))
@@ -347,7 +360,7 @@ func TestChain_TwoLostClaimsKeepLastGood(t *testing.T) {
 	)
 
 	store := newChainStore(map[string]string{
-		"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
+		fileA: flagFile(1), fileB: flagFile(2),
 		prod: "apiKeys: [prod-key]\nflags:\n  - {key: flags/a.yaml}\n",
 		team: "name: team\napiKeys: [team-key]\nflags:\n  - {key: flags/b.yaml}\n",
 	})
@@ -373,7 +386,7 @@ func TestChain_TwoFilesClaimOneKey(t *testing.T) {
 	t.Parallel()
 
 	store := newChainStore(map[string]string{
-		"flags/a.yaml": flagFile(1), "flags/b.yaml": flagFile(2),
+		fileA: flagFile(1), fileB: flagFile(2),
 		"flagsets/a.yaml": "apiKeys: [shared-key]\nflags:\n  - {key: flags/a.yaml}\n",
 		"flagsets/b.yaml": "apiKeys: [shared-key]\nflags:\n  - {key: flags/b.yaml}\n",
 	})

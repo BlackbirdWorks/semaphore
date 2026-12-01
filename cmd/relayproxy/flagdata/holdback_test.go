@@ -16,75 +16,86 @@ import (
 )
 
 const (
-	keySet = "apiKeys: [k1]\nflags:\n  - {key: flags/%s.yaml}\n"
-	pubSet = "flags:\n  - {key: flags/%s.yaml}\n"
+	kindFlagSets = "flagSets"
+	keySet       = "apiKeys: [k1]\nflags:\n  - {key: flags/%s.yaml}\n"
+	detailDown   = "the store is down"
 )
 
 func unreadableAt(key string) flagsource.Event {
 	return flagsource.Event{
-		Kind: flagsource.KindUnreadable, Set: ref(key), Reason: flagsource.ReasonUnavailable, Detail: "the store is down",
+		Kind: flagsource.KindUnreadable, Set: ref(key), Reason: flagsource.ReasonUnavailable, Detail: detailDown,
 	}
 }
 
-func setWith(key, body, flagKey string) flagsource.Event {
-	return setEvent(key, strings.Replace(body, "%s", flagKey, 1), map[string]string{"flags/" + flagKey + ".yaml": flagFile(1)})
+func setWith(key, flagKey string) flagsource.Event {
+	return setEvent(
+		key,
+		strings.Replace(keySet, "%s", flagKey, 1),
+		map[string]string{"flags/" + flagKey + ".yaml": flagFile(1)},
+	)
 }
 
 func TestConsumer_Handle_UnreadableHolderIsNotReplaced(t *testing.T) {
 	t.Parallel()
 
 	const (
-		a = "sets/a.yaml"
-		b = "sets/b.yaml"
+		fileHolder   = "sets/a.yaml"
+		fileSquatter = "sets/b.yaml"
 	)
 
 	tests := []struct {
+		wantInvalid   map[string]string
 		name          string
 		events        []flagsource.Event
 		advance       time.Duration
 		wantFlagSets  int
-		wantReady     bool
 		wantContested int
-		wantInvalid   map[string]string
+		wantReady     bool
 	}{
 		{
 			name: "a squatter does not take the API key of a file that cannot be read at the start",
 			events: []flagsource.Event{
-				unreadableAt(a), setWith(b, keySet, "b"), pass(a, b),
+				unreadableAt(fileHolder), setWith(fileSquatter, "b"), pass(fileHolder, fileSquatter),
 			},
-			wantInvalid: map[string]string{a: "the store is down", b: "cannot be read yet"},
+			wantInvalid: map[string]string{fileHolder: detailDown, fileSquatter: "cannot be read yet"},
 		},
 		{
 			name: "the holder that comes back meets the squatter: neither is served, and it is contested",
 			events: []flagsource.Event{
-				unreadableAt(a), setWith(b, keySet, "b"), pass(a, b),
-				setWith(a, keySet, "a"), pass(a, b),
+				unreadableAt(fileHolder), setWith(fileSquatter, "b"), pass(fileHolder, fileSquatter),
+				setWith(fileHolder, "a"), pass(fileHolder, fileSquatter),
 			},
 			wantReady: true, wantContested: 1,
-			wantInvalid: map[string]string{a: reasonNoHolder, b: reasonNoHolder},
+			wantInvalid: map[string]string{fileHolder: reasonNoHolder, fileSquatter: reasonNoHolder},
 		},
 		{
 			name: "a file that stays unreadable holds the others back for the grace only",
 			events: []flagsource.Event{
-				unreadableAt(a), setWith(b, keySet, "b"), pass(a, b),
+				unreadableAt(fileHolder), setWith(fileSquatter, "b"), pass(fileHolder, fileSquatter),
 			},
 			advance:      grace,
-			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{a: "the store is down"},
+			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: detailDown},
 		},
 		{
 			name: "a file that was served keeps serving while another one cannot be read",
 			events: []flagsource.Event{
-				setWith(b, keySet, "b"), pass(b),
-				unreadableAt(a), pass(a, b),
+				setWith(fileSquatter, "b"), pass(fileSquatter),
+				unreadableAt(fileHolder), pass(fileHolder, fileSquatter),
 			},
-			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{a: "the store is down"},
+			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: detailDown},
 		},
 		{
 			name: "a file whose content is invalid is no blind file: it is a problem of that file",
 			events: []flagsource.Event{
-				setEvent(a, "not: [a flag set", nil), setWith(b, keySet, "b"), pass(a, b),
+				setEvent(
+					fileHolder,
+					"not: [a flag set",
+					nil,
+				),
+				setWith(fileSquatter, "b"),
+				pass(fileHolder, fileSquatter),
 			},
-			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{a: ""},
+			wantFlagSets: 1, wantReady: true, wantInvalid: map[string]string{fileHolder: ""},
 		},
 	}
 
@@ -97,7 +108,7 @@ func TestConsumer_Handle_UnreadableHolderIsNotReplaced(t *testing.T) {
 
 			if tt.advance > 0 {
 				rig.clk.Advance(tt.advance)
-				rig.feed(pass(a, b))
+				rig.feed(pass(fileHolder, fileSquatter))
 			}
 
 			status := rig.cons.Status()
@@ -124,11 +135,11 @@ func TestConsumer_Handle_UnreadableFileDoesNotBlockStartWithState(t *testing.T) 
 	t.Parallel()
 
 	rig := newRig(t)
-	rig.feed(setWith("sets/c.yaml", keySet, "c"), pass("sets/c.yaml"))
+	rig.feed(setWith("sets/c.yaml", "c"), pass("sets/c.yaml"))
 	require.Equal(t, 1, rig.cons.Status().FlagSets)
 
 	// an unrelated file that is served keeps serving; a new file waits only for the file that cannot be read
-	rig.feed(unreadableAt("sets/a.yaml"), setWith("sets/c.yaml", keySet, "c"), pass("sets/a.yaml", "sets/c.yaml"))
+	rig.feed(unreadableAt("sets/a.yaml"), setWith("sets/c.yaml", "c"), pass("sets/a.yaml", "sets/c.yaml"))
 
 	status := rig.cons.Status()
 	assert.Equal(t, 1, status.FlagSets)
@@ -139,46 +150,46 @@ func TestConsumer_Handle_PublicFlagKeyIsReserved(t *testing.T) {
 	t.Parallel()
 
 	const (
-		a = "sets/a.yaml"
-		r = "sets/r.yaml"
+		pubFirst = "sets/a.yaml"
+		pubRival = "sets/r.yaml"
 	)
 
 	tests := []struct {
 		name         string
-		events       []flagsource.Event
-		advance      bool
-		wantFlagSets int
 		wantInvalid  string
+		events       []flagsource.Event
+		wantFlagSets int
+		advance      bool
 	}{
 		{
 			name: "the second public flag set is invalid while the first one holds the key",
 			events: []flagsource.Event{
-				setEvent(a, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{"flags/a.yaml": flagFile(1)}),
-				pass(a),
-				setEvent(r, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{"flags/a.yaml": flagFile(1)}),
-				pass(a, r),
+				setEvent(pubFirst, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				pass(pubFirst),
+				setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				pass(pubFirst, pubRival),
 			},
 			wantFlagSets: 1, wantInvalid: "already used by",
 		},
 		{
 			name: "the key of an absent public flag set is not taken by another file at once",
 			events: []flagsource.Event{
-				setEvent(a, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{"flags/a.yaml": flagFile(1)}),
-				pass(a),
-				setEvent(r, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{"flags/a.yaml": flagFile(1)}),
-				pass(a, r),
-				pass(r),
+				setEvent(pubFirst, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				pass(pubFirst),
+				setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				pass(pubFirst, pubRival),
+				pass(pubRival),
 			},
 			wantFlagSets: 0, wantInvalid: "is held for",
 		},
 		{
 			name: "the key is free after the grace",
 			events: []flagsource.Event{
-				setEvent(a, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{"flags/a.yaml": flagFile(1)}),
-				pass(a),
-				setEvent(r, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{"flags/a.yaml": flagFile(1)}),
-				pass(a, r),
-				pass(r),
+				setEvent(pubFirst, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				pass(pubFirst),
+				setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				pass(pubFirst, pubRival),
+				pass(pubRival),
 			},
 			advance: true, wantFlagSets: 1,
 		},
@@ -193,7 +204,7 @@ func TestConsumer_Handle_PublicFlagKeyIsReserved(t *testing.T) {
 
 			if tt.advance {
 				rig.clk.Advance(grace + time.Second)
-				rig.feed(pass(r))
+				rig.feed(pass(pubRival))
 			}
 
 			status := rig.cons.Status()
@@ -218,11 +229,11 @@ func TestConsumer_Handle_ContestedClaimIsLoud(t *testing.T) {
 		Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})),
 	})
 
-	a, b := "sets/a.yaml", "sets/b.yaml"
-	events := []flagsource.Event{setWith(a, keySet, "a"), setWith(b, keySet, "b"), pass(a, b)}
+	fileOne, fileTwo := "sets/a.yaml", "sets/b.yaml"
+	events := []flagsource.Event{setWith(fileOne, "a"), setWith(fileTwo, "b"), pass(fileOne, fileTwo)}
 
 	rig.feed(events...)
-	rig.feed(pass(a, b))
+	rig.feed(pass(fileOne, fileTwo))
 
 	errorLines := func() int { return strings.Count(logs.String(), `"level":"ERROR"`) }
 
@@ -232,17 +243,19 @@ func TestConsumer_Handle_ContestedClaimIsLoud(t *testing.T) {
 	assert.Contains(t, logs.String(), "sets/b.yaml")
 
 	rig.clk.Advance(6 * time.Minute)
-	rig.feed(pass(a, b))
+	rig.feed(pass(fileOne, fileTwo))
 	assert.Equal(t, 2, errorLines(), "repeated every few minutes while it lasts")
 
 	status := rig.cons.Status()
 	require.Len(t, status.Contested, 1)
-	assert.Equal(t, []string{connSrc + "/" + a, connSrc + "/" + b}, status.Contested[0].Files)
+	assert.Equal(t, []string{connSrc + "/" + fileOne, connSrc + "/" + fileTwo}, status.Contested[0].Files)
 	assert.True(t, status.Ready)
 
 	// one file drops the claim: the conflict ends, and so does the gauge source
-	rig.feed(setEvent(b, "apiKeys: [k2]\nflags:\n  - {key: flags/b.yaml}\n", map[string]string{"flags/b.yaml": flagFile(1)}),
-		pass(a, b))
+	rig.feed(
+		setEvent(fileTwo, "apiKeys: [k2]\nflags:\n  - {key: flags/b.yaml}\n", map[string]string{fileB: flagFile(1)}),
+		pass(fileOne, fileTwo),
+	)
 	assert.Empty(t, rig.cons.Status().Contested)
 }
 
@@ -267,7 +280,7 @@ func TestConsumer_Handle_IncompleteSources(t *testing.T) {
 		return flagsource.Event{Kind: flagsource.KindPass, Present: present, Incomplete: incomplete}
 	}
 	down := []flagsource.Incomplete{{
-		Scope: flagsource.Scope{Connection: bucketB}, Reason: flagsource.ReasonUnavailable, Detail: "the store is down",
+		Scope: flagsource.Scope{Connection: bucketB}, Reason: flagsource.ReasonUnavailable, Detail: detailDown,
 	}}
 	setA, setB := refIn(bucketA, "sets/a.yaml"), refIn(bucketB, "sets/b.yaml")
 
@@ -294,7 +307,11 @@ func TestConsumer_Handle_IncompleteSources(t *testing.T) {
 		t.Parallel()
 
 		rig := newRig(t)
-		rig.feed(setIn(bucketA, "sets/a.yaml", "ka", 1), setIn(bucketB, "sets/b.yaml", "kb", 1), passOf(nil, setA, setB))
+		rig.feed(
+			setIn(bucketA, "sets/a.yaml", "ka", 1),
+			setIn(bucketB, "sets/b.yaml", "kb", 1),
+			passOf(nil, setA, setB),
+		)
 		require.Equal(t, uint64(1), rig.cons.Status().Generation)
 
 		// three passes with the bucket B down and the bucket A changing
@@ -347,7 +364,7 @@ func TestConsumer_Handle_HostileTextIsBounded(t *testing.T) {
 		{name: "a newline", key: "sets/a\nERROR forged.yaml"},
 		{name: "a NUL byte and an escape", key: "sets/a\x00\x1b[31m.yaml"},
 		{name: "a very long key", key: "sets/" + strings.Repeat("x", 900) + ".yaml"},
-		{name: "a right to left mark", key: "sets/a‮.yaml"},
+		{name: "a right to left mark", key: "sets/a\u202e.yaml"},
 	}
 
 	for _, tt := range tests {
@@ -364,7 +381,7 @@ func TestConsumer_Handle_HostileTextIsBounded(t *testing.T) {
 
 			event := unreadableAt(tt.key)
 			event.Detail = "x"
-			rig.feed(event, setWith("sets/b.yaml", keySet, "b"), pass(tt.key, "sets/b.yaml"))
+			rig.feed(event, setWith("sets/b.yaml", "b"), pass(tt.key, "sets/b.yaml"))
 			rig.clk.Advance(grace)
 			rig.feed(setEvent(tt.key, "not: [a flag set", nil), pass(tt.key, "sets/b.yaml"))
 
@@ -391,7 +408,7 @@ func TestConsumer_Handle_ContentIsTheSameOnEveryReplica(t *testing.T) {
 
 	stamp := time.Date(2025, 5, 1, 8, 0, 0, 0, time.UTC)
 	events := func() []flagsource.Event {
-		set := setWith("sets/a.yaml", keySet, "a")
+		set := setWith("sets/a.yaml", "a")
 		set.Modified = stamp.Add(time.Hour)
 		set.Files[0].Modified = stamp
 
@@ -417,7 +434,7 @@ func TestConsumer_Handle_ContentIsTheSameOnEveryReplica(t *testing.T) {
 	var latest time.Time
 
 	for _, object := range one[0].Objects {
-		if object.Kind == "flagSets" {
+		if object.Kind == kindFlagSets {
 			latest = object.Modified
 		}
 	}

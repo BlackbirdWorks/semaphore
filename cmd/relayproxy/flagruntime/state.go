@@ -45,6 +45,8 @@ type docState struct {
 
 // setSpec is the definition of a flag set in force.
 type setSpec struct {
+	// doc is the name of the flag set document that defines the entry: its modification time dates the flag set.
+	doc     string
 	name    string
 	sources []string
 	// segSources are the names of the segments objects whose segments the rules of the flag set can use.
@@ -52,8 +54,6 @@ type setSpec struct {
 	declKeys   []string // keys as declared
 	keys       []string // keys the flag set holds (declared minus the ones another flag set holds)
 	declHash   uint64
-	// doc is the name of the flag set document that defines the entry: its modification time dates the flag set.
-	doc string
 }
 
 // setState is a built flag set with what it was built from.

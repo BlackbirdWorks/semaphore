@@ -7,12 +7,24 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-// stamped is an object with a modification time that the store reported.
-func stamped(object flagruntime.Object, hours int) flagruntime.Object {
-	object.Modified = clocktest.Instant().Add(time.Duration(hours) * time.Hour)
+// flagsAt is a flags object of the flag names valued value, with a modification time that the store reported.
+func flagsAt(hours, value int, names ...string) flagruntime.Object {
+	object := flagsObj(value, names...)
+	object.Modified = hoursAfter(hours)
+
+	return object
+}
+
+// setsAt is a flag set document with a modification time that the store reported.
+func setsAt(tb testing.TB, hours int, sets ...controlplane.FlagSet) flagruntime.Object {
+	tb.Helper()
+
+	object := setsObj(tb, sets...)
+	object.Modified = hoursAfter(hours)
 
 	return object
 }
@@ -34,13 +46,13 @@ func TestFlagSet_ModifiedAt(t *testing.T) {
 		return buildAndCommit(t, builder, content(gen, in)).Runtime
 	}
 	sets := func(hours int) flagruntime.Object {
-		return stamped(setsObj(t,
+		return setsAt(t, hours,
 			fset("a", src("fa"), keyA), fset("b", src("fb"), keyB), fset(pendingSet, src("nope"), "key-p"),
-			fset("plain", src("fc"), "key-c")), hours)
+			fset("unstamped", src("fc"), "key-c"))
 	}
 	objects := func(valueA, hoursA int) objs {
 		return objs{
-			"fa": stamped(flagsObj(valueA, "f"), hoursA), "fb": stamped(flagsObj(2, "g"), 3),
+			"fa": flagsAt(hoursA, valueA, "f"), "fb": flagsAt(3, 2, "g"),
 			"fc": flagsObj(3, "h"), setsName: sets(2),
 		}
 	}
@@ -49,8 +61,18 @@ func TestFlagSet_ModifiedAt(t *testing.T) {
 
 	assert.Equal(t, hoursAfter(5), first.FlagSets["a"].ModifiedAt, "the newest of the document and the flag file")
 	assert.Equal(t, hoursAfter(3), first.FlagSets["b"].ModifiedAt)
-	assert.Equal(t, hoursAfter(2), first.FlagSets[pendingSet].ModifiedAt, "a pending flag set has the date of its document")
-	assert.Equal(t, hoursAfter(2), first.FlagSets["plain"].ModifiedAt, "an object with no time does not date the set")
+	assert.Equal(
+		t,
+		hoursAfter(2),
+		first.FlagSets[pendingSet].ModifiedAt,
+		"a pending flag set has the date of its document",
+	)
+	assert.Equal(
+		t,
+		hoursAfter(2),
+		first.FlagSets["unstamped"].ModifiedAt,
+		"an object with no time does not date the set",
+	)
 
 	// a flag file changes: only the flag set that holds it is dated by it
 	second := build(2, objects(10, 9))
@@ -65,7 +87,7 @@ func TestFlagSet_ModifiedAt(t *testing.T) {
 	})
 	fresh := buildAndCommit(t, other, content(7, objects(10, 9))).Runtime
 
-	for _, name := range []string{"a", "b", pendingSet, "plain"} {
+	for _, name := range []string{"a", "b", pendingSet, "unstamped"} {
 		assert.Equal(t, second.FlagSets[name].ModifiedAt, fresh.FlagSets[name].ModifiedAt, name)
 	}
 }
@@ -89,16 +111,16 @@ func TestFlagSet_ModifiedAtOfFrozenAndPlaceholder(t *testing.T) {
 	}
 
 	first := build(1, objs{
-		"fa": stamped(flagsObj(1, "f"), 1), setsName: stamped(setsObj(t, fset("a", src("fa"), keyA)), 2),
+		"fa": flagsAt(1, 1, "f"), setsName: setsAt(t, 2, fset("a", src("fa"), keyA)),
 	})
 	assert.Equal(t, hoursAfter(2), first.FlagSets["a"].ModifiedAt)
 
 	// the entry now lists a source that the content does not have: the flag set keeps its flags (frozen), and a new
 	// flag set with the same problem has none (a placeholder)
 	second := build(2, objs{
-		"fa": stamped(flagsObj(1, "f"), 1),
-		setsName: stamped(setsObj(t,
-			fset("a", src("fa", "absent"), keyA), fset("fresh", src("absent"), "key-fresh")), 4),
+		"fa": flagsAt(1, 1, "f"),
+		setsName: setsAt(t, 4,
+			fset("a", src("fa", "absent"), keyA), fset("fresh", src("absent"), "key-fresh")),
 	})
 
 	assert.Equal(t, flagruntime.StateDegraded, second.FlagSets["a"].State)

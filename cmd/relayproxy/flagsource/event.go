@@ -45,6 +45,9 @@ const (
 
 // File is one flag file or segments file with its content.
 type File struct {
+	// Modified is the modification time that the store reports for the object; zero when it does not say. It is the
+	// same for every reader of the store.
+	Modified time.Time
 	// Ref is where the file is.
 	Ref Ref
 	// Kind is [FileFlags] or [FileSegments].
@@ -53,9 +56,6 @@ type File struct {
 	Marker string
 	// Bytes is the content of the file. The consumer treats it as immutable, and so must the source after it sent it.
 	Bytes []byte
-	// Modified is the modification time that the store reports for the object; zero when it does not say. It is the
-	// same for every reader of the store.
-	Modified time.Time
 }
 
 // Kind is the kind of an [Event].

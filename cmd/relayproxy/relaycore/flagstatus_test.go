@@ -84,7 +84,9 @@ func TestCore_UnknownFieldsLogsWhenPathChangesWithSameCount(t *testing.T) {
 	deps.Logger = slog.New(slog.NewTextHandler(logs, nil))
 
 	flagWith := func(extraKey string) []byte {
-		return []byte(flagName + ":\n  " + extraKey + ": secret\n  variations:\n    v: 1\n  defaultRule:\n    variation: v\n")
+		return []byte(
+			flagName + ":\n  " + extraKey + ": secret\n  variations:\n    v: 1\n  defaultRule:\n    variation: v\n",
+		)
 	}
 
 	const line = `msg="unknown fields in flag files and segments files"`

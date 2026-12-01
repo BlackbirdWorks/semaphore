@@ -11,6 +11,12 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
+const (
+	connSrc = "src"
+	tomlKey = "a.toml"
+	setKey  = "sets/a.yaml"
+)
+
 func TestDecodeSetFile(t *testing.T) {
 	t.Parallel()
 
@@ -22,14 +28,19 @@ func TestDecodeSetFile(t *testing.T) {
 	}{
 		{
 			name: "a full file",
-			body: "name: shop\napiKeys: [k1, k2]\nflags:\n  - {key: f.yaml}\n  - {prefix: dir/, connection: other}\nsegments:\n  - {key: s.json}\n",
+			body: "name: shop\napiKeys: [k1, k2]\nflags:\n  - {key: f.yaml}\n  - {prefix: dir/, connection: other}\n" +
+				"segments:\n  - {key: s.json}\n",
 			want: &flagsource.SetFile{
 				Name: "shop", APIKeys: []string{"k1", "k2"},
 				Flags:    []flagsource.Entry{{Key: "f.yaml"}, {Prefix: "dir/", Connection: "other"}},
 				Segments: []flagsource.Entry{{Key: "s.json"}},
 			},
 		},
-		{name: "no keys is a public flag set", body: "flags:\n  - {key: f.yaml}\n", want: &flagsource.SetFile{Flags: []flagsource.Entry{{Key: "f.yaml"}}}},
+		{
+			name: "no keys is a public flag set",
+			body: "flags:\n  - {key: f.yaml}\n",
+			want: &flagsource.SetFile{Flags: []flagsource.Entry{{Key: "f.yaml"}}},
+		},
 		{name: "empty", body: "", wantProblem: "the file is empty"},
 		{name: "unknown field", body: "flagz: []\n", wantProblem: "line 1: unknown field"},
 		{name: "wrong type", body: "apiKeys: 3\n", wantProblem: "wrong type"},
@@ -68,9 +79,9 @@ func TestFormatOf(t *testing.T) {
 		{key: "a.yaml", kind: controlplane.KindFlags, wantFormat: controlplane.FormatYAML, wantOK: true},
 		{key: "a.YML", kind: controlplane.KindSegments, wantFormat: controlplane.FormatYAML, wantOK: true},
 		{key: "dir/a.json", kind: flagsource.KindSetFile, wantFormat: controlplane.FormatJSON, wantOK: true},
-		{key: "a.toml", kind: controlplane.KindFlags, wantFormat: controlplane.FormatTOML, wantOK: true},
-		{key: "a.toml", kind: controlplane.KindSegments, wantFormat: controlplane.FormatTOML},
-		{key: "a.toml", kind: flagsource.KindSetFile, wantFormat: controlplane.FormatTOML},
+		{key: tomlKey, kind: controlplane.KindFlags, wantFormat: controlplane.FormatTOML, wantOK: true},
+		{key: tomlKey, kind: controlplane.KindSegments, wantFormat: controlplane.FormatTOML},
+		{key: tomlKey, kind: flagsource.KindSetFile, wantFormat: controlplane.FormatTOML},
 		{key: "a.txt", kind: controlplane.KindFlags},
 		{key: "noext", kind: controlplane.KindFlags},
 	}
@@ -89,23 +100,23 @@ func TestFormatOf(t *testing.T) {
 func TestRef_String(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "src/sets/a.yaml", flagsource.Ref{Connection: "src", Key: "sets/a.yaml"}.String())
+	assert.Equal(t, "src/sets/a.yaml", flagsource.Ref{Connection: connSrc, Key: setKey}.String())
 	assert.Equal(t, "the flags section of the bootstrap file", flagsource.BootstrapRef().String())
 }
 
 func TestScope(t *testing.T) {
 	t.Parallel()
 
-	scope := flagsource.Scope{Connection: "src", Prefix: "sets/"}
+	scope := flagsource.Scope{Connection: connSrc, Prefix: "sets/"}
 
 	tests := []struct {
 		name string
 		ref  flagsource.Ref
 		want bool
 	}{
-		{name: "below the prefix", ref: flagsource.Ref{Connection: "src", Key: "sets/a.yaml"}, want: true},
-		{name: "another prefix", ref: flagsource.Ref{Connection: "src", Key: "other/a.yaml"}},
-		{name: "another connection", ref: flagsource.Ref{Connection: "b", Key: "sets/a.yaml"}},
+		{name: "below the prefix", ref: flagsource.Ref{Connection: connSrc, Key: setKey}, want: true},
+		{name: "another prefix", ref: flagsource.Ref{Connection: connSrc, Key: "other/a.yaml"}},
+		{name: "another connection", ref: flagsource.Ref{Connection: "b", Key: setKey}},
 		{name: "the bootstrap flag set", ref: flagsource.BootstrapRef()},
 	}
 
@@ -117,7 +128,7 @@ func TestScope(t *testing.T) {
 		})
 	}
 
-	assert.True(t, flagsource.Scope{Connection: "src"}.Contains(flagsource.Ref{Connection: "src", Key: "x"}))
+	assert.True(t, flagsource.Scope{Connection: connSrc}.Contains(flagsource.Ref{Connection: connSrc, Key: "x"}))
 	assert.Equal(t, "src/sets/", scope.String())
 }
 
@@ -132,7 +143,7 @@ func TestShownAndLabel(t *testing.T) {
 		wantShown string
 		wantLabel string
 	}{
-		{name: "plain", text: "sets/a.yaml", wantShown: `"sets/a.yaml"`, wantLabel: "sets/a.yaml"},
+		{name: "plain", text: setKey, wantShown: `"` + setKey + `"`, wantLabel: setKey},
 		{name: "newline", text: "a\nb", wantShown: `"ab"`, wantLabel: `a\nb`},
 		{name: "escape and NUL", text: "a\x1b[0m\x00b", wantShown: `"a[0mb"`, wantLabel: `a\x1b[0m\x00b`},
 		{name: "bidi mark", text: "a\u202eb", wantShown: `"ab"`, wantLabel: "a\\u202eb"},

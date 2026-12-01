@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"math"
 	"net/http"
 	"os"
@@ -21,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // unknownFlagFile is a flag file with one flag that carries count unknown fields, named by prefix.

@@ -23,6 +23,9 @@ const MaxPage = 1000
 
 // ListEntry is one key of a listing.
 type ListEntry struct {
+	// Modified is the modification time the store reports (an S3 LastModified, the mtime of a file); zero when the
+	// store does not say. It is the same for every reader of the store.
+	Modified time.Time
 	// Key is the absolute key, the one a Get takes.
 	Key string
 	// Marker changes when the object changes (an S3 ETag, or the size and modification time of a file). Equal
@@ -31,9 +34,6 @@ type ListEntry struct {
 	Marker string
 	// Size is the size in bytes the store reports.
 	Size int64
-	// Modified is the modification time the store reports (an S3 LastModified, the mtime of a file); zero when the
-	// store does not say. It is the same for every reader of the store.
-	Modified time.Time
 }
 
 // ListPage is the answer of one List: the entries of the page, sorted by key, and where the next page starts.

@@ -11,12 +11,13 @@ import (
 )
 
 const (
-	boundsFile = "version: 2\nconnections:\n  disk: {type: file, path: /srv/control}\n"
-	boundsS3   = "version: 2\nconnections:\n  s3c: {type: s3, region: r, bucket: b}\n"
+	pathPollInterval = "flagSets.pollInterval"
+	boundsFile       = "version: 2\nconnections:\n  disk: {type: file, path: /srv/control}\n"
+	boundsS3         = "version: 2\nconnections:\n  s3c: {type: s3, region: r, bucket: b}\n"
 )
 
-func boundsSets(conn, settings string) string {
-	return "flagSets:\n  sources: [{connection: " + conn + "}]\n" + settings
+func boundsSets(settings string) string {
+	return "flagSets:\n  sources: [{connection: disk}]\n" + settings
 }
 
 // What the bootstrap file accepts for the flag sets is what the change source accepts, at both boundaries, and what
@@ -35,51 +36,57 @@ func TestFlagSetsBounds(t *testing.T) {
 	}{
 		{
 			name:         "interval of one second",
-			doc:          boundsFile + boundsSets("disk", "  pollInterval: 1s\n"),
+			doc:          boundsFile + boundsSets("  pollInterval: 1s\n"),
 			wantInterval: time.Second, wantJitter: 0.1,
 		},
 		{
 			name:    "interval below one second",
-			doc:     boundsFile + boundsSets("disk", "  pollInterval: 999ms\n"),
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.pollInterval",
+			doc:     boundsFile + boundsSets("  pollInterval: 999ms\n"),
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathPollInterval,
 		},
 		{
 			name:         "jitter zero",
-			doc:          boundsFile + boundsSets("disk", "  jitter: 0\n"),
+			doc:          boundsFile + boundsSets("  jitter: 0\n"),
 			wantInterval: time.Minute, wantJitter: 0,
 		},
 		{
 			name:         "jitter just below one",
-			doc:          boundsFile + boundsSets("disk", "  jitter: 0.99\n"),
+			doc:          boundsFile + boundsSets("  jitter: 0.99\n"),
 			wantInterval: time.Minute, wantJitter: 0.99,
 		},
 		{
 			name:    "jitter one",
-			doc:     boundsFile + boundsSets("disk", "  jitter: 1\n"),
+			doc:     boundsFile + boundsSets("  jitter: 1\n"),
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.jitter",
 		},
 		{
 			name:    "jitter negative",
-			doc:     boundsFile + boundsSets("disk", "  jitter: -0.1\n"),
+			doc:     boundsFile + boundsSets("  jitter: -0.1\n"),
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.jitter",
 		},
 		{
 			name:    "no objects allowed",
-			doc:     boundsFile + boundsSets("disk", "  maxObjects: 0\n"),
+			doc:     boundsFile + boundsSets("  maxObjects: 0\n"),
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.maxObjects",
 		},
 		{
 			name:    "negative claim grace",
-			doc:     boundsFile + boundsSets("disk", "  claimGrace: -1s\n"),
+			doc:     boundsFile + boundsSets("  claimGrace: -1s\n"),
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "flagSets.claimGrace",
 		},
 		{
 			name:    "claim grace zero: a duration is positive",
-			doc:     boundsFile + boundsSets("disk", "  claimGrace: 0s\n"),
+			doc:     boundsFile + boundsSets("  claimGrace: 0s\n"),
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "flagSets.claimGrace",
 		},
-		{name: "a source prefix on a file connection", doc: boundsFile + "flagSets:\n  sources: [{connection: disk, prefix: sets/prod/}]\n"},
-		{name: "a source prefix on s3", doc: boundsS3 + "flagSets:\n  sources: [{connection: s3c, prefix: sets/prod/}]\n"},
+		{
+			name: "a source prefix on a file connection",
+			doc:  boundsFile + "flagSets:\n  sources: [{connection: disk, prefix: sets/prod/}]\n",
+		},
+		{
+			name: "a source prefix on s3",
+			doc:  boundsS3 + "flagSets:\n  sources: [{connection: s3c, prefix: sets/prod/}]\n",
+		},
 		{
 			name:    "s3 connection without a region",
 			doc:     "version: 2\nconnections:\n  s3c: {type: s3, bucket: b}\n",
@@ -129,7 +136,11 @@ func TestSkipRelayChecksLeavesOnlyThePollingBounds(t *testing.T) {
 
 	opts := bootstrap.LoadOptions{SkipRelayChecks: true}
 
-	cfg, err := bootstrap.Parse([]byte(boundsFile+boundsSets("disk", "  pollInterval: 500ms\n  jitter: 1\n")), nil, opts)
+	cfg, err := bootstrap.Parse(
+		[]byte(boundsFile+boundsSets("  pollInterval: 500ms\n  jitter: 1\n")),
+		nil,
+		opts,
+	)
 	require.NoError(t, err)
 	assert.Equal(t, 500*time.Millisecond, time.Duration(*cfg.FlagSets.PollInterval))
 	assert.InDelta(t, 1.0, *cfg.FlagSets.Jitter, 0)

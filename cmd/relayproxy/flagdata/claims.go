@@ -32,8 +32,12 @@ func (r *result) content() map[string]flagruntime.Object {
 	for i := range r.objects {
 		obj := &r.objects[i]
 		out[obj.Name] = flagruntime.Object{
-			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: r.bodies[obj.Name], Modified: modifiedOf(obj),
-			Origin: flagruntime.OriginOf(obj.Connection, obj.Key),
+			Kind:     obj.Kind,
+			Format:   obj.Format,
+			Checksum: obj.Checksum.Value,
+			Bytes:    r.bodies[obj.Name],
+			Modified: modifiedOf(obj),
+			Origin:   flagruntime.OriginOf(obj.Connection, obj.Key),
 		}
 	}
 
@@ -201,11 +205,34 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 func (c *Consumer) holdBack(claimants []*claimant, now time.Time) {
 	c.heldBack = 0
 
+	blind, until := c.blindFiles(claimants, now)
+	if blind == "" {
+		return
+	}
+
+	reason := "the flag set file " + blind + " cannot be read yet and may claim the same names or API keys; " +
+		"claims are decided when it is read, or at " + until.UTC().Format(time.RFC3339)
+
+	for _, claim := range claimants {
+		if len(claim.cands) == 0 || claim.unt.ref == flagsource.BootstrapRef() || c.lastGood[claim.unt.id] != nil {
+			continue
+		}
+
+		claim.cands = nil
+		claim.reason = reason
+		c.heldBack++
+	}
+}
+
+// blindFiles records since when each flag set file that cannot be read has no version, and returns the first of
+// them (by name) that is still waited for, with the end of the earliest wait. Empty when nobody is waited for.
+func (c *Consumer) blindFiles(claimants []*claimant, now time.Time) (string, time.Time) {
 	next := map[string]time.Time{}
 
-	var waiting []*claimant
-
-	var until time.Time
+	var (
+		first string
+		until time.Time
+	)
 
 	for _, claim := range claimants {
 		if !claim.unt.unread || len(claim.cands) > 0 {
@@ -220,35 +247,22 @@ func (c *Consumer) holdBack(claimants []*claimant, now time.Time) {
 		next[claim.unt.id] = since
 
 		end := since.Add(c.cfg.ClaimGrace)
-		if c.cfg.ClaimGrace > 0 && now.Before(end) {
-			if waiting == nil || claim.unt.label < waiting[0].unt.label {
-				waiting = append([]*claimant{claim}, waiting...)
-			}
+		if c.cfg.ClaimGrace <= 0 || !now.Before(end) {
+			continue
+		}
 
-			if until.IsZero() || end.Before(until) {
-				until = end
-			}
+		if first == "" || claim.unt.label < first {
+			first = claim.unt.label
+		}
+
+		if until.IsZero() || end.Before(until) {
+			until = end
 		}
 	}
 
 	c.blindSince = next
 
-	if len(waiting) == 0 {
-		return
-	}
-
-	reason := "the flag set file " + waiting[0].unt.label + " cannot be read yet and may claim the same names or API keys; " +
-		"claims are decided when it is read, or at " + until.UTC().Format(time.RFC3339)
-
-	for _, claim := range claimants {
-		if len(claim.cands) == 0 || claim.unt.ref == flagsource.BootstrapRef() || c.lastGood[claim.unt.id] != nil {
-			continue
-		}
-
-		claim.cands = nil
-		claim.reason = reason
-		c.heldBack++
-	}
+	return first, until
 }
 
 // record remembers who holds what in the generation that is now computed, and keeps a name or an API key that its
@@ -258,7 +272,11 @@ func (c *Consumer) record(selected []*variant, origins []string, now time.Time) 
 
 	for i, vari := range selected {
 		noteClaims(
-			vari, holder{id: setObjectName(origins[i]), origin: flagsource.Label(origins[i])}, owner, keyOwner, pubOwner,
+			vari,
+			holder{id: setObjectName(origins[i]), origin: flagsource.Label(origins[i])},
+			owner,
+			keyOwner,
+			pubOwner,
 		)
 	}
 
@@ -554,45 +572,9 @@ func (c *Consumer) move(contest []*claimant, hold holder, label string, until ti
 
 // assemble builds the generation of the chosen versions and validates it as a whole.
 func (c *Consumer) assemble(selected []*variant, origins []string) (*result, error) {
-	byName := map[string]struct{}{}
-	bodies := map[string][]byte{}
-	distinct := map[string]int64{}
-
-	var (
-		objects []controlplane.ManifestObject
-		flags   int
-	)
-
-	docs := make([]*controlplane.FlagSetDocument, 0, len(selected))
-
-	order := make([]int, len(selected))
-	for i := range order {
-		order[i] = i
-	}
-
-	slices.SortFunc(order, func(a, b int) int { return strings.Compare(origins[a], origins[b]) })
-
-	for _, idx := range order {
-		docs = append(docs, selected[idx].doc)
-
-		for i := range selected[idx].objs {
-			obj := &selected[idx].objs[i]
-			if _, dup := byName[obj.obj.Name]; dup {
-				continue
-			}
-
-			byName[obj.obj.Name] = struct{}{}
-			objects = append(objects, obj.obj)
-			bodies[obj.obj.Name] = obj.body
-			distinct[obj.obj.Checksum.Value] = obj.obj.Size
-			flags += obj.flags
-		}
-	}
-
-	var total int64
-	for _, size := range distinct {
-		total += size
-	}
+	col := collectObjects(selected, origins)
+	objects, distinct := col.objects, col.distinct
+	total := sumOf(distinct)
 
 	switch {
 	case len(objects) > c.cfg.MaxObjects:
@@ -611,7 +593,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 
 	err := controlplane.ValidateManifest(manifest, controlplane.WithMaxObjects(c.cfg.MaxObjects))
 	if err == nil {
-		err = controlplane.ValidateFlagSetDocuments(docs, manifest)
+		err = controlplane.ValidateFlagSetDocuments(col.docs, manifest)
 	}
 
 	if err != nil {
@@ -635,7 +617,11 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 	sum := sha256.Sum256(canonical)
 
 	return &result{
-		objects: objects, bodies: bodies, sum: hex.EncodeToString(sum[:]), flagSets: len(docs), flags: flags,
+		objects:  objects,
+		bodies:   col.bodies,
+		sum:      hex.EncodeToString(sum[:]),
+		flagSets: len(col.docs),
+		flags:    col.flags,
 	}, nil
 }
 
@@ -646,4 +632,59 @@ func modifiedOf(obj *controlplane.ManifestObject) time.Time {
 	}
 
 	return *obj.Modified
+}
+
+// sumOf is the total of the sizes.
+func sumOf(sizes map[string]int64) int64 {
+	var total int64
+	for _, size := range sizes {
+		total += size
+	}
+
+	return total
+}
+
+// collected is what the chosen versions are made of: the flag set documents, the distinct objects with their bodies,
+// and the sizes by checksum.
+type collected struct {
+	bodies   map[string][]byte
+	distinct map[string]int64
+	objects  []controlplane.ManifestObject
+	docs     []*controlplane.FlagSetDocument
+	flags    int
+}
+
+// collectObjects lists the objects of the chosen versions once each, in the order of the names of their files.
+func collectObjects(selected []*variant, origins []string) *collected {
+	col := &collected{
+		bodies: map[string][]byte{}, distinct: map[string]int64{},
+		docs: make([]*controlplane.FlagSetDocument, 0, len(selected)),
+	}
+	byName := map[string]struct{}{}
+
+	order := make([]int, len(selected))
+	for i := range order {
+		order[i] = i
+	}
+
+	slices.SortFunc(order, func(a, b int) int { return strings.Compare(origins[a], origins[b]) })
+
+	for _, idx := range order {
+		col.docs = append(col.docs, selected[idx].doc)
+
+		for i := range selected[idx].objs {
+			obj := &selected[idx].objs[i]
+			if _, dup := byName[obj.obj.Name]; dup {
+				continue
+			}
+
+			byName[obj.obj.Name] = struct{}{}
+			col.objects = append(col.objects, obj.obj)
+			col.bodies[obj.obj.Name] = obj.body
+			col.distinct[obj.obj.Checksum.Value] = obj.obj.Size
+			col.flags += obj.flags
+		}
+	}
+
+	return col
 }

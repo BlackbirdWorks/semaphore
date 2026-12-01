@@ -84,8 +84,8 @@ semaphore_flags_rejected{reason="kept"} 0
 	), "no flag reaches the engine to be rejected there")
 
 	status := rig.core.Status().FlagSources.Data
-	assert.Equal(t, 1, len(status.Invalid))
-	assert.True(t, strings.Contains(status.Invalid[0].Reason, "flag"), status.Invalid[0].Reason)
+	require.Len(t, status.Invalid, 1)
+	assert.Contains(t, status.Invalid[0].Reason, "flag")
 
 	for _, secret := range []string{tenantKey, adminKey} {
 		assert.NotContains(t, logs.all(), secret)

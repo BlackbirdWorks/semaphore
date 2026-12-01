@@ -147,7 +147,11 @@ func (c *Consumer) variantOf(event *flagsource.Event) (*variant, error) {
 
 		format, ok := flagsource.FormatOf(item.Ref.Key, string(item.Kind))
 		if !ok {
-			return nil, problemf("%s %s: the extension of the key is not usable", item.Kind, flagsource.Label(item.Ref.String()))
+			return nil, problemf(
+				"%s %s: the extension of the key is not usable",
+				item.Kind,
+				flagsource.Label(item.Ref.String()),
+			)
 		}
 
 		sum := controlplane.ChecksumOf(item.Bytes)

@@ -664,7 +664,8 @@ func withChecksums(content *Content) *Content {
 		Objects:    make(map[string]Object, len(content.Objects)),
 	}
 
-	for name, obj := range content.Objects {
+	for name := range content.Objects {
+		obj := content.Objects[name]
 		if obj.state() == ObjectOK {
 			obj.Checksum = obj.checksum()
 		}

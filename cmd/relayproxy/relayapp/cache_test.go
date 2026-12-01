@@ -3,8 +3,6 @@ package relayapp_test
 import (
 	"encoding/json"
 	"errors"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
 )
@@ -195,7 +195,9 @@ func TestRunRestartsOnTheLastAppliedGenerationWhenTheStoreIsDown(t *testing.T) {
 	takeDown(t, first.store)
 
 	second := startRelay(t, &rigOptions{
-		extra: "auth:\n  adminKeys: [" + adminKey + "]\n", shareStore: first.store, flags: []string{"--cache-dir=" + cacheDir},
+		extra:      "auth:\n  adminKeys: [" + adminKey + "]\n",
+		shareStore: first.store,
+		flags:      []string{"--cache-dir=" + cacheDir},
 	})
 	second.awaitRound(func(flagruntime.RoundResult) bool { return true })
 
@@ -286,13 +288,13 @@ func send(ch chan struct{}) bool {
 
 // takeDown makes the directory of the store unreadable, as a store that is down: every listing fails. An empty store
 // is not a store that is down, its first pass is an empty generation that replaces the restored one.
-func takeDown(t *testing.T, s *store) {
+func takeDown(t *testing.T, held *store) {
 	t.Helper()
 
 	if os.Geteuid() == 0 {
 		t.Skip("a store directory that can not be read needs a user without the right to read it")
 	}
 
-	require.NoError(t, os.Chmod(s.dir, 0o000))
-	t.Cleanup(func() { _ = os.Chmod(s.dir, 0o750) })
+	require.NoError(t, os.Chmod(held.dir, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(held.dir, 0o750) })
 }

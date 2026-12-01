@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	fsSet  = "flagsets/one.yaml"
-	fsFlag = "flags/a.yaml"
+	flagsDir = "flags"
+	fsSet    = "flagsets/one.yaml"
+	fsFlag   = "flags/a.yaml"
 )
 
 // fileChain is a change source and a consumer on a directory, as the `file` connection reads it.
@@ -141,7 +142,9 @@ func (s *tearingStore) Get(ctx context.Context, req manifestreader.GetRequest) (
 	obj, err := s.ObjectStore.Get(ctx, req)
 	if err == nil && req.Key == fsFlag && s.arm.CompareAndSwap(true, false) {
 		path := filepath.Join(s.root, filepath.FromSlash(fsFlag))
-		if appendErr := appendTo(path, "# torn\n"); appendErr != nil {
+
+		appendErr := appendTo(path, "# torn\n")
+		if appendErr != nil {
 			return manifestreader.Object{}, appendErr
 		}
 	}
@@ -209,8 +212,8 @@ func TestFileStore_TornReadIsUnreadableForThePass(t *testing.T) {
 }
 
 // configMapMount lays a directory out as kubelet lays out a ConfigMap volume: the files live in a versioned directory,
-// ..data is a link to it, and each top-level name is a link through ..data. A new version is a new directory, a new link
-// renamed over ..data, and the old directory removed.
+// ..data is a link to it, and each top-level name is a link through ..data. A new version is a new directory, a new
+// link renamed over ..data, and the old directory removed.
 type configMapMount struct {
 	root    string
 	current string
@@ -228,7 +231,7 @@ func (m *configMapMount) publish(t *testing.T, version string, files map[string]
 	require.NoError(t, os.Rename(filepath.Join(m.root, "..data_tmp"), filepath.Join(m.root, "..data")))
 
 	if m.current == "" {
-		for _, top := range []string{"flagsets", "flags"} {
+		for _, top := range []string{"flagsets", flagsDir} {
 			require.NoError(t, os.Symlink("..data/"+top, filepath.Join(m.root, top)))
 		}
 	} else {
