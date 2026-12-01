@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // DefaultSyncInterval is the pause between two checks of a source.
@@ -152,7 +153,7 @@ func Sync(ctx context.Context, store Store, target *Target, src *ObjectSource, o
 
 	wait := opts.Wait
 	if wait == nil {
-		wait = waitTimer
+		wait = ctxwait.Sleep
 	}
 
 	failures := 0

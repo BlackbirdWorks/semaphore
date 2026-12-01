@@ -7,7 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
-	"github.com/blackbirdworks/semaphore/internal/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
 // RawHandler is the handler of an endpoint that is served without huma: it reads the request and writes the

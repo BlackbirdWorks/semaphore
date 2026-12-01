@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
-	"github.com/blackbirdworks/semaphore/pkgs/evalcore"
 )
 
 // progressiveHashRange is the number of buckets of a progressive rollout: 100% is 100 * PercentageMultiplier.

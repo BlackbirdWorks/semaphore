@@ -43,7 +43,7 @@ func (s *scanner) remember(pkgs []listedPackage) {
 // interface, and to a type that is, by name, an interface of the module. The operand is not looked at (its type is
 // unknown), so an assertion of a port to a standard-library interface in such a file is left to review.
 func (s *scanner) syntactic(ctx context.Context, dir string, build Build) error {
-	pkgs, err := list(ctx, dir, build, []string{"./..."}, nil)
+	pkgs, err := list(ctx, dir, build, []string{allPackages}, nil)
 	if err != nil {
 		return err
 	}

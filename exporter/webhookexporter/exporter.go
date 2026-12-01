@@ -13,8 +13,9 @@ import (
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal"
-	"github.com/blackbirdworks/semaphore/internal/signer"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/signer"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 var (
@@ -44,7 +45,7 @@ var _ exporter.Exporter = &Exporter{}
 //	   ]
 //	 }
 type Exporter struct {
-	httpClient internal.HTTPClient
+	httpClient httpclient.HTTPClient
 	// Meta information that you want to send to your webhook (not mandatory)
 	Meta map[string]string
 	// Headers (optional) the list of Headers to send to the endpoint
@@ -73,7 +74,7 @@ func (f *Exporter) Export(
 ) error {
 	f.init.Do(func() {
 		if f.httpClient == nil {
-			f.httpClient = internal.DefaultHTTPClient()
+			f.httpClient = httpclient.DefaultHTTPClient()
 		}
 
 		if f.Meta == nil {
@@ -110,7 +111,7 @@ func (f *Exporter) Export(
 	request, err := http.NewRequestWithContext(
 		ctx, http.MethodPost, f.EndpointURL, io.NopCloser(bytes.NewReader(payload)))
 	if err != nil {
-		return fmt.Errorf("building the webhook request: %w", internal.RedactURLError(err))
+		return fmt.Errorf("building the webhook request: %w", urlredact.RedactURLError(err))
 	}
 
 	request.Header = f.Headers
@@ -118,7 +119,7 @@ func (f *Exporter) Export(
 	// Log if something went wrong while calling the webhook.
 	if err != nil {
 		// the endpoint URL may carry a secret and net/http errors embed it.
-		return fmt.Errorf("calling the webhook: %w", internal.RedactURLError(err))
+		return fmt.Errorf("calling the webhook: %w", urlredact.RedactURLError(err))
 	}
 
 	defer func() { _ = response.Body.Close() }()

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 var (
@@ -40,7 +40,7 @@ func NewEventStream(baseURL string, inactivityDelaySec int) (EventStream, error)
 
 	parsedURL, err := url.Parse(baseURL)
 	if err != nil {
-		return EventStream{}, fmt.Errorf("%w: %w", ErrEventStreamBaseURL, internal.RedactURLError(err))
+		return EventStream{}, fmt.Errorf("%w: %w", ErrEventStreamBaseURL, urlredact.RedactURLError(err))
 	}
 
 	if (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {

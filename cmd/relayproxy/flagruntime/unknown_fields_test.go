@@ -11,7 +11,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 func TestBuilder_ObjectUnknownFields(t *testing.T) {
@@ -126,7 +125,7 @@ func TestBuilder_ObjectUnknownFields(t *testing.T) {
 			wantKind:   flagruntime.KindFlags,
 			wantCount:  1,
 			wantValue:  int(1),
-			wantPaths:  []string{"f." + strings.Repeat("k", manifestreader.MaxUnknownFieldPathBytes-2)},
+			wantPaths:  []string{"f." + strings.Repeat("k", flagruntime.MaxUnknownFieldPathBytes-2)},
 			build: func(t *testing.T) objs {
 				t.Helper()
 
@@ -201,7 +200,7 @@ func TestBuilder_ObjectUnknownFields(t *testing.T) {
 			assert.Equal(t, tt.wantPaths, status.UnknownFieldPaths)
 
 			for _, fieldPath := range status.UnknownFieldPaths {
-				assert.LessOrEqual(t, len(fieldPath), manifestreader.MaxUnknownFieldPathBytes)
+				assert.LessOrEqual(t, len(fieldPath), flagruntime.MaxUnknownFieldPathBytes)
 				assert.True(t, utf8.ValidString(fieldPath))
 				assert.NotContains(t, fieldPath, "\n")
 			}

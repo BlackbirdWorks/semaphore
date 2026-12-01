@@ -15,7 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 var _ exporter.Exporter = &Exporter{}
@@ -74,7 +74,7 @@ func (f *Exporter) Export(
 	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
-	ctx = internal.ContextOrBackground(ctx)
+	ctx = nilguard.ContextOrBackground(ctx)
 
 	if f.Bucket == "" {
 		return errNoBucket

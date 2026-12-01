@@ -19,8 +19,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
@@ -54,7 +55,7 @@ type Retriever struct {
 	rateLimitReset time.Time
 	tokenExpiresAt time.Time
 	// httpClient is the http.Client if you want to override it.
-	httpClient     internal.HTTPClient
+	httpClient     httpclient.HTTPClient
 	Branch         string // default is main
 	FilePath       string
 	GithubToken    string
@@ -173,7 +174,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 // SetHTTPClient is here if you want to override the default [http.Client] we are using.
 // It is also used for the tests.
-func (r *Retriever) SetHTTPClient(client internal.HTTPClient) {
+func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
 	r.httpClient = client
 }
 
@@ -429,7 +430,7 @@ func (r *Retriever) apiURL(elem ...string) (*url.URL, error) {
 
 	parsedURL, err := url.Parse(baseURL)
 	if err != nil {
-		return nil, fmt.Errorf("invalid base URL: %w", internal.RedactURLError(err))
+		return nil, fmt.Errorf("invalid base URL: %w", urlredact.RedactURLError(err))
 	}
 
 	parsedURL.Path = path.Join(append([]string{parsedURL.Path}, elem...)...)

@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"cmp"
 	"strconv"
 	"time"
 )
@@ -157,7 +158,7 @@ func ValidateSegments(doc *SegmentsDocument) error {
 		return ErrNilDocument
 	}
 
-	err := checkHeader(orDefault(doc.APIVersion, APIVersion), orDefault(doc.Kind, DocumentKindSegments),
+	err := checkHeader(cmp.Or(doc.APIVersion, APIVersion), cmp.Or(doc.Kind, DocumentKindSegments),
 		DocumentKindSegments)
 	if err != nil {
 		return err

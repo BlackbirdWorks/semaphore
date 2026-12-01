@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // DefaultNotifierQueueSize is the number of changes that wait for one notifier.
@@ -67,7 +67,7 @@ type notifyState struct {
 // NewNotifications returns a worker with no notifier.
 func NewNotifications(config *NotificationsConfig) *Notifications {
 	cfg := *config
-	cfg.Logger = internal.LoggerOrDiscard(cfg.Logger)
+	cfg.Logger = nilguard.LoggerOrDiscard(cfg.Logger)
 
 	if cfg.QueueSize <= 0 {
 		cfg.QueueSize = DefaultNotifierQueueSize

@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/blackbirdworks/semaphore/internal"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // DefaultExporterCleanQueueInterval is the interval at which the exporter queues are cleaned.
@@ -133,7 +133,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 	}
 
 	mgr := &managerImpl[T]{
-		logger:     internal.LoggerOrDiscard(logger),
+		logger:     nilguard.LoggerOrDiscard(logger),
 		flushEnded: make(chan struct{}),
 		stopCh:     make(chan struct{}),
 		dropSignal: make(chan struct{}, 1),
