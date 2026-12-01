@@ -217,7 +217,7 @@ func TestBuilderClientOptions(t *testing.T) {
 	t.Parallel()
 
 	kinds := []struct {
-		count func(*events.ExporterDef) int
+		count func(testing.TB, *events.ExporterDef) int
 		name  string
 		conn  bootstrap.Connection
 		exp   bootstrap.Exporter
@@ -227,7 +227,7 @@ func TestBuilderClientOptions(t *testing.T) {
 			name: "sqs", exp: bootstrap.Exporter{Kind: bootstrap.ExporterSQS, Connection: connTraced},
 			conn: bootstrap.Connection{SQS: &bootstrap.SQSConnection{Type: bootstrap.TypeSQS, QueueURL: "http://q/q"}},
 			spec: &connection.AWSSpec{Type: connection.KindSQS, Region: "us-east-1"},
-			count: func(d *events.ExporterDef) int {
+			count: func(t testing.TB, d *events.ExporterDef) int {
 				return len(inner[*sqsexporter.Exporter](t, d).SQSClientOptions)
 			},
 		},
@@ -236,7 +236,7 @@ func TestBuilderClientOptions(t *testing.T) {
 			exp:  bootstrap.Exporter{Kind: bootstrap.ExporterKinesis, Connection: connTraced, StreamName: "s"},
 			conn: bootstrap.Connection{Kinesis: &bootstrap.KinesisConnection{Type: bootstrap.TypeKinesis}},
 			spec: &connection.AWSSpec{Type: connection.KindKinesis, Region: "us-east-1"},
-			count: func(d *events.ExporterDef) int {
+			count: func(t testing.TB, d *events.ExporterDef) int {
 				return len(inner[*kinesisexporter.Exporter](t, d).KinesisOptions)
 			},
 		},
@@ -246,7 +246,7 @@ func TestBuilderClientOptions(t *testing.T) {
 			},
 			conn: bootstrap.Connection{Redshift: &bootstrap.RedshiftConnection{Type: bootstrap.TypeRedshift}},
 			spec: &connection.AWSSpec{Type: connection.KindRedshift, Region: "us-east-1"},
-			count: func(d *events.ExporterDef) int {
+			count: func(t testing.TB, d *events.ExporterDef) int {
 				return len(inner[*redshiftexporter.Exporter](t, d).RedshiftOptions)
 			},
 		},
@@ -279,7 +279,7 @@ func TestBuilderClientOptions(t *testing.T) {
 					want = 1
 				}
 
-				assert.Equal(t, want, tt.count(&built[0]))
+				assert.Equal(t, want, tt.count(t, &built[0]))
 			})
 		}
 	}
