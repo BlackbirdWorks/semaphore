@@ -1647,7 +1647,7 @@
     "contact": {
       "name": "Semaphore relay proxy"
     },
-    "description": "# Introduction\n\nThis API is documented in **OpenAPI format** and describe the REST API of the **Semaphore relay proxy**.\n\nThe relay proxy is a component to evaluate your feature flags remotely when using **Semaphore**.  \nThis API is mostly used by all the OpenFeature providers.\n\nThe endpoints that a client SDK calls (`/ofrep`, `/v1`, `/stream`, `/ws`) are served by the main listener. The admin, monitoring, probe, profiler and manifest endpoints (`/admin`, `/health`, `/info`, `/metrics`, `/livez`, `/readyz`, `/startupz`, `/debug/pprof`, `/openfeature`) are served by the ops listener only, which is off unless it is defined.",
+    "description": "# Introduction\n\nThis API is documented in **OpenAPI format** and describe the REST API of the **Semaphore relay proxy**.\n\nThe relay proxy is a component to evaluate your feature flags remotely when using **Semaphore**.  \nThis API is mostly used by all the OpenFeature providers.\n\nThe endpoints that a client SDK calls (`/ofrep`, `/v1`, `/stream`, `/ws`) are served by the main listener. The health and probe endpoints (`/health`, `/livez`, `/readyz`, `/startupz`) are served by the main listener, and by the ops listener when there is one. The admin, info, metrics, profiler and manifest endpoints (`/admin`, `/info`, `/metrics`, `/debug/pprof`, `/openfeature`) are served by the ops listener only, which is off unless it is defined. This document is served by the ops listener.",
     "license": {
       "name": "MIT",
       "url": "https://github.com/BlackbirdWorks/semaphore/blob/main/LICENSE"
