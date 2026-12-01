@@ -15,6 +15,9 @@ import (
 
 const (
 	aEqOne = "a eq 1"
+	// termsAtTokenLimit is the most terms of termsRule that fit in MaxTokens: a term is 8 tokens (the blanks are
+	// tokens), and the last one has no "or" and its blank after it.
+	termsAtTokenLimit = (parser.MaxTokens + 3) / 8
 )
 
 // parenNest wraps the term "a eq 1" in depth pairs of parentheses.
@@ -22,7 +25,7 @@ func parenNest(depth int) string {
 	return strings.Repeat("(", depth) + aEqOne + strings.Repeat(")", depth)
 }
 
-// termsRule joins n terms with "or": 4n-1 tokens.
+// termsRule joins n terms with "or": 8n-3 tokens.
 func termsRule(n int) string {
 	return strings.Repeat(aEqOne+" or ", n-1) + aEqOne
 }
@@ -61,12 +64,12 @@ func TestNewEvaluator_Limits(t *testing.T) {
 		},
 		{
 			name: "depth over the limit, not valid", rule: strings.Repeat("(", 2000),
-			wantLimit: parser.LimitNesting, wantValue: 2000, wantMax: parser.MaxNestingDepth,
+			wantLimit: parser.LimitNesting, wantValue: parser.MaxNestingDepth + 1, wantMax: parser.MaxNestingDepth,
 		},
 		{
 			name:      "depth of brackets and parentheses add up",
 			rule:      strings.Repeat("(", parser.MaxNestingDepth) + strings.Repeat("[", 5),
-			wantLimit: parser.LimitNesting, wantValue: parser.MaxNestingDepth + 5, wantMax: parser.MaxNestingDepth,
+			wantLimit: parser.LimitNesting, wantValue: parser.MaxNestingDepth + 1, wantMax: parser.MaxNestingDepth,
 		},
 		{
 			name: "depth of not (", rule: strings.Repeat("not (", parser.MaxNestingDepth+1),
@@ -81,13 +84,13 @@ func TestNewEvaluator_Limits(t *testing.T) {
 		},
 		{
 			name: "path over the limit, not valid", rule: strings.Repeat("a.", 5000),
-			wantLimit: parser.LimitPath, wantValue: 5001, wantMax: parser.MaxPathDepth,
+			wantLimit: parser.LimitPath, wantValue: parser.MaxPathDepth + 1, wantMax: parser.MaxPathDepth,
 		},
 		{name: "a version is not a path", rule: "a eq " + strings.Repeat("1.", 100) + "1", wantSyntax: true},
-		{name: "terms at the limit", rule: termsRule((parser.MaxTokens + 1) / 4)},
+		{name: "terms at the limit", rule: termsRule(termsAtTokenLimit)},
 		{
-			name: "terms over the limit", rule: termsRule((parser.MaxTokens+1)/4 + 1),
-			wantLimit: parser.LimitTokens, wantValue: parser.MaxTokens + 3, wantMax: parser.MaxTokens,
+			name: "terms over the limit", rule: termsRule(termsAtTokenLimit + 1),
+			wantLimit: parser.LimitTokens, wantValue: parser.MaxTokens + 1, wantMax: parser.MaxTokens,
 		},
 		{
 			name: "list over the limit", rule: intListRule(parser.MaxListElements + 1),
@@ -103,7 +106,7 @@ func TestNewEvaluator_Limits(t *testing.T) {
 		{
 			name:      "hyphens in a run count as tokens",
 			rule:      "a eq " + strings.Repeat("1-", parser.MaxTokens) + "1",
-			wantLimit: parser.LimitTokens, wantValue: parser.MaxTokens + 3, wantMax: parser.MaxTokens,
+			wantLimit: parser.LimitTokens, wantValue: parser.MaxTokens + 1, wantMax: parser.MaxTokens,
 		},
 		{
 			name:      "hyphens in a list count as elements",
@@ -126,21 +129,21 @@ func TestNewEvaluator_Limits(t *testing.T) {
 		{
 			name:      "escaped backslash ends the string at the next quote",
 			rule:      `a eq "\\" ` + strings.Repeat("(", 500),
-			wantLimit: parser.LimitNesting, wantValue: 500, wantMax: parser.MaxNestingDepth,
+			wantLimit: parser.LimitNesting, wantValue: parser.MaxNestingDepth + 1, wantMax: parser.MaxNestingDepth,
 		},
 		{
 			name: "unicode escape stays in the string",
 			rule: `a eq "é` + strings.Repeat("(", 500) + `"`,
 		},
 		{
-			name:      "a bad escape ends the string: the lexer fails there",
-			rule:      `a eq "\q ` + strings.Repeat("(", 500) + `"`,
-			wantLimit: parser.LimitNesting, wantValue: 500, wantMax: parser.MaxNestingDepth,
+			name:       "a bad escape is a lexer error: nothing after it is read",
+			rule:       `a eq "\q ` + strings.Repeat("(", 500) + `"`,
+			wantSyntax: true,
 		},
 		{
-			name:      "a bad unicode escape ends the string",
-			rule:      `a eq "\u12G4 ` + strings.Repeat("(", 500) + `"`,
-			wantLimit: parser.LimitNesting, wantValue: 500, wantMax: parser.MaxNestingDepth,
+			name:       "a bad unicode escape is a lexer error",
+			rule:       `a eq "\u12G4 ` + strings.Repeat("(", 500) + `"`,
+			wantSyntax: true,
 		},
 		{
 			name: "a short unicode escape at the end", rule: `a eq "\u12`, wantSyntax: true,
@@ -151,21 +154,21 @@ func TestNewEvaluator_Limits(t *testing.T) {
 			rule: `a eq "` + strings.Repeat("(", 500), wantSyntax: true,
 		},
 		{
-			name:      "single quote is not a string",
-			rule:      `a eq '` + strings.Repeat("(", 500) + `'`,
-			wantLimit: parser.LimitNesting, wantValue: 500, wantMax: parser.MaxNestingDepth,
+			name:       "single quote is a lexer error",
+			rule:       `a eq '` + strings.Repeat("(", 500) + `'`,
+			wantSyntax: true,
 		},
 		{
-			name:      "multi-byte runes do not hide a parenthesis",
-			rule:      "é eq \"ü\" " + strings.Repeat("(", 500),
-			wantLimit: parser.LimitNesting, wantValue: 500, wantMax: parser.MaxNestingDepth,
+			name:       "a multi-byte rune outside a string is a lexer error",
+			rule:       "é eq \"ü\" " + strings.Repeat("(", 500),
+			wantSyntax: true,
 		},
 		{
 			name: "multi-byte runes in a string", rule: `a eq "` + strings.Repeat("é(", 500) + `"`,
 		},
 		{
 			name: "a lone surrogate and NUL bytes", rule: "a eq \"\xed\xa0\x80\x00\"" + strings.Repeat("(", 500),
-			wantLimit: parser.LimitNesting, wantValue: 500, wantMax: parser.MaxNestingDepth,
+			wantLimit: parser.LimitNesting, wantValue: parser.MaxNestingDepth + 1, wantMax: parser.MaxNestingDepth,
 		},
 		{name: "empty rule", rule: "", wantSyntax: true},
 	}
@@ -277,39 +280,39 @@ func TestNewEvaluator_LimitsAllocationsBudget(t *testing.T) {
 		wantAllocs float64
 		wantMiB    float64
 	}{
-		{name: "1 term", rule: termsRule(1), wantAllocs: 94, wantMiB: 0.01},
-		{name: "5 terms", rule: termsRule(5), wantAllocs: 275, wantMiB: 0.02},
-		{name: "20 terms", rule: termsRule(20), wantAllocs: 878, wantMiB: 0.06},
+		{name: "1 term", rule: termsRule(1), wantAllocs: 97, wantMiB: 0.01},
+		{name: "5 terms", rule: termsRule(5), wantAllocs: 286, wantMiB: 0.02},
+		{name: "20 terms", rule: termsRule(20), wantAllocs: 918, wantMiB: 0.06},
 		{
 			name:       "nesting at the limit",
 			rule:       "not " + parenNest(parser.MaxNestingDepth),
-			wantAllocs: 2096,
+			wantAllocs: 2099,
 			wantMiB:    0.16,
 		},
-		{name: "path at the limit", rule: pathRule(parser.MaxPathDepth), wantAllocs: 567, wantMiB: 0.03},
+		{name: "path at the limit", rule: pathRule(parser.MaxPathDepth), wantAllocs: 570, wantMiB: 0.03},
 		{
 			name:       "list of equal ints at the limit",
 			rule:       intListRule(parser.MaxListElements),
-			wantAllocs: 4500148,
+			wantAllocs: 4500149,
 			wantMiB:    351.3,
 		},
 		{
 			name:       "list of strings at the limit",
 			rule:       "a in [" + strings.Join(strList, ",") + "]",
-			wantAllocs: 4000760,
+			wantAllocs: 4000731,
 			wantMiB:    413.7,
 		},
-		{name: "tokens at the limit", rule: termsRule((parser.MaxTokens + 1) / 4), wantAllocs: 500113, wantMiB: 40.6},
+		{name: "tokens at the limit", rule: termsRule(termsAtTokenLimit), wantAllocs: 525114, wantMiB: 40.8},
 		{
 			name:       "one string literal at the length limit",
 			rule:       `a eq "` + strings.Repeat("x", parser.MaxQueryBytes-8) + `"`,
-			wantAllocs: 116,
+			wantAllocs: 95,
 			wantMiB:    48,
 		},
 		{
 			name:       "whitespace at the length limit",
 			rule:       aEqOne + strings.Repeat(" ", parser.MaxQueryBytes-len(aEqOne)),
-			wantAllocs: 94,
+			wantAllocs: 97,
 			wantMiB:    8,
 		},
 	}

@@ -331,21 +331,21 @@ Every main path has a test, `Test..._AllocationsBudget`, with the number of allo
 
 The language is parsed by a generated ANTLR parser and compiled once for each distinct text. Hostile and realistic figures, from the benchmarks of `rules/parser` (`ops_bench_test.go`, `complex_bench_test.go`, `in_bench_test.go`). The allocation counts are exact; the times were taken one run each on a machine that was not idle, so read them as indicative.
 
-- Limits before parsing: `NewEvaluator` reads the text once and refuses a query over a limit (length 8 MiB, nesting 200, path 32 segments, 500,000 list elements, 50,000 tokens outside lists). The generated parser recurses once for each level of nesting, and 2,000,000 levels overflow the stack (a fatal error that `recover` does not catch); 200 levels use 0.5 MB. The cost of the worst query that each limit accepts is a row of `TestNewEvaluator_LimitsAllocationsBudget`:
+- Limits before parsing: `NewEvaluator` refuses a query over 8 MiB, and counts the other limits on the tokens of the generated lexer, as it reads them, before the parser runs (nesting 200, path 32 segments, 500,000 list elements, 100,000 tokens outside lists). The first token over a limit, and the first byte that no token starts with, stops the lexer. The generated parser recurses once for each level of nesting, and 2,000,000 levels overflow the stack (a fatal error that `recover` does not catch); 200 levels use 0.5 MB. The cost of the worst query that each limit accepts is a row of `TestNewEvaluator_LimitsAllocationsBudget`:
 
   | Worst accepted query | Allocations | Heap allocated |
   |---|---|---|
-  | 1, 5, 20 terms | 94, 275, 878 | 0.01, 0.02, 0.06 MiB |
-  | nesting 200 | 2,096 | 0.16 MiB |
-  | path of 32 segments (27 s at 8,000 segments before) | 567 | 0.03 MiB |
+  | 1, 5, 20 terms | 97, 286, 918 | 0.01, 0.02, 0.06 MiB |
+  | nesting 200 | 2,099 | 0.16 MiB |
+  | path of 32 segments (27 s at 8,000 segments before) | 570 | 0.03 MiB |
   | 500,000 equal ints | 4.5 million | 351 MiB |
   | 500,000 strings | 4.0 million | 414 MiB |
-  | 50,000 tokens (12,500 terms) | 500,000 | 41 MiB |
-  | one string of 8 MiB | 116 | 48 MiB |
-  | 8 MiB of blanks | 94 | 8 MiB |
+  | 100,000 tokens (12,500 terms) | 525,000 | 41 MiB |
+  | one string of 8 MiB | 95 | 48 MiB |
+  | 8 MiB of blanks | 97 | 8 MiB |
 
-- The scan follows the lexer, not a guess: a double-quoted string is skipped with its escapes, a backslash that is not a valid escape ends the string (the lexer fails there), and a single quote is an ordinary symbol, because the grammar has no other quote, comment or regular expression syntax.
-- The attribute path stays recursive in the grammar (`attrPath : ATTRNAME subAttr?`). The tool that generates the parser (ANTLR 4.13.2, `gen.sh`) is not installed on the build machines, and generated code is not edited by hand, so the quadratic cost is bounded by the path limit instead.
+- There is one tokenizer: the generated lexer. The limits are computed from its tokens, so they cannot disagree with it (an earlier scan of the text did, and was bypassed with paths that start with `_`, `:`, `.`, `-` or a digit, and with a junk byte between paths). The path limit counts the attribute names that the dots of the grammar join (`attrPath : ATTRNAME subAttr?`). A byte that starts no token is a syntax error, reported once: the lexer does not drop it and go on, and the parser stops at its first error.
+- The attribute path stays recursive in the grammar (`attrPath : ATTRNAME subAttr?`). The tool that generates the parser (ANTLR 4.13.2, `gen.sh`) is not installed on the build machines, and generated code is not edited by hand, so the quadratic cost is bounded by the path limit instead (32 segments, counted on the lexer's tokens).
 - A list of equal elements made the hash set quadratic (500,000 equal ints took 58 s): an element that is in the table already is no longer added.
 - The debug error is not built by `Process`. A missing attribute went from 368 ns and 5 allocations to 37 ns and none, a type mismatch from 330 to 440 ns and 5 to 6 allocations to 37 to 44 ns and none. `ProcessDebug` returns it as the result of the call.
 - A string literal is lower-cased once at compile (an upper-case literal: 108 ns and 1 allocation, then 48 ns and none). The upper-case context value still allocates once.

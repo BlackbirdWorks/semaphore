@@ -1052,6 +1052,15 @@ func testProcessConcurrentStaleList(t *testing.T) {
 	}
 }
 
+const (
+	// maxAllocsPerByte and maxAllocsConstant bound the allocations of NewEvaluator by the length of the rule: the
+	// worst shapes that the limits accept cost about 10 allocations for each byte.
+	maxAllocsPerByte  = 40
+	maxAllocsConstant = 10_000
+	// maxErrorLen is the longest error text of a rule: the text quotes at most a few dozen bytes of it.
+	maxErrorLen = 1000
+)
+
 // FuzzNewEvaluator: every rule that the grammar accepts compiles. The compiler is the only evaluation path, so a
 // rule that parses and is refused with ErrNotCompiled is a bug of the compiler; a rule that is refused for another
 // reason is a syntax error. A rule that is accepted evaluates without a panic.
@@ -1067,6 +1076,18 @@ func FuzzNewEvaluator(f *testing.F) {
 		`a eq "\"` + strings.Repeat("(", 300), `a eq "\q` + strings.Repeat("(", 300), `a eq "\u12`,
 		`a eq '` + strings.Repeat("(", 300), "a eq \"\xed\xa0\x80\x00\"", strings.Repeat(")", 300),
 		`a eq 1.2.3-a.b.c.d.e`, `v1.2.3 eq a`, `a eq "X"`, `a.b.c.d.e.f.g.h.i.j.k.l eq 1`,
+		// the shapes that went around the scan of the text: paths that the lexer reads whatever their first byte, a
+		// junk byte between paths, runs of the bytes that start no token, hyphen runs, and every recursive rule of the
+		// grammar a thousand deep with and without parentheses
+		"_" + strings.Repeat("a.", 400) + "a pr", ":" + strings.Repeat("a.", 400) + "a pr",
+		"." + strings.Repeat("a.", 400) + "a pr", "-" + strings.Repeat("a.", 400) + "a pr",
+		"1" + strings.Repeat("a.", 400) + "a pr", strings.Repeat(strings.Repeat("a.", 30)+"$", 26) + "a pr",
+		strings.Repeat("_", 1000), strings.Repeat(":", 1000), strings.Repeat(".", 1000), strings.Repeat("$", 1000),
+		`a in [` + strings.Repeat("1-", 600) + `1]`, `a eq ` + strings.Repeat("1-", 600) + `1`,
+		strings.Repeat("a pr and ", 1000) + "a pr", strings.Repeat("(a pr and ", 1000) + "a pr",
+		strings.Repeat("(a.", 1000) + "a pr", `a in [` + strings.Repeat("1.5,", 1000) + `1.5]`,
+		`a in [` + strings.Repeat(`"a",`, 1000) + `"a"]`, strings.Repeat(`(a in ["a",`, 1000) + `"a"]`,
+		strings.Repeat("\n", 1000), strings.Repeat("( ", 1000) + aEqOne,
 	} {
 		f.Add(seed)
 	}
@@ -1079,7 +1100,28 @@ func FuzzNewEvaluator(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, rule string) {
-		evaluator, err := parser.NewEvaluator(rule)
+		var (
+			evaluator *parser.Evaluator
+			err       error
+		)
+
+		// the cost of a refusal or of a compile is proportional to the length of the rule: a bounded number of
+		// allocations for each byte, and a constant, whatever the shape of the text
+		allocs := testing.AllocsPerRun(1, func() { evaluator, err = parser.NewEvaluator(rule) })
+		require.LessOrEqual(
+			t,
+			allocs,
+			float64(maxAllocsPerByte*len(rule)+maxAllocsConstant),
+			"allocations for %.100q",
+			rule,
+		)
+
+		if err != nil {
+			// the error is short whatever the rule, and it is not the text of a panic that the evaluator recovered
+			require.Less(t, len(err.Error()), maxErrorLen, "error for %.100q", rule)
+			require.NotContains(t, err.Error(), "runtime error", "a panic for %.100q", rule)
+		}
+
 		require.NotErrorIs(t, err, parser.ErrNotCompiled, "a rule that parses must compile: %.100q", rule)
 
 		if _, ok := errors.AsType[*parser.LimitError](err); ok {

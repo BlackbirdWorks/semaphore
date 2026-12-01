@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 
@@ -42,7 +41,7 @@ func NewEvaluator(rule string) (ret *Evaluator, retErr error) { //nolint:nonamed
 		}
 	}()
 
-	err := checkLimits(rule)
+	err := checkLength(rule)
 	if err != nil {
 		return nil, err
 	}
@@ -166,31 +165,78 @@ type parsedRule struct {
 	tree antlr.ParseTree
 }
 
-// parseRuleText parses text, the rule once its segment() calls are replaced, and names rule in the errors.
+// parseRuleText parses text, the rule once its segment() calls are replaced, and names rule in the errors. The lexer
+// runs once, to the end, with the limits checked on each token (see [readTokens]); the parser then reads the tokens
+// that the lexer made. The first lexer or parser error ends the work.
 func parseRuleText(rule, text string) (parsedRule, error) {
-	input := antlr.NewInputStream(normalizeRuleInput(text))
-	lex := NewJsonQueryLexer(input)
-	errListener := &collectingErrorListener{DefaultErrorListener: antlr.NewDefaultErrorListener()}
+	text = normalizeRuleInput(text)
+	listener := &firstErrorListener{DefaultErrorListener: antlr.NewDefaultErrorListener(), rule: rule, text: text}
 
-	lex.RemoveErrorListeners()
-	lex.AddErrorListener(errListener)
-	tokens := antlr.NewCommonTokenStream(lex, antlr.TokenDefaultChannel)
-	p := NewJsonQueryParser(tokens)
-	p.RemoveErrorListeners()
-	p.AddErrorListener(errListener)
-	tree := p.Query()
+	var (
+		tree   antlr.ParseTree
+		tokens *antlr.CommonTokenStream
+	)
 
-	if len(errListener.errs) > 0 {
-		return parsedRule{}, fmt.Errorf("%w %q: %s", errInvalidRule, rule, strings.Join(errListener.errs, "; "))
+	err := stoppable(func() error {
+		lex := NewJsonQueryLexer(antlr.NewInputStream(text))
+		lex.RemoveErrorListeners()
+		lex.AddErrorListener(listener)
+
+		var err error
+
+		tokens, err = readTokens(lex)
+		if err != nil {
+			return err
+		}
+
+		p := NewJsonQueryParser(tokens)
+		p.RemoveErrorListeners()
+		p.AddErrorListener(listener)
+
+		tree = p.Query()
+
+		return nil
+	})
+	if err != nil {
+		return parsedRule{}, err
 	}
 
 	consumeTrailingWhitespace(tokens)
 
 	if tokens.LA(1) != antlr.TokenEOF {
-		return parsedRule{}, fmt.Errorf("%w %q: unexpected input %q", errInvalidRule, rule, tokens.LT(1).GetText())
+		tok := tokens.LT(1)
+
+		return parsedRule{}, fmt.Errorf("%w %s: unexpected input %q", errInvalidRule,
+			listener.excerpt(tok.GetLine(), tok.GetColumn()), clip(tok.GetText()))
 	}
 
 	return parsedRule{tree: tree}, nil
+}
+
+// stoppable runs action and returns its error, or the error of the [stopSignal] that stops it. A panic of another kind
+// goes on.
+func stoppable(action func() error) error {
+	var stopped error
+
+	func() {
+		defer func() {
+			info := recover()
+			if info == nil {
+				return
+			}
+
+			signal, ok := info.(stopSignal)
+			if !ok {
+				panic(info)
+			}
+
+			stopped = signal.err
+		}()
+
+		stopped = action()
+	}()
+
+	return stopped
 }
 
 // Process evaluates items against the rule. It builds no debug error: a term whose attribute is missing or has
@@ -207,10 +253,10 @@ func (e *Evaluator) Process(items map[string]any) (bool, error) {
 // the type does not have. The debug error is built when it is asked for, and it is the result of this call: it is not
 // kept in the evaluator, so concurrent calls do not see each other's.
 //
-//nolint:nonamedreturns // the names say which error is which
-func (e *Evaluator) ProcessDebug(items map[string]any) (match bool, debug *NestedError, err error) {
+// The results are the match, the debug error and the error of the evaluation, in that order.
+func (e *Evaluator) ProcessDebug(items map[string]any) (bool, *NestedError, error) {
 	st := evalState{item: items}
-	match, err = e.run(&st)
+	match, err := e.run(&st)
 
 	return match, st.debug.build(), err
 }
