@@ -1,26 +1,58 @@
 package connection
 
 import (
-	"github.com/aws/smithy-go/middleware"
-	"go.opentelemetry.io/contrib/instrumentation/github.com/aws/aws-sdk-go-v2/otelaws"
+	"context"
 
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go/tracing"
+	"github.com/aws/smithy-go/tracing/smithyoteltracing"
+
+	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// WithTracing makes the AWS clients of the factory (and the STS clients that fetch their credentials) record one client
-// span for each SDK operation, a child of the span of the context of the call, and send the trace context and the
-// baggage of that context as headers. The instrumentation is the stock one ([otelaws.AppendMiddlewares]) with the
-// providers and the propagator of the relay: the span names and the attributes are what it emits. With providers that
-// are not enabled the factory adds nothing to the clients.
+// WithTracing makes the AWS clients of the factory (S3, SQS, and the STS clients that fetch their credentials) record
+// spans through the tracing of the AWS SDK itself: the tracer provider of the relay is given to the client options,
+// adapted by smithyoteltracing, and the span names, kinds and attributes are what the SDK emits (one client span for
+// each operation, with the retry loop, each attempt and the HTTP call below it, all children of the span of the
+// context of the call). The SDK does not put a trace context on the requests it sends, and the relay adds nothing to
+// make it so. With providers that are not enabled the clients are built without it.
 //
 // A request that a connection limit refuses never reaches the SDK, so it has no span.
-func WithTracing(providers tracing.Providers) Option {
+func WithTracing(providers reltracing.Providers) Option {
 	return func(f *Factory) { f.tracing = providers }
 }
 
-// appendTracing adds the middleware of otelaws to the API options of a configuration.
-func appendTracing(apiOptions *[]func(*middleware.Stack) error, providers tracing.Providers) {
-	otelaws.AppendMiddlewares(apiOptions,
-		otelaws.WithTracerProvider(providers.TracerProvider),
-		otelaws.WithTextMapPropagator(providers.Propagator))
+// tracerProvider is the tracer provider of the SDK clients, nil when tracing is off.
+func (f *Factory) tracerProvider() tracing.TracerProvider {
+	if !f.tracing.Enabled() {
+		return nil
+	}
+
+	return smithyoteltracing.Adapt(f.tracing.TracerProvider)
+}
+
+// SQS returns an SQS client for the connection name, built from the configuration of the connection.
+func (f *Factory) SQS(ctx context.Context, name string) (*sqs.Client, error) {
+	cfg, err := f.AWSConfig(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+
+	provider := f.tracerProvider()
+
+	return sqs.NewFromConfig(cfg, func(opts *sqs.Options) {
+		if provider != nil {
+			opts.TracerProvider = provider
+		}
+	}), nil
+}
+
+// stsTracing gives the tracer provider to an STS client.
+func stsTracing(provider tracing.TracerProvider) func(*sts.Options) {
+	return func(opts *sts.Options) {
+		if provider != nil {
+			opts.TracerProvider = provider
+		}
+	}
 }

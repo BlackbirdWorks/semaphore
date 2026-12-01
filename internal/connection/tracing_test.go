@@ -11,7 +11,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -28,8 +27,6 @@ const (
 	secretKeyID = "AKIDTEST"
 	secretKey   = "secret-test"
 	spanS3Get   = "S3.GetObject"
-
-	attrStatusCode = "http.response.status_code"
 )
 
 // newTracing returns the providers of the relay on an in-memory exporter.
@@ -60,17 +57,41 @@ func tracedContext(t *testing.T, providers tracing.Providers) (context.Context, 
 	return ctx, parent
 }
 
-// clientSpans returns the ended spans that are not the parent.
-func clientSpans(sink *tracetest.SpanRecorder) []sdktrace.ReadOnlySpan {
+// spanNamed returns the ended span of that name, nil when there is none.
+func spanNamed(sink *tracetest.SpanRecorder, name string) sdktrace.ReadOnlySpan {
+	for _, span := range sink.Ended() {
+		if span.Name() == name {
+			return span
+		}
+	}
+
+	return nil
+}
+
+// spansNamed returns the ended spans of that name, in the order they ended.
+func spansNamed(sink *tracetest.SpanRecorder, name string) []sdktrace.ReadOnlySpan {
 	var out []sdktrace.ReadOnlySpan
 
 	for _, span := range sink.Ended() {
-		if span.Name() != "parent" {
+		if span.Name() == name {
 			out = append(out, span)
 		}
 	}
 
 	return out
+}
+
+// countNamed counts the ended spans of that name.
+func countNamed(sink *tracetest.SpanRecorder, name string) int {
+	count := 0
+
+	for _, span := range sink.Ended() {
+		if span.Name() == name {
+			count++
+		}
+	}
+
+	return count
 }
 
 func attributesOf(span sdktrace.ReadOnlySpan) map[string]string {
@@ -91,22 +112,23 @@ func TestWithTracing_S3(t *testing.T) {
 		wantStatusCode string
 		steps          []step
 		wantRequests   int
+		wantRetries    int
 		wantStatus     codes.Code
 	}{
-		{name: "ok", steps: []step{{status: 200, body: valueHello}}, wantStatusCode: "200", wantRequests: 1},
+		{name: "ok", steps: []step{{status: 200, body: valueHello}}, wantStatusCode: "200", wantRequests: 1, wantRetries: 1, wantStatus: codes.Ok},
 		{
 			name: "an API error", steps: []step{{status: 404, body: noSuchKeyXML}}, wantStatus: codes.Error,
-			wantStatusCode: "404", wantRequests: 1,
+			wantStatusCode: "404", wantRequests: 1, wantRetries: 1,
 		},
 		{
 			name:  "a retried operation is one span",
 			steps: []step{{status: 503, body: slowDownXML}, {status: 200, body: valueHello}}, wantStatusCode: "200",
-			wantRequests: 2,
+			wantRequests: 2, wantRetries: 2, wantStatus: codes.Ok,
 		},
 		{
 			name:       "a transport failure",
 			steps:      []step{{err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF}},
-			wantStatus: codes.Error, wantStatusCode: "0", wantRequests: 3,
+			wantStatus: codes.Error, wantStatusCode: "0", wantRequests: 3, wantRetries: 3,
 		},
 	}
 
@@ -130,10 +152,9 @@ func TestWithTracing_S3(t *testing.T) {
 
 			parent.End()
 
-			spans := clientSpans(sink)
-			require.Len(t, spans, 1)
+			require.Equal(t, 1, countNamed(sink, spanS3Get), "a retried operation is one span")
 
-			span := spans[0]
+			span := spanNamed(sink, spanS3Get)
 			attrs := attributesOf(span)
 
 			assert.Equal(t, spanS3Get, span.Name())
@@ -141,12 +162,17 @@ func TestWithTracing_S3(t *testing.T) {
 			assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
 			assert.Equal(t, parent.SpanContext().TraceID(), span.SpanContext().TraceID())
 			assert.Equal(t, tt.wantStatus, span.Status().Code)
-			assert.Equal(t, tt.wantStatusCode, attrs[attrStatusCode])
-			assert.Equal(t, "bucket", attrs["aws.s3.bucket"])
-			assert.Equal(t, "flags/a.yaml", attrs["aws.s3.key"])
+			assert.Equal(t, "S3", attrs["rpc.service"])
+			assert.Equal(t, "GetObject", attrs["rpc.method"])
+			assert.Equal(t, tt.wantRetries, countNamed(sink, "Attempt"), "each attempt is a child span")
+			assert.Equal(t, 1, countNamed(sink, "RetryLoop"))
+
+			calls := spansNamed(sink, "DoHTTPRequest")
+			require.Len(t, calls, tt.wantRequests)
+			assert.Equal(t, tt.wantStatusCode, attributesOf(calls[len(calls)-1])["http.status_code"], "the last call")
 			assert.Equal(t, tt.wantRequests, transport.count())
 			assert.Len(t, rec.all(), tt.wantRequests, "the observer counts every attempt")
-			assertHeaders(t, transport, span)
+			assertNotPropagated(t, transport)
 
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
@@ -154,40 +180,43 @@ func TestWithTracing_S3(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			assertNoSecret(t, span, secretKeyID, secretKey)
+			assertNoSecret(t, sink, secretKeyID, secretKey)
 		})
 	}
 }
 
-// assertHeaders checks that every request carries the trace context of the client span and the baggage of the context.
-func assertHeaders(t *testing.T, transport *scriptedTransport, span sdktrace.ReadOnlySpan) {
+// assertNotPropagated checks what the SDK does: it records spans but puts no trace context on its requests.
+func assertNotPropagated(t *testing.T, transport *scriptedTransport) {
 	t.Helper()
 
 	transport.mu.Lock()
 	defer transport.mu.Unlock()
 
 	for _, req := range transport.requests {
-		assert.Contains(t, req.Header.Get("Traceparent"), span.SpanContext().TraceID().String())
-		assert.Contains(t, req.Header.Get("Traceparent"), span.SpanContext().SpanID().String())
-		assert.Equal(t, bagTenant+"="+bagValue, req.Header.Get("Baggage"))
+		assert.Empty(t, req.Header.Get("Traceparent"))
+		assert.Empty(t, req.Header.Get("Baggage"))
 	}
 }
 
-// assertNoSecret fails when an attribute, an event or the status holds one of the values.
-func assertNoSecret(t *testing.T, span sdktrace.ReadOnlySpan, values ...string) {
+// assertNoSecret fails when the name, an attribute, an event or the status of a recorded span holds one of the values.
+func assertNoSecret(t *testing.T, sink *tracetest.SpanRecorder, values ...string) {
 	t.Helper()
 
-	texts := []string{span.Name(), span.Status().Description}
+	var texts []string
 
-	for _, kv := range span.Attributes() {
-		texts = append(texts, string(kv.Key), kv.Value.String())
-	}
+	for _, span := range sink.Ended() {
+		texts = append(texts, span.Name(), span.Status().Description)
 
-	for _, event := range span.Events() {
-		texts = append(texts, event.Name)
+		for _, kv := range span.Attributes() {
+			texts = append(texts, string(kv.Key), kv.Value.String())
+		}
 
-		for _, kv := range event.Attributes {
-			texts = append(texts, kv.Value.String())
+		for _, event := range span.Events() {
+			texts = append(texts, event.Name)
+
+			for _, kv := range event.Attributes {
+				texts = append(texts, kv.Value.String())
+			}
 		}
 	}
 
@@ -215,7 +244,7 @@ func TestWithTracing_Off(t *testing.T) {
 	require.NoError(t, err)
 	parent.End()
 
-	assert.Empty(t, clientSpans(sink))
+	assert.Len(t, sink.Ended(), 1, "nothing but the parent")
 	require.Equal(t, 1, transport.count())
 	assert.Empty(t, transport.requests[0].Header.Get("Traceparent"))
 	assert.Empty(t, transport.requests[0].Header.Get("Baggage"))
@@ -232,23 +261,21 @@ func TestWithTracing_SQS(t *testing.T) {
 	fac := connection.New(connection.WithRoundTripper(transport), connection.WithTracing(providers))
 	require.NoError(t, fac.Set("queue", &connection.AWSSpec{Type: connection.KindSQS, Common: testS3().Common}))
 
-	cfg, err := fac.AWSConfig(ctx, "queue")
+	client, err := fac.SQS(ctx, "queue")
 	require.NoError(t, err)
 
 	queueURL := "https://sqs.us-east-1.amazonaws.com/123456789012/flags-events"
-	_, err = sqs.NewFromConfig(cfg).ReceiveMessage(ctx, &sqs.ReceiveMessageInput{QueueUrl: aws.String(queueURL)})
+	_, err = client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{QueueUrl: aws.String(queueURL)})
 	require.NoError(t, err)
 	parent.End()
 
-	spans := clientSpans(sink)
-	require.Len(t, spans, 1)
-
-	attrs := attributesOf(spans[0])
-	assert.Equal(t, "SQS.ReceiveMessage", spans[0].Name())
-	assert.Equal(t, queueURL, attrs["server.address"], "the stock instrumentation records the URL of the queue")
-	assert.Equal(t, "aws_sqs", attrs["messaging.system"])
-	assertHeaders(t, transport, spans[0])
-	assertNoSecret(t, spans[0], secretKeyID, secretKey)
+	span := spanNamed(sink, "SQS.ReceiveMessage")
+	require.NotNil(t, span)
+	assert.Equal(t, trace.SpanKindClient, span.SpanKind())
+	assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+	assert.Equal(t, "SQS", attributesOf(span)["rpc.service"])
+	assertNotPropagated(t, transport)
+	assertNoSecret(t, sink, secretKeyID, secretKey)
 }
 
 func TestWithTracing_HeadObject(t *testing.T) {
@@ -269,10 +296,6 @@ func TestWithTracing_HeadObject(t *testing.T) {
 	require.NoError(t, err)
 	parent.End()
 
-	spans := clientSpans(sink)
-	require.Len(t, spans, 1)
-	assert.Equal(t, "S3.HeadObject", spans[0].Name())
+	require.NotNil(t, spanNamed(sink, "S3.HeadObject"))
 	assert.Equal(t, []observation{{connC, opHead, resOK}}, rec.all(), "a HEAD is still counted")
-	assert.Contains(t, attributesOf(spans[0]), string(attribute.Key("aws.s3.key")))
-	assert.NotContains(t, spans[0].Name(), "/k")
 }

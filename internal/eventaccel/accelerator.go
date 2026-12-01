@@ -78,7 +78,7 @@ const (
 // The span of a receive, and its attribute.
 const (
 	tracingScope    = "github.com/blackbirdworks/semaphore/internal/eventaccel"
-	receiveSpanName = "eventaccel.receive"
+	receiveSpanName = "eventaccel.messages"
 	attrMessages    = "semaphore.eventaccel.messages"
 )
 
@@ -106,8 +106,9 @@ type Queue interface {
 
 // Config configures an [Accelerator].
 type Config struct {
-	// Tracing are the OpenTelemetry providers of the accelerator: with them enabled every receive of the queue has a span
-	// of its own ("eventaccel.receive"), the parent of the requests to the queue. The zero value records nothing.
+	// Tracing are the OpenTelemetry providers of the accelerator: with them enabled every batch of messages that a receive brings has
+	// a span of its own ("eventaccel.messages"), the parent of the delete request; an empty long poll has none. The zero
+	// value records nothing.
 	Tracing tracing.Providers
 	// Queue delivers the notifications.
 	Queue Queue
@@ -296,19 +297,14 @@ type consumer struct {
 }
 
 // receiveOnce is one turn of the loop: a receive, then the handling and the delete of what it brought. It tells whether
-// the loop goes on: false when ctx ended during the turn. The turn has a span of its own, the parent of the requests to
-// the queue; a quiet queue costs three of them a minute, subject to the sampler like every span.
+// the loop goes on: false when ctx ended during the turn. A long poll that brings nothing has no span of the relay (the
+// SDK records the request itself); a batch of messages has one, the parent of the handling and of the delete request.
 func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
-	ctx, span := a.cfg.Tracing.Start(ctx, tracingScope, receiveSpanName, trace.SpanKindInternal)
-	defer span.End()
-
 	messages, err := a.cfg.Queue.Receive(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false
 		}
-
-		span.SetStatus(codes.Error, "receive failed")
 
 		a.receiveErrors.Add(1)
 		a.setState(ctx, StateUnreachable, err)
@@ -327,10 +323,6 @@ func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
 
 	state.delay = initialBackoff
 
-	if span.IsRecording() {
-		span.SetAttributes(attribute.Int(attrMessages, len(messages)))
-	}
-
 	// a queue whose deletes fail stays degraded until a delete works, whatever the receives in between did
 	if state.deletesFailing {
 		a.setState(ctx, StateDegraded, nil)
@@ -338,12 +330,19 @@ func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
 		a.setState(ctx, StateListening, nil)
 	}
 
-	for i := range messages {
-		a.handle(&messages[i])
-	}
-
 	if len(messages) == 0 {
 		return true
+	}
+
+	ctx, span := a.cfg.Tracing.Start(ctx, tracingScope, receiveSpanName, trace.SpanKindInternal)
+	defer span.End()
+
+	if span.IsRecording() {
+		span.SetAttributes(attribute.Int(attrMessages, len(messages)))
+	}
+
+	for i := range messages {
+		a.handle(&messages[i])
 	}
 
 	err = a.cfg.Queue.Delete(ctx, messages)

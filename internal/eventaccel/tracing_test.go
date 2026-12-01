@@ -44,18 +44,15 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 		name         string
 		wantMessages string
 		steps        []step
-		wantStatus   codes.Code
-		wantDelete   bool
+		wantBatch    bool
 	}{
 		{
-			name:         "a receive that brought a message, and its delete, are children of the span of the turn",
+			name:         "a batch of messages has a span, the parent of the delete request, and the receive has none",
 			steps:        []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}},
-			wantMessages: "1", wantDelete: true,
+			wantMessages: "1", wantBatch: true,
 		},
-		{
-			name: "a receive that failed has the error status", steps: []step{{err: errQueueDown}},
-			wantStatus: codes.Error,
-		},
+		{name: "a receive that failed has no span of the relay", steps: []step{{err: errQueueDown}}},
+		{name: "an empty long poll has no span of the relay", steps: []step{{}}},
 	}
 
 	for _, tt := range tests {
@@ -104,45 +101,39 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 			go func() { done <- acc.Run(ctx) }()
 
 			<-queue.drained
-
-			// the turn that ended the script is over when the next receive begins: it is blocked on the context
-			require.Eventually(t, func() bool { return firstTurn(sink) != nil }, 5*time.Second, time.Millisecond)
-
 			cancel()
 			require.NoError(t, <-done)
 
-			turn := firstTurn(sink)
-			require.NotNil(t, turn)
-			assert.Equal(t, tt.wantStatus, turn.Status().Code)
-			assert.Equal(t, trace.SpanKindInternal, turn.SpanKind())
-			assert.False(t, turn.Parent().IsValid())
-			assert.Equal(t, tt.wantMessages, attributeOf(turn, "semaphore.eventaccel.messages"))
+			batches := batchSpans(sink)
 
-			wantChildren := 1
+			if !tt.wantBatch {
+				assert.Empty(t, batches)
 
-			if tt.wantDelete {
-				wantChildren = 2 // the receive and the delete
+				return
 			}
 
-			assert.Equal(
-				t,
-				wantChildren,
-				queueChildren(sink, turn),
-				"the requests to the queue are children of the turn",
-			)
+			require.Len(t, batches, 1)
+			assert.Equal(t, trace.SpanKindInternal, batches[0].SpanKind())
+			assert.Equal(t, codes.Unset, batches[0].Status().Code)
+			assert.False(t, batches[0].Parent().IsValid())
+			assert.Equal(t, tt.wantMessages, attributeOf(batches[0], "semaphore.eventaccel.messages"))
+			assert.Equal(t, 1, deleteChildren(sink, batches[0]), "the delete request is a child of the batch")
+			assert.Zero(t, receiveChildren(sink, batches[0]), "the receive is not")
 		})
 	}
 }
 
-// firstTurn is the first turn of the loop that ended, nil when none did.
-func firstTurn(sink *tracetest.SpanRecorder) sdktrace.ReadOnlySpan {
+// batchSpans are the spans of the relay for a batch of messages.
+func batchSpans(sink *tracetest.SpanRecorder) []sdktrace.ReadOnlySpan {
+	var out []sdktrace.ReadOnlySpan
+
 	for _, span := range sink.Ended() {
-		if span.Name() == "eventaccel.receive" {
-			return span
+		if span.Name() == "eventaccel.messages" {
+			out = append(out, span)
 		}
 	}
 
-	return nil
+	return out
 }
 
 func attributeOf(span sdktrace.ReadOnlySpan, key string) string {
@@ -155,13 +146,19 @@ func attributeOf(span sdktrace.ReadOnlySpan, key string) string {
 	return ""
 }
 
-// queueChildren counts the requests to the queue that are children of the span.
-func queueChildren(sink *tracetest.SpanRecorder, parent sdktrace.ReadOnlySpan) int {
+func deleteChildren(sink *tracetest.SpanRecorder, parent sdktrace.ReadOnlySpan) int {
+	return childrenNamed(sink, parent, "queue.delete")
+}
+
+func receiveChildren(sink *tracetest.SpanRecorder, parent sdktrace.ReadOnlySpan) int {
+	return childrenNamed(sink, parent, "queue.receive")
+}
+
+func childrenNamed(sink *tracetest.SpanRecorder, parent sdktrace.ReadOnlySpan, name string) int {
 	count := 0
 
 	for _, span := range sink.Ended() {
-		if (span.Name() == "queue.receive" || span.Name() == "queue.delete") &&
-			span.Parent().SpanID() == parent.SpanContext().SpanID() {
+		if span.Name() == name && span.Parent().SpanID() == parent.SpanContext().SpanID() {
 			count++
 		}
 	}
