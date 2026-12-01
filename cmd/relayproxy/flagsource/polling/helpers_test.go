@@ -21,7 +21,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
-var errDown = errors.New("the store is down")
+var (
+	errDown     = errors.New("the store is down")
+	errNoBucket = errors.New("NoSuchBucket")
+)
 
 // memStore is an object store with a paged listing: a bucket in memory that counts its requests.
 type memStore struct {
@@ -34,27 +37,36 @@ type memStore struct {
 	ghost         map[string]bool
 	modified      map[string]time.Time
 	getsByKey     map[string]int
+	headsByKey    map[string]int
 	prefixes      map[string]int
 	tokens        []string
 	failListAfter int
 	pageSize      int
 	lists         atomic.Int64
 	gets          atomic.Int64
+	heads         atomic.Int64
 	notModified   atomic.Int64
 	mu            sync.Mutex
 	failList      bool
 	failGet       bool
+	// noHead makes the store one without a request for one key; failHead makes every such request fail with failErr.
+	noHead   bool
+	failHead bool
+	// missingBucket makes the store a bucket that does not exist: a HEAD has no body, so it says only that the key is
+	// missing; a list and a read name the bucket.
+	missingBucket bool
 }
 
 func newMemStore(files map[string]string) *memStore {
 	store := &memStore{
-		objects:   map[string][]byte{},
-		getsByKey: map[string]int{},
-		prefixes:  map[string]int{},
-		denied:    map[string]bool{},
-		flaky:     map[string]bool{},
-		ghost:     map[string]bool{},
-		modified:  map[string]time.Time{},
+		objects:    map[string][]byte{},
+		getsByKey:  map[string]int{},
+		headsByKey: map[string]int{},
+		prefixes:   map[string]int{},
+		denied:     map[string]bool{},
+		flaky:      map[string]bool{},
+		ghost:      map[string]bool{},
+		modified:   map[string]time.Time{},
 	}
 	for key, body := range files {
 		store.objects[key] = []byte(body)
@@ -80,6 +92,10 @@ func (m *memStore) Get(_ context.Context, req manifestreader.GetRequest) (manife
 	body, ok := m.objects[req.Key]
 
 	switch {
+	case m.missingBucket:
+		return manifestreader.Object{}, &manifestreader.FetchError{
+			Err: errNoBucket, Reason: manifestreader.ReasonDenied, Retryable: false,
+		}
 	case m.failGet:
 		return manifestreader.Object{}, &manifestreader.FetchError{
 			Err: errDown, Reason: manifestreader.ReasonError, Retryable: true,
@@ -114,6 +130,12 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) (mani
 	m.tokens = append(m.tokens, req.Token)
 	m.prefixes[req.Prefix]++
 
+	if m.missingBucket {
+		return manifestreader.ListPage{}, &manifestreader.FetchError{
+			Err: errNoBucket, Reason: manifestreader.ReasonDenied, Retryable: false,
+		}
+	}
+
 	if m.failList || (m.failListAfter > 0 && len(m.tokens) > m.failListAfter) {
 		return manifestreader.ListPage{}, m.failErr
 	}
@@ -121,7 +143,8 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) (mani
 	var entries []manifestreader.ListEntry
 
 	for key, body := range m.objects {
-		if strings.HasPrefix(key, req.Prefix) && key > req.Token {
+		below := req.Delimiter == "/" && strings.Contains(strings.TrimPrefix(key, req.Prefix), "/")
+		if strings.HasPrefix(key, req.Prefix) && key > req.Token && !below {
 			entries = append(entries, manifestreader.ListEntry{
 				Key: key, Marker: etagOf(body) + "/" + strconv.Itoa(len(body)), Size: int64(len(body)),
 				Modified: m.modified[key],
@@ -143,6 +166,38 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) (mani
 	}
 
 	return page, nil
+}
+
+// CanHead implements manifestreader.Lister.
+func (m *memStore) CanHead() bool { return !m.noHead }
+
+// Head implements manifestreader.Lister: the entry that a listing gives for the key.
+func (m *memStore) Head(_ context.Context, key string) (manifestreader.ListEntry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.noHead {
+		return manifestreader.ListEntry{}, manifestreader.ErrHeadUnsupported
+	}
+
+	m.heads.Add(1)
+	m.headsByKey[key]++
+
+	body, ok := m.objects[key]
+
+	switch {
+	case m.failHead:
+		return manifestreader.ListEntry{}, m.failErr
+	case !ok:
+		return manifestreader.ListEntry{}, manifestreader.ErrNotFound
+	}
+
+	return manifestreader.ListEntry{
+		Key:      key,
+		Marker:   etagOf(body) + "/" + strconv.Itoa(len(body)),
+		Size:     int64(len(body)),
+		Modified: m.modified[key],
+	}, nil
 }
 
 func (m *memStore) put(key, body string) {
@@ -249,4 +304,12 @@ func kinds(events []flagsource.Event) []flagsource.Kind {
 	}
 
 	return out
+}
+
+// headsOf is the number of requests for the one key.
+func (m *memStore) headsOf(key string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.headsByKey[key]
 }

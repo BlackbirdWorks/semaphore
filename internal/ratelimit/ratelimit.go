@@ -124,6 +124,30 @@ func (l *Lister) List(ctx context.Context, req manifestreader.ListRequest) (mani
 	return page, nil
 }
 
+// CanHead implements [manifestreader.Lister]: whether the lister behind the limit can describe one key. It makes no
+// request.
+func (l *Lister) CanHead() bool { return l.inner.CanHead() }
+
+// Head implements [manifestreader.Lister]. A store that cannot answer is asked nothing and costs no request of the
+// limit.
+func (l *Lister) Head(ctx context.Context, key string) (manifestreader.ListEntry, error) {
+	if !l.inner.CanHead() {
+		return manifestreader.ListEntry{}, manifestreader.ErrHeadUnsupported
+	}
+
+	err := l.lim.take()
+	if err != nil {
+		return manifestreader.ListEntry{}, err
+	}
+
+	item, err := l.inner.Head(ctx, key)
+	if err != nil {
+		return manifestreader.ListEntry{}, fmt.Errorf("head: %w", err)
+	}
+
+	return item, nil
+}
+
 // CloseIdleConnections passes the call on to the store behind the limit.
 func (s *Store) CloseIdleConnections() { s.inner.CloseIdleConnections() }
 

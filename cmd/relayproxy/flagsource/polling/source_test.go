@@ -32,13 +32,12 @@ func TestSource_Poll_Events(t *testing.T) {
 	assert.Equal(t, []flagsource.Ref{set.Set}, events[1].Present)
 
 	// nothing changed: only the end of the pass, and one list and no read of an unchanged flag set file
-	lists, gets := store.lists.Load(), store.gets.Load()
+	lists, gets, heads := store.lists.Load(), store.gets.Load(), store.heads.Load()
 	events, err = pass(t, src)
 	require.NoError(t, err)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
-	assert.Equal(
-		t, lists+2, store.lists.Load(), "one list per source per pass, and one for the flag file outside the source",
-	)
+	assert.Equal(t, lists+1, store.lists.Load(), "one list per source per pass")
+	assert.Equal(t, heads+1, store.heads.Load(), "one request for the one flag file outside the source")
 	assert.Equal(t, gets, store.gets.Load(), "no object is read: the listings say that nothing changed")
 	assert.Zero(t, store.notModified.Load())
 

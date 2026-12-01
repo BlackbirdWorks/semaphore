@@ -261,6 +261,12 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 
 	var readers sync.WaitGroup
 
+	// the readers stop and are waited for when the test ends, also when a require below fails
+	t.Cleanup(func() {
+		close(done)
+		readers.Wait()
+	})
+
 	for range 4 {
 		readers.Go(func() {
 			for {
@@ -290,9 +296,6 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 		assert.Positive(t, built.Stats.FlagsReused)
 		builder.Commit(built)
 	}
-
-	close(done)
-	readers.Wait()
 }
 
 // TestBuilder_Build_ReusedFlagsRenamedObject reads a flags object that appears under a new name, as a source does that

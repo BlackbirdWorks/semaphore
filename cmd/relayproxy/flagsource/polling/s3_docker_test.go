@@ -4,6 +4,10 @@ package polling_test
 
 import (
 	"bytes"
+	"context"
+	"fmt"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -88,4 +92,112 @@ func TestSource_Poll_S3SecondConnectionWithTheSameBucketName(t *testing.T) {
 	events, err = pass(t, src)
 	require.NoError(t, err)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
+}
+
+// countingLister counts the requests that reach the S3 client, and forwards every method of the lister.
+type countingLister struct {
+	*manifestreader.S3Store
+
+	lists, heads atomic.Int64
+}
+
+func (c *countingLister) List(ctx context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
+	c.lists.Add(1)
+
+	return c.S3Store.List(ctx, req)
+}
+
+func (c *countingLister) Head(ctx context.Context, key string) (manifestreader.ListEntry, error) {
+	c.heads.Add(1)
+
+	return c.S3Store.Head(ctx, key)
+}
+
+// Flag files outside the prefix of the source, on a real S3 client: ten files in one folder are one listing, and
+// the one file of another folder is one HeadObject. An unchanged pass reads nothing.
+func TestSource_Poll_S3FlagFilesOutsideTheSource_RequestsPerPass(t *testing.T) {
+	t.Parallel()
+
+	srv := gopherstack.Connect(t)
+	bucket := srv.CreateBucket(t, "folders")
+
+	var setFile strings.Builder
+
+	setFile.WriteString("apiKeys: [key-s]\nflags:\n")
+
+	for i := range 10 {
+		key := fmt.Sprintf("flags/f-%02d.yaml", i)
+		srv.PutObject(t, bucket, key, []byte(flagFile(i+1)))
+
+		setFile.WriteString("  - {key: " + key + "}\n")
+	}
+
+	srv.PutObject(t, bucket, "elsewhere/one.yaml", []byte(flagFile(99)))
+
+	setFile.WriteString("  - {key: elsewhere/one.yaml}\n")
+
+	srv.PutObject(t, bucket, setsPrefix+"s.yaml", []byte(setFile.String()))
+
+	fac := connection.New()
+	require.NoError(t, fac.Replace(map[string]connection.Spec{connCtl: s3Spec(srv.Endpoint, bucket)}))
+
+	store := &countingLister{S3Store: manifestreader.NewS3Store(fac, connCtl, bucket)}
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{connCtl: {Store: store, Lister: store}},
+		Sources:  []polling.SourceSpec{{Connection: connCtl, Prefix: setsPrefix}},
+	})
+	require.NoError(t, err)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	require.Len(t, events[0].Files, 11)
+
+	for _, file := range events[0].Files {
+		assert.False(t, file.Modified.IsZero(), "the date is the one of the store, from a listing or a HeadObject")
+	}
+
+	store.lists.Store(0)
+	store.heads.Store(0)
+
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
+	assert.EqualValues(t, 2, store.lists.Load(), "the source, and the folder of the ten files")
+	assert.EqualValues(t, 1, store.heads.Load(), "and one HeadObject for the file alone in its folder")
+}
+
+// A flag file in a bucket that does not exist: the HEAD says only "not found", the confirming list names the bucket,
+// so the flag set file is unreadable with a store error, not told that the file is missing.
+func TestSource_Poll_S3MissingBucketIsAStoreError(t *testing.T) {
+	t.Parallel()
+
+	srv := gopherstack.Connect(t)
+	bucket := srv.CreateBucket(t, "ctl-missing")
+
+	srv.PutObject(t, bucket, setsPrefix+"a.yaml", []byte("flags:\n  - {connection: "+connObjs+", key: "+fileA+"}\n"))
+
+	fac := connection.New()
+	require.NoError(t, fac.Replace(map[string]connection.Spec{
+		connCtl: s3Spec(srv.Endpoint, bucket), connObjs: s3Spec(srv.Endpoint, "no-such-bucket"),
+	}))
+
+	ctl := manifestreader.NewS3Store(fac, connCtl, bucket)
+	objs := &countingLister{S3Store: manifestreader.NewS3Store(fac, connObjs, "no-such-bucket")}
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{
+			connCtl: {Store: ctl, Lister: ctl}, connObjs: {Store: objs, Lister: objs},
+		},
+		Sources: []polling.SourceSpec{{Connection: connCtl, Prefix: setsPrefix}},
+	})
+	require.NoError(t, err)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
+	assert.NotEqual(t, flagsource.ReasonNotFound, events[0].Reason)
+	assert.EqualValues(t, 1, objs.heads.Load())
+	assert.EqualValues(t, 1, objs.lists.Load(), "the confirming list")
 }

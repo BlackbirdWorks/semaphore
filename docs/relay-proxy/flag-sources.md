@@ -146,12 +146,29 @@ Per look and per source:
 - One `ListObjectsV2` request for each 1000 objects under the prefix.
 - One `GET` for each flag set file that changed since the last look (the relay compares the ETag and the size from the
   list).
-- One conditional `GET` for each flag file named with `key` (`304` when unchanged), and one list for each `prefix`
-  entry. The files a `prefix` entry finds are read only when their list marker changed. A flag set with very many flag
-  files should use a `prefix` entry.
+- One list for each `prefix` entry. The files it finds are read only when their list marker changed.
+- Flag files named with `key` outside every source prefix: one list for each folder that holds several of them, and
+  one `HEAD` for a folder that holds one. See [Requests per pass](#requests-per-pass).
 
-A bucket that did not change costs the lists and the conditional requests only. A longer `pollInterval` is the way
-to lower the request count.
+A bucket that did not change costs the lists and the `HEAD` requests only, and no read. A longer `pollInterval` is the
+way to lower the request count.
+
+## Requests per pass
+
+Every request counts against `maxRequestsPerSecond`, and on S3 a list costs about twelve times a `GET` or `HEAD`.
+This is the cost of a pass in which nothing changed, for the flag files of one flag set:
+
+| Layout | Requests per pass |
+| --- | --- |
+| Flag files under a `prefix` entry (`- prefix: flags/`) | 1 list for the entry |
+| Flag files named by `key`, all in one folder (`flags/a.yaml`, `flags/b.yaml`, ...) | 1 list for the folder, however many of your files: one page holds 1,000 keys of the folder, so a folder with more keys costs a second page; keys in its sub-folders are not listed |
+| Flag files named by `key`, a few in each of many folders | 1 list for each folder with two or more of them, 1 `HEAD` for each folder with one |
+| Flag files named by `key` in a folder with more than 2,000 other keys or sub-folders | At most 2 list pages (fewer when they show every wanted file, or end the folder). A wanted file they did not show costs 1 `HEAD`, and the relay then uses `HEAD` for that folder, while a flag set file names a file in it, and lists it again every 10th pass |
+
+- The listing of a source adds its own lists, as before.
+- A `HEAD` cannot tell a missing bucket from a missing file. When no request of the connection has worked yet in a pass, a `HEAD` that says "missing" is checked with 1 list, which names a missing bucket: the flag set file is then unreadable with that store error, not "file missing".
+- Each sub-folder counts as one entry on a page, like a file. A folder with thousands of sub-folders can use up the 2 pages before your files show, and the relay then asks for each file with a `HEAD`.
+- Put the flag files of a flag set in one folder, or name the folder with a `prefix` entry.
 
 ## What happens on an error
 
@@ -185,7 +202,10 @@ The relay keeps serving the last good state, and never serves half of a change.
   waiting the same way, until it is read. A flag set file whose flag file is missing or invalid never delays it. The
   `/readyz` reason is `waiting-for-flag-sets`, and its body names the sources still waited for.
 - A flag set that never had a good version (its flag file is missing or invalid since the relay started) is not served:
-  a request with its API key gets `401`, and the file is listed in `/info` with the reason.
+  a request with its API key gets `401`, as for an unknown key.
+  - The file is listed in `config.flagSources.invalid` of `/info` with the reason (`keptPrevious` is `false`).
+  - The log has one `WARN` line, `flag data: a flag set file is not usable`, with the file and the reason. It is not
+    repeated while the problem stays the same.
 - A source that stays down keeps a new relay from becoming ready, unless you set `flagSets.startTimeout`, see below.
 
 ## A source that never completes
@@ -400,8 +420,9 @@ The relay only reads. For a bucket `acme-team-a` and the prefix `flagsets/`:
 }
 ```
 
-- `s3:ListBucket` covers the source prefixes and the `prefix` entries of the flag set files.
-- `s3:GetObject` covers the flag set files and every flag file they name.
+- `s3:ListBucket` covers the source prefixes, the `prefix` entries of the flag set files, and the folder of every flag
+  file named with `key` (the relay lists a folder that holds several of them). Add each such folder to `s3:prefix`.
+- `s3:GetObject` covers the flag set files and every flag file they name, and the `HEAD` request for one flag file.
 
 ## Troubleshooting
 

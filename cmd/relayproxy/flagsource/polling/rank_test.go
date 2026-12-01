@@ -185,7 +185,8 @@ func TestSource_Poll_DatesAreTheStoreDates(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
 	assert.Equal(t, later, events[0].Files[0].Modified)
-	assert.Equal(t, 3, store.listsOf(fileA), "the flag file is asked for alone once in each pass")
+	assert.Equal(t, 3, store.headsOf(fileA), "a folder with one wanted flag file costs one request for it in each pass")
+	assert.Zero(t, store.listsOf(fileA), "no listing for one key: the store has a request for it")
 	assert.Equal(t, first, events[0].Modified)
 }
 
@@ -259,7 +260,8 @@ func TestSource_Poll_BudgetIsPerSource(t *testing.T) {
 }
 
 // A flag file outside the prefix of every source is asked for alone once in a pass, however many flag set files name it
-// and whatever the answer is: a refused listing is not asked again for the next flag set file.
+// and whatever the answer is: a refused request is not made again for the next flag set file. A store without a request
+// for one key is asked with a listing of the one key.
 func TestSource_Poll_LoneKeyListIsAskedOncePerPass(t *testing.T) {
 	t.Parallel()
 
@@ -267,9 +269,15 @@ func TestSource_Poll_LoneKeyListIsAskedOncePerPass(t *testing.T) {
 		name string
 		// failAfter makes every listing after this many fail; zero lets them all work
 		failAfter int
+		// noHead makes the store one without a request for one key; failHead makes that request fail
+		noHead, failHead bool
+		wantHeads        int
+		wantKeyLists     int
 	}{
-		{name: "the listing works"},
-		{name: "the listing fails", failAfter: 1},
+		{name: "the request works", wantHeads: 1},
+		{name: "the request fails", failHead: true, wantHeads: 1},
+		{name: "no request for one key: the listing works", noHead: true, wantKeyLists: 1},
+		{name: "no request for one key: the listing fails", noHead: true, failAfter: 1, wantKeyLists: 1},
 	}
 
 	for _, tt := range tests {
@@ -283,6 +291,7 @@ func TestSource_Poll_LoneKeyListIsAskedOncePerPass(t *testing.T) {
 				fileA:                 flagFile(1),
 			})
 			store.failListAfter = tt.failAfter
+			store.noHead, store.failHead = tt.noHead, tt.failHead
 			store.failErr = &manifestreader.FetchError{
 				Err:       errDown,
 				Reason:    manifestreader.ReasonError,
@@ -296,7 +305,8 @@ func TestSource_Poll_LoneKeyListIsAskedOncePerPass(t *testing.T) {
 			require.Equal(t, []flagsource.Kind{
 				flagsource.KindSet, flagsource.KindSet, flagsource.KindSet, flagsource.KindPass,
 			}, kinds(events))
-			assert.Equal(t, 1, store.listsOf(fileA), "one listing request for the flag file in the pass")
+			assert.Equal(t, tt.wantHeads, store.headsOf(fileA), "one request for the flag file in the pass")
+			assert.Equal(t, tt.wantKeyLists, store.listsOf(fileA), "one listing of the one key in the pass")
 			assert.Equal(t, 1, store.listsOf(setsPrefix))
 		})
 	}

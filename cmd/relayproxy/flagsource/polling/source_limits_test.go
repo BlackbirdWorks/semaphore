@@ -234,13 +234,18 @@ func TestSource_Poll_RequestCounts(t *testing.T) {
 	_, err := pass(t, src)
 	require.NoError(t, err)
 
-	assert.Equal(t, int64(4), store.lists.Load(), "two pages of one listing, and one listing of each flag file")
+	assert.Equal(
+		t,
+		int64(4),
+		store.lists.Load(),
+		"two pages of one listing, and one listing of the folder of the flag files (they share it)",
+	)
 	assert.Equal(t, int64(4), store.gets.Load(), "two flag set files and two flag files, each read once")
 
 	_, err = pass(t, src)
 	require.NoError(t, err)
 
-	assert.Equal(t, int64(8), store.lists.Load(), "the same four listings again")
+	assert.Equal(t, int64(8), store.lists.Load(), "the same four listings again, none for one file")
 	assert.Equal(t, int64(4), store.gets.Load(), "nothing changed in the listings: no object is read again")
 	assert.Zero(t, store.notModified.Load())
 	assert.Equal(t, 1, store.getsOf(setsPrefix+"a.yaml"))
@@ -288,10 +293,11 @@ func TestSource_Poll_ManyFlagSetFiles(t *testing.T) {
 	out := make(chan flagsource.Event, sets+2)
 	require.NoError(t, src.Poll(t.Context(), out))
 	assert.Len(t, out, sets+1, "an event for each flag set file, and the end of the pass")
-	assert.EqualValues(t, 6, store.lists.Load(), "five pages of a thousand keys, and the one key outside the source")
+	assert.EqualValues(t, 5, store.lists.Load(), "five pages of a thousand keys")
+	assert.EqualValues(t, 1, store.heads.Load(), "and one request for the one key outside the source")
 	assert.EqualValues(t, sets+1, store.gets.Load(), "each flag set file once, the flag file they share once")
 
-	lists, gets := store.lists.Load(), store.gets.Load()
+	lists, gets, heads := store.lists.Load(), store.gets.Load(), store.heads.Load()
 
 	for range sets + 1 {
 		<-out
@@ -299,7 +305,8 @@ func TestSource_Poll_ManyFlagSetFiles(t *testing.T) {
 
 	require.NoError(t, src.Poll(t.Context(), out))
 	assert.Len(t, out, 1, "only the end of the pass")
-	assert.EqualValues(t, 6, store.lists.Load()-lists)
+	assert.EqualValues(t, 5, store.lists.Load()-lists)
+	assert.EqualValues(t, 1, store.heads.Load()-heads)
 	assert.Zero(t, store.gets.Load()-gets, "the flag file they share is unchanged in its listing: no read at all")
 }
 

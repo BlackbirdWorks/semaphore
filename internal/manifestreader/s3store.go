@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -25,8 +26,8 @@ type S3Provider interface {
 	S3(ctx context.Context, name string) (*s3.Client, error)
 }
 
-// S3Store is an [ObjectStore] on the S3 client of a connection. It issues GetObject and nothing else: no
-// HeadObject and no ListObjects.
+// S3Store is an [ObjectStore] on the S3 client of a connection. It issues GetObject for reads, ListObjectsV2 for
+// listings and HeadObject for the description of one key.
 type S3Store struct {
 	NoLifecycle
 
@@ -172,6 +173,11 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 		input.Prefix = aws.String(req.Prefix)
 	}
 
+	if req.Delimiter != "" {
+		// the sub-folders (common prefixes) are not keys: they are ignored, the file kind does not descend either
+		input.Delimiter = aws.String(req.Delimiter)
+	}
+
 	if req.Token != "" {
 		input.ContinuationToken = aws.String(req.Token)
 	}
@@ -189,7 +195,7 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 		etag := aws.ToString(obj.ETag)
 		page.Entries = append(page.Entries, ListEntry{
 			Key: aws.ToString(obj.Key), Marker: etag + "/" + strconv.FormatInt(size, 10), Size: size,
-			Modified: aws.ToTime(obj.LastModified),
+			Modified: wholeSecond(aws.ToTime(obj.LastModified)),
 		})
 	}
 
@@ -203,6 +209,39 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 
 	return page, nil
 }
+
+// CanHead implements [Lister]: S3 has HeadObject.
+func (*S3Store) CanHead() bool { return true }
+
+// Head implements [Lister] with one HeadObject request: the entry has the marker, size and modification time that
+// ListObjectsV2 gives for the same object.
+func (s *S3Store) Head(ctx context.Context, key string) (ListEntry, error) {
+	client, err := s.provider.S3(ctx, s.connection)
+	if err != nil {
+		return ListEntry{}, &FetchError{Err: err, Reason: ReasonDenied, Retryable: false}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, DefaultRequestTimeout)
+	defer cancel()
+
+	out, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	if err != nil {
+		return ListEntry{}, classifyS3(err, false)
+	}
+
+	size := aws.ToInt64(out.ContentLength)
+
+	return ListEntry{
+		Key: key, Marker: aws.ToString(out.ETag) + "/" + strconv.FormatInt(size, 10), Size: size,
+		Modified: wholeSecond(aws.ToTime(out.LastModified)),
+	}, nil
+}
+
+// wholeSecond is the time as every request of S3 can give it: HeadObject and GetObject carry it in the Last-Modified
+// header, which has no fraction, and an endpoint that lists milliseconds (MinIO) would otherwise give another time for
+// the same object by listing than by HEAD. The date of a flag set must be the same on every replica, whichever request
+// each used.
+func wholeSecond(when time.Time) time.Time { return when.Truncate(time.Second) }
 
 // pageSize is the size of the page that a limit asks for.
 func pageSize(limit int) int {

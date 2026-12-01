@@ -147,9 +147,17 @@ set file and every flag file and segments file it currently uses. It never comes
 replica that reads the same store gives the same date, the same event bytes and the same `ETag`.
 
 - **Where the time comes from.** The listing of a pass gives the time of the objects it lists. A flag file that no
-  source prefix covers (named by `key`, or by a `prefix` entry elsewhere) is asked for alone with a listing of that one
-  key (marker, size, time), the same way as one inside a source, so it is noticed when it is written again with the
-  same bytes, and an unchanged one costs no read. A store that cannot list (http, Azure, Google) gives the time with
+  listing of the pass covers (named by `key`, outside every source prefix and `prefix` entry) is asked for by its
+  folder: one paged list of the folder for the files wanted in it (marker, size, time), at most two pages, or one
+  `Head` (`manifestreader.Lister`) for a folder with a single wanted file, so it is noticed when it is written again with
+  the same bytes, and an unchanged one costs no read. A wanted key that the pages did not show is asked for with
+  `Head` (a one-key list when the store has no `Head`) only when the listing did not end in them; when it ended,
+  the key is absent. A file that `Head` reports missing can cost one more request: a confirming list of the key, once
+  per connection per pass, and only when no request on that connection has succeeded yet in that pass (it tells a
+  missing bucket from a missing key). A folder that needed a request for each key is remembered in memory only while a
+  flag set file names a key in it (one waiting in the missing-file backoff counts), and its keys are asked for one by
+  one in later passes. After `perKeyRetryPasses` (10) passes the folder is listed again. The answers are memoised for
+  the pass. A store that cannot list (http, Azure, Google) gives the time with
   the read (`Last-Modified`, the properties of the blob), and its `ETag` moves with a rewrite.
 - **A rewrite with the same bytes** (`aws s3 sync`, a redeploy) is no new generation and no change event. The source
   puts the times in the signature of its events, the consumer submits the same generation with the new dates, and the
