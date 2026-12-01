@@ -470,14 +470,15 @@ func (s *Server) Stop(ctx context.Context) {
 	_ = s.Shutdown(bounded)
 }
 
-// otelStopBound bounds the stop of OpenTelemetry: a collector that does not answer must not use the budget of the
-// shutdown of the relay.
+// otelStopBound bounds the stop of OpenTelemetry: a collector that does not answer must not hold the shutdown of the
+// relay for long. It runs after the servers drained, and does not come out of the budget of the drain.
 const otelStopBound = 3 * time.Second
 
 // stopOtel flushes and stops OpenTelemetry within its own bound. A stop that gives up is one warning (spans may be
 // lost), never a failure of the shutdown of the relay.
 func (s *Server) stopOtel(ctx context.Context) {
-	bounded, cancel := context.WithTimeout(ctx, otelStopBound)
+	// a context that ended (the budget of the shutdown is spent) must not skip the flush: the bound is the stop's own
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), otelStopBound)
 	defer cancel()
 
 	err := s.otelService.Stop(bounded)
@@ -508,10 +509,21 @@ func boundedStop(ctx context.Context, d time.Duration) (context.Context, context
 
 // Shutdown stops the servers gracefully: the listeners close and the requests in flight finish. When ctx ends first
 // the servers close hard, the requests still in flight are cut, and the error says so (it wraps [ErrCut]).
+//
+// OpenTelemetry stops after the servers did, so that the spans of the requests that finished during the drain are
+// exported, and within a bound of its own ([otelStopBound]): the shutdown takes up to that long more than ctx allows
+// when the collector does not answer.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.shutdown.ctx.Store(&ctx)
+	err := s.drain(ctx)
 
 	s.stopOtel(ctx)
+
+	return err
+}
+
+// drain stops the servers, see [Server.Shutdown].
+func (s *Server) drain(ctx context.Context) error {
+	s.shutdown.ctx.Store(&ctx)
 
 	s.stop()
 
