@@ -13,7 +13,6 @@ type Status struct {
 	ContentChecksum string                        `json:"contentChecksum"`
 	LastError       string                        `json:"lastError,omitempty"`
 	Invalid         []Problem                     `json:"invalid,omitempty"`
-	Contested       []Contest                     `json:"contested,omitempty"`
 	Incomplete      []IncompleteSource            `json:"incompleteSources,omitempty"`
 	Waiting         []string                      `json:"waitingFor,omitempty"`
 	Objects         []controlplane.ManifestObject `json:"objects,omitempty"`
@@ -49,19 +48,6 @@ func (c *Consumer) Status() Status {
 
 // Ready returns a channel that is closed when the first full pass was applied.
 func (c *Consumer) Ready() <-chan struct{} { return c.ready }
-
-// Contest is a name, an API key or a public flag key that several flag set files of one source claim and no file served
-// before: none of them is served for it, until the claim is removed from all but one. A claim between files of different
-// sources is no contest: the earlier source wins, and the file of the later source is invalid. The status shows a
-// contest, and so does a log line at level ERROR.
-type Contest struct {
-	// Claim is what is claimed: the name, or the hash of the API key (never the key).
-	Claim string `json:"claim"`
-	// Reason says that none of the files held the claim before.
-	Reason string `json:"reason"`
-	// Files are the flag set files that claim it.
-	Files []string `json:"files"`
-}
 
 // IncompleteSource is a place that the last pass could not list: its flag sets stay exactly as they were.
 type IncompleteSource struct {

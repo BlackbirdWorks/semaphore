@@ -663,8 +663,8 @@ func (s *Source) resolveLoc(
 	return nil, nil
 }
 
-// locate is the place of a flag file that a flag set file names by its key: what a listing of the pass says of it. A key
-// that a listing of a source covers is looked up in it; any other is asked for alone.
+// locate is the place of a flag file that a flag set file names by its key: what a listing of the pass says of it. A
+// key // that a listing of a source covers is looked up in it; any other is asked for alone.
 func (s *Source) locate(
 	ctx context.Context, lists *listCache, unt *unit, connection, key, kind string,
 ) located {

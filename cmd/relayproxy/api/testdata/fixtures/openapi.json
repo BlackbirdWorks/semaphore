@@ -532,32 +532,6 @@
         ],
         "type": "object"
       },
-      "FlagSourceContestedInfo": {
-        "additionalProperties": false,
-        "properties": {
-          "claim": {
-            "type": "string"
-          },
-          "files": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "claim",
-          "reason",
-          "files"
-        ],
-        "type": "object"
-      },
       "FlagSourceIncompleteInfo": {
         "additionalProperties": false,
         "properties": {
@@ -583,15 +557,6 @@
         "properties": {
           "contentChecksum": {
             "type": "string"
-          },
-          "contested": {
-            "items": {
-              "$ref": "#/components/schemas/FlagSourceContestedInfo"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
           },
           "failures": {
             "format": "int64",

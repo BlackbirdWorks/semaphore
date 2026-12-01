@@ -15,12 +15,17 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 )
 
-var downScope = flagsource.Scope{Connection: "bucket-down", Prefix: "flagsets/"}
+// downScope is the source that is down in these tests.
+func downScope() flagsource.Scope {
+	return flagsource.Scope{Connection: "bucket-down", Prefix: dirSets}
+}
 
 // passWithout is the end of a pass that could not list the source of downScope.
 func passWithout(keys ...string) flagsource.Event {
 	event := pass(keys...)
-	event.Incomplete = []flagsource.Incomplete{{Scope: downScope, Reason: flagsource.ReasonUnavailable, Detail: "down"}}
+	event.Incomplete = []flagsource.Incomplete{
+		{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: textDown},
+	}
 
 	return event
 }
@@ -36,9 +41,8 @@ func newTimeoutRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
 		cons: flagdata.New(&flagdata.Config{
 			Applier:      rec,
 			Now:          clk.Now,
-			ClaimGrace:   grace,
 			StartTimeout: timeout,
-			Expected:     []flagsource.Scope{downScope},
+			Expected:     []flagsource.Scope{downScope()},
 			Logger:       slog.New(slog.NewJSONHandler(logs, nil)),
 		}),
 		rec: rec, clk: clk,
@@ -54,8 +58,8 @@ func TestConsumer_StartTimeout(t *testing.T) {
 		name        string
 		timeout     time.Duration
 		advance     time.Duration
-		wantReady   bool
 		wantFlagSet int
+		wantReady   bool
 		wantTimeout bool
 	}{
 		{name: "no timeout: waits for ever", advance: 1000 * time.Hour, wantReady: false},
@@ -72,13 +76,13 @@ func TestConsumer_StartTimeout(t *testing.T) {
 
 			rig, logs := newTimeoutRig(t, tt.timeout)
 
-			assert.Equal(t, []string{downScope.String()}, rig.cons.Status().Waiting, "before the first look")
+			assert.Equal(t, []string{downScope().String()}, rig.cons.Status().Waiting, "before the first look")
 
 			one := setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)})
 
 			rig.feed(one, passWithout(setOne))
 			assert.False(t, rig.cons.Status().Ready, "the first look is inside every timeout")
-			assert.Equal(t, []string{downScope.String()}, rig.cons.Status().Waiting)
+			assert.Equal(t, []string{downScope().String()}, rig.cons.Status().Waiting)
 
 			rig.clk.Advance(tt.advance)
 			rig.feed(passWithout(setOne))
@@ -98,7 +102,7 @@ func TestConsumer_StartTimeout(t *testing.T) {
 				assert.False(t, rig.cons.Status().StartTimedOut)
 				assert.Equal(t, 1, strings.Count(logs.String(), "the start timeout is over"))
 			} else {
-				assert.Equal(t, []string{downScope.String()}, status.Waiting)
+				assert.Equal(t, []string{downScope().String()}, status.Waiting)
 			}
 		})
 	}

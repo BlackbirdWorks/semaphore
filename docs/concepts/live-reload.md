@@ -43,7 +43,7 @@ A later source wins on a duplicate flag key. A flag set whose entry is invalid a
 | `serving` | Every source is current and every flag is valid |
 | `degraded` | It serves, but a file is stale or missing, a flag was rejected, or its flag set file has a problem |
 | `pending` | No file was ever loaded, or the flag set file is invalid and never had a definition. It serves no flag |
-| `withdrawn` | Its flag set file was removed. Its keys answer `401` and are free for another flag set after the grace period |
+| `withdrawn` | Its flag set file was removed. Its keys answer `401` and are free for another flag set at once |
 
 ## When a reload is refused
 

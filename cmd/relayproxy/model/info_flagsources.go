@@ -17,9 +17,6 @@ type FlagSourceInfo struct {
 	Objects []FlagSourceObjectInfo `json:"objects"`
 	// Invalid lists the flag set files that cannot be served as they are.
 	Invalid []FlagSourceInvalidInfo `json:"invalid"`
-	// Contested lists the names, API keys (as a hash) and public flag keys that several flag set files of one source claim
-	// and none served before: none of those files is served for the claim until it is removed from all but one.
-	Contested []FlagSourceContestedInfo `json:"contested,omitempty"`
 	// IncompleteSources lists the places (a connection and a prefix) that the last pass could not list: their flag sets
 	// stay exactly as they were.
 	IncompleteSources []FlagSourceIncompleteInfo `json:"incompleteSources,omitempty"`

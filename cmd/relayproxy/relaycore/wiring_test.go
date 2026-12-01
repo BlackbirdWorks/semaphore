@@ -72,7 +72,7 @@ func TestNewWithFlagSetsSettingsLeftOut(t *testing.T) {
 
 	opts := secretOptions(map[string]string{hookEnv: deadURL})
 	cfg := parse(t, fileDoc(t.TempDir(), ""), opts)
-	cfg.FlagSets.MaxObjects, cfg.FlagSets.ClaimGrace = nil, nil
+	cfg.FlagSets.MaxObjects = nil
 	cfg.FlagSets.PollInterval, cfg.FlagSets.Jitter = nil, nil
 
 	core, err := relaycore.New(t.Context(), cfg, &relaycore.Deps{Secrets: opts})

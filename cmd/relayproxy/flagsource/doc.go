@@ -31,8 +31,10 @@
 //     [KindUnreadable] with no bytes and a definitive reason: it claims nothing.
 //   - [Event.Rank] says which source a flag set file belongs to: 0 for the flag set of the bootstrap file, then the
 //     position of the source in the bootstrap file, counted from 1. A file that several sources contain belongs to the
-//     earliest. The consumer gives a claim between files of different ranks to the lowest, always: the order comes from
-//     the trusted bootstrap file, never from what a store holds.
+//     earliest. The consumer gives a claim (an API key, a public flag key, a name) to the first file in the
+//     order of the rank, then of the object key, always: the order comes from the trusted bootstrap file and the keys,
+//     never from what a store holds or from who held the claim before. This follows GO Feature Flag: API keys are
+//     unique, and a tie is broken by a fixed order.
 //   - [Event.Present] lists every flag set file of the places that were listed. A file that is in a listed place and
 //     not in it is gone.
 //   - [Event.Incomplete] lists the places that could not be listed ([Scope]: a connection and a key prefix). The

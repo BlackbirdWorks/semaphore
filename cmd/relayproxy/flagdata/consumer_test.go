@@ -12,13 +12,12 @@ import (
 )
 
 const (
-	reasonNoHolder = "none of them held it before"
-	setOne         = "flagsets/one.yaml"
-	setTwo         = "flagsets/two.yaml"
-	setProd        = "flagsets/prod.yaml"
-	setNew         = "flagsets/renamed.yaml"
-	fileA          = "flags/a.yaml"
-	fileB          = "flags/b.yaml"
+	setOne  = "flagsets/one.yaml"
+	setTwo  = "flagsets/two.yaml"
+	setProd = "flagsets/prod.yaml"
+	setNew  = "flagsets/renamed.yaml"
+	fileA   = "flags/a.yaml"
+	fileB   = "flags/b.yaml"
 )
 
 func TestConsumer_Handle(t *testing.T) {
@@ -242,6 +241,7 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 		named   = "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n"
 		evil    = "name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/b.yaml}\n"
 		sameKey = "name: thief\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
+		byKey   = "which comes first by its object key"
 	)
 
 	files := map[string]string{fileA: flagFile(1)}
@@ -255,45 +255,51 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 		wantServed   int
 	}{
 		{
-			name: "two files claim one name at the start: neither",
+			name: "two files claim one name at the start: the smaller object key wins",
 			events: []flagsource.Event{
 				setEvent(setOne, named, files), setEvent(setTwo, evil, filesB), pass(setOne, setTwo),
 			},
-			wantServed: 0,
-			wantInvalid: map[string]string{
-				setOne: "flagsets/one.yaml and src/flagsets/two.yaml", setTwo: reasonNoHolder,
-			},
+			wantServed:  1,
+			wantInvalid: map[string]string{setTwo: "is claimed by src/flagsets/one.yaml, " + byKey},
 		},
 		{
-			name: "two files claim one API key at the start: neither",
+			name: "the order of the events decides nothing",
+			events: []flagsource.Event{
+				setEvent(setTwo, evil, filesB), setEvent(setOne, named, files), pass(setTwo, setOne),
+			},
+			wantServed:  1,
+			wantInvalid: map[string]string{setTwo: "is claimed by src/flagsets/one.yaml, " + byKey},
+		},
+		{
+			name: "two files claim one API key at the start: the smaller object key wins",
 			events: []flagsource.Event{
 				setEvent(setOne, named, files), setEvent(setTwo, sameKey, filesB), pass(setOne, setTwo),
 			},
-			wantServed:   0,
-			wantInvalid:  map[string]string{setOne: "the API key", setTwo: "the API key"},
+			wantServed:   1,
+			wantInvalid:  map[string]string{setTwo: "the API key"},
 			wantNotInMsg: "real-key",
 		},
 		{
-			name: "the holder keeps the name against a later claimant",
+			name: "the holder with the smaller key keeps the name against a later claimant",
 			events: []flagsource.Event{
 				setEvent(setOne, named, files), pass(setOne),
 				setEvent(setTwo, evil, filesB), pass(setOne, setTwo),
 			},
 			wantServed:  1,
-			wantInvalid: map[string]string{setTwo: "is already used by src/flagsets/one.yaml"},
+			wantInvalid: map[string]string{setTwo: "is claimed by src/flagsets/one.yaml"},
 		},
 		{
-			name: "the holder keeps the API key against a later claimant",
+			name: "a file with a smaller key takes the API key from the file that served it",
 			events: []flagsource.Event{
-				setEvent(setOne, named, files), pass(setOne),
-				setEvent(setTwo, sameKey, filesB), pass(setOne, setTwo),
+				setEvent(setTwo, sameKey, filesB), pass(setTwo),
+				setEvent(setOne, named, files), pass(setOne, setTwo),
 			},
 			wantServed:   1,
-			wantInvalid:  map[string]string{setTwo: "is already used by src/flagsets/one.yaml"},
+			wantInvalid:  map[string]string{setTwo: "the API key"},
 			wantNotInMsg: "real-key",
 		},
 		{
-			name: "the same flag key in two public flag sets: the first holder keeps it",
+			name: "the same flag key in two public flag sets: the smaller object key wins",
 			events: []flagsource.Event{
 				setEvent(setOne, "name: one\nflags:\n  - {key: flags/a.yaml}\n", files), pass(setOne),
 				setEvent(setTwo, "name: two\nflags:\n  - {key: flags/a.yaml}\n", files), pass(setOne, setTwo),
@@ -325,17 +331,15 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 	}
 }
 
-// A flag set file that is gone or no longer claims a name holds it for the grace period; only the same file gets
-// it back
-// at once. A file that existed before as an invalid claimant waits; a file that appears in the pass in which the holder
-// is gone takes the claim at once (a move), if it is the only one.
-func TestConsumer_Handle_GraceAndMove(t *testing.T) {
+// A claim is decided by order alone, never by who had it or when: a flag set file that is gone leaves its claims to
+// whoever claims them, and the file that comes first (the earlier source, then the smaller object key) has them.
+func TestConsumer_Handle_ClaimsFollowOrderAlone(t *testing.T) {
 	t.Parallel()
 
 	const (
 		named   = "name: prod\napiKeys: [real-key]\nflags:\n  - {key: flags/a.yaml}\n"
 		other   = "flagsets/other.yaml"
-		another = "flagsets/another.yaml"
+		later   = "flagsets/zeta.yaml"
 		keyOnly = "name: thief\napiKeys: [real-key]\nflags:\n  - {key: flags/b.yaml}\n"
 	)
 
@@ -343,85 +347,53 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 	start := []flagsource.Event{setEvent(setProd, named, files), pass(setProd)}
 
 	tests := []struct {
-		wantInvalid  map[string]string
-		name         string
-		prepare      []flagsource.Event
-		events       []flagsource.Event
-		then         []flagsource.Event
-		after        time.Duration
-		wantServed   int
-		wantGenWhole uint64
+		wantInvalid map[string]string
+		name        string
+		prepare     []flagsource.Event
+		events      []flagsource.Event
+		wantServed  int
 	}{
 		{
-			name:       "a plain rename is a move: the renamed file serves at once",
+			name:       "a renamed file serves at once: nothing else claims its claims",
 			events:     []flagsource.Event{gone(setProd), setEvent(setNew, named, files), pass(setNew)},
 			wantServed: 1,
 		},
 		{
-			name: "a rename that changes only the key claim is a move of the key too",
+			name: "two new files claim the name when the holder is gone: the smaller key wins",
 			events: []flagsource.Event{
-				gone(setProd), setEvent(setNew, named, files), pass(setNew),
+				gone(setProd), setEvent(setNew, named, files), setEvent(other, named, files), pass(setNew, other),
 			},
+			wantServed:  1,
+			wantInvalid: map[string]string{setNew: "is claimed by src/" + other},
+		},
+		{
+			name: "a rival that existed before takes the claims of a holder that is gone, at once",
+			prepare: []flagsource.Event{
+				setEvent(later, "name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/a.yaml}\n", files),
+			},
+			events:     []flagsource.Event{gone(setProd), pass(later)},
 			wantServed: 1,
 		},
 		{
-			name: "two new files claim the name in the pass that the holder is gone: neither",
-			events: []flagsource.Event{
-				gone(setProd),
-				setEvent(setNew, named, files),
-				setEvent(other, named, files),
-				pass(setNew, other),
-			},
-			wantServed: 0,
-			wantInvalid: map[string]string{
-				setNew: reasonNoHolder, other: reasonNoHolder,
-			},
-		},
-		{
-			name: "a file that existed before as an invalid claimant does not take the name at once",
-			prepare: []flagsource.Event{
-				setEvent(other, "name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/a.yaml}\n", files),
-			},
-			events:      []flagsource.Event{gone(setProd), pass(other)},
-			wantServed:  0,
-			wantInvalid: map[string]string{other: "held for src/flagsets/prod.yaml until"},
-		},
-		{
-			name: "that file gets the name after the grace period",
-			prepare: []flagsource.Event{
-				setEvent(other, "name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/a.yaml}\n", files),
-			},
-			events: []flagsource.Event{gone(setProd), pass(other)},
-			after:  grace + time.Second,
-			then: []flagsource.Event{
-				setEvent(
-					other,
-					"name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/a.yaml}\n",
-					files,
-				),
-				pass(other),
-			},
-			wantServed: 1,
-		},
-		{
-			name:        "a renamed file two passes later waits for the period",
-			events:      []flagsource.Event{gone(setProd), pass(), setEvent(setNew, named, files), pass(setNew)},
-			wantServed:  0,
-			wantInvalid: map[string]string{setNew: "held for src/flagsets/prod.yaml until"},
-		},
-		{
-			name:       "the same file put back inside the period gets it at once",
+			name:       "the same file put back gets its claims at once",
 			events:     []flagsource.Event{gone(setProd), pass(), setEvent(setProd, named, files), pass(setProd)},
 			wantServed: 1,
 		},
 		{
-			name: "another file takes only the API key of a vanished holder: it moves",
+			name: "another file takes the API key of a holder that is gone",
 			events: []flagsource.Event{
-				gone(setProd),
-				setEvent(other, keyOnly, map[string]string{fileB: flagFile(2)}),
-				pass(other),
+				gone(setProd), setEvent(other, keyOnly, map[string]string{fileB: flagFile(2)}), pass(other),
 			},
 			wantServed: 1,
+		},
+		{
+			name: "a rival with a later key does not take them from the holder that is there",
+			prepare: []flagsource.Event{
+				setEvent(later, "name: prod\napiKeys: [other-key]\nflags:\n  - {key: flags/a.yaml}\n", files),
+			},
+			events:      []flagsource.Event{pass(setProd, later)},
+			wantServed:  1,
+			wantInvalid: map[string]string{later: "is claimed by src/" + setProd},
 		},
 	}
 	for _, tt := range tests {
@@ -432,17 +404,11 @@ func TestConsumer_Handle_GraceAndMove(t *testing.T) {
 			rig.feed(start...)
 
 			if len(tt.prepare) > 0 {
-				// the file appears while the holder is there: it is an invalid claimant from now on
 				rig.feed(tt.prepare...)
-				rig.feed(pass(setProd, other))
+				rig.feed(pass(setProd, later))
 			}
 
 			rig.feed(tt.events...)
-
-			if tt.after > 0 {
-				rig.clk.Advance(tt.after)
-				rig.feed(tt.then...)
-			}
 
 			status := rig.cons.Status()
 			assert.Equal(t, tt.wantServed, status.FlagSets)

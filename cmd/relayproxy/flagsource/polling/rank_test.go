@@ -12,7 +12,13 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 )
 
-const connOther = "other"
+const (
+	connOther = "other"
+	fileSetA  = "flagsets/a.yaml"
+	fileSetB  = "flagsets/b.yaml"
+	teamOne   = "teams/a/one.yaml"
+	teamTwo   = "teams/b/two.yaml"
+)
 
 // newTwoSources is a source on two connections (or two prefixes), in the given order.
 func newTwoSources(
@@ -51,30 +57,30 @@ func TestSource_Poll_Rank(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantRanks map[flagsource.Ref]int
 		name      string
 		specs     []polling.SourceSpec
-		wantRanks map[flagsource.Ref]int
 	}{
 		{
 			name: "two connections in the order written",
 			specs: []polling.SourceSpec{
-				{Connection: connSrc, Prefix: "flagsets/"},
-				{Connection: connOther, Prefix: "flagsets/"},
+				{Connection: connSrc, Prefix: setsPrefix},
+				{Connection: connOther, Prefix: setsPrefix},
 			},
 			wantRanks: map[flagsource.Ref]int{
-				{Connection: connSrc, Key: "flagsets/a.yaml"}:   1,
-				{Connection: connOther, Key: "flagsets/b.yaml"}: 2,
+				{Connection: connSrc, Key: fileSetA}:   1,
+				{Connection: connOther, Key: fileSetB}: 2,
 			},
 		},
 		{
 			name: "the other order",
 			specs: []polling.SourceSpec{
-				{Connection: connOther, Prefix: "flagsets/"},
-				{Connection: connSrc, Prefix: "flagsets/"},
+				{Connection: connOther, Prefix: setsPrefix},
+				{Connection: connSrc, Prefix: setsPrefix},
 			},
 			wantRanks: map[flagsource.Ref]int{
-				{Connection: connSrc, Key: "flagsets/a.yaml"}:   2,
-				{Connection: connOther, Key: "flagsets/b.yaml"}: 1,
+				{Connection: connSrc, Key: fileSetA}:   2,
+				{Connection: connOther, Key: fileSetB}: 1,
 			},
 		},
 	}
@@ -83,8 +89,8 @@ func TestSource_Poll_Rank(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			first := newMemStore(map[string]string{"flagsets/a.yaml": setA, fileA: flagFile(1)})
-			second := newMemStore(map[string]string{"flagsets/b.yaml": setB, fileB: flagFile(2)})
+			first := newMemStore(map[string]string{fileSetA: setA, fileA: flagFile(1)})
+			second := newMemStore(map[string]string{fileSetB: setB, fileB: flagFile(2)})
 			src := newTwoSources(t, first, second, tt.specs)
 
 			events, err := pass(t, src)
@@ -105,23 +111,23 @@ func TestSource_Poll_RankOfOverlappingSources(t *testing.T) {
 	t.Parallel()
 
 	store := newMemStore(map[string]string{
-		"teams/a/one.yaml": "apiKeys: [key-a]\n", "teams/b/two.yaml": "apiKeys: [key-b]\n",
+		teamOne: "apiKeys: [key-a]\n", teamTwo: "apiKeys: [key-b]\n",
 	})
 
 	tests := []struct {
+		want  map[string]int
 		name  string
 		specs []polling.SourceSpec
-		want  map[string]int
 	}{
 		{
 			name:  "the whole connection first",
 			specs: []polling.SourceSpec{{Connection: connSrc}, {Connection: connSrc, Prefix: "teams/a/"}},
-			want:  map[string]int{"teams/a/one.yaml": 1, "teams/b/two.yaml": 1},
+			want:  map[string]int{teamOne: 1, teamTwo: 1},
 		},
 		{
 			name:  "the inner prefix first",
 			specs: []polling.SourceSpec{{Connection: connSrc, Prefix: "teams/a/"}, {Connection: connSrc}},
-			want:  map[string]int{"teams/a/one.yaml": 1, "teams/b/two.yaml": 2},
+			want:  map[string]int{teamOne: 1, teamTwo: 2},
 		},
 	}
 
@@ -178,21 +184,22 @@ func TestSource_Poll_DatesAreTheStoreDates(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
 	assert.Equal(t, later, events[0].Files[0].Modified)
+	assert.Equal(t, 3, store.listsOf(fileA), "the flag file is asked for alone once in each pass")
 	assert.Equal(t, first, events[0].Modified)
 }
 
-// The budgets are the ones of a source: a source that reads more than its budget is incomplete for itself, and the change
-// of another source is delivered in the same pass.
+// The budgets are the ones of a source: a source that reads more than its budget is incomplete for itself, and the
+// change // of another source is delivered in the same pass.
 func TestSource_Poll_BudgetIsPerSource(t *testing.T) {
 	t.Parallel()
 
 	big := flagFile(1) + "# " + string(make([]byte, 4000))
-	first := newMemStore(map[string]string{"flagsets/a.yaml": setA, fileA: flagFile(1)})
-	second := newMemStore(map[string]string{"flagsets/b.yaml": setB, fileB: strings.ReplaceAll(big, "\x00", "x")})
+	first := newMemStore(map[string]string{fileSetA: setA, fileA: flagFile(1)})
+	second := newMemStore(map[string]string{fileSetB: setB, fileB: strings.ReplaceAll(big, "\x00", "x")})
 
 	specs := []polling.SourceSpec{
-		{Connection: connSrc, Prefix: "flagsets/"},
-		{Connection: connOther, Prefix: "flagsets/"},
+		{Connection: connSrc, Prefix: setsPrefix},
+		{Connection: connOther, Prefix: setsPrefix},
 	}
 
 	src, err := polling.New(&polling.Config{
@@ -208,13 +215,13 @@ func TestSource_Poll_BudgetIsPerSource(t *testing.T) {
 	require.Error(t, err, "a source that could not be read in full is a partial failure of the pass")
 
 	sets := setEventsOf(events)
-	assert.Contains(t, sets, flagsource.Ref{Connection: connSrc, Key: "flagsets/a.yaml"}, "the other source is served")
-	assert.NotContains(t, sets, flagsource.Ref{Connection: connOther, Key: "flagsets/b.yaml"})
+	assert.Contains(t, sets, flagsource.Ref{Connection: connSrc, Key: fileSetA}, "the other source is served")
+	assert.NotContains(t, sets, flagsource.Ref{Connection: connOther, Key: fileSetB})
 
 	end := events[len(events)-1]
 	require.Equal(t, flagsource.KindPass, end.Kind)
 	require.Len(t, end.Incomplete, 1)
-	assert.Equal(t, flagsource.Scope{Connection: connOther, Prefix: "flagsets/"}, end.Incomplete[0].Scope)
+	assert.Equal(t, flagsource.Scope{Connection: connOther, Prefix: setsPrefix}, end.Incomplete[0].Scope)
 	assert.Equal(t, flagsource.ReasonOverBudget, end.Incomplete[0].Reason)
 
 	// the change of the source that is within its budget goes through while the other stays over
@@ -224,17 +231,17 @@ func TestSource_Poll_BudgetIsPerSource(t *testing.T) {
 	require.Error(t, err)
 
 	sets = setEventsOf(events)
-	require.Contains(t, sets, flagsource.Ref{Connection: connSrc, Key: "flagsets/a.yaml"})
+	require.Contains(t, sets, flagsource.Ref{Connection: connSrc, Key: fileSetA})
 	assert.Equal(
 		t,
 		flagFile(5),
-		string(sets[flagsource.Ref{Connection: connSrc, Key: "flagsets/a.yaml"}].Files[0].Bytes),
+		string(sets[flagsource.Ref{Connection: connSrc, Key: fileSetA}].Files[0].Bytes),
 	)
 
 	// the count of objects is the budget of a source too: two sources of two files each pass a limit of two objects
 	// each, and neither stops the other
-	small := newMemStore(map[string]string{"flagsets/a.yaml": setA, fileA: flagFile(1)})
-	other := newMemStore(map[string]string{"flagsets/b.yaml": setB, fileB: flagFile(2)})
+	small := newMemStore(map[string]string{fileSetA: setA, fileA: flagFile(1)})
+	other := newMemStore(map[string]string{fileSetB: setB, fileB: flagFile(2)})
 
 	counted, err := polling.New(&polling.Config{
 		Backends: map[string]polling.Backend{

@@ -33,8 +33,8 @@ func lastContent(t *testing.T, rec *recorder) *flagruntime.Content {
 func dateOfSet(t *testing.T, content *flagruntime.Content) time.Time {
 	t.Helper()
 
-	for _, obj := range content.Objects {
-		if obj.Kind == controlplane.KindFlagSets {
+	for name := range content.Objects {
+		if obj := content.Objects[name]; obj.Kind == controlplane.KindFlagSets {
 			return obj.Modified
 		}
 	}
@@ -103,7 +103,8 @@ func TestConsumer_DateIsTheSameOnEveryReplica(t *testing.T) {
 	assert.Equal(t, long.cons.Status().ContentChecksum, fresh.cons.Status().ContentChecksum)
 }
 
-// A date does not have to grow: the newest file of a flag set can be removed, and the date is the one of what is served.
+// A date does not have to grow: the newest file of a flag set can be removed, and the date is the one of what is
+// served.
 func TestConsumer_DateCanMoveBack(t *testing.T) {
 	t.Parallel()
 

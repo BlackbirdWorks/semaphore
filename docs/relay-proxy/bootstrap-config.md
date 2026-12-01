@@ -58,7 +58,6 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `flagSets.pollInterval` | restart | `flagSets.pollInterval` |
 | `flagSets.jitter` | restart | `flagSets.jitter` |
 | `flagSets.maxObjects` | restart | `flagSets.maxObjects` |
-| `flagSets.claimGrace` | restart | `flagSets.claimGrace` |
 | `flagSets.startTimeout` | restart | `flagSets.startTimeout` |
 | `flagSets.eventAccelerator` | restart | `flagSets.eventAccelerator` |
 | `exporters` | restart | `exporters` |
@@ -448,7 +447,7 @@ Public flags are not a bootstrap setting: see [Public flags](#public-flags).
 
 A flag set file **without `apiKeys`** is public: a request without a key is served by the public flags: the evaluation, the bulk evaluation, OFREP, the flag change and the streams, everything a key of a flag set can do, and never the admin endpoints. Like the other flag sets, it changes when its file changes: no `SIGHUP`, no restart.
 
-- Several flag sets without keys form **one public namespace**. A flag key that two of them define is an error: the file that held the key keeps it, the other file is invalid (see [flag sets from your buckets](flag-sources.md#what-happens-on-an-error)).
+- Several flag sets without keys form **one public namespace**. A flag key that two of them define is an error: the file that comes first (the earlier source, then the smaller object key) has it, the other file is invalid (see [flag sets from your buckets](flag-sources.md#what-happens-on-an-error)).
 - A request **with** a key behaves as before: a wrong key is `401`, it never falls back to the public flags.
 - When no flag set file is public, a request without a key is refused (`401`). When the last public flag set gets API keys or is removed, the open streams of the clients without a key are closed (they reconnect and are refused).
 - **What a caller without a key can do:** it is a caller of the public flags only. It evaluates them (single, bulk,
@@ -498,7 +497,7 @@ flags:
 - A flag set file may not be named `default`, and a flag set file that claims an API key of this flag set is the invalid
   one. `/info` shows the flag set, and names the bootstrap file as its source.
 - `flags` reloads live (`SIGHUP`); a new connection needs a restart. The settings of the look (`pollInterval`, `jitter`,
-  `maxObjects`, `claimGrace`, `startTimeout`, `eventAccelerator`) are the ones of [`flagSets`](#flagsets).
+  `maxObjects`, `startTimeout`, `eventAccelerator`) are the ones of [`flagSets`](#flagsets).
 
 ### `flagSets`
 
@@ -520,15 +519,14 @@ flagSets:
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `maxObjects` | integer | `20000` | 1 or more; the budget of **each source** in a look (flag set files, flag files and segments files, with 1 GiB of bytes). A source over it is left as it is and the other sources go on |
-| `claimGrace` | duration | `10m` | A positive duration; how long a released flag set name, API key or public flag key stays reserved for its file |
 | `startTimeout` | duration | none (waits for ever) | A positive duration; how long a new relay waits for every source to be listed once. After it, the relay is ready with the sources that were listed, see [Sources that never complete](flag-sources.md#a-source-that-never-completes) |
 | `eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`; see [Event accelerator](event-accelerator.md) |
 | `eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 
 - `flagSets.sources` reloads live (`SIGHUP`). A source that names a connection the running relay does not have is
   refused as a whole and logged: a new connection needs a restart.
-- **The order of `flagSets.sources` is a precedence.** When files of two sources claim the same flag set name, API key
-  or public flag key, the file of the source listed first wins and the other is invalid. The `flags` section comes
+- **The order of `flagSets.sources` is a precedence.** When files claim the same flag set name, API key or public flag
+  key, the file of the source listed first wins (then the smaller object key) and the other is invalid. The `flags` section comes
   before every source. A team's source can never take or block a claim of a source listed before it; list the sources
   in order of trust, or give the teams distinct names and keys. See
   [Two files claim the same name or key](flag-sources.md#two-files-claim-the-same-name-or-key).

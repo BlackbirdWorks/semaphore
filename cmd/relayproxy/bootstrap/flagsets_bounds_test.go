@@ -70,16 +70,6 @@ func TestFlagSetsBounds(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.maxObjects",
 		},
 		{
-			name:    "negative claim grace",
-			doc:     boundsFile + boundsSets("  claimGrace: -1s\n"),
-			wantErr: bootstrap.ErrInvalidDuration, wantPath: "flagSets.claimGrace",
-		},
-		{
-			name:    "claim grace zero: a duration is positive",
-			doc:     boundsFile + boundsSets("  claimGrace: 0s\n"),
-			wantErr: bootstrap.ErrInvalidDuration, wantPath: "flagSets.claimGrace",
-		},
-		{
 			name:    "start timeout zero: a duration is positive",
 			doc:     boundsFile + boundsSets("  startTimeout: 0s\n"),
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "flagSets.startTimeout",

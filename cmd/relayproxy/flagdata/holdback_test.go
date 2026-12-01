@@ -20,7 +20,7 @@ const (
 	keySet       = "apiKeys: [k1]\nflags:\n  - {key: flags/%s.yaml}\n"
 	detailDown   = "the store is down"
 	detailGone   = "gone"
-	reasonUsed   = "already used by"
+	reasonUsed   = "is claimed by"
 )
 
 func unreadableAt(key string) flagsource.Event {
@@ -73,7 +73,7 @@ func TestConsumer_Handle_UnreadableHolderIsNotReplaced(t *testing.T) {
 	rig.feed(setWith(fileSquatter, "b"), pass(fileHolder, fileSquatter))
 	status = rig.cons.Status()
 	assert.Equal(t, 0, status.FlagSets)
-	assert.Contains(t, invalid(t, &status, fileSquatter).Reason, "already used by src/"+fileHolder)
+	assert.Contains(t, invalid(t, &status, fileSquatter).Reason, "is claimed by src/"+fileHolder)
 
 	// days pass: nothing changes
 	rig.clk.Advance(72 * time.Hour)
@@ -86,8 +86,7 @@ func TestConsumer_Handle_UnreadableHolderIsNotReplaced(t *testing.T) {
 	rig.feed(setWith(fileHolder, "a"), pass(fileHolder, fileSquatter))
 	status = rig.cons.Status()
 	assert.Equal(t, 1, status.FlagSets)
-	assert.Contains(t, invalid(t, &status, fileSquatter).Reason, "already used by src/"+fileHolder)
-	assert.Empty(t, status.Contested)
+	assert.Contains(t, invalid(t, &status, fileSquatter).Reason, "is claimed by src/"+fileHolder)
 }
 
 func TestConsumer_Handle_ClaimsOfAFileWithNothingToServe(t *testing.T) {
@@ -99,21 +98,19 @@ func TestConsumer_Handle_ClaimsOfAFileWithNothingToServe(t *testing.T) {
 	)
 
 	tests := []struct {
-		name          string
-		wantInvalid   map[string]string
-		events        []flagsource.Event
-		wantFlagSets  int
-		wantContested int
-		wantReady     bool
+		name         string
+		wantInvalid  map[string]string
+		events       []flagsource.Event
+		wantFlagSets int
+		wantReady    bool
 	}{
 		{
-			name: "both claim the same key in the first pass: nobody held it, neither is served",
+			name: "both claim the same key in the first pass: the smaller key wins, and it has nothing to serve",
 			events: []flagsource.Event{
 				claimedUnreadable(), setWith(fileOther, "b"),
 				pass(fileHolder, fileOther),
 			},
-			wantReady: true, wantContested: 1,
-			wantInvalid: map[string]string{fileHolder: "", fileOther: reasonNoHolder},
+			wantReady: true, wantInvalid: map[string]string{fileHolder: "", fileOther: reasonUsed},
 		},
 		{
 			name: "a file that is refused claims nothing: the other takes the key at once",
@@ -192,7 +189,6 @@ func TestConsumer_Handle_ClaimsOfAFileWithNothingToServe(t *testing.T) {
 			status := rig.cons.Status()
 			assert.Equal(t, tt.wantFlagSets, status.FlagSets)
 			assert.Equal(t, tt.wantReady, status.Ready)
-			assert.Len(t, status.Contested, tt.wantContested)
 
 			got := map[string]string{}
 
@@ -228,12 +224,12 @@ func TestConsumer_Handle_FirstReadThatFailsLeavesTheSourceIncomplete(t *testing.
 	assert.False(t, status.Ready)
 	assert.Empty(t, rig.rec.all())
 
-	// the next pass reads both: both claim the key and none held it before
+	// the next pass reads both: both claim the key, and A comes first by its object key
 	rig.feed(claimedUnreadable(), pass(fileHolder, fileSquatter))
 	status = rig.cons.Status()
 	assert.True(t, status.Ready)
 	assert.Equal(t, 0, status.FlagSets)
-	assert.Len(t, status.Contested, 1)
+	assert.Contains(t, invalid(t, &status, fileSquatter).Reason, reasonUsed)
 }
 
 func TestConsumer_Handle_UnreadableFileDoesNotBlockStartWithState(t *testing.T) {
@@ -250,7 +246,7 @@ func TestConsumer_Handle_UnreadableFileDoesNotBlockStartWithState(t *testing.T) 
 	assert.True(t, status.Ready)
 }
 
-func TestConsumer_Handle_PublicFlagKeyIsReserved(t *testing.T) {
+func TestConsumer_Handle_PublicFlagKeyGoesByOrder(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -258,44 +254,31 @@ func TestConsumer_Handle_PublicFlagKeyIsReserved(t *testing.T) {
 		pubRival = "sets/r.yaml"
 	)
 
+	first := setEvent(pubFirst, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)})
+	rival := setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)})
+
 	tests := []struct {
 		name         string
 		wantInvalid  string
 		events       []flagsource.Event
 		wantFlagSets int
-		advance      bool
 	}{
 		{
-			name: "the second public flag set is invalid while the first one holds the key",
-			events: []flagsource.Event{
-				setEvent(pubFirst, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
-				pass(pubFirst),
-				setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
-				pass(pubFirst, pubRival),
-			},
+			name:         "the second public flag set is invalid while the first one claims the key",
+			events:       []flagsource.Event{first, pass(pubFirst), rival, pass(pubFirst, pubRival)},
 			wantFlagSets: 1, wantInvalid: reasonUsed,
 		},
 		{
-			name: "the key of an absent public flag set is not taken by another file at once",
+			name: "the key of a public flag set that is gone goes to the other file at once",
 			events: []flagsource.Event{
-				setEvent(pubFirst, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				first,
 				pass(pubFirst),
-				setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
+				rival,
 				pass(pubFirst, pubRival),
+				gone(pubFirst),
 				pass(pubRival),
 			},
-			wantFlagSets: 0, wantInvalid: "is held for",
-		},
-		{
-			name: "the key is free after the grace",
-			events: []flagsource.Event{
-				setEvent(pubFirst, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
-				pass(pubFirst),
-				setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)}),
-				pass(pubFirst, pubRival),
-				pass(pubRival),
-			},
-			advance: true, wantFlagSets: 1,
+			wantFlagSets: 1,
 		},
 	}
 
@@ -305,11 +288,6 @@ func TestConsumer_Handle_PublicFlagKeyIsReserved(t *testing.T) {
 
 			rig := newRig(t)
 			rig.feed(tt.events...)
-
-			if tt.advance {
-				rig.clk.Advance(grace + time.Second)
-				rig.feed(pass(pubRival))
-			}
 
 			status := rig.cons.Status()
 			assert.Equal(t, tt.wantFlagSets, status.FlagSets)
@@ -322,45 +300,41 @@ func TestConsumer_Handle_PublicFlagKeyIsReserved(t *testing.T) {
 	}
 }
 
-func TestConsumer_Handle_ContestedClaimIsLoud(t *testing.T) {
+func TestConsumer_Handle_LostClaimIsLoud(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer
 
 	rig := newRig(t)
 	rig.cons = flagdata.New(&flagdata.Config{
-		Applier: rig.rec, Now: rig.clk.Now, ClaimGrace: grace,
+		Applier: rig.rec, Now: rig.clk.Now,
 		Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})),
 	})
 
 	fileOne, fileTwo := "sets/a.yaml", "sets/b.yaml"
-	events := []flagsource.Event{setWith(fileOne, "a"), setWith(fileTwo, "b"), pass(fileOne, fileTwo)}
 
-	rig.feed(events...)
-	rig.feed(pass(fileOne, fileTwo))
+	rig.feed(setWith(fileOne, "a"), setWith(fileTwo, "b"), pass(fileOne, fileTwo))
 
-	errorLines := func() int { return strings.Count(logs.String(), `"level":"ERROR"`) }
-
-	assert.Equal(t, 1, errorLines(), "once per distinct conflict")
+	assert.Equal(t, 1, strings.Count(logs.String(), `"level":"ERROR"`), "one line for the file that lost the key")
 	assert.NotContains(t, logs.String(), "k1", "the API key is never logged")
-	assert.Contains(t, logs.String(), "sets/a.yaml")
-	assert.Contains(t, logs.String(), "sets/b.yaml")
-
-	rig.clk.Advance(6 * time.Minute)
-	rig.feed(pass(fileOne, fileTwo))
-	assert.Equal(t, 2, errorLines(), "repeated every few minutes while it lasts")
+	assert.Contains(t, logs.String(), "src/sets/a.yaml", "the file that has the key is named")
+	assert.Contains(t, logs.String(), "src/sets/b.yaml", "and the one that lost it")
 
 	status := rig.cons.Status()
-	require.Len(t, status.Contested, 1)
-	assert.Equal(t, []string{connSrc + "/" + fileOne, connSrc + "/" + fileTwo}, status.Contested[0].Files)
 	assert.True(t, status.Ready)
+	assert.Equal(t, 1, status.FlagSets)
 
-	// one file drops the claim: the conflict ends, and so does the gauge source
+	// the same state again says nothing more
+	rig.feed(pass(fileOne, fileTwo))
+	assert.Equal(t, 1, strings.Count(logs.String(), `"level":"ERROR"`))
+
+	// the file that lost drops the claim: it serves, and nothing is invalid
 	rig.feed(
 		setEvent(fileTwo, "apiKeys: [k2]\nflags:\n  - {key: flags/b.yaml}\n", map[string]string{fileB: flagFile(1)}),
 		pass(fileOne, fileTwo),
 	)
-	assert.Empty(t, rig.cons.Status().Contested)
+	assert.Equal(t, 2, rig.cons.Status().FlagSets)
+	assert.Empty(t, rig.cons.Status().Invalid)
 }
 
 func TestConsumer_Handle_IncompleteSources(t *testing.T) {
@@ -446,7 +420,7 @@ func TestConsumer_Handle_IncompleteSources(t *testing.T) {
 
 		rig := newRig(t)
 		rig.feed(setIn(bucketB, "sets/b.yaml", "kb", 1), passOf(nil, setB))
-		rig.clk.Advance(grace * 3)
+		rig.clk.Advance(time.Hour)
 
 		// B is down for longer than the grace; a file of A that claims the key of B gets nothing
 		rig.feed(setIn(bucketA, "sets/a.yaml", "kb", 1), passOf(down, setA))
@@ -479,14 +453,14 @@ func TestConsumer_Handle_HostileTextIsBounded(t *testing.T) {
 
 			rig := newRig(t)
 			rig.cons = flagdata.New(&flagdata.Config{
-				Applier: rig.rec, Now: rig.clk.Now, ClaimGrace: grace,
+				Applier: rig.rec, Now: rig.clk.Now,
 				Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 			})
 
 			event := unreadableAt(tt.key)
 			event.Detail = "x"
 			rig.feed(event, setWith("sets/b.yaml", "b"), pass(tt.key, "sets/b.yaml"))
-			rig.clk.Advance(grace)
+			rig.clk.Advance(time.Hour)
 			rig.feed(setEvent(tt.key, "not: [a flag set", nil), pass(tt.key, "sets/b.yaml"))
 
 			for _, p := range rig.cons.Status().Invalid {

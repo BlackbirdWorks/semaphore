@@ -80,8 +80,8 @@ A flag set lists all its keys in `apiKeys`, so a rotation does not fail a reques
 3. Move the clients to the new key.
 4. Remove the old key from the file, once no client uses the old key.
 
-A key held by two flag sets is a conflict: the flag set that already held it keeps it, and the other is reported
-without printing the key. A removed flag set file answers `401` for its keys at once, and the keys stay reserved for that file for `flagSets.claimGrace` (10 minutes by default).
+A key claimed by two flag sets is a conflict: the file of the earlier source has it, then the file with the smaller
+object key, and the other is reported without printing the key. A removed flag set file answers `401` for its keys at once.
 
 ## When something is wrong
 

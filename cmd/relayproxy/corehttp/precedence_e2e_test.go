@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A file in a source that is listed later claims the API key of a flag set of an earlier source: on the running relay and
-// on one that starts with both files, the key answers the flag set of the earlier source, and /info lists the planted
-// file as invalid with the reason.
+// A file in a source that is listed later claims the API key of a flag set of an earlier source: on the running relay
+// and on one that starts with both files, the key answers the flag set of the earlier source, and /info lists the
+// planted file as invalid with the reason.
 func TestInfo_EarlierSourceWinsAClaim(t *testing.T) {
 	t.Parallel()
 
@@ -62,7 +62,6 @@ func TestInfo_EarlierSourceWinsAClaim(t *testing.T) {
 
 			info := configInfoOf(t, rig.url).Config.FlagSources
 			require.NotNil(t, info)
-			assert.Empty(t, info.Contested, "a claim with a winner is no contest")
 
 			var reason string
 

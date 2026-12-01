@@ -20,7 +20,6 @@ import (
 
 const (
 	connSrc   = "src"
-	grace     = 10 * time.Minute
 	setNoName = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
 )
 
@@ -119,7 +118,7 @@ func newRig(t *testing.T) *rig {
 	clk := newFakeClock()
 
 	return &rig{
-		cons: flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, ClaimGrace: grace}), rec: rec, clk: clk,
+		cons: flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now}), rec: rec, clk: clk,
 	}
 }
 

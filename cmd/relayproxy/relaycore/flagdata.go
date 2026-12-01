@@ -141,10 +141,6 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 		MaxTotalBytes: controlplane.DefaultMaxTotalBytes * int64(sources),
 	}
 
-	if sets.ClaimGrace != nil {
-		dcfg.ClaimGrace = time.Duration(*sets.ClaimGrace)
-	}
-
 	if sets.StartTimeout != nil {
 		dcfg.StartTimeout = time.Duration(*sets.StartTimeout)
 	}
@@ -163,7 +159,8 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 	c.data = flagdata.New(dcfg)
 }
 
-// slashed is a source prefix as the change source takes it: a directory ends with a slash, the whole connection is empty.
+// slashed is a source prefix as the change source takes it: a directory ends with a slash, the whole connection is
+// empty.
 func slashed(prefix string) string {
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {
 		return prefix + "/"
@@ -313,7 +310,7 @@ func (c *Core) flagSourceMetrics() metric.FlagSourceStatus {
 
 	status := metric.FlagSourceStatus{
 		LastPass: pass.LastPass, Passes: pass.Passes, PassFailures: pass.Failures + data.Failures,
-		Generation: data.Generation, Invalid: len(data.Invalid), Contested: len(data.Contested),
+		Generation: data.Generation, Invalid: len(data.Invalid),
 		IncompleteSources: len(data.Incomplete), FlagSets: data.FlagSets, Flags: data.Flags,
 	}
 

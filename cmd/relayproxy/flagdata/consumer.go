@@ -21,17 +21,16 @@ import (
 
 // Limits of the consumer.
 const (
-	// versionsPerFile is the number of versions of a flag set file that a generation may serve: the current and the last
-	// good.
-	versionsPerFile = 2
 	// maxIgnoredShown is the number of ignored keys that the log names.
 	maxIgnoredShown = 5
 	// maxProblems is the number of problems that the status lists.
 	maxProblems = 20
-	// maxHeld is the number of released names and API keys the consumer holds for their owners at one time.
-	maxHeld = 5000
-	// contestLogEvery is the time between two log lines about one contested claim.
-	contestLogEvery = 5 * time.Minute
+)
+
+// The messages of the log about a flag set file that is not served as it is.
+const (
+	msgNotUsable = "flag data: a flag set file is not usable"
+	msgLostClaim = "flag data: a flag set file lost a name, API key or public flag key to another file"
 )
 
 // ErrRunning is returned by a [Consumer.Run] while another one runs.
@@ -54,8 +53,7 @@ type Config struct {
 	OnGeneration func(*Generation)
 	// Expected are the places that a first look has to list: what a relay that is not ready yet is waiting for before the
 	// first look has ended.
-	Expected   []flagsource.Scope
-	ClaimGrace time.Duration
+	Expected []flagsource.Scope
 	// MaxObjects and MaxTotalBytes are the ceiling of one generation, all the sources together.
 	MaxObjects    int
 	MaxTotalBytes int64
@@ -77,8 +75,6 @@ type unit struct {
 	id    string
 	// version is the version of the content of the last event: the marker of the flag set file and of every file it names.
 	version string
-	// firstPass is the number of the pass in which the flag set file was first seen.
-	firstPass uint64
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
 	rank int
 }
@@ -90,19 +86,12 @@ type Consumer struct {
 	lastPass       *flagsource.Event
 	applier        Applier
 	log            *slog.Logger
-	pubOwner       map[string]holder
-	contests       map[string]Contest
-	contestLog     map[string]time.Time
-	contested      []Contest
 	incomplete     []IncompleteSource
 	units          map[flagsource.Ref]*unit
 	lastGood       map[string]*variant
-	owner          map[string]holder
-	keyOwner       map[string]holder
 	passCh         chan struct{}
 	now            func() time.Time
 	used           map[string]struct{}
-	ids            map[string]struct{}
 	checks         map[string]*checked
 	ready          chan struct{}
 	lastIgnore     string
@@ -113,7 +102,6 @@ type Consumer struct {
 	lastInval      string
 	cfg            Config
 	stats          Status
-	pass           uint64
 	gen            uint64
 	revision       uint64
 	timedOut       bool
@@ -140,22 +128,17 @@ func New(cfg *Config) *Consumer {
 	}
 
 	cons := &Consumer{
-		log:        logger,
-		applier:    conf.Applier,
-		now:        nowFn,
-		cfg:        conf,
-		pass:       1,
-		units:      map[flagsource.Ref]*unit{},
-		lastGood:   map[string]*variant{},
-		owner:      map[string]holder{},
-		keyOwner:   map[string]holder{},
-		pubOwner:   map[string]holder{},
-		contestLog: map[string]time.Time{},
-		checks:     map[string]*checked{},
-		used:       map[string]struct{}{},
-		ready:      make(chan struct{}),
-		passCh:     make(chan struct{}),
-		started:    nowFn(),
+		log:      logger,
+		applier:  conf.Applier,
+		now:      nowFn,
+		cfg:      conf,
+		units:    map[flagsource.Ref]*unit{},
+		lastGood: map[string]*variant{},
+		checks:   map[string]*checked{},
+		used:     map[string]struct{}{},
+		ready:    make(chan struct{}),
+		passCh:   make(chan struct{}),
+		started:  nowFn(),
 	}
 
 	cons.stats.Waiting = waitingOf(incompleteOf(scopesAsIncomplete(conf.Expected)))
@@ -297,7 +280,7 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 
 	origin := ref.String()
 	unt := &unit{
-		ref: ref, origin: origin, label: flagsource.Label(origin), id: setObjectName(origin), firstPass: c.pass,
+		ref: ref, origin: origin, label: flagsource.Label(origin), id: setObjectName(origin),
 	}
 	c.units[ref] = unt
 
@@ -347,14 +330,14 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	unt.err = flagsource.Problemf("%s", event.Detail)
 }
 
-// rankOf is the precedence of the source of an event: the flag set of the bootstrap file comes first, whatever the event
-// says.
+// rankOf is the precedence of the source of an event: the flag set of the bootstrap file comes first (0), whatever the
+// event says, and every flag set file after it (1 and more).
 func rankOf(event *flagsource.Event) int {
 	if event.Set == flagsource.BootstrapRef() {
 		return 0
 	}
 
-	return event.Rank
+	return max(event.Rank, 1)
 }
 
 func (c *Consumer) onGone(event *flagsource.Event) {
@@ -382,19 +365,11 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired 
 	c.incomplete = incompleteOf(event.Incomplete)
 
 	if len(c.incomplete) > 0 && c.gen == 0 && c.holdStart(ctx, expired) {
-		c.pass++
-
 		return
 	}
 
-	c.ids = make(map[string]struct{}, len(c.units))
-	for _, unt := range c.units {
-		c.ids[unt.id] = struct{}{}
-	}
-
 	now := c.now()
-	res, invalid, err := c.choose(c.sortedUnits(), now)
-	c.noteContested(ctx, now)
+	res, invalid, err := c.choose(c.sortedUnits())
 
 	// the files that this pass validated are the ones to remember
 	for key := range c.checks {
@@ -407,7 +382,6 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired 
 
 	if err != nil {
 		c.failed(ctx, err)
-		c.pass++
 
 		return
 	}
@@ -416,7 +390,6 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired 
 	c.noteTimeout(ctx)
 
 	c.apply(ctx, res, invalid, now)
-	c.pass++
 }
 
 // startTimeoutOver tells that the start timeout is set and has passed.
@@ -424,8 +397,8 @@ func (c *Consumer) startTimeoutOver() bool {
 	return c.cfg.StartTimeout > 0 && c.now().Sub(c.started) >= c.cfg.StartTimeout
 }
 
-// prune forgets the flag set files that the pass did not find in the places it listed. The ones in a place that it could
-// not list stay as they are.
+// prune forgets the flag set files that the pass did not find in the places it listed. The ones in a place that it
+// could not list stay as they are.
 func (c *Consumer) prune(event *flagsource.Event) {
 	present := make(map[flagsource.Ref]struct{}, len(event.Present))
 	for _, ref := range event.Present {
@@ -441,10 +414,10 @@ func (c *Consumer) prune(event *flagsource.Event) {
 	}
 }
 
-// holdStart tells that a start with no state goes on waiting for its sources. A start with no restored state is ready only
-// after a pass in which every source was listed: a relay must not answer 401 for a team whose source was down at the
-// start. When the start timeout is over the sources that were listed are served instead; the flag sets of the others are
-// not known, so their API keys answer as unknown keys until those sources are listed.
+// holdStart tells that a start with no state goes on waiting for its sources. A start with no restored state is ready
+// only after a pass in which every source was listed: a relay must not answer 401 for a team whose source was down at
+// the start. When the start timeout is over the sources that were listed are served instead; the flag sets of the
+// others are not known, so their API keys answer as unknown keys until those sources are listed.
 func (c *Consumer) holdStart(ctx context.Context, expired bool) bool {
 	if !expired && !c.startTimeoutOver() {
 		c.waiting(ctx, nil)
@@ -462,7 +435,6 @@ func (c *Consumer) waiting(ctx context.Context, invalid []Problem) {
 	c.mu.Lock()
 	c.stats.Passes++
 	c.stats.Invalid = invalid
-	c.stats.Contested = c.contested
 	c.stats.Incomplete = c.incomplete
 	c.stats.Waiting = waitingOf(c.incomplete)
 	c.stats.LastApplied = time.Time{}
@@ -519,41 +491,6 @@ func incompleteOf(list []flagsource.Incomplete) []IncompleteSource {
 	}
 
 	return out
-}
-
-// noteContested keeps the claims that several files make and nobody held, and logs each at ERROR: once, and again
-// every [contestLogEvery] while it lasts. No API key is in a message: a label holds its hash.
-func (c *Consumer) noteContested(ctx context.Context, now time.Time) {
-	c.contested = c.contested[:0:0]
-
-	for key, contest := range c.contests {
-		c.contested = append(c.contested, contest)
-
-		last, logged := c.contestLog[key]
-		if logged && now.Sub(last) < contestLogEvery {
-			continue
-		}
-
-		c.contestLog[key] = now
-
-		c.log.LogAttrs(
-			ctx,
-			slog.LevelError,
-			"flag data: several flag set files of one source claim one name or API key that none served before; none is served for it",
-			slog.String("claim", contest.Claim),
-			slog.Any("files", contest.Files),
-		)
-	}
-
-	slices.SortFunc(c.contested, func(a, b Contest) int {
-		return cmp.Or(strings.Compare(a.Claim, b.Claim), slices.Compare(a.Files, b.Files))
-	})
-
-	for key := range c.contestLog {
-		if _, still := c.contests[key]; !still {
-			delete(c.contestLog, key)
-		}
-	}
 }
 
 // endPass counts the pass and wakes the callers of [Consumer.Await].
@@ -634,7 +571,6 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Flags:           res.flags,
 		LastApplied:     now,
 		Invalid:         invalid,
-		Contested:       c.contested,
 		Incomplete:      c.incomplete,
 		StartTimedOut:   c.timedOut && len(c.incomplete) > 0,
 		Ready:           true,
@@ -671,9 +607,24 @@ func (c *Consumer) noteInvalid(ctx context.Context, invalid []Problem) {
 
 	c.lastInval = inval.String()
 
-	for _, p := range invalid {
-		c.log.LogAttrs(ctx, slog.LevelWarn, "flag data: a flag set file is not usable",
-			slog.String("file", p.File), slog.String("reason", p.Reason), slog.Bool("keptPrevious", p.KeptPrevious))
+	for _, prob := range invalid {
+		attrs := []slog.Attr{
+			slog.String(
+				"file",
+				prob.File,
+			),
+			slog.String("reason", prob.Reason),
+			slog.Bool("keptPrevious", prob.KeptPrevious),
+		}
+
+		if strings.Contains(prob.Reason, claimedBy) {
+			// two files claim one name, API key or public flag key: one of them is the mistake, and it is loud
+			c.log.LogAttrs(ctx, slog.LevelError, msgLostClaim, attrs...)
+
+			continue
+		}
+
+		c.log.LogAttrs(ctx, slog.LevelWarn, msgNotUsable, attrs...)
 	}
 }
 

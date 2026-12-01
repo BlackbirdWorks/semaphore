@@ -11,10 +11,6 @@ type FlagSets struct {
 	// in a look: the budget of each source. A source over its budget (or over 1 GiB) is left as it is for that look, and
 	// the other sources go on.
 	MaxObjects *int `json:"maxObjects,omitempty" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
-	// ClaimGrace is how long a flag set name or API key that its flag set file released (the file is gone, or no
-	// longer claims it) stays reserved for that file before another file may take it. A file that moved takes its
-	// claims at once. 0 turns the reservation off.
-	ClaimGrace *Duration `json:"claimGrace,omitempty" yaml:"claimGrace,omitempty"`
 	// StartTimeout is how long a relay that starts with no state waits for every source to be listed once. When it is
 	// set and the time is over, the relay becomes ready with the sources that were listed; the flag sets of the others
 	// are not known, so their API keys answer as unknown keys until those sources are listed. Absent, the relay waits

@@ -76,7 +76,7 @@ Rules of the contract:
 | Polling source (adapter) | Flag data (consumer) |
 |---|---|
 | Listing with a continuation token, resume after a rate limit | Validates flag set files, flag files and segments files |
-| Version markers, conditional reads, read twice for a local file | Claim rules and the grace period |
+| Version markers, conditional reads, read twice for a local file | Claim rules (order of source and object key) |
 | The caps: file size, entries, prefix entries, objects | Last good version of each flag set file |
 | The request limit of a connection, one client for each | Coalesces a pass into the next generation |
 | Backoff after a failed pass and for a missing flag file | Readiness after the first full pass, `Seed` from the cache directory |
@@ -94,33 +94,29 @@ with no store, and that fake is the proof.
 ### The claim rules in brief
 
 One consumer goroutine owns the state, so there is no lock on the claims. A claim is a flag set name, an API key or a
-public flag key. Nothing is stored on disk that a rule depends on.
+public flag key. This follows GO Feature Flag: API keys are unique across flag sets and a tie is broken by a fixed order.
+Nothing is stored on disk and no memory of the process decides a claim.
 
-- **Source precedence.** Every flag set file carries the `Rank` of its source (0 for the `flags` section, then 1, 2, ...
-  in the order of `flagSets.sources`; a file found under two sources has the lowest). The rank comes from the trusted
-  bootstrap file, never from a store. A claim between files of different ranks goes to the lowest rank, always and at
-  once: the holder, the reservation, the move rule, the clock and a stub do not matter. The files of the later ranks are
-  invalid (the reason names the earlier object) and are not counted as contested. Only the files of the lowest rank
-  that claim go on to the rules below, which keeps one team's own bucket stateful and makes the answer between
-  sources a function of the current content alone: every replica gives it.
-- **Holder.** A claim belongs to the file that held it in the state that is served. A second file of the same source
-  that claims it is invalid; nothing is merged and the order of the object keys never decides.
-- **No holder, two claimants of one source.** Neither gets it. Both are invalid, the claim is listed in `Status.Contested`, the
-  consumer logs it at `ERROR` once per distinct conflict and again every five minutes while it lasts, and
-  `semaphore_flagsource_contested_claims` counts it. Replicas can differ while it lasts (one that served a file before
-  keeps it), and the way out is to remove the claim from one file.
-- **Reservation.** A claim that its holder releases is held for `flagSets.claimGrace` (in memory only) before a file
-  that already existed may take it. Names, API keys and public flag keys use the same record, the same grace and the same
-  move rule.
-- **Move.** The holder is gone in a finished pass and exactly one file first seen in that same pass claims the name, so
-  it takes it at once.
+- **Order alone decides.** The files are taken in order: by the `Rank` of their source (0 for the `flags` section, then
+  1, 2, ... in the order of `flagSets.sources`; a file found under two sources has the lowest), then by object key. Each
+  name, API key and public flag key goes to the first file that claims it. A file that claims something that an earlier
+  file has falls back to its last good version, and has none when that one claims it too: it is invalid, with the file
+  that has the claim in the reason. The rank comes from the trusted bootstrap file, never from a store.
+- **The file that has a claim is one that serves it,** or holds it with nothing to serve (a stub). A file that lost a
+  claim never blocks another through it, because the files are taken in order.
+- **Names are claims because the engine needs them unique:** it keys the flag sets by name (the runtime table, the change
+  streams, `/info`, the metric labels), and `controlplane.ValidateFlagSetDocuments` refuses two of one name.
+- **Replicas agree.** Two consumers that end with the same store state own the same claims, whatever the order of the
+  events, the start time or the history. The one exception is the last good version: a file whose current version is
+  invalid (a flag file that broke) or loses a claim serves its last good version in a process that has one, and a
+  fresh replica has none.
 - **Claims are read from the flag set file.** A file whose own bytes were read and decoded far enough to know its name,
   API keys and whether it is public has known claims, whatever happens to the files it names. The source sends
   `Unreadable` with the bytes of the flag set file for such a problem. The consumer then keeps a claim-only version (a
-  stub) that serves nothing, is never built into a generation, and takes part in the rules above as holder. It never
-  blocks another file and never delays readiness.
-- **Public flag keys of a stub.** The flag keys of a public flag set are in its flag files, so a stub holds its name,
-  and the flag keys that the same file held in this process.
+  stub) that serves nothing, is never built into a generation, and takes part in the order above as a claimant. It
+  never delays readiness.
+- **Public flag keys of a stub.** The flag keys of a public flag set are in its flag files, so a stub claims its name
+  only.
 - **Transient failure of the flag set file itself.** Never read: unknown claims. The source sends no event for it and
   puts its place in `Pass.Incomplete`; nothing of that source changes, and a start with no state is not ready until a
   pass lists every source and reads every file once. Read before: `Unreadable` with a transient reason and no bytes,
@@ -133,11 +129,9 @@ public flag key. Nothing is stored on disk that a rule depends on.
 - **Isolation.** One failed read marks a connection down for the rest of a pass only after three failures, so one bad
   object does not stop the reads of other flag sets.
 
-What is guaranteed: a file that was read holds its claims for as long as the process lives, with no timer. What is
-not: two files that claim one key in the first pass in which the relay reads either contest it (neither is served);
-a file that cannot be read for a definitive reason holds nothing; the public flag keys of a never-served public flag
-set that cannot read its flag files are unprotected; replicas that started at different times can serve different
-files while a conflict lasts.
+What is guaranteed: a claim goes to the first file in the order, the same on every replica. What is not: a file that
+cannot be read for a definitive reason claims nothing; the public flag keys of a public flag set that cannot read its
+flag files are unprotected; a replica that has a last good version of a file serves it where a fresh one has none.
 
 ### Dates
 

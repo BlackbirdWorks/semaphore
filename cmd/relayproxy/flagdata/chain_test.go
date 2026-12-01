@@ -134,7 +134,7 @@ func newChainOn(
 
 	cfg := &polling.Config{
 		Backends: map[string]polling.Backend{connSrc: {Store: store, Lister: lister, ReadTwice: readTwice}},
-		Sources:  []polling.SourceSpec{{Connection: connSrc, Prefix: "flagsets/"}},
+		Sources:  []polling.SourceSpec{{Connection: connSrc, Prefix: dirSets}},
 		Now:      clk.Now, Logger: logger, Concurrency: 4,
 	}
 	if tune != nil {
@@ -148,7 +148,7 @@ func newChainOn(
 
 	return &chain{
 		src: src, clk: clk, logs: logs, rec: rec,
-		cons: flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, ClaimGrace: grace, Logger: logger}),
+		cons: flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, Logger: logger}),
 	}
 }
 
@@ -188,7 +188,7 @@ func TestChain_NoSecretIsShown(t *testing.T) {
 	chain := newChain(t, store, nil)
 
 	require.NoError(t, chain.pass(t))
-	chain.clk.Advance(grace)
+	chain.clk.Advance(time.Hour)
 	require.NoError(t, chain.pass(t))
 
 	status := chain.cons.Status()
@@ -334,9 +334,9 @@ func TestChain_ObjectLimit(t *testing.T) {
 	assert.Contains(t, status.Invalid[0].Reason, "over 100 bytes")
 }
 
-// A reservation that is over holds nothing, in the pass that follows its end as in any later one: a file that comes
-// back after the period has no precedence over another that claims the same name.
-func TestChain_ExpiredReservationHoldsNothing(t *testing.T) {
+// A flag set file that is gone leaves its claims to whoever claims them at once, and the file that comes first has them
+// when it comes back: no clock and no history decides, only the order.
+func TestChain_RivalTakesTheClaimsOfAFileThatIsGone(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -345,24 +345,31 @@ func TestChain_ExpiredReservationHoldsNothing(t *testing.T) {
 	)
 
 	prodSet := "apiKeys: [prod-key]\nflags:\n  - {key: flags/a.yaml}\n"
-	store := newChainStore(map[string]string{fileA: flagFile(1), fileB: flagFile(2), prod: prodSet})
+	rivalSet := "name: prod\napiKeys: [rival-key]\nflags:\n  - {key: flags/b.yaml}\n"
+	store := newChainStore(map[string]string{fileA: flagFile(1), fileB: flagFile(2), prod: prodSet, rival: rivalSet})
 	chain := newChain(t, store, nil)
 
 	require.NoError(t, chain.pass(t))
-	assert.Equal(t, 1, chain.cons.Status().FlagSets)
+
+	status := chain.cons.Status()
+	assert.Equal(t, 1, status.FlagSets, "prod comes first by its object key")
+	require.Len(t, status.Invalid, 1)
+	assert.Contains(t, status.Invalid[0].Reason, "is claimed by src/"+prod)
 
 	store.remove(prod)
 	require.NoError(t, chain.pass(t))
 
-	chain.clk.Advance(grace + time.Second)
+	status = chain.cons.Status()
+	assert.Equal(t, 1, status.FlagSets, "the rival has the name at once: nothing else claims it")
+	assert.Empty(t, status.Invalid)
+
 	store.put(prod, prodSet)
-	store.put(rival, "name: prod\napiKeys: [rival-key]\nflags:\n  - {key: flags/b.yaml}\n")
 	require.NoError(t, chain.pass(t))
 
-	status := chain.cons.Status()
-	assert.Zero(t, status.FlagSets)
-	require.Len(t, status.Invalid, 2)
-	assert.Contains(t, status.Invalid[0].Reason, "none of them held it before")
+	status = chain.cons.Status()
+	assert.Equal(t, 1, status.FlagSets, "prod is back and comes first")
+	require.Len(t, status.Invalid, 1)
+	assert.Contains(t, status.Invalid[0].File, "rival.yaml")
 }
 
 // A file that takes the name and the API key of another in one change keeps the version it served: it lost two claims
@@ -396,8 +403,7 @@ func TestChain_TwoLostClaimsKeepLastGood(t *testing.T) {
 	assert.True(t, status.Invalid[0].KeptPrevious)
 }
 
-// Two files that claim one API key at a start, when nothing held it before, get nothing: never the first one by the
-// order of the keys of the store, which whoever can write a file can choose.
+// Two files that claim one API key at a start: the one with the smaller object key has it, the other is invalid.
 func TestChain_TwoFilesClaimOneKey(t *testing.T) {
 	t.Parallel()
 
@@ -411,6 +417,8 @@ func TestChain_TwoFilesClaimOneKey(t *testing.T) {
 	require.NoError(t, chain.pass(t))
 
 	status := chain.cons.Status()
-	assert.Zero(t, status.FlagSets, "two files claim the key and none held it: neither is served")
-	require.Len(t, status.Contested, 1)
+	assert.Equal(t, 1, status.FlagSets)
+	require.Len(t, status.Invalid, 1)
+	assert.Contains(t, status.Invalid[0].File, "flagsets/b.yaml")
+	assert.Contains(t, status.Invalid[0].Reason, "is claimed by src/flagsets/a.yaml")
 }

@@ -22,7 +22,6 @@ const (
 	SettingFlagSetsPolling    = "flagSets.pollInterval"
 	SettingFlagSetsJitter     = "flagSets.jitter"
 	SettingFlagSetsMaxObjects = "flagSets.maxObjects"
-	SettingFlagSetsClaimGrace = "flagSets.claimGrace"
 	SettingFlagSetsStartTime  = "flagSets.startTimeout"
 	SettingFlagSetsAccel      = "flagSets.eventAccelerator"
 	SettingExporters          = "exporters"
@@ -131,8 +130,6 @@ func rules() []rule {
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.Jitter })),
 		restartRule("flagSets.maxObjects", SettingFlagSetsMaxObjects,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.MaxObjects })),
-		restartRule("flagSets.claimGrace", SettingFlagSetsClaimGrace,
-			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.ClaimGrace })),
 		restartRule("flagSets.startTimeout", SettingFlagSetsStartTime,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.StartTimeout })),
 		restartRule("flagSets.eventAccelerator", SettingFlagSetsAccel,

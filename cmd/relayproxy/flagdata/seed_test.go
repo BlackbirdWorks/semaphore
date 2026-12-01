@@ -21,7 +21,7 @@ func generationOf(t *testing.T, events ...flagsource.Event) *flagdata.Generation
 
 	clk := newFakeClock()
 	cons := flagdata.New(&flagdata.Config{
-		Applier: &recorder{}, Now: clk.Now, ClaimGrace: grace,
+		Applier: &recorder{}, Now: clk.Now,
 		OnGeneration: func(gen *flagdata.Generation) { last = gen },
 	})
 
@@ -132,7 +132,7 @@ func TestConsumer_Seed(t *testing.T) {
 		rig := newRig(t)
 		rig.cons.Seed(restored)
 
-		// both files name the flag set of the restored state and its key: as at a start without a cache, neither wins
+		// both files name the flag set of the restored state and its key: as at a start without a cache, the order decides
 		rig.feed(
 			setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}),
 			setEvent(setTwo, rival, map[string]string{fileB: flagFile(2)}),
@@ -140,8 +140,9 @@ func TestConsumer_Seed(t *testing.T) {
 		)
 
 		status := rig.cons.Status()
-		assert.Len(t, status.Invalid, 2)
-		assert.Equal(t, 0, status.FlagSets)
+		assert.Len(t, status.Invalid, 1)
+		assert.Equal(t, 1, status.FlagSets)
+		assert.Contains(t, invalid(t, &status, setTwo).Reason, "is claimed by src/"+setOne)
 	})
 
 	t.Run("a state that lacks an object is not served", func(t *testing.T) {
@@ -196,7 +197,7 @@ func TestConsumer_FailedPass(t *testing.T) {
 
 	clk := newFakeClock()
 	rec := &recorder{}
-	cons := flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, ClaimGrace: grace, MaxObjects: 2})
+	cons := flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, MaxObjects: 2})
 
 	feed := func(events ...flagsource.Event) {
 		for i := range events {
@@ -275,7 +276,7 @@ func TestConsumer_BootstrapFlagSet(t *testing.T) {
 				passWithBootstrap(setTwo),
 			},
 			wantServed:  1,
-			wantInvalid: map[string]string{setTwo: "is already used by the flags section of the bootstrap file"},
+			wantInvalid: map[string]string{setTwo: "is claimed by the flags section of the bootstrap file"},
 		},
 		{
 			name: "a flag set file named default is invalid",

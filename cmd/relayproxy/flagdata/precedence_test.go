@@ -2,10 +2,12 @@ package flagdata_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,8 +24,10 @@ const (
 	connA = "bucket-a"
 	connB = "bucket-b"
 
-	setTeam   = "flagsets/team.yaml"
 	keyShared = "key-a"
+	nameTeam  = "team-a"
+	textDown  = "down"
+	dirSets   = "flagsets/"
 )
 
 // flakyStore is a bucket whose listing can be made to fail.
@@ -36,7 +40,7 @@ type flakyStore struct {
 func (s *flakyStore) List(ctx context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
 	if s.down.Load() {
 		return manifestreader.ListPage{}, &manifestreader.FetchError{
-			Err: manifestreader.ErrNotFound, Reason: "down", Retryable: true,
+			Err: manifestreader.ErrNotFound, Reason: textDown, Retryable: true,
 		}
 	}
 
@@ -72,7 +76,7 @@ func newTwoBuckets(
 	cfg := &polling.Config{Backends: backends, Now: clk.Now, Concurrency: 4, Default: def}
 
 	for _, conn := range order {
-		cfg.Sources = append(cfg.Sources, polling.SourceSpec{Connection: conn, Prefix: "flagsets/"})
+		cfg.Sources = append(cfg.Sources, polling.SourceSpec{Connection: conn, Prefix: dirSets})
 	}
 
 	src, err := polling.New(cfg)
@@ -82,7 +86,7 @@ func newTwoBuckets(
 
 	return &twoBuckets{
 		src: src, rec: rec, stores: stores, clk: clk,
-		cons: flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, ClaimGrace: grace}),
+		cons: flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now}),
 	}
 }
 
@@ -111,7 +115,10 @@ func owners(t *testing.T, rec *recorder) map[string][]string {
 		return out
 	}
 
-	for _, obj := range all[len(all)-1].Objects {
+	last := all[len(all)-1]
+
+	for name := range last.Objects {
+		obj := last.Objects[name]
 		if obj.Kind != controlplane.KindFlagSets {
 			continue
 		}
@@ -129,7 +136,7 @@ func owners(t *testing.T, rec *recorder) map[string][]string {
 
 func teamFiles(name, key, flagKey string, value int) map[string]string {
 	return map[string]string{
-		"flagsets/" + name + ".yaml": "apiKeys: [" + key + "]\nflags:\n  - {key: flags/" + flagKey + ".yaml}\n",
+		dirSets + name + ".yaml":     "apiKeys: [" + key + "]\nflags:\n  - {key: flags/" + flagKey + ".yaml}\n",
 		"flags/" + flagKey + ".yaml": flagFile(value),
 	}
 }
@@ -138,9 +145,7 @@ func merged(parts ...map[string]string) map[string]string {
 	out := map[string]string{}
 
 	for _, part := range parts {
-		for key, body := range part {
-			out[key] = body
-		}
+		maps.Copy(out, part)
 	}
 
 	return out
@@ -161,27 +166,27 @@ func problemOf(status *flagdata.Status, conn, key string) (flagdata.Problem, boo
 func TestConsumer_SourcePrecedence_PlantedKey(t *testing.T) {
 	t.Parallel()
 
-	teamA := merged(teamFiles("team-a", keyShared, "a", 1))
+	teamA := merged(teamFiles(nameTeam, keyShared, "a", 1))
 	planted := merged(teamFiles("planted", keyShared, "p", 2))
 
 	tests := []struct {
-		name        string
-		order       []string
 		start       map[string]map[string]string
 		add         map[string]map[string]string
+		name        string
 		wantServed  string
 		wantInvalid string
+		order       []string
 	}{
 		{
 			name: "fresh consumer, both files there from the start", order: []string{connA, connB},
 			start:      map[string]map[string]string{connA: teamA, connB: planted},
-			wantServed: "team-a", wantInvalid: connB + "/flagsets/planted.yaml",
+			wantServed: nameTeam, wantInvalid: connB + "/flagsets/planted.yaml",
 		},
 		{
 			name: "long running consumer, the file is planted later", order: []string{connA, connB},
 			start:      map[string]map[string]string{connA: teamA},
 			add:        map[string]map[string]string{connB: planted},
-			wantServed: "team-a", wantInvalid: connB + "/flagsets/planted.yaml",
+			wantServed: nameTeam, wantInvalid: connB + "/flagsets/planted.yaml",
 		},
 		{
 			name: "the earlier source is bucket B: B wins", order: []string{connB, connA},
@@ -192,7 +197,7 @@ func TestConsumer_SourcePrecedence_PlantedKey(t *testing.T) {
 			name: "the holder is in the later source and loses at once", order: []string{connA, connB},
 			start:      map[string]map[string]string{connB: planted},
 			add:        map[string]map[string]string{connA: teamA},
-			wantServed: "team-a", wantInvalid: connB + "/flagsets/planted.yaml",
+			wantServed: nameTeam, wantInvalid: connB + "/flagsets/planted.yaml",
 		},
 	}
 
@@ -215,6 +220,7 @@ func TestConsumer_SourcePrecedence_PlantedKey(t *testing.T) {
 			assert.Equal(t, map[string][]string{tt.wantServed: {keyShared}}, got)
 
 			status := rig.cons.Status()
+
 			var reasons []string
 
 			for _, p := range status.Invalid {
@@ -226,7 +232,6 @@ func TestConsumer_SourcePrecedence_PlantedKey(t *testing.T) {
 			require.Len(t, reasons, 1, "the file of the later source is listed as invalid")
 			assert.Contains(t, reasons[0], "in an earlier source")
 			assert.NotContains(t, reasons[0], keyShared, "the API key is redacted")
-			assert.Empty(t, status.Contested, "a contest with a winner is no contest")
 		})
 	}
 }
@@ -235,7 +240,7 @@ func TestConsumer_SourcePrecedence_PlantedKey(t *testing.T) {
 func TestConsumer_SourcePrecedence_StubOfTheEarlierSourceWins(t *testing.T) {
 	t.Parallel()
 
-	setA := map[string]string{"flagsets/team-a.yaml": teamFiles("team-a", keyShared, "a", 1)["flagsets/team-a.yaml"]}
+	setA := map[string]string{"flagsets/team-a.yaml": teamFiles(nameTeam, keyShared, "a", 1)["flagsets/team-a.yaml"]}
 	planted := teamFiles("planted", keyShared, "p", 2)
 
 	rig := newTwoBuckets(t, []string{connA, connB}, map[string]map[string]string{connA: setA, connB: planted}, nil)
@@ -253,7 +258,7 @@ func TestConsumer_SourcePrecedence_StubOfTheEarlierSourceWins(t *testing.T) {
 		rig.pass(t)
 	}
 
-	assert.Equal(t, map[string][]string{"team-a": {keyShared}}, owners(t, rig.rec))
+	assert.Equal(t, map[string][]string{nameTeam: {keyShared}}, owners(t, rig.rec))
 }
 
 // An earlier source that cannot be listed keeps what it holds: the later source takes nothing.
@@ -261,18 +266,18 @@ func TestConsumer_SourcePrecedence_IncompleteEarlierSourceHoldsItsClaims(t *test
 	t.Parallel()
 
 	rig := newTwoBuckets(t, []string{connA, connB}, map[string]map[string]string{
-		connA: teamFiles("team-a", keyShared, "a", 1),
+		connA: teamFiles(nameTeam, keyShared, "a", 1),
 	}, nil)
 	rig.pass(t)
 
 	rig.stores[connA].down.Store(true)
 	rig.stores[connB].put("flagsets/planted.yaml", teamFiles("planted", keyShared, "p", 2)["flagsets/planted.yaml"])
 	rig.stores[connB].put("flags/p.yaml", flagFile(2))
-	rig.clk.Advance(10 * grace)
+	rig.clk.Advance(100 * time.Hour)
 	rig.pass(t)
 	rig.pass(t)
 
-	assert.Equal(t, map[string][]string{"team-a": {keyShared}}, owners(t, rig.rec))
+	assert.Equal(t, map[string][]string{nameTeam: {keyShared}}, owners(t, rig.rec))
 
 	status := rig.cons.Status()
 	require.Len(t, status.Incomplete, 1)
@@ -280,7 +285,7 @@ func TestConsumer_SourcePrecedence_IncompleteEarlierSourceHoldsItsClaims(t *test
 	rig.stores[connA].down.Store(false)
 	rig.pass(t)
 
-	assert.Equal(t, map[string][]string{"team-a": {keyShared}}, owners(t, rig.rec))
+	assert.Equal(t, map[string][]string{nameTeam: {keyShared}}, owners(t, rig.rec))
 }
 
 // A flag set name and a public flag key are claims too, and so is the default flag set against any file.
@@ -289,8 +294,8 @@ func TestConsumer_SourcePrecedence_NamesPublicKeysAndDefault(t *testing.T) {
 
 	publicSet := func(name string) map[string]string {
 		return map[string]string{
-			"flagsets/" + name + ".yaml": "name: shared-name\nflags:\n  - {key: flags/" + name + ".yaml}\n",
-			"flags/" + name + ".yaml":    flagFile(1),
+			dirSets + name + ".yaml":  "name: shared-name\nflags:\n  - {key: flags/" + name + ".yaml}\n",
+			"flags/" + name + ".yaml": flagFile(1),
 		}
 	}
 
@@ -298,8 +303,8 @@ func TestConsumer_SourcePrecedence_NamesPublicKeysAndDefault(t *testing.T) {
 		files      map[string]map[string]string
 		def        *flagsource.SetFile
 		name       string
-		wantServed []string
 		wantLost   string
+		wantServed []string
 	}{
 		{
 			name: "the flag set name",
@@ -354,18 +359,18 @@ func TestConsumer_SourcePrecedence_NamesPublicKeysAndDefault(t *testing.T) {
 			prob, lost := problemOf(&status, conn, key)
 			require.True(t, lost, "%v", status.Invalid)
 			assert.Contains(t, prob.Reason, "in an earlier source")
-			assert.Empty(t, status.Contested)
 		})
 	}
 }
 
-// Two consumers that are fed the same final state in different orders reach the same owners: the proof that the
-// replicas agree.
-func TestConsumer_SourcePrecedence_ReplicasAgree(t *testing.T) {
+// Any two consumers that end with the same store state have the same owners for every claim, whatever the order of the
+// events, the start time or the history: the proof that the replicas agree. Files of one source and files of several
+// compete for the same keys, and the order alone decides.
+func TestConsumer_ClaimsAreTheSameOnEveryReplica(t *testing.T) {
 	t.Parallel()
 
-	ranked := func(rank int, key, name, apiKey string) flagsource.Event {
-		event := setEvent(key, "name: "+name+"\napiKeys: ["+apiKey+"]\nflags:\n  - {key: flags/"+name+".yaml}\n",
+	file := func(rank int, key, name, apiKeys string) flagsource.Event {
+		event := setEvent(key, "name: "+name+"\napiKeys: ["+apiKeys+"]\nflags:\n  - {key: flags/"+name+".yaml}\n",
 			map[string]string{"flags/" + name + ".yaml": flagFile(rank)})
 		event.Rank = rank
 
@@ -373,13 +378,20 @@ func TestConsumer_SourcePrecedence_ReplicasAgree(t *testing.T) {
 	}
 
 	events := []flagsource.Event{
-		ranked(1, "a/one.yaml", "one", "k1"),
-		ranked(2, "b/two.yaml", "two", "k1"),
-		ranked(3, "c/three.yaml", "three", "k1"),
-		ranked(2, "b/four.yaml", "four", "k2"),
-		ranked(1, "a/five.yaml", "five", "k2"),
+		file(1, "a/one.yaml", "one", "k1"),
+		file(2, "b/two.yaml", "two", "k1"),
+		file(3, "c/three.yaml", "three", "k1, k3"),
+		file(2, "b/four.yaml", "four", "k2"),
+		file(1, "a/five.yaml", "five", "k2"),
+		file(2, "b/aaa.yaml", "six", "k2, k4"),
+		file(2, "b/zzz.yaml", "seven", "k4"),
+		file(3, "c/eight.yaml", "one", "k5"),
 	}
-	end := pass("a/one.yaml", "b/two.yaml", "c/three.yaml", "b/four.yaml", "a/five.yaml")
+
+	refs := make([]string, len(events))
+	for i := range events {
+		refs[i] = events[i].Set.Key
+	}
 
 	run := func(batches [][]int) map[string][]string {
 		rig := newRig(t)
@@ -389,24 +401,93 @@ func TestConsumer_SourcePrecedence_ReplicasAgree(t *testing.T) {
 				rig.feed(events[idx])
 			}
 
-			rig.feed(end)
+			rig.feed(pass(refs...))
 		}
 
 		return owners(t, rig.rec)
 	}
 
-	want := map[string][]string{"one": {"k1"}, "five": {"k2"}}
+	// by hand: k1 goes to a/one.yaml; k2 to a/five.yaml; k3 and k5 to their files unless the file lost a name or a key;
+	// "six" and "seven" share k4 and "six" comes first by its key but has lost k2 to a/five.yaml, so it is invalid
+	// whole, and "seven" has k4; "eight" has the name "one", which a/one.yaml has
+	want := map[string][]string{"one": {"k1"}, "five": {"k2"}, "seven": {"k4"}}
 
-	for _, batches := range [][][]int{
-		{{0, 1, 2, 3, 4}},
-		{{4, 3, 2, 1, 0}},
-		{{2, 1}, {0, 3}, {4}},
-		{{1, 3}, {2}, {4, 0}},
-		{{3, 2, 1, 0, 4}},
-		{{2}, {1}, {3}, {0}, {4}},
-	} {
-		assert.Equal(t, want, run(batches), "batches %v", batches)
+	orders := [][]int{
+		{0, 1, 2, 3, 4, 5, 6, 7}, {7, 6, 5, 4, 3, 2, 1, 0}, {3, 1, 6, 0, 2, 7, 5, 4}, {4, 5, 1, 7, 0, 3, 2, 6},
+		{2, 7, 3, 4, 1, 0, 6, 5}, {5, 0, 6, 2, 4, 7, 1, 3},
 	}
+
+	for _, order := range orders {
+		assert.Equal(t, want, run([][]int{order}), "one pass, order %v", order)
+		assert.Equal(t, want, run([][]int{order[:3], order[3:5], order[5:]}), "three passes, order %v", order)
+
+		single := make([][]int, len(order))
+		for i, idx := range order {
+			single[i] = []int{idx}
+		}
+
+		assert.Equal(t, want, run(single), "a pass after each file, order %v", order)
+	}
+}
+
+// A replica that ran through a history (a rival that came and went, a file renamed, a key moved) and a replica that
+// starts on the final store state own the same claims.
+func TestConsumer_LongRunningAndFreshReplicasAgree(t *testing.T) {
+	t.Parallel()
+
+	final := map[string]map[string]string{
+		connA: merged(teamFiles(nameTeam, keyShared, "a", 1), teamFiles("team-c", "key-c", "c", 3)),
+		connB: merged(teamFiles("team-b", "key-b", "b", 2), teamFiles("rival", keyShared, "r", 4)),
+	}
+
+	long := newTwoBuckets(
+		t,
+		[]string{connA, connB},
+		map[string]map[string]string{connB: teamFiles("squat", keyShared, "s", 9)},
+		nil,
+	)
+	long.pass(t)
+
+	// the history: team A arrives, a rival in the same bucket comes and goes, a file is renamed, and a day passes
+	for key, body := range teamFiles(nameTeam, keyShared, "a", 1) {
+		long.stores[connA].put(key, body)
+	}
+
+	long.pass(t)
+	long.stores[connA].put("flagsets/zeta.yaml", "name: zeta\napiKeys: ["+keyShared+"]\n")
+	long.clk.Advance(48 * time.Hour)
+	long.pass(t)
+	long.stores[connA].remove("flagsets/zeta.yaml")
+	long.stores[connB].remove("flagsets/squat.yaml")
+	long.stores[connB].remove("flags/s.yaml")
+
+	for conn, files := range final {
+		for key, body := range files {
+			long.stores[conn].put(key, body)
+		}
+	}
+
+	for range 4 {
+		long.pass(t)
+	}
+
+	fresh := newTwoBuckets(t, []string{connA, connB}, final, nil)
+	fresh.clk.Advance(1000 * time.Hour)
+
+	for range 4 {
+		fresh.pass(t)
+	}
+
+	assert.Equal(t, owners(t, fresh.rec), owners(t, long.rec))
+	assert.Equal(
+		t,
+		map[string][]string{nameTeam: {keyShared}, "team-b": {"key-b"}, "team-c": {"key-c"}},
+		owners(t, fresh.rec),
+	)
+
+	longStatus, freshStatus := long.cons.Status(), fresh.cons.Status()
+	assert.Equal(t, freshStatus.ContentChecksum, longStatus.ContentChecksum)
+	assert.Equal(t, freshStatus.Invalid, longStatus.Invalid)
 }
 
 func TestConsumer_SourcePrecedence_ReasonNamesNoKey(t *testing.T) {

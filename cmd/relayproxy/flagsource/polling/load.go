@@ -91,8 +91,8 @@ type budget struct {
 	over    bool
 }
 
-// budgets are the budgets of the sources of a pass, one for each: a source that passes its limits is over its budget for
-// the rest of the pass, and no other source is told. The flag set of the bootstrap file has a budget of its own.
+// budgets are the budgets of the sources of a pass, one for each: a source that passes its limits is over its budget
+// for // the rest of the pass, and no other source is told. The flag set of the bootstrap file has a budget of its own.
 type budgets struct {
 	by         map[flagsource.Scope]*budget
 	maxObjects int

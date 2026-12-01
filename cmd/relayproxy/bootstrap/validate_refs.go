@@ -343,10 +343,6 @@ func (v *validator) pollingBounds(sets *FlagSets) {
 	if *sets.MaxObjects < 1 {
 		v.failf("flagSets.maxObjects", ErrInvalidValue, "expected a positive integer")
 	}
-
-	if *sets.ClaimGrace < 0 {
-		v.failf("flagSets.claimGrace", ErrInvalidValue, "expected 0 or a positive duration")
-	}
 }
 
 // maxRetryAttempts is the largest number of attempts of the retry of an exporter.

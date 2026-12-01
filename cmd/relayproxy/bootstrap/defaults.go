@@ -12,7 +12,6 @@ const (
 	DefaultServiceName    = "semaphore"
 	DefaultSampler        = "parentbased_always_off"
 	DefaultPollInterval   = 60 * time.Second
-	DefaultClaimGrace     = 10 * time.Minute
 	DefaultJitter         = 0.1
 	DefaultConnectTimeout = 10 * time.Second
 	DefaultRequestTimeout = 30 * time.Second
@@ -90,7 +89,6 @@ func (c *Config) applyDefaults() {
 		sets.PollInterval = orDefault(sets.PollInterval, Duration(DefaultPollInterval))
 		sets.Jitter = orDefault(sets.Jitter, DefaultJitter)
 		sets.MaxObjects = orDefault(sets.MaxObjects, DefaultMaxObjects)
-		sets.ClaimGrace = orDefault(sets.ClaimGrace, Duration(DefaultClaimGrace))
 
 		if sets.EventAccelerator != nil {
 			sets.EventAccelerator.MinInterval = orDefault(

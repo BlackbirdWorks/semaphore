@@ -396,10 +396,6 @@ func flagSourceInfo(status *relaycore.FlagSourcesStatus) *model.FlagSourceInfo {
 		)
 	}
 
-	for _, contest := range data.Contested {
-		out.Contested = append(out.Contested, model.FlagSourceContestedInfo(contest))
-	}
-
 	out.WaitingFor, out.StartTimedOut = data.Waiting, data.StartTimedOut
 
 	for _, inc := range data.Incomplete {

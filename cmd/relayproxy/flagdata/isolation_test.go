@@ -34,7 +34,7 @@ func TestConsumer_Handle_AProblemStaysInItsFlagSet(t *testing.T) {
 				Kind:   flagsource.KindUnreadable,
 				Set:    ref(setFileA),
 				Reason: flagsource.ReasonUnavailable,
-				Detail: "down",
+				Detail: textDown,
 			},
 		},
 		{
@@ -61,7 +61,7 @@ func TestConsumer_Handle_AProblemStaysInItsFlagSet(t *testing.T) {
 				Kind:   flagsource.KindUnreadable,
 				Set:    ref(setFileA),
 				Reason: flagsource.ReasonUnavailable,
-				Detail: "down",
+				Detail: textDown,
 				Bytes:  aBytes,
 			},
 		},
@@ -74,10 +74,6 @@ func TestConsumer_Handle_AProblemStaysInItsFlagSet(t *testing.T) {
 				Detail: "too many",
 				Bytes:  aBytes,
 			},
-		},
-		{
-			name:  "the flag set file lost a claim contest",
-			event: setEvent(setFileA, twoSetBody("kb", "a"), map[string]string{fileA: flagFile(7)}),
 		},
 	}
 

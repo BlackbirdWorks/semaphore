@@ -68,14 +68,19 @@ func TestE2E_DirectS3(t *testing.T) {
 		after: func(t *testing.T, poll func()) {
 			t.Helper()
 
-			// an unchanged round: one list, and one conditional read of the flag file the flag set names
+			// an unchanged round: one list of the source and one of the flag file the flag set names, and no read
 			lists, gets, cond := wire.lists.Load(), wire.gets.Load(), wire.conditional.Load()
 
 			poll()
 
-			assert.EqualValues(t, 1, wire.lists.Load()-lists, "one list a round")
-			assert.EqualValues(t, 1, wire.gets.Load()-gets, "one read of the flag file, no read of the flag set file")
-			assert.EqualValues(t, 1, wire.conditional.Load()-cond, "the read is conditional")
+			assert.EqualValues(
+				t,
+				2,
+				wire.lists.Load()-lists,
+				"a list of the source and a list of the flag file a round",
+			)
+			assert.Zero(t, wire.gets.Load()-gets, "no read: the markers of the listings did not move")
+			assert.Zero(t, wire.conditional.Load()-cond, "no conditional read either")
 		},
 	}
 

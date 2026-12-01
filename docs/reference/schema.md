@@ -203,7 +203,6 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.tracerName` | string |  |  | restart |  | Only for `opentelemetry`. |
 | `exporters.<name>.workgroupName` | string |  |  | restart |  | Only for `redshift`. |
 | `flagSets` | object |  |  | live |  |  |
-| `flagSets.claimGrace` | duration |  |  | restart |  |  |
 | `flagSets.eventAccelerator` | object |  |  | restart |  |  |
 | `flagSets.eventAccelerator.connection` | string | yes |  | restart |  |  |
 | `flagSets.eventAccelerator.minInterval` | duration |  | `10s` | restart |  |  |

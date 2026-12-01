@@ -204,7 +204,8 @@ func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 	return Object{Bytes: data, ETag: etagOfSum(sha256.Sum256(data)), Modified: info.ModTime()}, nil
 }
 
-// open opens the key under the root without blocking, and returns the file with what it was (its size and its time). A failure is
+// open opens the key under the root without blocking, and returns the file with what it was (its size and its time).
+// A failure is
 // already classified (see [fileFailure]).
 func (s *FileStore) open(ctx context.Context, key string) (File, os.FileInfo, error) {
 	file, err := s.fsys.OpenFile(s.root, key)

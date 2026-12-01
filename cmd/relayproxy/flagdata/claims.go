@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/controlplane"
 )
@@ -83,15 +82,12 @@ func (c *claimant) step() bool {
 	return true
 }
 
-// picked is what the claimants chose: the versions to build into the generation, the versions that hold claims (the
-// stubs included), and the files that are not served as they are.
+// picked is what the claimants chose: the versions to build into the generation, and the files that are not served as
+// they are.
 type picked struct {
 	invalid  []Problem
 	selected []*variant
 	origins  []string
-	holders  []*variant
-	holdFrom []string
-	holdRank []int
 }
 
 // pick collects the chosen version of each claimant.
@@ -100,15 +96,9 @@ func pick(claimants []*claimant) *picked {
 
 	for _, claim := range claimants {
 		chosen := claim.chosen()
-		if chosen != nil {
-			got.holders = append(got.holders, chosen)
-			got.holdFrom = append(got.holdFrom, claim.unt.origin)
-			got.holdRank = append(got.holdRank, claim.unt.rank)
-
-			if !chosen.stub {
-				got.selected = append(got.selected, chosen)
-				got.origins = append(got.origins, claim.unt.origin)
-			}
+		if chosen != nil && !chosen.stub {
+			got.selected = append(got.selected, chosen)
+			got.origins = append(got.origins, claim.unt.origin)
 		}
 
 		if chosen == nil || chosen != claim.unt.cur {
@@ -120,34 +110,6 @@ func pick(claimants []*claimant) *picked {
 	}
 
 	return got
-}
-
-// holder says which flag set file holds a name or an API key: id is the name of its object, origin its connection and
-// key, until the end of the time it is held for the file after the file released it (zero while the file claims it).
-type holder struct {
-	until  time.Time
-	id     string
-	origin string
-	// rank is the precedence of the source of the file.
-	rank int
-}
-
-// who is how a message calls the holder.
-func (h holder) who() string { return cmp.Or(h.origin, "the flag set file "+h.id) }
-
-// noteClaims records that the holder serves the name, the API keys and, for a public flag set, the flag keys of vari.
-func noteClaims(vari *variant, hold holder, owner, keyOwner, pubOwner map[string]holder) {
-	owner[vari.name] = hold
-
-	for _, key := range vari.keys {
-		keyOwner[keyHash(key)] = hold
-	}
-
-	if len(vari.keys) == 0 {
-		for _, flag := range vari.flagKeys {
-			pubOwner[flag] = hold
-		}
-	}
 }
 
 // versions are the versions of a flag set file that can be served, the best first: the current one, then the last good
@@ -173,34 +135,18 @@ func (c *Consumer) versions(unt *unit) []*variant {
 }
 
 // stubOf is the claims of a flag set file that was read and has nothing to serve (a flag file that it names is missing,
-// unreadable or invalid). It serves nothing and is never built into a generation, but it is the holder of its name and
-// API keys. A public flag set holds its name, and the flag keys that it held before in this process: its flag keys
-// are not known without its flag files.
-func (c *Consumer) stubOf(unt *unit) *variant {
-	stub := &variant{name: unt.claims.name, keys: slices.Clone(unt.claims.keys), stub: true}
-
-	if len(stub.keys) == 0 {
-		for flag, hold := range c.pubOwner {
-			if hold.id == unt.id {
-				stub.flagKeys = append(stub.flagKeys, flag)
-			}
-		}
-
-		slices.Sort(stub.flagKeys)
-	}
-
-	return stub
+// unreadable or invalid). It serves nothing and is never built into a generation, but it claims its name and API keys.
+// A public flag set claims its name only: its flag keys are in its flag files, which are not here.
+func (*Consumer) stubOf(unt *unit) *variant {
+	return &variant{name: unt.claims.name, keys: slices.Clone(unt.claims.keys), stub: true}
 }
 
 // choose picks, for each flag set file, the version to serve: the current one, or the last good one when the current
 // one is not usable or loses a name, an API key or a public flag key that another file claims. A claim between files is
-// decided by the record of who held it in the generation that is served, or released it less than the grace period
-// ago; with no record, nobody gets a contested claim (never by the order of the keys of the objects, which whoever can
-// write a file can choose). A file that held a claim and is gone in this pass hands it at once to the one file that
-// appeared in the same pass and claims it (a move). It builds the generation.
-func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, error) {
-	c.contests = map[string]Contest{}
-
+// decided by order alone: the file of the earlier source wins (the flags section of the bootstrap file first, then
+// the sources in the order of the bootstrap file), and within one source the file with the smaller object key. No
+// record of who held it decides anything, so replicas that read the same store agree. It builds the generation.
+func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	claimants := make([]*claimant, 0, len(units))
 
 	for _, unt := range units {
@@ -213,12 +159,7 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 		claimants = append(claimants, claim)
 	}
 
-	// each pass demotes at least one file or ends: a file has at most two versions
-	for range versionsPerFile*len(claimants) + 1 {
-		if !c.settleClaims(claimants, now) {
-			break
-		}
-	}
+	assignClaims(claimants)
 
 	got := pick(claimants)
 	invalid, selected, origins := got.invalid, got.selected, got.origins
@@ -241,365 +182,98 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 
 	c.lastGood = next
 
-	c.record(got.holders, got.holdFrom, got.holdRank, now)
-
 	return res, invalid[:min(len(invalid), maxProblems)], nil
 }
 
-// record remembers who holds what in the pass that is now computed (the files served, and the files that hold claims
-// with nothing to serve), and keeps a name or an API key that its
-// file released for the file until the grace period is over.
-func (c *Consumer) record(selected []*variant, origins []string, ranks []int, now time.Time) {
-	owner, keyOwner, pubOwner := map[string]holder{}, map[string]holder{}, map[string]holder{}
+// claimedBy is the words of the reason of a file that lost a claim, before the name of the file that has it.
+const claimedBy = " is claimed by "
 
-	for i, vari := range selected {
-		noteClaims(
-			vari,
-			holder{id: setObjectName(origins[i]), origin: flagsource.Label(origins[i]), rank: ranks[i]},
-			owner,
-			keyOwner,
-			pubOwner,
-		)
-	}
-
-	c.owner = c.carry(owner, c.owner, now)
-	c.keyOwner = c.carry(keyOwner, c.keyOwner, now)
-	c.pubOwner = c.carry(pubOwner, c.pubOwner, now)
+// claimOrder sorts the files in the order that decides every claim: the earlier source first, then the smaller object
+// key.
+func claimOrder(first, second *claimant) int {
+	return cmp.Or(cmp.Compare(first.unt.rank, second.unt.rank), strings.Compare(first.unt.origin, second.unt.origin))
 }
 
-// carry adds to the claims of the pass the ones that their file released, as long as they are held. At most maxHeld are
-// held: the ones that end first are dropped first.
-func (c *Consumer) carry(live, old map[string]holder, now time.Time) map[string]holder {
-	if c.cfg.ClaimGrace <= 0 {
-		return live
-	}
+// assignClaims goes through the files in order and gives each name, API key and public flag key to the first file
+// that claims it. A file that claims something that an earlier file has takes its last good version, and when that one
+// claims it too, it has no version: it is invalid. The claims are therefore a function of the files and their order,
+// and the file that has a claim is always one that is served (or holds it with nothing to serve), never one that
+// lost another claim itself.
+func assignClaims(claimants []*claimant) {
+	ordered := slices.Clone(claimants)
+	slices.SortFunc(ordered, claimOrder)
 
-	type heldClaim struct {
-		what string
-		hold holder
-	}
+	owners := map[string]*claimant{}
 
-	var held []heldClaim
+	for _, claim := range ordered {
+		for claim.chosen() != nil {
+			label, owner := firstLoss(claim, owners)
+			if owner == nil {
+				break
+			}
 
-	for what, hold := range old {
-		if _, taken := live[what]; taken {
-			continue
+			claim.demote(lostReason(label, owner, claim))
+			claim.step()
 		}
 
-		hold.until = c.heldUntil(hold, now)
-		if now.Before(hold.until) {
-			held = append(held, heldClaim{what: what, hold: hold})
-		}
-	}
-
-	slices.SortFunc(held, func(a, b heldClaim) int {
-		return cmp.Or(b.hold.until.Compare(a.hold.until), strings.Compare(a.what, b.what))
-	})
-
-	for _, claim := range held[:min(len(held), maxHeld)] {
-		live[claim.what] = claim.hold
-	}
-
-	return live
-}
-
-// heldUntil is the end of the time that a name or an API key is held for its file: zero in the record while the file
-// claims it, so it starts when the file is found to have released it.
-func (c *Consumer) heldUntil(hold holder, now time.Time) time.Time {
-	if hold.until.IsZero() {
-		return now.Add(c.cfg.ClaimGrace)
-	}
-
-	return hold.until
-}
-
-// settleGroup is one kind of claim: the files that claim each name, key or flag key, and who held it.
-type settleGroup struct {
-	claims map[string][]*claimant
-	owners func(string) (holder, bool)
-	label  func(string) string
-	grace  time.Duration
-}
-
-// settleClaims finds the names, API keys and public flag keys that several chosen versions claim, or that a file
-// claims while another holds it, lets the holder keep each, and demotes the others. It reports whether it demoted
-// anything.
-func (c *Consumer) settleClaims(claimants []*claimant, now time.Time) bool {
-	names := map[string][]*claimant{}
-	keys := map[string][]*claimant{}
-	pubs := map[string][]*claimant{}
-
-	for _, claim := range claimants {
-		vari := claim.chosen()
-		if vari == nil {
-			continue
-		}
-
-		names[vari.name] = append(names[vari.name], claim)
-
-		for _, key := range vari.keys {
-			keys[keyHash(key)] = append(keys[keyHash(key)], claim)
-		}
-
-		if len(vari.keys) == 0 {
-			for _, flag := range vari.flagKeys {
-				pubs[flag] = append(pubs[flag], claim)
+		if vari := claim.chosen(); vari != nil {
+			for _, id := range claimsOfVariant(vari) {
+				owners[id] = claim
 			}
 		}
 	}
+}
 
-	demoted := false
+// claimsOfVariant lists what a version claims, each as an identity of its kind: its name, the hash of each API key, and
+// for a public flag set each of its flag keys.
+func claimsOfVariant(vari *variant) []string {
+	out := []string{"n\x00" + vari.name}
 
-	for _, group := range []settleGroup{
-		{names, func(what string) (holder, bool) {
-			hold, ok := c.owner[what]
+	for _, key := range vari.keys {
+		out = append(out, "k\x00"+keyHash(key))
+	}
 
-			return hold, ok
-		},
-			func(what string) string { return "the flag set name " + strconv.Quote(what) }, c.cfg.ClaimGrace},
-		{keys, func(what string) (holder, bool) {
-			hold, ok := c.keyOwner[what]
-
-			return hold, ok
-		},
-			func(what string) string { return "the API key " + cmdlog.RedactedValue + " (sha256 " + what[:8] + ")" },
-			c.cfg.ClaimGrace},
-		{pubs, func(what string) (holder, bool) {
-			hold, ok := c.pubOwner[what]
-
-			return hold, ok
-		},
-			func(string) string { return "a flag key of the public flag sets" }, c.cfg.ClaimGrace},
-	} {
-		for what, contest := range group.claims {
-			hold, has := group.owners(what)
-			demoted = c.settle(contest, hold, has, group.label(what), group.grace, now) || demoted
+	if len(vari.keys) == 0 {
+		for _, flag := range vari.flagKeys {
+			out = append(out, "p\x00"+flag)
 		}
 	}
 
-	for _, claim := range claimants {
-		claim.step()
-	}
-
-	return demoted
+	return out
 }
 
-// noteContest records a claim that several files make and nobody held: none of them is served for it.
-func (c *Consumer) noteContest(contest []*claimant, label string) {
-	files := make([]string, len(contest))
-	for i, claim := range contest {
-		files[i] = claim.unt.label
-	}
-
-	slices.Sort(files)
-
-	c.contests[label+"\x00"+strings.Join(files, "\x00")] = Contest{
-		Claim: label, Files: files, Reason: contestReason(contest, label),
-	}
-}
-
-// contestReason names the files that claim one name or key, and says that none held it before.
-func contestReason(contest []*claimant, label string) string {
-	origins := make([]string, len(contest))
-	for i, claim := range contest {
-		origins[i] = claim.unt.label
-	}
-
-	slices.Sort(origins)
-
-	return label + " is claimed by " + strings.Join(origins, " and ") + ", and none of them held it before"
-}
-
-// holderAmong is the claimant that is the file which holds the claim, nil when there is none.
-func holderAmong(contest []*claimant, hold holder, has bool) *claimant {
-	var winner *claimant
-
-	for _, claim := range contest {
-		if has && claim.unt.id == hold.id {
-			winner = claim
+// firstLoss finds a claim of the chosen version of the file that another file has, and how a message words it.
+func firstLoss(claim *claimant, owners map[string]*claimant) (string, *claimant) {
+	for _, id := range claimsOfVariant(claim.chosen()) {
+		if owner := owners[id]; owner != nil && owner != claim {
+			return claimLabel(id), owner
 		}
 	}
 
-	return winner
+	return "", nil
 }
 
-// bootstrapAmong is the claimant that is the flag set of the bootstrap file, nil when it is not in the contest.
-func bootstrapAmong(contest []*claimant) *claimant {
-	for _, claim := range contest {
-		if claim.unt.ref == flagsource.BootstrapRef() {
-			return claim
-		}
-	}
+// claimLabel words a claim for a message: an API key is its hash, never the key.
+func claimLabel(id string) string {
+	kind, what, _ := strings.Cut(id, "\x00")
 
-	return nil
-}
-
-// heldReason says that a claim is held for the file that released it.
-func heldReason(label string, hold holder, until time.Time) string {
-	return label + " is held for " + hold.who() + " until " + until.UTC().Format(time.RFC3339) +
-		" because that file released it; the same file gets it back at once"
-}
-
-// settle decides one claim between files. The source decides first: when files of different sources claim it, the
-// files of the earliest source keep the claim and the files of the later sources lose it, whatever held it before,
-// whoever was read first and whatever the clock says. Among the files of that earliest source the rules are the ones of
-// one team's own bucket, see [Consumer.settleWithin].
-func (c *Consumer) settle(
-	contest []*claimant, hold holder, has bool, label string, grace time.Duration, now time.Time,
-) bool {
-	top, later := earliestSource(contest)
-
-	demoted := false
-
-	if len(later) > 0 {
-		reason := label + " is claimed by " + top[0].unt.label + " in an earlier source"
-
-		for _, claim := range later {
-			claim.demote(reason)
-		}
-
-		demoted = true
-	}
-
-	// a claim that a file of a later source held does not stand in the way of a file of an earlier source
-	has = has && hold.rank <= top[0].unt.rank
-
-	return c.settleWithin(top, hold, has, label, grace, now) || demoted
-}
-
-// settleWithin decides a claim between the files of one source: the holder keeps it and the others lose it; when its file
-// does not claim it, nobody gets it while it is held for that file, except in a move; and when nobody held it, nobody
-// gets it if several files claim it.
-//
-// A move: the file that held the claim is gone in this pass, and exactly one file that was first seen in this same pass
-// claims it. That file takes the claim at once. A file that existed before waits for the end of the grace period, and
-// two files that appeared together get nothing.
-func (c *Consumer) settleWithin(
-	contest []*claimant, hold holder, has bool, label string, grace time.Duration, now time.Time,
-) bool {
-	// a reservation that is over holds nothing, whether or not a pass pruned its record
-	has = has && (hold.until.IsZero() || now.Before(hold.until))
-	winner := winnerOf(contest, hold, has)
-
-	until := hold.until
-	if until.IsZero() {
-		until = now.Add(grace)
-	}
-
-	switch {
-	case winner != nil:
-		demoteOthers(contest, winner, label+" is already used by "+winner.unt.label)
-
-		return len(contest) > 1
-	case has && grace > 0 && hold.until.IsZero() && c.vanished(hold.id):
-		return c.move(contest, hold, label, until)
-	case has && now.Before(until):
-		return demoteAll(contest, heldReason(label, hold, until))
-	case len(contest) > 1:
-		c.noteContest(contest, label)
-
-		return demoteAll(contest, contestReason(contest, label))
-	}
-
-	return false
-}
-
-// earliestSource splits the files of a contest into the ones of the earliest source (the lowest rank) and the others.
-// The first of the earliest files, by its name, is the one that a message names.
-func earliestSource(contest []*claimant) ([]*claimant, []*claimant) {
-	best := contest[0].unt.rank
-	for _, claim := range contest {
-		best = min(best, claim.unt.rank)
-	}
-
-	var top, later []*claimant
-
-	for _, claim := range contest {
-		if claim.unt.rank == best {
-			top = append(top, claim)
-		} else {
-			later = append(later, claim)
-		}
-	}
-
-	slices.SortFunc(top, func(a, b *claimant) int { return strings.Compare(a.unt.label, b.unt.label) })
-
-	return top, later
-}
-
-// winnerOf is the claimant that keeps a claim: the file that holds it, or, when nobody held it, the flag set of the
-// bootstrap file, which is a holder from the start (a flag set file that claims what it claims is the invalid one).
-func winnerOf(contest []*claimant, hold holder, has bool) *claimant {
-	winner := holderAmong(contest, hold, has)
-	if winner == nil && !has {
-		winner = bootstrapAmong(contest)
-	}
-
-	return winner
-}
-
-// demoteOthers demotes every claimant but the winner.
-func demoteOthers(contest []*claimant, winner *claimant, reason string) {
-	for _, claim := range contest {
-		if claim != winner {
-			claim.demote(reason)
-		}
-	}
-}
-
-// demoteAll demotes every claimant, and reports that it did.
-func demoteAll(contest []*claimant, reason string) bool {
-	for _, claim := range contest {
-		claim.demote(reason)
-	}
-
-	return true
-}
-
-// vanished tells that the flag set file with this object name is not among the files of the pass.
-func (c *Consumer) vanished(id string) bool {
-	_, here := c.ids[id]
-
-	return !here
-}
-
-// move settles a claim whose holder is gone in this pass.
-func (c *Consumer) move(contest []*claimant, hold holder, label string, until time.Time) bool {
-	var fresh []*claimant
-
-	for _, claim := range contest {
-		if claim.unt.firstPass == c.pass {
-			fresh = append(fresh, claim)
-		}
-	}
-
-	switch len(fresh) {
-	case 1:
-		for _, claim := range contest {
-			if claim != fresh[0] {
-				claim.demote(heldReason(label, hold, until))
-			}
-		}
-
-		return len(contest) > 1
-	case 0:
-		for _, claim := range contest {
-			claim.demote(heldReason(label, hold, until))
-		}
+	switch kind {
+	case "n":
+		return "the flag set name " + strconv.Quote(what)
+	case "k":
+		return "the API key " + cmdlog.RedactedValue + " (sha256 " + what[:8] + ")"
 	default:
-		reason := contestReason(fresh, label)
-		c.noteContest(fresh, label)
+		return "a flag key of the public flag sets"
+	}
+}
 
-		for _, claim := range contest {
-			if slices.Contains(fresh, claim) {
-				claim.demote(reason)
-			} else {
-				claim.demote(heldReason(label, hold, until))
-			}
-		}
+// lostReason says which file has the claim and why it wins: the source it is in, or its object key.
+func lostReason(label string, winner, loser *claimant) string {
+	if winner.unt.rank != loser.unt.rank {
+		return label + claimedBy + winner.unt.label + " in an earlier source"
 	}
 
-	return true
+	return label + claimedBy + winner.unt.label + ", which comes first by its object key"
 }
 
 // assemble builds the generation of the chosen versions and validates it as a whole.
