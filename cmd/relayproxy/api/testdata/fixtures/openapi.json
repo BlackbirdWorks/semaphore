@@ -532,11 +532,66 @@
         ],
         "type": "object"
       },
+      "FlagSourceContestedInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim",
+          "reason",
+          "files"
+        ],
+        "type": "object"
+      },
+      "FlagSourceIncompleteInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "reason",
+          "detail"
+        ],
+        "type": "object"
+      },
       "FlagSourceInfo": {
         "additionalProperties": false,
         "properties": {
           "contentChecksum": {
             "type": "string"
+          },
+          "contested": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSourceContestedInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "failures": {
             "format": "int64",
@@ -555,6 +610,15 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "incompleteSources": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSourceIncompleteInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "invalid": {
             "items": {

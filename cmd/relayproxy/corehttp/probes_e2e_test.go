@@ -180,7 +180,7 @@ func TestInfo_Degraded(t *testing.T) {
 	rig.tick(t)
 	rig.awaitGeneration(t, rig.gen)
 
-	// generation 3: an object that no longer parses, and a flag set the publisher removed
+	// generation 3: an object that no longer parses, and a flag set whose file was removed
 	rig.flags["flags-bad"] = []byte("not: [valid")
 	rig.sets = rig.sets[:2]
 	rig.publish(t)

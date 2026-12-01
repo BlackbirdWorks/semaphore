@@ -114,20 +114,22 @@ Content-Type: text/event-stream
 : connected
 
 id: 4d03adc000220cbd
-data: {"type":"refetchEvaluation","etag":"4d03adc000220cbd","lastModified":1795939141}
+data: {"type":"refetchEvaluation","etag":"4d03adc000220cbd"}
 event: message
 
 ```
 
-`etag` and `lastModified` (unix seconds) name the configuration that the change leads to; either can be absent. `etag` is
+`etag` names the configuration that the change leads to (a `lastModified` in unix seconds is part of the event when a
+relay has one; this relay sends none, so that every replica sends the same bytes). `etag` is
 not the `ETag` header of an answer: it is the identity of the flag configuration, and the client hands it back as
-`flagConfigEtag` (with `flagConfigLastModified`) on the refetch. A relay that has not loaded that configuration yet then
+`flagConfigEtag` on the refetch. A relay that has not loaded that configuration yet then
 looks at the bucket, bounded, before it answers, so a client that is told of a change is not answered from the old
 state (see [configuration parameters](ofrep.md#configuration-parameters)). A client must ignore an event whose `type` it
 does not know. A comment line (`: heartbeat`) is sent every 30 seconds to keep an idle connection open through proxies.
 
-`lastModified` is the time at which the relay that sends it made that configuration, so two replicas that serve the same
-files have two dates. The `etag` is the same on every replica and decides when a request names both.
+The `etag` is the same on every replica. The `Last-Modified` header of the configuration answer is the newest
+modification time that the bucket reports for the files of the flag set, written as an HTTP date in GMT, so two
+replicas that serve the same files give the same date. When the bucket reports no time there is no header.
 
 ### Resume with `Last-Event-ID`
 
@@ -153,7 +155,7 @@ curl -N -H 'Last-Event-ID: 4d03adc000220cbd' 'http://127.0.0.1:1031/stream/v1/ss
 : connected
 
 id: 8a3f9c0011b2e4d7
-data: {"type":"refetchEvaluation","etag":"8a3f9c0011b2e4d7","lastModified":1795939141}
+data: {"type":"refetchEvaluation","etag":"8a3f9c0011b2e4d7"}
 event: message
 
 ```
@@ -374,7 +376,7 @@ them:
 
 - **The API key in a header for the streams.** Both streams read the key from the `apiKey` query parameter only, and the
   advertised URL contains it. The relay masks the parameter in its access logs; a proxy in front of it may not.
-- **A flag-set version in the event.** The payload has `type`, `etag` and `lastModified`. It names no changed flag and
+- **A flag-set version in the event.** The payload has `type` and `etag`. It names no changed flag and
   has no version counter that a client could compare to know that it missed an event.
 - **A flag-level marker in the bulk answer.** The bulk evaluation sends no `semaphore_cacheable`, and the single
   evaluation sends no `ETag`: the marker and the conditional request are on different endpoints.

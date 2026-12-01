@@ -42,7 +42,7 @@ last answer gives `304` and no body.
 ### Configuration parameters
 
 The bulk operation accepts `flagConfigEtag` and `flagConfigLastModified` (query). A provider sends them only on a
-re-fetch that a change notification triggered, with the values of the notification (`etag`, `lastModified`).
+re-fetch that a change notification triggered, with the values of the notification (`etag`; `lastModified` when the event has one).
 
 - `flagConfigEtag` takes precedence; the date decides only when no `etag` is sent.
 - If the request names a configuration the replica has not loaded, the replica looks at the bucket at once and
@@ -58,8 +58,8 @@ re-fetch that a change notification triggered, with the values of the notificati
 With `server.ofrepEventStream` set, the bulk response has `eventStreams: [{"type": "sse", "url": ..., "inactivityDelaySec": ...}]`. The entry uses the `url` form (the document allows `url` or `endpoint`): browsers cannot send headers to an `EventSource`, so the URL carries the API key of the request. Treat it as secret.
 
 1. The provider evaluates in bulk and connects to the `url`.
-2. A flag file changes. Every relay that serves the flag set sends `{"type": "refetchEvaluation", "etag": "...", "lastModified": 1771622898}`.
-3. The provider evaluates in bulk again with `flagConfigEtag`, `flagConfigLastModified` and its last `ETag` in `If-None-Match`.
+2. A flag file changes. Every relay that serves the flag set sends `{"type": "refetchEvaluation", "etag": "..."}`.
+3. The provider evaluates in bulk again with `flagConfigEtag` and its last `ETag` in `If-None-Match`.
 4. It receives the new values (`200`) or `304` when the change does not touch its result.
 
 **The stream URL is a secret.** It carries the API key in its query string, because a browser `EventSource` cannot send

@@ -1,10 +1,10 @@
-// Package controlplane is the document format of the Semaphore control plane: the manifest, the flag-set
-// documents and the flag objects that a publisher writes to a store (for example S3) and that the relay proxy
-// reads.
+// Package controlplane is the document format of the files that the Semaphore relay proxy reads from a store (for
+// example S3): the flag files, the segments files and the documents that the relay builds of them (the flag-set
+// documents and the manifest of a generation, which no program writes for the relay any more).
 //
-// A publisher fills the exported structs, calls a Marshal function and writes the bytes. The relay decodes the
-// same bytes with an Unmarshal function and runs the same Validate functions, so "valid for the publisher" and
-// "accepted by the relay" are one definition.
+// A program that writes a flag file or a segments file fills the exported structs, calls a Marshal function and
+// writes the bytes. The relay decodes the same bytes with an Unmarshal function and runs the same Validate
+// functions, so "valid for the writer" and "accepted by the relay" are one definition.
 //
 // # Format
 //
@@ -33,9 +33,9 @@
 //
 // # Compatibility
 //
-// Within a version only additive optional fields are allowed. Readers ignore unknown fields of published
+// Within a version only additive optional fields are allowed. Readers ignore unknown fields of
 // documents (the Unmarshal functions report them in DecodeInfo) so an older relay reads the documents of a newer
-// publisher. A document with an unsupported apiVersion or the wrong kind is rejected whole. A breaking change is
+// writer. A document with an unsupported apiVersion or the wrong kind is rejected whole. A breaking change is
 // a new apiVersion with new types side by side.
 //
 // The Go API of this package follows semantic versioning from its first release. It is the only public,

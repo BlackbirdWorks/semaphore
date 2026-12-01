@@ -82,7 +82,7 @@ func WithSegments(env *SegmentEnv) Option {
 // The engine does not copy it, and the caller must not change it afterwards (nor the maps and byte slices it
 // reaches). The same holds for everything a Runtime reaches.
 //
-// Withdrawn flag sets: a flag set that the publisher removes leaves FlagSets and ByKey in that generation. Its
+// Withdrawn flag sets: a flag set whose file is removed leaves FlagSets and ByKey in that generation. Its
 // keys are unknown from then on (the relay answers as for any unknown key) and are free for another flag set at
 // once. The Status lists the most recently withdrawn names with the generation, up to a cap (default
 // [DefaultWithdrawnCap]); the engine keeps no other state for a withdrawn flag set.

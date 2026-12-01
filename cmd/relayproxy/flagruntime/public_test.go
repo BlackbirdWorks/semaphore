@@ -16,7 +16,7 @@ const (
 	pubTwo = "pub-two"
 )
 
-// The flag sets published without a key form the public namespace: a request without a key is served by it, a key that
+// The flag sets defined without a key form the public namespace: a request without a key is served by it, a key that
 // is given never is, and what is public follows the generations.
 func TestPublicFlagSets(t *testing.T) {
 	t.Parallel()

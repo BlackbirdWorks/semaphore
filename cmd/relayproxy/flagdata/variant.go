@@ -46,7 +46,7 @@ type checked struct {
 // shown is a text of a flag set file as an error may repeat it.
 func shown(text string) string { return flagsource.Shown(text) }
 
-// check validates one flag or segments file as the publisher did, and keeps the answer for the content: the same
+// check validates one flag or segments file as the relay always did, and keeps the answer for the content: the same
 // bytes are validated once however many flag set files name them.
 func (c *Consumer) check(file *flagsource.File, format string, sum controlplane.Checksum) *checked {
 	key := string(file.Kind) + "\x00" + format + "\x00" + sum.Value
@@ -62,7 +62,7 @@ func (c *Consumer) check(file *flagsource.File, format string, sum controlplane.
 	return got
 }
 
-// validateFile runs what the publisher runs on one flag or segments document. The error it keeps says what is wrong
+// validateFile runs what the relay runs on one flag or segments document. The error it keeps says what is wrong
 // and where, never a value: a flag set file can name any object the relay can read.
 func validateFile(file *flagsource.File, format string) *checked {
 	kind := string(file.Kind)
@@ -121,7 +121,7 @@ func redact(err error) error {
 	return problemf("the object is not valid")
 }
 
-// variantOf builds what the content of a Set event would serve, and validates it as the publisher does. The error says
+// variantOf builds what the content of a Set event would serve, and validates it as the relay always did. The error says
 // why the flag set file is not usable, never a value.
 func (c *Consumer) variantOf(event *flagsource.Event) (*variant, error) {
 	file, err := flagsource.DecodeSetFile(event.Bytes)

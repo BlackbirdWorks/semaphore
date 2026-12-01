@@ -10,14 +10,21 @@
 // listings, ETags or polling. A change source can therefore be replaced (a notification based one, say) without a
 // change in the consumer.
 //
-// The contract:
+// The contract of a source:
 //   - An [Event] carries the content: a flag set file arrives with the bytes of every flag file and segments file it
-//     names, so the consumer never reads a store.
+//     names, so the consumer never reads a store. Modification times are plain times that the store reported.
 //   - Events of one object arrive in order. Delivery is at least once: an event is idempotent, the version marker of
 //     the object tells a repeat.
 //   - A source blocks on a full channel (under its context) and never drops an event.
-//   - [KindPass] says that the source has seen every flag set file it lists: the consumer applies what it holds, and
-//     an object that is not in [Event.Present] of a finished pass is gone. The consumer is ready after the first one.
+//   - [KindPass] says that the source has a complete listing of every place it looks at. It is the only event after
+//     which the consumer decides claims and builds a generation. A polling source sends one after each look; a push
+//     source sends [KindSet], [KindUnreadable] and [KindGone] as notifications arrive, and a [KindPass] with the
+//     complete list after its first full listing and then at an interval.
+//   - [Event.Present] lists every flag set file of the places that were listed. A file that is in a listed place and
+//     not in it is gone.
+//   - [Event.Incomplete] lists the places that could not be listed ([Scope]: a connection and a key prefix). The
+//     consumer leaves their flag sets exactly as they are, and applies the other places. A start with no restored state
+//     is ready after the first pass with no incomplete place.
 //   - An event never holds a value of a flag, an API key or the text of a file in a message: [Event.Detail] is bounded
-//     text about the problem, never content.
+//     text about the problem, never content, and every text that comes from an object goes through [Shown] or [Label].
 package flagsource

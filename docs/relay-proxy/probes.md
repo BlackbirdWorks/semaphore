@@ -21,8 +21,9 @@ curl -s http://localhost:1031/readyz
 ## Readiness rules
 
 - The relay is not ready until the first round of the engine has ended (`starting`) and the first look at the flag
-  set files has ended (reason `waiting-for-flag-sets`): a look that succeeded, even one that found no file, or the copy in the
-  cache directory. Without either, the relay retries with backoff and stays up.
+  set files has ended (reason `waiting-for-flag-sets`): a look in which **every source was listed**, even one that found
+  no file, or the copy in the cache directory. Without either, the relay retries with backoff and stays up. A source
+  that is down at the start keeps it waiting, so a team whose bucket is down never gets `401` from a new replica.
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set

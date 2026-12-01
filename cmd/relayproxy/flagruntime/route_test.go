@@ -236,7 +236,7 @@ func TestRoute_PendingFlagSetAnswers(t *testing.T) {
 	assert.Equal(t, empty, change)
 }
 
-// A flag set removed by the publisher leaves the routing table in that generation: its keys are unknown at once and
+// A flag set whose file was removed leaves the routing table in that generation: its keys are unknown at once and
 // another flag set can hold them in the same generation. A key rotation (both keys listed) never fails the
 // surviving key.
 func TestRoute_RemovalReuseAndRotation(t *testing.T) {
@@ -299,7 +299,7 @@ func TestRoute_RemovalReuseAndRotation(t *testing.T) {
 		harness.holder.Load().Status.Withdrawn)
 }
 
-// No API key ever shows in an error, in the status or in what the engine logs: the canary key is published in a
+// No API key ever shows in an error, in the status or in what the engine logs: the canary key is written in a
 // valid flag set, in a rejected entry, and in a duplicate, and is searched in the JSON of the status, the result of
 // the round, the errors of the routes and every log record.
 func TestRoute_KeyIsNeverExposed(t *testing.T) {

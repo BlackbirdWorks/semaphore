@@ -14,7 +14,7 @@ import (
 // key grants nothing while the collision exists: it is not routed to the flag set and it is not an admin key (it is
 // answered as an unknown key). The other keys of the flag set and the other admin keys work, and the generation is
 // applied. It is reported per key owner like [controlplane.CodeDuplicateKey], never as a rejected
-// generation, so a published key can never keep the relay from serving.
+// generation, so a key in a flag set file can never keep the relay from serving.
 const CodeAdminKeyCollision controlplane.Code = "admin-key-collision"
 
 // heldRouting is the routing a build produced, before the admin keys are applied: the engine keeps it, so a reload
@@ -127,7 +127,7 @@ func (e *Engine) logCollisions(
 		e.logger.LogAttrs(
 			ctx,
 			slog.LevelError,
-			"an admin key is disabled because a flag set publishes the same key; the key is not routed to the flag set either",
+			"an admin key is disabled because a flag set defines the same key; the key is not routed to the flag set either",
 			slog.String("code", string(CodeAdminKeyCollision)),
 			slog.Uint64("generation", generation),
 			slog.String("flagsets", strings.Join(names, ",")),
@@ -139,7 +139,7 @@ func (e *Engine) logCollisions(
 		e.logger.LogAttrs(
 			ctx,
 			slog.LevelError,
-			"every admin key is disabled because flag sets publish the same keys; "+
+			"every admin key is disabled because flag sets define the same keys; "+
 				"the admin API is unreachable until a key is rotated",
 			slog.String("code", string(CodeAdminKeyCollision)),
 			slog.Uint64("generation", generation),
@@ -166,7 +166,7 @@ func (e *Engine) disabledAdminKeys() disabledKeys {
 	return disabledKeys{count: count, all: count > 0 && count >= len(e.rawAdmin())}
 }
 
-// rawAdmin returns the admin keys of the bootstrap file that runs, before the keys that a flag set also publishes
+// rawAdmin returns the admin keys of the bootstrap file that runs, before the keys that a flag set also defines
 // are disabled.
 func (e *Engine) rawAdmin() map[string]struct{} {
 	if e.heldAdmin == nil {

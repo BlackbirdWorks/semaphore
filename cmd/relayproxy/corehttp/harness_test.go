@@ -322,7 +322,7 @@ func newV2(tb testing.TB) *v2 {
 	return newV2With(tb, &v2Options{})
 }
 
-// v2Options shape a v2 rig: a cache directory, and a cold start (nothing is published, so the first poll finds no
+// v2Options shape a v2 rig: a cache directory, and a cold start (nothing is written, so the first poll finds no
 // manifest). dir is the store directory; empty makes a new one.
 type v2Options struct {
 	// beforeSwap vetoes a candidate runtime (a rejected round); nil lets every candidate through.

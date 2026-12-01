@@ -10,8 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// PublicName is the name of the public flag set: the merged view of the flag sets that are published without an API
-// key. A real flag set can not have it (the name rule forbids the character), so it never meets a published name.
+// PublicName is the name of the public flag set: the merged view of the flag sets that are defined without an API
+// key. A real flag set can not have it (the name rule forbids the character), so it never meets a name that a file gives.
 const PublicName = "@public"
 
 // ErrDuplicatePublicFlag is matched by the rejection of a generation in which two public flag sets define the same flag
@@ -20,7 +20,7 @@ var ErrDuplicatePublicFlag = errors.New("runtime: a flag key is defined in two p
 
 // PublicStatus is the status of the public flag set of a runtime.
 type PublicStatus struct {
-	// Sets are the names of the flag sets published without an API key, sorted.
+	// Sets are the names of the flag sets defined without an API key, sorted.
 	Sets []string `json:"sets"`
 	// Flags is the number of flags of the public namespace.
 	Flags int `json:"flags"`
@@ -36,7 +36,7 @@ type publicView struct {
 	names   []string
 }
 
-// buildPublic merges the flag sets that were published without an API key. A flag key that two of them define is an
+// buildPublic merges the flag sets that are defined without an API key. A flag key that two of them define is an
 // error: the generation is rejected, the relay keeps the last known good.
 func (st *stage) buildPublic(next *state) error {
 	// the common case first: no flag set without keys, no work and no allocation

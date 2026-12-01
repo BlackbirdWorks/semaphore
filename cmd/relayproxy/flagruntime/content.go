@@ -38,7 +38,7 @@ const (
 	KindSegments = controlplane.KindSegments
 )
 
-// Content is one verified snapshot of published content. The manifest reader builds it; this package never
+// Content is one verified snapshot of the content. The manifest reader builds it; this package never
 // reads a manifest. Objects of another kind than [KindFlags], [KindFlagSets] and [KindSegments] are ignored.
 type Content struct {
 	// Objects are the objects by manifest object name.

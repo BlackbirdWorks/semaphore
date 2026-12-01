@@ -299,7 +299,7 @@ export default withMermaid({
           { text: 'Data Collection', link: '/go-module/data_collection' },
           { text: 'Notifiers', link: '/go-module/notifier' },
           { text: 'Segment Stores', link: '/go-module/segment-stores' },
-          { text: 'Document Format', link: '/go-module/controlplane' },
+          { text: 'Flag and Segments Files', link: '/go-module/controlplane' },
         ],
       },
       {

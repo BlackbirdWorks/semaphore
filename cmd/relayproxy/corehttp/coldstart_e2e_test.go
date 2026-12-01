@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -91,3 +92,43 @@ semaphore_flags_rejected{reason="kept"} 0
 		assert.NotContains(t, logs.all(), secret)
 	}
 }
+
+// Two flag set files that claim one API key at a start are both refused, and /info and the metric say so: the claim,
+// the two files, and no key.
+func TestInfo_ContestedClaimsAreListed(t *testing.T) {
+	t.Parallel()
+
+	rig := newV2With(t, &v2Options{cold: true})
+	rig.sets = []controlplane.FlagSet{
+		{Name: "one", Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
+		{Name: "two", Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
+	}
+	rig.write(t)
+
+	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
+	defer cancel()
+
+	_, err := rig.core.Refresh(ctx)
+	require.NoError(t, err)
+
+	info := configInfoOf(t, rig.url).Config.FlagSources
+	require.NotNil(t, info)
+	require.Len(t, info.Contested, 1)
+	assert.Equal(t, []string{connName + "/flagsets/one.yaml", connName + "/flagsets/two.yaml"}, info.Contested[0].Files)
+	assert.Contains(t, info.Contested[0].Reason, "none of them held it before")
+
+	raw, err := json.Marshal(info)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), tenantKey, "an API key is never in /info")
+
+	want := `
+# HELP semaphore_flagsource_contested_claims ` + helpContested + `
+# TYPE semaphore_flagsource_contested_claims gauge
+semaphore_flagsource_contested_claims 1
+`
+	require.NoError(t, testutil.GatherAndCompare(
+		rig.metrics.Registry, strings.NewReader(want), "semaphore_flagsource_contested_claims"))
+}
+
+const helpContested = "Names, API keys and public flag keys that several flag set files claim and none served before: none of " +
+	"those files is served for it; the files are in /info and in the log at level ERROR."

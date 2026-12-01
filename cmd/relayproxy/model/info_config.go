@@ -38,11 +38,11 @@ type ConfigInfo struct {
 	Withdrawn []WithdrawnInfo `json:"withdrawn"`
 	// PendingRestart names the settings that changed and need a restart.
 	PendingRestart []string `json:"pendingRestart"`
-	// Public says which flag sets serve the requests without an API key: the flag sets published without a key.
+	// Public says which flag sets serve the requests without an API key: the flag sets defined without a key.
 	Public PublicInfo `json:"public"`
 	// State says how the cache directory is doing.
 	State StateInfo `json:"state"`
-	// DisabledAdminKeys counts the admin keys that are not accepted because a flag set publishes the same key.
+	// DisabledAdminKeys counts the admin keys that are not accepted because a flag set defines the same key.
 	DisabledAdminKeys int `json:"disabledAdminKeys"`
 	// Generation is the applied generation, Snapshot the local swap counter.
 	Generation uint64 `json:"generation"`
@@ -71,13 +71,13 @@ type StalenessInfo struct {
 	AgeSeconds float64 `json:"ageSeconds"`
 }
 
-// WithdrawnInfo is a flag set removed by the publisher.
+// WithdrawnInfo is a flag set whose file was removed.
 type WithdrawnInfo struct {
 	Name       string `json:"name"`
 	Generation uint64 `json:"generation"`
 }
 
-// PublicInfo is the status of the public namespace: the flag sets published without an API key, merged. Present
+// PublicInfo is the status of the public namespace: the flag sets defined without an API key, merged. Present
 // says that a request without a key is served.
 type PublicInfo struct {
 	// Sets are the names of the flag sets, sorted.
