@@ -3,21 +3,16 @@ package fleet
 import (
 	"fmt"
 	"maps"
-	"slices"
 	"strconv"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
-// Object is a document to publish.
-type Object struct {
-	// Name is the name of the object in the manifest.
-	Name string
-	// Kind is controlplane.KindFlags or controlplane.KindFlagSets.
-	Kind string
+// File is a file of the store of a generation: a flag file or a flag set file.
+type File struct {
+	// Key is the key of the file in the store.
+	Key string
 	// Body is the YAML document.
 	Body []byte
 }
@@ -28,39 +23,34 @@ const (
 	keyVariation = "variation"
 )
 
-// SetsObject is the name of the object that lists the flag sets.
-const SetsObject = "sets"
+// The prefixes of the keys of the files of the store.
+const (
+	// FlagSetsPrefix is the prefix of the flag set files: the source of the bootstrap file.
+	FlagSetsPrefix = "flagsets/"
+	// FlagsPrefix is the prefix of the flag files.
+	FlagsPrefix = "flags/"
+)
 
-// FlagsObject is the name of the flags object of a set.
-func FlagsObject(set string) string { return "flags-" + set }
+// FlagsKey is the key of the flag file of a set.
+func FlagsKey(set string) string { return FlagsPrefix + set + ".yaml" }
 
-// Objects returns the documents of generation gen: the flag sets and the flags of each set, in name order.
-func (f *Fleet) Objects(gen int) ([]Object, error) {
-	sets := make([]controlplane.FlagSet, len(f.Sets))
-	out := make([]Object, 0, 1+len(f.Sets))
+// FlagSetKey is the key of the flag set file of a set.
+func FlagSetKey(set string) string { return FlagSetsPrefix + set + ".yaml" }
 
-	for i, set := range f.Sets {
-		sets[i] = controlplane.FlagSet{
-			Name:    set.Name,
-			Sources: []string{FlagsObject(set.Name)},
-			APIKeys: []string{set.APIKey},
-		}
-	}
-
-	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: sets})
-	if err != nil {
-		return nil, fmt.Errorf("encode the flag sets: %w", err)
-	}
-
-	out = append(out, Object{Name: SetsObject, Kind: controlplane.KindFlagSets, Body: doc})
+// Files returns the files of generation gen: the flag set file and the flag file of each set, in name order.
+func (f *Fleet) Files(gen int) ([]File, error) {
+	out := make([]File, 0, 2*len(f.Sets))
 
 	for _, set := range f.Sets {
-		body, flagErr := set.flagsYAML(gen)
-		if flagErr != nil {
-			return nil, flagErr
+		body, err := set.flagsYAML(gen)
+		if err != nil {
+			return nil, err
 		}
 
-		out = append(out, Object{Name: FlagsObject(set.Name), Kind: controlplane.KindFlags, Body: body})
+		setFile := "name: " + set.Name + "\napiKeys: [" + strconv.Quote(set.APIKey) + "]\nflags:\n  - {key: " +
+			FlagsKey(set.Name) + "}\n"
+
+		out = append(out, File{Key: FlagsKey(set.Name), Body: body}, File{Key: FlagSetKey(set.Name), Body: []byte(setFile)})
 	}
 
 	return out, nil
@@ -149,64 +139,9 @@ func (d *Def) defaultRule() map[string]any {
 	return rule
 }
 
-// Manifest returns the manifest of generation gen as a publisher writes it: one entry per object of Objects, stored
-// under its content-addressed key below prefix on the connection, as the manifest generation number.
-func (f *Fleet) Manifest(
-	gen int, channel, connection, prefix string, number uint64, created *time.Time,
-) ([]byte, error) {
-	objects, err := f.Objects(gen)
-	if err != nil {
-		return nil, err
-	}
-
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: channel,
-		Generation: number, CreatedAt: created,
-	}
-
-	for i := range objects {
-		sum := controlplane.ChecksumOf(objects[i].Body)
-
-		key, keyErr := controlplane.ObjectKey(sum, controlplane.FormatYAML)
-		if keyErr != nil {
-			return nil, fmt.Errorf("name %s: %w", objects[i].Name, keyErr)
-		}
-
-		manifest.Objects = append(manifest.Objects, controlplane.ManifestObject{
-			Name: objects[i].Name, Kind: objects[i].Kind, Connection: connection, Key: prefix + key,
-			Format: controlplane.FormatYAML, Checksum: sum, Size: int64(len(objects[i].Body)),
-		})
-	}
-
-	slices.SortFunc(manifest.Objects, func(a, b controlplane.ManifestObject) int {
-		return compareStrings(a.Name, b.Name)
-	})
-
-	data, err := controlplane.MarshalManifest(manifest)
-	if err != nil {
-		return nil, fmt.Errorf("encode the manifest: %w", err)
-	}
-
-	return data, nil
-}
-
-func compareStrings(a, b string) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	default:
-		return 0
-	}
-}
-
 // Bootstrap returns the version 2 bootstrap file of the relay: the connection (the YAML mapping of the connection
-// named "control", for example `{type: file, path: "/dir"}`) and the control plane that reads the manifest at key.
-func Bootstrap(connection, manifestKey, channel string) string {
+// named "control", for example `{type: file, path: "/dir"}`) and the flag set files below [FlagSetsPrefix].
+func Bootstrap(connection string) string {
 	return "version: 2\nconnections:\n  control: " + connection +
-		"\ncontrolPlane:\n  connection: control\n  manifest: {key: " +
-		strconv.Quote(
-			manifestKey,
-		) + ", channel: " + channel + ", jitter: 0}\n"
+		"\nflagSets:\n  jitter: 0\n  sources:\n    - {connection: control, prefix: " + FlagSetsPrefix + "}\n"
 }

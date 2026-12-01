@@ -32,7 +32,7 @@ bench_pkgs=(. ./rules/parser ./modules/core/flagdef ./internal/cache ./cmd/relay
 # go build tag list, empty for none. The groups with the docker tag need the emulator image (pulled by the test helpers).
 profile_groups=(
 	'steady|pgo|^TestFleet_Profile$'
-	'stores||^TestFleet_(FileStore|HTTPStore|GCSStore|AzureStore)$'
+	'stores||^TestFleet_FileStore$'
 	'exporters||^TestE2E_FleetEvents_(File|Webhook|Log|Kafka|PubSub)Exporter$'
 	'failing||^TestE2E_FleetEvents_FailingExporter$'
 	'docker|docker|^TestE2E_Fleet(S3Store|Events_(S3|SQS|Kinesis)Exporter)$'

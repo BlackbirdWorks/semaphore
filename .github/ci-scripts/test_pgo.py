@@ -221,7 +221,7 @@ exit 0
             self.assertNotIn("-race", call)
             self.assertIn("./internal/fleet", call)
         patterns = " ".join(tests)
-        for name in ("TestFleet_Profile", "TestFleet_(FileStore|HTTPStore|GCSStore|AzureStore)", "Kafka|PubSub",
+        for name in ("TestFleet_Profile", "TestFleet_FileStore", "Kafka|PubSub",
                      "FailingExporter", "TestE2E_Fleet(S3Store|Events_(S3|SQS|Kinesis)Exporter)"):
             self.assertIn(name, patterns.replace("'", ""))
         # only the group that needs the emulator has the docker tag; the steady test has the pgo tag
@@ -299,7 +299,7 @@ class Body(Fixture):
         res = self.body(PGO_COMMIT="c" * 40, PGO_DATE="2026-11-30")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertLess(len(res.stdout), 4000)
-        for text in ("Date: 2026-11-30", "Commit profiled: " + "c" * 40, "fleet tests at full size", "TestFleet_Profile", "TestFleet_GCSStore",
+        for text in ("Date: 2026-11-30", "Commit profiled: " + "c" * 40, "fleet tests at full size", "TestFleet_Profile", "TestFleet_FileStore",
                      "FailingExporter", "TestE2E_FleetS3Store",
                      "0.5s evaluate", "share 0.93", "information only", "50 minutes"):
             self.assertIn(text, res.stdout)
