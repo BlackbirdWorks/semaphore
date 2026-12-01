@@ -191,6 +191,21 @@ func TestSource_Poll_FlagFilesOutsideTheSources_BoundedPages(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
 	assert.Equal(t, counts{lists: 1, heads: 3}, store.counts().since(before), "the folder is not listed again")
+
+	// a pass in which no flag file is wanted in the folder does not make the relay forget it
+	store.put(setsPrefix+"s.yaml", setNaming("key-s"))
+
+	_, err = pass(t, src)
+	require.NoError(t, err)
+
+	store.put(setsPrefix+"s.yaml", setNaming("key-s", keys...))
+
+	before = store.counts()
+
+	_, err = pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, counts{lists: 1, heads: 3, gets: 4}, store.counts().since(before),
+		"still no listing of the folder (the set file and the three flag files are read again)")
 }
 
 // The listing of a folder stops when every wanted key was seen. A key that the pages did not show, while the listing

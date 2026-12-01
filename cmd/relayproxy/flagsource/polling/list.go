@@ -88,20 +88,16 @@ func folderOf(key string) string { return key[:strings.LastIndex(key, "/")+1] }
 // kept for the pass in lists, so the units resolved afterwards find them: one list for a folder with several such
 // files, one request for a folder with one. It reads nothing and decides nothing for a flag set file.
 func (s *Source) prefetch(ctx context.Context, lists *listCache, keys wanted) {
-	groups := map[string][]string{}
+	groups := uncoveredByFolder(lists, keys)
 
-	for connection, set := range keys {
-		for key := range set {
-			if covered, _ := lists.lookup(connection, key); covered {
-				continue
-			}
+	// a folder that no flag file is wanted in this pass (they are all missing and waiting, or covered) is not forgotten
+	next := map[string]struct{}{}
 
-			group := connection + "\x00" + folderOf(key)
-			groups[group] = append(groups[group], key)
+	for group := range s.perKeyFolders {
+		if _, wantedNow := groups[group]; !wantedNow {
+			next[group] = struct{}{}
 		}
 	}
-
-	next := map[string]struct{}{}
 
 	for _, group := range slices.Sorted(maps.Keys(groups)) {
 		connection, folder, _ := strings.Cut(group, "\x00")
@@ -127,6 +123,24 @@ func (s *Source) prefetch(ctx context.Context, lists *listCache, keys wanted) {
 	}
 
 	s.perKeyFolders = next
+}
+
+// uncoveredByFolder groups the wanted keys that no listing of the pass covers by connection and folder.
+func uncoveredByFolder(lists *listCache, keys wanted) map[string][]string {
+	groups := map[string][]string{}
+
+	for connection, set := range keys {
+		for key := range set {
+			if covered, _ := lists.lookup(connection, key); covered {
+				continue
+			}
+
+			group := connection + "\x00" + folderOf(key)
+			groups[group] = append(groups[group], key)
+		}
+	}
+
+	return groups
 }
 
 // listFolder lists a folder for the keys wanted in it, at most [maxGroupPages] pages, and stops early when every wanted

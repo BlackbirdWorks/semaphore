@@ -161,9 +161,9 @@ This is the cost of a pass in which nothing changed, for the flag files of one f
 | Layout | Requests per pass |
 | --- | --- |
 | Flag files under a `prefix` entry (`- prefix: flags/`) | 1 list for the entry |
-| Flag files named by `key`, all in one folder (`flags/a.yaml`, `flags/b.yaml`, ...) | 1 list for the folder, however many files |
+| Flag files named by `key`, all in one folder (`flags/a.yaml`, `flags/b.yaml`, ...) | 1 list for the folder, however many of your files: one page holds 1,000 keys of any name, so a folder with more keys costs a second page |
 | Flag files named by `key`, a few in each of many folders | 1 list for each folder with two or more of them, 1 `HEAD` for each folder with one |
-| Flag files named by `key` in a folder with more than 2,000 other keys | 2 list pages, then 1 `HEAD` for each wanted file that they did not show; the relay then skips the lists for that folder |
+| Flag files named by `key` in a folder with more than 2,000 other keys | At most 2 list pages (fewer when they show every wanted file, or end the folder). A wanted file they did not show costs 1 `HEAD`, and the relay then uses `HEAD` for that folder in every later pass, until it restarts |
 
 - The listing of a source adds its own lists, as before.
 - Put the flag files of a flag set in one folder, or name the folder with a `prefix` entry.
@@ -418,7 +418,8 @@ The relay only reads. For a bucket `acme-team-a` and the prefix `flagsets/`:
 }
 ```
 
-- `s3:ListBucket` covers the source prefixes and the `prefix` entries of the flag set files.
+- `s3:ListBucket` covers the source prefixes, the `prefix` entries of the flag set files, and the folder of every flag
+  file named with `key` (the relay lists a folder that holds several of them). Add each such folder to `s3:prefix`.
 - `s3:GetObject` covers the flag set files and every flag file they name, and the `HEAD` request for one flag file.
 
 ## Troubleshooting

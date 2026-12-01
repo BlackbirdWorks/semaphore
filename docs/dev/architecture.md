@@ -150,9 +150,10 @@ replica that reads the same store gives the same date, the same event bytes and 
   listing of the pass covers (named by `key`, outside every source prefix and `prefix` entry) is asked for by its
   folder: one paged list of the folder for the files wanted in it (marker, size, time), at most two pages, or one
   `Head` (`manifestreader.Lister`) for a folder with a single wanted file, so it is noticed when it is written again with
-  the same bytes, and an unchanged one costs no read. The wanted keys that two pages did not show are asked for with
-  `Head` (a listing of the one key when the store has none), and the folder is remembered in memory for the next
-  passes. The answers are memoised for the pass. A store that cannot list (http, Azure, Google) gives the time with
+  the same bytes, and an unchanged one costs no read. A wanted key that the pages did not show is asked for with
+  `Head` (a listing of the one key when the store has none) only when the listing did not end in them; when it ended,
+  the key is absent. A folder that needed that is remembered in memory until the process ends (a folder not wanted in a
+  pass keeps its entry), and its keys go straight to `Head` in later passes. The answers are memoised for the pass. A store that cannot list (http, Azure, Google) gives the time with
   the read (`Last-Modified`, the properties of the blob), and its `ETag` moves with a rewrite.
 - **A rewrite with the same bytes** (`aws s3 sync`, a redeploy) is no new generation and no change event. The source
   puts the times in the signature of its events, the consumer submits the same generation with the new dates, and the

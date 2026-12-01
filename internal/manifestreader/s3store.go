@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -189,7 +190,7 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 		etag := aws.ToString(obj.ETag)
 		page.Entries = append(page.Entries, ListEntry{
 			Key: aws.ToString(obj.Key), Marker: etag + "/" + strconv.FormatInt(size, 10), Size: size,
-			Modified: aws.ToTime(obj.LastModified),
+			Modified: wholeSecond(aws.ToTime(obj.LastModified)),
 		})
 	}
 
@@ -227,9 +228,15 @@ func (s *S3Store) Head(ctx context.Context, key string) (ListEntry, error) {
 
 	return ListEntry{
 		Key: key, Marker: aws.ToString(out.ETag) + "/" + strconv.FormatInt(size, 10), Size: size,
-		Modified: aws.ToTime(out.LastModified),
+		Modified: wholeSecond(aws.ToTime(out.LastModified)),
 	}, nil
 }
+
+// wholeSecond is the time as every request of S3 can give it: HeadObject and GetObject carry it in the Last-Modified
+// header, which has no fraction, and an endpoint that lists milliseconds (MinIO) would otherwise give another time for
+// the same object by listing than by HEAD. The date of a flag set must be the same on every replica, whichever request
+// each used.
+func wholeSecond(when time.Time) time.Time { return when.Truncate(time.Second) }
 
 // pageSize is the size of the page that a limit asks for.
 func pageSize(limit int) int {

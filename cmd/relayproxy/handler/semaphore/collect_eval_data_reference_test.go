@@ -54,6 +54,9 @@ type referenceEvents struct {
 }
 
 func (r *referenceEvents) UnmarshalJSON(data []byte) error {
+	// a request that has the key twice calls this twice: the second events replace the first, none of the first stays
+	r.items, r.raws = nil, nil
+
 	err := json.Unmarshal(data, &r.items)
 	if err != nil {
 		return referenceNamed(err)
@@ -471,6 +474,7 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 	f.Add(caseVariantBody(64))
 	f.Add(caseVariantRefusedBody(64))
 	f.Add(caseVariantCountedBody(64))
+	f.Add([]byte(`{"events":[{"key":"pub","vAlue":1,"VaLue":2}],"events":[{"key":"pub"}]}`))
 
 	f.Fuzz(func(t *testing.T, body []byte) {
 		assertAgreesWithReference(t, body)
