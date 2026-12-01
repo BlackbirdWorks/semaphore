@@ -316,7 +316,13 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		return nil, err
 	}
 
+	// OpenTelemetry starts before the core: the clients of the core are built with its providers
+	opentelemetry.ExportEnvironment(&settings.Telemetry)
+
+	otelService := startTelemetry(ctx, &settings.Telemetry, logger)
+
 	deps := opts.Deps
+	deps.Tracing = otelService.Providers()
 	deps.Logger = logger
 	deps.Secrets = opts.Load
 	wireStreams(&deps, streams)
@@ -331,6 +337,8 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 	core, err := relaycore.New(runCtx, cfg, &deps)
 	if err != nil {
 		cancel()
+
+		stopTelemetry(ctx, otelService, logger)
 
 		_ = streams.Close(runCtx)
 
@@ -355,10 +363,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		timeout:    time.Duration(*cfg.Server.Shutdown.Timeout),
 	}
 
-	// the OpenTelemetry endpoint and the global tracer provider are process-wide: they are set here only
-	opentelemetry.ExportEnvironment(&settings.Telemetry)
-
-	serverOpts := append([]api.Option{api.WithGlobalTelemetry(), api.WithExit(rel.fail)}, opts.ServerOptions...)
+	serverOpts := append([]api.Option{api.WithOtelService(otelService), api.WithExit(rel.fail)}, opts.ServerOptions...)
 
 	serverCfg := &corehttp.Config{
 		Settings: &settings, Logger: logger, Streams: streams, Metrics: metrics, Readiness: rel.ready,
@@ -370,6 +375,8 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		serverOpts...)
 	if err != nil {
 		rel.drainDelay = 0 // the start failed: there is no traffic to drain
+
+		stopTelemetry(ctx, otelService, logger)
 
 		_ = rel.Shutdown(context.WithoutCancel(ctx))
 
@@ -707,5 +714,46 @@ func wireStreams(deps *relaycore.Deps, streams *corehttp.Streams) {
 		if next != nil {
 			next(rt)
 		}
+	}
+}
+
+// startTelemetry starts OpenTelemetry from the settings of the bootstrap file and the OTEL_* variables, and makes its
+// providers the process-wide ones: the startup wiring is the only place that does. A failure is logged and the relay
+// goes on without that signal, as OpenTelemetry is not mandatory.
+func startTelemetry(ctx context.Context, settings *opentelemetry.Settings, logger *slog.Logger) *opentelemetry.OtelService {
+	service := opentelemetry.NewOtelService()
+	// the start of the relay may end before the service does
+	ctx = context.WithoutCancel(ctx)
+
+	err := service.InitMetrics(ctx, settings)
+	if err != nil {
+		logger.LogAttrs(ctx, slog.LevelError,
+			"error while initializing OTel metrics, continuing without OTel metrics", cmdlog.Err(err))
+	}
+
+	err = service.Init(ctx, settings)
+	if err != nil {
+		logger.LogAttrs(ctx, slog.LevelError,
+			"error while initializing OTel, continuing without tracing enabled", cmdlog.Err(err))
+
+		return &service
+	}
+
+	service.Install(ctx, logger)
+
+	return &service
+}
+
+// stopTelemetryBound bounds the stop of a service that no server took over.
+const stopTelemetryBound = 3 * time.Second
+
+// stopTelemetry stops OpenTelemetry when the start of the relay failed before the server owned it.
+func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService, logger *slog.Logger) {
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTelemetryBound)
+	defer cancel()
+
+	err := service.Stop(bounded)
+	if err != nil {
+		logger.LogAttrs(bounded, slog.LevelWarn, "OpenTelemetry did not stop cleanly", cmdlog.Err(err))
 	}
 }

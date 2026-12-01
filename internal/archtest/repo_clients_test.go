@@ -45,26 +45,27 @@ const (
 	pkgAzblob     = "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
 	reasonSeamHTTP   = "the seam of the net/http clients (pkgs/httpclient)"
-	reasonAWSFactory = "the AWS factory builds every AWS configuration of the relay, and gives it the tracing middleware"
-	reasonAWSDerived = "built from the configuration of the factory, so it carries the tracing middleware"
+	reasonAWSFactory = "the AWS factory builds every AWS configuration of the relay, and gives its clients the tracer " +
+		"provider of the SDK's own tracing"
+	reasonAWSDerived = "the SQS client of the factory, built from the configuration of the connection"
 	reasonSegments   = "the Redis and Valkey clients of the segment stores are built here, with the tracing hook"
 	reasonHTTPStore  = "the http store builds its own transport (dial checks, redirect policy) and wraps it with its " +
 		"Tracing providers"
-	reasonSecondPR = "not instrumented yet: the second pull request of the issue #274 gives it the seam"
+	reasonNextPR = "not instrumented yet: next pull request of #274"
 )
 
 // clientAllowList is every construction of an outgoing client in non-test code of the repository.
 func clientAllowList() []clientAllowed {
 	pending := func(file, kind string, count int) clientAllowed {
-		return clientAllowed{File: file, Kind: kind, Count: count, Reason: reasonSecondPR}
+		return clientAllowed{File: file, Kind: kind, Count: count, Reason: reasonNextPR}
 	}
 
 	return []clientAllowed{
 		{File: "pkgs/httpclient/httpclient.go", Kind: clientHTTP, Count: 1, Reason: reasonSeamHTTP},
 		{File: "internal/connection/factory.go", Kind: clientHTTP, Count: 3, Reason: "the HTTP client of an AWS " +
-			"connection: the SDK middleware traces the operation (one span for all its attempts), not the transport"},
+			"connection: the SDK traces the operation, its attempts and the HTTP call itself, so the transport is not wrapped"},
 		{File: "internal/connection/factory.go", Kind: clientAWS, Count: 4, Reason: reasonAWSFactory},
-		{File: "cmd/relayproxy/relaycore/flagdata.go", Kind: clientAWS, Count: 1, Reason: reasonAWSDerived},
+		{File: "internal/connection/tracing.go", Kind: clientAWS, Count: 1, Reason: reasonAWSDerived},
 		{File: "cmd/relayproxy/segmentstore/dial_redis.go", Kind: clientRedis, Count: 1, Reason: reasonSegments},
 		{File: "cmd/relayproxy/segmentstore/dial_valkey.go", Kind: clientValkey, Count: 2, Reason: reasonSegments},
 		{
@@ -73,6 +74,13 @@ func clientAllowList() []clientAllowed {
 		},
 
 		pending("cmd/relayproxy/flagsource/objectstore/storekit/cloudtransport.go", clientHTTP, 2),
+		pending("exporter/webhookexporter/exporter.go", clientHTTP, 1),
+		pending("notifier/discordnotifier/notifier.go", clientHTTP, 1),
+		pending("notifier/slacknotifier/notifier.go", clientHTTP, 1),
+		pending("notifier/webhooknotifier/notifier.go", clientHTTP, 1),
+		pending("retriever/gitlabretriever/retriever.go", clientHTTP, 1),
+		pending("retriever/httpretriever/retriever.go", clientHTTP, 1),
+		pending("retriever/shared/http.go", clientHTTP, 1),
 		pending("cmd/relayproxy/flagsource/objectstore/gcsstore/gcsstore.go", clientGCS, 1),
 		pending("cmd/cli/evaluate/retrieverconf/init/retriever_init.go", clientAWS, 1),
 		pending("cmd/cli/segment/deps.go", clientRedis, 1),
@@ -110,12 +118,17 @@ func clientRules() []clientRule {
 	const (
 		awsConfig = "github.com/aws/aws-sdk-go-v2/config"
 		redisPkg  = "github.com/redis/go-redis/v9"
+		httpSeam  = "github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	)
 
 	rules := []clientRule{
 		{pkg: "net/http", name: "Client", kind: clientHTTP, isLit: true},
 		{pkg: "net/http", name: "Transport", kind: clientHTTP, isLit: true},
 		{pkg: awsConfig, name: "LoadDefaultConfig", kind: clientAWS},
+		// the clients of the seam that are built without the providers: they carry no instrumentation
+		{pkg: httpSeam, name: "DefaultHTTPClient", kind: clientHTTP},
+		{pkg: httpSeam, name: "WithTimeout", kind: clientHTTP},
+		{pkg: httpSeam, name: "NewHTTPClient", kind: clientHTTP},
 		{pkg: "github.com/valkey-io/valkey-go", name: funcNewClient, kind: clientValkey},
 		{pkg: "github.com/valkey-io/valkey-go/valkeyotel", name: funcNewClient, kind: clientValkey},
 		{pkg: "cloud.google.com/go/storage", name: funcNewClient, kind: clientGCS},
