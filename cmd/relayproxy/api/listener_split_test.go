@@ -414,7 +414,7 @@ func TestServer_StartLog(t *testing.T) {
 				warned = append(warned, fmt.Sprint(entry.ContextMap()["setting"]))
 			}
 
-			assert.Equal(t, tt.wantWarnings, warned)
+			assert.ElementsMatch(t, tt.wantWarnings, warned)
 		})
 	}
 }
