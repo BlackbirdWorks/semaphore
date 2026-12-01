@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // countingTransport counts the requests that go through the client of a connection.
@@ -62,7 +63,7 @@ connections:
 `, gopherstack.Region, bucket, srv.Endpoint)+doc,
 		map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
 
-	transport := &countingTransport{next: http.DefaultTransport}
+	transport := &countingTransport{next: testclient.New(t).Transport}
 	fac := connectionFactory(t, cfg, opts, connection.WithRoundTripper(transport))
 
 	runtime := newRuntime(t, &events.RuntimeConfig{Builder: events.Builder{Factory: fac, Secrets: opts}})

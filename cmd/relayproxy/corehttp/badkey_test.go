@@ -190,17 +190,7 @@ func TestBadKey_UnreadBody(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			listener := &countingListener{closed: make(chan struct{})}
-
-			var err error
-
-			listener.Listener, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-			require.NoError(t, err)
-
-			server := httptest.NewUnstartedServer(handler)
-			server.Listener = listener
-			server.Start()
-			t.Cleanup(server.Close)
+			server, listener := startCounting(t, handler)
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+tt.path,
 				io.LimitReader(zeroReader{}, bodySize))

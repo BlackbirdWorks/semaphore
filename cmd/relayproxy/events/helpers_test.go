@@ -34,15 +34,18 @@ import (
 // hanging it. It is a bound, never a pause: every wait returns as soon as its condition holds.
 const wait = 20 * time.Second
 
-// await fails the test when ch does not receive within wait.
+// await fails the test when from does not receive within wait.
 func await[T any]( //nolint:ireturn // a generic helper returns what the channel carries
-	tb testing.TB, ch <-chan T, what string) T {
+	tb testing.TB, from <-chan T, what string) T {
 	tb.Helper()
 
+	ctx, cancel := context.WithTimeout(tb.Context(), wait)
+	defer cancel()
+
 	select {
-	case v := <-ch:
+	case v := <-from:
 		return v
-	case <-time.After(wait):
+	case <-ctx.Done():
 		require.FailNow(tb, "timed out waiting for "+what)
 
 		var zero T

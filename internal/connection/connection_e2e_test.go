@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -50,8 +51,10 @@ type countingTransport struct {
 	mu      sync.Mutex
 }
 
-func newCounting() *countingTransport {
-	return &countingTransport{next: http.DefaultTransport}
+func newCounting(tb testing.TB) *countingTransport {
+	tb.Helper()
+
+	return &countingTransport{next: testclient.New(tb).Transport}
 }
 
 func (ct *countingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -200,7 +203,7 @@ func TestE2E_ConditionalGetIsNotModified(t *testing.T) {
 
 	srv := gopherstack.Connect(t)
 	rec := &recorder{}
-	transport := newCounting()
+	transport := newCounting(t)
 	fac := connection.New(connection.WithObserver(rec), connection.WithRoundTripper(transport))
 	bucket := gopherstack.UniqueName(t, connCond)
 	require.NoError(t, fac.Set(connCond, s3Conn(srv.Endpoint, bucket, gopherstack.AccessKey)))
@@ -243,7 +246,7 @@ func TestE2E_TwoConnectionsTwoCredentialsTwoBuckets(t *testing.T) {
 
 	srv := gopherstack.Connect(t)
 	rec := &recorder{}
-	transport := newCounting()
+	transport := newCounting(t)
 	fac := connection.New(connection.WithObserver(rec), connection.WithRoundTripper(transport))
 
 	bucketA := gopherstack.UniqueName(t, "twoa")
@@ -296,7 +299,7 @@ func TestE2E_RequestsEqualObservations(t *testing.T) {
 
 	srv := gopherstack.Connect(t)
 	rec := &recorder{}
-	transport := newCounting()
+	transport := newCounting(t)
 	fac := connection.New(connection.WithObserver(rec), connection.WithRoundTripper(transport))
 	bucket := gopherstack.UniqueName(t, connCount)
 	require.NoError(t, fac.Set(connCount, s3Conn(srv.Endpoint, bucket, gopherstack.AccessKey)))
