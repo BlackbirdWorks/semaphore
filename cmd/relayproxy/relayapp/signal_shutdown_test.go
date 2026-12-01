@@ -176,6 +176,8 @@ func TestRealSignals(t *testing.T) {
 
 // ready tells whether /readyz of the address answers 200.
 func ready(tb testing.TB, address string) bool {
+	tb.Helper()
+
 	req, err := http.NewRequestWithContext(tb.Context(), http.MethodGet, "http://"+address+readyPath, http.NoBody)
 	if err != nil {
 		return false
