@@ -172,8 +172,12 @@ type Server struct {
 	installGlobalTelemetry bool
 }
 
-// Handler returns the handler that serves the API listener.
+// Handler returns the handler that serves the main listener: the endpoints a client SDK calls, nothing else.
 func (s *Server) Handler() http.Handler { return s.apiHandler }
+
+// OpsHandler returns the handler that serves the ops listener (admin, health, probes, info, metrics, profiler and API
+// documents), nil when no ops port is defined: the relay then serves none of them.
+func (s *Server) OpsHandler() http.Handler { return s.monitoringHandler }
 
 // flagSets returns what finds the flag set of an API key: the resolver of the option. It returns a nil interface when
 // there is none, the handlers answer 500 then.
