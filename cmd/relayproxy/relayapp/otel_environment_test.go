@@ -83,7 +83,7 @@ func TestRun_OpenTelemetryFromTheStandardVariables(t *testing.T) {
 	rig := startRelay(t, &rigOptions{})
 	rig.awaitGeneration(1)
 
-	status, _ := get(t, rig.opsURL+readyPath, nil)
+	status, _ := rig.evaluate(tenantKey)
 	require.Equal(t, http.StatusOK, status)
 
 	// the stop flushes the batch of spans and the metrics: no timer is waited for
@@ -295,7 +295,7 @@ func TestRun_OpenTelemetryHungCollectorDoesNotBlockTheStop(t *testing.T) {
 	rig := startRelay(t, &rigOptions{})
 	rig.awaitGeneration(1)
 
-	status, _ := get(t, rig.opsURL+readyPath, nil)
+	status, _ := rig.evaluate(tenantKey)
 	require.Equal(t, http.StatusOK, status)
 
 	rig.cancel()
@@ -362,7 +362,7 @@ func TestRun_OpenTelemetryNeverBlocksTheRequests(t *testing.T) {
 	rig.awaitGeneration(1)
 
 	for range burst {
-		status, _ := get(t, rig.opsURL+readyPath, nil)
+		status, _ := rig.evaluate(tenantKey)
 		require.Equal(t, http.StatusOK, status)
 	}
 

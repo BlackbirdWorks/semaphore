@@ -144,7 +144,8 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 
 				assert.Nil(t, resp.TLS)
 				assert.Equal(t, 1, resp.ProtoMajor)
-				assert.Equal(t, http.StatusOK, resp.StatusCode)
+				// the flag set has keys: a request without one is refused, by the API listener
+				assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 
 				return
 			}
