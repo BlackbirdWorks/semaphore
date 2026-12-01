@@ -6,9 +6,13 @@
 #   unit-plugins    exporter/... retriever/... notifier/...
 #   unit-rest       every other package
 #   unit-all        every package (the three groups above together)
-#   integration     packages with docker-tagged tests that are NOT gopherstack e2e
-#   e2e             packages with gopherstack e2e tests (files named *e2e*_test.go)
-#   check           fail unless the unit-* shards are disjoint and cover `go list ./...`
+#   integration     every package with a docker-tagged test file; `task test-integration`
+#                   runs it with -skip E2E, so it runs the tests whose name has no E2E
+#   e2e             packages with a docker-tagged test function whose name contains E2E;
+#                   `task test-e2e` runs those with -run E2E. The selection is by test
+#                   function, not by file name, so a test cannot fall between the jobs
+#   check           fail unless the unit-* shards are disjoint and cover `go list ./...`,
+#                   and unless every docker-only E2E test sits in an e2e package
 #
 # Run from anywhere; the script works on the root module.
 set -euo pipefail
@@ -25,23 +29,38 @@ unit_cmd()     { all_pkgs | grep -E "^${mod}/cmd(/|$)" || true; }
 unit_plugins() { all_pkgs | grep -E "^${mod}/(exporter|retriever|notifier)(/|$)" || true; }
 unit_rest()    { all_pkgs | grep -vE "^${mod}/(cmd|exporter|retriever|notifier)(/|$)" || true; }
 
-# Packages (import paths) having a docker-tagged _test.go file. $1 selects
-# "e2e" (file name contains e2e) or "other" (it does not).
+# Packages (import paths) having a docker-tagged _test.go file. $1 selects "all"
+# (any docker-tagged test file) or "e2e" (one that declares a test function whose
+# name contains E2E: the functions `go test -run E2E` selects).
 docker_pkgs() {
-	local kind=$1 dirs
-	dirs=$(grep -rlE --include='*_test.go' '^//go:build .*\bdocker\b' . \
-		--exclude-dir=vendor --exclude-dir=.git --exclude-dir=node_modules 2>/dev/null |
-		while read -r f; do
-			case "$kind:$(basename "$f")" in
-			e2e:*e2e*) dirname "$f" ;;
-			other:*e2e*) ;;
-			other:*) dirname "$f" ;;
-			esac
-		done | sort -u)
+	local kind=$1 dirs files
+	files=$(grep -rlE --include='*_test.go' '^//go:build .*\bdocker\b' . \
+		--exclude-dir=vendor --exclude-dir=.git --exclude-dir=node_modules 2>/dev/null || true)
+	if [[ $kind == e2e && -n $files ]]; then
+		# shellcheck disable=SC2086
+		files=$(grep -lE '^func Test[A-Za-z0-9_]*E2E' $files || true)
+	fi
+	dirs=$(for f in $files; do dirname "$f"; done | sort -u)
 	# Keep only directories that are packages of the root module.
 	for d in $dirs; do
 		go list -tags=docker "$d" 2>/dev/null || true
 	done | sort -u
+}
+
+# Fail when a test that exists only under the docker tag has E2E in its name and its
+# package is not an e2e package: `-skip E2E` would drop it and no job would run it.
+check_e2e_selected() {
+	local e2e pkg only bad=0
+	e2e=$(docker_pkgs e2e)
+	for pkg in $(docker_pkgs all); do
+		only=$(grep -vxFf <(go test -list 'E2E' "$pkg" 2>/dev/null) \
+			<(go test -tags=docker -list 'E2E' "$pkg" 2>/dev/null | grep '^Test') || true)
+		if [[ -n $only ]] && ! grep -qx "$pkg" <<<"$e2e"; then
+			echo "::error::$pkg has docker E2E tests no job runs: $(echo $only)" >&2
+			bad=1
+		fi
+	done
+	return $bad
 }
 
 case "${1:-}" in
@@ -49,7 +68,7 @@ unit-cmd) unit_cmd ;;
 unit-plugins) unit_plugins ;;
 unit-rest) unit_rest ;;
 unit-all) all_pkgs ;;
-integration) docker_pkgs other ;;
+integration) docker_pkgs all ;;
 e2e) docker_pkgs e2e ;;
 check)
 	expected=$(all_pkgs | sort)
@@ -59,6 +78,7 @@ check)
 		diff <(echo "$expected") <(echo "$actual") >&2 || true
 		exit 1
 	fi
+	check_e2e_selected
 	for g in integration e2e; do
 		[[ -n "$("$0" "$g")" ]] || { echo "::error::group $g selects no package" >&2; exit 1; }
 	done

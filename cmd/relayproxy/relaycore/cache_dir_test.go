@@ -77,7 +77,7 @@ func (r *rig) awaitValue(t *testing.T, key string, want int) {
 
 // Without a cache directory the flag sources writes no file at all: not in the working directory, not in the temporary
 // directory, however many rounds ran. It runs alone: the working directory and TMPDIR belong to the process.
-func TestE2E_DirectWithoutCacheDirCreatesNoFile(t *testing.T) {
+func TestE2E_FlagSourcesWithoutCacheDirCreatesNoFile(t *testing.T) {
 	data := newDirectDir(t, "")
 	work, tmp := t.TempDir(), t.TempDir()
 
@@ -108,7 +108,7 @@ func TestE2E_DirectWithoutCacheDirCreatesNoFile(t *testing.T) {
 // A cache directory that is wiped while the relay runs, one whose files are corrupt at the start, and one that cannot
 // be written never stop the relay: what it serves is the content of the store once the store can be reached, and the
 // state of the directory says what happened.
-func TestE2E_DirectCacheDirFailuresAreNeverFatal(t *testing.T) {
+func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

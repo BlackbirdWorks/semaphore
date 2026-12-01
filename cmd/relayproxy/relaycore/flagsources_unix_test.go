@@ -11,7 +11,7 @@ import (
 )
 
 // A restart while the directory cannot be read serves the state of the last run.
-func TestE2E_DirectFilesRestart(t *testing.T) {
+func TestE2E_FlagSourcesFilesRestart(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()

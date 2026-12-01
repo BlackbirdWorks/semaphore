@@ -32,8 +32,8 @@ disabled, so export `GOWORK=off` when you do not use a `go.work` file:
 export GOWORK=off
 task build            # builds the relay proxy, cli and jsonschema generator into out/bin/
 task test-unit        # unit tests of all modules, no Docker
-task test-integration # testcontainers tests, needs Docker
-task test-e2e         # gopherstack-backed end-to-end tests, needs Docker
+task test-integration # docker-tagged tests without E2E in the name (testcontainers), needs Docker
+task test-e2e         # docker-tagged tests with E2E in the name (gopherstack and others), needs Docker; the packages are chosen by that name, not by file name (`task test-shards-check` fails on a miss)
 task lint             # golangci-lint on all modules
 task tidy-check       # go.mod / go.sum must be tidy
 task apidiff          # exported API of ./controlplane/... against the last release tag (BASE=<ref> for another); local only, not in CI

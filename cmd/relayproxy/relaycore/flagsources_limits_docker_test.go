@@ -130,7 +130,7 @@ func TestE2E_FlagSourcesS3RequestLimit(t *testing.T) {
 
 // A reload that leaves the flag set files unchanged reads no object, whatever starts it: the reload of the bootstrap
 // file makes no request at all; the refresh (POST /admin/v1/retriever/refresh) and the scheduled pass make one list
-// of the source and one of the flag file (its marker, size and time), and read no object again.
+// of the source and one HEAD of the flag file (its marker, size and time), and read no object again.
 func TestE2E_FlagSourcesUnchangedPassReadsNothing(t *testing.T) {
 	t.Parallel()
 
@@ -154,19 +154,21 @@ func TestE2E_FlagSourcesUnchangedPassReadsNothing(t *testing.T) {
 	harness.settle(t)
 	harness.awaitGeneration(t, 1)
 
-	assert.EqualValues(t, 2, wire.lists.Load(), "the cold start lists the source, and the flag file alone")
+	assert.EqualValues(t, 1, wire.lists.Load(), "the cold start lists the source")
+	assert.EqualValues(t, 1, wire.heads.Load(), "and asks the one flag file alone with a HEAD")
 	assert.EqualValues(t, 2, wire.gets.Load(), "and reads the flag set file and the flag file once")
 
 	// each trigger leaves the files as they were: the runtime is not replaced and the cost is the want
-	trigger := func(run func(), wantLists, wantGets int64) {
+	trigger := func(run func(), wantLists, wantHeads, wantGets int64) {
 		t.Helper()
 
 		before := harness.core.Holder().Load()
-		lists, gets := wire.lists.Load(), wire.gets.Load()
+		lists, heads, gets := wire.lists.Load(), wire.heads.Load(), wire.gets.Load()
 
 		run()
 
 		assert.Equal(t, wantLists, wire.lists.Load()-lists, "lists")
+		assert.Equal(t, wantHeads, wire.heads.Load()-heads, "HEADs")
 		assert.Equal(t, wantGets, wire.gets.Load()-gets, "reads")
 		assert.Same(t, before, harness.core.Holder().Load(), "no new runtime")
 	}
@@ -180,7 +182,7 @@ func TestE2E_FlagSourcesUnchangedPassReadsNothing(t *testing.T) {
 		case <-time.After(waitBound):
 			require.FailNow(t, "the engine did not decide the reload")
 		}
-	}, 0, 0)
+	}, 0, 0, 0)
 
 	trigger(func() {
 		res, err := harness.core.Refresh(t.Context())
@@ -188,9 +190,9 @@ func TestE2E_FlagSourcesUnchangedPassReadsNothing(t *testing.T) {
 		assert.Equal(t, uint64(1), res.Running)
 
 		harness.settle(t)
-	}, 2, 0)
+	}, 1, 1, 0)
 
-	trigger(func() { harness.poll(t) }, 2, 0)
+	trigger(func() { harness.poll(t) }, 1, 1, 0)
 }
 
 // windows is the timer of the accelerator that the test drives: a window of a burst ends when the test says so, and
