@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,16 +11,21 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -349,6 +355,117 @@ func Test_BodyDumpHealth(t *testing.T) {
 			srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Equal(t, tt.wantDump, logs.FilterMessage("Request info").Len())
+		})
+	}
+}
+
+// Test_OTelMetrics checks that the HTTP server metrics of a request go to the meter provider of the service,
+// with the route.
+func Test_OTelMetrics(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		path      string
+		wantRoute string
+	}{
+		{name: "huma operation", path: v1FlagChange, wantRoute: v1FlagChange},
+		{name: "raw handler", path: "/v1/feature/some-flag/eval", wantRoute: "/v1/feature/{flagKey}/eval"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			reader := sdkmetric.NewManualReader()
+			meters := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			traces := sdktrace.NewTracerProvider()
+			srv := newTestServer(t,
+				testConfig(t),
+				&service.Services{},
+				newTestLogger(t).Slog,
+				api.WithTracing(traces, propagation.TraceContext{}),
+				api.WithMeterProvider(meters),
+			)
+
+			method := http.MethodGet
+			if tt.path != v1FlagChange {
+				method = http.MethodPost
+			}
+
+			srv.Handler().ServeHTTP(httptest.NewRecorder(),
+				httptest.NewRequestWithContext(t.Context(), method, tt.path, nil))
+
+			var data metricdata.ResourceMetrics
+			require.NoError(t, reader.Collect(t.Context(), &data))
+
+			var routes []string
+
+			for _, scope := range data.ScopeMetrics {
+				for _, m := range scope.Metrics {
+					if m.Name != "http.server.request.duration" {
+						continue
+					}
+
+					histogram, ok := m.Data.(metricdata.Histogram[float64])
+					require.True(t, ok)
+
+					for _, point := range histogram.DataPoints {
+						if route, found := point.Attributes.Value("http.route"); found {
+							routes = append(routes, route.AsString())
+						}
+					}
+				}
+			}
+
+			assert.Equal(t, []string{tt.wantRoute}, routes)
+		})
+	}
+}
+
+// WithGlobalTelemetry makes the server install its tracer provider (a no-op one when OpenTelemetry is off) as the
+// process-wide one when it starts; without the option the global provider is left alone. The tracer provider of the
+// process is global state: the rows run one after the other and put back what they found.
+//
+//nolint:paralleltest // the global tracer provider of the process is the thing under test
+func TestWithGlobalTelemetry(t *testing.T) {
+	tests := []struct {
+		name          string
+		opts          []api.Option
+		wantInstalled bool
+	}{
+		{name: "no option", wantInstalled: false},
+		{name: "with the option", opts: []api.Option{api.WithGlobalTelemetry()}, wantInstalled: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := otel.GetTracerProvider()
+			sentinel := sdktrace.NewTracerProvider()
+
+			otel.SetTracerProvider(sentinel)
+			t.Cleanup(func() {
+				otel.SetTracerProvider(before)
+				require.NoError(t, sentinel.Shutdown(context.Background()))
+			})
+
+			listener, port := testhelpers.ListenLocal(t)
+			conf := &testConf{settings: api.Settings{Mode: api.ServerModeHTTP, Port: port}}
+			conf.flags = newDefaultFlags(t, nil)
+
+			t.Cleanup(conf.flags.Close)
+
+			srv := newTestServer(t, conf, &service.Services{}, slog.New(slog.DiscardHandler),
+				append([]api.Option{api.WithListener(listener)}, tt.opts...)...)
+
+			go srv.StartWithContext(context.Background())
+
+			t.Cleanup(func() { srv.Stop(context.Background()) })
+
+			waitForServer(t, fmt.Sprintf(httpLocalhostD, port))
+
+			_, isNoop := otel.GetTracerProvider().(noop.TracerProvider)
+			assert.Equal(t, tt.wantInstalled, isNoop)
+			assert.Equal(t, !tt.wantInstalled, otel.GetTracerProvider() == trace.TracerProvider(sentinel))
 		})
 	}
 }
