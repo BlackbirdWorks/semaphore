@@ -1,6 +1,7 @@
 package stream_test
 
 import (
+	"context"
 	"bufio"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,17 @@ const (
 	setA      = "a"
 	setB      = "b"
 )
+
+// budget is the time one wait of a test may take: a context of the test that ends after anonBound. Each wait makes its
+// own budget, so that no wait takes the time another one left; the wait itself ends on its signal.
+func budget(tb testing.TB) context.Context {
+	tb.Helper()
+
+	ctx, cancel := context.WithTimeout(tb.Context(), anonBound)
+	tb.Cleanup(cancel)
+
+	return ctx
+}
 
 // closableConn counts what a websocket connection is told and whether it is closed.
 type closableConn struct {
@@ -166,7 +178,7 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 			for range 3 {
 				select {
 				case <-subscribed:
-				case <-time.After(anonBound):
+				case <-budget(t).Done():
 					require.FailNow(t, "a client did not subscribe")
 				}
 			}
@@ -195,7 +207,7 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 			select {
 			case got := <-lines:
 				assert.Contains(t, got, "refetchEvaluation", "the client with a key gets its change")
-			case <-time.After(anonBound):
+			case <-budget(t).Done():
 				require.FailNow(t, "the client with a key did not get its change")
 			}
 		})
@@ -247,7 +259,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 	for range clients {
 		select {
 		case <-subscribed:
-		case <-time.After(anonBound):
+		case <-budget(t).Done():
 			require.FailNow(t, "a client did not subscribe")
 		}
 	}

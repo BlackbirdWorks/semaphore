@@ -212,7 +212,7 @@ func TestSSEDisconnectRevoked(t *testing.T) {
 			for range 3 {
 				select {
 				case <-subscribed:
-				case <-time.After(anonBound):
+				case <-budget(t).Done():
 					require.FailNow(t, "a client did not subscribe")
 				}
 			}
@@ -244,7 +244,7 @@ func awaitEnded(t *testing.T, clients map[string]*sseClient, revoked []string) {
 
 		select {
 		case <-client.ended:
-		case <-time.After(anonBound):
+		case <-budget(t).Done():
 			assert.Fail(t, "the stream of a revoked client did not end", name)
 		}
 	}
@@ -264,7 +264,7 @@ func awaitChange(t *testing.T, clients map[string]*sseClient, revoked []string) 
 			assert.Contains(t, line, "refetchEvaluation", name)
 		case <-client.ended:
 			assert.Fail(t, "the stream of a client that is still valid ended", name)
-		case <-time.After(anonBound):
+		case <-budget(t).Done():
 			assert.Fail(t, "the client that is still valid did not get the change", name)
 		}
 	}
@@ -450,7 +450,7 @@ func TestSSEBlockedWriteEndsAtRevocation(t *testing.T) {
 	// the first write of the stream (the connected comment) is the one that blocks: the client does not read
 	select {
 	case <-response.entered:
-	case <-time.After(anonBound):
+	case <-budget(t).Done():
 		require.FailNow(t, "the stream did not write")
 	}
 
@@ -458,7 +458,7 @@ func TestSSEBlockedWriteEndsAtRevocation(t *testing.T) {
 
 	select {
 	case <-served:
-	case <-time.After(anonBound):
+	case <-budget(t).Done():
 		require.FailNow(t, "the stream of the revoked client did not end while its write was blocked")
 	}
 
@@ -594,7 +594,7 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 			if !tt.revokeFirst {
 				select {
 				case <-subscribed:
-				case <-time.After(anonBound):
+				case <-budget(t).Done():
 					require.FailNow(t, "the client did not subscribe")
 				}
 
@@ -605,7 +605,7 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 
 			select {
 			case <-served:
-			case <-time.After(anonBound):
+			case <-budget(t).Done():
 				require.FailNow(t, "the stream did not end")
 			}
 

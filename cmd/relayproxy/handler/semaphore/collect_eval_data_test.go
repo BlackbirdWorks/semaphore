@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/stretchr/testify/assert"
@@ -302,22 +301,15 @@ func TestCollectEvalData_Handler_cancellation(t *testing.T) {
 		RawBody: []byte(body),
 	}
 
-	// run handler in background, cancel after 10ms
-	done := make(chan error, 1)
-
-	go func() {
-		_, handleErr := ctrl.Handle(ctx, input)
-		done <- handleErr
-	}()
-
-	time.Sleep(10 * time.Millisecond)
+	// the context ends before the handler starts: the handler stops at its first check of the context, whatever the
+	// speed of the machine, and reports how far it got
 	cancel()
 
-	err := <-done
+	_, err := ctrl.Handle(ctx, input)
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Contains(t, err.Error(), "context cancelled after processing")
-	// count will be less than the total if cancellation worked
+	// the count is less than the total when the cancellation worked
 	assert.NotContains(t, err.Error(), "20000/20000")
 }
 

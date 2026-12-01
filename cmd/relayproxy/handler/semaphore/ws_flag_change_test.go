@@ -36,6 +36,9 @@ const (
 var errNoFlagSetAssociated = errors.New("no flag set associated to the API key")
 
 // newDefaultFlagsetMgr is a flagset manager in default mode (no flagsets configured).
+// registerBound is the budget of one wait of these tests; every wait ends on its signal.
+const registerBound = 5 * time.Second
+
 func newDefaultFlagsetMgr() *mockFlagsetManagerSSE {
 	return &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetDefault, isDefault: true}
 }
@@ -216,31 +219,31 @@ func readFirstMessage(wsConn *websocket.Conn) (<-chan []byte, <-chan struct{}) {
 	return received, firstMsg
 }
 
-// broadcastUntilRegistered broadcasts until the client confirms receipt of a
-// message (signalled on firstMsg), which proves the connection is in the
-// service's client map. This replaces a fixed sleep, which is fragile on loaded
-// CI runners: if broadcasts fire before Register() completes they hit an empty
-// map and the test passes vacuously without exercising the write path.
+// broadcastUntilRegistered waits until the service holds the connection of the client, then broadcasts and waits for
+// the client to confirm receipt of the message (signalled on firstMsg). The connection count is the signal that the
+// connection is in the service's client map: a broadcast before it would hit an empty map and the test would pass
+// vacuously without exercising the write path. The service has no hook for it, so the count is polled; the wait for
+// the message has its own budget and ends on the message.
 func broadcastUntilRegistered(
 	t *testing.T,
-	svc stream.WebsocketService,
+	svc *stream.WebsocketServiceImpl,
 	diff notifier.DiffCache,
 	firstMsg <-chan struct{},
 ) {
 	t.Helper()
 
-	deadline := time.After(5 * time.Second)
+	require.Eventually(t, func() bool { return svc.Connections() == 1 }, registerBound, time.Millisecond,
+		"the connection is registered in the service")
 
-	for {
-		svc.BroadcastFlagChanges(fixtures.FlagsetDefault, diff)
+	svc.BroadcastFlagChanges(fixtures.FlagsetDefault, diff)
 
-		select {
-		case <-firstMsg:
-			return
-		case <-deadline:
-			require.Fail(t, "connection never registered: no broadcast reached the client")
-		case <-time.After(20 * time.Millisecond):
-		}
+	ctx, cancel := context.WithTimeout(t.Context(), registerBound)
+	defer cancel()
+
+	select {
+	case <-firstMsg:
+	case <-ctx.Done():
+		require.Fail(t, "the broadcast did not reach the client")
 	}
 }
 
@@ -349,9 +352,12 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 	// Close the connection and make sure the client goroutine stops.
 	_ = wsConn.Close()
 
+	waitCtx, cancelWait := context.WithTimeout(t.Context(), registerBound)
+	defer cancelWait()
+
 	select {
 	case <-clientDone:
-	case <-time.After(5 * time.Second):
+	case <-waitCtx.Done():
 		require.Fail(t, "client read loop did not stop")
 	}
 }
@@ -481,20 +487,20 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 				return notifier.DiffCache{Added: map[string]flagdef.Flag{flagName: &flagdef.InternalFlag{}}}
 			}
 
-			// Broadcast until a message is received, it proves the connection is registered.
-			deadline := time.After(5 * time.Second)
+			// The connection count is the signal that the connection is registered; one broadcast then reaches the
+			// client. The waits below share one budget.
+			waitCtx, cancelWait := context.WithTimeout(t.Context(), registerBound)
+			defer cancelWait()
 
-			registered := false
-			for !registered {
-				websocketService.BroadcastFlagChanges(fixtures.FlagsetCamel, diff("probe-flag"))
+			require.Eventually(t, func() bool { return websocketService.Connections() == 1 }, registerBound,
+				time.Millisecond, "the connection is registered in the service")
 
-				select {
-				case <-msgs:
-					registered = true
-				case <-deadline:
-					require.Fail(t, "connection never registered: no broadcast reached the client")
-				case <-time.After(20 * time.Millisecond):
-				}
+			websocketService.BroadcastFlagChanges(fixtures.FlagsetCamel, diff("probe-flag"))
+
+			select {
+			case <-msgs:
+			case <-waitCtx.Done():
+				require.Fail(t, "the probe broadcast did not reach the client")
 			}
 
 			// The connection is registered and the writes are ordered: if the flagsetB
@@ -511,7 +517,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 					if strings.Contains(msg, tt.wantFlag) {
 						return
 					}
-				case <-deadline:
+				case <-waitCtx.Done():
 					require.Fail(t, "the flagsetA broadcast never reached the client")
 				}
 			}
@@ -627,6 +633,9 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 
 	websocketService.DisconnectAnonymous("")
 
+	closeCtx, cancelClose := context.WithTimeout(t.Context(), bound)
+	defer cancelClose()
+
 	closed := make(chan error, 1)
 
 	go func() {
@@ -637,7 +646,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 	select {
 	case err := <-closed:
 		require.Error(t, err, "the anonymous client sees its connection end")
-	case <-time.After(bound):
+	case <-closeCtx.Done():
 		require.FailNow(t, "the anonymous client was not closed")
 	}
 
