@@ -570,8 +570,8 @@ func (s *Server) logOpsListener(ctx context.Context) {
 	}
 
 	s.logger.LogAttrs(ctx, slog.LevelInfo,
-		"The ops listener is not configured: the main listener serves the client APIs only, so "+opsOnlyEndpoints+
-			" are not served; define a listener with the role ops to serve them",
+		"The ops listener is not configured: the main listener serves the client APIs only, the ops endpoints are not "+
+			"served (define a listener with the role ops to serve them)",
 		slog.String("notServed", opsOnlyEndpoints))
 
 	for _, ask := range []struct {
@@ -580,7 +580,7 @@ func (s *Server) logOpsListener(ctx context.Context) {
 	}{{"the profiler (server.ops.pprof.enabled)", s.settings.Pprof}, {"the API documents (swagger)", s.settings.Swagger}} {
 		if ask.set {
 			s.logger.LogAttrs(ctx, slog.LevelWarn,
-				"A setting needs the ops listener and none is configured: "+ask.name+" is not served",
+				"A setting needs the ops listener and none is configured, so it has no effect",
 				slog.String("setting", ask.name))
 		}
 	}
