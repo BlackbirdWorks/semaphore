@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -318,6 +319,18 @@ func (h signalHandler) WithGroup(string) slog.Handler      { return h }
 func TestDataExporter_StopJoinsThePeriodicWorker(t *testing.T) {
 	t.Parallel()
 
+	// a bubble: its timers run in fake time, the 20 second bounds below fire only when every goroutine is blocked, and
+	// synctest.Wait gives the one-shot check of Stop a stable state to observe
+	synctest.Test(t, func(t *testing.T) {
+		t.Helper()
+
+		stopJoinsThePeriodicWorker(t)
+	})
+}
+
+func stopJoinsThePeriodicWorker(t *testing.T) {
+	t.Helper()
+
 	store := &stopStore{gate: make(chan struct{}), entered: make(chan struct{}, 1)}
 
 	// the gate opens when the test ends, whatever its outcome, so that a failure cannot leave the worker held
@@ -325,14 +338,19 @@ func TestDataExporter_StopJoinsThePeriodicWorker(t *testing.T) {
 
 	openGate := func() { openOnce.Do(func() { close(store.gate) }) }
 
-	t.Cleanup(openGate)
-
 	waiting := make(chan struct{})
 	logger := slog.New(signalHandler{signal: waiting, once: &sync.Once{}, text: "waiting for the periodic flush"})
 
 	consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
 		exporter.Config{Exporter: bulkExporter{}, FlushInterval: time.Millisecond}, "consumer", store, logger,
 	)
+
+	// the gate opens first so that a held flush ends, then the worker stops, whatever the outcome of the test: a
+	// failed wait cannot leave the ticker and the worker running; Stop is safe to call again
+	t.Cleanup(func() {
+		openGate()
+		consumer.Stop()
+	})
 
 	workerDone := make(chan struct{})
 
@@ -363,6 +381,9 @@ func TestDataExporter_StopJoinsThePeriodicWorker(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		require.FailNow(t, "timed out waiting for Stop to wait for the periodic worker")
 	}
+
+	// every goroutine of the bubble is blocked: Stop waits for the worker, which waits for the gate
+	synctest.Wait()
 
 	select {
 	case <-stopped:

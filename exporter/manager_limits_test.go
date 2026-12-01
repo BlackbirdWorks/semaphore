@@ -265,8 +265,11 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, 5*one, batches.PendingBytes("c"))
 
-			run := func(failOn int) ([]int, error) {
+			allKeys := []string{"flag-0", "flag-1", "flag-2", "flag-3", "flag-4"}
+
+			run := func(failOn int) ([]int, []string, error) {
 				got := []int{}
+				keys := []string{}
 				call := 0
 
 				err := batches.ProcessPendingBatches(
@@ -280,20 +283,31 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 
 						got = append(got, len(batch))
 
+						for _, event := range batch {
+							keys = append(keys, event.Key)
+						}
+
 						return nil
 					},
 				)
 
-				return got, err
+				return got, keys, err
 			}
 
-			got, err := run(tt.failOn)
+			sent := 0
+			for _, size := range tt.wantBatches {
+				sent += size
+			}
+
+			got, gotKeys, err := run(tt.failOn)
 			assert.Equal(t, tt.wantBatches, got)
+			assert.Equal(t, allKeys[:sent], gotKeys, "the oldest events go out first, in order")
 			assert.Equal(t, tt.wantErr, err != nil)
 
 			if tt.wantErr {
-				again, againErr := run(0)
+				again, againKeys, againErr := run(0)
 				require.NoError(t, againErr)
+				assert.Equal(t, allKeys[sent:], againKeys, "the retry sends the events that did not go out, in order")
 				assert.Equal(
 					t,
 					tt.wantAgain,
