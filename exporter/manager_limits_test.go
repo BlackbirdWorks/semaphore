@@ -117,6 +117,9 @@ func (s *signalExporter) Export(_ context.Context, _ *slog.Logger, batch []expor
 
 const nameNoLimit = "no limit"
 
+// firstFlagKey is the key of the oldest event of the tests of the batches.
+const firstFlagKey = "flag-0"
+
 func bytesEvent(key string) *exporter.FeatureEvent {
 	return &exporter.FeatureEvent{Kind: "feature", Key: key, UserKey: "u"}
 }
@@ -151,7 +154,7 @@ func TestEventSize(t *testing.T) {
 func TestNewManager_MaxBytes(t *testing.T) {
 	t.Parallel()
 
-	one := int64(exporter.EventSize(bytesEvent("flag-0")))
+	one := int64(exporter.EventSize(bytesEvent(firstFlagKey)))
 
 	tests := []struct {
 		name      string
@@ -229,7 +232,7 @@ type batchProcessor interface {
 func TestEventStore_ProcessPendingBatches(t *testing.T) {
 	t.Parallel()
 
-	one := int64(exporter.EventSize(bytesEvent("flag-0")))
+	one := int64(exporter.EventSize(bytesEvent(firstFlagKey)))
 
 	tests := []struct {
 		name        string
@@ -256,8 +259,10 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			allKeys := []string{firstFlagKey, "flag-1", "flag-2", "flag-3", "flag-4"}
 			store := sizedStore(t, 0)
-			for _, key := range []string{"flag-0", "flag-1", "flag-2", "flag-3", "flag-4"} {
+
+			for _, key := range allKeys {
 				store.Add(bytesEvent(key))
 			}
 
@@ -265,8 +270,9 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, 5*one, batches.PendingBytes("c"))
 
-			run := func(failOn int) ([]int, error) {
+			run := func(failOn int) ([]int, []string, error) {
 				got := []int{}
+				keys := []string{}
 				call := 0
 
 				err := batches.ProcessPendingBatches(
@@ -280,20 +286,31 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 
 						got = append(got, len(batch))
 
+						for _, event := range batch {
+							keys = append(keys, event.Key)
+						}
+
 						return nil
 					},
 				)
 
-				return got, err
+				return got, keys, err
 			}
 
-			got, err := run(tt.failOn)
+			sent := 0
+			for _, size := range tt.wantBatches {
+				sent += size
+			}
+
+			got, gotKeys, err := run(tt.failOn)
 			assert.Equal(t, tt.wantBatches, got)
+			assert.Equal(t, allKeys[:sent], gotKeys, "the oldest events go out first, in order")
 			assert.Equal(t, tt.wantErr, err != nil)
 
 			if tt.wantErr {
-				again, againErr := run(0)
+				again, againKeys, againErr := run(0)
 				require.NoError(t, againErr)
+				assert.Equal(t, allKeys[sent:], againKeys, "the retry sends the events that did not go out, in order")
 				assert.Equal(
 					t,
 					tt.wantAgain,
@@ -311,7 +328,7 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 func TestEventStore_PendingBytes(t *testing.T) {
 	t.Parallel()
 
-	one := int64(exporter.EventSize(bytesEvent("flag-0")))
+	one := int64(exporter.EventSize(bytesEvent(firstFlagKey)))
 
 	tests := []struct {
 		name      string
@@ -327,7 +344,7 @@ func TestEventStore_PendingBytes(t *testing.T) {
 			t.Parallel()
 
 			store := sizedStore(t, tt.limit)
-			for _, key := range []string{"flag-0", "flag-1", "flag-2", "flag-3"} {
+			for _, key := range []string{firstFlagKey, "flag-1", "flag-2", "flag-3"} {
 				store.Add(bytesEvent(key))
 			}
 

@@ -84,7 +84,12 @@ the limits of your proxy to bound it.
   `semaphore_streams_websocket_writers` the writer goroutines (at most 64).
 - `semaphore_streams_websocket_writes_deferred_total` counts the clients that waited for a writer because their flag set
   already held its 16. A rising rate means a flag set with clients that do not read.
-- The log has at most one line a minute about refusals, with the count since the last line. No key is ever in it.
+- `semaphore_streams_resume_state_errors_total` counts the SSE streams that resumed with a `Last-Event-ID` while the
+  relay could not read the state of their flag set. The stream connects and the client gets no catch-up event, so it may
+  miss a change until the next one; it is logged as a warning that carries no stream name, no key and no error text. A rising rate means
+  flag set lookups are failing.
+- The log has at most one line a minute about refusals and at most one line a minute about resumed streams whose state
+  could not be read; each line has the count since its previous line. No key is ever in them.
 
 ## Keys in headers
 

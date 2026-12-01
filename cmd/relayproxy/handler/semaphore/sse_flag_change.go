@@ -83,19 +83,21 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// state reads the configuration that the flag set of the key (the public one without a key) serves now.
+// state reads the configuration that the flag set of the key (the public one without a key) serves now. A flag set
+// that serves no versions has nothing to compare; a lookup that fails is an error the stream service counts.
 func (h *SSEFlagChange) state(apiKey string) stream.State {
-	return func() (stream.ConfigIdentity, bool) {
+	return func() (stream.ConfigIdentity, error) {
 		set, err := h.flagsetManager.FlagSet(apiKey)
-		if err != nil || set == nil {
-			return stream.ConfigIdentity{}, false
+		if err != nil {
+			return stream.ConfigIdentity{}, fmt.Errorf("reading the flag set of the stream: %w", err)
+		}
+
+		if set == nil || set.Capabilities().Versioned == nil {
+			return stream.ConfigIdentity{}, stream.ErrNoConfig
 		}
 
 		versioned := set.Capabilities().Versioned
-		if versioned == nil {
-			return stream.ConfigIdentity{}, false
-		}
 
-		return stream.ConfigIdentity{ETag: versioned.ConfigETag(), ModifiedAt: versioned.ConfigModified()}, true
+		return stream.ConfigIdentity{ETag: versioned.ConfigETag(), ModifiedAt: versioned.ConfigModified()}, nil
 	}
 }

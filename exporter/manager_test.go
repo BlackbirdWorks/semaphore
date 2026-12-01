@@ -829,8 +829,12 @@ func Test_Manager_QueueEvents(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			// the clock does not move: a failed flush pauses the next one for a second of this clock, so the number of
+			// attempts does not depend on the speed of the runner
+			clk := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: tt.exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQueued,
+				Now: clk.now,
 			}}, time.Hour, nil)
 			asyncMgr := mgr
 

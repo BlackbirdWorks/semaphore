@@ -2,10 +2,15 @@ package stream_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -223,6 +228,8 @@ func TestSSEService_Resume(t *testing.T) {
 		lastID  string
 		wantIDs []string
 		unknown bool
+		// noVersions is a state with nothing to compare, which is not a failure.
+		noVersions bool
 	}{
 		{name: "no header: no event", lastID: "", seam: seam{seen: etagCurrent}, wantIDs: nil},
 		{name: "up to date: no event", lastID: etagCurrent, seam: seam{seen: etagCurrent}, wantIDs: nil},
@@ -242,7 +249,8 @@ func TestSSEService_Resume(t *testing.T) {
 			name: "legacy timestamp id is behind", lastID: "1764412800000000000", seam: seam{seen: etagCurrent},
 			wantIDs: []string{etagCurrent},
 		},
-		{name: "unknown flag set: no event", lastID: etagMoved, unknown: true, wantIDs: nil},
+		{name: "state that can not be read: no event, counted", lastID: etagMoved, unknown: true, wantIDs: nil},
+		{name: "flag set without versions: no event, not counted", lastID: etagMoved, noVersions: true, wantIDs: nil},
 		{
 			name: "change before the comparison, client behind: one event", lastID: etagMoved,
 			seam:    seam{during: current, seen: etagCurrent},
@@ -268,15 +276,28 @@ func TestSSEService_Resume(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewSSEService()
+			var logs syncBuffer
+
+			limiter := stream.NewLimiter()
+			svc := stream.NewSSEService(
+				stream.WithLimiter(limiter), stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+			)
 			t.Cleanup(svc.Close)
 
-			state := func() (stream.ConfigIdentity, bool) {
+			state := func() (stream.ConfigIdentity, error) {
 				if tt.seam.during != nil {
 					tt.seam.during(svc)
 				}
 
-				return stream.ConfigIdentity{ETag: tt.seam.seen}, !tt.unknown
+				if tt.noVersions {
+					return stream.ConfigIdentity{}, stream.ErrNoConfig
+				}
+
+				if tt.unknown {
+					return stream.ConfigIdentity{}, errSecretLookup
+				}
+
+				return stream.ConfigIdentity{ETag: tt.seam.seen}, nil
 			}
 
 			events := openResume(t, svc, state, tt.lastID)
@@ -299,8 +320,87 @@ func TestSSEService_Resume(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantIDs, gotIDs)
+
+			// the failure is counted and logged once, and the line has neither the error nor a key
+			wantErrors := uint64(0)
+			if tt.unknown {
+				wantErrors = 1
+			}
+
+			assert.Equal(t, wantErrors, limiter.Stats().ResumeStateErrors)
+			assert.Equal(t, int(wantErrors), strings.Count(logs.String(), "level=WARN"))
+			assert.NotContains(t, logs.String(), "secret-key")
+			assert.NotContains(t, logs.String(), resumeStream)
 		})
 	}
+}
+
+func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
+	t.Parallel()
+
+	var (
+		logs syncBuffer
+		tick atomic.Int64
+	)
+
+	// the write deadlines come from the same clock, so it starts at the real time and only moves forward
+	start := time.Now()
+	now := func() time.Time { return start.Add(time.Duration(tick.Load())) }
+	limiter := stream.NewLimiter()
+	svc := stream.NewSSEService(
+		stream.WithLimiter(limiter), stream.WithClock(now),
+		stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+	)
+	t.Cleanup(svc.Close)
+
+	failing := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{}, errSecretLookup }
+
+	resumeFailing := func() {
+		awaitConnected(t, openResume(t, svc, failing, etagMoved))
+	}
+
+	// three failures within the minute: all are counted, the first one writes the line
+	resumeFailing()
+
+	tick.Store(int64(30 * time.Second))
+	resumeFailing()
+	resumeFailing()
+
+	assert.Equal(t, uint64(3), limiter.Stats().ResumeStateErrors)
+	assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"))
+	assert.Contains(t, logs.String(), "failed=1")
+
+	// the minute has passed: one more line, for the two failures since the first one and this one
+	tick.Store(int64(time.Minute))
+	resumeFailing()
+
+	assert.Equal(t, uint64(4), limiter.Stats().ResumeStateErrors)
+	assert.Equal(t, 2, strings.Count(logs.String(), "level=WARN"))
+	assert.Contains(t, logs.String(), "failed=3")
+	assert.NotContains(t, logs.String(), "secret-key")
+}
+
+// errSecretLookup is a failed lookup whose text names a key: it must never reach the log.
+var errSecretLookup = errors.New("no flag set for secret-key")
+
+// syncBuffer is a log sink that the stream goroutines and the test share.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
 }
 
 func TestSSEService_EventIDs(t *testing.T) {
