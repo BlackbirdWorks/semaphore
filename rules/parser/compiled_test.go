@@ -3,6 +3,8 @@ package parser_test
 import (
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"math/rand"
 	"strconv"
 	"strings"
@@ -1143,4 +1145,152 @@ func TestEvaluator_ProcessDebug_MissingOperandOfAList(t *testing.T) {
 	require.NotNil(t, debug)
 	assert.JSONEq(t, `{"attr_path":"x","err":"Operand <nil> is not the correct type. Expected: int, Actual: <nil>",`+
 		`"msg":"operands are not the right value type","object_path_operand":null,"rule_operand":[1,2]}`, debug.Error())
+}
+
+// TestFloatOperationOperandErrors pins how operand type errors surface per operator. A mistyped operand
+// makes the comparison false for every operator, and the evaluator records a debug error for it
+// (Evaluator.LastDebugErr), FloatOperation.LE included (issue #50). Results are identical for every operator.
+func TestFloatOperationOperandErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		items    map[string]any
+		name     string
+		rule     string
+		want     bool
+		wantErr  bool
+		wantDebg bool
+	}{
+		{
+			name:     "float ge on a string reports the error",
+			rule:     `x ge 1.5`,
+			items:    map[string]any{"x": fixtures.UserKeyAbc},
+			wantErr:  false,
+			wantDebg: true,
+		},
+		{
+			name:     "int le on a string reports the error",
+			rule:     `x le 2`,
+			items:    map[string]any{"x": fixtures.UserKeyAbc},
+			wantDebg: true,
+		},
+		{
+			name:     "float le on a string reports the error",
+			rule:     `x le 1.5`,
+			items:    map[string]any{"x": fixtures.UserKeyAbc},
+			wantDebg: true,
+		},
+		{
+			name:     "not float le on a string is true, with a debug error",
+			rule:     `not (x le 1.5)`,
+			items:    map[string]any{"x": fixtures.UserKeyAbc},
+			want:     true,
+			wantDebg: true,
+		},
+		{
+			name:     "not float ge on a string is true, with a debug error",
+			rule:     `not (x ge 1.5)`,
+			items:    map[string]any{"x": fixtures.UserKeyAbc},
+			want:     true,
+			wantDebg: true,
+		},
+		{name: "float le on a number", rule: `x le 1.5`, items: map[string]any{"x": 1.0}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			eval, err := parser.NewEvaluator(tt.rule)
+			require.NoError(t, err)
+
+			got, debug, err := eval.ProcessDebug(tt.items)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantDebg, debug != nil, debugError)
+		})
+	}
+}
+
+const (
+	compiledName = "compiled"
+	visitorName  = "visitor"
+)
+
+func decimalPlusOne(n int) string {
+	return new(big.Int).Add(big.NewInt(int64(n)), big.NewInt(1)).String()
+}
+
+func decimalMinusOne(n int) string {
+	return new(big.Int).Sub(big.NewInt(int64(n)), big.NewInt(1)).String()
+}
+
+// TestIntegerLiteralBoundsBothImplementations runs the integer literals around the bounds of int through
+// the compiled evaluator and through the original ANTLR visitor: both must return the exact result or an
+// error, and never wrap the literal around.
+func TestIntegerLiteralBoundsBothImplementations(t *testing.T) {
+	t.Parallel()
+
+	maxInt, minInt := strconv.Itoa(math.MaxInt), strconv.Itoa(math.MinInt)
+
+	tests := []struct {
+		name    string
+		rule    string
+		value   int
+		want    bool
+		wantErr bool
+	}{
+		{name: "max int", rule: fixtures.QueryXEq + maxInt, value: math.MaxInt, want: true},
+		{name: "min int", rule: fixtures.QueryXEq + minInt, value: math.MinInt, want: true},
+		{name: "max int + 1", rule: fixtures.QueryXEq + decimalPlusOne(math.MaxInt), value: math.MinInt, wantErr: true},
+		{
+			name:    "min int - 1",
+			rule:    fixtures.QueryXEq + decimalMinusOne(math.MinInt),
+			value:   math.MaxInt,
+			wantErr: true,
+		},
+		{name: "uint64 max does not wrap to -1", rule: `x eq 18446744073709551615`, value: -1, wantErr: true},
+		{name: "2^32 does not wrap to 0", rule: `x eq 4294967296`, value: 0, want: false},
+		{name: "list with max int", rule: `x in [1, ` + maxInt + `]`, value: math.MaxInt, want: true},
+		{name: "list with max int + 1", rule: `x in [1, ` + decimalPlusOne(math.MaxInt) + `]`, value: 1, wantErr: true},
+		{
+			name:    "list with uint64 max does not wrap to -1",
+			rule:    `x in [18446744073709551615]`,
+			value:   -1,
+			wantErr: true,
+		},
+		{name: "list with 2^32 does not wrap to 0", rule: `x in [4294967296, 5]`, value: 0, want: false},
+		{name: "huge list element", rule: `x in [1, 99999999999999999999999999999999999999]`, value: 1, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			items := map[string]any{"x": tt.value}
+
+			ev, err := parser.NewEvaluator(tt.rule)
+			require.NoError(t, err)
+
+			compiled, compiledErr := ev.Process(items)
+			visited, visitedErr, _ := visitorProcess(parseTree(t, tt.rule), items)
+
+			if tt.wantErr {
+				require.Error(t, compiledErr, compiledName)
+				require.Error(t, visitedErr, visitorName)
+				assert.False(t, compiled)
+				assert.False(t, visited)
+
+				return
+			}
+
+			assert.NoError(t, compiledErr, compiledName)
+			assert.NoError(t, visitedErr, visitorName)
+			assert.Equal(t, tt.want, compiled, compiledName)
+			assert.Equal(t, tt.want, visited, visitorName)
+		})
+	}
 }
