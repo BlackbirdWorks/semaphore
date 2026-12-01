@@ -97,6 +97,12 @@ func TestCheck(t *testing.T) {
 			wantFlags: []string{"flag-b"},
 		},
 		{
+			name:      "query over a limit",
+			body:      base + "  targeting:\n    - query: '" + strings.Repeat("(", 201) + "'\n      variation: on\n",
+			format:    formatYAML,
+			wantFlags: []string{flagA},
+		},
+		{
 			name: "two bad flags are both reported, sorted",
 			body: "z:\n  variations: {a: 1}\n  defaultRule: {variation: q}\n" +
 				"b:\n  variations: {a: 1}\n  defaultRule: {variation: q}\n",
@@ -216,6 +222,13 @@ func TestErrorMessagesDoNotQuoteTheFile(t *testing.T) {
 			body:      base + "  targeting:\n    - query: 'Qy7WvMk3 eq ('\n      variation: on\n",
 			secrets:   []string{"Qy7WvMk3"},
 			wantInMsg: phraseQuery,
+		},
+		{
+			name: "yaml query nested over the limit names the limit and not the query", format: formatYAML,
+			body: base + "  targeting:\n    - query: '" + strings.Repeat("(", 201) + "Qy7WvMk3 eq 1" +
+				strings.Repeat(")", 201) + "'\n      variation: on\n",
+			secrets:   []string{"Qy7WvMk3"},
+			wantInMsg: "the nesting depth is 201, the limit is 200",
 		},
 		{
 			name: "yaml query with quotes that does not compile", format: formatYAML,
