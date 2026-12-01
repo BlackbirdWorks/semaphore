@@ -499,3 +499,157 @@ func TestFlagsTree_LibraryErrors(t *testing.T) {
 		})
 	}
 }
+
+// readWhole reads a flag file as the relay reads it as a whole: the strict read, then the validation.
+func readWhole(data string) (controlplane.Flags, error) {
+	flags, _, err := controlplane.UnmarshalFlags([]byte(data), controlplane.FormatYAML)
+	if err != nil {
+		return nil, err
+	}
+
+	err = controlplane.ValidateFlags(flags)
+	if err != nil {
+		return nil, err
+	}
+
+	return flags, nil
+}
+
+// readByEntries reads a flag file by its entries, as ReadEntries does, with the total of the steps of the flags.
+func readByEntries(t *testing.T, data string) (flags controlplane.Flags, total int, err error) {
+	t.Helper()
+
+	tree, err := controlplane.ParseFlagsTree([]byte(data))
+	require.NoError(t, err)
+
+	entries, plain := tree.Entries()
+	require.True(t, plain)
+
+	flags, steps, err := tree.ReadEntries(entries)
+	for _, step := range steps {
+		total += step
+	}
+
+	return flags, total, err
+}
+
+// ReadEntries refuses what the read of the whole file refuses, and gives the flags that it gives.
+func TestFlagsTree_ReadEntries(t *testing.T) {
+	t.Parallel()
+
+	const good = "variations: {v: 1}\ndefaultRule: {variation: v}\n"
+
+	tests := []struct {
+		name string
+		data string
+	}{
+		{name: "one flag", data: "a:\n  " + strings.ReplaceAll(strings.TrimSpace(good), "\n", "\n  ") + "\n"},
+		{
+			name: "two flags",
+			data: "a: {variations: {v: 1}, defaultRule: {variation: v}}\nb: {variations: {w: 2}, defaultRule: {variation: w}}\n",
+		},
+		{name: "a null flag", data: "a:\n"},
+		{name: "a flag that is not a mapping", data: "a: 5\n"},
+		{name: "a flag that is a list", data: "a: [1, 2]\n"},
+		{name: "no variations", data: "a: {defaultRule: {variation: v}}\n"},
+		{name: "an unknown field", data: "a: {variations: {v: 1}, defaultRule: {variation: v}, note: x}\n"},
+		{name: "a wrong type", data: "a: {variations: {v: 1}, defaultRule: {variation: v}, disable: [1]}\n"},
+		{
+			name: "a time that is not a time",
+			data: "a: {variations: {v: 1}, defaultRule: {variation: v}, scheduledRollout: [{date: now}]}\n",
+		},
+		{
+			name: "a time",
+			data: "a: {variations: {v: 1}, defaultRule: {variation: v}, scheduledRollout: [{date: 2025-06-15T12:00:00Z}]}\n",
+		},
+		{
+			name: "an anchored time",
+			data: "a: {variations: {v: 1}, defaultRule: {variation: v}, scheduledRollout: [{date: &t 2025-06-15T12:00:00Z}]}\n",
+		},
+		{name: "a second document", data: "a: {variations: {v: 1}, defaultRule: {variation: v}}\n---\nb: 1\n"},
+		{name: "a flag with an empty name", data: "\"\": {variations: {v: 1}, defaultRule: {variation: v}}\n"},
+		{
+			name: "a member list with a number",
+			data: "a: {variations: {v: 1}, defaultRule: {variation: v}, targeting: [{query: 'a == 1', variation: v}], tags: [1]}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want, wantErr := readWhole(tt.data)
+			tree, err := controlplane.ParseFlagsTree([]byte(tt.data))
+			require.NoError(t, err)
+
+			entries, plain := tree.Entries()
+			require.True(t, plain)
+
+			got, steps, err := tree.ReadEntries(entries)
+
+			if wantErr != nil {
+				require.Error(t, err, "the whole file read refuses it")
+				assert.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+			assert.Len(t, steps, len(entries))
+		})
+	}
+}
+
+// ReadEntries counts the steps of a flag as the check of the whole file counts them and reads at the depth that the
+// whole file read allows: a reader that adds the steps of the flags (one more for the top level) refuses a file exactly
+// where the whole file read does, or sooner.
+func TestFlagsTree_ReadEntries_Limits(t *testing.T) {
+	t.Parallel()
+
+	flagWith := func(variation string) string {
+		return "a:\n  variations: {v: " + variation + "}\n  defaultRule: {variation: v}\n"
+	}
+
+	tests := []struct {
+		name string
+		data string
+	}{
+		{name: "a deep value, allowed", data: flagWith(strings.Repeat("[", 198) + strings.Repeat("]", 198))},
+		{name: "a deep value, too deep", data: flagWith(strings.Repeat("[", 199) + strings.Repeat("]", 199))},
+		{name: "a long list, far below the limit", data: flagWith("[" + strings.Repeat("0,", 999_000) + "0]")},
+		{name: "a long list, just below the limit", data: flagWith("[" + strings.Repeat("0,", 999_993) + "0]")},
+		{name: "a long list, just above the limit", data: flagWith("[" + strings.Repeat("0,", 999_994) + "0]")},
+		{name: "a long list, far above the limit", data: flagWith("[" + strings.Repeat("0,", 1_001_000) + "0]")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, wholeErr := readWhole(tt.data)
+			_, total, entriesErr := readByEntries(t, tt.data)
+
+			// one more for the top level of the file
+			exceeded := controlplane.StepsExceeded(total + 1)
+
+			if wholeErr != nil {
+				assert.True(
+					t,
+					entriesErr != nil || exceeded,
+					"a file that the whole read refuses is refused: %v",
+					wholeErr,
+				)
+
+				return
+			}
+
+			require.NoError(t, entriesErr)
+			assert.True(
+				t,
+				exceeded || total+1 < 1_000_000,
+				"a file that the whole read accepts is not refused for its size",
+			)
+		})
+	}
+}

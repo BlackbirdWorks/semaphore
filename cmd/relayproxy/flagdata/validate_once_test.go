@@ -282,3 +282,46 @@ func TestConsumer_SameBytesNewDate(t *testing.T) {
 	assert.Empty(t, status.Invalid)
 	assert.Equal(t, 2, status.Flags)
 }
+
+// Flag files that the relay accepts, in every shape that the readers take: plain, with a time, with an unknown field,
+// with an anchor and alias, as JSON, and empty. Each is accepted as a first version and after another good version, and
+// the number of its flags is the same.
+func TestConsumer_Acceptances(t *testing.T) {
+	t.Parallel()
+
+	const (
+		flagBody = "{variations: {v: 1}, defaultRule: {variation: v}"
+		timed    = "scheduledRollout: [{date: 2025-06-15T12:00:00Z, variation: v}]"
+	)
+
+	tests := []struct {
+		name  string
+		body  string
+		flags int
+	}{
+		{name: "two flags", body: "a: " + flagBody + "}\nb: " + flagBody + "}\n", flags: 2},
+		{name: "a flag with a time", body: "a: " + flagBody + ", " + timed + "}\n", flags: 1},
+		{name: "a flag with an unknown field", body: "a: " + flagBody + ", note: x}\n", flags: 1},
+		{name: "an anchor and an alias", body: "a: &x " + flagBody + "}\nb: *x\n", flags: 2},
+		{name: "json", body: `{"a": {"variations": {"v": 1}, "defaultRule": {"variation": "v"}}}` + "\n", flags: 1},
+		{name: "an empty file", body: "", flags: 0},
+		{name: "a file with a comment only", body: "# nothing\n", flags: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cold := newRig(t)
+			cold.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body}), pass(setOne))
+			assert.Empty(t, cold.cons.Status().Invalid)
+			assert.Equal(t, tt.flags, cold.cons.Status().Flags)
+
+			warm := newRig(t)
+			warm.feed(setEvent(setOne, setNoName, map[string]string{fileA: goodFlagMore}), pass(setOne))
+			warm.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body + "# edited\n"}), pass(setOne))
+			assert.Empty(t, warm.cons.Status().Invalid)
+			assert.Equal(t, tt.flags, warm.cons.Status().Flags)
+		})
+	}
+}
