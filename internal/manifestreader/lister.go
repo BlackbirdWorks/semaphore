@@ -2,6 +2,7 @@ package manifestreader
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -53,4 +54,31 @@ type Lister interface {
 	// List lists one page of the keys under req.Prefix, sorted by key. The cost of a page on S3 is one ListObjectsV2
 	// request. A missing prefix is an empty listing. Failures are a [*FetchError], like for Get.
 	List(ctx context.Context, req ListRequest) (ListPage, error)
+
+	// CanHead tells whether Head works on this store. A store that has no cheap request for the description of one key
+	// answers false (embed [NoHead]); the caller then asks with a listing of the one key.
+	CanHead() bool
+
+	// Head describes one key as a listing would, with no body: the entry has the key, the same marker, size and
+	// modification time that List gives for it. The cost on S3 is one HeadObject request (the price of a GET, about a
+	// twelfth of a list request); for a local directory a stat. A missing key is [ErrNotFound]; any other failure is
+	// a [*FetchError]. A store that cannot answer returns [ErrHeadUnsupported] (see CanHead).
+	Head(ctx context.Context, key string) (ListEntry, error)
+}
+
+// ErrHeadUnsupported is the answer of Head for a store that has none.
+var ErrHeadUnsupported = errors.New("manifestreader: the store cannot describe one key")
+
+// NoHead is the Head of a lister that has no cheap request for one key: embed it to give [Lister] its CanHead and
+// Head, and define both when the store has them (a method of the store wins over the embedded one).
+//
+// A wrapper of a lister never embeds it: it forwards both methods to the lister it wraps.
+type NoHead struct{}
+
+// CanHead is false: there is no request for one key.
+func (NoHead) CanHead() bool { return false }
+
+// Head fails with [ErrHeadUnsupported].
+func (NoHead) Head(context.Context, string) (ListEntry, error) {
+	return ListEntry{}, ErrHeadUnsupported
 }

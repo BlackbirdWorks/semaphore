@@ -27,7 +27,10 @@ type Source struct {
 	cache    map[string]*entry
 	misses   map[string]miss
 	partial  map[string]*partialList
-	sent     map[flagsource.Ref]string
+	// perKeyFolders are the folders (connection and folder) whose wanted keys were not all in the pages of their listing
+	// in the last pass: they are asked for one by one until the process ends. Nothing is shared.
+	perKeyFolders map[string]struct{}
+	sent          map[flagsource.Ref]string
 	// claimed holds the flag set files whose claims the consumer knows: their own bytes were sent.
 	claimed    map[flagsource.Ref]struct{}
 	lastLogged string
@@ -79,12 +82,13 @@ func New(cfg *Config) (*Source, error) {
 			chan struct{},
 			1,
 		),
-		endCh:   make(chan struct{}),
-		cache:   map[string]*entry{},
-		misses:  map[string]miss{},
-		partial: map[string]*partialList{},
-		sent:    map[flagsource.Ref]string{},
-		claimed: map[flagsource.Ref]struct{}{},
+		endCh:         make(chan struct{}),
+		cache:         map[string]*entry{},
+		misses:        map[string]miss{},
+		partial:       map[string]*partialList{},
+		perKeyFolders: map[string]struct{}{},
+		sent:          map[flagsource.Ref]string{},
+		claimed:       map[flagsource.Ref]struct{}{},
 	}, nil
 }
 

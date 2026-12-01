@@ -17,7 +17,20 @@ import (
 type store struct {
 	manifestreader.NoLifecycle
 
-	gets, lists atomic.Int64
+	gets, lists, heads atomic.Int64
+	noHead             bool
+}
+
+func (s *store) CanHead() bool { return !s.noHead }
+
+func (s *store) Head(_ context.Context, key string) (manifestreader.ListEntry, error) {
+	if s.noHead {
+		return manifestreader.ListEntry{}, manifestreader.ErrHeadUnsupported
+	}
+
+	s.heads.Add(1)
+
+	return manifestreader.ListEntry{Key: key, Marker: "m"}, nil
 }
 
 func (s *store) Get(context.Context, manifestreader.GetRequest) (manifestreader.Object, error) {
@@ -95,6 +108,57 @@ func TestWrap(t *testing.T) {
 			wantMade := tt.requests + tt.afterAdvance - tt.wantRefused - tt.wantAfter
 
 			assert.EqualValues(t, wantMade, inner.gets.Load()+inner.lists.Load())
+		})
+	}
+}
+
+func TestLister_Head(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		wantHeads   int64
+		perSecond   int
+		calls       int
+		wantRefused int
+		wantUnsupp  int
+		noHead      bool
+		wantCan     bool
+	}{
+		{name: "counts one request", perSecond: 3, calls: 5, wantHeads: 3, wantRefused: 2, wantCan: true},
+		{name: "a store without head costs nothing", noHead: true, perSecond: 1, calls: 4, wantHeads: 0,
+			wantRefused: 0, wantCan: false, wantUnsupp: 4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
+			inner := &store{noHead: tt.noHead}
+			limited, lister := ratelimit.Wrap("c", tt.perSecond, inner, inner, func() time.Time { return now })
+
+			refused, unsupported := 0, 0
+
+			for range tt.calls {
+				item, err := lister.Head(t.Context(), "k")
+
+				switch {
+				case errors.Is(err, ratelimit.ErrRateLimited):
+					refused++
+				case errors.Is(err, manifestreader.ErrHeadUnsupported):
+					unsupported++
+				default:
+					require.NoError(t, err)
+					assert.Equal(t, "k", item.Key)
+				}
+			}
+
+			assert.Equal(t, tt.wantCan, lister.CanHead())
+			assert.Equal(t, tt.wantHeads, inner.heads.Load())
+			assert.Equal(t, tt.wantRefused, refused)
+			assert.Equal(t, tt.wantUnsupp, unsupported)
+			assert.EqualValues(t, tt.wantRefused, limited.Refused())
 		})
 	}
 }

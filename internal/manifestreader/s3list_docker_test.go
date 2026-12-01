@@ -67,3 +67,36 @@ func TestS3Store_List(t *testing.T) {
 	assert.Empty(t, none.Entries)
 	assert.Empty(t, none.Next)
 }
+
+// Head gives the entry that List gives for the key (marker, size, time) with one HeadObject, and a missing key is
+// not found.
+func TestS3Store_Head(t *testing.T) {
+	t.Parallel()
+
+	srv := gopherstack.Connect(t)
+	bucket := srv.CreateBucket(t, "head")
+	srv.PutObject(t, bucket, "flags/a.yaml", []byte("abc"))
+
+	fac := connection.New()
+	require.NoError(t, fac.Set(connControl, &connection.S3Spec{
+		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
+		Credentials: connection.Credentials{
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+		},
+	}))
+
+	store := manifestreader.NewS3Store(fac, connControl, bucket)
+	assert.True(t, store.CanHead())
+
+	page, err := store.List(t.Context(), manifestreader.ListRequest{Prefix: "flags/"})
+	require.NoError(t, err)
+	require.Len(t, page.Entries, 1)
+
+	got, err := store.Head(t.Context(), "flags/a.yaml")
+	require.NoError(t, err)
+	assert.Equal(t, page.Entries[0], got)
+
+	_, err = store.Head(t.Context(), "flags/missing.yaml")
+	require.ErrorIs(t, err, manifestreader.ErrNotFound)
+}

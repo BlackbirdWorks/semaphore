@@ -525,14 +525,51 @@ func (s *Source) units(
 		}
 
 		unt.file = file
+	}
 
-		err = s.resolveAll(ctx, unt, lists)
-		if err != nil {
-			return nil, nil, err
-		}
+	err := s.resolveFiles(ctx, units, lists)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	return units, unknown, nil
+}
+
+// resolveFiles resolves the entries of every decoded flag set file. It looks twice: the first time it only notes the
+// flag files that no listing covers (prefix entries are listed as they come, once), then asks the store about them
+// folder by folder ([Source.prefetch]), and the second time it resolves every file with those answers.
+func (s *Source) resolveFiles(ctx context.Context, units []*unit, lists *listCache) error {
+	lists.collect = wanted{}
+
+	for _, unt := range units {
+		if unt.file == nil || unt.problem != nil {
+			continue
+		}
+
+		// a scratch unit: the first look changes nothing of the real one
+		err := s.resolveAll(ctx, &unit{ref: unt.ref, marker: unt.marker, file: unt.file}, lists)
+		if err != nil {
+			return err
+		}
+	}
+
+	keys := lists.collect
+	lists.collect = nil
+
+	s.prefetch(ctx, lists, keys)
+
+	for _, unt := range units {
+		if unt.file == nil || unt.problem != nil {
+			continue
+		}
+
+		err := s.resolveAll(ctx, unt, lists)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // appendUnknown adds the source of a flag set file whose claims are unknown to the places of the pass, once.
@@ -680,7 +717,16 @@ func (s *Source) locate(
 			return loc
 		}
 
-		covered, item = s.listOne(ctx, lists, connection, key)
+		if lists.collect != nil {
+			// the first look at the flag set files: note the key, the answer comes with the folder of the key
+			lists.collect.add(connection, key)
+
+			return loc
+		}
+
+		s.probe(ctx, lists, connection, key)
+
+		covered, item = lists.single(connection, key)
 		loc.probed = true
 	}
 

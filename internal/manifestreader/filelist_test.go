@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	listReal   = "real/a.yaml"
 	listPrefix = "sets/"
 	listFile   = "a.yaml"
 	listA      = "sets/a.yaml"
@@ -76,12 +77,12 @@ func TestFileStore_List(t *testing.T) {
 			limit:  10,
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				writeTree(t, dir, map[string]string{"real/a.yaml": "a"})
-				require.NoError(t, os.Symlink("real/a.yaml", filepath.Join(dir, "link.yaml")))
+				writeTree(t, dir, map[string]string{listReal: "a"})
+				require.NoError(t, os.Symlink(listReal, filepath.Join(dir, "link.yaml")))
 				require.NoError(t, os.Symlink("real", filepath.Join(dir, "dirlink")))
 				require.NoError(t, os.Symlink(".", filepath.Join(dir, "loop")))
 			},
-			wantKeys: []string{"link.yaml", "real/a.yaml"},
+			wantKeys: []string{"link.yaml", listReal},
 		},
 		{
 			name: "a link out of the root is listed and refused by the read", prefix: "", limit: 10,
@@ -184,4 +185,122 @@ func TestFileStore_List_Cancelled(t *testing.T) {
 
 	_, err := store.List(ctx, manifestreader.ListRequest{Limit: 1})
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// Head describes one key as List does, with one stat; what List does not list is not found.
+func TestFileStore_Head(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		setup   func(t *testing.T, dir string)
+		wantErr error
+		name    string
+		key     string
+	}{
+		{
+			name: "a file", key: listA,
+			setup: func(t *testing.T, dir string) { t.Helper(); writeTree(t, dir, map[string]string{listA: "a"}) },
+		},
+		{
+			name: "a link to a file", key: "link.yaml",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, dir, map[string]string{listReal: "a"})
+				require.NoError(t, os.Symlink(listReal, filepath.Join(dir, "link.yaml")))
+			},
+		},
+		{
+			name: "a link that does not resolve is described like the listing does", key: "dangling.yaml",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				require.NoError(t, os.Symlink("nothing.yaml", filepath.Join(dir, "dangling.yaml")))
+			},
+		},
+		{
+			name: "a missing file", key: "nothing.yaml", wantErr: manifestreader.ErrNotFound,
+			setup: func(t *testing.T, _ string) { t.Helper() },
+		},
+		{
+			name: "a directory", key: "sets", wantErr: manifestreader.ErrNotFound,
+			setup: func(t *testing.T, dir string) { t.Helper(); writeTree(t, dir, map[string]string{listA: "a"}) },
+		},
+		{
+			name: "a link to a directory", key: "dirlink", wantErr: manifestreader.ErrNotFound,
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, dir, map[string]string{listA: "a"})
+				require.NoError(t, os.Symlink("sets", filepath.Join(dir, "dirlink")))
+			},
+		},
+		{
+			name: "a key that leaves the root", key: "../x.yaml", wantErr: manifestreader.ErrKeyRefused,
+			setup: func(t *testing.T, _ string) { t.Helper() },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			tt.setup(t, dir)
+
+			store := newFileStoreAt(t, dir)
+			assert.True(t, store.CanHead())
+
+			got, err := store.Head(t.Context(), tt.key)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			// the entry is the one of the listing
+			var want manifestreader.ListEntry
+
+			for _, item := range listEntries(t, store) {
+				if item.Key == tt.key {
+					want = item
+				}
+			}
+
+			assert.Equal(t, want, got)
+			assert.Equal(t, tt.key, got.Key)
+		})
+	}
+}
+
+func listEntries(t *testing.T, store manifestreader.Lister) []manifestreader.ListEntry {
+	t.Helper()
+
+	page, err := store.List(t.Context(), manifestreader.ListRequest{Limit: 100})
+	require.NoError(t, err)
+
+	return page.Entries
+}
+
+func TestFileStore_Head_Cancelled(t *testing.T) {
+	t.Parallel()
+
+	store := newFileStoreAt(t, t.TempDir())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := store.Head(ctx, listA)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// A lister without a request for one key says so, and Head fails with the closed error.
+func TestNoHead(t *testing.T) {
+	t.Parallel()
+
+	var none manifestreader.NoHead
+
+	assert.False(t, none.CanHead())
+
+	_, err := none.Head(t.Context(), "k")
+	require.ErrorIs(t, err, manifestreader.ErrHeadUnsupported)
 }

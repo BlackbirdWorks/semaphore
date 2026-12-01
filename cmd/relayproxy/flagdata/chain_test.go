@@ -24,6 +24,7 @@ import (
 // chainStore is a bucket in memory: one page of keys, no request counting.
 type chainStore struct {
 	manifestreader.NoLifecycle
+	manifestreader.NoHead
 
 	objects  map[string][]byte
 	modified map[string]time.Time

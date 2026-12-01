@@ -184,18 +184,18 @@ func TestSource_Poll_MissingFileBackoff(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	assert.Less(t, store.listsOf("elsewhere/a.yaml"), 8, "the look is spread out")
-	assert.Positive(t, store.listsOf("elsewhere/a.yaml"))
-	assert.Zero(t, store.getsOf("elsewhere/a.yaml"), "the listing says that it is missing: it is never read")
+	assert.Less(t, store.headsOf("elsewhere/a.yaml"), 8, "the look is spread out")
+	assert.Positive(t, store.headsOf("elsewhere/a.yaml"))
+	assert.Zero(t, store.getsOf("elsewhere/a.yaml"), "the store says that it is missing: it is never read")
 
 	// the flag set file changes: the next pass looks again
-	before := store.listsOf("elsewhere/a.yaml")
+	before := store.headsOf("elsewhere/a.yaml")
 
 	store.put(setsPrefix+"a.yaml", "# changed\nflags:\n  - {key: elsewhere/a.yaml}\n")
 
 	_, err := pass(t, src)
 	require.NoError(t, err)
-	assert.Equal(t, before+1, store.listsOf("elsewhere/a.yaml"))
+	assert.Equal(t, before+1, store.headsOf("elsewhere/a.yaml"))
 }
 
 func TestSource_Run_JitterAndStartPhase(t *testing.T) {
@@ -295,7 +295,7 @@ func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 	t.Parallel()
 
 	store := newMemStore(
-		map[string]string{fileA: flagFile(1), "flags/b.yaml": flagFile(2), otherFile: flagFile(3)},
+		map[string]string{fileA: flagFile(1), fileB: flagFile(2), otherFile: flagFile(3)},
 	)
 
 	def := &flagsource.SetFile{

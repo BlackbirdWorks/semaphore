@@ -25,8 +25,8 @@ type S3Provider interface {
 	S3(ctx context.Context, name string) (*s3.Client, error)
 }
 
-// S3Store is an [ObjectStore] on the S3 client of a connection. It issues GetObject and nothing else: no
-// HeadObject and no ListObjects.
+// S3Store is an [ObjectStore] on the S3 client of a connection. It issues GetObject for reads, ListObjectsV2 for
+// listings and HeadObject for the description of one key.
 type S3Store struct {
 	NoLifecycle
 
@@ -202,6 +202,33 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 	}
 
 	return page, nil
+}
+
+// CanHead implements [Lister]: S3 has HeadObject.
+func (*S3Store) CanHead() bool { return true }
+
+// Head implements [Lister] with one HeadObject request: the entry has the marker, size and modification time that
+// ListObjectsV2 gives for the same object.
+func (s *S3Store) Head(ctx context.Context, key string) (ListEntry, error) {
+	client, err := s.provider.S3(ctx, s.connection)
+	if err != nil {
+		return ListEntry{}, &FetchError{Err: err, Reason: ReasonDenied, Retryable: false}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, DefaultRequestTimeout)
+	defer cancel()
+
+	out, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	if err != nil {
+		return ListEntry{}, classifyS3(err, false)
+	}
+
+	size := aws.ToInt64(out.ContentLength)
+
+	return ListEntry{
+		Key: key, Marker: aws.ToString(out.ETag) + "/" + strconv.FormatInt(size, 10), Size: size,
+		Modified: aws.ToTime(out.LastModified),
+	}, nil
 }
 
 // pageSize is the size of the page that a limit asks for.

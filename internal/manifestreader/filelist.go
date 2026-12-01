@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-var _ Lister = (*FileStore)(nil)
-
 // List implements [Lister]: the regular files and symbolic links below the directory part of req.Prefix whose key
 // starts with req.Prefix. The marker of an entry is its size and modification time, so a listing reads no file.
 // A symbolic link to a directory is not followed (a link loop cannot make the listing run for ever); a link to a
@@ -108,14 +106,22 @@ func listItem(root *os.Root, key string, entry fs.DirEntry) (ListEntry, bool, er
 		return ListEntry{}, false, fmt.Errorf("stat: %w", err)
 	}
 
+	item, keep := describeInfo(root, key, info)
+
+	return item, keep, nil
+}
+
+// describeInfo is the entry of a listing for a file whose own information is info (a link is described by what it
+// points to).
+func describeInfo(root *os.Root, key string, info fs.FileInfo) (ListEntry, bool) {
 	if info.Mode()&fs.ModeSymlink != 0 {
 		resolved, found := statLink(root, key)
 
 		switch {
 		case !found:
-			return ListEntry{Key: key, Marker: "unresolved-link"}, true, nil
+			return ListEntry{Key: key, Marker: "unresolved-link"}, true
 		case resolved.IsDir():
-			return ListEntry{}, false, nil
+			return ListEntry{}, false
 		}
 
 		info = resolved
@@ -123,7 +129,52 @@ func listItem(root *os.Root, key string, entry fs.DirEntry) (ListEntry, bool, er
 
 	marker := strconv.FormatInt(info.Size(), 10) + "/" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 
-	return ListEntry{Key: key, Size: info.Size(), Marker: marker, Modified: info.ModTime()}, true, nil
+	return ListEntry{Key: key, Size: info.Size(), Marker: marker, Modified: info.ModTime()}, true
+}
+
+var _ Lister = (*FileStore)(nil)
+
+// CanHead implements [Lister]: a local file has a stat.
+func (*FileStore) CanHead() bool { return true }
+
+// Head implements [Lister] with one stat: the entry is the one that List gives for the key. A directory, and a link to
+// one, is not a key ([ErrNotFound]).
+func (s *FileStore) Head(ctx context.Context, key string) (ListEntry, error) {
+	err := ctx.Err()
+	if err != nil {
+		return ListEntry{}, interrupted(err)
+	}
+
+	if !ValidFileKey(key) {
+		return ListEntry{}, &FetchError{Err: ErrKeyRefused, Reason: ReasonDenied}
+	}
+
+	root, err := OpenFileRoot(s.root)
+	if err != nil {
+		return ListEntry{}, classifyFileError(err)
+	}
+
+	defer func() { _ = root.Close() }()
+
+	info, err := root.Lstat(FileKeyPath(key))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return ListEntry{}, ErrNotFound
+		}
+
+		return ListEntry{}, fileFailure(ctx, err)
+	}
+
+	if info.IsDir() {
+		return ListEntry{}, ErrNotFound
+	}
+
+	item, keep := describeInfo(root, key, info)
+	if !keep {
+		return ListEntry{}, ErrNotFound
+	}
+
+	return item, nil
 }
 
 // statLink describes what the link at key points to inside the root, and whether it resolves.
