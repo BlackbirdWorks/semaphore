@@ -5,6 +5,8 @@ package redissegment_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"net"
 	"os"
@@ -21,11 +23,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
+	"github.com/testcontainers/testcontainers-go/wait"
 
 	ffclient "github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
 
@@ -425,9 +430,10 @@ func TestE2ETimeout(t *testing.T) {
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	prov, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Timeout:  50 * time.Millisecond,
-		Segments: map[string]redissegment.SegmentOptions{segBeta: {}},
+	prov, err := redissegment.New(client, &redissegment.Options{
+		MissingKey: redissegment.MissingUnknown,
+		Timeout:    50 * time.Millisecond,
+		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
 	})
 	require.NoError(t, err)
 
@@ -537,8 +543,9 @@ func TestE2EEngine(t *testing.T) {
 	require.NoError(t, srv.client.SAdd(ctx, "semaphore:segment:{beta}", idAlice).Err())
 	require.NoError(t, srv.client.SAdd(ctx, "semaphore:segment:{blocked}", "mallory").Err())
 
-	provider, err := redissegment.New(srv.client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Timeout: 2 * time.Second,
+	provider, err := redissegment.New(srv.client, &redissegment.Options{
+		MissingKey: redissegment.MissingUnknown,
+		Timeout:    2 * time.Second,
 		Segments: map[string]redissegment.SegmentOptions{
 			segBeta: {}, "blocked": {},
 		},
@@ -732,4 +739,400 @@ func heldCall(
 	after()
 
 	return <-errs
+}
+
+const (
+	clusterNodes    = 3
+	clusterBasePort = 7000
+)
+
+// startCluster starts one container that runs three Valkey masters on fixed internal ports and joins them in one
+// cluster. No port is chosen by the test and the container is on the default bridge network: the nodes announce
+// their internal addresses, and the client dials the mapped port of the internal port that it is told, which is
+// what the Dialer below does.
+func startCluster(t *testing.T) *redis.ClusterClient {
+	t.Helper()
+
+	ctx := context.Background()
+	ports := make([]string, clusterNodes)
+	exposed := make([]string, clusterNodes)
+	script := new(strings.Builder)
+
+	for i := range clusterNodes {
+		ports[i] = strconv.Itoa(clusterBasePort + i)
+		exposed[i] = ports[i] + "/tcp"
+
+		script.WriteString(
+			"valkey-server --port " + ports[i] + " --cluster-enabled yes --cluster-config-file /tmp/nodes-" +
+				ports[i] + ".conf --cluster-node-timeout 5000 --appendonly no --save '' & ",
+		)
+	}
+
+	script.WriteString("wait")
+
+	node, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		Image:        valkeyImage,
+		Entrypoint:   []string{"sh", "-c"},
+		Cmd:          []string{script.String()},
+		ExposedPorts: exposed,
+		WaitingFor:   wait.ForLog("Ready to accept connections").WithOccurrence(clusterNodes),
+		Started:      true,
+	})
+	testcontainers.CleanupContainer(t, node)
+	require.NoError(t, err)
+
+	host, err := node.Host(ctx)
+	require.NoError(t, err)
+
+	mapped := map[string]string{} // the internal port to the address that the host reaches it on
+
+	for _, port := range ports {
+		hostPort, portErr := node.MappedPort(ctx, port+"/tcp")
+		require.NoError(t, portErr)
+
+		mapped[port] = net.JoinHostPort(host, hostPort.Port())
+	}
+
+	members := make([]string, clusterNodes)
+	for i, port := range ports {
+		members[i] = "127.0.0.1:" + port
+	}
+
+	create := append([]string{"valkey-cli", "-p", ports[0], "--cluster", "create"}, members...)
+	create = append(create, "--cluster-yes")
+
+	code, out, err := node.Exec(ctx, create)
+	require.NoError(t, err)
+
+	body := new(strings.Builder)
+
+	if out != nil {
+		buf := make([]byte, 4096)
+		n, _ := out.Read(buf)
+		body.Write(buf[:n])
+	}
+
+	require.Zero(t, code, body.String())
+
+	// the nodes agree that the cluster is up before the first command: any node answers CLUSTERDOWN until then
+	segmenttest.AwaitClusterReady(t, ports, func(cmd []string) (string, error) {
+		_, reply, execErr := node.Exec(ctx, cmd)
+		if execErr != nil {
+			return "", fmt.Errorf("cluster info: %w", execErr)
+		}
+
+		buf, readErr := io.ReadAll(reply)
+		if readErr != nil {
+			return "", fmt.Errorf("cluster info: %w", readErr)
+		}
+
+		return string(buf), nil
+	})
+
+	dialer := &net.Dialer{Timeout: 2 * time.Second}
+	client := redis.NewClusterClient(&redis.ClusterOptions{
+		Addrs:                 []string{mapped[ports[0]]},
+		ContextTimeoutEnabled: true,
+		MaxRetries:            -1,
+		// the nodes announce 127.0.0.1:<internal port>: dial the mapped address of that port
+		Dialer: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+			_, port, splitErr := net.SplitHostPort(addr)
+			if splitErr != nil {
+				return nil, fmt.Errorf("cluster address %q: %w", addr, splitErr)
+			}
+
+			target, known := mapped[port]
+			if !known {
+				target = addr
+			}
+
+			return dialer.DialContext(dialCtx, network, target)
+		},
+	})
+
+	t.Cleanup(func() { _ = client.Close() })
+
+	// every node agrees that the cluster is up and a write goes through
+	require.Eventually(t, func() bool {
+		var down atomic.Int32
+
+		shardErr := client.ForEachShard(ctx, func(ctx context.Context, shard *redis.Client) error {
+			info, infoErr := shard.ClusterInfo(ctx).Result()
+			if infoErr != nil || !strings.Contains(info, "cluster_state:ok") {
+				down.Add(1)
+			}
+
+			return nil
+		})
+
+		return shardErr == nil && down.Load() == 0 && client.Set(ctx, "cluster:probe", "1", 0).Err() == nil
+	}, 60*time.Second, 100*time.Millisecond)
+
+	return client
+}
+
+func TestE2ECluster(t *testing.T) {
+	t.Parallel()
+
+	client := startCluster(t)
+	ctx := context.Background()
+
+	names := []string{"alpha", segBeta, "gamma"}
+	segs := map[string]redissegment.SegmentOptions{}
+
+	for _, name := range names {
+		segs[name] = redissegment.SegmentOptions{} // the default key has the hash tag
+	}
+
+	segs["flags"] = redissegment.SegmentOptions{Layout: redissegment.LayoutKeys, Key: flagPrefix}
+
+	for _, name := range names {
+		require.NoError(t, client.SAdd(ctx, "semaphore:segment:{"+name+"}", idAlice, name+"-only").Err())
+	}
+
+	require.NoError(t, client.Set(ctx, flagPrefix+idAlice, "1", 0).Err())
+	require.NoError(t, client.Set(ctx, flagPrefix+"bob", "1", 0).Err())
+
+	t.Run("a call over several segments and key layouts works across slots", func(t *testing.T) {
+		t.Parallel()
+
+		slots := map[uint16]bool{}
+		for _, name := range names {
+			slots[slotOf("semaphore:segment:{"+name+"}")] = true
+		}
+
+		require.Len(t, slots, len(names), "the segments are in different slots")
+
+		for _, mode := range []struct {
+			atomic *bool
+			name   string
+			script bool
+		}{
+			{name: "plain", atomic: new(false)},
+			{name: "multi"},
+			{name: modeScript, script: true},
+		} {
+			atomicTx := mode.name
+			prov, err := redissegment.New(
+				client,
+				&redissegment.Options{
+					MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: mode.atomic, Script: mode.script,
+				},
+			)
+			require.NoError(t, err)
+
+			lookups := []segment.Lookup{
+				lk(
+					"alpha",
+					idAlice,
+				),
+				lk(segBeta, "zed"),
+				lk("gamma", "gamma-only"),
+				lk("flags", "bob"),
+				lk("flags", "zed"),
+				lk(segBeta, idAlice),
+			}
+
+			require.NoError(t, prov.Contains(ctx, lookups), "mode=%s", atomicTx)
+			assert.Equal(t, []segment.State{
+				segment.Member, segment.NotMember, segment.Member, segment.Member, segment.NotMember, segment.Member,
+			}, states(lookups), "mode=%s", atomicTx)
+		}
+	})
+
+	t.Run("the swap with a temporary key of the same tag stays in one slot", func(t *testing.T) {
+		t.Parallel()
+
+		live := "semaphore:segment:{swap}"
+		prov, err := redissegment.New(client, &redissegment.Options{
+			MissingKey: redissegment.MissingUnknown,
+			Script:     true, Timeout: 5 * time.Second,
+			Segments: map[string]redissegment.SegmentOptions{"swap": {}},
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, client.SAdd(ctx, live, "stable").Err())
+
+		for i := range 20 {
+			tmp := live + ":tmp"
+
+			require.NoError(t, client.SAdd(ctx, tmp, "stable", "gen"+strconv.Itoa(i)).Err())
+			require.NoError(t, client.Rename(ctx, tmp, live).Err(), "RENAME in one slot")
+
+			lookups := []segment.Lookup{lk("swap", "stable"), lk("swap", "absent")}
+
+			require.NoError(t, prov.Contains(ctx, lookups))
+			assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, states(lookups))
+		}
+	})
+
+	t.Run("a temporary key without the tag cannot be renamed onto the set", func(t *testing.T) {
+		t.Parallel()
+
+		require.NoError(t, client.SAdd(ctx, "semaphore:segment:{cross}", "a").Err())
+		require.NoError(t, client.SAdd(ctx, "semaphore:segment:cross:tmp", "a").Err())
+
+		err := client.Rename(ctx, "semaphore:segment:cross:tmp", "semaphore:segment:{cross}").Err()
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "CROSSSLOT")
+	})
+}
+
+const seedChunk = 10_000
+
+// snapEnv is a real store with a provider whose keys are private to one case.
+type snapEnv struct {
+	prov   *redissegment.Provider
+	srv    *server
+	prefix string
+	bumps  int
+}
+
+func newSnapEnv(tb testing.TB, srv *server, id int64) *snapEnv {
+	tb.Helper()
+
+	env := &snapEnv{srv: srv, prefix: "snap" + strconv.FormatInt(id, 10) + ":"}
+	segs := map[string]redissegment.SegmentOptions{}
+
+	for _, name := range segmenttest.SnapshotSegments() {
+		segs[name] = redissegment.SegmentOptions{Key: env.setKey(name), VersionKey: env.prefix + name + ":version"}
+	}
+
+	prov, err := redissegment.New(srv.client, &redissegment.Options{Segments: segs, Timeout: 5 * time.Second})
+	require.NoError(tb, err)
+
+	env.prov = prov
+
+	return env
+}
+
+func (e *snapEnv) setKey(name string) string { return e.prefix + "{" + name + "}" }
+
+// seed replaces the set and bumps the version key, as the writer of a segment does.
+func (e *snapEnv) seed(name string, ids []string) error {
+	ctx := context.Background()
+
+	err := e.srv.client.Del(ctx, e.setKey(name)).Err()
+	if err != nil {
+		return err
+	}
+
+	for start := 0; start < len(ids); start += seedChunk {
+		members := make([]any, 0, seedChunk)
+		for _, id := range ids[start:min(start+seedChunk, len(ids))] {
+			members = append(members, id)
+		}
+
+		err = e.srv.client.SAdd(ctx, e.setKey(name), members...).Err()
+		if err != nil {
+			return err
+		}
+	}
+
+	e.bumps++
+
+	return e.srv.client.Set(ctx, e.prefix+name+":version", "v"+strconv.Itoa(e.bumps), 0).Err()
+}
+
+//nolint:paralleltest // the suite measures the allocations of the whole process in one case, and the stores are shared
+func TestSnapshotAgainstRealStores(t *testing.T) {
+	for _, image := range []string{valkeyImage, redisImage} {
+		t.Run(image, func(t *testing.T) { //nolint:paralleltest // sequential: see the test
+			srv := startServerImage(t, image)
+			ids := &atomic.Int64{}
+
+			t.Run("snapshot source suite", func(t *testing.T) {
+				segmenttest.RunSnapshotSource(t, func() (segmenttest.SnapshotFixture, error) {
+					env := newSnapEnv(t, srv, ids.Add(1))
+
+					return segmenttest.SnapshotFixture{Source: env.prov, Seed: env.seed, NoEmptySet: true}, nil
+				})
+			})
+
+			t.Run("versioner suite", func(t *testing.T) {
+				segmenttest.RunVersioner(t, func() (segmenttest.VersionerFixture, error) {
+					env := newSnapEnv(t, srv, ids.Add(1))
+
+					return segmenttest.VersionerFixture{Versioner: env.prov, Seed: env.seed}, nil
+				})
+			})
+
+			t.Run("a holder follows the writer", func(t *testing.T) {
+				env := newSnapEnv(t, srv, ids.Add(1))
+				holder, err := snapshot.New("alpha", env.prov, snapshot.Options{})
+				require.NoError(t, err)
+
+				const members = 25_000
+
+				big := make([]string, members)
+				for i := range big {
+					big[i] = "user-" + strconv.Itoa(i)
+				}
+
+				require.NoError(t, env.seed("alpha", big))
+				require.NoError(t, holder.Refresh(context.Background()))
+				assert.Equal(t, members, holder.Status().Members, "25 pages of SSCAN make one set")
+
+				require.NoError(t, env.seed("alpha", []string{"only"}))
+				require.NoError(t, holder.Refresh(context.Background()))
+				assert.Equal(t, 1, holder.Status().Members, "the writer bumped the version, the holder pulled again")
+
+				require.NoError(t, srv.client.Del(context.Background(), env.setKey("alpha")).Err())
+				require.NoError(t, holder.Refresh(context.Background()), "the version did not move: nothing is pulled")
+				assert.Equal(t, 1, holder.Status().Members)
+			})
+		})
+	}
+}
+
+//nolint:paralleltest // sequential: one container for each image
+func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
+	for _, image := range []string{valkeyImage, redisImage} {
+		t.Run(image, func(t *testing.T) { //nolint:paralleltest // see above
+			srv := startServerImage(t, image)
+			ctx := context.Background()
+
+			for user, commands := range map[string][]any{
+				"lookup":   {"+ping", "+smismember", "+exists", "+get"},
+				"snapshot": {"+ping", "+smismember", "+exists", "+get", "+sscan"},
+			} {
+				args := append([]any{"ACL", "SETUSER", user, "on", ">pw", "~*"}, commands...)
+				require.NoError(t, srv.client.Do(ctx, args...).Err())
+			}
+
+			segs := map[string]redissegment.SegmentOptions{
+				"alpha": {Key: "seg:{alpha}", VersionKey: "seg:alpha:version", Snapshot: true},
+			}
+
+			tests := []struct {
+				user        string
+				wantErrText string
+			}{
+				{user: "lookup", wantErrText: "the command SSCAN is not available"},
+				{user: "snapshot"},
+			}
+
+			for _, tt := range tests {
+				client := redis.NewClient(&redis.Options{
+					Addr: srv.address, Username: tt.user, Password: "pw", ContextTimeoutEnabled: true, MaxRetries: -1,
+				})
+
+				t.Cleanup(func() { _ = client.Close() })
+
+				prov, err := redissegment.New(client, &redissegment.Options{Segments: segs, Timeout: 5 * time.Second})
+				require.NoError(t, err)
+
+				err = prov.Init(ctx)
+				if tt.wantErrText == "" {
+					require.NoError(t, err, "the user %s may run every command", tt.user)
+
+					continue
+				}
+
+				require.ErrorIs(t, err, redissegment.ErrInit)
+				require.ErrorContains(t, err, tt.wantErrText)
+			}
+		})
+	}
 }

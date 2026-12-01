@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 const (
@@ -162,8 +164,9 @@ func TestContainsAnswers(t *testing.T) {
 		},
 		{
 			name: "custom key and prefix",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-				KeyPrefix: "prov:",
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				KeyPrefix:  "prov:",
 				Segments: map[string]redissegment.SegmentOptions{
 					"a": {}, "b": {Key: keyBeta},
 				},
@@ -176,7 +179,8 @@ func TestContainsAnswers(t *testing.T) {
 		},
 		{
 			name: "keys layout is one exists per id",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown,
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
 				Segments: map[string]redissegment.SegmentOptions{
 					"f": {Layout: redissegment.LayoutKeys, Key: flagPrefix},
 				},
@@ -189,8 +193,9 @@ func TestContainsAnswers(t *testing.T) {
 		},
 		{
 			name: "keys layout default prefix, empty id is not asked",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-				Segments: map[string]redissegment.SegmentOptions{"f": {Layout: redissegment.LayoutKeys}},
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   map[string]redissegment.SegmentOptions{"f": {Layout: redissegment.LayoutKeys}},
 			},
 			lookups:    []segment.Lookup{lk("f", ""), lk("f", "x")},
 			wantStates: []segment.State{segment.Unknown, segment.NotMember},
@@ -200,7 +205,8 @@ func TestContainsAnswers(t *testing.T) {
 		},
 		{
 			name: "set and keys segments share one pipeline",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown,
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
 				Segments: map[string]redissegment.SegmentOptions{
 					segBeta: {}, "f": {Layout: redissegment.LayoutKeys, Key: flagPrefix},
 				},
@@ -292,8 +298,9 @@ func runFailureCases(t *testing.T, tests []failureCase) {
 
 			defer cancel()
 
-			prov := newProvider(t, tt.store, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-				Timeout: tt.timeout,
+			prov := newProvider(t, tt.store, &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Timeout:    tt.timeout,
 				Segments: map[string]redissegment.SegmentOptions{
 					segBeta: {}, segChurned: {}, "f": {Layout: redissegment.LayoutKeys, Key: flagPrefix},
 				},
@@ -673,9 +680,10 @@ func TestContainsObserver(t *testing.T) {
 
 			rec := &recorder{}
 			counters := &redissegment.Counters{}
-			prov := newProvider(t, tt.store, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-				Segments: twoSegments(),
-				Observer: multi{rec, counters},
+			prov := newProvider(t, tt.store, &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+				Observer:   multi{rec, counters},
 			})
 
 			_ = prov.Contains(context.Background(), tt.lookups)
@@ -899,4 +907,420 @@ func TestCountersIgnoreInvalidValues(t *testing.T) {
 	)
 
 	assert.Equal(t, redissegment.Stats{Calls: 1, Failures: map[string]uint64{}}, c.Snapshot())
+}
+
+// faultBackend arranges the faults of the conformance suite in front of the fake store.
+type faultBackend struct {
+	store   *fakeStore
+	gate    chan struct{}
+	entered chan struct{}
+	failSeg map[string]bool
+	mu      sync.Mutex
+	failed  bool
+}
+
+func newFaultBackend(store *fakeStore) *faultBackend {
+	backend := &faultBackend{store: store, failSeg: map[string]bool{}}
+
+	store.exec = backend.exec
+	store.reply = backend.reply
+
+	return backend
+}
+
+func (b *faultBackend) Fail() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.failed = true
+}
+
+func (b *faultBackend) FailSegment(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.failSeg[name] = true
+}
+
+func (b *faultBackend) Hang() <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.gate, b.entered = make(chan struct{}), make(chan struct{}, 64)
+
+	return b.entered
+}
+
+func (b *faultBackend) Release() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if b.gate != nil {
+		close(b.gate)
+
+		b.gate = nil
+	}
+}
+
+func (b *faultBackend) Heal() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.failed = false
+	b.failSeg = map[string]bool{}
+}
+
+// setRacer makes a set of the fake store appear when a command names its key.
+type setRacer struct{ store *fakeStore }
+
+func (r setRacer) LoadDuringLookup(seg string, members []string) {
+	key := "seg:{" + seg + "}"
+
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+
+	delete(r.store.sets, key)
+
+	if r.store.late == nil {
+		r.store.late = map[string][]string{}
+	}
+
+	r.store.late[key] = members
+}
+
+func TestProviderConformsOnTheFakeStore(t *testing.T) {
+	t.Parallel()
+
+	layouts := []struct {
+		name   string
+		layout redissegment.Layout
+	}{
+		{name: "set layout", layout: redissegment.LayoutSet},
+		{name: nameKeysLayout, layout: redissegment.LayoutKeys},
+	}
+
+	for _, tt := range layouts {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			segmenttest.Run(t, func(data segmenttest.Data) (segmenttest.Fixture, error) {
+				store := &fakeStore{sets: map[string]map[string]bool{}, keys: map[string]bool{}}
+				segs := map[string]redissegment.SegmentOptions{}
+
+				for name, ids := range data {
+					if tt.layout == redissegment.LayoutSet {
+						segs[name] = redissegment.SegmentOptions{Key: "seg:{" + name + "}"}
+						store.sets["seg:{"+name+"}"] = map[string]bool{}
+
+						for _, id := range ids {
+							store.sets["seg:{"+name+"}"][id] = true
+						}
+
+						continue
+					}
+
+					segs[name] = redissegment.SegmentOptions{
+						Layout: redissegment.LayoutKeys,
+						Key:    "seg:" + name + ":",
+					}
+
+					for _, id := range ids {
+						store.keys["seg:"+name+":"+id] = true
+					}
+				}
+
+				prov, err := redissegment.New(
+					store,
+					&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
+				)
+				if err != nil {
+					return segmenttest.Fixture{}, err
+				}
+
+				backend := newFaultBackend(store)
+
+				fixture := segmenttest.Fixture{
+					Provider: prov,
+					Missing:  segment.MissingUnknown,
+					Backend:  backend,
+					Close:    backend.Release,
+				}
+
+				if tt.layout == redissegment.LayoutSet {
+					fixture.Racer = setRacer{store: store}
+				}
+
+				return fixture, nil
+			}, nil)
+		})
+	}
+}
+
+// keyOf is the key a command works on: the second argument, the fourth for a script.
+func keyOf(args []any) string {
+	pos := 1
+	if name, _ := args[0].(string); strings.HasPrefix(name, "eval") {
+		pos = 3
+	}
+
+	if len(args) <= pos {
+		return "" // a command without a key, such as the probe of Init
+	}
+
+	key, _ := args[pos].(string)
+
+	return key
+}
+
+func (b *faultBackend) exec(ctx context.Context) error {
+	b.mu.Lock()
+	gate, entered, failed := b.gate, b.entered, b.failed
+	b.mu.Unlock()
+
+	if entered != nil {
+		entered <- struct{}{}
+	}
+
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	if failed {
+		return errDial
+	}
+
+	return nil
+}
+
+func (b *faultBackend) reply(args []any) *fakeReply {
+	key := keyOf(args)
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	for seg := range b.failSeg {
+		if strings.Contains(key, seg) {
+			return &fakeReply{err: serverError{msg: msgWrongType}}
+		}
+	}
+
+	return nil
+}
+
+// healthTimeout is what the health and the failure counters name a timeout.
+const healthTimeout = "timeout"
+
+// expiring is a context whose deadline passes when the test says so: the parent deadline of a call, without a clock.
+type expiring struct {
+	done chan struct{}
+}
+
+func newExpiring() (*expiring, func()) {
+	ctx := &expiring{done: make(chan struct{})}
+
+	return ctx, func() { close(ctx.done) }
+}
+
+func (e *expiring) Done() <-chan struct{} { return e.done }
+
+func (*expiring) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (*expiring) Value(any) any { return nil }
+
+func (e *expiring) Err() error {
+	select {
+	case <-e.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// inflight runs a call, waits until the store holds it, runs after, and returns the error of the call.
+func inflight(ctx context.Context, t *testing.T, prov *redissegment.Provider, hold *gate, after func()) error {
+	t.Helper()
+
+	errs := make(chan error, 1)
+
+	go func() { errs <- prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) }()
+
+	hold.waitEntered(t)
+	after()
+
+	return <-errs
+}
+
+// What each way a call can end reports, the same table as in valkeysegment: a deadline that passed is a timeout (the
+// store was too slow, a failure of the store); a call that its caller left (cancelled, or the provider was shut down)
+// is a cancel, which is neither a timeout nor a failure of the store.
+func TestCallEndings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		call         func(t *testing.T, prov *redissegment.Provider, hold *gate) error
+		name         string
+		wantHealth   string
+		timeout      time.Duration
+		wantClass    redissegment.Class
+		wantDeadline bool
+		wantTimeouts uint64
+		wantCanceled uint64
+	}{
+		{
+			name: "the deadline of the call passed", timeout: time.Nanosecond,
+			call: func(t *testing.T, prov *redissegment.Provider, _ *gate) error {
+				t.Helper()
+
+				return prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+			},
+			wantClass: redissegment.ClassTimeout, wantHealth: healthTimeout, wantTimeouts: 1,
+		},
+		{
+			name: "the caller cancelled before the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, _ *gate) error {
+				t.Helper()
+
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+
+				return prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+			},
+			wantClass: redissegment.ClassCanceled, wantCanceled: 1,
+		},
+		{
+			name: "the deadline of the caller had passed before the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, _ *gate) error {
+				t.Helper()
+
+				ctx, expire := newExpiring()
+				expire()
+
+				return prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+			},
+			wantClass: redissegment.ClassCanceled, wantDeadline: true, wantCanceled: 1,
+		},
+		{
+			name: "the caller cancelled during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, hold *gate) error {
+				t.Helper()
+
+				ctx, cancel := context.WithCancel(context.Background())
+
+				return inflight(ctx, t, prov, hold, cancel)
+			},
+			wantClass: redissegment.ClassCanceled, wantCanceled: 1,
+		},
+		{
+			name: "the deadline of the caller passed during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, hold *gate) error {
+				t.Helper()
+
+				ctx, expire := newExpiring()
+
+				return inflight(ctx, t, prov, hold, expire)
+			},
+			wantClass: redissegment.ClassCanceled, wantDeadline: true, wantCanceled: 1,
+		},
+		{
+			name: "the provider was shut down during the call", timeout: time.Hour,
+			call: func(t *testing.T, prov *redissegment.Provider, hold *gate) error {
+				t.Helper()
+
+				return inflight(context.Background(), t, prov, hold, func() {
+					expired, cancel := context.WithCancel(context.Background())
+					cancel()
+
+					require.ErrorIs(t, prov.Shutdown(expired), context.Canceled)
+				})
+			},
+			wantClass: redissegment.ClassCanceled, wantCanceled: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			hold := newGate(t)
+			counters := &redissegment.Counters{}
+			store := &fakeStore{sets: map[string]map[string]bool{keyBeta: {idAlice: true}}, exec: hold.holdCtx}
+			prov := newProvider(t, store, &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+				Observer:   counters,
+				Timeout:    tt.timeout,
+			})
+
+			err := tt.call(t, prov, hold)
+
+			var lookupErr *redissegment.LookupError
+
+			require.ErrorAs(t, err, &lookupErr)
+			assert.Equal(t, tt.wantClass, lookupErr.Class)
+			assert.Equal(
+				t,
+				tt.wantClass == redissegment.ClassCanceled && !tt.wantDeadline,
+				errors.Is(err, context.Canceled),
+			)
+			assert.Equal(t, tt.wantClass == redissegment.ClassTimeout || tt.wantDeadline,
+				errors.Is(err, context.DeadlineExceeded))
+			assert.Equal(t, tt.wantHealth, prov.Health().Failure)
+
+			stats := counters.Snapshot()
+
+			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
+			assert.Equal(t, tt.wantCanceled, stats.Canceled)
+			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+		})
+	}
+}
+
+// A call that the caller left changes nothing in the health of the provider: after a success it stays ready and
+// healthy, after a timeout the timeout stays what the health reports.
+func TestACancelledCallLeavesTheHealth(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		beforeErr  error
+		wantHealth string
+		wantReady  bool
+	}{
+		{name: "after a success", wantReady: true},
+		{name: "after a timeout", beforeErr: context.DeadlineExceeded, wantHealth: healthTimeout},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &fakeStore{sets: map[string]map[string]bool{keyBeta: {idAlice: true}}}
+			if tt.beforeErr != nil {
+				store.exec = func(context.Context) error { return tt.beforeErr }
+			}
+
+			prov := newProvider(t, store, &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown, Segments: twoSegments(),
+			})
+
+			_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			lookups := []segment.Lookup{lk(segBeta, idAlice)}
+			require.ErrorIs(t, prov.Contains(ctx, lookups), context.Canceled)
+			assert.Equal(
+				t,
+				[]segment.State{segment.Unknown},
+				states(lookups),
+				"no answer is made up for a lookup that was not asked",
+			)
+			assert.Equal(t, segment.Health{Ready: tt.wantReady, Failure: tt.wantHealth}, prov.Health())
+		})
+	}
 }

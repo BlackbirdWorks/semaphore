@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 const (
@@ -631,4 +632,357 @@ func (l *lifecycleStore) Exists(
 // Capabilities states the behaviour of the fake.
 func (l *lifecycleStore) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Existencer: l, Initializer: l, Shutdowner: l}
+}
+
+// atomicStore is a store that reports its atomic existence check.
+type atomicStore struct{ atomic bool }
+
+func (atomicStore) Contains(context.Context, []segment.Lookup) error { return nil }
+
+func (s atomicStore) AtomicExistence() bool { return s.atomic }
+
+// plainStore is a store that does not implement the interface.
+type plainStore struct{ segment.NoCapabilities }
+
+func (plainStore) Contains(context.Context, []segment.Lookup) error { return nil }
+
+func TestResolverAtomicExistence(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		inner segment.Provider
+		name  string
+		want  bool
+	}{
+		{name: "a store that does it", inner: atomicStore{atomic: true}, want: true},
+		{name: "a store that reports false", inner: atomicStore{}},
+		{name: "a store that has no such interface falls back to the non-atomic behaviour", inner: plainStore{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := resolver.New(tt.inner, nil)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, res.AtomicExistence())
+			assert.Equal(t, tt.want, segment.HasAtomicExistence(res))
+		})
+	}
+}
+
+// Capabilities states the behaviour of the fake.
+func (s atomicStore) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Atomic: s}
+}
+
+// The resolver states that it starts, stops, reports on and checks the existence of its store, whatever the store
+// has: what it does with a store that has not is the behaviour of the resolver itself.
+func TestResolver_Capabilities(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		store      func() segment.Provider
+		name       string
+		wantHealth segment.Health
+		wantAtomic bool
+		wantInit   bool
+	}{
+		{
+			name:       "a plain store",
+			store:      func() segment.Provider { return plainStore{} },
+			wantHealth: segment.Health{Ready: true},
+		},
+		{
+			name:       "a store with a lifecycle",
+			store:      func() segment.Provider { return &lifecycleStore{fakeStore: betaStore()} },
+			wantHealth: segment.Health{Ready: true},
+			wantInit:   true,
+		},
+		{
+			name:       "a store that does an atomic check",
+			store:      func() segment.Provider { return atomicStore{atomic: true} },
+			wantHealth: segment.Health{Ready: true},
+			wantAtomic: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			res := newResolver(t, tt.store(), nil)
+			caps := res.Capabilities()
+
+			require.NotNil(t, caps.Initializer)
+			require.NotNil(t, caps.Shutdowner)
+			require.NotNil(t, caps.Existencer)
+			require.NotNil(t, caps.Health)
+			require.NotNil(t, caps.Atomic)
+			assert.Nil(t, caps.Stale)
+			assert.False(t, caps.AnswersFromMemory)
+			assert.Equal(t, tt.wantHealth, caps.Health.Health())
+			assert.Equal(t, tt.wantAtomic, caps.Atomic.AtomicExistence())
+
+			_, err := caps.Existencer.Exists(context.Background(), []string{"s"})
+			assert.Equal(t, !tt.wantInit, err != nil, "only a store that has an existence check answers")
+			require.NoError(t, caps.Initializer.Init(context.Background()))
+		})
+	}
+}
+
+// TestResolverConforms runs the conformance suite on each decorator of the resolver, stacked on a fake store.
+func TestResolverConforms(t *testing.T) {
+	t.Parallel()
+
+	stacks := []struct {
+		opts *resolver.Options
+		name string
+	}{
+		{name: "defaults", opts: &resolver.Options{}},
+		{name: "cache only", opts: &resolver.Options{Default: resolver.SegmentOptions{NoBreaker: true}}},
+		{name: "breaker only", opts: &resolver.Options{Default: resolver.SegmentOptions{NoCache: true}}},
+		{
+			name: "coalescing only",
+			opts: &resolver.Options{Default: resolver.SegmentOptions{NoCache: true, NoBreaker: true}},
+		},
+		{
+			name: "explicit normalization none",
+			opts: &resolver.Options{Default: resolver.SegmentOptions{Normalize: resolver.NormalizeNone}},
+		},
+	}
+
+	for _, stack := range stacks {
+		t.Run(stack.name, func(t *testing.T) {
+			t.Parallel()
+
+			segmenttest.Run(t, func(data segmenttest.Data) (segmenttest.Fixture, error) {
+				store := &fakeStore{data: members(data)}
+
+				res, err := resolver.New(store, stack.opts)
+				if err != nil {
+					return segmenttest.Fixture{}, err
+				}
+
+				return segmenttest.Fixture{
+					Provider: res,
+					Missing:  segment.MissingUnknown,
+					Backend:  store,
+					Close: func() {
+						store.Release()
+
+						_ = res.Shutdown(context.Background())
+					},
+				}, nil
+			}, nil)
+		})
+	}
+}
+
+var _ segment.Provider = (*resolver.Resolver)(nil)
+
+const spaced = " A "
+
+func TestNormalizeID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		norm   resolver.Normalization
+		id     string
+		want   string
+		wantOK bool
+	}{
+		{name: "none keeps the id", norm: resolver.NormalizeNone, id: spaced, want: spaced, wantOK: true},
+		{name: "empty means none", id: spaced, want: spaced, wantOK: true},
+		{name: "none keeps invalid UTF-8", norm: resolver.NormalizeNone, id: "\xff", want: "\xff", wantOK: true},
+		{name: "trimLower", norm: resolver.NormalizeTrimLower, id: "  Ünï@X.COM\t", want: "ünï@x.com", wantOK: true},
+		{name: "trimLower refuses invalid UTF-8", norm: resolver.NormalizeTrimLower, id: "a\xff"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := resolver.NormalizeID(tt.norm, tt.id)
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantOK, ok)
+		})
+	}
+}
+
+func TestNewValidation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		store   segment.Provider
+		wantErr error
+		opts    *resolver.Options
+		name    string
+	}{
+		{
+			name:  "valid",
+			store: &fakeStore{},
+			opts:  &resolver.Options{Segments: map[string]resolver.SegmentOptions{segBeta: {TTL: time.Second}}},
+		},
+		{name: "nil provider", wantErr: resolver.ErrNilProvider},
+		{
+			name:    "negative call timeout",
+			store:   &fakeStore{},
+			opts:    &resolver.Options{CallTimeout: -1},
+			wantErr: resolver.ErrInvalidOptions,
+		},
+		{
+			name:    "bad segment name",
+			store:   &fakeStore{},
+			opts:    &resolver.Options{Segments: map[string]resolver.SegmentOptions{"Bad Name": {}}},
+			wantErr: resolver.ErrInvalidOptions,
+		},
+		{
+			name:    "bad normalization",
+			store:   &fakeStore{},
+			opts:    &resolver.Options{Default: resolver.SegmentOptions{Normalize: "x"}},
+			wantErr: resolver.ErrInvalidOptions,
+		},
+		{
+			name:    "negative ttl",
+			store:   &fakeStore{},
+			opts:    &resolver.Options{Default: resolver.SegmentOptions{TTL: -1}},
+			wantErr: resolver.ErrInvalidOptions,
+		},
+		{
+			name:    "negative entries",
+			store:   &fakeStore{},
+			opts:    &resolver.Options{Default: resolver.SegmentOptions{MaxEntries: -1}},
+			wantErr: resolver.ErrInvalidOptions,
+		},
+		{
+			name:    "negative breaker failures",
+			store:   &fakeStore{},
+			opts:    &resolver.Options{Default: resolver.SegmentOptions{BreakerFailures: -1}},
+			wantErr: resolver.ErrInvalidOptions,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			res, err := resolver.New(tt.store, tt.opts)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, res)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.NotNil(t, res)
+		})
+	}
+}
+
+func TestCountersAndObserver(t *testing.T) {
+	t.Parallel()
+
+	counters := &resolver.Counters{}
+	res := newResolver(t, betaStore(), &resolver.Options{Observer: counters})
+
+	require.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, idZed)}))
+	require.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice), lk("other", "x")}))
+
+	stats := counters.Snapshot()
+
+	assert.Equal(t, resolver.Stats{
+		Calls: 2, Lookups: 4, Hits: 1, Misses: 3, Unknown: 1,
+		Duration: stats.Duration,
+	}, stats)
+	assert.GreaterOrEqual(t, stats.Duration, time.Duration(0))
+
+	dist := counters.Distribution()
+
+	var inBuckets, inReasons uint64
+	for _, n := range dist.DurationBuckets {
+		inBuckets += n
+	}
+
+	for _, n := range dist.Reasons {
+		inReasons += n
+	}
+
+	assert.Equal(t, uint64(2), inBuckets, "each call is in one bucket")
+	assert.Equal(t, stats.Unknown, inReasons, "each unknown lookup has a reason")
+}
+
+func TestCountersDistribution(t *testing.T) {
+	t.Parallel()
+
+	counters := &resolver.Counters{}
+	counters.ObserveCall(resolver.CallObservation{Duration: 3 * time.Millisecond})
+	counters.ObserveCall(resolver.CallObservation{Duration: time.Hour})
+	counters.ObserveCall(resolver.CallObservation{Duration: -1})
+	counters.ObserveSegment(resolver.SegmentObservation{Unknown: 2, Failure: resolver.ReasonCircuitOpen})
+	counters.ObserveSegment(resolver.SegmentObservation{Unknown: 1, Failure: resolver.Reason(200)})
+	counters.ObserveSegment(resolver.SegmentObservation{Unknown: 0, Failure: resolver.ReasonStore})
+	counters.ObserveSegment(resolver.SegmentObservation{Unknown: -3, Failure: resolver.ReasonStore})
+
+	want := resolver.Distribution{}
+	want.DurationBuckets[0] = 1                              // a negative duration counts as the fastest
+	want.DurationBuckets[3] = 1                              // 3ms is above 2.5ms and below 5ms
+	want.DurationBuckets[resolver.DurationBucketCount-1] = 1 // above the last bound
+	want.Reasons[resolver.ReasonCircuitOpen] = 2             //
+	want.Reasons[resolver.ReasonNone] = 1                    // a reason that is not one is "none"
+
+	assert.Equal(t, want, counters.Distribution())
+	assert.Len(t, resolver.DurationBounds(), resolver.DurationBucketCount-1)
+}
+
+func TestCountersIgnoreNegativeValues(t *testing.T) {
+	t.Parallel()
+
+	counters := &resolver.Counters{}
+	counters.ObserveCall(
+		resolver.CallObservation{
+			Lookups:        -1,
+			Hits:           -1,
+			Misses:         -1,
+			Coalesced:      -1,
+			ShortCircuited: -1,
+			Unknown:        -1,
+			Duration:       -1,
+		},
+	)
+
+	assert.Equal(t, resolver.Stats{Calls: 1}, counters.Snapshot())
+}
+
+func TestContainsConcurrentCallers(t *testing.T) {
+	t.Parallel()
+
+	store := betaStore()
+	res := newResolver(t, store, &resolver.Options{})
+
+	const callers = 16
+
+	var wg sync.WaitGroup
+
+	got := make([][]segment.State, callers)
+	errs := make([]error, callers)
+
+	for caller := range callers {
+		wg.Go(func() {
+			lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, idZed)}
+			errs[caller] = res.Contains(context.Background(), lookups)
+			got[caller] = states(lookups)
+		})
+	}
+
+	wg.Wait()
+
+	for caller := range callers {
+		require.NoError(t, errs[caller])
+		assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, got[caller])
+	}
 }
