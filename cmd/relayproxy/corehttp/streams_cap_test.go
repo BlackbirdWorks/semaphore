@@ -32,7 +32,7 @@ func openStream(t *testing.T, base, header, key string) *http.Response {
 	require.NoError(t, err)
 	req.Header.Set(header, key)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testClient(t).Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
