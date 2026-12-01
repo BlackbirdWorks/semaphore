@@ -19,7 +19,8 @@ type fixedProvider struct{ client *s3.Client }
 
 func (f fixedProvider) S3(context.Context, string) (*s3.Client, error) { return f.client, nil }
 
-// A listing that answers with the token it was given ends with a failure of the store, not with the timeout of the pass.
+// A listing that answers with the token it was given ends with a failure of the store, not with the timeout of the
+// pass.
 func TestS3Store_List_RepeatedToken(t *testing.T) {
 	t.Parallel()
 

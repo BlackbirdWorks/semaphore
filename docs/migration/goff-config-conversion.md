@@ -124,8 +124,8 @@ The relay reads the flag set files and the flag files from `s3` or `file` connec
 
 - `connections.<name>.region` is required for `s3`. The old relay had no such key: ask the user, or read `AWS_REGION`.
 - AWS credentials stay on the default chain (`connections.<name>.credentials.type: chain`). Write nothing for them.
-- Always write `flagSets.sources`: one entry with the connection and the `prefix` that holds the flag set files
-  (`flagsets/`). Keep the flag files under another prefix (`flags/`).
+- Single form: write the `flags` section. Flag-sets form: write `flagSets.sources`, one entry with the connection and the
+  `prefix` that holds the flag set files (`flagsets/`). Keep the flag files under another prefix (`flags/`).
 - The old `pollingInterval` becomes `flagSets.pollInterval`, see [table 3](#table-3-polling-and-flag-set-settings).
 - Add the manual step: create the bucket or directory, put the files in it, and give the relay `s3:ListBucket` and
   `s3:GetObject`.
@@ -134,7 +134,19 @@ The relay reads the flag set files and the flag files from `s3` or `file` connec
 
 Write one flag set file for each flag set, in `flagsets/` of the source: `flagsets/<name>.yaml`.
 
-**Single form** (no `flagsets`). Write one flag set file, `flagsets/main.yaml`:
+**Single form** (no `flagsets`). Write the `flags` section of the bootstrap file: one flag set, `default`, with no flag set
+file. Each retriever is an entry of `flags.sources` (a `key`, or a `prefix` for a directory of flag files), in the old
+order, and `authorizedKeys.evaluation` and the deprecated top-level `apiKeys` are `flags.apiKeys`:
+
+```yaml
+flags:
+  sources:
+    - {connection: control, key: flags/flags.yaml}
+  apiKeys: [web-key]
+```
+
+With no key the flag set is public, as the old relay was. The old single form as a flag set file `flagsets/main.yaml`
+is also valid, with the table below:
 
 | Old relay | Flag set file |
 |---|---|

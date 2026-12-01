@@ -79,7 +79,11 @@ func (s *Store) load() (*manifestreader.Restored, int, error) {
 	var env envelope
 
 	if !s.validEnvelope(raw, &env) {
-		s.log.LogAttrs(ctx, slog.LevelWarn, "cache directory: the cached copy of the flag data is corrupt, starting empty")
+		s.log.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"cache directory: the cached copy of the flag data is corrupt, starting empty",
+		)
 
 		return nil, 0, nil
 	}

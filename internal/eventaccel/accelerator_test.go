@@ -491,16 +491,32 @@ func TestNew(t *testing.T) {
 		wantMinimum time.Duration
 	}{
 		{
-			name: "defaults", cfg: eventaccel.Config{Queue: queue, Poller: poller, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}},
+			name: "defaults",
+			cfg: eventaccel.Config{
+				Queue:   queue,
+				Poller:  poller,
+				Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
+			},
 			wantMinimum: eventaccel.DefaultMinInterval,
 		},
 		{
 			name: "an interval", cfg: eventaccel.Config{
-				Queue: queue, Poller: poller, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}, MinInterval: 3 * time.Second,
+				Queue:       queue,
+				Poller:      poller,
+				Watches:     []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
+				MinInterval: 3 * time.Second,
 			}, wantMinimum: 3 * time.Second,
 		},
-		{name: "no queue", cfg: eventaccel.Config{Poller: poller, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}}, wantErr: "no queue"},
-		{name: "no poller", cfg: eventaccel.Config{Queue: queue, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}}, wantErr: "no poller"},
+		{
+			name:    "no queue",
+			cfg:     eventaccel.Config{Poller: poller, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}},
+			wantErr: "no queue",
+		},
+		{
+			name:    "no poller",
+			cfg:     eventaccel.Config{Queue: queue, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}},
+			wantErr: "no poller",
+		},
 		{
 			name:    "nothing to watch",
 			cfg:     eventaccel.Config{Queue: queue, Poller: poller},
@@ -517,8 +533,14 @@ func TestNew(t *testing.T) {
 			},
 		},
 		{
-			name: "an interval above one hour", wantErr: "the interval is not between",
-			cfg: eventaccel.Config{Queue: queue, Poller: poller, Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}}, MinInterval: 2 * time.Hour},
+			name:    "an interval above one hour",
+			wantErr: "the interval is not between",
+			cfg: eventaccel.Config{
+				Queue:       queue,
+				Poller:      poller,
+				Watches:     []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
+				MinInterval: 2 * time.Hour,
+			},
 		},
 	}
 

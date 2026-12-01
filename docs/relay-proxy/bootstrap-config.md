@@ -23,7 +23,7 @@ flag set files are, listeners, observability and admin keys. It is strict: an un
   cleartext on the `api` listener. A `tls` block makes a listener serve HTTPS, and `h2` adds HTTP/2 over TLS, see
   [TLS and HTTP/2](#tls-and-http-2).
 - `observability.logging.format: text` writes logfmt lines.
-- Reload: `SIGHUP` reads the file again. Only `auth.adminKeys` and `flagSets` apply live; every other change is kept out and named in
+- Reload: `SIGHUP` reads the file again. Only `auth.adminKeys`, `flags` and `flagSets.sources` apply live; every other change is kept out and named in
   `pendingRestart` of the status, see [the core](relay-core.md#reload-in-place). A file that does not load is logged and
   refused, the relay keeps what it has. The log line `reload queued` says the file was handed to the engine; the outcome
   is the `runtime reload` line (see [the reload log line](probes.md#reload-log-line)) and the status. A reload whose admin key reference does not resolve is rejected as a
@@ -67,8 +67,9 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `segments` | restart | `segments` |
 | `auth` | live |  |
 | `flagSets` | live |  |
+| `flags` | live |  |
 
-The sources (`flagSets.sources`) apply live; the other keys of `flagSets` need a restart. Flag set files and flag
+The sources (`flagSets.sources`) and the `flags` section apply live; the other keys of `flagSets` need a restart. Flag set files and flag
 files are not part of the bootstrap file: the relay picks up a change in the bucket by itself, with no reload.
 
 The full list of keys with their reload is in the [schema reference](../reference/schema.md#bootstrap-file).
@@ -96,7 +97,8 @@ The full list of keys with their reload is in the [schema reference](../referenc
   (`autoMigrate: false` on a `log` exporter).
 - Names (connections, exporters, notifiers, listeners) match `^[a-z][a-z0-9-]{0,62}$`, are unique per kind, and
   `default` is reserved.
-- The relay needs a `flagSets` section with at least one source: it refuses to start without one.
+- The relay needs `flags.sources` or `flagSets.sources` (both together are allowed): `semaphore-cli config validate` and
+  the relay refuse a file with neither, with the same message.
 - The JSON Schema is generated from the Go types: `.schema/bootstrap-schema.json`. It carries the enumerations,
   ranges, defaults, name patterns and the keys required, and the keys not allowed, per kind and per credentials type (an absent or empty
   credentials `type` is `chain`). It also carries the Redshift rules: exactly one of `clusterIdentifier` and
@@ -178,6 +180,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `connections` | map of name to connection | none | see below |
 | `exporters` | map of name to exporter | none | see below |
 | `notifiers` | map of name to notifier | none | see below |
+| `flags` | object | none | see below |
 | `flagSets` | object | none | see below |
 | `controlPlane` | object | none | only `cacheDir`, see below |
 | `segments` | object | none (no segment) | see below |
@@ -461,6 +464,40 @@ A flag set file **without `apiKeys`** is public: a request without a key is serv
     gets a `413`), by `server.collector.maxEvents` (default `20000` events, more gets a `413`) and by the read timeout
     of the server.
 - `/info` shows the status of the namespace: `"public": {"present": true, "flags": 12, "sets": ["pricing", "web"]}`.
+
+### `flags`
+
+The plain form: one flag set named `default`, made of flag files in your buckets, with no flag set file. It is the
+simplest way to run the relay, and works like GO Feature Flag without `flagsets`: with no `apiKeys` the flag set is
+public. For several flag sets, or API keys for each team, use [flag set files](flag-sources.md).
+
+```yaml
+flags:
+  sources:
+    - {connection: team-a, prefix: flags/}
+    - {connection: team-a, key: shared/flags.yaml}
+  segments:
+    - {connection: team-a, key: segments/eu.yaml}
+  apiKeys: [key-1]
+```
+
+| Key | Type | Default | Allowed |
+|---|---|---|---|
+| `sources[].connection` | string | required | name of a connection of type `s3` or `file` |
+| `sources[].key` | string | none | one object; exactly one of `key` and `prefix` |
+| `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order |
+| `segments[].connection` | string | required | as for `sources[]`; the entries name segments files |
+| `segments[].key` | string | none | one object; exactly one of `key` and `prefix` |
+| `segments[].prefix` | string | none | every segments object below it, in key order |
+| `apiKeys` | list of strings | none (public flag set) | plain strings, not empty, each once |
+
+- A later flag file wins on a duplicate flag key, as in a flag set file.
+- The flag set is built by the same code as a flag set file: the relay lists and reads the flag files at each look, a
+  change, an added file and a removed file apply live, and the last good version stays when a file breaks.
+- A flag set file may not be named `default`, and a flag set file that claims an API key of this flag set is the invalid
+  one. `/info` shows the flag set, and names the bootstrap file as its source.
+- `flags` reloads live (`SIGHUP`); a new connection needs a restart. The settings of the look (`pollInterval`, `jitter`,
+  `maxObjects`, `claimGrace`, `eventAccelerator`) are the ones of [`flagSets`](#flagsets).
 
 ### `flagSets`
 
@@ -889,6 +926,9 @@ auth:
   adminKeys:
     - 7d9f1e0c-6a43-4c2e-9d57-0f6b3f0f1a11
     - {fromEnv: SEMAPHORE_ADMIN_KEY}
+flags:
+  sources:
+    - {connection: control, key: shared/flags.yaml}
 flagSets:
   sources:
     - {connection: control, prefix: flagsets/prod-us-east-1/}

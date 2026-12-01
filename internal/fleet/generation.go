@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"gopkg.in/yaml.v3"
-
 )
 
 // File is a file of the store of a generation: a flag file or a flag set file.
@@ -50,7 +49,11 @@ func (f *Fleet) Files(gen int) ([]File, error) {
 		setFile := "name: " + set.Name + "\napiKeys: [" + strconv.Quote(set.APIKey) + "]\nflags:\n  - {key: " +
 			FlagsKey(set.Name) + "}\n"
 
-		out = append(out, File{Key: FlagsKey(set.Name), Body: body}, File{Key: FlagSetKey(set.Name), Body: []byte(setFile)})
+		out = append(
+			out,
+			File{Key: FlagsKey(set.Name), Body: body},
+			File{Key: FlagSetKey(set.Name), Body: []byte(setFile)},
+		)
 	}
 
 	return out, nil

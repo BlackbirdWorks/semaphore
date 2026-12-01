@@ -10,6 +10,30 @@ changed and serves it.
 
 For a first run see [getting started](getting-started.md).
 
+## The plain form: flags
+
+The simplest setup is one bucket of flag files and no flag set file. The `flags` section of the
+[bootstrap file](bootstrap-config.md#flags) names the flag files, and the relay serves them as one flag set named
+`default`. With no `apiKeys` the flag set is public, the way GO Feature Flag runs without `flagsets`.
+
+```yaml
+version: 2
+connections:
+  team-a: {type: s3, bucket: acme-team-a, region: us-east-1}
+flags:
+  sources:
+    - {connection: team-a, prefix: flags/}          # every .yaml, .yml, .json or .toml below it, in key order
+    - {connection: team-a, key: shared/flags.yaml}
+  segments:                                        # optional
+    - {connection: team-a, key: segments/eu.yaml}
+  apiKeys: [key-1]                                 # optional: none makes the flag set public
+```
+
+The relay lists and reads these files like the ones of a flag set file: a change, a new file and a removed file apply at
+the next look, and a later file wins on a duplicate flag key. The rest of this page is about **flag set files**, for
+several flag sets or an API key for each team. Both forms can run together: a flag set file may not be named `default`
+and may not claim a key of the `flags` section.
+
 ## Example
 
 Two buckets, one prefix each. A bucket can hold many flag sets.

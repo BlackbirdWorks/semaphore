@@ -417,3 +417,50 @@ func TestCore_FlagSourceMetricsAndLimits(t *testing.T) {
 	require.True(t, ok)
 	assert.NotEmpty(t, buildErr.Path)
 }
+
+// The `flags` section reloads live: a new entry is read at once, a removed entry takes its flags with it, and a file
+// that has neither the section nor flagSets.sources is refused while the relay keeps what it has.
+func TestCore_Reload_FlagsSection(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	put := filePut(t, dir)
+
+	put("flags/a.yaml", flagsYAML(1))
+	put("more/b.yaml", []byte("g:\n  variations: {v: 9}\n  defaultRule: {variation: v}\n"))
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
+	doc := func(entries string) string {
+		return conns + "flags:\n  sources:\n" + entries + "flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
+	}
+
+	harness := startFlags(t, doc("    - {connection: src, prefix: flags/}\n"), opts, &flagStore{})
+	harness.awaitGeneration(t, 1)
+
+	got, route := harness.value("")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 1, got)
+
+	// a file that names nothing to read is refused
+	_, parseErr := bootstrap.Parse([]byte(conns+"flagSets:\n  jitter: 0\n"), nil, opts)
+	require.ErrorIs(t, parseErr, bootstrap.ErrMissingValue)
+	require.ErrorIs(t, harness.core.Reload(&bootstrap.Config{Version: bootstrap.Version}), relaycore.ErrNoFlagSets)
+
+	// a second entry is read at once
+	require.NoError(t, harness.core.Reload(parse(
+		t, doc("    - {connection: src, prefix: flags/}\n    - {connection: src, key: more/b.yaml}\n"), opts,
+	)))
+	harness.poll(t)
+	harness.awaitGeneration(t, 2)
+
+	assert.Equal(t, 2, harness.core.Status().FlagSources.Data.Flags)
+
+	// the entry removed: its flags are gone
+	require.NoError(t, harness.core.Reload(parse(t, doc("    - {connection: src, prefix: flags/}\n"), opts)))
+	harness.poll(t)
+	harness.awaitGeneration(t, 3)
+
+	assert.Equal(t, 1, harness.core.Status().FlagSources.Data.Flags)
+}

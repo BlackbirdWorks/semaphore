@@ -30,7 +30,9 @@ from your S3 buckets (or a directory), the way GO Feature Flag read its retrieve
 [flag sets from your buckets](../relay-proxy/flag-sources.md). There is no extra step: you write the files.
 
 - A `flagsets` entry of the old configuration becomes one flag set file.
-- The top-level `retrievers` with `authorizedKeys` become one flag set file.
+- The top-level `retrievers` with `authorizedKeys` (no `flagsets`) become the `flags` section of the bootstrap file: one
+  flag set, `default`, with no flag set file. Each retriever is an entry of `flags.sources` and `authorizedKeys.evaluation`
+  is `flags.apiKeys`; with none the flag set is public, as before.
 - The relay finds new, changed and removed files by itself, with no restart.
 
 An old relay configuration:
@@ -90,7 +92,18 @@ display-banner:
     variation: disabled
 ```
 
-The key of `authorizedKeys.evaluation` becomes the `apiKeys` of a flag set file, `flagsets/web.yaml` in the same bucket:
+The old file has no `flagsets`, so the plain form is enough: the `flags` section of the bootstrap file names the flag file
+and the key, and no flag set file is written:
+
+```yaml
+flags:
+  sources:
+    - {connection: control, key: flags/flags.yaml}
+  apiKeys: [web-key]
+```
+
+With several flag sets, or when each team needs its own key, write flag set files instead. The key of
+`authorizedKeys.evaluation` then becomes the `apiKeys` of a flag set file, `flagsets/web.yaml` in the same bucket:
 
 ```yaml
 apiKeys: [web-key]

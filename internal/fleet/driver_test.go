@@ -505,7 +505,8 @@ func settle(t *testing.T, baseline int) {
 }
 
 // writeGeneration writes generation gen of the fleet, and the extra files, to the store: the flag files first and the
-// flag set files last, so that a flag set file never names a flag file that is not there yet. A file that the generation
+// flag set files last, so that a flag set file never names a flag file that is not there yet. A file that the
+// generation
 // no longer has is removed. The relay finds the change at its next pass.
 func writeGeneration(ctx context.Context, store *fleetStore, flt *fleet.Fleet, gen int, extra ...fleet.File) error {
 	files, err := flt.Files(gen)

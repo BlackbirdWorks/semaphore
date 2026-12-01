@@ -232,6 +232,10 @@ notifiers:
       fromEnv: SLACK_WEBHOOK_URL
 controlPlane:
   cacheDir: /var/lib/semaphore
+flags:
+  sources:
+    - connection: control
+      key: shared/flags.yaml
 flagSets:
   sources:
     - connection: control

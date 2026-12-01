@@ -1,9 +1,9 @@
 # Getting started with a directory
 
 This guide is [getting started](getting-started.md) without Docker and without an S3 emulator. The relay reads flag
-files and flag set files from a directory on your machine, the same way it reads them from an S3 bucket. You write a
-[bootstrap file](bootstrap-config.md), a flag, and a flag set file, start the relay, evaluate a flag, change the flag,
-add a second flag set, and remove it. Nothing restarts.
+files from a directory on your machine, the same way it reads them from an S3 bucket. You write a
+[bootstrap file](bootstrap-config.md) and a flag, start the relay, evaluate a flag, and change the flag. Then you add
+flag set files, for the case of several flag sets or an API key for each team. Nothing restarts.
 
 Every command and file on this page is run by a test of the repository (`internal/docstest`), in the order shown. Run
 each block in the same shell and the same directory.
@@ -13,8 +13,9 @@ You need the binaries `semaphore` (the relay) and `semaphore-cli` on your `PATH`
 
 ## 1. Write the bootstrap file
 
-The file names one connection, `files`, of type `file`: the directory `./store`. It says that flag set files are under
-`flagsets/` of that connection. The relay looks again every 2 seconds. The directory must exist.
+The file names one connection, `files`, of type `file`: the directory `./store`. The `flags` section says that every
+flag file under `flags/` of that connection is part of the one flag set, `default`. It has no API key, so it is public,
+as GO Feature Flag is without `flagsets`. The relay looks again every 2 seconds. The directory must exist.
 
 <!-- docs-test: run -->
 ```shell
@@ -25,10 +26,11 @@ connections:
   files:
     type: file
     path: ./store
+flags:
+  sources:
+    - {connection: files, prefix: flags/}
 flagSets:
   pollInterval: 2s
-  sources:
-    - {connection: files, prefix: flagsets/}
 YAML
 ```
 
@@ -44,10 +46,9 @@ semaphore-cli config validate bootstrap.yaml
 bootstrap.yaml: valid
 ```
 
-## 2. Write a flag and a flag set file
+## 2. Write a flag
 
-A flag file holds flags. A flag set file names an API key and the flag files that key can read. The flag set below is
-called `web`, from the name of its file.
+A flag file holds flags. There is no other file to write.
 
 <!-- docs-test: run -->
 ```shell
@@ -59,14 +60,7 @@ new-checkout:
   defaultRule:
     variation: enabled
 YAML
-cat > store/flagsets/web.yaml <<'YAML'
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
-flags:
-  - key: flags/checkout.yaml
-YAML
 ```
-
-Keep flag files out of `flagsets/`: the relay reads every YAML or JSON file under that prefix as a flag set file.
 
 ## 3. Start the relay
 
@@ -81,12 +75,12 @@ until curl -sf http://127.0.0.1:1041/readyz > /dev/null; do sleep 1; done
 
 ## 4. Evaluate a flag
 
-The API key goes in the `X-API-Key` header. The call is an [OFREP](../openfeature/ofrep.md) evaluation.
+The flag set is public, so the call needs no key. The call is an [OFREP](../openfeature/ofrep.md) evaluation.
 
 <!-- docs-test: run -->
 ```shell
 curl -s http://127.0.0.1:1041/ofrep/v1/evaluate/flags/new-checkout -X POST \
-  -H 'Content-Type: application/json' -H 'X-API-Key: 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10' \
+  -H 'Content-Type: application/json' \
   -d '{"context": {"targetingKey": "user-123"}}' | grep -o '"value":[a-z]*'
 ```
 
@@ -105,7 +99,7 @@ live within a few seconds. Nothing restarts.
 sed 's/variation: enabled/variation: disabled/' store/flags/checkout.yaml > checkout.tmp && mv checkout.tmp store/flags/checkout.yaml
 for i in $(seq 30); do
   curl -s http://127.0.0.1:1041/ofrep/v1/evaluate/flags/new-checkout -X POST \
-    -H 'Content-Type: application/json' -H 'X-API-Key: 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10' \
+    -H 'Content-Type: application/json' \
     -d '{"context": {"targetingKey": "user-123"}}' | grep -o '"value":[a-z]*' > value.txt
   grep -q false value.txt && break
   sleep 1
@@ -118,20 +112,37 @@ cat value.txt
 "value":false
 ```
 
-## 6. Add a second flag set
+## 6. Several flag sets or API keys per team: flag set files
 
-A new file under `flagsets/` is a new flag set with its own key. It can use the same flag file.
+When each team needs its own flag set and its own key, write a flag set file for each, under a prefix that is not
+`flags/`. Add the source to the bootstrap file and tell the relay with `SIGHUP`: the sources apply live. The `flags`
+section stays as it is.
 
 <!-- docs-test: run -->
 ```shell
-cat > store/flagsets/mobile.yaml <<'YAML'
-apiKeys: [mobile-key-1]
+cat > bootstrap.yaml <<'YAML'
+version: 2
+connections:
+  files:
+    type: file
+    path: ./store
+flags:
+  sources:
+    - {connection: files, prefix: flags/}
+flagSets:
+  pollInterval: 2s
+  sources:
+    - {connection: files, prefix: flagsets/}
+YAML
+cat > store/flagsets/web.yaml <<'YAML'
+apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
 flags:
   - key: flags/checkout.yaml
 YAML
+kill -HUP "$(cat relay.pid)"
 for i in $(seq 30); do
   curl -s http://127.0.0.1:1041/ofrep/v1/evaluate/flags/new-checkout -X POST \
-    -H 'Content-Type: application/json' -H 'X-API-Key: mobile-key-1' \
+    -H 'Content-Type: application/json' -H 'X-API-Key: 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10' \
     -d '{"context": {"targetingKey": "user-123"}}' | grep -o '"value":[a-z]*' > value.txt || true
   grep -q value value.txt && break
   sleep 1
@@ -144,16 +155,19 @@ cat value.txt
 "value":false
 ```
 
+The flag set `web` is named by its file. Both flag sets use the same flag file. A flag set file may not take the name
+`default`, and may not claim an API key of the `flags` section.
+
 ## 7. Remove it
 
 Delete the file. The flag set and its key are gone at the next look: the key answers `401`.
 
 <!-- docs-test: run -->
 ```shell
-rm store/flagsets/mobile.yaml
+rm store/flagsets/web.yaml
 for i in $(seq 30); do
   code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:1041/ofrep/v1/evaluate/flags/new-checkout -X POST \
-    -H 'Content-Type: application/json' -H 'X-API-Key: mobile-key-1' \
+    -H 'Content-Type: application/json' -H 'X-API-Key: 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10' \
     -d '{"context": {"targetingKey": "user-123"}}')
   [ "$code" = 401 ] && break
   sleep 1
