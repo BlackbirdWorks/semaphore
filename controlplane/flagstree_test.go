@@ -615,15 +615,39 @@ func TestFlagsTree_ReadEntries_Limits(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
-		data string
+		name         string
+		data         string
+		wantAccepted bool // the read of the whole file accepts it
+		wantEntries  bool // ReadEntries accepts it
+		wantExceeded bool // the steps of the flags, and one for the top level, reach the limit of a file
 	}{
-		{name: "a deep value, allowed", data: flagWith(strings.Repeat("[", 198) + strings.Repeat("]", 198))},
+		{
+			name:         "a deep value, allowed",
+			data:         flagWith(strings.Repeat("[", 198) + strings.Repeat("]", 198)),
+			wantAccepted: true, wantEntries: true,
+		},
 		{name: "a deep value, too deep", data: flagWith(strings.Repeat("[", 199) + strings.Repeat("]", 199))},
-		{name: "a long list, far below the limit", data: flagWith("[" + strings.Repeat("0,", 999_000) + "0]")},
-		{name: "a long list, just below the limit", data: flagWith("[" + strings.Repeat("0,", 999_993) + "0]")},
-		{name: "a long list, just above the limit", data: flagWith("[" + strings.Repeat("0,", 999_994) + "0]")},
-		{name: "a long list, far above the limit", data: flagWith("[" + strings.Repeat("0,", 1_001_000) + "0]")},
+		{
+			name:         "a long list, far below the limit",
+			data:         flagWith("[" + strings.Repeat("0,", 999_000) + "0]"),
+			wantAccepted: true, wantEntries: true,
+		},
+		{
+			// the limit of the whole file is 1,000,000 steps; the reader that adds the steps of the flags treats the
+			// limit itself as reached: it is conservative by one step
+			name:         "a long list, at the limit",
+			data:         flagWith("[" + strings.Repeat("0,", 999_993) + "0]"),
+			wantAccepted: true, wantEntries: true, wantExceeded: true,
+		},
+		{
+			name:        "a long list, just above the limit",
+			data:        flagWith("[" + strings.Repeat("0,", 999_994) + "0]"),
+			wantEntries: true, wantExceeded: true,
+		},
+		{
+			name: "a long list, far above the limit",
+			data: flagWith("[" + strings.Repeat("0,", 1_001_000) + "0]"), wantExceeded: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -633,26 +657,13 @@ func TestFlagsTree_ReadEntries_Limits(t *testing.T) {
 			_, wholeErr := readWhole(tt.data)
 			total, entriesErr := readByEntries(t, tt.data)
 
-			// one more for the top level of the file
-			exceeded := controlplane.StepsExceeded(total + 1)
+			assert.Equal(t, tt.wantAccepted, wholeErr == nil, "the whole read: %v", wholeErr)
+			assert.Equal(t, tt.wantEntries, entriesErr == nil, "the read by entries: %v", entriesErr)
 
-			if wholeErr != nil {
-				assert.True(
-					t,
-					entriesErr != nil || exceeded,
-					"a file that the whole read refuses is refused: %v",
-					wholeErr,
-				)
-
-				return
+			if tt.wantEntries {
+				// one more for the top level of the file
+				assert.Equal(t, tt.wantExceeded, controlplane.StepsExceeded(total+1))
 			}
-
-			require.NoError(t, entriesErr)
-			assert.True(
-				t,
-				exceeded || total+1 < 1_000_000,
-				"a file that the whole read accepts is not refused for its size",
-			)
 		})
 	}
 }
@@ -682,8 +693,18 @@ func FuzzFlagsTree_ReadEntries(f *testing.F) {
 			return
 		}
 
-		got, _, err := tree.ReadEntries(entries)
+		got, steps, err := tree.ReadEntries(entries)
 		if err != nil {
+			return
+		}
+
+		// the limit of the size of a file is for the caller, who adds the steps of the flags
+		total := 1
+		for _, step := range steps {
+			total += step
+		}
+
+		if controlplane.StepsExceeded(total) {
 			return
 		}
 

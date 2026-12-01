@@ -62,6 +62,7 @@ func TestConsumer_Reload_AllocationsBudget(t *testing.T) {
 		first      string // the file of the version that the consumer holds
 		second     string // the file that the reload brings
 		moved      bool   // the second read is the same bytes with a later date
+		repeated   bool   // a pass that repeats the first version comes before the reload
 		cold       bool   // a consumer that holds nothing
 		wantAllocs float64
 	}{
@@ -73,6 +74,13 @@ func TestConsumer_Reload_AllocationsBudget(t *testing.T) {
 			first:      base,
 			second:     loadtest.ManyFlagsYAMLChanged(flags, flags),
 			wantAllocs: 174513,
+		},
+		{
+			name:       "one flag changed after a pass that repeated the file",
+			first:      base,
+			second:     loadtest.ManyFlagsYAMLChanged(flags, 1),
+			repeated:   true,
+			wantAllocs: 68957,
 		},
 		{name: "the same bytes, a later date", first: base, second: base, moved: true, wantAllocs: 447},
 	}
@@ -93,6 +101,10 @@ func TestConsumer_Reload_AllocationsBudget(t *testing.T) {
 
 			if !tt.cold {
 				rigs[i].feed(reloadEvent(tt.first, time.Time{}), pass(setOne))
+
+				if tt.repeated {
+					rigs[i].feed(reloadEvent(tt.first, time.Time{}), pass(setOne))
+				}
 			}
 		}
 

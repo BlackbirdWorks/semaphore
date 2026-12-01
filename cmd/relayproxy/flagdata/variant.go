@@ -68,10 +68,9 @@ func (c *Consumer) check(file *flagsource.File, format string, sum controlplane.
 		return got
 	}
 
-	// the flags of this very file that passed at the last read are not checked again; the answer is kept while the
-	// file is named by a flag set file, and goes with it
-	where := string(file.Kind) + "\x00" + file.Ref.String()
-	c.usedRefs[where] = struct{}{}
+	// the flags of this very file that passed at the last read are not checked again; the answer is kept while a flag
+	// set serves the file (see [Consumer.prunePassed]), and goes with it
+	where := passedKey(file.Kind, file.Ref)
 
 	got := validateFile(file, format, c.passed[where])
 	c.checks[key] = got
@@ -81,6 +80,11 @@ func (c *Consumer) check(file *flagsource.File, format string, sum controlplane.
 	}
 
 	return got
+}
+
+// passedKey names a flag file for the table of the flags that passed.
+func passedKey(kind flagsource.FileKind, file flagsource.Ref) string {
+	return string(kind) + "\x00" + file.String()
 }
 
 // validateFile runs what the relay runs on one flag or segments document. The error it keeps says what is wrong

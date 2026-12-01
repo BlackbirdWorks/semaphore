@@ -93,10 +93,8 @@ type Consumer struct {
 	now        func() time.Time
 	used       map[string]struct{}
 	checks     map[string]*checked
-	// passed holds, for each flag file, the flags that passed the checks at its last good read, and usedRefs the files
-	// that the pass named.
+	// passed holds, for each flag file, the flags that passed the checks at its last good read.
 	passed         map[string]map[flagID]int
-	usedRefs       map[string]struct{}
 	ready          chan struct{}
 	lastIgnore     string
 	lastLogged     string
@@ -140,7 +138,6 @@ func New(cfg *Config) *Consumer {
 		lastGood: map[string]*variant{},
 		checks:   map[string]*checked{},
 		passed:   map[string]map[flagID]int{},
-		usedRefs: map[string]struct{}{},
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
 		passCh:   make(chan struct{}),
@@ -293,6 +290,37 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 	return unt
 }
 
+// prunePassed drops what is kept of the flag files that no flag set serves any more, neither in its current version
+// nor in its last good one: the memory of the checks goes with the files.
+func (c *Consumer) prunePassed() {
+	live := map[string]struct{}{}
+
+	keep := func(vari *variant) {
+		if vari == nil {
+			return
+		}
+
+		for i := range vari.objs {
+			obj := &vari.objs[i].obj
+			live[passedKey(flagsource.FileKind(obj.Kind), flagsource.Ref{Connection: obj.Connection, Key: obj.Key})] = struct{}{}
+		}
+	}
+
+	for _, unt := range c.units {
+		keep(unt.cur)
+	}
+
+	for _, vari := range c.lastGood {
+		keep(vari)
+	}
+
+	for where := range c.passed {
+		if _, ok := live[where]; !ok {
+			delete(c.passed, where)
+		}
+	}
+}
+
 func (c *Consumer) onSet(event *flagsource.Event) {
 	unt := c.touch(event.Set)
 	unt.rank = rankOf(event)
@@ -384,14 +412,9 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired 
 		}
 	}
 
-	for where := range c.passed {
-		if _, ok := c.usedRefs[where]; !ok {
-			delete(c.passed, where)
-		}
-	}
+	c.prunePassed()
 
 	c.used = map[string]struct{}{}
-	c.usedRefs = map[string]struct{}{}
 
 	if err != nil {
 		c.failed(ctx, err)
