@@ -361,3 +361,8 @@ segments files only.
   names) and `objects/`. Earlier versions wrote `manifest.json` with the key `manifest`; a directory like that is read
   once, without a log line, and `manifest.json` is removed after the first save. A `VERSION` of the earlier name is
   still ours and is left as it is.
+- Rollback: a relay rolled back to the previous version finds a cache it does not know. A fresh directory has the new
+  `VERSION`: the old code logs one error ("cache directory refused: the relay runs without one", reason
+  `foreign-version`) and runs without the cache. A directory upgraded in place keeps the old `VERSION` but has no
+  `manifest.json` any more: the old code starts empty without an error. Either way it reads from the stores and does
+  not fail to start.
