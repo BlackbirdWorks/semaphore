@@ -202,7 +202,7 @@ list entries.
 | `listen` | `server.listeners[].address` | Deprecated form of `server.port`. Same rule | restructured |
 | `server.host` | `server.listeners[].address` | The address is `<host>:<port>`. Default host `0.0.0.0` is `:<port>` | restructured |
 | `host` | `server.listeners[].address` | In the old relay this key is the Swagger host, not the bind host. See `swagger.host` | not supported |
-| `server.monitoringPort` | `server.listeners[].address` | A second listener `{name: ops, address: ":<port>", role: ops}`. It serves `/health`, `/info`, `/metrics`, the probes and the admin API. Without it none of them is served | restructured |
+| `server.monitoringPort` | `server.listeners[].address` | A second listener `{name: ops, address: ":<port>", role: ops}`. It serves `/info`, `/metrics` and the admin API, and the health and the probes too (the main port serves those always). Without it the first three are not served | restructured |
 | `monitoringPort` | `server.listeners[].address` | Deprecated form of `server.monitoringPort`. Same rule | restructured |
 | `server.mode` | | `http` is the default: write nothing | not needed |
 | `server.mode: unixsocket` | `server.unixSocketPath` | Set the path. Drop `mode`. The path is absolute and at most 90 bytes. Write no `api` listener | restructured |
@@ -525,7 +525,7 @@ use the tables of [mapping tables](#mapping-tables) as if the option were in the
 | Image `gofeatureflag/go-feature-flag` | Image `ghcr.io/blackbirdworks/semaphore` (tags `:v<version>`, `:latest`, `-bookworm`, `-trixie`, `-fips`) |
 | Config mounted at `/goff/goff-proxy.yaml` and found by default | Mount the file anywhere and pass `--config=PATH`, or set `SEMAPHORE_CONFIG` |
 | Port `1031` | Port `1031`, the same |
-| Monitoring port from `server.monitoringPort` | An `ops` listener. Without one, `/health`, `/info`, `/metrics`, the probes and the admin API are not served (the old relay served some on the main port) |
+| Monitoring port from `server.monitoringPort` | An `ops` listener. Without one, `/info`, `/metrics` and the admin API are not served (the old relay served some on the main port); `/health` and the probes are on the main port |
 | Flag file in the image or a volume | None. Flags come from the sources: mount the directory (a `file` connection) or give the relay access to the bucket |
 | `/health` as the probe | `/livez`, `/readyz` and `/startupz`; `/health` also exists. Use `/readyz` for readiness, see [probes](../relay-proxy/probes.md) |
 | Image user | Non-root user `65532`. The relay needs no writable path for flag data. An optional `controlPlane.cacheDir` must be writable by it |
@@ -1038,7 +1038,7 @@ A healthy start logs these lines (JSON, shortened):
 "msg":"runtime reload","outcome":"applied","code":"applied","generation":1
 ```
 
-`/readyz` answers `{"state":"serving","ready":true}`. Adapt the address to the converted file: `/readyz` is served by the `ops` listener only, so the file needs one (`--ops-listen` adds it). It works with `server.unixSocketPath` too: the ops listener stays on TCP. To move a listener without editing the file, set `SEMAPHORE_LISTEN`, but not with `server.unixSocketPath`.
+`/readyz` answers `{"state":"serving","ready":true}`. Adapt the address to the converted file: `/readyz` is served by the main listener, so the file needs no `ops` listener for it (`--ops-listen` adds one for `/info`, `/metrics` and the admin API). It works with `server.unixSocketPath` too: the ops listener stays on TCP. To move a listener without editing the file, set `SEMAPHORE_LISTEN`, but not with `server.unixSocketPath`.
 
 An exporter that cannot start (for example a Kafka cluster that is not reachable) does not stop the relay: `/readyz`
 and `/info` report it, and the other exporters keep running.

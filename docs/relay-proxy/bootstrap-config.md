@@ -219,10 +219,12 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - With no listener and no `server.unixSocketPath`, the relay has one `api` listener on `:1031`.
 - At least one listener has the role `api`, unless `server.unixSocketPath` is set. Names and addresses are unique.
 - The `api` listener serves what a client SDK calls (evaluation, streams, data collector) and nothing else. The `ops`
-  listener (at most one, off unless you define it) serves the rest: `/admin/v1/*`, `/health`, `/info`, `/metrics`,
-  `/livez`, `/readyz`, `/startupz`, `/debug/pprof/*` and `/openfeature/v0/manifest`; see [endpoints](endpoints.md).
-  - Without an `ops` listener none of them is served, on any port: they answer `404` like an unknown path.
-  - The relay logs one `INFO` line at start that says so. Probes, scrapes and admin calls need the `ops` listener.
+  listener (at most one, off unless you define it) serves the rest: `/admin/v1/*`, `/info`, `/metrics`,
+  `/debug/pprof/*` and `/openfeature/v0/manifest`; see [endpoints](endpoints.md).
+  - The `api` listener also serves `/health`, `/livez`, `/readyz` and `/startupz`, always; the `ops` listener serves
+    them too.
+  - Without an `ops` listener the others are not served, on any port: they answer `404` like an unknown path.
+  - The relay logs one `INFO` line at start that says so. Scrapes and admin calls need the `ops` listener.
 - The shutdown settings are described in [Shutdown](#shutdown).
 - `server.ops.pprof.enabled` serves the Go profiler under `/debug/pprof/` on the `ops` listener and never on the `api`
   listener; see [Profiling](profiling.md). With no `ops` listener the validation refuses it.
@@ -396,7 +398,7 @@ server:
 `SIGTERM` or `SIGINT` starts the shutdown. A second `SIGTERM` or `SIGINT` while it runs stops the relay hard at once.
 The steps run in this order:
 
-1. `/readyz` (on the `ops` listener) answers 503 `shutting-down`; the listeners stay open.
+1. `/readyz` (on the `api` listener and on the `ops` listener) answers 503 `shutting-down`; the listeners stay open.
 2. The drain delay (`server.shutdown.drainDelay`, or `SEMAPHORE_SHUTDOWN_DRAIN_DELAY`): the relay keeps serving every
    request, so that load balancers and Kubernetes stop sending traffic. `0s` (the default) means no delay.
 3. The change streams close, so that their clients reconnect elsewhere and the server can drain.

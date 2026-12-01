@@ -64,7 +64,7 @@ YAML
 
 ## 3. Start the relay
 
-The relay runs in the background here, and writes its log to `relay.log`. It listens on port 1041 so that it can run next to the [S3 variant](getting-started.md). The probes are on the `ops` listener, port 1042: `/readyz` answers 200 when the relay is ready.
+The relay runs in the background here, and writes its log to `relay.log`. It listens on port 1041 so that it can run next to the [S3 variant](getting-started.md). The probes are on both listeners (the `ops` one is port 1042): `/readyz` answers 200 when the relay is ready.
 
 <!-- docs-test: run -->
 ```shell

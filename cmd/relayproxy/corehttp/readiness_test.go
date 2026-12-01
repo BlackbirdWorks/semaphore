@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,6 +53,36 @@ func serving() map[string]*flagruntime.FlagSetStatus {
 	return map[string]*flagruntime.FlagSetStatus{"a": {Name: "a", State: flagruntime.StateServing}}
 }
 
+// probeBody is all that an answer of /readyz and /startupz may hold: the flag, the state and the reason (fixed words).
+type probeBody struct {
+	State  string `json:"state"`
+	Reason string `json:"reason"`
+	Ready  bool   `json:"ready"`
+}
+
+// assertBasicProbeBody checks that the body holds nothing but the fields of probeBody (a field that is not there is
+// rejected), that the words are the closed ones, and that no source name of the status leaks.
+func assertBasicProbeBody(t *testing.T, body []byte, msg string) {
+	t.Helper()
+
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+
+	var got probeBody
+
+	require.NoError(t, dec.Decode(&got), msg)
+
+	if got.State != "" {
+		assert.Contains(t, corehttp.ReadyStates(), got.State, msg)
+	}
+
+	if got.Reason != "" {
+		assert.Contains(t, corehttp.Reasons(), got.Reason, msg)
+	}
+
+	assert.NotContains(t, string(body), "team-", msg)
+}
+
 // TestReadiness walks the state machine through every transition and every reason, with the exact answers.
 func TestReadiness(t *testing.T) {
 	t.Parallel()
@@ -97,7 +128,7 @@ func TestReadiness(t *testing.T) {
 				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 		}},
 		{
-			"the sources that are waited for are named",
+			"the sources that are waited for are not named",
 			[]step{
 				{
 					name: "two sources are not listed yet",
@@ -110,7 +141,7 @@ func TestReadiness(t *testing.T) {
 					wantReadyz:   503,
 					wantStartz:   200,
 					wantStartBod: bodyStarted,
-					wantReadyBod: `{"ready":false,"reason":"waiting-for-flag-sets","waiting":["team-a/flagsets/","team-b/"]}`,
+					wantReadyBod: notReadyWaiting,
 				},
 				{name: "listed", status: runtimeStatus(2, 1, serving(), okObject), wantReadyz: 200,
 					wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
@@ -189,12 +220,14 @@ func TestReadiness(t *testing.T) {
 				require.NoError(t, err, stp.name)
 				assert.Equal(t, stp.wantReadyz, code, stp.name)
 				assert.JSONEq(t, stp.wantReadyBod, string(got), stp.name)
+				assertBasicProbeBody(t, got, stp.name)
 
 				code, body = ready.Started()
 				got, err = json.Marshal(body)
 				require.NoError(t, err, stp.name)
 				assert.Equal(t, stp.wantStartz, code, stp.name)
 				assert.JSONEq(t, stp.wantStartBod, string(got), stp.name)
+				assertBasicProbeBody(t, got, stp.name)
 			}
 		})
 	}
