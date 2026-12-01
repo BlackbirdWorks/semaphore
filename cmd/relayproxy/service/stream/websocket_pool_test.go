@@ -285,15 +285,17 @@ func TestWebsocketClientLeavesMidBroadcast(t *testing.T) {
 
 	stalled, leaving, staying := newStalledConn(), newMockConn(), newMockConn()
 	svc.Register(stalled, setA)
-	svc.Register(leaving, setA)
-	svc.Register(staying, setA)
 
-	// the single writer is held by the stalled client: the others wait their turn
+	// the single writer is held by the stalled client
 	svc.BroadcastFlagChanges(setA, notifier.DiffCache{})
 	awaitSignal(t, stalled.entered, "the broadcast did not reach the stalled client")
 
+	// the next broadcast waits for the others behind it, and one of them leaves before it is written
+	svc.Register(leaving, setA)
+	svc.Register(staying, setA)
+	svc.BroadcastFlagChanges(setA, notifier.DiffCache{})
 	svc.Deregister(leaving)
-	close(stalled.expire)
+	close(stalled.pass)
 
 	waitIdle(t, svc)
 

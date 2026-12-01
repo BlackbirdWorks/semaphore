@@ -55,11 +55,22 @@ server:
   `503` and retries.
 - With no drain delay all streams close together, at the stop.
 
+## Clients that cannot keep up
+
+The relay writes a change to every WebSocket client of the flag set without waiting for any of them. A client that does
+not take a message within the write timeout (ten seconds), or that has 64 messages waiting, is disconnected. It should
+reconnect and fetch the flags again: a client that reconnects loses no change. The other clients are not delayed.
+
 ## Metrics and logs
 
 - `semaphore_streams_open{transport}` is the number of open streams (`sse`, `websocket`).
 - `semaphore_streams_refused_total{transport,reason}` counts the refusals (`cap`, `draining`).
 - `semaphore_streams_max` is the cap, `0` for none. Alert on `semaphore_streams_open` near it.
+- `semaphore_streams_websocket_writes_total` counts the flag change messages that WebSocket clients took.
+- `semaphore_streams_websocket_closed_total{reason}` counts the WebSocket clients that the relay closed because they
+  did not keep up (`write_timeout`, `write_error`, `queue_full`). A steady rate means clients that read too slowly.
+- `semaphore_streams_websocket_pending_messages` is the number of messages queued for clients, and
+  `semaphore_streams_websocket_writers` the writer goroutines (at most 64).
 - The log has at most one line a minute about refusals, with the count since the last line. No key is ever in it.
 
 ## Keys in headers

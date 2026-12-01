@@ -409,29 +409,36 @@ func (w *WebsocketServiceImpl) serve(client *wsClient) {
 
 	client.mu.Unlock()
 
+	// the slow client is out before the message counts as done: whoever waits for the idle service sees the close
+	failed := w.settle(client, err, gone)
+
 	w.done(1)
 
+	if again && !failed {
+		w.schedule(client)
+	}
+}
+
+// settle counts the end of a write and closes the client when the write failed; it reports whether the client was
+// closed or is gone.
+func (w *WebsocketServiceImpl) settle(client *wsClient, err error, gone bool) bool {
 	switch {
 	case err == nil:
 		w.writes.Add(1)
+
+		return false
 	case gone:
 		// the client left or was closed while the write ran: the failure is the end of it, not a slow client
-		return
+		return true
 	case errors.Is(err, os.ErrDeadlineExceeded) || isTimeout(err):
 		w.timeouts.Add(1)
-		w.dropClient(client)
-
-		return
 	default:
 		w.writeErrors.Add(1)
-		w.dropClient(client)
-
-		return
 	}
 
-	if again {
-		w.schedule(client)
-	}
+	w.dropClient(client)
+
+	return true
 }
 
 func isTimeout(err error) bool {

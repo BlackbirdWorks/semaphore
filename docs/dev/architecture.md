@@ -175,6 +175,37 @@ replica that reads the same store gives the same date, the same event bytes and 
   is waited for. The provider scenarios of `openfeature/provider_tests` send the `ETag` and the date as the stream gave
   them, and none relies on a date that only grows.
 
+## The broadcast to WebSocket clients
+
+A change of a flag set reaches the WebSocket clients of that flag set (and only them: a client belongs to the flag set
+of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never waits for a client.
+
+- **One message for all.** The diff is encoded once with the JSON encoder of the standard library (the bytes that a
+  per-client `WriteJSON` made, newline included) and framed once as a `websocket.PreparedMessage`. Every client of the
+  flag set is handed that same message: nothing is encoded or framed per client, and no per-client byte is spliced in.
+  The payload is the same for every client of a flag set, so the wire format did not change.
+- **A queue per client.** Each client has a ring of `WebsocketQueueDepth` (64) messages, allocated when it registers.
+  A broadcast puts the message in the ring of each client and wakes a writer: the cost per client is one lock and no
+  allocation.
+- **A fixed pool of writers.** `DefaultWebsocketWriters` (64, `stream.WithWebsocketWriters`) goroutines take clients that
+  have messages, write one message each and put the client at the back of the run queue when more wait. A write is
+  network I/O, not CPU work, and a client that does not read holds its writer until the write timeout, so the pool is
+  larger than the number of cores. Writers start when there is work and end when the service closes.
+- **Order and one writer per connection.** A client is in the run queue once, so its writes are serial and in the order
+  of the broadcasts. The ping loop shares the connection mutex of `threadSafeConn`, so a ping and a broadcast never
+  interleave.
+- **The write deadline.** Each write runs under the write timeout (`stream.WithWriteTimeout`, ten seconds by default,
+  set on the connection as a deadline).
+- **The slow client rule.** A message is a diff: it can be neither merged with the next one nor dropped. A client whose
+  write fails or times out, or that has `WebsocketQueueDepth` messages waiting, is closed and removed. It reconnects and
+  fetches the state again, which is the recovery of the protocol. The others are not affected.
+- **Observable.** `WebsocketServiceImpl.Stats` counts the writes, the timeouts, the write errors, the clients closed
+  for a full queue, the messages pending and the live writers; the `semaphore_streams_websocket_*` metrics expose them.
+  `WaitIdle` waits until nothing is queued: tests use it instead of sleeping.
+- **Shutdown.** `Close` removes the clients, closes the connection of a client that is being written to (which ends its
+  write) and lets the writers close the others, each with a close frame; queued messages are dropped; it returns when
+  the writers ended.
+
 ## Layers and the import direction
 
 Every package of the module is in one layer, and a layer imports only the layers inside it. `internal/archtest` reads
