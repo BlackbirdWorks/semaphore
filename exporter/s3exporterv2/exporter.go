@@ -14,7 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
+	"github.com/blackbirdworks/semaphore/exporter/filebatch"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -95,7 +95,7 @@ func (f *Exporter) Export(
 
 	// We call the File data exporter to get the file in the right format.
 	// Files will be put in the temp directory, so we will be able to upload them to export from there.
-	fileExporter := fileexporter.Exporter{
+	batch := filebatch.Writer{
 		Format:                  f.Format,
 		OutputDir:               outputDir,
 		Filename:                f.Filename,
@@ -103,7 +103,7 @@ func (f *Exporter) Export(
 		ParquetCompressionCodec: f.ParquetCompressionCodec,
 	}
 
-	err = fileExporter.Export(ctx, logger, events)
+	err = batch.Write(events)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for S3: %w", err)
 	}

@@ -6,29 +6,20 @@ import (
 	"fmt"
 	"iter"
 	"strconv"
-	"strings"
 
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
-// cmdGet is the name of the command that reads a version key.
+// The snapshot limits are the ones of package redisproto.
 const (
-	cmdGet   = "GET"
-	cmdSScan = "SSCAN"
+	// ScanCount is the COUNT hint of each SSCAN page of [Provider.Members].
+	ScanCount = redisproto.ScanCount
+	// MaxScanPages is the most pages that one scan may take.
+	MaxScanPages = redisproto.MaxScanPages
 )
-
-// ScanCount is the COUNT hint of each SSCAN page of [Provider.Members].
-const ScanCount = 1000
-
-// MaxScanPages is the most pages that one scan may take: a store that keeps answering pages (a cursor loop) fails the
-// scan instead of running for ever. At a COUNT of 1000 it is a set of more than a billion members.
-const MaxScanPages = 1 << 20
-
-// versionPrefix is put before a value that was read from a version key, so that no stored value can be equal to
-// [segment.AbsentVersion], the token of a version key that does not exist.
-const versionPrefix = "v:"
 
 var (
 	_ segment.SnapshotSource = (*Provider)(nil)
@@ -42,7 +33,7 @@ func isSnapshotCommand(cmd valkey.Completed) bool { return isSnapshotWords(cmd.C
 
 // isSnapshotWords is isSnapshotCommand on the words of a command.
 func isSnapshotWords(words []string) bool {
-	return len(words) > 0 && (words[0] == cmdSScan || words[0] == cmdGet)
+	return len(words) > 0 && (words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet)
 }
 
 // run sends one command under the timeout of the provider (a pinned read does not matter here: the client never sends
@@ -125,7 +116,7 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		return "", fmt.Errorf("%w: version of %q: %w", ErrProtocol, name, err)
 	}
 
-	return versionPrefix + token, nil
+	return redisproto.VersionPrefix + token, nil
 }
 
 // Members implements [segment.SnapshotSource] for the set layout: SSCAN pages of ScanCount members, streamed as they
@@ -170,7 +161,7 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 
 	for pages := 0; ; pages++ {
 		if pages >= MaxScanPages {
-			return seen, p.badPage(name, errTooManyPages, yield)
+			return seen, p.badPage(name, redisproto.ErrTooManyPages, yield)
 		}
 
 		res, err := p.run(ctx, func(b valkey.Builder) valkey.Completed {
@@ -200,7 +191,7 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 		}
 
 		if next == cursor {
-			return seen, p.badPage(name, errCursorLoop, yield)
+			return seen, p.badPage(name, redisproto.ErrCursorLoop, yield)
 		}
 
 		cursor = next
@@ -215,37 +206,27 @@ func (p *Provider) badPage(name string, cause error, yield func(string, error) b
 	return false
 }
 
-// scanReplyLen is the length of the reply of SSCAN: the cursor and the list.
-const scanReplyLen = 2
-
-var (
-	errScanShape    = errors.New("a scan reply is not a cursor and a list of strings")
-	errScanCursor   = errors.New("the cursor of a scan reply is not a number")
-	errCursorLoop   = errors.New("the scan returned the cursor that it was sent")
-	errTooManyPages = errors.New("the scan took more pages than the limit")
-)
-
 // scanPage reads the reply of SSCAN strictly, without the coercions of AsScanEntry (it turns a member that is not a
 // string into an empty one): a cursor that is a non-empty string of digits, and a list of strings.
 func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 	msgs, err := res.ToArray()
-	if err != nil || len(msgs) != scanReplyLen {
-		return 0, nil, errScanShape
+	if err != nil || len(msgs) != redisproto.ScanReplyLen {
+		return 0, nil, redisproto.ErrScanShape
 	}
 
 	text, err := msgs[0].ToString()
 	if err != nil {
-		return 0, nil, errScanShape
+		return 0, nil, redisproto.ErrScanShape
 	}
 
 	cursor, err := strconv.ParseUint(text, 10, 64)
 	if err != nil {
-		return 0, nil, errScanCursor
+		return 0, nil, redisproto.ErrScanCursor
 	}
 
 	items, err := msgs[1].ToArray()
 	if err != nil {
-		return 0, nil, errScanShape
+		return 0, nil, redisproto.ErrScanShape
 	}
 
 	members := make([]string, 0, len(items))
@@ -253,7 +234,7 @@ func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 	for _, item := range items {
 		member, itemErr := item.ToString()
 		if itemErr != nil {
-			return 0, nil, errScanShape
+			return 0, nil, redisproto.ErrScanShape
 		}
 
 		members = append(members, member)
@@ -262,10 +243,10 @@ func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 	return cursor, members, nil
 }
 
-// isWrongType reports whether the store answered that the key holds another kind of value: an error about one set, not
-// of the store (a loading store or a cluster that is down answers other errors).
+// isWrongType reports whether the store answered that the key holds another kind of value, see
+// [redisproto.IsWrongTypeReply].
 func isWrongType(err error) bool {
 	verr, ok := valkey.IsValkeyErr(err)
 
-	return ok && strings.HasPrefix(verr.Error(), "WRONGTYPE")
+	return ok && redisproto.IsWrongTypeReply(verr.Error())
 }

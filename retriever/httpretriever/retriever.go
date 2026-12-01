@@ -6,20 +6,17 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
-	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 var (
-	errRequestTo                  = errors.New("request to")
 	errHTTPDefaultTransportIs     = errors.New("http default transport is")
 	errClientCertificateAndClient = errors.New("client certificate and client key must be provided together")
 	errFailedToParseCA            = errors.New("failed to parse CA certificate")
@@ -103,19 +100,12 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
-	resp, err := shared.CallHTTPAPI(ctx, r.URL, r.Method, r.Body, r.Timeout, r.Header, r.httpClient)
+	body, err := shared.Fetch(ctx, &shared.Request{
+		Client: r.httpClient, Header: r.Header, URL: r.URL, Method: r.Method, Body: r.Body, Timeout: r.Timeout,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("fetch HTTP flag file: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= http.StatusBadRequest {
-		return nil, fmt.Errorf("%w %s failed with code %d", errRequestTo, urlredact.RedactURL(r.URL), resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read HTTP response body: %w", err)
+		// Fetch names what failed: the text of the error stays the one of the retriever before the split
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	return body, nil

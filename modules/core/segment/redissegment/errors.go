@@ -5,54 +5,36 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
-// Class is the kind of failure of a call.
-type Class uint8
+// The types, the classes and the layouts of package redisproto, which the two Redis-protocol providers share. They
+// are aliases, so a value is the same type in redissegment and in valkeysegment.
+type (
+	// Class is the kind of failure of a call.
+	Class = redisproto.Class
+	// Observation describes one call of Contains.
+	Observation = redisproto.Observation
+	// Observer receives one Observation per call of Contains.
+	Observer = redisproto.Observer
+	// Stats is a snapshot of the counters of [Counters].
+	Stats = redisproto.Stats
+	// Counters is an [Observer] that counts with atomics.
+	Counters = redisproto.Counters
+)
 
+// The failure classes.
 const (
-	// ClassNone means no failure.
-	ClassNone Class = iota
-	// ClassCanceled means the context of the caller ended (cancelled or its own deadline passed).
-	ClassCanceled
-	// ClassTimeout means the per-call timeout of the provider (or a network timeout) passed.
-	ClassTimeout
-	// ClassUnavailable means the store could not be reached or the connection broke.
-	ClassUnavailable
-	// ClassServer means the store answered with an error (no permission, wrong key type, loading, cluster down).
-	ClassServer
-	// ClassProtocol means the store answered with a reply that is not the one the command returns.
-	ClassProtocol
-
-	numClasses
+	ClassNone        = redisproto.ClassNone
+	ClassCanceled    = redisproto.ClassCanceled
+	ClassTimeout     = redisproto.ClassTimeout
+	ClassUnavailable = redisproto.ClassUnavailable
+	ClassServer      = redisproto.ClassServer
+	ClassProtocol    = redisproto.ClassProtocol
 )
 
 // Classes lists the failure classes, ClassNone excluded.
-func Classes() []Class {
-	return []Class{ClassCanceled, ClassTimeout, ClassUnavailable, ClassServer, ClassProtocol}
-}
-
-// String implements [fmt.Stringer].
-func (c Class) String() string {
-	switch c {
-	case ClassNone:
-		return "none"
-	case ClassCanceled:
-		return "canceled"
-	case ClassTimeout:
-		return "timeout"
-	case ClassUnavailable:
-		return "unavailable"
-	case ClassServer:
-		return "server"
-	case ClassProtocol:
-		return "protocol"
-	case numClasses:
-		return "invalid"
-	}
-
-	return "invalid"
-}
+func Classes() []Class { return redisproto.Classes() }
 
 var (
 	// ErrCanceled is wrapped by a LookupError of ClassCanceled.
@@ -62,9 +44,9 @@ var (
 	// ErrUnavailable is wrapped by a LookupError of ClassUnavailable.
 	ErrUnavailable = errors.New("redis segment: store unavailable")
 	// ErrServer is wrapped by a LookupError of ClassServer.
-	ErrServer = answeredError("redis segment: store returned an error")
+	ErrServer = answeredError{"redis segment: store returned an error"}
 	// ErrProtocol is wrapped by a LookupError of ClassProtocol.
-	ErrProtocol = answeredError("redis segment: unexpected reply")
+	ErrProtocol = answeredError{"redis segment: unexpected reply"}
 
 	// ErrInvalidOptions is wrapped by the errors of options that are not valid.
 	ErrInvalidOptions = errors.New("redis segment: invalid options")
@@ -123,19 +105,13 @@ func (e *LookupError) Unwrap() error {
 		return ErrServer
 	case ClassProtocol:
 		return ErrProtocol
-	case ClassNone, numClasses:
+	case ClassNone:
 		return nil
 	}
 
 	return nil
 }
 
-// answeredError is the class of a failure in which the store answered with an error about one set: the store works (see
-// [segment.IsStoreAnswered]).
-type answeredError string
-
-// Error implements error.
-func (e answeredError) Error() string { return string(e) }
-
-// StoreAnswered implements the interface of [segment.IsStoreAnswered].
-func (answeredError) StoreAnswered() bool { return true }
+// answeredError is the class of a failure in which the store answered with an error about one set: the store works
+// (see [segment.IsStoreAnswered]).
+type answeredError struct{ redisproto.AnsweredError }

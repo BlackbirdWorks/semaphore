@@ -11,7 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
-	"github.com/blackbirdworks/semaphore/retriever/httpretriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 var (
@@ -79,18 +79,14 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		header.Add("Private-Token", r.GitlabToken)
 	}
 
-	httpRetriever := httpretriever.Retriever{
-		URL:     parsedURL.String(),
-		Method:  http.MethodGet,
-		Header:  header,
-		Timeout: r.Timeout,
+	client := r.httpClient
+	if client == nil {
+		client = httpclient.NewHTTPClient(r.Timeout, nil)
 	}
 
-	if r.httpClient != nil {
-		httpRetriever.SetHTTPClient(r.httpClient)
-	}
-
-	content, err := httpRetriever.Retrieve(ctx)
+	content, err := shared.Fetch(ctx, &shared.Request{
+		Client: client, Header: header, URL: parsedURL.String(), Method: http.MethodGet, Timeout: r.Timeout,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("retrieve GitLab file: %w", err)
 	}

@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
@@ -47,8 +47,8 @@ type Target struct {
 	Name string
 	// Key is the key of the set, or the prefix of the member keys.
 	Key string
-	// Layout is redissegment.LayoutSet (or empty) or redissegment.LayoutKeys.
-	Layout redissegment.Layout
+	// Layout is redisproto.LayoutSet (or empty) or redisproto.LayoutKeys.
+	Layout redisproto.Layout
 	// VersionKey is the key that the relay polls for a change, empty for none.
 	VersionKey string
 	// Normalize is the normalization of the ids that the relay applies before a lookup.
@@ -168,7 +168,7 @@ func Import(ctx context.Context, store Store, target *Target, src Source, opts I
 		return nil, err
 	}
 
-	if target.Layout == redissegment.LayoutKeys {
+	if target.Layout == redisproto.LayoutKeys {
 		return nil, ErrKeysLayout
 	}
 

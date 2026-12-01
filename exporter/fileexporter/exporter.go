@@ -4,26 +4,15 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
-	"runtime"
-	"strings"
-	"sync"
-	"text/template"
-
-	"github.com/xitongsys/parquet-go-source/local"
-	"github.com/xitongsys/parquet-go/parquet"
-	"github.com/xitongsys/parquet-go/writer"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/filebatch"
 )
 
 var _ exporter.Exporter = &Exporter{}
 
 // Exporter writes evaluation events to local files.
 type Exporter struct {
-	parsedCSVTemplate *template.Template
-	filenameTemplate  *template.Template
 	// Format is the output format you want in your exported file.
 	// Available format are JSON, CSV, and Parquet.
 	// Default: JSON
@@ -50,7 +39,7 @@ type Exporter struct {
 	// Available options https://github.com/apache/parquet-format/blob/master/Compression.md
 	// Default: SNAPPY
 	ParquetCompressionCodec string
-	initTemplates           sync.Once
+	writer                  filebatch.Writer
 }
 
 // Export is saving a collection of events in a file.
@@ -59,203 +48,26 @@ func (f *Exporter) Export(
 	_ *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
-	// Parse the template only once
-	f.initTemplates.Do(func() {
-		f.parsedCSVTemplate = exporter.ParseTemplate(
-			"csvFormat",
-			f.CsvTemplate,
-			exporter.DefaultCsvTemplate,
-		)
-		f.filenameTemplate = exporter.ParseTemplate(
-			"filenameFormat",
-			f.Filename,
-			exporter.DefaultFilenameTemplate,
-		)
-	})
+	// The writer parses the templates on its first batch only, as the exporter always did.
+	f.writer.Format = f.Format
+	f.writer.OutputDir = f.OutputDir
+	f.writer.Filename = f.Filename
+	f.writer.CsvTemplate = f.CsvTemplate
+	f.writer.ParquetCompressionCodec = f.ParquetCompressionCodec
 
-	// Default format for the output
-	if f.Format == "" {
-		f.Format = "json"
-	}
+	err := f.writer.Write(events)
+	f.Format = f.writer.Format
 
-	f.Format = strings.ToLower(f.Format)
-
-	// Get the filename
-	filename, err := exporter.ComputeFilename(f.filenameTemplate, f.Format)
 	if err != nil {
-		return fmt.Errorf("compute export filename: %w", err)
+		// the writer names what failed: the text of the error stays the one of the exporter before the split
+		return fmt.Errorf("%w", err)
 	}
 
-	// Handle empty OutputDir and remove trailing slash
-	outputDir := strings.TrimRight(f.OutputDir, "/")
-
-	var filePath string
-	if outputDir == "" {
-		filePath = filename
-	} else {
-		// Ensure OutputDir exists or create it
-		//nolint:gosec // G302/G304: the path is chosen by the operator
-		mkdirAllErr := os.MkdirAll(outputDir, 0o755)
-		if mkdirAllErr != nil {
-			return fmt.Errorf("failed to create output directory: %w", mkdirAllErr)
-		}
-
-		filePath = filepath.Join(outputDir, filename)
-	}
-
-	if f.Format == "parquet" {
-		return f.writeParquet(filePath, events)
-	}
-
-	return f.writeFile(filePath, events)
+	return nil
 }
 
 // IsBulk return false if we should directly send the data as soon as it is produce
 // and true if we collect the data to send them in bulk.
 func (*Exporter) IsBulk() bool {
 	return true
-}
-
-func (f *Exporter) writeFile(filePath string, events []exporter.ExportableEvent) error {
-	//nolint:gosec // G302/G304: the path is chosen by the operator
-	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return fmt.Errorf("open export file %s: %w", filePath, err)
-	}
-	defer func() { _ = file.Close() }()
-
-	for _, event := range events {
-		var (
-			line     []byte
-			innerErr error
-		)
-
-		// Convert the line in the right format
-		switch f.Format {
-		case "csv":
-			line, innerErr = event.FormatInCSV(f.parsedCSVTemplate)
-		default:
-			line, innerErr = event.FormatInJSON()
-		}
-
-		// Handle error and write line into the file
-		if innerErr != nil {
-			return fmt.Errorf("impossible to format the event in %s: %w", f.Format, innerErr)
-		}
-
-		_, errWrite := file.Write(line)
-		if errWrite != nil {
-			return fmt.Errorf("error while writing the export file: %w", errWrite)
-		}
-	}
-
-	return nil
-}
-
-func (f *Exporter) writeParquet(filePath string, events []exporter.ExportableEvent) error {
-	parquetFeatureEvents := make([]exporter.FeatureEvent, 0)
-	parquetTrackingEvents := make([]exporter.TrackingEvent, 0)
-
-	for _, event := range events {
-		switch typedEvent := any(event).(type) {
-		case *exporter.FeatureEvent:
-			if typedEvent != nil {
-				parquetFeatureEvents = append(parquetFeatureEvents, *typedEvent)
-			}
-		case *exporter.TrackingEvent:
-			if typedEvent != nil {
-				parquetTrackingEvents = append(parquetTrackingEvents, *typedEvent)
-			}
-		default:
-			// do nothing
-		}
-	}
-
-	if len(parquetTrackingEvents) > 0 {
-		return f.writeParquetTrackingEvent(filePath, parquetTrackingEvents)
-	}
-
-	return f.writeParquetFeatureEvent(filePath, parquetFeatureEvents)
-}
-
-// writeParquetFeatureEvent writes the feature events in a parquet file.
-func (f *Exporter) writeParquetFeatureEvent(filePath string, events []exporter.FeatureEvent) error {
-	fileWriter, err := local.NewLocalFileWriter(filePath)
-	if err != nil {
-		return fmt.Errorf("create parquet file writer: %w", err)
-	}
-	defer func() { _ = fileWriter.Close() }()
-
-	pqWriter, err := writer.NewParquetWriter(fileWriter, new(exporter.FeatureEvent), int64(runtime.NumCPU()))
-	if err != nil {
-		return fmt.Errorf("create parquet feature writer: %w", err)
-	}
-
-	pqWriter.CompressionType = parquet.CompressionCodec_SNAPPY
-
-	ct, compressionCodecFromStringErr := parquet.CompressionCodecFromString(f.ParquetCompressionCodec)
-	if compressionCodecFromStringErr == nil {
-		pqWriter.CompressionType = ct
-	}
-
-	for i := range events {
-		event := &events[i]
-
-		eventValue, convertValueForParquetErr := event.ConvertValueForParquet()
-		if convertValueForParquetErr != nil {
-			return fmt.Errorf("convert event value for parquet: %w", convertValueForParquetErr)
-		}
-
-		event.Value = eventValue
-
-		convertValueForParquetErr = pqWriter.Write(event)
-		if convertValueForParquetErr != nil {
-			return fmt.Errorf("error while writing the parquet export file: %w", convertValueForParquetErr)
-		}
-	}
-
-	err = pqWriter.WriteStop()
-	if err != nil {
-		return fmt.Errorf("stop parquet feature writer: %w", err)
-	}
-
-	return nil
-}
-
-// writeParquetTrackingEvent writes the tracking events in a parquet file.
-func (f *Exporter) writeParquetTrackingEvent(
-	filePath string,
-	events []exporter.TrackingEvent,
-) error {
-	fileWriter, err := local.NewLocalFileWriter(filePath)
-	if err != nil {
-		return fmt.Errorf("create parquet file writer: %w", err)
-	}
-	defer func() { _ = fileWriter.Close() }()
-
-	pqWriter, err := writer.NewParquetWriter(fileWriter, new(exporter.TrackingEvent), int64(runtime.NumCPU()))
-	if err != nil {
-		return fmt.Errorf("create parquet tracking writer: %w", err)
-	}
-
-	pqWriter.CompressionType = parquet.CompressionCodec_SNAPPY
-
-	ct, compressionCodecFromStringErr := parquet.CompressionCodecFromString(f.ParquetCompressionCodec)
-	if compressionCodecFromStringErr == nil {
-		pqWriter.CompressionType = ct
-	}
-
-	for _, event := range events {
-		err = pqWriter.Write(event)
-		if err != nil {
-			return fmt.Errorf("error while writing the parquet export file: %w", err)
-		}
-	}
-
-	err = pqWriter.WriteStop()
-	if err != nil {
-		return fmt.Errorf("stop parquet tracking writer: %w", err)
-	}
-
-	return nil
 }

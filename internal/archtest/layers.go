@@ -39,6 +39,13 @@ type LayerSpec struct {
 	// SameUnit is the layer whose packages may import a package of the same layer only inside the same unit: the
 	// adapters never import each other.
 	SameUnit Layer
+	// TestLayers are the layers whose test files are read too: a test of such a layer may import only what the layer
+	// may import, so a test of the innermost layers does not pull an outer one in. The test files of the other layers
+	// are not read (they use the doubles and the tools of the testsupport layer).
+	TestLayers []Layer
+	// TestSupport is the layer of the doubles and the fixtures: a test file of a TestLayers layer may import it, and
+	// the layers that its own layer may import, nothing else.
+	TestSupport Layer
 	// Rules put the packages into layers.
 	Rules []LayerRule
 }
@@ -107,15 +114,22 @@ func (s *LayerSpec) permits(from Layer, fromUnit string, to Layer, toUnit string
 	return slices.Contains(s.Allowed[from], to)
 }
 
+// permitsSite is permits for one import: a test file of a layer may also import the testsupport layer.
+func (s *LayerSpec) permitsSite(site *importSite, from Layer, fromUnit string, to Layer, toUnit string) bool {
+	return s.permits(from, fromUnit, to, toUnit) || (site.test && to == s.TestSupport)
+}
+
 // importSite is one import of a package of the module by a file of the module.
 type importSite struct {
 	from string
 	to   string
 	file string
 	line int
+	test bool
 }
 
-// CheckLayers reads the imports of the non-test files of the module in dir, over the builds, and reports every import
+// CheckLayers reads the imports of the non-test files of the module in dir (and the test files of the layers of
+// the spec's TestLayers), over the builds, and reports every import
 // that the spec does not allow and the allow-list does not list: a package that no rule puts in a layer, an import that
 // goes against the direction, and an entry of the allow-list that matches nothing (or fewer imports than it says).
 // Only the import declarations are read, so the check costs one `go list` for each build.
@@ -131,7 +145,7 @@ func CheckLayers(
 		return nil, fmt.Errorf("%w: %w", ErrLoad, err)
 	}
 
-	sites, packages, err := readImports(ctx, root, builds)
+	sites, packages, err := readImports(ctx, root, builds, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +168,7 @@ func CheckLayers(
 		fromLayer, fromUnit, okFrom := spec.layerOf(site.from)
 		toLayer, toUnit, okTo := spec.layerOf(site.to)
 
-		if !okFrom || !okTo || spec.permits(fromLayer, fromUnit, toLayer, toUnit) {
+		if !okFrom || !okTo || spec.permitsSite(&site, fromLayer, fromUnit, toLayer, toUnit) {
 			continue
 		}
 
@@ -220,9 +234,15 @@ func staleImports(allow []AllowedImport, used []int) []Finding {
 // readImports lists the packages of each build and reads the import declarations of their non-test files. A file that
 // several builds see is read once. It returns the imports of the module, sorted by file and line, and the relative
 // paths of the packages that it saw.
-func readImports(ctx context.Context, root string, builds []Build) ([]importSite, map[string]struct{}, error) {
+func readImports(
+	ctx context.Context,
+	root string,
+	builds []Build,
+	spec *LayerSpec,
+) ([]importSite, map[string]struct{}, error) {
 	reader := &importReader{
 		root:     root,
+		spec:     spec,
 		fset:     token.NewFileSet(),
 		seen:     map[string]bool{},
 		packages: map[string]struct{}{},
@@ -256,6 +276,7 @@ type importReader struct {
 	fset     *token.FileSet
 	seen     map[string]bool
 	packages map[string]struct{}
+	spec     *LayerSpec
 	root     string
 	sites    []importSite
 }
@@ -271,7 +292,18 @@ func (r *importReader) read(pkgs []listedPackage) error {
 		rel := relativePath(pkg.Module.Path, pkg.ImportPath)
 		r.packages[rel] = struct{}{}
 
-		for _, name := range pkg.GoFiles {
+		files := slices.Clone(pkg.GoFiles)
+		isTest := map[string]bool{}
+
+		layer, _, known := r.spec.layerOf(rel)
+		if known && slices.Contains(r.spec.TestLayers, layer) {
+			for _, name := range slices.Concat(pkg.TestGoFiles, pkg.XTestGoFiles) {
+				files = append(files, name)
+				isTest[name] = true
+			}
+		}
+
+		for _, name := range files {
 			path := filepath.Join(pkg.Dir, name)
 			if r.seen[path] {
 				continue
@@ -282,6 +314,10 @@ func (r *importReader) read(pkgs []listedPackage) error {
 			found, err := fileImports(r.fset, r.root, pkg.Module.Path, rel, path)
 			if err != nil {
 				return err
+			}
+
+			for i := range found {
+				found[i].test = isTest[name]
 			}
 
 			r.sites = append(r.sites, found...)

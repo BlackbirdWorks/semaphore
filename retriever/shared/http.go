@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -18,9 +19,7 @@ const (
 	defaultHTTPTimeout = 10 * time.Second
 )
 
-var (
-	errURLIsAMandatory = errors.New("URL is a mandatory parameter when using httpretriever.Retriever")
-)
+var errURLIsAMandatory = errors.New("URL is a mandatory parameter when using httpretriever.Retriever")
 
 // CallHTTPAPI is the default function to make an HTTP call in the retrievers.
 func CallHTTPAPI(
@@ -28,7 +27,8 @@ func CallHTTPAPI(
 	url, method, body string,
 	timeout time.Duration,
 	header http.Header,
-	httpClient httpclient.HTTPClient) (*http.Response, error) {
+	httpClient httpclient.HTTPClient,
+) (*http.Response, error) {
 	if timeout <= 0 {
 		timeout = defaultHTTPTimeout
 	}
@@ -66,4 +66,44 @@ func CallHTTPAPI(
 	}
 
 	return resp, nil
+}
+
+// errRequestTo starts the error of a response with an error status.
+var errRequestTo = errors.New("request to")
+
+// Request is one HTTP call of a retriever that reads a flag file: see [Fetch].
+type Request struct {
+	// Client sends the request. A nil client is created with the Timeout, as [CallHTTPAPI] does.
+	Client httpclient.HTTPClient
+	// Header is sent with the request.
+	Header http.Header
+	// URL is the address to call. It is mandatory.
+	URL string
+	// Method is the HTTP method, GET when empty.
+	Method string
+	// Body is the body of the request, empty by default.
+	Body string
+	// Timeout bounds the call when no client is given, 10 seconds when not positive.
+	Timeout time.Duration
+}
+
+// Fetch sends the request and returns the body of the response: the call of the HTTP retriever and of the retrievers
+// that wrap it. A status of 400 or more is an error that names the URL without its secrets and the status.
+func Fetch(ctx context.Context, req *Request) ([]byte, error) {
+	resp, err := CallHTTPAPI(ctx, req.URL, req.Method, req.Body, req.Timeout, req.Header, req.Client)
+	if err != nil {
+		return nil, fmt.Errorf("fetch HTTP flag file: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, fmt.Errorf("%w %s failed with code %d", errRequestTo, urlredact.RedactURL(req.URL), resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read HTTP response body: %w", err)
+	}
+
+	return body, nil
 }

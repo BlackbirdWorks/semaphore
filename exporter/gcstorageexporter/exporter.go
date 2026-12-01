@@ -13,7 +13,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
+	"github.com/blackbirdworks/semaphore/exporter/filebatch"
 )
 
 var (
@@ -86,9 +86,9 @@ func (f *Exporter) Export(
 	}
 	defer func() { _ = os.RemoveAll(outputDir) }()
 
-	// We call the File data exporter to get the file in the right format.
+	// We call the file batch writer to get the file in the right format.
 	// Files will be put in the temp directory, so we will be able to upload them to S3 from there.
-	fileExporter := fileexporter.Exporter{
+	batch := filebatch.Writer{
 		Format:                  f.Format,
 		OutputDir:               outputDir,
 		Filename:                f.Filename,
@@ -96,7 +96,7 @@ func (f *Exporter) Export(
 		ParquetCompressionCodec: f.ParquetCompressionCodec,
 	}
 
-	err = fileExporter.Export(ctx, logger, events)
+	err = batch.Write(events)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for GCS: %w", err)
 	}

@@ -1,4 +1,4 @@
-package logsnotifier
+package notification
 
 import (
 	"log/slog"
@@ -6,19 +6,18 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
-const (
-	keyField = "key"
-)
+// keyField is the log attribute that carries the key of the flag.
+const keyField = "key"
 
-var _ notifier.Notifier = &Notifier{}
+var _ notifier.Notifier = &LogNotifier{}
 
-// Notifier is the component in charge of sending flag changes to the logs.
-type Notifier struct {
+// LogNotifier is the notifier that the engine always has: it writes the flag changes to the logs.
+type LogNotifier struct {
 	Logger *slog.Logger
 }
 
 // Notify is the notifying all the changes to the notifier.
-func (c *Notifier) Notify(diff notifier.DiffCache) error {
+func (c *LogNotifier) Notify(diff notifier.DiffCache) error {
 	for key := range diff.Deleted {
 		c.Logger.Info("flag removed", slog.String(keyField, key))
 	}

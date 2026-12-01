@@ -51,20 +51,23 @@ func repositoryLayers() *archtest.LayerSpec {
 			},
 		},
 		SameUnit: layerAdapter,
-		Rules:    repositoryRules(),
+		// the tests of the two innermost layers may not pull an outer layer in
+		TestLayers:  []archtest.Layer{layerPkgs, layerDomain},
+		TestSupport: layerTestSupport,
+		Rules:       repositoryRules(),
 	}
 }
 
 // The packages that several entries of the tables name.
 const (
-	pkgRetriever    = "retriever"
-	pkgRedis        = "modules/core/segment/redissegment"
-	pkgValkey       = "modules/core/segment/valkeysegment"
-	pkgPolling      = "cmd/relayproxy/flagsource/polling"
-	pkgBootstrap    = "cmd/relayproxy/bootstrap"
-	pkgMetric       = "cmd/relayproxy/metric"
-	pkgStores       = "internal/manifestreader"
-	pkgFileExporter = "exporter/fileexporter"
+	pkgRetriever = "retriever"
+	pkgRedis     = "modules/core/segment/redissegment"
+	pkgValkey    = "modules/core/segment/valkeysegment"
+	pkgPolling   = "cmd/relayproxy/flagsource/polling"
+	pkgBootstrap = "cmd/relayproxy/bootstrap"
+	pkgMetric    = "cmd/relayproxy/metric"
+	pkgStores    = "internal/manifestreader"
+	pkgCache     = "internal/cache"
 )
 
 // The adapters that are one unit of several packages.
@@ -112,6 +115,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "cmd/relayproxy/flagsource", Layer: layerPort},
 
 		{Path: "retriever/shared", Layer: layerSupport},
+		{Path: "exporter/filebatch", Layer: layerSupport},
 		{Path: "cmdhelpers/cmdlog", Layer: layerSupport},
 		{Path: "cmdhelpers/buildinfo", Layer: layerSupport},
 		{Path: "cmdhelpers/err", Layer: layerSupport},
@@ -119,6 +123,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/connection/internal/...", Layer: layerSupport},
 		{Path: "internal/manifestreader/internal/...", Layer: layerSupport},
 		{Path: "internal/manifestreader/ambientauth", Layer: layerSupport},
+		{Path: "modules/core/segment/redisproto", Layer: layerSupport},
 
 		{Path: "retriever/...", Layer: layerAdapter, PerChild: true},
 		{Path: "exporter/...", Layer: layerAdapter, PerChild: true},
@@ -171,10 +176,6 @@ func keptImports() []archtest.AllowedImport {
 			"package per adapter' gives each adapter its own options package, and the bootstrap stops naming them"
 		metricsNameAdapters = "the metrics read the counters of the adapters; the adapters publish them through the " +
 			"port (stats) in the step 'one package per adapter', and the metrics stop naming the adapter"
-		sharedExporterBase = "the file based exporters share the file exporter, a sibling package; it moves to a " +
-			"shared package of the exporters in the step 'one package per adapter'"
-		redisTypes = "the valkey provider and the segment admin use the options, classes and key layout of the redis " +
-			"provider; those types move to a shared package of the segment providers in the step 'one package per adapter'"
 	)
 
 	return []archtest.AllowedImport{
@@ -187,22 +188,15 @@ func keptImports() []archtest.AllowedImport {
 		{From: pkgMetric, To: "internal/connection", Reason: metricsNameAdapters},
 		{From: pkgMetric, To: "internal/eventaccel", Reason: metricsNameAdapters},
 		{From: pkgMetric, To: pkgStores, Reason: metricsNameAdapters},
-		{From: "exporter/azureexporter", To: pkgFileExporter, Reason: sharedExporterBase},
-		{From: "exporter/gcstorageexporter", To: pkgFileExporter, Reason: sharedExporterBase},
-		{From: "exporter/s3exporterv2", To: pkgFileExporter, Reason: sharedExporterBase},
 		{
-			From: "retriever/gitlabretriever",
-			To:   "retriever/httpretriever",
-			Reason: "the GitLab retriever wraps the HTTP retriever; the shared HTTP call moves to retriever/shared in " +
-				"the step 'one package per adapter'",
+			From: "controlplane", To: pkgCache, Count: 2,
+			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +
+				"the flag document model, like the one of the retriever manager below",
 		},
-		{From: pkgValkey, To: pkgRedis, Count: 3, Reason: redisTypes},
-		{From: "modules/core/segment/segmentadmin", To: pkgRedis, Count: 3, Reason: redisTypes},
 		{
-			From: ".",
-			To:   "notifier/logsnotifier",
-			Reason: "the engine adds the log notifier when none is configured; the default moves to the wiring in the " +
-				"step 'one package per adapter'",
+			From: "modules/core/flagdef", To: pkgCache, Count: 2,
+			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +
+				"the flag document model, like the one of the retriever manager below",
 		},
 		{
 			From: pkgRetriever, To: "retriever/fileretriever",
@@ -210,7 +204,7 @@ func keptImports() []archtest.AllowedImport {
 				"manager takes the retriever from its caller in the step 'one package per adapter'",
 		},
 		{
-			From: pkgRetriever, To: "internal/cache",
+			From: pkgRetriever, To: pkgCache,
 			Reason: "the retriever manager decodes the files with the cache's converter; the converter moves to the " +
 				"domain with the flag document model in the step 'one package per adapter'",
 		},

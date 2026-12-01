@@ -170,7 +170,8 @@ replica that reads the same store gives the same date, the same event bytes and 
 
 Every package of the module is in one layer, and a layer imports only the layers inside it. `internal/archtest` reads
 the imports of the non-test files (the same builds as the assertion check) and fails for an import against the
-direction. The table is data in `internal/archtest/repo_layers_test.go`: a path pattern for each layer, and the layers
+direction. For the two innermost layers (`pkgs` and `domain`) it reads the test files too: a test there may use the
+doubles and fixtures of `testsupport`, and nothing from an outer layer. The table is data in `internal/archtest/repo_layers_test.go`: a path pattern for each layer, and the layers
 that each one may import.
 
 | Layer | What is in it | May import |
@@ -208,9 +209,11 @@ that each one may import.
 The imports that go against the direction today are listed in `keptImports` of the same file: the importing package,
 the imported package, the number of files that import it, and the reason with what removes it. The list only shrinks: a
 new violation is not added to it, it is fixed. An entry whose import is gone fails the test (remove it), and so does an
-entry with too high a count. The entries are the work of the next step of the issue #226, one package for each adapter:
-the stores of the flag set files (`internal/manifestreader`) split, the redis and valkey segment providers share a
-package, the file exporters share a package, and the bootstrap file stops naming the adapters it configures.
+entry with too high a count. The entries are the work of the next steps of the issue #226, one package for each adapter:
+the stores of the flag set files (`internal/manifestreader`) split, the bootstrap file stops naming the adapters it
+configures, and the flag document converter and the retriever manager move out of the port and the cache packages.
+The segment providers share `modules/core/segment/redisproto`, the object-store exporters share `exporter/filebatch`,
+and the retrievers that fetch over HTTP share `retriever/shared`.
 
 ## Ports and capabilities
 

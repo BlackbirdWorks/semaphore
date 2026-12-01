@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
@@ -153,9 +153,9 @@ func (run *importRun) apply(ctx context.Context, remove bool) error {
 	run.maybe = true // from here on, a lost reply may hide a batch that was applied
 
 	switch {
-	case run.target.Layout == redissegment.LayoutKeys && remove:
+	case run.target.Layout == redisproto.LayoutKeys && remove:
 		count, _, err = run.store.Unlink(ctx, prefixed(run.target.Key, run.batch)...)
-	case run.target.Layout == redissegment.LayoutKeys:
+	case run.target.Layout == redisproto.LayoutKeys:
 		count, err = run.store.SetKeys(ctx, prefixed(run.target.Key, run.batch))
 	default:
 		keys, keysErr := ImportKeys(run.target.Key, "")
@@ -220,7 +220,7 @@ func Stat(ctx context.Context, store Store, target *Target, scanLimit int) (*Sta
 	out := &Stats{}
 
 	var err error
-	if target.Layout == redissegment.LayoutKeys {
+	if target.Layout == redisproto.LayoutKeys {
 		err = statKeys(ctx, store, target, scanLimit, out)
 	} else {
 		err = statSet(ctx, store, target, out)
@@ -230,7 +230,7 @@ func Stat(ctx context.Context, store Store, target *Target, scanLimit int) (*Sta
 		return nil, err
 	}
 
-	if target.Layout != redissegment.LayoutKeys {
+	if target.Layout != redisproto.LayoutKeys {
 		keys, keysErr := ImportKeys(target.Key, "")
 		if keysErr != nil {
 			return nil, keysErr
