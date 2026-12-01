@@ -392,6 +392,15 @@ func TestE2E_EventAccelerator(t *testing.T) {
 				assert.Contains(t, accel.core.Status().Source.Runtime.PendingRestart, flagruntime.SettingFlagSetsAccel)
 			}
 
+			if tt.wantState != "" {
+				// the state leaves "starting" with the first answer of the queue, which a reload does not wait for
+				assert.Eventually(t, func() bool {
+					status := accel.core.Status().Accelerator
+
+					return status != nil && status.State == tt.wantState
+				}, waitBound, time.Millisecond)
+			}
+
 			status := accel.core.Status().Accelerator
 			if tt.wantState == "" {
 				assert.Nil(t, status)
