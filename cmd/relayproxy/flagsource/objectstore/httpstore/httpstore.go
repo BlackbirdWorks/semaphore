@@ -1,0 +1,557 @@
+package httpstore
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
+
+// Causes carried by the [*objectstore.FetchError] of an [Store], and by the errors of [New]. They are for
+// [errors.Is]; the reader reports only the reason.
+var (
+	// ErrHTTPKeyRefused is the cause of a key that is not a clean relative slash path (see [storekit.ValidKey]) or that
+	// is longer than [MaxHTTPKeyBytes].
+	ErrHTTPKeyRefused = errors.New("manifestreader: http key refused")
+	// ErrHTTPAuth is the cause of a 401 or 403 answer.
+	ErrHTTPAuth = errors.New("manifestreader: http access refused")
+	// ErrHTTPStatus is the cause of an answer with a status the store does not map to a result of its own.
+	ErrHTTPStatus = errors.New("manifestreader: unexpected http status")
+	// ErrHTTPEncoding is the cause of an answer with a Content-Encoding other than identity: the store asks for
+	// none and never decodes one.
+	ErrHTTPEncoding = errors.New("manifestreader: http content encoding refused")
+	// ErrHTTPUnboundedBody is the cause of an HTTP/1 answer whose end is marked by nothing but the close of the
+	// connection (no Content-Length, not chunked): a body cut short would look complete.
+	ErrHTTPUnboundedBody = errors.New("manifestreader: http body is not delimited")
+)
+
+const (
+	// MaxHTTPKeyBytes is the longest key of an http store.
+	MaxHTTPKeyBytes = 1024
+	// weakModified is the age under which a Last-Modified date is no proof of a change (RFC 9110 section 8.8.2.2):
+	// the date has a resolution of one second, so a second write may follow with the same date.
+	weakModified = 2 * time.Second
+	// The prefixes of the tag the reader holds as the ETag: it remembers which validator it came from.
+	tagETag         = "etag:"
+	tagLastModified = "lm:"
+	tagDigest       = "sha256:"
+	tagSeparator    = "|"
+	// tagMovedMark ends a tag that came from an address other than the one asked for (a redirect); the sixteen hex
+	// characters after it name that address. A space cannot be part of the ETag syntax, and the mark is the last
+	// element, so it never meets the date or the digest.
+	tagMovedMark = " @"
+	tagMovedHex  = 16
+	encodingNone = "identity"
+)
+
+// HTTPHeaders are the headers of an [Store]: their values are secrets, so no formatting, logging or encoding of
+// the map shows one. Only the names and the count are printed.
+type HTTPHeaders map[string]string
+
+const headersRedacted = "[redacted]"
+
+// Format implements [fmt.Formatter]: every verb prints the count and never a value.
+func (h HTTPHeaders) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("HTTPHeaders{" + strconv.Itoa(len(h)) + " " + headersRedacted + "}"))
+}
+
+// MarshalJSON implements [json.Marshaler]: a value is never written.
+func (HTTPHeaders) MarshalJSON() ([]byte, error) {
+	out, err := json.Marshal(headersRedacted)
+	if err != nil {
+		return nil, fmt.Errorf("headers: %w", err)
+	}
+
+	return out, nil
+}
+
+// LogValue implements [slog.LogValuer].
+func (HTTPHeaders) LogValue() slog.Value { return slog.StringValue(headersRedacted) }
+
+// MarshalYAML implements the Marshaler of gopkg.in/yaml.v3, which writes a map without asking for the other hooks.
+func (HTTPHeaders) MarshalYAML() (any, error) { return headersRedacted, nil }
+
+// Config is the setting of an [Store].
+type Config struct {
+	// DialContext opens the connections of the store. Nil means a [net.Dialer] bounded by ConnectTimeout, which also
+	// refuses a cleartext connection to an address that is not a loopback one (unless AllowCleartext is set). A
+	// function set here replaces that dialer and its checks: it is for a caller that owns the transport, such as a
+	// test that runs the store over an in-memory connection.
+	DialContext func(ctx context.Context, network, address string) (net.Conn, error) `json:"-" yaml:"-"`
+	// Headers are sent with every request, for example Authorization. The values are secrets: the store never
+	// prints them, and never sends them to another host.
+	Headers HTTPHeaders
+	// BaseURL is the address the keys are resolved below: https://host/prefix. No credentials, query or fragment.
+	BaseURL string
+	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
+	CABundlePEM []byte
+	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
+	// [storekit.DefaultHTTPConnectTimeout]. The timeouts are at most [storekit.MaxHTTPTimeout] and not negative.
+	ConnectTimeout time.Duration
+	// HeaderTimeout bounds the wait for the response headers. Zero means [storekit.DefaultHTTPHeaderTimeout].
+	HeaderTimeout time.Duration
+	// RequestTimeout bounds one Get, body included. Zero means [storekit.DefaultHTTPRequestTimeout].
+	RequestTimeout time.Duration
+	// MaxRetryAfter bounds the Retry-After that is passed on. Zero means [storekit.MaxHTTPRetryAfter].
+	MaxRetryAfter time.Duration
+	// MaxRedirects is the number of redirects followed: zero follows none. A negative value means
+	// [storekit.DefaultHTTPMaxRedirects].
+	MaxRedirects int
+	// MinTLSVersion is a tls.Version constant. Zero, and anything below TLS 1.2, mean TLS 1.2.
+	MinTLSVersion uint16
+	// AllowCleartext lets the store use http:// for a host that is not a loopback address.
+	AllowCleartext bool
+}
+
+// Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
+// internal service): a Get of a key is a GET of <BaseURL>/<key>. See docs/concepts/control-plane-http-store.md.
+//
+// The ETag the reader holds is a tag that remembers the validator it came from: the ETag of the server ("etag:..."),
+// the Last-Modified date together with the digest of the body ("lm:...") or the digest of the body alone
+// ("sha256:..."). When the key was served from an address other than the one asked for (a redirect), the first two tags
+// end with a mark that names that address: a validator is only good for the resource it came from, so a 304 or a 200
+// with the same ETag from another address is no proof (the object is read again, without a condition). A conditional
+// Get sends If-None-Match for the first, If-Modified-Since for the second and nothing for the third. A 304 costs no
+// body. A 200 whose validator equals the one held (a server that ignores conditional requests) is answered with
+// [objectstore.ErrNotModified] too. A 304 counts only for a request that was conditional, and a Last-Modified date less
+// than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a second
+// write within the same second is seen.
+//
+// VersionID is not supported: a request for one is answered with [objectstore.ErrNotFound]. The store holds no state
+// besides its connection pool and is safe for concurrent use.
+type Store struct {
+	objectstore.NoLifecycle
+
+	client   *http.Client
+	headers  map[string]string
+	base     string
+	origin   string
+	maxRetry time.Duration
+}
+
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+// New checks the setting and returns the store. A cleartext address is accepted only for a loopback host,
+// or when [Config.AllowCleartext] is set.
+func New(cfg *Config) (*Store, error) {
+	base, err := storekit.ParseBaseURL(cfg.BaseURL, cfg.AllowCleartext)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	headers, err := checkHeaders(cfg.Headers)
+	if err != nil {
+		return nil, err
+	}
+
+	tlsCfg := &tls.Config{MinVersion: max(cfg.MinTLSVersion, tls.VersionTLS12)}
+
+	if len(cfg.CABundlePEM) > 0 {
+		pool, poolErr := x509.SystemCertPool()
+		if poolErr != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+
+		if !pool.AppendCertsFromPEM(cfg.CABundlePEM) {
+			return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
+		}
+
+		tlsCfg.RootCAs = pool
+	}
+
+	err = checkTimeouts(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	redirects := cfg.MaxRedirects
+	if redirects < 0 {
+		redirects = storekit.DefaultHTTPMaxRedirects
+	}
+
+	if redirects > storekit.MaxHTTPRedirects {
+		return nil, fmt.Errorf("%w: at most %d redirects", objectstore.ErrInvalidConfig, storekit.MaxHTTPRedirects)
+	}
+
+	connect := positiveOr(cfg.ConnectTimeout, storekit.DefaultHTTPConnectTimeout)
+	dialer := &net.Dialer{Timeout: connect}
+
+	if base.Scheme == storekit.SchemeHTTP && !cfg.AllowCleartext {
+		// the rule holds for the address that is dialled, not only for the host name that was written
+		dialer.Control = storekit.LoopbackOnly
+	}
+
+	// no Proxy: the store talks to the address it is given, like the clients of the connection factory
+	dial := dialer.DialContext
+	if cfg.DialContext != nil {
+		dial = cfg.DialContext
+	}
+
+	transport := &http.Transport{
+		TLSClientConfig:        tlsCfg,
+		DialContext:            dial,
+		TLSHandshakeTimeout:    connect,
+		ResponseHeaderTimeout:  positiveOr(cfg.HeaderTimeout, storekit.DefaultHTTPHeaderTimeout),
+		MaxResponseHeaderBytes: storekit.MaxHeaderBytes,
+		IdleConnTimeout:        storekit.IdleTimeout,
+		MaxIdleConns:           storekit.MaxIdle,
+		MaxIdleConnsPerHost:    storekit.MaxIdle,
+		// the checksums of the manifest cover the bytes as served: nothing is decoded on the way
+		DisableCompression: true,
+		ForceAttemptHTTP2:  true,
+	}
+
+	return &Store{
+		client: &http.Client{
+			Transport:     transport,
+			Timeout:       positiveOr(cfg.RequestTimeout, storekit.DefaultHTTPRequestTimeout),
+			CheckRedirect: storekit.HTTPRedirectPolicy(redirects),
+		},
+		headers:  headers,
+		base:     strings.TrimRight(base.EscapedPath(), "/"),
+		origin:   base.Scheme + "://" + base.Host,
+		maxRetry: positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
+	}, nil
+}
+
+// checkTimeouts refuses a negative timeout and one above [storekit.MaxHTTPTimeout].
+func checkTimeouts(cfg *Config) error {
+	for _, limit := range []time.Duration{
+		cfg.ConnectTimeout, cfg.HeaderTimeout, cfg.RequestTimeout, cfg.MaxRetryAfter,
+	} {
+		if limit < 0 || limit > storekit.MaxHTTPTimeout {
+			return fmt.Errorf(
+				"%w: a timeout is at most %s and not negative",
+				objectstore.ErrInvalidConfig,
+				storekit.MaxHTTPTimeout,
+			)
+		}
+	}
+
+	return nil
+}
+
+func positiveOr(value, fallback time.Duration) time.Duration {
+	if value > 0 {
+		return value
+	}
+
+	return fallback
+}
+
+// Format implements [fmt.Formatter]: the store prints its origin and base path, never a header.
+func (s *Store) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("HTTPStore{" + s.origin + s.base + "}"))
+}
+
+// CloseIdleConnections closes the idle connections of the pool.
+func (s *Store) CloseIdleConnections() { s.client.CloseIdleConnections() }
+
+func checkHeaders(in HTTPHeaders) (map[string]string, error) {
+	out := make(map[string]string, len(in))
+
+	for name, value := range in {
+		err := storekit.CheckHTTPHeaderName(name)
+		if err != nil {
+			return nil, fmt.Errorf("%w", err)
+		}
+
+		err = storekit.CheckHTTPHeaderValue(value)
+		if err != nil {
+			return nil, fmt.Errorf("header %s: %w", name, err)
+		}
+
+		canonical := http.CanonicalHeaderKey(name)
+		if _, dup := out[canonical]; dup {
+			return nil, fmt.Errorf("%w: %s is set twice", storekit.ErrHTTPHeader, canonical)
+		}
+
+		out[canonical] = value
+	}
+
+	return out, nil
+}
+
+// ValidHTTPKey reports whether key is a clean relative slash path of at most [MaxHTTPKeyBytes] bytes.
+func ValidHTTPKey(key string) bool { return len(key) <= MaxHTTPKeyBytes && storekit.ValidKey(key) }
+
+// Get implements [objectstore.ObjectStore]. See [Store] for the rules.
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	err := ctx.Err()
+	if err != nil {
+		return objectstore.Object{}, fmt.Errorf("%w", storekit.Interrupted(err))
+	}
+
+	if !ValidHTTPKey(req.Key) {
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPKeyRefused, Reason: objectstore.ReasonDenied}
+	}
+
+	if req.VersionID != "" {
+		return objectstore.Object{}, objectstore.ErrNotFound
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.keyURL(req.Key), http.NoBody)
+	if err != nil {
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPKeyRefused, Reason: objectstore.ReasonDenied}
+	}
+
+	for name, value := range s.headers {
+		httpReq.Header.Set(name, value)
+	}
+
+	httpReq.Header.Set("Accept", "*/*")
+	httpReq.Header.Set("Accept-Encoding", encodingNone)
+	httpReq.Header.Set("User-Agent", storekit.UserAgent)
+
+	obj, err := s.fetch(httpReq, req.ETag, max(req.Limit, 0))
+	if errors.Is(err, errValidatorMoved) {
+		// the answer came from another address than the validator did: ask again, without a condition
+		obj, err = s.fetch(httpReq, "", max(req.Limit, 0))
+	}
+
+	return obj, err
+}
+
+// errValidatorMoved says that a 304 came from another address than the one the held validator was recorded for.
+var errValidatorMoved = errors.New("the validator belongs to another address")
+
+// fetch sends the request, conditional on the held tag, and maps the answer.
+func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectstore.Object, error) {
+	httpReq = httpReq.Clone(httpReq.Context())
+	conditional := setValidator(httpReq, held)
+
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		return objectstore.Object{}, fmt.Errorf("%w", storekit.TransportFailure(err))
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	return s.answer(resp, movedMark(httpReq, resp), held, conditional, limit)
+}
+
+// movedMark names the address that served the answer when it is not the one asked for, else it is empty.
+func movedMark(asked *http.Request, resp *http.Response) string {
+	if resp.Request == nil || resp.Request.URL.String() == asked.URL.String() {
+		return ""
+	}
+
+	sum := sha256.Sum256([]byte(resp.Request.URL.String()))
+
+	return tagMovedMark + hex.EncodeToString(sum[:])[:tagMovedHex]
+}
+
+// splitTag separates the mark of a moved answer from the rest of the tag.
+func splitTag(tag string) (string, string) {
+	cut := len(tag) - len(tagMovedMark) - tagMovedHex
+	if cut > 0 && tag[cut:cut+len(tagMovedMark)] == tagMovedMark {
+		return tag[:cut], tag[cut:]
+	}
+
+	return tag, ""
+}
+
+// keyURL is the address of a key. Every element of the key is escaped as one path segment, so a "%", "?", "#" or
+// ";" in a key is data and never a delimiter, and the key cannot leave the base path (a valid key has no "." or ".."
+// element and does not start with a slash: see [ValidHTTPKey]).
+func (s *Store) keyURL(key string) string {
+	parts := strings.Split(key, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+
+	return s.origin + s.base + "/" + strings.Join(parts, "/")
+}
+
+// setValidator makes the request conditional from the tag the reader holds, and reports whether it did. A tag the
+// store does not know (a digest, or one of another store) makes no condition.
+func setValidator(req *http.Request, tag string) bool {
+	tag, _ = splitTag(tag)
+
+	switch {
+	case strings.HasPrefix(tag, tagETag):
+		if storekit.CheckHTTPHeaderValue(tag[len(tagETag):]) == nil {
+			req.Header.Set("If-None-Match", tag[len(tagETag):])
+
+			return true
+		}
+	case strings.HasPrefix(tag, tagLastModified):
+		date, _, _ := strings.Cut(tag[len(tagLastModified):], tagSeparator)
+
+		_, err := http.ParseTime(date)
+		if err == nil {
+			req.Header.Set("If-Modified-Since", date)
+
+			return true
+		}
+	}
+
+	return false
+}
+
+// answer maps the response to the results of [objectstore.ObjectStore].
+func (s *Store) answer(
+	resp *http.Response, mark, held string, conditional bool, limit int64,
+) (objectstore.Object, error) {
+	status := resp.StatusCode
+	wait := storekit.RetryAfter(resp.Header.Get("Retry-After"), s.maxRetry)
+
+	switch {
+	case status == http.StatusOK:
+		return readOK(resp, mark, held, limit)
+	case status == http.StatusNotModified && conditional:
+		// only for a request that asked for it: a 304 to an unconditional request proves nothing, and a 304 that
+		// names another ETag than the one sent says that the held object is not the current one
+		if contradicts(resp.Header.Get("ETag"), held) {
+			return objectstore.Object{}, &objectstore.FetchError{
+				Err:    statusError(status),
+				Reason: objectstore.ReasonError,
+			}
+		}
+
+		// the validator was recorded for another address: the 304 says nothing about the object of this one
+		if _, heldMark := splitTag(held); heldMark != mark {
+			return objectstore.Object{}, errValidatorMoved
+		}
+
+		return objectstore.Object{}, objectstore.ErrNotModified
+	case status == http.StatusNotFound, status == http.StatusGone:
+		return objectstore.Object{}, objectstore.ErrNotFound
+	case status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
+	case status == http.StatusTooManyRequests:
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: statusError(
+				status,
+			), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+		}
+	case status >= http.StatusInternalServerError, status == http.StatusRequestTimeout:
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:        statusError(status),
+			Reason:     objectstore.ReasonError,
+			Retryable:  true,
+			RetryAfter: wait,
+		}
+	case status >= http.StatusBadRequest:
+		// the other client errors do not pass by themselves
+		return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonDenied}
+	}
+
+	// 1xx, a 2xx that is not the object (206, 204), a 3xx that was not followed, a 304 to an unconditional request
+	return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError}
+}
+
+// contradicts reports a 304 whose ETag differs (weak comparison) from the ETag the request carried.
+func contradicts(answered, held string) bool {
+	held, _ = splitTag(held)
+
+	answered = strings.TrimSpace(answered)
+	if answered == "" || !strings.HasPrefix(held, tagETag) {
+		return false
+	}
+
+	return strings.TrimPrefix(answered, "W/") != strings.TrimPrefix(held[len(tagETag):], "W/")
+}
+
+// lastModified is the Last-Modified header of a response, zero when it has none or does not parse.
+func lastModified(resp *http.Response) time.Time {
+	date, err := http.ParseTime(strings.TrimSpace(resp.Header.Get("Last-Modified")))
+	if err != nil {
+		return time.Time{}
+	}
+
+	return date
+}
+
+func statusError(status int) error { return fmt.Errorf("%w: %d", ErrHTTPStatus, status) }
+
+// readOK reads a 200.
+func readOK(resp *http.Response, mark, held string, limit int64) (objectstore.Object, error) {
+	encoding := strings.TrimSpace(resp.Header.Get("Content-Encoding"))
+	if encoding != "" && !strings.EqualFold(encoding, encodingNone) {
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPEncoding, Reason: objectstore.ReasonDenied}
+	}
+
+	serverTag := ""
+
+	if etag := strings.TrimSpace(resp.Header.Get("ETag")); etag != "" {
+		serverTag = tagETag + etag + mark
+
+		// a server that ignores If-None-Match: the body is not read
+		if held == serverTag {
+			return objectstore.Object{}, objectstore.ErrNotModified
+		}
+	}
+
+	if unbounded(resp) {
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:    ErrHTTPUnboundedBody,
+			Reason: objectstore.ReasonDenied,
+		}
+	}
+
+	var length *int64
+	if resp.ContentLength >= 0 {
+		length = &resp.ContentLength
+	}
+
+	body, err := storekit.ReadBody(resp.Body, length, limit)
+	if err != nil {
+		return objectstore.Object{}, fmt.Errorf("%w", err)
+	}
+
+	if serverTag != "" {
+		return objectstore.Object{Bytes: body, ETag: serverTag, Modified: lastModified(resp)}, nil
+	}
+
+	sum := sha256.Sum256(body)
+	tag := tagDigest + hex.EncodeToString(sum[:])
+
+	modified := strings.TrimSpace(resp.Header.Get("Last-Modified"))
+
+	date, parseErr := http.ParseTime(modified)
+	if parseErr == nil && !recent(resp, date) {
+		tag = tagLastModified + modified + tagSeparator + hex.EncodeToString(sum[:]) + mark
+	}
+
+	// the same date and the same bytes: unchanged, whatever the server did with the condition
+	if tag == held {
+		return objectstore.Object{}, objectstore.ErrNotModified
+	}
+
+	return objectstore.Object{Bytes: body, ETag: tag, Modified: lastModified(resp)}, nil
+}
+
+// unbounded reports an HTTP/1 answer whose body only the close of the connection delimits: a cut cannot be told from
+// the end. The manifest has no checksum of its own, and the reader keeps the tag of a manifest it rejected.
+func unbounded(resp *http.Response) bool {
+	return resp.ContentLength < 0 && resp.ProtoMajor == 1 && len(resp.TransferEncoding) == 0
+}
+
+// recent reports whether the Last-Modified date is too close to the time of the answer (its Date, else the clock) to
+// tell two writes apart.
+func recent(resp *http.Response, modified time.Time) bool {
+	now := clock.Now()
+
+	served, err := http.ParseTime(resp.Header.Get("Date"))
+	if err == nil {
+		now = served
+	}
+
+	return now.Sub(modified) < weakModified
+}

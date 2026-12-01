@@ -1,7 +1,6 @@
 package bootstrap_test
 
 import (
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -12,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -200,117 +199,10 @@ func TestHTTPConnection_Defaults(t *testing.T) {
 	assert.Equal(t, 3, *conn.MaxRedirects)
 	assert.Empty(t, conn.Headers)
 
-	assert.Equal(t, manifestreader.DefaultHTTPConnectTimeout, time.Duration(*conn.Timeouts.Connect))
-	assert.Equal(t, manifestreader.DefaultHTTPHeaderTimeout, time.Duration(*conn.Timeouts.ResponseHeader))
-	assert.Equal(t, manifestreader.DefaultHTTPRequestTimeout, time.Duration(*conn.Timeouts.Request))
-	assert.Equal(t, manifestreader.DefaultHTTPMaxRedirects, *conn.MaxRedirects)
-}
-
-// TestHTTPConnection_StoreConfig: the secrets are read where the file says, the CA bundle through the injected file
-// reader, and every setting reaches the store.
-func TestHTTPConnection_StoreConfig(t *testing.T) {
-	t.Parallel()
-
-	const doc = httpDocHead + httpURLLine + `    allowCleartext: false
-    headers: {Authorization: {fromEnv: TOKEN}, X-Team: {fromFile: /run/team}}
-    tls: {caBundleFile: /etc/ca.pem, minVersion: "1.3"}
-    timeouts: {connect: 2s, responseHeader: 5s, request: 9s}
-    maxRedirects: 5
-`
-
-	opts := options(
-		envMap{envToken: "Bearer " + canaryToken},
-		fileMap{"/run/team": "blue\n", caPath: pemText},
-		false,
-	)
-
-	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
-	require.NoError(t, err)
-
-	got, err := bootstrap.HTTPStoreConfig(cfg.Connections["h"].HTTP, opts)
-	require.NoError(t, err)
-
-	assert.Equal(t, &manifestreader.HTTPStoreConfig{
-		BaseURL:     "https://files.example.com/control",
-		Headers:     map[string]string{"Authorization": "Bearer " + canaryToken, "X-Team": "blue"},
-		CABundlePEM: []byte(pemText), MinTLSVersion: tls.VersionTLS13,
-		ConnectTimeout: 2 * time.Second, HeaderTimeout: 5 * time.Second, RequestTimeout: 9 * time.Second,
-		MaxRedirects: 5,
-	}, got)
-}
-
-const caBundleKey = "tls.caBundleFile"
-
-func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
-	t.Parallel()
-
-	const doc = httpDocHead + httpURLLine + "    headers: {Authorization: {fromEnv: TOKEN}}\n" +
-		"    tls: {caBundleFile: /etc/ca.pem}\n"
-
-	tests := []struct {
-		name        string
-		opts        bootstrap.LoadOptions
-		wantErr     error
-		wantContain string
-	}{
-		{
-			name: "a variable that is not set", opts: options(envMap{}, fileMap{caPath: pemText}, false),
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "headers.Authorization",
-		},
-		{
-			name: "a bundle that cannot be read", opts: options(envMap{envToken: canaryToken}, fileMap{}, false),
-			wantContain: caBundleKey,
-		},
-		{
-			name: "an empty bundle", opts: options(envMap{envToken: "x"}, fileMap{caPath: ""}, false),
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: caBundleKey,
-		},
-		{
-			name: "a bundle of blanks", opts: options(envMap{envToken: "x"}, fileMap{caPath: " \n"}, false),
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: caBundleKey,
-		},
-		{
-			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken}.lookup},
-			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			cfg, err := bootstrap.Parse(
-				[]byte(doc),
-				nil,
-				options(envMap{envToken: "x"}, fileMap{caPath: pemText}, false),
-			)
-			require.NoError(t, err)
-
-			store, err := bootstrap.NewHTTPStore(cfg.Connections["h"].HTTP, tt.opts)
-
-			require.Error(t, err)
-			assert.Nil(t, store)
-			assert.Contains(t, err.Error(), tt.wantContain)
-			assert.NotContains(t, err.Error(), "CANARY")
-
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-			}
-		})
-	}
-
-	t.Run("a bundle with no certificate is refused when the store is built", func(t *testing.T) {
-		t.Parallel()
-
-		opts := options(envMap{envToken: "x"}, fileMap{caPath: "not pem"}, false)
-
-		cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
-		require.NoError(t, err)
-
-		_, err = bootstrap.NewHTTPStore(cfg.Connections["h"].HTTP, opts)
-
-		require.ErrorIs(t, err, manifestreader.ErrInvalidConfig)
-	})
+	assert.Equal(t, storekit.DefaultHTTPConnectTimeout, time.Duration(*conn.Timeouts.Connect))
+	assert.Equal(t, storekit.DefaultHTTPHeaderTimeout, time.Duration(*conn.Timeouts.ResponseHeader))
+	assert.Equal(t, storekit.DefaultHTTPRequestTimeout, time.Duration(*conn.Timeouts.Request))
+	assert.Equal(t, storekit.DefaultHTTPMaxRedirects, *conn.MaxRedirects)
 }
 
 // TestHTTPConnection_DumpsShowReferencesOnly: a header is a reference in every printed or encoded form, and an inline

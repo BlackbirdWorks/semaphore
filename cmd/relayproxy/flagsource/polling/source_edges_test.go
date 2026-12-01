@@ -13,22 +13,22 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const otherFile = "other.yaml"
 
 // changing is a store whose object has other bytes each time it is read, as a file that a writer still writes.
 type changing struct {
-	manifestreader.NoLifecycle
+	objectstore.NoLifecycle
 
 	inner *memStore
 	key   string
 	reads atomic.Int64
 }
 
-func (c *changing) Get(ctx context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (c *changing) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	obj, err := c.inner.Get(ctx, req)
 	if err != nil {
 		return obj, fmt.Errorf("get: %w", err)
@@ -82,8 +82,8 @@ func TestSource_Poll_PrefixFailures(t *testing.T) {
 			name:  "a prefix that the store refuses to list",
 			files: map[string]string{setsPrefix + "a.yaml": "flags:\n  - {prefix: flags/team/}\n"},
 			after: func(s *memStore) {
-				s.failListAfter, s.failErr = 1, &manifestreader.FetchError{
-					Err: errDown, Reason: manifestreader.ReasonDenied,
+				s.failListAfter, s.failErr = 1, &objectstore.FetchError{
+					Err: errDown, Reason: objectstore.ReasonDenied,
 				}
 			},
 			wantDetail: "refuses to list",
@@ -92,8 +92,8 @@ func TestSource_Poll_PrefixFailures(t *testing.T) {
 			name:  "a prefix that the store can not list now",
 			files: map[string]string{setsPrefix + "a.yaml": "flags:\n  - {prefix: flags/team/}\n"},
 			after: func(s *memStore) {
-				s.failListAfter, s.failErr = 1, &manifestreader.FetchError{
-					Err: errDown, Reason: manifestreader.ReasonError, Retryable: true,
+				s.failListAfter, s.failErr = 1, &objectstore.FetchError{
+					Err: errDown, Reason: objectstore.ReasonError, Retryable: true,
 				}
 			},
 			wantDetail: "cannot list a prefix now",

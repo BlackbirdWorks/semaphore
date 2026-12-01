@@ -10,9 +10,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 func TestNewErrors(t *testing.T) {
@@ -56,7 +56,7 @@ func TestNewErrors(t *testing.T) {
 				return parse(t, fileDoc(filepath.Join(dir, "missing"), ""), secretOptions(nil))
 			},
 			env:      hook,
-			wantErr:  manifestreader.ErrInvalidConfig,
+			wantErr:  objectstore.ErrInvalidConfig,
 			wantPath: "connections." + connName + ".path",
 		},
 		{

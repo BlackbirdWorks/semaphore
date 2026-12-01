@@ -11,22 +11,24 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/reloadstats"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/statedir"
-	"github.com/blackbirdworks/semaphore/internal/ratelimit"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -96,7 +98,7 @@ type SourceStatus struct {
 	// Runtime is the status tree of the runtime that serves now.
 	Runtime *flagruntime.Status `json:"runtime"`
 	// State is the state of the cache directory.
-	State manifestreader.StateStatus `json:"state"`
+	State cachestate.StateStatus `json:"state"`
 	// LastGeneration is the generation of the last content that was handed to the engine.
 	LastGeneration uint64 `json:"lastGeneration"`
 }
@@ -130,7 +132,7 @@ const (
 
 // Core is the assembled relay core.
 type Core struct {
-	hooks manifestreader.Hooks
+	hooks cachestate.Hooks
 	// src is the change source; poll is the same source as the polling implementation, for what only it can do
 	// (set its sources on a reload).
 	src         flagsource.Source
@@ -172,15 +174,17 @@ type Core struct {
 	segJitter func(time.Duration) time.Duration
 	// flagMetrics is the collector of the flag sources, registered when there is a registry.
 	flagMetrics  *metric.FlagSource
-	accelMetrics *metric.EventAccelerator
-	cancel       context.CancelFunc
+	accelMetrics *adaptermetric.EventAccelerator
+	// s3Metrics counts the requests of the S3 clients of the factory, registered when there is a registry.
+	s3Metrics *adaptermetric.S3Requests
+	cancel    context.CancelFunc
 	// runDone is closed when the loops of Run ended and the cache directory was flushed.
 	runDone       chan struct{}
 	unknownFields unknownTracker
 	stateDisabled string
 	// stores are the object stores of the connections, in the order of their names: when the core is released their
 	// idle connections are closed, then their clients (a store without either does nothing).
-	stores  []manifestreader.ObjectStore
+	stores  []objectstore.ObjectStore
 	reloads reloadstats.Counter
 	// refreshing counts the refresh calls that wait.
 	refreshing atomic.Int64

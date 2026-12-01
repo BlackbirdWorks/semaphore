@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -292,9 +292,9 @@ func TestSource_Poll_LoneKeyListIsAskedOncePerPass(t *testing.T) {
 			})
 			store.failListAfter = tt.failAfter
 			store.noHead, store.failHead = tt.noHead, tt.failHead
-			store.failErr = &manifestreader.FetchError{
+			store.failErr = &objectstore.FetchError{
 				Err:       errDown,
-				Reason:    manifestreader.ReasonError,
+				Reason:    objectstore.ReasonError,
 				Retryable: true,
 			}
 

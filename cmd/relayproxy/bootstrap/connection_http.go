@@ -1,15 +1,13 @@
 package bootstrap
 
 import (
-	"bytes"
-	"crypto/tls"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 // HTTPTLS is the TLS setting of an http connection. TLS is on for every https URL; there is no setting that turns
@@ -66,10 +64,10 @@ func (h *HTTPConnection) applyDefaults() {
 		h.Timeouts = &HTTPTimeouts{}
 	}
 
-	h.Timeouts.Connect = orDefault(h.Timeouts.Connect, Duration(manifestreader.DefaultHTTPConnectTimeout))
-	h.Timeouts.ResponseHeader = orDefault(h.Timeouts.ResponseHeader, Duration(manifestreader.DefaultHTTPHeaderTimeout))
-	h.Timeouts.Request = orDefault(h.Timeouts.Request, Duration(manifestreader.DefaultHTTPRequestTimeout))
-	h.MaxRedirects = orDefault(h.MaxRedirects, manifestreader.DefaultHTTPMaxRedirects)
+	h.Timeouts.Connect = orDefault(h.Timeouts.Connect, Duration(storekit.DefaultHTTPConnectTimeout))
+	h.Timeouts.ResponseHeader = orDefault(h.Timeouts.ResponseHeader, Duration(storekit.DefaultHTTPHeaderTimeout))
+	h.Timeouts.Request = orDefault(h.Timeouts.Request, Duration(storekit.DefaultHTTPRequestTimeout))
+	h.MaxRedirects = orDefault(h.MaxRedirects, storekit.DefaultHTTPMaxRedirects)
 }
 
 // validate checks the connection at the path.
@@ -81,9 +79,9 @@ func (h *HTTPConnection) validate(val *validator, path string) {
 		val.oneOf(path+".tls.minVersion", h.TLS.MinVersion, TLSVersion12, TLSVersion13)
 	}
 
-	if h.MaxRedirects != nil && (*h.MaxRedirects < 0 || *h.MaxRedirects > manifestreader.MaxHTTPRedirects) {
+	if h.MaxRedirects != nil && (*h.MaxRedirects < 0 || *h.MaxRedirects > storekit.MaxHTTPRedirects) {
 		val.failf(path+".maxRedirects", ErrInvalidValue, "expected an integer between 0 and %d",
-			manifestreader.MaxHTTPRedirects)
+			storekit.MaxHTTPRedirects)
 	}
 
 	h.validateTimeouts(val, path+".timeouts")
@@ -96,14 +94,14 @@ func (h *HTTPConnection) validateURL(val *validator, path string) {
 		return
 	}
 
-	err := manifestreader.ValidHTTPBaseURL(h.URL, h.AllowCleartext)
+	err := storekit.ValidHTTPBaseURL(h.URL, h.AllowCleartext)
 	if err != nil {
 		// the message names the rule, never the URL: it may have been written with credentials
 		val.failf(
 			path,
 			ErrInvalidValue,
 			"%s",
-			strings.TrimPrefix(err.Error(), manifestreader.ErrInvalidConfig.Error()+": "),
+			strings.TrimPrefix(err.Error(), objectstore.ErrInvalidConfig.Error()+": "),
 		)
 	}
 }
@@ -114,7 +112,7 @@ func (h *HTTPConnection) validateHeaders(val *validator, path string) {
 	for _, name := range slices.Sorted(maps.Keys(h.Headers)) {
 		base := path + "." + name
 
-		err := manifestreader.CheckHTTPHeaderName(name)
+		err := storekit.CheckHTTPHeaderName(name)
 
 		switch first, dup := seen[strings.ToLower(name)]; {
 		case err != nil:
@@ -122,7 +120,7 @@ func (h *HTTPConnection) validateHeaders(val *validator, path string) {
 				base,
 				ErrInvalidValue,
 				"%s",
-				strings.TrimPrefix(err.Error(), manifestreader.ErrHTTPHeader.Error()+": "),
+				strings.TrimPrefix(err.Error(), storekit.ErrHTTPHeader.Error()+": "),
 			)
 		case dup:
 			val.failf(base, ErrDuplicateKey, "same header as %s", first)
@@ -144,8 +142,8 @@ func (h *HTTPConnection) validateTimeouts(val *validator, path string) {
 		limit *Duration
 		key   string
 	}{{timeouts.Connect, keyConnect}, {timeouts.ResponseHeader, "responseHeader"}, {timeouts.Request, "request"}} {
-		if phase.limit != nil && time.Duration(*phase.limit) > manifestreader.MaxHTTPTimeout {
-			val.failf(path+"."+phase.key, ErrInvalidValue, "expected at most %s", manifestreader.MaxHTTPTimeout)
+		if phase.limit != nil && time.Duration(*phase.limit) > storekit.MaxHTTPTimeout {
+			val.failf(path+"."+phase.key, ErrInvalidValue, "expected at most %s", storekit.MaxHTTPTimeout)
 		}
 	}
 
@@ -161,76 +159,4 @@ func (h *HTTPConnection) validateTimeouts(val *validator, path string) {
 			val.failf(path+"."+phase.key, ErrInvalidValue, "expected at most the request timeout")
 		}
 	}
-}
-
-// HTTPStoreConfig turns the connection into the setting of the store, with its secrets resolved and the CA bundle
-// read. The error names the setting, never a value.
-func HTTPStoreConfig(conn *HTTPConnection, opts LoadOptions) (*manifestreader.HTTPStoreConfig, error) {
-	cfg := &manifestreader.HTTPStoreConfig{
-		BaseURL: conn.URL, AllowCleartext: conn.AllowCleartext, MaxRedirects: -1,
-		Headers: make(map[string]string, len(conn.Headers)),
-	}
-
-	for _, name := range slices.Sorted(maps.Keys(conn.Headers)) {
-		value, err := conn.Headers[name].Resolve(opts)
-		if err != nil {
-			return nil, fmt.Errorf("headers.%s: %w", name, err)
-		}
-
-		cfg.Headers[name] = value.Reveal()
-	}
-
-	if conn.MaxRedirects != nil {
-		cfg.MaxRedirects = *conn.MaxRedirects
-	}
-
-	if t := conn.Timeouts; t != nil {
-		cfg.ConnectTimeout = specDuration(t.Connect)
-		cfg.HeaderTimeout = specDuration(t.ResponseHeader)
-		cfg.RequestTimeout = specDuration(t.Request)
-	}
-
-	if conn.TLS == nil {
-		return cfg, nil
-	}
-
-	if conn.TLS.MinVersion == TLSVersion13 {
-		cfg.MinTLSVersion = tls.VersionTLS13
-	}
-
-	if conn.TLS.CABundleFile != "" {
-		if opts.ReadFile == nil {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", ErrNoReader)
-		}
-
-		pem, err := opts.ReadFile(conn.TLS.CABundleFile)
-		if err != nil {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", err)
-		}
-
-		// a file that is named must hold certificates: the store treats no bytes as no bundle, which would fall back
-		// to the system roots and fail at the first connection instead
-		if len(bytes.TrimSpace(pem)) == 0 {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", manifestreader.ErrInvalidConfig)
-		}
-
-		cfg.CABundlePEM = pem
-	}
-
-	return cfg, nil
-}
-
-// NewHTTPStore builds the store of an http connection.
-func NewHTTPStore(conn *HTTPConnection, opts LoadOptions) (*manifestreader.HTTPStore, error) {
-	cfg, err := HTTPStoreConfig(conn, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	store, err := manifestreader.NewHTTPStore(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("http store: %w", err)
-	}
-
-	return store, nil
 }

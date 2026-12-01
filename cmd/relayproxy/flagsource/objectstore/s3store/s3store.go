@@ -1,0 +1,270 @@
+package s3store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
+)
+
+// S3Provider gives the S3 client of a named connection. The connection factory (internal/connection) implements it.
+// The store asks on every call, so a client the factory replaced after a reload is picked up and there is never a
+// second client for the connection.
+type S3Provider interface {
+	S3(ctx context.Context, name string) (*s3.Client, error)
+}
+
+// Store is an [objectstore.ObjectStore] on the S3 client of a connection. It issues GetObject for reads, ListObjectsV2
+// for listings and HeadObject for the description of one key.
+type Store struct {
+	objectstore.NoLifecycle
+
+	provider   S3Provider
+	connection string
+	bucket     string
+}
+
+// New returns the store of bucket on the connection named connectionName. Keys are absolute bucket keys,
+// as the publisher writes them (a key prefix is applied by the publisher only): the store fetches exactly the key
+// it is given and never adds a prefix.
+func New(provider S3Provider, connectionName, bucket string) *Store {
+	return &Store{provider: provider, connection: connectionName, bucket: bucket}
+}
+
+// requestTimeout bounds every request of the store.
+const requestTimeout = 60 * time.Second
+
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+// Get implements [objectstore.ObjectStore] with GetObject, IfNoneMatch and VersionId. The body is read into one buffer
+// sized from the Content-Length (or from the limit when the answer has none), never beyond the limit.
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	client, err := s.provider.S3(ctx, s.connection)
+	if err != nil {
+		// the connection is unknown or not S3: a configuration problem, not a transient one
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:       err,
+			Reason:    objectstore.ReasonDenied,
+			Retryable: false,
+		}
+	}
+
+	input := &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(req.Key)}
+	if req.ETag != "" {
+		input.IfNoneMatch = aws.String(req.ETag)
+	}
+
+	if req.VersionID != "" {
+		input.VersionId = aws.String(req.VersionID)
+	}
+
+	limit := max(req.Limit, 0) // a negative limit is a zero one: see objectstore.GetRequest.Limit
+
+	out, err := client.GetObject(ctx, input)
+	if err != nil {
+		return objectstore.Object{}, classifyS3(err, req.VersionID != "")
+	}
+
+	defer func() { _ = out.Body.Close() }()
+
+	buf, err := storekit.ReadBody(out.Body, out.ContentLength, limit)
+	if err != nil {
+		return objectstore.Object{}, fmt.Errorf("%w", err)
+	}
+
+	return objectstore.Object{Bytes: buf, ETag: aws.ToString(out.ETag), Modified: aws.ToTime(out.LastModified)}, nil
+}
+
+// classifyS3 maps an SDK error to the results of [objectstore.ObjectStore]. The 304 comes first: the SDK reports it as
+// an error and it is not one.
+func classifyS3(err error, withVersion bool) error {
+	if awsnotmodified.Is(err) {
+		return objectstore.ErrNotModified
+	}
+
+	status := 0
+	if respErr, found := errors.AsType[*awshttp.ResponseError](err); found {
+		status = respErr.HTTPStatusCode()
+	}
+
+	// a missing bucket is a 404 too, but it is the configuration that is wrong, not the object that is missing
+	apiErr, isAPI := errors.AsType[smithy.APIError](err)
+	if isAPI && apiErr.ErrorCode() == "NoSuchBucket" {
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
+	}
+
+	if isNotFound(err, status, withVersion) {
+		return objectstore.ErrNotFound
+	}
+
+	switch {
+	case status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
+		return &objectstore.FetchError{
+			Err: err, Reason: objectstore.ReasonError, Retryable: true,
+			Throttled: status == http.StatusTooManyRequests || isAPI && throttleCode(apiErr.ErrorCode()),
+		}
+	case status >= http.StatusBadRequest:
+		// 403 and the other client errors, unless the service names a throttle
+		if isAPI && throttleCode(apiErr.ErrorCode()) {
+			return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true}
+		}
+
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
+	}
+
+	// no HTTP answer: transport error, timeout, cancellation
+	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+}
+
+func throttleCode(code string) bool {
+	switch code {
+	case "SlowDown", "Throttling", "ThrottlingException", "RequestLimitExceeded", "RequestTimeout":
+		return true
+	}
+
+	return false
+}
+
+// isNotFound reports a missing object or version. A version id that does not exist is 404 NoSuchKey on the
+// emulator and 400 InvalidArgument on AWS.
+func isNotFound(err error, status int, withVersion bool) bool {
+	_, noKey := errors.AsType[*types.NoSuchKey](err)
+	if noKey || status == http.StatusNotFound {
+		return true
+	}
+
+	apiErr, isAPI := errors.AsType[smithy.APIError](err)
+
+	return withVersion && isAPI && apiErr.ErrorCode() == "InvalidArgument"
+}
+
+var _ objectstore.Lister = (*Store)(nil)
+
+// List implements [objectstore.Lister] with one ListObjectsV2 request on the bucket of the store: the page has up to
+// Limit keys (at most 1000) and its token is the continuation token of S3. The marker of an entry is its ETag and size
+// together.
+func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	client, err := s.provider.S3(ctx, s.connection)
+	if err != nil {
+		return objectstore.ListPage{}, &objectstore.FetchError{
+			Err:       err,
+			Reason:    objectstore.ReasonDenied,
+			Retryable: false,
+		}
+	}
+
+	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), MaxKeys: aws.Int32(maxKeys(req.Limit))}
+	if req.Prefix != "" {
+		input.Prefix = aws.String(req.Prefix)
+	}
+
+	if req.Delimiter != "" {
+		// the sub-folders (common prefixes) are not keys: they are ignored, the file kind does not descend either
+		input.Delimiter = aws.String(req.Delimiter)
+	}
+
+	if req.Token != "" {
+		input.ContinuationToken = aws.String(req.Token)
+	}
+
+	out, err := listPage(ctx, client, input)
+	if err != nil {
+		return objectstore.ListPage{}, err
+	}
+
+	page := objectstore.ListPage{Entries: make([]objectstore.ListEntry, 0, len(out.Contents))}
+
+	for i := range out.Contents {
+		obj := &out.Contents[i]
+		size := aws.ToInt64(obj.Size)
+		etag := aws.ToString(obj.ETag)
+		page.Entries = append(page.Entries, objectstore.ListEntry{
+			Key: aws.ToString(obj.Key), Marker: etag + "/" + strconv.FormatInt(size, 10), Size: size,
+			Modified: storekit.WholeSecond(aws.ToTime(obj.LastModified)),
+		})
+	}
+
+	if aws.ToBool(out.IsTruncated) {
+		page.Next = aws.ToString(out.NextContinuationToken)
+		if page.Next == "" || page.Next == req.Token {
+			// a listing that repeats a token never ends: it is a failure of the store, not a long listing
+			return objectstore.ListPage{}, &objectstore.FetchError{
+				Err:       ErrListLoop,
+				Reason:    objectstore.ReasonError,
+				Retryable: true,
+			}
+		}
+	}
+
+	return page, nil
+}
+
+// CanHead implements [objectstore.Lister]: S3 has HeadObject.
+func (*Store) CanHead() bool { return true }
+
+// Head implements [objectstore.Lister] with one HeadObject request: the entry has the marker, size and modification
+// time that ListObjectsV2 gives for the same object.
+func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
+	client, err := s.provider.S3(ctx, s.connection)
+	if err != nil {
+		return objectstore.ListEntry{}, &objectstore.FetchError{
+			Err:       err,
+			Reason:    objectstore.ReasonDenied,
+			Retryable: false,
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	out, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	if err != nil {
+		return objectstore.ListEntry{}, classifyS3(err, false)
+	}
+
+	size := aws.ToInt64(out.ContentLength)
+
+	return objectstore.ListEntry{
+		Key: key, Marker: aws.ToString(out.ETag) + "/" + strconv.FormatInt(size, 10), Size: size,
+		Modified: storekit.WholeSecond(aws.ToTime(out.LastModified)),
+	}, nil
+}
+
+// maxKeys is the number of keys of a page of S3, from the limit of the request.
+func maxKeys(limit int) int32 {
+	size := objectstore.PageSize(limit)
+	if size > math.MaxInt32 || size < 0 {
+		return objectstore.MaxPage
+	}
+
+	return int32(size)
+}
+
+// ErrListLoop is the cause of a listing whose continuation token repeats.
+var ErrListLoop = errors.New("manifestreader: the listing repeats a continuation token")
+
+// listPage reads one page of a listing, bounded by the request timeout of the reader.
+func listPage(ctx context.Context, client *s3.Client, input *s3.ListObjectsV2Input) (*s3.ListObjectsV2Output, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	out, err := client.ListObjectsV2(ctx, input)
+	if err != nil {
+		return nil, classifyS3(err, false)
+	}
+
+	return out, nil
+}

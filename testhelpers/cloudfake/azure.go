@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
 const (

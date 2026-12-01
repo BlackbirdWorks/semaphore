@@ -17,14 +17,14 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 // chainStore is a bucket in memory: one page of keys, no request counting.
 type chainStore struct {
-	manifestreader.NoLifecycle
-	manifestreader.NoHead
+	objectstore.NoLifecycle
+	objectstore.NoHead
 
 	objects  map[string][]byte
 	modified map[string]time.Time
@@ -40,7 +40,7 @@ func newChainStore(files map[string]string) *chainStore {
 	return store
 }
 
-func (s *chainStore) Get(_ context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+func (s *chainStore) Get(_ context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -48,37 +48,37 @@ func (s *chainStore) Get(_ context.Context, req manifestreader.GetRequest) (mani
 
 	switch {
 	case !ok:
-		return manifestreader.Object{}, manifestreader.ErrNotFound
+		return objectstore.Object{}, objectstore.ErrNotFound
 	case int64(len(body)) > req.Limit:
-		return manifestreader.Object{}, manifestreader.ErrTooLarge
+		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	return manifestreader.Object{
+	return objectstore.Object{
 		Bytes: slices.Clone(body), ETag: fmt.Sprintf(`"%x"`, body), Modified: s.modified[req.Key],
 	}, nil
 }
 
-func (s *chainStore) List(_ context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
+func (s *chainStore) List(_ context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var entries []manifestreader.ListEntry
+	var entries []objectstore.ListEntry
 
 	for key, body := range s.objects {
 		if strings.HasPrefix(key, req.Prefix) && key > req.Token {
-			entries = append(entries, manifestreader.ListEntry{
+			entries = append(entries, objectstore.ListEntry{
 				Key: key, Marker: fmt.Sprintf("%x/%d", body, len(body)), Size: int64(len(body)),
 				Modified: s.modified[key],
 			})
 		}
 	}
 
-	slices.SortFunc(entries, func(a, b manifestreader.ListEntry) int { return strings.Compare(a.Key, b.Key) })
+	slices.SortFunc(entries, func(a, b objectstore.ListEntry) int { return strings.Compare(a.Key, b.Key) })
 
-	page := manifestreader.ListPage{Entries: entries}
-	if len(entries) > manifestreader.MaxPage {
-		page.Entries = entries[:manifestreader.MaxPage]
-		page.Next = entries[manifestreader.MaxPage-1].Key
+	page := objectstore.ListPage{Entries: entries}
+	if len(entries) > objectstore.MaxPage {
+		page.Entries = entries[:objectstore.MaxPage]
+		page.Next = entries[objectstore.MaxPage-1].Key
 	}
 
 	return page, nil
@@ -124,7 +124,7 @@ func newChain(t *testing.T, store *chainStore, tune func(*polling.Config)) *chai
 
 // newChainOn is a chain on any store that can read and list; readTwice is the setting of a file store.
 func newChainOn(
-	t *testing.T, store manifestreader.ObjectStore, lister manifestreader.Lister, readTwice bool,
+	t *testing.T, store objectstore.ObjectStore, lister objectstore.Lister, readTwice bool,
 	tune func(*polling.Config),
 ) *chain {
 	t.Helper()

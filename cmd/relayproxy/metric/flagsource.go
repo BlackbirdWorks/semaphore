@@ -6,7 +6,7 @@ import (
 
 	prom "github.com/prometheus/client_golang/prometheus"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 // FlagSourceStatus is what the collector of the flag sources reads at each scrape.
@@ -14,7 +14,7 @@ type FlagSourceStatus struct {
 	// LastPass is the end of the last pass of the change source; zero when there was none.
 	LastPass time.Time
 	// State is the state of the cache directory.
-	State manifestreader.StateStatus
+	State cachestate.StateStatus
 	// Passes and PassFailures count the passes of the change source that ended and the ones that failed.
 	Passes       uint64
 	PassFailures uint64
@@ -54,8 +54,8 @@ var _ prom.Collector = (*FlagSource)(nil)
 // restoreResults is the closed set of the restore results.
 func restoreResults() []string {
 	return []string{
-		manifestreader.RestoreRestored, manifestreader.RestorePartial, manifestreader.RestoreEmpty,
-		manifestreader.RestoreFailed, manifestreader.RestoreDisabled,
+		cachestate.RestoreRestored, cachestate.RestorePartial, cachestate.RestoreEmpty,
+		cachestate.RestoreFailed, cachestate.RestoreDisabled,
 	}
 }
 
@@ -151,7 +151,7 @@ func (m *FlagSource) Collect(metrics chan<- prom.Metric) {
 // writes only when one is installed.
 func (m *FlagSource) collectState(status *FlagSourceStatus, counter func(*prom.Desc, float64, ...string)) {
 	state := status.State
-	if !state.Enabled && state.Restore != manifestreader.RestoreDisabled {
+	if !state.Enabled && state.Restore != cachestate.RestoreDisabled {
 		return
 	}
 

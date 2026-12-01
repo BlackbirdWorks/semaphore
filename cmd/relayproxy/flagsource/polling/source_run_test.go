@@ -160,6 +160,34 @@ func TestSource_RefreshAndNudge(t *testing.T) {
 	run.stop(t)
 }
 
+// A request for a pass that came before a pass started is answered by that pass: no second pass is left behind.
+func TestSource_NudgeIsAnsweredByThePassThatStartsAfterIt(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, func(c *polling.Config) { c.Scheduler, c.DisableJitter = sched, true })
+
+	require.True(t, src.Nudge())
+
+	out := make(chan flagsource.Event, 64)
+
+	require.NoError(t, src.Poll(t.Context(), out))
+	assert.Equal(t, uint64(1), src.Stats().Passes)
+
+	run := start(t, src)
+
+	// the first pass of Run, and then it waits: the nudge was spent by the pass before, so nothing wakes it
+	<-sched.waits
+	assert.Equal(t, uint64(2), src.Stats().Passes)
+
+	// a refresh runs one pass of its own, and the count is exact
+	require.NoError(t, src.Refresh(t.Context()))
+	assert.Equal(t, uint64(3), src.Stats().Passes)
+
+	run.stop(t)
+}
+
 // An event is never dropped: a pass that finds the channel full waits for room, and ends with its context.
 func TestSource_Poll_BackPressure(t *testing.T) {
 	t.Parallel()

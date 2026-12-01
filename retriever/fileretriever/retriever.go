@@ -2,16 +2,15 @@ package fileretriever
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"os"
+
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 // ErrUnstable is returned when the file changed while it was being read (an in-place rewrite): the content
 // read may be partial, so it is not returned. Retry on the next refresh.
-var ErrUnstable = errors.New("the file changed while it was being read")
+var ErrUnstable = shared.ErrUnstable
 
 // Retriever is a configuration struct for a local flat file.
 type Retriever struct {
@@ -27,51 +26,10 @@ type Retriever struct {
 // open file before and after the read, and returns ErrUnstable when they differ or when the number of bytes
 // read is not the size of a regular file: a writer was rewriting the file in place.
 func (r *Retriever) Retrieve(_ context.Context) ([]byte, error) {
-	file, err := r.open()
+	content, err := shared.ReadFile(r.FS, r.Path)
 	if err != nil {
-		return nil, err
-	}
-
-	defer func() { _ = file.Close() }()
-
-	before, err := file.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("reading the file: %w", err)
-	}
-
-	content, err := io.ReadAll(file)
-	if err != nil {
-		return nil, fmt.Errorf("reading the file: %w", err)
-	}
-
-	after, err := file.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("reading the file: %w", err)
-	}
-
-	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) ||
-		(after.Mode().IsRegular() && int64(len(content)) != after.Size()) {
-		return nil, fmt.Errorf("reading the file: %w", ErrUnstable)
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	return content, nil
-}
-
-func (r *Retriever) open() (fs.File, error) {
-	var (
-		file fs.File
-		err  error
-	)
-
-	if r.FS != nil {
-		file, err = r.FS.Open(r.Path)
-	} else {
-		file, err = os.Open(r.Path)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("reading the file: %w", err)
-	}
-
-	return file, nil
 }

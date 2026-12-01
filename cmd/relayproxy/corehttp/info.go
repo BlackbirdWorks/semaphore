@@ -10,8 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -265,7 +265,7 @@ func keepSmallest(paths []path, entry path) []path {
 	return slices.Insert(paths, pos, entry)
 }
 
-func stateInfo(state *manifestreader.StateStatus) model.StateInfo {
+func stateInfo(state *cachestate.StateStatus) model.StateInfo {
 	return model.StateInfo{
 		Enabled: state.Enabled, LastSaveError: state.LastSaveError, Saves: state.Saves, SaveErrors: state.SaveErrors,
 	}

@@ -32,8 +32,10 @@ disabled, so export `GOWORK=off` when you do not use a `go.work` file:
 export GOWORK=off
 task build            # builds the relay proxy, cli and jsonschema generator into out/bin/
 task test-unit        # unit tests of all modules, no Docker
-task test-integration # testcontainers tests, needs Docker
-task test-e2e         # gopherstack-backed end-to-end tests, needs Docker
+task test-integration # docker-only tests without E2E in the name (testcontainers), needs Docker
+task test-e2e         # docker-only tests with E2E in the name (gopherstack and others), needs Docker
+# "docker-only" is what Go says: a test file that `go list` compiles with -tags=docker and not without it, whatever its build line
+# says. The packages of both jobs come from those files and test function names, not from file names; `task test-shards-check` fails when a test would run in no job
 task lint             # golangci-lint on all modules
 task tidy-check       # go.mod / go.sum must be tidy
 task apidiff          # exported API of ./controlplane/... against the last release tag (BASE=<ref> for another); local only, not in CI

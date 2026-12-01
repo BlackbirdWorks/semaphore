@@ -9,16 +9,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -54,14 +55,28 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		logger = slog.New(slog.DiscardHandler)
 	}
 
+	connOpts := []connection.Option{connection.WithLogger(logger)}
+
+	var s3Metrics *adaptermetric.S3Requests
+
+	if deps.Registerer != nil {
+		s3Metrics, err = adaptermetric.NewS3Requests(deps.Registerer)
+		if err != nil {
+			return nil, &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the S3 request metrics: %w", err)}
+		}
+
+		connOpts = append(connOpts, connection.WithObserver(s3Metrics))
+	}
+
 	core := &Core{
-		log:      logger,
-		factory:  connection.New(append([]connection.Option{connection.WithLogger(logger)}, deps.Connection...)...),
-		holder:   flagruntime.NewHolder(),
-		registry: deps.Registerer,
-		runDone:  make(chan struct{}),
-		finished: make(chan struct{}),
-		released: make(chan struct{}),
+		log:       logger,
+		factory:   connection.New(append(connOpts, deps.Connection...)...),
+		s3Metrics: s3Metrics,
+		holder:    flagruntime.NewHolder(),
+		registry:  deps.Registerer,
+		runDone:   make(chan struct{}),
+		finished:  make(chan struct{}),
+		released:  make(chan struct{}),
 		// the reader and the poll of the segments draw from one source, from two goroutines: it is serialized once
 		jitter: SerializeJitter(deps.Jitter),
 	}
@@ -322,7 +337,7 @@ func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime)
 const maxLoggedUnresolved = 10
 
 // collectStores remembers the stores in the order of their names, so that releasing the core closes them.
-func (c *Core) collectStores(stores map[string]manifestreader.ObjectStore) {
+func (c *Core) collectStores(stores map[string]objectstore.ObjectStore) {
 	for _, name := range slices.Sorted(maps.Keys(stores)) {
 		c.stores = append(c.stores, stores[name])
 	}

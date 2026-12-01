@@ -20,13 +20,15 @@ import (
 
 // requestCounter counts the requests of the relay to the store, by kind.
 type requestCounter struct {
-	lists, gets, conditional atomic.Int64
+	lists, heads, gets, conditional atomic.Int64
 }
 
 func (c *requestCounter) RoundTrip(req *http.Request) (*http.Response, error) {
 	switch {
 	case req.Method == http.MethodGet && req.URL.Query().Get("list-type") == "2":
 		c.lists.Add(1)
+	case req.Method == http.MethodHead:
+		c.heads.Add(1)
 	case req.Method == http.MethodGet:
 		c.gets.Add(1)
 
@@ -38,9 +40,9 @@ func (c *requestCounter) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(req)
 }
 
-// The direct way on a gopherstack bucket: the relay finds the flag set files with one list a round and reads only
-// the objects that changed.
-func TestE2E_DirectS3(t *testing.T) {
+// The relay on a gopherstack bucket: it finds the flag set files with one list a round, asks the one flag file they
+// name with a HEAD, and reads only the objects that changed.
+func TestE2E_FlagSourcesS3(t *testing.T) {
 	t.Parallel()
 
 	srv := gopherstack.Connect(t)
@@ -68,17 +70,13 @@ func TestE2E_DirectS3(t *testing.T) {
 		after: func(t *testing.T, poll func()) {
 			t.Helper()
 
-			// an unchanged round: one list of the source and one of the flag file the flag set names, and no read
-			lists, gets, cond := wire.lists.Load(), wire.gets.Load(), wire.conditional.Load()
+			// an unchanged round: one list of the source and one HEAD of the single flag file the flag set names, and no read
+			lists, heads, gets, cond := wire.lists.Load(), wire.heads.Load(), wire.gets.Load(), wire.conditional.Load()
 
 			poll()
 
-			assert.EqualValues(
-				t,
-				2,
-				wire.lists.Load()-lists,
-				"a list of the source and a list of the flag file a round",
-			)
+			assert.EqualValues(t, 1, wire.lists.Load()-lists, "a list of the source a round")
+			assert.EqualValues(t, 1, wire.heads.Load()-heads, "a HEAD of the flag file a round, not a list")
 			assert.Zero(t, wire.gets.Load()-gets, "no read: the markers of the listings did not move")
 			assert.Zero(t, wire.conditional.Load()-cond, "no conditional read either")
 		},
@@ -103,7 +101,7 @@ func (o *outage) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // A restart with the bucket unreachable serves the state of the last run, and the generation goes on from it.
-func TestE2E_DirectS3Restart(t *testing.T) {
+func TestE2E_FlagSourcesS3Restart(t *testing.T) {
 	t.Parallel()
 
 	srv := gopherstack.Connect(t)

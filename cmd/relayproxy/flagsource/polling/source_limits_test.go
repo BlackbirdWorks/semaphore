@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/ratelimit"
 )
 
 const emptySetFile = "flags: []\n"
@@ -273,7 +273,7 @@ func TestSource_Poll_ReadFailures(t *testing.T) {
 	require.Error(t, err)
 }
 
-var _ manifestreader.Lister = (*memStore)(nil)
+var _ objectstore.Lister = (*memStore)(nil)
 
 // A bucket with thousands of flag set files is one paged listing, one read for each file, and nothing more on the next
 // pass: the cost follows the files that changed, not the number of files.

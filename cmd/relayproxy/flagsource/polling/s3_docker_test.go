@@ -16,9 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -69,8 +70,8 @@ func TestSource_Poll_S3SecondConnectionWithTheSameBucketName(t *testing.T) {
 		connCtl: s3Spec(srvControl.Endpoint, bucket), connObjs: s3Spec(srvObjects.Endpoint, bucket),
 	}))
 
-	ctl := manifestreader.NewS3Store(fac, connCtl, bucket)
-	objs := manifestreader.NewS3Store(fac, connObjs, bucket)
+	ctl := s3store.New(fac, connCtl, bucket)
+	objs := s3store.New(fac, connObjs, bucket)
 
 	src, err := polling.New(&polling.Config{
 		Backends: map[string]polling.Backend{
@@ -96,21 +97,21 @@ func TestSource_Poll_S3SecondConnectionWithTheSameBucketName(t *testing.T) {
 
 // countingLister counts the requests that reach the S3 client, and forwards every method of the lister.
 type countingLister struct {
-	*manifestreader.S3Store
+	*s3store.Store
 
 	lists, heads atomic.Int64
 }
 
-func (c *countingLister) List(ctx context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
+func (c *countingLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	c.lists.Add(1)
 
-	return c.S3Store.List(ctx, req)
+	return c.Store.List(ctx, req)
 }
 
-func (c *countingLister) Head(ctx context.Context, key string) (manifestreader.ListEntry, error) {
+func (c *countingLister) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
 	c.heads.Add(1)
 
-	return c.S3Store.Head(ctx, key)
+	return c.Store.Head(ctx, key)
 }
 
 // Flag files outside the prefix of the source, on a real S3 client: ten files in one folder are one listing, and
@@ -141,7 +142,7 @@ func TestSource_Poll_S3FlagFilesOutsideTheSource_RequestsPerPass(t *testing.T) {
 	fac := connection.New()
 	require.NoError(t, fac.Replace(map[string]connection.Spec{connCtl: s3Spec(srv.Endpoint, bucket)}))
 
-	store := &countingLister{S3Store: manifestreader.NewS3Store(fac, connCtl, bucket)}
+	store := &countingLister{Store: s3store.New(fac, connCtl, bucket)}
 
 	src, err := polling.New(&polling.Config{
 		Backends: map[string]polling.Backend{connCtl: {Store: store, Lister: store}},
@@ -183,8 +184,8 @@ func TestSource_Poll_S3MissingBucketIsAStoreError(t *testing.T) {
 		connCtl: s3Spec(srv.Endpoint, bucket), connObjs: s3Spec(srv.Endpoint, "no-such-bucket"),
 	}))
 
-	ctl := manifestreader.NewS3Store(fac, connCtl, bucket)
-	objs := &countingLister{S3Store: manifestreader.NewS3Store(fac, connObjs, "no-such-bucket")}
+	ctl := s3store.New(fac, connCtl, bucket)
+	objs := &countingLister{Store: s3store.New(fac, connObjs, "no-such-bucket")}
 
 	src, err := polling.New(&polling.Config{
 		Backends: map[string]polling.Backend{

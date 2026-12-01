@@ -141,8 +141,8 @@ func runFlags(t *testing.T, store *flagStore) {
 	assert.EqualValues(t, 2, got)
 }
 
-// The direct way on a directory.
-func TestE2E_DirectFiles(t *testing.T) {
+// The flag sources on a directory.
+func TestE2E_FlagSourcesFiles(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()

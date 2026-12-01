@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
 const (
@@ -225,101 +225,13 @@ func TestCloudConnection_Defaults(t *testing.T) {
 
 	assert.Equal(t, 30*time.Second, time.Duration(*gcsConn.Timeouts.Request))
 	assert.Equal(t, 30*time.Second, time.Duration(*azConn.Timeouts.Request))
-	assert.Equal(t, manifestreader.DefaultCloudRequestTimeout, time.Duration(*gcsConn.Timeouts.Request))
+	assert.Equal(t, storekit.DefaultCloudRequestTimeout, time.Duration(*gcsConn.Timeouts.Request))
 	assert.Empty(t, gcsConn.Prefix)
 	assert.Empty(t, gcsConn.Endpoint)
 	assert.False(t, gcsConn.CredentialsJSON.IsSet())
 	assert.Empty(t, azConn.Endpoint)
 	assert.False(t, azConn.AccountKey.IsSet())
 }
-
-// TestCloudConnection_Stores: the secrets are read where the file says, an empty one is refused, and the stores are
-// built with the settings (the printed store holds the bucket or the container only).
-func TestCloudConnection_Stores(t *testing.T) {
-	t.Parallel()
-
-	good := azKeyBase64
-	gcsLoad := func(env envMap, files fileMap) (any, error) {
-		opts := options(env, files, false)
-
-		cfg, err := bootstrap.Parse(
-			[]byte(gcsDocHead+"    endpoint: http://127.0.0.1:1/\n    credentialsJson: {fromEnv: TOKEN}\n"),
-			nil,
-			options(envMap{envToken: "x"}, nil, false),
-		)
-		require.NoError(t, err)
-
-		return bootstrap.NewGCSStore(t.Context(), cfg.Connections["g"].Cloud.Google, opts)
-	}
-	azLoad := func(env envMap, files fileMap) (any, error) {
-		opts := options(env, files, false)
-
-		cfg, err := bootstrap.Parse(
-			[]byte(azDocHead+"    endpoint: http://127.0.0.1:1/acct\n    accountKey: {fromEnv: TOKEN}\n"),
-			nil,
-			options(envMap{envToken: "x"}, nil, false),
-		)
-		require.NoError(t, err)
-
-		return bootstrap.NewAzureBlobStore(cfg.Connections["g"].Cloud.Azure, opts)
-	}
-
-	tests := []struct {
-		name        string
-		load        func(envMap, fileMap) (any, error)
-		env         envMap
-		wantErr     error
-		wantContain string
-		wantPrint   string
-	}{
-		{name: "azure, a key", load: azLoad, env: envMap{envToken: good}, wantPrint: "AzureBlobStore{control}"},
-		{
-			name: "azure, a variable that is not set", load: azLoad, env: envMap{},
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: tcAccountkey,
-		},
-		{
-			name: "azure, an empty variable", load: azLoad, env: envMap{envToken: " \n"},
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: tcAccountkey,
-		},
-		{
-			name: "azure, a key that is not base64", load: azLoad, env: envMap{envToken: "CANARY!"},
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: "the account key is not valid",
-		},
-		{
-			name: "gcs, a variable that is not set", load: gcsLoad, env: envMap{},
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: keyCredsJSON,
-		},
-		{
-			name: "gcs, an empty variable", load: gcsLoad, env: envMap{envToken: ""},
-			wantErr: bootstrap.ErrSecretUnresolved, wantContain: keyCredsJSON,
-		},
-		{
-			name: "gcs, a key file that is no key file", load: gcsLoad, env: envMap{envToken: "CANARY"},
-			wantErr: manifestreader.ErrInvalidConfig, wantContain: "not a service account key file",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			store, err := tt.load(tt.env, fileMap{})
-
-			if tt.wantErr == nil {
-				require.NoError(t, err)
-				assert.Equal(t, tt.wantPrint, fmt.Sprintf("%v", store))
-
-				return
-			}
-
-			require.ErrorIs(t, err, tt.wantErr)
-			assert.Contains(t, err.Error(), tt.wantContain)
-			assert.NotContains(t, err.Error(), "CANARY")
-		})
-	}
-}
-
-const azKeyBase64 = "bm90LWEtcmVhbC1rZXk="
 
 // TestCloudConnection_DumpsShowReferencesOnly: a credential is a reference in every printed or encoded form.
 func TestCloudConnection_DumpsShowReferencesOnly(t *testing.T) {

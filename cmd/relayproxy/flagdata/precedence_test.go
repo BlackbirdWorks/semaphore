@@ -14,10 +14,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 const (
@@ -37,10 +37,10 @@ type flakyStore struct {
 	down atomic.Bool
 }
 
-func (s *flakyStore) List(ctx context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
+func (s *flakyStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	if s.down.Load() {
-		return manifestreader.ListPage{}, &manifestreader.FetchError{
-			Err: manifestreader.ErrNotFound, Reason: textDown, Retryable: true,
+		return objectstore.ListPage{}, &objectstore.FetchError{
+			Err: objectstore.ErrNotFound, Reason: textDown, Retryable: true,
 		}
 	}
 

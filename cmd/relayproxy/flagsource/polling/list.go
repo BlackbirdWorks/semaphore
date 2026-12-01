@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/ratelimit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 )
 
 // errCannotList is why a connection could not be listed: its kind has no listing.
@@ -18,10 +18,10 @@ var errCannotList = errors.New("the connection cannot list")
 // listed is the answer of one listing, kept for the pass: the entries, the set of their keys, or the error.
 type listed struct {
 	err        error
-	keys       map[string]manifestreader.ListEntry
+	keys       map[string]objectstore.ListEntry
 	connection string
 	prefix     string
-	entries    []manifestreader.ListEntry
+	entries    []objectstore.ListEntry
 }
 
 // listCache is the listings of one pass, by connection, prefix and limit.
@@ -29,7 +29,7 @@ type listCache struct {
 	memo map[string]*listed
 	// singles are the listings of one key that no listing of the pass covers, by connection and key; nil is a key that
 	// the listing did not find, and a key that is not here was not asked for.
-	singles map[string]*manifestreader.ListEntry
+	singles map[string]*objectstore.ListEntry
 	// refused are the keys whose request failed, alone or with the listing of their folder (a store that cannot answer
 	// now, a request limit): they are not asked for again in the pass, so a flag file that many flag set files name
 	// costs one request, whatever the answer.
@@ -48,11 +48,11 @@ type listCache struct {
 // pass resumes from there, so a listing that is longer than the limit allows still ends.
 type partialList struct {
 	token   string
-	entries []manifestreader.ListEntry
+	entries []objectstore.ListEntry
 }
 
 // lookup tells whether a listing of this pass covers the key, and the entry of the key when it is in it.
-func (lc *listCache) lookup(connection, key string) (bool, *manifestreader.ListEntry) {
+func (lc *listCache) lookup(connection, key string) (bool, *objectstore.ListEntry) {
 	covered := false
 
 	for _, got := range lc.memo {
@@ -198,14 +198,14 @@ func (s *Source) listFolder(
 // scanFolder reads the pages of a folder, and returns the entries of the wanted keys that they show, whether the
 // listing ended, and whether a page failed (the pages that came before it still count).
 func scanFolder(
-	ctx context.Context, lister manifestreader.Lister, folder string, members []string,
-) (map[string]manifestreader.ListEntry, bool, bool) {
-	found := map[string]manifestreader.ListEntry{}
+	ctx context.Context, lister objectstore.Lister, folder string, members []string,
+) (map[string]objectstore.ListEntry, bool, bool) {
+	found := map[string]objectstore.ListEntry{}
 
 	var token string
 
 	for range maxGroupPages {
-		page, err := lister.List(ctx, manifestreader.ListRequest{Prefix: folder, Delimiter: "/", Token: token})
+		page, err := lister.List(ctx, objectstore.ListRequest{Prefix: folder, Delimiter: "/", Token: token})
 		if err != nil {
 			return found, false, true
 		}
@@ -263,7 +263,7 @@ func (s *Source) probe(ctx context.Context, lists *listCache, connection, key st
 		case err == nil:
 			lists.alive[connection] = struct{}{}
 			lists.singles[memo] = &item
-		case errors.Is(err, manifestreader.ErrNotFound):
+		case errors.Is(err, objectstore.ErrNotFound):
 			s.confirmAbsent(ctx, lists, connection, memo, key)
 		default:
 			lists.refused[memo] = struct{}{}
@@ -273,7 +273,7 @@ func (s *Source) probe(ctx context.Context, lists *listCache, connection, key st
 	}
 
 	// the keys are sorted: the key itself, when it exists, comes before every other key that starts with it
-	page, err := backend.Lister.List(ctx, manifestreader.ListRequest{Prefix: key, Limit: 1})
+	page, err := backend.Lister.List(ctx, objectstore.ListRequest{Prefix: key, Limit: 1})
 	if err != nil {
 		lists.refused[memo] = struct{}{}
 
@@ -282,7 +282,7 @@ func (s *Source) probe(ctx context.Context, lists *listCache, connection, key st
 
 	lists.alive[connection] = struct{}{}
 
-	var found *manifestreader.ListEntry
+	var found *objectstore.ListEntry
 
 	if len(page.Entries) > 0 && page.Entries[0].Key == key {
 		found = &page.Entries[0]
@@ -303,7 +303,7 @@ func (s *Source) confirmAbsent(ctx context.Context, lists *listCache, connection
 		return
 	}
 
-	page, err := s.backends[connection].Lister.List(ctx, manifestreader.ListRequest{Prefix: key, Limit: 1})
+	page, err := s.backends[connection].Lister.List(ctx, objectstore.ListRequest{Prefix: key, Limit: 1})
 	if err != nil {
 		lists.dead[connection] = struct{}{}
 		lists.refused[memo] = struct{}{}
@@ -313,7 +313,7 @@ func (s *Source) confirmAbsent(ctx context.Context, lists *listCache, connection
 
 	lists.alive[connection] = struct{}{}
 
-	var found *manifestreader.ListEntry
+	var found *objectstore.ListEntry
 
 	if len(page.Entries) > 0 && page.Entries[0].Key == key {
 		// the list sees it after all: its entry is as good as a HEAD
@@ -325,7 +325,7 @@ func (s *Source) confirmAbsent(ctx context.Context, lists *listCache, connection
 
 // single is what the pass knows of a key that no listing covers: whether the store answered, and the entry (nil when
 // the key is not there).
-func (lc *listCache) single(connection, key string) (bool, *manifestreader.ListEntry) {
+func (lc *listCache) single(connection, key string) (bool, *objectstore.ListEntry) {
 	item, ok := lc.singles[connection+"\x00"+key]
 
 	return ok, item
@@ -354,7 +354,7 @@ func (s *Source) list(ctx context.Context, lists *listCache, connection, prefix 
 	}
 
 	for {
-		page, err := backend.Lister.List(ctx, manifestreader.ListRequest{Prefix: prefix, Token: token})
+		page, err := backend.Lister.List(ctx, objectstore.ListRequest{Prefix: prefix, Token: token})
 		if err != nil {
 			got.err = err
 
@@ -387,7 +387,7 @@ func (s *Source) list(ctx context.Context, lists *listCache, connection, prefix 
 	} else {
 		lists.alive[connection] = struct{}{}
 
-		got.keys = make(map[string]manifestreader.ListEntry, len(got.entries))
+		got.keys = make(map[string]objectstore.ListEntry, len(got.entries))
 		for _, item := range got.entries {
 			got.keys[item.Key] = item
 		}
@@ -400,7 +400,7 @@ func (s *Source) list(ctx context.Context, lists *listCache, connection, prefix 
 
 // keepPartial remembers the pages of a listing that the request limit refused; any other failure forgets them, as the
 // listing starts again.
-func (s *Source) keepPartial(memo string, err error, token string, entries []manifestreader.ListEntry) {
+func (s *Source) keepPartial(memo string, err error, token string, entries []objectstore.ListEntry) {
 	if errors.Is(err, ratelimit.ErrRateLimited) {
 		s.partial[memo] = &partialList{token: token, entries: entries}
 

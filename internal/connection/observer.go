@@ -11,6 +11,8 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
+
+	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
 )
 
 // The results reported to a [RequestObserver]: a closed set.
@@ -55,24 +57,6 @@ type RequestObserver interface {
 	// Observe records one attempt of connection, with an operation (an Operation* constant) and a
 	// result (a Result* constant).
 	Observe(connection, operation, result string)
-}
-
-// IsNotModified reports whether err is the error the SDK returns for a conditional request answered with
-// 304: an HTTP 304 in the response error, or the NotModified API error code. A caller checks it before any
-// logging or counting, so a 304 is never handled as a failure.
-func IsNotModified(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	respErr, found := errors.AsType[*awshttp.ResponseError](err)
-	if found && respErr.HTTPStatusCode() == http.StatusNotModified {
-		return true
-	}
-
-	var apiErr smithy.APIError
-
-	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "NotModified"
 }
 
 // observerMiddlewareID names the middleware in the SDK stack.
@@ -120,7 +104,7 @@ func operationLabel(operation string) string {
 // classify maps the HTTP status of an attempt (0 when there was no response) and the error the SDK produced
 // to a Result. The 304 comes first: the SDK reports it as an error, and it is not one.
 func classify(status int, err error) string {
-	if status == http.StatusNotModified || IsNotModified(err) {
+	if status == http.StatusNotModified || awsnotmodified.Is(err) {
 		return ResultNotModified
 	}
 

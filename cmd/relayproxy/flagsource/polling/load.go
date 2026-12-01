@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
-	"github.com/blackbirdworks/semaphore/internal/ratelimit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 )
 
 // problem is why an object cannot be used: a fact about the object, worded for the log, never a value of it.
@@ -362,7 +362,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	}
 
 	backend := s.backends[w.ref.Connection]
-	req := manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit}
+	req := objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit}
 
 	if old != nil {
 		req.ETag = old.etag
@@ -371,7 +371,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	obj, err := backend.Store.Get(ctx, req)
 
 	switch {
-	case errors.Is(err, manifestreader.ErrNotModified) && old != nil:
+	case errors.Is(err, objectstore.ErrNotModified) && old != nil:
 		kept := *old
 		kept.listMarker = w.marker
 
@@ -395,7 +395,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 // changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes
 // between the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
 func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
-	again, getErr := backend.Store.Get(ctx, manifestreader.GetRequest{Key: w.ref.Key, Limit: w.limit})
+	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
 	if getErr != nil {
 		ent, readErr := unreadable(getErr, w.limit)
 
@@ -417,11 +417,11 @@ func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, f
 // the object that does not stop the others.
 func unreadable(err error, limit int64) (*entry, error) {
 	switch {
-	case errors.Is(err, manifestreader.ErrNotFound):
+	case errors.Is(err, objectstore.ErrNotFound):
 		return &entry{
 			problem: problemf(flagsource.ReasonNotFound, "the object does not exist"), transient: true, missing: true,
 		}, nil
-	case errors.Is(err, manifestreader.ErrTooLarge):
+	case errors.Is(err, objectstore.ErrTooLarge):
 		return &entry{
 			problem:   problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", limit),
 			transient: true,
@@ -432,7 +432,7 @@ func unreadable(err error, limit int64) (*entry, error) {
 		return &entry{problem: problemf(flagsource.ReasonUnavailable, "%s", err.Error()), transient: true}, nil
 	}
 
-	fetch, ok := errors.AsType[*manifestreader.FetchError](err)
+	fetch, ok := errors.AsType[*objectstore.FetchError](err)
 	if ok && !fetch.Retryable {
 		return &entry{
 			problem: problemf(
@@ -450,9 +450,9 @@ func unreadable(err error, limit int64) (*entry, error) {
 // describe says what failed without repeating anything the store put in its error: the reason and the cause kind.
 func describe(err error) string {
 	switch {
-	case errors.Is(err, manifestreader.ErrNotFound):
+	case errors.Is(err, objectstore.ErrNotFound):
 		return "not found"
-	case errors.Is(err, manifestreader.ErrTooLarge):
+	case errors.Is(err, objectstore.ErrTooLarge):
 		return "too large"
 	case errors.Is(err, ErrTooManyKeys):
 		return "too many keys under the prefix"
@@ -460,7 +460,7 @@ func describe(err error) string {
 		return "request rate limit reached"
 	}
 
-	if fetch, ok := errors.AsType[*manifestreader.FetchError](err); ok {
+	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
 		return fetch.Reason
 	}
 

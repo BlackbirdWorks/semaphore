@@ -24,17 +24,6 @@ const (
 	sentinel   = "@@docs-test-block@@"
 )
 
-// build compiles a command of the repository into dir.
-func build(ctx context.Context, t *testing.T, dir, name, pkg string) {
-	t.Helper()
-
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", filepath.Join(dir, name), pkg)
-	cmd.Dir = "../.."
-
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, string(out))
-}
-
 // killRelay stops the relay process that the page started, if it wrote relay.pid.
 func killRelay(work string) {
 	pid, err := strconv.Atoi(readTrimmed(filepath.Join(work, "relay.pid")))
@@ -58,19 +47,14 @@ func readTrimmed(path string) string {
 }
 
 // runPage follows a page literally: every shell block of the page runs, in order, in one shell, against the binaries
-// built from this tree. The port that the page shows (examplePort) is replaced by a free port of this run, so that
-// pages and shards that run together cannot collide. The text block after a shell block is what that block prints.
+// that TestMain built from this tree (first on PATH). The port that the page shows (examplePort) is replaced by a free
+// port of this run, so that pages and shards that run together cannot collide.
+// The text block after a shell block is what that block prints.
 // cleanup removes what a failed run leaves behind besides the relay process.
 func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Context)) {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(t.Context(), e2eTimeout)
-	t.Cleanup(cancel)
-
-	bin, work := t.TempDir(), t.TempDir()
-
-	build(ctx, t, bin, "semaphore", "./cmd/relayproxy")
-	build(ctx, t, bin, "semaphore-cli", "./cmd/cli")
+	work := t.TempDir()
 
 	var script strings.Builder
 
@@ -98,6 +82,9 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 
 	runnable := strings.ReplaceAll(script.String(), examplePort, freePort(t))
 
+	ctx, cancel := context.WithTimeout(t.Context(), e2eTimeout)
+	t.Cleanup(cancel)
+
 	t.Cleanup(func() {
 		killRelay(work)
 		cleanup(context.WithoutCancel(ctx))
@@ -108,7 +95,6 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 	cmd := exec.CommandContext(ctx, "bash", "-c", runnable)
 	cmd.Dir = work
 
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// a command that holds the output pipes open after the deadline cannot keep the test from its cleanup
 	cmd.WaitDelay = pipeWait

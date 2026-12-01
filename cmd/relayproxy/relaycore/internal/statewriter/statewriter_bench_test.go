@@ -9,12 +9,12 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 // bigSnapshot is a manifest of n flags objects with distinct checksums, and the status of a runtime that holds them.
-func bigSnapshot(n int) (manifestreader.Persist, map[string]*flagruntime.ObjectStatus) {
-	objects := make(map[string]manifestreader.ObjectState, n)
+func bigSnapshot(n int) (cachestate.Persist, map[string]*flagruntime.ObjectStatus) {
+	objects := make(map[string]cachestate.ObjectState, n)
 	status := make(map[string]*flagruntime.ObjectStatus, n)
 
 	for i := range n {
@@ -28,8 +28,8 @@ func bigSnapshot(n int) (manifestreader.Persist, map[string]*flagruntime.ObjectS
 		}
 	}
 
-	return manifestreader.Persist{
-		Manifest: []byte("manifest"), Snapshot: &manifestreader.Snapshot{Revision: 1, Generation: 1, Objects: objects},
+	return cachestate.Persist{
+		Manifest: []byte("manifest"), Snapshot: &cachestate.Snapshot{Revision: 1, Generation: 1, Objects: objects},
 	}, status
 }
 
@@ -40,7 +40,7 @@ func BenchmarkWriter_Decided(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		writer := statewriter.New(func(manifestreader.Persist) {}, never)
+		writer := statewriter.New(func(cachestate.Persist) {}, never)
 		writer.Offer(persist)
 		writer.Decided(round(1, flagruntime.OutcomeApplied, true), status)
 	}

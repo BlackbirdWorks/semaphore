@@ -257,8 +257,8 @@ jobs:
           name: unit-root-${{ matrix.group }}
           fail_ci_if_error: false
 
-  # testcontainers tests (azurite, mongo, postgres, redis, ...): packages with
-  # docker-tagged test files that are not gopherstack e2e (see test-pkgs.sh).
+  # testcontainers tests (azurite, mongo, postgres, redis, ...): the docker-tagged tests whose name has no E2E (see
+  # test-pkgs.sh). The tests with E2E in the name run in test-e2e.
   test-integration:
     name: test (integration, containers)
     needs: [changes]
@@ -281,11 +281,16 @@ jobs:
       - uses: $/.github/actions/setup-go
       - name: Pre-pull container images
         run: |
+          # The gopherstack tag is the single source of truth in the test helper (the getting-started test of docs uses it too).
+          image=$(sed -n 's/^[[:space:]]*Image = "\(.*\)"$/\1/p' testhelpers/gopherstack/gopherstack.go)
+          [[ -n "$image" ]] || { echo "::error::cannot read the gopherstack image"; exit 1; }
           .github/ci-scripts/pull-images.sh \
+            "$image" \
             mcr.microsoft.com/azure-storage/azurite:3.35.0 \
             mongo:6 \
             postgres:15-alpine \
             redis:7 \
+            docker.io/redis:7-alpine \
             docker.io/valkey/valkey:8-alpine
       - name: Run integration tests with the race detector
         run: |
@@ -319,6 +324,7 @@ jobs:
           name: integration
           fail_ci_if_error: false
 
+  # Every test with E2E in its name (docker-tagged), against gopherstack and the other containers (see test-pkgs.sh):
   # S3/SQS/Kinesis/relay proxy e2e tests against gopherstack
   # (ghcr.io/blackbirdworks/gopherstack, a public image pulled anonymously).
   test-e2e:

@@ -50,12 +50,9 @@ func DefaultKey(prefix, name string, layout Layout) string {
 	return redisproto.DefaultKey(prefix, name, layout)
 }
 
-// MinSocketTimeout is the least positive read, write or dial timeout of a go-redis client that is accepted.
-// go-redis runs the handshake that opens a connection (HELLO and the init pipeline) under the read and write
-// timeouts, and the dial, TLS handshake included, under the dial timeout, and has no separate handshake
-// timeout: the bound is one second so that a value that is accepted does not fail the connection on a link with
-// ordinary latency (TLS, another region, a loaded host).
-const MinSocketTimeout = time.Second
+// MinSocketTimeout is the least positive read, write or dial timeout of a go-redis client that is accepted (see
+// [redisproto.MinSocketTimeout]).
+const MinSocketTimeout = redisproto.MinSocketTimeout
 
 // Options configures a Provider.
 type Options struct {

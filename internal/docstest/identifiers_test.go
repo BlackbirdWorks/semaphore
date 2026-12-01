@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
@@ -127,7 +128,7 @@ func metricNames(t *testing.T) map[string]bool {
 	_, err := metric.NewFlagSource(reg, func() metric.FlagSourceStatus { return metric.FlagSourceStatus{} })
 	require.NoError(t, err)
 
-	_, err = metric.NewS3Requests(reg)
+	_, err = adaptermetric.NewS3Requests(reg)
 	require.NoError(t, err)
 
 	for _, name := range corehttp.MetricNames() {

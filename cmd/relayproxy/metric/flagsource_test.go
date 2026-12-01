@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
 const (
@@ -84,12 +84,12 @@ func TestFlagSource_Collect_CacheDirectory(t *testing.T) {
 		name   string
 		want   string
 		series string
-		state  manifestreader.StateStatus
+		state  cachestate.StateStatus
 	}{
 		{
 			name: "restored, three writes, one partial and one failed",
-			state: manifestreader.StateStatus{
-				Enabled: true, Restore: manifestreader.RestoreRestored, Saves: 6, SaveErrors: 1, PartialSaves: 2,
+			state: cachestate.StateStatus{
+				Enabled: true, Restore: cachestate.RestoreRestored, Saves: 6, SaveErrors: 1, PartialSaves: 2,
 			},
 			series: "semaphore_flagsource_state_saves_total",
 			want: `
@@ -102,7 +102,7 @@ semaphore_flagsource_state_saves_total{result="partial"} 2
 		},
 		{
 			name:   "refused: the restore result alone",
-			state:  manifestreader.StateStatus{Restore: manifestreader.RestoreDisabled},
+			state:  cachestate.StateStatus{Restore: cachestate.RestoreDisabled},
 			series: "semaphore_flagsource_state_restore_total",
 			want: `
 # HELP semaphore_flagsource_state_restore_total ` + restoreHelp + `

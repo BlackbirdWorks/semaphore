@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
 
 var (
@@ -28,7 +28,7 @@ var (
 
 // memStore is an object store with a paged listing: a bucket in memory that counts its requests.
 type memStore struct {
-	manifestreader.NoLifecycle
+	objectstore.NoLifecycle
 
 	failErr       error
 	objects       map[string][]byte
@@ -81,8 +81,8 @@ func etagOf(body []byte) string {
 	return `"` + hex.EncodeToString(sum[:8]) + `"`
 }
 
-// Get implements manifestreader.ObjectStore.
-func (m *memStore) Get(_ context.Context, req manifestreader.GetRequest) (manifestreader.Object, error) {
+// Get implements objectstore.ObjectStore.
+func (m *memStore) Get(_ context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -93,36 +93,36 @@ func (m *memStore) Get(_ context.Context, req manifestreader.GetRequest) (manife
 
 	switch {
 	case m.missingBucket:
-		return manifestreader.Object{}, &manifestreader.FetchError{
-			Err: errNoBucket, Reason: manifestreader.ReasonDenied, Retryable: false,
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: errNoBucket, Reason: objectstore.ReasonDenied, Retryable: false,
 		}
 	case m.failGet:
-		return manifestreader.Object{}, &manifestreader.FetchError{
-			Err: errDown, Reason: manifestreader.ReasonError, Retryable: true,
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: errDown, Reason: objectstore.ReasonError, Retryable: true,
 		}
 	case m.flaky[req.Key]:
-		return manifestreader.Object{}, &manifestreader.FetchError{
-			Err: errDown, Reason: manifestreader.ReasonError, Retryable: true,
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: errDown, Reason: objectstore.ReasonError, Retryable: true,
 		}
 	case m.denied[req.Key]:
-		return manifestreader.Object{}, &manifestreader.FetchError{
-			Err: errDown, Reason: manifestreader.ReasonDenied, Retryable: false,
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: errDown, Reason: objectstore.ReasonDenied, Retryable: false,
 		}
 	case !ok || m.ghost[req.Key]:
-		return manifestreader.Object{}, manifestreader.ErrNotFound
+		return objectstore.Object{}, objectstore.ErrNotFound
 	case req.ETag != "" && req.ETag == etagOf(body):
 		m.notModified.Add(1)
 
-		return manifestreader.Object{}, manifestreader.ErrNotModified
+		return objectstore.Object{}, objectstore.ErrNotModified
 	case int64(len(body)) > req.Limit:
-		return manifestreader.Object{}, manifestreader.ErrTooLarge
+		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	return manifestreader.Object{Bytes: slices.Clone(body), ETag: etagOf(body)}, nil
+	return objectstore.Object{Bytes: slices.Clone(body), ETag: etagOf(body)}, nil
 }
 
-// List implements manifestreader.Lister: pages of pageSize keys, the token is the last key of the page before.
-func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
+// List implements objectstore.Lister: pages of pageSize keys, the token is the last key of the page before.
+func (m *memStore) List(_ context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -131,35 +131,35 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) (mani
 	m.prefixes[req.Prefix]++
 
 	if m.missingBucket {
-		return manifestreader.ListPage{}, &manifestreader.FetchError{
-			Err: errNoBucket, Reason: manifestreader.ReasonDenied, Retryable: false,
+		return objectstore.ListPage{}, &objectstore.FetchError{
+			Err: errNoBucket, Reason: objectstore.ReasonDenied, Retryable: false,
 		}
 	}
 
 	if m.failList || (m.failListAfter > 0 && len(m.tokens) > m.failListAfter) {
-		return manifestreader.ListPage{}, m.failErr
+		return objectstore.ListPage{}, m.failErr
 	}
 
-	var entries []manifestreader.ListEntry
+	var entries []objectstore.ListEntry
 
 	for key, body := range m.objects {
 		below := req.Delimiter == "/" && strings.Contains(strings.TrimPrefix(key, req.Prefix), "/")
 		if strings.HasPrefix(key, req.Prefix) && key > req.Token && !below {
-			entries = append(entries, manifestreader.ListEntry{
+			entries = append(entries, objectstore.ListEntry{
 				Key: key, Marker: etagOf(body) + "/" + strconv.Itoa(len(body)), Size: int64(len(body)),
 				Modified: m.modified[key],
 			})
 		}
 	}
 
-	slices.SortFunc(entries, func(a, b manifestreader.ListEntry) int { return strings.Compare(a.Key, b.Key) })
+	slices.SortFunc(entries, func(a, b objectstore.ListEntry) int { return strings.Compare(a.Key, b.Key) })
 
 	size := m.pageSize
 	if size <= 0 {
-		size = manifestreader.MaxPage
+		size = objectstore.MaxPage
 	}
 
-	page := manifestreader.ListPage{Entries: entries}
+	page := objectstore.ListPage{Entries: entries}
 	if len(entries) > size {
 		page.Entries = entries[:size]
 		page.Next = entries[size-1].Key
@@ -168,16 +168,16 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) (mani
 	return page, nil
 }
 
-// CanHead implements manifestreader.Lister.
+// CanHead implements objectstore.Lister.
 func (m *memStore) CanHead() bool { return !m.noHead }
 
-// Head implements manifestreader.Lister: the entry that a listing gives for the key.
-func (m *memStore) Head(_ context.Context, key string) (manifestreader.ListEntry, error) {
+// Head implements objectstore.Lister: the entry that a listing gives for the key.
+func (m *memStore) Head(_ context.Context, key string) (objectstore.ListEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.noHead {
-		return manifestreader.ListEntry{}, manifestreader.ErrHeadUnsupported
+		return objectstore.ListEntry{}, objectstore.ErrHeadUnsupported
 	}
 
 	m.heads.Add(1)
@@ -187,12 +187,12 @@ func (m *memStore) Head(_ context.Context, key string) (manifestreader.ListEntry
 
 	switch {
 	case m.failHead:
-		return manifestreader.ListEntry{}, m.failErr
+		return objectstore.ListEntry{}, m.failErr
 	case !ok:
-		return manifestreader.ListEntry{}, manifestreader.ErrNotFound
+		return objectstore.ListEntry{}, objectstore.ErrNotFound
 	}
 
-	return manifestreader.ListEntry{
+	return objectstore.ListEntry{
 		Key:      key,
 		Marker:   etagOf(body) + "/" + strconv.Itoa(len(body)),
 		Size:     int64(len(body)),
